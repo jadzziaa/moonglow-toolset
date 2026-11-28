@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:13Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1607,9 +1607,9 @@ the last few levels (a top 45.8 to 50.1 against the client's 50.2).
   lamp casts every creature's shadow, the player's too, as it does in a
   bright area where the vision light is out (0.38 to 0.39 north and
   south of the commoners, 0.21 west of the west one): the vision light
-  takes no lamp's place as the light nearest the player. (A black light
-  darkens by its share, nothing, and the client counts one light where
-  the vision model is on, `numLights` 1: the ambient one.) The light
+  takes no lamp's place as the light nearest the player. (The vision
+  model's black light casts nothing, and the client counts one light
+  where the vision model is on, `numLights` 1: the ambient one.) The light
   that casts the creatures' shadows about a player
   (`batch6_player_light_at_night`) is one the player is given, a light
   effect. Held by `batch6_player_light_shadows` (client, ignored) and
@@ -2212,32 +2212,95 @@ zombie's scale 0 and translation 1 draw white.
 - **Wiki:** says the amplitude is in texels; that `defaultwidth`
   changes nothing is missing.
 
-### A light's shadow takes the light's share
+### A light's shadow fades with the distance along the ground
 
-A creature's shadow from a lamp darkens the floor by the lamp's share of
-the light falling there, at most about 0.53: an ogre's shadow from a
-lamp post (radius 10) darkens the floor by 0.50, 0.52, 0.53, 0.47, 0.38,
-0.29, 0.21, 0.13, 0.11 and 0.08 at 1.5, 2, 3 … 10 m and nothing at 11
-and 12, where the lamp's share of the floor's light (its brightness less
-the room's without the lamp, over its brightness) is 0.58, 0.54, 0.48,
-0.40, 0.33, 0.27, 0.20, 0.15, 0.11 and 0.07. Every creature in a lamp's
-reach casts at once (eight ogres in a row, each its shadow), and a
-light the player is given (`VFX_DUR_LIGHT_WHITE_20`) casts the shadows
-of the creatures about the player; the player's vision light casts none
-("The player's own light in a dim area").
+A creature's shadow from a lamp is laid over the picture as black of
+an alpha that falls off with the floor's distance from the lamp along
+the ground, whatever the area's light, the lamp's color or its radius:
+alpha = ShadowOpacity/100 × (√(r² − h²) − d) / r, held to 0 and 1 and
+no more than the plane's fade up the screen, where `r` is the light's
+`shadowradius` (a placeable's light, `fx_placeable01`, 15), `h` the
+height of the place it casts from over the floor (the light's
+`LightOffsetZ` plus its `verticaldisplacement`: a lamp post's 3.87
+and 3) and `d` the floor's distance from the light. It reaches
+nothing where the source is `r` away, where the shadow volumes end: a
+lamp post's shadow is 0.69 dark 3 m out, 0.52 at 5, 0.26 at 9 and
+gone past about 13. The client's alpha, read with `fs_shadowplane`
+patched to paint its vertex alpha, is the darkness the picture shows
+(1 less Best over Off, within 0.01), so a light's shadow is as dark
+in a bright area as in a dim one. The lamp's share of the light, which
+Moonglow darkened by from 2026-11-02, matched only in the room it was
+read in (0x303030): it gave 0.48 against the client's 0.38 in a dim
+field and 0.11 against 0.39 in a bright one.
 
-- **Checked:** game client, `batch3.rs`'s `reading_light_shadows` (the
-  distances between added 2026-11-01), `batch6.rs`'s
-  `batch6_light_shadow_casters` and `batch6_player_light_at_night`.
-- **Moonglow:** since 2026-11-02 `crates/mg-render/src/shadow.rs`
-  darkens by the light's share as Moonglow's shader lights the floor
-  (the receiver's normal from its depth's slope), no more than the
-  opacity times the plane's fade: 0.53, 0.53, 0.48, 0.39, 0.31, 0.24,
-  0.19, 0.15, 0.12 and 0.10 at 1.5, 2, 3 … 10 m (`moonglow_light_shadows`),
-  near the client's shares; it was 0.53 to 0.60 at every distance. Past
-  10 m (0.08 at 11 and 12 m) Moonglow's lamp still lights the floor a
-  little, where the client's shows no shadow.
-- **Wiki:** missing.
+| Case (ttr01, night, lamp post) | 3 m | 5 m | 7 m | 9 m | 11 m |
+|---|---|---|---|---|---|
+| ambient and diffuse 0x000000 to 0xC0C0C0 (six), a warm colored one, a white and a red lamp, radius 15 | 0.69 | 0.52 | 0.40 | 0.26 | 0.13 |
+| ShadowOpacity 50 | 0.34 | 0.26 | 0.20 | 0.13 | 0.06 |
+| `shadowradius` 30 | 0.87 | 0.79 | 0.72 | 0.66 | 0.59 |
+| `shadowradius` 12 | 0.57 | 0.36 | – | 0.04 | 0 |
+| `verticaldisplacement` 0 | 0.75 | 0.61 | 0.46 | 0.34 | 0.21 |
+
+The rule was written from the first two runs and predicted a third
+before it was run (within 0.04 at every distance, most within 0.02:
+`shadowradius` 25 at 3, 5, 9 and 11 m 0.84, 0.76, 0.60 and 0.52
+against 0.84, 0.74, 0.58 and 0.50; the light 9 m up 0.60, 0.47, 0.20
+and 0.07 against 0.61, 0.43, 0.18 and 0.05; a blue lamp in a blue
+area at opacity 70, `shadowradius` 18, lifted 1 m 0.56, 0.48, 0.32
+and 0.25 against 0.55, 0.47, 0.31 and 0.23; ogres in place of
+commoners 0.69, 0.56, 0.29 and 0.16 against 0.67, 0.54, 0.26 and
+0.14). Over every pixel of the eleven cases' shadows it is 0.024 from
+the client's alpha (root mean square) and 0.019 darker on the whole,
+about 0.3 m of distance, not settled by these pictures. Every creature
+in a lamp's reach casts at once (eight ogres in a row, each its
+shadow), and a light the player is given (`VFX_DUR_LIGHT_WHITE_20`)
+casts the shadows of the creatures about the player; the player's
+vision light casts none ("The player's own light in a dim area").
+
+- **Checked:** game client 89.8193.37, `batch6.rs`'s
+  `batch6_lamp_shadow_levels` (2026-11-28: eight commoners 2 to 12 m
+  round a lamp post seen from overhead, sixteen cases, the plane's
+  alpha and Best against Off; the table above is the plane's alpha by
+  the metre, – where no shadow lies that far out), with Moonglow's Fast
+  and High beside each;
+  `batch3.rs`'s `reading_light_shadows` (an ogre 1.5 to 12 m from a
+  lamp post in a 0x303030 room: 0.50, 0.53, 0.38, 0.21, 0.11 and none
+  at 11, where the plane's fade, about 0.5 there, holds the near ones
+  down), `batch6_light_shadow_casters`, `batch6_player_light_at_night`.
+- **Moonglow:** since 2026-11-28 `crates/mg-render/src/shadow.rs` lays a
+  light's shadow by that alpha at Fast (the maps) and High (the
+  volumes, which take the darkest of the casting lights' where a pixel's
+  light isn't known), `mg_render::light_shadow_fall`; a light's
+  shadows reach its `shadowradius` from where they are cast from (they
+  reached its cutoff). Beside the client within 0.035 in every case of
+  `batch6_lamp_shadow_levels` made with the game's own lamp light (the
+  area levels, the colored area, the lamp colors, opacity 50 and the
+  ogres): 0.15, 0.38, 0.62, 0.51, 0.26 and 0.71 for the commoners 9, 6,
+  3, 4.5, 7.5 and 2 m out, the client's 0.15, 0.37, 0.61, 0.49, 0.26 and
+  0.68, the same at every area level, where by the share it was 0.86 to
+  1.0 in the black field and 0.03 to 0.12 in the 0xC0C0C0 one; `moonglow_light_shadows` (the 0x303030 room) 0.53,
+  0.53, 0.54, 0.50, 0.41, 0.32, 0.24, 0.17, 0.14 and 0.12 at 1.5, 2, 3
+  … 10 m and none at 12, about 0.03 over the client's from 4 to 9 m as
+  over the overhead readings, with another camera: the rule's 0.02 is
+  not the overhead camera's scale. The reading the open item was found
+  in, `batch6_player_light_shadows` (another camera, the commoners 3 m
+  about the player), drawn again: 0.42, 0.40 and 0.25 north, south and
+  west in the dim field and in the bright one alike, the client's 0.39,
+  0.38 and 0.21 (by the share 0.48 and 0.51, and 0.11 in the bright
+  one). Of six lamp posts (`batch6_light_shadow_ring`'s `lamps`), where
+  both cast, 0.392 against the client's 0.391 (by the share 0.14 to
+  0.19); Moonglow's other ogres cast from their own lamps, by the
+  owner's ruling. At High, where several lights cast, a pixel the
+  volumes count takes the darkest casting light's fall, the volumes
+  not telling whose shadow it is: not compared with the client. A placeable's `LightColor` light is taken as
+  `fx_placeable01` ships (radius 10, `shadowradius` 15, lifted 3): an
+  override of that model, which the client reads (the cases with
+  another radius, lift or `shadowradius` are made that way), changes
+  nothing in Moonglow; a light node of a model's own reads its
+  `shadowradius` (its radius where it has none, as the wiki says).
+- **Wiki:** says `shadowradius` defaults to the radius and that the
+  "shadow fades to transparent at 50%"; the fall along the ground, and
+  that it is the same in every light, is missing.
 
 ### Every creature in a lamp's reach casts; one lamp casts
 
@@ -2268,8 +2331,10 @@ reads it, in its `settings.tml`) changed nothing.
   several lamps Moonglow draws shadows the client doesn't: by design,
   by the owner's ruling of 2026-11-26, since the toolset has no player
   to take the one light from (the deferred list's "Shadows"). Where both cast, the client's shadow beside
-  a lamp is darker (0.39 to 0.51 against Moonglow's 0.14 to 0.19 in the
-  lamps' room, where six lamps light the floor), not read further here.
+  a lamp was darker (0.39 to 0.51 against Moonglow's 0.14 to 0.19 in the
+  lamps' room, where six lamps light the floor), while Moonglow darkened by
+  the lamp's share of the light; since 2026-11-28 by the fall along the
+  ground ("A light's shadow fades with the distance along the ground").
 - **Cost** (`frame_perf`'s `game_shaders_frames_at_144`, in process on
   alternate frames against the old path as a hook simulates it, 2026-11-26,
   about 1,500 MHz): the woods' overview and turned unchanged (6.28
