@@ -488,14 +488,31 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     &app.game_names(),
                     || std::sync::Arc::new(item_types(game)),
                 );
-                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                let names: Vec<&str> = types.iter().map(|(_, n)| n.as_str()).collect();
+                let at = types.iter().position(|(row, _)| w.base_item == Some(*row));
+                let mut keys = crate::list_keys::ListKeys::begin(
+                    ui,
+                    egui::Id::unique("blueprint-wizard-item-type-list"),
+                    "Item types",
+                    &names,
+                    at,
+                    None,
+                )
+                .autofocus(ui);
+                if let Some(&(row, _)) = keys.to().and_then(|p| types.get(p)) {
+                    w.base_item = Some(row);
+                }
+                let out = egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for &(row, ref name) in types.iter() {
-                        if ui.selectable_label(w.base_item == Some(row), name).clicked() {
+                        let r = ui.selectable_label(w.base_item == Some(row), name);
+                        keys.row(ui, &r, w.base_item == Some(row));
+                        if r.clicked() {
                             w.base_item = Some(row);
                         }
                     }
                 });
+                keys.end(ui, out.inner_rect);
             }
             Step::WaypointTag => {
                 egui::Grid::new("wizard-waypoint").num_columns(2).show(ui, |ui| {

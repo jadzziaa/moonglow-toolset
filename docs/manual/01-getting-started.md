@@ -3,7 +3,7 @@ type: Manual Page
 title: Getting started
 description: What Moonglow needs, installing it, the first start (finding the game) and a first module.
 tags: [manual, installing]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-11-25T19:30:00Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-11-28T20:45:00Z }
 ---
 
 # Getting started
@@ -125,6 +125,11 @@ to resource or command (Quick Open).
    plus) on the Module panel's tab bar. While no area is open in front,
    the editor area shows **No area open**, with **Area Wizard…** and
    **Go to Start** buttons.
+   The tileset list is driven from the keyboard as well as the mouse:
+   **Up**, **Down**, **Home**, **End**, **Page Up** and **Page Down** move the
+   choice, and typing a tileset's first letters goes to it (the keys of a list
+   box; the name field has the keyboard first, and **Down** in it goes on into
+   the list).
 3. Choose a blueprint in the **Palette** panel on the right (a creature,
    a placeable…) and click in the area to place it.
 4. **File › Save** (Ctrl+S). A module never saved asks where first, and

@@ -46,6 +46,7 @@ pub mod keys;
 pub mod levelup_view;
 pub mod light_maker;
 pub mod lighting;
+mod list_keys;
 mod manual;
 mod minimap;
 mod minimap_export;

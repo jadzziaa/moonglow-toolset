@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T09:12:48Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-11-28T20:45:00Z }
 ---
 
 # Blueprints
@@ -492,6 +492,19 @@ A ResRef the module has already is refused there; one taken between that
 page and **Finish** gives the next free one from it, and no blueprint is
 replaced. The Creature Wizard offers the racial types that have a name,
 and a monster's portraits whatever its gender.
+
+The wizards' lists of one choice (the Area Wizard's tilesets, the Creature Wizard's
+racial types, classes and factions, the Item Wizard's item types and the Store
+Wizard's stores) take the keys of a list box while they have the keyboard: **Up** and
+**Down** move the choice by one, **Home** and **End** go to the first and the last,
+**Page Up** and **Page Down** move it a page, and letters typed in quick succession (a
+pause of a second starts over) go to the first row that begins with them; the same
+letter again goes round the rows that begin with it. The choice is scrolled into sight.
+A click on the list gives it the keyboard, as does a page's opening where it has no
+text field; on the Area Wizard's first page the name field has the keyboard first, so
+typing there never moves the list, and **Down** (or **Up**, **Page Down**, **Page Up**)
+in the field goes on into the list. In the Store Wizard, **Down** from the search field
+does the same. A double click still goes on.
 
 Each wizard (the Creature Wizard and the blueprint wizards) shows a step
 list at its left ("Step N of M", with a check on the steps done, the
