@@ -13,7 +13,10 @@
 //! `MG_TIME_RENDER=<frames>` times its making, its drawing (encoded) and the
 //! GPU's work at the frame test's size, the camera turning (the medians);
 //! `MG_USER_DIR=<folder>` reads haks from that user folder (`frame_perf`'s
-//! scratch module of The Domains of Dread's woods keeps one beside it).
+//! scratch module of The Domains of Dread's woods keeps one beside it);
+//! `MG_CLOCK=<seconds>` draws the objects that far into their animations
+//! (the area view's clock; 0 unless given), to compare pictures of posed
+//! objects before and after a change.
 
 use mg_area::{AreaModel, AreaScene, View, overview};
 use mg_core::{ResRef, ResType};
@@ -54,7 +57,8 @@ fn main() {
     let fog = std::env::var_os("MG_FOG").is_some();
     let lit = std::env::var("MG_LIT").ok().is_none_or(|v| v != "0");
     let fade = std::env::var_os("MG_FADE").is_some();
-    let view = View { fog, lit, fade, ..View::of(&model) };
+    let clock = std::env::var("MG_CLOCK").ok().and_then(|c| c.parse().ok()).unwrap_or(0.0);
+    let view = View { fog, lit, fade, time: clock, ..View::of(&model) };
     // (`MG_TIME=<frames>`: the scene made that many times, the clock
     // moving on by a 144th of a second each, and the median printed.)
     if let Some(frames) = std::env::var("MG_TIME").ok().and_then(|n| n.parse::<usize>().ok()) {
