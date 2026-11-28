@@ -545,13 +545,13 @@ pub struct AreaView {
     /// frame). And how many were laid (for tests).
     outlines: std::cell::RefCell<std::collections::HashMap<[u32; 3], std::sync::Arc<Vec<Vec3>>>>,
     outlines_laid: std::cell::Cell<u64>,
-    /// The selected tiles' outlines on screen as last drawn, and what for:
-    /// kept while the camera, the view's rect, the area and the tiles
-    /// selected stay as they were (`tile_select::overlay`; every tile of a
-    /// hilly area selected, 0.6 ms a frame at rest). And how many times
-    /// they were made (for tests).
-    pub(crate) tile_lines_kept:
-        std::cell::RefCell<Option<(TileLinesKey, std::sync::Arc<[egui::Shape]>)>>,
+    /// The selected tiles' outlines along the ground, in the area, as last
+    /// drawn into the picture, and what for: kept while the area and the
+    /// tiles selected stay as they were (`tile_select::selection_outline`;
+    /// the camera's turning moves them on the GPU: every tile of a hilly
+    /// area selected, put on screen each turning frame, took 0.8 to
+    /// 1.1 ms). And how many times they were made (for tests).
+    pub(crate) tile_lines_kept: std::cell::RefCell<Option<(TileLinesKey, TileLines)>>,
     pub tile_lines_made: std::cell::Cell<u64>,
     /// The model with a drag, Q and E's turning or Adjust Location
     /// applied to what they move, as the last frame drew it, and which of
@@ -613,7 +613,7 @@ pub struct AreaView {
     /// Counted up each time the area is read again or reloaded (its
     /// ground and its objects' walkmeshes may have changed): the walkmesh
     /// overlays' kept meshes are made again.
-    overlay_generation: u64,
+    pub(crate) overlay_generation: u64,
     /// The ground's walkmesh overlay as last made, and what for: kept
     /// while the camera, the view's rect and the area stay as they were.
     walk_mesh: Option<(OverlayKey, std::sync::Arc<egui::Mesh>)>,
@@ -907,6 +907,9 @@ struct Drawn {
     /// The boxes of the objects selected or marked, as posed
     /// ([`object_boxes`]).
     boxes: PictureBoxes,
+    /// The selected tiles' outlines (Select Tiles), and their width in
+    /// the picture's pixels.
+    tile_lines: Option<(TileLines, f32)>,
 }
 
 /// The boxes a picture is drawn with ([`object_boxes`]), shared with the
@@ -1886,17 +1889,9 @@ impl AreaView {
         (screen.len() == 4).then_some(screen)
     }
 
-    /// A tile-sized square's outline laid along the ground the pointer
-    /// picks, on screen: each edge in steps of half a metre, each step on
-    /// the ground a little inside the square, so that over a cliff or a
-    /// slope the outline follows the tile's own ground rather than cutting
-    /// straight across from corner to corner (on a cliff's corner turned
-    /// away from the view, a thin strip). `None` where a point is out of
-    /// view. A tile whose corners and middle are level is its four corners
-    /// (a large selection of flat tiles asks the ground no more than that).
-    pub(crate) fn square_along_ground(&self, x: f32, y: f32, z: f32) -> Option<Vec<Pos2>> {
-        // (The outline in the area is the ground's, kept while the ground
-        // is as it is; where it is on screen is the camera's, each frame.)
+    /// [`tile_outline`](Self::tile_outline), kept while the ground is as
+    /// it is.
+    pub(crate) fn tile_outline_kept(&self, x: f32, y: f32, z: f32) -> std::sync::Arc<Vec<Vec3>> {
         let key = [x, y, z].map(f32::to_bits);
         let kept = self.outlines.borrow().get(&key).cloned();
         let outline = kept.unwrap_or_else(|| {
@@ -1911,7 +1906,7 @@ impl AreaView {
             outlines.insert(key, laid.clone());
             laid
         });
-        outline.iter().map(|p| self.screen_pos(*p)).collect()
+        outline
     }
 
     /// How many tile outlines were laid along the ground (for tests: not
@@ -1920,8 +1915,14 @@ impl AreaView {
         self.outlines_laid.get()
     }
 
-    /// [`square_along_ground`](Self::square_along_ground)'s points in the
-    /// area, before they are put on screen.
+    /// A tile-sized square's outline laid along the ground the pointer
+    /// picks, in the area: each edge in steps of half a metre, each step on
+    /// the ground a little inside the square, so that over a cliff or a
+    /// slope the outline follows the tile's own ground rather than cutting
+    /// straight across from corner to corner (on a cliff's corner turned
+    /// away from the view, a thin strip). A tile whose corners and middle
+    /// are level is its four corners (a large selection of flat tiles asks
+    /// the ground no more than that).
     pub fn tile_outline(&self, x: f32, y: f32, z: f32) -> Vec<Vec3> {
         const STEPS: usize = 20;
         let corners = tile_square(x, y, z);
@@ -4090,6 +4091,7 @@ fn viewport(
         high_shadows,
         sound_ranges: sound_ranges.clone(),
         boxes: PictureBoxes::default(),
+        tile_lines: crate::tile_select::selection_lines(view).map(|l| (l, 2.0 * ppp)),
     };
     // The scene, with the drag (or Adjust Location) applied to what it
     // moves.
@@ -4211,6 +4213,9 @@ fn viewport(
         let mut frame = scene.scene_hiding(shown, &settings, &hidden);
         frame.environment.clock = clock;
         frame.boxes = from.boxes.0.to_vec();
+        if let Some((lines, width)) = &from.tile_lines {
+            frame.outlines.push(crate::tile_select::outline(lines, *width));
+        }
         // Flames, sparks and portals: with the animations (they need
         // frames), moved on by the time since they were last drawn.
         if settings.animate {
@@ -4577,13 +4582,25 @@ impl OverlayKey {
     }
 }
 
-/// What the selected tiles' outlines were made for: as [`OverlayKey`],
-/// and the workspace's revision the area was read at and the tiles.
+/// What the selected tiles' outlines were made for: the area as read
+/// ([`AreaView::overlay_generation`]), the workspace's revision it was
+/// read at and the tiles.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TileLinesKey {
-    pub(crate) at: OverlayKey,
+    pub(crate) generation: u64,
     pub(crate) revision: Option<u64>,
     pub(crate) tiles: Vec<(u32, u32)>,
+}
+
+/// The selected tiles' outlines a picture is drawn with: the same lines
+/// are the same at once (a pointer, kept while their key rests).
+#[derive(Debug, Clone)]
+pub(crate) struct TileLines(pub(crate) std::sync::Arc<[[Vec3; 2]]>);
+
+impl PartialEq for TileLines {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0[..] == other.0[..]
+    }
 }
 
 /// What the objects' walkmesh overlay was made for: as [`OverlayKey`],
