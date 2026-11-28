@@ -30,7 +30,7 @@ fn gpu() -> Option<Gpu> {
 }
 
 /// The step, seconds, and how long at most an instant effect plays (with
-/// the 3.3 s a fired model stands after its impact), or a duration effect
+/// the 3 s a fired model stands after its impact), or a duration effect
 /// is left before it is removed and then plays its `cessation`.
 const STEP: f32 = 1.0 / 30.0;
 const LONGEST: f32 = 25.0;

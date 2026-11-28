@@ -4,7 +4,7 @@ title: 'Animated objects in the area scene: a proposal'
 description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0.
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:57:38Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T16:21:28Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -953,9 +953,12 @@ client readings beside Moonglow's pictures; [findings](findings.md),
   kept (impact, then `duration` looped); `F` and `P` are fired (the
   Lexicon's word, not read: batch 2's were applied as instant). At a
   location every effect is fired: a model with an `impact` plays it,
-  stands held at its end 3.3 s (`FIRED_HOLD`, read in the client as 3.3
-  to 3.4 s whatever the impact's length), and goes with its particles;
-  one without stays (`vfx::lasts`) until `remove_effect_at`. This is
+  stands held at its end 3 s (`FIRED_HOLD`, read in the client as 2.9
+  to 3.0 s by a clock in the picture, whatever the impact's length), and goes with its particles;
+  one without stays (`vfx::lasts`) until `remove_effect_at`. (A row of
+  two models at a location, one on the ground with an impact and one on
+  the impact node with only a duration, drew the second alone in the
+  client; Moonglow draws both: filed in [deferred](deferred.md).) This is
   why M0's effects at a location were not seen. (M4 had read "plays it
   and goes": the pictures were timed from the first, not from the
   effect.)
@@ -983,7 +986,7 @@ client readings beside Moonglow's pictures; [findings](findings.md),
   one that has stood its while, takes its particles with it, as the
   client's did.
 - **A `D` row applied to an object as `DURATION_TYPE_INSTANT`** stands
-  as a fired one does, its impact and 3.3 s (with no impact, 3.4 to 4.4
+  as a fired one does, its impact and 3 s (with no impact, 3.4 to 4.4
   s, as long as one with a 1 s impact). The API takes no duration type;
   a client that gets such an effect removes it itself.
 
@@ -993,11 +996,11 @@ Instant 245, Beam 21, Projectile 6), 503 with a model and 39 lighting
 effects; every one of the 503 applied to a medium creature, a small
 one, a placeable and a location (2,012 effects), stepped and drawn with
 its particles (98,001,438 particle vertices in all, at most 4 models at
-once, since fired models stand 3.3 s after their impacts), a kept one
+once, since fired models stand 3 s after their impacts), a kept one
 removed after 2 s: every one ended, and every cessation's particles
 lived out and were let go. One model named is nowhere in the install
 (`vdr_light`); the longest to play out is `VFX_IMP_CLOUD` (20.0 s, of
-which 3.3 s standing after its impact).
+which 3 s standing after its impact).
 
 **Pictures unchanged where no effect is applied:** M1's 21 pictures and
 M3's through `Live` (the 8 with particles, the doors open) are

@@ -106,7 +106,7 @@ impl AreaScene {
     /// fires an effect at a location whatever its duration: as
     /// [`AreaScene::apply_effect`] applies one to an object of medium size,
     /// every model at `at`, each with an `impact` playing it once
-    /// ([`vfx::sequence`]), standing held at its end 3.3 s and then gone
+    /// ([`vfx::sequence`]), standing held at its end 3 s and then gone
     /// with its particles, as the client's do; a duration row's model with none stays until
     /// [`Live::remove_effect_at`]. A lighting effect gives no light there.
     pub fn apply_effect_at(
@@ -220,7 +220,7 @@ impl AreaScene {
                     leave((object, key, n), m);
                     continue;
                 }
-                if over && !e.lasting && m.player.held() && m.held < FIRED_HOLD {
+                if over && m.player.held() && m.held < FIRED_HOLD {
                     // (Fired, it stands a while held at its impact's last
                     // frame, its emitters going on.)
                     m.held += dt;

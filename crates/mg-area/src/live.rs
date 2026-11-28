@@ -143,11 +143,12 @@ pub(crate) const LEFTOVER_LONGEST: f32 = 30.0;
 
 /// How long a fired effect's model stands after its `impact`, held at its
 /// last frame (its emitters still making particles), before it goes with
-/// its particles, seconds: read in the client as 3.3 to 3.4 s after
-/// impacts of 1, 2.5 and 0.97 s, at a location and on an object alike
-/// (`client_render`'s `reading_fired_effect_lifetimes` and
-/// `reading_kept_particle_flags`).
-pub(crate) const FIRED_HOLD: f32 = 3.3;
+/// its particles, seconds: read in the client as 2.9 to 3.0 s by a clock
+/// in the picture (`client_render`'s `reading_fired_effect_clock`: after
+/// impacts of 0.97 and 12 s), and within that by the sticks of
+/// `reading_fired_effect_lifetimes` (impacts of 1 and 2.5 s, at a
+/// location and on an object alike).
+pub(crate) const FIRED_HOLD: f32 = 3.0;
 
 /// A visual effect applied ([`crate::AreaScene::apply_effect`]): its
 /// models, each with its own player, and its light.

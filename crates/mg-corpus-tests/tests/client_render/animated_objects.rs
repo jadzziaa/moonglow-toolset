@@ -1191,8 +1191,9 @@ void Places(object area)
 /// Seen (2026-11-28): medium white and red; large green and red, no
 /// white; huge yellow and red, no white, as predicted: a size's own
 /// column, else M. At the locations: the shield's impact (blue) then its
-/// ring, gone 3.5 to 4.7 s after it came (its impact is 1 s, then its
-/// particles live out their 2 s); COLUMNS' white stick stayed through
+/// ring, gone 3.5 to 4.7 s after it came (read then as its 1 s impact
+/// and its particles living out their 2 s; it is the model, standing
+/// held 3 s after its impact: [`reading_fired_effect_clock`]); COLUMNS' white stick stayed through
 /// every picture, never going (the prediction was wrong for it:
 /// [`reading_effects_fired_at_places`]).
 #[test]
@@ -1309,7 +1310,9 @@ void Places(object area)
 /// pictures; red and green were in the first two and gone from the third
 /// (1.2 s) on. So a model with an `impact` plays it once and goes (red's
 /// `duration` never played), and one without stays. Red's prediction was
-/// wrong; the others held.
+/// wrong; the others held. (Corrected by [`reading_fired_effect_clock`]:
+/// the pictures' times are from the first, not from the effects; red and
+/// green stood their impact and 3 s more, held, and went together.)
 #[test]
 #[ignore]
 fn reading_effects_fired_at_places() {
@@ -1649,6 +1652,12 @@ fn stick_phased(
     if let Some(t) = cessation {
         anims.push(("cessation", t, format!("  positionkey 2\n    0 0 0 2\n    {t} 0 0 2\n")));
     }
+    stick_keyed(name, texture, 2.0, &anims)
+}
+
+/// A stick `height` high ([`stick_playing`]) with the animations `anims`
+/// (name, length, and the keys of the stick's mesh).
+fn stick_keyed(name: &str, texture: &str, height: f32, anims: &[(&str, f32, String)]) -> String {
     let anims: String = anims
         .iter()
         .map(|(a, length, keys)| {
@@ -1659,7 +1668,7 @@ fn stick_phased(
             )
         })
         .collect();
-    stick_playing(name, texture, 0.0, 2.0, &[]).replacen(
+    stick_playing(name, texture, 0.0, height, &[]).replacen(
         &format!("donemodel {name}\n"),
         &format!("{anims}donemodel {name}\n"),
         1,
@@ -1697,7 +1706,8 @@ fn stick_phased(
 /// gone between pictures 21 and 22: 3.4 to 4.4 s after they were fired.
 /// L3 and O3, whose impact is 2.5 s, between 24 and 25: 4.9 to 5.9 s. So
 /// each stands its impact and 2.4 to 3.4 s more (3.3 to 4.0 for the shield
-/// in [`reading_kept_particle_flags`]: about 3.3 s), whatever it has
+/// in [`reading_kept_particle_flags`]; 2.9 to 3.0 s by the clock of
+/// [`reading_fired_effect_clock`]), whatever it has
 /// after, at a location and on an object alike; the shield's particles
 /// went with it, none after. L4 stayed (each round's still there at the
 /// next), as predicted; O4 went with O2 (3.4 to 4.4 s). R1: its ring until
@@ -1821,4 +1831,136 @@ void Fire(object area)
             if again { " (again)" } else { "" }
         );
     }
+}
+
+/// How long a fired model stands after its impact, timed by a clock in
+/// the picture, beside Moonglow's (after [`reading_fired_effect_lifetimes`],
+/// whose times were the pictures', 0.48 s apart, many repeated). Every
+/// 12 s from 2 s after the player enters, at locations (y = 28, west to
+/// east): L1 the shield (147, x = 12), L2 a red stick with a 1 s impact
+/// and a duration (15.5), L3 a green one with a 2.5 s impact (19), L4 a
+/// row of two models (22.5): a yellow stick with only a 1 s impact on
+/// the ground and a white one with only a duration on the impact node;
+/// and the clock (26): a blue stick 1 m high fired there too, whose 12 s
+/// impact slides it from x = 24 to 28, 1/3 m a second, so a picture shows
+/// how long since they were fired. Sixty pictures 0.3 s apart. Moonglow's
+/// pictures of the same 2 and 4.5 s after they are fired (4 s when the
+/// prediction was written).
+///
+/// Predicted before the run (2026-11-28): "L1, L2 and L4's yellow stand
+/// about 3 s held after their impacts (between 2.6 and 3.4 s, from batches
+/// 7 and 8) and go; L3 the same after its 2.5 s. L4's white stays (a
+/// model with no impact at a location), and its yellow stands as L2 does,
+/// the white not keeping it. Moonglow's at 2 s: the red and yellow
+/// sticks raised and held, the green still rising, the shield's mesh with
+/// its particles in two still spots; at 4 s: the same, the green raised."
+///
+/// Seen (2026-11-28, 89.8193.37; `eng-logs` m4/b9 and m4/b10, two runs of
+/// two rounds): the clock slid 17.4 px a second, within a pixel of a
+/// line, so each picture not repeated tells the time since firing to
+/// about 0.05 s. The shield was last seen 3.1 to 3.8 s after it was fired
+/// and gone by 4.1 to 4.3 s; the clock fired 12 s before, held at its
+/// end, gone 2.3 to 3.3 s after its 12 s impact. Together: each stands
+/// held 2.9 to 3.0 s after its impact, whatever the impact's length (the
+/// prediction's 3 s held). The sticks rose above the picture's top, so
+/// they time nothing here. L4: only its white stick was drawn, never the
+/// yellow one on the ground (the prediction was wrong: a row of two
+/// models at a location drew the impact node's alone; not modeled).
+/// Moonglow (its hold set to 3 s from this reading): at 2 s the shield's
+/// mesh with its particles in two still spots, red and yellow raised,
+/// green rising, as the client's; at 4.5 s the shield, red and yellow
+/// gone, green held, white and the clock on. It draws L4's yellow too.
+#[test]
+#[ignore]
+fn reading_fired_effect_clock() {
+    let _ = mg_testkit::oracle_tool!("nwn_script_comp");
+    let root = mg_testkit::nwn_root().expect("the game");
+    let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let rows: [(&str, Cells); 4] = [
+        ("MG_RED", &[("Imp_Root_M_Node", "mgf_red"), ("Type_FD", "D")]),
+        ("MG_GREEN", &[("Imp_Root_M_Node", "mgf_green"), ("Type_FD", "D")]),
+        (
+            "MG_TWO",
+            &[
+                ("Imp_Root_M_Node", "mgf_yellow"),
+                ("Imp_Impact_Node", "mgf_white"),
+                ("Type_FD", "D"),
+            ],
+        ),
+        ("MG_CLOCK", &[("Imp_Root_M_Node", "mgf_clock"), ("Type_FD", "D")]),
+    ];
+    let (table, first) = effects_with(&base, &rows);
+    let clock = stick_keyed(
+        "mgf_clock",
+        "mgblue",
+        1.0,
+        &[("impact", 12.0, "  positionkey 2\n    0 -2 0 0\n    12 2 0 0\n".into())],
+    );
+    let mut overrides: Vec<(String, Vec<u8>)> =
+        size_sticks().into_iter().filter(|(n, _)| n.ends_with(".tga")).collect();
+    overrides.extend([
+        ("mgf_red.mdl".to_owned(), stick_phased("mgf_red", "mgred", Some(1.0), true, None).into()),
+        (
+            "mgf_green.mdl".to_owned(),
+            stick_phased("mgf_green", "mggreen", Some(2.5), true, None).into(),
+        ),
+        ("mgf_white.mdl".to_owned(), stick_phased("mgf_white", "mgwhite", None, true, None).into()),
+        (
+            "mgf_yellow.mdl".to_owned(),
+            stick_phased("mgf_yellow", "mgyellow", Some(1.0), false, None).into(),
+        ),
+        ("mgf_clock.mdl".to_owned(), clock.into_bytes()),
+        ("visualeffects.2da".to_owned(), table.into_bytes()),
+    ]);
+    let overrides: Vec<(&str, Vec<u8>)> =
+        overrides.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+    let light = Lighting { ambient: 0x404040, diffuse: 0x707070, main_light: 0, only_tile: None };
+    let mut r = Reading::new("fired_effect_clock", "ttr01", light, &overrides);
+    let body = format!("{INVISIBLE}\n    DelayCommand(2.0, Fire(area));");
+    let helpers = format!(
+        r#"
+void At(object area, float x, int row)
+{{
+    ApplyEffectAtLocation(DURATION_TYPE_INSTANT, EffectVisualEffect(row), Location(area, Vector(x, 28.0, 0.0), 0.0));
+}}
+void Fire(object area)
+{{
+    At(area, 12.0, 147);
+    At(area, 15.5, {red});
+    At(area, 19.0, {green});
+    At(area, 22.5, {two});
+    At(area, 26.0, {clock});
+    Log("MG_FIRE");
+    DelayCommand(12.0, Fire(area));
+}}
+"#,
+        red = first,
+        green = first + 1,
+        two = first + 2,
+        clock = first + 3,
+    );
+    let (are, git) = (r.are.clone(), r.git.clone());
+    r.save(
+        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &super::shadows::settings(),
+    );
+    let shots = common::client_screenshots(&r.dir, "MgScene", 60, Duration::from_millis(300));
+    print_log(&r.dir);
+    let shots =
+        shots.unwrap_or_else(|| panic!("no pictures of the client (see {})", r.dir.display()));
+    for (i, (t, img)) in shots.iter().enumerate() {
+        let again = i > 0 && shots[i - 1].1.data == img.data;
+        eprintln!(
+            "client_{i}.png at {t:.2} s after the first{}",
+            if again { " (again)" } else { "" }
+        );
+    }
+    let at: Vec<(Vec3, u32)> = [(12.0, 147), (15.5, first), (19.0, first + 1), (22.5, first + 2)]
+        .into_iter()
+        .chain([(26.0, first + 3)])
+        .map(|(x, row)| (Vec3::new(x, 28.0, 0.0), row))
+        .collect();
+    let last = &shots.last().unwrap().1;
+    moonglow_effects(&r.dir, &are, &git, last, &[], &at, 2.0, "moonglow_fired_2s");
+    moonglow_effects(&r.dir, &are, &git, last, &[], &at, 4.5, "moonglow_fired_4_5s");
 }

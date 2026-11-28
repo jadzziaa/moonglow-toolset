@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:57:38Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T16:21:28Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3078,10 +3078,13 @@ and for how long:
   of `EffectVisualEffect`). At a location every effect is fired,
   whatever its duration type. A fired model with an `impact` plays it,
   then stands held at its last frame (its `duration` never played, its
-  emitters still making particles) about 3.3 s more, and goes with its
-  particles: sticks with impacts of 1 and 2.5 s stood 3.4 to 4.4 and 4.9
-  to 5.9 s, at a location and on an object as instant alike, the
-  shield (0.97 s) 4.3 to 5.0 s. One without an `impact` stays at a
+  emitters still making particles) 2.9 to 3.0 s more, and goes with its
+  particles: timed by a clock in the picture (a stick its impact slides),
+  the shield (impact 0.97 s) and a 12 s impact alike; sticks with impacts
+  of 1 and 2.5 s stood 3.4 to 4.4 and 4.9 to 5.9 s, at a location and on
+  an object as instant alike. A row of two models fired at a location,
+  a stick on the ground with a 1 s impact and one on the impact node
+  with only a duration, drew the second alone. One without an `impact` stays at a
   location, its `duration` looping, never removed (seen through 9 s).
   Read wrongly before: "plays it once and goes" (the pictures' times
   were from the first picture, not from the effect) and the shield's
@@ -3112,7 +3115,7 @@ and for how long:
 - **Checked:** game client, `animated_objects.rs`'s
   `reading_visual_effects_on_hooks`, `reading_instant_effects`,
   `reading_effect_particles_and_instants`, `reading_kept_particle_flags`,
-  `reading_fired_effect_lifetimes`,
+  `reading_fired_effect_lifetimes`, `reading_fired_effect_clock`,
   `reading_effect_sizes`, `reading_effect_hooks_and_particles`,
   `reading_effect_columns_and_places` and
   `reading_effects_fired_at_places` (2026-11-28, 89.8193.37), each
@@ -3124,7 +3127,9 @@ and for how long:
   `crates/mg-render/src/particles.rs` (`inherit_local` particles moved
   back as their node moves in the model; `Particles::stop`). Not
   modeled: a duration row applied to an object as instant (the API takes
-  no duration type: such an effect is kept until removed).
+  no duration type: such an effect is kept until removed), and the row
+  of two models at a location (Moonglow draws both): filed in
+  [deferred](deferred.md).
 - **Wiki:** differs. visualeffects.2da asks whether `Imp_Root_S_Node`
   works at all: it does not. Model Special Nodes says a missing node
   "should default to the root node": a missing hook draws nothing.

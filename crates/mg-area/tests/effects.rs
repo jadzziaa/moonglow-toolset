@@ -445,7 +445,7 @@ fn an_effect_turns_as_its_row_says_and_takes_its_object_s_size() {
 }
 
 /// An instant effect at a location plays its impact and stands held at
-/// its end 3.3 s, its emitters going on, then is gone by itself, its
+/// its end 3 s, its emitters going on, then is gone by itself, its
 /// particles with it (as the client's: `reading_fired_effect_lifetimes`);
 /// its particles start as it does, nothing run ahead (an object's
 /// emitters run 20 s ahead as they are first seen).
@@ -486,7 +486,7 @@ fn an_instant_effect_ends_by_itself_its_particles_begun_with_it() {
         counts.push(drawn(&scene, &live, &mut sims));
     }
     let ended = ended.expect("ended by itself");
-    assert!((4.2..=4.5).contains(&ended), "its impact and 3.3 s: {ended}");
+    assert!((3.9..=4.2).contains(&ended), "its impact and 3 s: {ended}");
     let before = &counts[..counts.len() - 1];
     assert!(
         before.windows(2).any(|w| w[1] > w[0]) && before[30..].iter().all(|&n| n > 40),
@@ -594,8 +594,8 @@ fn a_lighting_effect_lights_and_effect_models_cast_shadows() {
 }
 
 /// A duration effect fired at a location, as the client fires every
-/// effect there: a model with an `impact` plays it once, stands held 3.3
-/// s and is gone; one with only a `duration` stays, looping it, until it
+/// effect there: a model with an `impact` plays it once, stands held 3 s
+/// and is gone; one with only a `duration` stays, looping it, until it
 /// is removed.
 #[test]
 fn a_duration_effect_at_a_location_is_fired() {
@@ -613,7 +613,7 @@ fn a_duration_effect_at_a_location_is_fired() {
     scene.step(&area, &mut live, 0.25);
     assert_eq!(playing(&live, impact).as_deref(), Some("impact"));
     assert_eq!(playing(&live, stays).as_deref(), Some("duration"));
-    for _ in 0..7 {
+    for _ in 0..6 {
         assert!(scene.step(&area, &mut live, 0.5).is_empty(), "played, then held");
     }
     assert_eq!(playing(&live, impact).as_deref(), Some("impact"));
