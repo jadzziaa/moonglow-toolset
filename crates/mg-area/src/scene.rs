@@ -2147,6 +2147,7 @@ impl AreaScene {
             lines: Vec::new(),
             line_shapes: Vec::new(),
             boxes: Vec::new(),
+            outlines: Vec::new(),
             // (Water ripples whether or not the objects' animations play,
             // as the tiles' animations go on.)
             time: view.time,

@@ -8,7 +8,7 @@ use glam::{Mat4, Vec3};
 use mg_mdl::{Face, Mesh, Model, Node, NodeKind};
 use mg_render::{
     AreaLight, BoxCopy, BoxStroke, Camera, DEPTH_FORMAT, Gpu, GpuModel, Instance, LineCopy,
-    LineShape, NoAssets, PointLight, Renderer, Scene, Targets,
+    LineShape, NoAssets, Outline, PointLight, Renderer, Scene, Targets,
 };
 
 fn gpu() -> Option<Gpu> {
@@ -1853,6 +1853,59 @@ fn a_box_is_drawn_over_the_mesh_in_front_of_it() {
             assert_eq!(img.pixel(size / 2, size / 2), bare.pixel(size / 2, size / 2), "{what}");
         }
     }
+}
+
+/// An outline (`Scene::outlines`) is drawn as a box's lines are: over the
+/// mesh in front of it, each line as wide as asked; the box's twelve edges
+/// as an outline draw the box's very picture, and again with its lines
+/// kept on the GPU; drawn no more, nothing of it.
+#[test]
+fn an_outline_is_drawn_as_a_box_s_lines() {
+    let Some(gpu) = gpu() else { return };
+    let assets = clip_space_assets();
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 1.0),
+        target: Vec3::new(0.0, 0.0, 1.0),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let board = standing_quad(&gpu, "red", Vec3::new(0.0, -3.0, 1.0), 3.0);
+    let green = [0.0, 1.0, 0.0, 1.0];
+    let (min, max) = (Vec3::new(-1.0, 0.0, 0.0), Vec3::new(1.0, 2.0, 2.0));
+    let base = Scene { instances: vec![board], ..Default::default() };
+    let boxed = Scene { boxes: vec![plain_box(min, max, 3.0, green)], ..base.clone() };
+    let corner = |i: usize| {
+        let pick = |bit: usize, axis: usize| if i & bit == 0 { min[axis] } else { max[axis] };
+        Vec3::new(pick(1, 0), pick(2, 1), pick(4, 2))
+    };
+    let edges = [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5)];
+    let edges = edges.into_iter().chain([(2, 6), (3, 7)]);
+    let lines: Arc<[[Vec3; 2]]> = edges.map(|(a, b)| [corner(a), corner(b)]).collect();
+    let line = mg_render::BoxStroke { width: 3.0, color: green };
+    let outlined = Scene { outlines: vec![Outline { lines, line }], ..base.clone() };
+    let size = 96;
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut r = Renderer::new(&gpu, format, 1);
+    let mut shot = |scene: &Scene| {
+        let targets = Targets::new(&gpu, format, 1, size, size);
+        r.render_targets(&gpu, &assets, scene, &camera, &targets);
+        (gpu.read_rgba(&targets.color), r.drawn.outlines)
+    };
+    let (bare, _) = shot(&base);
+    let (as_box, _) = shot(&boxed);
+    let (first, drawn) = shot(&outlined);
+    let (again, _) = shot(&outlined);
+    save(&first, &mg_testkit::output_dir("render").join("outline_over_a_mesh.png"));
+    assert_eq!(drawn, 1, "one outline, one draw");
+    assert!(first.data != bare.data, "the outline is drawn");
+    assert!(first.data == as_box.data, "as the box's lines");
+    assert!(again.data == first.data, "and again, its lines kept");
+    let edge = on_picture(&camera, size, size, Vec3::new(-1.0, 0.0, 1.0));
+    let (ex, ey) = (edge.x.round() as u32, edge.y.round() as u32);
+    assert_eq!(first.pixel(ex, ey), [0, 255, 0, 255], "over the board in front of it");
+    let (gone, drawn) = shot(&base);
+    assert!(gone.data == bare.data && drawn == 0, "drawn no more: nothing of it");
 }
 
 /// How much of each pixel of row `y` from `x0` to `x1` a channel holds

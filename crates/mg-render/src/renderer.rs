@@ -812,6 +812,8 @@ struct ViewState {
     /// The line shapes' lines, by where their `Arc` points: those of the
     /// view's last frame's shapes.
     shapes: HashMap<usize, ShapeBuffer>,
+    /// The outlines' lines as the boxes' draws read them, likewise.
+    outlines: HashMap<usize, ShapeBuffer>,
     /// The sun's shadow map and what it holds, from the view's first
     /// frame with the sun's shadows as a map.
     sun: Option<crate::shadow::SunMap>,
@@ -932,6 +934,8 @@ pub struct Drawn {
     /// one for their edges (where any has one) and one for their lines.
     pub boxes: usize,
     pub box_draws: usize,
+    /// The outlines drawn ([`crate::Scene::outlines`]), a draw each.
+    pub outlines: usize,
 }
 
 /// A line's end ([`crate::Line`]), in world space.
@@ -1007,6 +1011,51 @@ const CUBE_EDGES: [(usize, usize); 12] = [
     (2, 6),
     (3, 7),
 ];
+
+/// The outlines' lines on the GPU, each as a box's edges are
+/// ([`box_cube_vertices`]): those of outlines not drawn in the view's last
+/// frame made (and those no longer drawn let go). Each drawn's key in
+/// `buffers`, in the outlines' order.
+fn outline_buffers(
+    gpu: &Gpu,
+    outlines: &[crate::Outline],
+    buffers: &mut HashMap<usize, ShapeBuffer>,
+) -> Vec<usize> {
+    use wgpu::util::DeviceExt;
+    let mut drawn = Vec::new();
+    for outline in outlines.iter().filter(|o| !o.lines.is_empty()) {
+        let key = Arc::as_ptr(&outline.lines) as *const () as usize;
+        buffers.entry(key).or_insert_with(|| {
+            let corners = line_quads(&outline.lines);
+            ShapeBuffer {
+                _lines: outline.lines.clone(),
+                buffer: gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("outline"),
+                    contents: bytemuck::cast_slice(&corners),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                ends: corners.len() as u32,
+            }
+        });
+        drawn.push(key);
+    }
+    buffers.retain(|key, _| drawn.contains(key));
+    drawn
+}
+
+/// Lines, each a quad of two triangles, as [`box_cube_vertices`] makes
+/// the unit cube's edges.
+fn line_quads(lines: &[[glam::Vec3; 2]]) -> Vec<[[f32; 4]; 2]> {
+    let mut out = Vec::with_capacity(lines.len() * 6);
+    for [a, b] in lines {
+        for (end, side) in
+            [(0.0, -1.0), (1.0, -1.0), (1.0, 1.0), (0.0, -1.0), (1.0, 1.0), (0.0, 1.0)]
+        {
+            out.push([[a.x, a.y, a.z, end], [b.x, b.y, b.z, side]]);
+        }
+    }
+    out
+}
 
 /// The unit cube's edges, each a quad of two triangles: for each corner
 /// of a quad, the edge's two ends with which end the corner is at and its
@@ -4190,6 +4239,16 @@ impl Renderer {
         box_copies.clear();
         box_copies.extend(scene.boxes.iter().map(BoxRaw::of));
         let box_edges = box_copies.iter().any(|b| b.widths[1] > 0.0);
+        // The outlines: one copy each after the boxes', of their lines
+        // kept on the GPU.
+        let outlines = outline_buffers(gpu, &scene.outlines, &mut kept_view.outlines);
+        box_copies.extend(scene.outlines.iter().filter(|o| !o.lines.is_empty()).map(|o| {
+            BoxRaw::of(&crate::BoxCopy {
+                transform: glam::Mat4::IDENTITY,
+                line: o.line,
+                edge: None,
+            })
+        }));
         if !box_copies.is_empty() {
             upload(
                 gpu,
@@ -4587,8 +4646,8 @@ impl Renderer {
                 }
             }
             // The boxes, over everything: every edge, then every line.
-            if !box_copies.is_empty() {
-                let copies = 0..box_copies.len() as u32;
+            if !scene.boxes.is_empty() {
+                let copies = 0..scene.boxes.len() as u32;
                 pass.set_bind_group(0, &self.particle_frame, &[]);
                 pass.set_vertex_buffer(0, self.box_cube.slice(..));
                 pass.set_vertex_buffer(1, self.box_buffer.slice(..));
@@ -4600,7 +4659,20 @@ impl Renderer {
                 pass.set_pipeline(&self.box_line_pipeline);
                 pass.draw(0..BOX_CUBE_CORNERS, copies);
                 self.drawn.box_draws += 1;
-                self.drawn.boxes = box_copies.len();
+                self.drawn.boxes = scene.boxes.len();
+            }
+            // And the outlines, as the boxes' lines.
+            if !outlines.is_empty() {
+                pass.set_pipeline(&self.box_line_pipeline);
+                pass.set_bind_group(0, &self.particle_frame, &[]);
+                pass.set_vertex_buffer(1, self.box_buffer.slice(..));
+                for (n, key) in outlines.iter().enumerate() {
+                    let shape = &kept_view.outlines[key];
+                    let copy = (scene.boxes.len() + n) as u32;
+                    pass.set_vertex_buffer(0, shape.buffer.slice(..));
+                    pass.draw(0..shape.ends, copy..copy + 1);
+                }
+                self.drawn.outlines = outlines.len();
             }
         }
         gpu.queue.submit([encoder.finish()]);

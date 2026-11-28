@@ -315,6 +315,11 @@ pub struct Scene {
     /// the unit cube's edges sent to the GPU once and only the copies
     /// each frame, every copy's edge under every copy's line.
     pub boxes: Vec<BoxCopy>,
+    /// Lines drawn over the whole picture after the boxes, as their lines
+    /// are (no depth test, screen pixels wide): each outline's lines sent
+    /// to the GPU once, while it is drawn (the area view's tiles
+    /// selected, along the ground).
+    pub outlines: Vec<Outline>,
     /// Seconds, for what moves by itself: the game's water ripples, and
     /// the game's shaders' clock (`worldtimerTimeOfDay`,
     /// `sceneCurrentFrame`: wind-swayed grass, flowing water).
@@ -534,6 +539,17 @@ pub struct BoxCopy {
     /// as wide in all as its `width`: one pixel each side of a line two
     /// narrower. `None`: the line alone.
     pub edge: Option<BoxStroke>,
+}
+
+/// Lines drawn over the picture as a box's are ([`Scene::outlines`]). The
+/// renderer keeps an outline's lines on the GPU while it is drawn, known
+/// by its `lines` (the same `Arc` from frame to frame).
+#[derive(Debug, Clone)]
+pub struct Outline {
+    /// The lines' ends, in the area.
+    pub lines: Arc<[[Vec3; 2]]>,
+    /// How each line is drawn.
+    pub line: BoxStroke,
 }
 
 /// How a [`BoxCopy`]'s line or its edge is drawn.
