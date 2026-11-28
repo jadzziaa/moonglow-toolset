@@ -4,7 +4,7 @@ title: 'Animated objects in the area scene: a proposal'
 description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0.
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T09:05:39Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T10:45:00Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -47,7 +47,9 @@ Moonglow Client asked for creatures, doors and placeables in an
 `AreaScene` that animate as a server tells them.[^request] It asked for
 eight capabilities. The cut between crates is ours to decide. This
 proposal answers each of the eight, says where each part lives, and gives
-an order to build it in after 5.5.0. Nothing here has been built.
+an order to build it in after 5.5.0. M0 (the measures and the client's
+readings) and M1 (the player and the pose) are built: see
+[Built so far](#built-so-far-m0-and-m1-2026-11-28).
 
 **Marks.** *Read* means read in the code at develop `321a1ef2` (the
 viewer at `b81b03e`). *Inferred* means reasoned from the code but not run.
@@ -130,32 +132,60 @@ door has `opening1`, `closing1`, `opening2` and others.[^door-model]
 Blends of two loops by weight come later, in the same `Pose`.
 
 ```rust
-// mg_preview::play (no GPU, no feature)
+// mg_preview::play (no GPU, no feature): built in M1 as sketched here
 pub enum Then { Loop, Hold, Next(String), Idle }
 pub enum Mode { Loop, Once(Then) }
 pub struct Play { pub animation: String, pub mode: Mode, pub speed: f32, pub start: f32 }
-pub struct Player { /* playing, time, speed, queue */ }
+impl Play { pub fn new(animation: impl Into<String>, mode: Mode) -> Play; } // speed 1, start 0
+pub enum Heard { Ended { animation: String }, Event { animation: String, name: String } }
+pub struct Player { /* what plays (None: the idle), its time, speed, queue, blend */ }
 impl Player {
-    pub fn play(&mut self, play: Play);
+    pub fn new() -> Player;                  // the idle, from its start
+    pub fn play(&mut self, play: Play);      // drops the queue
     pub fn queue(&mut self, play: Play);
+    pub fn stop(&mut self);                  // back to the idle, blended
     pub fn set_speed(&mut self, speed: f32);
     pub fn restart(&mut self);
     pub fn pause(&mut self, paused: bool);
-    pub fn now(&self) -> Option<(&str, f32)>;
-    /// `find` looks a name up in the model and its supermodels.
-    pub fn step<'a>(&mut self, dt: f32, find: &dyn Fn(&str) -> Option<&'a Animation>,
+    pub fn now(&self) -> Option<(&str, f32)>; // None while the idle plays
+    pub fn animation(&self) -> Option<&str>;
+    pub fn time(&self) -> f32;               // the idle's too
+    pub fn blend_weight(&self) -> Option<f32>;
+    pub fn changes(&self) -> u64;            // moves when what plays changes
+    /// `find` looks a name up in the model and its supermodels; `None` is the idle.
+    pub fn step<'a>(&mut self, dt: f32, find: &dyn Fn(Option<&str>) -> Option<&'a Animation>,
                     heard: &mut Vec<Heard>);
 }
 
 // mg_preview::compose (feature render)
-pub struct Pose { /* locals: the base's, then each animated part's */ }
+pub struct Pose { /* nodes and locals: the base's, then each animated part's */ }
+impl Pose { pub fn base(&self) -> &[Mat4]; }
 impl Composed {
     pub fn sample(&self, animation: Option<&str>, t: f32) -> Pose;
     pub fn blend(&self, from: &Pose, to: &Pose, f: f32) -> Pose;
     pub fn instances_posed(&self, pose: &Pose, animation: Option<&str>, t: f32,
                            transform: Mat4) -> Vec<Instance>;
+    pub fn stance_posed(&self, pose: &Pose) -> Stance;
+    pub fn animation(&self, name: Option<&str>) -> Option<&Animation>; // None: the idle
 }
 ```
+
+**As built (M1, 2026-11-28).** Two changes from the first sketch:
+
+- `step`'s `find` takes `Option<&str>`, `None` being the object's idle.
+  The `Player` keeps no copy of the idle's name (the look holds it, and
+  `set_state` changes it), yet a blend back to the idle needs the idle's
+  `transtime`: the caller's lookup answers for it
+  (`|n| composed.animation(n)`).
+- The `Player` holds no pose: it says how far a blend is
+  (`blend_weight`) and when what plays changed (`changes`), and the
+  caller keeps the pose it drew last as the blend's start (the example
+  in `compose.rs`'s module documentation; `Live` in M2). An object back
+  in its idle starts it from its beginning, and a loop with something
+  queued plays its round out first: neither was read in the game.
+
+The client's own `Play` has no `start`; `Play::new` fills it (and the
+speed) for a literal written without them.
 
 `instances(animation, t, transform)` becomes
 `instances_posed(&self.sample(animation, t), …)`: one rule for both.
@@ -357,8 +387,9 @@ key, (object id, row), becomes `ObjectKey` plus `EffectKey`.
 Effects' particles are keyed by object, effect and source. They must
 **not run ahead** when new: `PARTICLES_AHEAD` would spend an impact's
 burst before the first frame (*inferred from the code*). Effects' light
-nodes join the area's lights. Whether effect models cast the sun's
-shadows in the client is *unread*: a reading decides the flag. Beams,
+nodes join the area's lights. Effect models cast the sun's
+shadows in the client (read in M0, open question 7), so they go into the
+shadow pass as any object's model does. Beams,
 projectiles and `progfx` are not asked and not proposed.
 
 **Cost.** Loading happens once per effect model, at application. Each
@@ -417,9 +448,12 @@ October's work, down from 1.2. The area view redraws for animation every
 40 ms (`ANIMATION_STEP`), not every frame.[^frames] A client draws every
 frame, so its whole scene cost counts each time.
 
-**Unmeasured.** How long one part-based creature takes to pose, and so
-how many fit. This is the first thing to measure (M0 below), before 2
-and 3 are built.
+**Measured in M0** (2026-11-28; the table in
+[Built so far](#built-so-far-m0-and-m1-2026-11-28)): about 11 µs a
+body of parts, 8.5 µs for the game's mix of creatures, linear in the
+count. Most of a base's cost is binding its animation to its nodes
+again at each call: a cache of the bindings comes before measures 2
+and 3.
 
 Sharing one pose among creatures with the same look, animation and time
 (as tiles share theirs) works only while they play in step. A client
@@ -440,6 +474,90 @@ Nothing depends on mgv-library. The viewer passes its `Library`'s
 `game()` and `|n| lib.model(n)`.
 
 **Cost.** None beyond what is loaded.
+
+## Built so far: M0 and M1 (2026-11-28)
+
+**M0, the cost of posing (measured).** mg-preview's
+`posing_stock_creatures_costs_a_frame` (ignored; release, under the quiet
+lock): the game's creature blueprints spread evenly over all 1,582 (of
+300, 65 have parts) and its 349 bodies of parts, each standing in its idle
+at a phase of its own, posed every frame through `Composed::instances`
+and drawn at 3440×1440 (4x MSAA, the game's shaders, no tiles, shadows
+or particles). Medians of 600 frames, three runs:
+
+| Creatures | Instances | Posed | A creature | Draws encoded | The frame |
+| --- | --- | --- | --- | --- | --- |
+| 50 of the game's | 134 | 0.38–0.40 ms | 7–8 µs | 0.52 ms | 0.9 ms |
+| 150 of the game's | 400 | 1.1–1.2 ms | 7–8 µs | 1.45 ms | 2.6–2.7 ms |
+| 300 of the game's | 818 | 2.5–2.7 ms | 8.5–8.9 µs | 3.2–3.4 ms | 5.8–6.1 ms |
+| 50 bodies of parts | 404 | 0.46–0.48 ms | 9.5 µs | 0.68 ms | 1.2 ms |
+| 150 bodies of parts | 1,198 | 1.5 ms | 10 µs | 1.75 ms | 3.2–3.3 ms |
+| 300 bodies of parts | 2,382 | 3.3–3.4 ms | 11 µs | 4.2 ms | 7.6 ms |
+
+The budget is 6.94 ms. The GPU was never what the frame waited for.
+
+- **What changes M3.** 300 bodies of parts are over the budget before
+  any tile is drawn: posing takes half of it and encoding the draws
+  (2,382 instances) the other half. Of a base's posing, 5.3 µs, binding
+  its animation to its nodes again at each call (`anim::pose_scaled`
+  through `Playing::unbound`: two maps and a lower-case name for each
+  node) is 3.8 µs; with the binding made once it is 1.5 µs. So M3 begins
+  with **a cache of the bindings in `Composed`** (by model and
+  animation, for the base and the worn parts), which should take posing
+  to about half; out-of-sight culling comes next. Parallel posing is
+  then needed only if the 300-creature test is still over. **The
+  draws' encoding is a cost of its own** (4.2 ms for 300 bodies, each
+  pose its own so nothing is instanced): M3 takes it as a renderer item
+  beside posing.
+- **M1 against M0**, the same test in alternate runs in one quiet hold:
+  the same within 0.1 ms everywhere.
+
+**M0, the client's readings** (`client_render/animated_objects.rs`,
+2026-11-28; each prediction written in the test before the run):
+
+- **Question 4: the replacement survives every state change**, as
+  predicted. A door whose opened1 and opened2 were replaced by `closed`
+  opened (state 2, `GetIsOpen` 1) and looked shut. A door whose `closed`
+  was replaced by `opened1` looked open at load, showed `opened2` once
+  opened, and the opened1 pose again once closed. Chests alike: `open`
+  replaced by `close` opened and looked shut, and `close` replaced by
+  `open` closed and looked open. Door states: 0 closed. An opener on the
+  door's +y side gives 1 (`opened1`), one on its −y side 2 (`opened2`),
+  the panel swinging away from the opener. A door opened by a script
+  (`ActionOpenDoor` on itself) takes 2, which the prediction did not
+  cover. A placeable saves its state as `Animation` (75 open, 76
+  closed), not `AnimationState`.
+- **Question 7: effect models cast the sun's shadows**, against the
+  prediction. A box hung by an effect on an invisible placeable and on a
+  badger cast full-dark shadows, gone in the same scene without the
+  effect, and also with the model loaded only as an effect. Two things
+  were not drawn at all and stay unexplained: the same effect on a
+  pillar placeable (the log counts it) and the effects at a location.
+
+**M1, the player and the pose (built).** `mg_preview::play` and the
+pose on `Composed`, as in [section 1](#1-per-object-animation-set-by-the-caller)'s
+sketch (as built). `Composed::instances` is now
+`instances_posed(&sample(..), ..)`, and `stance` is `stance_posed` of
+the same sample, so what is drawn, boxed and picked keep one rule. The
+mesh state (alpha, self-illumination, vertex keys) follows whatever
+plays, not only the idle. `mg_render::anim` gained `locals_scaled`,
+`locals_worn`, `locals_layers_scaled` and `locals_worn_layers`, and the
+`pose_` functions are composed from them.
+
+- **Pictures unchanged:** 21 of 21 byte for byte, drawn before and after
+  by binaries copied out: Chapter1's `map_m1q1a` (an overview and a close
+  view) and `m1q3a` at clocks of 1.3 and 2.7 s, each with both shader
+  paths (`render_area`'s new `MG_CLOCK`); mg-preview's previews (own and
+  game shaders: a cloaked henchman, an armor, a sword, a helmet, an
+  armoire); and M0's grid of 300 posed creatures. Two runs before the
+  change were also identical to each other.
+- **Tests:** `play`'s nine (loops and their events over several rounds,
+  split steps against one, an end exactly at the length, then loop,
+  hold, the next and the idle, the queue, an animation the model lacks,
+  blend weights, pause and speed); `compose`'s `pose_tests` (instances
+  are the sample drawn and stances what is drawn; a blend halfway for
+  the base and a robe; a player's change drawn blended; the mesh state
+  follows what plays) and a documentation example of an object's frame.
 
 ## AnimationState and the run-time state
 
@@ -487,8 +605,12 @@ Nothing depends on mgv-library. The viewer passes its `Library`'s
   ```
 
   The caller then calls `update_objects(at)`, which hits the look cache.
-  A preview whose idle was replaced (`AnimationReplace`) needs care
-  (open question 4).
+  A replaced idle survives the change (open question 4, read in M0):
+  the replacement is a name map the engine consults for every animation
+  the object plays. Today `mg_preview` applies `AnimationReplace` to the
+  idle alone when it reads the look and drops the rest. M2 keeps the map
+  on the look, applies it in `state_idle`'s result and resolves every
+  `Play` through it (`Composed::animation`).
 - A door opening then plays, for example:
 
   ```rust
@@ -638,16 +760,20 @@ Nothing is removed, and nothing depends on the `edit` feature.
 3. **Each creature's idle phase:** settled by the client's reading:
    each creature's idle runs on its own clock from when it is listed, so
    `Live` keeps a time per object (see [point 2](#2-time-stepped-by-the-caller)).
-4. **`set_state` and a replaced idle:** when an object's
-   `AnimationReplace` replaced its idle, does a state change keep the
-   replacement? It needs an engine or client reading.
+4. **`set_state` and a replaced idle:** settled by the client's reading
+   (M0, 2026-11-28): yes, the replacement survives every state change,
+   for doors and placeables, and it applies to whatever plays, not only
+   the idle. A door opened by a script takes state 2 (`opened2`).
 5. **The particle key:** settled, an opaque `SimKey` (the client's
    answer: the break costs it one line).
 6. **Picking a playing creature:** settled by the client's reading: by
    its pose (its posed meshes, or at least its posed bounds), since the
    retail client picks a lying creature against its lying pose.
-7. **Do effect models cast the sun's shadows** in the client? This is a
-   reading, not a ruling, but it is needed before M4.
+7. **Do effect models cast the sun's shadows** in the client? Settled
+   by the client's reading (M0, 2026-11-28): yes, as a placeable of the
+   same model does (predicted no). Effects at a location and the effect
+   on one pillar placeable were not drawn at all in that scene; M4's
+   client comparison settles why.
 8. **An effect's target size:** settled, read from the look's
    `appearance.2da` row (`SIZECATEGORY`; 3 for doors and placeables).
 
@@ -660,11 +786,11 @@ moving and removing objects held with 184 objects live.
 
 | Milestone | What | Size |
 | --- | --- | --- |
-| **M0 Measure** | Time posing 50, 150 and 300 stock creatures through today's `Composed::instances` in a `world_perf`-style test. Read in the client: door states and a replaced idle (Q4), effects' shadows (Q7). (Q3 and Q6 are read: Moonglow Client, 2026-11-27.) | S |
-| **M1 Player and Pose** | `mg_preview::play` (`Player`, `Heard`). `Composed::sample`, `blend` and `instances_posed`, with `instances` rewritten over them (pictures unchanged). The mesh state follows what plays. The viewer can start on `play`. | M |
-| **M2 Live in the area** | `ObjectKey`, `SimKey`, `Live`, `step`, `scene_live`, `particles` by key, notices (ends and events), `set_state` and `state_idle`. Migration test with an empty `Live`. Doors and placeables. | M–L |
-| **M3 Cost** | Still playbacks posed once, `View::sight` culling, `Usage::posed`, the 300-creature timing test, and parallel posing only if M0 and this test ask for it. | M |
-| **M4 Effects** | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, the row sweep and the client comparison. | M |
+| **M0 Measure** (done 2026-11-28) | Time posing 50, 150 and 300 stock creatures through today's `Composed::instances` in a `world_perf`-style test. Read in the client: door states and a replaced idle (Q4), effects' shadows (Q7). (Q3 and Q6 are read: Moonglow Client, 2026-11-27.) | S |
+| **M1 Player and Pose** (done 2026-11-28) | `mg_preview::play` (`Player`, `Heard`). `Composed::sample`, `blend` and `instances_posed`, with `instances` rewritten over them (pictures unchanged). The mesh state follows what plays. The viewer can start on `play`. | M |
+| **M2 Live in the area** | `ObjectKey`, `SimKey`, `Live`, `step`, `scene_live`, `particles` by key, notices (ends and events), `set_state` and `state_idle`. The look keeps `AnimationReplace` whole, and every play and state goes through it (Q4). Migration test with an empty `Live`. Doors and placeables. | M–L |
+| **M3 Cost** | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling, `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it. | M |
+| **M4 Effects** | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
 | **M5 Viewer** | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
 | Later | Blends of two loops by weight, once the client has measured the need (`Pose` takes it). Beams, projectiles and `progfx`, if asked. | — |
 
