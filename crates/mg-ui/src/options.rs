@@ -1594,8 +1594,8 @@ pub(crate) fn samples_drawn(chosen: Option<u8>, offered: &[u32]) -> u32 {
 }
 
 /// Options › Area › Anti-aliasing: the samples a pixel the 3D views draw
-/// with, of those the GPU takes (`offered`), for a GPU that draws them
-/// slowly.
+/// with, of those the GPU takes (`offered`: Off, 2×, 4×, 8×, 16×): fewer
+/// for a GPU that draws them slowly, more for smoother edges.
 fn anti_aliasing_choice(ui: &mut Ui, samples: &mut Option<u8>, offered: &[u32]) {
     let name = |s: &Option<u8>| match s.map_or(4, u32::from) {
         1 => "Off".to_string(),
@@ -1611,7 +1611,7 @@ fn anti_aliasing_choice(ui: &mut Ui, samples: &mut Option<u8>, offered: &[u32]) 
         crate::widgets::dropdown("anti-aliasing")
             .selected_text(name(&shown))
             .show(ui, samples, &choices, name)
-            .on_hover_text("For a slow GPU: smooth the 3D views' edges less, or not at all");
+            .on_hover_text("How smooth the 3D views' edges are, less for a slow GPU");
     });
 }
 
@@ -2669,7 +2669,8 @@ mod tests {
 
     /// Anti-aliasing draws the most samples the GPU takes at or under the
     /// choice: OpenGL (one alone) draws Off whatever is chosen; 2× on a
-    /// GPU without it draws Off, not more than asked.
+    /// GPU without it draws Off, not more than asked; 16× saved on a GPU
+    /// that takes up to 8 draws 8×.
     #[test]
     fn the_samples_drawn_are_the_most_offered_at_or_under_the_choice() {
         for (chosen, offered, drawn) in [
@@ -2681,6 +2682,13 @@ mod tests {
             (None, &[1], 1),
             (Some(2), &[1], 1),
             (None, &[], 1),
+            (None, &[1, 2, 4, 8, 16], 4),
+            (Some(8), &[1, 2, 4, 8, 16], 8),
+            (Some(16), &[1, 2, 4, 8, 16], 16),
+            (Some(16), &[1, 2, 4, 8], 8),
+            (Some(8), &[1, 2, 4], 4),
+            (Some(16), &[1, 4], 4),
+            (Some(16), &[1], 1),
         ] {
             assert_eq!(samples_drawn(chosen, offered), drawn, "{chosen:?} of {offered:?}");
         }

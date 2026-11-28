@@ -16,8 +16,9 @@ pub const OPTIONAL_FEATURES: wgpu::Features = wgpu::Features::TEXTURE_COMPRESSIO
     .union(wgpu::Features::DEPTH32FLOAT_STENCIL8)
     .union(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
 
-/// The samples a pixel a 3D view may be drawn with: none (1), 2 and 4.
-pub const SAMPLE_COUNTS: [u32; 3] = [1, 2, 4];
+/// The samples a pixel a 3D view may be drawn with: none (1), 2, 4, 8
+/// and 16, those the adapter takes ([`Gpu::sample_counts`]).
+pub const SAMPLE_COUNTS: [u32; 5] = [1, 2, 4, 8, 16];
 
 /// A device and queue.
 #[derive(Debug, Clone)]

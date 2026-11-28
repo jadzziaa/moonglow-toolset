@@ -158,7 +158,7 @@ impl Viewport3d {
 
     /// Of [`mg_render::SAMPLE_COUNTS`], those the 3D views can be drawn
     /// with on this GPU (Options › Area › Anti-aliasing offers them).
-    pub(crate) fn sample_counts(&self) -> &[u32] {
+    pub fn sample_counts(&self) -> &[u32] {
         &self.sample_counts
     }
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T23:23:12Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:18:52Z }
 ---
 
 # Options
@@ -191,14 +191,21 @@ again from its file.
   integrated GPU of a Ryzen 9 9950X, Tyrants of the Moonsea's largest
   area turning took 80 ms a picture at Full, 45 at 75% and 20 at 50%,
   and the view's targets a quarter of the memory at 50%.
-- **Anti-aliasing**: for a slow GPU, or one with little memory.
-  **4×** (the default) smooths the edges of the 3D views (the area
-  views, the model viewer and the previews) with four samples a pixel;
-  **2×** with two, and **Off** not at all. Only what the GPU can draw is
-  offered (OpenGL draws Off only). On Tyrants of the Moonsea's area092
+- **Anti-aliasing**: how smooth the edges of the 3D views (the area
+  views, the model viewer and the previews) are. **4×** (the default)
+  smooths them with four samples a pixel; **8×** and **16×** with eight
+  and sixteen, smoother still at more of the GPU's time and memory;
+  **2×** with two, and **Off** not at all, for a slow GPU or one with
+  little memory. Only what the GPU can draw is offered (OpenGL draws Off
+  only; many GPUs stop at 8×). A setting the GPU can't draw, saved on
+  another machine, draws the most it can under it: 16× on a GPU that
+  takes up to 8 draws 8×. On Tyrants of the Moonsea's area092
   at 3440×1400, Off took 192 MB less a view than 4× and a tenth less
   time a picture on the integrated GPU of a Ryzen 9 9950X (27 ms
-  against 30); 2× sits between them.
+  against 30); 2× sits between them. On a Radeon RX 9070 XT, with the
+  water test area at 3440×1400, 8× held 110 MB more than 4× (397 MB
+  allocated against 287, Off 178) and took about a millisecond more of
+  the GPU a frame (5.4 ms against 4.3 seen close).
 - **Keep animating behind other windows** (off by default): the area
   views and the model viewer go on playing their animations while
   another program's window has the focus, for watching an area on one
