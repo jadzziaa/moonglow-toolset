@@ -2077,7 +2077,15 @@ impl AreaScene {
                 }
                 _ => false,
             };
-            let from_lights = lit_shadows && o.kind == ObjectKind::Creature;
+            // The lights' shadows: cast by what moves, as the sun's are by
+            // Creature Shadows (a lamp post from the other lamps that cast,
+            // as the client's: `batch10_casting_lights`' `kinds`).
+            let from_lights = lit_shadows
+                && match o.kind {
+                    ObjectKind::Creature | ObjectKind::Door => true,
+                    ObjectKind::Placeable => !o.is_static,
+                    _ => false,
+                };
             instances.extend(drawn.into_iter().map(|i| Instance {
                 unlit,
                 casts_shadows: casts && i.casts_shadows,

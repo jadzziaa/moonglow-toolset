@@ -3685,9 +3685,10 @@ fn water_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
 /// 7.5 m from each (0.6 m apart, every one in its lamp's reach), on 8 by 8
 /// of the rural tileset (`ttr01`), no sun or moon shadows, dark. Or
 /// `FRAME_LAMP_LAYOUT=batch6`: `batch6_light_shadow_casters`'s room (4 by
-/// 4 of `tic01`, eight ogres in a row 3 m south of one lamp post). Time it
-/// with `FRAME_SHADOWS=creatures,lights`. The module, the area and its
-/// tiles.
+/// 4 of `tic01`, eight ogres in a row 3 m south of one lamp post). And
+/// `FRAME_LAMP_PLACEABLES` dynamic armoires (0 by default) on the rings
+/// after the creatures, which cast the lights' shadows too. Time it with
+/// `FRAME_SHADOWS=creatures,lights`. The module, the area and its tiles.
 fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     use mg_gff::{Gff, Value};
     use mg_module::ModuleLocation;
@@ -3720,9 +3721,10 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     let centre = side as f32 * 5.0;
     // (A creature: where it stands, and its facing in degrees.)
     type Placed = ([f32; 2], f32);
-    let (lamps, creatures): (Vec<[f32; 2]>, Vec<Placed>) = if batch6 {
+    let things = var("FRAME_LAMP_PLACEABLES", 0);
+    let (lamps, creatures, armoires): (Vec<[f32; 2]>, Vec<Placed>, Vec<Placed>) = if batch6 {
         let ogres = (0..8).map(|i| ([20.0 + 1.2 * (i as f32 - 3.5), 22.0], 270.0)).collect();
-        (vec![[20.0, 25.0]], ogres)
+        (vec![[20.0, 25.0]], ogres, Vec::new())
     } else {
         let count = var("FRAME_LAMPS", 1).max(1);
         let n = var("FRAME_LAMP_CREATURES", 100);
@@ -3737,7 +3739,7 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
         // (Each lamp's rings filled in turn, out from the lamp.)
         let mut spots = Vec::new();
         let mut r = 1.5f32;
-        while spots.len() < n.div_ceil(count) && r <= 7.6 {
+        while spots.len() < (n + things).div_ceil(count) && r <= 7.6 {
             let k = ((std::f32::consts::TAU * r / 0.6) as usize).max(1);
             spots.extend((0..k).map(|j| {
                 let turn = (j as f32 + r) / k as f32 * std::f32::consts::TAU;
@@ -3745,18 +3747,18 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
             }));
             r += 0.6;
         }
-        let creatures = (0..n)
-            .map(|i| {
-                let (l, s) = (lamps[i % count], spots[(i / count) % spots.len()]);
-                ([l[0] + s.0[0], l[1] + s.0[1]], s.1)
-            })
-            .collect();
-        (lamps, creatures)
+        let at = |i: usize| {
+            let (l, s) = (lamps[i % count], spots[(i / count) % spots.len()]);
+            ([l[0] + s.0[0], l[1] + s.0[1]], s.1)
+        };
+        let creatures = (0..n).map(at).collect();
+        let armoires = (n..n + things).map(at).collect();
+        (lamps, creatures, armoires)
     };
     let none = |_: ResRef| None;
     let placing = Placing { game: &game, item: &none };
     let lamp = Gff::read(&game.resman.get_named("plc_armoire", ResType::UTP).unwrap()).unwrap();
-    let placed: Vec<_> = lamps
+    let mut placed: Vec<_> = lamps
         .iter()
         .map(|&[x, y]| {
             let mut root = lamp.root.clone();
@@ -3766,6 +3768,12 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
             instance(&placing, ResType::UTP, &root, at, &[]).unwrap()
         })
         .collect();
+    placed.extend(armoires.iter().map(|&([x, y], facing)| {
+        let mut root = lamp.root.clone();
+        root.set("Static", Value::Byte(0));
+        let at = Placement { position: [x, y, 0.0], rotation: facing.to_radians() };
+        instance(&placing, ResType::UTP, &root, at, &[]).unwrap()
+    }));
     let kinds = ["nw_ogre01", "nw_commale"];
     let blueprints: Vec<Gff> = kinds
         .iter()
@@ -3788,8 +3796,9 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     let path = mg_testkit::scratch_dir("frame-lamps").join("lamps.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
     println!(
-        "Lamps: {side} by {side} of {tileset}, {} creatures round {} lamp posts",
+        "Lamps: {side} by {side} of {tileset}, {} creatures and {} armoires round {} lamp posts",
         creatures.len(),
+        armoires.len(),
         lamps.len()
     );
     (path, area, i64::from(side) * i64::from(side))

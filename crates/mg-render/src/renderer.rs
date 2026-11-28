@@ -4784,7 +4784,7 @@ impl Renderer {
         (copies || state.is_some()).then(|| ViewKept {
             copies,
             sun_map: state.is_some_and(|s| s.sun.is_some()),
-            stencil_target: state.and_then(|s| s.stencil.as_ref()).map(|(_, size, _)| *size),
+            stencil_target: state.and_then(|s| s.stencil.as_ref()).map(|(_, size, ..)| *size),
             line_shapes: state.map_or(0, |s| s.shapes.len()),
         })
     }

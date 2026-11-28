@@ -942,13 +942,20 @@ fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
         discard;
         return Out(vec4<f32>(0.0), vec4<f32>(0.0));
     }}
-    return Out(vec4<f32>(0.0, 0.0, 0.0, a), vec4<f32>(0.0, 0.0, 0.0, a));
+    {out}
 }}
 ",
         fade_lights = MAX_FADE_LIGHTS,
         fan = crate::scene::SHADOW_FAN,
         vs = if stencil && lights { LIGHT_VS } else { crate::framebuffer::FULLSCREEN_VS },
         light = if stencil && lights { ", @location(0) @interpolate(flat) light: u32" } else { "" },
+        // (The stencil volumes' lights: what the shadow leaves, into the
+        // lights' mask, the least of them kept.)
+        out = if stencil && lights {
+            "return Out(vec4<f32>(1.0 - a), vec4<f32>(1.0 - a));"
+        } else {
+            "return Out(vec4<f32>(0.0, 0.0, 0.0, a), vec4<f32>(0.0, 0.0, 0.0, a));"
+        },
     )
 }
 

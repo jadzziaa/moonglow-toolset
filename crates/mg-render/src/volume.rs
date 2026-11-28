@@ -756,15 +756,81 @@ struct Pipelines {
     copy_layout: wgpu::BindGroupLayout,
     volumes: wgpu::RenderPipeline,
     volume_layout: wgpu::BindGroupLayout,
-    /// The sun's darkening and the lights'.
+    /// The sun's darkening and the lights' (into the lights' mask).
     darken: [wgpu::RenderPipeline; 2],
     darken_layout: wgpu::BindGroupLayout,
+    /// The lights' mask laid over the picture and the shadows' mask.
+    apply: wgpu::RenderPipeline,
+    apply_layout: wgpu::BindGroupLayout,
 }
 
 /// A view's depth and stencil target for the volumes, its size and
-/// samples: kept from one of the view's frames to the next
-/// ([`crate::views`]) while it is drawn with High shadows.
-pub(crate) type StencilTarget = (wgpu::TextureView, (u32, u32), u32);
+/// samples, and its lights' mask (what the lights' darkest shadow leaves
+/// of each sample, [`LIGHTS_MASK`]): kept from one of the view's frames to
+/// the next ([`crate::views`]) while it is drawn with High shadows.
+pub(crate) type StencilTarget = (wgpu::TextureView, (u32, u32), u32, wgpu::TextureView);
+
+/// How the lights' darkenings are laid in the lights' mask: each sample
+/// the least of what they leave, so that where two lights' shadows lie
+/// over each other the darker is taken, as the client's
+/// (`batch10_casting_lights`' `overlap`), not one laid over the other.
+const LIGHTS_MASK: wgpu::ColorTargetState = wgpu::ColorTargetState {
+    format: crate::shadow::MASK_FORMAT,
+    blend: Some(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Min,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Min,
+        },
+    }),
+    write_mask: wgpu::ColorWrites::RED,
+};
+
+/// The lights' mask laid over what is there: multiplied in.
+const MULTIPLY: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::Src,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
+
+/// The shader that lays the lights' mask over the picture (and the
+/// shadows' mask) of `samples`, sample by sample.
+fn apply_source(samples: u32) -> String {
+    let (texture, sample, load) = if samples > 1 {
+        ("texture_multisampled_2d<f32>", ", @builtin(sample_index) s: u32", "i32(s)")
+    } else {
+        ("texture_2d<f32>", "", "0")
+    };
+    format!(
+        "@group(0) @binding(0) var lit: {texture};
+struct Out {{
+    @location(0) color: vec4<f32>,
+    @location(1) mask: vec4<f32>,
+}}
+{vs}@fragment fn fs(@builtin(position) frag: vec4<f32>{sample}) -> Out {{
+    let m = textureLoad(lit, vec2<i32>(frag.xy), {load}).x;
+    if (m >= 1.0) {{
+        discard;
+        return Out(vec4<f32>(1.0), vec4<f32>(1.0));
+    }}
+    return Out(vec4<f32>(m, m, m, 1.0), vec4<f32>(m, m, m, 1.0));
+}}
+",
+        vs = crate::framebuffer::FULLSCREEN_VS,
+    )
+}
 
 /// What draws into a view's stencil target and reads it, made at the
 /// first frame with High shadows.
@@ -954,25 +1020,39 @@ impl ShadowVolumes {
         mut darken_cache: Option<&mut [Option<wgpu::BindGroup>; 2]>,
     ) -> usize {
         let samples = format.1;
-        if made.as_ref().is_none_or(|(_, s, n)| *s != size || *n != samples) {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("shadow volumes"),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            *made = Some((texture.create_view(&Default::default()), size, samples));
+        if made.as_ref().is_none_or(|(_, s, n, _)| *s != size || *n != samples) {
+            let texture = |label, format, usage| {
+                gpu.device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d {
+                            width: size.0,
+                            height: size.1,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: samples,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+                        view_formats: &[],
+                    })
+                    .create_view(&Default::default())
+            };
+            let stencil = texture("shadow volumes", self.format, wgpu::TextureUsages::empty());
+            let lit = texture(
+                "shadow volumes' lights' mask",
+                crate::shadow::MASK_FORMAT,
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            *made = Some((stencil, size, samples, lit));
         }
         let Self { format: stencil_format, pipelines, sun: sun_set, lights: light_set, meshes } =
             self;
         let pipelines = pipelines
             .entry(format)
             .or_insert_with(|| Pipelines::new(&gpu.device, format.0, samples, *stencil_format));
-        let Some((stencil, ..)) = made.as_ref() else { return 0 };
+        let Some((stencil, _, _, lit_mask)) = made.as_ref() else { return 0 };
         let mut copied = false;
         let sets: [(Option<Counted>, &mut Set, Option<Look>); 2] = [
             (sun.map(|p| meshes.sun_casters(gpu, p)), sun_set, sun.map(|p| (p.shadows, false))),
@@ -994,9 +1074,11 @@ impl ShadowVolumes {
             let params = crate::shadow::stencil_uniform(shadows, plan, camera, size, fog);
             gpu.queue.write_buffer(&set.params, 0, &params);
             // (Each group counted and laid apart: a light's shadow takes
-            // its own light's fall, and where two lights' meet, both lay
-            // theirs, as the client's planes do. A light's darkening is
-            // drawn only where its volumes can reach on the screen.)
+            // its own light's fall, and where two lights' meet the darker,
+            // as the client's: the lights' into their mask, laid over the
+            // picture after them. A light's darkening is drawn only where
+            // its volumes can reach on the screen.)
+            let mut first_light = lit;
             for (light, reach, group) in counted.grouped() {
                 let scissor = match reach.and_then(|r| on_screen(r, camera, size)) {
                     Some(None) => continue,
@@ -1014,11 +1096,14 @@ impl ShadowVolumes {
                 pipelines.darken(
                     gpu,
                     encoder,
-                    (target_view, mask),
+                    (target_view, mask, (lit_mask, std::mem::take(&mut first_light))),
                     (stencil, depth),
                     (set, lit, light, scissor),
                     darken_cache.as_deref_mut().map(|slots| &mut slots[usize::from(lit)]),
                 );
+            }
+            if lit && !first_light {
+                pipelines.apply(gpu, encoder, (target_view, mask), lit_mask);
             }
         }
         // (The mask resolved once, after every darkening.)
@@ -1279,14 +1364,18 @@ impl Pipelines {
                     module: &module,
                     entry_point: Some("fs"),
                     compilation_options: Default::default(),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format: color,
-                            blend: Some(blend),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(crate::shadow::MASK_TARGET),
-                    ],
+                    targets: &if lights {
+                        [Some(LIGHTS_MASK), None]
+                    } else {
+                        [
+                            Some(wgpu::ColorTargetState {
+                                format: color,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            }),
+                            Some(crate::shadow::MASK_TARGET),
+                        ]
+                    },
                 }),
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -1306,7 +1395,100 @@ impl Pipelines {
                 cache: None,
             })
         });
-        Pipelines { copy, copy_layout, volumes, volume_layout, darken, darken_layout }
+        // The lights' mask laid over the picture and the shadows' mask.
+        let (apply_layout, apply_pipeline_layout) = layout_of(
+            Some("shadow volumes' lights' mask"),
+            &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: samples > 1,
+                },
+                count: None,
+            }],
+        );
+        let apply_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            source: wgpu::ShaderSource::Wgsl(apply_source(samples).into()),
+        });
+        let apply = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            layout: Some(&apply_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &apply_module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &apply_module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: color,
+                        blend: Some(MULTIPLY),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: crate::shadow::MASK_FORMAT,
+                        blend: Some(MULTIPLY),
+                        write_mask: wgpu::ColorWrites::RED,
+                    }),
+                ],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample,
+            multiview_mask: None,
+            cache: None,
+        });
+        Pipelines {
+            copy,
+            copy_layout,
+            volumes,
+            volume_layout,
+            darken,
+            darken_layout,
+            apply,
+            apply_layout,
+        }
+    }
+
+    /// Lays the lights' mask `lit` over `target` and the shadows' `mask`.
+    fn apply(
+        &self,
+        gpu: &crate::Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        (target, mask): (&wgpu::TextureView, &crate::shadow::Mask),
+        lit: &wgpu::TextureView,
+    ) {
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            layout: &self.apply_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(lit),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    depth_slice: None,
+                }),
+                Some(mask.unresolved()),
+            ],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.apply);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     /// Counts `counted`'s volumes in `stencil` (cleared), against the
@@ -1380,14 +1562,19 @@ impl Pipelines {
         }
     }
 
-    /// Lays black over what `stencil` marks in `target` (the sun's way,
-    /// or the `lights`' way, from `light`, its place in the fades'), its
-    /// fade and fog from the scene's `depth`.
+    /// Lays black over what `stencil` marks in `target` (the sun's way),
+    /// or what it leaves in the lights' mask `lit` (the `lights`' way, from
+    /// `light`, its place in the fades'; cleared to white first where
+    /// `clear`), its fade and fog from the scene's `depth`.
     fn darken(
         &self,
         gpu: &crate::Gpu,
         encoder: &mut wgpu::CommandEncoder,
-        (target, mask): (&wgpu::TextureView, &crate::shadow::Mask),
+        (target, mask, (lit, clear)): (
+            &wgpu::TextureView,
+            &crate::shadow::Mask,
+            (&wgpu::TextureView, bool),
+        ),
         (stencil, depth): (&wgpu::TextureView, &wgpu::TextureView),
         (set, lights, light, scissor): (&Set, bool, u32, Option<[u32; 4]>),
         darken_cache: Option<&mut Option<wgpu::BindGroup>>,
@@ -1410,9 +1597,19 @@ impl Pipelines {
                 ],
             })
         });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("shadow volume darkening"),
-            color_attachments: &[
+        let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::WHITE) } else { wgpu::LoadOp::Load };
+        let attachments = if lights {
+            [
+                Some(wgpu::RenderPassColorAttachment {
+                    view: lit,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                    depth_slice: None,
+                }),
+                None,
+            ]
+        } else {
+            [
                 Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     resolve_target: None,
@@ -1420,7 +1617,11 @@ impl Pipelines {
                     depth_slice: None,
                 }),
                 Some(mask.unresolved()),
-            ],
+            ]
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("shadow volume darkening"),
+            color_attachments: &attachments,
             // (Read only: the counts tested, nothing written.)
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: stencil,

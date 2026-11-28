@@ -784,6 +784,9 @@ struct LampScene {
     /// The lamps' facing (degrees).
     facing: f32,
     casters: Vec<[f32; 2]>,
+    /// Other objects placed (`dynamic` and `static` armoires, a `door`),
+    /// each where and facing which way (degrees).
+    others: Vec<(&'static str, [f32; 2], f32)>,
 }
 
 /// A run's picture and its reading's area, kept for Moonglow's side.
@@ -864,6 +867,26 @@ fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
         for &(at, low) in &scene.lamps {
             let row = if low { low_row } else { 73 };
             r.place(row, [at[0], at[1], 0.0], scene.facing, &[("Static", Value::Byte(0))]);
+        }
+        for &(kind, at, facing) in &scene.others {
+            let at = [at[0], at[1], 0.0];
+            let put = super::batch2::put;
+            match kind {
+                "door" => put(&mut r, ResType::UTD, "nw_door_ttr_01", "Door List", at, facing, &[]),
+                _ => {
+                    let fixed = Value::Byte(u8::from(kind == "static"));
+                    let list = "Placeable List";
+                    put(
+                        &mut r,
+                        ResType::UTP,
+                        "plc_armoire",
+                        list,
+                        at,
+                        facing,
+                        &[("Static", fixed)],
+                    );
+                }
+            }
         }
         let (are, git) = (r.are.clone(), r.git.clone());
         let body = format!("{INVISIBLE}\n{}", super::batch3::WHERE);
@@ -1140,6 +1163,7 @@ fn batch10_plane_world() {
         lamps: vec![(lamp, false)],
         facing,
         casters: casters.clone(),
+        others: Vec::new(),
     };
     let runs: &[char] = match ring_name.as_str() {
         "a" => &['x', 'y', 'z', 'o'],
@@ -1282,6 +1306,7 @@ fn batch10_two_lamps() {
         lamps: vec![(west, true), (east, true)],
         facing: 0.0,
         casters: casters.clone(),
+        others: Vec::new(),
     };
     let shots = plane_runs(&scene, &['x', 'y', 'o']);
     let dir = shots[&'o'].dir.clone();
@@ -1357,6 +1382,20 @@ fn batch10_two_lamps() {
 /// its place and whether low) and its commoners.
 type CastingCase = (&'static str, Vec<([f32; 2], bool)>, Vec<[f32; 2]>);
 
+/// The objects besides commoners and lamp posts of [`casting_case`]
+/// `case`: in `kinds`, a dynamic armoire, a static one and a door, each
+/// within both lamps' reach, their shadows apart.
+fn casting_others(case: &str) -> Vec<(&'static str, [f32; 2], f32)> {
+    match case {
+        "kinds" => vec![
+            ("dynamic", [21.5, 25.0], 270.0),
+            ("static", [24.5, 25.5], 90.0),
+            ("door", [21.5, 18.5], 0.0),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 /// The [`CastingCase`] named `case`.
 fn casting_case(case: &str) -> CastingCase {
     // (Six lamp posts, as `batch6_light_shadow_ring`'s `lamps`; two, as
@@ -1384,6 +1423,16 @@ fn casting_case(case: &str) -> CastingCase {
         ),
         "two_tic" => ("tic01", two.iter().map(|&l| (l, true)).collect(), beside_two),
         "two_high" => ("ttr01", two.iter().map(|&l| (l, false)).collect(), beside_two),
+        // (The two lamp posts of `two_tic`, at their own height, a commoner
+        // between them and the other kinds beside it: [`casting_others`].)
+        "kinds" => ("tic01", two.iter().map(|&l| (l, false)).collect(), vec![[21.5, 22.0]]),
+        // (Two lamp posts 1 m apart west of a commoner, its two shadows
+        // falling east over each other.)
+        "overlap" => (
+            "tic01",
+            [[17.0, 21.5], [17.0, 22.5]].iter().map(|&l| (l, false)).collect(),
+            vec![[19.5, 22.0]],
+        ),
         // (`reading_light_shadows`' `equal_we`: two lamp posts 2.5 m west
         // and east of one creature.)
         "equal_we" => (
@@ -1481,6 +1530,39 @@ fn casting_case(case: &str) -> CastingCase {
 /// (Lamp post (14, 14)'s row against lamp (20, 26), 0.24 over that fall,
 /// is the far end of the post's own long shadow from (20, 14), there by
 /// day too: the reading's split of it, not a shadow from (20, 26).)
+///
+/// Predicted before `kinds` and `overlap` by night (the owner's ruling of
+/// 2026-11-28, "placeable lamp shadows: match"; Moonglow's dynamic
+/// placeables and doors given the lights' shadows as its creatures have
+/// them, its static placeables not): in `kinds` the dynamic armoire and
+/// the door cast from both lamps, each shadow within 0.003 of its lamp's
+/// fall, and the static armoire from neither (it casts the sun's alone);
+/// each lamp post from the other lamp and none from its own; Moonglow's
+/// Fast and High within 0.003 of the client on each. In `overlap`, where
+/// the commoner's two shadows lie over each other, the client's alpha the
+/// two laid one over the other (1 − (1 − a)(1 − b): two passes of its
+/// plane), High's the same, Fast's the darker of the two.
+///
+/// Seen (2026-11-28): the dynamic armoire from both lamps, within 0.0014
+/// of each fall, Moonglow's within 0.001; the static armoire nothing, in
+/// the client and in Moonglow; each post from the other lamp (0.0005),
+/// none from its own; the door from both (0.0007), Moonglow 0.06 darker
+/// there, but the door stood at the room's north edge and its shadow lay
+/// on the raised stone behind it, where the reading takes Moonglow's
+/// pixel at the floor's height, not the client's: moved onto the floor.
+/// And in `overlap` the client's alpha the darker fall (−0.003; the two
+/// laid one over the other 0.23 darker), not as predicted: Fast's the
+/// same (−0.0003), High's the two laid (+0.22 over the darker). High
+/// takes the darker since (its lights laid in a mask of their own, the
+/// least kept). Predicted before the runs again: the door on the floor
+/// within 0.003 at Fast and High; High in `overlap` within 0.003 of the
+/// darker.
+/// Seen: so. The door on the floor from both lamps within 0.0011 of each
+/// fall, Moonglow within 0.001 (Fast) and 0.0016 (High) of the client;
+/// the dynamic armoire, the posts and the commoner within 0.0017 at both;
+/// the static armoire casts nothing in either (what lies nearest it is the
+/// dynamic armoire's shadow, Moonglow there as the client); High in
+/// `overlap` +0.0000 from the darker, Fast −0.0003.
 #[test]
 #[ignore]
 fn batch10_casting_lights() {
@@ -1496,8 +1578,15 @@ fn batch10_casting_lights() {
         )
         .into_boxed_str(),
     );
-    let scene =
-        LampScene { name, tileset, lamps: lamps.clone(), facing: 0.0, casters: casters.clone() };
+    let others = casting_others(&case);
+    let scene = LampScene {
+        name,
+        tileset,
+        lamps: lamps.clone(),
+        facing: 0.0,
+        casters: casters.clone(),
+        others: others.clone(),
+    };
     let shots = plane_runs(&scene, &['x', 'y', 'o']);
     let dir = shots[&'o'].dir.clone();
     let pixels = plane_pixels(&shots);
@@ -1520,7 +1609,8 @@ fn batch10_casting_lights() {
     // commoner's.)
     let ground = stood.first().map_or(0.0, |s| s.z);
     let posts = lamps.iter().map(|&(l, _)| Vec3::new(l[0], l[1], ground));
-    let stood: Vec<Vec3> = stood.iter().copied().chain(posts).collect();
+    let placed = others.iter().map(|&(_, at, _)| Vec3::new(at[0], at[1], ground));
+    let stood: Vec<Vec3> = stood.iter().copied().chain(posts).chain(placed).collect();
     // (Per caster and lamp: the client less the fall, Moonglow's Fast and
     // High less it.)
     let mut per: Vec<Vec<[Vec<f32>; 3]>> = vec![vec![Default::default(); lamps.len()]; stood.len()];
@@ -1567,8 +1657,13 @@ fn batch10_casting_lights() {
                 continue;
             }
             let [c, fast, high] = v;
-            let what = if k < casters.len() { "commoner" } else { "lamp post" };
-            let i = if k < casters.len() { k } else { k - casters.len() };
+            let (what, i) = if k < casters.len() {
+                ("commoner", k)
+            } else if k < casters.len() + lamps.len() {
+                ("lamp post", k - casters.len())
+            } else {
+                (others[k - casters.len() - lamps.len()].0, k - casters.len() - lamps.len())
+            };
             eprintln!(
                 "{case}: {what} {i} at ({:5.2}, {:5.2}), lamp {l} at ({:.0}, {:.0}) ({:.1} m from the player): \
                  {n:5} pixels, client − fall {:+.4}, Moonglow − fall: Fast {:+.4} ({}), High {:+.4} ({})",
@@ -1584,6 +1679,55 @@ fn batch10_casting_lights() {
                 high.len()
             );
         }
+    }
+    // (Where a commoner's shadows from two lamps lie over each other: the
+    // alpha against the darker fall and against the two laid one over the
+    // other, the client's and Moonglow's.)
+    if lamps.len() == 2 {
+        let mut over: [Vec<f32>; 6] = Default::default();
+        for p in &pixels {
+            let k = (0..stood.len())
+                .min_by(|&i, &j| {
+                    let d = |c: Vec3| (c - p.at).truncate().length();
+                    d(stood[i]).total_cmp(&d(stood[j]))
+                })
+                .unwrap();
+            let out = (p.at - stood[k]).truncate();
+            if k >= casters.len() || out.length() < 0.5 || p.alpha <= 0.0 {
+                continue;
+            }
+            let beyond = |s: Vec3| {
+                let from = (stood[k] - s).truncate();
+                out.normalize().dot(from.normalize()) > 15f32.to_radians().cos()
+            };
+            if !(beyond(sources[0]) && beyond(sources[1])) {
+                continue;
+            }
+            let at = p.at.with_z(stood[k].z);
+            let [a, b] = [0, 1].map(|l| mg_render::light_shadow_fall(sources[l], 15.0, at));
+            let (darker, laid) = (a.max(b), 1.0 - (1.0 - a) * (1.0 - b));
+            let mut seen = vec![p.alpha];
+            if let Some(m) = &moonglow {
+                seen.extend(moonglow_dark(&m.1, &m.0, &camera, at));
+                seen.extend(moonglow_dark(&m.2, &m.0, &camera, at));
+            }
+            for (i, v) in seen.into_iter().enumerate() {
+                over[2 * i].push(v - darker);
+                over[2 * i + 1].push(v - laid);
+            }
+        }
+        let n = over[0].len();
+        let [c0, c1, f0, f1, h0, h1] = &mut over;
+        eprintln!(
+            "{case}: {n} pixels beyond both lamps: less the darker fall, less the two laid: \
+             client {:+.4} {:+.4}, Fast {:+.4} {:+.4}, High {:+.4} {:+.4}",
+            median(c0),
+            median(c1),
+            median(f0),
+            median(f1),
+            median(h0),
+            median(h1)
+        );
     }
     // (What Moonglow darkens where the client lays no plane: a shadow from
     // a light the client does not cast from.)

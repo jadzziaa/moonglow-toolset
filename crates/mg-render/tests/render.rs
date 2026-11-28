@@ -8438,6 +8438,86 @@ fn the_three_lamps_nearest_the_target_cast() {
     }
 }
 
+/// Two lamps 1 m apart west of a plate cast its shadow twice, east of it,
+/// the two over each other in the middle: there the darker of the two
+/// falls, as the client's (`batch10_casting_lights`' `overlap`: the darker
+/// within 0.003, the two laid one over the other 0.23 darker), not one
+/// laid over the other; Fast and High alike (High had laid them).
+#[test]
+fn two_lamps_shadows_over_each_other_take_the_darker() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let lamp = |y: f32, shadow_radius: f32| {
+        mg_render::PointLight::new(Vec3::new(-2.0, y, 2.0), Vec3::ONE, 10.0, false, 4).casting(
+            true,
+            10.0,
+            2.0,
+            shadow_radius,
+        )
+    };
+    let scene = |shadows: bool| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(6.0)))
+            },
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(
+                    plate.clone(),
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.5),
+                        glam::Quat::IDENTITY,
+                        Vec3::new(0.0, 0.0, 1.0),
+                    ),
+                )
+            },
+        ],
+        lights: vec![lamp(-0.5, 10.0), lamp(0.5, 20.0)],
+        area: AreaLight {
+            ambient: Vec3::splat(0.004),
+            diffuse: Vec3::splat(0.012),
+            direction: Vec3::Z,
+        },
+        light_shadows: shadows.then_some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    // (Both shadows, lifted 2 m to 4 m, a third of the way beyond: about
+    // (0.67, 0), each 0.67 across.)
+    let at = Vec3::new(0.67, 0.0, 0.0);
+    let falls = [(-0.5, 10.0), (0.5, 20.0)]
+        .map(|(y, r)| 0.5 * mg_render::light_shadow_fall(Vec3::new(-2.0, y, 4.0), r, at));
+    let darker = falls[0].max(falls[1]);
+    let laid = 1.0 - (1.0 - falls[0]) * (1.0 - falls[1]);
+    assert!(laid - darker > 0.1, "{falls:?}");
+    let size = 64;
+    let clip = camera.projection(1.0) * camera.view() * at.extend(1.0);
+    let px = (
+        ((clip.x / clip.w + 1.0) * 0.5 * size as f32) as u32,
+        ((1.0 - clip.y / clip.w) * 0.5 * size as f32) as u32,
+    );
+    for volumes in [false, true] {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        r.shadow_volumes = volumes;
+        let cast = r.render_image(&gpu, &NoAssets, &scene(true), &camera, size, size);
+        let off = r.render_image(&gpu, &NoAssets, &scene(false), &camera, size, size);
+        let name = format!("shadows_overlap{}.png", if volumes { "_high" } else { "" });
+        save(&cast, &mg_testkit::output_dir("render").join(name));
+        let dark = 1.0 - grey(cast.pixel(px.0, px.1)) / grey(off.pixel(px.0, px.1)).max(1.0);
+        eprintln!("volumes {volumes}: {dark:.3}, the darker {darker:.3}, laid {laid:.3}");
+        assert!((dark - darker).abs() <= 0.03, "volumes {volumes}: {dark}, not {darker}");
+    }
+}
+
 /// Two lamps that cast, 3 m west (shadow radius 10) and 1.5 m east of the
 /// middle (shadow radius 20), both 2 m up and lifted 2 m: a plate a metre
 /// up 1 m west of the middle, the west lamp's (the nearer), throws its
