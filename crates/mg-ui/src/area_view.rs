@@ -858,6 +858,10 @@ pub struct AreaView {
     /// ([`crate::gpu_timer`]); made with the first picture (`None` within:
     /// the device takes no timestamps).
     gpu_timer: Option<Option<crate::gpu_timer::GpuTimer>>,
+    /// A GPU time a picture takes, milliseconds, taken instead of the one
+    /// measured (for tests: a GPU that takes longer than it does).
+    #[doc(hidden)]
+    pub gpu_ms_given: Option<f32>,
     /// The boxes of the objects selected or marked as last made
     /// ([`object_boxes`]), and what for: kept while nothing they show
     /// changes (made each frame something poses the objects).
@@ -1508,6 +1512,7 @@ impl AreaView {
             drawn: None,
             pictures: 0,
             gpu_timer: None,
+            gpu_ms_given: None,
             boxes_kept: None,
             box_builds: 0,
             posed_builds: 0,
@@ -1929,7 +1934,13 @@ impl AreaView {
     /// smoothed; `None` until one is timed, or where the device takes no
     /// timestamps.
     pub fn picture_gpu_ms(&self) -> Option<f32> {
-        self.gpu_timer.as_ref()?.as_ref()?.smoothed
+        self.gpu_ms_given.or_else(|| self.gpu_timer.as_ref()?.as_ref()?.smoothed)
+    }
+
+    /// How many pictures the GPU has timed (none where it takes no
+    /// timestamps).
+    pub fn pictures_timed(&self) -> u64 {
+        self.gpu_timer.as_ref().and_then(Option::as_ref).map_or(0, |t| t.read)
     }
 
     /// How many tile outlines were laid along the ground (for tests: not
