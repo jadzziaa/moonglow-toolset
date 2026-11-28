@@ -14,6 +14,8 @@
 //! GPU's work at the frame test's size, the camera turning (the medians);
 //! `MG_USER_DIR=<folder>` reads haks from that user folder (`frame_perf`'s
 //! scratch module of The Domains of Dread's woods keeps one beside it);
+//! `MG_PARTICLES=<frames>` draws the particles too, that many frames of a
+//! thirtieth from their start;
 //! `MG_CLOCK=<seconds>` draws the objects that far into their animations
 //! (the area view's clock; 0 unless given), to compare pictures of posed
 //! objects before and after a change; `MG_LIVE=1` gives every object a key
@@ -131,6 +133,20 @@ fn main() {
     if let (Some(eye), Some(target)) = (vec_var("MG_EYE"), vec_var("MG_TARGET")) {
         camera = Camera { eye, target, ..camera };
     }
+    // (`MG_PARTICLES=<frames>`: the objects' and tiles' particles drawn
+    // too, simulated that many frames of a thirtieth from their start.)
+    let s = {
+        let mut s = s;
+        if let Some(frames) =
+            std::env::var("MG_PARTICLES").ok().and_then(|n| n.parse::<usize>().ok())
+        {
+            let mut sims = std::collections::HashMap::new();
+            for _ in 0..frames {
+                s.particles = scene.particles(&model, &view, &mut sims, 1.0 / 30.0, camera.view());
+            }
+        }
+        s
+    };
     let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
     r.game_shaders = std::env::var("MG_SHADERS").is_ok_and(|v| v == "1");
     // (`MG_HIGH_SHADOWS=1`: the shadows of High quality, stencil volumes.)

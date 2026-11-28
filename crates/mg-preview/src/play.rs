@@ -19,7 +19,10 @@
 //! idle starts it from its beginning; a blend's time is the caller's time,
 //! not the animation's (its speed does not hasten it); a loop with
 //! something queued after it plays its cycle out first; an animation the
-//! model lacks plays as one of no length.
+//! model lacks plays as one of no length, played once, and looped keeps
+//! its time running (its parts may have one of the name: an invisible
+//! creature's base carrying a cat, whose own `cpause1` plays on the
+//! area view's clock).
 
 use std::collections::VecDeque;
 
@@ -331,7 +334,9 @@ impl Player {
                 if !self.queue.is_empty() {
                     return self.give_way(left, *left * speed, speed, heard);
                 }
-                self.now.time = 0.0;
+                // (Its time runs on, for parts that have one of the name.)
+                self.now.time = to;
+                *left = 0.0;
                 return Advanced::Done;
             }
             if !self.queue.is_empty() && to >= length {
@@ -625,10 +630,10 @@ mod tests {
         p.play(Play::new("nothing", Mode::Once(Then::Next("walk".into()))));
         assert_eq!(step(&mut p, &anims, 0.5), [ended("nothing"), event("walk", "step_l")]);
         assert_eq!(p.now(), Some(("walk", 0.5)));
-        // Looped, it stands at 0 (posed as the model can: at rest).
+        // Looped, its time runs on (for parts that have one of the name).
         p.play(Play::new("nothing", Mode::Loop));
         assert_eq!(step(&mut p, &anims, 0.5), []);
-        assert_eq!(p.now(), Some(("nothing", 0.0)));
+        assert_eq!(p.now(), Some(("nothing", 0.5)));
     }
 
     #[test]

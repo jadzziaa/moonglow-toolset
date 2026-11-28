@@ -2,10 +2,12 @@
 //! `mg_area::Live` (the animated objects proposal's M2): with every object
 //! keyed and none added, each area's scene is the area view's; with each
 //! added and stepped to a time, each stands in its idle as the area view
-//! draws it at that time.
+//! draws it at that time; and a door's look made as a client makes it
+//! (`Look::door`) is the look read of it.
 
 use std::collections::HashMap;
 
+use mg_area::values::Look;
 use mg_area::{AreaModel, AreaScene, Live, ObjectKey, View};
 use mg_core::{ResRef, ResType};
 use mg_gff::Gff;
@@ -57,7 +59,10 @@ fn differ(a: &Drawn, b: &Drawn) -> Option<String> {
         x.len() == y.len() && x.iter().zip(y).all(|(x, y)| (x - y).abs() <= 1e-3 * (1.0 + y.abs()))
     };
     let (x, y) = a.iter().zip(b).find(|(x, y)| x.0 != y.0 || !near(&x.1, &y.1))?;
-    Some(format!("{} against {}", x.0, y.0))
+    let worst = (x.1.iter().zip(&y.1).enumerate())
+        .map(|(i, (a, b))| (i, (a - b).abs(), *a, *b))
+        .max_by(|a, b| a.1.total_cmp(&b.1));
+    Some(format!("{} against {} (of {} numbers, the farthest {worst:?})", x.0, y.0, x.1.len()))
 }
 
 /// A shipped area's objects drawn through an empty `Live` are drawn as
@@ -67,7 +72,7 @@ fn differ(a: &Drawn, b: &Drawn) -> Option<String> {
 fn shipped_areas_draw_through_live_as_the_area_view() {
     let root = corpus!();
     let Some(gpu) = gpu() else { return };
-    let (mut areas, mut keyed) = (0, 0);
+    let (mut areas, mut keyed, mut doors) = (0, 0, 0);
     let mut failures = Vec::new();
     each_module(&root, |opened| {
         let (name, m, game) = (&opened.name, &opened.module, &opened.game);
@@ -81,6 +86,23 @@ fn shipped_areas_draw_through_live_as_the_area_view() {
             let tileset = are.root.resref("Tileset").and_then(|r| {
                 tilesets.entry(r).or_insert_with(|| mg_area::tileset(game, r).ok()).clone()
             });
+            // A door's look as a client makes it (`Look::door`, of its
+            // appearance, generic type and state) is the look read of it.
+            for d in git.root.list("Door List").unwrap_or_default() {
+                let has = |f: &str| d.get(f).is_some();
+                if has("AnimationReplace") || has("TextureReplace") {
+                    continue;
+                }
+                let n = |f: &str| d.integer(f).and_then(|v| u32::try_from(v).ok());
+                let generic = n("GenericType_New").or_else(|| n("GenericType")).unwrap_or(0);
+                let state = mg_preview::saved_state(mg_area::ObjectKind::Door, d);
+                let made = Look::door(game, n("Appearance").unwrap_or(0), generic, state);
+                let read = Look::read(game, mg_area::ObjectKind::Door, d);
+                if format!("{made:?}") != format!("{read:?}") {
+                    failures.push(format!("{name}/{area}: a door: {made:?} against {read:?}"));
+                }
+                doors += 1;
+            }
             let model = AreaModel::read(game, &are.root, &git.root, tileset.as_ref());
             if model.objects.is_empty() {
                 continue;
@@ -91,8 +113,12 @@ fn shipped_areas_draw_through_live_as_the_area_view() {
             for (i, o) in keys.objects.iter_mut().enumerate() {
                 o.key = Some(ObjectKey(i as u64 * 3 + 1));
             }
-            let today = objects(&scene.scene(&model, &at(1.3)));
-            let not_added = objects(&scene.scene_live(&keys, &at(1.3), &Live::default()));
+            // (The time thirteen steps of a tenth come to, as a float: an
+            // animation's keys at 1.3 s, a frame's start, tell 1.3 from
+            // 1.3000001.)
+            let clock = (0..13).fold(0.0f32, |t, _| t + 0.1);
+            let today = objects(&scene.scene(&model, &at(clock)));
+            let not_added = objects(&scene.scene_live(&keys, &at(clock), &Live::default()));
             if not_added != today {
                 failures.push(format!(
                     "{name}/{area}: keyed, not added: {:?}",
@@ -115,7 +141,8 @@ fn shipped_areas_draw_through_live_as_the_area_view() {
             keyed += keys.objects.len();
         }
     });
-    eprintln!("{areas} areas, {keyed} objects keyed");
+    eprintln!("{areas} areas, {keyed} objects keyed, {doors} doors made");
+    assert!(doors > mg_testkit::at_least(4000, 6), "only {doors} doors");
     assert!(areas > mg_testkit::at_least(800, 6), "only {areas} areas");
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }

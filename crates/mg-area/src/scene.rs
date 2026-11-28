@@ -1469,6 +1469,12 @@ impl AreaScene {
             let place = object_place(o);
             let now = live_now(o, shown, live);
             let (animation, time) = match &now {
+                // (A static placeable's model stands at its start, and its
+                // emitters run on, as on the view's clock: on its own.)
+                Some(_) if o.kind == ObjectKind::Placeable && o.is_static => {
+                    let player = o.key.and_then(|k| live?.player(k));
+                    (c.idle.as_deref(), player.map_or(view.time, |p| p.time()))
+                }
                 Some(now) => now.played(),
                 None => (c.idle.as_deref(), view.time),
             };

@@ -95,6 +95,11 @@ fn game() -> GameData {
             ],
         ),
     );
+    let p = |name, x| slide("tst_chest", name, "lid", (x, x), 1.0, 0.0, "");
+    add(
+        "tst_chest",
+        moving("tst_chest", "lid", &[p("default", 0.0), p("open", 3.0), p("close", -3.0)]),
+    );
     let k = |name, at, length| slide("tst_crit", name, "body", at, length, 0.0, "");
     add(
         "tst_crit",
@@ -139,7 +144,9 @@ fn view(area: &AreaModel, time: f32) -> View {
 
 /// What a scene draws of the objects (`Instance::object`), in order:
 /// where, the nodes, the meshes' state played or not.
-fn drawn(scene: &Scene) -> Vec<(Option<u32>, Mat4, Option<Vec<Mat4>>, bool)> {
+type Drawn = Vec<(Option<u32>, Mat4, Option<Vec<Mat4>>, bool)>;
+
+fn drawn(scene: &Scene) -> Drawn {
     let objects = scene.instances.iter().filter(|i| i.object.is_some());
     objects
         .map(|i| (i.object, i.transform, i.pose.as_deref().cloned(), i.state.is_some()))
@@ -305,6 +312,37 @@ fn a_replaced_animation_stays_replaced() {
     live.play(ObjectKey(1), Play::new("opened2", Mode::Loop));
     scene.step(&area, &mut live, 1.0);
     assert!((node_x(&scene.scene_live(&area, &v, &live), 0) + 5.0).abs() < 1e-4, "opened2 is not");
+}
+
+/// A chest (a dynamic placeable) whose `open` is `close`, as Q4's C2:
+/// set open (1), it stands as `close`; asked to `open`, it plays `close`;
+/// set back to rest (0), its `default`.
+#[test]
+fn a_chest_s_replaced_open_stays_shut() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let chest = Preview {
+        idle: Some("default".into()),
+        animation_replace: vec![("open".into(), "close".into())],
+        ..Preview::model("tst_chest")
+    };
+    let mut area =
+        area(&game, vec![object(ObjectKind::Placeable, 2.0, Look::Model(chest), Some(4))]);
+    area.objects[0].set_state(1);
+    assert_eq!(area.objects[0].state, 1);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let v = view(&area, 0.0);
+    assert!((node_x(&scene.scene(&area, &v), 0) + 3.0).abs() < 1e-4, "set open, stands shut");
+    let mut live = Live::default();
+    live.play(ObjectKey(4), Play::new("open", Mode::Once(Then::Hold)));
+    let notices = scene.step(&area, &mut live, 1.5);
+    assert_eq!(notices, [Notice::Ended { object: ObjectKey(4), animation: "open".into() }]);
+    assert!((node_x(&scene.scene_live(&area, &v, &live), 0) + 3.0).abs() < 1e-4, "open is close");
+    area.objects[0].set_state(0);
+    scene.update_objects(&gpu, &game, &area, &[0]);
+    live.stop(ObjectKey(4));
+    scene.step(&area, &mut live, 0.1);
+    assert!(node_x(&scene.scene_live(&area, &v, &live), 0).abs() < 1e-4, "at rest");
 }
 
 /// A creature asked to `run` plays its model's `crun`, as the creature

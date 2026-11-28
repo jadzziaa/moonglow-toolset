@@ -634,12 +634,17 @@ state the server gives as the engine's `Animation` takes it through
   again, so a list that swaps two names (`open` to `close`, `close` to
   `open`) does not swap back.
 - **A static placeable stands at its idle's start** whatever is asked,
-  as the client plays no animation of one; its time still steps and its
-  one-shots still end.
+  as the client plays no animation of one; its time still steps, its
+  one-shots still end, and its emitters run on its own time.
 - **Particles by key.** A keyed object's simulations are kept by its key,
   the model's number among its looks' and the emitting model's address:
   across shifts of its place, and across a re-dress that keeps the base
   model. Unkeyed objects keep `object_place` and `carry_over`.
+- **A loop the look lacks keeps its time running** (a change to M1's
+  `Player`, which had stood it at 0). The full corpus found it: an
+  invisible creature's base (`invis_cr_030`) carrying a cat as a part has
+  no `cpause1`, while the cat does and plays it on the area view's clock.
+  Played once, an animation the look lacks still ends at once.
 - **Notices in key order.** `Live` is a `BTreeMap`, so the notices of
   one step come object by object in the order of their keys, the same
   each run.
@@ -652,22 +657,32 @@ out after M1 and after M2: 21 of 21 byte for byte. And again with
 `render_area`'s new `MG_LIVE=1`, which keys every object and draws
 through `scene_live` with an empty `Live`: 21 of 21. `MG_LIVE=open`
 (every door playing `opening1` and held) drew Chapter 1's tower door
-open, with 21 notices heard; looked at.
+open, with 21 notices heard; looked at. The particles, whose keys M2
+changed for every tile and object: `render_area`'s new `MG_PARTICLES=60`
+(sixty frames of a thirtieth), the same patch built at the commit before
+M2 and after it, Chapter 1's `map_m1q1a` and `m1q3a` (an overview and a
+close view, both shader paths, 14,000 to 48,000 pixels of particles
+each): 8 of 8 byte for byte. A keyed object's particles are seeded by
+its key, so they differ from its unkeyed self's by design: what is
+unchanged is every unkeyed object's and tile's.
 
 **Tests.** mg-area's `tests/live.rs` (seven, on synthetic models: an
 empty `Live` draws the scene, keyed or not; each object's own clock,
 and steps of 0.5 + 0.5 against 1; a door opened, its event and end
 heard, set open and blended into `opened1`, and blended shut; a
-replaced animation through `set_state` and plays; `run` played as
+replaced animation through `set_state` and plays, and a chest's (Q4's
+C2: `open` shown as `close`); `run` played as
 `crun` and a static placeable standing still; picked and boxed by its
 pose; particles kept by key across a removal and a re-dress); `live`'s
 unit tests; mg-preview's `states_are_the_idles_they_stand_in` and the
 replacement list in `replacements_reach_the_preview`; and the corpus's
 `shipped_areas_draw_through_live_as_the_area_view` (`--test areas`):
-136 areas and 15,237 objects of the swept modules (all of them with
-`MOONGLOW_FULL_CORPUS=1`), each keyed and not added drawn as the area
+136 areas and 15,237 objects of the swept modules (1,460 areas,
+144,034 objects and 7,964 doors with `MOONGLOW_FULL_CORPUS=1`, run once
+by hand), each keyed and not added drawn as the area
 view draws it, and each added and stepped 1.3 s in tenths drawn as the
-area view's idle at 1.3 s.
+area view's idle at 1.3 s; and every stock door of those areas made by
+`Look::door` as read from its GIT.
 
 **For M3 and M4.** Posing moved from the scene into `step`: every added
 object is sampled each step, whether it is seen or not, so M3's sight
