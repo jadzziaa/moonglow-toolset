@@ -2898,6 +2898,15 @@ impl Renderer {
         self.reader.as_ref().map_or(0, |r| r.asked.len())
     }
 
+    /// Takes what was read and made apart since the last frame (the
+    /// textures, the game's pipelines) now, not at the next frame drawn:
+    /// [`Renderer::progress`] then counts it, for a picture that waits for
+    /// it to be drawn again only once it has moved on.
+    pub fn take_finished(&mut self) {
+        self.game.poll();
+        self.take_textures();
+    }
+
     /// Takes the textures read apart since the last frame.
     fn take_textures(&mut self) {
         let Some(r) = &mut self.reader else { return };

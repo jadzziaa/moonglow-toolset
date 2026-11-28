@@ -2165,6 +2165,10 @@ pub struct Thumbnails {
     /// waiting to be drawn (for their textures, read apart too).
     loading: HashMap<Kept, Loading>,
     ready: HashMap<Kept, Ready>,
+    /// The models of pictures drawn this frame, let go of after it on a
+    /// thread of their own (a creature's, dropped on the window's, took
+    /// 5 to 9 ms: most of a picture's frame).
+    drawn_models: Vec<Ready>,
     /// Bumped as pictures are let go of: what was being read before is
     /// dropped as it comes.
     era: u64,
@@ -2479,6 +2483,13 @@ const THUMBNAIL_TIME: std::time::Duration = std::time::Duration::from_millis(2);
 /// to show those made).
 pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     let wanted = app.thumbnails.pictures.take_wanted();
+    // (What was read apart since the last frame taken, so that a picture
+    // that waited for it sees it has come: [`Ready::waited`].)
+    if !app.thumbnails.ready.is_empty()
+        && let Some(vp) = app.viewport.as_mut()
+    {
+        vp.renderer.take_finished();
+    }
     let started = std::time::Instant::now();
     let revision = app.thumbnails.revision;
     // The editors' working copies, which a blueprint's look is read from.
@@ -2501,7 +2512,7 @@ pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     let gone: Vec<Ready> =
         app.thumbnails.ready.extract_if(|k, _| !asked.contains(k)).map(|(_, r)| r).collect();
     if !gone.is_empty() {
-        std::thread::spawn(move || drop(gone));
+        crate::jobs::let_go(gone);
     }
     if let Some(reader) = &app.thumbnails.reader {
         for kept in reader.keep(&asked) {
@@ -2530,6 +2541,10 @@ pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     // (Being read apart: looked for again soon.)
     if !app.thumbnails.loading.is_empty() || !app.thumbnails.ready.is_empty() {
         ctx.request_repaint_after(std::time::Duration::from_millis(8));
+    }
+    let drawn = std::mem::take(&mut app.thumbnails.drawn_models);
+    if !drawn.is_empty() {
+        crate::jobs::let_go(drawn);
     }
     app.thumbnails.pictures.set_wanted(waiting);
     // Those not shown any more go, the longest unseen first, when there
@@ -2578,7 +2593,15 @@ fn make_thumbnail(app: &mut Moonglow, kept: Kept) {
     let revision = app.thumbnails.revision;
     let key = kept.0;
     // Its models read apart: drawn once its textures are read too.
-    if let Some(ready) = app.thumbnails.ready.remove(&kept) {
+    if let Some(mut ready) = app.thumbnails.ready.remove(&kept) {
+        // (Nothing read or made since it last waited: it would wait again.
+        // Drawn again each frame, a gallery's pictures in sight were drawn
+        // and thrown away three times in five.)
+        let progress = app.viewport.as_ref().map(|v| v.renderer.progress());
+        if ready.waited.is_some() && ready.waited == progress {
+            app.thumbnails.ready.insert(kept, ready);
+            return;
+        }
         let drawn = match &ready.subject {
             Some((source, preview)) => match ready.composed.first() {
                 Some((composed, _)) => draw_composed(app, key, source, preview, composed, true),
@@ -2587,11 +2610,14 @@ fn make_thumbnail(app: &mut Moonglow, kept: Kept) {
             None => draw_group(app, &ready.composed, true),
         };
         match drawn {
-            Err(Waiting) => _ = app.thumbnails.ready.insert(kept, ready),
+            Err(Waiting) => {
+                ready.waited = app.viewport.as_ref().map(|v| v.renderer.progress());
+                app.thumbnails.ready.insert(kept, ready);
+            }
             Ok(picture) => {
-                let made =
-                    Made { picture, look: ready.look, revision: ready.revision, no_model: false };
-                keep_made(app, kept, made);
+                let (look, revision) = (ready.look.take(), ready.revision);
+                keep_made(app, kept, Made { picture, look, revision, no_model: false });
+                app.thumbnails.drawn_models.push(ready);
             }
         }
         return;
@@ -2701,6 +2727,10 @@ struct Ready {
     composed: Vec<(Composed, Mat4)>,
     look: Option<Preview>,
     revision: Option<u64>,
+    /// How far the renderer's reading and making had come
+    /// ([`mg_render::Renderer::progress`]) when it was last drawn and had
+    /// to wait: drawn again only once that has moved on.
+    waited: Option<u64>,
 }
 
 /// What a [`PictureReader`] is asked to read: a picture's previews' models,
@@ -2852,7 +2882,8 @@ impl Thumbnails {
             let Some(loading) = self.loading.remove(&done.kept) else { continue };
             let composed = done.composed.into_iter().filter_map(|(c, at)| Some((c?, at))).collect();
             let Loading { subject, look, revision } = loading;
-            self.ready.insert(done.kept, Ready { subject, composed, look, revision });
+            let ready = Ready { subject, composed, look, revision, waited: None };
+            self.ready.insert(done.kept, ready);
         }
     }
 
