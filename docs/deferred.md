@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T16:33:35Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:41:38Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -565,22 +565,17 @@ Nothing open.
     drawn flat gray as the client draws it since 2026-11-02:
     [findings](findings.md), "A DDS with a rippling procedure loses its
     picture".) (S)
-- **The special surfaces (M5 of [the shaders
-  proposal](shaders-proposal.md)):** water, grass, the sky, additive
-  meshes and particles, read in the client (`surfaces_in_the_client`)
-  and drawn with the game's programs or kept Moonglow's. (from M5,
-  2026-10-21)
-  - **Soft particles** fade as the client's with the Shaders switch on
-    (`particleSoftness` 10 over the emitter's larger size, a `Linked`
-    emitter's and a lightning bolt's too: read on 2026-10-30,
-    `reading_soft_particles_of_lightning_and_linked`, and Moonglow's bolt
-    made soft). A particle's foot fades about half a row of pixels
-    earlier in Moonglow than in the client, the same in every blend
-    (the fade painted into the color by a patched `fsparticle`: 0.5 at
-    2.1 rows from the edge against 2.65, `batch8d_soft_foot`,
-    2026-11-25; Lighten fades no more than the others, as the old
-    reading's edge made it seem). Unsettled: the depth lookup, the
-    multisampled depth's resolve, or the camera. (S)
+- **Soft particles under the client's anti-aliasing:** with
+  anti-aliasing on (2, 4, 8 or 16 samples; the owner plays at 16) the
+  client reads the depth behind a soft particle lower in the pixel than
+  its middle, and its foot fades about 0.3 to 0.4 rows later (the fade's
+  half 2.88 to 3.01 rows over the foot, against 2.65 at its default, no
+  anti-aliasing). Moonglow reads the middle, as the client's default does
+  (since 2026-11-28: [findings](findings.md), "A soft particle's foot"),
+  whatever its own samples. Following the client's anti-aliasing would
+  take a setting Moonglow does not have (which sample, at which count)
+  and would leave the default's match: waits on the owner's word, which
+  client to match. (S) (from the soft-foot work, 2026-11-28)
 - **Emitters a builder does not see** (GitHub issue 8: a demon's wings,
   braziers, shafts of light, all without particles in his area): the
   wings are likely explained and fixed on 2026-11-10. Wings a creature

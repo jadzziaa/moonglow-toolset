@@ -6621,19 +6621,11 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     assert!(p[2] > 150 && p[0] < 40, "fswater's picture: {p:?}");
 }
 
-/// Soft particles (`docs/framebuffer-proposal.md`, step 4): a particle
-/// standing half under the floor, drawn by an authored `fsparticle` that
-/// shows the game's fade (`sqr(clamp((sceneDepth − its depth) ·
-/// particleSoftness, 0, 1))`, the scene's depth from `texFBDepth`), is dark
-/// where it meets the floor and white higher up: the frame makes the
-/// framebuffer's copy for the particle alone (no water), and gives it the
-/// batch's softness. Off (`soft_particles`), or without the targets'
-/// copies, it fades nowhere.
-#[test]
-fn particles_fade_where_they_meet_the_floor() {
-    let Some(gpu) = gpu() else { return };
-    let mut assets = clip_space_assets();
-    let vs = r#"
+/// An authored `vsparticle` and `fsparticle` that show the game's soft
+/// particles' fade (`sqr(clamp((sceneDepth − its depth) · particleSoftness,
+/// 0, 1))`, the scene's depth from `texFBDepth`): the particle's color
+/// times the fade, opaque.
+const SOFT_VS: &str = r#"
 #define SHADER_TYPE 1
 uniform mat4 m_mv;
 uniform mat4 m_proj;
@@ -6647,7 +6639,7 @@ void main ()
     gl_Position = m_proj * (m_mv * vPos);
 }
 "#;
-    let fs = r#"
+const SOFT_FS: &str = r#"
 #define SHADER_TYPE 2
 uniform float particleSoftness;
 uniform vec3 pixelParams;
@@ -6663,8 +6655,21 @@ void main ()
     gl_FragColor = vec4(vec3(particleSoftness > 0.0 ? fade : 1.0) * vTint.rgb, 1.0);
 }
 "#;
-    assets.shaders.insert("vsparticle".into(), vs.into());
-    assets.shaders.insert("fsparticle".into(), fs.into());
+
+/// Soft particles (`docs/framebuffer-proposal.md`, step 4): a particle
+/// standing half under the floor, drawn by an authored `fsparticle` that
+/// shows the game's fade (`sqr(clamp((sceneDepth − its depth) ·
+/// particleSoftness, 0, 1))`, the scene's depth from `texFBDepth`), is dark
+/// where it meets the floor and white higher up: the frame makes the
+/// framebuffer's copy for the particle alone (no water), and gives it the
+/// batch's softness. Off (`soft_particles`), or without the targets'
+/// copies, it fades nowhere.
+#[test]
+fn particles_fade_where_they_meet_the_floor() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    assets.shaders.insert("vsparticle".into(), SOFT_VS.into());
+    assets.shaders.insert("fsparticle".into(), SOFT_FS.into());
     let camera = Camera {
         eye: Vec3::new(0.0, -6.0, 1.5),
         target: Vec3::new(0.0, 0.0, 0.3),
@@ -6845,6 +6850,109 @@ fn moonglow_s_own_particles_fade_where_they_meet_the_floor() {
     assert!(soft[foot] < 128, "faded at its foot: {soft:?} against {hard:?}");
     assert_eq!(soft[*white.last().unwrap()], 255, "white higher up: {soft:?}");
     assert!((0..64).all(|y| soft[y] <= hard[y]), "{soft:?} against {hard:?}");
+}
+
+/// A soft particle's foot fades by the depth at each pixel's middle,
+/// with four samples a pixel as with one: the depth copy is the mean of
+/// the samples (the depth over a plane there), as the client, without
+/// anti-aliasing, reads it. Its first sample, which the copy took until
+/// 2026-11-28, is a three-eighths row above the middle: the foot faded
+/// that much earlier than the client's (`docs/findings.md`, "A soft
+/// particle's foot"). The particle stands half under a floor seen
+/// aslant, its fade 2 m deep (`particleSoftness` 0.5) so that it spans
+/// rows; its middle column's red, from two rows over its foot up, is the
+/// same with one sample and four, with the game's shaders (an authored
+/// `fsparticle` showing the fade) and Moonglow's.
+#[test]
+fn a_soft_particle_s_foot_reads_the_depth_at_the_pixel_s_middle() {
+    let Some(gpu) = gpu() else { return };
+    let counts = sample_counts(&gpu);
+    if !counts.contains(&4) {
+        eprintln!("no 4x MSAA here: {counts:?}");
+        return;
+    }
+    let mut assets = clip_space_assets();
+    assets.shaders.insert("vsparticle".into(), SOFT_VS.into());
+    assets.shaders.insert("fsparticle".into(), SOFT_FS.into());
+    let camera = Camera {
+        eye: Vec3::new(0.0, -6.0, 2.5),
+        target: Vec3::new(0.0, 0.0, 0.3),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let floor = {
+        let mut model = quad();
+        if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
+            m.textures[0] = Some("blue".into());
+        }
+        let model = Arc::new(GpuModel::new(&gpu, Arc::new(model)));
+        Instance::new(model, Mat4::from_scale(Vec3::new(10.0, 10.0, 1.0)))
+    };
+    let v = |(x, z): (f32, f32)| mg_render::particles::ParticleVertex {
+        pos: [x, 0.0, z],
+        uv: [0.0, 0.0],
+        color: [1.0, 1.0, 1.0, 1.0],
+        softness: 0.0,
+    };
+    let scene = Scene {
+        instances: vec![floor],
+        particles: vec![mg_render::particles::ParticleBatch {
+            texture: None,
+            blend: mg_render::particles::ParticleBlend::Normal,
+            render_order: 0,
+            vertices: [
+                (-1.0, -1.0),
+                (1.0, -1.0),
+                (1.0, 1.0),
+                (-1.0, -1.0),
+                (1.0, 1.0),
+                (-1.0, 1.0),
+            ]
+            .map(v)
+            .to_vec(),
+            tint: None,
+            softness: mg_render::particles::softness(20.0, 20.0, "Normal"),
+        }],
+        background: [0.0, 0.0, 0.0],
+        area: AreaLight { ambient: Vec3::splat(1.0), ..Default::default() },
+        ..Default::default()
+    };
+    let dir = mg_testkit::scratch_dir("render-soft-foot-middle");
+    const SIZE: u32 = 128;
+    for game_shaders in [false, true] {
+        let column = |samples: u32| -> (Vec<u8>, Vec<u8>) {
+            let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+            r.game_shaders = game_shaders;
+            r.soft_particles = true;
+            let img = r.render_image(&gpu, &assets, &scene, &camera, SIZE, SIZE);
+            assert_eq!(r.game_shader_failures(), &[]);
+            assert_eq!(r.drawn.game > 0, game_shaders, "{:?}", r.drawn);
+            save(&img, &dir.join(format!("game_{game_shaders}_{samples}x.png")));
+            // (The middle column's red, bottom to top, and the floor's
+            // beside the particle.)
+            let red = |x: u32| (0..SIZE).rev().map(|y| img.pixel(x, y)[0]).collect();
+            (red(SIZE / 2), red(8))
+        };
+        let ((one, floor), (four, _)) = (column(1), column(4));
+        // (The foot: the lowest row the particle is drawn in with one
+        // sample, over the floor beside it (its light changes a little
+        // across the picture); the ramp: up to where the fade is
+        // whole in both.)
+        let foot = (0..SIZE as usize)
+            .find(|&y| one[y] > floor[y].saturating_add(4))
+            .expect("the particle");
+        let top = (foot..SIZE as usize).find(|&y| one[y] == 255 && four[y] == 255).unwrap();
+        assert!(top - foot >= 8, "the fade spans rows: {foot} to {top}, {one:?}");
+        let apart = (foot + 2..top).map(|y| one[y].abs_diff(four[y])).max().unwrap_or(0);
+        eprintln!("game shaders {game_shaders}: rows {foot} to {top}, {apart} of 255 apart");
+        assert!(
+            apart <= 3,
+            "game shaders {game_shaders}: the 4x foot {apart} of 255 from the 1x one:\n{:?}\n{:?}",
+            &one[foot..top],
+            &four[foot..top]
+        );
+    }
 }
 
 /// [`quad`] as a mesh that only casts shadows (`render 0`, `shadow 1`).

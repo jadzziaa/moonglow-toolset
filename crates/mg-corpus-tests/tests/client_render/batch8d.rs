@@ -864,6 +864,18 @@ fn moonglow_particles(
     (w, h): (u32, u32),
     view: impl Fn(&mut mg_area::View),
 ) -> Option<Rgba> {
+    moonglow_particles_with(game, are, git, (w, h), view, 4)
+}
+
+/// [`moonglow_particles`] with `samples` samples a pixel.
+fn moonglow_particles_with(
+    game: &GameData,
+    are: &Gff,
+    git: &Gff,
+    (w, h): (u32, u32),
+    view: impl Fn(&mut mg_area::View),
+    samples: u32,
+) -> Option<Rgba> {
     crate::common::gpu_after_display();
     let Some(gpu) = Gpu::headless() else {
         eprintln!("Moonglow's side skipped: no GPU");
@@ -878,7 +890,7 @@ fn moonglow_particles(
     let mut scene = area_scene.scene(&model, &v);
     let mut sims = HashMap::new();
     scene.particles = area_scene.particles(&model, &v, &mut sims, 0.0, camera.view());
-    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
     r.game_shaders = true;
     r.soft_particles = true;
     Some(r.render_image(&gpu, &game.resman, &scene, &camera, w, h))
@@ -892,6 +904,18 @@ fn moonglow_particles(
 /// alpha 0.5 (so that the pixel is `0.5 c + 0.5 floor` where the blend is
 /// normal, `floor + 0.5 c` where it adds).
 fn fade_shader(game: &GameData) -> String {
+    painting(
+        game,
+        "float mgF = 1.0;\n    \
+         if (particleSoftness > 0.0) mgF = sqr(clamp((GetDepth(gl_FragCoord.xy * vPixelSize) \
+         + GetFragmentViewZ()) * particleSoftness, 0.0, 1.0));\n    \
+         gl_FragColor = vec4(mgF * 0.8, 1.0, 0.2, 0.5);",
+    )
+}
+
+/// The game's `fsparticle.shd` with `paint` (GLSL statements writing
+/// `gl_FragColor`) run at its end, at the qualities with soft particles.
+fn painting(game: &GameData, paint: &str) -> String {
     let src = game.resman.get_named("fsparticle", ResType::SHD).expect("fsparticle.shd");
     let src = String::from_utf8_lossy(&src).replace("\r\n", "\n");
     let end = "    gl_FragColor = FragmentColor;\n}";
@@ -899,12 +923,162 @@ fn fade_shader(game: &GameData) -> String {
     let mut out = src.clone();
     out.insert_str(
         at + end.len() - 1,
-        "#if SHADER_QUALITY_MODE > 0 && !defined MOBILE\n    float mgF = 1.0;\n    \
-         if (particleSoftness > 0.0) mgF = sqr(clamp((GetDepth(gl_FragCoord.xy * vPixelSize) \
-         + GetFragmentViewZ()) * particleSoftness, 0.0, 1.0));\n    \
-         gl_FragColor = vec4(mgF * 0.8, 1.0, 0.2, 0.5);\n#endif\n",
+        &format!("#if SHADER_QUALITY_MODE > 0 && !defined MOBILE\n    {paint}\n#endif\n"),
     );
     out
+}
+
+/// What [`depth_shader`] paints and the range it is written over (from 0).
+const DEPTH_READINGS: [(&str, &str, f32); 4] = [
+    ("floor", "GetDepth(gl_FragCoord.xy * vPixelSize)", 32.0),
+    ("particle", "-GetFragmentViewZ()", 32.0),
+    ("near", "nearClip", 1.0),
+    ("far", "nearClip / (1.0 - fDepthToLinearModifier)", 2048.0),
+];
+
+/// The game's `fsparticle.shd` painting `value` (a GLSL float) over each
+/// particle, opaque, in 16 bits over `0..range`: red the high byte,
+/// green the low, blue 1 (where a particle is).
+fn depth_shader(game: &GameData, value: &str, range: f32) -> String {
+    painting(
+        game,
+        &format!(
+            "float mgQ = floor(clamp(({value}) / {range:.1}, 0.0, 1.0) * 65535.0 + 0.5);\n    \
+             float mgHi = floor(mgQ / 256.0);\n    \
+             gl_FragColor = vec4(mgHi / 255.0, (mgQ - mgHi * 256.0) / 255.0, 1.0, 1.0);"
+        ),
+    )
+}
+
+/// A reading's rows: `(picture row's middle, value)`, the lowest first.
+type Rows = Vec<(f32, f32)>;
+
+/// A [`depth_shader`] picture's values over the rows of a floor particle's
+/// foot, the mean over the band's columns: for each row from the lowest
+/// the particle is drawn in, upwards, `(picture row's middle, value)`.
+fn depth_rows(img: &Rgba, (x0, x1, y): (u32, u32, u32), range: f32) -> Rows {
+    let mut sums = vec![(0f32, 0f32, 0f32); FOOT_LENGTH];
+    for x in x0..=x1 {
+        let at = |yy: i32| pixel(img, x as i32, yy);
+        let Some(last) = (y as i32 - 40..y as i32 + 6).rev().find(|&yy| at(yy)[2] == 255) else {
+            continue;
+        };
+        for (k, s) in sums.iter_mut().enumerate() {
+            let p = at(last - k as i32);
+            if p[2] != 255 {
+                continue;
+            }
+            let v = (f32::from(p[0]) * 256.0 + f32::from(p[1])) / 65535.0 * range;
+            *s = (s.0 + (last - k as i32) as f32 + 0.5, s.1 + v, s.2 + 1.0);
+        }
+    }
+    sums.into_iter().filter(|s| s.2 > 0.0).map(|(r, v, n)| (r / n, v / n)).collect()
+}
+
+/// The particles' depths at their foot (the deferred list's "a particle's
+/// foot fades about half a row of pixels earlier in Moonglow"): the floor's
+/// depth each pixel of the Normal floor particle reads (`GetDepth`), the
+/// particle's own (`-GetFragmentViewZ`) and the near and far planes the
+/// game's program is given, painted by [`depth_shader`] in the client
+/// (its default anti-aliasing, or `MG_SOFT_FOOT_AA`'s) and in Moonglow (four
+/// samples and one). The depth behind the particle (the floor's less its
+/// own) by the row: its slope a row and the row it is 0 at, in each.
+///
+/// Seen (2026-11-28, 89.8193.37): the client's near plane 0.1 m and far
+/// 45 m, Moonglow's 0.1 and 200 (each linearizes its own depth, so it does
+/// not matter). The depth behind is 0 at the foot's row in each: the
+/// client's at row 344.98, Moonglow's at 346.05 with one sample and, its
+/// copy taking the first sample then, 346.42 with four (346.05 since).
+/// The client's particle is 23.10 m from the eye and the floor's depth
+/// grows 0.0319 m a row; Moonglow's fitted camera has it at 22.10 m and
+/// 0.0329 m a row, which puts the fade's half 2.58 rows over the foot
+/// against 2.66: the comparison's camera, not the renderer.
+#[test]
+#[ignore]
+fn batch8d_soft_foot_depths() {
+    let root = corpus!();
+    let _ = oracle_tool!("nwn_script_comp");
+    let aa = std::env::var("MG_SOFT_FOOT_AA").ok();
+    let settings = match &aa {
+        Some(m) => format!("{SETTINGS}\t\t[graphics.video.anti-aliasing]\n\t\t\tmode = {m}\n"),
+        None => SETTINGS.into(),
+    };
+    let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let camera = reference_camera();
+    let (what, at, _, _) = super::soft_particles::FLOOR_EMITTERS[0];
+    let centre = Vec3::from(super::soft_particles::SOFT_AT) + Vec3::from(at);
+    let size = super::soft_particles::FLOOR_SIZE;
+    let mut report = format!("{what}, the client's anti-aliasing {aa:?}:\n");
+    // (Per side, per reading, the rows.)
+    let mut readings: HashMap<&str, HashMap<&str, Rows>> = HashMap::new();
+    for (name, value, range) in DEPTH_READINGS {
+        let dir = scratch_dir(&format!(
+            "client_batch8d_soft_foot_depths_{name}{}",
+            aa.as_ref().map(|m| format!("_aa{m}")).unwrap_or_default()
+        ));
+        let (_, are, git) = super::soft_particles::soft_module(&root, &dir, false, &settings);
+        std::fs::write(dir.join("user/override/fsparticle.shd"), depth_shader(&base, value, range))
+            .unwrap();
+        let game = GameData::open(&GameInstall::new(&root, Some(dir.join("user")), "en")).unwrap();
+        let Some(client) = client_screenshot(&dir, "MgScene") else {
+            panic!("the client did not reach the scene (see {})", dir.display());
+        };
+        save_png(&client, &dir.join("client.png"));
+        let (w, h) = (client.width, client.height);
+        let (x0, cy) = project(&camera, centre - Vec3::new(size * 0.2, 0.0, 0.0), w, h);
+        let (x1, _) = project(&camera, centre + Vec3::new(size * 0.2, 0.0, 0.0), w, h);
+        let band = (x0 as u32, x1 as u32, cy as u32);
+        readings.entry("client").or_default().insert(name, depth_rows(&client, band, range));
+        for (side, samples) in [("moonglow", 4), ("moonglow_1x", 1)] {
+            let Some(img) = moonglow_particles_with(&game, &are, &git, (w, h), |_| {}, samples)
+            else {
+                return;
+            };
+            save_png(&img, &dir.join(format!("{side}.png")));
+            readings.entry(side).or_default().insert(name, depth_rows(&img, band, range));
+        }
+    }
+    for side in ["client", "moonglow", "moonglow_1x"] {
+        let r = &readings[side];
+        let first = |n: &str| r[n].first().map(|v| v.1);
+        report +=
+            &format!("  {side:12} near {:.4?} m, far {:.1?} m\n", first("near"), first("far"));
+        let (floor, part) = (&r["floor"], &r["particle"]);
+        let rows: Vec<(f32, f32, f32)> = floor
+            .iter()
+            .filter_map(|&(row, f)| {
+                part.iter().find(|p| (p.0 - row).abs() < 0.01).map(|p| (row, f, p.1))
+            })
+            .collect();
+        for (row, f, p) in &rows {
+            report += &format!(
+                "    row {row:7.2}: floor {f:8.4} m, particle {p:8.4} m, behind {:+.4} m\n",
+                f - p
+            );
+        }
+        // (A line through the depth behind, by the row: its slope and the
+        // row where it is 0, the particle's foot.)
+        let pts: Vec<(f32, f32)> = rows.iter().map(|&(row, f, p)| (row, f - p)).collect();
+        let n = pts.len() as f32;
+        if n >= 2.0 {
+            let mx = pts.iter().map(|p| p.0).sum::<f32>() / n;
+            let my = pts.iter().map(|p| p.1).sum::<f32>() / n;
+            let sxy: f32 = pts.iter().map(|(x, y)| (x - mx) * (y - my)).sum();
+            let sxx: f32 = pts.iter().map(|(x, _)| (x - mx) * (x - mx)).sum();
+            let slope = sxy / sxx.max(1e-6);
+            let zero = mx - my / slope;
+            // (Where the fade is a half: 0.707 / particleSoftness behind.)
+            let half = zero + (0.5f32.sqrt() / (10.0 / size)) / slope;
+            report += &format!(
+                "    behind: {slope:+.5} m a row, 0 at row {zero:.3}; the fade a half at row \
+                 {half:.3}, {:.3} rows from the foot\n",
+                zero - half
+            );
+        }
+    }
+    let out = scratch_dir("client_batch8d_soft_foot_depths");
+    std::fs::write(out.join("report.txt"), &report).unwrap();
+    eprintln!("{report}{}", out.display());
 }
 
 /// Rows of a floor particle's foot kept (their middles 0.5, 1.5... rows
@@ -941,9 +1115,16 @@ fn foot_of(
             continue;
         };
         let top_g = f32::from(at(last - 14)[1]);
-        let cover =
-            ((f32::from(at(last)[1]) - floor_g) / (top_g - floor_g).max(1.0)).clamp(0.0, 1.0);
-        let edge = last as f32 + cover;
+        let cover = |yy: i32| {
+            ((f32::from(at(yy)[1]) - floor_g) / (top_g - floor_g).max(1.0)).clamp(0.0, 1.0)
+        };
+        // (A row below the threshold's that the particle covers a part of,
+        // under a quarter of it, counts: the edge is in that row.)
+        let edge = if f32::from(at(last + 1)[1]) - floor_g > 5.0 {
+            (last + 1) as f32 + cover(last + 1)
+        } else {
+            last as f32 + cover(last)
+        };
         let floor_r = f32::from(at(last + 8)[0]);
         let base = if additive { floor_r } else { 0.0 };
         let top = (8..=14).map(|k| f32::from(at(last - k)[0])).sum::<f32>() / 7.0;
@@ -971,7 +1152,11 @@ fn foot_of(
 /// `fsparticle` that paints the fade it computes ([`fade_shader`]), in the
 /// client and in Moonglow (which draws the game's own program: the same
 /// formula, from its own depth). Each foot's fade ([`foot_of`]) from the
-/// edge up, in both, and where it reaches a half and 0.9.
+/// edge up, in both, where it reaches a half and 0.9, and the line through
+/// its root (the fade is a square): its slope and where it starts. The
+/// client with its default anti-aliasing, or `MG_SOFT_FOOT_AA`'s mode
+/// (`client_batch8d_soft_foot_aa<mode>`); Moonglow with four samples a
+/// pixel and with one.
 ///
 /// Seen (2026-11-25, 89.8193.37): Normal and Lighten feet have the same
 /// shape in each (0.5 reached at 2.64 and 2.66 rows in the client, 2.10 and
@@ -979,13 +1164,32 @@ fn foot_of(
 /// (half a pixel row: its fade is less, not more). Not the formula (the
 /// game's own program runs in both) and not Lighten's; the Punch-Through
 /// one reads fade 0 in the client throughout.
+///
+/// Seen (2026-11-28): Moonglow's depth copy took a pixel's first sample, a
+/// three-eighths row above its middle: with one sample its foot reached a
+/// half at 2.52 rows, with four 2.11. The copy takes the samples' mean
+/// since (`docs/findings.md`, "A soft particle's foot"): 2.52 and 2.54
+/// rows with four, the root starting 0.23 rows under the foot as the
+/// client's (2.65 and 2.69; the rest is the fitted camera,
+/// [`batch8d_soft_foot_depths`]). With anti-aliasing 2, 4, 8 and 16 the
+/// client's half is at 2.88, 3.01, 2.95 and 2.95 rows.
 #[test]
 #[ignore]
 fn batch8d_soft_foot() {
     let root = corpus!();
     let _ = oracle_tool!("nwn_script_comp");
-    let dir = scratch_dir("client_batch8d_soft_foot");
-    let (_, are, git) = super::soft_particles::soft_module(&root, &dir, false, SETTINGS);
+    // (MG_SOFT_FOOT_AA: the client's anti-aliasing mode, its default when
+    // unset; the scratch folder is named by it.)
+    let aa = std::env::var("MG_SOFT_FOOT_AA").ok();
+    let dir = scratch_dir(&match &aa {
+        Some(m) => format!("client_batch8d_soft_foot_aa{m}"),
+        None => "client_batch8d_soft_foot".into(),
+    });
+    let settings = match &aa {
+        Some(m) => format!("{SETTINGS}\t\t[graphics.video.anti-aliasing]\n\t\t\tmode = {m}\n"),
+        None => SETTINGS.into(),
+    };
+    let (_, are, git) = super::soft_particles::soft_module(&root, &dir, false, &settings);
     let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
     std::fs::write(dir.join("user/override/fsparticle.shd"), fade_shader(&base)).unwrap();
     let game = GameData::open(&GameInstall::new(&root, Some(dir.join("user")), "en")).unwrap();
@@ -1019,11 +1223,17 @@ fn batch8d_soft_foot() {
     }
     let client = client.unwrap();
     save_png(&client, &dir.join("client.png"));
-    let Some(ours) = moonglow_particles(&game, &are, &git, (client.width, client.height), |_| {})
-    else {
-        return;
-    };
-    save_png(&ours, &dir.join("moonglow.png"));
+    // (Moonglow's pictures: as the area view draws, four samples a pixel,
+    // and with one.)
+    let mut ours = Vec::new();
+    for (name, samples) in [("moonglow", 4), ("moonglow_1x", 1)] {
+        let size = (client.width, client.height);
+        let Some(img) = moonglow_particles_with(&game, &are, &git, size, |_| {}, samples) else {
+            return;
+        };
+        save_png(&img, &dir.join(format!("{name}.png")));
+        ours.push((name, img));
+    }
     // Where a fade curve is over `level`, in rows from the edge (linear
     // between the distances).
     let reaches = |c: &[f32; FOOT_LENGTH], level: f32| {
@@ -1032,25 +1242,51 @@ fn batch8d_soft_foot() {
             (k as f32 - 0.5) + (level - a) / (b - a).max(1e-3)
         })
     };
+    // (The fade is the square of a value linear in the depth behind, so
+    // nearly linear in rows: its root's line over the rows the fade is
+    // neither 0 nor 1, below the first near 1, gives the ramp's slope, a row each, and where it
+    // starts, in rows from the edge.)
+    let line = |c: &[f32; FOOT_LENGTH]| {
+        let pts: Vec<(f32, f32)> = (0..FOOT_LENGTH)
+            .take_while(|&k| c[k] < 0.95)
+            .filter(|&k| c[k] > 0.03)
+            .map(|k| (k as f32 + 0.5, c[k].sqrt()))
+            .collect();
+        let n = pts.len() as f32;
+        (n >= 2.0).then(|| {
+            let (sx, sy) = pts.iter().fold((0.0, 0.0), |(a, b), (x, y)| (a + x, b + y));
+            let (mx, my) = (sx / n, sy / n);
+            let sxy: f32 = pts.iter().map(|(x, y)| (x - mx) * (y - my)).sum();
+            let sxx: f32 = pts.iter().map(|(x, _)| (x - mx) * (x - mx)).sum();
+            let slope = sxy / sxx.max(1e-6);
+            (slope, mx - my / slope)
+        })
+    };
     let mut report = String::new();
     for (what, blend, band) in &bands {
         let additive = *blend == "Lighten";
         report += &format!("{what} ({blend}):\n");
         let mut curves = Vec::new();
-        for (side, img) in [("client", &client), ("moonglow", &ours)] {
+        for (side, img) in
+            std::iter::once(("client", &client)).chain(ours.iter().map(|(n, i)| (*n, i)))
+        {
             let Some((curve, interior, floor, edge)) = foot_of(img, *band, additive) else {
-                report += &format!("  {side:9} no particle in the picture\n");
+                report += &format!("  {side:12} no particle in the picture\n");
                 continue;
             };
             report += &format!(
-                "  {side:9} edge row {edge:.2}, interior red {interior:.1}, floor red {floor:.1}\n    \
-                 fade up from the edge: {curve:.2?}\n    reaches 0.5 at {:.2?} rows, 0.9 at {:.2?}\n",
+                "  {side:12} edge row {edge:.2}, interior red {interior:.1}, floor red {floor:.1}\n    \
+                 fade up from the edge: {curve:.3?}\n    reaches 0.5 at {:.2?} rows (picture row \
+                 {:.2?}), 0.9 at {:.2?}; its root's line: {:.4?} a row, from {:.3?} rows\n",
                 reaches(&curve, 0.5),
-                reaches(&curve, 0.9)
+                reaches(&curve, 0.5).map(|r| edge - r),
+                reaches(&curve, 0.9),
+                line(&curve).map(|l| l.0),
+                line(&curve).map(|l| l.1),
             );
             curves.push(curve);
         }
-        if let [c, m] = &curves[..] {
+        if let [c, m, ..] = &curves[..] {
             let mean = |f: &dyn Fn(f32, f32) -> f32| {
                 c.iter().zip(m).skip(1).map(|(a, b)| f(*a, *b)).sum::<f32>()
                     / (FOOT_LENGTH - 1) as f32

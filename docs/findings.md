@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T06:41:14Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:41:38Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2740,6 +2740,55 @@ cut-out](#which-txi-makes-a-mesh-a-cut-out)).
   own water (the Shaders switch off) drawn before the card, and two
   meshes of one model ordered by distance. (The punch-through texture
   with the hint, blended here then, is solid since 2026-11-27.)
+- **Wiki:** missing.
+
+### A soft particle's foot
+
+A soft particle's fade (`fsparticle`: `sqr(clamp((GetDepth(gl_FragCoord.xy
+* vPixelSize) + GetFragmentViewZ()) * particleSoftness, 0, 1))`) reads the
+depth behind it at the pixel's middle in the client at its default
+anti-aliasing (`graphics.video.anti-aliasing.mode` 0, which the client's
+own settings schema gives as the default): the depth behind a floor
+particle, read by a patched `fsparticle` painting the floor's depth
+(`GetDepth`) and the particle's own (`-GetFragmentViewZ`) in 16 bits, is
+0 at the row its foot covers (344.98, against 345.02 measured from the
+coverage), and grows 0.0319 m a row. With anti-aliasing on (2, 4, 8 or
+16) the client reads it lower in the pixel: its fade's half 2.88, 3.01,
+2.95 and 2.95 rows over the foot, against 2.65 without; the root of its
+fade starts 0.2 to 0.3 rows over the foot, against 0.23 under it
+without. The client's near plane is 0.1 m here and its far 45 m
+(`nearClip`, `fDepthToLinearModifier`); Moonglow's camera gives 0.1 and
+200, which changes nothing read here, as each linearizes its own depth.
+
+- **Checked:** game client, `client_render/batch8d.rs`'s
+  `batch8d_soft_foot` (the fade painted; `MG_SOFT_FOOT_AA` for the
+  anti-aliasing) and `batch8d_soft_foot_depths` (the depths painted),
+  2026-11-28.
+- **Moonglow:** since 2026-11-28 (`crates/mg-render/src/framebuffer.rs`)
+  the framebuffer's depth copy is the mean of a pixel's samples, the
+  depth at its middle over a surface, for the game's programs
+  (`texFBDepth`) and Moonglow's own particles (the Shaders switch off)
+  alike. It took the first sample, which in four lies three eighths of
+  a row above the middle: the foot read from it faded 0.37 rows early
+  (the depth behind 0 at row 346.42 against 346.05 with one sample), and
+  each of the four samples moved the fade's half a quarter row
+  (3.07, 3.35, 3.60, 3.82 rows over the foot in a 1280 by 1024 picture).
+  Against the client, the fade's half over the foot, before and after:
+  2.11 to 2.52 rows (Normal), 2.11 to 2.54 (Lighten), the client's 2.65
+  and 2.69; its root starts 0.61 rows under the foot before, 0.23
+  after, as the client's. What is left is the comparison's camera:
+  Moonglow's fitted camera stands a metre nearer (the particle 22.10 m
+  away against 23.10 m in the client), and the floor's depth grows 3%
+  faster a row (0.0329 m against 0.0319), which alone puts the half
+  0.08 rows nearer the foot (2.58 rows against 2.66, from the depths).
+  At a silhouette's pixels the mean is between the two surfaces'
+  depths, as the color resolve is between their colors: a particle
+  behind a mesh's edge fades there as it did when the first sample lay
+  on the mesh. Test
+  `a_soft_particle_s_foot_reads_the_depth_at_the_pixel_s_middle`
+  (the fade the same with one sample and four, 18 of 255 apart before).
+  Left ([deferred list](deferred.md), "Soft particles under the client's
+  anti-aliasing"): what to follow when the client's anti-aliasing is on.
 - **Wiki:** missing.
 
 ### When the client shows an area transition

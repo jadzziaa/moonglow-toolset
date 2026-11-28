@@ -6,9 +6,16 @@
 //! the system's), and filled only in a frame that has a draw reading them.
 //!
 //! One full-screen draw resolves the multisampled colour (the mean of its
-//! samples, as the hardware's resolve) and takes the depth's first sample
-//! into an `R32Float` texture (WebGPU resolves no depth, and a depth
-//! format read as a float texture is not one to lean on across backends).
+//! samples, as the hardware's resolve) and the depth (the mean of its
+//! samples too) into an `R32Float` texture (WebGPU resolves no depth, and a
+//! depth format read as a float texture is not one to lean on across
+//! backends). The depth's mean is its value at the pixel's middle where a
+//! surface covers the pixel (a depth is linear across the picture over a
+//! plane, and the samples lie about the middle), which is where the
+//! client, without anti-aliasing (its default), reads it: no one sample
+//! lies there (the first of four is a three-eighths row above it, and a
+//! soft particle's foot read from it faded that much earlier than the
+//! client's; `docs/findings.md`, "A soft particle's foot").
 //! Its rows are written as OpenGL's copy of its framebuffer has them, the
 //! picture's bottom first: a program's screen coordinates made from the
 //! projection (y up) then find their pixel, and so do those made from
@@ -104,11 +111,19 @@ pub(crate) fn source(samples: u32) -> String {
             "texture_multisampled_2d<f32>",
             depth_read_type(samples),
             format!(
-                "var c = vec4<f32>(0.0);\n    for (var s = 0; s < {samples}; s++) {{ c += textureLoad(color, at, s); }}\n    c = c / {samples}.0;"
+                "var c = vec4<f32>(0.0);\n    var d = 0.0;\n    \
+                 for (var s = 0; s < {samples}; s++) {{\n        \
+                 c += textureLoad(color, at, s);\n        \
+                 d += textureLoad(depth, at, s).x;\n    }}\n    \
+                 c = c / {samples}.0;\n    d = d / {samples}.0;"
             ),
         )
     } else {
-        ("texture_2d<f32>", depth_read_type(1), "let c = textureLoad(color, at, 0);".into())
+        (
+            "texture_2d<f32>",
+            depth_read_type(1),
+            "let c = textureLoad(color, at, 0);\n    let d = textureLoad(depth, at, 0).x;".into(),
+        )
     };
     let vs = FULLSCREEN_VS;
     format!(
@@ -120,7 +135,6 @@ struct Out {{ @location(0) color: vec4<f32>, @location(1) depth: vec4<f32> }}
     var at = vec2<i32>(p.xy);
     at.y = i32(textureDimensions(color).y) - 1 - at.y;
     {sum}
-    let d = textureLoad(depth, at, 0).x;
     return Out(c, vec4<f32>(d, 0.0, 0.0, 1.0));
 }}
 "
