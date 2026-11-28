@@ -197,7 +197,7 @@ again from its file.
   and sixteen, smoother still at more of the GPU's time and memory;
   **2×** with two, and **Off** not at all, for a slow GPU or one with
   little memory. Only what the GPU can draw is offered (OpenGL draws Off
-  only; many GPUs stop at 8×). A setting the GPU can't draw, saved on
+  only; some GPUs stop at 8×, AMD's Radeon RX 9070 XT on Linux among them). A setting the GPU can't draw, saved on
   another machine, draws the most it can under it: 16× on a GPU that
   takes up to 8 draws 8×. On Tyrants of the Moonsea's area092
   at 3440×1400, Off took 192 MB less a view than 4× and a tenth less
