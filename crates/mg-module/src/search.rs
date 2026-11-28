@@ -954,11 +954,73 @@ pub struct Kept {
     /// doesn't read).
     found: HashMap<ResKey, KeptOne>,
     /// The haks' and the game's blueprints ([`Query::haks_and_game`]), by
-    /// their layer and key: the layer's fingerprint as read, and what was
-    /// found (a layer changed, a hak built again, is read again).
-    outside: HashMap<(String, ResKey), KeptOutside>,
+    /// key (the game reads each from one layer): the layer, its
+    /// fingerprint as read, and what was found (a layer changed, a hak
+    /// built again, is read again).
+    outside: HashMap<ResKey, KeptOutside>,
+    /// The blueprints of the layers a search of them wants, listed.
+    wanted: Option<Wanted>,
     /// How many resources the last search read.
     pub read: usize,
+    /// Whether the last search of the layers' blueprints listed their keys
+    /// again (else it took the list it had).
+    pub listed: bool,
+}
+
+/// The layers' blueprints a search of them wants, in the order the game
+/// reads them, and what they were listed from.
+#[derive(Debug)]
+struct Wanted {
+    /// The game data's identity and revision.
+    game: (u64, u64),
+    /// Its layers' labels and fingerprints as read.
+    layers: Vec<(String, u64)>,
+    /// The module's [`names_revision`](Module::names_revision).
+    names: u64,
+    /// Each blueprint key, with the layer the game reads it from (the
+    /// highest that holds it), the searched layers' keys each in order.
+    keys: Vec<(usize, ResKey)>,
+    /// The same, by key.
+    layer_of: HashMap<ResKey, usize>,
+    /// Each searched layer's rank in the results: its place from the
+    /// lowest, from 1.
+    ranks: HashMap<String, usize>,
+}
+
+impl Wanted {
+    /// The wanted keys of `game`'s layers that the module has none of.
+    fn list(m: &Module, game: &GameData, generation: (u64, u64)) -> Wanted {
+        let layers = game.resman.layers();
+        let mut taken: std::collections::HashSet<ResKey> = std::collections::HashSet::new();
+        let mut keys: Vec<(usize, ResKey)> = Vec::new();
+        let mut ranks = HashMap::new();
+        for (i, l) in layers.iter().enumerate() {
+            if !searched_layer(l) {
+                continue;
+            }
+            ranks.insert(l.label.clone(), i + 1);
+            let mut own: Vec<ResKey> = (l.container.keys())
+                .filter(|k| ObjectKind::from_restype(k.restype).is_some())
+                .filter(|k| !m.contains(k))
+                .collect();
+            own.sort();
+            // (Highest first: a copy a higher layer hides is not the one
+            // the game reads.)
+            for k in own {
+                if taken.insert(k) {
+                    keys.push((i, k));
+                }
+            }
+        }
+        Wanted {
+            game: generation,
+            layers: layers.iter().map(|l| (l.label.clone(), l.fingerprint)).collect(),
+            names: m.names_revision(),
+            layer_of: keys.iter().map(|(i, k)| (*k, *i)).collect(),
+            keys,
+            ranks,
+        }
+    }
 }
 
 /// Whether a layer's blueprints are searched with the haks' and the
@@ -971,9 +1033,9 @@ fn searched_layer(l: &mg_resman::Layer) -> bool {
 /// A resource's bytes as read, and what the conditions found in it.
 type KeptOne = (Arc<[u8]>, Option<Found>);
 
-/// A layer's blueprint: the layer's fingerprint as it was read, and what
-/// the conditions found in it.
-type KeptOutside = (u64, Option<Found>);
+/// A layer's blueprint: the layer's label and fingerprint as it was read,
+/// and what the conditions found in it.
+type KeptOutside = (String, u64, Option<Found>);
 
 impl Kept {
     /// [`search`], reading only the resources new or changed since the
@@ -1036,46 +1098,46 @@ impl Kept {
         self.found.extend(read);
         // The haks' and the game's blueprints the module has none of: each
         // as the game reads it (the highest layer's).
-        let mut ranks: HashMap<&str, usize> = HashMap::new();
+        self.listed = false;
         if q.haks_and_game
             && let Some(game) = game
         {
             let layers = game.resman.layers();
-            let mut taken: std::collections::HashSet<ResKey> = std::collections::HashSet::new();
-            let mut wanted: Vec<(usize, ResKey)> = Vec::new();
-            for (i, l) in layers.iter().enumerate() {
-                if !searched_layer(l) {
-                    continue;
-                }
-                ranks.insert(l.label.as_str(), i + 1);
-                let mut keys: Vec<ResKey> = (l.container.keys())
-                    .filter(|k| ObjectKind::from_restype(k.restype).is_some())
-                    .filter(|k| !m.contains(k))
-                    .collect();
-                keys.sort();
-                // (Highest first: a copy a higher layer hides is not the one
-                // the game reads.)
-                for k in keys {
-                    if taken.insert(k) {
-                        wanted.push((i, k));
-                    }
-                }
+            // (The wanted keys are listed and sorted again only when what
+            // decides them changed: the game's data, its layers as read, or
+            // the names the module holds.)
+            let stands = (self.wanted.as_ref()).is_some_and(|w| {
+                Some(w.game) == game_gen
+                    && w.names == m.names_revision()
+                    && w.layers.len() == layers.len()
+                    && (w.layers.iter().zip(layers))
+                        .all(|((label, print), l)| *label == l.label && *print == l.fingerprint)
+            });
+            self.listed = !stands;
+            if !stands {
+                self.wanted = Some(Wanted::list(m, game, game_gen.unwrap_or_default()));
             }
+        }
+        let wanted = self.wanted.as_ref().filter(|_| q.haks_and_game && game.is_some());
+        let empty = HashMap::new();
+        let ranks = wanted.map_or(&empty, |w| &w.ranks);
+        if let (Some(wanted), Some(game)) = (wanted, game) {
+            let layers = game.resman.layers();
             // (What is kept of a blueprint is kept while the layer the game
             // reads it from is the one it was read from, as it was then:
             // looked up by its key, each key wanted once, not found by
             // walking the wanted ones for each one kept.)
-            let layer_of: HashMap<ResKey, usize> = wanted.iter().map(|(i, k)| (*k, *i)).collect();
-            self.outside.retain(|(label, key), (print, _)| {
+            let layer_of = &wanted.layer_of;
+            self.outside.retain(|key, (label, print, _)| {
                 layer_of
                     .get(key)
                     .is_some_and(|i| layers[*i].label == *label && layers[*i].fingerprint == *print)
             });
-            let new: Vec<(usize, ResKey)> = (wanted.into_iter())
-                .filter(|(i, k)| !self.outside.contains_key(&(layers[*i].label.clone(), *k)))
+            let new: Vec<(usize, ResKey)> = (wanted.keys.iter().copied())
+                .filter(|(_, k)| !self.outside.contains_key(k))
                 .collect();
             self.read += new.len();
-            let read: Vec<((String, ResKey), KeptOutside)> = new
+            let read: Vec<(ResKey, KeptOutside)> = new
                 .into_par_iter()
                 .map(|(i, key)| {
                     let l = &layers[i];
@@ -1088,19 +1150,16 @@ impl Kept {
                         let read = Read { key, gff: &gff, refs: &refs, layer: Some(&l.label) };
                         Some(Found::of(&read, &compiled, Some(game), cp))
                     });
-                    ((l.label.clone(), key), (l.fingerprint, found))
+                    (key, (l.label.clone(), l.fingerprint, found))
                 })
                 .collect();
             self.outside.extend(read);
         }
         let mut found: Vec<(ResKey, &Found)> =
             (self.found.iter()).filter_map(|(k, (_, f))| Some((*k, f.as_ref()?))).collect();
-        if q.haks_and_game {
-            found.extend(
-                (self.outside.iter())
-                    .filter(|((label, _), _)| ranks.contains_key(label.as_str()))
-                    .filter_map(|((_, k), (_, f))| Some((*k, f.as_ref()?))),
-            );
+        if wanted.is_some() {
+            found
+                .extend((self.outside.iter()).filter_map(|(k, (_, _, f))| Some((*k, f.as_ref()?))));
         }
         // The module's first, then each layer's, highest first.
         // (Each one's rank looked up once, not at each compare of the sort.)
@@ -1868,6 +1927,71 @@ mod tests {
         assert_eq!(kept.read, 1, "the module's new ring alone");
         assert_eq!(again, search(&m, &q, Some(&game), Codepage::WINDOWS_1252));
         assert!(again.iter().all(|h| h.layer.as_deref() != Some("hak:monsters")), "{again:?}");
+    }
+
+    /// The layers' wanted keys are listed once for a game and a module's
+    /// names: a second Find takes the list it had, and the module gaining
+    /// or losing a resource (its names' revision), or a layer read again,
+    /// lists them anew; a resource set again with other bytes does not.
+    #[test]
+    fn the_wanted_blueprints_are_listed_once_for_the_game_and_the_module_s_names() {
+        let gff = |root: Struct| {
+            let mut g = Gff::new(*b"UTI ");
+            g.root = root;
+            g.to_bytes().unwrap()
+        };
+        let key = |name: &str| ResKey::parse(name, ResType::UTI).unwrap();
+        let bonus =
+            |v| item("BONUS", vec![var("nFrom", Value::Int(1))], vec![property(52, 3, 25, v)]);
+        let mut layer = MemContainer::new();
+        layer.insert(key("nw_gem"), &gff(bonus(1))[..]);
+        layer.insert(key("nw_ring"), &gff(bonus(1))[..]);
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "base", LayerClass::Key, layer);
+        let game = GameData::new(rm, Tlk::new(Language::ENGLISH));
+        let mut m = module();
+        let p = Search::ItemProperty { property: 52, subtype: None, value: None, param: None };
+        let q = Query { haks_and_game: true, ..Query::new(p) };
+        let layered = |hits: &[Hit]| hits.iter().filter(|h| h.layer.is_some()).count();
+        let mut kept = Kept::default();
+        let first = kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(kept.listed, "the first Find lists the keys");
+        assert_eq!(layered(&first), 2);
+        let second = kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(!kept.listed, "the second takes the list it had");
+        assert_eq!(second, first);
+        // (Other bytes for a resource it has: the names are the same.)
+        m.set(key("brandnew"), gff(bonus(5)));
+        kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(kept.listed, "a resource the module gained: its names changed");
+        m.set(key("brandnew"), gff(bonus(6)));
+        kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(!kept.listed, "a resource set again with other bytes: the same names");
+        // The module's own ring hides the game's: one found less, and
+        // what a search anew finds.
+        m.set(key("nw_ring"), gff(bonus(3)));
+        let hidden = kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(kept.listed);
+        assert_eq!(layered(&hidden), 1);
+        assert_eq!(hidden, search(&m, &q, Some(&game), Codepage::WINDOWS_1252));
+        m.remove(&key("nw_ring"));
+        let back = kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(kept.listed, "a resource the module lost: its names changed");
+        assert_eq!(layered(&back), 2);
+        // A clone of the module changed apart from it is another set of names.
+        let mut other = m.clone();
+        kept.search(&m, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(!kept.listed);
+        other.set(key("nw_gem"), gff(bonus(7)));
+        kept.search(&other, &q, Some(&game), Codepage::WINDOWS_1252);
+        assert!(kept.listed, "the clone's names are not the module's");
+        // A game of another identity, or a layer read again: listed anew.
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "base", LayerClass::Key, MemContainer::new());
+        let empty = GameData::new(rm, Tlk::new(Language::ENGLISH));
+        let none = kept.search(&m, &q, Some(&empty), Codepage::WINDOWS_1252);
+        assert!(kept.listed);
+        assert_eq!(layered(&none), 0);
     }
 
     #[test]
