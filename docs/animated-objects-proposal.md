@@ -944,8 +944,14 @@ client readings beside Moonglow's pictures; [findings](findings.md),
   origin; a door's nodes ending `hhit`, `impc`, `grnd`. A missing hook
   draws no model (the viewer matched name endings and fell back to the
   origin, drawing the shield on two pillars the client leaves bare).
+  Read in the client: a placeable's exact `_ground`, a creature lacking
+  `impact` (the parrot), a door's `grnd`. Taken by analogy, not read: a
+  creature's names whole rather than by ending (the parrot has no node
+  ending `impact` to tell them apart), `head` before `headconjure`, a
+  placeable's `_impact` and `_head_hit`, a door lacking its hook.
 - **Kept or fired:** a row of `D`, `B` or no `Type_FD` on an object is
-  kept (impact, then `duration` looped); `F` and `P` are fired. At a
+  kept (impact, then `duration` looped); `F` and `P` are fired (the
+  Lexicon's word, not read: batch 2's were applied as instant). At a
   location every effect is fired: a model with an `impact` plays it once
   and goes, one without stays (`vfx::lasts`) until
   `remove_effect_at`. This is why M0's effects at a location were not
@@ -972,7 +978,7 @@ is nowhere in the install (`vdr_light`); the longest to play out is
 **Pictures unchanged where no effect is applied:** M1's 21 pictures and
 M3's through `Live` (the 8 with particles, the doors open) are
 byte-identical to the M3 build's, and the area view's frames
-(`MG_LIVE_FRAMES`) too.
+(`MG_LIVE_FRAMES`) too, at the branch's tip after develop was merged.
 
 **The area view's clock.** `View::time` was the time since the tab
 opened, an `f32`. The view keeps it as an `f64` now and gives the scene

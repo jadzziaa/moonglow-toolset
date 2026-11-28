@@ -739,8 +739,8 @@ string Counts() {{ return {counts}; }}
 /// Seen (2026-11-28): the hit's flash at the first bandit's chest, the
 /// flame about the second, the fireball's burst at the location lighting
 /// the ground about it (`client_8`), each gone and seen again, as
-/// predicted. Of the ten pictures, three repeat the one before (eight
-/// distinct). Moonglow's at 0.4, 0.8 and 1.2 s hold the same three, the
+/// predicted. Of the ten pictures, two repeat the one before (eight
+/// distinct; three, seven distinct, in the run after the fixes). Moonglow's at 0.4, 0.8 and 1.2 s hold the same three, the
 /// burst growing from a white puff to a ball.
 #[test]
 #[ignore]

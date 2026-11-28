@@ -17,8 +17,14 @@
 //! ground the model's origin; placeables' `<name less its first 4
 //! characters>_head_hit`, `_impact` and `_ground`; doors' `hhit`, `impc`
 //! and `grnd` ([`hook_node`]). A model whose hook its target lacks is not
-//! drawn. All as the game client draws them (`docs/findings.md`, "Visual
-//! effects: sizes, hooks and effects fired").
+//! drawn. Read in the game client (`docs/findings.md`, "Visual effects:
+//! sizes, hooks and effects fired"): the size columns, a placeable's exact
+//! `_ground`, a creature lacking `impact`, a door's `grnd`, and effects
+//! fired at a location. Taken by analogy, not read: a creature's names
+//! matched whole rather than by their ending, `head` before
+//! `headconjure`, a placeable's `_impact` and `_head_hit`, a door lacking
+//! its hook, and `F` rows fired whatever the duration type (the NWN
+//! Lexicon's word).
 //!
 //! Ported from Moonglow Viewer's `mgv-stage` (`vfx.rs`, and the effect
 //! branch of `subject.rs`'s `default_sequence`), read through [`GameData`]

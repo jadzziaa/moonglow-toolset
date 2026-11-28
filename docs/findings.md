@@ -3065,7 +3065,10 @@ and for how long:
   all (not at the origin). A creature lacking the hook draws nothing
   there either: the parrot (`c_a_parrot`, a `headconjure` and no
   `impact`) drew no impact model. A creature's ground model stands at
-  its origin, a door's on its `grnd` node.
+  its origin, a door's on its `grnd` node. Not read: whether a
+  creature's names match by their ending, a placeable's `_impact` and
+  `_head_hit`, and a door lacking its hook (Moonglow takes them as the
+  ground's rule).
 - **Kept or fired.** On an object, a row of `Type_FD` `D`, `B` or no
   value applied for a duration stays (looping its model's `duration`
   after its `impact`); `F` and `P` are fired (as the NWN Lexicon says
@@ -3083,7 +3086,9 @@ and for how long:
   turns once a second, `inherit_local` 1) trails all round the ring, and
   so it does with `inherit` 1 and with both 0 (three renamed copies,
   side by side): neither flag keeps the particles turning with an
-  emitter's animated parent.
+  emitter's animated parent. The shipped flags (`inherit_local` 1) are
+  the sure case; the other two rest on the client reading the edited
+  ASCII copies' flags, which nothing in the picture shows apart.
 
 - **Checked:** game client, `animated_objects.rs`'s
   `reading_visual_effects_on_hooks`, `reading_instant_effects`,
