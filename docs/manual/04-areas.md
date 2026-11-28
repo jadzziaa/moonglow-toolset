@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:52:23Z }
 ---
 
 # Areas
@@ -1664,7 +1664,11 @@ as Aurora's Terrain tab does:
   chooses the tool, and pressed again puts it down. Their tips in the
   palette name them.
 - Select Tiles, the Eraser, Refine Tile, the three tools above and
-  Raise/Lower head the Terrain list, whatever the tileset's order. A
+  Raise/Lower head the Terrain list, whatever the tileset's order.
+  Raise/Lower is there wherever the tileset's palette
+  (`<tileset>palstd.itp`) lists it, as in Aurora, whatever the `.set`'s
+  HasHeightTransition says. A name the talk tables lack (a custom
+  string, without the module's talk table) shows as its resref. A
   right click with the Eraser, Refine Tile or the three opens the tile
   menu.
 
@@ -2387,7 +2391,8 @@ The header also has:
 - **Make Palette** writes `<tileset>palstd.itp` beside the `.set`, the
   palette the painter offers: one-tile groups as Features, the others as
   Groups, the terrains and crossers, the eraser and (with height
-  transitions) raise and lower. Features and Groups are in a folder a
+  transitions, or any tile with a raised corner) raise and lower.
+  Features and Groups are in a folder a
   terrain, as hand-made palettes keep them (Grass, Water, Castle…): the
   terrain most of a group's tile corners have, named as the terrain is;
   one whose corners name no terrain of the set goes in Special, and a

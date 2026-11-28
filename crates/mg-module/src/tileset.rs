@@ -143,7 +143,11 @@ pub fn palette(set: &Tileset) -> (Gff, Vec<String>) {
         .map(|t| leaf(&t.name, t.strref, t.unlocalized_name.as_deref().unwrap_or(&t.name)))
         .collect();
     terrain.push(leaf("eraser", StrRef(ERASER), "Eraser"));
-    if set.general.has_height_transition {
+    // Aurora offers Raise/Lower wherever the palette lists it, whatever
+    // HasHeightTransition says: a set whose tiles have raised corners
+    // can use it too.
+    let raised = set.tiles.iter().any(|t| t.corners.iter().any(|c| c.1 > 0));
+    if set.general.has_height_transition || raised {
         terrain.push(leaf("raiselower", StrRef(RAISE_LOWER), "Raise/Lower"));
     }
     let mut gff = Gff::new(*b"ITP ");
@@ -300,5 +304,26 @@ mod tests {
         assert_eq!(groups.iter().map(resref).collect::<Vec<_>>(), ["zzz01_b01_01"]);
         assert_eq!((leaves(&main[0]), leaves(&main[1]), leaves(&main[2])), (3, 1, 3));
         assert!(Gff::read(&gff.to_bytes().unwrap()).is_ok());
+    }
+
+    /// Raise/Lower goes in a palette made for a set whose tiles have
+    /// raised corners though its HasHeightTransition is 0 (El Grillo's
+    /// trf01), as Aurora offers it from any palette that lists it.
+    #[test]
+    fn raise_lower_for_raised_tiles() {
+        let terrain = |raised: bool| {
+            let set = format!(
+                "[GENERAL]\nName=ZZZ01\n[TERRAIN TYPES]\nCount=1\n[TERRAIN0]\nName=Grass\n\
+                 [TILES]\nCount=1\n[TILE0]\nModel=zzz01_a01_01\nTopLeft=Grass\nTopLeftHeight={}\n",
+                u8::from(raised)
+            );
+            let set = Tileset::parse(set.as_bytes(), mg_core::Codepage::default()).unwrap();
+            let (gff, _) = palette(&set);
+            let Some(Value::List(main)) = gff.root.get("MAIN") else { panic!() };
+            let Some(Value::List(l)) = main[2].get("LIST") else { panic!() };
+            l.iter().map(|s| s.resref("RESREF").unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(terrain(true), ["grass", "eraser", "raiselower"]);
+        assert_eq!(terrain(false), ["grass", "eraser"], "a flat set has no use for it");
     }
 }
