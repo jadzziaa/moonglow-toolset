@@ -2193,6 +2193,57 @@ fn posing_stock_creatures_costs_a_frame() {
         t.elapsed(),
         previews.iter().filter(|(_, p)| !p.parts.is_empty()).count(),
     );
+    // What binding an animation to a body's nodes costs of its posing: the
+    // bases of the bodies of parts posed in their idles as `instances`
+    // poses them (bound by name at each call, `anim::pose_scaled`), and
+    // with the bindings made once (`anim::Binding`, `anim::Playing`).
+    {
+        use mg_render::anim::{Binding, Playing, pose_scaled};
+        let bases: Vec<(Arc<Model>, Arc<Model>, String, f32)> = sets[1]
+            .1
+            .iter()
+            .filter_map(|c| {
+                let model = c.base().model.clone();
+                let idle = c.idle.clone()?;
+                let anims = mg_mdl::animations_scaled(&model, &load);
+                let (_, owner, scale) =
+                    anims.into_iter().find(|(n, ..)| n.eq_ignore_ascii_case(&idle))?;
+                Some((model, owner, idle, scale))
+            })
+            .collect();
+        let bound: Vec<Binding> = bases
+            .iter()
+            .map(|(m, o, name, scale)| {
+                Binding::all_scaled(m, [(o.animation(name).unwrap(), *scale)]).remove(0)
+            })
+            .collect();
+        let rounds = 100;
+        let t = Instant::now();
+        for r in 0..rounds {
+            for (i, (m, o, name, scale)) in bases.iter().enumerate() {
+                let a = o.animation(name).unwrap();
+                std::hint::black_box(pose_scaled(m, a, r as f32 / 144.0 + i as f32 * 0.37, *scale));
+            }
+        }
+        let unbound = t.elapsed();
+        let t = Instant::now();
+        for r in 0..rounds {
+            for (i, ((m, o, name, _), b)) in bases.iter().zip(&bound).enumerate() {
+                let a = o.animation(name).unwrap();
+                let at = r as f32 / 144.0 + i as f32 * 0.37;
+                std::hint::black_box(Playing::new(m, &[(a, b)], at).pose(m));
+            }
+        }
+        let once = t.elapsed();
+        let each = |d: Duration| d.as_secs_f64() * 1e6 / (rounds * bases.len().max(1)) as f64;
+        println!(
+            "  {} bases of bodies of parts posed in their idles: {:.1} us each bound at each \
+             call, {:.1} us with the binding made once",
+            bases.len(),
+            each(unbound),
+            each(once)
+        );
+    }
     let (width, height) = (3440, 1440);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let fps = 144.0f64;
