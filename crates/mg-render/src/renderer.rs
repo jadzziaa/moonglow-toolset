@@ -2907,10 +2907,14 @@ impl Renderer {
     /// Takes what was read and made apart since the last frame (the
     /// textures, the game's pipelines) now, not at the next frame drawn:
     /// [`Renderer::progress`] then counts it, for a picture that waits for
-    /// it to be drawn again only once it has moved on.
-    pub fn take_finished(&mut self) {
+    /// it to be drawn again only once it has moved on. And says how much
+    /// is still being read and made (none: what a picture waits for was
+    /// let go of, as at a change of the textures or the programs, and it
+    /// is drawn again to ask anew).
+    pub fn take_finished(&mut self) -> usize {
         self.game.poll();
         self.take_textures();
+        self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
     }
 
     /// Takes the textures read apart since the last frame.

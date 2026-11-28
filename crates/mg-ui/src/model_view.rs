@@ -2169,6 +2169,10 @@ pub struct Thumbnails {
     /// thread of their own (a creature's, dropped on the window's, took
     /// 5 to 9 ms: most of a picture's frame).
     drawn_models: Vec<Ready>,
+    /// How much the renderer was still reading and making apart as the
+    /// pictures of this frame began to be made
+    /// ([`mg_render::Renderer::take_finished`]).
+    in_flight: usize,
     /// Bumped as pictures are let go of: what was being read before is
     /// dropped as it comes.
     era: u64,
@@ -2488,7 +2492,7 @@ pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     if !app.thumbnails.ready.is_empty()
         && let Some(vp) = app.viewport.as_mut()
     {
-        vp.renderer.take_finished();
+        app.thumbnails.in_flight = vp.renderer.take_finished();
     }
     let started = std::time::Instant::now();
     let revision = app.thumbnails.revision;
@@ -2594,11 +2598,13 @@ fn make_thumbnail(app: &mut Moonglow, kept: Kept) {
     let key = kept.0;
     // Its models read apart: drawn once its textures are read too.
     if let Some(mut ready) = app.thumbnails.ready.remove(&kept) {
-        // (Nothing read or made since it last waited: it would wait again.
-        // Drawn again each frame, a gallery's pictures in sight were drawn
-        // and thrown away three times in five.)
+        // (Nothing read or made since it last waited, while something
+        // is: it would wait again. Drawn again each frame, a gallery's
+        // pictures in sight were drawn and thrown away three times in
+        // five. Nothing being read or made: drawn, to ask again for what
+        // was let go of.)
         let progress = app.viewport.as_ref().map(|v| v.renderer.progress());
-        if ready.waited.is_some() && ready.waited == progress {
+        if ready.waited.is_some() && ready.waited == progress && app.thumbnails.in_flight > 0 {
             app.thumbnails.ready.insert(kept, ready);
             return;
         }

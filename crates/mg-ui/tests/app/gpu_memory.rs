@@ -305,6 +305,49 @@ fn anti_aliasing_draws_the_thumbnails_and_the_model_viewer_alike() {
     assert_eq!(model(&h), Some(offered), "and four again");
 }
 
+/// The palette's pictures made as the desktop app makes them
+/// (`background_jobs`): their models read apart, each drawn once its
+/// textures are read, the models let go of on a thread kept for it. The
+/// textures thrown away while they wait (what they waited for let go of)
+/// do not leave them waiting: each is drawn again to ask anew.
+#[test]
+fn a_gallery_s_pictures_made_apart_wait_for_their_textures_and_come() {
+    let Some((mut h, _)) = area_harness("pictures-apart") else { return };
+    {
+        let app = h.state_mut();
+        app.background_jobs = true;
+        if let Some(vp) = app.viewport.as_mut() {
+            vp.renderer.clear_textures();
+        }
+        app.palette.kind = mg_module::palette::BlueprintKind::Placeable;
+        (app.palette.tiles, app.palette.custom) = (false, false);
+        app.palette.filter = "plc_chest".into();
+        app.settings.palette_gallery = true;
+        show_palette(app);
+    }
+    let made = |h: &mut Harness<'_, Moonglow>, cleared: bool| {
+        let (begun, mut frames) = (std::time::Instant::now(), 0);
+        loop {
+            h.run_steps(1);
+            frames += 1;
+            // (What they wait for let go of as they wait.)
+            if cleared && frames == 3 {
+                h.state_mut().viewport.as_mut().unwrap().renderer.clear_textures();
+            }
+            let th = &h.state().thumbnails;
+            if frames > 8 && th.waiting() == 0 && th.reading() == 0 {
+                return th.drawn;
+            }
+            assert!(begun.elapsed() < std::time::Duration::from_secs(30), "pictures not made");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let drawn = made(&mut h, true);
+    assert!(drawn > 0, "the chests' pictures");
+    assert!(h.state().thumbnails.picture_samples().is_some());
+    h.state_mut().background_jobs = false;
+}
+
 /// The model viewer playing an animation asks for frames while the window
 /// has the focus, a step at a time as the area view's animations step (it
 /// asked for one at once, every frame), and none behind another program's
