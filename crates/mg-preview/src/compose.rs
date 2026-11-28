@@ -655,8 +655,9 @@ impl Composed {
     /// at the node it is at (a torch's, in the hand, raised: the client's
     /// light is there, `part_emitters_torch_light`), casting shadows as
     /// the effect says. An effect whose model or animation is missing gives
-    /// none.
-    fn effect_lamps(
+    /// none. A visual effect applied in an area gives its light so too
+    /// (`mg_area::AreaScene::apply_effect`).
+    pub fn effect_lamps(
         &self,
         effects: &[crate::EffectLight],
         load: &dyn Fn(&str) -> Option<Arc<Model>>,

@@ -1,0 +1,631 @@
+//! Visual effects in the area (the animated objects proposal's M4): a
+//! `visualeffects.2da` row applied to a keyed object or at a location
+//! (`AreaScene::apply_effect`, `apply_effect_at`), its models hung on the
+//! object's hooks and playing `impact` then `duration`, removed through
+//! their `cessation` (`Live::remove_effect`), an instant one gone by itself
+//! (`Notice::EffectEnded`), the ground's model by the object's size, a
+//! lighting effect's light, the shadows of its models and its particles
+//! started with nothing run ahead.
+
+use std::collections::HashMap;
+
+use glam::{Mat4, Vec3};
+use mg_area::values::{Area, Look, Object, Tile};
+use mg_area::{
+    AreaModel, AreaScene, EffectError, EffectKey, Live, Notice, ObjectKey, ObjectKind, View,
+};
+use mg_core::ResType;
+use mg_preview::Preview;
+use mg_render::{Gpu, Instance, Scene};
+use mg_resman::{MemContainer, ResKey};
+use mg_rules::GameData;
+
+fn gpu() -> Option<Gpu> {
+    mg_testkit::gpu::hold();
+    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let g = Gpu::headless();
+        if g.is_none() {
+            eprintln!("skipped: no GPU");
+        }
+        g
+    });
+    base.as_ref().map(|g| Gpu::new(g.device.clone(), g.queue.clone()))
+}
+
+/// An animation `name` of `model` of `length` seconds keying nothing.
+fn still(model: &str, name: &str, length: f32) -> String {
+    format!(
+        "newanim {name} {model}\n  length {length}\n  transtime 0\n  animroot {model}\n\
+         node dummy {model}\n  parent NULL\nendnode\ndoneanim {name} {model}\n"
+    )
+}
+
+/// An effect model: a small triangle at its origin, playing `anims`.
+fn effect_model(model: &str, anims: &[String]) -> String {
+    format!(
+        "newmodel {model}\nsetsupermodel {model} NULL\nclassification effect\n\
+         beginmodelgeom {model}\nnode dummy {model}\n  parent NULL\nendnode\n\
+         node trimesh {model}_mesh\n  parent {model}\n  bitmap white\n  shadow 1\n  verts 3\n    0 0 0\n    0.5 0 0\n    0 0.5 0\n\
+         faces 1\n    0 1 2 1 0 0 0 1\nendnode\n\
+         endmodelgeom {model}\n{}donemodel {model}\n",
+        anims.concat()
+    )
+}
+
+/// A 2DA of `columns` with `rows` (each its number and cells).
+fn table(columns: &[&str], rows: &[(u32, Vec<&str>)]) -> String {
+    let mut t = format!("2DA V2.0\n\n {}\n", columns.join(" "));
+    for r in 0..=rows.iter().map(|r| r.0).max().unwrap_or(0) {
+        let none = vec!["****"; columns.len()];
+        let cells = rows.iter().find(|x| x.0 == r).map_or(&none, |x| &x.1);
+        t += &format!("{r} {}\n", cells.join(" "));
+    }
+    t
+}
+
+/// The effects' rows: 0 a duration effect on the head (`tst_vhd`:
+/// `impact` 0.5 s, `duration` 1 s, `cessation` 0.5 s), 1 an instant burst
+/// on the medium ground (`tst_vburst`, an emitter, `impact` 1 s), 2 a
+/// duration effect on the small ground alone (`tst_vroot`), 3 a white
+/// light of 10 m (progfx.2da 7, type 4: `tst_light`'s `Whi_10m`), 4 a
+/// duration effect whose model is nowhere, 5 a duration effect on the
+/// head turning with it; ...; 9 a duration burst on the medium ground
+/// (`tst_vburst`), 10 a duration effect there whose model has an emitter
+/// and a `cessation` (`tst_vcess`: `impact` 0.5 s, `cessation` 0.5 s).
+const COLUMNS: [&str; 9] = [
+    "Label",
+    "Type_FD",
+    "OrientWithObject",
+    "Imp_HeadCon_Node",
+    "Imp_Impact_Node",
+    "Imp_Root_S_Node",
+    "Imp_Root_M_Node",
+    "Imp_Root_L_Node",
+    "ProgFX_Duration",
+];
+
+/// Game data of a tile, a creature whose head (1.5 m above its body)
+/// moves with its idle (`cpause1`: the body from x 0 to 2 in 2 s), a
+/// placeable, the effects' models and their rows ([`COLUMNS`]).
+fn game() -> GameData {
+    let mut c = MemContainer::new();
+    let mut add = |name: &str, kind: ResType, text: String| {
+        c.insert(ResKey::parse(name, kind).unwrap(), text.into_bytes());
+    };
+    add(
+        "tst_tile",
+        ResType::MDL,
+        "newmodel tst_tile\nsetsupermodel tst_tile NULL\nclassification tile\n\
+         beginmodelgeom tst_tile\nnode dummy tst_tile\n  parent NULL\nendnode\n\
+         endmodelgeom tst_tile\ndonemodel tst_tile\n"
+            .into(),
+    );
+    add(
+        "tst_hooked",
+        ResType::MDL,
+        "newmodel tst_hooked\nsetsupermodel tst_hooked NULL\nclassification character\n\
+         beginmodelgeom tst_hooked\nnode dummy tst_hooked\n  parent NULL\nendnode\n\
+         node dummy body\n  parent tst_hooked\n  position 0 0 0\nendnode\n\
+         node dummy head\n  parent body\n  position 0 0 1.5\nendnode\n\
+         node trimesh tst_hooked_mesh\n  parent body\n  bitmap white\n  verts 3\n    0 0 0\n    0.5 0 0\n    0 0.5 0\n\
+         faces 1\n    0 1 2 1 0 0 0 1\nendnode\n\
+         endmodelgeom tst_hooked\n\
+         newanim cpause1 tst_hooked\n  length 2\n  transtime 0\n  animroot tst_hooked\n\
+         node dummy tst_hooked\n  parent NULL\nendnode\n\
+         node dummy body\n  parent tst_hooked\n  positionkey 2\n    0 0 0 0\n    2 2 0 0\nendnode\n\
+         doneanim cpause1 tst_hooked\ndonemodel tst_hooked\n"
+            .into(),
+    );
+    // (A placeable's ground hook: its name less its first four letters,
+    // `_ground`.)
+    let tst_box =
+        effect_model("tst_box", &[]).replace("classification effect", "classification character");
+    add(
+        "tst_box",
+        ResType::MDL,
+        tst_box.replace(
+            "endmodelgeom",
+            "node dummy box_ground\n  parent tst_box\n  position 0 0 0.25\nendnode\nendmodelgeom",
+        ),
+    );
+    let vhd = [
+        still("tst_vhd", "impact", 0.5),
+        still("tst_vhd", "duration", 1.0),
+        still("tst_vhd", "cessation", 0.5),
+    ];
+    add("tst_vhd", ResType::MDL, effect_model("tst_vhd", &vhd));
+    add(
+        "tst_vroot",
+        ResType::MDL,
+        effect_model("tst_vroot", &[still("tst_vroot", "duration", 1.0)]),
+    );
+    add(
+        "tst_vburst",
+        ResType::MDL,
+        effect_model("tst_vburst", &[still("tst_vburst", "impact", 1.0)]).replace(
+            "endmodelgeom",
+            "node emitter burst\n  parent tst_vburst\n  xsize 30\n  ysize 30\n  velocity 0.5\n  \
+             lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
+             render Normal\n  blend Normal\nendnode\nendmodelgeom",
+        ),
+    );
+    add(
+        "tst_vcess",
+        ResType::MDL,
+        effect_model(
+            "tst_vcess",
+            &[still("tst_vcess", "impact", 0.5), still("tst_vcess", "cessation", 0.5)],
+        )
+        .replace(
+            "endmodelgeom",
+            "node emitter burst\n  parent tst_vcess\n  xsize 30\n  ysize 30\n  velocity 0.5\n  \
+             lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
+             render Normal\n  blend Normal\nendnode\nendmodelgeom",
+        ),
+    );
+    add(
+        "tst_light",
+        ResType::MDL,
+        "newmodel tst_light\nsetsupermodel tst_light NULL\nclassification effect\n\
+         beginmodelgeom tst_light\nnode dummy tst_light\n  parent NULL\nendnode\n\
+         node light lamp\n  parent tst_light\n  position 0 0 0\n  color 1 1 1\n  radius 10\n  \
+         multiplier 1\n  ambientonly 0\nendnode\nendmodelgeom tst_light\n"
+            .to_string()
+            + &still("tst_light", "Whi_10m", 1.0)
+            + "donemodel tst_light\n",
+    );
+    let r = |cells: [&'static str; 9]| cells.to_vec();
+    let effects = table(
+        &COLUMNS,
+        &[
+            (0, r(["VFX_DUR_HEAD", "D", "0", "tst_vhd", "****", "****", "****", "****", "****"])),
+            (
+                1,
+                r([
+                    "VFX_FNF_BURST",
+                    "F",
+                    "0",
+                    "****",
+                    "****",
+                    "****",
+                    "tst_vburst",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                2,
+                r(["VFX_DUR_SMALL", "D", "0", "****", "****", "tst_vroot", "****", "****", "****"]),
+            ),
+            (3, r(["VFX_DUR_LIGHT", "D", "0", "****", "****", "****", "****", "****", "7"])),
+            (
+                4,
+                r([
+                    "VFX_DUR_GONE",
+                    "D",
+                    "0",
+                    "****",
+                    "tst_nothere",
+                    "****",
+                    "****",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (5, r(["VFX_DUR_TURNS", "D", "1", "tst_vhd", "****", "****", "****", "****", "****"])),
+            (
+                6,
+                r(["VFX_DUR_LARGE", "D", "0", "****", "****", "****", "****", "tst_vroot", "****"]),
+            ),
+            (
+                7,
+                r([
+                    "VFX_DUR_MEDIUM",
+                    "D",
+                    "0",
+                    "****",
+                    "****",
+                    "****",
+                    "tst_vroot",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                8,
+                r([
+                    "VFX_DUR_HIT",
+                    "****",
+                    "0",
+                    "****",
+                    "tst_vroot",
+                    "****",
+                    "****",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                9,
+                r([
+                    "VFX_DUR_BURST",
+                    "D",
+                    "0",
+                    "****",
+                    "****",
+                    "****",
+                    "tst_vburst",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                10,
+                r([
+                    "VFX_DUR_CESSATION",
+                    "D",
+                    "0",
+                    "****",
+                    "****",
+                    "****",
+                    "tst_vcess",
+                    "****",
+                    "****",
+                ]),
+            ),
+        ],
+    );
+    add("visualeffects", ResType::TWODA, effects);
+    let progfx = table(
+        &["Label", "Type", "Param1", "Param3", "Param7"],
+        &[(7, vec!["LightWhite10m", "4", "Whi_10m", "0", "tst_light"])],
+    );
+    add("progfx", ResType::TWODA, progfx);
+    let mut rm = mg_resman::ResMan::new();
+    rm.add(mg_resman::priority::KEY, "game", mg_resman::LayerClass::Key, c);
+    GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH))
+}
+
+/// The creature at x = `x`, facing `rotation`, of size `size`, keyed `key`.
+fn creature(x: f32, rotation: f32, size: Option<u32>, key: u64) -> Object {
+    let preview = Preview { idle: Some("cpause1".into()), size, ..Preview::model("tst_hooked") };
+    let at = Vec3::new(x, 5.0, 0.0);
+    Object {
+        key: Some(ObjectKey(key)),
+        ..Object::new(ObjectKind::Creature, at, rotation, Look::Model(preview))
+    }
+}
+
+fn placeable(x: f32, key: u64) -> Object {
+    let look = Look::Model(Preview::model("tst_box"));
+    let at = Vec3::new(x, 5.0, 0.0);
+    Object { key: Some(ObjectKey(key)), ..Object::new(ObjectKind::Placeable, at, 0.0, look) }
+}
+
+fn area(game: &GameData, objects: Vec<Object>) -> AreaModel {
+    let tiles = (0..4).map(|_| Tile::new(0));
+    let values = Area { width: 2, height: 2, tiles: tiles.collect(), objects, ..Area::default() };
+    let mut area = AreaModel::from_values(game, values, None);
+    for t in &mut area.tiles {
+        t.model = Some("tst_tile".into());
+    }
+    area
+}
+
+fn view(area: &AreaModel) -> View {
+    View { fog: false, shadows: false, ..View::of(area) }
+}
+
+/// The effects' instances of `scene`: those of no object and no tile.
+fn effects(scene: &Scene) -> Vec<&Instance> {
+    scene.instances.iter().filter(|i| i.object.is_none() && !i.tile).collect()
+}
+
+/// Where an instance's model's origin is drawn.
+fn at(i: &Instance) -> Vec3 {
+    i.transform.w_axis.truncate()
+}
+
+const FX: EffectKey = EffectKey(40);
+
+/// A duration effect on a creature's head: its model hung where the head
+/// is as the creature's idle moves it, playing `impact` then looping
+/// `duration`; removed, it plays its `cessation` and is gone, heard once.
+#[test]
+fn an_effect_hangs_on_its_hook_and_plays_through_its_cessation() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, None, 1)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    let missing = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 0).unwrap();
+    assert!(missing.is_empty());
+    assert_eq!(live.effects().collect::<Vec<_>>(), [(Some(ObjectKey(1)), FX, 0)]);
+    let v = view(&area);
+    let playing = |live: &Live| {
+        live.effect_player(Some(ObjectKey(1)), FX, 0)
+            .unwrap()
+            .now()
+            .map(|(a, t)| (a.to_string(), t))
+    };
+    scene.step(&area, &mut live, 0.25);
+    assert_eq!(playing(&live), Some(("impact".into(), 0.25)));
+    let drawn = scene.scene_live(&area, &v, &live);
+    let fx = effects(&drawn);
+    assert_eq!(fx.len(), 1, "the effect's model");
+    // (The head 1.5 m above the body, which the idle moves a metre a
+    // second.)
+    let want = Vec3::new(3.0 + 0.25, 5.0, 1.5);
+    assert!(at(fx[0]).distance(want) < 1e-4, "{} at the head {want}", at(fx[0]));
+    for _ in 0..10 {
+        assert!(scene.step(&area, &mut live, 0.25).is_empty(), "a duration effect lasts");
+    }
+    assert_eq!(playing(&live).unwrap().0, "duration");
+    let head = at(effects(&scene.scene_live(&area, &v, &live))[0]);
+    assert!((head.x - (3.0 + 2.75 % 2.0)).abs() < 1e-4, "still on the head: {head}");
+    live.remove_effect(ObjectKey(1), FX);
+    assert!(scene.step(&area, &mut live, 0.25).is_empty(), "its cessation plays");
+    assert_eq!(playing(&live).unwrap().0, "cessation");
+    assert_eq!(effects(&scene.scene_live(&area, &v, &live)).len(), 1);
+    let notices = scene.step(&area, &mut live, 0.3);
+    assert_eq!(notices, [Notice::EffectEnded { object: Some(ObjectKey(1)), effect: FX }]);
+    assert_eq!(live.effects().count(), 0);
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty(), "gone");
+    assert!(scene.step(&area, &mut live, 0.3).is_empty(), "heard once");
+}
+
+/// A head effect stays level, turned as its object is, unless its row
+/// turns it with the hook (`OrientWithObject`); the ground's by size.
+#[test]
+fn an_effect_turns_as_its_row_says_and_takes_its_object_s_size() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let turn = std::f32::consts::FRAC_PI_2;
+    let area = area(
+        &game,
+        vec![
+            creature(3.0, turn, None, 1),
+            creature(8.0, 0.0, Some(1), 2),
+            placeable(12.0, 3),
+            creature(16.0, 0.0, Some(4), 4),
+        ],
+    );
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let (a, b) = (EffectKey(1), EffectKey(2));
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), a, 0).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), b, 5).unwrap();
+    scene.step(&area, &mut live, 0.0);
+    let v = view(&area);
+    let drawn = scene.scene_live(&area, &v, &live);
+    let fx = effects(&drawn);
+    assert_eq!(fx.len(), 2);
+    for i in &fx {
+        let x = i.transform.x_axis.truncate();
+        assert!(x.distance(Vec3::Y) < 1e-4, "turned as the creature is: {x}");
+    }
+    // The ground's model by size, as the client takes it: S never, L on
+    // a large creature alone, M where its own is empty, a placeable
+    // medium.
+    let models = |live: &Live, k: u64, key: EffectKey| live.effect_models(Some(ObjectKey(k)), key);
+    let (s, l, m) = (EffectKey(3), EffectKey(4), EffectKey(5));
+    for k in 2..=4 {
+        for (key, row) in [(s, 2), (l, 6), (m, 7)] {
+            scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(k), key, row).unwrap();
+        }
+    }
+    assert_eq!([s, l, m].map(|e| models(&live, 2, e)), [0, 0, 1], "size 1: M alone");
+    assert_eq!([s, l, m].map(|e| models(&live, 3, e)), [0, 0, 1], "a placeable: medium");
+    assert_eq!([s, l, m].map(|e| models(&live, 4, e)), [0, 1, 1], "size 4: L, else M");
+    scene.step(&area, &mut live, 0.1);
+    let drawn = scene.scene_live(&area, &v, &live);
+    assert_eq!(effects(&drawn).len(), 2 + 4);
+    let on_box =
+        effects(&drawn).iter().filter(|i| at(i).x == 12.0).map(|i| at(i).z).collect::<Vec<_>>();
+    assert_eq!(on_box, [0.25], "on the placeable's `box_ground`");
+    assert_eq!(live.effects().count(), 2 + 9, "those of no model last all the same");
+    // A hook the object lacks: no model (the creature has no `impact`),
+    // and a row of no Type_FD kept as a D is.
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), EffectKey(6), 8).unwrap();
+    assert_eq!(models(&live, 1, EffectKey(6)), 0);
+    scene.step(&area, &mut live, 5.0);
+    assert!(live.effects().any(|(o, e, _)| o == Some(ObjectKey(1)) && e == EffectKey(6)));
+    // What it could not load, and what it could not apply.
+    let missing = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(2), EffectKey(9), 4);
+    assert_eq!(missing, Ok(vec!["tst_nothere".to_string()]));
+    let no_row = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(2), FX, 99);
+    assert_eq!(no_row, Err(EffectError::NoRow(99)));
+    let no_one = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(7), FX, 0);
+    assert_eq!(no_one, Err(EffectError::NoObject(ObjectKey(7))));
+    // Forgotten, its object's effects go with it.
+    live.forget(ObjectKey(1));
+    assert!(live.effects().all(|(o, _, _)| o != Some(ObjectKey(1))));
+}
+
+/// An instant effect at a location plays its impact and stands held at
+/// its end 3 s, its emitters going on, then is gone by itself, its
+/// particles with it (as the client's: `reading_fired_effect_lifetimes`);
+/// its particles start as it does, nothing run ahead (an object's
+/// emitters run 20 s ahead as they are first seen).
+#[test]
+fn an_instant_effect_ends_by_itself_its_particles_begun_with_it() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let here = Mat4::from_translation(Vec3::new(5.0, 5.0, 0.0));
+    scene.apply_effect_at(&gpu, &game, &mut live, FX, 1, here).unwrap();
+    let v = view(&area);
+    let mut sims = HashMap::new();
+    scene.step(&area, &mut live, 0.1);
+    let fx = effects(&scene.scene_live(&area, &v, &live)).iter().map(|i| at(i)).collect::<Vec<_>>();
+    assert_eq!(fx, [Vec3::new(5.0, 5.0, 0.0)], "at the location");
+    let (batches, _) = scene.particles_live(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY);
+    let vertices: usize = batches.iter().map(|b| b.vertices.len()).sum();
+    // (20 a second for a tenth of one: a few, where 20 s ahead are 80.)
+    assert!(sims.len() == 1 && vertices <= 6 * 6, "{vertices} vertices");
+    let drawn = |scene: &AreaScene, live: &Live, sims: &mut HashMap<_, _>| {
+        let (batches, _) = scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
+        batches.iter().map(|b| b.vertices.len()).sum::<usize>() / 6
+    };
+    // (Its impact a second, then held: the model stands, still making
+    // particles.)
+    let (mut t, mut ended, mut counts) = (0.1f32, None, Vec::new());
+    while t < 6.0 && ended.is_none() {
+        let notices = scene.step(&area, &mut live, 0.1);
+        t += 0.1;
+        if !notices.is_empty() {
+            assert_eq!(notices, [Notice::EffectEnded { object: None, effect: FX }]);
+            ended = Some(t);
+        } else {
+            assert_eq!(effects(&scene.scene_live(&area, &v, &live)).len(), 1, "at {t}");
+        }
+        counts.push(drawn(&scene, &live, &mut sims));
+    }
+    let ended = ended.expect("ended by itself");
+    assert!((3.9..=4.2).contains(&ended), "its impact and 3 s: {ended}");
+    let before = &counts[..counts.len() - 1];
+    assert!(
+        before.windows(2).any(|w| w[1] > w[0]) && before[30..].iter().all(|&n| n > 40),
+        "born on while it stands: {counts:?}"
+    );
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty());
+    assert_eq!(counts.last(), Some(&0), "its particles gone with it");
+    assert!(sims.is_empty() && live.leftovers() == 0);
+}
+
+/// A kept effect removed: a model without a `cessation` goes at once,
+/// its particles with it; one with a `cessation` plays it and goes, the
+/// effect ending as it does, and its particles live out under a key the
+/// effect no longer owns (`remove_effect` doesn't cut them), born no
+/// more, then let go.
+#[test]
+fn a_removed_effect_s_particles_go_with_it_or_live_out_its_cessation() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, None, 1)]);
+    let v = view(&area);
+    let drawn = |scene: &AreaScene, live: &Live, sims: &mut HashMap<_, _>| {
+        let (batches, _) = scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
+        batches.iter().map(|b| b.vertices.len()).sum::<usize>() / 6
+    };
+    // (No cessation.)
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 9).unwrap();
+    let mut sims = HashMap::new();
+    for _ in 0..10 {
+        scene.step(&area, &mut live, 0.1);
+        drawn(&scene, &live, &mut sims);
+    }
+    live.remove_effect(ObjectKey(1), FX);
+    let notices = scene.step(&area, &mut live, 0.1);
+    assert_eq!(notices, [Notice::EffectEnded { object: Some(ObjectKey(1)), effect: FX }]);
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty(), "the model gone");
+    assert_eq!(drawn(&scene, &live, &mut sims), 0, "its particles with it");
+    assert!(sims.is_empty() && live.leftovers() == 0);
+    // (A cessation.)
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 10).unwrap();
+    let mut sims = HashMap::new();
+    for _ in 0..10 {
+        scene.step(&area, &mut live, 0.1);
+        drawn(&scene, &live, &mut sims);
+    }
+    live.remove_effect(ObjectKey(1), FX);
+    let mut notices = Vec::new();
+    for _ in 0..6 {
+        notices.extend(scene.step(&area, &mut live, 0.1));
+        drawn(&scene, &live, &mut sims);
+    }
+    assert_eq!(notices, [Notice::EffectEnded { object: Some(ObjectKey(1)), effect: FX }]);
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty(), "the model gone");
+    assert_eq!(live.leftovers(), 1);
+    let mut counts = vec![drawn(&scene, &live, &mut sims)];
+    assert_eq!(sims.len(), 1, "kept, under a key of its own");
+    for _ in 0..45 {
+        scene.step(&area, &mut live, 0.1);
+        counts.push(drawn(&scene, &live, &mut sims));
+    }
+    assert!(counts[0] > 10 && counts.windows(2).all(|w| w[1] <= w[0]), "none born: {counts:?}");
+    assert!(sims.is_empty() && counts.last() == Some(&0), "lived out (4 s): {counts:?}");
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(live.leftovers(), 0, "let go");
+}
+
+/// A lighting effect lights its object while it lasts: at a creature's
+/// `headconjure` (here its origin) and offset as a held light is, at a
+/// placeable's origin; and an effect's model casts the sun's shadows
+/// where what moves does.
+#[test]
+fn a_lighting_effect_lights_and_effect_models_cast_shadows() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, None, 1), placeable(12.0, 2)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let v = View { lit: true, ..view(&area) };
+    let lights = |scene: &AreaScene, live: &Live| scene.scene_live(&area, &v, live).lights.len();
+    let none = lights(&scene, &live);
+    for k in 1..=2 {
+        scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(k), FX, 3).unwrap();
+    }
+    scene.step(&area, &mut live, 0.1);
+    let lit = scene.scene_live(&area, &v, &live);
+    assert_eq!(lit.lights.len(), none + 2, "one each");
+    let near = |x: f32| lit.lights.iter().any(|l| (l.position.x - x).abs() < 1.0);
+    assert!(near(3.0) && near(12.0));
+    live.remove_effect(ObjectKey(1), FX);
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(lights(&scene, &live), none + 1, "removed, its light goes");
+    // Shadows: as what moves casts them.
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 0).unwrap();
+    scene.step(&area, &mut live, 0.1);
+    for (creature_shadows, casts) in [(true, true), (false, false)] {
+        let v = View { creature_shadows, ..view(&area) };
+        let drawn = scene.scene_live(&area, &v, &live);
+        assert!(effects(&drawn).iter().all(|i| i.casts_shadows == casts), "{creature_shadows}");
+    }
+}
+
+/// A duration effect fired at a location, as the client fires every
+/// effect there: a model with an `impact` plays it once, stands held 3 s
+/// and is gone; one with only a `duration` stays, looping it, until it
+/// is removed.
+#[test]
+fn a_duration_effect_at_a_location_is_fired() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    let here = Mat4::from_translation(Vec3::new(5.0, 5.0, 0.0));
+    let (impact, stays) = (EffectKey(1), EffectKey(2));
+    scene.apply_effect_at(&gpu, &game, &mut live, impact, 0, here).unwrap();
+    scene.apply_effect_at(&gpu, &game, &mut live, stays, 7, here).unwrap();
+    let playing =
+        |live: &Live, e| live.effect_player(None, e, 0).unwrap().now().map(|(a, _)| a.to_string());
+    scene.step(&area, &mut live, 0.25);
+    assert_eq!(playing(&live, impact).as_deref(), Some("impact"));
+    assert_eq!(playing(&live, stays).as_deref(), Some("duration"));
+    for _ in 0..6 {
+        assert!(scene.step(&area, &mut live, 0.5).is_empty(), "played, then held");
+    }
+    assert_eq!(playing(&live, impact).as_deref(), Some("impact"));
+    let notices = scene.step(&area, &mut live, 0.5);
+    assert_eq!(notices, [Notice::EffectEnded { object: None, effect: impact }], "its impact once");
+    for _ in 0..20 {
+        assert!(scene.step(&area, &mut live, 0.5).is_empty(), "the other stays");
+    }
+    assert_eq!(effects(&scene.scene_live(&area, &view(&area), &live)).len(), 1);
+    live.remove_effect_at(stays);
+    assert_eq!(
+        scene.step(&area, &mut live, 0.1),
+        [Notice::EffectEnded { object: None, effect: stays }]
+    );
+}

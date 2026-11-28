@@ -11,6 +11,8 @@ mod area_common;
 mod area_values;
 #[path = "../areas.rs"]
 mod areas;
+#[path = "../effects_sweep.rs"]
+mod effects_sweep;
 #[path = "../hlsl.rs"]
 mod hlsl;
 #[path = "../live_scenes.rs"]

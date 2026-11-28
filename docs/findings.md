@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:18:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T16:21:28Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1885,7 +1885,10 @@ fading mesh or none, as Aurora's does.
 ### Particles: kept, flip-books and ribbons
 
 Particles an emitter keeps in its own space (`inherit`) fall the
-world's way down, whatever way the emitter is turned. A flip-book's
+world's way down, whatever way the emitter is turned. Kept particles
+go with the object as it moves; `inherit`'s turn with their emitter's
+node too as an animation moves it, `inherit_local`'s stay where they
+are in the model (visual effects, "Particles kept by the emitter"). A flip-book's
 first frame is the picture's top left, and its frames go along a row
 and down the rows. A `Linked` ribbon is twice its particles' size
 across, each piece showing its particle's frame whole.
@@ -3030,17 +3033,106 @@ the box and its shadow were both gone and nothing else changed.
 Placeables of the same box cast too, whether the model's classification
 is `character` or `effect`.
 
-Not settled by that scene: the same effect on a 2 m pillar placeable was
-never drawn (the log counts the effect), and effects applied at a
-location (permanent and temporary) were not drawn at all.
+The same effect on a 2 m pillar placeable was never drawn, and effects
+applied at a location were not drawn at all, both settled since
+("Visual effects: sizes, hooks and effects fired", below): the pillar
+(`mg_pillar`, its hook `mg_pillar_ground`) had no `pillar_ground` node, and an effect at a location
+is fired, gone before the picture.
 
 - **Checked:** game client, `animated_objects.rs`'s
   `reading_effect_models_and_the_sun_s_shadows` (2026-11-28), with and
   without the effect.
-- **Moonglow:** not built; effects in the area view are the animated
-  objects proposal's M4, whose effect models go into the shadow pass.
+- **Moonglow:** `crates/mg-area/src/scene/effects.rs`
+  (`effect_instances`): an effect's meshes cast as what moves does
+  (Creature Shadows), each by its own `shadow` flag.
 - **Wiki:** missing (Area Lighting says only that bright effect lights
   cast shadows).
+
+### Visual effects: sizes, hooks and effects fired
+
+Which of a `visualeffects.2da` row's models the client draws, and where
+and for how long:
+
+- **Size columns.** A large target takes `Imp_Root_L_Node`, a huge one
+  `Imp_Root_H_Node`, either the `M` column where its own is empty;
+  every other size (tiny, small, medium) takes `M` alone. The `S` column
+  is never read: a tiny badger and a small goblin drew the M stick of a
+  row naming all four and nothing of a row naming S alone. A medium
+  target takes no L or H (as stoneskin's rows mean). A large ogre with
+  M and L drew L alone. Placeables and doors are medium. The engine's
+  `GetCreatureSize` gave 1 to 5 as `appearance.2da`'s `SIZECATEGORY`.
+- **Hooks by name alone.** A placeable's ground hook is `<model name
+  less its first four characters>_ground` and nothing else: `aaa_ground`
+  on `mgp_aaa` took the elemental shield, `mgp_bbb_ground` on
+  `mgp_bbb` and no hook did not, and the model was then not drawn at
+  all (not at the origin). A creature lacking the hook draws nothing
+  there either: the parrot (`c_a_parrot`, a `headconjure` and no
+  `impact`) drew no impact model. A creature's ground model stands at
+  its origin, a door's on its `grnd` node. Not read: whether a
+  creature's names match by their ending, a placeable's `_impact` and
+  `_head_hit`, and a door lacking its hook (Moonglow takes them as the
+  ground's rule).
+- **Kept or fired.** On an object, a row of `Type_FD` `D`, `B` or no
+  value applied for a duration stays (looping its model's `duration`
+  after its `impact`); `F` and `P` are fired (as the NWN Lexicon says
+  of `EffectVisualEffect`). At a location every effect is fired,
+  whatever its duration type. A fired model with an `impact` plays it,
+  then stands held at its last frame (its `duration` never played, its
+  emitters still making particles) 2.9 to 3.0 s more, and goes with its
+  particles: timed by a clock in the picture (a stick its impact slides),
+  the shield (impact 0.97 s) and a 12 s impact alike; sticks with impacts
+  of 1 and 2.5 s stood 3.4 to 4.4 and 4.9 to 5.9 s, at a location and on
+  an object as instant alike. A row of two models fired at a location,
+  a stick on the ground with a 1 s impact and one on the impact node
+  with only a duration, drew the second alone. One without an `impact` stays at a
+  location, its `duration` looping, never removed (seen through 9 s).
+  Read wrongly before: "plays it once and goes" (the pictures' times
+  were from the first picture, not from the effect) and the shield's
+  particles living out after it (it was the model, standing).
+- **A duration row applied to an object as instant** with no `impact`
+  stood as long as one with a 1 s impact, 3.4 to 4.4 s (where, fired at
+  a location, it would stay).
+- **Removed.** A model with a `cessation` plays it and goes; the
+  shield's particles (`lifeExp` 2, none born after the cessation's
+  first frame) were seen 1.4 to 2.4 s after it was removed, past the
+  cessation's 1 s: they live out (or the model stands on unseen, its
+  mesh faded). A copy with no `cessation` went at once, its particles
+  with it.
+- **Particles kept by the emitter.** The elemental shield's fire
+  (`vdr_eleshield`: emitters `Ring01` and `Ring02` 1 m off a dummy that
+  turns once a second) glows evenly all round with `inherit_local` 1
+  (as shipped) or neither flag, and shows two bright spots that go
+  round with `inherit` 1, the edited text or Moonglow's binary of it
+  alike: `inherit` keeps the particles in the emitter's space, turning
+  with it, `inherit_local` in the model's, not moved by the node an
+  animation turns. On a bandit running back and forth, the ring with
+  either flag stays a ring about it, and with both 0 its fire is left
+  behind along the path: kept particles go with the object. (The ring's
+  flames are its mesh, `Cylinder02`. Read wrongly before as all three
+  flags alike.) Held still after a fired impact, the dummy stops, and
+  the particles gather in two still spots whatever the flag.
+
+- **Checked:** game client, `animated_objects.rs`'s
+  `reading_visual_effects_on_hooks`, `reading_instant_effects`,
+  `reading_effect_particles_and_instants`, `reading_kept_particle_flags`,
+  `reading_fired_effect_lifetimes`, `reading_fired_effect_clock`,
+  `reading_effect_sizes`, `reading_effect_hooks_and_particles`,
+  `reading_effect_columns_and_places` and
+  `reading_effects_fired_at_places` (2026-11-28, 89.8193.37), each
+  beside Moonglow's picture of the same effects through `mg_area::Live`.
+- **Moonglow:** `crates/mg-preview/src/vfx.rs` (`root_for`,
+  `hook_node`, `sequence`, `lasts`, `Kind::of_cell`),
+  `crates/mg-area/src/scene/effects.rs` (`FIRED_HOLD`; a model's
+  particles live out after its cessation, `Leftover`) and
+  `crates/mg-render/src/particles.rs` (`inherit_local` particles moved
+  back as their node moves in the model; `Particles::stop`). Not
+  modeled: a duration row applied to an object as instant (the API takes
+  no duration type: such an effect is kept until removed), and the row
+  of two models at a location (Moonglow draws both): filed in
+  [deferred](deferred.md).
+- **Wiki:** differs. visualeffects.2da asks whether `Imp_Root_S_Node`
+  works at all: it does not. Model Special Nodes says a missing node
+  "should default to the root node": a missing hook draws nothing.
 
 ## Talk tables and 2DAs
 

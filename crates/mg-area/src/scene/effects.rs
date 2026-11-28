@@ -1,0 +1,419 @@
+//! Visual effects in the area, for a game client: applied by the caller's
+//! keys ([`AreaScene::apply_effect`], [`AreaScene::apply_effect_at`]),
+//! held in its [`Live`], stepped with the objects ([`AreaScene::step`])
+//! and drawn with them ([`AreaScene::scene_live`],
+//! [`AreaScene::particles_live`]). What a row shows and how its models
+//! play is `mg_preview::vfx`'s.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+
+use glam::{Mat4, Vec3};
+use mg_preview::compose::Composed;
+use mg_preview::play::Player;
+use mg_preview::vfx::{self, Hook, Target};
+use mg_preview::{CREATURE_LIGHT_NODE, CREATURE_LIGHT_OFFSET, EffectLight, Preview};
+use mg_render::scene::{Instance, PointLight};
+use mg_render::{Gpu, particles};
+use mg_rules::GameData;
+
+use super::{AreaScene, Models, SimKey, View};
+use crate::live::{
+    Effect, EffectDrawn, EffectKey, EffectModel, FIRED_HOLD, LEFTOVER_LONGEST, Leftover, Live,
+    Notice, ObjectKey,
+};
+use crate::{AreaModel, ObjectKind};
+
+/// Why an effect was not applied.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EffectError {
+    /// `visualeffects.2da` has no such row (or one of no label).
+    #[error("visualeffects.2da has no row {0}")]
+    NoRow(u32),
+    /// No object of the area has the key, or it is drawn as no model.
+    #[error("no object of key {0:?} drawn in the area")]
+    NoObject(ObjectKey),
+}
+
+impl AreaScene {
+    /// Applies `visualeffects.2da` row `row` to the object of key
+    /// `object` as effect `effect` (in place of one of the same key on
+    /// it): its models hung on the object's hooks (head, impact, and the
+    /// ground's by the object's size: a creature's `SIZECATEGORY`,
+    /// [`vfx::OBJECT_SIZE`] for the others, [`mg_preview::Preview::size`]),
+    /// each playing its `impact` then its `duration` ([`vfx::sequence`]),
+    /// and a lighting effect's light (`progfx.2da` type 4, at a creature's
+    /// `headconjure` as a held light is; at another object's origin). A
+    /// model whose hook the object lacks is not drawn ([`vfx::hook_node`]).
+    /// A fired effect (an `F` or `P` row) is gone once its models have
+    /// played and stood their while ([`Notice::EffectEnded`]); any other
+    /// lasts until
+    /// [`Live::remove_effect`]. Gives the models the row names that could
+    /// not be loaded (the effect is applied with the others).
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_effect(
+        &mut self,
+        gpu: &Gpu,
+        game: &GameData,
+        area: &AreaModel,
+        live: &mut Live,
+        object: ObjectKey,
+        effect: EffectKey,
+        row: u32,
+    ) -> Result<Vec<String>, EffectError> {
+        let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
+        let i = (area.objects.iter().position(|o| o.key == Some(object)))
+            .filter(|&i| self.objects.get(i).is_some_and(Option::is_some))
+            .ok_or(EffectError::NoObject(object))?;
+        let o = &area.objects[i];
+        let host = self.objects[i].clone().expect("drawn");
+        let creature = o.kind == ObjectKind::Creature;
+        let size = o.preview.as_ref().and_then(|p| p.size).filter(|_| creature);
+        let models = self.models(game);
+        let load = |n: &str| models.load(n);
+        let (made, missing) =
+            self.effect_models(gpu, &models, &fx, size.unwrap_or(vfx::OBJECT_SIZE));
+        let base = &host.composed.base().model;
+        let target = match o.kind {
+            ObjectKind::Creature => Target::Creature,
+            ObjectKind::Door => Target::Door,
+            _ => Target::Placeable,
+        };
+        // (A model whose hook the object lacks is not drawn.)
+        let made = made
+            .into_iter()
+            .filter_map(|(hook, composed)| {
+                Some((hook, composed, vfx::hook_node(base, target, hook)?))
+            })
+            .collect();
+        // (A lighting effect's light: where a held item's is on a creature.)
+        let lamps = vfx::light(game, &fx).map_or_else(Vec::new, |(model, animation, shadows)| {
+            let (attach, offset) = if creature {
+                (Some(CREATURE_LIGHT_NODE.to_string()), CREATURE_LIGHT_OFFSET)
+            } else {
+                (None, Vec3::ZERO)
+            };
+            let light = EffectLight { model, animation, shadows, attach, offset };
+            host.composed.effect_lamps(&[light], &load)
+        });
+        self.keep(models);
+        live.effects.insert((Some(object), effect), started(&fx, made, lamps, None));
+        Ok(missing)
+    }
+
+    /// Applies `visualeffects.2da` row `row` at a location (`at`: where it
+    /// stands and how it is turned) as effect `effect`, fired as the game
+    /// fires an effect at a location whatever its duration: as
+    /// [`AreaScene::apply_effect`] applies one to an object of medium size,
+    /// every model at `at`, each with an `impact` playing it once
+    /// ([`vfx::sequence`]), standing held at its end 3 s and then gone
+    /// with its particles, as the client's do; a duration row's model with none stays until
+    /// [`Live::remove_effect_at`]. A lighting effect gives no light there.
+    pub fn apply_effect_at(
+        &mut self,
+        gpu: &Gpu,
+        game: &GameData,
+        live: &mut Live,
+        effect: EffectKey,
+        row: u32,
+        at: Mat4,
+    ) -> Result<Vec<String>, EffectError> {
+        let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
+        let models = self.models(game);
+        let (made, missing) = self.effect_models(gpu, &models, &fx, vfx::OBJECT_SIZE);
+        self.keep(models);
+        let made = made.into_iter().map(|(hook, c)| (hook, c, None)).collect();
+        live.effects.insert((None, effect), started(&fx, made, Vec::new(), Some(at)));
+        Ok(missing)
+    }
+
+    /// The models of effect `fx` on a target of `size`, each with its
+    /// hook, loaded once while some effect has them; and the names of
+    /// those that could not be.
+    fn effect_models(
+        &mut self,
+        gpu: &Gpu,
+        models: &Models<'_>,
+        fx: &vfx::VisualEffect,
+        size: u32,
+    ) -> (Vec<(Hook, Arc<Composed>)>, Vec<String>) {
+        let (mut made, mut missing) = (Vec::new(), Vec::new());
+        self.effect_cache.retain(|_, c| c.strong_count() > 0);
+        for (hook, name) in fx.models(size) {
+            let kept = self.effect_cache.get(name).and_then(Weak::upgrade);
+            let composed = kept.or_else(|| {
+                let c = Arc::new(Composed::new(gpu, &Preview::model(name), &|n| models.load(n))?);
+                self.effect_cache.insert(name.to_string(), Arc::downgrade(&c));
+                Some(c)
+            });
+            match composed {
+                Some(c) => made.push((hook, c)),
+                None => missing.push(name.to_string()),
+            }
+        }
+        (made, missing)
+    }
+
+    /// Moves the effects in `live` on by `dt` (their own players: each
+    /// model's sequence), takes out those that have ended (pushing
+    /// [`Notice::EffectEnded`]) and puts each model where its object's
+    /// hook is as the object stands after this step. Gives how many models
+    /// it posed.
+    pub(super) fn step_effects(
+        &self,
+        area: &AreaModel,
+        live: &mut Live,
+        dt: f32,
+        notices: &mut Vec<Notice>,
+    ) -> usize {
+        let mut heard = Vec::new();
+        let mut posed = 0;
+        let Live { objects, effects, leftovers, leftover_serial } = live;
+        // (Gone models' particles: let go once lived out, or after the
+        // longest.)
+        leftovers.retain_mut(|l| {
+            l.age += dt;
+            !l.done.load(Ordering::Relaxed) && l.age <= LEFTOVER_LONGEST
+        });
+        // (A model gone, its particles left to live out where it stood.)
+        let mut leave = |from: (Option<ObjectKey>, EffectKey, usize), m: &mut EffectModel| {
+            let Some(d) = m.drawn.take() else { return };
+            if !m.composed.emits() {
+                return;
+            }
+            *leftover_serial += 1;
+            leftovers.push(Leftover {
+                serial: *leftover_serial,
+                from,
+                composed: m.composed.clone(),
+                world: d.world,
+                animation: d.animation,
+                time: d.time,
+                age: 0.0,
+                done: AtomicBool::new(false),
+            });
+        };
+        effects.retain(|&(object, key), e| {
+            // (Removed without a `cessation`: gone at once, its particles
+            // with it.)
+            for m in e.models.iter_mut().filter(|m| m.gone) {
+                m.drawn = None;
+            }
+            // (Its object, as this step left it: the transform, and the
+            // nodes the hooks are.)
+            let host = object.and_then(|k| {
+                let i = area.objects.iter().position(|o| o.key == Some(k))?;
+                let shown = self.objects.get(i)?.as_ref()?;
+                let drawn = objects.get(&k).and_then(|en| en.drawn.as_ref());
+                let pose = drawn.filter(|d| d.look == Arc::as_ptr(shown) as usize);
+                Some((area.objects[i].model_transform(), shown, pose.map(|d| &d.pose)))
+            });
+            for (n, m) in e.models.iter_mut().enumerate().filter(|(_, m)| !m.gone) {
+                let c = m.composed.clone();
+                m.player.step(dt, &|n| c.animation(n), &mut heard);
+                heard.clear();
+                let over = m.player.held() || (m.player.current().is_none() && !e.lasting);
+                if over && e.removed {
+                    // (Its cessation played: gone, its particles left to
+                    // live out.)
+                    m.gone = true;
+                    leave((object, key, n), m);
+                    continue;
+                }
+                if over && m.player.held() && m.held < FIRED_HOLD {
+                    // (Fired, it stands a while held at its impact's last
+                    // frame, its emitters going on.)
+                    m.held += dt;
+                } else if over {
+                    // (Then it goes, its particles with it.)
+                    m.gone = true;
+                    m.drawn = None;
+                    continue;
+                }
+                let world = match (e.at, &host) {
+                    (Some(at), _) => Some(at),
+                    (None, Some((transform, shown, pose))) => {
+                        let rest = &shown.composed.base().rest;
+                        let node = m.node.and_then(|n| match pose {
+                            Some(p) => p.base().get(n).copied(),
+                            None => rest.get(n).copied(),
+                        });
+                        let hook = *transform * node.unwrap_or(Mat4::IDENTITY);
+                        Some(if m.follow {
+                            hook
+                        } else {
+                            // (Where the hook is, turned as the object is.)
+                            let (_, turn, _) = transform.to_scale_rotation_translation();
+                            Mat4::from_rotation_translation(turn, hook.w_axis.truncate())
+                        })
+                    }
+                    (None, None) => None,
+                };
+                m.drawn = world.map(|world| {
+                    posed += 1;
+                    let animation = m.player.animation().map(str::to_string);
+                    let time = m.player.time();
+                    let pose = c.sample(animation.as_deref(), time);
+                    EffectDrawn { world, pose, animation, time }
+                });
+            }
+            let ended = e.models.iter().all(|m| m.gone) && (e.removed || !e.lasting);
+            if ended {
+                notices.push(Notice::EffectEnded { object, effect: key });
+            }
+            !ended
+        });
+        posed
+    }
+
+    /// The effects' models in `live` as the last step posed them, and
+    /// their lights where `view` is lit: those on an object `view` shows,
+    /// and those at a location. They cast the sun's shadows where what
+    /// moves does (creature shadows), each mesh by its own `shadow` flag,
+    /// as the client draws an effect's model (`docs/findings.md`, "Effect
+    /// models cast the sun's shadows").
+    pub(super) fn effect_instances(
+        &self,
+        area: &AreaModel,
+        view: &View,
+        live: &Live,
+        instances: &mut Vec<Instance>,
+        lights: &mut Vec<PointLight>,
+    ) {
+        for (&(object, _), e) in &live.effects {
+            let host = object.and_then(|k| area.objects.iter().find(|o| o.key == Some(k)));
+            if host.is_some_and(|o| !view.shows(o.kind)) || (object.is_some() && host.is_none()) {
+                continue;
+            }
+            for m in &e.models {
+                let Some(d) = m.drawn.as_ref().filter(|_| !m.gone) else { continue };
+                let c = &m.composed;
+                let a = d.animation.as_deref();
+                let drawn = c.instances_posed(&d.pose, a, d.time, d.world);
+                instances.extend(drawn.into_iter().map(|i| Instance {
+                    casts_shadows: view.creature_shadows && i.casts_shadows,
+                    casts_light_shadows: false,
+                    ..i
+                }));
+                if view.lit {
+                    lights.extend(c.point_lights_at(a, d.time, d.world));
+                }
+            }
+            if let (true, Some(o)) = (view.lit, host) {
+                let transform = o.model_transform();
+                lights.extend(e.lamps.iter().filter_map(|l| l.placed(transform, &|_| None)));
+            }
+        }
+    }
+
+    /// The effects' particles in `live`, kept in `sims` by their objects'
+    /// and their own keys ([`SimKey`]): a new simulation starts as the
+    /// effect does, with nothing run ahead (an impact's burst is seen), and
+    /// one that is gone is let go with its model. Their keys go in `seen`.
+    pub(super) fn effect_particles(
+        &self,
+        live: &Live,
+        sims: &mut std::collections::HashMap<SimKey, particles::Particles>,
+        dt: f32,
+        camera: Mat4,
+        seen: &mut std::collections::HashSet<SimKey>,
+        out: &mut Vec<particles::ParticleBatch>,
+    ) {
+        for (&(object, effect), e) in &live.effects {
+            for (n, m) in e.models.iter().enumerate() {
+                let Some(d) = m.drawn.as_ref().filter(|_| !m.gone) else { continue };
+                let c = &m.composed;
+                if !c.emits() {
+                    continue;
+                }
+                let name = c.base().model.name.clone();
+                let drawn = mg_render::guard::guarded(&name, || {
+                    let mut batches = Vec::new();
+                    let mut keys = Vec::new();
+                    for em in c.emitting(d.animation.as_deref(), d.time) {
+                        let key = SimKey::of_effect(object, effect, n, em.source, em.model);
+                        let at = d.world * em.transform;
+                        let t = em.held_at.unwrap_or(d.time);
+                        let sim = sims.entry(key).or_insert_with(|| {
+                            particles::Particles::new_seeded(em.model, key.seed())
+                        });
+                        sim.ground = d.world.w_axis.z;
+                        sim.update(em.model, em.animation, t, dt, &em.pose, at);
+                        batches.extend(sim.batches(
+                            em.model,
+                            em.animation,
+                            t,
+                            &em.pose,
+                            at,
+                            camera,
+                        ));
+                        keys.push(key);
+                    }
+                    (batches, keys)
+                });
+                if let Some((batches, keys)) = drawn {
+                    seen.extend(keys);
+                    out.extend(batches);
+                }
+            }
+        }
+        // Gone models' particles, living out under keys of their own: the
+        // effect's taken over and stopped (none born), and let go once
+        // none is left.
+        for l in &live.leftovers {
+            let c = &l.composed;
+            let (object, effect, n) = l.from;
+            let mut any = false;
+            for em in c.emitting(l.animation.as_deref(), l.time) {
+                let key = SimKey::of_leftover(l.serial, n, em.source, em.model);
+                let owned = SimKey::of_effect(object, effect, n, em.source, em.model);
+                if let Some(mut sim) = sims.remove(&owned) {
+                    sim.stop();
+                    sims.insert(key, sim);
+                }
+                let Some(sim) = sims.get_mut(&key) else { continue };
+                let at = l.world * em.transform;
+                let t = em.held_at.unwrap_or(l.time);
+                sim.update(em.model, em.animation, t, dt, &em.pose, at);
+                if sim.live() {
+                    out.extend(sim.batches(em.model, em.animation, t, &em.pose, at, camera));
+                    seen.insert(key);
+                    any = true;
+                }
+            }
+            if !any {
+                l.done.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// An effect of row `fx` started: each of its models (with its hook and
+/// the node that is, its player at its sequence's start) and its light.
+fn started(
+    fx: &vfx::VisualEffect,
+    made: Vec<(Hook, Arc<Composed>, Option<usize>)>,
+    lamps: Vec<mg_render::anim::Lamp>,
+    at: Option<Mat4>,
+) -> Effect {
+    // (Fired: an F or P row, or any at a location.)
+    let fired = at.is_some() || fx.kind.fired();
+    let mut lasting = !fired;
+    let models = made
+        .into_iter()
+        .map(|(hook, composed, node)| {
+            let mut player = Player::new();
+            let c = composed.clone();
+            let has = |n: &str| c.animation(Some(n)).is_some();
+            lasting |= vfx::lasts(&has, fx.kind, fired);
+            let mut sequence = vfx::sequence(&has, fx.kind, fired).into_iter();
+            if let Some(first) = sequence.next() {
+                player.play(first);
+            }
+            sequence.for_each(|p| player.queue(p));
+            let follow = fx.follows(hook);
+            EffectModel { composed, node, follow, player, gone: false, held: 0.0, drawn: None }
+        })
+        .collect();
+    Effect { row: fx.row, lasting, models, lamps, at, removed: false }
+}

@@ -22,9 +22,12 @@ use mg_rules::GameData;
 use crate::grass::GrassLook;
 pub use crate::grass_view::Sight;
 use crate::grass_view::{ChunkGrass, GrassDraw, Grown, MadeOf, TileGrass};
-use crate::live::{Drawn, Live, Notice, ObjectKey};
+use crate::live::{Drawn, EffectKey, Live, Notice, ObjectKey};
+
+mod effects;
 use crate::walk::Walkmesh;
 use crate::{AreaModel, AreaObject, AreaTile, Lighting, ObjectKind, TILE_SIZE};
+pub use effects::EffectError;
 
 /// How many objects' particles are simulated in a frame at most (an area
 /// of hundreds of torches still draws at once): those nearest the view.
@@ -491,26 +494,54 @@ fn source_key(place: usize, shown: &Arc<Shown>, source: usize) -> SimKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SimKey {
     object: Option<ObjectKey>,
+    /// A visual effect's ([`AreaScene::apply_effect`]): on `object`, or at
+    /// a location where that is `None`.
+    effect: Option<EffectKey>,
+    /// A gone effect model's particles living out: by its number
+    /// ([`crate::live::Leftover`]), no effect's.
+    leftover: Option<u64>,
     at: (usize, usize),
 }
 
 impl SimKey {
     const fn placed(at: (usize, usize)) -> SimKey {
-        SimKey { object: None, at }
+        SimKey { object: None, effect: None, leftover: None, at }
     }
 
     /// Of keyed object `object`'s model `model` (its address), its
     /// `source`th that emits.
     fn keyed(object: ObjectKey, source: usize, model: &mg_mdl::Model) -> SimKey {
-        SimKey { object: Some(object), at: (source, std::ptr::from_ref(model) as usize) }
+        let at = (source, std::ptr::from_ref(model) as usize);
+        SimKey { object: Some(object), effect: None, leftover: None, at }
+    }
+
+    /// Of effect `effect` on `object` (`None`: at a location), its
+    /// `n`th model's `source`th that emits, `model`.
+    fn of_effect(
+        object: Option<ObjectKey>,
+        effect: EffectKey,
+        n: usize,
+        source: usize,
+        model: &mg_mdl::Model,
+    ) -> SimKey {
+        let at = ((n << 16) + source, std::ptr::from_ref(model) as usize);
+        SimKey { object, effect: Some(effect), leftover: None, at }
+    }
+
+    /// Of a gone effect model's particles living out (leftover `serial`),
+    /// its `source`th that emits, `model`: the effect's key for it
+    /// ([`SimKey::of_effect`]) less the effect.
+    fn of_leftover(serial: u64, n: usize, source: usize, model: &mg_mdl::Model) -> SimKey {
+        let at = ((n << 16) + source, std::ptr::from_ref(model) as usize);
+        SimKey { object: None, effect: None, leftover: Some(serial), at }
     }
 
     /// The seed of its simulation's random numbers: each its own.
     fn seed(&self) -> u64 {
-        match self.object {
-            None => self.at.0 as u64,
-            Some(k) => k.0.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ self.at.0 as u64,
-        }
+        let of = |k: u64| k.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let object = self.object.map_or(0, |k| of(k.0));
+        let effect = self.effect.map_or(0, |k| of(k.0 ^ 0x5bd1_e995).rotate_left(17));
+        object ^ effect ^ self.at.0 as u64
     }
 }
 
@@ -613,6 +644,9 @@ pub struct AreaScene {
     /// The objects the last step and the last scene posed anew
     /// ([`Usage::posed`]).
     posed: std::cell::Cell<(usize, usize)>,
+    /// Visual effects' models, by name, while an effect in some
+    /// [`Live`] has them ([`AreaScene::apply_effect`]).
+    effect_cache: HashMap<String, std::sync::Weak<Composed>>,
     /// What grows (by material) that the grass was made for, and the
     /// grass of each tile model, by name.
     grass_for: Vec<(u32, GrassLook)>,
@@ -1545,6 +1579,9 @@ impl AreaScene {
                 }
             }
         }
+        if let Some(live) = live {
+            self.effect_particles(live, sims, dt, camera, &mut seen, &mut out);
+        }
         // Cache tile poses keyed by `(loaded ptr, anim_loops)` across both
         // emitting tiles and source-light tiles for this frame.
         let mut tile_poses: HashMap<(usize, [bool; 3]), Arc<Vec<Mat4>>> = HashMap::new();
@@ -1844,6 +1881,8 @@ impl AreaScene {
             };
             e.drawn = Some(Drawn { look, pose, animation, time });
         }
+        // (The effects after their objects: hung where this step put them.)
+        posed += self.step_effects(area, live, dt, &mut notices);
         self.posed.set((posed, self.posed.get().1));
         notices
     }
@@ -2047,6 +2086,9 @@ impl AreaScene {
                 ..i
             }));
             lights.extend(lit);
+        }
+        if let Some(live) = live {
+            self.effect_instances(area, view, live, &mut instances, &mut lights);
         }
         if !view.lit {
             lights.clear();

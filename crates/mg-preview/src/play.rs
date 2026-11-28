@@ -209,6 +209,13 @@ impl Player {
         self.paused
     }
 
+    /// Whether what plays was played once and holds its end
+    /// ([`Then::Hold`]), nothing queued after it: a visual effect's model
+    /// that has played out.
+    pub fn held(&self) -> bool {
+        self.now.held && self.queue.is_empty()
+    }
+
     /// The animation playing and the time in it; `None` while the
     /// object's idle plays.
     pub fn now(&self) -> Option<(&str, f32)> {

@@ -39,8 +39,12 @@
 
 use std::collections::BTreeMap;
 
-use mg_preview::compose::Pose;
-use mg_preview::play::{Heard, Play, Player};
+use std::sync::Arc;
+
+use glam::Mat4;
+use mg_preview::compose::{Composed, Pose};
+use mg_preview::play::{Heard, Mode, Play, Player, Then};
+use mg_preview::vfx;
 
 /// A caller's key for an object of an area (a game client's: the
 /// server's object id), kept on the object ([`crate::AreaObject::key`])
@@ -63,13 +67,20 @@ pub enum Notice {
     /// (`event 0.5 hit`): each time it does, a loop's at each round. Of
     /// the idle, its `animation` is the idle's name.
     Event { object: ObjectKey, animation: String, name: String },
+    /// A visual effect is gone: an instant one has played out (its
+    /// models' impacts and the while they stand after them), or a removed
+    /// one ([`Live::remove_effect`]) its `cessation`. `object` is
+    /// `None` for an effect at a location ([`crate::AreaScene::apply_effect_at`]).
+    /// Heard once; the effect is no more in [`Live::effects`].
+    EffectEnded { object: Option<ObjectKey>, effect: EffectKey },
 }
 
 impl Notice {
-    /// The object it is of.
-    pub fn object(&self) -> ObjectKey {
+    /// The object it is of: `None` for an effect at a location.
+    pub fn object(&self) -> Option<ObjectKey> {
         match self {
-            Notice::Ended { object, .. } | Notice::Event { object, .. } => *object,
+            Notice::Ended { object, .. } | Notice::Event { object, .. } => Some(*object),
+            Notice::EffectEnded { object, .. } => *object,
         }
     }
 
@@ -81,10 +92,108 @@ impl Notice {
     }
 }
 
-/// The objects playing at run time, by key ([`crate::live`]).
+/// A caller's key for a visual effect it applies
+/// ([`crate::AreaScene::apply_effect`]): with its object's key, the
+/// effect's own (a game client's: the effect's row, or the server's id
+/// for it). An effect at a location has it alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EffectKey(pub u64);
+
+/// The objects playing at run time, by key ([`crate::live`]), and the
+/// visual effects on them and at locations.
 #[derive(Debug, Default)]
 pub struct Live {
     pub(crate) objects: BTreeMap<ObjectKey, Entry>,
+    /// By the object they are on (`None`: at a location) and their key.
+    pub(crate) effects: BTreeMap<(Option<ObjectKey>, EffectKey), Effect>,
+    /// Effects' models gone after their `cessation` whose particles live
+    /// out: no effect's any more.
+    pub(crate) leftovers: Vec<Leftover>,
+    /// The next leftover's number.
+    pub(crate) leftover_serial: u64,
+}
+
+/// An effect's model gone after its `cessation` whose particles live out
+/// where it last stood, under a key of their own
+/// ([`crate::scene::SimKey`]): the effect, ended, no longer owns them. (In
+/// the client the elemental shield's particles were seen up to 2 s after
+/// it was removed, its cessation a second long; a model removed with
+/// none, or a fired one that has stood its time, takes its particles
+/// with it: `client_render`'s `reading_fired_effect_lifetimes`.)
+#[derive(Debug)]
+pub(crate) struct Leftover {
+    pub(crate) serial: u64,
+    /// The effect's model it was: its object, the effect and the model's
+    /// number in it, which its particles were kept by.
+    pub(crate) from: (Option<ObjectKey>, EffectKey, usize),
+    pub(crate) composed: Arc<Composed>,
+    pub(crate) world: Mat4,
+    pub(crate) animation: Option<String>,
+    pub(crate) time: f32,
+    /// Seconds since its model went: it is let go after
+    /// [`LEFTOVER_LONGEST`] whether or not its particles were drawn.
+    pub(crate) age: f32,
+    /// Its particles all lived out (set as they are drawn).
+    pub(crate) done: std::sync::atomic::AtomicBool,
+}
+
+/// The longest a gone model's particles are kept to live out, seconds
+/// (where they are never drawn, or live longer).
+pub(crate) const LEFTOVER_LONGEST: f32 = 30.0;
+
+/// How long a fired effect's model stands after its `impact`, held at its
+/// last frame (its emitters still making particles), before it goes with
+/// its particles, seconds: read in the client as 2.9 to 3.0 s by a clock
+/// in the picture (`client_render`'s `reading_fired_effect_clock`: after
+/// impacts of 0.97 and 12 s), and within that by the sticks of
+/// `reading_fired_effect_lifetimes` (impacts of 1 and 2.5 s, at a
+/// location and on an object alike).
+pub(crate) const FIRED_HOLD: f32 = 3.0;
+
+/// A visual effect applied ([`crate::AreaScene::apply_effect`]): its
+/// models, each with its own player, and its light.
+#[derive(Debug)]
+pub(crate) struct Effect {
+    /// Its `visualeffects.2da` row.
+    pub(crate) row: u32,
+    /// A duration effect (`D`): it lasts until it is removed.
+    pub(crate) lasting: bool,
+    pub(crate) models: Vec<EffectModel>,
+    /// A lighting effect's light, in its object's space as it stands
+    /// ([`mg_preview::compose::Composed::effect_lamps`]).
+    pub(crate) lamps: Vec<mg_render::anim::Lamp>,
+    /// Where it is, for one at a location.
+    pub(crate) at: Option<Mat4>,
+    /// Removed: its models play their `cessation`, or are gone.
+    pub(crate) removed: bool,
+}
+
+/// One model of an effect, hung on a hook of its object.
+#[derive(Debug)]
+pub(crate) struct EffectModel {
+    pub(crate) composed: Arc<Composed>,
+    /// The object's base model's node the hook is (`None`: its origin).
+    pub(crate) node: Option<usize>,
+    /// Turned with the hook, not only placed at it.
+    pub(crate) follow: bool,
+    pub(crate) player: Player,
+    /// Played out, or removed without a `cessation`: drawn no more.
+    pub(crate) gone: bool,
+    /// Seconds a fired model has stood held after its `impact`
+    /// ([`FIRED_HOLD`]).
+    pub(crate) held: f32,
+    /// Where the last step put it and its pose there: `None` while its
+    /// object is not in the area.
+    pub(crate) drawn: Option<EffectDrawn>,
+}
+
+/// An effect's model as a step posed it.
+#[derive(Debug)]
+pub(crate) struct EffectDrawn {
+    pub(crate) world: Mat4,
+    pub(crate) pose: Pose,
+    pub(crate) animation: Option<String>,
+    pub(crate) time: f32,
 }
 
 /// One object's playback and the pose it was drawn in.
@@ -121,10 +230,69 @@ impl Live {
         self.objects.insert(key, Entry::default());
     }
 
-    /// Forgets object `key`: taken out of the area, or drawn as the area
-    /// view draws it from then on.
+    /// Forgets object `key`, and the effects on it: taken out of the
+    /// area, or drawn as the area view draws it from then on.
     pub fn forget(&mut self, key: ObjectKey) {
         self.objects.remove(&key);
+        self.effects.retain(|(object, _), _| *object != Some(key));
+    }
+
+    /// Removes effect `effect` from object `object`: each of its models
+    /// that has a `cessation` plays it once and is gone, its particles
+    /// living out by themselves ([`Live::leftovers`]); the others at once,
+    /// their particles with them. [`Notice::EffectEnded`] tells when the
+    /// last model is gone (at the next step, where none has one).
+    pub fn remove_effect(&mut self, object: ObjectKey, effect: EffectKey) {
+        self.remove((Some(object), effect));
+    }
+
+    /// Removes effect `effect` at a location, as [`Live::remove_effect`]
+    /// removes one from an object.
+    pub fn remove_effect_at(&mut self, effect: EffectKey) {
+        self.remove((None, effect));
+    }
+
+    fn remove(&mut self, key: (Option<ObjectKey>, EffectKey)) {
+        let Some(e) = self.effects.get_mut(&key).filter(|e| !e.removed) else { return };
+        e.removed = true;
+        for m in e.models.iter_mut().filter(|m| !m.gone) {
+            if m.composed.animation(Some(vfx::CESSATION)).is_some() {
+                m.player.play(Play::new(vfx::CESSATION, Mode::Once(Then::Hold)));
+            } else {
+                m.gone = true;
+            }
+        }
+    }
+
+    /// The effects applied and not yet ended: on which object (`None`: at
+    /// a location), their keys and their `visualeffects.2da` rows, in
+    /// order.
+    pub fn effects(&self) -> impl Iterator<Item = (Option<ObjectKey>, EffectKey, u32)> + '_ {
+        self.effects.iter().map(|(&(o, k), e)| (o, k, e.row))
+    }
+
+    /// How many gone effect models' particles are living out.
+    pub fn leftovers(&self) -> usize {
+        self.leftovers.len()
+    }
+
+    /// How many models of effect `effect` on `object` (`None`: at a
+    /// location) are drawn: those not yet gone.
+    pub fn effect_models(&self, object: Option<ObjectKey>, effect: EffectKey) -> usize {
+        self.effects
+            .get(&(object, effect))
+            .map_or(0, |e| e.models.iter().filter(|m| !m.gone).count())
+    }
+
+    /// What model `model` of effect `effect` on `object` plays, as its
+    /// player has it.
+    pub fn effect_player(
+        &self,
+        object: Option<ObjectKey>,
+        effect: EffectKey,
+        model: usize,
+    ) -> Option<&Player> {
+        Some(&self.effects.get(&(object, effect))?.models.get(model)?.player)
     }
 
     /// Whether object `key` was added.
@@ -217,7 +385,6 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mg_preview::play::{Mode, Then};
 
     #[test]
     fn play_adds_and_forget_takes_out() {
@@ -242,6 +409,8 @@ mod tests {
     fn a_notice_is_of_its_object() {
         let n = Notice::of(ObjectKey(9), Heard::Ended { animation: "open".into() });
         assert_eq!(n, Notice::Ended { object: ObjectKey(9), animation: "open".into() });
-        assert_eq!(n.object(), ObjectKey(9));
+        assert_eq!(n.object(), Some(ObjectKey(9)));
+        let at = Notice::EffectEnded { object: None, effect: EffectKey(1) };
+        assert_eq!(at.object(), None);
     }
 }

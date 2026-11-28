@@ -33,6 +33,7 @@ pub mod play;
 pub mod replaceable;
 #[cfg(feature = "usage")]
 pub mod usage;
+pub mod vfx;
 
 pub use creature::{
     CREATURE_LIGHT_NODE, CREATURE_LIGHT_OFFSET, CreatureLook, TORCH_OVERLAY, creature,
@@ -216,6 +217,11 @@ pub struct Preview {
     /// order ([`replaced`]). [`Preview::idle`] is already the replaced
     /// name; [`Preview::replaced_name`] gives any other's.
     pub animation_replace: Vec<(String, String)>,
+    /// A creature's size, as a visual effect takes it for the ground model
+    /// it hangs on it ([`vfx::VisualEffect::root_for`]): its
+    /// `appearance.2da` row's `SIZECATEGORY`. `None` for other objects and
+    /// a row of none, which take [`vfx::OBJECT_SIZE`].
+    pub size: Option<u32>,
 }
 
 impl Preview {
@@ -229,6 +235,7 @@ impl Preview {
             lights: Vec::new(),
             effect_lights: Vec::new(),
             animation_replace: Vec::new(),
+            size: None,
         }
     }
 
