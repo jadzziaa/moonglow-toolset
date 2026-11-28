@@ -4808,6 +4808,10 @@ fn area_editor_at_scale() {
             rect,
             Pointer::Rests(grip),
         );
+        // (Its worst frame of as many at rest: the control for the
+        // opening's, a frame that draws the area's picture among them.)
+        let control = format!("{name}, 2,000 selected, at rest (the control)");
+        landed(&mut h, &mut lines, &control, Pointer::Rests(grip), 8);
         // (The area's menu opened, the pointer still on the object, then
         // onto Position: its items worked out as it opens, then kept while
         // it stays open.)

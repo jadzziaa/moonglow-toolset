@@ -1173,6 +1173,9 @@ contribution itself states as not done or not checked.
   M5's S1; these are not: they are replaced mid-session (the texture
   reader whenever the game data changes), where a join would hold the
   window. Not seen to crash (picture readers 0 in 10 lone runs).
+  Likewise since 28 November "moonglow let go" (`jobs::let_go`), the
+  one thread pictures' models are dropped on (before, a thread started
+  for each frame's), idle but while it drops them.
   Deferred for the unintended consequence, by the owner's ruling of
   2026-11-22. (S, the owner's ruling; M5 S1's review)
 
