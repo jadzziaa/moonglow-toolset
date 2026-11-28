@@ -38,10 +38,10 @@
 //! are drawn in the order of their meshes' first draws (`game::sort`,
 //! which keeps that order for coplanar meshes), which is the order they
 //! were put: so they bind few chunks. The first area put in the small
-//! chunks a device begins with lay across seven of them and its draws
-//! bound another chunk's buffers 1,766 times a frame (2,106 before
-//! the indices lay apart), where the same tiles made after two others,
-//! in one large chunk, bound them 3 times; put together, each binds 3.
+//! chunks a device begins with lay across five of them and its draws
+//! bound another chunk's vertices 1,768 times a frame, where the same
+//! tiles made after two others, in one large chunk, bound them 3 times;
+//! put together, each binds 3.
 
 use std::sync::{Arc, Mutex, Weak};
 
@@ -504,7 +504,7 @@ mod tests {
     /// Meshes put one after another go where the one before went while
     /// they fit: a chunk's room left behind is not gone back to for each
     /// small mesh after a large one moved on. Put in the first chunk they
-    /// fit, the same meshes went back and forth (R9's 2,106 binds).
+    /// fit, the same meshes went back and forth.
     #[test]
     fn meshes_put_in_turn_lie_together() {
         let sizes = area_sizes();

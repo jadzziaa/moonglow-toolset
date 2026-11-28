@@ -352,7 +352,7 @@ impl Arm {
         self.counts = format!(
             "{} instances, {} lights, {} particles; {} meshes drawn in {} draws, {} of the \
              game's, {} casting the sun's shadows; {} chunks' buffers bound, {} in the game's \
-             solid draws",
+             solid draws, {} index chunks",
             frame.instances.len(),
             frame.lights.len(),
             frame.particles.iter().map(|b| b.vertices.len() / 4).sum::<usize>(),
@@ -362,6 +362,7 @@ impl Arm {
             d.sun_casters,
             d.chunks,
             d.solid_chunks,
+            d.index_chunks,
         );
         if let Some(b) = self.after.as_mut() {
             b.view.time += dt;

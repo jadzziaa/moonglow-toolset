@@ -987,6 +987,9 @@ pub struct Drawn {
     /// pipeline and material, then their meshes' first draws: their
     /// meshes' places in the pool decide it).
     pub solid_chunks: usize,
+    /// How many times a draw's indices lay in another of the index chunks
+    /// than the draw's before it, the index buffer bound anew.
+    pub index_chunks: usize,
     /// The meshes drawn with the game's own shaders
     /// ([`Renderer::game_shaders`]), each a draw of its own (two for a
     /// see-through one).
@@ -4709,6 +4712,7 @@ impl Renderer {
                 pass.draw(range.clone(), 0..1);
             }
             self.drawn.chunks = game_bound.mesh.chunks;
+            self.drawn.index_chunks = game_bound.mesh.index_chunks;
             if !line_vertices.is_empty() {
                 pass.set_pipeline(&self.line_pipeline);
                 pass.set_bind_group(0, &self.particle_frame, &[]);
@@ -4917,6 +4921,8 @@ pub(crate) struct BoundMesh {
     /// How many times a draw's mesh lay in another chunk than the draw's
     /// before it ([`Drawn::chunks`]).
     pub(crate) chunks: usize,
+    /// How many times the index buffer was bound ([`Drawn::index_chunks`]).
+    pub(crate) index_chunks: usize,
 }
 
 impl BoundMesh {
@@ -4930,7 +4936,11 @@ impl BoundMesh {
     /// A new render pass began: nothing is bound in it. (The count goes
     /// on.)
     pub(crate) fn new_pass(&mut self) {
-        *self = BoundMesh { chunks: self.chunks, ..BoundMesh::default() };
+        *self = BoundMesh {
+            chunks: self.chunks,
+            index_chunks: self.index_chunks,
+            ..BoundMesh::default()
+        };
     }
 
     /// Something else than a mesh's vertices was bound at the first slot
@@ -4985,6 +4995,7 @@ impl BoundMesh {
         if self.indices != Some(mesh.index_chunk()) {
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             self.indices = Some(mesh.index_chunk());
+            self.index_chunks += 1;
         }
         // (Replaced vertices begin at the first; a skinned mesh's bones
         // and weights are then bound from its own.)

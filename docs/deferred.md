@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:52:30Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T22:52:08Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -187,19 +187,26 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   (the pictures the same; area084 with the Shaders on 0.3 to 0.5 ms
   slower in three alternated pairs, the woods inside the spread: wgpu
   30 still checks and replays each bundle's commands on the window's
-  thread at `finish`, and each bundle binds its state again), and the
-  draws' values written on threads into the GPU's staging memory (not
-  possible: wgpu 30's view of it is `WriteOnly<[u8]>`, which can't be
-  sent to another thread, and the crate allows no `unsafe`; the values'
-  writing is 1.4 to 1.5 ms and their upload 0.5 to 0.8 of the woods' 18.7
-  and area084's 8.7 ms with the Shaders on, so filling them on threads
-  into the renderer's own buffers would be about 1 ms at most, and needs
-  `push` split in two). Done that day: an area's meshes lie together in
-  the meshes' chunks (`Gpu::meshes_together`), which an area opened
+  thread at `finish`, and each bundle binds its state again). Left of
+  the draws' values written on threads into the GPU's staging memory:
+  wgpu 30's staging view can be sent to another thread, but `push`
+  decides each draw's places, templates and shared lights' places in
+  turn, so filling them on threads needs it split into placing and
+  filling, for about 1 ms at most (`push` is 1.4 to 1.5 ms of the
+  woods' 18.7 and area084's 8.7 ms with the Shaders on). Done that day:
+  the values written into staging memory in two writes a frame, not one
+  for each region and frame block (47 in area084, 82 in the woods),
+  their upload 0.05 to 0.12 ms quicker in area084 and 0.11 to 0.16 in
+  the woods (alternate frames); an area's meshes lie together in
+  the meshes' chunks (`Gpu::meshes_together`; a small area holds a
+  large chunk for it, area092's 9.3 MiB of meshes 58.8 MiB of chunks
+  against 15.4), which an area opened
   first had spread over the device's small first chunks: area084 drawn
   by `render_area`, its scene the process's first, encodes in 8.09 to
   8.23 ms with the Shaders on (8.74 to 8.95 before, three alternated
-  pairs) and 6.60 to 6.73 off (6.81 to 6.94); and 2,000 of The Domains
+  pairs) and 6.60 to 6.73 off (6.81 to 6.94), and its own view's wheel
+  over the overview 7.17 to 7.56 ms a frame (7.88 to 8.12; three
+  alternated pairs, Sound Ranges off); and 2,000 of The Domains
   of Dread's placeables tinted in 50 colorways (the review's R22, folded
   in here) now encode 0.16 to 0.25 ms more than untinted (0.63 to 0.95
   in the same runs before), their draws binding another chunk 111 times
@@ -225,7 +232,7 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   (`frame_perf::render_views::renderer_fixes_at_scale`, [the
   log](log.md)); what they left (R22's 2,000 tinted placeables, and
   the game's solid draws of a material binding each chunk their meshes
-  lay in, R9's 2,106 binds a frame) was done on 28 November: an area's
+  lay in, R9's 1,768 binds a frame) was done on 28 November: an area's
   meshes now lie together in the meshes' chunks and the tinted
   placeables' cost is under "The largest areas in full view" ([the
   frames note](research/notes_frames.md), 28 November).
@@ -528,7 +535,10 @@ Nothing open.
     again at each chunk change, on alternate frames of one `render_area`
     run, were 0.0 to 0.25 ms of the woods' encoding seen whole and 0.08
     to 0.35 turned, less than that estimate (the cost is the vertices'
-    binds and the draws). `frame_perf` in six alternated pairs (load 5
+    binds and the draws; `render_area`'s woods now bind 12,779 index
+    chunks against 17,449 vertex chunks a frame). The draws' values are
+    uploaded in two writes a frame, not 82: 0.11 to 0.16 ms less, on
+    alternate frames. `frame_perf` in six alternated pairs (load 5
     to 22), with the meshes put together too: the draws encoded seen
     whole, on, lower in five pairs of six (the median difference 2.6
     ms), turned, on, in all six (0.9 to 7.3, the median 2.7); spread too

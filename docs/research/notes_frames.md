@@ -3,7 +3,7 @@ type: Research Note
 title: 'Frames at 144 a second: where a frame''s time went'
 description: Frame times against a 144 fps budget (6.94 ms) on the development machine - how each view is timed, what an area's picture, the galleries and the lists cost before and after October 2026's work, a dense area seen whole and an area's opening (27 October), the largest stock area seen whole taken apart (30 October) and again (2 November), the script editor on nwscript.nss (2 November), High shadows' first frame with the stencil volumes made apart, textures compressed as read, the opening's wait and anti-aliasing, the Shaders switch's cost in the woods and the water and the review's small slowdowns (25 November), the woods test's two GPU levels, what decides them (the test's waiting for each frame) and the soft-depth change's cost at each (26 November), an area's meshes put together, the indices apart, render bundles and threaded value writing tried (28 November), what the profile found, and what is left.
 tags: [performance, frames, renderer, area-view, galleries]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:52:18Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T22:52:08Z }
 sources:
   - id: frame-perf
     resource: crates/mg-ui/tests/frame_perf.rs
@@ -1120,25 +1120,35 @@ byte for byte[^together].
 
 **Where an area's meshes lie.** R9's view had shown the same 24 by 24
 tiles, made three times in turn, binding another chunk's buffers 2,106,
-237 and 3 times a frame. The cause was not that a mesh went to the first
-chunk with room (a mesh now goes where the one before it went, and that
-alone changed 1,768 to 1,766): it was the pool's ladder of chunk sizes,
+237 and 3 times a frame (26 November's build; the build before this
+work, 1,768 for the scene made first, and 1,768, 148 and 3 with the
+indices apart alone). The cause was not that a mesh went to the first
+chunk with room (a mesh going where the one before it went alone made
+those 1,766, 144 and 3): it was the pool's ladder of chunk sizes,
 16,384 vertices doubling to 524,288, which the first area put on a
-device spread over seven chunks, while the game's solid draws of a
+device spread over five chunks (`MG_POOL_DEBUG`: 16,384, 16,384, 32,768,
+65,536 and 131,072 vertices), while the game's solid draws of a
 material keep the order their meshes came in (`game::sort`), so that
-each material walked all seven. An area's scene is now made with its
+each material walked all five. An area's scene is now made with its
 meshes put together (`Gpu::meshes_together`, held by
 `AreaScene::update_with`): they take only room for many and a chunk
 made for them is of the largest size. The three scenes made in turn
-(`render_views`' "R9, scenes made in turn") now bind 3, 3 and 3.
+(`render_views`' "R9, scenes made in turn") now bind 3, 3 and 3, and
+their indices 3, 3 and 3 (`Drawn::index_chunks`). Some runs had shown
+the scene made second 0.2 to 0.4 ms slower to encode than the others;
+at the last build, with the index chunks counted, it was 0.09 and 0.13
+ms slower in two runs and 0.01 ms quicker in a third, inside the spread.
 
 | View | Before | After |
 |---|---|---|
-| R9's three scenes made in turn, chunks' buffers bound | 2,106 / 237 / 3 (1,768 / 148 / 3 with the indices apart) | 3 / 3 / 3 |
+| R9's three scenes made in turn, vertex chunks bound | 1,768 / 148 / 3 (the indices apart; 2,106 / 237 / 3 on 26 November) | 3 / 3 / 3 (index chunks 3 / 3 / 3) |
 | R22: 2,000 placeables in 50 colorways less untinted, draws encoded (same run) | +0.63 / +0.68 / +0.95 ms | +0.16 / +0.25 / +0.22 ms |
 | R22's tinted arm, chunks' buffers bound | 1,933 | 111 |
 | area084, `render_area` (the process's first scene), Shaders on, encoded | 8.87 / 8.95 / 8.74 ms | 8.17 / 8.09 / 8.23 ms |
 | area084, the same, Shaders off | 6.90 / 6.81 / 6.94 ms | 6.60 / 6.73 / 6.69 ms |
+| area084, `sound_ranges_frames_at_144` (the entry's view), overview wheel, Sound Ranges off, a frame | 7.90 / 8.12 / 7.88 ms | 7.46 / 7.17 / 7.56 ms |
+| the same, Sound Ranges on | 7.55 / 7.11 / 7.56 ms | 7.16 / 8.12 / 7.32 ms |
+| the same, "all selected, walkmesh" idle | 8.52 / 9.05 / 9.70 ms | 7.95 / 8.84 / 8.76 ms |
 
 R22's tinted arm was mostly its chunks, as the review had guessed: what
 is left of it, 0.16 to 0.25 ms, is about what its 288 more draws take.
@@ -1174,19 +1184,39 @@ slower, the woods inside the spread. wgpu 30 still checks a bundle's
 commands and plays them to the driver on the thread that finishes the
 encoder, and each bundle binds its state again. Dropped.
 
-**The draws' values written on threads into staging memory.** wgpu 30
-hands out its staging memory as a `WriteOnly<[u8]>`, which cannot be
-sent to another thread, and the crate allows no `unsafe`. Measured for
-the size of the prize: writing each draw's values (`push`) 1.43 to
-1.50 ms a frame and their upload 0.52 (area084) to 0.84 ms (the woods),
-of 8.75 and 18.7 ms encoded with the Shaders on. Filling them on threads
-into the renderer's own buffers would need `push` split into placing
-and filling, for about 1 ms at most.
+**The draws' values written into staging memory.** Each
+`write_buffer` makes a staging buffer of its own (wgpu-core 30), and the
+upload made 47 of them a frame in area084 and 82 in the woods: a region
+of values each, and each frame block written. Now it makes two: the
+regions are written straight into one staging buffer
+(`write_buffer_with`), and the frame blocks in one write from the first
+written to the last. On alternate frames of one `render_area` run
+(Shaders on, two runs each, medians of 100 frames), the upload took 409
+to 571 µs against 462 to 686 in area084, and 664 to 1,140 against 775
+to 1,302 in the woods: 0.05 to 0.12 ms and 0.11 to 0.16 ms a frame
+less. Writing them on threads: wgpu 30's staging view
+(`QueueWriteBufferView`) can be sent to another thread, and so can the
+fixed-size pieces of a `WriteOnly` slice (`into_chunks`), so the types
+allow it; `push` does not, as it decides each draw's places, the
+materials' templates and the shared lights' places in turn as the draws
+come. Measured for the size of the prize: `push` takes 1.43 to 1.50 ms
+a frame, of 8.75 and 18.7 ms encoded with the Shaders on, so filling the
+values on threads, with `push` split into placing and filling, is about
+1 ms at most. Not built.
+
+**What the meshes hold.** An area now holds at least one of the largest
+vertex chunks (38 MiB) and an index chunk of 16 MiB: `FRAME_MEMORY`
+counts area092 (784 tiles, 9.3 MiB of meshes) in 58.8 MiB of chunks
+against 15.4 before, the GPU's allocations 390 MiB against 346 (498
+reserved against 380); the woods 369.7 MiB against 368.0, for the same
+325.6 used.
 
 | Pictures, before and after | Views | Identical |
 |---|---|---|
 | `frame_perf`'s woods (`FRAME_PARTS_SHOTS`), Shaders off and on | 9 | 9 (and the build before against itself, 9) |
-| `render_area`: area084, area092 and the woods, whole and close, Shaders off and on | 12 | 12 (and the build before against itself, 12) |
+| `render_area`: area084, area092 and the woods, whole and close, Shaders off and on (area084 with 4,779 casting the sun's shadows) | 12 | 12 (and the build before against itself, 12), at the last build too |
+| `frame_perf`'s woods with `FRAME_SHADOWS=sun` (none casting in its views), at the last build | 9 | 9 |
+| `frame_perf`'s lake (`FRAME_AREA=water`: water, grass, fires; 155 to 245 casting the sun's shadows), at the last build | 9 | 9 |
 
 ## Not covered
 
