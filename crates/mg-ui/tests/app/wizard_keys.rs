@@ -324,3 +324,74 @@ fn enter_is_still_next_with_the_tileset_list_having_the_keys() {
     press(&mut h, Key::Enter);
     assert_eq!(wizard(&h).page, 1, "Enter goes on from the list, as from a double click");
 }
+
+/// The Store Setup Wizard's store page: the stores listed, the list given
+/// the keyboard by a click on a store, then Down, End, Home and a letter
+/// typed (a store whose name begins with it).
+#[test]
+fn the_store_wizard_s_stores_take_the_keys() {
+    let Some(root) = mg_testkit::nwn_root() else {
+        eprintln!("skipped: no game install");
+        return;
+    };
+    // (A module whose start area holds a creature: the shopkeeper.)
+    let dir = mg_testkit::scratch_dir("ui-wizard-keys-store-list");
+    let path = sample_module(&dir);
+    let mut m = Module::open(&path).unwrap();
+    let mut g = Gff::new(*b"GIT ");
+    let mut keeper = mg_gff::Struct::new(9);
+    keeper.set("Tag", mg_gff::Value::String(b"keeper".to_vec()));
+    g.root.set("Creature List", mg_gff::Value::List(vec![keeper]));
+    m.set(ResKey::parse("start", ResType::GIT).unwrap(), g.to_bytes().unwrap());
+    m.save().unwrap();
+    let mut app = game_app(&root, None);
+    app.open_module(&path);
+    let mut h = harness(app, 1000.0, 800.0);
+    mg_ui::store_wizard::open(
+        h.state_mut(),
+        ResRef::from_str("start").unwrap(),
+        "Creature List",
+        0,
+    );
+    settle(&mut h);
+    h.state_mut().store_wizard.as_mut().expect("the wizard").page =
+        mg_ui::store_wizard::Page::Store;
+    settle(&mut h);
+    let store = |h: &Harness<'_, Moonglow>| h.state().store_wizard.as_ref().unwrap().store;
+    // A store's row, by the ResRef its label ends with.
+    let label_of = |h: &Harness<'_, Moonglow>, r: ResRef| -> String {
+        let end = format!("({r})");
+        h.query_all_by(|n| n.label().is_some_and(|l| l.ends_with(&end)))
+            .next()
+            .and_then(|n| n.accesskit_node().label())
+            .expect("the store's row is in the list")
+            .to_string()
+    };
+    // The keys are given by a click on a store: the first row in sight.
+    let rows: Vec<String> = h
+        .query_all_by(|n| n.label().is_some_and(|l| l.ends_with(')') && l.contains(" (")))
+        .filter_map(|n| n.accesskit_node().label().map(|l| l.to_string()))
+        .collect();
+    assert!(rows.len() >= 3, "the game has stores: {rows:?}");
+    h.get_by_label(&rows[1]).click();
+    settle(&mut h);
+    let second = store(&h).expect("a click chose it");
+    press(&mut h, Key::Home);
+    let first = store(&h).expect("Home chose the first");
+    assert_ne!(first, second);
+    press(&mut h, Key::ArrowDown);
+    assert_eq!(store(&h), Some(second), "Down goes to the next");
+    press(&mut h, Key::End);
+    let last = store(&h).expect("End chose the last");
+    assert_ne!(last, first);
+    press(&mut h, Key::ArrowDown);
+    assert_eq!(store(&h), Some(last), "the end stops it");
+    // A letter goes to a store that begins with it: the first row's.
+    let letter = label_of(&h, first).chars().next().unwrap().to_ascii_lowercase();
+    advance_clock(&mut h, 2.0);
+    type_letters(&mut h, &letter.to_string());
+    let typed = store(&h).expect("a store");
+    let name = label_of(&h, typed);
+    assert!(name.to_lowercase().starts_with(letter), "{name} begins with {letter}");
+    assert_ne!(typed, last, "it moved off the last");
+}
