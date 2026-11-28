@@ -620,7 +620,10 @@ fn game_textures(app: &crate::Moonglow, ctx: &egui::Context) -> Option<Arc<Textu
                 }
             };
             let apart = app.background_jobs
-                && std::thread::Builder::new().name("moonglow textures".into()).spawn(list.clone()).is_ok();
+                && std::thread::Builder::new()
+                    .name("moonglow textures".into())
+                    .spawn(list.clone())
+                    .is_ok();
             if !apart {
                 list();
             }

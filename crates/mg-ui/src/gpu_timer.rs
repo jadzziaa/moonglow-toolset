@@ -41,7 +41,10 @@ pub(crate) struct GpuTimer {
 
 impl std::fmt::Debug for GpuTimer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GpuTimer").field("smoothed", &self.smoothed).field("read", &self.read).finish()
+        f.debug_struct("GpuTimer")
+            .field("smoothed", &self.smoothed)
+            .field("read", &self.read)
+            .finish()
     }
 }
 
