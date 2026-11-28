@@ -202,6 +202,13 @@ impl Player {
         self.now.name().map(|n| (n, self.now.time))
     }
 
+    /// What plays as it was asked (its mode and speed): `None` while the
+    /// object's idle plays. A caller asked again for what plays already
+    /// may leave it be, as a loop goes on where it is.
+    pub fn current(&self) -> Option<&Play> {
+        self.now.play.as_ref()
+    }
+
     /// The animation playing (`None`: the object's idle).
     pub fn animation(&self) -> Option<&str> {
         self.now.name()

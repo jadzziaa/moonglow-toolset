@@ -292,6 +292,8 @@ pub struct Composed {
     /// Its idle animation keys the base's meshes (their alpha or
     /// self-illumination, or their vertices): played with the pose.
     idle_keys_meshes: bool,
+    /// The object's animations replaced ([`Preview::animation_replace`]).
+    animation_replace: Vec<(String, String)>,
     /// Which of its models have particle emitters ([`Emitting::source`]),
     /// found once: most have none, and an area full of creatures asks
     /// every frame.
@@ -533,6 +535,7 @@ impl Composed {
             base,
             parts,
             idle: preview.idle.clone(),
+            animation_replace: preview.animation_replace.clone(),
             overlay: preview.overlay.clone(),
             lights: preview.lights.clone(),
             lamps: Vec::new(),
@@ -815,6 +818,23 @@ impl Composed {
     pub fn animation(&self, name: Option<&str>) -> Option<&Animation> {
         let name = name.or(self.idle.as_deref())?;
         playing(name, |n| self.base.animation(n))
+    }
+
+    /// The animation this look plays when `asked` is asked of it by a
+    /// playback: the object's replacement of it
+    /// ([`Preview::replaced_name`]), and where the look has none of that
+    /// name but has a creature model's (`crun` for `run`: the models of
+    /// creature type name theirs with a `c`), that. [`Composed::idle`] is
+    /// already replaced, and is not to be given again.
+    pub fn play_name<'a>(&'a self, asked: &'a str) -> std::borrow::Cow<'a, str> {
+        let name = crate::replaced_name(&self.animation_replace, asked);
+        if self.animation(Some(name)).is_none() {
+            let creature = format!("c{name}");
+            if self.animation(Some(&creature)).is_some() {
+                return creature.into();
+            }
+        }
+        name.into()
     }
 
     /// `make`, guarded: a model that breaks what poses it gives `failed`

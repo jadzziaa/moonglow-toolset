@@ -16,7 +16,12 @@
 //! scratch module of The Domains of Dread's woods keeps one beside it);
 //! `MG_CLOCK=<seconds>` draws the objects that far into their animations
 //! (the area view's clock; 0 unless given), to compare pictures of posed
-//! objects before and after a change.
+//! objects before and after a change; `MG_LIVE=1` gives every object a key
+//! and draws through `AreaScene::scene_live` with an empty `Live` (the
+//! animated objects' migration: the same picture as without it);
+//! `MG_LIVE=open` adds every object to the `Live` and has every door play
+//! `opening1` once and hold it, stepped two seconds in frames of a
+//! thirtieth, before it is drawn.
 
 use mg_area::{AreaModel, AreaScene, View, overview};
 use mg_core::{ResRef, ResType};
@@ -76,7 +81,31 @@ fn main() {
             took[took.len() / 2].as_secs_f64() * 1e3
         );
     }
-    let s = scene.scene(&model, &view);
+    let s = if std::env::var_os("MG_LIVE").is_some() {
+        let mut keyed = model.clone();
+        for (i, o) in keyed.objects.iter_mut().enumerate() {
+            o.key = Some(mg_area::ObjectKey(i as u64));
+        }
+        let mut live = mg_area::Live::default();
+        if std::env::var("MG_LIVE").is_ok_and(|v| v == "open") {
+            use mg_preview::play::{Mode, Play, Then};
+            for o in &keyed.objects {
+                let key = o.key.unwrap();
+                live.add(key);
+                if o.kind == mg_area::ObjectKind::Door {
+                    live.play(key, Play::new("opening1", Mode::Once(Then::Hold)));
+                }
+            }
+            let mut ended = 0;
+            for _ in 0..60 {
+                ended += scene.step(&keyed, &mut live, 1.0 / 30.0).len();
+            }
+            eprintln!("{ended} notices of {} objects", live.len());
+        }
+        scene.scene_live(&keyed, &view, &live)
+    } else {
+        scene.scene(&model, &view)
+    };
     if std::env::var_os("MG_LIGHTS").is_some() {
         for l in &s.lights {
             eprintln!(

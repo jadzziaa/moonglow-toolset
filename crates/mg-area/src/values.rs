@@ -252,6 +252,18 @@ impl Look {
         Look::read(game, ObjectKind::Placeable, &s)
     }
 
+    /// A door of doortypes.2da row `appearance`, or where that is 0 of
+    /// genericdoors.2da row `generic` (`GenericType_New`), in state
+    /// `state` (`AnimationState`: 0 closed, 1 `opened1`, 2 `opened2`;
+    /// [`mg_preview::state_idle`]).
+    pub fn door(game: &GameData, appearance: u32, generic: u32, state: u8) -> Look {
+        let mut s = Struct::new(ObjectKind::Door.struct_id());
+        s.set("Appearance", Value::Dword(appearance));
+        s.set("GenericType_New", Value::Dword(generic));
+        s.set("AnimationState", Value::Byte(state));
+        Look::read(game, ObjectKind::Door, &s)
+    }
+
     fn of(made: Result<Preview, mg_preview::PreviewError>) -> Look {
         match made {
             Ok(p) => Look::Model(p),
@@ -315,6 +327,10 @@ pub struct Object {
     /// A door's or placeable's `AnimationState` (a door: 0 closed, 1 and 2
     /// open one way or the other).
     pub state: u8,
+    /// A key of the caller's for it ([`crate::ObjectKey`]: a game client's
+    /// object id), which what plays for it at run time follows
+    /// ([`crate::Live`]). `None` as read from a file.
+    pub key: Option<crate::ObjectKey>,
 }
 
 impl Object {
@@ -339,6 +355,7 @@ impl Object {
             locked: false,
             outline_color: None,
             state: 0,
+            key: None,
         }
     }
 
@@ -410,7 +427,8 @@ impl Object {
             spawn_points: points,
             locked: s.integer(LOCKED).is_some_and(|v| v != 0),
             outline_color: mg_rules::placement::outline_color(s),
-            state: s.integer("AnimationState").and_then(|v| u8::try_from(v).ok()).unwrap_or(0),
+            state: mg_preview::saved_state(kind, s),
+            key: None,
         }
     }
 }

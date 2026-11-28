@@ -224,7 +224,7 @@ struct Pane {
     view: mg_area::View,
     camera: Camera,
     targets: Targets,
-    sims: HashMap<(usize, usize), mg_render::particles::Particles>,
+    sims: HashMap<mg_area::SimKey, mg_render::particles::Particles>,
 }
 
 impl Pane {

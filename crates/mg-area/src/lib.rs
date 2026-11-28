@@ -40,6 +40,7 @@ pub mod border;
 pub mod edit;
 pub mod grass;
 mod grass_view;
+pub mod live;
 pub mod marker;
 pub mod pick;
 pub mod player_light;
@@ -54,8 +55,11 @@ pub mod values;
 pub mod walk;
 
 pub use grass_view::{CHUNK, GrassDraw, Grown, chunk_of, grass_chosen};
+pub use live::{Live, Notice, ObjectKey};
 pub use mg_rules::rows::{REPLACE_TEX, replacement_row, replacement_value};
-pub use scene::{AreaScene, BareLight, GAME_CAMERA, Sight, Usage, View, fog, fog_from, overview};
+pub use scene::{
+    AreaScene, BareLight, GAME_CAMERA, Sight, SimKey, Usage, View, fog, fog_from, overview,
+};
 
 /// A tile's edge, metres.
 pub const TILE_SIZE: f32 = 10.0;
@@ -296,6 +300,10 @@ pub struct AreaObject {
     /// How an item is turned where it lies (`mg_preview::ground_turn`:
     /// baseitems.2da's `RotateOnGround`).
     pub laid: u8,
+    /// Its caller's key ([`values::Object::key`]): what its playback
+    /// ([`Live`]) and its particles ([`SimKey`]) are kept by. `None` for
+    /// an area read from files.
+    pub key: Option<ObjectKey>,
 }
 
 /// The field Moonglow marks a locked object with: a byte the game and
@@ -341,6 +349,26 @@ impl AreaObject {
             outline_color: o.outline_color,
             state: o.state,
             laid: o.laid,
+            key: o.key,
+        }
+    }
+
+    /// Sets a door's or placeable's `AnimationState` (the saved rest state,
+    /// [`mg_preview::state_idle`]: a door's 0 closed, 1 `opened1`, 2
+    /// `opened2`) and the idle its look stands in, through its
+    /// `AnimationReplace` ([`mg_preview::Preview::replaced_name`]): the two
+    /// copies kept in step. The scene shows it once told
+    /// ([`AreaScene::update_objects`] of it); a walkmesh made of the area
+    /// ([`walk::Ground`]) is made anew to follow a door's. A playback
+    /// ([`Live`]) never sets it: a door opened by `opening1` played once and
+    /// held is set to 1 by its caller when the play ends
+    /// ([`Notice::Ended`]), and then stopped, blending into its new idle.
+    pub fn set_state(&mut self, state: u8) {
+        self.state = state;
+        if let Some(p) = &mut self.preview
+            && let Some(idle) = mg_preview::state_idle(self.kind, state)
+        {
+            p.idle = Some(p.replaced_name(idle).to_string());
         }
     }
 
@@ -1037,6 +1065,12 @@ impl AreaModel {
     /// The object `index` of the GIT list of `kind`.
     pub fn object(&self, kind: ObjectKind, index: usize) -> Option<&AreaObject> {
         self.objects.iter().find(|o| o.kind == kind && o.index == index)
+    }
+
+    /// Where the object of caller's key `key` ([`AreaObject::key`]) is
+    /// among the area's objects: a search of them all.
+    pub fn position_of(&self, key: ObjectKey) -> Option<usize> {
+        self.objects.iter().position(|o| o.key == Some(key))
     }
 
     /// The area's extent: from the origin to its far corner.

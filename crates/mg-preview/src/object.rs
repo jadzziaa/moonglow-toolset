@@ -65,15 +65,59 @@ pub fn placeable(game: &GameData, utp: &Struct) -> Result<Preview, PreviewError>
             on: illuminated,
         });
     }
-    let idle = match utp.integer("AnimationState").unwrap_or(0) {
-        1 => "open",
-        2 => "close",
-        3 => "dead",
-        4 => "on",
-        5 => "off",
-        _ => "default",
-    };
-    Ok(Preview { base, idle: Some(idle.into()), lights, ..Preview::model("") })
+    let idle = state_idle(ObjectKind::Placeable, saved_state(ObjectKind::Placeable, utp));
+    Ok(Preview { base, idle: idle.map(Into::into), lights, ..Preview::model("") })
+}
+
+/// The animation a door or placeable stands in at `state`, its
+/// `AnimationState`: a door's 0 `closed`, 1 `opened1`, 2 `opened2`; a
+/// placeable's 0 `default`, 1 `open`, 2 `close`, 3 `dead`, 4 `on`, 5
+/// `off`. `None` for the other kinds. The stock name: the object's own
+/// `AnimationReplace` is applied over it ([`Preview::replaced_name`]).
+///
+/// A door opened in the game client stands at 1 when its opener was on
+/// its +y side (at bearing 0), at 2 from its −y side, the panel swinging
+/// away from the opener, and at 2 when opened by a script with no opener
+/// (`ActionOpenDoor` on itself; `client_render/animated_objects.rs`'s
+/// `reading_door_states_and_a_replaced_idle`).
+pub fn state_idle(kind: ObjectKind, state: u8) -> Option<&'static str> {
+    Some(match (kind, state) {
+        (ObjectKind::Door, 1) => "opened1",
+        (ObjectKind::Door, 2) => "opened2",
+        (ObjectKind::Door, _) => "closed",
+        (ObjectKind::Placeable, 1) => "open",
+        (ObjectKind::Placeable, 2) => "close",
+        (ObjectKind::Placeable, 3) => "dead",
+        (ObjectKind::Placeable, 4) => "on",
+        (ObjectKind::Placeable, 5) => "off",
+        (ObjectKind::Placeable, _) => "default",
+        _ => return None,
+    })
+}
+
+/// A placeable's state ([`state_idle`]) of the `Animation` the engine
+/// saves of a placeable at run time in place of `AnimationState`
+/// (`ObjectToJson`): 0 at rest, 75 opened, 76 closed (read in the game
+/// client, `reading_door_states_and_a_replaced_idle`). `None` for a value
+/// not read.
+pub fn placeable_state_of(animation: u32) -> Option<u8> {
+    match animation {
+        0 => Some(0),
+        75 => Some(1),
+        76 => Some(2),
+        _ => None,
+    }
+}
+
+/// The state a placed door or placeable was saved in: its
+/// `AnimationState`, else (a placeable saved by the engine, which writes
+/// `Animation` instead) its `Animation` read by [`placeable_state_of`].
+pub fn saved_state(kind: ObjectKind, s: &Struct) -> u8 {
+    if let Some(v) = s.integer("AnimationState") {
+        return u8::try_from(v).unwrap_or(0);
+    }
+    let animation = s.integer("Animation").filter(|_| kind == ObjectKind::Placeable);
+    animation.and_then(|a| u32::try_from(a).ok()).and_then(placeable_state_of).unwrap_or(0)
 }
 
 /// A waypoint (UTW fields): the flag of its `Appearance`, waypoint.2da
@@ -121,10 +165,6 @@ pub fn door(game: &GameData, utd: &Struct) -> Result<Preview, PreviewError> {
     let (_, model) = appearance(game, ObjectKind::Door, utd)?;
     let model = model.unwrap_or_default();
     // A placed door's initial state (`AnimationState`).
-    let idle = match utd.integer("AnimationState").unwrap_or(0) {
-        1 => "opened1",
-        2 => "opened2",
-        _ => "closed",
-    };
-    Ok(Preview { idle: Some(idle.into()), ..Preview::model(&model) })
+    let idle = state_idle(ObjectKind::Door, saved_state(ObjectKind::Door, utd));
+    Ok(Preview { idle: idle.map(Into::into), ..Preview::model(&model) })
 }

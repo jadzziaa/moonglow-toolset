@@ -21,7 +21,7 @@ use crate::Sky;
 pub const COLOR: Vec3 = Vec3::new(0.3, 0.3, 0.4);
 
 /// The light's radius, metres (it reaches twice as far:
-/// [`mg_render::CUTOFF_RANGE_MULTIPLIER`]).
+/// [`mg_render::scene::CUTOFF_RANGE_MULTIPLIER`]).
 pub const RADIUS: f32 = 11.0;
 
 /// How far ahead of the player the light hangs, along its facing, and how
