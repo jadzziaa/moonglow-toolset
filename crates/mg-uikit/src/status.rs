@@ -204,7 +204,8 @@ impl StatusSwitch {
     }
 
     /// With the modified dot after its words where `modified` (a
-    /// minimized window with unsaved changes).
+    /// minimized window with unsaved changes), described "Modified" for a
+    /// screen reader.
     pub fn modified(mut self, modified: bool) -> Self {
         self.modified = modified;
         self
@@ -281,6 +282,12 @@ impl egui::Widget for StatusSwitch {
         response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
         if let Some(badge) = &self.badge {
             response.ctx.accesskit_node_builder(response.id, |node| node.set_value(badge.text()));
+        }
+        // (Its dot said as a document tab's is.)
+        if self.modified {
+            response
+                .ctx
+                .accesskit_node_builder(response.id, |node| node.set_description("Modified"));
         }
         if ui.is_rect_visible(rect) {
             let t = ui.tokens();

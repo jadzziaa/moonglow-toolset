@@ -174,24 +174,43 @@ fn a_window_minimized_stays_so_and_reset_layout_restores_it() {
     settle(&mut h);
     let table = Tab::Table(id);
     assert_ne!(surface(&h, &hello), surface(&h, &table), "two windows");
+    let at = window_rect(&h, surface(&h, &hello));
     minimize(&mut h, &hello);
-    h.state_mut().actions.push(mg_ui::Action::Close);
-    settle(&mut h);
-    let text = std::fs::read_to_string(mg_ui::open_tabs::file(&kept, &path)).unwrap();
-    let record: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let minimized: Vec<_> = (record["panes"].as_array().unwrap().iter())
-        .filter(|p| p["minimized"] == true)
-        .map(|p| p["tabs"].clone())
-        .collect();
-    assert_eq!(minimized, [serde_json::json!(["script:hello.nss"])], "{text}");
+    // The record: the window minimized, with its place and size.
+    let closed = |h: &mut Harness<'_, Moonglow>| {
+        h.state_mut().actions.push(mg_ui::Action::Close);
+        settle(h);
+        let text = std::fs::read_to_string(mg_ui::open_tabs::file(&kept, &path)).unwrap();
+        let record: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let minimized: Vec<_> = (record["panes"].as_array().unwrap().iter())
+            .filter(|p| p["minimized"] == true)
+            .map(|p| (p["tabs"].clone(), p["rect"].clone()))
+            .collect();
+        assert_eq!(minimized.len(), 1, "{text}");
+        assert_eq!(minimized[0].0, serde_json::json!(["script:hello.nss"]), "{text}");
+        minimized[0].1.clone()
+    };
+    let rect = closed(&mut h);
+    assert!(rect.is_array(), "its place kept: {rect}");
+    drop(h);
+    // Opened minimized again; closed again still minimized, never shown:
+    // the same place kept.
+    let mut h = open_in(&path, &kept, size);
+    let opened = h.state().minimized_windows();
+    assert_eq!(opened, std::slice::from_ref(&hello), "opened minimized again");
+    assert_eq!(chips(&h).len(), 1);
+    let again = closed(&mut h);
+    let near = (again.as_array().unwrap().iter().zip(rect.as_array().unwrap()))
+        .all(|(a, b)| (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() < 0.5);
+    assert!(near, "kept as it was: {again} after {rect}");
     drop(h);
     let mut h = open_in(&path, &kept, size);
-    assert_eq!(
-        h.state().minimized_windows(),
-        std::slice::from_ref(&hello),
-        "opened minimized again"
-    );
-    assert_eq!(chips(&h).len(), 1);
+    h.get_by_label("Restore hello.nss").click();
+    settle(&mut h);
+    let back = window_rect(&h, surface(&h, &hello));
+    assert!((back.min - at.min).length() < 2.0, "where it was: {back:?}, {at:?}");
+    assert!((back.size() - at.size()).length() < 2.0, "at its size: {back:?}, {at:?}");
+    minimize(&mut h, &hello);
     // Both minimized; Reset Layout restores them.
     let table = h.state().dock.iter_all_tabs().find(|(_, t)| matches!(t, Tab::Table(_)));
     let table = table.map(|(_, t)| t.clone()).expect("the table back");
@@ -269,6 +288,8 @@ fn close_window_from_a_chip_asks_first() {
     let table = Tab::Table(id);
     minimize(&mut h, &table);
     let name = chips(&h).first().expect("its chip").0.clone();
+    let said = h.get_by_label(&name).accesskit_node().description();
+    assert_ne!(said.as_deref(), Some("Modified"), "no dot");
     h.get_by_label(&name).click_secondary();
     settle(&mut h);
     h.get_by_label("Close Window").click();
@@ -282,6 +303,8 @@ fn close_window_from_a_chip_asks_first() {
     h.state_mut().tables.iter_mut().find(|t| t.id == id).unwrap().edit.add_rows(1);
     minimize(&mut h, &table);
     let name = chips(&h).first().expect("its chip").0.clone();
+    let said = h.get_by_label(&name).accesskit_node().description();
+    assert_eq!(said.as_deref(), Some("Modified"), "its unsaved dot");
     h.get_by_label(&name).click_secondary();
     settle(&mut h);
     h.get_by_label("Close Window").click();
@@ -291,4 +314,63 @@ fn close_window_from_a_chip_asks_first() {
     h.get_all_by_label("Don't Save").last().unwrap().click();
     settle(&mut h);
     assert!(h.state().dock.find_tab(&table).is_none());
+}
+
+/// A minimized window keeps its chip (at the least its fold) at every
+/// width the bar has room for it, beside an area's counts and a script's
+/// live error, which is still shown whole where the others can give way.
+#[test]
+fn a_minimized_window_keeps_its_chip_beside_counts_and_an_error() {
+    let dir = mg_testkit::scratch_dir("ui-minimize-error");
+    let path = sample_module(&dir);
+    let mut app = app_in(Mode::Tabs, Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let area = Tab::Area(ResRef::from_str("start").unwrap());
+    app.actions.push(mg_ui::Action::OpenTab(area.clone()));
+    let hello = script("hello");
+    app.actions.push(mg_ui::Action::OpenTab(hello.clone()));
+    let mut h = harness(app, 1600.0, 800.0);
+    settle(&mut h);
+    // (The script's live error, the file not found without a game, as
+    // status_hints.rs has it.)
+    let error = "Found as you type: hello.nss(1): ERROR: FILE NOT FOUND";
+    let drawn = |h: &Harness<'_, Moonglow>, w: &str| {
+        h.get_by_label("Status Bar").query_by_label(w).is_some()
+    };
+    assert!(drawn(&h, error), "the error whole");
+    let _ = h.state_mut().dock.add_window(vec![Tab::Plugins]);
+    settle(&mut h);
+    minimize(&mut h, &Tab::Plugins);
+    assert_eq!(chips(&h).len(), 1, "{:?}", chips(&h));
+    assert!(drawn(&h, error), "the error still whole beside the chip");
+    for width in (500..=1600).rev().step_by(20) {
+        h.set_size(egui::vec2(width as f32, 800.0));
+        settle(&mut h);
+        assert_eq!(chips(&h).len(), 1, "at {width} beside the error");
+    }
+}
+
+/// [`a_minimized_window_keeps_its_chip_beside_counts_and_an_error`]
+/// beside an area's counts (the area's harness: with the game).
+#[test]
+fn a_minimized_window_keeps_its_chip_beside_an_area_s_counts() {
+    let Some((mut h, _)) = area_ui_harness("ui-minimize-counts") else { return };
+    let _ = h.state_mut().dock.add_window(vec![Tab::Plugins]);
+    settle(&mut h);
+    minimize(&mut h, &Tab::Plugins);
+    let counts = |h: &Harness<'_, Moonglow>| {
+        h.get_by_label("Status Bar").query_by_label_contains("objects").is_some()
+    };
+    assert!(counts(&h), "the area's counts");
+    let mut counts_gone = None;
+    for width in (220..=1160).rev().step_by(60) {
+        h.set_size(egui::vec2(width as f32, 950.0));
+        settle(&mut h);
+        assert_eq!(chips(&h).len(), 1, "at {width} beside the counts");
+        if counts_gone.is_none() && !counts(&h) {
+            counts_gone = Some(width);
+        }
+    }
+    assert!(counts_gone.is_some(), "narrow enough for the counts to go, the chip kept");
 }

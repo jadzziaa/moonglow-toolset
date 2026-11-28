@@ -3521,6 +3521,14 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
             let error_need = line_full.map_or(0.0, |l| status::SEPARATOR_WIDTH + gaps + l);
             let show_folder = yields.game_folder && full <= room;
             let room = if error_line { room - error_need } else { room };
+            // (The chips' fold at the least is kept from the right-hand
+            // items as the line is: a minimized window stays in reach, and
+            // a live error has its room beside it.)
+            let room = match (chips.is_empty(), error_line) {
+                (true, _) => room,
+                (false, true) => room - chips_least - status::GAP,
+                (false, false) => room - chips_least - status::SEPARATOR_WIDTH - gaps,
+            };
             // (Where a count goes, the middle has gone before it: what the
             // count leaves is no room for the line.)
             let mut middle_on = true;

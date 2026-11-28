@@ -2693,6 +2693,14 @@ impl Moonglow {
                 .collect();
             self.reveal_fronts();
             self.dragged_tab = None;
+            // (The keys never in a minimized window: where a tab of one was
+            // brought to the front by a way other than opening it (the
+            // tab keys), the window comes back.)
+            if let Some(path) = self.dock.focused_leaf()
+                && self.window_minimized(path.surface)
+            {
+                self.restore_window(path.surface);
+            }
             tabs::prepare(self, ui.ctx());
             let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
             // A window's frame without a margin: egui_dock makes a collapsed
