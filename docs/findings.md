@@ -2823,7 +2823,9 @@ cut-out](#which-txi-makes-a-mesh-a-cut-out)).
   cards over ttr01's pool, its Shaders-off picture looked at before and
   after: the pool's gray no longer under the cards), and taking no
   shadow, as the client's deep water takes none (it is opaque, so its
-  floor's shadow is not seen through it). Tests
+  floor's shadow is not seen through it). `shadows_on_see_through`,
+  Shaders off, before and after alike: deep water 0.000 (client 0.002),
+  the shallow pool 0.001 (client 0.260, its floor hidden as before). Tests
   `moonglow_s_own_water_is_hidden_behind_a_soft_card` and
   `moonglow_s_own_water_takes_no_shadow`. (The punch-through texture
   with the hint, blended here then, is solid since 2026-11-27.)
