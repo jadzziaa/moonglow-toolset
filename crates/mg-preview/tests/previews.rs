@@ -2113,3 +2113,235 @@ fn the_game_s_creatures_as_values() {
     assert!(drawn >= mg_testkit::at_least(1500, one_in), "{drawn}");
     assert!(dressed >= mg_testkit::at_least(300, one_in), "{dressed}");
 }
+
+/// What posing stock creatures costs a frame (the animated objects
+/// proposal's M0, `docs/animated-objects-proposal.md`): 50, 150 and 300 of
+/// the game's creature blueprints (spread evenly over every one, so part-
+/// based bodies, robes, cloaks and monsters as the game has them), each
+/// standing in its idle at a phase of its own (each creature's clock its
+/// own, as the client keeps them: the proposal's question 3), posed every
+/// frame through [`Composed::instances`] and drawn at the development
+/// machine's screen (3440 by 1440, 4x MSAA, the game's shaders), at 144
+/// frames a second (a budget of 6.94 ms). Prints the posing's median and
+/// worst tenth, per creature, the draws' encoding and the GPU's time.
+/// `POSE_COUNTS=50,150,300` (the default) sets the counts, `POSE_FRAMES`
+/// the frames timed (300), `POSE_SHOTS=<folder>` saves each count's last
+/// picture. Needs the game and a GPU; run in release, under the quiet
+/// lock: `cargo test --release -p mg-preview --test previews
+/// posing_stock_creatures -- --ignored --nocapture`.
+#[test]
+#[ignore = "a timing, run by hand"]
+fn posing_stock_creatures_costs_a_frame() {
+    use std::time::{Duration, Instant};
+    let Some(game) = game() else {
+        eprintln!("skipped: no game install");
+        return;
+    };
+    let Some(gpu) = gpu() else { return };
+    let rm = &game.resman;
+    let cache =
+        std::sync::Mutex::new(std::collections::HashMap::<String, Option<Arc<Model>>>::new());
+    let load = |name: &str| -> Option<Arc<Model>> {
+        let key = name.to_ascii_lowercase();
+        if let Some(m) = cache.lock().unwrap().get(&key) {
+            return m.clone();
+        }
+        let m =
+            rm.get_named(&key, ResType::MDL).ok().and_then(|d| Model::read(&d).ok()).map(Arc::new);
+        cache.lock().unwrap().insert(key, m.clone());
+        m
+    };
+    let counts: Vec<usize> = std::env::var("POSE_COUNTS")
+        .unwrap_or_else(|_| "50,150,300".into())
+        .split(',')
+        .filter_map(|c| c.trim().parse().ok())
+        .collect();
+    let frames: usize =
+        std::env::var("POSE_FRAMES").ok().and_then(|f| f.parse().ok()).unwrap_or(300);
+    let most = counts.iter().copied().max().unwrap_or(0);
+    // The game's creatures, by name, every so many taken: as many as the
+    // most asked, spread over them all.
+    let mut names = rm.list(ResType::UTC);
+    names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    let item_of = items(&game);
+    // (Their previews first: which have parts, a body of parts or worn
+    // robes and cloaks, without loading a model.)
+    let t = Instant::now();
+    let previews: Vec<(String, Preview)> = names
+        .iter()
+        .filter_map(|name| {
+            let n = name.as_str()?;
+            let gff = Gff::read(&rm.get_named(n, ResType::UTC).ok()?).ok()?;
+            Some((n.to_string(), creature(&game, &gff.root, &item_of).ok()?))
+        })
+        .collect();
+    let spread = |of: Vec<&(String, Preview)>| -> Vec<Composed> {
+        let step = (of.len() / most.max(1)).max(1);
+        (of.into_iter().step_by(step))
+            .filter_map(|(_, p)| Composed::new(&gpu, p, &load))
+            .take(most)
+            .collect()
+    };
+    let sets = [
+        ("the game's creatures", spread(previews.iter().collect())),
+        ("bodies of parts", spread(previews.iter().filter(|(_, p)| !p.parts.is_empty()).collect())),
+    ];
+    println!(
+        "{} creatures' previews of {}, composed in {:.1?}: {} of them with parts",
+        previews.len(),
+        names.len(),
+        t.elapsed(),
+        previews.iter().filter(|(_, p)| !p.parts.is_empty()).count(),
+    );
+    // What binding an animation to a body's nodes costs of its posing: the
+    // bases of the bodies of parts posed in their idles as `instances`
+    // poses them (bound by name at each call, `anim::pose_scaled`), and
+    // with the bindings made once (`anim::Binding`, `anim::Playing`).
+    {
+        use mg_render::anim::{Binding, Playing, pose_scaled};
+        let bases: Vec<(Arc<Model>, Arc<Model>, String, f32)> = sets[1]
+            .1
+            .iter()
+            .filter_map(|c| {
+                let model = c.base().model.clone();
+                let idle = c.idle.clone()?;
+                let anims = mg_mdl::animations_scaled(&model, &load);
+                let (_, owner, scale) =
+                    anims.into_iter().find(|(n, ..)| n.eq_ignore_ascii_case(&idle))?;
+                Some((model, owner, idle, scale))
+            })
+            .collect();
+        let bound: Vec<Binding> = bases
+            .iter()
+            .map(|(m, o, name, scale)| {
+                Binding::all_scaled(m, [(o.animation(name).unwrap(), *scale)]).remove(0)
+            })
+            .collect();
+        let rounds = 100;
+        let t = Instant::now();
+        for r in 0..rounds {
+            for (i, (m, o, name, scale)) in bases.iter().enumerate() {
+                let a = o.animation(name).unwrap();
+                std::hint::black_box(pose_scaled(m, a, r as f32 / 144.0 + i as f32 * 0.37, *scale));
+            }
+        }
+        let unbound = t.elapsed();
+        let t = Instant::now();
+        for r in 0..rounds {
+            for (i, ((m, o, name, _), b)) in bases.iter().zip(&bound).enumerate() {
+                let a = o.animation(name).unwrap();
+                let at = r as f32 / 144.0 + i as f32 * 0.37;
+                std::hint::black_box(Playing::new(m, &[(a, b)], at).pose(m));
+            }
+        }
+        let once = t.elapsed();
+        let each = |d: Duration| d.as_secs_f64() * 1e6 / (rounds * bases.len().max(1)) as f64;
+        println!(
+            "  {} bases of bodies of parts posed in their idles: {:.1} us each bound at each \
+             call, {:.1} us with the binding made once",
+            bases.len(),
+            each(unbound),
+            each(once)
+        );
+    }
+    let (width, height) = (3440, 1440);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let fps = 144.0f64;
+    for ((what, composed), &count) in sets.iter().flat_map(|s| counts.iter().map(move |c| (s, c))) {
+        // (Every so many of the most, so that each count is as mixed.)
+        let every = (composed.len() / count.max(1)).max(1);
+        let chosen: Vec<&Composed> = composed.iter().step_by(every).take(count).collect();
+        let n = chosen.len();
+        let side = (n as f32).sqrt().ceil() as usize;
+        let spacing = 2.5f32;
+        let place = |i: usize| {
+            let (x, y) = ((i % side) as f32 * spacing, (i / side) as f32 * spacing);
+            Mat4::from_translation(Vec3::new(x, y, 0.0))
+        };
+        let middle = Vec3::new(side as f32 * spacing / 2.0, side as f32 * spacing / 2.0, 1.0);
+        let camera = Camera::orbit(
+            middle,
+            side as f32 * spacing * 1.1 + 6.0,
+            -std::f32::consts::FRAC_PI_2,
+            0.85,
+        );
+        let mut renderer = Renderer::new(&gpu, format, 4);
+        renderer.game_shaders = true;
+        let targets = mg_render::Targets::new(&gpu, format, 4, width, height);
+        let (mut pose, mut encode, mut whole, mut instances_made) =
+            (Vec::new(), Vec::new(), Vec::new(), 0);
+        let mut gpu_times = Vec::new();
+        let mut time = 0.0f32;
+        let mut last: Option<wgpu::SubmissionIndex> = None;
+        for frame in 0..frames + 4 {
+            time += (1.0 / fps) as f32;
+            let t0 = Instant::now();
+            let mut instances = Vec::new();
+            for (i, c) in chosen.iter().enumerate() {
+                // (A phase of its own: a creature's clock starts when it is
+                // listed.)
+                let at = time + i as f32 * 0.37;
+                instances.extend(c.instances(c.idle.as_deref(), at, place(i)));
+            }
+            let t1 = Instant::now();
+            instances_made = instances.len();
+            let scene = Scene {
+                instances,
+                area: AreaLight::default(),
+                background: [0.2, 0.25, 0.3],
+                ..Default::default()
+            };
+            // (One frame drawn while the next is posed and encoded, as the
+            // app paces them.)
+            if let Some(index) = last.take() {
+                let w = Instant::now();
+                let _ = gpu.device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(index),
+                    timeout: Some(Duration::from_secs(10)),
+                });
+                if frame > 4 {
+                    gpu_times.push(w.elapsed());
+                }
+            }
+            let t2 = Instant::now();
+            renderer.render_targets(&gpu, rm, &scene, &camera, &targets);
+            let t3 = Instant::now();
+            last = Some(gpu.queue.submit([]));
+            if frame >= 4 {
+                pose.push(t1 - t0);
+                encode.push(t3 - t2);
+                whole.push(t3 - t0);
+            }
+        }
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        let at = |mut v: Vec<Duration>, q: f64| {
+            v.sort();
+            v.get(((v.len() as f64 - 1.0) * q) as usize).copied().unwrap_or_default()
+        };
+        let median = at(pose.clone(), 0.5);
+        println!(
+            "  {what}, {n:3} ({instances_made} instances, {} with parts): posed {:6.2} ms (worst tenth {:6.2}; \
+             {:5.1} us a creature), draws encoded {:6.2} ms, waited for the GPU {:6.2} ms, \
+             the frame {:6.2} ms; budget 6.94 ms",
+            chosen.iter().filter(|c| c.part_count() > 0).count(),
+            ms(median),
+            ms(at(pose, 0.9)),
+            ms(median) * 1000.0 / n.max(1) as f64,
+            ms(at(encode, 0.5)),
+            ms(at(gpu_times, 0.5)),
+            ms(at(whole, 0.5)),
+        );
+        if let Ok(dir) = std::env::var("POSE_SHOTS") {
+            let img = gpu.read_rgba(&targets.color);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = std::fs::File::create(
+                std::path::Path::new(&dir).join(format!("{}-{n}.png", what.replace(' ', "-"))),
+            )
+            .unwrap();
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width, img.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.write_header().unwrap().write_image_data(&img.data).unwrap();
+        }
+    }
+}

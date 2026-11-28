@@ -2,12 +2,64 @@
 //! own or its supermodels'), attached parts follow their nodes, and
 //! animated parts (skinned robes and cloaks, wings, tails) play the same
 //! animation on their own nodes.
+//!
+//! Posing goes in two steps, one rule for both: [`Composed::sample`] makes
+//! a [`Pose`] (the base's nodes and the animated parts', as an animation
+//! has them at a time), and [`Composed::instances_posed`] draws it, the
+//! parts bound to the skeleton and those hung from a node following the
+//! base's. Between the two a pose may be blended into another
+//! ([`Composed::blend`]: an object going from one animation into the next
+//! over its `transtime`, as [`crate::play::Player`] says).
+//! [`Composed::instances`] is the two at once.
+//!
+//! An object playing what a [`crate::play::Player`] says, each frame:
+//!
+//! ```no_run
+//! use mg_preview::compose::{Composed, Pose};
+//! use mg_preview::play::{Heard, Player};
+//!
+//! /// One object's playback, and the poses it was drawn in.
+//! #[derive(Default)]
+//! struct Object {
+//!     player: Player,
+//!     /// The pose drawn last, and the one a blend runs from.
+//!     drawn: Option<Pose>,
+//!     from: Option<Pose>,
+//!     changes: u64,
+//! }
+//!
+//! fn frame(
+//!     c: &Composed,
+//!     o: &mut Object,
+//!     dt: f32,
+//!     at: glam::Mat4,
+//!     heard: &mut Vec<Heard>,
+//! ) -> Vec<mg_render::Instance> {
+//!     o.player.step(dt, &|name| c.animation(name), heard);
+//!     // (What plays changed: the blend runs from the pose drawn last; with
+//!     // none drawn yet, there is none.)
+//!     if o.player.changes() != o.changes {
+//!         o.changes = o.player.changes();
+//!         o.from = o.drawn.take();
+//!     }
+//!     let (asked, t) = (o.player.animation().or(c.idle.as_deref()), o.player.time());
+//!     let to = c.sample(asked, t);
+//!     let pose = match (o.player.blend_weight(), &o.from) {
+//!         (Some(f), Some(from)) => c.blend(from, &to, f),
+//!         _ => to,
+//!     };
+//!     let instances = c.instances_posed(&pose, asked, t, at);
+//!     o.drawn = Some(pose);
+//!     instances
+//! }
+//! ```
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use mg_mdl::{Animation, Model};
+use mg_render::anim::Local;
 use mg_render::{Gpu, GpuModel, Instance, PointLight, anim};
 
 use crate::{Preview, PreviewLight};
@@ -70,19 +122,21 @@ impl Placed {
         anim::pose_scaled(&self.gpu.model, a, t, self.chain_scale(a))
     }
 
-    /// [`Placed::pose`] of `a` (none: its rest pose) with `over` played
-    /// over it (an overlay, [`crate::Preview::overlay`]), each one of
-    /// [`Placed::animation`]'s.
-    fn pose_over(&self, a: Option<&Animation>, over: Option<&Animation>, t: f32) -> Vec<Mat4> {
-        match (a, over) {
-            (Some(a), None) => self.pose(a, t),
-            (None, None) => self.gpu.rest.clone(),
+    /// Its nodes playing `a` (none: at rest) with `over` played over it
+    /// (an overlay, [`crate::Preview::overlay`]), each one of
+    /// [`Placed::animation`]'s, at the scale of [`Placed::chain_scale`].
+    fn nodes_over(&self, a: Option<&Animation>, over: Option<&Animation>, t: f32) -> Nodes {
+        let model = &self.gpu.model;
+        let locals = match (a, over) {
+            (Some(a), None) => anim::locals_scaled(model, a, t, self.chain_scale(a)),
+            (None, None) => return Nodes::rest(&self.gpu),
             _ => {
                 let layers: Vec<_> =
                     a.into_iter().chain(over).map(|l| (l, self.chain_scale(l))).collect();
-                anim::pose_layers_scaled(&self.gpu.model, &layers, t)
+                anim::locals_layers_scaled(model, &layers, t)
             }
-        }
+        };
+        Nodes::of(model, locals)
     }
 
     /// The scale a part worn on it plays `a` (one of its
@@ -112,6 +166,66 @@ impl Placed {
     }
 }
 
+/// One model's nodes as an animation has them at a moment.
+#[derive(Debug, Clone, Default)]
+struct Nodes {
+    /// Each node's transform relative to its parent: what a blend works
+    /// on. `None`: the model's rest.
+    locals: Option<Arc<Vec<Local>>>,
+    /// Each node's transform in the model's space: what is drawn.
+    nodes: Arc<Vec<Mat4>>,
+}
+
+impl Nodes {
+    fn of(model: &Model, locals: Vec<Local>) -> Nodes {
+        let nodes = Arc::new(anim::compose(model, &locals));
+        Nodes { locals: Some(Arc::new(locals)), nodes }
+    }
+
+    fn rest(gpu: &GpuModel) -> Nodes {
+        Nodes { locals: None, nodes: Arc::new(gpu.rest.clone()) }
+    }
+
+    /// `f` of the way from `from` to `to` (0 to 1), node by node relative
+    /// to their parents, then composed. A side of another model's count of
+    /// nodes (a look changed under it) is not blended from: `to` is taken.
+    fn blend(model: &Model, from: Option<&Nodes>, to: Option<&Nodes>, f: f32) -> Option<Nodes> {
+        let to = to.cloned();
+        let rest = || Arc::new(anim::rest_locals(model));
+        let locals = |n: Option<&Nodes>| n.and_then(|n| n.locals.clone()).unwrap_or_else(rest);
+        let (a, b) = (locals(from), locals(to.as_ref()));
+        let count = model.nodes.len();
+        if a.len() != count || b.len() != count {
+            return to;
+        }
+        Some(Nodes::of(model, anim::blend(&a, &b, f)))
+    }
+}
+
+/// How a preview stands at a moment: its base's nodes and its animated
+/// parts' (robes and cloaks, wings, tails), as [`Composed::sample`] has
+/// them in an animation at a time, or as [`Composed::blend`] has them
+/// between two. The parts bound to the base's skeleton and those hung from
+/// its nodes are not in it: [`Composed::instances_posed`] poses them from
+/// the base's nodes. A pose belongs to the [`Composed`] that made it; with
+/// another's, what does not fit is drawn at rest.
+#[derive(Debug, Clone, Default)]
+pub struct Pose {
+    base: Nodes,
+    /// Each part's own, in the order of [`Composed`]'s parts: `None` for a
+    /// part at rest, or posed from the base's nodes.
+    parts: Vec<Option<Nodes>>,
+}
+
+impl Pose {
+    /// The base model's nodes, in its space (empty for `Pose::default()`):
+    /// where its hooks are (`head`, `impact`, `rhand`...), for what hangs
+    /// from them.
+    pub fn base(&self) -> &[Mat4] {
+        &self.base.nodes
+    }
+}
+
 /// The animations a creature stands in.
 const STANDING: [&str; 2] = ["pause1", "cpause1"];
 
@@ -127,6 +241,15 @@ fn playing<'a>(asked: &str, find: impl Fn(&str) -> Option<&'a Animation>) -> Opt
     find(asked).or_else(|| {
         let standing = STANDING.iter().any(|s| s.eq_ignore_ascii_case(asked));
         standing.then(|| STANDING.iter().find_map(|s| find(s))).flatten()
+    })
+}
+
+/// Whether `a` keys its model's meshes: their alpha or self-illumination,
+/// or their vertices (an animated mesh).
+fn keys_meshes(a: &Animation) -> bool {
+    a.nodes.iter().any(|n| {
+        n.anim_mesh.is_some()
+            || n.controllers.iter().any(|k| matches!(k.name.as_str(), "alpha" | "selfillumcolor"))
     })
 }
 
@@ -165,10 +288,12 @@ pub struct Composed {
     /// Whether the idle animation has no animated keys so `idle_pose` can be
     /// computed once and shared across frames and objects.
     idle_static: bool,
-    idle_pose: std::sync::OnceLock<Arc<Vec<Mat4>>>,
+    idle_pose: std::sync::OnceLock<Nodes>,
     /// Its idle animation keys the base's meshes (their alpha or
     /// self-illumination, or their vertices): played with the pose.
     idle_keys_meshes: bool,
+    /// The object's animations replaced ([`Preview::animation_replace`]).
+    animation_replace: Vec<(String, String)>,
     /// Which of its models have particle emitters ([`Emitting::source`]),
     /// found once: most have none, and an area full of creatures asks
     /// every frame.
@@ -410,6 +535,7 @@ impl Composed {
             base,
             parts,
             idle: preview.idle.clone(),
+            animation_replace: preview.animation_replace.clone(),
             overlay: preview.overlay.clone(),
             lights: preview.lights.clone(),
             lamps: Vec::new(),
@@ -443,14 +569,7 @@ impl Composed {
         let idle = c.idle.as_deref().and_then(|a| playing(a, |n| c.base.animation(n)));
         c.idle_static =
             idle.is_none_or(animation_is_static) && c.overlay().is_none_or(animation_is_static);
-        c.idle_keys_meshes = idle.is_some_and(|a| {
-            a.nodes.iter().any(|n| {
-                n.anim_mesh.is_some()
-                    || n.controllers
-                        .iter()
-                        .any(|k| matches!(k.name.as_str(), "alpha" | "selfillumcolor"))
-            })
-        });
+        c.idle_keys_meshes = idle.is_some_and(keys_meshes);
         Some(c)
     }
 
@@ -619,51 +738,195 @@ impl Composed {
     }
 
     /// Instances at time `t` of `animation` (none: the rest pose), placed
-    /// by `transform`.
+    /// by `transform`: [`Composed::instances_posed`] of
+    /// [`Composed::sample`].
     ///
     /// A model that breaks what poses it gives nothing, from then on: the
     /// failure is noted (`mg_render::guard`) and the toolset carries on.
     pub fn instances(&self, animation: Option<&str>, t: f32, transform: Mat4) -> Vec<Instance> {
+        self.guarded(Vec::new(), || {
+            self.posed(&self.sampled(animation, t), animation, t, transform)
+        })
+    }
+
+    /// How it stands in `animation` at `t` (none, or one its base lacks
+    /// and has no stand-in for: at rest): the base's nodes and its
+    /// animated parts', to draw ([`Composed::instances_posed`]) or to
+    /// blend ([`Composed::blend`]). The base plays its own animation of
+    /// the name or its supermodels' (a standing idle missing, the other:
+    /// `pause1` and `cpause1` stand in for each other), its overlay over
+    /// it (a torch-bearer's raised arm); an animated part plays its own of
+    /// the name, else the base's on its own nodes at the wearer's scale,
+    /// else none.
+    pub fn sample(&self, animation: Option<&str>, t: f32) -> Pose {
+        self.guarded(Pose::default(), || self.sampled(animation, t))
+    }
+
+    /// `f` of the way (0 to 1) from the pose `from` to `to`, each node
+    /// relative to its parent (positions and scales straight, turns by
+    /// slerp), then composed: the base's and each animated part's. An
+    /// object going into a new animation is drawn so over the new one's
+    /// `transtime` ([`crate::play::Player::blend_weight`]). The engine's
+    /// own curve is not measured: this one is even. A side whose model's
+    /// nodes it does not fit (another look's pose, a part that was
+    /// changed) is not blended from: `to`'s is taken.
+    pub fn blend(&self, from: &Pose, to: &Pose, f: f32) -> Pose {
+        if f >= 1.0 {
+            return to.clone();
+        }
+        if f <= 0.0 {
+            return from.clone();
+        }
+        let model = &self.base.gpu.model;
+        let base = Nodes::blend(model, Some(&from.base), Some(&to.base), f).unwrap_or_default();
+        let parts = (self.parts.iter().enumerate())
+            .map(|(i, p)| {
+                let (a, b) = (from.parts.get(i), to.parts.get(i));
+                match (a.and_then(Option::as_ref), b.and_then(Option::as_ref)) {
+                    (None, None) => None,
+                    (a, b) => Nodes::blend(&p.gpu.model, a, b, f),
+                }
+            })
+            .collect();
+        Pose { base, parts }
+    }
+
+    /// The instances of `pose` (of [`Composed::sample`] or
+    /// [`Composed::blend`]), placed by `transform`, drawn by the same rules
+    /// as [`Composed::instances`]: the parts bound to the skeleton and
+    /// those hung from the base's nodes where its nodes are, the animated
+    /// parts as the pose has them. `animation` and `t` are what plays (the
+    /// animation blended into, while a blend runs): its keys of the base's
+    /// meshes (their alpha, self-illumination or vertices: a door's or
+    /// placeable's `open` fading a part, a card lit in a `default`) are
+    /// played with it.
+    pub fn instances_posed(
+        &self,
+        pose: &Pose,
+        animation: Option<&str>,
+        t: f32,
+        transform: Mat4,
+    ) -> Vec<Instance> {
+        self.guarded(Vec::new(), || self.posed(pose, animation, t, transform))
+    }
+
+    /// The animation its base plays when `name` is asked (`None`: its
+    /// idle), its own or a supermodel's: a standing idle it lacks stood in
+    /// for by the other (`pause1`, `cpause1`); `None` for one it lacks.
+    /// What a [`crate::play::Player`] looks an animation's length, events
+    /// and `transtime` up in.
+    pub fn animation(&self, name: Option<&str>) -> Option<&Animation> {
+        let name = name.or(self.idle.as_deref())?;
+        playing(name, |n| self.base.animation(n))
+    }
+
+    /// The animation this look plays when `asked` is asked of it by a
+    /// playback: the object's replacement of it
+    /// ([`Preview::replaced_name`]), and where the look has none of that
+    /// name but has a creature model's (`crun` for `run`: the models of
+    /// creature type name theirs with a `c`), that. [`Composed::idle`] is
+    /// already replaced, and is not to be given again.
+    pub fn play_name<'a>(&'a self, asked: &'a str) -> std::borrow::Cow<'a, str> {
+        let name = crate::replaced_name(&self.animation_replace, asked);
+        if self.animation(Some(name)).is_none() {
+            let creature = format!("c{name}");
+            if self.animation(Some(&creature)).is_some() {
+                return creature.into();
+            }
+        }
+        name.into()
+    }
+
+    /// `make`, guarded: a model that breaks what poses it gives `failed`
+    /// from then on ([`Composed::instances`]).
+    fn guarded<R>(&self, failed: R, make: impl FnOnce() -> R) -> R {
         use std::sync::atomic::Ordering;
         if self.failed.load(Ordering::Relaxed) {
-            return Vec::new();
+            return failed;
         }
         let name = &self.base.gpu.model.name;
-        let posed = mg_render::guard::guarded(name, || self.posed(animation, t, transform));
-        posed.unwrap_or_else(|| {
+        mg_render::guard::guarded(name, make).unwrap_or_else(|| {
             self.failed.store(true, Ordering::Relaxed);
-            Vec::new()
+            failed
         })
+    }
+
+    /// [`Composed::sample`], unguarded.
+    fn sampled(&self, animation: Option<&str>, t: f32) -> Pose {
+        let (base_anim, base) = self.base_sampled(animation, t);
+        let parts =
+            (self.parts.iter()).map(|p| self.part_sampled(p, animation, base_anim, t)).collect();
+        Pose { base, parts }
     }
 
     /// The base as it stands in `animation` at `t`: the animation it
     /// plays for it (none: it has none of the name, and is at rest) and
     /// its nodes. Reuses the cached `idle_pose` when the idle animation
     /// has no animated keys.
-    fn base_posed(&self, animation: Option<&str>, t: f32) -> (Option<&Animation>, Arc<Vec<Mat4>>) {
+    fn base_sampled(&self, animation: Option<&str>, t: f32) -> (Option<&Animation>, Nodes) {
         let base_anim = animation.and_then(|a| playing(a, |n| self.base.animation(n)));
         // (Its overlay over whatever it plays; at rest, none.)
         let over = animation.and(self.overlay());
         if self.idle_static && animation == self.idle.as_deref() {
-            let pose =
-                self.idle_pose.get_or_init(|| Arc::new(self.base.pose_over(base_anim, over, 0.0)));
-            return (base_anim, Arc::clone(pose));
+            let pose = self.idle_pose.get_or_init(|| self.base.nodes_over(base_anim, over, 0.0));
+            return (base_anim, pose.clone());
         }
-        (base_anim, Arc::new(self.base.pose_over(base_anim, over, t)))
+        (base_anim, self.base.nodes_over(base_anim, over, t))
     }
 
-    /// A part's nodes as it stands where `animation` is asked at `t`, the
-    /// base playing `base_anim` with its nodes at `base_pose` (`bones`:
-    /// where the part's skin's bones are worked out from,
-    /// [`Placed::hung`]); none: as its model has them at rest. The one
-    /// rule for what is drawn ([`Composed::instances`]) and for what is
-    /// boxed and picked ([`Composed::stance`]).
+    /// [`Composed::base_sampled`]'s nodes alone.
+    fn base_posed(&self, animation: Option<&str>, t: f32) -> (Option<&Animation>, Arc<Vec<Mat4>>) {
+        let (a, nodes) = self.base_sampled(animation, t);
+        (a, nodes.nodes)
+    }
+
+    /// An animated part's own nodes where `animation` is asked at `t`, the
+    /// base playing `base_anim` (none: at rest, or a part that is not
+    /// animated, which is posed from the base's nodes,
+    /// [`Placed::skeleton_pose`]).
     ///
     /// Animated parts play the animation on their own nodes: their own
     /// (wings, tails), also where the base has none of the name, else the
     /// base's (robe and cloak bones). A part without the one asked plays
     /// none of its own: the client stands it as the base's leaves it
     /// (`reading_wings_without_bones`, 2026-11-01).
+    fn part_sampled(
+        &self,
+        p: &Placed,
+        animation: Option<&str>,
+        base_anim: Option<&Animation>,
+        t: f32,
+    ) -> Option<Nodes> {
+        if !p.animated {
+            return None;
+        }
+        let own = animation.and_then(|a| p.animation(a));
+        // (A skeleton's animation, the base's or its supermodel's, moves
+        // the part as it moves the base: at the base's scale, through its
+        // chain of supermodels. The part's very own keep theirs.)
+        let worn = self.base.worn_scale(base_anim);
+        let model = &p.gpu.model;
+        // (The base's overlay moves its bones too: a robe's sleeve follows
+        // a torch-bearer's raised arm.)
+        let locals = match (own.or(base_anim), animation.and(self.overlay())) {
+            (a, None) => anim::locals_worn(model, a?, t, worn),
+            (a, Some(over)) => {
+                let layers: Vec<_> = (a.map(|a| (a, worn)).into_iter())
+                    .chain([(over, self.base.worn_scale(Some(over)))])
+                    .collect();
+                anim::locals_worn_layers(model, &layers, t)
+            }
+        };
+        Some(Nodes::of(model, locals))
+    }
+
+    /// A part's nodes as it stands where `animation` is asked at `t`, the
+    /// base playing `base_anim` with its nodes at `base_pose` (`bones`:
+    /// where the part's skin's bones are worked out from,
+    /// [`Placed::hung`]); none: as its model has them at rest. The one
+    /// rule for what is drawn ([`Composed::instances`]), what is boxed and
+    /// picked ([`Composed::stance`]) and what emits
+    /// ([`Composed::emitting`]).
     fn part_pose(
         &self,
         p: &Placed,
@@ -676,26 +939,53 @@ impl Composed {
         if !p.animated {
             return p.skeleton_pose(base_pose, bones);
         }
-        let own = animation.and_then(|a| p.animation(a));
-        // (A skeleton's animation, the base's or its supermodel's, moves
-        // the part as it moves the base: at the base's scale, through its
-        // chain of supermodels. The part's very own keep theirs.)
-        let worn = self.base.worn_scale(base_anim);
-        // (The base's overlay moves its bones too: a robe's sleeve follows
-        // a torch-bearer's raised arm.)
-        match (own.or(base_anim), animation.and(self.overlay())) {
-            (a, None) => a.map(|a| anim::pose_worn(&p.gpu.model, a, t, worn)),
-            (a, Some(over)) => {
-                let layers: Vec<_> = (a.map(|a| (a, worn)).into_iter())
-                    .chain([(over, self.base.worn_scale(Some(over)))])
-                    .collect();
-                Some(anim::pose_worn_layers(&p.gpu.model, &layers, t))
-            }
+        let nodes = self.part_sampled(p, animation, base_anim, t)?;
+        Some(Arc::unwrap_or_clone(nodes.nodes))
+    }
+
+    /// A part's nodes in `pose` ([`Pose::parts`], or posed from the base's
+    /// nodes `base`; `bones` as [`Composed::part_pose`] takes it).
+    fn part_in(
+        &self,
+        i: usize,
+        p: &Placed,
+        pose: &Pose,
+        base: &[Mat4],
+        bones: Mat4,
+    ) -> Option<Arc<Vec<Mat4>>> {
+        if !p.animated {
+            return p.skeleton_pose(base, bones).map(Arc::new);
+        }
+        let own = pose.parts.get(i)?.as_ref()?;
+        (own.nodes.len() == p.gpu.model.nodes.len()).then(|| own.nodes.clone())
+    }
+
+    /// The base's nodes in `pose`, or at rest where they do not fit.
+    fn base_in(&self, pose: &Pose) -> Arc<Vec<Mat4>> {
+        if pose.base.nodes.len() == self.base.gpu.model.nodes.len() {
+            pose.base.nodes.clone()
+        } else {
+            Arc::new(self.base.gpu.rest.clone())
         }
     }
 
-    fn posed(&self, animation: Option<&str>, t: f32, transform: Mat4) -> Vec<Instance> {
-        let (base_anim, base_pose) = self.base_posed(animation, t);
+    /// Whether `a` (the base's animation playing for `asked`) keys the
+    /// base's meshes: their alpha or self-illumination, or their vertices.
+    fn keys_meshes(&self, asked: Option<&str>, a: &Animation) -> bool {
+        if asked.is_some() && asked == self.idle.as_deref() {
+            return self.idle_keys_meshes;
+        }
+        keys_meshes(a)
+    }
+
+    fn posed(
+        &self,
+        pose: &Pose,
+        animation: Option<&str>,
+        t: f32,
+        transform: Mat4,
+    ) -> Vec<Instance> {
+        let base_pose = self.base_in(pose);
         let instance = |p: &Placed, transform: Mat4, pose: Option<Arc<Vec<Mat4>>>| Instance {
             pose,
             env_map: p.env_map.clone(),
@@ -709,23 +999,21 @@ impl Composed {
         // placed composite item's bottom part.)
         let mut out =
             vec![instance(&self.base, transform * self.base.local, Some(base_pose.clone()))];
-        // Its idle animation's keys of the base's meshes (a card's
+        // The keys of the base's meshes in what plays (a card's
         // self-illumination keyed in a placeable's `default`, which the
         // client plays on a dynamic placeable:
-        // `reading_static_placeable_default_animation`).
-        if self.idle_keys_meshes
-            && animation.is_some()
-            && animation == self.idle.as_deref()
-            && let Some(a) = base_anim
+        // `reading_static_placeable_default_animation`; a door's `open`).
+        if animation.is_some()
+            && let Some(a) = animation.and_then(|n| playing(n, |n| self.base.animation(n)))
+            && self.keys_meshes(animation, a)
         {
             out[0].state = Some(Arc::new(anim::mesh_state(&self.base.gpu, a, t)));
         }
-        for p in &self.parts {
+        for (i, p) in self.parts.iter().enumerate() {
             let at = p.attach.and_then(|i| base_pose.get(i).copied()).unwrap_or(Mat4::IDENTITY);
             let (hung, bones) = p.hung(at);
             let placed = transform * hung;
-            let pose = self.part_pose(p, animation, base_anim, &base_pose, bones, t);
-            out.push(instance(p, placed, pose.map(Arc::new)));
+            out.push(instance(p, placed, self.part_in(i, p, pose, &base_pose, bones)));
         }
         out
     }
@@ -898,19 +1186,26 @@ impl Composed {
     /// [`Composed::ray_hit_in`] meets it. Made once and kept, a click on
     /// it is tried against what the box is around.
     pub fn stance(&self, animation: Option<&str>, t: f32) -> Stance {
-        let (base_anim, base_pose) = self.base_posed(animation, t);
-        let base = base_pose.as_ref().clone();
-        // The parts: each as [`Composed::instances`] draws it (those that
-        // play it, wings, tails and robes, as they stand in it; the
+        self.stance_posed(&self.sample(animation, t))
+    }
+
+    /// How it stands in `pose` ([`Composed::sample`], [`Composed::blend`]):
+    /// [`Composed::stance`] of an object drawn blended, boxed and picked as
+    /// it is drawn.
+    pub fn stance_posed(&self, pose: &Pose) -> Stance {
+        let base = self.base_in(pose);
+        // The parts: each as [`Composed::instances_posed`] draws it (those
+        // that play it, wings, tails and robes, as they stand in it; the
         // others on the base's nodes).
-        let parts = (self.parts.iter())
-            .map(|p| {
+        let parts = (self.parts.iter().enumerate())
+            .map(|(i, p)| {
                 let at = p.attach.and_then(|i| base.get(i).copied()).unwrap_or(Mat4::IDENTITY);
                 let (hung, bones) = p.hung(at);
-                (self.part_pose(p, animation, base_anim, &base, bones, t), hung)
+                let posed = self.part_in(i, p, pose, &base, bones).map(Arc::unwrap_or_clone);
+                (posed, hung)
             })
             .collect();
-        Stance { base, parts }
+        Stance { base: Arc::unwrap_or_clone(base), parts }
     }
 
     /// Its models with the nodes `stance` has: the base's, and each
@@ -1934,5 +2229,178 @@ mod framing_tests {
         });
         assert!(edge > 0.99, "one at the edge: {edge}");
         assert_eq!(framed_on(&[], (yaw, pitch), fov, 1.0), None);
+    }
+}
+
+#[cfg(test)]
+mod pose_tests {
+    use super::*;
+
+    /// A body (`base`, a `bone` and a `body` mesh) whose `walk` moves the
+    /// bone to x = 0 and `run` to x = 2 (turned a quarter about z), whose
+    /// `open` fades the mesh (`alpha`) and whose `default` stands still;
+    /// wearing a robe (an animated part of a `bone` of its own).
+    fn body(gpu: &Gpu, idle: &str) -> Composed {
+        let key = |anim: &str, x: f32, turn: f32, extra: &str| {
+            format!(
+                "newanim {anim} base\n  length 1\n  transtime 0.5\n  animroot base\n\
+                 node dummy base\n  parent NULL\nendnode\n\
+                 node dummy bone\n  parent base\n  positionkey 2\n    0 {x} 0 1\n    1 {x} 0 1\n\
+                 orientationkey 1\n    0 0 0 1 {turn}\nendnode\n{extra}doneanim {anim} base\n"
+            )
+        };
+        let fade = "node trimesh body\n  parent base\n  alphakey 2\n    0 1\n    1 0\nendnode\n";
+        let base = format!(
+            "newmodel base\nsetsupermodel base NULL\nclassification character\n\
+             beginmodelgeom base\nnode dummy base\n  parent NULL\nendnode\n\
+             node dummy bone\n  parent base\n  position 0 0 1\nendnode\n\
+             node trimesh body\n  parent base\n  bitmap NULL\n  verts 3\n    0 0 0\n    0.1 0 0\n    0 0 1\n\
+             faces 1\n    0 1 2 1 0 0 0 0\nendnode\n\
+             endmodelgeom base\n{}{}{}{}donemodel base\n",
+            key("walk", 0.0, 0.0, ""),
+            key("run", 2.0, std::f32::consts::FRAC_PI_2, ""),
+            key("open", 0.0, 0.0, fade),
+            key("default", 0.0, 0.0, ""),
+        );
+        let robe = "newmodel robe\nsetsupermodel robe NULL\nclassification character\n\
+            beginmodelgeom robe\nnode dummy robe\n  parent NULL\nendnode\n\
+            node dummy bone\n  parent robe\n  position 0 0 1\nendnode\n\
+            endmodelgeom robe\ndonemodel robe\n";
+        let read = |text: &str| Arc::new(Model::read(text.as_bytes()).unwrap());
+        let (base, robe) = (read(&base), read(robe));
+        let load = |name: &str| match name {
+            "base" => Some(base.clone()),
+            "robe" => Some(robe.clone()),
+            _ => None,
+        };
+        let preview = Preview {
+            parts: vec![crate::Part { animated: true, ..crate::Part::new("robe") }],
+            idle: Some(idle.into()),
+            ..Preview::model("base")
+        };
+        Composed::new(gpu, &preview, &load).unwrap()
+    }
+
+    fn gpu() -> Option<Gpu> {
+        mg_testkit::gpu::hold();
+        let gpu = Gpu::headless();
+        if gpu.is_none() {
+            eprintln!("skipped: no GPU");
+        }
+        gpu
+    }
+
+    /// What an instance draws: its place, its nodes, and whether its
+    /// meshes' state is played.
+    fn drawn(instances: &[Instance]) -> Vec<(Mat4, Option<Vec<Mat4>>, bool)> {
+        (instances.iter())
+            .map(|i| (i.transform, i.pose.as_deref().cloned(), i.state.is_some()))
+            .collect()
+    }
+
+    /// `instances` is `instances_posed` of `sample`, whatever is asked; and
+    /// a stance is what is drawn.
+    #[test]
+    fn instances_are_the_sample_drawn() {
+        let Some(gpu) = gpu() else { return };
+        let c = body(&gpu, "walk");
+        let at = Mat4::from_translation(Vec3::new(3.0, 1.0, 0.0));
+        for asked in [Some("walk"), Some("run"), Some("open"), Some("nothing"), None] {
+            for t in [0.0, 0.25, 1.0, 1.75] {
+                let pose = c.sample(asked, t);
+                let posed = c.instances_posed(&pose, asked, t, at);
+                assert_eq!(drawn(&c.instances(asked, t, at)), drawn(&posed), "{asked:?} {t}");
+                let stance = c.stance_posed(&pose);
+                assert_eq!(stance.base.as_slice(), pose.base());
+                assert_eq!(stance.parts[0].0.as_ref(), posed[1].pose.as_deref(), "{asked:?}");
+            }
+        }
+        // At rest, the robe plays nothing: drawn at rest, as before.
+        assert_eq!(c.sample(None, 0.0).parts[0].as_ref().map(|n| n.nodes.len()), None);
+        assert!(c.instances(None, 0.0, at)[1].pose.is_none());
+        // A pose that is not its own (the default one) is drawn at rest.
+        let rest = c.instances_posed(&Pose::default(), None, 0.0, at);
+        assert_eq!(drawn(&rest), drawn(&c.instances(None, 0.0, at)));
+    }
+
+    /// Halfway from `walk` into `run`, each node is halfway relative to
+    /// its parent: the bone at x = 1, turned an eighth; the robe's bone
+    /// with it. The ends are the poses themselves.
+    #[test]
+    fn a_blend_halfway_is_halfway_for_the_base_and_its_parts() {
+        let Some(gpu) = gpu() else { return };
+        let c = body(&gpu, "walk");
+        let (walk, run) = (c.sample(Some("walk"), 0.5), c.sample(Some("run"), 0.5));
+        let half = c.blend(&walk, &run, 0.5);
+        let bone = |p: &Pose| p.base()[1];
+        let robe = |p: &Pose| p.parts[0].as_ref().unwrap().nodes[1];
+        for (what, m) in [("base", bone(&half)), ("robe", robe(&half))] {
+            assert!(m.w_axis.truncate().abs_diff_eq(Vec3::new(1.0, 0.0, 1.0), 1e-5), "{what} {m}");
+            let turned = m.transform_vector3(Vec3::X);
+            let eighth = std::f32::consts::FRAC_PI_4;
+            assert!(turned.abs_diff_eq(Vec3::new(eighth.cos(), eighth.sin(), 0.0), 1e-5), "{what}");
+        }
+        assert_eq!(bone(&c.blend(&walk, &run, 0.0)), bone(&walk));
+        assert_eq!(bone(&c.blend(&walk, &run, 1.0)), bone(&run));
+        // From nothing drawn yet (the default pose): from rest, the bone at
+        // x = 0; a part at rest on one side blends from its rest.
+        let from_rest = c.blend(&Pose::default(), &run, 0.5);
+        assert!(bone(&from_rest).w_axis.truncate().abs_diff_eq(Vec3::new(1.0, 0.0, 1.0), 1e-5));
+        let at_rest = c.sample(None, 0.0);
+        assert!(robe(&c.blend(&at_rest, &run, 0.5)).w_axis.x > 0.99);
+        // Drawn: the blended nodes.
+        let drawn = c.instances_posed(&half, Some("run"), 0.5, Mat4::IDENTITY);
+        assert_eq!(drawn[0].pose.as_ref().unwrap()[1], bone(&half));
+        assert_eq!(drawn[1].pose.as_ref().unwrap()[1], robe(&half));
+    }
+
+    /// A player's change is drawn blended from the pose drawn before it,
+    /// over the new animation's `transtime` (0.5): a quarter second into
+    /// `run`, halfway; then `run` itself.
+    #[test]
+    fn a_player_s_change_is_drawn_blended() {
+        use crate::play::{Mode, Play, Player};
+        let Some(gpu) = gpu() else { return };
+        let c = body(&gpu, "walk");
+        let mut player = Player::new();
+        let (mut drawn, mut from, mut changes): (Option<Pose>, Option<Pose>, u64) = (None, None, 0);
+        let mut frame = |player: &mut Player, dt: f32| {
+            player.step(dt, &|n| c.animation(n), &mut Vec::new());
+            if player.changes() != changes {
+                changes = player.changes();
+                from = drawn.take();
+            }
+            let to = c.sample(player.animation().or(c.idle.as_deref()), player.time());
+            let pose = match (player.blend_weight(), &from) {
+                (Some(f), Some(from)) => c.blend(from, &to, f),
+                _ => to,
+            };
+            drawn = Some(pose.clone());
+            pose.base()[1].w_axis.x
+        };
+        assert_eq!(frame(&mut player, 0.1), 0.0, "walking, in its idle");
+        player.play(Play::new("run", Mode::Loop));
+        assert!((frame(&mut player, 0.25) - 1.0).abs() < 1e-5, "halfway into the run");
+        assert!((frame(&mut player, 0.25) - 2.0).abs() < 1e-5, "running");
+    }
+
+    /// The keys of the base's meshes are played with whatever plays, not
+    /// only the idle: a door or a placeable opening fades what its `open`
+    /// fades. An idle that keys none plays none.
+    #[test]
+    fn the_mesh_state_follows_what_plays() {
+        let Some(gpu) = gpu() else { return };
+        let c = body(&gpu, "default");
+        let state = |asked: Option<&str>| c.instances(asked, 0.5, Mat4::IDENTITY)[0].state.clone();
+        assert!(state(Some("open")).is_some(), "open fades the body");
+        assert!(state(Some("default")).is_none() && state(Some("walk")).is_none());
+        assert!(state(None).is_none());
+        // And an idle that keys them, as before.
+        let opened = body(&gpu, "open");
+        assert!(opened.instances(Some("open"), 0.5, Mat4::IDENTITY)[0].state.is_some());
+        // Its lookup: the idle for `None`, `None` for what it lacks.
+        assert_eq!(c.animation(None).map(|a| a.name.as_str()), Some("default"));
+        assert_eq!(c.animation(Some("RUN")).map(|a| a.transtime), Some(0.5));
+        assert!(c.animation(Some("nothing")).is_none());
     }
 }

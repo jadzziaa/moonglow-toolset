@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T09:25:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T11:30:00Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2967,6 +2967,75 @@ brought to 0.025 it is.
   nothing of the game's own modules.
 - **Wiki:** missing (nothing on triggers' fields or when a transition is
   drawn).
+
+### A replaced animation stays replaced through a state change
+
+An object's `AnimationReplace` (the GIT's struct 11, as
+`ReplaceObjectAnimation` keeps it) is not a one-time change to its idle:
+the client consults it again whenever the object's state changes. Only
+the resting states' animations were replaced and seen; that transitions
+(`opening1`, `close2open`) and scripted plays go through it too is
+inferred, not read. Six stock
+doors (`t_door01`) and six stock chests (`plc_a08`) were opened and
+closed by script on a rural field:
+
+- A door whose `opened1` and `opened2` were replaced by `closed` opened
+  (`AnimationState` 2, `GetIsOpen` 1) and looked shut in every picture.
+- A door whose `closed` was replaced by `opened1` stood in the opened1
+  pose at load (state 0), showed `opened2` once opened (state 2), and
+  the opened1 pose again once closed (state 0).
+- A chest whose `open` was replaced by `close` opened and looked shut. One
+  whose `close` was replaced by `open` was opened, then closed, and
+  looked open. One whose `default` was replaced by `open` looked open
+  from load.
+
+A door's state is 0 while closed. An opener standing on the door's +y
+side (at bearing 0) opens it to 1 (`opened1`), one on its −y side to 2
+(`opened2`): the panel swings away from the opener. A door opened by a
+script with no opener (`AssignCommand(d, ActionOpenDoor(d))`) takes 2.
+A placeable's state is saved as `Animation`, not `AnimationState`
+(`ObjectToJson`): 0 at load, 75 once opened, 76 once closed. A GIT
+`AnimationState` of 1 loads as `Animation` 75 and `GetIsOpen` 1.
+
+- **Checked:** game client, `animated_objects.rs`'s
+  `reading_door_states_and_a_replaced_idle` (2026-11-28, client
+  8193.37-17): fourteen pictures 2 s apart, told apart by the log's
+  times, since the client's window on the off-screen display can show
+  the same picture for 12 s and more.
+- **Moonglow:** `crates/mg-preview/src/lib.rs` (`replaced` keeps the
+  whole list in `Preview::animation_replace`; `Preview::replaced_name`),
+  `object.rs` (`state_idle`, `saved_state`, `placeable_state_of`),
+  `crates/mg-area/src/lib.rs` (`AreaObject::set_state`) and `scene.rs`
+  (`AreaScene::step` plays a keyed object's every play through it:
+  `Composed::play_name`), held by `crates/mg-area/tests/live.rs`'s
+  `a_replaced_animation_stays_replaced`.
+- **Wiki:** missing (the door animations' names are on the Neverblender
+  Quickstart page, not which state or side plays which).
+
+### Effect models cast the sun's shadows
+
+A visual effect's model casts the area's sun shadows as a placeable of
+the same model does. A box (an opaque mesh with `shadow 1`,
+classification `effect`; no stock effect model was tried) hung 2.5 m above its host by an effect (a
+`visualeffects.2da` row of type D on the root hooks,
+`Imp_Root_S/M/L/H_Node`) cast a full-dark shadow 5 to 9 m east under a low sun
+(ttr01, sun (−1, 0, 0.5), shadow opacity 100), on an invisible
+placeable and on a badger alike. In the same scene without the effect,
+the box and its shadow were both gone and nothing else changed.
+Placeables of the same box cast too, whether the model's classification
+is `character` or `effect`.
+
+Not settled by that scene: the same effect on a 2 m pillar placeable was
+never drawn (the log counts the effect), and effects applied at a
+location (permanent and temporary) were not drawn at all.
+
+- **Checked:** game client, `animated_objects.rs`'s
+  `reading_effect_models_and_the_sun_s_shadows` (2026-11-28), with and
+  without the effect.
+- **Moonglow:** not built; effects in the area view are the animated
+  objects proposal's M4, whose effect models go into the shadow pass.
+- **Wiki:** missing (Area Lighting says only that bright effect lights
+  cast shadows).
 
 ## Talk tables and 2DAs
 

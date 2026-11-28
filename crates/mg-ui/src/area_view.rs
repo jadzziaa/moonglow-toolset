@@ -767,7 +767,7 @@ pub struct AreaView {
     pub pasted_shown: usize,
     /// The placed objects' particles, from frame to frame
     /// (`AreaScene::particles`).
-    particles: std::collections::HashMap<(usize, usize), mg_render::particles::Particles>,
+    particles: std::collections::HashMap<mg_area::SimKey, mg_render::particles::Particles>,
     /// How many particles were drawn last frame.
     pub particles_shown: usize,
     /// The blueprint about to be placed (dragged over the view, or chosen

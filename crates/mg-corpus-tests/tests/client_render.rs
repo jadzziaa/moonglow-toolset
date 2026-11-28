@@ -50,6 +50,8 @@ use mg_testkit::{corpus, oracle_tool, scratch_dir};
 mod common;
 use common::{SETTINGS, client_capture, client_screenshot, compile, save_png};
 
+#[path = "client_render/animated_objects.rs"]
+mod animated_objects;
 #[path = "client_render/armourer.rs"]
 mod armourer;
 #[path = "client_render/batch2.rs"]

@@ -13,6 +13,8 @@ mod area_values;
 mod areas;
 #[path = "../hlsl.rs"]
 mod hlsl;
+#[path = "../live_scenes.rs"]
+mod live_scenes;
 #[path = "../minimaps.rs"]
 mod minimaps;
 #[path = "../object_walkmeshes.rs"]

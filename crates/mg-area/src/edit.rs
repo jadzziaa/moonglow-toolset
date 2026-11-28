@@ -413,6 +413,7 @@ mod tests {
             locked: false,
             outline_color: None,
             state: 0,
+            key: None,
         }
     }
 

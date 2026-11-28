@@ -151,6 +151,7 @@ pub(crate) fn dressed_with(
         overlay: None,
         lights: Vec::new(),
         effect_lights: Vec::new(),
+        animation_replace: Vec::new(),
     };
     preview.base.env_map = env.clone();
     preview.base.colors = Some(colors);
@@ -406,7 +407,7 @@ fn held_overlay(look: &DressedLook) -> Option<&'static str> {
 const LIGHT_EFFECTS: [usize; 7] = [153, 157, 161, 165, 177, 169, 173];
 
 /// The light an item's Light property gives: its color's and brightness's
-/// visual effect (`VFX_DUR_LIGHT_<COLOR>_<M>`, [`LIGHT_EFFECTS`]), its
+/// visual effect (`VFX_DUR_LIGHT_<COLOR>_<M>`, `LIGHT_EFFECTS`), its
 /// visualeffects.2da `ProgFX_Duration`, a progfx.2da lighting row (type
 /// 4): its model (`Param7`, `fx_light_clr`), the animation of it that
 /// keys the light (`Param1`, `Yello_20m`) and whether it casts shadows

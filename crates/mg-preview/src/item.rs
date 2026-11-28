@@ -36,6 +36,7 @@ pub fn item_on(game: &GameData, uti: &Struct, female: bool) -> Result<Preview, P
         overlay: None,
         lights: Vec::new(),
         effect_lights: Vec::new(),
+        animation_replace: Vec::new(),
     })
 }
 
