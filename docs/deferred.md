@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T18:41:03Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T19:23:13Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -189,12 +189,6 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   memory. ([the frames note](research/notes_frames.md), 27 and 30
   October, 2 November) (L) (After 3.0.0, the owner's word, 2026-11-01:
   10th by complexity.)
-- **The performance audit's leftovers** ([the audit](performance-audit.md)
-  of 2026-11-01; beyond what it was asked, filed by the owner's word the
-  same day):
-  - **The animation step could follow what a picture costs:** a slow GPU
-    stepping less often while the window is in front, measured with the
-    GPU's timestamps (not on every backend). (M)
 - **The review of November 2026's performance fixes without a timing
   view:** its fixers ran no timing test and named the views that would
   show each change. The reviewer's run of 10 November timed every view
@@ -270,28 +264,44 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   07:10, the load 3 to 4, three runs): with 5,000 placeables selected,
   +0.54 to +0.80 ms a frame at rest (from +2.07; the Properties panel
   keeps its objects' places and counts their items anew only when they
-  change), most of it their turning rings, 96 pieces each (now kept on
-  screen while the view and the rings stand, not yet timed quietly),
-  and 0.4 to 0.7 ms more at rest after a drag and its undo than before
-  it (measured before these changes, cause not found, not timed again);
-  since the boxes are drawn in the picture and their list kept, all
-  5,000 selected at rest are −0.01 to +0.14 ms over one (develop's
-  +0.49 to +0.64 in the same three rounds, 26 November, load 3 to 19);
-  in a drag +2.1 to +2.3 ms (from +8.3, then +3.3 to +3.5; 26 November,
-  the load 10 to 15, three rounds alternated with develop's +3.5 to
-  +5.5): the boxes are drawn in the picture now (`Scene::boxes`, 5,000
-  copies a frame, no egui vertices), and what is left is the drag of
-  5,000 itself, not attributed by a stack sample (`eu-stack`: the
-  picture's draw fills both drags' frames, the boxes' copies and the
-  overlays a few samples each); every tile of a hilly area selected, its outlines
-  put on screen each frame the camera turns (0.8 to 1.1 ms); and the
-  Position menu's walkmesh items, untimed, since the scratch module has
-  no `[bake]` (a project with one would time them).
+  change), most of it their turning rings, 96 pieces each, now kept on
+  screen while the view and the rings stand. Timed again on 28
+  November at the sprint's last commit against develop's 3459b143 (the
+  load 2.5 to 9, five rounds alternated): all 5,000 selected at rest
+  −43 to +58 µs over one (+59 to +105 at 3459b143; 0.80 to 0.95 ms
+  against 0.79 to 0.91), within the line; at rest after a drag and its
+  undo as before it (0.86 to 1.00 ms against 0.80 to 0.95: the 0.4 to
+  0.7 ms more is gone); a drag of all 5,000 +954 to +1,199 µs over one
+  dragged (+1,280 to +1,495 at 3459b143, +2.1 to +2.3 ms on 26 November
+  at a load of 10 to 15). Timed by its parts, what is left of the drag is each object
+  moved along the ground, 0.8 ms (a third the walk through 5,000
+  objects, the rest each one's height at its new place, now asked of
+  the faces near it, `mg_area::walk`'s grid, and its lift kept by its
+  place, not in a map), posing the model's copy 0.1 and the boxes'
+  copies 0.1. Left for its consequence: under the line would mean a
+  drag not working out where each object stands on the ground until it
+  is dropped (what is dragged floating or sinking under hills while it
+  moves), or moving the objects' walk onto a worker a frame behind the
+  pointer. Every tile of a hilly area
+  selected, the camera turning: +808 to +931 µs (its outlines put on
+  screen each frame), now −70 to +241, the outlines kept in the area
+  and drawn in the picture (`Scene::outlines`). The Position menu's walkmesh
+  items, timed with a `[bake]` (`frame_perf`'s "Position menu with
+  [bake]", the scratch module copied as a project): 2,000 selected
+  opened it in 19.0 to 27.8 ms (each one's struct copied and its
+  model's walkmesh read), now 8.1 to 8.6, as many frames at rest 7.9
+  to 8.9 (a frame among them draws the area's picture: the menu's own
+  part is under a millisecond; each row's walkmesh read once, the GIT
+  looked at in place), and kept open +8 to +170 µs over its rest, its
+  median +39, within (+129 to +229 before, from the run of the day
+  before the change, `[bake]`'s menu worked out every frame).
   The blueprint editors' have theirs since 26 November
   (`frame_perf::blueprint_editors_at_scale`, [the log](log.md)); what
   they leave, timed in the same slot: Select Texture's first opening
   11.7 to 12.6 ms (from 27; 135,094 textures, their names sorted as
-  numbers) and a letter typed in its Find 6.0 to 6.3 (within the
+  numbers; 11.9 to 13.3 at 3459b143 on 28 November), 3.5 to 3.6 since (the game's names listed on a
+  worker once a load order, the window shown at once and its list
+  when ready), and a letter typed in its Find 6.0 to 6.3 (within the
   budget: it looks among what the last filter found); Select Portrait's
   opening 4.8 ms with the install's portraits.2da (from 9.9) and 8.1 to
   8.6 with 32,000 rows (from 18.8; the portraits' names gathered in one
@@ -302,11 +312,19 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   creatures on its Feats page +90 (to 130) µs, its timers' remaining
   costs each under the line (Classes 20 µs, the inventory's rows 40);
   and the Appearance Gallery's drag to the end, its median 3.5 (to 4.6)
-  ms at 30,000 rows but worst frames of 10.4 to 14.0, and its pictures
-  in sight made in frames of up to 4.9 to 7.9 ms (a creature's picture
-  drawn on the window's thread at about 5 ms, past the 2 ms a frame
-  gives pictures, one drawn whatever it costs: drawing them apart is a
-  renderer change).
+  ms at 30,000 rows but worst frames of 10.4 to 14.0. Its pictures in
+  sight were made in frames of up to 10.6 to 18.0 ms (28 November, five
+  rounds), not by their drawing (0.2 ms a creature, 1.7 at most) but
+  by letting go of the picture's models on the window's thread (5 to 9
+  ms each) and by pictures drawn again every frame while they waited
+  for their textures (three in five draws thrown away): at the last
+  commit 2.4 to 3.2 ms in 12 runs of 13 (one 8.6, the machine busier:
+  half as many frames in its time; not seen again in eight runs alone)
+  against 12.1 to 14.5 at 3459b143, all made in 0.28 to 0.36 s (0.34 to
+  0.43), their models let
+  go of on a thread kept for it and a picture drawn again once the
+  renderer has read or made something since. Drawing them on a worker's
+  device is not needed for the budget.
   The editors' have theirs since 26 November
   (`frame_perf::editors_at_scale`, [the log](log.md)); what they leave,
   timed again at the final commit, three runs each, each view against
@@ -318,10 +336,10 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   still 12 to 18, had read +194 to +330); Choose Model open over 82,856
   models +34 to +41 (within). At 00:00 (load 12 to 18): the raw fields
   view with an area's Placeable List of 3,000 opened, +79 to +80 µs
-  over 20: each item out of sight is still asked whether it is open (an
-  id made and egui's memory looked up, 3,000 a frame), and passing them
-  over in blocks needs to know which are open without asking, which
-  egui's memory can't say: left, beyond a local change; within then: a
+  over 20, +62 to +91 at develop's 3459b143 (28 November, five rounds)
+  and +6 to +37 since: the view keeps its own set of the items open and
+  passes over those out of sight in blocks (open ones out of sight had
+  been taken as closed, their id looked up in the wrong scope); within then: a
   hak's Save with the large module open (the click 0.8 to 0.9 ms, its
   frames until saved 3.8 to 5.5 ms), the typed line (2.5 to 3.6 ms on
   the small module, 4.1 to 5.2 on the large), the Claims Table (+26 to
@@ -342,14 +360,8 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   names and Interact's check of its session from one frame to the next
   while the window is known unchanged (a quiet frame `end` found it
   unchanged in), Find looks among what the filter before it found, and
-  a picture lingers 30 passes after it is last asked for. Left, for the
-  reason given: Design of 511 controls eight deep +157 to +164 µs
-  (+356 to +372 before): what is left is the 239 more containers drawn
-  than the shallow window, a third of it their properties looked up,
-  a sixth their hit areas and the rest their drawing; with no lookups
-  at all it would still be about +105, and under the line would mean
-  containers in sight without a hit area, which could not be clicked,
-  dragged or dropped on. Within: two
+  a picture lingers 30 passes after it is last asked for (Design of 511
+  controls eight deep: settled, at the end). Within: two
   Creator tabs side by side (+13 to +23), Split source as a picture's
   name is typed (−0 to +3), the Bindings page of 60 binds (+10 to +11),
   the list's cell of 5,000 rows (+17 to +23) and New Bind open on it
@@ -1141,6 +1153,9 @@ contribution itself states as not done or not checked.
   M5's S1; these are not: they are replaced mid-session (the texture
   reader whenever the game data changes), where a join would hold the
   window. Not seen to crash (picture readers 0 in 10 lone runs).
+  Likewise since 28 November "moonglow let go" (`jobs::let_go`), the
+  one thread pictures' models are dropped on (before, a thread started
+  for each frame's), idle but while it drops them.
   Deferred for the unintended consequence, by the owner's ruling of
   2026-11-22. (S, the owner's ruling; M5 S1's review)
 
@@ -1266,6 +1281,16 @@ log. None waits now.
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **The NUI Creator's Design of 511 controls eight deep, +157 to +164
+  µs a frame** (by design, settled 28 November from the review of
+  November 2026's leftovers; +356 to +372 before its fixes): what is
+  left is the 239 more containers drawn than the shallow window, a
+  third of it their properties looked up, a sixth their hit areas and
+  the rest their drawing; with no lookups at all it would still be
+  about +105, and under the line would mean containers in sight without
+  a hit area, which could not be clicked, dragged or dropped on.
+  (`nui_perf::the_creator_at_scale`, [its fixes](review-2026-11/fixes.md))
 
 - **A builder's own haks over the NWSync manifest when newer** (the
   owner's word, 2026-11-27, "newer local wins"; was "A builder's own

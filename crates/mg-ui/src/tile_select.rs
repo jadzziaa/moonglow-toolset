@@ -1943,54 +1943,60 @@ pub(crate) fn refused_overlay(ui: &egui::Ui, view: &mut AreaView) {
 }
 
 /// The selected tiles and the box being dragged, over the view.
+/// The color of the selected tiles' outlines.
+const SELECTED_TILE: Color32 = Color32::from_rgb(70, 130, 255);
+
+/// The selected tiles' outlines (Select Tiles), in the area: on the ground
+/// the pointer picks (some tilesets build theirs above the tiles'
+/// heights), each laid along it once. Drawn into the area's picture
+/// ([`outline`]), where the camera's turning moves them; kept while the
+/// area and the tiles selected stay as they were. `None` with none
+/// selected, or Select Tiles off.
+pub(crate) fn selection_lines(view: &AreaView) -> Option<crate::area_view::TileLines> {
+    if !view.tile_mode || view.tile_selection.is_empty() {
+        return None;
+    }
+    let model = view.model.as_ref()?;
+    let key = crate::area_view::TileLinesKey {
+        generation: view.overlay_generation,
+        revision: view.revision,
+        tiles: view.tile_selection.clone(),
+    };
+    if let Some((was, lines)) = view.tile_lines_kept.borrow().as_ref()
+        && *was == key
+    {
+        return Some(lines.clone());
+    }
+    let mut lines = Vec::with_capacity(view.tile_selection.len() * 4);
+    for &(x, y) in &view.tile_selection {
+        let Some(t) = model.tiles.get((y * model.width + x) as usize) else { continue };
+        let outline = view.tile_outline_kept(x as f32, y as f32, t.position.z);
+        for k in 0..outline.len() {
+            lines.push([outline[k], outline[(k + 1) % outline.len()]]);
+        }
+    }
+    let lines = crate::area_view::TileLines(lines.into());
+    *view.tile_lines_kept.borrow_mut() = Some((key, lines.clone()));
+    view.tile_lines_made.set(view.tile_lines_made.get() + 1);
+    Some(lines)
+}
+
+/// The selected tiles' outlines as the picture draws them: `width` pixels
+/// wide, over everything.
+pub(crate) fn outline(lines: &crate::area_view::TileLines, width: f32) -> mg_render::Outline {
+    let c = SELECTED_TILE;
+    let color = [c.r(), c.g(), c.b(), c.a()].map(|v| f32::from(v) / 255.0);
+    mg_render::Outline { lines: lines.0.clone(), line: mg_render::BoxStroke { width, color } }
+}
+
 pub(crate) fn overlay(ui: &egui::Ui, view: &AreaView, clip: Option<&TileClip>) {
-    if !view.tile_mode {
+    if !view.tile_mode || view.model.is_none() {
         return;
     }
-    let Some(model) = view.model.as_ref() else { return };
     let painter = ui.painter_at(view.rect);
-    let blue = Color32::from_rgb(70, 130, 255);
-    // On the ground the pointer picks (some tilesets build theirs above the
-    // tiles' heights), smoothed, and past `BOXES_MESHED` lines as one mesh
-    // (`outlines`).
-    // (Kept while the camera, the view, the area and the tiles selected
-    // stay as they were.)
-    let at = crate::area_view::OverlayKey::of(view);
-    let kept = at.and_then(|at| {
-        let kept = view.tile_lines_kept.borrow();
-        let (was, shapes) = kept.as_ref()?;
-        let same =
-            (was.at, was.revision) == (at, view.revision) && was.tiles == view.tile_selection;
-        same.then(|| shapes.clone())
-    });
-    let shapes = kept.unwrap_or_else(|| {
-        let stroke = egui::Stroke::new(2.0, blue);
-        let mut lines = Vec::with_capacity(view.tile_selection.len() * 4);
-        for &(x, y) in &view.tile_selection {
-            let Some(t) = model.tiles.get((y * model.width + x) as usize) else { continue };
-            let Some(screen) = view.square_along_ground(x as f32, y as f32, t.position.z) else {
-                continue;
-            };
-            if crate::area_view::beside(&screen, view.rect) {
-                continue;
-            }
-            for k in 0..screen.len() {
-                lines.push(([screen[k], screen[(k + 1) % screen.len()]], stroke));
-            }
-        }
-        let shapes = crate::area_view::outlines(&lines);
-        if let Some(at) = at {
-            let key = crate::area_view::TileLinesKey {
-                at,
-                revision: view.revision,
-                tiles: view.tile_selection.clone(),
-            };
-            *view.tile_lines_kept.borrow_mut() = Some((key, shapes.clone()));
-        }
-        view.tile_lines_made.set(view.tile_lines_made.get() + 1);
-        shapes
-    });
-    painter.extend(shapes.iter().cloned());
+    let blue = SELECTED_TILE;
+    // (The tiles selected: their outlines drawn in the picture,
+    // `selection_lines`.)
     // The pasted block, under the pointer (over the view, not over a
     // window in front of it).
     if view.tile_pasting

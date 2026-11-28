@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T19:23:19Z }
 ---
 
 # Areas
@@ -253,7 +253,11 @@ then the shadows, the fog and how the scene is drawn.
   (it has not the focus), the views hold still and draw nothing, and go
   on as you come back to it: an area left open costs the GPU nothing in
   the background (unless **Keep animating behind other windows** is
-  checked in [Tools › Options › Area](10-options.md)). An area whose tab is closed, or behind another tab,
+  checked in [Tools › Options › Area](10-options.md)). Where the GPU
+  takes longer over the area's picture than a frame at 144 a second
+  gives it, the animations move on less often (down to five times a
+  second), so that the rest of the window stays quick; what they show
+  at a moment is the same. An area whose tab is closed, or behind another tab,
   lets go of what its picture took of the GPU's memory after a couple of
   seconds, and of its models too once closed (it is read again, where
   its camera was, when it is opened again).

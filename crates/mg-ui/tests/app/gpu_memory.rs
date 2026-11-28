@@ -78,29 +78,32 @@ fn an_area_s_clock_set_draws_the_same_picture_whatever_came_before_in() {
     let Some((mut h, area)) = area_harness("area-clock") else { return };
     game_shaders_ready(&mut h);
     settle(&mut h);
-    let shot = |h: &mut Harness<'_, Moonglow>| {
-        let pictures = h.state().area_views[&area].pictures;
-        h.state_mut().area_views.get_mut(&area).unwrap().set_clock(10.0);
-        h.run_steps(1);
-        assert!(h.state().area_views[&area].pictures > pictures, "drawn anew");
-        let rect = h.state().area_views[&area].rect;
-        let img = h.render().unwrap();
-        let ppp = h.ctx.pixels_per_point();
-        let px = |x: f32, y: f32| *img.get_pixel((x * ppp) as u32, (y * ppp) as u32);
-        (0..8)
-            .flat_map(|i| (0..8).map(move |j| (i, j)))
-            .map(|(i, j)| {
-                let (x, y) = (
-                    rect.left() + rect.width() * (i as f32 + 0.5) / 8.0,
-                    rect.top() + rect.height() * (j as f32 + 0.5) / 8.0,
-                );
-                px(x, y)
-            })
-            .collect::<Vec<_>>()
-    };
-    let first = shot(&mut h);
+    let first = shot(&mut h, area);
     h.run_steps(60);
-    assert_eq!(shot(&mut h), first);
+    assert_eq!(shot(&mut h, area), first);
+}
+
+/// The area's picture at its clock set to 10 s, drawn anew: 64 of its
+/// pixels.
+fn shot(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<image::Rgba<u8>> {
+    let pictures = h.state().area_views[&area].pictures;
+    h.state_mut().area_views.get_mut(&area).unwrap().set_clock(10.0);
+    h.run_steps(1);
+    assert!(h.state().area_views[&area].pictures > pictures, "drawn anew");
+    let rect = h.state().area_views[&area].rect;
+    let img = h.render().unwrap();
+    let ppp = h.ctx.pixels_per_point();
+    let px = |x: f32, y: f32| *img.get_pixel((x * ppp) as u32, (y * ppp) as u32);
+    (0..8)
+        .flat_map(|i| (0..8).map(move |j| (i, j)))
+        .map(|(i, j)| {
+            let (x, y) = (
+                rect.left() + rect.width() * (i as f32 + 0.5) / 8.0,
+                rect.top() + rect.height() * (j as f32 + 0.5) / 8.0,
+            );
+            px(x, y)
+        })
+        .collect()
 }
 
 /// An area's view steps its animations 25 times a second while the window
@@ -124,6 +127,58 @@ fn an_area_s_animations_wait_while_the_window_has_not_the_focus() {
     h.input_mut().focused = false;
     h.run_steps(3);
     assert!(again(&h) <= std::time::Duration::from_millis(40), "kept going: {:?}", again(&h));
+}
+
+/// The GPU's time over an area's pictures is read from its timestamps
+/// where the device takes them, and the animations step as often as
+/// ever while a picture is within a frame's budget; a picture that takes
+/// twice the budget has them step half as often, the picture at rest the
+/// same.
+#[test]
+fn an_area_s_animations_step_less_often_while_its_pictures_cost_the_gpu_more() {
+    let Some((mut h, area)) = area_harness("gpu-timed-step") else { return };
+    settle(&mut h);
+    let takes = (h.state().viewport.as_ref().unwrap().gpu.device.features())
+        .contains(wgpu::Features::TIMESTAMP_QUERY);
+    fn view<'a>(h: &'a Harness<'_, Moonglow>, area: ResRef) -> &'a mg_ui::area_view::AreaView {
+        &h.state().area_views[&area]
+    }
+    let begun = std::time::Instant::now();
+    while takes && view(&h, area).pictures_timed() < 3 {
+        assert!(begun.elapsed() < std::time::Duration::from_secs(20), "no picture timed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.run_steps(1);
+    }
+    let ms = view(&h, area).picture_gpu_ms();
+    assert_eq!(ms.is_some(), takes, "{ms:?}");
+    assert!(ms.is_none_or(|ms| ms > 0.0 && ms < 1000.0), "{ms:?}");
+    // (This machine's pictures within the budget: the usual step.)
+    if ms.is_none_or(|ms| ms < 1000.0 / 144.0) {
+        assert_eq!(view(&h, area).animation_step(), 0.04);
+        h.run_steps(3);
+        assert!(again(&h) <= std::time::Duration::from_millis(40), "{:?}", again(&h));
+    }
+    let at_rest = shot(&mut h, area);
+    let still = h.state().area_views[&area].pictures;
+    h.state_mut().area_views.get_mut(&area).unwrap().gpu_ms_given = Some(2.0 * 1000.0 / 144.0);
+    assert!(
+        (view(&h, area).animation_step() - 0.08).abs() < 1e-4,
+        "{}",
+        view(&h, area).animation_step()
+    );
+    h.run_steps(1);
+    let wait = again(&h);
+    assert!(
+        wait > std::time::Duration::from_millis(40) && wait <= std::time::Duration::from_millis(80),
+        "{wait:?}"
+    );
+    let begun = std::time::Instant::now();
+    while h.state().area_views[&area].pictures == still {
+        assert!(begun.elapsed() < std::time::Duration::from_secs(10), "not drawn as it steps");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.run_steps(1);
+    }
+    assert_eq!(shot(&mut h, area), at_rest, "the same picture");
 }
 
 /// Options › Area › Largest textures: the area's textures read again at
@@ -282,6 +337,49 @@ fn anti_aliasing_draws_the_thumbnails_and_the_model_viewer_alike() {
     settle(&mut h);
     h.run_steps(3);
     assert_eq!(model(&h), Some(offered), "and four again");
+}
+
+/// The palette's pictures made as the desktop app makes them
+/// (`background_jobs`): their models read apart, each drawn once its
+/// textures are read, the models let go of on a thread kept for it. The
+/// textures thrown away while they wait (what they waited for let go of)
+/// do not leave them waiting: each is drawn again to ask anew.
+#[test]
+fn a_gallery_s_pictures_made_apart_wait_for_their_textures_and_come() {
+    let Some((mut h, _)) = area_harness("pictures-apart") else { return };
+    {
+        let app = h.state_mut();
+        app.background_jobs = true;
+        if let Some(vp) = app.viewport.as_mut() {
+            vp.renderer.clear_textures();
+        }
+        app.palette.kind = mg_module::palette::BlueprintKind::Placeable;
+        (app.palette.tiles, app.palette.custom) = (false, false);
+        app.palette.filter = "plc_chest".into();
+        app.settings.palette_gallery = true;
+        show_palette(app);
+    }
+    let made = |h: &mut Harness<'_, Moonglow>, cleared: bool| {
+        let (begun, mut frames) = (std::time::Instant::now(), 0);
+        loop {
+            h.run_steps(1);
+            frames += 1;
+            // (What they wait for let go of as they wait.)
+            if cleared && frames == 3 {
+                h.state_mut().viewport.as_mut().unwrap().renderer.clear_textures();
+            }
+            let th = &h.state().thumbnails;
+            if frames > 8 && th.waiting() == 0 && th.reading() == 0 {
+                return th.drawn;
+            }
+            assert!(begun.elapsed() < std::time::Duration::from_secs(30), "pictures not made");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let drawn = made(&mut h, true);
+    assert!(drawn > 0, "the chests' pictures");
+    assert!(h.state().thumbnails.picture_samples().is_some());
+    h.state_mut().background_jobs = false;
 }
 
 /// The model viewer playing an animation asks for frames while the window

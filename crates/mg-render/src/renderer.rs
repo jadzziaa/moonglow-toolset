@@ -750,6 +750,11 @@ pub struct Renderer {
     /// are read ([`Drawn::textures_pending`]). Off (pictures drawn once,
     /// tests), they are read as they are met. Off by default.
     pub textures_apart: bool,
+    /// Where `Some((queries, i))`, the next frame drawn writes timestamps
+    /// `i` and `i + 1` of `queries` as its work begins and ends on the GPU,
+    /// in its own submission (`wgpu::Features::TIMESTAMP_QUERY`): how long
+    /// the GPU takes over it, its encoding on the processor left out.
+    pub frame_stamps: Option<(wgpu::QuerySet, u32)>,
     /// What the last frame drew.
     pub drawn: Drawn,
 }
@@ -819,6 +824,8 @@ struct ViewState {
     /// The line shapes' lines, by where their `Arc` points: those of the
     /// view's last frame's shapes.
     shapes: HashMap<usize, ShapeBuffer>,
+    /// The outlines' lines as the boxes' draws read them, likewise.
+    outlines: HashMap<usize, ShapeBuffer>,
     /// The sun's shadow map and what it holds, from the view's first
     /// frame with the sun's shadows as a map.
     sun: Option<crate::shadow::SunMap>,
@@ -939,6 +946,8 @@ pub struct Drawn {
     /// one for their edges (where any has one) and one for their lines.
     pub boxes: usize,
     pub box_draws: usize,
+    /// The outlines drawn ([`crate::Scene::outlines`]), a draw each.
+    pub outlines: usize,
 }
 
 /// A line's end ([`crate::Line`]), in world space.
@@ -1014,6 +1023,51 @@ const CUBE_EDGES: [(usize, usize); 12] = [
     (2, 6),
     (3, 7),
 ];
+
+/// The outlines' lines on the GPU, each as a box's edges are
+/// ([`box_cube_vertices`]): those of outlines not drawn in the view's last
+/// frame made (and those no longer drawn let go). Each drawn's key in
+/// `buffers`, in the outlines' order.
+fn outline_buffers(
+    gpu: &Gpu,
+    outlines: &[crate::Outline],
+    buffers: &mut HashMap<usize, ShapeBuffer>,
+) -> Vec<usize> {
+    use wgpu::util::DeviceExt;
+    let mut drawn = Vec::new();
+    for outline in outlines.iter().filter(|o| !o.lines.is_empty()) {
+        let key = Arc::as_ptr(&outline.lines) as *const () as usize;
+        buffers.entry(key).or_insert_with(|| {
+            let corners = line_quads(&outline.lines);
+            ShapeBuffer {
+                _lines: outline.lines.clone(),
+                buffer: gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("outline"),
+                    contents: bytemuck::cast_slice(&corners),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                ends: corners.len() as u32,
+            }
+        });
+        drawn.push(key);
+    }
+    buffers.retain(|key, _| drawn.contains(key));
+    drawn
+}
+
+/// Lines, each a quad of two triangles, as [`box_cube_vertices`] makes
+/// the unit cube's edges.
+fn line_quads(lines: &[[glam::Vec3; 2]]) -> Vec<[[f32; 4]; 2]> {
+    let mut out = Vec::with_capacity(lines.len() * 6);
+    for [a, b] in lines {
+        for (end, side) in
+            [(0.0, -1.0), (1.0, -1.0), (1.0, 1.0), (0.0, -1.0), (1.0, 1.0), (0.0, 1.0)]
+        {
+            out.push([[a.x, a.y, a.z, end], [b.x, b.y, b.z, side]]);
+        }
+    }
+    out
+}
 
 /// The unit cube's edges, each a quad of two triangles: for each corner
 /// of a quad, the edge's two ends with which end the corner is at and its
@@ -2011,6 +2065,7 @@ impl Renderer {
             made: (0, 0, 0),
             reader: None,
             textures_apart: false,
+            frame_stamps: None,
             drawn: Drawn::default(),
         }
     }
@@ -2854,6 +2909,19 @@ impl Renderer {
     pub fn textures_still_read(&mut self) -> usize {
         self.take_textures();
         self.reader.as_ref().map_or(0, |r| r.asked.len())
+    }
+
+    /// Takes what was read and made apart since the last frame (the
+    /// textures, the game's pipelines) now, not at the next frame drawn:
+    /// [`Renderer::progress`] then counts it, for a picture that waits for
+    /// it to be drawn again only once it has moved on. And says how much
+    /// is still being read and made (none: what a picture waits for was
+    /// let go of, as at a change of the textures or the programs, and it
+    /// is drawn again to ask anew).
+    pub fn take_finished(&mut self) -> usize {
+        self.game.poll();
+        self.take_textures();
+        self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
     }
 
     /// Takes the textures read apart since the last frame.
@@ -4206,6 +4274,16 @@ impl Renderer {
         box_copies.clear();
         box_copies.extend(scene.boxes.iter().map(BoxRaw::of));
         let box_edges = box_copies.iter().any(|b| b.widths[1] > 0.0);
+        // The outlines: one copy each after the boxes', of their lines
+        // kept on the GPU.
+        let outlines = outline_buffers(gpu, &scene.outlines, &mut kept_view.outlines);
+        box_copies.extend(scene.outlines.iter().filter(|o| !o.lines.is_empty()).map(|o| {
+            BoxRaw::of(&crate::BoxCopy {
+                transform: glam::Mat4::IDENTITY,
+                line: o.line,
+                edge: None,
+            })
+        }));
         if !box_copies.is_empty() {
             upload(
                 gpu,
@@ -4299,6 +4377,10 @@ impl Renderer {
         }
         let bg = scene.background;
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let stamps = self.frame_stamps.take();
+        if let Some((queries, i)) = &stamps {
+            stamp(&mut encoder, queries, *i);
+        }
         // The shadow maps, before the scene (none for the volumes).
         let volumes = self.shadow_volumes;
         // (A view drawn without the volumes lets go of their target: as
@@ -4604,8 +4686,8 @@ impl Renderer {
                 }
             }
             // The boxes, over everything: every edge, then every line.
-            if !box_copies.is_empty() {
-                let copies = 0..box_copies.len() as u32;
+            if !scene.boxes.is_empty() {
+                let copies = 0..scene.boxes.len() as u32;
                 pass.set_bind_group(0, &self.particle_frame, &[]);
                 pass.set_vertex_buffer(0, self.box_cube.slice(..));
                 pass.set_vertex_buffer(1, self.box_buffer.slice(..));
@@ -4617,8 +4699,24 @@ impl Renderer {
                 pass.set_pipeline(&self.box_line_pipeline);
                 pass.draw(0..BOX_CUBE_CORNERS, copies);
                 self.drawn.box_draws += 1;
-                self.drawn.boxes = box_copies.len();
+                self.drawn.boxes = scene.boxes.len();
             }
+            // And the outlines, as the boxes' lines.
+            if !outlines.is_empty() {
+                pass.set_pipeline(&self.box_line_pipeline);
+                pass.set_bind_group(0, &self.particle_frame, &[]);
+                pass.set_vertex_buffer(1, self.box_buffer.slice(..));
+                for (n, key) in outlines.iter().enumerate() {
+                    let shape = &kept_view.outlines[key];
+                    let copy = (scene.boxes.len() + n) as u32;
+                    pass.set_vertex_buffer(0, shape.buffer.slice(..));
+                    pass.draw(0..shape.ends, copy..copy + 1);
+                }
+                self.drawn.outlines = outlines.len();
+            }
+        }
+        if let Some((queries, i)) = &stamps {
+            stamp(&mut encoder, queries, i + 1);
         }
         gpu.queue.submit([encoder.finish()]);
         drop(draws);
@@ -5136,6 +5234,19 @@ pub(crate) fn sky_place(camera: &Camera) -> Mat4 {
     let up = along.normalize_or(Vec3::Z).z;
     let raised = ((distance - shadow::GAME_CAMERA_REACH).max(0.0) * up).max(0.0);
     Mat4::from_translation(camera.eye.with_z(raised))
+}
+
+/// Timestamp `index` of `queries`, written as an empty pass begins (which
+/// takes `TIMESTAMP_QUERY` alone, not timestamps within an encoder).
+fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u32) {
+    let _ = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        label: Some("frame time"),
+        timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+            query_set: queries,
+            beginning_of_pass_write_index: Some(index),
+            end_of_pass_write_index: None,
+        }),
+    });
 }
 
 #[cfg(test)]

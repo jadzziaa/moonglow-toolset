@@ -536,8 +536,10 @@ pub struct AreaView {
     places: std::collections::HashMap<(ObjectKind, usize), usize>,
     /// How high above the ground each object being moved stood as its
     /// drag began ([`AreaView::lift_of`]): asked of the walkmesh once a
-    /// drag, not every frame of it.
-    lifts: std::cell::RefCell<std::collections::HashMap<(ObjectKind, usize), f32>>,
+    /// drag, not every frame of it. By place in the model's objects, with
+    /// the object it was for (not a map: a drag of 5,000 hashed each one
+    /// each frame).
+    lifts: std::cell::RefCell<Vec<Option<Lift>>>,
     /// The outlines of tile-sized squares laid along the ground
     /// ([`AreaView::tile_outline`]), by the square's place: asked of the
     /// walkmesh once for the ground as it is, not every frame (every tile
@@ -545,13 +547,13 @@ pub struct AreaView {
     /// frame). And how many were laid (for tests).
     outlines: std::cell::RefCell<std::collections::HashMap<[u32; 3], std::sync::Arc<Vec<Vec3>>>>,
     outlines_laid: std::cell::Cell<u64>,
-    /// The selected tiles' outlines on screen as last drawn, and what for:
-    /// kept while the camera, the view's rect, the area and the tiles
-    /// selected stay as they were (`tile_select::overlay`; every tile of a
-    /// hilly area selected, 0.6 ms a frame at rest). And how many times
-    /// they were made (for tests).
-    pub(crate) tile_lines_kept:
-        std::cell::RefCell<Option<(TileLinesKey, std::sync::Arc<[egui::Shape]>)>>,
+    /// The selected tiles' outlines along the ground, in the area, as last
+    /// drawn into the picture, and what for: kept while the area and the
+    /// tiles selected stay as they were (`tile_select::selection_outline`;
+    /// the camera's turning moves them on the GPU: every tile of a hilly
+    /// area selected, put on screen each turning frame, took 0.8 to
+    /// 1.1 ms). And how many times they were made (for tests).
+    pub(crate) tile_lines_kept: std::cell::RefCell<Option<(TileLinesKey, TileLines)>>,
     pub tile_lines_made: std::cell::Cell<u64>,
     /// The model with a drag, Q and E's turning or Adjust Location
     /// applied to what they move, as the last frame drew it, and which of
@@ -613,7 +615,7 @@ pub struct AreaView {
     /// Counted up each time the area is read again or reloaded (its
     /// ground and its objects' walkmeshes may have changed): the walkmesh
     /// overlays' kept meshes are made again.
-    overlay_generation: u64,
+    pub(crate) overlay_generation: u64,
     /// The ground's walkmesh overlay as last made, and what for: kept
     /// while the camera, the view's rect and the area stay as they were.
     walk_mesh: Option<(OverlayKey, std::sync::Arc<egui::Mesh>)>,
@@ -848,10 +850,18 @@ pub struct AreaView {
     targets: Option<(Targets, egui::TextureId)>,
     /// What the picture in `targets` was drawn from, and when (`time`):
     /// while that stays as it is, the picture is kept, and drawn anew only
-    /// as the animations step ([`ANIMATION_STEP`]).
+    /// as the animations step ([`AreaView::animation_step`]).
     drawn: Option<(Drawn, f64)>,
     /// How many times the picture has been drawn.
     pub pictures: u64,
+    /// How long the GPU takes over the pictures, where it can say
+    /// ([`crate::gpu_timer`]); made with the first picture (`None` within:
+    /// the device takes no timestamps).
+    gpu_timer: Option<Option<crate::gpu_timer::GpuTimer>>,
+    /// A GPU time a picture takes, milliseconds, taken instead of the one
+    /// measured (for tests: a GPU that takes longer than it does).
+    #[doc(hidden)]
+    pub gpu_ms_given: Option<f32>,
     /// The boxes of the objects selected or marked as last made
     /// ([`object_boxes`]), and what for: kept while nothing they show
     /// changes (made each frame something poses the objects).
@@ -907,6 +917,9 @@ struct Drawn {
     /// The boxes of the objects selected or marked, as posed
     /// ([`object_boxes`]).
     boxes: PictureBoxes,
+    /// The selected tiles' outlines (Select Tiles), and their width in
+    /// the picture's pixels.
+    tile_lines: Option<(TileLines, f32)>,
 }
 
 /// The boxes a picture is drawn with ([`object_boxes`]), shared with the
@@ -956,7 +969,9 @@ struct SoundRange {
 /// step this often (the camera and what is dragged are drawn every
 /// frame). The picture costs far more than the rest of a frame, and a
 /// frame is drawn for every move of the pointer over a menu or key typed
-/// in a window in front of the area.
+/// in a window in front of the area. Where the GPU takes longer over a
+/// picture than a frame's budget, they step less often
+/// ([`AreaView::animation_step`]).
 const ANIMATION_STEP: f32 = 0.04;
 
 /// The area view's watch on what the GPU draws ([`mg_render::watch`]):
@@ -1496,6 +1511,8 @@ impl AreaView {
             targets: None,
             drawn: None,
             pictures: 0,
+            gpu_timer: None,
+            gpu_ms_given: None,
             boxes_kept: None,
             box_builds: 0,
             posed_builds: 0,
@@ -1886,20 +1903,12 @@ impl AreaView {
         (screen.len() == 4).then_some(screen)
     }
 
-    /// A tile-sized square's outline laid along the ground the pointer
-    /// picks, on screen: each edge in steps of half a metre, each step on
-    /// the ground a little inside the square, so that over a cliff or a
-    /// slope the outline follows the tile's own ground rather than cutting
-    /// straight across from corner to corner (on a cliff's corner turned
-    /// away from the view, a thin strip). `None` where a point is out of
-    /// view. A tile whose corners and middle are level is its four corners
-    /// (a large selection of flat tiles asks the ground no more than that).
-    pub(crate) fn square_along_ground(&self, x: f32, y: f32, z: f32) -> Option<Vec<Pos2>> {
-        // (The outline in the area is the ground's, kept while the ground
-        // is as it is; where it is on screen is the camera's, each frame.)
+    /// [`tile_outline`](Self::tile_outline), kept while the ground is as
+    /// it is.
+    pub(crate) fn tile_outline_kept(&self, x: f32, y: f32, z: f32) -> std::sync::Arc<Vec<Vec3>> {
         let key = [x, y, z].map(f32::to_bits);
         let kept = self.outlines.borrow().get(&key).cloned();
-        let outline = kept.unwrap_or_else(|| {
+        kept.unwrap_or_else(|| {
             let laid = std::sync::Arc::new(self.tile_outline(x, y, z));
             self.outlines_laid.set(self.outlines_laid.get() + 1);
             let mut outlines = self.outlines.borrow_mut();
@@ -1910,8 +1919,27 @@ impl AreaView {
             }
             outlines.insert(key, laid.clone());
             laid
-        });
-        outline.iter().map(|p| self.screen_pos(*p)).collect()
+        })
+    }
+
+    /// How often the animations step, seconds: [`ANIMATION_STEP`], longer
+    /// while the GPU takes more than a frame's budget over a picture
+    /// ([`crate::gpu_timer::animation_step`]).
+    pub fn animation_step(&self) -> f32 {
+        crate::gpu_timer::animation_step(ANIMATION_STEP, self.picture_gpu_ms())
+    }
+
+    /// How long the GPU takes over the view's pictures, milliseconds,
+    /// smoothed; `None` until one is timed, or where the device takes no
+    /// timestamps.
+    pub fn picture_gpu_ms(&self) -> Option<f32> {
+        self.gpu_ms_given.or_else(|| self.gpu_timer.as_ref()?.as_ref()?.smoothed)
+    }
+
+    /// How many pictures the GPU has timed (none where it takes no
+    /// timestamps).
+    pub fn pictures_timed(&self) -> u64 {
+        self.gpu_timer.as_ref().and_then(Option::as_ref).map_or(0, |t| t.read)
     }
 
     /// How many tile outlines were laid along the ground (for tests: not
@@ -1920,8 +1948,14 @@ impl AreaView {
         self.outlines_laid.get()
     }
 
-    /// [`square_along_ground`](Self::square_along_ground)'s points in the
-    /// area, before they are put on screen.
+    /// A tile-sized square's outline laid along the ground the pointer
+    /// picks, in the area: each edge in steps of half a metre, each step on
+    /// the ground a little inside the square, so that over a cliff or a
+    /// slope the outline follows the tile's own ground rather than cutting
+    /// straight across from corner to corner (on a cliff's corner turned
+    /// away from the view, a thin strip). A tile whose corners and middle
+    /// are level is its four corners (a large selection of flat tiles asks
+    /// the ground no more than that).
     pub fn tile_outline(&self, x: f32, y: f32, z: f32) -> Vec<Vec3> {
         const STEPS: usize = 20;
         let corners = tile_square(x, y, z);
@@ -1963,12 +1997,25 @@ impl AreaView {
     /// Where an object moved by `offset` stands: at the same height above
     /// the ground as before (on it, for most; creatures always on it).
     /// Outlines keep their height.
-    fn moved(&self, o: &mg_area::AreaObject, offset: Vec2) -> Vec3 {
+    /// (`i`: its place in the model's objects.)
+    fn moved(&self, i: usize, o: &mg_area::AreaObject, offset: Vec2) -> Vec3 {
         let to = o.position.truncate() + offset;
         let ground = self.ground.as_ref().filter(|_| !o.kind.has_outline());
         let Some(g) = ground else { return to.extend(o.position.z) };
-        let lift =
-            *(self.lifts.borrow_mut()).entry((o.kind, o.index)).or_insert_with(|| self.lift_of(o));
+        let lift = {
+            let mut lifts = self.lifts.borrow_mut();
+            if lifts.len() <= i {
+                lifts.resize(i + 1, None);
+            }
+            match lifts[i] {
+                Some((of, lift)) if of == (o.kind, o.index) => lift,
+                _ => {
+                    let lift = self.lift_of(o);
+                    lifts[i] = Some(((o.kind, o.index), lift));
+                    lift
+                }
+            }
+        };
         let near = o.position.z - lift;
         g.height(to, near).map_or(to.extend(o.position.z), |z| to.extend(z + lift))
     }
@@ -2704,9 +2751,12 @@ impl AreaView {
     /// more than one object selected): the middle of the box around where
     /// they stand.
     fn middle(&self, model: &AreaModel) -> Option<Vec2> {
+        if !self.turn_together || self.selection.len() < 2 {
+            return None;
+        }
         let at: Vec<Vec2> =
             self.selected_indices().map(|i| model.objects[i].position.truncate()).collect();
-        if !self.turn_together || at.len() < 2 {
+        if at.len() < 2 {
             return None;
         }
         let low = at.iter().copied().reduce(Vec2::min)?;
@@ -2814,7 +2864,12 @@ impl AreaView {
                 _ => {}
             }
         }
-        let middle = self.middle(model);
+        // (Only a turn goes about it: a move of 5,000 found where they all
+        // were for nothing, a fifth of its cost.)
+        let middle = match drag {
+            Drag::Turn { .. } => self.middle(model),
+            _ => None,
+        };
         // (An outline on its own turns about its middle, not its position.)
         let own = |o: &mg_area::AreaObject| o.kind.has_outline().then(|| pivot(o).truncate());
         // Q and E pressed while it is dragged: their turning with it, as
@@ -2848,7 +2903,7 @@ impl AreaView {
                     Drag::Move { offset, .. } if locked.is_some() => {
                         (i, (o.position.truncate() + offset).extend(o.position.z), o.rotation)
                     }
-                    Drag::Move { offset, .. } => (i, self.moved(o, offset), o.rotation),
+                    Drag::Move { offset, .. } => (i, self.moved(i, o, offset), o.rotation),
                     Drag::Turn { angle } | Drag::Spin { angle, .. } => (
                         i,
                         Self::turned_about(middle.or(own(o)), o.position, angle),
@@ -4090,6 +4145,7 @@ fn viewport(
         high_shadows,
         sound_ranges: sound_ranges.clone(),
         boxes: PictureBoxes::default(),
+        tile_lines: crate::tile_select::selection_lines(view).map(|l| (l, 2.0 * ppp)),
     };
     // The scene, with the drag (or Adjust Location) applied to what it
     // moves.
@@ -4181,7 +4237,7 @@ fn viewport(
         && !read_all
         && view.targets.as_ref().is_some_and(|(t, _)| t.size == (w, h))
         && view.drawn.as_ref().is_some_and(|(was, _)| *was == from)
-        && since.is_some_and(|s| (0.0..ANIMATION_STEP).contains(&s));
+        && since.is_some_and(|s| (0.0..view.animation_step()).contains(&s));
     // (Textures read apart since the picture was drawn: shown at the next
     // step, a frame asked for then.)
     if kept
@@ -4190,7 +4246,7 @@ fn viewport(
             || vp.renderer.drawn.textures_pending > 0
             || vp.renderer.drawn.volumes_pending > 0)
     {
-        crate::jobs::repaint_in(ui.ctx(), f64::from(ANIMATION_STEP - s));
+        crate::jobs::repaint_in(ui.ctx(), f64::from(view.animation_step() - s));
     }
 
     let paint_instances = if !kept && !painted.is_empty() {
@@ -4211,6 +4267,9 @@ fn viewport(
         let mut frame = scene.scene_hiding(shown, &settings, &hidden);
         frame.environment.clock = clock;
         frame.boxes = from.boxes.0.to_vec();
+        if let Some((lines, width)) = &from.tile_lines {
+            frame.outlines.push(crate::tile_select::outline(lines, *width));
+        }
         // Flames, sparks and portals: with the animations (they need
         // frames), moved on by the time since they were last drawn.
         if settings.animate {
@@ -4273,7 +4332,16 @@ fn viewport(
         }
         // (With the targets' framebuffer copies: shiny water by the
         // game's `fswater`.)
+        // (Timed by the GPU where it can say: the animations step less
+        // often while a picture costs more than a frame.)
+        let timer = view.gpu_timer.get_or_insert_with(|| crate::gpu_timer::GpuTimer::new(&vp.gpu));
+        if let Some(t) = timer.as_mut() {
+            t.begin(&vp.gpu, &mut vp.renderer);
+        }
         vp.renderer.render_targets(&vp.gpu, &game.resman, &frame, &camera, targets);
+        if let Some(t) = timer.as_mut() {
+            t.end(&vp.gpu, &mut vp.renderer);
+        }
         // (The watch: a look at what was drawn, now and then.)
         let failed = scene.failed_tiles(shown, &hidden);
         let ground = view.ground.as_ref();
@@ -4374,8 +4442,8 @@ fn viewport(
     // window is gone back to: a toolset left open drew 25 pictures a
     // second that no one looked at, an integrated GPU's every moment).
     if animates_now(ui, app.settings.animate_unfocused, view.drawn.is_some(), pending) {
-        let due =
-            view.drawn.as_ref().map_or(0.0, |(_, at)| ANIMATION_STEP - (view.time - at) as f32);
+        let step = view.animation_step();
+        let due = view.drawn.as_ref().map_or(0.0, |(_, at)| step - (view.time - at) as f32);
         // (Due already, or the clock odd: at once.)
         match crate::jobs::wait(f64::from(due.min(1.0))) {
             Some(after) => ui.ctx().request_repaint_after(after),
@@ -4577,13 +4645,29 @@ impl OverlayKey {
     }
 }
 
-/// What the selected tiles' outlines were made for: as [`OverlayKey`],
-/// and the workspace's revision the area was read at and the tiles.
+/// How high above the ground an object being moved stood as its drag
+/// began, and the object (kind, index) it was for ([`AreaView::lifts`]).
+type Lift = ((ObjectKind, usize), f32);
+
+/// What the selected tiles' outlines were made for: the area as read
+/// ([`AreaView::overlay_generation`]), the workspace's revision it was
+/// read at and the tiles.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TileLinesKey {
-    pub(crate) at: OverlayKey,
+    pub(crate) generation: u64,
     pub(crate) revision: Option<u64>,
     pub(crate) tiles: Vec<(u32, u32)>,
+}
+
+/// The selected tiles' outlines a picture is drawn with: the same lines
+/// are the same at once (a pointer, kept while their key rests).
+#[derive(Debug, Clone)]
+pub(crate) struct TileLines(pub(crate) std::sync::Arc<[[Vec3; 2]]>);
+
+impl PartialEq for TileLines {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0[..] == other.0[..]
+    }
 }
 
 /// What the objects' walkmesh overlay was made for: as [`OverlayKey`],
@@ -8035,7 +8119,7 @@ fn arrange_selection(
         .zip(after)
         .map(|(&i, (xy, r))| {
             let o = &model.objects[i];
-            let position = view.moved(o, xy - o.position.truncate());
+            let position = view.moved(i, o, xy - o.position.truncate());
             (i, position, if faces(o.kind) { r } else { o.rotation })
         })
         .collect();
