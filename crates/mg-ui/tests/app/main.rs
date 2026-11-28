@@ -76,6 +76,7 @@ mod resources;
 mod resources_panel;
 mod right_dock;
 mod script_bottom;
+mod script_find;
 mod script_header;
 mod script_keys;
 mod scripts;

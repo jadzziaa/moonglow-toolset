@@ -140,6 +140,9 @@ pub enum Id {
     ViewTree,
     ViewPalettes,
     ViewProperties,
+    /// View › Reference Pane: a script's Reference and Help shown or
+    /// hidden, for every script (a builder's request on 5.5.0).
+    ViewReference,
     ViewLog,
     /// View › Copy Log and Save Log…: the whole log, each line with its
     /// time, to the clipboard or into a text file (Jasperre's report).
@@ -249,6 +252,7 @@ pub const MENUS: [(&str, &[Item]); 8] = [
             Do(Id::ViewTree),
             Do(Id::ViewPalettes),
             Do(Id::ViewProperties),
+            Do(Id::ViewReference),
             Do(Id::ViewLog),
             Do(Id::CopyLog),
             Do(Id::SaveLog),
@@ -698,6 +702,9 @@ impl Id {
             Id::ViewProperties => {
                 ("view-properties", "Properties Panel", "Show or hide only the Properties panel")
             }
+            Id::ViewReference => {
+                ("view-reference", "Reference Pane", "Show or hide a script's Reference and Help")
+            }
             Id::ViewLog => ("view-log", "Log", "Show the log, or fold it away"),
             Id::CopyLog => {
                 ("copy-log", "Copy Log", "The whole log to the clipboard, each line with its time")
@@ -781,6 +788,7 @@ impl Id {
             Id::ViewPalettes => {
                 Some(app.panel_shown(self) && crate::shell::right_shown(app).is_some())
             }
+            Id::ViewReference => Some(!app.settings.hide_script_reference),
             Id::ViewProperties => Some(
                 !app.settings.hide_properties
                     && matches!(
@@ -858,6 +866,7 @@ impl Id {
             // without a module too, once asked for.)
             Id::ViewPalettes => crate::shell::right_shown(app).is_some(),
             Id::ViewProperties => open && matches!(app.active_editor(), Some(Tab::Area(_))),
+            Id::ViewReference => app.dock.iter_all_tabs().any(|(_, t)| matches!(t, Tab::Script(_))),
             Id::CloseTab => app.front_tab().is_some(),
             Id::MaximizeWindow => app.front_window_tab().is_some(),
             Id::SplitEditor => app.can_split(),
@@ -971,6 +980,7 @@ impl Id {
             Id::ExportChanged if open => "No resource has changed since the module was opened",
             Id::ViewTree | Id::ViewPalettes => "The dock holds no panel now",
             Id::ViewProperties if open => "Switch to an area first",
+            Id::ViewReference => "No script is open",
             Id::NextPane | Id::PreviousPane => "No pane is open",
             Id::ZoomIn if ui_scale(app) >= app.largest_ui_scale => {
                 "The screen has no room for a larger size"
@@ -1178,6 +1188,10 @@ impl Id {
                         app.show_dock_panel(crate::Panel::Properties);
                     }
                 }
+                return;
+            }
+            Id::ViewReference => {
+                app.settings.hide_script_reference = !app.settings.hide_script_reference;
                 return;
             }
             Id::HidePanels => {

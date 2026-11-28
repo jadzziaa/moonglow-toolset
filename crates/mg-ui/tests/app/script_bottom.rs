@@ -1743,3 +1743,77 @@ fn closing_a_dirty_script_tab_asks_to_save_and_dont_save_drops_edits() {
         "dirty buffer discarded on Don't Save"
     );
 }
+
+/// A floating script's Reference narrows to [`mg_ui::SCRIPT_PANE_LEAST`],
+/// its names cut short, not to the longest name nor the docks' least (a
+/// builder's report on 5.5.0); it still opens at the docks' least.
+#[test]
+fn a_script_window_s_reference_narrows_past_its_names() {
+    let (mut h, keys) = scripts_window(
+        Mode::Floating,
+        "ui-script-pane-least",
+        &[("aaa", "void main()\n{\n}\n")],
+        1600.0,
+    );
+    let leaf = |h: &Harness<'_, Moonglow>, key: ResKey| {
+        let at = h.state().dock.find_tab(&Tab::Script(key)).unwrap();
+        h.state().dock.iter_leaves().find(|(p, _)| p.surface == at.surface).unwrap().1.rect
+    };
+    let side = |h: &Harness<'_, Moonglow>, key: ResKey| {
+        let window = leaf(h, key);
+        let left = (h.get_all_by_label(mg_ui::SCRIPT_REFERENCE))
+            .map(|g| g.get_by_role(egui::accesskit::Role::TextInput).rect().left() - 8.0)
+            .find(|l| window.x_range().contains(*l))
+            .expect("its Reference");
+        window.right() - left
+    };
+    own_window(&mut h, &Tab::Script(keys[0]), egui::pos2(60.0, 60.0), egui::vec2(1000.0, 700.0));
+    settle(&mut h);
+    let wide = side(&h, keys[0]);
+    assert!((wide - mg_ui::RIGHT_DOCK_LEAST).abs() < 4.0, "opens at the docks' least: {wide}");
+    let edge = leaf(&h, keys[0]).right() - wide;
+    let y = leaf(&h, keys[0]).center().y;
+    drag(&mut h, egui::pos2(edge, y), egui::pos2(edge + 400.0, y));
+    settle(&mut h);
+    let thin = side(&h, keys[0]);
+    assert!((thin - mg_ui::SCRIPT_PANE_LEAST).abs() < 4.0, "as thin as its least: {thin}");
+}
+
+/// The Reference Pane switch at the script header's right end, and View ›
+/// Reference Pane, hide a script's Reference and Help and show them
+/// again, for every script, kept in the settings.
+#[test]
+fn the_reference_pane_is_shown_and_hidden() {
+    let (mut h, keys) = scripts_window(
+        Mode::Floating,
+        "ui-script-pane-hide",
+        &[("aaa", "void main()\n{\n}\n")],
+        1600.0,
+    );
+    own_window(&mut h, &Tab::Script(keys[0]), egui::pos2(60.0, 60.0), egui::vec2(1000.0, 700.0));
+    settle(&mut h);
+    let shown = |h: &Harness<'_, Moonglow>| h.query_by_label(mg_ui::SCRIPT_REFERENCE).is_some();
+    assert!(shown(&h));
+    let switch = || "Reference Pane";
+    h.get_by_label(mg_ui::SCRIPT_HEADER).get_by_label(switch()).click();
+    settle(&mut h);
+    assert!(!shown(&h), "hidden by the header's switch");
+    assert!(h.state().settings.hide_script_reference, "kept in the settings");
+    assert!(h.state().settings.saved_text().contains("hide_script_reference:true"));
+    menu_command(&mut h, "View", "Reference Pane");
+    settle(&mut h);
+    assert!(shown(&h), "shown by View › Reference Pane");
+    assert!(!h.state().settings.hide_script_reference);
+    // Docked (As Tabs): the Right Dock's Reference and Help go too.
+    let (mut h, _) = scripts_window(
+        Mode::Tabs,
+        "ui-script-pane-hide-docked",
+        &[("aaa", "void main()\n{\n}\n")],
+        1600.0,
+    );
+    settle(&mut h);
+    assert!(shown(&h));
+    menu_command(&mut h, "View", "Reference Pane");
+    settle(&mut h);
+    assert!(!shown(&h), "the Right Dock's Reference hidden");
+}
