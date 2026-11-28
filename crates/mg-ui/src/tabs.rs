@@ -917,6 +917,10 @@ impl TabViewer for Viewer<'_> {
         // A window of its own fills the main pane, and goes back. (Not
         // `surface_maximized`: the dock is empty while its tabs are drawn.)
         if !path.surface.is_main() {
+            if ui.button("Minimize").on_hover_text(MINIMIZE_TIP).clicked() {
+                self.app.actions.push(crate::Action::MinimizeWindow(tab.clone(), true));
+                ui.close();
+            }
             let maximized = self.app.window_tabs_maximized.get(tab).copied().unwrap_or(false);
             let label = if maximized { "Restore" } else { "Maximize" };
             if ui.button(label).on_hover_text("Also: double-click the tab").clicked() {
@@ -1409,7 +1413,7 @@ fn modified(app: &Moonglow, tab: &Tab, watch: &mut Watch<'_>) -> bool {
 /// the Split Editor button's at its right end ([`SPLIT_ROOM`]); a window's,
 /// all but its collapse arrow at its left ([`WINDOW_BAR_START`]), its
 /// close all ([`WINDOW_CLOSE_ALL`]) and the room before it for Maximize
-/// ([`WINDOW_END_ROOM`]).
+/// and Minimize ([`WINDOW_END_ROOM`]).
 pub(crate) fn tab_room(main: bool, width: f32) -> f32 {
     tab_room_for(main, width, false)
 }
@@ -1418,7 +1422,7 @@ pub(crate) fn tab_room_for(main: bool, width: f32, pop_in: bool) -> f32 {
     if main {
         width - SPLIT_ROOM
     } else {
-        let extra = if pop_in { mg_uikit::metrics::ICON_BUTTON + 2.0 } else { 0.0 };
+        let extra = if pop_in { mg_uikit::metrics::ICON_BUTTON + WINDOW_BUTTON_GAP } else { 0.0 };
         width - WINDOW_BAR_START - WINDOW_CLOSE_ALL - WINDOW_END_ROOM - extra
     }
 }
@@ -1451,11 +1455,19 @@ pub(crate) const PANE_CLOSE: &str = "Close Pane";
 pub(crate) const WINDOW_CLOSE_ALL: f32 = 24.0;
 
 /// The room egui_dock leaves free of tabs before a window's close all
-/// (`DockArea::window_end_room`, the vendored crate's): Maximize's, which
+/// (`DockArea::window_end_room`, the vendored crate's): Minimize's, and Maximize's, which
 /// stands beside the Close a point further in than egui_dock's button
 /// reaches, and a point between it and the last tab, so that no tab and
 /// no tab's close lies under Maximize or the Close.
-pub(crate) const WINDOW_END_ROOM: f32 = WINDOW_BAR_END - WINDOW_CLOSE_ALL + 1.0;
+pub(crate) const WINDOW_END_ROOM: f32 =
+    WINDOW_BAR_END - WINDOW_CLOSE_ALL + 1.0 + mg_uikit::metrics::ICON_BUTTON + WINDOW_BUTTON_GAP;
+
+/// The room between two buttons of a window's bar left of Maximize
+/// (Minimize, Pop In).
+pub(crate) const WINDOW_BUTTON_GAP: f32 = 2.0;
+
+/// The tooltip of a window's Minimize.
+pub(crate) const MINIMIZE_TIP: &str = "Minimize the window to the Status Bar";
 
 /// The least width of a floating window (`DockArea::window_min_width`):
 /// its frame, the collapse arrow, one tab cut to its least (a modified

@@ -84,6 +84,12 @@ impl<Tab> DockArea<'_, Tab> {
         };
 
         for &surface_index in self.dock_state.valid_surface_indices().iter() {
+            // Moonglow's patch: a hidden window is not shown.
+            if !surface_index.is_main()
+                && self.dock_state.get_window_state(surface_index).is_some_and(|w| w.hidden())
+            {
+                continue;
+            }
             self.show_surface_inside(
                 surface_index,
                 ui,

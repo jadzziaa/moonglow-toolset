@@ -82,6 +82,9 @@ struct Pane {
     /// in that order).
     #[serde(skip_serializing_if = "Option::is_none")]
     split: Option<Split>,
+    /// A window minimized to the Status Bar: it opens minimized again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    minimized: bool,
 }
 
 /// A window's panes: a pane's tabs, or two parts beside each other or one
@@ -217,6 +220,7 @@ struct Kept {
     active: Option<String>,
     rect: Option<egui::Rect>,
     split: Option<Split>,
+    minimized: bool,
 }
 
 /// The kept tabs, read and waiting for the module's first frame: the
@@ -943,7 +947,8 @@ impl Moonglow {
                 egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, (h * taller).round()))
             });
             let active = rename(&pane.active);
-            panes.push(Kept { place: Place::parse(&pane.place), tabs, active, rect, split });
+            let (place, minimized) = (Place::parse(&pane.place), pane.minimized);
+            panes.push(Kept { place, tabs, active, rect, split, minimized });
         }
         // (The record says which panel each dock had in front, never how
         // the builder left the dock: its fold, `hide_tree` and
@@ -1142,7 +1147,9 @@ impl Moonglow {
                 // not the order egui_dock's tree has its leaves in.)
                 let tabs = split.as_ref().map_or(tabs, Split::flat);
                 windows.push((path.surface, panes.len()));
-                panes.push(Pane { place: Place::Window.text(), tabs, active, rect, split });
+                let minimized = self.window_minimized(path.surface);
+                let place = Place::Window.text();
+                panes.push(Pane { place, tabs, active, rect, split, minimized });
                 continue;
             }
             let place = self.split_of(path.node).unwrap_or(Place::Middle);
@@ -1237,6 +1244,8 @@ impl Moonglow {
             (path.surface.0, path.node.0, leaf.active.0, &leaf.tabs).hash(&mut h);
         }
         self.dock.focused_leaf().map(|p| (p.surface.0, p.node.0)).hash(&mut h);
+        // (A window minimized or shown again.)
+        self.minimized_surfaces().iter().map(|s| s.0).collect::<Vec<_>>().hash(&mut h);
         let shape = h.finish();
         let places = if self.windows.is_empty() {
             0
@@ -1469,7 +1478,15 @@ impl Moonglow {
                 pane.tabs.iter().filter_map(|(t, _)| opened.get(t).cloned()).collect();
             let active = pane.active.as_ref().and_then(|t| opened.get(t).cloned());
             let split = pane.split.as_ref().and_then(|s| Laid::of(s, &opened));
+            let first = tabs.first().cloned();
             self.place_pane(pane.place, pane.rect, tabs, active, split);
+            // (A window left minimized opens minimized.)
+            if pane.minimized
+                && let Some(path) = first.and_then(|t| self.dock.find_tab(&t))
+                && !path.surface.is_main()
+            {
+                self.minimize_window(path.surface);
+            }
         }
         for tab in side {
             if self.dock.find_tab(&tab).is_none() {
@@ -1675,6 +1692,25 @@ mod tests {
             assert_eq!(parse_tab(text), Some(want), "{text}");
         }
         assert_eq!(parse_tab("hak:"), None);
+    }
+
+    /// A window minimized is written so, and only it (a record of before
+    /// reads as none minimized).
+    #[test]
+    fn a_minimized_window_is_written_and_read_back() {
+        let pane = |minimized| Pane {
+            place: Place::Window.text(),
+            tabs: vec!["script:hello.nss".into()],
+            minimized,
+            ..Pane::default()
+        };
+        let text = serde_json::to_string(&pane(true)).unwrap();
+        assert!(text.contains(r#""minimized":true"#), "{text}");
+        assert_eq!(serde_json::from_str::<Pane>(&text).unwrap(), pane(true));
+        let text = serde_json::to_string(&pane(false)).unwrap();
+        assert!(!text.contains("minimized"), "{text}");
+        let old = r#"{"place":"window","tabs":["script:hello.nss"]}"#;
+        assert_eq!(serde_json::from_str::<Pane>(old).unwrap(), pane(false));
     }
 
     #[test]

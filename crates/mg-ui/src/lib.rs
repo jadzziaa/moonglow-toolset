@@ -518,6 +518,9 @@ pub enum Action {
     /// A tab's own window made to fill the main pane, or put back as it
     /// was.
     ToggleMaximize(Tab),
+    /// A tab's own window minimized to the Status Bar (hidden, a chip
+    /// there for it), or (`false`) shown again where it was, in front.
+    MinimizeWindow(Tab, bool),
     /// Split Editor: the tab in front of the focused editor group to a
     /// group of its own at its right (or, with two groups or more, to the
     /// group beside it), the focus with it.
@@ -3801,6 +3804,10 @@ impl Moonglow {
         // (The sections' shares and the tabs in front, per kind.)
         self.settings.dock_layouts.clear();
         self.settings.window_places.clear();
+        // (Every window minimized shown again.)
+        for surface in self.minimized_surfaces() {
+            self.restore_window(surface);
+        }
     }
 
     /// Whether a tab may close now, letting go of what it held: a side
@@ -4172,6 +4179,7 @@ impl Moonglow {
     /// it would.
     fn show_tab(&mut self, tab: Tab) {
         if let Some(path) = self.dock.find_tab(&tab) {
+            self.restore_window(path.surface);
             let _ = self.dock.set_active_tab(path);
             self.dock.set_focused_node_and_surface(egui_dock::NodePath {
                 surface: path.surface,
@@ -4366,6 +4374,7 @@ impl Moonglow {
         let buttons = std::mem::take(&mut self.tab_buttons);
         let mut toggle = None;
         let mut pop_in = None;
+        let mut minimize = None;
         let mut grips: Vec<(egui::LayerId, egui::Rect)> = Vec::new();
         for (path, leaf) in self.dock.iter_leaves() {
             let Some(tab) = leaf.tabs.get(leaf.active.0).or(leaf.tabs.first()) else { continue };
@@ -4391,16 +4400,22 @@ impl Moonglow {
             if leaf.collapsed {
                 continue;
             }
+            // Minimize before Maximize, Pop In (a creature's properties)
+            // before Minimize.
+            let min_at = egui::Rect::from_min_size(
+                egui::pos2(at.left() - tabs::WINDOW_BUTTON_GAP - side, at.top()),
+                egui::vec2(side, side),
+            );
             let is_instance = matches!(tab, Tab::Instance { .. } | Tab::Instances { .. });
             let pop_at = is_instance.then(|| {
                 egui::Rect::from_min_size(
-                    egui::pos2(at.left() - 2.0 - side, at.top()),
+                    egui::pos2(min_at.left() - tabs::WINDOW_BUTTON_GAP - side, at.top()),
                     egui::vec2(side, side),
                 )
             });
-            let end_left = pop_at.map_or(at.left(), |r| r.left());
-            // From the last tab to Pop In / Maximize (none where the tabs
-            // fill the bar: Maximize is there all the same).
+            let end_left = pop_at.map_or(min_at.left(), |r| r.left());
+            // From the last tab to Pop In / Minimize (none where the tabs
+            // fill the bar: the buttons are there all the same).
             let left = own.iter().map(|b| b.1.right()).fold(leaf.rect.left(), f32::max) + 2.0;
             let bar = egui::Rect::from_x_y_ranges(left.min(end_left)..=end_left, row);
             let response = bar.is_positive().then(|| {
@@ -4434,6 +4449,16 @@ impl Moonglow {
                     pop_in = Some(tab.clone());
                 }
             }
+            let min_btn = mg_uikit::IconButton::new(icons::MINIMIZE, "Minimize").icon_only(true);
+            let minimized = ui
+                .scope_builder(egui::UiBuilder::new().layer_id(layer).max_rect(min_at), |ui| {
+                    ui.set_clip_rect(min_at.expand(1.0));
+                    ui.put(min_at, min_btn).on_hover_text(tabs::MINIMIZE_TIP).clicked()
+                })
+                .inner;
+            if minimized {
+                minimize = Some(tab.clone());
+            }
             let maximized = self.windows_maximized(&leaf.tabs);
             let label = if maximized { "Restore" } else { "Maximize" };
             let tip = if maximized {
@@ -4460,6 +4485,10 @@ impl Moonglow {
                 mg_uikit::context_menu(response, |ui| {
                     if is_instance && ui.button("Pop In").clicked() {
                         pop_in = Some(tab.clone());
+                        ui.close();
+                    }
+                    if ui.button("Minimize").clicked() {
+                        minimize = Some(tab.clone());
                         ui.close();
                     }
                     if ui.button(label).clicked() {
@@ -4489,6 +4518,71 @@ impl Moonglow {
         }
         if let Some(tab) = toggle {
             self.actions.push(Action::ToggleMaximize(tab));
+        }
+        if let Some(tab) = minimize {
+            self.actions.push(Action::MinimizeWindow(tab, true));
+        }
+    }
+
+    /// The windows minimized to the Status Bar, in the dock's order.
+    pub(crate) fn minimized_surfaces(&self) -> Vec<egui_dock::SurfaceIndex> {
+        (self.dock.iter_surfaces_indexed())
+            .filter_map(|(i, s)| match s {
+                egui_dock::Surface::Window(_, state) if state.hidden() => Some(i),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether the window `surface` is minimized to the Status Bar.
+    pub(crate) fn window_minimized(&self, surface: egui_dock::SurfaceIndex) -> bool {
+        !surface.is_main() && self.minimized_surfaces().contains(&surface)
+    }
+
+    /// The tab in front of each window minimized to the Status Bar (its
+    /// first pane's), in the dock's order: what each chip shows.
+    pub fn minimized_windows(&self) -> Vec<Tab> {
+        self.minimized_window_tabs().into_iter().map(|(front, _)| front).collect()
+    }
+
+    /// Each minimized window's tab in front and all its tabs (its panes' in
+    /// order), in the dock's order: the Status Bar's chips.
+    pub(crate) fn minimized_window_tabs(&self) -> Vec<(Tab, Vec<Tab>)> {
+        (self.minimized_surfaces().into_iter())
+            .filter_map(|s| {
+                let mut leaves = self.dock.iter_leaves().filter(|(p, _)| p.surface == s);
+                let (_, first) = leaves.next()?;
+                let front = first.tabs.get(first.active.0).or(first.tabs.first())?.clone();
+                let mut tabs = first.tabs.clone();
+                tabs.extend(leaves.flat_map(|(_, l)| l.tabs.iter().cloned()));
+                Some((front, tabs))
+            })
+            .collect()
+    }
+
+    /// Minimize: the window `surface` hidden, its chip in the Status Bar;
+    /// the keys, where it had them, to the middle.
+    pub(crate) fn minimize_window(&mut self, surface: egui_dock::SurfaceIndex) {
+        let Some(state) = self.dock.get_window_state_mut(surface) else { return };
+        state.set_hidden(true);
+        if self.dock.focused_leaf().is_some_and(|p| p.surface == surface)
+            && let Some(middle) = self.middle_pane()
+        {
+            self.dock.set_focused_node_and_surface(middle);
+        }
+    }
+
+    /// The window `surface` shown again where it was, in front, with the
+    /// keys (its chip's click, a resource of it opened again).
+    pub(crate) fn restore_window(&mut self, surface: egui_dock::SurfaceIndex) {
+        let Some(state) = self.dock.get_window_state_mut(surface) else { return };
+        if !state.hidden() {
+            return;
+        }
+        state.set_hidden(false);
+        let first = self.dock.iter_leaves().find(|(p, _)| p.surface == surface).map(|(p, _)| p);
+        if let Some(path) = first {
+            self.dock.set_focused_node_and_surface(path);
         }
     }
 
@@ -6233,6 +6327,11 @@ impl Moonglow {
                 }
             }
             Action::ToggleMaximize(tab) => self.toggle_maximize(&tab),
+            Action::MinimizeWindow(tab, minimize) => match self.dock.find_tab(&tab) {
+                Some(path) if minimize => self.minimize_window(path.surface),
+                Some(path) => self.restore_window(path.surface),
+                None => {}
+            },
             Action::SplitEditor => self.split_editor(),
             // (A NUI designer's source group opens beside its design, the
             // design first where it is not open: Reopen Closed Tab, a plugin's
@@ -6338,6 +6437,10 @@ impl Moonglow {
                 // tree into its own pane, beside a tool's with the focus,
                 // left the docks the tool's.)
                 if let Some(path) = self.dock.find_tab(&tab) {
+                    // (A minimized window of it shown again.)
+                    if !path.surface.is_main() {
+                        self.restore_window(path.surface);
+                    }
                     let _ = self.dock.set_active_tab(path);
                     if path.surface.is_main() {
                         let (surface, node) = (path.surface, path.node);
