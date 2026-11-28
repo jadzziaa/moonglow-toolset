@@ -743,6 +743,11 @@ pub struct Renderer {
     /// are read ([`Drawn::textures_pending`]). Off (pictures drawn once,
     /// tests), they are read as they are met. Off by default.
     pub textures_apart: bool,
+    /// Where `Some((queries, i))`, the next frame drawn writes timestamps
+    /// `i` and `i + 1` of `queries` as its work begins and ends on the GPU,
+    /// in its own submission (`wgpu::Features::TIMESTAMP_QUERY`): how long
+    /// the GPU takes over it, its encoding on the processor left out.
+    pub frame_stamps: Option<(wgpu::QuerySet, u32)>,
     /// What the last frame drew.
     pub drawn: Drawn,
 }
@@ -2053,6 +2058,7 @@ impl Renderer {
             made: (0, 0, 0),
             reader: None,
             textures_apart: false,
+            frame_stamps: None,
             drawn: Drawn::default(),
         }
     }
@@ -4351,6 +4357,10 @@ impl Renderer {
         }
         let bg = scene.background;
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let stamps = self.frame_stamps.take();
+        if let Some((queries, i)) = &stamps {
+            stamp(&mut encoder, queries, *i);
+        }
         // The shadow maps, before the scene (none for the volumes).
         let volumes = self.shadow_volumes;
         // (A view drawn without the volumes lets go of their target: as
@@ -4683,6 +4693,9 @@ impl Renderer {
                 }
                 self.drawn.outlines = outlines.len();
             }
+        }
+        if let Some((queries, i)) = &stamps {
+            stamp(&mut encoder, queries, i + 1);
         }
         gpu.queue.submit([encoder.finish()]);
         drop(draws);
@@ -5200,6 +5213,19 @@ pub(crate) fn sky_place(camera: &Camera) -> Mat4 {
     let up = along.normalize_or(Vec3::Z).z;
     let raised = ((distance - shadow::GAME_CAMERA_REACH).max(0.0) * up).max(0.0);
     Mat4::from_translation(camera.eye.with_z(raised))
+}
+
+/// Timestamp `index` of `queries`, written as an empty pass begins (which
+/// takes `TIMESTAMP_QUERY` alone, not timestamps within an encoder).
+fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u32) {
+    let _ = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        label: Some("frame time"),
+        timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+            query_set: queries,
+            beginning_of_pass_write_index: Some(index),
+            end_of_pass_write_index: None,
+        }),
+    });
 }
 
 #[cfg(test)]
