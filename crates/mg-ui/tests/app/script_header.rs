@@ -11,7 +11,7 @@ use mg_uikit::header::{self, Place};
 
 /// The header's controls by their names (the codepage's, its words, is
 /// added by the test: it is the script's).
-const SCRIPT_CONTROLS: [&str; 14] = [
+const SCRIPT_CONTROLS: [&str; 15] = [
     "Save",
     "Compile",
     "Save As…",
@@ -26,6 +26,7 @@ const SCRIPT_CONTROLS: [&str; 14] = [
     "Rename Symbol…",
     "Used By",
     "To Scratch",
+    "Reference Pane",
 ];
 
 /// A module with one script, `hello`, of `text`, open in `mode` in a

@@ -5167,6 +5167,8 @@ struct FootButton {
 #[must_use = "a dialog's body gives it to show_foot"]
 pub(crate) struct Foot {
     note: Option<String>,
+    /// The note in `error` ([`Foot::error_note`]).
+    note_error: bool,
     /// A check box at the left: its words, whether it is on, its tip.
     check: Option<(String, bool, Option<String>)>,
     buttons: Vec<FootButton>,
@@ -5187,6 +5189,13 @@ impl Foot {
     /// need the room (its words its tooltip then): a count.
     pub(crate) fn note(mut self, note: impl Into<String>) -> Foot {
         self.note = Some(note.into());
+        self
+    }
+
+    /// With `note` at its left in `error`: a search that found nothing.
+    pub(crate) fn error_note(mut self, note: impl Into<String>) -> Foot {
+        self.note = Some(note.into());
+        self.note_error = true;
         self
     }
 
@@ -5484,10 +5493,10 @@ fn place_foot(ui: &mut Ui, foot: Foot, title: &str) -> Pressed {
     let rect =
         egui::Rect::from_x_y_ranges(left..=left + wide.max(ui.min_rect().width()), rect.y_range());
     let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    let Foot { note, check, buttons, no_enter, main_on_escape } = foot;
+    let Foot { note, note_error, check, buttons, no_enter, main_on_escape } = foot;
     let mut kit = mg_uikit::dialog::Footer::new();
     if let Some(note) = &note {
-        kit = kit.note(note.clone());
+        kit = if note_error { kit.error_note(note.clone()) } else { kit.note(note.clone()) };
     }
     let checked = std::cell::Cell::new(None);
     if let Some((words, on, tip)) = &check {

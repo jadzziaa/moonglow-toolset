@@ -392,6 +392,8 @@ type AddLeft<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 #[must_use = "show it with Footer::show"]
 pub struct Footer<'a> {
     note: Option<String>,
+    /// The note in `error` ([`Footer::error_note`]).
+    note_error: bool,
     left: Option<(f32, AddLeft<'a>)>,
     buttons: Vec<KitButton>,
 }
@@ -425,13 +427,21 @@ pub struct FooterShown {
 impl<'a> Footer<'a> {
     /// A footer with nothing in it yet.
     pub fn new() -> Self {
-        Footer { note: None, left: None, buttons: Vec::new() }
+        Footer { note: None, note_error: false, left: None, buttons: Vec::new() }
     }
 
     /// With `note` at its left in `text-2`: a count ("555 portraits"), a
     /// state.
     pub fn note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
+        self
+    }
+
+    /// With `note` at its left in `error`: what a search found none of
+    /// ("No results found").
+    pub fn error_note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self.note_error = true;
         self
     }
 
@@ -485,7 +495,8 @@ impl<'a> Footer<'a> {
         if let Some(words) = self.note {
             let wide = (end - left - control).max(0.0);
             let body = FontId::proportional(metrics::BODY_SIZE);
-            let mut job = egui::text::LayoutJob::simple_singleline(words.clone(), body, t.text_2);
+            let color = if self.note_error { t.error } else { t.text_2 };
+            let mut job = egui::text::LayoutJob::simple_singleline(words.clone(), body, color);
             job.wrap = egui::text::TextWrapping::truncate_at_width(wide);
             let galley = ui.painter().layout_job(job);
             let size = galley.size();

@@ -1108,12 +1108,7 @@ fn step_history(
 /// Moves an editor's cursor (and selection) and focuses it.
 fn set_cursor(ctx: &egui::Context, key: ResKey, from: usize, to: usize) {
     let id = editor_id(key);
-    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
-    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-        egui::text::CCursor::new(from),
-        egui::text::CCursor::new(to),
-    )));
-    state.store(ctx, id);
+    select(ctx, key, from, to);
     // (An editor not drawn, its tab behind another, takes the keys when it
     // is: focus on a widget not drawn named a node the accessibility tree
     // has not, which AccessKit's consumer panics at.)
@@ -1428,6 +1423,20 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
                 go_numbered = Some(i + 1);
             }
         }
+    } else if script_in_front(app, key)
+        && !ctx.egui_wants_keyboard_input()
+        && !crate::palette_view::a_list_has_the_keys(&ctx)
+    {
+        // Find, Replace and Find Next from the script's tab whose text has
+        // not the keys (just opened, its header or a panel of its pressed):
+        // nothing else takes them there. (A builder's report on 5.5.0:
+        // Ctrl+F did nothing until a click in the text.)
+        use crate::keys::Cmd;
+        let keys = &app.keymap;
+        let cmd = |c: Cmd| ui.input_mut(|i| keys.consume(i, c));
+        open_find = cmd(Cmd::Find);
+        open_replace = cmd(Cmd::Replace);
+        find_next = cmd(Cmd::FindNext);
     }
 
     let dirty = app.scripts[&key].is_dirty();
@@ -1479,6 +1488,8 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     let tools_state = &mut app.script_tools;
     if open_find || open_replace {
         let s = &mut tools_state.search;
+        // (Opened afresh, it says nothing of the last search.)
+        s.not_found &= s.open;
         s.open = true;
         s.replace_mode = open_replace;
         s.script = Some(key);
@@ -1491,7 +1502,7 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     }
     if find_next {
         tools_state.search.script = Some(key);
-        find_in_script(app, &ctx, key);
+        find_in_script(app, &ctx, key, true);
     }
     if toggle_bookmark {
         let at = cursor(&ctx, key).map_or(0, |c| c.0);
@@ -2504,6 +2515,9 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
         next => format!("{}, the next match ({next})", tip("Find text in the script", Cmd::Find)),
     };
     let name = codepage;
+    // (Reference and Help shown or hidden, for every script: View ›
+    // Reference Pane too.)
+    let mut reference = !app.settings.hide_script_reference;
     let header = EditorHeader::new(SCRIPT_HEADER)
         .left(
             Item::button(icon::SAVE, "Save")
@@ -2556,10 +2570,17 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
                 .tip("Where the module runs or includes this script"),
         )
         .left(Item::icon(crate::icons::TO_SCRATCH, "To Scratch").tip(scratch).in_more())
+        .right(
+            Item::toggle(Some(crate::icons::POP_IN), "Reference Pane", &mut reference)
+                .icon_only()
+                .tip("Show or hide the Reference beside the script"),
+        )
+        .right(Item::separator())
         .right(Item::custom(name, width, shown).more(width, shown_more))
         .right(Item::separator());
     let out =
         crate::widgets::header_with_ok_cancel(ui, header, None, crate::side_doc::OK_CANCEL_TIPS);
+    app.settings.hide_script_reference = !reference;
     if out.clicked("Print…") {
         let text = app.scripts[&key].text.clone();
         let html = print_html(&format!("{}.nss", key.resref), &text, &app.settings.script_style);
@@ -2882,7 +2903,42 @@ pub(crate) fn open_line(app: &mut Moonglow, file: &str, line: usize) {
     }
 }
 
-pub(crate) fn find_in_script(app: &mut Moonglow, ctx: &egui::Context, key: ResKey) {
+/// The Replace Text window's least width.
+const REPLACE_WIDTH: f32 = 400.0;
+
+/// Whether `key`'s editor is the one the keys are for when its text has
+/// not them: the script in front of the pane with the dock's focus (the
+/// one pressed in last, docked or in a window; `keys_tab`, since the dock
+/// is out of the app while its tabs draw), only that one; else its
+/// floating window under the pointer or pressed in last (as the Status
+/// Bar follows a floating editor).
+fn script_in_front(app: &Moonglow, key: ResKey) -> bool {
+    let tab = Tab::Script(key);
+    if let Some(front) = app.keys_tab.as_ref().filter(|t| matches!(t, Tab::Script(_))) {
+        return *front == tab;
+    }
+    let pressed = |l: &egui::LayerId| app.last_press.is_some_and(|(_, p)| p == Some(*l));
+    (app.window_tabs_next.iter()).any(|(t, l, over)| *t == tab && (*over || pressed(l)))
+}
+
+/// Moves an editor's cursor (and selection), the keys left where they
+/// are (the Find Text window's field, for its next Enter).
+fn select(ctx: &egui::Context, key: ResKey, from: usize, to: usize) {
+    let id = editor_id(key);
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+        egui::text::CCursor::new(from),
+        egui::text::CCursor::new(to),
+    )));
+    state.store(ctx, id);
+}
+
+/// Finds the next match in `key`'s script and selects it, scrolled to; the
+/// keys go to the editor where `focus` (F3 in it), or stay where they are
+/// (the Find Text window's: an Enter there finds the next, where it typed
+/// over the match in the editor). Whether one was found is kept for the
+/// window's footer ([`tools::Search::not_found`]).
+pub(crate) fn find_in_script(app: &mut Moonglow, ctx: &egui::Context, key: ResKey, focus: bool) {
     let Some(buf) = app.scripts.get(&key) else { return };
     let s = &app.script_tools.search;
     let from = match cursor(ctx, key) {
@@ -2890,13 +2946,16 @@ pub(crate) fn find_in_script(app: &mut Moonglow, ctx: &egui::Context, key: ResKe
         Some((_, b)) => b,
         None => 0,
     };
-    match tools::find(&buf.text, &s.find, from, &s.options) {
-        Some((a, b)) => {
-            set_cursor(ctx, key, a, b);
-            app.script_tools.scroll = Some(key);
-        }
+    let found = tools::find(&buf.text, &s.find, from, &s.options);
+    match found {
+        Some((a, b)) if focus => set_cursor(ctx, key, a, b),
+        Some((a, b)) => select(ctx, key, a, b),
         None => app.log.info(format!("{:?} not found in {key}", s.find)),
     }
+    if found.is_some() {
+        app.script_tools.scroll = Some(key);
+    }
+    app.script_tools.search.not_found = found.is_none();
 }
 
 /// Compiles a script's source, resolving includes in the module, then the
@@ -3886,11 +3945,20 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
         let title = if s.replace_mode { "Replace Text" } else { "Find Text" };
         let mut layer = None;
         let mut find_field = None;
+        // (The field an Enter was pressed in: a single-line field lets the
+        // keys go at an Enter, which the footer takes as Find Next.)
+        let mut entered_in = None;
         let shown = crate::widgets::dialog(&ctx, title, &mut s.open)
             .collapsible(false)
             .resizable(false)
             .show_foot(&ctx, |ui| {
                 layer = Some(ui.layer_id());
+                // (Room in the footer for "No results found" beside Replace's
+                // three buttons, whether or not it shows: the window keeps
+                // its size.)
+                if s.replace_mode {
+                    ui.set_min_width(REPLACE_WIDTH);
+                }
                 egui::Grid::new("find-grid").num_columns(2).show(ui, |ui| {
                     crate::widgets::field_label(ui, "Find What");
                     let field = ui.add(mg_uikit::text_field(&mut s.find));
@@ -3903,10 +3971,16 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
                         f3 = true;
                     }
                     find_field = Some(field.id);
+                    if field.lost_focus() {
+                        entered_in = Some(field.id);
+                    }
                     ui.end_row();
                     if s.replace_mode {
                         ui.label("Replace With");
-                        ui.add(mg_uikit::text_field(&mut s.replace));
+                        let with = ui.add(mg_uikit::text_field(&mut s.replace));
+                        if with.lost_focus() {
+                            entered_in = Some(with.id);
+                        }
                         ui.end_row();
                     }
                 });
@@ -3932,8 +4006,13 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
                 }
                 let all = (s.in_files || s.in_open) && !s.replace_mode;
                 // (Enter finds the next, or all.)
-                let mut foot = crate::widgets::Foot::new()
-                    .main(if all { "Find All" } else { "Find Next" }, true);
+                let mut foot = crate::widgets::Foot::new();
+                // (A red line in the gap, until a search finds one: a
+                // builder's request on 5.5.0. Aurora asks in a message box.)
+                if s.not_found {
+                    foot = foot.error_note("No results found");
+                }
+                let mut foot = foot.main(if all { "Find All" } else { "Find Next" }, true);
                 if s.replace_mode {
                     foot = foot.button("Replace", true).button("Replace All", true);
                 }
@@ -3942,9 +4021,10 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
         if let Some(shown) = &shown {
             let pressed = &shown.pressed;
             if pressed.main() {
-                // (The field keeps the keys for the next Enter.)
+                // (The field keeps the keys for the next Enter: Find What,
+                // or Replace With where the Enter was pressed in it.)
                 entered = true;
-                if let Some(id) = find_field {
+                if let Some(id) = entered_in.or(find_field) {
                     ctx.memory_mut(|m| m.request_focus(id));
                 }
             }
@@ -3982,7 +4062,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
             app.script_tools.find_keys = None;
         }
         if find_next && let Some(k) = target {
-            find_in_script(app, &ctx, k);
+            find_in_script(app, &ctx, k, false);
         }
         // (Each a step of the editor's own Undo: the text before it is a
         // point to go back to, as before Convert Indentation.)
@@ -3995,7 +4075,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
                     insert(buf, app.laid_out.get_mut(&k), &ctx, k, a, b, &s.replace);
                 }
             }
-            find_in_script(app, &ctx, k);
+            find_in_script(app, &ctx, k, false);
         }
         if replace_all && let Some(k) = target {
             let now = ctx.input(|i| i.time);
@@ -4018,6 +4098,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
                 }
             }
             app.log.info(format!("Replaced {n} in {k}"));
+            app.script_tools.search.not_found = n == 0;
         }
         if find_all {
             let Some(ws) = &app.ws else { return };
@@ -4034,6 +4115,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
             keys.dedup();
             let (hits, found) = crate::search_results::lines_found(app, &keys, &s.find, &s.options);
             let cut = tools::results_cut(found);
+            app.script_tools.search.not_found = found == 0;
             let what = format!("{:?}: {found} lines found{cut}", s.find);
             app.log.info(what.clone());
             app.show_search_results(what, hits, s.script);
