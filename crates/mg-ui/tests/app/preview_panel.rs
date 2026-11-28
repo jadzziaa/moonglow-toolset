@@ -1455,8 +1455,8 @@ fn no_seam_where_the_right_dock_s_edge_is_held() {
 }
 
 /// A floating script's pane held to half its window (narrower than twice
-/// 280: its least is its most) has no seam at its edge; wider, it has
-/// (M5's W8).
+/// its least, 160: its least is its most) has no seam at its edge; wider,
+/// it has (M5's W8), at most half where the window is under twice 280.
 #[test]
 fn no_seam_at_a_floating_pane_held_to_half_its_window() {
     let dir = mg_testkit::scratch_dir("preview-seam-half");
@@ -1478,6 +1478,10 @@ fn no_seam_at_a_floating_pane_held_to_half_its_window() {
     };
     assert!(!seams(&h).is_empty(), "wide, the pane's seam");
     h.set_size(egui::vec2(500.0, 700.0));
+    settle(&mut h);
+    h.run_steps(2);
+    assert!(!seams(&h).is_empty(), "from 160 to half the window, a seam");
+    h.set_size(egui::vec2(300.0, 700.0));
     settle(&mut h);
     h.run_steps(2);
     assert!(seams(&h).is_empty(), "held to half the window: {:?}", seams(&h));

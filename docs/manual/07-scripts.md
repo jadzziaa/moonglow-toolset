@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, and the compiler.
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T00:08:51Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T12:11:29Z }
 ---
 
 # Scripts
@@ -25,7 +25,9 @@ script's **header**, one row: **Save** and **Compile** with their words,
 then **Save As…**, **Print…**, **Open…** and **External Editor**,
 **Find…** and **Replace…**, **Bookmark**, and **Definition**,
 **References**, **Rename Symbol…** and **Used By** as icons (each named
-in its tooltip with its key); at its right end the codepage the script
+in its tooltip with its key); at its right end **Reference Pane**,
+which shows or hides Reference beside the script (also
+**View › Reference Pane**; kept after a restart), the codepage the script
 is read and saved in (below), **More** (…), which holds **To
 Scratch**, and **OK** and **Cancel**: OK puts the text into the module
 and closes the tab, keeping its bookmarks, Undo history, codepage and
@@ -50,7 +52,9 @@ Replace, as Options › Keyboard binds them).
 Beside the text, a script brings Aurora's lists to the **Right Dock**:
 **Reference**, with its header. Where the script floats in a window of
 its own, it stands at the window's right instead, and narrows to half
-the window in a small one. The Right Dock is there whenever a script's
+the window in a small one. Dragged by its edge, in the Right Dock
+or the window, it narrows to 160 points, whatever the names, which are
+then cut short. The Right Dock is there whenever a script's
 tab is the editor in front, in its group too: click an area's tab and
 the area's panels are back.
 
@@ -264,7 +268,12 @@ away those it hides. The game's and a hak's open to be read.
 
 **Find…** opens the **Find Text** window: **Find What**, then **Match
 Case**, **Match Whole Word Only** and **Search Backward**. Enter (**Find
-Next**) finds the next match, again and again; without Match Case,
+Next**) finds the next match, again and again: the keyboard stays in
+Find What (or Replace With, where Enter was pressed there), so Enter
+never types into the script. A search that finds nothing says **No
+results found** in red beside the buttons, until one finds something.
+Ctrl+F opens it from anywhere in the script's tab or window, whether
+or not its text has the keyboard. Without Match Case,
 accents are set aside as case is (`arbol` finds `Árbol` in a comment
 or a string). Checked, **Find In Currently Open Scripts** lists every
 match in the scripts open now (those with a tab; one closed earlier in the session is not searched) under Search Results, and **Find In Files

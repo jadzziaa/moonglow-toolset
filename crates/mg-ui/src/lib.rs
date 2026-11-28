@@ -164,7 +164,9 @@ pub use script_panels::{BOOKMARKED_LINES, COMPILER_MESSAGES, FOUND_AS_YOU_TYPE};
 pub use script_reference::{SCRIPT_HELP, SCRIPT_REFERENCE};
 pub use script_view::SCRIPT_HEADER;
 pub use search_results::SEARCH_HITS;
-pub use shell::{LEAST_WINDOW_SIZE, Panel, RIGHT_COLUMN_TWO, RIGHT_DOCK, RIGHT_DOCK_LEAST};
+pub use shell::{
+    LEAST_WINDOW_SIZE, Panel, RIGHT_COLUMN_TWO, RIGHT_DOCK, RIGHT_DOCK_LEAST, SCRIPT_PANE_LEAST,
+};
 pub use tree::TreeAt;
 pub mod var_sets;
 mod welcome;
@@ -1516,6 +1518,11 @@ pub struct Moonglow {
     /// fix: a floating read-only tab's counts, a floating Faction Editor's
     /// hints.
     pub(crate) window_tabs_next: Vec<(Tab, egui::LayerId, bool)>,
+    /// The tab in front of the pane with the dock's focus
+    /// ([`Moonglow::front_tab`], or the active editor), read before the
+    /// dock is taken out to draw the tabs: what a tab's keys are for while
+    /// it draws (a script's Ctrl+F with its text without the keys).
+    pub(crate) keys_tab: Option<Tab>,
     /// What the Status Bar shows ([`shell::shown`]), made once a frame
     /// after the editor area is drawn and shown by the next frame's bar
     /// (drawn before the editor area, whose state it reads); a frame is
@@ -2093,6 +2100,7 @@ impl Moonglow {
             model_under_pointer_next: false,
             options_hovered_next: false,
             window_tabs_next: Vec::new(),
+            keys_tab: None,
             bar_shown: shell::Shown::default(),
             resources_here: None,
             status_for_tests: None,
@@ -2702,6 +2710,7 @@ impl Moonglow {
                 self.restore_window(path.surface);
             }
             tabs::prepare(self, ui.ctx());
+            self.keys_tab = self.front_tab().or_else(|| self.active_editor().cloned());
             let mut dock = std::mem::replace(&mut self.dock, DockState::new(Vec::new()));
             // A window's frame without a margin: egui_dock makes a collapsed
             // window as tall as its tab bar, margin included, which left

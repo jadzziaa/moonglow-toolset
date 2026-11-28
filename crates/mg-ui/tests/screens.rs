@@ -4764,6 +4764,80 @@ fn script_reference_layouts() {
     }
 }
 
+/// A builder's reports on 5.5.0: a script's window with its Reference
+/// dragged to its least (the names cut short), its Replace Text window
+/// after a search that found nothing (the footer's red note), the
+/// header's Reference Pane switch at 600, and the pane hidden.
+#[test]
+#[ignore]
+fn script_reports_5_5_0() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("screens-script-5-5-0");
+    let mut m = mg_module::Module::new();
+    let mut info = mg_gff::Gff::new(*b"IFO ");
+    info.root.set("Mod_Name", mg_gff::Value::String(b"x".to_vec()));
+    m.set_info(&info).unwrap();
+    let key = ResKey::parse("hello", ResType::NSS).unwrap();
+    m.set(key, b"void main()\n{\n    ActionMoveToObject(OBJECT_SELF);\n}\n".to_vec());
+    let path = dir.join("s.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    let script = mg_ui::Tab::Script(key);
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.open_module(&path);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    h.run();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(script.clone()));
+    h.run_steps(5);
+    place(&mut h, &script, (60.0, 60.0), (900.0, 600.0));
+    h.run_steps(8);
+    // (Reference's edge dragged far to the right: to its least.)
+    let edge = {
+        let body = h.get_by_label(mg_ui::SCRIPT_REFERENCE);
+        body.get_by_role(egui::accesskit::Role::TextInput).rect().left() - 8.0
+    };
+    let from = egui::pos2(edge, 400.0);
+    let to = from + egui::vec2(500.0, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.event(egui::Event::PointerMoved(from));
+    h.run();
+    h.event(button(from, true));
+    h.run();
+    for i in 1..=10 {
+        h.event(egui::Event::PointerMoved(from.lerp(to, i as f32 / 10.0)));
+        h.run();
+    }
+    h.event(button(to, false));
+    h.run_steps(5);
+    shoot(&mut h, &dir, "script-reference-least");
+    // Replace Text, a search of nothing.
+    h.state_mut().script_tools.jump = Some((key, 0));
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::R);
+    h.run_steps(3);
+    h.state_mut().script_tools.search.find = "nowhere".into();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(5);
+    shoot(&mut h, &dir, "script-replace-not-found");
+    h.state_mut().script_tools.search.open = false;
+    place(&mut h, &script, (60.0, 60.0), (600.0, 600.0));
+    h.run_steps(8);
+    shoot(&mut h, &dir, "script-header-600");
+    h.state_mut().settings.hide_script_reference = true;
+    h.run_steps(5);
+    shoot(&mut h, &dir, "script-reference-hidden");
+}
+
 /// M4's U12 review: the script's header with OK and Cancel at its end, As
 /// Tabs at 1600 and at 420 (the header's least: Save, Compile, More, OK,
 /// Cancel), and Help over the game's own functions whose documentation

@@ -254,6 +254,9 @@ pub struct Search {
     pub in_open: bool,
     /// The script the window works on.
     pub script: Option<ResKey>,
+    /// The last search found nothing: the window says so in its footer
+    /// until one finds something.
+    pub not_found: bool,
 }
 
 /// The most lines Search Results keeps (Find In Files, References): a

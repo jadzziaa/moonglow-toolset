@@ -789,6 +789,11 @@ pub struct Settings {
     /// stay visible. Written only when true.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hide_properties: bool,
+    /// A script's Reference and Help hidden (View › Reference Pane, its
+    /// header's switch): its window's right pane, or the Right Dock's two
+    /// panels. Written only when true.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_script_reference: bool,
     /// The area view's Animations switch is off: creatures and other
     /// placed objects hold still.
     pub still_objects: bool,

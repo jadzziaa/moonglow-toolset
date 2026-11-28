@@ -864,6 +864,8 @@ impl Panel {
             Panel::TileProperties | Panel::Properties => {
                 brings.has(self) || brings.window_has(self)
             }
+            // (Hidden by View › Reference Pane: a builder's request.)
+            Panel::Reference if app.settings.hide_script_reference => false,
             Panel::Reference
             | Panel::Help
             | Panel::Compiler
@@ -2141,12 +2143,22 @@ pub(crate) fn window_panes(app: &mut Moonglow, ui: &mut Ui, tab: &crate::Tab) {
         false => app.panes_dropped.insert(owner.clone()),
     };
     if !right.is_empty() && fits {
-        let (least, most) = match halves && room < 2.0 * RIGHT_DOCK_LEAST {
-            true => {
-                let half = (room / 2.0).floor();
-                (half, half)
-            }
-            false => (RIGHT_DOCK_LEAST, (room * 0.6).max(RIGHT_DOCK_LEAST)),
+        // (A script's Reference narrows further than the docks' least, its
+        // names cut short: a builder's report on 5.5.0, held to the
+        // longest of them. It still opens at the docks' least, Jasperre's
+        // ruling on its thinness.)
+        let pane_least = match tab {
+            crate::Tab::Script(_) => SCRIPT_PANE_LEAST,
+            _ => RIGHT_DOCK_LEAST,
+        };
+        // (In a window too small for two of the docks' least, at most
+        // half of it, so the editor keeps the other half; at half where
+        // half is under the pane's least.)
+        let half = (room / 2.0).floor();
+        let (least, most) = match halves {
+            true if room < 2.0 * pane_least => (half, half),
+            true if room < 2.0 * RIGHT_DOCK_LEAST => (pane_least, half),
+            _ => (pane_least, (room * 0.6).max(RIGHT_DOCK_LEAST)),
         };
         // (As wide as the kind's last was dragged to, in a window of its
         // own: 5.2.0, Jasperre's report.)
@@ -2878,6 +2890,10 @@ pub(crate) const RIGHT_DOCK_ID: &str = "right-dock";
 /// The Right Dock's least width (`Narrow.png`'s 280): the palette's type
 /// strip in two rows, its list's toolbar on one.
 pub const RIGHT_DOCK_LEAST: f32 = kit::RIGHT_DOCK_NARROW;
+
+/// The least width of a floating script's right pane (its Reference over
+/// its Help), narrower than [`RIGHT_DOCK_LEAST`]: the names are cut short.
+pub const SCRIPT_PANE_LEAST: f32 = 160.0;
 /// The late slot: where a panel's body that draws a 3D view an editor's
 /// tab may also show is drawn in this frame, after the editor area
 /// ([`draw_late`]; a model is drawn in one place a frame, `model_view`, and
@@ -5065,7 +5081,13 @@ pub(crate) fn right_dock(app: &mut Moonglow, ui: &mut Ui) {
     let room = ui.available_rect_before_wrap().width().max(0.0);
     let least = RIGHT_DOCK_LEAST.min(room);
     let most = (window.x * 0.4).min(room - kit::EDITOR_LEAST).max(least);
-    let range = least..=most.min(room.max(least));
+    // (A script's Reference alone is dragged narrower, its names cut
+    // short, as in a script's window: a builder's report on 5.5.0.)
+    let drag_least = match held.iter().all(|p| *p == Panel::Reference) {
+        true => SCRIPT_PANE_LEAST.min(room),
+        false => least,
+    };
+    let range = drag_least..=most.min(room.max(least));
     // (Drawn at the width chosen, else the layout's (320, 741 in a wide
     // window), held to what the window allows, as the Left Dock; in a
     // window under 1400 at its narrow 280, whatever was chosen, which is
