@@ -99,14 +99,13 @@ struct Placed {
 /// [`Placed::anims`]' models', kept loaded beside it) and the scale of a
 /// worn part's wearer (none: the model's own, through its chain).
 #[derive(Debug, Default)]
-struct Bindings(std::sync::RwLock<HashMap<(usize, Option<u32>), Arc<anim::Binding>>>);
+struct Bindings(std::sync::RwLock<HashMap<BindingKey, Arc<anim::Binding>>>);
+
+/// An animation's address and a wearer's scale's bits ([`Bindings`]).
+type BindingKey = (usize, Option<u32>);
 
 impl Bindings {
-    fn get(
-        &self,
-        key: (usize, Option<u32>),
-        make: impl FnOnce() -> anim::Binding,
-    ) -> Arc<anim::Binding> {
+    fn get(&self, key: BindingKey, make: impl FnOnce() -> anim::Binding) -> Arc<anim::Binding> {
         let read = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(b) = read.get(&key) {
             return b.clone();

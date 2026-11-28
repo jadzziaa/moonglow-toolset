@@ -663,7 +663,7 @@ impl Playing<'_> {
     }
 }
 
-/// Cached rest upload and normal smoothing equivalence classes for a [`GpuMesh`]
+/// Cached rest upload and normal smoothing equivalence classes for a [`crate::model::GpuMesh`]
 /// so animated vertex updates avoid rebuilding topology each frame.
 #[derive(Debug)]
 pub struct AnimMeshCache {

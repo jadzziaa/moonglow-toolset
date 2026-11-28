@@ -7796,8 +7796,9 @@ fn a_mesh_a_skin_sways_takes_its_lights_as_chosen() {
 /// its body, an idle swaying it) takes its lights as chosen once it has
 /// moved, as a skinned one does: its own ball, of a new place every
 /// frame, had them chosen anew every frame (nearly every mesh of 300
-/// creatures, the animated objects proposal's M3). One that stands still
-/// keeps its own ball, and a tile its node carries is chosen for as
+/// creatures, the animated objects proposal's M3), whether a pose moves it
+/// or its instance's place does (a part hung from a node). One that stands
+/// still keeps its own ball, and a tile its node carries is chosen for as
 /// before; and the picture after the frames is the picture a renderer
 /// draws of the last one at once.
 #[test]
@@ -7887,6 +7888,18 @@ fn a_mesh_its_node_carries_takes_its_lights_as_chosen() {
     assert_eq!(frames(&mut r, true, false), [1, 0, 0, 0, 0, 0, 0, 0], "still: its own ball");
     let mut r = Renderer::new(&gpu, format, 1);
     assert_eq!(frames(&mut r, false, true), [1; 8], "a tile: chosen for its own ball");
+    // A part hung from a node of a body: no pose of its own, carried by
+    // its instance's place.
+    let mut r = Renderer::new(&gpu, format, 1);
+    let hung = (0..8).map(|frame| {
+        let s = Scene {
+            instances: vec![Instance::new(plate.clone(), sway(frame))],
+            ..scene(Mat4::IDENTITY, false)
+        };
+        r.render_targets(&gpu, &NoAssets, &s, &camera, &targets);
+        r.drawn.lights_chosen
+    });
+    assert_eq!(hung.collect::<Vec<_>>(), [1, 1, 0, 0, 0, 0, 0, 0], "carried by its place");
 }
 
 /// Creature shadows: a skinned plate that only casts, a metre over a

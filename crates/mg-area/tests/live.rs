@@ -498,7 +498,7 @@ fn what_is_out_of_sight_is_not_posed_and_stays_drawn() {
         far: 100.0,
     };
     let sight = mg_area::Sight::of(&camera, 1.0);
-    let v = View { sight: Some(sight.clone()), ..view(&area, 0.7) };
+    let v = View { sight: Some(sight), ..view(&area, 0.7) };
     let mut live = Live::default();
     live.add(ObjectKey(1));
     live.add(ObjectKey(2));
@@ -515,7 +515,7 @@ fn what_is_out_of_sight_is_not_posed_and_stays_drawn() {
     // The unkeyed one out of sight: at its idle's start, not at the view's
     // time; without the sight, at the view's.
     assert!(node_x(&s, 2).abs() < 1e-6, "{}", node_x(&s, 2));
-    let unseen = View { sight: None, ..v.clone() };
+    let unseen = View { sight: None, ..v };
     assert!((node_x(&scene.scene_live(&area, &unseen, &live), 2) - 0.7).abs() < 1e-4);
     // Without the sight, every object is posed, as `step` does.
     scene.step(&area, &mut live, 0.25);

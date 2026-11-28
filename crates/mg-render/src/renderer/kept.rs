@@ -97,7 +97,7 @@ pub struct TextureMemory {
     /// Of those, the bytes of the ones held uncompressed (RGBA8: TGA,
     /// PLT, a DDS the GPU can't take as it is).
     pub uncompressed: u64,
-    /// Of those, the bytes of the ones not drawn for [`STALE_AFTER`].
+    /// Of those, the bytes of the ones not drawn for `STALE_AFTER`.
     pub stale: u64,
     /// How many have been let go so far, stale.
     pub let_go: usize,

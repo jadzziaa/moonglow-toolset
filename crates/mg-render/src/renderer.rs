@@ -603,7 +603,7 @@ pub struct Renderer {
     /// the first frame with shadows.
     shadow_maps: Option<crate::shadow::ShadowMaps>,
     /// The shadows are the game's own kind, stencil shadow volumes
-    /// ([`crate::volume`]: the area view's Shadows quality High), where
+    /// (`crate::volume`: the area view's Shadows quality High), where
     /// on; off (the default), a shadow map stands in for them (Fast:
     /// cheaper, its edges a texel of the map wide).
     pub shadow_volumes: bool,
@@ -3276,12 +3276,13 @@ impl Renderer {
                     // lights as chosen frame after frame while it stays in
                     // it; its posed box's own ball changes every frame. They
                     // are chosen for its own ball, as a still mesh's are. A
-                    // mesh its node carries about, alike once it has moved:
-                    // an object's posed, not a tile's.)
+                    // mesh its node carries about, alike once it has moved: an
+                    // object's (a part hung from a node of a body moves by its
+                    // instance's place, not by a pose), not a tile's or grass.)
                     let light_ball = if mesh.skin.is_some()
                         || moved.is_some()
-                        || (inst.pose.is_some()
-                            && !inst.tile
+                        || (!inst.tile
+                            && !inst.grass
                             && reach_cache.moving(place, (centre, radius)))
                     {
                         coarse_ball(centre, radius)

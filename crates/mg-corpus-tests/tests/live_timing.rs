@@ -106,7 +106,7 @@ fn live_creatures_cost_a_frame() {
             shadows: false,
             creature_shadows: false,
             light_shadows: false,
-            sight: Some(sight.clone()),
+            sight: Some(sight),
             ..View::of(&area)
         };
         // (Each its own phase: added one after another, a third of a second

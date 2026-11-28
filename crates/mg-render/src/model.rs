@@ -423,7 +423,7 @@ fn made_split(m: &Mesh) -> Option<mg_mdl::compile::HandednessSplit> {
 /// (`mg_mdl::compile::triangle_tangent`, `reading_tangents_flat_in_uv`);
 /// where the sum is still none, one at right angles to the normal. A
 /// vertex on a mirrored seam
-/// is two ([`made_split`]): the list has the copies' after the mesh's own
+/// is two (`made_split`): the list has the copies' after the mesh's own
 /// vertices'.
 pub fn made_tangents(m: &Mesh) -> Vec<[f32; 4]> {
     made_tangents_split(m, made_split(m).as_ref())
