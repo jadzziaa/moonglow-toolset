@@ -2971,8 +2971,11 @@ brought to 0.025 it is.
 ### A replaced animation stays replaced through a state change
 
 An object's `AnimationReplace` (the GIT's struct 11, as
-`ReplaceObjectAnimation` keeps it) is a name map the client consults for
-whatever the object plays, not a one-time change to its idle. Six stock
+`ReplaceObjectAnimation` keeps it) is not a one-time change to its idle:
+the client consults it again whenever the object's state changes. Only
+the resting states' animations were replaced and seen; that transitions
+(`opening1`, `close2open`) and scripted plays go through it too is
+inferred, not read. Six stock
 doors (`t_door01`) and six stock chests (`plc_a08`) were opened and
 closed by script on a rural field:
 
@@ -3000,15 +3003,17 @@ A placeable's state is saved as `Animation`, not `AnimationState`
   times, since the client's window on the off-screen display can show
   the same picture for 12 s and more.
 - **Moonglow:** `crates/mg-preview/src/lib.rs` (`replaced`) applies the
-  replacement to the look's idle only; the area scene's playback keeps
-  the whole map (animated objects proposal, M2).
+  replacement to the look's idle only and drops the rest of the map;
+  keeping it whole for every state and play is the animated objects
+  proposal's M2, not built yet.
 - **Wiki:** missing (the door animations' names are on the Neverblender
   Quickstart page, not which state or side plays which).
 
 ### Effect models cast the sun's shadows
 
 A visual effect's model casts the area's sun shadows as a placeable of
-the same model does. A box hung 2.5 m above its host by an effect (a
+the same model does. A box (an opaque mesh with `shadow 1`,
+classification `effect`; no stock effect model was tried) hung 2.5 m above its host by an effect (a
 `visualeffects.2da` row of type D on the root hooks,
 `Imp_Root_S/M/L/H_Node`) cast a full-dark shadow 5 to 9 m east under a low sun
 (ttr01, sun (−1, 0, 0.5), shadow opacity 100), on an invisible

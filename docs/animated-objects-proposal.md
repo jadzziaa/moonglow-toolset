@@ -389,7 +389,7 @@ Effects' particles are keyed by object, effect and source. They must
 burst before the first frame (*inferred from the code*). Effects' light
 nodes join the area's lights. Effect models cast the sun's
 shadows in the client (read in M0, open question 7), so they go into the
-shadow pass as any object's model does. Beams,
+shadow pass as any object's model does, by their meshes' `shadow` flag. Beams,
 projectiles and `progfx` are not asked and not proposed.
 
 **Cost.** Loading happens once per effect model, at application. Each
@@ -606,8 +606,8 @@ plays, not only the idle. `mg_render::anim` gained `locals_scaled`,
 
   The caller then calls `update_objects(at)`, which hits the look cache.
   A replaced idle survives the change (open question 4, read in M0):
-  the replacement is a name map the engine consults for every animation
-  the object plays. Today `mg_preview` applies `AnimationReplace` to the
+  the replacement is a name map the engine consults at every state
+  change (and, inferred, for every animation the object plays). Today `mg_preview` applies `AnimationReplace` to the
   idle alone when it reads the look and drops the rest. M2 keeps the map
   on the look, applies it in `state_idle`'s result and resolves every
   `Play` through it (`Composed::animation`).
@@ -762,8 +762,9 @@ Nothing is removed, and nothing depends on the `edit` feature.
    `Live` keeps a time per object (see [point 2](#2-time-stepped-by-the-caller)).
 4. **`set_state` and a replaced idle:** settled by the client's reading
    (M0, 2026-11-28): yes, the replacement survives every state change,
-   for doors and placeables, and it applies to whatever plays, not only
-   the idle. A door opened by a script takes state 2 (`opened2`).
+   for doors and placeables. Only the resting states' animations were
+   replaced and seen; that transitions and scripted plays go through it
+   too is inferred. A door opened by a script takes state 2 (`opened2`).
 5. **The particle key:** settled, an opaque `SimKey` (the client's
    answer: the break costs it one line).
 6. **Picking a playing creature:** settled by the client's reading: by
@@ -771,7 +772,8 @@ Nothing is removed, and nothing depends on the `edit` feature.
    retail client picks a lying creature against its lying pose.
 7. **Do effect models cast the sun's shadows** in the client? Settled
    by the client's reading (M0, 2026-11-28): yes, as a placeable of the
-   same model does (predicted no). Effects at a location and the effect
+   same model does (predicted no), for an authored opaque box of
+   `shadow 1`; no stock effect model was tried. Effects at a location and the effect
    on one pillar placeable were not drawn at all in that scene; M4's
    client comparison settles why.
 8. **An effect's target size:** settled, read from the look's
@@ -790,7 +792,7 @@ moving and removing objects held with 184 objects live.
 | **M1 Player and Pose** (done 2026-11-28) | `mg_preview::play` (`Player`, `Heard`). `Composed::sample`, `blend` and `instances_posed`, with `instances` rewritten over them (pictures unchanged). The mesh state follows what plays. The viewer can start on `play`. | M |
 | **M2 Live in the area** | `ObjectKey`, `SimKey`, `Live`, `step`, `scene_live`, `particles` by key, notices (ends and events), `set_state` and `state_idle`. The look keeps `AnimationReplace` whole, and every play and state goes through it (Q4). Migration test with an empty `Live`. Doors and placeables. | M–L |
 | **M3 Cost** | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling, `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it. | M |
-| **M4 Effects** | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
+| **M4 Effects** | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass by their meshes' `shadow` flag (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
 | **M5 Viewer** | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
 | Later | Blends of two loops by weight, once the client has measured the need (`Pose` takes it). Beams, projectiles and `progfx`, if asked. | — |
 
