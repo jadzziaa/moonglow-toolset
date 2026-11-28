@@ -2815,9 +2815,17 @@ cut-out](#which-txi-makes-a-mesh-a-cut-out)).
   road and splotch (`shadows_on_see_through`) unchanged. Tests
   `soft_texels_hide_the_water_behind_them` and
   `the_water_s_copy_holds_the_see_through_meshes_behind_it`. Left
-  ([deferred list](deferred.md), "Soft see-through texels"): Moonglow's
-  own water (the Shaders switch off) drawn before the card, and two
-  meshes of one model ordered by distance. (The punch-through texture
+  ([deferred list](deferred.md), "Soft see-through texels"): two
+  meshes of one model ordered by distance. Moonglow's own water (the
+  Shaders switch off, or the game's water off) is drawn after the soft
+  parts and the shadows since 2026-11-28 (`Draw::after_soft`): hidden
+  behind a card's soft texels as the client's (`reading_soft_depth`'s
+  cards over ttr01's pool, its Shaders-off picture looked at before and
+  after: the pool's gray no longer under the cards), and taking no
+  shadow, as the client's deep water takes none (it is opaque, so its
+  floor's shadow is not seen through it). Tests
+  `moonglow_s_own_water_is_hidden_behind_a_soft_card` and
+  `moonglow_s_own_water_takes_no_shadow`. (The punch-through texture
   with the hint, blended here then, is solid since 2026-11-27.)
 - **Wiki:** missing.
 

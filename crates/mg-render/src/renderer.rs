@@ -495,6 +495,13 @@ struct Draw<'a> {
     /// `sample_framebuffer`), both its parts: after the copy, which is
     /// made after the other see-through meshes, their soft parts too.
     late: bool,
+    /// Moonglow's own shiny water (the Shaders switch off, or the game's
+    /// water off): solid, but drawn after the see-through meshes' soft
+    /// parts and the shadows, as the client draws its water, so that a soft
+    /// part in front of it hides it and it takes no shadow
+    /// (`soft::reading_soft_depth`, `shadows_on_see_through` in
+    /// `client_render`).
+    after_soft: bool,
 }
 
 /// [`Draw::order`] of a draw that is not a mesh of `alpha` under 1 drawn
@@ -3527,6 +3534,7 @@ impl Renderer {
                                         instance: instance as u32,
                                         receives: false,
                                         late: false,
+                                        after_soft: false,
                                     });
                                 }
                                 Some(q) => {
@@ -3554,6 +3562,7 @@ impl Renderer {
                                         instance: instance as u32,
                                         receives: soft_receives && !reads_fb,
                                         late: reads_fb,
+                                        after_soft: false,
                                     };
                                     draws.push(draw);
                                     draws.push(Draw {
@@ -3663,6 +3672,8 @@ impl Renderer {
                         ],
                         light_index,
                     };
+                    // (Moonglow's own shiny water: after the soft parts.)
+                    let own_water = pass == Pass::Opaque && surface.water;
                     let draw = Draw {
                         pass,
                         twosided: slots.twosided,
@@ -3677,8 +3688,9 @@ impl Renderer {
                         game_batch: None,
                         bounds,
                         instance: instance as u32,
-                        receives: receives && pass == Pass::Opaque || soft_receives,
+                        receives: (receives && pass == Pass::Opaque && !own_water) || soft_receives,
                         late: false,
+                        after_soft: own_water,
                     };
                     // A see-through mesh is drawn in two parts: what is solid
                     // of it, then the rest.
@@ -3764,6 +3776,9 @@ impl Renderer {
             let rank: u64 = match d.pass {
                 Pass::Sky => 0,
                 Pass::SkyFade => 1,
+                // (Moonglow's own water: after the soft parts, `after_soft`
+                // below.)
+                Pass::Opaque if d.after_soft => 4,
                 Pass::Opaque => 2,
                 Pass::Blend if d.late => 5,
                 Pass::Fringe if d.late => 6,
@@ -3771,7 +3786,8 @@ impl Renderer {
                 Pass::Fringe => 4,
                 Pass::Additive => 7,
             };
-            let key = if matches!(d.pass, Pass::Sky | Pass::SkyFade | Pass::Opaque) {
+            let key = if matches!(d.pass, Pass::Sky | Pass::SkyFade | Pass::Opaque) && !d.after_soft
+            {
                 // (What the shadows fall on first.)
                 rank << 61 | u64::from(!d.receives) << 60
             } else if d.receives {
@@ -3787,8 +3803,8 @@ impl Renderer {
                 // first.)
                 let bits = d.depth.to_bits();
                 let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
-                let hint = u64::from(d.hint.min((1 << 29) - 1));
-                rank << 61 | hint << 32 | u64::from(!ascending)
+                let hint = u64::from(d.hint.min((1 << 28) - 1));
+                rank << 61 | u64::from(d.after_soft) << 60 | hint << 32 | u64::from(!ascending)
             };
             (key, i as u32)
         }));
@@ -4435,8 +4451,9 @@ impl Renderer {
                 }
                 // (What is solid of the scene ends at the first draw neither
                 // solid nor under the shadows.)
-                let past_solid =
-                    !(matches!(d.pass, Pass::Sky | Pass::SkyFade | Pass::Opaque) || d.receives);
+                let solid_draw = matches!(d.pass, Pass::Sky | Pass::SkyFade)
+                    || (d.pass == Pass::Opaque && !d.after_soft);
+                let past_solid = !(solid_draw || d.receives);
                 if !game_drawn && past_solid {
                     let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
                     let solid = &game_draws[received..early];

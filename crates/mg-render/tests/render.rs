@@ -6631,8 +6631,7 @@ fn the_water_s_copy_holds_the_see_through_meshes_behind_it() {
 /// shiny water behind a card of alpha 0.5, drawn by the game's `fswater`
 /// after the copy, is not drawn where the card is, and the picture there
 /// is the card's over what lies behind the water. (Moonglow's own water,
-/// the Shaders switch off, is drawn with the solid meshes, before the
-/// card: filed in `docs/deferred.md`.)
+/// the Shaders switch off: `moonglow_s_own_water_is_hidden_behind_a_soft_card`.)
 #[test]
 fn soft_texels_hide_the_water_behind_them() {
     let Some(gpu) = gpu() else { return };
@@ -6706,6 +6705,162 @@ fn soft_texels_hide_the_water_behind_them() {
             })
             .count();
         assert!(wrong <= 4, "{samples}x: {wrong} of {} card pixels show the water", card_px.len());
+    }
+}
+
+/// Moonglow's own shiny water (the Shaders switch off, or the game's
+/// water off) is drawn after the see-through meshes' soft parts, as the
+/// client draws its water: behind a card of alpha 0.5 it is not drawn
+/// where the card is, and the picture there is the card's over what lies
+/// behind the water. (It was drawn with the solid meshes, before the
+/// card, which was laid over it.)
+#[test]
+fn moonglow_s_own_water_is_hidden_behind_a_soft_card() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    let txi = |text: &str| mg_image::txi::Txi::parse(text.as_bytes());
+    let data = [255u8, 0, 0, 128].repeat(64);
+    assets
+        .textures
+        .insert("soft".into(), mg_image::Rgba { width: 8, height: 8, data }.into_texture(true));
+    assets.opaque("pool", [0, 255, 0]);
+    assets.txis.insert("pool".into(), txi("bumpmaptexture shinywater\n"));
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 1.0),
+        target: Vec3::new(0.0, 0.0, 1.0),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let card = standing_quad(&gpu, "soft", Vec3::new(0.0, -7.0, 1.0), 0.4);
+    let water = standing_quad(&gpu, "pool", Vec3::new(0.0, -5.0, 1.0), 2.0);
+    let dir = mg_testkit::scratch_dir("render-soft-hides-own-water");
+    for samples in sample_counts(&gpu) {
+        // (Moonglow's shader, and the game's with their water off.)
+        for (shaders, game_water) in [(false, true), (true, false)] {
+            let scene = |with_water: bool| Scene {
+                instances: std::iter::once(card.clone())
+                    .chain(with_water.then(|| water.clone()))
+                    .collect(),
+                background: [0.0, 0.0, 0.0],
+                ..Default::default()
+            };
+            let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+            (r.game_shaders, r.game_water) = (shaders, game_water);
+            let alone = r.render_image(&gpu, &assets, &scene(false), &camera, 64, 64);
+            let img = r.render_image(&gpu, &assets, &scene(true), &camera, 64, 64);
+            save(&img, &dir.join(format!("own_water_{samples}x_{shaders}.png")));
+            assert_eq!(r.game_shader_failures(), &[]);
+            let card_px: Vec<(u32, u32)> = (0..64)
+                .flat_map(|y| (0..64).map(move |x| (x, y)))
+                .filter(|&(x, y)| alone.pixel(x, y)[0] > 60)
+                .collect();
+            assert!(card_px.len() > 20, "the card: {} pixels", card_px.len());
+            let water_px = (0..64)
+                .flat_map(|y| (0..64).map(move |x| (x, y)))
+                .filter(|&(x, y)| alone.pixel(x, y)[0] <= 60 && img.pixel(x, y)[1] > 60)
+                .count();
+            assert!(water_px > 100, "the water around it: {water_px} pixels");
+            let wrong = card_px
+                .iter()
+                .filter(|&&(x, y)| {
+                    let (a, b) = (img.pixel(x, y), alone.pixel(x, y));
+                    (0..3).any(|i| a[i].abs_diff(b[i]) > 8)
+                })
+                .count();
+            assert!(
+                wrong <= 4,
+                "{samples}x, shaders {shaders}: {wrong} of {} card pixels show the water",
+                card_px.len()
+            );
+        }
+    }
+}
+
+/// Moonglow's own shiny water on a tile that receives the sun's shadows
+/// takes none, as the client's deep water takes none (`shadows_on_see_through`
+/// in `client_render`: 0.002 where its ground darkens by 0.37), drawn
+/// after the shadows are laid; the ground beside it is darkened.
+#[test]
+fn moonglow_s_own_water_takes_no_shadow() {
+    let Some(gpu) = gpu() else { return };
+    let dir = mg_testkit::output_dir("render");
+    let mut assets = TestAssets::default();
+    let txi = |text: &str| mg_image::txi::Txi::parse(text.as_bytes());
+    assets.opaque("gray", [200, 200, 200]);
+    assets.opaque("pool", [0, 200, 0]);
+    assets.txis.insert("pool".into(), txi("bumpmaptexture shinywater\n"));
+    let model = |bitmap: &str| {
+        let mut m = quad();
+        let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
+        mesh.textures[0] = Some(bitmap.into());
+        Arc::new(GpuModel::new(&gpu, Arc::new(m)))
+    };
+    let (ground, pool) = (model("gray"), model("pool"));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let scene = |shadows: Option<f32>| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(5.0)))
+            },
+            // (The water, a strip 5 cm over the ground, from the shadow
+            // into the sun, a tile's.)
+            Instance {
+                receives_shadows: true,
+                tile: true,
+                ..Instance::new(
+                    pool.clone(),
+                    Mat4::from_translation(Vec3::new(0.0, -1.9, 0.05))
+                        * Mat4::from_scale(Vec3::new(4.0, 0.5, 1.0)),
+                )
+            },
+            Instance::new(
+                plate.clone(),
+                Mat4::from_scale_rotation_translation(
+                    Vec3::new(1.25, 1.25, 1.0),
+                    glam::Quat::IDENTITY,
+                    Vec3::new(0.0, -1.25, 1.0),
+                ),
+            ),
+        ],
+        area: AreaLight { ambient: Vec3::splat(1.0), diffuse: Vec3::ZERO, direction: Vec3::Z },
+        shadows: shadows.map(|opacity| mg_render::SunShadows { opacity, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    let (water_y, ground_y) = (44, 36);
+    let (shade_x, sun_x) = (32, 52);
+    for samples in sample_counts(&gpu) {
+        for volumes in [false, true] {
+            let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+            (r.game_shaders, r.shadow_volumes) = (false, volumes);
+            let bare = r.render_image(&gpu, &assets, &scene(None), &camera, 64, 64);
+            let half = r.render_image(&gpu, &assets, &scene(Some(0.5)), &camera, 64, 64);
+            save(&half, &dir.join(format!("own_water_shadow_{samples}_{volumes}.png")));
+            let context = format!("{samples} samples, volumes {volumes}");
+            let ground = (grey(bare.pixel(shade_x, ground_y)), grey(half.pixel(shade_x, ground_y)));
+            assert!(
+                ground.0 > 40.0 && (ground.1 - ground.0 * 0.5).abs() <= 3.0,
+                "{context}: {ground:?}"
+            );
+            let water = grey(bare.pixel(shade_x, water_y));
+            assert!(half.pixel(shade_x, water_y)[1] > 60, "{context}: the water is drawn");
+            for x in [shade_x, sun_x] {
+                let shaded = grey(half.pixel(x, water_y));
+                assert!(
+                    (shaded - grey(bare.pixel(x, water_y))).abs() <= 1.5,
+                    "{context}: the water at {x} takes no shadow: {shaded} of {water}"
+                );
+            }
+        }
     }
 }
 

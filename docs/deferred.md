@@ -449,21 +449,12 @@ Nothing open.
 
 ## Rendering: creatures, particles, water and shaders
 
-- **Soft see-through texels: two ways the client's differ, left**
+- **Soft see-through texels: a way the client's differs, left**
   (`soft::reading_soft_depth`, 2026-11-26; since that day a
   see-through mesh's soft part writes its depth as the client's, and
   shiny water drawn by `fswater` is hidden behind it: [the
   findings](findings.md), "A see-through mesh's soft texels write their
   depth"):
-  - **Moonglow's own water (the Shaders switch off) shows through a
-    soft card in front of it:** its shiny water is drawn with the solid
-    meshes, before the card, so the card's soft part is laid over it
-    (`soft_texels_hide_the_water_behind_them` keeps to the switch on),
-    where the client draws its water after them and none behind the
-    card. Deferred for its consequences: drawing it after the soft
-    parts takes it out of the solid draws the sun's shadows are laid
-    between, and the fallback's water would want its own shadow path.
-    (M)
   - **Two soft meshes of one model, one behind the other:** the
     client's order between them was not one rule. With
     `transparencyhint 1`, the pair whose nearer mesh is listed first
