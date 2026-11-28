@@ -2280,7 +2280,19 @@ vision light casts none ("The player's own light in a dim area").
   0.68, the same at every area level, where by the share it was 0.86 to
   1.0 in the black field and 0.03 to 0.12 in the 0xC0C0C0 one; `moonglow_light_shadows` (the 0x303030 room) 0.53,
   0.53, 0.54, 0.50, 0.41, 0.32, 0.24, 0.17, 0.14 and 0.12 at 1.5, 2, 3
-  … 10 m and none at 12. A placeable's `LightColor` light is taken as
+  … 10 m and none at 12, about 0.03 over the client's from 4 to 9 m as
+  over the overhead readings, with another camera: the rule's 0.02 is
+  not the overhead camera's scale. The reading the open item was found
+  in, `batch6_player_light_shadows` (another camera, the commoners 3 m
+  about the player), drawn again: 0.42, 0.40 and 0.25 north, south and
+  west in the dim field and in the bright one alike, the client's 0.39,
+  0.38 and 0.21 (by the share 0.48 and 0.51, and 0.11 in the bright
+  one). Of six lamp posts (`batch6_light_shadow_ring`'s `lamps`), where
+  both cast, 0.392 against the client's 0.391 (by the share 0.14 to
+  0.19); Moonglow's other ogres cast from their own lamps, by the
+  owner's ruling. At High, where several lights cast, a pixel the
+  volumes count takes the darkest casting light's fall, the volumes
+  not telling whose shadow it is: not compared with the client. A placeable's `LightColor` light is taken as
   `fx_placeable01` ships (radius 10, `shadowradius` 15, lifted 3): an
   override of that model, which the client reads (the cases with
   another radius, lift or `shadowradius` are made that way), changes

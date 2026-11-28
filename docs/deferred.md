@@ -702,7 +702,20 @@ Nothing open.
   source is the light's `shadowradius` away, whatever the area's light
   or the lamp's color, at Fast and at High (`batch6_lamp_shadow_levels`,
   sixteen cases; [the findings](findings.md), "A light's shadow fades
-  with the distance along the ground"). Settled by the owner's rulings
+  with the distance along the ground"; the reading it was found in
+  drawn again: 0.42, 0.40 and 0.25 against the client's 0.39, 0.38
+  and 0.21, dim and bright alike). Open, each beyond what was asked:
+  (a) an override of `fx_placeable01` changes a placeable's light in
+  the client (radius, `shadowradius`, lift) and not in Moonglow, which
+  takes the model as the game ships it (`row_lights`, held to the
+  shipped model by `the_placeables_light_is_as_moonglow_takes_it`):
+  reading the model would change every placeable's light, not only its
+  shadow; (b) at High with several casting lights a pixel the volumes
+  count takes the darkest of their falls, not its own light's, and was
+  not compared with the client (the volumes would have to be counted
+  light by light); (c) the rule runs about 0.02 darker than the client
+  (0.3 m along the ground, with two cameras), which the pictures did
+  not settle: the client's code is the owner's last resort. Settled by the owner's rulings
   of 2026-11-26 (the entry kept as their record):
   - each creature casts from its own nearest lamp, by design: the
     client casts from one light alone, the one nearest the player

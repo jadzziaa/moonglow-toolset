@@ -146,6 +146,22 @@ fn index_lists_longer_than_the_faces_are_drawn() {
     assert_eq!(ground.triangles().count(), ground.faces.len());
 }
 
+/// A placeable's `LightColor` light, `fx_placeable01`, is as Moonglow
+/// takes it without reading it (mg-preview's `row_lights`: radius 10,
+/// lifted 3, its shadows reaching 15), and a light node's `shadowradius`
+/// is read.
+#[test]
+fn the_placeables_light_is_as_moonglow_takes_it() {
+    let root = corpus!();
+    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let model = Model::read(&rm.get_named("fx_placeable01", ResType::MDL).unwrap()).unwrap();
+    let pose = mg_render::rest_pose(&model);
+    let lamps = mg_render::anim::lamps_layers(&model, &[], 0.0, &pose);
+    assert_eq!(lamps.len(), 1);
+    let l = &lamps[0];
+    assert_eq!((l.radius, l.lift, l.shadow_radius, l.shadow), (10.0, 3.0, 15.0, true));
+}
+
 /// Every walkmesh reads with its nodes under the object's root, and the
 /// points sit where the object puts them.
 #[test]

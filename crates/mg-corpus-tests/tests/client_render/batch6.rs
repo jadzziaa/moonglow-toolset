@@ -1218,7 +1218,10 @@ fn batch6_light_shadow_casters() {
 /// and the other lamp posts, away from it); the ogres by the other lamps
 /// nothing; with `MG_LAMPS_DY=-3` the lamp then nearest the player (not
 /// the camera's eye); `max-casting-lights` 1 and 3 alike. The findings,
-/// "Every creature in a lamp's reach casts; one lamp casts".
+/// "Every creature in a lamp's reach casts; one lamp casts". Seen again
+/// (2026-11-28, `lamps`, Moonglow laying the fall along the ground): the
+/// ogre whose lamp the client casts from 0.391 dark in the client, 0.392
+/// in Moonglow.
 #[test]
 #[ignore]
 fn batch6_light_shadow_ring() {
@@ -1494,7 +1497,9 @@ fn batch6_player_light_at_night() {
 /// lamp's shadows darken alike in the dim area and the bright one, whose
 /// picture is 38 against 22 of 255 Off: Moonglow's, by the lamp's share,
 /// 0.48 and 0.11; alike since 2026-11-28, by the floor's distance from the
-/// lamp, [`batch6_lamp_shadow_levels`].)
+/// lamp, [`batch6_lamp_shadow_levels`]: seen again 2026-11-28, 0.42, 0.40
+/// and 0.25 north, south and west in both, the client's 0.39, 0.38 and
+/// 0.21.)
 #[test]
 #[ignore]
 fn batch6_player_light_shadows() {
