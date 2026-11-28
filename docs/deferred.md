@@ -752,22 +752,6 @@ Nothing open.
   as the game's, since 2026-11-02.)
   (asked by the Domains of Dread module session and by a builder,
   Troubletcat)
-- **Visual effects: two client readings not modeled** (the animated
-  objects proposal's M4 follow-up, [findings](findings.md), "Visual
-  effects: sizes, hooks and effects fired"): a duration row applied to
-  an object as `DURATION_TYPE_INSTANT` stands in the client as a fired
-  one does (its impact and 3 s; 3.4 to 4.4 s with none), where
-  `AreaScene::apply_effect` keeps it until `remove_effect`: the API
-  takes no duration type, and adding one changes what a client calls
-  (deferred as beyond what was asked; a client removes such an effect
-  itself meanwhile). And a row of two models fired at a location, one in
-  `Imp_Root_M_Node` with a 1 s impact and one in `Imp_Impact_Node` with
-  only a duration, drew the second alone (`reading_fired_effect_clock`'s
-  L4) where Moonglow draws both: one reading does not tell the rule
-  (which column wins, or whether a model with an impact is dropped
-  beside a lasting one), and settling it takes readings of rows with
-  other pairs of columns (deferred as beyond what was asked: a side
-  observation of the follow-up's clock batch). (M, 2026-11-28)
 
 ## Models and textures
 

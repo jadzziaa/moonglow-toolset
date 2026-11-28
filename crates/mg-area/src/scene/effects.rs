@@ -11,7 +11,7 @@ use std::sync::{Arc, Weak};
 use glam::{Mat4, Vec3};
 use mg_preview::compose::Composed;
 use mg_preview::play::Player;
-use mg_preview::vfx::{self, Hook, Target};
+use mg_preview::vfx::{self, Applied, Hook, Target};
 use mg_preview::{CREATURE_LIGHT_NODE, CREATURE_LIGHT_OFFSET, EffectLight, Preview};
 use mg_render::scene::{Instance, PointLight};
 use mg_render::{Gpu, particles};
@@ -19,8 +19,8 @@ use mg_rules::GameData;
 
 use super::{AreaScene, Models, SimKey, View};
 use crate::live::{
-    Effect, EffectDrawn, EffectKey, EffectModel, FIRED_HOLD, LEFTOVER_LONGEST, Leftover, Live,
-    Notice, ObjectKey,
+    Effect, EffectDrawn, EffectDuration, EffectKey, EffectModel, FIRED_HOLD, LEFTOVER_LONGEST,
+    Leftover, Live, Notice, ObjectKey, STILL_STAND,
 };
 use crate::{AreaModel, ObjectKind};
 
@@ -45,11 +45,13 @@ impl AreaScene {
     /// and a lighting effect's light (`progfx.2da` type 4, at a creature's
     /// `headconjure` as a held light is; at another object's origin). A
     /// model whose hook the object lacks is not drawn ([`vfx::hook_node`]).
-    /// A fired effect (an `F` or `P` row) is gone once its models have
-    /// played and stood their while ([`Notice::EffectEnded`]); any other
-    /// lasts until
-    /// [`Live::remove_effect`]. Gives the models the row names that could
-    /// not be loaded (the effect is applied with the others).
+    /// Applied as `duration`: a fired effect (`EffectDuration::Instant`,
+    /// or an `F` or `P` row however applied) plays each model's `impact`
+    /// and is gone once its models have stood their while after it (3 s),
+    /// a model with no `impact` standing still 4 s, its `duration` not
+    /// played, as the client's do ([`Notice::EffectEnded`]); any other
+    /// lasts until [`Live::remove_effect`]. Gives the models the row names
+    /// that could not be loaded (the effect is applied with the others).
     #[allow(clippy::too_many_arguments)]
     pub fn apply_effect(
         &mut self,
@@ -60,8 +62,10 @@ impl AreaScene {
         object: ObjectKey,
         effect: EffectKey,
         row: u32,
+        duration: EffectDuration,
     ) -> Result<Vec<String>, EffectError> {
         let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
+        let applied = Applied::on_object(fx.kind, duration == EffectDuration::Instant);
         let i = (area.objects.iter().position(|o| o.key == Some(object)))
             .filter(|&i| self.objects.get(i).is_some_and(Option::is_some))
             .ok_or(EffectError::NoObject(object))?;
@@ -71,8 +75,8 @@ impl AreaScene {
         let size = o.preview.as_ref().and_then(|p| p.size).filter(|_| creature);
         let models = self.models(game);
         let load = |n: &str| models.load(n);
-        let (made, missing) =
-            self.effect_models(gpu, &models, &fx, size.unwrap_or(vfx::OBJECT_SIZE));
+        let size = size.unwrap_or(vfx::OBJECT_SIZE);
+        let (made, missing) = self.effect_models(gpu, &models, fx.models(size));
         let base = &host.composed.base().model;
         let target = match o.kind {
             ObjectKind::Creature => Target::Creature,
@@ -97,17 +101,18 @@ impl AreaScene {
             host.composed.effect_lamps(&[light], &load)
         });
         self.keep(models);
-        live.effects.insert((Some(object), effect), started(&fx, made, lamps, None));
+        live.effects.insert((Some(object), effect), started(&fx, made, lamps, None, applied));
         Ok(missing)
     }
 
     /// Applies `visualeffects.2da` row `row` at a location (`at`: where it
     /// stands and how it is turned) as effect `effect`, fired as the game
-    /// fires an effect at a location whatever its duration: as
-    /// [`AreaScene::apply_effect`] applies one to an object of medium size,
-    /// every model at `at`, each with an `impact` playing it once
-    /// ([`vfx::sequence`]), standing held at its end 3 s and then gone
-    /// with its particles, as the client's do; a duration row's model with none stays until
+    /// fires an effect at a location whatever its duration: one model of
+    /// the row at `at`, the head's, else the impact's, else the ground's
+    /// of a medium target ([`vfx::VisualEffect::model_at_location`]), with
+    /// an `impact` playing it once ([`vfx::sequence`]), standing held at
+    /// its end 3 s and then gone with its particles, as the client's do; a
+    /// duration row's model with none stays until
     /// [`Live::remove_effect_at`]. A lighting effect gives no light there.
     pub fn apply_effect_at(
         &mut self,
@@ -120,26 +125,27 @@ impl AreaScene {
     ) -> Result<Vec<String>, EffectError> {
         let fx = vfx::row(game, row).ok_or(EffectError::NoRow(row))?;
         let models = self.models(game);
-        let (made, missing) = self.effect_models(gpu, &models, &fx, vfx::OBJECT_SIZE);
+        let one = fx.model_at_location().into_iter().collect();
+        let (made, missing) = self.effect_models(gpu, &models, one);
         self.keep(models);
         let made = made.into_iter().map(|(hook, c)| (hook, c, None)).collect();
-        live.effects.insert((None, effect), started(&fx, made, Vec::new(), Some(at)));
+        let started = started(&fx, made, Vec::new(), Some(at), Applied::AtLocation);
+        live.effects.insert((None, effect), started);
         Ok(missing)
     }
 
-    /// The models of effect `fx` on a target of `size`, each with its
-    /// hook, loaded once while some effect has them; and the names of
-    /// those that could not be.
+    /// The models `named` of an effect, each with its hook, loaded once
+    /// while some effect has them; and the names of those that could not
+    /// be.
     fn effect_models(
         &mut self,
         gpu: &Gpu,
         models: &Models<'_>,
-        fx: &vfx::VisualEffect,
-        size: u32,
+        named: Vec<(Hook, &str)>,
     ) -> (Vec<(Hook, Arc<Composed>)>, Vec<String>) {
         let (mut made, mut missing) = (Vec::new(), Vec::new());
         self.effect_cache.retain(|_, c| c.strong_count() > 0);
-        for (hook, name) in fx.models(size) {
+        for (hook, name) in named {
             let kept = self.effect_cache.get(name).and_then(Weak::upgrade);
             let composed = kept.or_else(|| {
                 let c = Arc::new(Composed::new(gpu, &Preview::model(name), &|n| models.load(n))?);
@@ -220,9 +226,11 @@ impl AreaScene {
                     leave((object, key, n), m);
                     continue;
                 }
-                if over && m.player.held() && m.held < FIRED_HOLD {
+                let stands = if m.player.held() { FIRED_HOLD } else { m.still };
+                if over && m.held < stands {
                     // (Fired, it stands a while held at its impact's last
-                    // frame, its emitters going on.)
+                    // frame, its emitters going on; or still, where it
+                    // plays nothing.)
                     m.held += dt;
                 } else if over {
                     // (Then it goes, its particles with it.)
@@ -388,31 +396,44 @@ impl AreaScene {
     }
 }
 
-/// An effect of row `fx` started: each of its models (with its hook and
-/// the node that is, its player at its sequence's start) and its light.
+/// An effect of row `fx` started, applied as `applied`: each of its
+/// models (with its hook and the node that is, its player at its
+/// sequence's start) and its light.
 fn started(
     fx: &vfx::VisualEffect,
     made: Vec<(Hook, Arc<Composed>, Option<usize>)>,
     lamps: Vec<mg_render::anim::Lamp>,
     at: Option<Mat4>,
+    applied: Applied,
 ) -> Effect {
-    // (Fired: an F or P row, or any at a location.)
-    let fired = at.is_some() || fx.kind.fired();
-    let mut lasting = !fired;
+    let mut lasting = applied == Applied::Kept;
     let models = made
         .into_iter()
         .map(|(hook, composed, node)| {
             let mut player = Player::new();
             let c = composed.clone();
             let has = |n: &str| c.animation(Some(n)).is_some();
-            lasting |= vfx::lasts(&has, fx.kind, fired);
-            let mut sequence = vfx::sequence(&has, fx.kind, fired).into_iter();
+            lasting |= vfx::lasts(&has, fx.kind, applied);
+            let sequence = vfx::sequence(&has, fx.kind, applied);
+            // (Fired on an object with nothing to play: it stands still.)
+            let still =
+                if applied == Applied::Instant && sequence.is_empty() { STILL_STAND } else { 0.0 };
+            let mut sequence = sequence.into_iter();
             if let Some(first) = sequence.next() {
                 player.play(first);
             }
             sequence.for_each(|p| player.queue(p));
             let follow = fx.follows(hook);
-            EffectModel { composed, node, follow, player, gone: false, held: 0.0, drawn: None }
+            EffectModel {
+                composed,
+                node,
+                follow,
+                player,
+                gone: false,
+                held: 0.0,
+                still,
+                drawn: None,
+            }
         })
         .collect();
     Effect { row: fx.row, lasting, models, lamps, at, removed: false }

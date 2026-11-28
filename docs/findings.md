@@ -3082,16 +3082,23 @@ and for how long:
   particles: timed by a clock in the picture (a stick its impact slides),
   the shield (impact 0.97 s) and a 12 s impact alike; sticks with impacts
   of 1 and 2.5 s stood 3.4 to 4.4 and 4.9 to 5.9 s, at a location and on
-  an object as instant alike. A row of two models fired at a location,
-  a stick on the ground with a 1 s impact and one on the impact node
-  with only a duration, drew the second alone. One without an `impact` stays at a
+  an object as instant alike. One without an `impact` stays at a
   location, its `duration` looping, never removed (seen through 9 s).
   Read wrongly before: "plays it once and goes" (the pictures' times
   were from the first picture, not from the effect) and the shield's
   particles living out after it (it was the model, standing).
+- **One model a location.** Fired at a location, a row of two or
+  three models draws one: the head's (`Imp_HeadCon_Node`), else the
+  impact point's (`Imp_Impact_Node`), else the ground's, whatever each
+  plays (fired or lasting, sticks set apart so none hid another); the
+  head's stands at the location's ground as the others would. On an
+  object every hook's model is drawn (a row of two on a bandit drew
+  both, applied as instant or kept).
 - **A duration row applied to an object as instant** with no `impact`
-  stood as long as one with a 1 s impact, 3.4 to 4.4 s (where, fired at
-  a location, it would stay).
+  plays nothing: sticks whose `duration` slid them (0.5 and 2.5 s long)
+  stood still where it starts, and went with one of a 1 s impact,
+  3.6 to 4.4 s after (3.4 to 4.4 s in the batch before), whatever the
+  duration's length (where, fired at a location, it would stay).
 - **Removed.** A model with a `cessation` plays it and goes; the
   shield's particles (`lifeExp` 2, none born after the cessation's
   first frame) were seen 1.4 to 2.4 s after it was removed, past the
@@ -3116,20 +3123,23 @@ and for how long:
   `reading_visual_effects_on_hooks`, `reading_instant_effects`,
   `reading_effect_particles_and_instants`, `reading_kept_particle_flags`,
   `reading_fired_effect_lifetimes`, `reading_fired_effect_clock`,
-  `reading_effect_sizes`, `reading_effect_hooks_and_particles`,
+  `reading_effect_model_pairs`, `reading_effect_sizes`, `reading_effect_hooks_and_particles`,
   `reading_effect_columns_and_places` and
   `reading_effects_fired_at_places` (2026-11-28, 89.8193.37), each
   beside Moonglow's picture of the same effects through `mg_area::Live`.
 - **Moonglow:** `crates/mg-preview/src/vfx.rs` (`root_for`,
-  `hook_node`, `sequence`, `lasts`, `Kind::of_cell`),
-  `crates/mg-area/src/scene/effects.rs` (`FIRED_HOLD`; a model's
-  particles live out after its cessation, `Leftover`) and
-  `crates/mg-render/src/particles.rs` (`inherit_local` particles moved
-  back as their node moves in the model; `Particles::stop`). Not
-  modeled: a duration row applied to an object as instant (the API takes
-  no duration type: such an effect is kept until removed), and the row
-  of two models at a location (Moonglow draws both): filed in
-  [deferred](deferred.md).
+  `hook_node`, `sequence`, `lasts`, `Applied`, `model_at_location`,
+  `Kind::of_cell`), `crates/mg-area/src/scene/effects.rs` and `live.rs`
+  (`FIRED_HOLD`, `STILL_STAND`, `EffectDuration`: `apply_effect` takes
+  the duration type since 2026-11-28; a model's particles live out after
+  its cessation, `Leftover`) and `crates/mg-render/src/particles.rs`
+  (`inherit_local` particles moved back as their node moves in the
+  model; `Particles::stop`). Tests `a_duration_effect_applied_as_instant_is_fired`
+  and `a_location_draws_one_model_of_a_row` (`crates/mg-area/tests/effects.rs`).
+  Taken by analogy, not read: an `F` or `P` row on an object with no
+  `impact` stands still as the duration row applied as instant did, and
+  one with only `conjure01`, `cast01`, `travel01` or `default` plays it
+  once.
 - **Wiki:** differs. visualeffects.2da asks whether `Imp_Root_S_Node`
   works at all: it does not. Model Special Nodes says a missing node
   "should default to the root node": a missing hook draws nothing.

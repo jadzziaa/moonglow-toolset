@@ -150,6 +150,28 @@ pub(crate) const LEFTOVER_LONGEST: f32 = 30.0;
 /// location and on an object alike).
 pub(crate) const FIRED_HOLD: f32 = 3.0;
 
+/// How long a model fired on an object stands where it plays nothing (a
+/// duration row's model with no `impact`, applied as instant: its
+/// `duration` not played), seconds: read in the client as 3.6 to 4.4 s,
+/// the while of a 1 s impact and its hold beside it, whatever the length
+/// of the `duration` it did not play (0.5 or 2.5 s: `client_render`'s
+/// `reading_effect_model_pairs`; 3.4 to 4.4 s in
+/// `reading_fired_effect_lifetimes`).
+pub(crate) const STILL_STAND: f32 = 1.0 + FIRED_HOLD;
+
+/// How long an effect applied to an object lasts
+/// ([`crate::AreaScene::apply_effect`]), as the game's duration types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectDuration {
+    /// `DURATION_TYPE_INSTANT`: fired, its models gone by themselves once
+    /// played and stood their while ([`Notice::EffectEnded`]).
+    Instant,
+    /// `DURATION_TYPE_TEMPORARY` or `PERMANENT`: a row of a lasting kind
+    /// kept until [`Live::remove_effect`] (a temporary one's time is the
+    /// caller's to keep), an `F` or `P` row fired all the same.
+    Lasting,
+}
+
 /// A visual effect applied ([`crate::AreaScene::apply_effect`]): its
 /// models, each with its own player, and its light.
 #[derive(Debug)]
@@ -180,8 +202,11 @@ pub(crate) struct EffectModel {
     /// Played out, or removed without a `cessation`: drawn no more.
     pub(crate) gone: bool,
     /// Seconds a fired model has stood held after its `impact`
-    /// ([`FIRED_HOLD`]).
+    /// ([`FIRED_HOLD`]), or still where it plays nothing.
     pub(crate) held: f32,
+    /// How long it stands where it plays nothing and is not lasting: 0
+    /// (gone at once) or [`STILL_STAND`].
+    pub(crate) still: f32,
     /// Where the last step put it and its pose there: `None` while its
     /// object is not in the area.
     pub(crate) drawn: Option<EffectDrawn>,

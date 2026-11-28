@@ -55,7 +55,7 @@ pub mod values;
 pub mod walk;
 
 pub use grass_view::{CHUNK, GrassDraw, Grown, chunk_of, grass_chosen};
-pub use live::{EffectKey, Live, Notice, ObjectKey};
+pub use live::{EffectDuration, EffectKey, Live, Notice, ObjectKey};
 pub use mg_rules::rows::{REPLACE_TEX, replacement_row, replacement_value};
 pub use scene::{
     AreaScene, BareLight, EffectError, GAME_CAMERA, Sight, SimKey, Usage, View, fog, fog_from,

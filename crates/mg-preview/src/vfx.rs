@@ -9,9 +9,12 @@
 //! by the target's size: [`VisualEffect::root_for`]). An effect applied to
 //! an object for a while (a row of any kind but `F` and `P`) has each model
 //! play `impact`, then loop `duration` until it is removed; one fired (an
-//! `F` or `P` row, or any row at a location) plays `impact` once and is
-//! gone, and a model with no `impact` plays as a lasting one does
-//! ([`sequence`], [`lasts`]). Removed, a model with a `cessation` plays it
+//! `F` or `P` row, one applied as instant, or any row at a location) plays
+//! `impact` once and is gone; at a location a model with no `impact` plays
+//! as a lasting one does, and on an object it stands still a while
+//! ([`Applied`], [`sequence`], [`lasts`]). At a location only one of a
+//! row's models is drawn ([`VisualEffect::model_at_location`]). Removed, a
+//! model with a `cessation` plays it
 //! once, and the others go at once. Hooks are found by the target's kind
 //! (nwn.wiki, Model Special Nodes): creatures' `head` and `impact`, their
 //! ground the model's origin; placeables' `<name less its first 4
@@ -134,6 +137,14 @@ impl VisualEffect {
         .into_iter()
         .filter_map(|(h, m)| Some((h, m?)))
         .collect()
+    }
+
+    /// Its one model fired at a location, as the client draws it there:
+    /// the head's, else the impact's, else the ground's of a medium target
+    /// (a row of two or three models drew only that one, whatever each
+    /// one plays: `client_render`'s `reading_effect_model_pairs`).
+    pub fn model_at_location(&self) -> Option<(Hook, &str)> {
+        self.models(OBJECT_SIZE).into_iter().next()
     }
 
     /// Whether its model on `hook` turns with the hook: the head's and
@@ -279,22 +290,60 @@ pub fn hook_node(model: &Model, target: Target, hook: Hook) -> Option<Option<usi
     names.iter().find_map(|want| lower.iter().position(|n| fits(n, want))).map(Some)
 }
 
-/// What an effect's model plays, in order, for an effect of `kind`,
-/// `fired` (an `F` or `P` row, or any row at a location: [`Kind::fired`])
-/// or kept on its object. Fired, a model with an `impact` (`has` looks a
-/// name up in the model and its supermodels) plays it once and holds its
-/// end ([`Then::Hold`]), and is gone once it does (the area scene,
-/// `mg-area`, lets it stand so a while first, as the client does). Otherwise its `impact`
-/// then its `duration` where it has both, else the first it has of
-/// `duration`, `impact`, `conjure01`, `cast01`, `travel01` and `default`;
-/// every one but the last once. A duration effect's last loops; any
-/// other's plays once and holds its end, and the model is gone once it
+/// How an effect is applied, which decides what its models play and
+/// how long they stand ([`sequence`], [`lasts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    /// Kept on its object for a while (`DURATION_TYPE_TEMPORARY` or
+    /// `PERMANENT`) as a row of a lasting kind (all but `F` and `P`).
+    Kept,
+    /// Fired on an object: `DURATION_TYPE_INSTANT`, or a row of `F` or
+    /// `P` however it is applied.
+    Instant,
+    /// Fired at a location, whatever its duration type.
+    AtLocation,
+}
+
+impl Applied {
+    /// How a row of `kind` applied to an object is, `instant` or not:
+    /// an `F` or `P` row is fired whatever the duration type (the NWN
+    /// Lexicon, `EffectVisualEffect`).
+    pub fn on_object(kind: Kind, instant: bool) -> Applied {
+        if instant || kind.fired() { Applied::Instant } else { Applied::Kept }
+    }
+}
+
+/// What an effect's model plays, in order, for an effect of `kind`
+/// applied as `applied` (`has` looks a name up in the model and its
+/// supermodels). Fired (on an object or at a location), a model with an
+/// `impact` plays it once and holds its end ([`Then::Hold`]), and is gone
+/// once it does (the area scene, `mg-area`, lets it stand so a while
+/// first, as the client does). Fired on an object with no `impact`, its
+/// `duration` is not played (a stick sliding in its `duration` stood
+/// still in the client, whatever the duration's length:
+/// `client_render`'s `reading_effect_model_pairs`): the first it has of
+/// `conjure01`, `cast01`, `travel01` and `default` once (taken by
+/// analogy, not read), else nothing, and the model stands as it is made.
+/// Otherwise (kept, or at a location with no `impact`) its `impact` then
+/// its `duration` where it has both, else the first it has of
+/// `duration`, `impact`, `conjure01`, `cast01`, `travel01` and
+/// `default`; every one but the last once. A duration effect's last loops;
+/// any other's plays once and holds its end, and the model is gone once it
 /// does. Nothing where it has none of them: a duration effect's model then
 /// stands as it is made until it is removed, and any other's is gone at
 /// once ([`lasts`]).
-pub fn sequence(has: &dyn Fn(&str) -> bool, kind: Kind, fired: bool) -> Vec<Play> {
+pub fn sequence(has: &dyn Fn(&str) -> bool, kind: Kind, applied: Applied) -> Vec<Play> {
+    let fired = applied != Applied::Kept;
     if fired && has("impact") {
         return vec![Play::new("impact", Mode::Once(Then::Hold))];
+    }
+    if applied == Applied::Instant {
+        return ["conjure01", "cast01", "travel01", "default"]
+            .into_iter()
+            .find(|n| has(n))
+            .map(|n| Play::new(n, Mode::Once(Then::Hold)))
+            .into_iter()
+            .collect();
     }
     let names: Vec<&str> = if has("impact") && has("duration") {
         vec!["impact", "duration"]
@@ -320,11 +369,17 @@ pub fn sequence(has: &dyn Fn(&str) -> bool, kind: Kind, fired: bool) -> Vec<Play
 
 /// Whether an effect's model of [`sequence`] stays until it is removed:
 /// kept on its object, a model of a lasting kind (all but `F` and `P`);
-/// fired, one of a duration (or beam) row with no `impact`, which the
-/// client keeps where it was fired (a stick with only a `duration` fired
-/// at a location stayed, one with an `impact` went as it ended).
-pub fn lasts(has: &dyn Fn(&str) -> bool, kind: Kind, fired: bool) -> bool {
-    !kind.fired() && !(fired && has("impact"))
+/// fired on an object, none (a duration row's model applied as instant
+/// went, with an `impact` or not); fired at a location, one of a duration
+/// (or beam) row with no `impact`, which the client keeps where it was
+/// fired (a stick with only a `duration` fired at a location stayed, one
+/// with an `impact` went as it ended).
+pub fn lasts(has: &dyn Fn(&str) -> bool, kind: Kind, applied: Applied) -> bool {
+    match applied {
+        Applied::Kept => !kind.fired(),
+        Applied::Instant => false,
+        Applied::AtLocation => !kind.fired() && !has("impact"),
+    }
 }
 
 /// The animation a model plays as its effect is removed, where it has one.
@@ -375,6 +430,17 @@ mod tests {
         let head = VisualEffect { head: Some("hd".into()), orient_with_object: true, ..effect() };
         assert_eq!(head.models(2), [(Hook::Head, "hd"), (Hook::Root, "m")]);
         assert!(head.follows(Hook::Head) && !head.follows(Hook::Root));
+        // At a location, one model: the head's, else the impact's, else
+        // the ground's of a medium target.
+        let impact = VisualEffect { impact: Some("im".into()), ..effect() };
+        assert_eq!(head.model_at_location(), Some((Hook::Head, "hd")));
+        assert_eq!(impact.model_at_location(), Some((Hook::Impact, "im")));
+        assert_eq!(VisualEffect { head: Some("hd".into()), ..impact }.model_at_location(), {
+            Some((Hook::Head, "hd"))
+        });
+        assert_eq!(e.model_at_location(), Some((Hook::Root, "m")));
+        let large_only = s([None, None, Some("l"), None]);
+        assert_eq!(large_only.model_at_location(), None, "medium: no L");
     }
 
     #[test]
@@ -417,35 +483,50 @@ mod tests {
         };
         let hold = Mode::Once(Then::Hold);
         let both = has(&["impact", "duration", "cessation"]);
+        let (kept, instant, at) = (Applied::Kept, Applied::Instant, Applied::AtLocation);
         assert_eq!(
-            names(&sequence(&both, Kind::Duration, false)),
+            names(&sequence(&both, Kind::Duration, kept)),
             [("impact".into(), hold.clone()), ("duration".into(), Mode::Loop)]
         );
-        assert!(lasts(&both, Kind::Duration, false));
-        // (Fired, at a location or an F: its impact once.)
-        for kind in [Kind::Duration, Kind::Instant] {
-            assert_eq!(names(&sequence(&both, kind, true)), [("impact".into(), hold.clone())]);
-            assert!(!lasts(&both, kind, true));
+        assert!(lasts(&both, Kind::Duration, kept));
+        // (Fired, on an object or at a location, a D or an F: its impact
+        // once.)
+        for (kind, applied) in
+            [Kind::Duration, Kind::Instant].into_iter().flat_map(|k| [(k, instant), (k, at)])
+        {
+            assert_eq!(names(&sequence(&both, kind, applied)), [("impact".into(), hold.clone())]);
+            assert!(!lasts(&both, kind, applied));
         }
         let duration = has(&["duration"]);
         assert_eq!(
-            names(&sequence(&duration, Kind::Duration, true)),
+            names(&sequence(&duration, Kind::Duration, at)),
             [("duration".into(), Mode::Loop)]
         );
         assert!(
-            lasts(&duration, Kind::Duration, true),
+            lasts(&duration, Kind::Duration, at),
             "a duration row's model with no impact stays"
         );
-        assert!(!lasts(&duration, Kind::Instant, true));
+        assert!(!lasts(&duration, Kind::Instant, at));
+        // (On an object as instant: its duration not played, and gone.)
+        for kind in [Kind::Duration, Kind::Instant] {
+            assert!(sequence(&duration, kind, instant).is_empty(), "{kind:?}");
+            assert!(!lasts(&duration, kind, instant));
+        }
+        for applied in [instant, at] {
+            assert_eq!(
+                names(&sequence(&has(&["cast01", "default"]), Kind::Instant, applied)),
+                [("cast01".into(), hold.clone())]
+            );
+        }
         assert_eq!(
-            names(&sequence(&has(&["cast01", "default"]), Kind::Instant, true)),
-            [("cast01".into(), hold.clone())]
-        );
-        assert_eq!(
-            names(&sequence(&has(&["default"]), Kind::Duration, false)),
+            names(&sequence(&has(&["default"]), Kind::Duration, kept)),
             [("default".into(), Mode::Loop)]
         );
-        assert!(sequence(&has(&[]), Kind::Duration, false).is_empty());
+        assert!(sequence(&has(&[]), Kind::Duration, kept).is_empty());
+        assert_eq!(Applied::on_object(Kind::Duration, false), kept);
+        assert_eq!(Applied::on_object(Kind::Beam, false), kept);
+        assert_eq!(Applied::on_object(Kind::Duration, true), instant);
+        assert_eq!(Applied::on_object(Kind::Projectile, false), instant);
         assert_eq!(Kind::of_cell(None), Kind::Duration, "an empty cell is kept, as D");
         assert_eq!(Kind::of_cell(Some("f")), Kind::Instant);
         assert!(Kind::Projectile.fired() && !Kind::Beam.fired());

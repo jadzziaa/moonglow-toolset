@@ -2,8 +2,9 @@
 //! (the animated objects proposal's M4): read (`mg_preview::vfx::row`),
 //! its models loaded, applied to a medium creature (a bandit), a small
 //! one (a halfling, which takes the medium's models as the client does),
-//! a placeable (the models its hooks take) and a location (where every
-//! effect is fired: a model with an `impact` plays it and goes), stepped
+//! a placeable (the models its hooks take), the small one's as instant
+//! (fired), and a location (where every effect is fired, one model of
+//! it: a model with an `impact` plays it and goes), stepped
 //! and drawn with its particles until a fired one has played out, and a
 //! lasting one a while, then removed through its `cessation`; every one
 //! ends, and every model the table names that the install has is loaded.
@@ -12,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glam::{Mat4, Vec3};
 use mg_area::values::{Area, Look, Object};
-use mg_area::{AreaModel, AreaScene, EffectKey, Live, Notice, ObjectKey, ObjectKind, View};
+use mg_area::{
+    AreaModel, AreaScene, EffectDuration, EffectKey, Live, Notice, ObjectKey, ObjectKind, View,
+};
 use mg_core::ResType;
 use mg_gff::Gff;
 use mg_preview::vfx::{self, Kind};
@@ -114,6 +117,8 @@ fn every_visual_effect_plays_out_in_an_area() {
                 ObjectKey(k),
                 EffectKey(k),
                 fx.row,
+                // (The halfling's fired, as instant.)
+                if k == 2 { EffectDuration::Instant } else { EffectDuration::Lasting },
             );
             missing.extend(m.unwrap_or_else(|e| panic!("{}: {e}", fx.label)));
         }
