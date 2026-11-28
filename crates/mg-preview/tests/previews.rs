@@ -2259,7 +2259,12 @@ fn posing_stock_creatures_costs_a_frame() {
             Mat4::from_translation(Vec3::new(x, y, 0.0))
         };
         let middle = Vec3::new(side as f32 * spacing / 2.0, side as f32 * spacing / 2.0, 1.0);
-        let camera = Camera::orbit(middle, side as f32 * spacing * 1.1 + 6.0, -1.5708, 0.85);
+        let camera = Camera::orbit(
+            middle,
+            side as f32 * spacing * 1.1 + 6.0,
+            -std::f32::consts::FRAC_PI_2,
+            0.85,
+        );
         let mut renderer = Renderer::new(&gpu, format, 4);
         renderer.game_shaders = true;
         let targets = mg_render::Targets::new(&gpu, format, 4, width, height);

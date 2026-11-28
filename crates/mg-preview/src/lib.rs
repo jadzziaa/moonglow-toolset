@@ -8,7 +8,9 @@
 //! animation. The renderer's half (`compose`, with mg-render and wgpu) is
 //! the feature `render`, on by default: what a preview is made of and the
 //! files it loads (`files`, `replaceable`) need no GPU, and `mg` builds
-//! with them alone.
+//! with them alone. What an object plays and when ([`play`], its
+//! [`play::Player`]) needs no GPU either; `compose` poses it
+//! (`Composed::sample`, `Composed::blend`, `Composed::instances_posed`).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,6 +29,7 @@ pub mod files;
 mod item;
 mod look;
 mod object;
+pub mod play;
 pub mod replaceable;
 #[cfg(feature = "usage")]
 pub mod usage;

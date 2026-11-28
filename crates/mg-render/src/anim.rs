@@ -354,7 +354,13 @@ pub fn locals_layers(model: &Model, layers: &[&Animation], t: f32) -> Vec<Local>
 /// model has no scale of its own, sits on an elf's shoulders, not at a
 /// human's height.
 pub fn pose_worn(model: &Model, anim: &Animation, t: f32, scale: f32) -> Vec<Mat4> {
-    Playing::unbound(model, &[anim], t, Some(scale), None).pose(model)
+    compose(model, &locals_worn(model, anim, t, scale))
+}
+
+/// [`pose_worn`]'s transforms relative to their parents (what a blend
+/// from one pose to another works on: [`blend`]).
+pub fn locals_worn(model: &Model, anim: &Animation, t: f32, scale: f32) -> Vec<Local> {
+    Playing::unbound(model, &[anim], t, Some(scale), None).locals(model)
 }
 
 /// [`pose`] of an animation found through the model's chain of
@@ -364,7 +370,12 @@ pub fn pose_worn(model: &Model, anim: &Animation, t: f32, scale: f32) -> Vec<Mat
 /// takes the model's own scale alone. The model's own animation is played
 /// as keyed, whatever `scale` says.
 pub fn pose_scaled(model: &Model, anim: &Animation, t: f32, scale: f32) -> Vec<Mat4> {
-    Playing::unbound(model, &[anim], t, None, Some(scale)).pose(model)
+    compose(model, &locals_scaled(model, anim, t, scale))
+}
+
+/// [`pose_scaled`]'s transforms relative to their parents.
+pub fn locals_scaled(model: &Model, anim: &Animation, t: f32, scale: f32) -> Vec<Local> {
+    Playing::unbound(model, &[anim], t, None, Some(scale)).locals(model)
 }
 
 /// [`pose_scaled`] of several animations played together (see
@@ -372,18 +383,28 @@ pub fn pose_scaled(model: &Model, anim: &Animation, t: f32, scale: f32) -> Vec<M
 /// arm raised for a torch), each at its own scale through the chain of
 /// supermodels.
 pub fn pose_layers_scaled(model: &Model, layers: &[(&Animation, f32)], t: f32) -> Vec<Mat4> {
+    compose(model, &locals_layers_scaled(model, layers, t))
+}
+
+/// [`pose_layers_scaled`]'s transforms relative to their parents.
+pub fn locals_layers_scaled(model: &Model, layers: &[(&Animation, f32)], t: f32) -> Vec<Local> {
     let bound = Binding::all_scaled(model, layers.iter().copied());
     let layers: Vec<(&Animation, &Binding)> = layers.iter().map(|(a, _)| *a).zip(&bound).collect();
-    Playing::new(model, &layers, t).pose(model)
+    Playing::new(model, &layers, t).locals(model)
 }
 
 /// [`pose_worn`] of several animations played together (see
 /// [`pose_layers`]), each at its own scale (the wearer's for it).
 pub fn pose_worn_layers(model: &Model, layers: &[(&Animation, f32)], t: f32) -> Vec<Mat4> {
+    compose(model, &locals_worn_layers(model, layers, t))
+}
+
+/// [`pose_worn_layers`]'s transforms relative to their parents.
+pub fn locals_worn_layers(model: &Model, layers: &[(&Animation, f32)], t: f32) -> Vec<Local> {
     let bound: Vec<Binding> =
         layers.iter().map(|(a, s)| Nodes::of(model, Some(*s)).bind(model, a, None)).collect();
     let layers: Vec<(&Animation, &Binding)> = layers.iter().map(|(a, _)| *a).zip(&bound).collect();
-    Playing::new(model, &layers, t).pose(model)
+    Playing::new(model, &layers, t).locals(model)
 }
 
 /// The rest pose's transforms relative to their parents.
