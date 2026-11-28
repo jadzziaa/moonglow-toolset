@@ -4,7 +4,7 @@ title: 'Animated objects in the area scene: a proposal'
 description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0.
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:38:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T14:51:27Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -341,6 +341,9 @@ cloak, wings, a tail). Its body parts follow the base's pose for nothing
 extra. *Inferred from `part_pose`.*
 
 ## 5. Visual effects on hooks, by the caller's key
+
+*As built in M4, with the size, hook and location rules the client
+showed: "M4 as built" below.*
 
 **Answer.** Move the viewer's rows, hooks and sequences into
 `mg_preview::vfx`, GPU-free and reading `visualeffects.2da` through
@@ -876,6 +879,126 @@ when its tab opened) is an `f32` too: a tab kept open for days loses
 its grain as the player's time did. That is the caller's clock, not
 M3's.
 
+## M4 as built: effects (2026-11-28)
+
+**The API.** A visual effect is applied by the caller's keys and lives
+in its `Live`, beside the objects:
+
+```rust
+// mg_preview::vfx: rows, hooks and sequences, GPU-free.
+pub fn row(game: &GameData, row: u32) -> Option<VisualEffect>;
+pub fn table(game: &GameData) -> Vec<VisualEffect>;      // rows with a model
+pub fn light(game: &GameData, fx: &VisualEffect) -> Option<(String, String, bool)>;
+pub fn hook_node(model: &Model, target: Target, hook: Hook) -> Option<Option<usize>>;
+pub fn sequence(has: &dyn Fn(&str) -> bool, kind: Kind, fired: bool) -> Vec<Play>;
+pub fn lasts(has: &dyn Fn(&str) -> bool, kind: Kind, fired: bool) -> bool;
+impl VisualEffect { pub fn root_for(&self, size: u32) -> Option<&str>; pub fn models(&self, size: u32) -> Vec<(Hook, &str)>; }
+
+// mg_area
+pub struct EffectKey(pub u64);
+impl AreaScene {
+    pub fn apply_effect(&mut self, gpu, game, area, live: &mut Live, object: ObjectKey,
+                        effect: EffectKey, row: u32) -> Result<Vec<String>, EffectError>;
+    pub fn apply_effect_at(&mut self, gpu, game, live: &mut Live, effect: EffectKey,
+                           row: u32, at: Mat4) -> Result<Vec<String>, EffectError>;
+}
+impl Live {
+    pub fn remove_effect(&mut self, object: ObjectKey, effect: EffectKey);
+    pub fn remove_effect_at(&mut self, effect: EffectKey);
+    pub fn effects(&self) -> impl Iterator<Item = (Option<ObjectKey>, EffectKey, u32)>;
+}
+Notice::EffectEnded { object: Option<ObjectKey>, effect: EffectKey }
+```
+
+**How a client drives it.** On the server's word that an effect was
+applied to an object, `apply_effect` with that object's key, a key of
+its own for the effect (the game's effect id fits) and the row; at a
+location, `apply_effect_at` with where and how it is turned. Both give
+the names of models the row names that could not be loaded; the effect
+is applied with the rest. Removed on the object, `remove_effect`: a
+model with a `cessation` plays it, the others go at once. Then nothing
+new: each frame's `step` (or `step_seen`) moves the effects on with the
+objects and pushes `Notice::EffectEnded` once an effect is gone (a fired
+one by itself, a kept one after its removal), and `scene_live` and
+`particles_live` draw them, their models where their object's hooks
+stand this frame. Forgetting an object (`Live::forget`) drops its
+effects. An effect's particles start with it (no run-ahead, where an
+object's emitters run 20 s ahead as they are first seen). A lighting
+effect (its `ProgFX_Duration` a `progfx.2da` row of type 4) lights its
+object while it lasts, at a creature's `headconjure` as a held light
+is, at another object's origin; none at a location. Effect models cast
+the sun's shadows where Creature Shadows is on, each mesh by its own
+`shadow` flag (question 7).
+
+**What the client showed, and changed from the viewer's rules** (six
+client readings beside Moonglow's pictures; [findings](findings.md),
+"Visual effects: sizes, hooks and effects fired"):
+
+- **The size's column:** a large target's `L`, a huge one's `H`, either
+  `M` where its own is empty; every other size `M`. `S` is never read.
+  The viewer took each size's own column only, so a small creature lost
+  the elemental shield the client draws.
+- **Hooks by their exact names, by the target's kind:** a placeable's
+  `<name less 4>_ground`, `_impact`, `_head_hit`; a creature's `head`
+  (else `headconjure`, `head_g`) and `impact`, its ground at its
+  origin; a door's nodes ending `hhit`, `impc`, `grnd`. A missing hook
+  draws no model (the viewer matched name endings and fell back to the
+  origin, drawing the shield on two pillars the client leaves bare).
+- **Kept or fired:** a row of `D`, `B` or no `Type_FD` on an object is
+  kept (impact, then `duration` looped); `F` and `P` are fired. At a
+  location every effect is fired: a model with an `impact` plays it once
+  and goes, one without stays (`vfx::lasts`) until
+  `remove_effect_at`. This is why M0's effects at a location were not
+  seen.
+- **Not matched yet** (filed in [deferred](deferred.md), "Effect
+  particles: two ways the client's differ"): particles an emitter keeps
+  (`inherit`, `inherit_local`) turn with an animated parent here and not
+  in the client (the shield's ring draws as two blobs), and a fired
+  model's particles go with it here and live out in the client.
+- **Not read:** a `D` row applied to an object as `DURATION_TYPE_INSTANT`
+  (the Lexicon: played a couple of seconds). The API takes the row's
+  kind; a client that gets such an effect can remove it itself.
+
+**The row sweep** (`effects_sweep.rs`, the whole install with
+`MOONGLOW_FULL_CORPUS=1`): 10,100 rows, 773 labeled (Duration 501,
+Instant 245, Beam 21, Projectile 6), 503 with a model and 39 lighting
+effects; every one of the 503 applied to a medium creature, a small
+one, a placeable and a location (2,012 effects), stepped and drawn with
+its particles (69,571,074 particle vertices in all, at most 4 models at
+once), a kept one removed after 2 s: every one ended. One model named
+is nowhere in the install (`vdr_light`); the longest to play out is
+`VFX_IMP_CLOUD` (16.6 s).
+
+**Pictures unchanged where no effect is applied:** M1's 21 pictures and
+M3's through `Live` (the 8 with particles, the doors open) are
+byte-identical to the M3 build's, and the area view's frames
+(`MG_LIVE_FRAMES`) too.
+
+**The area view's clock.** `View::time` was the time since the tab
+opened, an `f32`. The view keeps it as an `f64` now and gives the scene
+`time mod play::REBASE` (an hour), as the player's time is rebased, so a
+tab open for days keeps its grain and the first hour's pictures are
+unchanged; the model view's clock wraps at the hour too. Tests:
+`the_area_view_s_clock_kept_for_days_stays_fine` and
+`the_model_view_s_clock_stays_within_the_hour`.
+
+**Tests.** mg-preview's `vfx` tests (rows through `GameData`, the size
+rule, hooks by kind and name, sequences kept and fired); mg-area's
+`tests/effects.rs` (an effect on its hook through its `cessation`;
+turned as its row says, the size's column and a missing hook; an
+instant one ending by itself with its particles begun with it; a
+lighting effect and shadows; a duration effect fired at a location);
+the corpus sweep; and the six client readings (by hand).
+
+**For M5 (the viewer).** Drop mgv-stage's `vfx.rs` rows, hooks and the
+effect branch of `subject.rs`'s `default_sequence` for
+`mg_preview::vfx` (`row`, `table`, `hook_node` with a `Target`,
+`sequence`, `lasts`, `light`) and `play`, taking over the rules the
+client showed: `root_for`'s `M` fallback and no `S`, hooks by exact
+name and none drawn where missing, fired effects at a location. Its
+`clip` of an effect alone (no target) is a location's: fired. A
+`Preview` literal without `..` adds `size`.
+
 ## AnimationState and the run-time state
 
 **Found (read).**
@@ -1050,6 +1173,21 @@ These are breaking for code written against `v5.4.0`:
 - **Added, not breaking** (M3): `AreaScene::step_seen`,
   `Composed::timed_by`, `play::REBASE`, `anim::Binding::scaled` and
   `anim::Binding::worn`.
+- **`Notice::object()`** returns `Option<ObjectKey>` (M4): an effect at a
+  location has no object. A client that matched on `Notice` exhaustively
+  was already told by `non_exhaustive`; one that called `object()` adds
+  an `Option`.
+- **New public field** on `mg_preview::Preview` (`size`, M4: a
+  creature's `SIZECATEGORY`). A literal without `..` must add it, as for
+  `animation_replace`.
+- **The particle sims' key** `SimKey` gains an effect's part (M4), keyed
+  by `SimKey::of_effect`; built by the scene, so nothing changes for its
+  callers.
+- **Added, not breaking** (M4): `mg_preview::vfx` (whole),
+  `Player::held`, `Composed::effect_lamps` made public, `AreaScene::apply_effect`,
+  `apply_effect_at`, `EffectError`, `EffectKey`, `Live::remove_effect`,
+  `remove_effect_at`, `effects`, `effect_models` and `effect_player`, and
+  `Notice::EffectEnded`.
 
 Nothing is removed, and nothing depends on the `edit` feature.
 
@@ -1100,7 +1238,9 @@ Nothing is removed, and nothing depends on the `edit` feature.
    same model does (predicted no), for an authored opaque box of
    `shadow 1`; no stock effect model was tried. Effects at a location and the effect
    on one pillar placeable were not drawn at all in that scene; M4's
-   client comparison settles why.
+   client comparison settled why: the pillar lacked the placeable's
+   ground hook by its exact name, and an effect at a location is fired,
+   gone before the picture ("M4 as built").
 8. **An effect's target size:** settled, read from the look's
    `appearance.2da` row (`SIZECATEGORY`; 3 for doors and placeables).
 
@@ -1117,8 +1257,8 @@ moving and removing objects held with 184 objects live.
 | **M1 Player and Pose** (done 2026-11-28) | `mg_preview::play` (`Player`, `Heard`). `Composed::sample`, `blend` and `instances_posed`, with `instances` rewritten over them (pictures unchanged). The mesh state follows what plays. The viewer can start on `play`. | M |
 | **M2 Live in the area** (done 2026-11-28) | `ObjectKey`, `SimKey`, `Live`, `step`, `scene_live`, `particles` by key, notices (ends and events), `set_state` and `state_idle`. The look keeps `AnimationReplace` whole, and every play and state goes through it (Q4). Migration test with an empty `Live`. Doors and placeables. | M–L |
 | **M3 Cost** (done 2026-11-28) | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling (of `step`'s posing as well as the scene's: M2 poses in `step`), `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it (it did not). | M |
-| **M4 Effects** | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass by their meshes' `shadow` flag (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
-| **M5 Viewer** | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
+| **M4 Effects** (done 2026-11-28) | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass by their meshes' `shadow` flag (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
+| **M5 Viewer** (waits on a toolset tag) | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
 | Later | Blends of two loops by weight, once the client has measured the need (`Pose` takes it). Beams, projectiles and `progfx`, if asked. | — |
 
 M1 to M4 each land in a toolset release. The client can move objects and

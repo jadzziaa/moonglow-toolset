@@ -849,7 +849,7 @@ pub struct AreaView {
     /// What the picture in `targets` was drawn from, and when (`time`):
     /// while that stays as it is, the picture is kept, and drawn anew only
     /// as the animations step ([`ANIMATION_STEP`]).
-    drawn: Option<(Drawn, f32)>,
+    drawn: Option<(Drawn, f64)>,
     /// How many times the picture has been drawn.
     pub pictures: u64,
     /// The boxes of the objects selected or marked as last made
@@ -867,7 +867,10 @@ pub struct AreaView {
     /// How many textures read apart the picture was drawn with
     /// ([`mg_render::Renderer::textures_read`]).
     textures_drawn: u64,
-    time: f32,
+    /// Seconds since it opened, as its animations count them: kept to the
+    /// microsecond for days, and given to the scene within the hour
+    /// ([`AreaView::clock`]).
+    time: f64,
     last_frame: Option<f64>,
     /// Where the view was last drawn, in points.
     pub rect: Rect,
@@ -1269,7 +1272,19 @@ impl AreaView {
     /// no time passed: pictures of a view compared from run to run, where
     /// tiles animate (`frame_perf`'s `FRAME_SHOTS`).
     pub fn set_clock(&mut self, seconds: f32) {
-        (self.time, self.last_frame, self.drawn) = (seconds, None, None);
+        (self.time, self.last_frame, self.drawn) = (f64::from(seconds), None, None);
+    }
+
+    /// Its animations' clock as the scene takes it ([`mg_area::View::time`]):
+    /// the seconds since it opened, taken back by an hour
+    /// ([`mg_preview::play::REBASE`]) each time they reach one, as a
+    /// player's time is, so that a view kept open for days steps its
+    /// animations as finely as in its first hour (an `f32` of a day's
+    /// seconds keeps only a hundredth of a second). The tiles' and objects'
+    /// loops take one step at each hour, where an hour is no whole number
+    /// of their rounds.
+    pub fn clock(&self) -> f32 {
+        clock_of(self.time)
     }
 
     /// The boxes its last picture was drawn with (`mg_render::Scene::boxes`):
@@ -1525,9 +1540,10 @@ impl AreaView {
         app: &Moonglow,
         o: &mg_area::AreaObject,
     ) -> Option<(Vec3, Vec3)> {
+        let clock = self.clock();
         let (scene, vp, game) =
             (self.scene.as_mut()?, app.viewport.as_ref()?, app.game.as_deref()?);
-        Some(scene.ghost(&vp.gpu, game, o, self.time, 1.0).1)
+        Some(scene.ghost(&vp.gpu, game, o, clock, 1.0).1)
     }
 
     /// The box of the area's object `i` (of its model's objects) in its
@@ -3908,7 +3924,7 @@ fn viewport(
     let player = app.settings.player_light.then(|| start_shown(app, view, start)).flatten();
     let settings = View {
         player,
-        time: view.time,
+        time: view.clock(),
         night: view.night,
         fog: view.fog,
         lit: view.lit,
@@ -3961,7 +3977,8 @@ fn viewport(
     let (ghost_instances, ghost_box) =
         match (&ghost, view.scene.as_mut(), app.viewport.as_ref(), app.game.as_deref()) {
             (Some(o), Some(scene), Some(vp), Some(game)) => {
-                let (instances, bounds) = scene.ghost(&vp.gpu, game, o, view.time, GHOST_OPACITY);
+                let (instances, bounds) =
+                    scene.ghost(&vp.gpu, game, o, clock_of(view.time), GHOST_OPACITY);
                 // Outlined too, to stand out from what is around it.
                 (instances, Some((o.transform(), bounds)))
             }
@@ -3994,7 +4011,8 @@ fn viewport(
         (view.scene.as_mut(), app.viewport.as_ref(), app.game.as_deref())
     {
         for o in &pasted {
-            let (instances, bounds) = scene.ghost(&vp.gpu, game, o, view.time, GHOST_OPACITY);
+            let (instances, bounds) =
+                scene.ghost(&vp.gpu, game, o, clock_of(view.time), GHOST_OPACITY);
             ghost_instances.extend(instances);
             paste_boxes.push((o.model_transform(), bounds));
         }
@@ -4052,7 +4070,7 @@ fn viewport(
     let (w, h) = (w.clamp(16, 8192), h.clamp(16, 8192));
 
     let now = ui.input(|i| i.time);
-    let dt = view.last_frame.map_or(0.0, |last| (now - last) as f32).min(0.25);
+    let dt = view.last_frame.map_or(0.0, |last| now - last).min(0.25);
     view.time += dt;
     view.last_frame = Some(now);
 
@@ -4153,7 +4171,7 @@ fn viewport(
             }
         };
     }
-    let since = view.drawn.as_ref().map(|(_, at)| view.time - at);
+    let since = view.drawn.as_ref().map(|(_, at)| (view.time - at) as f32);
     // (Every texture the picture waited for read: drawn again now, not at
     // the next step.)
     let read_all = vp.renderer.drawn.textures_pending > 0
@@ -4179,7 +4197,7 @@ fn viewport(
         let scene = view.scene.as_mut().expect("checked above");
         let mut out = Vec::new();
         for o in painted.iter() {
-            let (instances, _) = scene.ghost(&vp.gpu, game, o, view.time, GHOST_OPACITY);
+            let (instances, _) = scene.ghost(&vp.gpu, game, o, clock_of(view.time), GHOST_OPACITY);
             out.extend(instances);
         }
         out
@@ -4197,7 +4215,7 @@ fn viewport(
         // frames), moved on by the time since they were last drawn.
         if settings.animate {
             let camera = orbit.camera().view();
-            let step = since.map_or(dt, |s| s.clamp(0.0, 0.25));
+            let step = since.map_or(dt as f32, |s| s.clamp(0.0, 0.25));
             let sims = &mut view.particles;
             let (particles, chunks) =
                 scene.particles_and_chunks(shown, &settings, sims, step, camera);
@@ -4356,7 +4374,8 @@ fn viewport(
     // window is gone back to: a toolset left open drew 25 pictures a
     // second that no one looked at, an integrated GPU's every moment).
     if animates_now(ui, app.settings.animate_unfocused, view.drawn.is_some(), pending) {
-        let due = view.drawn.as_ref().map_or(0.0, |(_, at)| ANIMATION_STEP - (view.time - at));
+        let due =
+            view.drawn.as_ref().map_or(0.0, |(_, at)| ANIMATION_STEP - (view.time - at) as f32);
         // (Due already, or the clock odd: at once.)
         match crate::jobs::wait(f64::from(due.min(1.0))) {
             Some(after) => ui.ctx().request_repaint_after(after),
@@ -9483,9 +9502,35 @@ pub(crate) fn objects_moved(app: &mut Moonglow, moved: &crate::blueprint::follow
     }
 }
 
+/// [`AreaView::clock`] of `seconds` since the view opened.
+fn clock_of(seconds: f64) -> f32 {
+    (seconds % f64::from(mg_preview::play::REBASE)) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The view's clock kept for days steps as finely as in its first
+    /// hour: a frame's step at 144 frames a second moves it a frame on
+    /// (an `f32` of three days' seconds moved by a 64th of a second at
+    /// best), and within the first hour it is the seconds themselves, the
+    /// pictures of a view as before.
+    #[test]
+    fn the_area_view_s_clock_kept_for_days_stays_fine() {
+        let frame = 1.0 / 144.0;
+        assert_eq!(clock_of(1234.5), 1234.5);
+        let mut seconds = 3.0 * 86_400.0 + 0.25;
+        let f32_step = (seconds as f32 + frame as f32) - seconds as f32;
+        assert!(f32_step == 0.0 || (f32_step - frame as f32).abs() > 0.001, "{f32_step}");
+        for _ in 0..4 {
+            let before = clock_of(seconds);
+            seconds += frame;
+            let step = clock_of(seconds) - before;
+            assert!((step - frame as f32).abs() < 1e-5, "a frame on: {step}");
+        }
+        assert!(clock_of(seconds) < mg_preview::play::REBASE);
+    }
 
     /// The module tree's Go To (or Adjust Location) on several objects
     /// holds them by their places until the area's view is ready, which

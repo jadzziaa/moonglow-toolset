@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:18:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T14:53:06Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -752,6 +752,26 @@ Nothing open.
   as the game's, since 2026-11-02.)
   (asked by the Domains of Dread module session and by a builder,
   Troubletcat)
+- **Effect particles: two ways the client's differ** (M4 of [the
+  animated objects proposal](animated-objects-proposal.md)): an emitter
+  that keeps its particles (`inherit`, `inherit_local`) keeps them in
+  its own space here, so the elemental shield's ring of fire, whose
+  emitters a dummy turns once a second, draws as two turning blobs where
+  the client trails it all round (with either flag or neither); and a
+  fired effect's model takes its particles with it as it goes, where the
+  client lets them live out (the shield's ring 2 s or so after its
+  impact). Both are in the shared particle simulation
+  (`crates/mg-render/src/particles.rs`): the first would change every
+  object's emitters that an animated node carries (wings, held items,
+  tiles' moving parts), checked against the client so far only with the
+  emitter still (findings, "Particles: kept, flip-books and ribbons"),
+  so it wants its own readings of such emitters first; the second needs
+  a step with no births and a ruling on when `Notice::EffectEnded`
+  comes (as the model goes, or with the last particle), which changes
+  what a client is told. Deferred for those consequences ([findings](findings.md),
+  "Visual effects: sizes, hooks and effects fired"). (M, the animated
+  objects proposal's M4, 2026-11-28)
+
 ## Models and textures
 
 - **Heed's previews after 1.33.0** (not reproduced): the Drow shields of

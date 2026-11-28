@@ -392,6 +392,10 @@ pub struct ModelView {
     pub playing: bool,
     /// Light the model with its own light nodes.
     pub model_lights: bool,
+    /// The animation's clock, seconds: taken back by an hour
+    /// ([`mg_preview::play::REBASE`]) each time it reaches one, so that a
+    /// view kept open for days steps as finely as in its first hour, as
+    /// the area view's ([`crate::area_view::AreaView::clock`]).
     pub time: f32,
     /// The camera, turned about what it looks at, as the area view's.
     pub orbit: Orbit,
@@ -1808,7 +1812,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         (Some(last), true) => ((now - last) as f32).min(0.25),
         _ => 0.0,
     };
-    view.time += dt;
+    view.time = advanced(view.time, dt);
     view.last_frame = Some(now);
     let has_anim =
         view.animation.as_ref().is_some_and(|name| anims.iter().any(|(n, ..)| n == name));
@@ -3328,9 +3332,30 @@ pub(crate) fn render_tile_from_above(
     Some(out.top_down())
 }
 
+/// The model view's clock `time` moved on by `dt` ([`ModelView::time`]).
+fn advanced(time: f32, dt: f32) -> f32 {
+    (time + dt) % mg_preview::play::REBASE
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The model view's clock is its seconds within the first hour (its
+    /// pictures as before), then taken back by an hour: kept open for
+    /// days, a frame's step still moves it a frame on.
+    #[test]
+    fn the_model_view_s_clock_stays_within_the_hour() {
+        let frame = 1.0 / 144.0;
+        assert_eq!(advanced(1234.5, 0.25), 1234.75);
+        let mut t = 0.0;
+        for _ in 0..(3 * 24 * 144) {
+            t = advanced(t, 3600.0 / 144.0 + 0.001);
+        }
+        assert!(t < mg_preview::play::REBASE);
+        let step = advanced(t, frame) - t;
+        assert!((step - frame).abs() < 1e-3 || t + frame >= mg_preview::play::REBASE, "{step}");
+    }
 
     /// The blueprints' pictures are kept through a change to the module
     /// that no picture is made from (an area's), and looked at again after

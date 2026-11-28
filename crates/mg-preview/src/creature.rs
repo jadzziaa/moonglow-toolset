@@ -152,6 +152,7 @@ pub(crate) fn dressed_with(
         lights: Vec::new(),
         effect_lights: Vec::new(),
         animation_replace: Vec::new(),
+        size: cell_int(&appearance, r, "SIZECATEGORY").and_then(|v| u32::try_from(v).ok()),
     };
     preview.base.env_map = env.clone();
     preview.base.colors = Some(colors);

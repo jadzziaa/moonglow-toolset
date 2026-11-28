@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:18:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T14:53:06Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3030,17 +3030,76 @@ the box and its shadow were both gone and nothing else changed.
 Placeables of the same box cast too, whether the model's classification
 is `character` or `effect`.
 
-Not settled by that scene: the same effect on a 2 m pillar placeable was
-never drawn (the log counts the effect), and effects applied at a
-location (permanent and temporary) were not drawn at all.
+The same effect on a 2 m pillar placeable was never drawn, and effects
+applied at a location were not drawn at all, both settled since
+("Visual effects: sizes, hooks and effects fired", below): the pillar
+(`mg_pillar`, its hook `mg_pillar_ground`) had no `pillar_ground` node, and an effect at a location
+is fired, gone before the picture.
 
 - **Checked:** game client, `animated_objects.rs`'s
   `reading_effect_models_and_the_sun_s_shadows` (2026-11-28), with and
   without the effect.
-- **Moonglow:** not built; effects in the area view are the animated
-  objects proposal's M4, whose effect models go into the shadow pass.
+- **Moonglow:** `crates/mg-area/src/scene/effects.rs`
+  (`effect_instances`): an effect's meshes cast as what moves does
+  (Creature Shadows), each by its own `shadow` flag.
 - **Wiki:** missing (Area Lighting says only that bright effect lights
   cast shadows).
+
+### Visual effects: sizes, hooks and effects fired
+
+Which of a `visualeffects.2da` row's models the client draws, and where
+and for how long:
+
+- **Size columns.** A large target takes `Imp_Root_L_Node`, a huge one
+  `Imp_Root_H_Node`, either the `M` column where its own is empty;
+  every other size (tiny, small, medium) takes `M` alone. The `S` column
+  is never read: a tiny badger and a small goblin drew the M stick of a
+  row naming all four and nothing of a row naming S alone. A medium
+  target takes no L or H (as stoneskin's rows mean). A large ogre with
+  M and L drew L alone. Placeables and doors are medium. The engine's
+  `GetCreatureSize` gave 1 to 5 as `appearance.2da`'s `SIZECATEGORY`.
+- **Hooks by name alone.** A placeable's ground hook is `<model name
+  less its first four characters>_ground` and nothing else: `aaa_ground`
+  on `mgp_aaa` took the elemental shield, `mgp_bbb_ground` on
+  `mgp_bbb` and no hook did not, and the model was then not drawn at
+  all (not at the origin). A creature lacking the hook draws nothing
+  there either: the parrot (`c_a_parrot`, a `headconjure` and no
+  `impact`) drew no impact model. A creature's ground model stands at
+  its origin, a door's on its `grnd` node.
+- **Kept or fired.** On an object, a row of `Type_FD` `D`, `B` or no
+  value applied for a duration stays (looping its model's `duration`
+  after its `impact`); `F` and `P` are fired (as the NWN Lexicon says
+  of `EffectVisualEffect`). At a location every effect is fired,
+  whatever its duration type: a model with an `impact` plays it once and
+  goes (a stick with `impact` 1.5 s and `duration` went with the one
+  with `impact` alone, within 1.2 s of the first picture, its
+  `duration` never played); one without stays, its `duration` looping,
+  never removed (seen through 9 s; a still one too). The elemental
+  shield's fire, fired at a location, was seen 3.5 to 4.7 s after it
+  came: its impact is 1 s, and its particles (`lifeExp` 2) lived out
+  after the model went.
+- **Particles kept by the emitter.** The elemental shield's fire
+  (`vdr_eleshield`: emitters `Ring01` and `Ring02` 1 m off a dummy that
+  turns once a second, `inherit_local` 1) trails all round the ring, and
+  so it does with `inherit` 1 and with both 0 (three renamed copies,
+  side by side): neither flag keeps the particles turning with an
+  emitter's animated parent.
+
+- **Checked:** game client, `animated_objects.rs`'s
+  `reading_visual_effects_on_hooks`, `reading_instant_effects`,
+  `reading_effect_sizes`, `reading_effect_hooks_and_particles`,
+  `reading_effect_columns_and_places` and
+  `reading_effects_fired_at_places` (2026-11-28, 89.8193.37), each
+  beside Moonglow's picture of the same effects through `mg_area::Live`.
+- **Moonglow:** `crates/mg-preview/src/vfx.rs` (`root_for`,
+  `hook_node`, `sequence`, `lasts`, `Kind::of_cell`) and
+  `crates/mg-area/src/scene/effects.rs`. Not yet: the particles' last
+  two points (Moonglow keeps `inherit` and `inherit_local` particles in
+  the emitter's space, so the ring's fire turns as two blobs, and drops
+  a fired model's particles with it), filed in [deferred](deferred.md).
+- **Wiki:** differs. visualeffects.2da asks whether `Imp_Root_S_Node`
+  works at all: it does not. Model Special Nodes says a missing node
+  "should default to the root node": a missing hook draws nothing.
 
 ## Talk tables and 2DAs
 
