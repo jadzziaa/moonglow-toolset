@@ -160,6 +160,7 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
     crate::widgets::field_label(ui, "Name");
     let field = ui.add(mg_uikit::text_field(&mut w.name));
     crate::widgets::autofocus(ui, &field);
+    let name_field = field;
     // The ResRef the name gives, where the builder's code makes it other
     // than the name (as Finish makes it).
     if let Some(module) = ws.map(|ws| &ws.module) {
@@ -183,13 +184,31 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
         if std::mem::take(&mut w.fresh) {
             list = list.vertical_scroll_offset(0.0);
         }
-        list.show(ui, |ui| {
+        // The rows shown (the project's hidden tilesets left out), the
+        // keys' list: the arrows, the page keys, Home and End, and the
+        // letters typed go to it while it has the keyboard (a click on it,
+        // or Down from the name's field); the name's field keeps the
+        // keyboard as the wizard opens, for the name.
+        let shown: Vec<usize> =
+            (0..w.tilesets.len()).filter(|i| w.shows(&w.tilesets[*i])).collect();
+        let names: Vec<&str> = shown.iter().map(|i| w.tilesets[*i].name.as_str()).collect();
+        let at = w.selected.and_then(|s| shown.iter().position(|i| *i == s));
+        let mut keys = crate::list_keys::ListKeys::begin(
+            ui,
+            egui::Id::unique("area-wizard-tilesets"),
+            "Tilesets",
+            &names,
+            at,
+            Some(&name_field),
+        );
+        if let Some(i) = keys.to().and_then(|p| shown.get(p)) {
+            w.selected = Some(*i);
+        }
+        let out = list.show(ui, |ui| {
             ui.set_width(280.0);
             mg_uikit::list_rows(ui);
-            for (i, t) in w.tilesets.iter().enumerate() {
-                if !w.shows(t) {
-                    continue;
-                }
+            for &i in &shown {
+                let t = &w.tilesets[i];
                 // (Chosen, filled across the row, not behind its words
                 // alone: the Wizard board's, U30's #11. The name at the
                 // row's left.)
@@ -205,12 +224,14 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
                         t.resref
                     ));
                 }
+                keys.row(ui, &label, w.selected == Some(i));
                 if label.clicked() {
                     w.selected = Some(i);
                 }
                 next |= label.double_clicked();
             }
         });
+        keys.end(ui, out.inner_rect);
     });
     // The project's hidden tilesets, to reach all the same.
     if !w.hidden.is_empty() {

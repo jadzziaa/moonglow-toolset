@@ -446,16 +446,32 @@ fn class_page(ui: &mut Ui, w: &mut CreatureWizard, names: &[Choice], name: &dyn 
         ui.spacing_mut().item_spacing.x = gap;
         let well = egui::vec2(list, high);
         let id = egui::Id::unique("cw-classes");
-        crate::widgets::picture_well(ui, id, well, egui::Margin::ZERO, |ui| {
+        // The classes not added, the keys' list (a click on it gives it
+        // the keys, as does the page's opening).
+        let left: Vec<&Choice> =
+            names.iter().filter(|c| !w.classes.iter().any(|(x, _)| *x == c.row as u32)).collect();
+        let texts: Vec<&str> = left.iter().map(|c| c.text.as_str()).collect();
+        let at = left.iter().position(|c| w.chosen_class == Some(c.row as u32));
+        let mut keys = crate::list_keys::ListKeys::begin(
+            ui,
+            egui::Id::unique("cw-class-list"),
+            "Classes",
+            &texts,
+            at,
+            None,
+        )
+        .autofocus(ui);
+        if let Some(c) = keys.to().and_then(|p| left.get(p)) {
+            w.chosen_class = Some(c.row as u32);
+        }
+        let well = crate::widgets::picture_well(ui, id, well, egui::Margin::ZERO, |ui| {
             ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
                 mg_uikit::list_rows(ui);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                for c in names {
+                for c in &left {
                     let k = c.row as u32;
-                    if w.classes.iter().any(|(x, _)| *x == k) {
-                        continue;
-                    }
                     let r = ui.selectable_label(w.chosen_class == Some(k), &c.text);
+                    keys.row(ui, &r, w.chosen_class == Some(k));
                     if r.clicked() {
                         w.chosen_class = Some(k);
                     }
@@ -465,6 +481,7 @@ fn class_page(ui: &mut Ui, w: &mut CreatureWizard, names: &[Choice], name: &dyn 
                 }
             });
         });
+        keys.end(ui, well.inner_rect);
         ui.vertical(|ui| {
             ui.set_width(right);
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -819,14 +836,33 @@ fn page(
                 "The Racial Type determines the default abilities, class, and appearance of the \
                  Creature.",
             );
-            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+            let races = races(game);
+            let names: Vec<&str> = races.iter().map(|c| c.text.as_str()).collect();
+            let at = races.iter().position(|c| w.race == Some(c.row as u32));
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                egui::Id::unique("cw-race-list"),
+                "Racial types",
+                &names,
+                at,
+                None,
+            )
+            .autofocus(ui);
+            if let Some(c) = keys.to().and_then(|p| races.get(p)) {
+                w.choose_race(game, c.row as u32);
+            }
+            let out = egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
                 mg_uikit::list_rows(ui);
-                for c in races(game).iter() {
-                    if ui.selectable_label(w.race == Some(c.row as u32), &c.text).clicked() {
+                for c in races.iter() {
+                    let on = w.race == Some(c.row as u32);
+                    let r = ui.selectable_label(on, &c.text);
+                    keys.row(ui, &r, on);
+                    if r.clicked() {
                         w.choose_race(game, c.row as u32);
                     }
                 }
             });
+            keys.end(ui, out.inner_rect);
         }
         2 => {
             ui.label("Please choose 1 to 8 classes for this creature and select the level for each class.");
@@ -857,13 +893,36 @@ fn page(
             ui.label(
                 "The Faction determines how this creature reacts to players and other creatures.",
             );
-            mg_uikit::with_rows(ui, |ui| {
-                for (i, name) in mg_module::factions::STANDARD.iter().enumerate().skip(1) {
-                    if ui.selectable_label(usize::from(w.faction) == i, *name).clicked() {
-                        w.faction = i as u16;
-                    }
-                }
-            });
+            // (Standard faction 0, PC, is not offered: its rows from 1.)
+            let names: Vec<&str> = mg_module::factions::STANDARD[1..].to_vec();
+            let at = usize::from(w.faction).checked_sub(1);
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                egui::Id::unique("cw-faction-list"),
+                "Factions",
+                &names,
+                at,
+                None,
+            )
+            .autofocus(ui);
+            if let Some(p) = keys.to() {
+                w.faction = p as u16 + 1;
+            }
+            let shown = ui
+                .vertical(|ui| {
+                    mg_uikit::with_rows(ui, |ui| {
+                        for (i, name) in mg_module::factions::STANDARD.iter().enumerate().skip(1) {
+                            let r = ui.selectable_label(usize::from(w.faction) == i, *name);
+                            keys.row(ui, &r, usize::from(w.faction) == i);
+                            if r.clicked() {
+                                w.faction = i as u16;
+                            }
+                        }
+                    });
+                })
+                .response
+                .rect;
+            keys.end(ui, shown);
         }
         5 => {
             // A random name to begin with, as Aurora gives (from the race's
