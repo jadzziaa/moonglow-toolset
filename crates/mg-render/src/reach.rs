@@ -581,6 +581,7 @@ mod tests {
             priority,
             casts_shadows: false,
             shadow_lift: 0.0,
+            shadow_radius: cutoff,
         }
     }
 

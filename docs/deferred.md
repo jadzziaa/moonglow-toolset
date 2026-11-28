@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T09:25:55Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -565,22 +565,18 @@ Nothing open.
     drawn flat gray as the client draws it since 2026-11-02:
     [findings](findings.md), "A DDS with a rippling procedure loses its
     picture".) (S)
-- **The special surfaces (M5 of [the shaders
-  proposal](shaders-proposal.md)):** water, grass, the sky, additive
-  meshes and particles, read in the client (`surfaces_in_the_client`)
-  and drawn with the game's programs or kept Moonglow's. (from M5,
-  2026-10-21)
-  - **Soft particles** fade as the client's with the Shaders switch on
-    (`particleSoftness` 10 over the emitter's larger size, a `Linked`
-    emitter's and a lightning bolt's too: read on 2026-10-30,
-    `reading_soft_particles_of_lightning_and_linked`, and Moonglow's bolt
-    made soft). A particle's foot fades about half a row of pixels
-    earlier in Moonglow than in the client, the same in every blend
-    (the fade painted into the color by a patched `fsparticle`: 0.5 at
-    2.1 rows from the edge against 2.65, `batch8d_soft_foot`,
-    2026-11-25; Lighten fades no more than the others, as the old
-    reading's edge made it seem). Unsettled: the depth lookup, the
-    multisampled depth's resolve, or the camera. (S)
+- **Soft particles under the client's anti-aliasing of 8 and 16:** the
+  depth behind a soft particle (and under shiny water) is read where the
+  client reads it with as many samples, Moonglow's 1, 2 and 4 as the
+  client's 0, 2 and 4 (since 2026-11-28 by the owner's word, "follow":
+  [findings](findings.md), "A soft particle's foot"). Moonglow offers no
+  8 or 16 (`SAMPLE_COUNTS`), and the owner plays the client at 16, which
+  reads as its 8 at (−3/16, +5/16) of a pixel; Moonglow's 4x reads at
+  (−1/8, +3/8), 1/16 of a pixel from it each way (the fade's half 0.06
+  rows apart, within the comparison's own 0.13). Offering 8 and 16, or
+  reading 4x at the place of the client's 16, would be beyond the ruling
+  as given (a new setting, or 4x read as another count): waits on the
+  owner's word. (S) (from the soft-foot work, 2026-11-28)
 - **Emitters a builder does not see** (GitHub issue 8: a demon's wings,
   braziers, shafts of light, all without particles in his area): the
   wings are likely explained and fixed on 2026-11-10. Wings a creature
@@ -694,29 +690,38 @@ Nothing open.
   post, `batch6_light_shadow_ring`; Moonglow cast 16: a tile each of an
   atlas that grows now, up to 4,096 creatures; [the
   findings](findings.md), "Every creature in a lamp's reach casts; one
-  lamp casts"). Open: a lamp's shadow is as dark in a bright area as
-  in a dim one (beyond what was asked: seen 2026-11-27 while reading
-  the player's light's shadows, `batch6_player_light_shadows`, which
-  found that the player's vision light casts none, as Moonglow's). The
-  client darkened the floor beyond the commoners north and south of
-  the player, about 5 m from a lamp post, by 0.38 and 0.39 in a dim
-  field (ambient and diffuse 0x101010; 22 of 255 across the picture,
-  Shadow Detail Off) and by 0.39 and 0.38 in a bright one (0x606060; 38
-  of 255), and west of the west commoner by 0.21 in both. Moonglow,
-  darkening by the lamp's share of the light there (read in one room
-  of 0x303030), gave 0.48 and 0.51 in the dim field and 0.11 in the
-  bright one: the share rule holds within one area's light and not
-  across them. What the client's darkness follows wants readings of
-  one lamp in areas of several levels. Settled by the owner's rulings
+  lamp casts"). A lamp's shadow is as dark in a bright area as in a
+  dim one, as the client's, since 2026-11-28 (seen 2026-11-27 beside
+  `batch6_player_light_shadows`: Moonglow darkened by the lamp's share
+  of the light, 0.48 in a dim field and 0.11 in a bright one where the
+  client's was 0.38 and 0.39): the client lays it by the floor's
+  distance from the light along the ground, fading to nothing where its
+  source is the light's `shadowradius` away, whatever the area's light
+  or the lamp's color, at Fast and at High (`batch6_lamp_shadow_levels`,
+  sixteen cases; [the findings](findings.md), "A light's shadow fades
+  with the distance along the ground"; the reading it was found in
+  drawn again: 0.42, 0.40 and 0.25 against the client's 0.39, 0.38
+  and 0.21, dim and bright alike). Open, each beyond what was asked:
+  (a) an override of `fx_placeable01` changes a placeable's light in
+  the client (radius, `shadowradius`, lift) and not in Moonglow, which
+  takes the model as the game ships it (`row_lights`, held to the
+  shipped model by `the_placeables_light_is_as_moonglow_takes_it`):
+  reading the model would change every placeable's light, not only its
+  shadow; (b) at High with several casting lights a pixel the volumes
+  count takes the darkest of their falls, not its own light's, and was
+  not compared with the client (the volumes would have to be counted
+  light by light); (c) the rule runs about 0.02 darker than the client
+  (0.3 m along the ground, with two cameras), which the pictures did
+  not settle: the client's code is the owner's last resort. Settled by the owner's rulings
   of 2026-11-26 (the entry kept as their record):
   - each creature casts from its own nearest lamp, by design: the
     client casts from one light alone, the one nearest the player
     (every creature in its reach casts from it, and the creatures by
     other lamps cast nothing: six lamp posts, `batch6_light_shadow_ring`'s
     `lamps`), and the toolset has no player to take it from. (A light's
-    shadow darkens by the light's share of the light there, as the
-    client's, since 2026-11-02: [the findings](findings.md), "A light's
-    shadow takes the light's share".);
+    shadow fades with the floor's distance from the light, as the
+    client's, since 2026-11-28: [the findings](findings.md), "A light's
+    shadow fades with the distance along the ground".);
   - High's volumes for the lights are not capped and not cut short:
     they cost their fill, about 0.1 ms a casting creature close up (30
     creatures under one lamp: 4.1 ms the quickest tenth; 100: 11.6 ms,

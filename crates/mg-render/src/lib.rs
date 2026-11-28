@@ -83,5 +83,5 @@ pub use mg_image::mtr::MaterialValue;
 pub use scene::{
     AreaLight, BoxCopy, BoxStroke, Camera, Environment, Fog, Instance, Line, LineCopy, LineShape,
     MeshOverride, MeshState, ModuleClock, PointLight, SCRIPT_UNIFORMS, Scene, ScriptUniforms,
-    SunShadows,
+    SunShadows, light_shadow_fall,
 };

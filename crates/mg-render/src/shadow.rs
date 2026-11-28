@@ -427,7 +427,8 @@ pub(crate) fn plan<'a>(
 pub(crate) struct LightPlan<'a> {
     pub(crate) lights: Vec<Mat4>,
     /// Per creature, where its shadow is cast from (its light, lifted) and
-    /// how far the light reaches from there (its shadow volume's radius).
+    /// how far its shadow reaches from there (its shadow volume's radius:
+    /// the light's `shadowradius`, where the client's volumes end).
     pub(crate) sources: Vec<(Vec3, f32)>,
     pub(crate) ranges: Vec<std::ops::Range<u32>>,
     /// Per creature, its bones in [`LightPlan::bones`].
@@ -435,104 +436,69 @@ pub(crate) struct LightPlan<'a> {
     pub(crate) casters: Vec<Caster<'a>>,
     pub(crate) bones: Vec<Mat4>,
     pub(crate) shadows: SunShadows,
-    /// The light at the receivers a shadow's darkness is the casting
-    /// light's share of ([`Share`]).
-    pub(crate) share: Share,
-    /// Per creature, its light's place in the share's lights (`u32::MAX`
+    /// The casting lights a shadow's darkness fades from ([`Fades`]).
+    pub(crate) fades: Fades,
+    /// Per creature, its light's place in the fades' lights (`u32::MAX`
     /// where it is not one of them).
-    pub(crate) share_index: Vec<u32>,
+    pub(crate) fade_index: Vec<u32>,
     /// The height of the lowest of what receives shadows: no shadow falls
     /// below it ([`bins`]).
     pub(crate) floor: f32,
 }
 
 impl LightPlan<'_> {
-    /// Whether a map's light is not one of the share's (more lights cast
-    /// than [`MAX_SHARE_LIGHTS`]): its shadow is as dark as the opacity.
+    /// Whether a map's light is not one of the fades' (more lights cast
+    /// than [`MAX_FADE_LIGHTS`]): its shadow is as dark as the opacity.
     pub(crate) fn overflows(&self) -> bool {
-        self.share_index.contains(&u32::MAX)
+        self.fade_index.contains(&u32::MAX)
     }
 }
 
-/// How many of a scene's lights a light's shadow's share of the light at
-/// a receiver is worked out with (the casting ones, then the nearest the
-/// camera's target).
-pub(crate) const MAX_SHARE_LIGHTS: usize = 32;
+/// How many casting lights the darkening knows the fades of; a shadow
+/// cast from one past them is as dark as the opacity.
+pub(crate) const MAX_FADE_LIGHTS: usize = 32;
 
-/// What a light's shadow's darkness is worked out from: the client darkens
-/// a receiver by the casting light's share of all the light falling there
-/// (its brightness with the light less without, over with), no more than
-/// the plane's opacity (`reading_light_shadows`: 0.50, 0.52, 0.53, 0.47,
-/// 0.38, 0.29, 0.21, 0.13, 0.11 and 0.08 at 1.5, 2, 3 … 10 m from a lamp
-/// of radius 10, its shares 0.58 to 0.07; the findings, "A light's shadow
-/// takes the light's share"). The area's light and the lights about (in
-/// the world, linear, as Moonglow's shader lights with them), and which of
-/// them each map's shadow is cast from.
+/// What a light's shadow's darkness is worked out from: the client lays
+/// it by the receiver's distance from the light along the ground, fading
+/// to nothing where its source is the light's `shadowradius` away, as
+/// dark in a bright area as in a dim one and whatever the light's color
+/// ([`crate::scene::light_shadow_fall`]; the findings, "A light's shadow
+/// fades with the distance along the ground"). Each casting light's
+/// source (lifted by its `verticaldisplacement`) and shadow radius.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct Share {
-    /// The area's ambient and diffuse colors, and the way to its light.
-    area: [[f32; 4]; 3],
-    /// 1 over the lights' greatest intensity and their falloff (the
-    /// shader's attenuation), how many of `lights` there are, and how many
-    /// of them (the first) the maps' shadows are cast from.
-    falloff: [f32; 4],
-    /// Each its place (w: its reach squared, less than 0 for an ambient
-    /// one) and color.
-    lights: [[[f32; 4]; 2]; MAX_SHARE_LIGHTS],
+pub(crate) struct Fades {
+    /// Each its source (xyz) and shadow radius (w).
+    lights: [[f32; 4]; MAX_FADE_LIGHTS],
+    /// How many of `lights` there are.
+    count: [u32; 4],
 }
 
-impl Share {
+impl Fades {
     /// Of `scene`, the lights `sources` (each map's, by its place in the
-    /// scene's), and the others nearest `target`; and each map's light's
-    /// place in them (`u32::MAX` past [`MAX_SHARE_LIGHTS`] lights casting).
-    fn of(scene: &Scene, sources: &[usize], target: Vec3) -> (Share, Vec<u32>) {
-        let mut chosen: Vec<usize> = Vec::with_capacity(MAX_SHARE_LIGHTS);
+    /// scene's), each once; and each map's light's place in them
+    /// (`u32::MAX` past [`MAX_FADE_LIGHTS`] lights casting).
+    fn of(scene: &Scene, sources: &[usize]) -> (Fades, Vec<u32>) {
+        let mut chosen: Vec<usize> = Vec::with_capacity(MAX_FADE_LIGHTS);
         for &s in sources {
             if !chosen.contains(&s) {
                 chosen.push(s);
-                if chosen.len() == MAX_SHARE_LIGHTS {
+                if chosen.len() == MAX_FADE_LIGHTS {
                     break;
                 }
             }
         }
-        let casting = chosen.len();
-        let need = MAX_SHARE_LIGHTS.saturating_sub(chosen.len());
-        if need > 0 {
-            let mut others: Vec<(f32, usize)> = (0..scene.lights.len())
-                .filter(|i| !chosen.contains(i))
-                .map(|i| (scene.lights[i].position.distance_squared(target), i))
-                .collect();
-            let cmp = |a: &(f32, usize), b: &(f32, usize)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
-            if others.len() > need {
-                others.select_nth_unstable_by(need, cmp);
-                others.truncate(need);
-            }
-            others.sort_unstable_by(cmp);
-            chosen.extend(others.into_iter().map(|(_, i)| i));
-        }
-        let mut share = <Share as bytemuck::Zeroable>::zeroed();
-        let a = &scene.area;
-        share.area = [
-            a.ambient.extend(1.0).to_array(),
-            a.diffuse.extend(1.0).to_array(),
-            a.direction.normalize_or_zero().extend(0.0).to_array(),
-        ];
-        let (max_inv, falloff) = crate::renderer::attenuation_params();
-        share.falloff = [max_inv, falloff, chosen.len() as f32, casting as f32];
-        for (to, &i) in share.lights.iter_mut().zip(&chosen) {
+        let mut fades = <Fades as bytemuck::Zeroable>::zeroed();
+        fades.count[0] = chosen.len() as u32;
+        for (to, &i) in fades.lights.iter_mut().zip(&chosen) {
             let l: &PointLight = &scene.lights[i];
-            let r2 = l.cutoff * l.cutoff;
-            *to = [
-                l.position.extend(if l.ambient_only { -r2 } else { r2 }).to_array(),
-                l.color.extend(1.0).to_array(),
-            ];
+            *to = (l.position + Vec3::Z * l.shadow_lift).extend(l.shadow_radius).to_array();
         }
         let places = sources
             .iter()
-            .map(|s| chosen[..casting].iter().position(|c| c == s).map_or(u32::MAX, |p| p as u32))
+            .map(|s| chosen.iter().position(|c| c == s).map_or(u32::MAX, |p| p as u32))
             .collect();
-        (share, places)
+        (fades, places)
     }
 }
 
@@ -625,8 +591,8 @@ pub(crate) fn light_plan<'a>(
         casters: Vec::new(),
         bones: Vec::new(),
         shadows,
-        share: bytemuck::Zeroable::zeroed(),
-        share_index: Vec::new(),
+        fades: bytemuck::Zeroable::zeroed(),
+        fade_index: Vec::new(),
         floor: f32::NEG_INFINITY,
     };
     // (Each map's light, by its place in the scene's.)
@@ -680,7 +646,7 @@ pub(crate) fn light_plan<'a>(
         cast_from.push(light);
         let light = &scene.lights[light];
         let from = light.position + Vec3::Z * light.shadow_lift;
-        let reach = light.cutoff + light.shadow_lift;
+        let reach = light.shadow_radius;
         plan.lights.push(light_projection(from, at, radius, reach));
         plan.sources.push((from, reach));
         in_drawing_order(&mut plan.casters[first..]);
@@ -690,7 +656,7 @@ pub(crate) fn light_plan<'a>(
     if plan.lights.is_empty() {
         return None;
     }
-    (plan.share, plan.share_index) = Share::of(scene, &cast_from, camera.target);
+    (plan.fades, plan.fade_index) = Fades::of(scene, &cast_from);
     plan.floor = receivers_floor(scene);
     Some(plan)
 }
@@ -729,14 +695,14 @@ struct DarkenUniform {
     bias: [f32; 4],
     /// How many maps (the lights'; the sun's is one), how many squares
     /// across and down the screen is binned in ([`bins`]), and 1 where a
-    /// map's light is not one of the share's ([`MAX_SHARE_LIGHTS`]).
+    /// map's light is not one of the fades' ([`MAX_FADE_LIGHTS`]).
     count: [u32; 4],
     /// From the world to the sun's map's clip space (the lights' are in
     /// [`MapData`]).
     sun: [[f32; 4]; 4],
-    /// The lights' shadows' share of the light ([`Share`]; zeros for the
-    /// sun's).
-    share: Share,
+    /// The casting lights the lights' shadows fade from ([`Fades`]; zeros
+    /// for the sun's).
+    fades: Fades,
 }
 
 /// The casting pass's shader: positions alone (and a skinned mesh's bones
@@ -778,7 +744,7 @@ pub(crate) const DARKEN_UNIFORM_SIZE: u64 = std::mem::size_of::<DarkenUniform>()
 
 /// The darkening's values for the stencil volumes' shadows
 /// ([`crate::volume`]): no maps, the look as the maps' have it; the
-/// lights' with their plan's share of the light and how many cast.
+/// lights' with their plan's fades and how many cast.
 pub(crate) fn stencil_uniform(
     shadows: SunShadows,
     lights: Option<&LightPlan>,
@@ -788,8 +754,8 @@ pub(crate) fn stencil_uniform(
 ) -> Vec<u8> {
     let count = lights.map_or(0, |l| l.lights.len() as u32);
     let look = (shadows, 0.0, [count, 0, 0, u32::from(lights.is_some_and(LightPlan::overflows))]);
-    let share = lights.map(|l| l.share);
-    bytemuck::bytes_of(&uniform(look, [[0.0; 4]; 4], share, camera, size, fog)).to_vec()
+    let fades = lights.map(|l| l.fades);
+    bytemuck::bytes_of(&uniform(look, [[0.0; 4]; 4], fades, camera, size, fog)).to_vec()
 }
 
 /// The darkening pass's shader for `samples` samples a pixel: from the
@@ -800,13 +766,11 @@ pub(crate) fn stencil_uniform(
 /// counts), the sun's or the `lights`' way.
 ///
 /// The sun's: no more opaque than the plane's fade up the screen nor the
-/// opacity. A light's: its share of the light at the receiver ([`Share`],
-/// worked out as Moonglow's shader lights it, the receiver's normal from
-/// its depth's slope), no more than the opacity times the fade (as
-/// measured in the client at 30 and 100: 0.14 and 0.49 where the fade is
-/// 0.5, where the sun's are 0.30 and 0.45). Where the stencil volumes
-/// count a light's shadow, which light's isn't known: the largest share of
-/// the lights that cast one.
+/// opacity. A light's: no more opaque than the fade nor the opacity times
+/// its fall at the receiver (the client's plane, `fs_shadowplane`, with
+/// the alpha the client gives a light's shadow: [`Fades`]). Where the
+/// stencil volumes count a light's shadow, which light's isn't known: the
+/// darkest of the lights that cast one.
 pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String {
     let (depth, sample, load) = if samples > 1 {
         (
@@ -820,22 +784,21 @@ pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String
     let (map, dark) = match (stencil, lights) {
         (true, false) => ("", "let a = clamp(min(fade, p.screen.w * (1.0 - fogged)), 0.0, 1.0);"),
         // (Which light cast what the volumes count isn't known: the
-        // greatest share of the lights casting, each once.)
+        // darkest of the lights casting, each once.)
         (true, true) => (
             "",
             "var a = 0.0;
     if (p.count.w != 0u) { a = cap; }
-    let casting = u32(p.share_falloff.w);
-    for (var i = 0u; i < casting; i = i + 1u) {
-        a = max(a, min(share_of(i, world, n), cap));
+    for (var i = 0u; i < p.fade_count.x; i = i + 1u) {
+        a = max(a, dark_of(i, world, fade, fogged));
     }",
         ),
         (false, true) => (
             "texture_depth_2d",
             "var a = 0.0;
-    // (With one light casting, every map darkens by its share alone: the
+    // (With one light casting, every map darkens by its fall alone: the
     // first that shades the pixel whole is the darkest.)
-    let single = u32(p.share_falloff.w) == 1u && p.count.w == 0u;
+    let single = p.fade_count.x == 1u && p.count.w == 0u;
     let cell = min(vec2<u32>(frag.xy) / BIN, p.count.yz - vec2<u32>(1u));
     let b = cell.y * p.count.y + cell.x;
     let list = p.count.y * p.count.z + 1u;
@@ -852,7 +815,7 @@ pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String
         let uv = t.xy + inner * t.z;
         let shade = 1.0 - textureSampleCompareLevel(map, cmp, uv, m.z - p.bias.x);
         if (shade > 0.0) {
-            a = max(a, shade * min(share_of(maps[k].source.x, world, n), cap));
+            a = max(a, shade * dark_of(maps[k].source.x, world, fade, fogged));
             if (a >= cap || (single && shade >= 1.0)) { break; }
         }
     }",
@@ -882,7 +845,7 @@ pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String
             "
 // Each light's map: from the world to its clip space; its tile (its
 // corner and side in the atlas, and half a texel of it); its light's
-// place in the share's.
+// place in the fades'.
 struct Map {{
     m: mat4x4<f32>,
     tile: vec4<f32>,
@@ -910,52 +873,27 @@ struct Params {{
     bias: vec4<f32>,
     count: vec4<u32>,
     sun: mat4x4<f32>,
-    share_area: array<vec4<f32>, 3>,
-    share_falloff: vec4<f32>,
-    share_lights: array<vec4<f32>, {share_lights}>,
+    fades: array<vec4<f32>, {fade_lights}>,
+    fade_count: vec4<u32>,
 }}
 @group(0) @binding(0) var<uniform> p: Params;
 @group(0) @binding(1) var depth: {depth};
 {maps}
-fn brightness(c: vec3<f32>) -> f32 {{
-    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-}}
-// How a light of `bright` lights a receiver facing `n` from the way `l`, as
-// Moonglow's shader lights it (softened past the terminator).
-fn lit(bright: f32, n: vec3<f32>, l: vec3<f32>) -> f32 {{
-    let n_dot_l = dot(n, l);
-    if (n_dot_l <= -0.25) {{ return 0.0; }}
-    return bright * 2.0 * smoothstep(0.0, 2.0, n_dot_l * 0.8 + 0.2);
-}}
-// The light the share's light `i` gives a receiver at `world` facing `n`.
-fn light_at(i: u32, world: vec3<f32>, n: vec3<f32>) -> f32 {{
-    let at = p.share_lights[2u * i];
-    let to = at.xyz - world;
-    let d2 = dot(to, to);
-    let r2 = abs(at.w);
-    if (d2 > r2) {{ return 0.0; }}
-    let f = d2 / r2;
-    let att = (1.0 - f) / (p.share_falloff.x + p.share_falloff.y * f);
-    let bright = brightness(p.share_lights[2u * i + 1u].rgb) * att;
-    if (at.w < 0.0) {{ return bright; }}
-    return lit(bright, n, normalize(to));
-}}
-// The share's light `source`'s share of the brightness at `world` (facing
-// `n`): what would be lost without it, in the picture's (gamma) terms. 1
-// where its light isn't known.
-fn share_of(source: u32, world: vec3<f32>, n: vec3<f32>) -> f32 {{
-    let count = u32(p.share_falloff.z);
-    if (source >= count) {{ return 1.0; }}
-    var total = brightness(p.share_area[0].rgb)
-        + lit(brightness(p.share_area[1].rgb), n, p.share_area[2].xyz);
-    var mine = 0.0;
-    for (var i = 0u; i < count; i = i + 1u) {{
-        let v = light_at(i, world, n);
-        total = total + v;
-        if (i == source) {{ mine = v; }}
+// How dark the shadow of the casting light `source` is at `world`: no
+// more than the plane's fade (`fade`) nor the opacity times the light's
+// fall there in what fog leaves (as opaque as the opacity where its light
+// isn't known). The fall: from the receiver's distance from the light
+// along the ground to where its source is its shadow radius away, over
+// that radius (`light_shadow_fall`).
+fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
+    var fall = 1.0;
+    if (source < p.fade_count.x) {{
+        let s = p.fades[source];
+        let h = s.z - world.z;
+        let edge = sqrt(max(s.w * s.w - h * h, 0.0));
+        fall = clamp((edge - length(world.xy - s.xy)) / max(s.w, 1e-3), 0.0, 1.0);
     }}
-    if (total <= 0.0) {{ return 1.0; }}
-    return 1.0 - pow(clamp(1.0 - mine / total, 0.0, 1.0), 1.0 / 2.2);
+    return clamp(min(fade, p.screen.w * fall * (1.0 - fogged)), 0.0, 1.0);
 }}
 {vs}@fragment fn fs(@builtin(position) frag: vec4<f32>{sample}) -> Out {{
     let at = vec2<i32>(frag.xy);
@@ -963,11 +901,6 @@ fn share_of(source: u32, world: vec3<f32>, n: vec3<f32>) -> f32 {{
     let ndc = vec2<f32>(frag.x / p.screen.x * 2.0 - 1.0, 1.0 - frag.y / p.screen.y * 2.0);
     let w = p.unproject * vec4<f32>(ndc, d, 1.0);
     let world = w.xyz / w.w;
-    // The receiver's normal, from the slope of its place (taken before
-    // anything is discarded), turned to face the camera.
-    var n = cross(dpdx(world), dpdy(world));
-    n = select(vec3<f32>(0.0, 0.0, 1.0), normalize(n), dot(n, n) > 1e-20);
-    if ((p.view * vec4<f32>(n, 0.0)).z < 0.0) {{ n = -n; }}
     // (Nothing drawn there, or the sky at the far plane.) Every discard
     // returns at once (Metal runs a discarded fragment on).
     if (d >= 0.99999) {{
@@ -984,7 +917,7 @@ fn share_of(source: u32, world: vec3<f32>, n: vec3<f32>) -> f32 {{
         let along = -(p.view * vec4<f32>(world, 1.0)).z;
         fogged = clamp((along - p.fog.y) * p.fog.w, 0.0, 1.0);
     }}
-    let cap = clamp(clamp(fade, 0.0, 1.0) * p.screen.w * (1.0 - fogged), 0.0, 1.0);
+    let cap = clamp(min(fade, p.screen.w * (1.0 - fogged)), 0.0, 1.0);
     {dark}
     if (a <= 0.0) {{
         discard;
@@ -993,7 +926,7 @@ fn share_of(source: u32, world: vec3<f32>, n: vec3<f32>) -> f32 {{
     return Out(vec4<f32>(0.0, 0.0, 0.0, a), vec4<f32>(0.0, 0.0, 0.0, a));
 }}
 ",
-        share_lights = 2 * MAX_SHARE_LIGHTS,
+        fade_lights = MAX_FADE_LIGHTS,
         vs = crate::framebuffer::FULLSCREEN_VS,
     )
 }
@@ -1350,7 +1283,7 @@ impl ShadowMaps {
         let (across, down) = (size.0.max(1).div_ceil(BIN), size.1.max(1).div_ceil(BIN));
         let count = [plan.lights.len() as u32, across, down, u32::from(plan.overflows())];
         let look = (plan.shadows, LIGHT_BIAS, count);
-        let params = uniform(look, [[0.0; 4]; 4], Some(plan.share), camera, size, fog);
+        let params = uniform(look, [[0.0; 4]; 4], Some(plan.fades), camera, size, fog);
         gpu.queue.write_buffer(&maps.params, 0, bytemuck::bytes_of(&params));
         maps.upload_maps(gpu, plan, camera, size);
         let darkener = self
@@ -1370,12 +1303,12 @@ impl ShadowMaps {
 }
 
 /// The darkening pass's values: the shadows' look, the depth bias, how
-/// many maps and their projections; the lights' shadows' share of the
-/// light; the camera, the picture's size, the fog.
+/// many maps and their projections; the lights' shadows' fades; the
+/// camera, the picture's size, the fog.
 fn uniform(
     (shadows, bias, count): (SunShadows, f32, [u32; 4]),
     sun: [[f32; 4]; 4],
-    share: Option<Share>,
+    fades: Option<Fades>,
     camera: &Camera,
     size: (u32, u32),
     fog: Option<crate::scene::Fog>,
@@ -1395,7 +1328,7 @@ fn uniform(
         bias: [bias, 0.0, 0.0, 0.0],
         count,
         sun,
-        share: share.unwrap_or_else(bytemuck::Zeroable::zeroed),
+        fades: fades.unwrap_or_else(bytemuck::Zeroable::zeroed),
     }
 }
 
@@ -1475,7 +1408,7 @@ struct MapData {
     m: [[f32; 4]; 4],
     /// Its tile's corner and side in the atlas (0 to 1), and half a texel.
     tile: [f32; 4],
-    /// Its light's place in the share's lights.
+    /// Its light's place in the fades' lights.
     source: [u32; 4],
 }
 
@@ -1718,7 +1651,7 @@ impl LightMaps {
             self.map_scratch.push(MapData {
                 m: light.to_cols_array_2d(),
                 tile: [x as f32 / atlas, y as f32 / atlas, side as f32 / atlas, 0.5 / side as f32],
-                source: [plan.share_index[k], 0, 0, 0],
+                source: [plan.fade_index[k], 0, 0, 0],
             });
         }
         bins(&plan.lights, plan.floor, camera, size, &mut self.bin_scratch);
@@ -2279,7 +2212,7 @@ mod tests {
     fn a_creature_casts_from_the_nearest_light_that_casts() {
         let lamp = |x: f32, radius: f32| {
             PointLight::new(Vec3::new(x, 3.0, 4.0), Vec3::ONE, radius, false, 4)
-                .casting(true, radius, 3.0)
+                .casting(true, radius, 3.0, radius)
         };
         let at = Vec3::new(0.0, 0.0, 1.0);
         let feet = Vec3::ZERO;
@@ -2308,7 +2241,7 @@ mod tests {
     #[test]
     fn the_player_s_light_takes_no_lamp_s_place() {
         let lamp = PointLight::new(Vec3::new(5.0, 0.0, 4.0), Vec3::ONE, 10.0, false, 4)
-            .casting(true, 10.0, 3.0);
+            .casting(true, 10.0, 3.0, 10.0);
         let player =
             PointLight::new(Vec3::new(0.0, 0.64, 2.65), Vec3::new(0.3, 0.3, 0.4), 11.0, true, 3);
         let (at, feet) = (Vec3::new(0.0, 3.0, 1.0), Vec3::new(0.0, 3.0, 0.0));
@@ -2378,7 +2311,7 @@ mod tests {
             light_shadows: Some(SunShadows { opacity: 0.5, fade_limit: 45.0 }),
             lights: vec![
                 PointLight::new(Vec3::new(3.0, 0.0, 3.0), Vec3::ONE, 10.0, false, 4)
-                    .casting(true, 10.0, 0.0),
+                    .casting(true, 10.0, 0.0, 10.0),
             ],
             ..Default::default()
         };
@@ -2449,7 +2382,7 @@ mod tests {
             light_shadows: Some(SunShadows { opacity: 0.5, fade_limit: 45.0 }),
             lights: vec![
                 PointLight::new(Vec3::new(3.0, 0.0, 3.0), Vec3::ONE, 10.0, false, 4)
-                    .casting(true, 10.0, 0.0),
+                    .casting(true, 10.0, 0.0, 10.0),
             ],
             ..Default::default()
         };
@@ -2488,31 +2421,50 @@ mod tests {
         }
     }
 
+    /// The fades list the casting lights, each once, in the maps' order,
+    /// each from where its shadows are cast (lifted) with its shadow
+    /// radius; past [`MAX_FADE_LIGHTS`], a map's light is not known.
     #[test]
-    fn share_of_keeps_the_nearest_32_lights() {
-        let lights = (0..80)
-            .map(|i| {
-                // Deliberately reversed distances so selection is non-trivial.
-                let x = (80 - i) as f32;
-                PointLight::new(Vec3::new(x, 0.0, 0.0), Vec3::ONE, 100.0, false, 4)
-            })
-            .collect();
+    fn fades_list_the_casting_lights_once() {
+        let lights =
+            (0..80)
+                .map(|i| {
+                    PointLight::new(Vec3::new(i as f32, 0.0, 1.0), Vec3::ONE, 10.0, false, 4)
+                        .casting(true, 10.0, 3.0, 15.0 + i as f32)
+                })
+                .collect();
         let scene = Scene { lights, ..Default::default() };
-        let (share, places) = Share::of(&scene, &[2, 2], Vec3::ZERO);
-        assert_eq!(share.falloff[2] as usize, MAX_SHARE_LIGHTS);
-        // (One light casting, both maps': the first.)
-        assert_eq!((share.falloff[3], places), (1.0, vec![0, 0]));
-        assert_eq!(share.lights[0][0][0], 78.0, "explicit source comes first");
-        // Closest remaining lights are x = 1.0 .. 31.0 (31 lights).
-        for (k, light) in share.lights[..MAX_SHARE_LIGHTS].iter().enumerate().skip(1) {
-            assert_eq!(light[0][0], k as f32, "slot {k}");
-        }
-        // More lights casting than the share holds: those past it unknown.
+        let (fades, places) = Fades::of(&scene, &[2, 7, 2]);
+        assert_eq!((fades.count[0], places), (2, vec![0, 1, 0]));
+        assert_eq!(fades.lights[0], [2.0, 0.0, 4.0, 17.0]);
+        assert_eq!(fades.lights[1], [7.0, 0.0, 4.0, 22.0]);
         let sources: Vec<usize> = (0..40).collect();
-        let (share, places) = Share::of(&scene, &sources, Vec3::ZERO);
-        assert_eq!(share.falloff[3] as usize, MAX_SHARE_LIGHTS);
+        let (fades, places) = Fades::of(&scene, &sources);
+        assert_eq!(fades.count[0] as usize, MAX_FADE_LIGHTS);
         assert_eq!(places[31], 31);
         assert!(places[32..].iter().all(|&p| p == u32::MAX));
+    }
+
+    /// A light's shadow falls off along the ground as the client's
+    /// (`batch6_lamp_shadow_levels`: a lamp post, its light 3.87 m up and
+    /// lifted 3, shadow radius 15; the floor 3, 5, 7, 9 and 11 m out
+    /// darkened by 0.69, 0.52, 0.40, 0.26 and 0.125 there): to nothing
+    /// where the source is the shadow radius away, and nothing under a
+    /// source that high over its radius.
+    #[test]
+    fn a_light_s_shadow_falls_off_along_the_ground() {
+        let source = Vec3::new(0.0, 0.0, 6.87);
+        let fall = |d: f32| crate::scene::light_shadow_fall(source, 15.0, Vec3::new(d, 0.0, 0.0));
+        for (d, client) in [(3.0, 0.69), (5.0, 0.52), (7.0, 0.40), (9.0, 0.26), (11.0, 0.125)] {
+            assert!((fall(d) - client).abs() < 0.04, "{d} m: {} against {client}", fall(d));
+        }
+        let edge = (15.0f32 * 15.0 - 6.87 * 6.87).sqrt();
+        assert_eq!(fall(edge + 0.01), 0.0);
+        assert!((fall(0.0) - edge / 15.0).abs() < 1e-6);
+        assert_eq!(crate::scene::light_shadow_fall(Vec3::Z * 16.0, 15.0, Vec3::ZERO), 0.0);
+        // (A higher receiver is nearer the source.)
+        let raised = crate::scene::light_shadow_fall(source, 15.0, Vec3::new(5.0, 0.0, 1.0));
+        assert!(raised > fall(5.0));
     }
 
     /// The atlas holds 16 maps of 512 texels at least, grows to 64 of them,
