@@ -455,9 +455,12 @@ pub struct Emitting<'a> {
 /// there not drawn (the model itself if it has none such). Seen in the
 /// client (`docs/findings.md`, "A skin mesh in a body part or a held
 /// item"): a body part's skin whose bones are the skeleton's, no nodes of
-/// the part, is drawn as a plain mesh where the model is text and, where
-/// it is compiled, only if it was compiled against the skeleton
-/// ([`bound_to_skeleton`]); a held item's is drawn in neither.
+/// the part, is drawn as a plain mesh where the model is text; a compiled
+/// one is drawn on the skeleton ([`bound_to_skeleton`]), whether compiled
+/// against it or weighted to the part's own nodes, and not where its
+/// bones are no nodes of either; a text skin weighted to the part's own
+/// nodes is not drawn (`batch10_own_part_skin`); a held item's is drawn
+/// in neither.
 /// (`body_part`: the skeleton, where it hangs from one of its part nodes.)
 fn without_skins(model: Arc<Model>, body_part: Option<&Model>) -> Arc<Model> {
     let hidden = |n: &mg_mdl::Node| {
@@ -483,17 +486,20 @@ fn without_skins(model: Arc<Model>, body_part: Option<&Model>) -> Arc<Model> {
     Arc::new(rigid)
 }
 
-/// Whether a compiled body part's skin was compiled against the skeleton
-/// it hangs from: its bind pose has one entry per node of the skeleton
-/// (not of the part), and its bones are nodes of the skeleton. Beamdog's
-/// HD bodies are made so (`pmh0_neck001`: bones 4, 5 and 2 of `pmh0`,
-/// `neck_g`, `head_g` and `torso_g`; nwn-mdl-spec MDL-SKIN-012).
-fn bound_to_skeleton(skin: &mg_mdl::Skin, part: &Model, skeleton: &Model) -> bool {
+/// Whether a compiled body part's skin is drawn on the skeleton it hangs
+/// from: its bones, numbers of nodes, are the skeleton's nodes of those
+/// numbers (in a depth-first walk of its tree), and their bind poses its
+/// own entries of them. Beamdog's HD bodies are compiled against the
+/// skeleton so (`pmh0_neck001`: bones 4, 5 and 2 of `pmh0`, `neck_g`,
+/// `head_g` and `torso_g`, its bind pose one entry per node of the
+/// skeleton; nwn-mdl-spec MDL-SKIN-011 and -012). A skin compiled against
+/// its own part, weighted to the part's nodes, is posed the same way by
+/// the client, so out of place: its bones' numbers taken for the
+/// skeleton's nodes' (`pmh0`'s 0 the creature's root at its feet, 1
+/// `rootdummy`), with the part's own bind poses (`batch10_own_part_skin`).
+fn bound_to_skeleton(skin: &mg_mdl::Skin, _part: &Model, skeleton: &Model) -> bool {
     let nodes = skeleton.nodes.len();
-    !skin.bones.is_empty()
-        && skin.inverse_bind.len() == nodes
-        && nodes != part.nodes.len()
-        && skin.bones.iter().all(|&b| b < nodes)
+    !skin.bones.is_empty() && skin.bones.iter().all(|&b| b < nodes && b < skin.inverse_bind.len())
 }
 
 /// Where a body part's stand-ins for the skeleton's nodes start, and the
@@ -535,6 +541,9 @@ fn on_skeleton(model: &Model, skeleton: &Model) -> Option<(Arc<Model>, Skeleton)
             s.bones.iter_mut().for_each(|b| *b += from);
             let mut binds = vec![([0.0, 0.0, 0.0, 1.0], [0.0; 3]); from];
             binds.append(&mut s.inverse_bind);
+            // (One entry a node, the stand-ins' too: a skin of the part's
+            // own nodes has the part's count of them, not the skeleton's.)
+            binds.resize(from + nodes.len(), ([0.0, 0.0, 0.0, 1.0], [0.0; 3]));
             s.inverse_bind = binds;
         }
     }
@@ -1751,6 +1760,75 @@ mod ray_tests {
             c.ray_hit(Vec3::new(0.2, 0.2, 5.0), Vec3::NEG_Z)
                 .is_some_and(|t| (t - 4.0).abs() < 1e-4)
         );
+    }
+
+    /// A body part's skin weighted to nodes of its own part and compiled
+    /// against it (its bind pose the part's) is drawn where the client
+    /// draws it (`batch10_own_part_skin`): each bone's number taken for the
+    /// skeleton's node of that number, posed by it through the part's bind
+    /// pose. Weighted to the part's bone (node 1, half a meter over the
+    /// part's root and turned), the triangle stands at the skeleton's node 1
+    /// (`pelvis_g`, half a meter up) as it stands at the bone, the bone's
+    /// place and turn undone; weighted to the part's root (node 0), at the
+    /// skeleton's root, as the part has it. Not drawn as text. (The part
+    /// has more nodes than the skeleton: its bind pose is the part's.)
+    #[test]
+    fn a_body_part_s_skin_of_its_own_nodes_is_posed_by_the_skeleton_s_nodes_of_their_numbers() {
+        mg_testkit::gpu::hold();
+        let Some(gpu) = Gpu::headless() else {
+            eprintln!("skipped: no GPU");
+            return;
+        };
+        // (The bone turned 90 degrees about z: x to y, y to -x.)
+        let part_text = |bone: &str| {
+            format!(
+                "newmodel part\nsetsupermodel part NULL\nclassification character\n\
+                 beginmodelgeom part\nnode dummy part\n  parent NULL\nendnode\n\
+                 node dummy part_b\n  parent part\n  position 0.25 0 0.3\n  \
+                 orientation 0 0 1 1.5707964\nendnode\n\
+                 node skin part_s\n  parent part\n  bitmap part\n\
+                 verts 3\n    0.25 0 0.3\n    0.25 1 0.3\n    -0.75 0 0.3\n\
+                 tverts 3\n    0 0 0\n    1 0 0\n    0 1 0\n\
+                 faces 1\n    0 1 2 1 0 1 2 0\n\
+                 weights 3\n    {bone} 1.0\n    {bone} 1.0\n    {bone} 1.0\n\
+                 endnode\nnode dummy part_c\n  parent part\nendnode\n\
+                 endmodelgeom part\ndonemodel part\n"
+            )
+        };
+        let base = Arc::new(skeleton());
+        let bounds = |text: String, compiled: bool| {
+            let part = Arc::new(if compiled {
+                let binary =
+                    mg_mdl::compile::compile(text.as_bytes(), &Default::default()).unwrap().binary;
+                Model::read(&binary).unwrap()
+            } else {
+                Model::read(text.as_bytes()).unwrap()
+            });
+            let load = |name: &str| match name {
+                "base" => Some(base.clone()),
+                "part" => Some(part.clone()),
+                _ => None,
+            };
+            let part = crate::Part { attach: Some("torso_g".into()), ..crate::Part::new("part") };
+            let preview = Preview { parts: vec![part], ..Preview::model("base") };
+            let c = Composed::new(&gpu, &preview, &load).unwrap();
+            let drawn =
+                c.parts[0].gpu.model.nodes.iter().any(|n| n.mesh().is_some_and(|m| m.render));
+            drawn.then(|| c.bounds())
+        };
+        let near = |a: Vec3, b: Vec3| a.abs_diff_eq(b, 1e-4);
+        let (min, max) = bounds(part_text("part_b"), true).expect("drawn");
+        assert!(
+            near(min, Vec3::new(0.0, 0.0, 0.5)) && near(max, Vec3::new(1.0, 1.0, 0.5)),
+            "{min} {max}"
+        );
+        let (min, max) = bounds(part_text("part"), true).expect("drawn");
+        assert!(
+            near(min, Vec3::new(-0.75, 0.0, 0.3)) && near(max, Vec3::new(0.25, 1.0, 0.3)),
+            "{min} {max}"
+        );
+        assert!(bounds(part_text("part_b"), false).is_none(), "text: not drawn");
+        assert!(bounds(part_text("part"), false).is_none(), "text: not drawn");
     }
 
     /// A builder's FFXIV-style body (a builder's report, 2026-11-04) drew

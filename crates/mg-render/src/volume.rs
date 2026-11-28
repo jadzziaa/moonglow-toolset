@@ -779,19 +779,42 @@ pub(crate) struct ShadowVolumes {
 }
 
 /// What [`ShadowVolumes::lay`] counts: a set's casters, each mesh's in a
-/// row.
+/// row, in groups counted and laid apart (the lights' by their light).
 /// (A caster whose volume is still being made is left out:
 /// `pending` counts them.)
 struct Counted {
     /// Each mesh's volume's place among those kept, and its casters.
     meshes: Vec<(u32, std::ops::Range<u32>)>,
     casters: Vec<VolumeCaster>,
+    /// Each group's light (its place in the fades', [`OVERFLOW`] past
+    /// them; 0 for the sun) and where its meshes start in `meshes`.
+    groups: Vec<(u32, usize)>,
     pending: usize,
 }
 
+/// The light of a group of casters whose light is past the fades'
+/// ([`crate::shadow::MAX_FADE_LIGHTS`]): as dark as the opacity.
+const OVERFLOW: u32 = crate::shadow::MAX_FADE_LIGHTS as u32;
+
 impl Counted {
     fn new() -> Self {
-        Counted { meshes: Vec::new(), casters: Vec::new(), pending: 0 }
+        Counted { meshes: Vec::new(), casters: Vec::new(), groups: vec![(0, 0)], pending: 0 }
+    }
+
+    /// Starts the group of `light`'s casters (in place of an empty one).
+    fn group(&mut self, light: u32) {
+        match self.groups.last_mut() {
+            Some(last) if last.1 == self.meshes.len() => *last = (light, last.1),
+            _ => self.groups.push((light, self.meshes.len())),
+        }
+    }
+
+    /// The groups' lights and meshes, the empty ones left out.
+    fn grouped(&self) -> impl Iterator<Item = (u32, &[(u32, std::ops::Range<u32>)])> {
+        self.groups.iter().enumerate().filter_map(|(k, &(light, start))| {
+            let end = self.groups.get(k + 1).map_or(self.meshes.len(), |g| g.1);
+            (end > start).then(|| (light, &self.meshes[start..end]))
+        })
     }
 }
 
@@ -832,10 +855,17 @@ impl VolumeMeshes {
     }
 
     /// The lights' casters of `plan`: each creature's rigid meshes, from
-    /// its light.
+    /// its light, a group per light.
     fn light_casters(&mut self, gpu: &crate::Gpu, plan: &LightPlan) -> Counted {
         let mut counted = Counted::new();
-        for (range, &(at, radius)) in plan.ranges.iter().zip(&plan.sources) {
+        let light_of = |k: usize| plan.fade_index.get(k).copied().unwrap_or(OVERFLOW).min(OVERFLOW);
+        let mut creatures: Vec<usize> = (0..plan.ranges.len()).collect();
+        creatures.sort_by_key(|&k| light_of(k));
+        for k in creatures {
+            let (range, (at, radius)) = (&plan.ranges[k], plan.sources[k]);
+            if counted.groups.last().is_none_or(|g| g.0 != light_of(k)) {
+                counted.group(light_of(k));
+            }
             let light_world = at.extend(radius.max(MIN_OFFSET));
             let casters = &plan.casters[range.start as usize..range.end as usize];
             for c in casters.iter().filter(|c| c.bones.is_none()) {
@@ -937,23 +967,28 @@ impl ShadowVolumes {
             let plan = lights.filter(|_| lit);
             let params = crate::shadow::stencil_uniform(shadows, plan, camera, size, fog);
             gpu.queue.write_buffer(&set.params, 0, &params);
-            pipelines.count(
-                gpu,
-                encoder,
-                (stencil, depth),
-                (set, &counted, &meshes.kept),
-                !copied,
-                copy_cache.as_deref_mut(),
-            );
-            copied = true;
-            pipelines.darken(
-                gpu,
-                encoder,
-                (target_view, mask),
-                (stencil, depth),
-                (set, lit),
-                darken_cache.as_deref_mut().map(|slots| &mut slots[usize::from(lit)]),
-            );
+            // (Each group counted and laid apart: a light's shadow takes
+            // its own light's fall, and where two lights' meet, both lay
+            // theirs, as the client's planes do.)
+            for (light, group) in counted.grouped() {
+                pipelines.count(
+                    gpu,
+                    encoder,
+                    (stencil, depth),
+                    (set, group, &meshes.kept),
+                    !copied,
+                    copy_cache.as_deref_mut(),
+                );
+                copied = true;
+                pipelines.darken(
+                    gpu,
+                    encoder,
+                    (target_view, mask),
+                    (stencil, depth),
+                    (set, lit, light),
+                    darken_cache.as_deref_mut().map(|slots| &mut slots[usize::from(lit)]),
+                );
+            }
         }
         pending
     }
@@ -976,7 +1011,9 @@ fn push(
         light_world: light_world.to_array(),
         clip: [clip, 0.0, 0.0, 0.0],
     });
-    match counted.meshes.last_mut() {
+    let start = counted.groups.last().map_or(0, |g| g.1);
+    let fresh = counted.meshes.len() <= start;
+    match counted.meshes.last_mut().filter(|_| !fresh) {
         Some((v, range)) if *v == volume && range.end == i => range.end += 1,
         _ => counted.meshes.push((volume, i..i + 1)),
     }
@@ -1205,7 +1242,7 @@ impl Pipelines {
         gpu: &crate::Gpu,
         encoder: &mut wgpu::CommandEncoder,
         (stencil, depth): (&wgpu::TextureView, &wgpu::TextureView),
-        (set, counted, kept): (&mut Set, &Counted, &Slab),
+        (set, meshes, kept): (&mut Set, &[(u32, std::ops::Range<u32>)], &Slab),
         copy: bool,
         copy_cache: Option<&mut Option<wgpu::BindGroup>>,
     ) {
@@ -1261,7 +1298,7 @@ impl Pipelines {
         }
         pass.set_pipeline(&self.volumes);
         pass.set_bind_group(0, &*group, &[]);
-        for (at, instances) in &counted.meshes {
+        for (at, instances) in meshes {
             let Some(volume) = kept.volume(*at) else { continue };
             pass.set_vertex_buffer(0, volume.vertices.slice(..));
             pass.set_index_buffer(volume.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1270,14 +1307,15 @@ impl Pipelines {
     }
 
     /// Lays black over what `stencil` marks in `target` (the sun's way,
-    /// or the `lights`' way), its fade and fog from the scene's `depth`.
+    /// or the `lights`' way, from `light`, its place in the fades'), its
+    /// fade and fog from the scene's `depth`.
     fn darken(
         &self,
         gpu: &crate::Gpu,
         encoder: &mut wgpu::CommandEncoder,
         (target, mask): (&wgpu::TextureView, &crate::shadow::Mask),
         (stencil, depth): (&wgpu::TextureView, &wgpu::TextureView),
-        (set, lights): (&Set, bool),
+        (set, lights, light): (&Set, bool, u32),
         darken_cache: Option<&mut Option<wgpu::BindGroup>>,
     ) {
         let mut scratch = None;
@@ -1320,7 +1358,7 @@ impl Pipelines {
         pass.set_pipeline(&self.darken[usize::from(lights)]);
         pass.set_bind_group(0, &*group, &[]);
         pass.set_stencil_reference(0);
-        pass.draw(0..3, 0..1);
+        pass.draw(0..3, light..light + 1);
     }
 }
 

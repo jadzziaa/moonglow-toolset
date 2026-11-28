@@ -107,7 +107,7 @@ fn card_files(pair: &str, c: &Card, files: &mut Vec<(String, Vec<u8>)>) -> Strin
 
 /// A standing card node, 1 m square facing −Y, its node at `at`, its
 /// texture's columns `u` (a shared texture's half).
-fn card_node(name: &str, parent: &str, at: [f32; 2], bitmap: &str, c: &Card) -> String {
+fn card_node(name: &str, parent: &str, at: [f32; 3], bitmap: &str, c: &Card) -> String {
     let extra = match c.kind {
         Kind::Hint | Kind::Water => "  transparencyhint 1\n",
         Kind::Alpha => "  alpha 0.5\n",
@@ -119,17 +119,17 @@ fn card_node(name: &str, parent: &str, at: [f32; 2], bitmap: &str, c: &Card) -> 
         (true, _) => (0.55, 0.95),
     };
     format!(
-        "node trimesh {name}\n  parent {parent}\n  position {} {} 0\n  orientation 0 0 0 0\n  \
+        "node trimesh {name}\n  parent {parent}\n  position {} {} {}\n  orientation 0 0 0 0\n  \
          ambient 1 1 1\n  diffuse 1 1 1\n  specular 0 0 0\n  shininess 1\n  bitmap {bitmap}\n\
          {extra}  render 1\n  shadow 0\n  verts 4\n    -0.5 0 0\n    0.5 0 0\n    0.5 0 1\n    \
          -0.5 0 1\n  tverts 4\n    {u0} 0 0\n    {u1} 0 0\n    {u1} 1 0\n    {u0} 1 0\n  \
          faces 2\n    0 1 2 1 0 1 2 0\n    0 2 3 1 0 2 3 0\nendnode\n",
-        at[0], at[1]
+        at[0], at[1], at[2]
     )
 }
 
 /// A model of `cards` (name, place, card), in that order.
-fn cards_model(name: &str, cards: &[(String, [f32; 2], String, Card)]) -> String {
+fn cards_model(name: &str, cards: &[(String, [f32; 3], String, Card)]) -> String {
     let mut s = format!(
         "newmodel {name}\nsetsupermodel {name} NULL\nclassification character\n\
          setanimationscale 1\nbeginmodelgeom {name}\nnode dummy {name}\n  parent NULL\nendnode\n"
@@ -218,8 +218,22 @@ fn first_drawn(img: &Rgba, near: [f32; 2], colors: (char, char)) -> (usize, char
 /// (static or not, the nearer placed first or not).
 #[derive(Clone, Copy, Debug)]
 enum Holder {
-    OneModel { statics: bool, near_first: bool },
-    TwoPlaceables { near_static: bool, far_static: bool, near_first: bool },
+    OneModel {
+        statics: bool,
+        near_first: bool,
+    },
+    TwoPlaceables {
+        near_static: bool,
+        far_static: bool,
+        near_first: bool,
+    },
+    /// One dynamic model of `meshes` cards of the nearer's kind, the
+    /// nearer the `at`th (from 0) and the farther the next, the others
+    /// 3 m under the ground.
+    Crowded {
+        meshes: usize,
+        at: usize,
+    },
 }
 
 /// A pair of a reading: its label, the nearer card, the farther, where
@@ -249,9 +263,20 @@ fn shoot_kind_pairs(name: &str, pairs: &[Pair]) {
         let near_bitmap = card_files(&code, &p.near, &mut files);
         let far_bitmap = card_files(&code, &p.far, &mut files);
         let at = slot(i);
-        let near = ("near".to_string(), [0.0, 0.0], near_bitmap, p.near);
-        let far = ("far".to_string(), FAR, far_bitmap, p.far);
+        let near = ("near".to_string(), [0.0, 0.0, 0.0], near_bitmap, p.near);
+        let far = ("far".to_string(), [FAR[0], FAR[1], 0.0], far_bitmap, p.far);
         match p.holder {
+            Holder::Crowded { meshes, at: k } => {
+                let mut cards: Vec<_> = (0..meshes)
+                    .map(|n| (format!("under{n}"), [0.0, 0.0, -3.0], near.2.clone(), p.near))
+                    .collect();
+                cards[k] = near;
+                cards[k + 1] = far;
+                let m = format!("mgx{code}");
+                files.push((format!("{m}.mdl"), cards_model(&m, &cards).into_bytes()));
+                placed.push((models.len(), at, false));
+                models.push((m, 0));
+            }
             Holder::OneModel { statics, near_first } => {
                 let cards = if near_first { [near, far] } else { [far, near] };
                 let m = format!("mgx{code}");
@@ -266,7 +291,7 @@ fn shoot_kind_pairs(name: &str, pairs: &[Pair]) {
                     ("f", far, far_static, [at[0] + FAR[0], at[1] + FAR[1]]),
                 ] {
                     let m = format!("mgx{code}{suffix}");
-                    let card = (card.0, [0.0, 0.0], card.2, card.3);
+                    let card = (card.0, [0.0, 0.0, 0.0], card.2, card.3);
                     files.push((format!("{m}.mdl"), cards_model(&m, &[card]).into_bytes()));
                     each.push((models.len(), place, statics));
                     models.push((m, u8::from(statics)));
@@ -446,6 +471,17 @@ fn mixed_kind_pairs() -> Vec<Pair> {
 /// order; the MTR's and mesh alpha's in the model's order; the textures'
 /// means and a shared texture changing nothing; the controls the farther
 /// first.
+///
+/// Seen (2026-11-28, 89.8193.37): not as predicted. Of one kind, every
+/// pair in the model's order (the one listed first drawn first), for the
+/// hint, the MTR, the DXT5 and mesh alpha alike, whatever the means or a
+/// shared texture; the controls the farther first. Of two kinds, a hint
+/// mesh after the other kinds' whichever is listed first or nearer, the
+/// others in the model's order (`soft::reading_soft_depth`'s hint pairs,
+/// reversed, were of a model of more than 16 hint meshes:
+/// [`batch10_see_through_confirmed`]). Moonglow, which had put an
+/// object's soft parts by their meshes' depth, agreed in 15 and 18 of 24;
+/// since `see_through_order` (the same pictures, drawn again) in 24 and 24.
 #[test]
 #[ignore]
 fn batch10_soft_kinds_in_a_model() {
@@ -582,10 +618,101 @@ fn static_pairs() -> Vec<Pair> {
 /// Predicted before the run: each pair's in [`static_pairs`]: the static
 /// geometry's meshes before the dynamic objects', and among them by their
 /// textures' alpha means whatever their kind; water after the card.
+///
+/// Seen (2026-11-28): as predicted but where a static MTR card was the
+/// other: drawn first in all four pairs, whatever the means (its bitmap,
+/// the MTR's name, has no texture of its own: taken as of mean 1,
+/// confirmed in [`batch10_see_through_confirmed`]); and the dynamic alpha
+/// card nearer than a dynamic hint card drawn after it, by the origins.
+/// Moonglow agreed in 13 of 24 before, 23 of 24 since (24 with the
+/// Shaders on: its own water, with them off, is drawn with the solid
+/// meshes, the deferred list's "Soft see-through texels").
 #[test]
 #[ignore]
 fn batch10_static_against_soft() {
     shoot_kind_pairs("batch10_static_s", &static_pairs());
+}
+
+/// The pairs of [`batch10_see_through_confirmed`], each predicted by the
+/// rule the first two runs gave (`see_through_order` in mg-render):
+///
+/// - one dynamic model of 20 cards of one kind (the hint's, the MTR's),
+///   the nearer the 1st, 2nd, 11th or 19th and the farther the next, the
+///   others under the ground: the client's `std::sort` of an object's
+///   see-through meshes by the hint (libstdc++'s introsort, whose
+///   partitions move meshes of one key past each other once there are more
+///   than 16; 16 or fewer it leaves in the model's order, as the first
+///   runs' two did). Its order for 20 of one key, simulated: the 11th,
+///   then the 20th to the 12th, then the 1st, then the 10th to the 2nd; so
+///   the 1st before the 2nd, the 2nd after the 3rd, the 11th before the
+///   12th, the 19th after the 20th;
+/// - a static MTR card (its texture's mean 0.9) against a static alpha
+///   card of mean 0.95, either nearer: the MTR's first (its bitmap's mean
+///   1, the bitmap no texture of its own);
+/// - two dynamic placeables, a plain DXT5 card and a hint card, either
+///   nearer, and an MTR card nearer than an alpha card: the farther
+///   first, whatever the kinds.
+fn confirmed_pairs() -> Vec<Pair> {
+    let mut pairs = Vec::new();
+    for kind in [Kind::Hint, Kind::Mtr] {
+        for (at, predicted) in [(0, 'R'), (1, 'B'), (10, 'R'), (18, 'B')] {
+            pairs.push(Pair {
+                label: format!("{kind:?}: 20 meshes, the nearer the {}th", at + 1),
+                near: card(kind, 'R', 0.5),
+                far: card(kind, 'B', 0.5),
+                holder: Holder::Crowded { meshes: 20, at },
+                predicted,
+            });
+        }
+    }
+    let two = |near_static, far_static| Holder::TwoPlaceables {
+        near_static,
+        far_static,
+        near_first: true,
+    };
+    for mtr_near in [true, false] {
+        let m = card(Kind::Mtr, 'R', 0.9);
+        let a = card(Kind::Alpha, 'B', 0.95);
+        let (near, far) =
+            if mtr_near { (m, a) } else { (Card { color: 'R', ..a }, Card { color: 'B', ..m }) };
+        pairs.push(Pair {
+            label: format!("static {:?} before static {:?}", near.kind, far.kind),
+            near,
+            far,
+            holder: two(true, true),
+            predicted: if mtr_near { 'R' } else { 'B' },
+        });
+    }
+    for (near_kind, far_kind) in
+        [(Kind::Dxt5, Kind::Hint), (Kind::Hint, Kind::Dxt5), (Kind::Mtr, Kind::Alpha)]
+    {
+        pairs.push(Pair {
+            label: format!("dynamic {near_kind:?} before dynamic {far_kind:?}"),
+            near: card(near_kind, 'R', 0.5),
+            far: card(far_kind, 'B', 0.5),
+            holder: two(false, false),
+            predicted: 'B',
+        });
+    }
+    pairs
+}
+
+/// The first two runs' rule held to new pairs ([`confirmed_pairs`]), in
+/// tcn01, read as [`batch10_soft_kinds_in_a_model`]'s.
+///
+/// Predicted before the run: each pair's in [`confirmed_pairs`].
+///
+/// Seen (2026-11-28): as predicted but for the MTR's 20 meshes, which kept
+/// the model's order (the 2nd before the 3rd, the 19th before the 20th):
+/// only the hint's meshes are sorted (as `soft::reading_soft_depth`'s
+/// hint pairs went and its MTR pairs did not). The hint's four, the static
+/// MTR's two and the dynamic three as predicted. Moonglow, the same
+/// pictures drawn again with the hint's meshes put in `std::sort`'s order
+/// (`std_sort_of_equals` in mg-render), 13 of 13.
+#[test]
+#[ignore]
+fn batch10_see_through_confirmed() {
+    shoot_kind_pairs("batch10_confirm_c", &confirmed_pairs());
 }
 
 // ---------------------------------------------------------------------------
@@ -642,6 +769,8 @@ fn painted(img: &Rgba, off: &Rgba, i: usize, axis: char) -> Option<(f32, f32)> {
 struct LampScene {
     name: &'static str,
     lamps: Vec<([f32; 2], bool)>,
+    /// The lamps' facing (degrees).
+    facing: f32,
     casters: Vec<[f32; 2]>,
 }
 
@@ -708,7 +837,7 @@ fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
         }
         for &(at, low) in &scene.lamps {
             let row = if low { low_row } else { 73 };
-            r.place(row, [at[0], at[1], 0.0], 0.0, &[("Static", Value::Byte(0))]);
+            r.place(row, [at[0], at[1], 0.0], scene.facing, &[("Static", Value::Byte(0))]);
         }
         let (are, git) = (r.are.clone(), r.git.clone());
         let body = format!("{INVISIBLE}\n{}", super::batch3::WHERE);
@@ -838,7 +967,8 @@ fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32
 /// pixels ([`plane_paint`]), so that no camera is fitted. `MG_B10_RING`:
 /// `a`, [`super::batch6::LAMP_RING`]'s commoners (2 to 12 m out at
 /// bearings 0 to 315); `b`, the same distances turned three places on
-/// (each bearing another distance). Prints, per commoner, the median of
+/// (each bearing another distance); `a90` and `a180`, ring `a` with the
+/// lamp post turned 90 and 180 degrees. Prints, per commoner, the median of
 /// the client's alpha less the rule's at the painted place (its own z
 /// and the lamp's light at its row's offset), the fitted camera's error
 /// (its ground point against the painted one), and Moonglow's Fast and
@@ -849,6 +979,27 @@ fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32
 /// half a metre, more toward the picture's edges; by the painted places
 /// the alpha is the rule's within 0.01 at every commoner and bearing, the
 /// 0.02 of the fitted camera's readings its error.
+///
+/// Predicted before the turned runs (`a90`, `a180`), from `a` and `b`
+/// (which put the alpha as from a source 0.18 to 0.26 m east and 0.06 to
+/// 0.08 m north of the lamp's light, a radius of about 14.5): where that
+/// offset is the lamp's model's, it turns with the lamp (`a90` about 0.07
+/// m west and 0.25 north, `a180` 0.25 west and 0.07 south); where it is
+/// not, it stays.
+///
+/// Seen (2026-11-28): the painted places are the ground's (z the feet's
+/// exactly) and the fitted camera was off by 0.05 to 0.12 m, so it was not
+/// the 0.02. The client's alpha runs under the rule's by an amount of its
+/// own for each shadow, the same along it: ring `a` east (9 m) −0.003,
+/// northeast −0.014, north −0.015, northwest −0.024, southwest −0.044,
+/// south −0.011, southeast −0.019; ring `b` (other distances at the same
+/// bearings) east −0.004 to southwest −0.042. Every pixel of each ring is
+/// fitted (to 0.004 to 0.006, against 0.022 and 0.034 by the rule) by the
+/// rule from a source 0.18 to 0.26 m east and 0.06 to 0.08 m north of the
+/// lamp's light, of radius 14.4 to 14.7. Turned 90 and 180 degrees, the
+/// lamp changed nothing (the same offset, 0.24 to 0.26 east, and each
+/// shadow's amount within 0.002): not its model's. Not settled by
+/// pictures; the client's code is the owner's last resort.
 #[test]
 #[ignore]
 fn batch10_plane_world() {
@@ -856,6 +1007,11 @@ fn batch10_plane_world() {
     let ring_name = std::env::var("MG_B10_RING").unwrap_or_else(|_| "a".into());
     let lamp = super::batch6::LAMP_AT;
     let turn = if ring_name == "b" { 3 } else { 0 };
+    let facing = match ring_name.as_str() {
+        "a90" => 90.0,
+        "a180" => 180.0,
+        _ => 0.0,
+    };
     let ring = super::batch6::LAMP_RING;
     let casters: Vec<[f32; 2]> = (0..ring.len())
         .map(|k| {
@@ -865,11 +1021,17 @@ fn batch10_plane_world() {
         })
         .collect();
     let scene = LampScene {
-        name: if ring_name == "b" { "batch10_plane_b" } else { "batch10_plane_a" },
+        name: match ring_name.as_str() {
+            "b" => "batch10_plane_b",
+            "a90" => "batch10_plane_a90",
+            "a180" => "batch10_plane_a180",
+            _ => "batch10_plane_a",
+        },
         lamps: vec![(lamp, false)],
+        facing,
         casters: casters.clone(),
     };
-    let runs: &[char] = if ring_name == "b" { &['x', 'y', 'o'] } else { &['x', 'y', 'z', 'o'] };
+    let runs: &[char] = if ring_name == "a" { &['x', 'y', 'z', 'o'] } else { &['x', 'y', 'o'] };
     let shots = plane_runs(&scene, runs);
     let dir = shots[&'o'].dir.clone();
     let pixels = plane_pixels(&shots);
@@ -984,6 +1146,15 @@ fn batch10_plane_world() {
 /// (within the rule's own error) over the whole of the first commoner's
 /// shadow, up to 0.3 lighter than the east lamp's near its end; Moonglow's
 /// Fast as the client, its High (before) the east lamp's there.
+///
+/// Seen (2026-11-28): as predicted. Over the first commoner's shadow east
+/// of it (1 to 3 m from the east lamp) the client's alpha 0.58, 0.52 and
+/// 0.46 against the west lamp's fall 0.59, 0.52 and 0.46 and the east
+/// one's 0.65, 0.72 and 0.78; Moonglow's High 0.62, 0.68 and 0.70 (the
+/// darkest light's), Fast 0.55, 0.49 and 0.40; since the volumes are
+/// counted light by light, High as Fast. The client cast from both lamps,
+/// each commoner in its reach and the other lamp's post too (not the
+/// one light of `batch6_light_shadow_ring`'s six lamp posts).
 #[test]
 #[ignore]
 fn batch10_two_lamps() {
@@ -994,6 +1165,7 @@ fn batch10_two_lamps() {
     let scene = LampScene {
         name: "batch10_two_lamps",
         lamps: vec![(west, true), (east, true)],
+        facing: 0.0,
         casters: casters.clone(),
     };
     let shots = plane_runs(&scene, &['x', 'y', 'o']);
@@ -1202,6 +1374,17 @@ const SKIN_PARTS: [(u16, SkinVariant); 5] = [
 /// tripod turned 180 degrees and further out, higher); a skin weighted to
 /// the part's root drawn where the control is (text) and at the feet
 /// (compiled).
+///
+/// Seen (2026-11-28): the text skins drawn nowhere, either camera (the
+/// findings' earlier "out of shape, above its place" not seen); the
+/// compiled skin weighted to the part's root at the feet, its shape and
+/// turn kept, as predicted; the one weighted to the bone at about the
+/// waist, its bone's turn undone (red along the part's x, where the
+/// control's points along its y), not as predicted: each bone's number
+/// is taken for the skeleton's node of that number (`pmh0`'s 0 the root,
+/// 1 `rootdummy`) through the part's own bind pose, as a skin compiled
+/// against the skeleton is drawn. Moonglow, which drew neither, draws
+/// both so since (`bound_to_skeleton` in mg-preview), the text ones not.
 #[test]
 #[ignore]
 fn batch10_own_part_skin() {

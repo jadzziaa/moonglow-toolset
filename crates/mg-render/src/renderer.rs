@@ -463,10 +463,14 @@ struct Draw<'a> {
     twosided: bool,
     depth: f32,
     hint: u32,
-    /// A mesh of mesh `alpha` under 1 drawn in one part: where it comes
-    /// among those of its hint ([`see_through_order`]); [`UNORDERED`]
-    /// for any other draw.
+    /// A see-through mesh's draw among the others (one of mesh `alpha`
+    /// under 1, drawn in one part, or a see-through mesh's soft part):
+    /// where it comes ([`see_through_order`]); [`UNORDERED`] for any other
+    /// draw.
     order: u16,
+    /// Its mesh's place in its model: the order of an object's
+    /// see-through meshes among themselves.
+    nth: u16,
     /// Its uniforms' place among the frame's.
     uniform: u32,
     /// Its material's bind group, in [`Renderer::groups`].
@@ -501,48 +505,94 @@ struct Draw<'a> {
 /// in one part.
 const UNORDERED: u16 = u16::MAX;
 
-/// The order among themselves of the meshes of mesh `alpha` under 1
-/// drawn in one part (`ordered`), as the client draws them: a tile's or a
-/// static placeable's (`Some`, its texture's alpha mean) before the
-/// dynamic ones', by the mean, the highest first, whichever tile or
-/// placeable holds it; the client draws its static geometry's meshes by
-/// texture (`Scene::AddPartsToDrawBuckets` walks `meshbuckets` in
-/// `AurTextureGetOrdering`'s order, the textures sorted by alpha mean,
-/// the highest first) into the draw buckets before the sorted dynamic
-/// objects' (`batch9_static_alpha_mean` and
-/// `batch9_static_tile_alpha_mean` in `client_render.rs`). Those of one
-/// mean, and the dynamic ones, keep the depth's order (an ordered draw
-/// is never a receiver's solid part, and the framebuffer's readers are a
-/// rank of their own, so none is moved across the copy; the client
-/// leaves textures of one mean to `std::sort`
-/// over its whole static texture list, an order Moonglow can't know).
-/// Only these draws are put in this order, in the places the depth gave
-/// them ([`in_client_order`]): how the client orders them against other
-/// see-through meshes was not read.
-fn see_through_order(ordered: bool, static_mean: Option<f32>) -> u16 {
-    match (ordered, static_mean) {
+/// The order among themselves of the see-through meshes, as the client
+/// draws them (`batch10_soft_kinds_in_a_model` and
+/// `batch10_static_against_soft` in `client_render.rs`): the meshes of
+/// mesh `alpha` under 1 (drawn in one part) and the soft parts of those of
+/// a see-through texture, in one list. A tile's or a static placeable's
+/// first (`Some`, its texture's alpha mean, 1 where its bitmap names an
+/// MTR: the client takes the bitmap's own texture, which has no picture),
+/// by the mean, the highest first, whichever tile or placeable holds it
+/// and whatever kind of see-through it is; the client draws its static
+/// geometry's meshes by texture (`Scene::AddPartsToDrawBuckets` walks
+/// `meshbuckets` in `AurTextureGetOrdering`'s order, the textures sorted by
+/// alpha mean, the highest first) into the draw buckets before the
+/// dynamic objects' (`batch9_static_alpha_mean` and
+/// `batch9_static_tile_alpha_mean`). Those of one mean keep the depth's
+/// order (the client leaves textures of one mean to `std::sort` over its
+/// whole static texture list, an order Moonglow can't know). Then the
+/// dynamic objects', by where each object stands, the farthest first,
+/// and an object's own meshes in its model's order, those with
+/// `transparencyhint` after the others (and grass's by its own depth).
+fn see_through_order(sorted: bool, static_mean: Option<f32>) -> u16 {
+    match (sorted, static_mean) {
         (false, _) => UNORDERED,
         // (Means of 0 to 2 in 15 bits, the highest the smallest.)
         (true, Some(mean)) => 0x7FFF - (mean.clamp(0.0, 2.0) * 16383.5) as u16,
-        (true, None) => 0x8000,
+        (true, None) => DYNAMIC,
     }
 }
 
-/// Puts the ordered draws ([`see_through_order`]) of each run of `draws`
-/// sorted by `keys` (one pass and hint) in their order, in the places
-/// they hold: the other draws keep theirs, and those of one order their
-/// depth's.
-fn in_client_order(keys: &[(u64, u32)], draws: &mut [Draw<'_>]) {
+/// [`Draw::order`] of a dynamic object's see-through draw.
+const DYNAMIC: u16 = 0x8000;
+
+/// How many elements libstdc++'s `std::sort` leaves to its insertion
+/// sort (`_S_threshold`): so many or fewer keep their order.
+const STD_SORT_THRESHOLD: usize = 16;
+
+/// The order libstdc++'s `std::sort` leaves `n` elements of one key in
+/// (each place's element, by its place before): its introsort's
+/// partitions (the pivot, the median of the first, middle and last, is
+/// the middle when all are equal, swapped to the front; then the rest
+/// swapped from both ends inwards) move them, its final insertion sort
+/// none. The client sorts a dynamic object's meshes with
+/// `transparencyhint` so, by a key they share (`batch10_see_through_confirmed`:
+/// of 20, the 2nd drawn after the 3rd and the 19th after the 20th, as this
+/// order has it, the 1st before the 2nd and the 11th before the 12th).
+/// (The depth limit, past which it would sort by a heap, is not reached:
+/// equal keys split in the middle.)
+fn std_sort_of_equals(n: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..n).collect();
+    let mut stack = vec![(0, n)];
+    while let Some((first, mut last)) = stack.pop() {
+        while last - first > STD_SORT_THRESHOLD {
+            let mid = first + (last - first) / 2;
+            order.swap(first, mid);
+            let (mut lo, mut hi) = (first + 1, last);
+            let cut = loop {
+                hi -= 1;
+                if lo >= hi {
+                    break lo;
+                }
+                order.swap(lo, hi);
+                lo += 1;
+            };
+            // (The upper part first, then the lower: the recursion's
+            // order, which is the result's whatever the order.)
+            stack.push((cut, last));
+            last = cut;
+        }
+    }
+    order
+}
+
+/// Puts each dynamic object's see-through draws with `transparencyhint`
+/// in the client's order among themselves ([`std_sort_of_equals`]) where
+/// it has more than [`STD_SORT_THRESHOLD`] of them: their [`Draw::nth`]
+/// made their places in it. (An object's draws come together; the
+/// framebuffer's readers, drawn after its copy, are left out.)
+fn in_client_hint_order(draws: &mut [Draw<'_>]) {
     let mut start = 0;
-    while start < keys.len() {
-        let run = keys[start].0 >> 32;
-        let end = start + keys[start..].iter().take_while(|k| k.0 >> 32 == run).count();
-        let places: Vec<usize> = (start..end).filter(|&k| draws[k].order != UNORDERED).collect();
-        if places.len() > 1 {
-            let mut ordered: Vec<Draw<'_>> = places.iter().map(|&k| draws[k]).collect();
-            ordered.sort_by_key(|d| d.order);
-            for (&k, d) in places.iter().zip(ordered) {
-                draws[k] = d;
+    while start < draws.len() {
+        let instance = draws[start].instance;
+        let end = start + draws[start..].iter().take_while(|d| d.instance == instance).count();
+        let mut hinted: Vec<usize> = (start..end)
+            .filter(|&k| draws[k].order == DYNAMIC && draws[k].hint > 0 && !draws[k].late)
+            .collect();
+        if hinted.len() > STD_SORT_THRESHOLD {
+            hinted.sort_by_key(|&k| draws[k].nth);
+            for (place, was) in std_sort_of_equals(hinted.len()).into_iter().enumerate() {
+                draws[hinted[was]].nth = place as u16;
             }
         }
         start = end;
@@ -2624,6 +2674,7 @@ impl Renderer {
                 && slots.names[0].as_deref().is_some_and(|n| n.eq_ignore_ascii_case(m))
                 && names[0].as_deref().is_some_and(|n| n.eq_ignore_ascii_case(m))
         });
+        let bitmap_names_mtr = bitmap_mtr.is_some();
         let blending = match bitmap_mtr {
             Some(_) if tex.is_some() && blending != Blending::Additive => {
                 if slots.mtr_cut {
@@ -2704,7 +2755,14 @@ impl Renderer {
             ripple: tex.as_ref().and_then(|t| t.ripple),
             water: tex.as_ref().is_some_and(|t| t.water),
             has_alpha,
-            alpha_mean: tex.as_ref().map_or(1.0, |t| t.alpha_mean),
+            // (Where its bitmap names an MTR, the client's static buckets
+            // take the bitmap's own texture, which has no picture: 1,
+            // `batch10_static_against_soft`.)
+            alpha_mean: if bitmap_names_mtr {
+                1.0
+            } else {
+                tex.as_ref().map_or(1.0, |t| t.alpha_mean)
+            },
             reflects,
             // (An environment-mapped texture's alpha is its reflectivity.)
             cut: cut && !env_mapped,
@@ -3328,16 +3386,18 @@ impl Renderer {
                         && inst.opacity >= 1.0
                         && alpha < 1.0
                         && surface.blending != Blending::Punchthrough;
-                    let sort_depth =
-                        if ordered { instance_depth } else { -view.transform_point3(centre).z };
                     // (A tile's or a static placeable's by its texture's
                     // alpha mean, before the dynamic ones': both are in the
                     // client's static buckets, `batch9_static_alpha_mean`
-                    // and `batch9_static_tile_alpha_mean`.)
-                    let order = see_through_order(
-                        ordered,
-                        (inst.receives_shadows || inst.tile).then_some(surface.alpha_mean),
-                    );
+                    // and `batch9_static_tile_alpha_mean`. A dynamic
+                    // object's by where it stands, grass by its own depth.)
+                    let static_mean = ((inst.receives_shadows || inst.tile) && !inst.grass)
+                        .then_some(surface.alpha_mean);
+                    let by_object =
+                        ordered || (pass == Pass::Blend && static_mean.is_none() && !inst.grass);
+                    let sort_depth =
+                        if by_object { instance_depth } else { -view.transform_point3(centre).z };
+                    let order = see_through_order(pass == Pass::Blend, static_mean);
                     // A mesh solid of its own in an instance drawn see-through
                     // (a tile or a blueprint about to be placed): its depth is
                     // laid first, so that the instance's nearer surfaces hide
@@ -3516,7 +3576,12 @@ impl Renderer {
                                         twosided: slots.twosided,
                                         depth: sort_depth,
                                         hint: mat.transparency_hint,
-                                        order,
+                                        order: if pass == Pass::Blend && !ordered {
+                                            UNORDERED
+                                        } else {
+                                            order
+                                        },
+                                        nth: j as u16,
                                         uniform: 0,
                                         material: surface.material,
                                         mesh,
@@ -3543,7 +3608,8 @@ impl Renderer {
                                         twosided: slots.twosided,
                                         depth: sort_depth,
                                         hint: mat.transparency_hint,
-                                        order,
+                                        order: UNORDERED,
+                                        nth: j as u16,
                                         uniform: 0,
                                         material: surface.material,
                                         mesh,
@@ -3558,6 +3624,7 @@ impl Renderer {
                                     draws.push(draw);
                                     draws.push(Draw {
                                         pass: Pass::Fringe,
+                                        order,
                                         game: Some(at + 1),
                                         game_batch: batches.1,
                                         receives: false,
@@ -3668,7 +3735,8 @@ impl Renderer {
                         twosided: slots.twosided,
                         depth: sort_depth,
                         hint: mat.transparency_hint,
-                        order,
+                        order: if pass == Pass::Blend && !ordered { UNORDERED } else { order },
+                        nth: j as u16,
                         uniform: uniforms.len() as u32,
                         material: surface.material,
                         mesh,
@@ -3713,6 +3781,7 @@ impl Renderer {
                             .push(DrawUniform { water: [far, fast, water, shaded], ..part(2.0) });
                         draws.push(Draw {
                             pass: Pass::Fringe,
+                            order,
                             uniform: draw.uniform + 1,
                             receives: false,
                             ..draw
@@ -3756,6 +3825,7 @@ impl Renderer {
         // themselves by comparing them was a tenth of a large area's frame.)
         let mut keys = std::mem::take(&mut self.sort_keys);
         keys.clear();
+        in_client_hint_order(&mut draws);
         keys.extend(draws.iter().enumerate().map(|(i, d)| {
             // (The see-through draws that read the framebuffer's copy, both
             // their parts: after it, and so after the other see-through
@@ -3782,6 +3852,21 @@ impl Renderer {
                 let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
                 let hint = u64::from(d.hint.min((1 << 27) - 1));
                 2 << 61 | 1 << 59 | hint << 32 | u64::from(!ascending)
+            } else if !d.late && d.order != UNORDERED {
+                // (A see-through mesh's draw among the others, the soft
+                // parts' rank: a static one's by its mean, then the
+                // farthest first; a dynamic one's by where its object
+                // stands, the farthest first, then the hint, then its
+                // place in its model: `see_through_order`.)
+                let bits = d.depth.to_bits();
+                let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
+                let far_first = u64::from(!ascending);
+                if d.order < DYNAMIC {
+                    4 << 61 | u64::from(d.order) << 32 | far_first
+                } else {
+                    let hint = u64::from(d.hint.min(1));
+                    4 << 61 | 1 << 60 | far_first << 17 | hint << 16 | u64::from(d.nth)
+                }
             } else {
                 // (The depth's bits in `total_cmp`'s order, the farthest
                 // first.)
@@ -3794,7 +3879,6 @@ impl Renderer {
         }));
         keys.sort_unstable();
         let mut draws: Vec<Draw<'_>> = keys.iter().map(|&(_, i)| draws[i as usize]).collect();
-        in_client_order(&keys, &mut draws);
         self.sort_keys = keys;
 
         // Draws of one mesh become one draw of as many instances, where
@@ -5125,6 +5209,33 @@ pub(crate) fn sky_place(camera: &Camera) -> Mat4 {
 mod tests {
     use super::{LOST_RIPPLE_GRAY, procedure_picture, ripple_of};
     use glam::{Mat4, Vec3};
+
+    /// libstdc++'s `std::sort` of elements of one key: 16 or fewer kept in
+    /// their order, more moved by its partitions (as a simulation of its
+    /// code gives them, and the client's 20 hint meshes were drawn).
+    #[test]
+    fn equal_keys_go_in_std_sort_s_order() {
+        use super::std_sort_of_equals as order;
+        assert_eq!(order(2), [0, 1]);
+        assert_eq!(order(16), (0..16).collect::<Vec<_>>());
+        assert_eq!(order(17), [8, 16, 15, 14, 13, 12, 11, 10, 9, 0, 7, 6, 5, 4, 3, 2, 1]);
+        let twenty = [10, 19, 18, 17, 16, 15, 14, 13, 12, 11, 0, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+        assert_eq!(order(20), twenty);
+        let forty: Vec<usize> = [30]
+            .into_iter()
+            .chain(21..30)
+            .chain([20])
+            .chain(31..40)
+            .chain([10])
+            .chain(1..10)
+            .chain([0])
+            .chain(11..20)
+            .collect();
+        assert_eq!(order(40), forty);
+        let mut every = order(1000);
+        every.sort_unstable();
+        assert_eq!(every, (0..1000).collect::<Vec<_>>());
+    }
 
     /// A texture's alpha mean as the client's, from each source it reads:
     /// a PLT's 0.5; a BioWare DDS's header over its TXI; a TXI's

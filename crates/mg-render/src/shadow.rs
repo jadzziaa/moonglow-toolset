@@ -769,8 +769,9 @@ pub(crate) fn stencil_uniform(
 /// opacity. A light's: no more opaque than the fade nor the opacity times
 /// its fall at the receiver (the client's plane, `fs_shadowplane`, with
 /// the alpha the client gives a light's shadow: [`Fades`]). Where the
-/// stencil volumes count a light's shadow, which light's isn't known: the
-/// darkest of the lights that cast one.
+/// stencil volumes count a light's shadow (each light's volumes counted
+/// and laid apart, as the client lays them: `batch10_two_lamps`), the
+/// light the pass is drawn for, its place in the fades' its instance's.
 pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String {
     let (depth, sample, load) = if samples > 1 {
         (
@@ -783,16 +784,9 @@ pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String
     };
     let (map, dark) = match (stencil, lights) {
         (true, false) => ("", "let a = clamp(min(fade, p.screen.w * (1.0 - fogged)), 0.0, 1.0);"),
-        // (Which light cast what the volumes count isn't known: the
-        // darkest of the lights casting, each once.)
-        (true, true) => (
-            "",
-            "var a = 0.0;
-    if (p.count.w != 0u) { a = cap; }
-    for (var i = 0u; i < p.fade_count.x; i = i + 1u) {
-        a = max(a, dark_of(i, world, fade, fogged));
-    }",
-        ),
+        // (The light whose volumes are counted: as dark as the opacity
+        // past the fades' lights.)
+        (true, true) => ("", "let a = dark_of(light, world, fade, fogged);"),
         (false, true) => (
             "texture_depth_2d",
             "var a = 0.0;
@@ -895,7 +889,7 @@ fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
     }}
     return clamp(min(fade, p.screen.w * fall * (1.0 - fogged)), 0.0, 1.0);
 }}
-{vs}@fragment fn fs(@builtin(position) frag: vec4<f32>{sample}) -> Out {{
+{vs}@fragment fn fs(@builtin(position) frag: vec4<f32>{sample}{light}) -> Out {{
     let at = vec2<i32>(frag.xy);
     let d = {load};
     let ndc = vec2<f32>(frag.x / p.screen.x * 2.0 - 1.0, 1.0 - frag.y / p.screen.y * 2.0);
@@ -927,9 +921,24 @@ fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
 }}
 ",
         fade_lights = MAX_FADE_LIGHTS,
-        vs = crate::framebuffer::FULLSCREEN_VS,
+        vs = if stencil && lights { LIGHT_VS } else { crate::framebuffer::FULLSCREEN_VS },
+        light = if stencil && lights { ", @location(0) @interpolate(flat) light: u32" } else { "" },
     )
 }
+
+/// The stencil volumes' darkening of a light's shadows: the whole screen,
+/// as [`crate::framebuffer::FULLSCREEN_VS`], its light's place in the
+/// fades' the draw's instance.
+const LIGHT_VS: &str = "\
+struct Light {
+    @builtin(position) at: vec4<f32>,
+    @location(0) @interpolate(flat) light: u32,
+}
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) light: u32) -> Light {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return Light(vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0), light);
+}
+";
 
 /// How the darkening is laid (the map's and the stencil volumes'): black
 /// over what is there, as opaque as the shadow: its colour times one less
