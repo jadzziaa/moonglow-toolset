@@ -277,6 +277,11 @@ pub(crate) struct ReachCache {
     /// frame before and in this one (`u32::MAX`: none).
     before: Vec<u32>,
     now: Vec<u32>,
+    /// Each mesh's own ball (as bits), by its place among the scene's, in
+    /// the frame before and in this one ([`NO_BALL`]: none):
+    /// [`ReachCache::moving`].
+    balls_before: Vec<[u32; 4]>,
+    balls_now: Vec<[u32; 4]>,
     /// The choices this frame took.
     taken: usize,
     /// The choices this frame made anew.
@@ -303,6 +308,10 @@ struct Choice {
     to: u32,
     set: u32,
 }
+
+/// No ball (`f32::NAN`'s bits, which no ball's radius is) in
+/// [`ReachCache::balls_now`]'s place of a mesh not drawn.
+const NO_BALL: [u32; 4] = [u32::MAX; 4];
 
 /// How many choices and sets of lights are kept past twice as many as a
 /// frame takes, before those it didn't are let go.
@@ -336,6 +345,8 @@ impl ReachCache {
         }
         std::mem::swap(&mut self.before, &mut self.now);
         self.now.clear();
+        std::mem::swap(&mut self.balls_before, &mut self.balls_now);
+        self.balls_now.clear();
         self.taken = 0;
         self.made = 0;
         self.frame = self.frame.wrapping_add(1);
@@ -416,6 +427,24 @@ impl ReachCache {
         out.clear();
         out.extend_from_slice(&self.chosen[c.from as usize..c.to as usize]);
         c.set
+    }
+
+    /// Whether the mesh at `place` among the scene's has moved since the
+    /// frame before: its own ball (`centre`, `radius`) another than the one
+    /// it had there. A mesh an animation carries about (a creature's
+    /// part hung from a node of its body) is then known by its coarse ball
+    /// ([`crate::renderer::coarse_ball`]), as a skinned one is: by its own,
+    /// it chose its lights anew every frame (nearly every mesh of 300
+    /// creatures: a sixth of their frame, the animated objects proposal's
+    /// M3). A mesh that stands still, and any in a frame's first, is known
+    /// by its own ball.
+    pub(crate) fn moving(&mut self, place: usize, (centre, radius): (Vec3, f32)) -> bool {
+        let ball = [centre.x, centre.y, centre.z, radius].map(f32::to_bits);
+        if self.balls_now.len() <= place {
+            self.balls_now.resize(place + 1, NO_BALL);
+        }
+        self.balls_now[place] = ball;
+        self.balls_before.get(place).is_some_and(|b| *b != NO_BALL && *b != ball)
     }
 
     /// A set's number among those this frame asks for: from 0, in the

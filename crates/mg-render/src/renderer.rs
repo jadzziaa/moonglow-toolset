@@ -3275,8 +3275,15 @@ impl Renderer {
                     // that one moving a little, an idle creature's, takes its
                     // lights as chosen frame after frame while it stays in
                     // it; its posed box's own ball changes every frame. They
-                    // are chosen for its own ball, as a still mesh's are.)
-                    let light_ball = if mesh.skin.is_some() || moved.is_some() {
+                    // are chosen for its own ball, as a still mesh's are. A
+                    // mesh its node carries about, alike once it has moved:
+                    // an object's posed, not a tile's.)
+                    let light_ball = if mesh.skin.is_some()
+                        || moved.is_some()
+                        || (inst.pose.is_some()
+                            && !inst.tile
+                            && reach_cache.moving(place, (centre, radius)))
+                    {
                         coarse_ball(centre, radius)
                     } else {
                         (centre, radius)

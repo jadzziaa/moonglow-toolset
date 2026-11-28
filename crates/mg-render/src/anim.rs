@@ -175,6 +175,20 @@ impl Binding {
         let nodes = Nodes::of(model, None);
         anims.into_iter().map(|(a, scale)| nodes.bind(model, a, Some(scale))).collect()
     }
+
+    /// `anim` played by `model` as [`pose_scaled`] binds it (`scale`: the
+    /// scale through the chain of supermodels), to be kept and played
+    /// again with [`Playing::new`]: binding is most of what posing a body
+    /// costs.
+    pub fn scaled(model: &Model, anim: &Animation, scale: f32) -> Binding {
+        Nodes::of(model, None).bind(model, anim, Some(scale))
+    }
+
+    /// `anim` played by `model` worn by another, as [`pose_worn`] binds it
+    /// (`scale`: the wearer's).
+    pub fn worn(model: &Model, anim: &Animation, scale: f32) -> Binding {
+        Nodes::of(model, Some(scale)).bind(model, anim, None)
+    }
 }
 
 /// A model's nodes as an animation's are bound to them: by number, if

@@ -89,6 +89,33 @@ struct Placed {
     /// An item held in a hand (a weapon, a shield, a torch): its emitters
     /// stand as its `equip` animation leaves them ([`Composed::emitting`]).
     held: bool,
+    /// Its animations bound to its nodes, each once ([`Placed::bound`]).
+    bindings: Bindings,
+}
+
+/// A model's animations bound to its nodes ([`anim::Binding`]), each made
+/// once and kept: binding again at each call was 70% of a body's posing
+/// (the animated objects proposal's M0). Keyed by the animation (one of
+/// [`Placed::anims`]' models', kept loaded beside it) and the scale of a
+/// worn part's wearer (none: the model's own, through its chain).
+#[derive(Debug, Default)]
+struct Bindings(std::sync::RwLock<HashMap<(usize, Option<u32>), Arc<anim::Binding>>>);
+
+impl Bindings {
+    fn get(
+        &self,
+        key: (usize, Option<u32>),
+        make: impl FnOnce() -> anim::Binding,
+    ) -> Arc<anim::Binding> {
+        let read = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(b) = read.get(&key) {
+            return b.clone();
+        }
+        drop(read);
+        let made = Arc::new(make());
+        let mut write = self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        write.entry(key).or_insert(made).clone()
+    }
 }
 
 impl Placed {
@@ -119,24 +146,41 @@ impl Placed {
     /// Its model's pose playing `a` (one of [`Placed::animation`]'s) at
     /// `t`, at the scale of [`Placed::chain_scale`].
     fn pose(&self, a: &Animation, t: f32) -> Vec<Mat4> {
-        anim::pose_scaled(&self.gpu.model, a, t, self.chain_scale(a))
+        anim::compose(&self.gpu.model, &self.locals(&[(a, None)], t))
     }
 
     /// Its nodes playing `a` (none: at rest) with `over` played over it
     /// (an overlay, [`crate::Preview::overlay`]), each one of
     /// [`Placed::animation`]'s, at the scale of [`Placed::chain_scale`].
     fn nodes_over(&self, a: Option<&Animation>, over: Option<&Animation>, t: f32) -> Nodes {
+        if a.is_none() && over.is_none() {
+            return Nodes::rest(&self.gpu);
+        }
+        let layers: Vec<_> = a.into_iter().chain(over).map(|l| (l, None)).collect();
+        Nodes::of(&self.gpu.model, self.locals(&layers, t))
+    }
+
+    /// `a` (one of [`Placed::animation`]'s) bound to its nodes, kept
+    /// ([`Bindings`]): `worn`, played on the bones of a wearer of that
+    /// scale ([`anim::Binding::worn`]), else at the scale of
+    /// [`Placed::chain_scale`] ([`anim::Binding::scaled`]).
+    fn bound(&self, a: &Animation, worn: Option<f32>) -> Arc<anim::Binding> {
+        let key = (std::ptr::from_ref(a) as usize, worn.map(f32::to_bits));
         let model = &self.gpu.model;
-        let locals = match (a, over) {
-            (Some(a), None) => anim::locals_scaled(model, a, t, self.chain_scale(a)),
-            (None, None) => return Nodes::rest(&self.gpu),
-            _ => {
-                let layers: Vec<_> =
-                    a.into_iter().chain(over).map(|l| (l, self.chain_scale(l))).collect();
-                anim::locals_layers_scaled(model, &layers, t)
-            }
-        };
-        Nodes::of(model, locals)
+        self.bindings.get(key, || match worn {
+            Some(s) => anim::Binding::worn(model, a, s),
+            None => anim::Binding::scaled(model, a, self.chain_scale(a)),
+        })
+    }
+
+    /// Its nodes relative to their parents playing `layers` together at
+    /// `t` (each with its wearer's scale, as [`Placed::bound`]), the
+    /// bindings kept.
+    fn locals(&self, layers: &[(&Animation, Option<f32>)], t: f32) -> Vec<Local> {
+        let bound: Vec<_> = layers.iter().map(|&(a, worn)| self.bound(a, worn)).collect();
+        let layers: Vec<(&Animation, &anim::Binding)> =
+            layers.iter().map(|(a, _)| *a).zip(bound.iter().map(|b| &**b)).collect();
+        anim::Playing::new(&self.gpu.model, &layers, t).locals(&self.gpu.model)
     }
 
     /// The scale a part worn on it plays `a` (one of its
@@ -289,6 +333,10 @@ pub struct Composed {
     /// computed once and shared across frames and objects.
     idle_static: bool,
     idle_pose: std::sync::OnceLock<Nodes>,
+    /// How it stands at its idle's start, its parts too, made once: what
+    /// an object holding still is drawn in (a view that does not animate,
+    /// a static placeable, one out of sight: `mg_area::View::sight`).
+    start_pose: std::sync::OnceLock<Pose>,
     /// Its idle animation keys the base's meshes (their alpha or
     /// self-illumination, or their vertices): played with the pose.
     idle_keys_meshes: bool,
@@ -365,6 +413,7 @@ fn place_unguarded(
         animated: part.animated,
         skeleton,
         anims,
+        bindings: Bindings::default(),
         held: part.item
             && part
                 .attach
@@ -541,6 +590,7 @@ impl Composed {
             lamps: Vec::new(),
             base_lamps: 0,
             idle_static: false,
+            start_pose: std::sync::OnceLock::new(),
             idle_pose: std::sync::OnceLock::new(),
             idle_keys_meshes: false,
             emitting: Vec::new(),
@@ -820,6 +870,19 @@ impl Composed {
         playing(name, |n| self.base.animation(n))
     }
 
+    /// The animation a playback of `name` (`None`: its idle) times itself
+    /// by: its base's ([`Composed::animation`]), else, where the base has
+    /// none of the name, the first animated part's that has (a creature
+    /// whose base is invisible and whose body is a part: `invis_cr_030`
+    /// carrying `c_cat`). What a [`crate::play::Player`] of an object is
+    /// given: its loop then comes round where the part's does.
+    pub fn timed_by(&self, name: Option<&str>) -> Option<&Animation> {
+        self.animation(name).or_else(|| {
+            let name = name.or(self.idle.as_deref())?;
+            self.parts.iter().filter(|p| p.animated).find_map(|p| p.animation(name))
+        })
+    }
+
     /// The animation this look plays when `asked` is asked of it by a
     /// playback: the object's replacement of it
     /// ([`Preview::replaced_name`]), and where the look has none of that
@@ -853,6 +916,15 @@ impl Composed {
 
     /// [`Composed::sample`], unguarded.
     fn sampled(&self, animation: Option<&str>, t: f32) -> Pose {
+        // (At 0 exactly, not -0: the same pose bit for bit.)
+        if t.to_bits() == 0 && animation == self.idle.as_deref() {
+            return self.start_pose.get_or_init(|| self.sampled_anew(animation, t)).clone();
+        }
+        self.sampled_anew(animation, t)
+    }
+
+    /// [`Composed::sampled`], made anew.
+    fn sampled_anew(&self, animation: Option<&str>, t: f32) -> Pose {
         let (base_anim, base) = self.base_sampled(animation, t);
         let parts =
             (self.parts.iter()).map(|p| self.part_sampled(p, animation, base_anim, t)).collect();
@@ -908,16 +980,13 @@ impl Composed {
         let model = &p.gpu.model;
         // (The base's overlay moves its bones too: a robe's sleeve follows
         // a torch-bearer's raised arm.)
-        let locals = match (own.or(base_anim), animation.and(self.overlay())) {
-            (a, None) => anim::locals_worn(model, a?, t, worn),
-            (a, Some(over)) => {
-                let layers: Vec<_> = (a.map(|a| (a, worn)).into_iter())
-                    .chain([(over, self.base.worn_scale(Some(over)))])
-                    .collect();
-                anim::locals_worn_layers(model, &layers, t)
-            }
+        let layers: Vec<_> = match (own.or(base_anim), animation.and(self.overlay())) {
+            (a, None) => vec![(a?, Some(worn))],
+            (a, Some(over)) => (a.map(|a| (a, Some(worn))).into_iter())
+                .chain([(over, Some(self.base.worn_scale(Some(over))))])
+                .collect(),
         };
-        Some(Nodes::of(model, locals))
+        Some(Nodes::of(model, p.locals(&layers, t)))
     }
 
     /// A part's nodes as it stands where `animation` is asked at `t`, the
@@ -2321,6 +2390,40 @@ mod pose_tests {
         // A pose that is not its own (the default one) is drawn at rest.
         let rest = c.instances_posed(&Pose::default(), None, 0.0, at);
         assert_eq!(drawn(&rest), drawn(&c.instances(None, 0.0, at)));
+    }
+
+    /// An animation is bound to a model's nodes once and kept, the pose
+    /// what binding it at each call made (the animated objects proposal's
+    /// M3); and the idle's start is posed once (what holds still is drawn
+    /// in it), the same pose as made anew.
+    #[test]
+    fn bindings_and_the_idle_s_start_are_made_once() {
+        let Some(gpu) = gpu() else { return };
+        let c = body(&gpu, "walk");
+        let kept = |p: &Placed| p.bindings.0.read().unwrap().len();
+        for t in [0.25, 0.5, 0.75] {
+            let pose = c.sample(Some("run"), t);
+            let model = &c.base.gpu.model;
+            let run = c.base.animation("run").unwrap();
+            let unbound = anim::compose(model, &anim::locals_scaled(model, run, t, 1.0));
+            assert_eq!(pose.base(), unbound.as_slice(), "{t}");
+            let robe = &c.parts[0].gpu.model;
+            let worn = anim::compose(robe, &anim::locals_worn(robe, run, t, 1.0));
+            assert_eq!(pose.parts[0].as_ref().unwrap().nodes.as_slice(), worn.as_slice());
+        }
+        assert_eq!((kept(&c.base), kept(&c.parts[0])), (1, 1), "run bound once, for each");
+        c.sample(Some("walk"), 0.5);
+        assert_eq!((kept(&c.base), kept(&c.parts[0])), (2, 2));
+        let (a, b) = (c.sample(Some("walk"), 0.0), c.sample(Some("walk"), 0.0));
+        assert!(Arc::ptr_eq(&a.base.nodes, &b.base.nodes), "the start kept");
+        assert_eq!(a.base(), c.sampled_anew(Some("walk"), 0.0).base());
+        // (Its base's `walk` stands still, kept as a static idle: its robe is
+        // posed anew.)
+        let robe = |p: &Pose| p.parts[0].as_ref().unwrap().nodes.clone();
+        let (a, b) = (c.sample(Some("walk"), 0.5), c.sample(Some("walk"), 0.5));
+        assert!(!Arc::ptr_eq(&robe(&a), &robe(&b)), "other times posed anew");
+        let (a, b) = (c.sample(Some("run"), 0.0), c.sample(Some("run"), 0.0));
+        assert!(!Arc::ptr_eq(&a.base.nodes, &b.base.nodes), "not the idle: posed anew");
     }
 
     /// Halfway from `walk` into `run`, each node is halfway relative to
