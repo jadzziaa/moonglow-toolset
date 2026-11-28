@@ -536,8 +536,10 @@ pub struct AreaView {
     places: std::collections::HashMap<(ObjectKind, usize), usize>,
     /// How high above the ground each object being moved stood as its
     /// drag began ([`AreaView::lift_of`]): asked of the walkmesh once a
-    /// drag, not every frame of it.
-    lifts: std::cell::RefCell<std::collections::HashMap<(ObjectKind, usize), f32>>,
+    /// drag, not every frame of it. By place in the model's objects, with
+    /// the object it was for (not a map: a drag of 5,000 hashed each one
+    /// each frame).
+    lifts: std::cell::RefCell<Vec<Option<((ObjectKind, usize), f32)>>>,
     /// The outlines of tile-sized squares laid along the ground
     /// ([`AreaView::tile_outline`]), by the square's place: asked of the
     /// walkmesh once for the ground as it is, not every frame (every tile
@@ -1985,12 +1987,25 @@ impl AreaView {
     /// Where an object moved by `offset` stands: at the same height above
     /// the ground as before (on it, for most; creatures always on it).
     /// Outlines keep their height.
-    fn moved(&self, o: &mg_area::AreaObject, offset: Vec2) -> Vec3 {
+    /// (`i`: its place in the model's objects.)
+    fn moved(&self, i: usize, o: &mg_area::AreaObject, offset: Vec2) -> Vec3 {
         let to = o.position.truncate() + offset;
         let ground = self.ground.as_ref().filter(|_| !o.kind.has_outline());
         let Some(g) = ground else { return to.extend(o.position.z) };
-        let lift =
-            *(self.lifts.borrow_mut()).entry((o.kind, o.index)).or_insert_with(|| self.lift_of(o));
+        let lift = {
+            let mut lifts = self.lifts.borrow_mut();
+            if lifts.len() <= i {
+                lifts.resize(i + 1, None);
+            }
+            match lifts[i] {
+                Some((of, lift)) if of == (o.kind, o.index) => lift,
+                _ => {
+                    let lift = self.lift_of(o);
+                    lifts[i] = Some(((o.kind, o.index), lift));
+                    lift
+                }
+            }
+        };
         let near = o.position.z - lift;
         g.height(to, near).map_or(to.extend(o.position.z), |z| to.extend(z + lift))
     }
@@ -2726,9 +2741,12 @@ impl AreaView {
     /// more than one object selected): the middle of the box around where
     /// they stand.
     fn middle(&self, model: &AreaModel) -> Option<Vec2> {
+        if !self.turn_together || self.selection.len() < 2 {
+            return None;
+        }
         let at: Vec<Vec2> =
             self.selected_indices().map(|i| model.objects[i].position.truncate()).collect();
-        if !self.turn_together || at.len() < 2 {
+        if at.len() < 2 {
             return None;
         }
         let low = at.iter().copied().reduce(Vec2::min)?;
@@ -2836,7 +2854,12 @@ impl AreaView {
                 _ => {}
             }
         }
-        let middle = self.middle(model);
+        // (Only a turn goes about it: a move of 5,000 found where they all
+        // were for nothing, a fifth of its cost.)
+        let middle = match drag {
+            Drag::Turn { .. } => self.middle(model),
+            _ => None,
+        };
         // (An outline on its own turns about its middle, not its position.)
         let own = |o: &mg_area::AreaObject| o.kind.has_outline().then(|| pivot(o).truncate());
         // Q and E pressed while it is dragged: their turning with it, as
@@ -2870,7 +2893,7 @@ impl AreaView {
                     Drag::Move { offset, .. } if locked.is_some() => {
                         (i, (o.position.truncate() + offset).extend(o.position.z), o.rotation)
                     }
-                    Drag::Move { offset, .. } => (i, self.moved(o, offset), o.rotation),
+                    Drag::Move { offset, .. } => (i, self.moved(i, o, offset), o.rotation),
                     Drag::Turn { angle } | Drag::Spin { angle, .. } => (
                         i,
                         Self::turned_about(middle.or(own(o)), o.position, angle),
@@ -8082,7 +8105,7 @@ fn arrange_selection(
         .zip(after)
         .map(|(&i, (xy, r))| {
             let o = &model.objects[i];
-            let position = view.moved(o, xy - o.position.truncate());
+            let position = view.moved(i, o, xy - o.position.truncate());
             (i, position, if faces(o.kind) { r } else { o.rotation })
         })
         .collect();

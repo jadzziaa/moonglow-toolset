@@ -117,6 +117,25 @@ impl Walkmesh {
             .filter_map(move |f| height_on(f, p).map(|z| (z, f.material)))
     }
 
+    /// [`surfaces`](Self::surfaces), of the faces `grid` (made of this
+    /// walkmesh) has where `p` is.
+    fn surfaces_in<'a>(
+        &'a self,
+        grid: &'a FaceGrid,
+        p: Vec2,
+    ) -> impl Iterator<Item = (f32, u32)> + 'a {
+        let e = 1e-3;
+        let outside = p.x < self.min.x - e
+            || p.y < self.min.y - e
+            || p.x > self.max.x + e
+            || p.y > self.max.y + e;
+        let at = if outside { &[][..] } else { grid.at(p) };
+        at.iter().filter_map(move |&i| {
+            let f = self.faces.get(i as usize)?;
+            height_on(f, p).map(|z| (z, f.material))
+        })
+    }
+
     /// The ground's level (the model's space): the median, over a 5 × 5
     /// grid of points across it, of the lowest face at each (rocks, trees
     /// and walls stand above the ground; the median ignores the odd one
@@ -171,10 +190,89 @@ fn hit_triangle(ray: &Ray, [a, b, c]: [Vec3; 3]) -> Option<f32> {
     mg_preview::compose::ray_triangle(ray.origin, ray.dir, a, b, c)
 }
 
+/// A walkmesh's faces by where they are: a grid over its box, each cell
+/// with the faces whose box reaches it (in their order), so that a height
+/// asks the few faces there rather than all of them (dragging 5,000
+/// objects asked every face of each one's tile, each frame).
+#[derive(Debug, Default)]
+struct FaceGrid {
+    min: Vec2,
+    /// Cells a meter.
+    scale: Vec2,
+    side: usize,
+    /// Where each cell's faces begin in `faces` (one more than cells).
+    starts: Vec<u32>,
+    faces: Vec<u32>,
+}
+
+impl FaceGrid {
+    /// How far past a face's box it is listed: more than a point is let
+    /// outside a face ([`height_on`]) or the walkmesh's box.
+    const REACH: f32 = 2e-3;
+
+    fn of(w: &Walkmesh) -> FaceGrid {
+        // (About four faces a cell, at most 32 a side.)
+        let side = ((w.faces.len() as f32 / 4.0).sqrt().ceil() as usize).clamp(1, 32);
+        let min = w.min.truncate();
+        let size = (w.max.truncate() - min).max(Vec2::splat(1e-3));
+        let mut grid = FaceGrid {
+            min,
+            scale: Vec2::splat(side as f32) / size,
+            side,
+            starts: vec![0; side * side + 1],
+            faces: Vec::new(),
+        };
+        let cells = |f: &WalkFace, grid: &FaceGrid| {
+            let xy = f.corners.map(Vec3::truncate);
+            let low = xy.into_iter().reduce(Vec2::min).unwrap_or_default();
+            let high = xy.into_iter().reduce(Vec2::max).unwrap_or_default();
+            let (a, b) = (grid.cell(low - Self::REACH), grid.cell(high + Self::REACH));
+            (a.1..=b.1).flat_map(move |y| (a.0..=b.0).map(move |x| y * side + x))
+        };
+        for f in &w.faces {
+            for c in cells(f, &grid) {
+                grid.starts[c + 1] += 1;
+            }
+        }
+        for c in 0..side * side {
+            grid.starts[c + 1] += grid.starts[c];
+        }
+        let mut next = grid.starts.clone();
+        grid.faces = vec![0; grid.starts[side * side] as usize];
+        for (i, f) in w.faces.iter().enumerate() {
+            for c in cells(f, &grid).collect::<Vec<_>>() {
+                grid.faces[next[c] as usize] = i as u32;
+                next[c] += 1;
+            }
+        }
+        grid
+    }
+
+    /// The cell `p` is in, (column, row), those past the grid's edge in
+    /// its last.
+    fn cell(&self, p: Vec2) -> (usize, usize) {
+        let c = ((p - self.min) * self.scale).floor();
+        let at = |v: f32| (v.max(0.0) as usize).min(self.side - 1);
+        (at(c.x), at(c.y))
+    }
+
+    /// The faces listed where `p` is.
+    fn at(&self, p: Vec2) -> &[u32] {
+        let (x, y) = self.cell(p);
+        let c = y * self.side + x;
+        match (self.starts.get(c), self.starts.get(c + 1)) {
+            (Some(&a), Some(&b)) => self.faces.get(a as usize..b as usize).unwrap_or_default(),
+            _ => &[],
+        }
+    }
+}
+
 /// Per-tile cached world inverse and world-space AABB for [`Ground`].
 #[derive(Debug, Clone)]
 struct GroundTile {
     walk: Arc<Walkmesh>,
+    /// Its faces by where they are, shared by the tiles of a model.
+    grid: Arc<FaceGrid>,
     to: Mat4,
     inv: Mat4,
     min: Vec3,
@@ -186,7 +284,7 @@ struct GroundTile {
 pub struct Ground {
     /// By tile index, with precomputed inverse transform and world AABB.
     tiles: Vec<Option<GroundTile>>,
-    cache: HashMap<String, Option<Arc<Walkmesh>>>,
+    cache: HashMap<String, Option<(Arc<Walkmesh>, Arc<FaceGrid>)>>,
     /// By tile index, its ground level ([`Ground::tile_level`]).
     levels: Vec<Option<f32>>,
     /// Each model's level, measured once.
@@ -205,10 +303,10 @@ impl Ground {
     }
 
     /// Builds a [`GroundTile`]: tile `walk` placed by `to`.
-    fn place_tile(walk: Arc<Walkmesh>, to: Mat4) -> GroundTile {
+    fn place_tile((walk, grid): (Arc<Walkmesh>, Arc<FaceGrid>), to: Mat4) -> GroundTile {
         let inv = to.inverse();
         let (min, max) = world_aabb(walk.min, walk.max, to);
-        GroundTile { walk, to, inv, min, max }
+        GroundTile { walk, grid, to, inv, min, max }
     }
 
     /// Whether tile `i` (of a grid `width` wide), its world box `min` to
@@ -258,7 +356,11 @@ impl Ground {
         let walk = self
             .cache
             .entry(name.clone())
-            .or_insert_with(|| Walkmesh::of_tile(game, name).map(Arc::new))
+            .or_insert_with(|| {
+                let walk = Arc::new(Walkmesh::of_tile(game, name)?);
+                let grid = Arc::new(FaceGrid::of(&walk));
+                Some((walk, grid))
+            })
             .clone();
         let Some(walk) = walk else { return (None, None) };
         let tile = Self::place_tile(walk, t.transform());
@@ -328,8 +430,8 @@ impl Ground {
         let local = tile.inv.transform_point3(p.extend(0.0));
         let base = tile.to.transform_point3(Vec3::ZERO).z;
         tile.walk
-            .heights(local.truncate())
-            .map(|z| z + base)
+            .surfaces_in(&tile.grid, local.truncate())
+            .map(|(z, _)| z + base)
             .min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))
     }
 
@@ -359,7 +461,7 @@ impl Ground {
         let local = tile.inv.transform_point3(p.extend(0.0));
         let base = tile.to.transform_point3(Vec3::ZERO).z;
         tile.walk
-            .surfaces(local.truncate())
+            .surfaces_in(&tile.grid, local.truncate())
             .filter(|(_, m)| keep(*m))
             .map(|(z, _)| z + base)
             .min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))
@@ -686,6 +788,54 @@ mod tests {
         assert_eq!(ramp().level(), Some(2.5), "a ramp's middle");
     }
 
+    /// The ground's heights by its faces' grid are those of every face:
+    /// at points on cells' edges and corners, on faces' edges, and outside.
+    #[test]
+    fn the_faces_grid_finds_what_every_face_does() {
+        // A 10 m tile of 2 m squares (50 faces) at heights of their own,
+        // a bridge over half of it, and a sliver of a face.
+        let mut faces = Vec::new();
+        for y in 0..5 {
+            for x in 0..5 {
+                let (x0, y0) = (x as f32 * 2.0 - 5.0, y as f32 * 2.0 - 5.0);
+                let z = (x * 7 + y * 3) as f32 * 0.1;
+                let c = |dx: f32, dy: f32| Vec3::new(x0 + dx, y0 + dy, z + dx * 0.2);
+                faces.push(WalkFace { corners: [c(0., 0.), c(2., 0.), c(2., 2.)], material: 1 });
+                faces.push(WalkFace { corners: [c(0., 0.), c(2., 2.), c(0., 2.)], material: 2 });
+            }
+        }
+        let b = |x: f32, y: f32| Vec3::new(x, y, 4.0);
+        faces.push(WalkFace { corners: [b(-5., -1.), b(5., -1.), b(5., 1.)], material: 3 });
+        faces.push(WalkFace { corners: [b(-5., -1.), b(5., 1.), b(-5., 1.)], material: 3 });
+        let s = |x: f32, y: f32| Vec3::new(x, y, 6.0);
+        faces.push(WalkFace { corners: [s(-4.9, 3.3), s(4.9, 3.31), s(4.9, 3.32)], material: 4 });
+        let (min, max) = mg_render::box_of(faces.iter().flat_map(|f| f.corners)).unwrap();
+        let w = Walkmesh { faces, min, max };
+        let grid = FaceGrid::of(&w);
+        assert!(grid.side > 1, "a grid of cells: {}", grid.side);
+        let mut points = 0;
+        for y in -24..=24 {
+            for x in -24..=24 {
+                let p = Vec2::new(x as f32, y as f32) * 0.2125;
+                let all: Vec<(f32, u32)> = w.surfaces(p).collect();
+                let by_grid: Vec<(f32, u32)> = w.surfaces_in(&grid, p).collect();
+                assert_eq!(by_grid, all, "at {p}");
+                points += usize::from(!all.is_empty());
+            }
+        }
+        assert!(points > 2000, "{points} points on the faces");
+        for p in [Vec2::splat(5.0), Vec2::splat(-5.0), Vec2::new(5.0005, 0.0), Vec2::new(0.0, 1.0)]
+        {
+            assert_eq!(
+                w.surfaces_in(&grid, p).collect::<Vec<_>>(),
+                w.surfaces(p).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(w.surfaces_in(&grid, Vec2::new(6.0, 0.0)).count(), 0, "outside");
+        let empty = Walkmesh::default();
+        assert_eq!(empty.surfaces_in(&FaceGrid::of(&empty), Vec2::ZERO).count(), 0);
+    }
+
     #[test]
     fn heights_and_hits_follow_the_faces() {
         let w = ramp();
@@ -744,8 +894,15 @@ mod tests {
     }
 
     fn ground_from(width: u32, raw: Vec<Option<(Arc<Walkmesh>, Mat4)>>) -> Ground {
-        let tiles =
-            raw.into_iter().map(|entry| entry.map(|(w, to)| Ground::place_tile(w, to))).collect();
+        let tiles = raw
+            .into_iter()
+            .map(|entry| {
+                entry.map(|(w, to)| {
+                    let grid = Arc::new(FaceGrid::of(&w));
+                    Ground::place_tile((w, grid), to)
+                })
+            })
+            .collect();
         let mut g = Ground { tiles, width, ..Ground::default() };
         g.settle_bounds();
         g
@@ -875,7 +1032,8 @@ mod tests {
                     Some((amin, amax)) => (amin.min(min), amax.max(max)),
                     None => (min, max),
                 });
-                g.tiles.push(Some(GroundTile { walk, to, inv: to.inverse(), min, max }));
+                let grid = Arc::new(FaceGrid::of(&walk));
+                g.tiles.push(Some(GroundTile { walk, grid, to, inv: to.inverse(), min, max }));
             }
         }
         assert_eq!(g.overhangs, vec![6]);
