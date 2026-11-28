@@ -209,14 +209,9 @@ fn struct_ui(ctx: &mut Ctx<'_>, ui: &mut Ui, s: &Struct, path: &GffPath) {
                                 // (a creature's skills), or a store's page:
                                 // each named.
                                 let labels = labels(path);
-                                for (i, item) in items.iter().enumerate() {
-                                    // (An item closed and out of sight takes
-                                    // its header's room: an area's thousands
-                                    // of placeables were each named and laid
-                                    // out every frame.)
-                                    if closed_out_of_sight(ui, (id, i)) {
-                                        continue;
-                                    }
+                                let mut items_ui = ItemsInSight::new(ui, id, items.len());
+                                while let Some(i) = items_ui.next(ui) {
+                                    let item = &items[i];
                                     let item_path = path.item(&label, i);
                                     let at = (i, item.id);
                                     let name = list_item_name(
@@ -228,14 +223,16 @@ fn struct_ui(ctx: &mut Ctx<'_>, ui: &mut Ui, s: &Struct, path: &GffPath) {
                                     )
                                     .map(|n| format!("  {n}"))
                                     .unwrap_or_default();
-                                    egui::CollapsingHeader::new(format!(
+                                    let shown = egui::CollapsingHeader::new(format!(
                                         "[{i}] struct {}{name}",
                                         item.id
                                     ))
                                     .icon(mg_uikit::collapsing_icon)
                                     .id_salt((id, i))
                                     .show(ui, |ui| struct_ui(ctx, ui, item, &item_path));
+                                    items_ui.drawn(i, shown.openness > 0.0);
                                 }
+                                items_ui.end(ui);
                             });
                     }
                     v => {
@@ -395,28 +392,187 @@ fn value_ui(ctx: &mut Ctx<'_>, ui: &mut Ui, id: egui::Id, path: &GffPath, label:
     }
 }
 
-/// For a list's item drawn as a header that opens (`salt`: what its
-/// `CollapsingHeader` is given as `id_salt`): whether it is closed and
-/// out of sight, in which case a closed header's room is taken in its
-/// place and the caller draws nothing. An open one is always drawn, at
-/// its own height.
-pub(crate) fn closed_out_of_sight(ui: &mut Ui, salt: impl egui::AsIdSalt) -> bool {
-    // (As `CollapsingHeader` makes its id of the salt it is given.)
-    let id = ui.make_persistent_id(egui::IdSalt::new(salt));
-    let open = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
-        .is_some_and(|state| state.is_open());
-    let height = ui.spacing().interact_size.y;
-    let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, height));
-    let hidden = !open && !ui.is_rect_visible(room);
-    if hidden {
-        ui.add_space(height + ui.spacing().item_spacing.y);
+/// A list's items drawn as headers that open, those closed and out of
+/// sight passed over: each takes a closed header's room, and a run of
+/// them is passed over in one step. Which are open is kept here, from
+/// the items drawn (an open one is always drawn, at its own height), so
+/// the items out of sight are not each looked up in egui's memory (an
+/// area's 3,000 placeables, 3,000 lookups a frame). The first frame of a
+/// list asks egui's memory of each, once (headers opened before, in a
+/// window closed since).
+pub(crate) struct ItemsInSight {
+    /// What the open items are kept under.
+    id: egui::Id,
+    /// The open ones, by their places (in order), as the last frame drew
+    /// them, and as this frame does.
+    open: std::sync::Arc<Vec<usize>>,
+    now_open: Vec<usize>,
+    /// Not kept yet: asked of egui's memory this frame.
+    asked: bool,
+    /// The next item, how many there are, and the next of `open` at or
+    /// after it.
+    at: usize,
+    len: usize,
+    next_open: usize,
+    /// A closed header's room, and the room from one to the next.
+    height: f32,
+    step: f32,
+}
+
+impl ItemsInSight {
+    /// The items of the list known by `list` (the salt of its headers'
+    /// ids: `(list, i)`), `len` of them.
+    pub(crate) fn new(ui: &Ui, list: egui::Id, len: usize) -> ItemsInSight {
+        let id = list.with("open items");
+        let kept = ui.data(|d| d.get_temp::<std::sync::Arc<Vec<usize>>>(id));
+        let asked = kept.is_none();
+        let open = kept.unwrap_or_else(|| {
+            let open = (0..len)
+                .filter(|&i| {
+                    // (As `CollapsingHeader` makes its id of the salt it is
+                    // given, in a child of `ui`'s: the id `closed_out_of_sight`
+                    // made, with `ui`'s alone, was never a header's, and an
+                    // open item out of sight was taken for closed.)
+                    let child = ui.scope_id().with(egui::IdSalt::new("child"));
+                    let id = child.with(egui::IdSalt::new((list, i)));
+                    egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
+                        .is_some_and(|state| state.is_open())
+                })
+                .collect();
+            std::sync::Arc::new(open)
+        });
+        let height = ui.spacing().interact_size.y;
+        ItemsInSight {
+            id,
+            open,
+            now_open: Vec::new(),
+            asked,
+            at: 0,
+            len,
+            next_open: 0,
+            height,
+            step: height + ui.spacing().item_spacing.y,
+        }
     }
-    hidden
+
+    /// The next item to draw, those before it that are closed and out of
+    /// sight passed over; `None` at the end.
+    pub(crate) fn next(&mut self, ui: &mut Ui) -> Option<usize> {
+        while self.at < self.len {
+            while self.open.get(self.next_open).is_some_and(|&o| o < self.at) {
+                self.next_open += 1;
+            }
+            let open_at = self.open.get(self.next_open).copied().unwrap_or(self.len);
+            // (Open, as last drawn: drawn.)
+            if open_at == self.at {
+                self.at += 1;
+                return Some(self.at - 1);
+            }
+            // A run of closed ones up to the next open one (or the end):
+            // those above the view in one step, then those below it.
+            let run = (open_at - self.at) as f32;
+            let top = ui.cursor().min.y;
+            let clip = ui.clip_rect();
+            let above = ((clip.top() - self.height - top) / self.step).ceil().clamp(0.0, run);
+            let passed = if above >= 1.0 {
+                above as usize
+            } else if top > clip.bottom() {
+                open_at - self.at
+            } else {
+                let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, self.height));
+                if ui.is_rect_visible(room) {
+                    self.at += 1;
+                    return Some(self.at - 1);
+                }
+                1
+            };
+            ui.add_space(passed as f32 * self.step);
+            self.at += passed;
+        }
+        None
+    }
+
+    /// Item `i` was drawn, and is open (or opening, or closing).
+    pub(crate) fn drawn(&mut self, i: usize, open: bool) {
+        if open {
+            self.now_open.push(i);
+        }
+    }
+
+    /// Keeps which are open, for the next frame.
+    pub(crate) fn end(self, ui: &Ui) {
+        if self.asked || *self.open != self.now_open {
+            ui.data_mut(|d| d.insert_temp(self.id, std::sync::Arc::new(self.now_open)));
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list of 3,000 items in a view 200 points tall: those in sight
+    /// drawn, and one open far below it, the rest passed over in blocks,
+    /// each closed header's room taken (the list as tall as when every
+    /// item was drawn); which are open asked of egui's memory in the first
+    /// frame alone, and an item opened in sight kept open.
+    #[test]
+    fn a_long_lists_items_out_of_sight_are_passed_over() {
+        let ctx = egui::Context::default();
+        let list = egui::Id::unique("a list");
+        // (`open`: item 2,000 opened, as a window closed since had it,
+        // and nothing drawn; `open_one`: item 1 opened by its header.)
+        let frame = |ctx: &egui::Context, open: bool, open_one: bool| {
+            let mut drawn = Vec::new();
+            let mut height = 0.0;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 300.0),
+                )),
+                ..Default::default()
+            };
+            let out = ctx.run_ui(input, |ui| {
+                egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                    if open {
+                        let header = egui::CollapsingHeader::new("[2000]")
+                            .id_salt((list, 2_000usize))
+                            .open(Some(true));
+                        header.show(ui, |ui| ui.label("a field"));
+                        return;
+                    }
+                    let top = ui.cursor().min.y;
+                    let mut items = ItemsInSight::new(ui, list, 3_000);
+                    while let Some(i) = items.next(ui) {
+                        let mut header =
+                            egui::CollapsingHeader::new(format!("[{i}]")).id_salt((list, i));
+                        if open_one && i == 1 {
+                            header = header.open(Some(true));
+                        }
+                        let shown = header.show(ui, |ui| ui.label("a field"));
+                        items.drawn(i, shown.openness > 0.0);
+                        drawn.push(i);
+                    }
+                    items.end(ui);
+                    height = ui.cursor().min.y - top;
+                });
+            });
+            { out }.textures_delta.clear();
+            (drawn, height)
+        };
+        let _ = frame(&ctx, true, false);
+        let (drawn, height) = frame(&ctx, false, false);
+        assert!(drawn.len() < 20, "only those in sight and the open one: {drawn:?}");
+        assert!(drawn.contains(&0) && drawn.contains(&2_000), "{drawn:?}");
+        let style = ctx.global_style();
+        let step = style.spacing.interact_size.y + style.spacing.item_spacing.y;
+        assert!(height > 2_999.0 * step, "each item's room taken: {height} of {}", 3_000.0 * step);
+        // Item 1 opened in sight: kept open, and drawn with 2,000.
+        let _ = frame(&ctx, false, true);
+        let (drawn, _) = frame(&ctx, false, false);
+        assert!(drawn.contains(&1) && drawn.contains(&2_000), "{drawn:?}");
+        assert!(drawn.len() < 20, "{drawn:?}");
+    }
 
     #[test]
     fn a_chosen_row_keeps_the_fields_type() {
