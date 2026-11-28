@@ -6,9 +6,19 @@
 //! the system's), and filled only in a frame that has a draw reading them.
 //!
 //! One full-screen draw resolves the multisampled colour (the mean of its
-//! samples, as the hardware's resolve) and takes the depth's first sample
-//! into an `R32Float` texture (WebGPU resolves no depth, and a depth
-//! format read as a float texture is not one to lean on across backends).
+//! samples, as the hardware's resolve) and the depth into an `R32Float`
+//! texture (WebGPU resolves no depth, and a depth format read as a float
+//! texture is not one to lean on across backends). The depth is taken
+//! where in the pixel the client reads it with as many samples
+//! ([`client_depth_read`]): the pixel's middle without anti-aliasing,
+//! one sample of its own pattern with it, which none of Moonglow's
+//! samples is. Over a surface the depth is linear across the picture, so
+//! it is the mean of the pixel's samples (its middle) moved by its
+//! gradient (from the pixels beside it) to that point. Where the samples
+//! are not of one plane (an edge), the sample nearest that point is
+//! taken, of one surface as the client's is (`docs/findings.md`, "A soft
+//! particle's foot").
+//!
 //! Its rows are written as OpenGL's copy of its framebuffer has them, the
 //! picture's bottom first: a program's screen coordinates made from the
 //! projection (y up) then find their pixel, and so do those made from
@@ -16,6 +26,35 @@
 //! bottom (`mg_shader::Program::frag_coord_from_bottom`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Where in a pixel the game client reads the depth behind a soft
+/// particle or shiny water (`texFBDepth`), with anti-aliasing of
+/// `samples` samples a pixel: `(right, down)` from the pixel's middle, in
+/// pixels. At its default, no anti-aliasing, the middle; with it, one
+/// sample's place (read in the client by painting the depth over a floor
+/// and a card at a slant, 2026-11-28: the floor's rows tell `down`, the
+/// card's columns `right`). The client's 16 reads as its 8 (eight depth
+/// samples). Moonglow draws with 1, 2 or 4 ([`crate::SAMPLE_COUNTS`]) and
+/// reads as the client with as many (1 as the client's 0).
+pub fn client_depth_read(samples: u32) -> [f32; 2] {
+    match samples {
+        2 => [-0.25, 0.25],
+        4 => [-0.125, 0.375],
+        8.. => [-0.1875, 0.3125],
+        _ => [0.0, 0.0],
+    }
+}
+
+/// Where a pixel's samples lie in WebGPU's standard patterns (those of
+/// Vulkan, Direct3D and Metal): `(right, down)` from its middle, in
+/// pixels, for 2 and 4 samples (the others: none).
+fn sample_places(samples: u32) -> &'static [[f32; 2]] {
+    match samples {
+        2 => &[[0.25, 0.25], [-0.25, -0.25]],
+        4 => &[[-0.125, -0.375], [0.375, -0.125], [-0.375, 0.125], [0.125, 0.375]],
+        _ => &[],
+    }
+}
 
 /// Copies of a target's picture and depth, of its size.
 #[derive(Debug)]
@@ -60,6 +99,49 @@ pub(crate) fn depth_read_type(samples: u32) -> &'static str {
     if samples > 1 { "texture_multisampled_2d<f32>" } else { "texture_2d<f32>" }
 }
 
+/// The copy's reading of a pixel's `samples` samples: `c` the mean color,
+/// `d` the depth where the client reads it ([`client_depth_read`]).
+/// (The gradient is taken across the pixels beside it: fine derivatives
+/// of the samples' mean, which is the depth at each pixel's middle over a
+/// surface. The copy's rows run bottom first, so down the picture is up
+/// the copy. If the samples stray from the plane that gradient makes
+/// through their mean, the pixel is an edge, and the sample nearest the
+/// point is taken.)
+fn msaa_body(samples: u32) -> String {
+    let [rx, ry] = client_depth_read(samples);
+    let places = sample_places(samples);
+    let mut body = format!(
+        "var c = vec4<f32>(0.0);\n    var m = 0.0;\n    var ds: array<f32, {samples}>;\n    \
+         for (var s = 0; s < {samples}; s++) {{\n        \
+         c += textureLoad(color, at, s);\n        \
+         ds[s] = textureLoad(depth, at, s).x;\n        m += ds[s];\n    }}\n    \
+         c = c / {samples}.0;\n    m = m / {samples}.0;\n    \
+         let gx = dpdxFine(m);\n    let gy = -dpdyFine(m);\n    \
+         var d = m + gx * {rx:?} + gy * {ry:?};\n"
+    );
+    if !places.is_empty() {
+        // (The sample nearest the point read.)
+        let nearest = (0..places.len())
+            .min_by(|&a, &b| {
+                let dist = |[x, y]: [f32; 2]| (x - rx).powi(2) + (y - ry).powi(2);
+                dist(places[a]).total_cmp(&dist(places[b]))
+            })
+            .unwrap_or(0);
+        let off: String = places
+            .iter()
+            .enumerate()
+            .map(|(i, [x, y])| {
+                format!("    off = max(off, abs(ds[{i}] - (m + gx * {x:?} + gy * {y:?})));\n")
+            })
+            .collect();
+        body += &format!(
+            "    var off = 0.0;\n{off}    \
+             if (off > 1e-6 + 0.05 * (abs(gx) + abs(gy))) {{ d = ds[{nearest}]; }}"
+        );
+    }
+    body
+}
+
 impl Copies {
     pub(crate) fn new(
         device: &wgpu::Device,
@@ -100,15 +182,13 @@ pub(crate) struct Copier {
 
 pub(crate) fn source(samples: u32) -> String {
     let (color, depth, sum) = if samples > 1 {
-        (
-            "texture_multisampled_2d<f32>",
-            depth_read_type(samples),
-            format!(
-                "var c = vec4<f32>(0.0);\n    for (var s = 0; s < {samples}; s++) {{ c += textureLoad(color, at, s); }}\n    c = c / {samples}.0;"
-            ),
-        )
+        ("texture_multisampled_2d<f32>", depth_read_type(samples), msaa_body(samples))
     } else {
-        ("texture_2d<f32>", depth_read_type(1), "let c = textureLoad(color, at, 0);".into())
+        (
+            "texture_2d<f32>",
+            depth_read_type(1),
+            "let c = textureLoad(color, at, 0);\n    let d = textureLoad(depth, at, 0).x;".into(),
+        )
     };
     let vs = FULLSCREEN_VS;
     format!(
@@ -120,7 +200,6 @@ struct Out {{ @location(0) color: vec4<f32>, @location(1) depth: vec4<f32> }}
     var at = vec2<i32>(p.xy);
     at.y = i32(textureDimensions(color).y) - 1 - at.y;
     {sum}
-    let d = textureLoad(depth, at, 0).x;
     return Out(c, vec4<f32>(d, 0.0, 0.0, 1.0));
 }}
 "

@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T09:25:55Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2816,6 +2816,77 @@ cut-out](#which-txi-makes-a-mesh-a-cut-out)).
   own water (the Shaders switch off) drawn before the card, and two
   meshes of one model ordered by distance. (The punch-through texture
   with the hint, blended here then, is solid since 2026-11-27.)
+- **Wiki:** missing.
+
+### A soft particle's foot
+
+A soft particle's fade (`fsparticle`: `sqr(clamp((GetDepth(gl_FragCoord.xy
+* vPixelSize) + GetFragmentViewZ()) * particleSoftness, 0, 1))`) reads the
+depth behind it (`texFBDepth`) at the pixel's middle in the client at its
+default anti-aliasing (`graphics.video.anti-aliasing.mode` 0, the
+default its own settings schema gives), and with anti-aliasing at one
+fixed place in the pixel, a sample's of its pattern. Painted by a
+patched `fsparticle` in 16 bits over a floor and over a card turned 30
+degrees behind the particle (the floor's depth changes only up a column,
+the card's along a row too), each mode's depths against mode 0's, by
+their gradients, give where they were read, right and down, in pixels:
+
+| Client mode | Read at (right, down) | Fade's half over the foot |
+|---|---|---|
+| 0 | 0, 0 | 2.65 rows |
+| 2 | −0.253, +0.249 (−1/4, +1/4) | 2.89 |
+| 4 | −0.126, +0.377 (−1/8, +3/8) | 3.01 |
+| 8 | −0.186, +0.307 (−3/16, +5/16) | 2.95 |
+| 16 | −0.190, +0.315 (as 8) | 2.95 |
+
+What is left over the fit is 0.0002 m, the painting's step: one place
+for both surfaces, so one sample, not the nearest of them (which would
+move with the surface's slant) nor a mean. Mode 16 reads as 8 (eight
+depth samples behind its sixteen). Over the floor the depth behind is 0
+at the row the foot covers (344.98 at mode 0, against 345.02 measured
+from the coverage) and grows 0.0319 m a row. The client's near plane is
+0.1 m here and its far 45 m (`nearClip`, `fDepthToLinearModifier`);
+Moonglow's camera gives 0.1 and 200, which changes nothing read here, as
+each linearizes its own depth.
+
+- **Checked:** game client, `client_render/batch8d.rs`'s
+  `batch8d_soft_foot` (the fade painted; `MG_SOFT_FOOT_AA` for the
+  mode), `batch8d_soft_foot_depths` (the floor's and the particle's
+  depths and the planes painted) and `batch8d_soft_foot_offsets` (where
+  each mode reads, with the card), 2026-11-28.
+- **Moonglow:** since 2026-11-28 (`crates/mg-render/src/framebuffer.rs`,
+  `client_depth_read`) the framebuffer's depth copy is read where the
+  client reads it with as many samples: Options › Area › Anti-aliasing
+  offers 1, 2 and 4 (`SAMPLE_COUNTS`, 4 by default), read as the
+  client's 0, 2 and 4. None of Moonglow's samples lies there, so the
+  copy takes the samples' mean (the depth at the pixel's middle over a
+  surface) moved by the depth's gradient across the pixels beside it;
+  where the samples are not of one plane (an edge), the sample nearest
+  that place, of one surface as the client's is. For the game's programs
+  and Moonglow's own particles (the Shaders switch off) alike. Read the
+  same way: Moonglow 2x at (−0.257, +0.252), 4x at (−0.127, +0.373).
+  The copy took the first sample until then, (−0.125, −0.375) at 4x:
+  the foot faded 0.37 rows early (the depth behind 0 at row 346.42
+  against 346.05 with one sample); for a day it took the samples' mean.
+  The fade's half over the foot against the client's, Normal particle:
+  0 against 1x 2.65 / 2.52; 2 against 2x 2.89 / 2.74; 4 against 4x 3.01 /
+  2.86 (2.11 with the first sample); 8 and 16 against 4x 2.95 / 2.86
+  (Lighten within 0.04 of these). The 0.13 to 0.15 rows left at 0, 2
+  and 4 (0.09 at 8 and 16) are what was left at 0 before: 0.08 is the comparison's camera, and the
+  rest within the reading's noise. Moonglow's fitted camera stands a
+  metre nearer (the particle 22.10 m away against 23.10 m in the
+  client), and the floor's depth grows 3% faster a row (0.0329 m
+  against 0.0319), which alone puts the half 0.08 rows nearer the foot
+  (2.58 rows against 2.66, from the depths). Moonglow offers no 8 or
+  16: at the client's 8 and 16 its 4x reads 1/16 of a pixel from the
+  client's place each way. Test
+  `a_soft_particle_s_foot_reads_the_depth_where_the_client_does`.
+  Shiny water, which reads the same copy, is unchanged against the
+  client's picture at mode 0 (`surfaces_in_the_client`,
+  `MG_RUNS=unmarked`: the far water 11.2 of 255 away and the
+  shiny-water card 13.8 to 13.7; the picture 16.83). Left ([deferred
+  list](deferred.md), "Soft particles under the client's anti-aliasing
+  of 8 and 16").
 - **Wiki:** missing.
 
 ### When the client shows an area transition

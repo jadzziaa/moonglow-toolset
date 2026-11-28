@@ -6753,19 +6753,11 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     assert!(p[2] > 150 && p[0] < 40, "fswater's picture: {p:?}");
 }
 
-/// Soft particles (`docs/framebuffer-proposal.md`, step 4): a particle
-/// standing half under the floor, drawn by an authored `fsparticle` that
-/// shows the game's fade (`sqr(clamp((sceneDepth − its depth) ·
-/// particleSoftness, 0, 1))`, the scene's depth from `texFBDepth`), is dark
-/// where it meets the floor and white higher up: the frame makes the
-/// framebuffer's copy for the particle alone (no water), and gives it the
-/// batch's softness. Off (`soft_particles`), or without the targets'
-/// copies, it fades nowhere.
-#[test]
-fn particles_fade_where_they_meet_the_floor() {
-    let Some(gpu) = gpu() else { return };
-    let mut assets = clip_space_assets();
-    let vs = r#"
+/// An authored `vsparticle` and `fsparticle` that show the game's soft
+/// particles' fade (`sqr(clamp((sceneDepth − its depth) · particleSoftness,
+/// 0, 1))`, the scene's depth from `texFBDepth`): the particle's color
+/// times the fade, opaque.
+const SOFT_VS: &str = r#"
 #define SHADER_TYPE 1
 uniform mat4 m_mv;
 uniform mat4 m_proj;
@@ -6779,7 +6771,7 @@ void main ()
     gl_Position = m_proj * (m_mv * vPos);
 }
 "#;
-    let fs = r#"
+const SOFT_FS: &str = r#"
 #define SHADER_TYPE 2
 uniform float particleSoftness;
 uniform vec3 pixelParams;
@@ -6795,8 +6787,21 @@ void main ()
     gl_FragColor = vec4(vec3(particleSoftness > 0.0 ? fade : 1.0) * vTint.rgb, 1.0);
 }
 "#;
-    assets.shaders.insert("vsparticle".into(), vs.into());
-    assets.shaders.insert("fsparticle".into(), fs.into());
+
+/// Soft particles (`docs/framebuffer-proposal.md`, step 4): a particle
+/// standing half under the floor, drawn by an authored `fsparticle` that
+/// shows the game's fade (`sqr(clamp((sceneDepth − its depth) ·
+/// particleSoftness, 0, 1))`, the scene's depth from `texFBDepth`), is dark
+/// where it meets the floor and white higher up: the frame makes the
+/// framebuffer's copy for the particle alone (no water), and gives it the
+/// batch's softness. Off (`soft_particles`), or without the targets'
+/// copies, it fades nowhere.
+#[test]
+fn particles_fade_where_they_meet_the_floor() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    assets.shaders.insert("vsparticle".into(), SOFT_VS.into());
+    assets.shaders.insert("fsparticle".into(), SOFT_FS.into());
     let camera = Camera {
         eye: Vec3::new(0.0, -6.0, 1.5),
         target: Vec3::new(0.0, 0.0, 0.3),
@@ -6977,6 +6982,187 @@ fn moonglow_s_own_particles_fade_where_they_meet_the_floor() {
     assert!(soft[foot] < 128, "faded at its foot: {soft:?} against {hard:?}");
     assert_eq!(soft[*white.last().unwrap()], 255, "white higher up: {soft:?}");
     assert!((0..64).all(|y| soft[y] <= hard[y]), "{soft:?} against {hard:?}");
+}
+
+/// The soft particles' scene of
+/// [`a_soft_particle_s_foot_reads_the_depth_where_the_client_does`]: a
+/// particle, 2 m square, standing half under a floor seen aslant, white,
+/// its fade 2 m deep (`particleSoftness` 0.5) so that it spans rows; and,
+/// with `card`, a red card standing behind it turned 30 degrees about the
+/// vertical, so that the depth behind it changes along a row too.
+fn soft_foot_scene(gpu: &Gpu, card: bool) -> (Scene, Camera) {
+    let camera = Camera {
+        eye: Vec3::new(0.0, -6.0, 2.5),
+        target: Vec3::new(0.0, 0.0, 0.3),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let floor = {
+        let mut model = quad();
+        if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
+            m.textures[0] = Some("blue".into());
+        }
+        let model = Arc::new(GpuModel::new(gpu, Arc::new(model)));
+        Instance::new(model, Mat4::from_scale(Vec3::new(10.0, 10.0, 1.0)))
+    };
+    let mut instances = vec![floor];
+    if card {
+        let mut c = standing_quad(gpu, "red", Vec3::ZERO, 1.5);
+        c.transform = Mat4::from_translation(Vec3::new(0.0, 1.5, 0.3))
+            * Mat4::from_rotation_z(30f32.to_radians())
+            * c.transform;
+        instances.push(c);
+    }
+    let v = |(x, z): (f32, f32)| mg_render::particles::ParticleVertex {
+        pos: [x, 0.0, z],
+        uv: [0.0, 0.0],
+        color: [1.0, 1.0, 1.0, 1.0],
+        softness: 0.0,
+    };
+    let scene = Scene {
+        instances,
+        particles: vec![mg_render::particles::ParticleBatch {
+            texture: None,
+            blend: mg_render::particles::ParticleBlend::Normal,
+            render_order: 0,
+            vertices: [
+                (-1.0, -1.0),
+                (1.0, -1.0),
+                (1.0, 1.0),
+                (-1.0, -1.0),
+                (1.0, 1.0),
+                (-1.0, 1.0),
+            ]
+            .map(v)
+            .to_vec(),
+            tint: None,
+            softness: mg_render::particles::softness(20.0, 20.0, "Normal"),
+        }],
+        background: [0.0, 0.0, 0.0],
+        area: AreaLight { ambient: Vec3::splat(1.0), ..Default::default() },
+        ..Default::default()
+    };
+    (scene, camera)
+}
+
+/// An authored `fsparticle` painting the depth behind a particle as
+/// `texFBDepth` holds it, from 0.9 to 1, in 16 bits: red the high byte,
+/// green the low, blue 1.
+const DEPTH_FS: &str = r#"
+#define SHADER_TYPE 2
+uniform vec3 pixelParams;
+uniform sampler2D texFBDepth;
+varying vec4 vTint;
+void main ()
+{
+    float d = texture2D(texFBDepth, gl_FragCoord.xy * pixelParams.xy).x;
+    float q = floor(clamp((d - 0.9) * 10.0, 0.0, 1.0) * 65535.0 + 0.5) + vTint.r * 0.0;
+    float hi = floor(q / 256.0);
+    gl_FragColor = vec4(hi / 255.0, (q - hi * 256.0) / 255.0, 1.0, 1.0);
+}
+"#;
+
+/// The soft particles read the depth behind them where the game client
+/// does with as many samples a pixel (`framebuffer::client_depth_read`,
+/// `docs/findings.md`, "A soft particle's foot"): with one sample, the
+/// pixel's middle (the client's default, no anti-aliasing); with two and
+/// four, the place of one of the client's samples, a quarter and
+/// three-eighths of a row down. With the game's shaders, an authored
+/// `fsparticle` paints the depth it reads over the floor and a card at a
+/// slant ([`DEPTH_FS`]): each count's depths against one sample's, by
+/// those depths' gradients, give where in the pixel they were read. With
+/// Moonglow's own particles (the Shaders switch off), the fade at the
+/// foot's middle column is one sample's moved down that much. Until
+/// 2026-11-28 the copy took the first sample, three eighths of a row up;
+/// then, for a day, the samples' mean, the middle.
+#[test]
+fn a_soft_particle_s_foot_reads_the_depth_where_the_client_does() {
+    let Some(gpu) = gpu() else { return };
+    let counts = sample_counts(&gpu);
+    let mut assets = clip_space_assets();
+    assets.shaders.insert("vsparticle".into(), SOFT_VS.into());
+    assets.shaders.insert("fsparticle".into(), DEPTH_FS.into());
+    let dir = mg_testkit::scratch_dir("render-soft-foot-read");
+    const SIZE: u32 = 128;
+    let draw = |scene: &Scene, camera: &Camera, samples: u32, game: bool, name: &str| {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+        r.game_shaders = game;
+        r.soft_particles = true;
+        let img = r.render_image(&gpu, &assets, scene, camera, SIZE, SIZE);
+        assert_eq!(r.game_shader_failures(), &[]);
+        assert_eq!(r.drawn.game > 0, game, "{:?}", r.drawn);
+        save(&img, &dir.join(format!("{name}_{samples}x.png")));
+        img
+    };
+    // The game's shaders: where the depths were read.
+    let (scene, camera) = soft_foot_scene(&gpu, true);
+    let depths = |img: &mg_image::Rgba| -> std::collections::HashMap<(i32, i32), f64> {
+        let mut out = std::collections::HashMap::new();
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let p = img.pixel(x, y);
+                if p[2] == 255 {
+                    let q = f64::from(p[0]) * 256.0 + f64::from(p[1]);
+                    out.insert((x as i32, y as i32), q);
+                }
+            }
+        }
+        out
+    };
+    let middle = depths(&draw(&scene, &camera, 1, true, "depth"));
+    assert!(middle.len() > 500, "{} pixels of the particle", middle.len());
+    for &samples in counts.iter().filter(|&&n| n > 1) {
+        let read = depths(&draw(&scene, &camera, samples, true, "depth"));
+        // (Each pixel's difference by the one-sample picture's gradients
+        // there, over pixels of one plane: least squares.)
+        let (mut a, mut b, mut c, mut p, mut q, mut n) = (0f64, 0f64, 0f64, 0f64, 0f64, 0);
+        for (&(x, y), &d0) in &middle {
+            let at = |dx: i32, dy: i32| middle.get(&(x + dx, y + dy)).copied();
+            let (Some(l), Some(r), Some(u), Some(w), Some(&d)) =
+                (at(-1, 0), at(1, 0), at(0, -1), at(0, 1), read.get(&(x, y)))
+            else {
+                continue;
+            };
+            if ((r - d0) - (d0 - l)).abs() > 20.0 || ((w - d0) - (d0 - u)).abs() > 20.0 {
+                continue;
+            }
+            let (gx, gy, v) = ((r - l) / 2.0, (w - u) / 2.0, d - d0);
+            (a, b, c, p, q, n) =
+                (a + gx * gx, b + gx * gy, c + gy * gy, p + gx * v, q + gy * v, n + 1);
+        }
+        assert!(n > 300, "{samples}x: {n} pixels of one plane");
+        let det = a * c - b * b;
+        let (dx, dy) = ((c * p - b * q) / det, (a * q - b * p) / det);
+        let [ex, ey] = mg_render::framebuffer::client_depth_read(samples);
+        eprintln!("{samples}x: read {dx:+.3} right, {dy:+.3} down; the client {ex:+.3}, {ey:+.3}");
+        assert!(
+            (dx - f64::from(ex)).abs() < 0.03 && (dy - f64::from(ey)).abs() < 0.03,
+            "{samples}x: read at ({dx:.3}, {dy:.3}), the client's ({ex}, {ey})"
+        );
+    }
+    // Moonglow's own particles: the fade's middle column, bottom to top,
+    // over the floor beside it.
+    let (scene, camera) = soft_foot_scene(&gpu, false);
+    let column = |img: &mg_image::Rgba, x: u32| -> Vec<f32> {
+        (0..SIZE).rev().map(|y| f32::from(img.pixel(x, y)[0])).collect()
+    };
+    let one = draw(&scene, &camera, 1, false, "own");
+    let (mid, floor) = (column(&one, SIZE / 2), column(&one, 8));
+    let foot = (0..SIZE as usize).find(|&y| mid[y] > floor[y] + 4.0).expect("the particle");
+    let top = (foot..SIZE as usize).find(|&y| mid[y] >= 254.0).expect("the fade's end");
+    assert!(top - foot >= 8, "the fade spans rows: {foot} to {top}");
+    for &samples in counts.iter().filter(|&&n| n > 1) {
+        let [_, down] = mg_render::framebuffer::client_depth_read(samples);
+        let more = column(&draw(&scene, &camera, samples, false, "own"), SIZE / 2);
+        // (Read lower: each row as the one-sample picture's `down` rows
+        // lower, between two rows; the column runs bottom to top.)
+        let moved = |k: usize| mid[k - 1] * down + mid[k] * (1.0 - down);
+        let apart = (foot + 2..top - 1).map(|k| (more[k] - moved(k)).abs()).fold(0f32, f32::max);
+        let still = (foot + 2..top - 1).map(|k| (more[k] - mid[k]).abs()).fold(0f32, f32::max);
+        eprintln!("own, {samples}x: {apart:.1} of 255 from one sample's moved, {still:.1} unmoved");
+        assert!(apart <= 4.0 && still > apart, "{samples}x: {apart} from moved, {still} unmoved");
+    }
 }
 
 /// [`quad`] as a mesh that only casts shadows (`render 0`, `shadow 1`).

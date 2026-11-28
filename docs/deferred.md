@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T09:25:55Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -565,22 +565,18 @@ Nothing open.
     drawn flat gray as the client draws it since 2026-11-02:
     [findings](findings.md), "A DDS with a rippling procedure loses its
     picture".) (S)
-- **The special surfaces (M5 of [the shaders
-  proposal](shaders-proposal.md)):** water, grass, the sky, additive
-  meshes and particles, read in the client (`surfaces_in_the_client`)
-  and drawn with the game's programs or kept Moonglow's. (from M5,
-  2026-10-21)
-  - **Soft particles** fade as the client's with the Shaders switch on
-    (`particleSoftness` 10 over the emitter's larger size, a `Linked`
-    emitter's and a lightning bolt's too: read on 2026-10-30,
-    `reading_soft_particles_of_lightning_and_linked`, and Moonglow's bolt
-    made soft). A particle's foot fades about half a row of pixels
-    earlier in Moonglow than in the client, the same in every blend
-    (the fade painted into the color by a patched `fsparticle`: 0.5 at
-    2.1 rows from the edge against 2.65, `batch8d_soft_foot`,
-    2026-11-25; Lighten fades no more than the others, as the old
-    reading's edge made it seem). Unsettled: the depth lookup, the
-    multisampled depth's resolve, or the camera. (S)
+- **Soft particles under the client's anti-aliasing of 8 and 16:** the
+  depth behind a soft particle (and under shiny water) is read where the
+  client reads it with as many samples, Moonglow's 1, 2 and 4 as the
+  client's 0, 2 and 4 (since 2026-11-28 by the owner's word, "follow":
+  [findings](findings.md), "A soft particle's foot"). Moonglow offers no
+  8 or 16 (`SAMPLE_COUNTS`), and the owner plays the client at 16, which
+  reads as its 8 at (−3/16, +5/16) of a pixel; Moonglow's 4x reads at
+  (−1/8, +3/8), 1/16 of a pixel from it each way (the fade's half 0.06
+  rows apart, within the comparison's own 0.13). Offering 8 and 16, or
+  reading 4x at the place of the client's 16, would be beyond the ruling
+  as given (a new setting, or 4x read as another count): waits on the
+  owner's word. (S) (from the soft-foot work, 2026-11-28)
 - **Emitters a builder does not see** (GitHub issue 8: a demon's wings,
   braziers, shafts of light, all without particles in his area): the
   wings are likely explained and fixed on 2026-11-10. Wings a creature
