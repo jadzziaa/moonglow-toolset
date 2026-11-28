@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T10:45:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T11:30:00Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3002,10 +3002,13 @@ A placeable's state is saved as `Animation`, not `AnimationState`
   8193.37-17): fourteen pictures 2 s apart, told apart by the log's
   times, since the client's window on the off-screen display can show
   the same picture for 12 s and more.
-- **Moonglow:** `crates/mg-preview/src/lib.rs` (`replaced`) applies the
-  replacement to the look's idle only and drops the rest of the map;
-  keeping it whole for every state and play is the animated objects
-  proposal's M2, not built yet.
+- **Moonglow:** `crates/mg-preview/src/lib.rs` (`replaced` keeps the
+  whole list in `Preview::animation_replace`; `Preview::replaced_name`),
+  `object.rs` (`state_idle`, `saved_state`, `placeable_state_of`),
+  `crates/mg-area/src/lib.rs` (`AreaObject::set_state`) and `scene.rs`
+  (`AreaScene::step` plays a keyed object's every play through it:
+  `Composed::play_name`), held by `crates/mg-area/tests/live.rs`'s
+  `a_replaced_animation_stays_replaced`.
 - **Wiki:** missing (the door animations' names are on the Neverblender
   Quickstart page, not which state or side plays which).
 
