@@ -1250,8 +1250,8 @@ fn batch10_plane_world() {
 /// (27, 22), the player at (20, 20) (nearer the west one, which the
 /// client casts from); a commoner 4.5 m east of the west lamp, its shadow
 /// running toward the east lamp, a commoner 4.5 m west of it, and one 2.5 m
-/// east of the east lamp (so that Moonglow, whose creatures cast from
-/// their own nearest lamp, has the east lamp cast too). The plane painted
+/// east of the east lamp (so that Moonglow, whose creatures then cast
+/// from their own nearest lamp, had the east lamp cast too). The plane painted
 /// with its alpha and the world's x and y; per commoner, the client's
 /// alpha against each lamp's fall at the painted place, and Moonglow's
 /// Fast and High there.
@@ -1467,6 +1467,20 @@ fn casting_case(case: &str) -> CastingCase {
 /// the nearest the player; by night `max-casting-lights` of them, 3 as it
 /// comes: Moonglow since, by its view's day or night
 /// (`mg_render::Scene::light_shadows_by_day`).
+///
+/// Predicted before `six_tic` and `equal_we` by day run again with that
+/// (the figures above were Moonglow casting three by day too, read only
+/// where the client's plane lay), counting what Moonglow darkens where
+/// the client lays no plane: under a twentieth of its darkened pixels,
+/// the shadows' edges, at Fast and at High. Seen: more, but edges. By
+/// day 553 of 4,498 (`six_tic`) and 93 of 502 (`equal_we`), by night
+/// 1,490 of 11,168, Fast and High alike: every one a pixel's rim along a
+/// shadow the client's plane has too (pictured), none a shadow from a lamp
+/// the client does not cast from; the commoners' shadows from the chosen
+/// lamps each within 0.0025 of the client's again, by day and by night.
+/// (Lamp post (14, 14)'s row against lamp (20, 26), 0.24 over that fall,
+/// is the far end of the post's own long shadow from (20, 14), there by
+/// day too: the reading's split of it, not a shadow from (20, 26).)
 #[test]
 #[ignore]
 fn batch10_casting_lights() {
@@ -1568,6 +1582,27 @@ fn batch10_casting_lights() {
                 fast.len(),
                 median(high),
                 high.len()
+            );
+        }
+    }
+    // (What Moonglow darkens where the client lays no plane: a shadow from
+    // a light the client does not cast from.)
+    if let Some(m) = &moonglow {
+        let (client, off) = (&shots[&'x'].img, &shots[&'o'].img);
+        let sum =
+            |img: &Rgba, i: usize| -> i32 { (0..3).map(|c| i32::from(img.data[i + c])).sum() };
+        for (what, img) in [("Fast", &m.1), ("High", &m.2)] {
+            let (mut dark, mut outside) = (0, 0);
+            for i in (0..img.data.len()).step_by(4) {
+                if sum(&m.0, i) - sum(img, i) > 12 {
+                    dark += 1;
+                    if (sum(client, i) - sum(off, i)).abs() <= 6 {
+                        outside += 1;
+                    }
+                }
+            }
+            eprintln!(
+                "{case}: Moonglow's {what} darkens {dark} pixels, {outside} where the client's plane is not"
             );
         }
     }

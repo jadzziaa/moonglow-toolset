@@ -62,7 +62,7 @@ pub struct Instance {
     /// Its meshes flagged `shadow` cast shadows (with `render 0` meshes
     /// that only do): on, unless it is a marker, see-through or grass.
     pub casts_shadows: bool,
-    /// It casts a shadow from the nearest light that casts them
+    /// It casts a shadow from each casting light that reaches it
     /// ([`Scene::light_shadows`]): a creature, as the client's do where
     /// the area has no sun or moon shadows at the time. Its own switch,
     /// whatever [`Instance::casts_shadows`] says (its meshes flagged

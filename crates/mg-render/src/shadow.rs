@@ -420,24 +420,24 @@ pub(crate) fn plan<'a>(
     })
 }
 
-/// The lights' shadows of a frame: per creature casting one, the light's
-/// projection (from the world to its map's clip space) and its casters
-/// (in [`LightPlan::casters`], from and to).
+/// The lights' shadows of a frame: per map (a creature and a casting light
+/// that reaches it), the light's projection (from the world to its map's
+/// clip space) and its casters (in [`LightPlan::casters`], from and to).
 pub(crate) struct LightPlan<'a> {
     pub(crate) lights: Vec<Mat4>,
-    /// Per creature, where its shadow is cast from (its light, lifted) and
+    /// Per map, where its shadow is cast from (its light, lifted) and
     /// how far its shadow reaches from there (its shadow volume's radius:
     /// the light's `shadowradius`, where the client's volumes end).
     pub(crate) sources: Vec<(Vec3, f32)>,
     pub(crate) ranges: Vec<std::ops::Range<u32>>,
-    /// Per creature, its bones in [`LightPlan::bones`].
+    /// Per map, its creature's bones in [`LightPlan::bones`].
     pub(crate) bone_ranges: Vec<std::ops::Range<u32>>,
     pub(crate) casters: Vec<Caster<'a>>,
     pub(crate) bones: Vec<Mat4>,
     pub(crate) shadows: SunShadows,
     /// The casting lights a shadow's darkness fades from ([`Fades`]).
     pub(crate) fades: Fades,
-    /// Per creature, its light's place in the fades' lights (`u32::MAX`
+    /// Per map, its light's place in the fades' lights (`u32::MAX`
     /// where it is not one of them).
     pub(crate) fade_index: Vec<u32>,
     /// The height of the lowest of what receives shadows: no shadow falls
@@ -564,6 +564,10 @@ pub(crate) fn light_plan<'a>(
 ) -> Option<LightPlan<'a>> {
     let skins = !volumes;
     let shadows = scene.light_shadows.filter(|s| s.opacity > 0.0)?;
+    let casting = casting_lights(&scene.lights, camera.target, scene.light_shadows_by_day);
+    if casting.is_empty() {
+        return None;
+    }
     // A creature's instances (its base first, then its parts: one made of
     // body parts is an instance a part), the nearest the camera's target
     // first.
@@ -587,9 +591,9 @@ pub(crate) fn light_plan<'a>(
     }
     // (In the scene's order, which keeps each creature's map where it was
     // from one frame to the next, and drawn again only when it changes:
-    // the nearest the camera's target first only where there are more
-    // than the maps.)
-    if creatures.len() > MAX_LIGHT_SHADOWS {
+    // the nearest the camera's target first only where there could be
+    // more maps, one a creature and casting light, than the atlas holds.)
+    if creatures.len() * casting.len() > MAX_LIGHT_SHADOWS {
         creatures.sort_by(|a, b| a.0.total_cmp(&b.0));
     }
     let mut plan = LightPlan {
@@ -606,10 +610,6 @@ pub(crate) fn light_plan<'a>(
     };
     // (Each map's light, by its place in the scene's.)
     let mut cast_from = Vec::new();
-    let casting = casting_lights(&scene.lights, camera.target, scene.light_shadows_by_day);
-    if casting.is_empty() {
-        return None;
-    }
     for (_, parts) in creatures {
         if plan.lights.len() == MAX_LIGHT_SHADOWS {
             break;
