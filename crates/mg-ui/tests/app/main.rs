@@ -52,6 +52,7 @@ mod journal_factions;
 mod lists_together;
 mod looks;
 mod menus;
+mod minimized_windows;
 mod module_panel;
 mod modules;
 mod nui_panels;

@@ -3303,6 +3303,7 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     // (Made after the editor area, last frame: `update_shown`.)
     let shown = std::mem::take(&mut app.bar_shown);
+    let chips = minimized_chips(app);
     let cap = last_line_cap(app);
     // (The Bottom Dock's switches, in their order, each on while its
     // panel is shown: the Log's at least.)
@@ -3404,6 +3405,7 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
     });
     let hints = &shown.hints;
     let yields = app.yields;
+    let mut chip_action = None;
     let (clicked, last_clicked) = egui::Panel::bottom("status")
         .exact_size(size)
         .resizable(false)
@@ -3458,6 +3460,20 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
                 (Some(l), true) => status::SEPARATOR_WIDTH + status::GAP + l,
                 (Some(l), false) => status::SEPARATOR_WIDTH + 2.0 * status::GAP + l + hints_full,
             };
+            // (The minimized windows' chips at their fullest, after the
+            // hints; at their least, the one chip that folds them all.)
+            let chip_words: Vec<f32> = chips.iter().map(|c| c.switch(false).width(ui)).collect();
+            let chip_icons: Vec<f32> = chips.iter().map(|c| c.switch(true).width(ui)).collect();
+            let more_widths: Vec<f32> = (0..=chips.len()).map(|n| more_chip(n).width(ui)).collect();
+            let more_width = |n: usize| more_widths[n];
+            let chips_least = if chips.is_empty() { 0.0 } else { more_width(chips.len()) };
+            let middle_full = match chip_words.is_empty() {
+                true => middle_full,
+                false if middle_full == 0.0 => {
+                    status::SEPARATOR_WIDTH + status::GAP + chip_row(&chip_words)
+                }
+                false => middle_full + status::GAP + chip_row(&chip_words),
+            };
             // The right-hand items by the order they yield in: the folder
             // first (where it does not fit beside the middle at its
             // fullest), the middle's own (the hints, then the line, in
@@ -3488,7 +3504,8 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
             let full = with_folder + middle_full;
             let bare = core
                 + all_counts
-                + line_full.map_or(0.0, |l| status::SEPARATOR_WIDTH + status::GAP + l);
+                + line_full.map_or(0.0, |l| status::SEPARATOR_WIDTH + status::GAP + l)
+                + chips_least;
             let icons = yields.status_switch_icons
                 || switches_width(ui, &switches) + gaps + bare > ui.available_width();
             let switches: Vec<StatusSwitch> =
@@ -3504,6 +3521,14 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
             let error_need = line_full.map_or(0.0, |l| status::SEPARATOR_WIDTH + gaps + l);
             let show_folder = yields.game_folder && full <= room;
             let room = if error_line { room - error_need } else { room };
+            // (The chips' fold at the least is kept from the right-hand
+            // items as the line is: a minimized window stays in reach, and
+            // a live error has its room beside it.)
+            let room = match (chips.is_empty(), error_line) {
+                (true, _) => room,
+                (false, true) => room - chips_least - status::GAP,
+                (false, false) => room - chips_least - status::SEPARATOR_WIDTH - gaps,
+            };
             // (Where a count goes, the middle has gone before it: what the
             // count leaves is no room for the line.)
             let mut middle_on = true;
@@ -3573,24 +3598,39 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
                     clicked
                 },
                 |ui, room| {
-                    if !middle_on {
-                        return None;
-                    }
                     // (After a separator, as the boards have it.)
                     let inner = room - status::SEPARATOR_WIDTH - status::GAP;
+                    // (Where the counts go, the chips alone stay, folded as
+                    // far as they must: a minimized window is never out of
+                    // reach while the bar has room for its fold.)
+                    let middle_on = middle_on;
                     // The line takes its room first, up to its cap, and is
-                    // shown in its least or more; the hints have what it
-                    // leaves (the boards' `flex: 0 1 auto` and `1 1 0`).
-                    let line = last.as_ref().zip(line_full).and_then(|((i, text, color), full)| {
-                        let fits = full <= inner || inner >= LAST_LINE_LEAST;
-                        fits.then_some((*i, text, *color, full.min(inner)))
-                    });
-                    let hints_room = match &line {
+                    // shown in its least or more, leaving the chips their
+                    // fold at the least (a live error too, the chips folding
+                    // before it is cut); the chips have what it leaves, the
+                    // hints what both leave (the boards' `flex: 0 1 auto`
+                    // and `1 1 0`).
+                    let reserve = if chips.is_empty() { 0.0 } else { chips_least + status::GAP };
+                    let line_room = inner - reserve;
+                    let line = (last.as_ref().zip(line_full).filter(|_| middle_on)).and_then(
+                        |((i, text, color), full)| {
+                            let fits = full <= line_room || line_room >= LAST_LINE_LEAST;
+                            fits.then_some((*i, text, *color, full.min(line_room)))
+                        },
+                    );
+                    let after_line = match &line {
                         Some((.., width)) => inner - width - status::GAP,
                         None => inner,
                     };
-                    let any_hint = measured.fitting(hints_room) > 0;
-                    if line.is_none() && !any_hint {
+                    let fold = chip_fold(&chip_words, &chip_icons, more_width, after_line);
+                    let chips_width = fold.map_or(0.0, |(_, w)| w);
+                    let hints_room = match fold {
+                        Some(_) if !chips.is_empty() => after_line - chips_width - status::GAP,
+                        _ => after_line,
+                    };
+                    let any_hint = middle_on && measured.fitting(hints_room) > 0;
+                    let any_chip = !chips.is_empty() && fold.is_some();
+                    if line.is_none() && !any_hint && !any_chip {
                         return None;
                     }
                     status::separator(ui);
@@ -3619,6 +3659,11 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
                     if any_hint {
                         measured.show(ui, hints_room);
                     }
+                    if let Some((fold, width)) = fold.filter(|_| any_chip) {
+                        // (At the middle's right end, before the counts.)
+                        ui.add_space((ui.available_width() - width).max(0.0));
+                        chip_action = show_chips(ui, &chips, fold);
+                    }
                     pressed
                 },
                 |ui| {
@@ -3646,6 +3691,7 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
         .inner;
     app.last_line_tips += tips_made.get();
     app.bar_shown = shown;
+    app.actions.extend(chip_action.into_iter().flatten());
     // A switch on closes the dock; one off opens it on its panel.
     if let Some(panel) = clicked {
         let on = switched.iter().any(|(p, on, ..)| *p == panel && *on);
@@ -3665,6 +3711,159 @@ pub(crate) fn status_bar(app: &mut Moonglow, ui: &mut Ui) {
             None => app.show_panel(Id::ViewLog, true),
         }
     }
+}
+
+/// A window minimized to the Status Bar, as its chip shows it: the tab in
+/// front's icon and name (its tab's), the unsaved dot where any of its
+/// tabs has changes, a count where it holds several.
+pub(crate) struct Chip {
+    front: crate::Tab,
+    tabs: Vec<crate::Tab>,
+    icon: Icon,
+    name: String,
+    names: Vec<String>,
+    modified: bool,
+}
+
+impl Chip {
+    /// Its switch, with its words or (`icon_only`) its icon alone.
+    fn switch(&self, icon_only: bool) -> StatusSwitch {
+        let count = (self.tabs.len() > 1).then(|| mg_uikit::Badge::count(self.tabs.len()));
+        StatusSwitch::new(self.icon, &self.name, false)
+            .badge_if(count)
+            .modified(self.modified)
+            .icon_only(icon_only)
+            .name(format!("Restore {}", self.name))
+            .tooltip(self.tip())
+    }
+
+    /// Its tip: what a click does and every tab of the window.
+    fn tip(&self) -> String {
+        match self.tabs.len() {
+            0 | 1 => format!("Restore {}", self.name),
+            _ => format!("Restore the window of {}", self.names.join(", ")),
+        }
+    }
+}
+
+/// The minimized windows' chips, in the dock's order.
+fn minimized_chips(app: &mut Moonglow) -> Vec<Chip> {
+    let name = |app: &mut Moonglow, tab: &crate::Tab| match app.doc_tabs.get(tab) {
+        Some(look) => look.name.clone(),
+        None => crate::tabs::name(app, tab),
+    };
+    (app.minimized_window_tabs().into_iter())
+        .map(|(front, tabs)| {
+            let icon =
+                app.doc_tabs.get(&front).map_or_else(|| crate::tabs::icon(&front), |l| l.icon);
+            let names = tabs.iter().map(|t| name(app, t)).collect();
+            let name = name(app, &front);
+            let modified = tabs.iter().any(|t| app.doc_tabs.get(t).is_some_and(|l| l.modified));
+            Chip { front, tabs, icon, name, names, modified }
+        })
+        .collect()
+}
+
+/// The chip that folds the last `n` minimized windows ("+3"), its menu
+/// listing them.
+fn more_chip(n: usize) -> StatusSwitch {
+    let windows = if n == 1 { "window" } else { "windows" };
+    StatusSwitch::new(Icon::MoreHorizontal, format!("+{n}"), false)
+        .name(format!("{n} more minimized {windows}"))
+        .tooltip(format!("Show the {n} other minimized {windows}"))
+}
+
+/// The width of chips side by side, [`status::GAP`] apart.
+fn chip_row(widths: &[f32]) -> f32 {
+    widths.iter().sum::<f32>() + status::GAP * widths.len().saturating_sub(1) as f32
+}
+
+/// How the minimized windows' chips are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChipFold {
+    /// Each with its words.
+    Words,
+    /// The first `n` with their icons alone, the others folded into one
+    /// last chip, "+N" (none where `n` is all of them).
+    Icons(usize),
+}
+
+/// How chips `words` wide with their words, `icons` with their icons
+/// alone, fit `room` (`more(n)`: the width of the chip folding `n`), and
+/// the width they then take: with their words; else their icons alone;
+/// else as many icons as fit before "+N"; none where even "+N" does not
+/// fit.
+pub(crate) fn chip_fold(
+    words: &[f32],
+    icons: &[f32],
+    more: impl Fn(usize) -> f32,
+    room: f32,
+) -> Option<(ChipFold, f32)> {
+    let n = words.len();
+    if n == 0 {
+        return Some((ChipFold::Words, 0.0));
+    }
+    if chip_row(words) <= room {
+        return Some((ChipFold::Words, chip_row(words)));
+    }
+    if chip_row(icons) <= room {
+        return Some((ChipFold::Icons(n), chip_row(icons)));
+    }
+    (0..n).rev().find_map(|k| {
+        let gap = if k > 0 { status::GAP } else { 0.0 };
+        let width = chip_row(&icons[..k]) + gap + more(n - k);
+        (width <= room).then_some((ChipFold::Icons(k), width))
+    })
+}
+
+/// Draws the chips as `fold` says; what a click or a menu asked for.
+fn show_chips(ui: &mut Ui, chips: &[Chip], fold: ChipFold) -> Option<Vec<crate::Action>> {
+    use crate::Action;
+    let shown = match fold {
+        ChipFold::Words => chips.len(),
+        ChipFold::Icons(k) => k,
+    };
+    let mut asked = None;
+    for (i, chip) in chips.iter().enumerate().take(shown) {
+        let response = ui
+            .push_id(("minimized-window", i), |ui| ui.add(chip.switch(fold != ChipFold::Words)))
+            .inner;
+        if response.clicked() {
+            asked = Some(vec![Action::MinimizeWindow(chip.front.clone(), false)]);
+        }
+        mg_uikit::context_menu(&response, |ui| {
+            if ui.button("Restore").clicked() {
+                asked = Some(vec![Action::MinimizeWindow(chip.front.clone(), false)]);
+                ui.close();
+            }
+            if ui.button(crate::tabs::WINDOW_CLOSE).clicked() {
+                asked = Some(close_minimized(chip));
+                ui.close();
+            }
+        });
+    }
+    if shown < chips.len() {
+        let folded = &chips[shown..];
+        let response = ui.push_id("minimized-more", |ui| ui.add(more_chip(folded.len()))).inner;
+        egui::Popup::menu(&response).style(mg_uikit::menu_style).show(|ui| {
+            for chip in folded {
+                let item = egui::Button::new(&chip.name);
+                if ui.add(item).on_hover_text(chip.tip()).clicked() {
+                    asked = Some(vec![Action::MinimizeWindow(chip.front.clone(), false)]);
+                    ui.close();
+                }
+            }
+        });
+    }
+    asked
+}
+
+/// A minimized window closed from its chip's menu: its tabs closed as its
+/// Close closes them, the window restored where one asks first (the
+/// question is of it).
+fn close_minimized(chip: &Chip) -> Vec<crate::Action> {
+    use crate::Action;
+    vec![Action::CloseTabs(chip.tabs.clone()), Action::MinimizeWindow(chip.front.clone(), false)]
 }
 
 /// The width of the Status Bar's switches side by side, [`status::GAP`]
@@ -6333,6 +6532,44 @@ pub(crate) fn bottom_dock(app: &mut Moonglow, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::share;
+
+    /// The minimized windows' chips give way in their order: their words,
+    /// then their icons alone, then those beyond the room folded into
+    /// "+N" (none at all where not even "+N" fits).
+    #[test]
+    fn chips_fold_words_then_icons_then_more() {
+        use super::{ChipFold, chip_fold};
+        use mg_uikit::status::GAP;
+        let words = [80.0, 60.0, 70.0];
+        let icons = [22.0, 22.0, 22.0];
+        let more = |_: usize| 10.0;
+        let all_words = 210.0 + 2.0 * GAP;
+        assert_eq!(chip_fold(&words, &icons, more, 1000.0), Some((ChipFold::Words, all_words)));
+        assert_eq!(chip_fold(&words, &icons, more, all_words), Some((ChipFold::Words, all_words)));
+        let all_icons = 66.0 + 2.0 * GAP;
+        assert_eq!(
+            chip_fold(&words, &icons, more, all_words - 1.0),
+            Some((ChipFold::Icons(3), all_icons))
+        );
+        // Two icons and "+1"; one and "+2"; "+3" alone; nothing.
+        let two = 44.0 + 2.0 * GAP + 10.0;
+        assert_eq!(
+            chip_fold(&words, &icons, more, all_icons - 1.0),
+            Some((ChipFold::Icons(2), two))
+        );
+        let one = 22.0 + GAP + 10.0;
+        assert_eq!(chip_fold(&words, &icons, more, two - 1.0), Some((ChipFold::Icons(1), one)));
+        assert_eq!(chip_fold(&words, &icons, more, one - 1.0), Some((ChipFold::Icons(0), 10.0)));
+        assert_eq!(chip_fold(&words, &icons, more, 9.0), None);
+        // (A fold wider than the icon it takes in: fewer icons before it.)
+        let wide_more = |_: usize| 30.0;
+        let one = 22.0 + GAP + 30.0;
+        assert_eq!(
+            chip_fold(&words, &icons, wide_more, all_icons - 1.0),
+            Some((ChipFold::Icons(1), one))
+        );
+        assert_eq!(chip_fold(&[], &[], more, 0.0), Some((ChipFold::Words, 0.0)));
+    }
 
     /// Each tool section's tab icon is no other panel's, and Custom
     /// Light's and Bake's are their own (M4's U29 review: under 1400 the

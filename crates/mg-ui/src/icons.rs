@@ -96,6 +96,7 @@ icons! {
     EXACT_TILE = Pin;
     /// A window's bar: Maximize, and Restore while it is maximized, and Pop In.
     MAXIMIZE = Maximize;
+    MINIMIZE = Minus;
     RESTORE = Restore;
     POP_IN = PanelRight;
 }

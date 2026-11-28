@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T19:52:43Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T09:22:15Z }
 ---
 
 # The main window
@@ -939,16 +939,16 @@ window never opens larger than Moonglow's window.
 A window has a border, rounded corners and a shadow under it, and a
 **bar** across its top: the **Collapse** arrow at its left (folds the
 window to its bar; **Expand**, the same arrow, opens it again), its
-tabs, and at its right **Maximize** and **Close Window** (Tab reaches
-them left to right: the arrow, the tabs, then Close Window), which closes
+tabs, and at its right **Minimize**, **Maximize** and **Close Window** (Tab
+reaches them left to right: the arrow, the tabs, then Close Window), which closes
 the window and its tabs as closing each tab would (what asks before it
 closes asks, and **Closing a window cancels its changes (as Aurora)** in
 Options › General decides whether its changes are kept). A window split
 in panes has a bar on each, whose Close is **Close Pane**, closing that
 pane's tabs (Shift changes nothing on these buttons; the right-click
 menu of the Close offers to close the whole window). The tabs never run
-under Maximize and Close: in a narrow window they are cut short, then
-scroll with the wheel, and a window is never narrower than 211 points,
+under Minimize, Maximize and Close: in a narrow window they are cut short, then
+scroll with the wheel, and a window is never narrower than 235 points,
 the room for its buttons and one tab. The window is dragged by its bar (its tabs and
 the bar beside them), and only by it: a drag on a part of the window
 that isn't a control doesn't move it (Options › General › **Move windows
@@ -969,6 +969,21 @@ tab dragged out of a pane (the main pane's Module Properties too) as
 well. A maximized window stays over the whole of Moonglow's window as
 that is resized. A tab docked in the main window has no Maximize on its
 menu, and a double click on it maximizes nothing.
+
+**Minimize** (the dash before Maximize, also on the bar's and the tab's
+right-click menus) takes a window out of the way: it is hidden, its
+tabs and what they hold kept as they were, and the Status Bar shows a
+**chip** for it (see [The Status Bar](#the-status-bar)). A click on the
+chip puts the window back where it was, at its size, in front and with
+the keys; so does opening anything whose tab is in it (from the module
+tree, Quick Open, Go to Definition…), and opening a script while the
+scripts' window is minimized (the script joins it, and it comes back).
+The chip's right-click menu has **Restore** and **Close Window**, which
+closes the window's tabs as its Close does (where one asks first, the
+window comes back while it asks). A window left minimized stays so when
+the module is opened again; **View › Reset Layout** brings every one
+back. **Collapse** is the other way to make room: it folds the window to
+its bar where it stands.
 
 A window's panes keep their sizes by kind: the width you drag its right
 pane to (an area's Properties, a script's Reference) and the height you
@@ -1686,6 +1701,14 @@ Properties"). A
 screen reader reads each hint as one label ("Shift, Right Drag:
 Turn"); the hints take no Tab stop.
 
+**Minimized windows.** After the hints, before the counts, a chip for each
+[floating window minimized](#floating-windows): the icon and name of the
+window's tab in front, the unsaved dot where any of its tabs has
+changes, and a count where it holds several (the scripts gather in one
+window). Rest the pointer on it for every tab in it; click it to put the
+window back; right-click it for **Restore** and **Close Window**. A
+screen reader reads it as "Restore" and the name.
+
 **Counts.** A script's tab shows where its cursor is ("Line 17, column
 12"). An area's tab shows its size and how many objects it holds
 ("11 by 11 tiles", "192 objects"; the objects of the kinds shown), and
@@ -1713,10 +1736,14 @@ the reports' and the editor's own) show their icons alone, their names in their 
 the game folder goes, whatever the room. From 1400 the game folder goes
 first; then the hints, the last one first, each whole (a note at their
 head is cut short with an ellipsis, its whole words in its tip); then
-the switches show their icons alone, once no hint is left. Then the
+the chips of minimized windows show their icons alone, their names in
+their tips; then those beyond the room fold into one last chip, **+2**,
+whose menu lists them; then the switches show their icons alone. Then the
 log's last line, cut short from its usual width (a
 short one beside an area's hints, a little more beside another tab's)
-down to a few words, then gone; then the counts, the last first; then a
+down to a few words, then gone (a script's error, which takes the room it
+needs, leaves the chips their **+N**); then the counts, the last first,
+the chips' **+N** staying while there is room for it; then a
 running job's name is cut short (its bar kept); and last the module's
 name and the note of files being read are cut short ("(modified)" kept;
 rest the pointer on any of them for the whole).

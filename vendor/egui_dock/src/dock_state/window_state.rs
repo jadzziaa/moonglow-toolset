@@ -31,6 +31,10 @@ pub struct WindowState {
 
     /// True if the window is minimized
     minimized: bool,
+
+    /// Moonglow's patch: true while the window is hidden (not shown at
+    /// all, its tabs kept): [`WindowState::set_hidden`].
+    hidden: bool,
 }
 
 impl Default for WindowState {
@@ -43,6 +47,7 @@ impl Default for WindowState {
             expanded_height: None,
             new: true,
             minimized: false,
+            hidden: false,
         }
     }
 }
@@ -105,6 +110,20 @@ impl WindowState {
     #[inline(always)]
     pub(crate) fn expanded_height(&mut self) -> Option<f32> {
         self.expanded_height.take()
+    }
+
+    /// Moonglow's patch: hides the window, or shows it again. A hidden
+    /// window is not shown (nor its tabs' contents, nor a place to drop a
+    /// tab); its tabs stay in the dock state.
+    pub fn set_hidden(&mut self, hidden: bool) -> &mut Self {
+        self.hidden = hidden;
+        self
+    }
+
+    /// Moonglow's patch: whether the window is hidden
+    /// ([`WindowState::set_hidden`]).
+    pub fn hidden(&self) -> bool {
+        self.hidden
     }
 
     #[inline(always)]

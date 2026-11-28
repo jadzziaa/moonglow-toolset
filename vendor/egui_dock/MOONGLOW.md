@@ -1,8 +1,8 @@
 # egui_dock, patched for Moonglow
 
-egui_dock 0.22.0 as published on crates.io, with six additions, in
+egui_dock 0.22.0 as published on crates.io, with seven additions, in
 `src/widgets/dock_area/mod.rs`, `src/widgets/dock_area/show/leaf.rs`,
-`src/widgets/dock_area/show/window_surface.rs`,
+`src/widgets/dock_area/show/window_surface.rs`, `src/widgets/dock_area/show/mod.rs`,
 `src/widgets/dock_area/show/separator.rs`,
 `src/dock_state/window_state.rs`, `src/dock_state/translations.rs` and
 `src/widgets/tab_viewer.rs` (and `WindowBarButton` exported from
@@ -93,7 +93,20 @@ Why: egui 0.37's test harness (egui_kittest) fails a test for every
 input with no name, and a screen reader found a nameless splitter
 between every two panes of the editor area.
 
-Ported from 0.21.1 to 0.22.0 (egui 0.37) as they were. Two things
+The seventh is `WindowState::set_hidden(hidden)` and `hidden()`: a hidden
+window is passed over where the `DockArea` shows its surfaces
+(`show/mod.rs`), so neither it nor its tabs' contents are drawn and no
+tab can be dropped on it, while its tabs stay in the dock state, where
+the application finds them as before. Without the call nothing changes.
+
+Why: Moonglow's Minimize takes a floating window off the screen into a
+chip in its Status Bar (the owner's ruling of 2026-11-28,
+`docs/minimize-windows-proposal.md`). Taking the window's surface out of
+the dock state instead would lose its tabs to everything that looks for
+a tab in the dock (opening a resource already open, the session, the
+editors' own state).
+
+The first six were ported from 0.21.1 to 0.22.0 (egui 0.37) as they were. Two things
 moved with egui_dock's own changes: a window is made with the frame's
 height too (`WindowState::create_window` takes `min_width` after it), and
 egui_dock now names its close all and collapse buttons

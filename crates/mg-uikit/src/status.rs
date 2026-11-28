@@ -176,6 +176,8 @@ pub struct StatusSwitch {
     icon_only: bool,
     tooltip: Option<String>,
     drawn_as: Option<ButtonState>,
+    name: Option<String>,
+    modified: bool,
 }
 
 impl StatusSwitch {
@@ -189,7 +191,24 @@ impl StatusSwitch {
             icon_only: false,
             tooltip: None,
             drawn_as: None,
+            name: None,
+            modified: false,
         }
+    }
+
+    /// Named `name` for a screen reader in place of its words (a
+    /// minimized window's chip: "Restore Script").
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// With the modified dot after its words where `modified` (a
+    /// minimized window with unsaved changes), described "Modified" for a
+    /// screen reader.
+    pub fn modified(mut self, modified: bool) -> Self {
+        self.modified = modified;
+        self
     }
 
     /// With a count (or any badge) after its words.
@@ -235,6 +254,9 @@ impl StatusSwitch {
             w += SWITCH_GAP + g.size().x;
             g
         });
+        if self.modified {
+            w += SWITCH_GAP + marks::DOT;
+        }
         let badge_w = self.badge.as_ref().map_or(0.0, |badge| {
             let bw = badge.width(ui);
             w += SWITCH_GAP + bw;
@@ -256,9 +278,16 @@ impl egui::Widget for StatusSwitch {
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let enabled = ui.is_enabled();
         let on = self.on;
-        response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, &self.text));
+        let name = self.name.as_deref().unwrap_or(&self.text);
+        response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
         if let Some(badge) = &self.badge {
             response.ctx.accesskit_node_builder(response.id, |node| node.set_value(badge.text()));
+        }
+        // (Its dot said as a document tab's is.)
+        if self.modified {
+            response
+                .ctx
+                .accesskit_node_builder(response.id, |node| node.set_description("Modified"));
         }
         if ui.is_rect_visible(rect) {
             let t = ui.tokens();
@@ -297,6 +326,11 @@ impl egui::Widget for StatusSwitch {
                 let pos = pos2(x, (rect.center().y - galley.size().y / 2.0).round());
                 x += galley.size().x;
                 p.galley(pos, galley, color);
+            }
+            if self.modified {
+                x += SWITCH_GAP;
+                marks::paint_modified_dot(p, &t, pos2(x + marks::DOT / 2.0, rect.center().y));
+                x += marks::DOT;
             }
             if let Some(badge) = &self.badge {
                 x += SWITCH_GAP;

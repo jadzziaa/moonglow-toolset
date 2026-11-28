@@ -2831,11 +2831,11 @@ fn a_tab_dragged_out_into_its_own_window_is_maximized() {
     let rect = egui::Rect::from_min_size(egui::pos2(beside, 120.0), egui::vec2(340.0, 300.0));
     h.state_mut().dock.detach_tab(path, rect);
     h.run_steps(8);
-    // Each window's own Maximize button: the one at its bar's right end.
+    // Each window's own buttons: those at its bar's right end.
     let button = |h: &Harness<'_, Moonglow>, tab: &Tab, label: &str| {
         let bar = pane(h, tab);
         (h.get_all_by_label(label))
-            .filter(|n| (n.rect().center().x - bar.right()).abs() < 60.0)
+            .filter(|n| (n.rect().center().x - bar.right()).abs() < 90.0)
             .filter(|n| n.rect().center().y >= bar.top())
             .min_by(|a, b| {
                 let d = |n: &egui_kittest::Node<'_>| (n.rect().center().y - bar.top()).abs();
@@ -2870,15 +2870,15 @@ fn a_tab_dragged_out_into_its_own_window_is_maximized() {
         );
     };
     // The one dragged out (in front, as the last window made): its button,
-    // then a double click on its bar, between its tab and the button (the
+    // then a double click on its bar, between its tab and Minimize (the
     // window is narrow).
     maximized_by(&mut h, &module_props);
     let before = pane(&h, &module_props);
-    let at = button(&h, &module_props, "Maximize") - egui::vec2(30.0, 0.0);
+    let at = button(&h, &module_props, "Minimize") - egui::vec2(18.0, 0.0);
     click(&mut h, at, 2);
     let big = pane(&h, &module_props);
     assert!(big.area() > before.area() + 1000.0, "by a double click: {big:?} from {before:?}");
-    let at = button(&h, &module_props, "Restore") - egui::vec2(30.0, 0.0);
+    let at = button(&h, &module_props, "Minimize") - egui::vec2(18.0, 0.0);
     click(&mut h, at, 2);
     assert!((pane(&h, &module_props).size() - before.size()).length() < 3.0, "and back");
     // Area Properties' window, which Moonglow opened (it covers the other
