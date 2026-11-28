@@ -35,6 +35,7 @@ pub mod dock_reports;
 pub mod faction_view;
 mod form_pages;
 mod gff_view;
+mod gpu_timer;
 pub mod hak_view;
 mod icons;
 mod images;

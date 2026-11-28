@@ -848,10 +848,14 @@ pub struct AreaView {
     targets: Option<(Targets, egui::TextureId)>,
     /// What the picture in `targets` was drawn from, and when (`time`):
     /// while that stays as it is, the picture is kept, and drawn anew only
-    /// as the animations step ([`ANIMATION_STEP`]).
+    /// as the animations step ([`AreaView::animation_step`]).
     drawn: Option<(Drawn, f64)>,
     /// How many times the picture has been drawn.
     pub pictures: u64,
+    /// How long the GPU takes over the pictures, where it can say
+    /// ([`crate::gpu_timer`]); made with the first picture (`None` within:
+    /// the device takes no timestamps).
+    gpu_timer: Option<Option<crate::gpu_timer::GpuTimer>>,
     /// The boxes of the objects selected or marked as last made
     /// ([`object_boxes`]), and what for: kept while nothing they show
     /// changes (made each frame something poses the objects).
@@ -959,7 +963,9 @@ struct SoundRange {
 /// step this often (the camera and what is dragged are drawn every
 /// frame). The picture costs far more than the rest of a frame, and a
 /// frame is drawn for every move of the pointer over a menu or key typed
-/// in a window in front of the area.
+/// in a window in front of the area. Where the GPU takes longer over a
+/// picture than a frame's budget, they step less often
+/// ([`AreaView::animation_step`]).
 const ANIMATION_STEP: f32 = 0.04;
 
 /// The area view's watch on what the GPU draws ([`mg_render::watch`]):
@@ -1499,6 +1505,7 @@ impl AreaView {
             targets: None,
             drawn: None,
             pictures: 0,
+            gpu_timer: None,
             boxes_kept: None,
             box_builds: 0,
             posed_builds: 0,
@@ -1907,6 +1914,20 @@ impl AreaView {
             laid
         });
         outline
+    }
+
+    /// How often the animations step, seconds: [`ANIMATION_STEP`], longer
+    /// while the GPU takes more than a frame's budget over a picture
+    /// ([`crate::gpu_timer::animation_step`]).
+    pub fn animation_step(&self) -> f32 {
+        crate::gpu_timer::animation_step(ANIMATION_STEP, self.picture_gpu_ms())
+    }
+
+    /// How long the GPU takes over the view's pictures, milliseconds,
+    /// smoothed; `None` until one is timed, or where the device takes no
+    /// timestamps.
+    pub fn picture_gpu_ms(&self) -> Option<f32> {
+        self.gpu_timer.as_ref()?.as_ref()?.smoothed
     }
 
     /// How many tile outlines were laid along the ground (for tests: not
@@ -4183,7 +4204,7 @@ fn viewport(
         && !read_all
         && view.targets.as_ref().is_some_and(|(t, _)| t.size == (w, h))
         && view.drawn.as_ref().is_some_and(|(was, _)| *was == from)
-        && since.is_some_and(|s| (0.0..ANIMATION_STEP).contains(&s));
+        && since.is_some_and(|s| (0.0..view.animation_step()).contains(&s));
     // (Textures read apart since the picture was drawn: shown at the next
     // step, a frame asked for then.)
     if kept
@@ -4192,7 +4213,7 @@ fn viewport(
             || vp.renderer.drawn.textures_pending > 0
             || vp.renderer.drawn.volumes_pending > 0)
     {
-        crate::jobs::repaint_in(ui.ctx(), f64::from(ANIMATION_STEP - s));
+        crate::jobs::repaint_in(ui.ctx(), f64::from(view.animation_step() - s));
     }
 
     let paint_instances = if !kept && !painted.is_empty() {
@@ -4278,7 +4299,16 @@ fn viewport(
         }
         // (With the targets' framebuffer copies: shiny water by the
         // game's `fswater`.)
+        // (Timed by the GPU where it can say: the animations step less
+        // often while a picture costs more than a frame.)
+        let timer = view.gpu_timer.get_or_insert_with(|| crate::gpu_timer::GpuTimer::new(&vp.gpu));
+        if let Some(t) = timer.as_mut() {
+            t.begin(&vp.gpu);
+        }
         vp.renderer.render_targets(&vp.gpu, &game.resman, &frame, &camera, targets);
+        if let Some(t) = timer.as_mut() {
+            t.end(&vp.gpu);
+        }
         // (The watch: a look at what was drawn, now and then.)
         let failed = scene.failed_tiles(shown, &hidden);
         let ground = view.ground.as_ref();
@@ -4379,8 +4409,8 @@ fn viewport(
     // window is gone back to: a toolset left open drew 25 pictures a
     // second that no one looked at, an integrated GPU's every moment).
     if animates_now(ui, app.settings.animate_unfocused, view.drawn.is_some(), pending) {
-        let due =
-            view.drawn.as_ref().map_or(0.0, |(_, at)| ANIMATION_STEP - (view.time - at) as f32);
+        let step = view.animation_step();
+        let due = view.drawn.as_ref().map_or(0.0, |(_, at)| step - (view.time - at) as f32);
         // (Due already, or the clock odd: at once.)
         match crate::jobs::wait(f64::from(due.min(1.0))) {
             Some(after) => ui.ctx().request_repaint_after(after),
