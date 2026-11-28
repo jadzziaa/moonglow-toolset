@@ -696,8 +696,9 @@ comes first. M4's effects key by `ObjectKey` and add
 
 **The target is met.** 300 bodies of parts, each idling at a phase of
 its own, posed and drawn at 3440×1440 (4x MSAA, the game's shaders):
-the frame was 6.4–7.8 ms before M3 (by the run; M0 measured 7.6), at
-or over the 6.94 ms budget, and is 3.3 ms on the path a game client
+the frame was 6.4–7.8 ms before M3 (by the run; M0 measured 7.6): over
+the 6.94 ms budget, or under it without margin in the quietest run.
+It is 3.3 ms now on the path a game client
 drives (`step_seen`, `scene_live`, the draw), 3.8 ms in M0's test.
 Parallel posing was not needed: posing 300 bodies of parts takes about
 a millisecond now.
@@ -767,10 +768,11 @@ again for nearly every mesh was the largest part.
    2026-11-24, `coarse_ball`). Any instance's mesh counts but a tile's
    or grass's, so a part carried by its node's transform, with no pose
    of its own, counts too (a test holds it); a still mesh and every
-   mesh in a renderer's first frame keep their own ball, so a picture
-   drawn once is drawn as before. Nine meshes a frame choose their
-   lights afterwards, and the encoding at 300 bodies went from 3.3 ms
-   to 2.7 ms (M0's test, s1 to s2 above). What is left of
+   mesh in a renderer's first frame keep their own ball (a still one
+   but for a frame after the scene's meshes shift: see the decisions),
+   so a picture drawn once is drawn as before. Nine meshes a frame choose their
+   lights afterwards, and the encoding at 300 bodies went from 3.30 ms
+   to 2.77 ms (M0's test, s1 to s2). What is left of
    the encoding is the cost of each draw (about 0.4 µs a draw):
    wgpu's recording of the pass, the game's draw values
    (`GameShaders::push`), a model's surfaces looked up for each
@@ -822,6 +824,17 @@ again for nearly every mesh was the largest part.
   culls its meshes from the main pass anyway.
 - **A one-shot that only a part has now lasts the part's length**
   (a change to M2, through `timed_by`), where it ended at once.
+- **A mesh's place is its number among the scene's meshes**, counted
+  before the camera culls, so it stays as the camera moves. It shifts
+  when an object is put in or taken out ahead of it, when a model's
+  textures finish reading, and when a sky fade begins or ends. For that
+  one frame, a still mesh that comes to a place another mesh had is
+  taken for moving: its coarse ball's choice, made for its own ball
+  unless another mesh in the same coarse ball chose first. The next
+  frame it is known by its own ball again (the render test holds it). A
+  shift-proof check would take a hash lookup for every moving mesh in
+  every frame, about 0.2 ms at 300 bodies, for a choice that is wrong
+  only at a light's cutoff and only for a frame.
 - **The lights' coarse ball for meshes a node carries** keeps the
   accepted trade-off of the skinned ones: while a mesh drifts within
   its coarse ball (0.25 m), a light at its cutoff that reaches only the
@@ -852,7 +865,8 @@ unbound ones, each binding made once, the start pose kept) and
 `a_mesh_its_node_carries_takes_its_lights_as_chosen` (chosen at the
 first frame and once by its coarse ball, the picture after eight frames
 equal to a fresh renderer's, a still mesh and a tile by their own
-balls, a part its node's transform carries by its coarse one). The corpus's `shipped_areas_draw_through_live_as_the_area_view`
+balls, a part its node's transform carries by its coarse one, and an
+object put in ahead of a still one, the picture a fresh renderer's). The corpus's `shipped_areas_draw_through_live_as_the_area_view`
 passes over the whole install with `timed_by`.
 
 **For M4.** Effects key by `ObjectKey` and add `Notice::EffectEnded`,

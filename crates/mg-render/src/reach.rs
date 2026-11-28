@@ -437,7 +437,8 @@ impl ReachCache {
     /// it chose its lights anew every frame (nearly every mesh of 300
     /// creatures: a sixth of their frame, the animated objects proposal's
     /// M3). A mesh that stands still, and any in a frame's first, is known
-    /// by its own ball.
+    /// by its own ball; but for a frame after the scene's meshes shift (an
+    /// object put in ahead of it), when it comes to a place another had.
     pub(crate) fn moving(&mut self, place: usize, (centre, radius): (Vec3, f32)) -> bool {
         let ball = [centre.x, centre.y, centre.z, radius].map(f32::to_bits);
         if self.balls_now.len() <= place {

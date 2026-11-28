@@ -7900,6 +7900,31 @@ fn a_mesh_its_node_carries_takes_its_lights_as_chosen() {
         r.drawn.lights_chosen
     });
     assert_eq!(hung.collect::<Vec<_>>(), [1, 1, 0, 0, 0, 0, 0, 0], "carried by its place");
+    // An object put in ahead of a still one: the meshes' places shift, and
+    // the one that comes to a place another had is taken for moving for a
+    // frame (its coarse ball's choice, made for its own ball), then known
+    // by its own; the picture is a fresh renderer's.
+    let mut r = Renderer::new(&gpu, format, 1);
+    let still = scene(Mat4::IDENTITY, false);
+    let two = Scene {
+        instances: [Instance::new(plate.clone(), Mat4::from_translation(Vec3::X * 0.3))]
+            .into_iter()
+            .chain(still.instances.iter().cloned())
+            .collect(),
+        ..scene(Mat4::IDENTITY, false)
+    };
+    let shifted: Vec<usize> = [&still, &still, &two, &two, &two]
+        .iter()
+        .map(|s| {
+            r.render_targets(&gpu, &NoAssets, s, &camera, &targets);
+            r.drawn.lights_chosen
+        })
+        .collect();
+    assert_eq!(shifted, [1, 0, 1, 1, 0], "the new one by its coarse ball once, then its own");
+    let after = gpu.read_rgba(&targets.color);
+    let mut fresh = Renderer::new(&gpu, format, 1);
+    fresh.render_targets(&gpu, &NoAssets, &two, &camera, &targets);
+    assert!(after.data == gpu.read_rgba(&targets.color).data, "the picture as drawn at once");
 }
 
 /// Creature shadows: a skinned plate that only casts, a metre over a
