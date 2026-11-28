@@ -67,8 +67,9 @@ pub enum Notice {
     /// (`event 0.5 hit`): each time it does, a loop's at each round. Of
     /// the idle, its `animation` is the idle's name.
     Event { object: ObjectKey, animation: String, name: String },
-    /// A visual effect is gone: an instant one has played out, or a
-    /// removed one ([`Live::remove_effect`]) its `cessation`. `object` is
+    /// A visual effect is gone: an instant one has played out (its
+    /// models' impacts and the while they stand after them), or a removed
+    /// one ([`Live::remove_effect`]) its `cessation`. `object` is
     /// `None` for an effect at a location ([`crate::AreaScene::apply_effect_at`]).
     /// Heard once; the effect is no more in [`Live::effects`].
     EffectEnded { object: Option<ObjectKey>, effect: EffectKey },
@@ -105,16 +106,20 @@ pub struct Live {
     pub(crate) objects: BTreeMap<ObjectKey, Entry>,
     /// By the object they are on (`None`: at a location) and their key.
     pub(crate) effects: BTreeMap<(Option<ObjectKey>, EffectKey), Effect>,
-    /// Effects' models gone whose particles live out (as the client lets
-    /// them): no effect's any more.
+    /// Effects' models gone after their `cessation` whose particles live
+    /// out: no effect's any more.
     pub(crate) leftovers: Vec<Leftover>,
     /// The next leftover's number.
     pub(crate) leftover_serial: u64,
 }
 
-/// An effect's model gone (played out or removed) whose particles live
-/// out where it last stood, under a key of their own
-/// ([`crate::scene::SimKey`]): the effect, ended, no longer owns them.
+/// An effect's model gone after its `cessation` whose particles live out
+/// where it last stood, under a key of their own
+/// ([`crate::scene::SimKey`]): the effect, ended, no longer owns them. (In
+/// the client the elemental shield's particles were seen up to 2 s after
+/// it was removed, its cessation a second long; a model removed with
+/// none, or a fired one that has stood its time, takes its particles
+/// with it: `client_render`'s `reading_fired_effect_lifetimes`.)
 #[derive(Debug)]
 pub(crate) struct Leftover {
     pub(crate) serial: u64,
@@ -135,6 +140,14 @@ pub(crate) struct Leftover {
 /// The longest a gone model's particles are kept to live out, seconds
 /// (where they are never drawn, or live longer).
 pub(crate) const LEFTOVER_LONGEST: f32 = 30.0;
+
+/// How long a fired effect's model stands after its `impact`, held at its
+/// last frame (its emitters still making particles), before it goes with
+/// its particles, seconds: read in the client as 3.3 to 3.4 s after
+/// impacts of 1, 2.5 and 0.97 s, at a location and on an object alike
+/// (`client_render`'s `reading_fired_effect_lifetimes` and
+/// `reading_kept_particle_flags`).
+pub(crate) const FIRED_HOLD: f32 = 3.3;
 
 /// A visual effect applied ([`crate::AreaScene::apply_effect`]): its
 /// models, each with its own player, and its light.
@@ -165,6 +178,9 @@ pub(crate) struct EffectModel {
     pub(crate) player: Player,
     /// Played out, or removed without a `cessation`: drawn no more.
     pub(crate) gone: bool,
+    /// Seconds a fired model has stood held after its `impact`
+    /// ([`FIRED_HOLD`]).
+    pub(crate) held: f32,
     /// Where the last step put it and its pose there: `None` while its
     /// object is not in the area.
     pub(crate) drawn: Option<EffectDrawn>,
@@ -221,9 +237,10 @@ impl Live {
     }
 
     /// Removes effect `effect` from object `object`: each of its models
-    /// that has a `cessation` plays it once and is gone, the others at
-    /// once. [`Notice::EffectEnded`] tells when the last is gone (at the
-    /// next step, where none has one).
+    /// that has a `cessation` plays it once and is gone, its particles
+    /// living out by themselves ([`Live::leftovers`]); the others at once,
+    /// their particles with them. [`Notice::EffectEnded`] tells when the
+    /// last model is gone (at the next step, where none has one).
     pub fn remove_effect(&mut self, object: ObjectKey, effect: EffectKey) {
         self.remove((Some(object), effect));
     }

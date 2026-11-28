@@ -29,11 +29,11 @@ fn gpu() -> Option<Gpu> {
     g
 }
 
-/// The step, seconds, and how long at most an instant effect plays, or a
-/// duration effect is left before it is removed and then plays its
-/// `cessation`.
+/// The step, seconds, and how long at most an instant effect plays (with
+/// the 3.3 s a fired model stands after its impact), or a duration effect
+/// is left before it is removed and then plays its `cessation`.
 const STEP: f32 = 1.0 / 30.0;
-const LONGEST: f32 = 20.0;
+const LONGEST: f32 = 25.0;
 const LASTING: f32 = 2.0;
 
 #[test]
@@ -141,6 +141,16 @@ fn every_visual_effect_plays_out_in_an_area() {
             let (batches, _) =
                 scene.particles_live(&area, &view, &live, &mut sims, STEP, Mat4::IDENTITY);
             particles += batches.iter().map(|b| b.vertices.len()).sum::<usize>();
+        }
+        // (The particles a cessation left live out, and are let go.)
+        let mut after = 0.0;
+        while live.leftovers() > 0 && after < 31.0 {
+            scene.step(&area, &mut live, STEP);
+            scene.particles_live(&area, &view, &live, &mut sims, STEP, Mat4::IDENTITY);
+            after += STEP;
+        }
+        if live.leftovers() > 0 {
+            unended.push(format!("{}: {} leftovers kept", fx.label, live.leftovers()));
         }
         let played = if lasting { t - LASTING } else { t };
         if played > longest.0 {

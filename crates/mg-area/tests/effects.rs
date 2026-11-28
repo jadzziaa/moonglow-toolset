@@ -70,7 +70,9 @@ fn table(columns: &[&str], rows: &[(u32, Vec<&str>)]) -> String {
 /// duration effect on the small ground alone (`tst_vroot`), 3 a white
 /// light of 10 m (progfx.2da 7, type 4: `tst_light`'s `Whi_10m`), 4 a
 /// duration effect whose model is nowhere, 5 a duration effect on the
-/// head turning with it.
+/// head turning with it; ...; 9 a duration burst on the medium ground
+/// (`tst_vburst`), 10 a duration effect there whose model has an emitter
+/// and a `cessation` (`tst_vcess`: `impact` 0.5 s, `cessation` 0.5 s).
 const COLUMNS: [&str; 9] = [
     "Label",
     "Type_FD",
@@ -144,6 +146,20 @@ fn game() -> GameData {
         effect_model("tst_vburst", &[still("tst_vburst", "impact", 1.0)]).replace(
             "endmodelgeom",
             "node emitter burst\n  parent tst_vburst\n  xsize 30\n  ysize 30\n  velocity 0.5\n  \
+             lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
+             render Normal\n  blend Normal\nendnode\nendmodelgeom",
+        ),
+    );
+    add(
+        "tst_vcess",
+        ResType::MDL,
+        effect_model(
+            "tst_vcess",
+            &[still("tst_vcess", "impact", 0.5), still("tst_vcess", "cessation", 0.5)],
+        )
+        .replace(
+            "endmodelgeom",
+            "node emitter burst\n  parent tst_vcess\n  xsize 30\n  ysize 30\n  velocity 0.5\n  \
              lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
              render Normal\n  blend Normal\nendnode\nendmodelgeom",
         ),
@@ -240,6 +256,20 @@ fn game() -> GameData {
                     "****",
                     "****",
                     "tst_vburst",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                10,
+                r([
+                    "VFX_DUR_CESSATION",
+                    "D",
+                    "0",
+                    "****",
+                    "****",
+                    "****",
+                    "tst_vcess",
                     "****",
                     "****",
                 ]),
@@ -414,11 +444,11 @@ fn an_effect_turns_as_its_row_says_and_takes_its_object_s_size() {
     assert!(live.effects().all(|(o, _, _)| o != Some(ObjectKey(1))));
 }
 
-/// An instant effect at a location plays once and is gone by itself; its
-/// particles start as it does, nothing run ahead (an object's emitters
-/// run 20 s ahead as they are first seen), and live out after its model
-/// goes, none born, under a key the effect no longer owns (as the
-/// client's do), then let go.
+/// An instant effect at a location plays its impact and stands held at
+/// its end 3.3 s, its emitters going on, then is gone by itself, its
+/// particles with it (as the client's: `reading_fired_effect_lifetimes`);
+/// its particles start as it does, nothing run ahead (an object's
+/// emitters run 20 s ahead as they are first seen).
 #[test]
 fn an_instant_effect_ends_by_itself_its_particles_begun_with_it() {
     let game = game();
@@ -437,48 +467,57 @@ fn an_instant_effect_ends_by_itself_its_particles_begun_with_it() {
     let vertices: usize = batches.iter().map(|b| b.vertices.len()).sum();
     // (20 a second for a tenth of one: a few, where 20 s ahead are 80.)
     assert!(sims.len() == 1 && vertices <= 6 * 6, "{vertices} vertices");
-    let mut notices = Vec::new();
-    for _ in 0..11 {
-        notices.extend(scene.step(&area, &mut live, 0.1));
-    }
-    assert_eq!(notices, [Notice::EffectEnded { object: None, effect: FX }], "as its model goes");
-    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty());
-    assert_eq!(live.leftovers(), 1);
     let drawn = |scene: &AreaScene, live: &Live, sims: &mut HashMap<_, _>| {
         let (batches, _) = scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
         batches.iter().map(|b| b.vertices.len()).sum::<usize>() / 6
     };
-    let mut counts = vec![drawn(&scene, &live, &mut sims)];
-    assert_eq!(sims.len(), 1, "kept, under a key of its own");
-    for _ in 0..50 {
-        scene.step(&area, &mut live, 0.1);
+    // (Its impact a second, then held: the model stands, still making
+    // particles.)
+    let (mut t, mut ended, mut counts) = (0.1f32, None, Vec::new());
+    while t < 6.0 && ended.is_none() {
+        let notices = scene.step(&area, &mut live, 0.1);
+        t += 0.1;
+        if !notices.is_empty() {
+            assert_eq!(notices, [Notice::EffectEnded { object: None, effect: FX }]);
+            ended = Some(t);
+        } else {
+            assert_eq!(effects(&scene.scene_live(&area, &v, &live)).len(), 1, "at {t}");
+        }
         counts.push(drawn(&scene, &live, &mut sims));
     }
-    assert!(counts[..39].iter().all(|&n| n == counts[0] && n > 0), "living out: {counts:?}");
-    assert!(counts.windows(2).all(|w| w[1] <= w[0]), "none born: {counts:?}");
-    assert!(sims.is_empty() && counts.last() == Some(&0), "lived out (4 s): {counts:?}");
-    scene.step(&area, &mut live, 0.1);
-    assert_eq!(live.leftovers(), 0, "let go");
+    let ended = ended.expect("ended by itself");
+    assert!((4.2..=4.5).contains(&ended), "its impact and 3.3 s: {ended}");
+    let before = &counts[..counts.len() - 1];
+    assert!(
+        before.windows(2).any(|w| w[1] > w[0]) && before[30..].iter().all(|&n| n > 40),
+        "born on while it stands: {counts:?}"
+    );
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty());
+    assert_eq!(counts.last(), Some(&0), "its particles gone with it");
+    assert!(sims.is_empty() && live.leftovers() == 0);
 }
 
-/// A kept effect removed: its model without a `cessation` goes at once,
-/// its particles living out all the same (`remove_effect` doesn't cut
-/// them), and the effect ends as the model goes.
+/// A kept effect removed: a model without a `cessation` goes at once,
+/// its particles with it; one with a `cessation` plays it and goes, the
+/// effect ending as it does, and its particles live out under a key the
+/// effect no longer owns (`remove_effect` doesn't cut them), born no
+/// more, then let go.
 #[test]
-fn a_removed_effect_s_particles_live_out() {
+fn a_removed_effect_s_particles_go_with_it_or_live_out_its_cessation() {
     let game = game();
     let Some(gpu) = gpu() else { return };
     let area = area(&game, vec![creature(3.0, 0.0, None, 1)]);
+    let v = view(&area);
+    let drawn = |scene: &AreaScene, live: &Live, sims: &mut HashMap<_, _>| {
+        let (batches, _) = scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
+        batches.iter().map(|b| b.vertices.len()).sum::<usize>() / 6
+    };
+    // (No cessation.)
     let mut scene = AreaScene::new(&gpu, &game, &area);
     let mut live = Live::default();
     live.add(ObjectKey(1));
     scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 9).unwrap();
-    let v = view(&area);
     let mut sims = HashMap::new();
-    let drawn = |scene: &AreaScene, live: &Live, sims: &mut HashMap<_, _>| {
-        let (batches, _) = scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
-        batches.iter().map(|b| b.vertices.len()).sum::<usize>() / 6
-    };
     for _ in 0..10 {
         scene.step(&area, &mut live, 0.1);
         drawn(&scene, &live, &mut sims);
@@ -487,12 +526,36 @@ fn a_removed_effect_s_particles_live_out() {
     let notices = scene.step(&area, &mut live, 0.1);
     assert_eq!(notices, [Notice::EffectEnded { object: Some(ObjectKey(1)), effect: FX }]);
     assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty(), "the model gone");
-    assert!(drawn(&scene, &live, &mut sims) > 10, "its particles not cut");
-    for _ in 0..45 {
+    assert_eq!(drawn(&scene, &live, &mut sims), 0, "its particles with it");
+    assert!(sims.is_empty() && live.leftovers() == 0);
+    // (A cessation.)
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 10).unwrap();
+    let mut sims = HashMap::new();
+    for _ in 0..10 {
         scene.step(&area, &mut live, 0.1);
         drawn(&scene, &live, &mut sims);
     }
-    assert!(sims.is_empty());
+    live.remove_effect(ObjectKey(1), FX);
+    let mut notices = Vec::new();
+    for _ in 0..6 {
+        notices.extend(scene.step(&area, &mut live, 0.1));
+        drawn(&scene, &live, &mut sims);
+    }
+    assert_eq!(notices, [Notice::EffectEnded { object: Some(ObjectKey(1)), effect: FX }]);
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty(), "the model gone");
+    assert_eq!(live.leftovers(), 1);
+    let mut counts = vec![drawn(&scene, &live, &mut sims)];
+    assert_eq!(sims.len(), 1, "kept, under a key of its own");
+    for _ in 0..45 {
+        scene.step(&area, &mut live, 0.1);
+        counts.push(drawn(&scene, &live, &mut sims));
+    }
+    assert!(counts[0] > 10 && counts.windows(2).all(|w| w[1] <= w[0]), "none born: {counts:?}");
+    assert!(sims.is_empty() && counts.last() == Some(&0), "lived out (4 s): {counts:?}");
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(live.leftovers(), 0, "let go");
 }
 
 /// A lighting effect lights its object while it lasts: at a creature's
@@ -531,8 +594,9 @@ fn a_lighting_effect_lights_and_effect_models_cast_shadows() {
 }
 
 /// A duration effect fired at a location, as the client fires every
-/// effect there: a model with an `impact` plays it once and is gone; one
-/// with only a `duration` stays, looping it, until it is removed.
+/// effect there: a model with an `impact` plays it once, stands held 3.3
+/// s and is gone; one with only a `duration` stays, looping it, until it
+/// is removed.
 #[test]
 fn a_duration_effect_at_a_location_is_fired() {
     let game = game();
@@ -549,6 +613,10 @@ fn a_duration_effect_at_a_location_is_fired() {
     scene.step(&area, &mut live, 0.25);
     assert_eq!(playing(&live, impact).as_deref(), Some("impact"));
     assert_eq!(playing(&live, stays).as_deref(), Some("duration"));
+    for _ in 0..7 {
+        assert!(scene.step(&area, &mut live, 0.5).is_empty(), "played, then held");
+    }
+    assert_eq!(playing(&live, impact).as_deref(), Some("impact"));
     let notices = scene.step(&area, &mut live, 0.5);
     assert_eq!(notices, [Notice::EffectEnded { object: None, effect: impact }], "its impact once");
     for _ in 0..20 {

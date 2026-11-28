@@ -1690,7 +1690,24 @@ fn stick_phased(
 /// the others. R1: its cessation, then gone, its particles with it; R2:
 /// gone at once with its particles."
 ///
-/// Seen: (to be filled in from the pictures and the log).
+/// Seen (2026-11-28, 89.8193.37; `eng-logs` m4/b8, the second round,
+/// fired between pictures 13 and 14, 0.48 s apart): L1, L2 and L5, and O1
+/// and O2, rose (or played the shield's impact) and then stood still,
+/// raised (held at the impact's end: the duration not played), and were
+/// gone between pictures 21 and 22: 3.4 to 4.4 s after they were fired.
+/// L3 and O3, whose impact is 2.5 s, between 24 and 25: 4.9 to 5.9 s. So
+/// each stands its impact and 2.4 to 3.4 s more (3.3 to 4.0 for the shield
+/// in [`reading_kept_particle_flags`]: about 3.3 s), whatever it has
+/// after, at a location and on an object alike; the shield's particles
+/// went with it, none after. L4 stayed (each round's still there at the
+/// next), as predicted; O4 went with O2 (3.4 to 4.4 s). R1: its ring until
+/// it was removed, then the mesh faded (the cessation) and its particles
+/// were seen up to 1.4 to 2.4 s after, past the cessation's 1 s: they
+/// live out (or the model stands on, unseen: the mesh faded, no more
+/// born). R2: gone with its particles at the next picture after it was
+/// removed. The prediction held but for the fired models' while (it
+/// grows with the impact: not a fixed 4 s) and R1's particles, which
+/// outlived its cessation.
 #[test]
 #[ignore]
 fn reading_fired_effect_lifetimes() {

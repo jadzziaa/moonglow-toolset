@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:23:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:57:38Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1886,10 +1886,9 @@ fading mesh or none, as Aurora's does.
 
 Particles an emitter keeps in its own space (`inherit`) fall the
 world's way down, whatever way the emitter is turned. Kept particles
-(`inherit`, `inherit_local`) go with the object as it moves but not
-with the node an animation moves: they stay where they are in the
-model's space as the emitter's node turns or slides (visual effects,
-"Particles kept by the emitter"). A flip-book's
+go with the object as it moves; `inherit`'s turn with their emitter's
+node too as an animation moves it, `inherit_local`'s stay where they
+are in the model (visual effects, "Particles kept by the emitter"). A flip-book's
 first frame is the picture's top left, and its frames go along a row
 and down the rows. A `Linked` ribbon is twice its particles' size
 across, each piece showing its particle's frame whole.
@@ -3077,46 +3076,55 @@ and for how long:
   value applied for a duration stays (looping its model's `duration`
   after its `impact`); `F` and `P` are fired (as the NWN Lexicon says
   of `EffectVisualEffect`). At a location every effect is fired,
-  whatever its duration type: a model with an `impact` plays it once and
-  goes (a stick with `impact` 1.5 s and `duration` went with the one
-  with `impact` alone, within 1.2 s of the first picture, its
-  `duration` never played); one without stays, its `duration` looping,
-  never removed (seen through 9 s; a still one too). The elemental
-  shield's fire, fired at a location, was seen 3.5 to 4.7 s after it
-  came: its impact is 1 s, and its particles (`lifeExp` 2) lived out
-  after the model went.
+  whatever its duration type. A fired model with an `impact` plays it,
+  then stands held at its last frame (its `duration` never played, its
+  emitters still making particles) about 3.3 s more, and goes with its
+  particles: sticks with impacts of 1 and 2.5 s stood 3.4 to 4.4 and 4.9
+  to 5.9 s, at a location and on an object as instant alike, the
+  shield (0.97 s) 4.3 to 5.0 s. One without an `impact` stays at a
+  location, its `duration` looping, never removed (seen through 9 s).
+  Read wrongly before: "plays it once and goes" (the pictures' times
+  were from the first picture, not from the effect) and the shield's
+  particles living out after it (it was the model, standing).
+- **A duration row applied to an object as instant** with no `impact`
+  stood as long as one with a 1 s impact, 3.4 to 4.4 s (where, fired at
+  a location, it would stay).
+- **Removed.** A model with a `cessation` plays it and goes; the
+  shield's particles (`lifeExp` 2, none born after the cessation's
+  first frame) were seen 1.4 to 2.4 s after it was removed, past the
+  cessation's 1 s: they live out (or the model stands on unseen, its
+  mesh faded). A copy with no `cessation` went at once, its particles
+  with it.
 - **Particles kept by the emitter.** The elemental shield's fire
   (`vdr_eleshield`: emitters `Ring01` and `Ring02` 1 m off a dummy that
-  turns once a second, `inherit_local` 1) trails all round the ring, and
-  so it does with `inherit` 1 and with both 0 (three renamed copies,
-  side by side): neither flag keeps the particles turning with an
-  emitter's animated parent. On a bandit running back and forth, the
-  ring with `inherit` 1 or the shipped `inherit_local` 1 stays a ring
-  about it, and with both 0 its fire is left behind along the path. So
-  a kept particle stays where it is in the model's space: it goes with
-  the object, not with the node an animation moves. The shipped flags
-  are the sure case; the other two rest on the client reading the
-  edited ASCII copies' flags.
-- **A duration row applied to an object as instant** lasts about 3 s,
-  whatever its animations: a stick with a 1.5 s `impact` and a
-  `duration` was there at least 2.9 s and gone by 3.5 s, one with a
-  `duration` alone gone by the same picture (where, fired at a
-  location, it would stay).
+  turns once a second) glows evenly all round with `inherit_local` 1
+  (as shipped) or neither flag, and shows two bright spots that go
+  round with `inherit` 1, the edited text or Moonglow's binary of it
+  alike: `inherit` keeps the particles in the emitter's space, turning
+  with it, `inherit_local` in the model's, not moved by the node an
+  animation turns. On a bandit running back and forth, the ring with
+  either flag stays a ring about it, and with both 0 its fire is left
+  behind along the path: kept particles go with the object. (The ring's
+  flames are its mesh, `Cylinder02`. Read wrongly before as all three
+  flags alike.) Held still after a fired impact, the dummy stops, and
+  the particles gather in two still spots whatever the flag.
 
 - **Checked:** game client, `animated_objects.rs`'s
   `reading_visual_effects_on_hooks`, `reading_instant_effects`,
-  `reading_effect_particles_and_instants`,
+  `reading_effect_particles_and_instants`, `reading_kept_particle_flags`,
+  `reading_fired_effect_lifetimes`,
   `reading_effect_sizes`, `reading_effect_hooks_and_particles`,
   `reading_effect_columns_and_places` and
   `reading_effects_fired_at_places` (2026-11-28, 89.8193.37), each
   beside Moonglow's picture of the same effects through `mg_area::Live`.
 - **Moonglow:** `crates/mg-preview/src/vfx.rs` (`root_for`,
-  `hook_node`, `sequence`, `lasts`, `Kind::of_cell`) and
-  `crates/mg-area/src/scene/effects.rs` (a gone model's particles live
-  out, `Leftover`), `crates/mg-render/src/particles.rs` (kept
-  particles moved back as their node moves in the model;
-  `Particles::stop`). Not modeled: the instant duration row's 3 s (the
-  API takes no duration type).
+  `hook_node`, `sequence`, `lasts`, `Kind::of_cell`),
+  `crates/mg-area/src/scene/effects.rs` (`FIRED_HOLD`; a model's
+  particles live out after its cessation, `Leftover`) and
+  `crates/mg-render/src/particles.rs` (`inherit_local` particles moved
+  back as their node moves in the model; `Particles::stop`). Not
+  modeled: a duration row applied to an object as instant (the API takes
+  no duration type: such an effect is kept until removed).
 - **Wiki:** differs. visualeffects.2da asks whether `Imp_Root_S_Node`
   works at all: it does not. Model Special Nodes says a missing node
   "should default to the root node": a missing hook draws nothing.

@@ -4,7 +4,7 @@ title: 'Animated objects in the area scene: a proposal'
 description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0.
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:23:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:57:38Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -952,32 +952,40 @@ client readings beside Moonglow's pictures; [findings](findings.md),
 - **Kept or fired:** a row of `D`, `B` or no `Type_FD` on an object is
   kept (impact, then `duration` looped); `F` and `P` are fired (the
   Lexicon's word, not read: batch 2's were applied as instant). At a
-  location every effect is fired: a model with an `impact` plays it once
-  and goes, one without stays (`vfx::lasts`) until
-  `remove_effect_at`. This is why M0's effects at a location were not
-  seen.
-- **Kept particles stay in the model:** particles an emitter keeps
-  (`inherit`, `inherit_local`) go with their object but not with the
-  node an animation moves (the shield's ring, whose dummy turns, trails
-  all round; Moonglow had drawn two blobs). `Particles::update` moves
-  them back by the node's change in the model each step, so a still
-  emitter is untouched. This changes every kept emitter on an animated
-  node: in the install, 794 emitters of 267 models, nearly all creatures'
-  (their walk and fight animations move the root) and effects'; at
-  rest in the area view, `plc_cndl02` and `plc_cndl04` (`default`),
-  `px2_f06` and `px2_g01` (`on`) and five tiles' `animloop01`
-  (`tde01_o11_01`, `tds01_c01_02`, `tii01_e15_01`, `ttu01_w19_01`,
-  `twc03_a04_07`).
-- **A gone model's particles live out** (the owner's ruling):
-  `Notice::EffectEnded` comes as the effect's last model goes, as
-  before; the particles it leaves (played out, or removed with no
-  `cessation`) go on under a key the effect no longer owns, born no
-  more (`Particles::stop`), drawn until the last has died (at most 30
-  s, `LEFTOVER_LONGEST`), and `remove_effect` does not cut them.
-  `Live::leftovers` counts them.
-- **A `D` row applied to an object as `DURATION_TYPE_INSTANT`** lasts
-  about 3 s in the client, whatever its animations. The API takes no
-  duration type; a client that gets such an effect removes it itself.
+  location every effect is fired: a model with an `impact` plays it,
+  stands held at its end 3.3 s (`FIRED_HOLD`, read in the client as 3.3
+  to 3.4 s whatever the impact's length), and goes with its particles;
+  one without stays (`vfx::lasts`) until `remove_effect_at`. This is
+  why M0's effects at a location were not seen. (M4 had read "plays it
+  and goes": the pictures were timed from the first, not from the
+  effect.)
+- **Kept particles by their flag:** `inherit_local` particles go with
+  their object but not with the node an animation moves, `inherit`
+  ones turn with the node too (the shield's ring, whose dummy turns,
+  glows evenly as shipped and shows two spots going round with
+  `inherit`). `Particles::update` moves `inherit_local` particles back
+  by the node's change in the model each step, so a still emitter is
+  untouched (with both flags, not read, `inherit` is taken). M4 had
+  read the three flags as alike and drawn every kept emitter as
+  `inherit`; the change is to `inherit_local`'s: in the install 382
+  emitters on a node some animation moves (412 `inherit` ones keep
+  their behavior); at rest or in an effect's `duration`, 167 emitters
+  of 45 models: 41 effects', the invisible stalker's, shadow's and
+  shadow fiend's (`pause1`), and `px2_g01`'s (`on`).
+- **A gone model's particles** (the owner's ruling, as the client
+  showed it): `Notice::EffectEnded` comes as the effect's last model
+  goes. A model removed with a `cessation` plays it and goes, and its
+  particles go on under a key the effect no longer owns, born no more
+  (`Particles::stop`), drawn until the last has died (at most 30 s,
+  `LEFTOVER_LONGEST`): `remove_effect` does not cut them (the
+  shield's were seen 1.4 to 2.4 s after, past its 1 s cessation).
+  `Live::leftovers` counts them. A model removed with none, or a fired
+  one that has stood its while, takes its particles with it, as the
+  client's did.
+- **A `D` row applied to an object as `DURATION_TYPE_INSTANT`** stands
+  as a fired one does, its impact and 3.3 s (with no impact, 3.4 to 4.4
+  s, as long as one with a 1 s impact). The API takes no duration type;
+  a client that gets such an effect removes it itself.
 
 **The row sweep** (`effects_sweep.rs`, the whole install with
 `MOONGLOW_FULL_CORPUS=1`): 10,100 rows, 773 labeled (Duration 501,
@@ -993,6 +1001,12 @@ is nowhere in the install (`vdr_light`); the longest to play out is
 M3's through `Live` (the 8 with particles, the doors open) are
 byte-identical to the M3 build's, and the area view's frames
 (`MG_LIVE_FRAMES`) too, at the branch's tip after develop was merged.
+After the follow-up (kept particles by their flag, fired models' while)
+they are again. Those pictures simulate particles with the objects'
+clock held, so they show only that a still emitter is untouched; what
+changes where a node moves is the effects' pictures (the shield's ring
+whole, as the client's) and mg-render's
+`particles_stay_in_the_model_as_its_animation_turns_their_emitter`.
 
 **The area view's clock.** `View::time` was the time since the tab
 opened, an `f32`. The view keeps it as an `f64` now and gives the scene

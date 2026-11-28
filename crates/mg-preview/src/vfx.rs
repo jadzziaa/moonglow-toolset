@@ -283,7 +283,8 @@ pub fn hook_node(model: &Model, target: Target, hook: Hook) -> Option<Option<usi
 /// `fired` (an `F` or `P` row, or any row at a location: [`Kind::fired`])
 /// or kept on its object. Fired, a model with an `impact` (`has` looks a
 /// name up in the model and its supermodels) plays it once and holds its
-/// end ([`Then::Hold`]), and is gone once it does. Otherwise its `impact`
+/// end ([`Then::Hold`]), and is gone once it does (the area scene,
+/// `mg-area`, lets it stand so a while first, as the client does). Otherwise its `impact`
 /// then its `duration` where it has both, else the first it has of
 /// `duration`, `impact`, `conjure01`, `cast01`, `travel01` and `default`;
 /// every one but the last once. A duration effect's last loops; any

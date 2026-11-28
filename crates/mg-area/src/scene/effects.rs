@@ -19,8 +19,8 @@ use mg_rules::GameData;
 
 use super::{AreaScene, Models, SimKey, View};
 use crate::live::{
-    Effect, EffectDrawn, EffectKey, EffectModel, LEFTOVER_LONGEST, Leftover, Live, Notice,
-    ObjectKey,
+    Effect, EffectDrawn, EffectKey, EffectModel, FIRED_HOLD, LEFTOVER_LONGEST, Leftover, Live,
+    Notice, ObjectKey,
 };
 use crate::{AreaModel, ObjectKind};
 
@@ -46,7 +46,8 @@ impl AreaScene {
     /// `headconjure` as a held light is; at another object's origin). A
     /// model whose hook the object lacks is not drawn ([`vfx::hook_node`]).
     /// A fired effect (an `F` or `P` row) is gone once its models have
-    /// played ([`Notice::EffectEnded`]); any other lasts until
+    /// played and stood their while ([`Notice::EffectEnded`]); any other
+    /// lasts until
     /// [`Live::remove_effect`]. Gives the models the row names that could
     /// not be loaded (the effect is applied with the others).
     #[allow(clippy::too_many_arguments)]
@@ -104,8 +105,9 @@ impl AreaScene {
     /// stands and how it is turned) as effect `effect`, fired as the game
     /// fires an effect at a location whatever its duration: as
     /// [`AreaScene::apply_effect`] applies one to an object of medium size,
-    /// every model at `at`, each with an `impact` playing it once and gone
-    /// ([`vfx::sequence`]); a duration row's model with none stays until
+    /// every model at `at`, each with an `impact` playing it once
+    /// ([`vfx::sequence`]), standing held at its end 3.3 s and then gone
+    /// with its particles, as the client's do; a duration row's model with none stays until
     /// [`Live::remove_effect_at`]. A lighting effect gives no light there.
     pub fn apply_effect_at(
         &mut self,
@@ -192,9 +194,10 @@ impl AreaScene {
             });
         };
         effects.retain(|&(object, key), e| {
-            // (Removed without a `cessation`: gone at once.)
-            for (n, m) in e.models.iter_mut().enumerate().filter(|(_, m)| m.gone) {
-                leave((object, key, n), m);
+            // (Removed without a `cessation`: gone at once, its particles
+            // with it.)
+            for m in e.models.iter_mut().filter(|m| m.gone) {
+                m.drawn = None;
             }
             // (Its object, as this step left it: the transform, and the
             // nodes the hooks are.)
@@ -209,9 +212,22 @@ impl AreaScene {
                 let c = m.composed.clone();
                 m.player.step(dt, &|n| c.animation(n), &mut heard);
                 heard.clear();
-                if m.player.held() || (m.player.current().is_none() && !e.lasting) {
+                let over = m.player.held() || (m.player.current().is_none() && !e.lasting);
+                if over && e.removed {
+                    // (Its cessation played: gone, its particles left to
+                    // live out.)
                     m.gone = true;
                     leave((object, key, n), m);
+                    continue;
+                }
+                if over && !e.lasting && m.player.held() && m.held < FIRED_HOLD {
+                    // (Fired, it stands a while held at its impact's last
+                    // frame, its emitters going on.)
+                    m.held += dt;
+                } else if over {
+                    // (Then it goes, its particles with it.)
+                    m.gone = true;
+                    m.drawn = None;
                     continue;
                 }
                 let world = match (e.at, &host) {
@@ -396,7 +412,7 @@ fn started(
             }
             sequence.for_each(|p| player.queue(p));
             let follow = fx.follows(hook);
-            EffectModel { composed, node, follow, player, gone: false, drawn: None }
+            EffectModel { composed, node, follow, player, gone: false, held: 0.0, drawn: None }
         })
         .collect();
     Effect { row: fx.row, lasting, models, lamps, at, removed: false }
