@@ -262,3 +262,39 @@ fn a_build_without_compiling_packs_the_sources() {
         .unwrap();
     assert!(!out.status.success());
 }
+
+/// `mg update-project` (after ALFA's fork): a module saved in Aurora taken
+/// back into its project. With `--base` (the module as packed), a script
+/// edited in the project since is kept and only what the editor changed
+/// is taken; the editor's compiled scripts never are.
+#[test]
+fn a_module_saved_in_aurora_updates_its_project() {
+    use mg_module::ModuleLocation;
+    let dir = mg_testkit::scratch_dir("mg-update-project");
+    let key = |name: &str, t| ResKey::parse(name, t).unwrap();
+    let mut m = Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    m.set(key("on_load", ResType::NSS), b"void main() {}\n".to_vec());
+    let (project, base, saved) = (dir.join("project"), dir.join("base.mod"), dir.join("saved.mod"));
+    m.clone().save_as(&ModuleLocation::Archive(base.clone())).unwrap();
+    m.clone()
+        .save_as(&ModuleLocation::Project { root: project.clone(), target: "default".into() })
+        .unwrap();
+    let edited = b"void main() { /* project */ }\n";
+    std::fs::write(project.join("src/on_load.nss"), edited).unwrap();
+    m.set(key("added", ResType::NSS), b"void main() {}\n".to_vec());
+    m.set(key("added", ResType::NCS), b"NCS V1.0".to_vec());
+    m.save_as(&ModuleLocation::Archive(saved.clone())).unwrap();
+    let path = |p: &std::path::Path| p.to_str().unwrap().to_string();
+    let out = crate::mg()
+        .args(["--json", "update-project", &path(&saved), &path(&project), "--base", &path(&base)])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["taken"], 1, "{json}");
+    assert!(json["written"].to_string().contains("added.nss"), "{json}");
+    assert!(project.join("src/added.nss").is_file());
+    assert!(!project.join("src/added.ncs").exists());
+    assert_eq!(std::fs::read(project.join("src/on_load.nss")).unwrap(), edited);
+}

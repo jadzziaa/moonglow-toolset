@@ -1116,6 +1116,72 @@ impl Project {
         Ok(report)
     }
 
+    /// `mg update-project` (after ALFA's fork): takes a module saved in
+    /// another editor (Aurora) back into the project, as `nasher unpack --removeDeleted`
+    /// does, then saves the project ([`Project::save`]: only files whose
+    /// contents changed are written). `current` is the project's resources
+    /// as [`Project::open`] read them, `saved` the module's.
+    ///
+    /// With `base`, the module as it was when packed: only what changed
+    /// between `base` and `saved` is taken (new, changed or deleted in the
+    /// editor). Everything else stays as the project has it now, so files
+    /// changed in the project since it was packed (a script edited, a pull)
+    /// are not put back to the module's older copies. A resource whose bytes
+    /// differ but whose source file would read the same counts as
+    /// unchanged. Without `base`, the project becomes the module.
+    ///
+    /// Compiled scripts and their debug files (`.ncs`, `.ndb`) are never
+    /// taken, as nasher's unpack skips them. Returns what was saved and how
+    /// many resources were taken from `saved`.
+    pub fn unpack(
+        &mut self,
+        current: &Resources,
+        saved: &Resources,
+        base: Option<&Resources>,
+    ) -> Result<(SaveReport, usize), ModuleError> {
+        let skip = |k: &ResKey| matches!(k.restype, ResType::NCS | ResType::NDB);
+        // (The compiled scripts the project keeps among its sources stay
+        // as they are: the save would delete what isn't given.)
+        let mut merged: Resources = current
+            .iter()
+            .filter(|(k, _)| base.is_some() || skip(k))
+            .map(|(k, v)| (*k, v.clone()))
+            .collect();
+        let mut taken = 0;
+        for (key, bytes) in saved {
+            if skip(key) {
+                continue;
+            }
+            if let Some(was) = base.and_then(|b| b.get(key))
+                && (was[..] == bytes[..] || self.reads_the_same(key, was, bytes))
+            {
+                continue;
+            }
+            merged.insert(*key, bytes.clone());
+            taken += 1;
+        }
+        if let Some(base) = base {
+            for key in base.keys() {
+                if !skip(key) && !saved.contains_key(key) {
+                    merged.shift_remove(key);
+                }
+            }
+        }
+        let report = self.save(&merged)?;
+        Ok((report, taken))
+    }
+
+    /// Whether two versions of a resource make the same source file.
+    fn reads_the_same(&self, key: &ResKey, a: &[u8], b: &[u8]) -> bool {
+        let src = self.sources.get(key);
+        let form = src.map_or_else(|| self.new_form(key), |s| s.form);
+        let file = src.map(|s| &s.file[..]);
+        match (self.source_bytes(key, form, a, file), self.source_bytes(key, form, b, file)) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false,
+        }
+    }
+
     /// The resources the target's file holds: those its filters don't leave
     /// out, with its `modName`, `modDescription` and `modMinGameVersion` in
     /// `module.ifo`, as nasher packs them.
@@ -1403,6 +1469,55 @@ mod tests {
 
     fn project_location(root: &Path) -> ModuleLocation {
         ModuleLocation::Project { root: root.into(), target: "default".into() }
+    }
+
+    /// `mg update-project`: a module saved in another editor taken back
+    /// into the project. With the module as packed (the base), only what
+    /// the editor changed is taken, a script edited in the project since is
+    /// kept, and what the editor deleted goes; without it, the project
+    /// becomes the module. Either way the compiled script the project keeps
+    /// among its sources stays, and the editor's compiled scripts are not
+    /// taken.
+    #[test]
+    fn a_module_saved_elsewhere_updates_the_project() {
+        let resources = |m: &Module| -> Resources {
+            m.keys().filter_map(|k| Some((*k, m.shared(k)?.clone()))).collect()
+        };
+        let mut m = module();
+        m.set(key("kept", ResType::NCS), b"NCS V1.0 kept".to_vec());
+        m.set(key("gone", ResType::NSS), b"void main() {}\n".to_vec());
+        let base = resources(&m);
+        let root = scratch("update-project");
+        m.save_as(&project_location(&root)).unwrap();
+        let src = root.join("src");
+        let edited = b"void main() { /* project */ }\n";
+        std::fs::write(src.join("on_load.nss"), edited).unwrap();
+        // What the editor saved: the area's tag changed, a script added and
+        // one deleted, a compiled script of its own.
+        let mut are = Gff::new(*b"ARE ");
+        are.root.set("Version", Value::Dword(7));
+        are.root.set("Tag", Value::String(b"B1".to_vec()));
+        m.set_gff(key("a1", ResType::ARE), &are).unwrap();
+        m.set(key("added", ResType::NSS), b"void main() {}\n".to_vec());
+        m.remove(&key("gone", ResType::NSS));
+        m.set(key("added", ResType::NCS), b"NCS V1.0 added".to_vec());
+        let saved = resources(&m);
+        let (mut p, current) = Project::open(&root, None).unwrap();
+        let (_, taken) = p.unpack(&current, &saved, Some(&base)).unwrap();
+        assert_eq!(taken, 2, "the area and the new script");
+        let area = std::fs::read_to_string(src.join("a1.are.json")).unwrap();
+        assert!(area.contains("B1"), "{area}");
+        assert!(src.join("added.nss").is_file());
+        assert!(!src.join("added.ncs").exists(), "the editor's compiled script not taken");
+        assert!(!src.join("gone.nss").exists(), "deleted in the editor");
+        assert_eq!(std::fs::read(src.join("on_load.nss")).unwrap(), edited, "kept");
+        assert_eq!(std::fs::read(src.join("kept.ncs")).unwrap(), b"NCS V1.0 kept");
+        // Without the base: the project becomes the module.
+        let (mut p, current) = Project::open(&root, None).unwrap();
+        p.unpack(&current, &saved, None).unwrap();
+        assert_eq!(std::fs::read(src.join("on_load.nss")).unwrap(), b"void main() {}\n");
+        assert_eq!(std::fs::read(src.join("kept.ncs")).unwrap(), b"NCS V1.0 kept");
+        assert!(!src.join("added.ncs").exists());
     }
 
     #[test]
