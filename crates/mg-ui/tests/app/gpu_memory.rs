@@ -66,7 +66,17 @@ fn again(h: &Harness<'_, Moonglow>) -> std::time::Duration {
 /// before: the same picture after a second more of frames.
 #[test]
 fn an_area_s_clock_set_draws_the_same_picture_whatever_came_before() {
+    for shaders in [false, true] {
+        with_game_shaders(
+            shaders,
+            an_area_s_clock_set_draws_the_same_picture_whatever_came_before_in,
+        );
+    }
+}
+
+fn an_area_s_clock_set_draws_the_same_picture_whatever_came_before_in() {
     let Some((mut h, area)) = area_harness("area-clock") else { return };
+    game_shaders_ready(&mut h);
     settle(&mut h);
     let shot = |h: &mut Harness<'_, Moonglow>| {
         let pictures = h.state().area_views[&area].pictures;
@@ -121,7 +131,14 @@ fn an_area_s_animations_wait_while_the_window_has_not_the_focus() {
 /// drawn anew with them.
 #[test]
 fn the_largest_textures_option_reads_the_textures_again_smaller() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, the_largest_textures_option_reads_the_textures_again_smaller_in);
+    }
+}
+
+fn the_largest_textures_option_reads_the_textures_again_smaller_in() {
     let Some((mut h, area)) = area_harness("texture-limit") else { return };
+    game_shaders_ready(&mut h);
     settle(&mut h);
     let memory =
         |h: &Harness<'_, Moonglow>| h.state().viewport.as_ref().unwrap().renderer.texture_memory();
@@ -145,7 +162,17 @@ fn the_largest_textures_option_reads_the_textures_again_smaller() {
 /// view), and at all of them again once Full is chosen.
 #[test]
 fn the_area_view_resolution_draws_the_picture_at_a_share_of_its_pixels() {
+    for shaders in [false, true] {
+        with_game_shaders(
+            shaders,
+            the_area_view_resolution_draws_the_picture_at_a_share_of_its_pixels_in,
+        );
+    }
+}
+
+fn the_area_view_resolution_draws_the_picture_at_a_share_of_its_pixels_in() {
     let Some((mut h, area)) = area_harness("area-resolution") else { return };
+    game_shaders_ready(&mut h);
     settle(&mut h);
     let size = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].picture_size().unwrap();
     let (rect, (w, hh)) = (h.state().area_views[&area].rect, size(&h));
@@ -166,7 +193,14 @@ fn the_area_view_resolution_draws_the_picture_at_a_share_of_its_pixels() {
 /// where the adapter takes it, in `mg-render`'s `render.rs`.)
 #[test]
 fn anti_aliasing_draws_the_area_with_the_samples_chosen() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, anti_aliasing_draws_the_area_with_the_samples_chosen_in);
+    }
+}
+
+fn anti_aliasing_draws_the_area_with_the_samples_chosen_in() {
     let Some((mut h, area)) = area_harness("anti-aliasing") else { return };
+    game_shaders_ready(&mut h);
     settle(&mut h);
     let offered = h.state().viewport.as_ref().unwrap().renderer.sample_count();
     let samples = |h: &Harness<'_, Moonglow>| {
@@ -307,13 +341,19 @@ fn quads_model(name: &str, quads: usize) -> Vec<u8> {
 /// with its models on the GPU; one whose tab is behind another is kept.
 #[test]
 fn a_model_s_view_reads_its_model_again_and_goes_with_its_tab() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, a_model_s_view_reads_its_model_again_and_goes_with_its_tab_in);
+    }
+}
+
+fn a_model_s_view_reads_its_model_again_and_goes_with_its_tab_in() {
     let root = mg_testkit::corpus!();
     let Some(rs) = gpu() else { return };
     let dir = mg_testkit::scratch_dir("ui-model-view-again");
     let path = sample_module(&dir);
     let mut app = game_app(&root, None);
     app.set_render_state(rs.clone());
-    app.settings.game_shaders = Some(false);
+    app.settings.game_shaders = Some(chosen_game_shaders());
     app.open_module(&path);
     let key = ResKey::parse("mg_quads", ResType::MDL).unwrap();
     let set = |quads: usize| {

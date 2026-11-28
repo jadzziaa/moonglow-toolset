@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T16:21:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T18:41:03Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -538,9 +538,6 @@ Nothing open.
     written for each draw (its own, its lights', its bones' and the
     frame's values in one) and bound at the draw's own offset, instancing
     off for it: M, for a program not seen. (M)
-  - The tests that compare pictures of the area view and the model
-    viewer choose the switch off; only the switch tests and TDoD's wind
-    test draw the game's shaders through the window. (S)
 - **The engine's choice of program (M4 of [the shaders
   proposal](shaders-proposal.md)):** what M4 left to read in the
   client. (from M4, 2026-10-21) (Static geometry's buckets are drawn as

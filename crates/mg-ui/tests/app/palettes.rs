@@ -2374,8 +2374,15 @@ fn a_gallery_s_pictures_are_made_anew_when_the_shaders_switch() {
 /// large textures took a frame of 7 to 9 ms so).
 #[test]
 fn a_gallery_s_pictures_are_read_apart_and_look_the_same() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, a_gallery_s_pictures_are_read_apart_and_look_the_same_in);
+    }
+}
+
+fn a_gallery_s_pictures_are_read_apart_and_look_the_same_in() {
     let gallery = |apart: bool| {
         let (mut h, _area) = area_harness(if apart { "gallery-apart" } else { "gallery-here" })?;
+        game_shaders_ready(&mut h);
         {
             let app = h.state_mut();
             app.background_jobs = apart;
