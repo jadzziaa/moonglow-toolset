@@ -45,6 +45,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.6.0" date="2026-11-28">
+      <description>
+        <p>Floating windows that minimize to the Status Bar, 8x and 16x
+        anti-aliasing, Copy and Paste with the system clipboard, five
+        fixes to the script editor's Find and Reference pane, lamp
+        shadows and tiles' see-through surfaces drawn as the game client
+        draws them, and live animations and visual effects for a game
+        client built on Moonglow's crates.</p>
+      </description>
+    </release>
     <release version="5.5.0" date="2026-11-28">
       <description>
         <p>A module's haks read from its NWSync server instead of hak
