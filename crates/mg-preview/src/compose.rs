@@ -1130,10 +1130,8 @@ impl Composed {
             .iter()
             .filter(|l| l.on)
             .map(|l| {
-                // (`fx_placeable01`'s light: `shadow 1`, `verticaldisplacement 3`,
-                // `shadowradius 15`.)
                 PointLight::new(transform.transform_point3(l.offset), l.color, l.radius, false, 4)
-                    .casting(true, l.radius, 3.0, 15.0)
+                    .casting(l.shadow, l.radius, l.lift, l.shadow_radius)
             })
             .collect()
     }

@@ -1,0 +1,1266 @@
+//! The deferred list's last client readings of the renderer (the tenth
+//! client batch, 2026-11-28): how the client orders see-through meshes by
+//! their kind (two of one model; a static one against soft parts and
+//! water), where its shadow plane lays a light's shadow (the plane's own
+//! world position painted beside its alpha), which light's fall a shadow
+//! takes with two lamps, and where it draws a body part's skin weighted to
+//! a node of its own. Each test writes the client's picture (and
+//! Moonglow's beside it) to its scratch directory and prints what it
+//! measured; the predictions, written before the run, and what was seen
+//! are in its comment.
+//!
+//! Needs the game and the off-screen display; run by hand, one client at a
+//! time:
+//! `DISPLAY=$D cargo test -p mg-corpus-tests --release --test client_render batch10 -- --ignored --nocapture --test-threads 1`.
+
+use super::batch5::{base_game, patched, program};
+use super::batch8d::{as_refs, project, reference_camera};
+use super::readings::{INVISIBLE, Reading, enter, placeables_with, print_log};
+use super::*;
+
+// ---------------------------------------------------------------------------
+// See-through meshes by their kind.
+
+/// How a card is made see-through.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    /// A DXT5 of alpha 128 and `transparencyhint 1` (ttr01's grass and
+    /// decals).
+    Hint,
+    /// The same texture named by an MTR of `transparency 1`.
+    Mtr,
+    /// The same texture alone.
+    Dxt5,
+    /// An opaque texture on a mesh of `alpha 0.5`.
+    Alpha,
+    /// Shiny water (`ttr01_water01` with `transparencyhint 1`, as ttr01's
+    /// water tiles'), `fswater` patched to lay half green over the
+    /// framebuffer's copy ([`water_fs`]).
+    Water,
+}
+
+/// The red, the blue and the water's green.
+fn rgb(color: char) -> [u8; 3] {
+    match color {
+        'R' => [255, 0, 0],
+        'B' => [0, 0, 255],
+        _ => [0, 255, 0],
+    }
+}
+
+/// A card: its kind, color, its texture's alpha mean (a BioWare DDS's
+/// header), and whether its texture is shared with its pair's other card
+/// (one texture, red left and blue right, each card its half).
+#[derive(Clone, Copy, Debug)]
+struct Card {
+    kind: Kind,
+    color: char,
+    mean: f32,
+    shared: bool,
+}
+
+/// A card's texture's name, unique to its pair (`pair`) and color.
+fn texture_name(pair: &str, c: &Card) -> String {
+    if c.shared {
+        format!("mgx{pair}s")
+    } else {
+        format!("mgx{pair}{}", c.color.to_ascii_lowercase())
+    }
+}
+
+/// The files of a card's texture (and its MTR): a BioWare DXT5 of header
+/// `mean`, texels of alpha 128 (255 for [`Kind::Alpha`]), red or blue, or
+/// both halves where shared; the name the mesh binds.
+fn card_files(pair: &str, c: &Card, files: &mut Vec<(String, Vec<u8>)>) -> String {
+    if c.kind == Kind::Water {
+        return "ttr01_water01".into();
+    }
+    let name = texture_name(pair, c);
+    let a = if c.kind == Kind::Alpha { 255 } else { 128 };
+    let texel = |x: u32| {
+        let color = if !c.shared {
+            c.color
+        } else if x < 8 {
+            'R'
+        } else {
+            'B'
+        };
+        let [r, g, b] = rgb(color);
+        [r, g, b, a]
+    };
+    let w = if c.shared { 16 } else { 8 };
+    let data = (0..8u32).flat_map(|_| (0..w).flat_map(texel)).collect();
+    let picture = Rgba { width: w, height: 8, data };
+    let mut t = mg_image::encode::compress(&picture, mg_image::Format::Bc3, true, false);
+    t.alpha_mean = Some(c.mean);
+    if !files.iter().any(|(f, _)| *f == format!("{name}.dds")) {
+        files.push((format!("{name}.dds"), mg_image::dds::write_bioware(&t).unwrap()));
+    }
+    if c.kind == Kind::Mtr {
+        let m = format!("{name}{}", c.color.to_ascii_lowercase());
+        files.push((format!("{m}.mtr"), format!("texture0 {name}\ntransparency 1\n").into_bytes()));
+        m
+    } else {
+        name
+    }
+}
+
+/// A standing card node, 1 m square facing −Y, its node at `at`, its
+/// texture's columns `u` (a shared texture's half).
+fn card_node(name: &str, parent: &str, at: [f32; 2], bitmap: &str, c: &Card) -> String {
+    let extra = match c.kind {
+        Kind::Hint | Kind::Water => "  transparencyhint 1\n",
+        Kind::Alpha => "  alpha 0.5\n",
+        _ => "",
+    };
+    let (u0, u1) = match (c.shared, c.color) {
+        (false, _) => (0.0, 1.0),
+        (true, 'R') => (0.05, 0.45),
+        (true, _) => (0.55, 0.95),
+    };
+    format!(
+        "node trimesh {name}\n  parent {parent}\n  position {} {} 0\n  orientation 0 0 0 0\n  \
+         ambient 1 1 1\n  diffuse 1 1 1\n  specular 0 0 0\n  shininess 1\n  bitmap {bitmap}\n\
+         {extra}  render 1\n  shadow 0\n  verts 4\n    -0.5 0 0\n    0.5 0 0\n    0.5 0 1\n    \
+         -0.5 0 1\n  tverts 4\n    {u0} 0 0\n    {u1} 0 0\n    {u1} 1 0\n    {u0} 1 0\n  \
+         faces 2\n    0 1 2 1 0 1 2 0\n    0 2 3 1 0 2 3 0\nendnode\n",
+        at[0], at[1]
+    )
+}
+
+/// A model of `cards` (name, place, card), in that order.
+fn cards_model(name: &str, cards: &[(String, [f32; 2], String, Card)]) -> String {
+    let mut s = format!(
+        "newmodel {name}\nsetsupermodel {name} NULL\nclassification character\n\
+         setanimationscale 1\nbeginmodelgeom {name}\nnode dummy {name}\n  parent NULL\nendnode\n"
+    );
+    for (node, at, bitmap, c) in cards {
+        s += &card_node(node, name, *at, bitmap, c);
+    }
+    s + &format!("endmodelgeom {name}\ndonemodel {name}\n")
+}
+
+/// `fswater` laying half green over the framebuffer's copy, opaque: a
+/// card's color behind the water shows through it where the card was drawn
+/// before the water.
+fn water_fs(base: &GameData) -> String {
+    patched(
+        &program(base, "fswater"),
+        "\tgl_FragColor = FragmentColor;\n}",
+        "\tvec3 copy = texture2D(texFBColor, vScreenCoords).rgb;\n\
+         \tgl_FragColor = vec4(mix(copy, vec3(0.0, 1.0, 0.0), 0.5), 1.0);\n}",
+    )
+}
+
+/// The slots of the pairs, the nearer card's place: eight columns 2 m
+/// apart, three rows 4 m apart (the farther card 0.5 m east and north of
+/// it), as `batch9`'s.
+fn slot(i: usize) -> [f32; 2] {
+    [13.0 + 2.0 * (i % 8) as f32, 23.0 + 4.0 * (i / 8) as f32]
+}
+
+/// Where a pair's farther card stands from its nearer.
+const FAR: [f32; 2] = [0.5, 0.5];
+
+/// The pixels where `a` and `b` (colors) are both seen, over `rect` (the
+/// pair's box on the screen) and `margin` pixels about it: the farther
+/// drawn first, the nearer laid over it (where the nearer is drawn first,
+/// its soft texels' depth hides the farther). (Red and blue as `batch9`
+/// counts them; red and the water's green further apart, half the card's
+/// color under half green.)
+fn mixed(img: &Rgba, rect: [f32; 4], margin: f32, a: char, b: char) -> usize {
+    let channel = |c: char| match c {
+        'R' => 0,
+        'B' => 2,
+        _ => 1,
+    };
+    let (i, j) = (channel(a), channel(b));
+    let k = 3 - i - j;
+    let apart = if a == 'G' || b == 'G' { 100 } else { 45 };
+    let (x0, y0) = ((rect[0] - margin).max(0.0) as u32, (rect[1] - margin).max(0.0) as u32);
+    let x1 = ((rect[2] + margin) as u32).min(img.width - 1);
+    let y1 = ((rect[3] + margin) as u32).min(img.height - 1);
+    (y0..=y1)
+        .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let p = img.pixel(x, y).map(i32::from);
+            p[i] - p[k] > 25 && p[j] - p[k] > 25 && (p[i] - p[j]).abs() < apart
+        })
+        .count()
+}
+
+/// Which of a pair standing at `near` (the nearer card's place) and
+/// `near + FAR` was drawn first in `img`: the count of mixed pixels and
+/// the nearer's color or the farther's.
+fn first_drawn(img: &Rgba, near: [f32; 2], colors: (char, char)) -> (usize, char) {
+    let camera = reference_camera();
+    let rect = |at: [f32; 2]| {
+        let pts = [(-0.5, 0.0), (0.5, 0.0), (0.5, 1.0), (-0.5, 1.0)].map(|(dx, z)| {
+            project(&camera, Vec3::new(at[0] + dx, at[1], z), img.width, img.height)
+        });
+        let xs = pts.map(|p| p.0);
+        let ys = pts.map(|p| p.1);
+        [
+            xs.iter().copied().fold(f32::MAX, f32::min),
+            ys.iter().copied().fold(f32::MAX, f32::min),
+            xs.iter().copied().fold(f32::MIN, f32::max),
+            ys.iter().copied().fold(f32::MIN, f32::max),
+        ]
+    };
+    let (n, f) = (rect(near), rect([near[0] + FAR[0], near[1] + FAR[1]]));
+    let both = [n[0].min(f[0]), n[1].min(f[1]), n[2].max(f[2]), n[3].max(f[3])];
+    let count = mixed(img, both, 6.0, colors.0, colors.1);
+    (count, if count > 100 { colors.1 } else { colors.0 })
+}
+
+/// Where a pair's two cards are: one model (`listed`: the nearer's node
+/// first or not) of a placeable static or not, or a placeable each
+/// (static or not, the nearer placed first or not).
+#[derive(Clone, Copy, Debug)]
+enum Holder {
+    OneModel { statics: bool, near_first: bool },
+    TwoPlaceables { near_static: bool, far_static: bool, near_first: bool },
+}
+
+/// A pair of a reading: its label, the nearer card, the farther, where
+/// they are, and the color predicted to be drawn first.
+struct Pair {
+    label: String,
+    near: Card,
+    far: Card,
+    holder: Holder,
+    predicted: char,
+}
+
+/// Makes `pairs` (in [`slot`]s, in order) in a tcn01 reading named
+/// `name` (lit as `batch9`'s), shoots the client from the reference
+/// camera and Moonglow beside it, prints each pair's reading against its
+/// prediction and panics where the client's differs.
+fn shoot_kind_pairs(name: &str, pairs: &[Pair]) {
+    let _ = oracle_tool!("nwn_script_comp");
+    let base = base_game();
+    let mut files: Vec<(String, Vec<u8>)> = vec![("fswater.shd".into(), water_fs(&base).into())];
+    // (Each pair's models and their placements: the models' rows, then
+    // where each goes and whether static.)
+    let mut models: Vec<(String, u8)> = Vec::new();
+    let mut placed: Vec<(usize, [f32; 2], bool)> = Vec::new();
+    for (i, p) in pairs.iter().enumerate() {
+        let code = format!("{name_code}{i:02}", name_code = &name[name.len() - 1..]);
+        let near_bitmap = card_files(&code, &p.near, &mut files);
+        let far_bitmap = card_files(&code, &p.far, &mut files);
+        let at = slot(i);
+        let near = ("near".to_string(), [0.0, 0.0], near_bitmap, p.near);
+        let far = ("far".to_string(), FAR, far_bitmap, p.far);
+        match p.holder {
+            Holder::OneModel { statics, near_first } => {
+                let cards = if near_first { [near, far] } else { [far, near] };
+                let m = format!("mgx{code}");
+                files.push((format!("{m}.mdl"), cards_model(&m, &cards).into_bytes()));
+                placed.push((models.len(), at, statics));
+                models.push((m, u8::from(statics)));
+            }
+            Holder::TwoPlaceables { near_static, far_static, near_first } => {
+                let mut each = Vec::new();
+                for (suffix, card, statics, place) in [
+                    ("n", near, near_static, at),
+                    ("f", far, far_static, [at[0] + FAR[0], at[1] + FAR[1]]),
+                ] {
+                    let m = format!("mgx{code}{suffix}");
+                    let card = (card.0, [0.0, 0.0], card.2, card.3);
+                    files.push((format!("{m}.mdl"), cards_model(&m, &[card]).into_bytes()));
+                    each.push((models.len(), place, statics));
+                    models.push((m, u8::from(statics)));
+                }
+                if !near_first {
+                    each.reverse();
+                }
+                placed.extend(each);
+            }
+        }
+    }
+    let list: Vec<(&str, u8)> = models.iter().map(|(m, s)| (m.as_str(), *s)).collect();
+    let (table, first) = placeables_with(&base, &list);
+    files.push(("placeables.2da".into(), table.into_bytes()));
+    let light = Lighting { ambient: 0xA0A0A0, diffuse: 0x606060, main_light: 0, only_tile: None };
+    let mut r = Reading::new(name, "tcn01", light, &as_refs(&files));
+    for (row, [x, y], statics) in placed {
+        r.place(
+            first + row as u32,
+            [x, y, 0.0],
+            0.0,
+            &[("Static", Value::Byte(u8::from(statics)))],
+        );
+    }
+    let dir = r.dir.clone();
+    let (_, client) = r.shoot_beside(INVISIBLE, SETTINGS, &|_| {});
+    save_png(&client, &dir.join("client_picture.png"));
+    let pictures = [
+        ("client", client),
+        ("moonglow (own shader)", common::read_png(&dir.join("moonglow.png"))),
+        ("moonglow (game's)", common::read_png(&dir.join("moonglow_on.png"))),
+    ];
+    let mut failed = Vec::new();
+    let mut agree = [0usize; 3];
+    for (i, p) in pairs.iter().enumerate() {
+        for (k, (side, img)) in pictures.iter().enumerate() {
+            let (count, first) = first_drawn(img, slot(i), (p.near.color, p.far.color));
+            let verdict = if first == p.predicted { "as predicted" } else { "NOT as predicted" };
+            eprintln!("{side:22} {i:2} {:44} {count:4} mixed, {first} first ({verdict})", p.label);
+            if k == 0 && first != p.predicted {
+                failed.push(format!("{i} {}", p.label));
+            }
+            let client_first = first_drawn(&pictures[0].1, slot(i), (p.near.color, p.far.color)).1;
+            agree[k] += usize::from(first == client_first);
+        }
+    }
+    eprintln!(
+        "{}: Moonglow as the client in {} (own shader) and {} (game's) of {} pairs",
+        dir.display(),
+        agree[1],
+        agree[2],
+        pairs.len()
+    );
+    assert!(failed.is_empty(), "the client differs from the prediction: {failed:?}");
+}
+
+/// A card of `kind`, `color`, mean `mean`, its own texture.
+const fn card(kind: Kind, color: char, mean: f32) -> Card {
+    Card { kind, color, mean, shared: false }
+}
+
+/// The order predicted for two cards of one dynamic model, before the
+/// run: the hint's (and the plain DXT5's) meshes put before the model's
+/// others in the reverse of their order (as `soft::reading_soft_depth`'s
+/// pairs of one texture went), the others in the model's order; so a
+/// hint mesh first against any other kind, and of two of the same group
+/// the one listed last (the hint's) or first (the others').
+fn predicted_in_a_model(near: &Card, far: &Card, near_first: bool) -> char {
+    let reversed = |k: Kind| matches!(k, Kind::Hint | Kind::Dxt5);
+    match (reversed(near.kind), reversed(far.kind)) {
+        (true, false) => near.color,
+        (false, true) => far.color,
+        (true, true) => {
+            if near_first {
+                far.color
+            } else {
+                near.color
+            }
+        }
+        (false, false) => {
+            if near_first {
+                near.color
+            } else {
+                far.color
+            }
+        }
+    }
+}
+
+/// The pairs of [`batch10_soft_kinds_in_a_model`]'s `same` run: two cards
+/// of one kind in one dynamic model, for each of the hint, the MTR, the
+/// plain DXT5 (one texture shared, red left and blue right; textures of
+/// their own, the nearer's mean 0.9 and the farther's 0.3; and the other
+/// way) and mesh alpha (shared; their own), each listed the nearer first
+/// and the farther first; and two controls of known order, two dynamic
+/// placeables of mesh alpha (drawn by their origins, the farther first).
+fn same_kind_pairs() -> Vec<Pair> {
+    let mut pairs = Vec::new();
+    let textures: [(&str, bool, f32, f32); 3] = [
+        ("shared", true, 0.5, 0.5),
+        ("own 0.9/0.3", false, 0.9, 0.3),
+        ("own 0.3/0.9", false, 0.3, 0.9),
+    ];
+    for kind in [Kind::Hint, Kind::Mtr, Kind::Dxt5, Kind::Alpha] {
+        for (texture, shared, near_mean, far_mean) in textures {
+            if kind == Kind::Alpha && near_mean < far_mean {
+                continue;
+            }
+            for near_first in [true, false] {
+                let near = Card { shared, ..card(kind, 'R', near_mean) };
+                let far = Card { shared, ..card(kind, 'B', far_mean) };
+                pairs.push(Pair {
+                    label: format!(
+                        "{kind:?}/{kind:?} {texture}, {} listed first",
+                        if near_first { "nearer" } else { "farther" }
+                    ),
+                    predicted: predicted_in_a_model(&near, &far, near_first),
+                    near,
+                    far,
+                    holder: Holder::OneModel { statics: false, near_first },
+                });
+            }
+        }
+    }
+    for near_first in [true, false] {
+        pairs.push(Pair {
+            label: format!("control: two dynamic, near placed first {near_first}"),
+            near: card(Kind::Alpha, 'R', 1.0),
+            far: card(Kind::Alpha, 'B', 1.0),
+            holder: Holder::TwoPlaceables { near_static: false, far_static: false, near_first },
+            predicted: 'B',
+        });
+    }
+    pairs
+}
+
+/// The pairs of [`batch10_soft_kinds_in_a_model`]'s `mixed` run: two cards
+/// of different kinds in one dynamic model, every texture's mean 0.5: each
+/// two of the hint, the MTR, mesh alpha and the plain DXT5, either nearer,
+/// each listed the nearer first and the farther first.
+fn mixed_kind_pairs() -> Vec<Pair> {
+    let kinds = [Kind::Hint, Kind::Mtr, Kind::Alpha, Kind::Dxt5];
+    let mut pairs = Vec::new();
+    for (a, &ka) in kinds.iter().enumerate() {
+        for &kb in &kinds[a + 1..] {
+            for (kn, kf) in [(ka, kb), (kb, ka)] {
+                for near_first in [true, false] {
+                    let near = card(kn, 'R', 0.5);
+                    let far = card(kf, 'B', 0.5);
+                    pairs.push(Pair {
+                        label: format!(
+                            "{kn:?} nearer, {kf:?} farther, {} listed first",
+                            if near_first { "nearer" } else { "farther" }
+                        ),
+                        predicted: predicted_in_a_model(&near, &far, near_first),
+                        near,
+                        far,
+                        holder: Holder::OneModel { statics: false, near_first },
+                    });
+                }
+            }
+        }
+    }
+    pairs
+}
+
+/// Two see-through meshes of one model, one behind the other, by their
+/// kinds (the deferred list's "Two soft meshes of one model"): in tcn01,
+/// cards 1 m square, red the nearer and blue 0.5 m farther east and north,
+/// a dynamic placeable each pair, read as `batch9`'s pairs (the overlap's
+/// mixed pixels: the farther drawn first). `MG_B10_SET`: `same`
+/// ([`same_kind_pairs`]) or `mixed` ([`mixed_kind_pairs`]); the kinds are
+/// [`Kind`]'s.
+///
+/// Predicted before the run ([`predicted_in_a_model`]): the hint's and the
+/// plain DXT5's meshes before the others, in the reverse of the model's
+/// order; the MTR's and mesh alpha's in the model's order; the textures'
+/// means and a shared texture changing nothing; the controls the farther
+/// first.
+#[test]
+#[ignore]
+fn batch10_soft_kinds_in_a_model() {
+    let set = std::env::var("MG_B10_SET").unwrap_or_else(|_| "same".into());
+    let pairs = match set.as_str() {
+        "mixed" => mixed_kind_pairs(),
+        _ => same_kind_pairs(),
+    };
+    shoot_kind_pairs(&format!("batch10_kinds_{set}"), &pairs);
+}
+
+/// The pairs of [`batch10_static_against_soft`]: a static card of mesh
+/// alpha (opaque texture) against
+///
+/// - a dynamic hint card, either nearer, either placed first (static
+///   first: the static parts go into the draw buckets before the dynamic
+///   objects');
+/// - a static hint, MTR or plain DXT5 card, the means 0.9 and 0.3 either
+///   way, either nearer (by the means, the higher first, if the client's
+///   texture order holds across kinds);
+/// - shiny water of a static placeable, either nearer (the card first:
+///   the water is drawn after the framebuffer's copy);
+/// - a hint card in the same static model, the means either way (by the
+///   means);
+/// - controls: two static alpha cards of means 0.9 and 0.3 (by the
+///   means, read in `batch9_static_alpha_mean`), and a dynamic hint card
+///   against a dynamic alpha card (two placeables, by their origins: the
+///   farther first).
+fn static_pairs() -> Vec<Pair> {
+    let mut pairs = Vec::new();
+    let two = |near_static, far_static, near_first| Holder::TwoPlaceables {
+        near_static,
+        far_static,
+        near_first,
+    };
+    // (The dynamic hint card.)
+    for static_near in [true, false] {
+        for near_first in [true, false] {
+            let s = card(Kind::Alpha, 'R', 1.0);
+            let h = card(Kind::Hint, 'B', 0.5);
+            let (near, far) = if static_near { (s, h) } else { (h, s) };
+            pairs.push(Pair {
+                label: format!(
+                    "static alpha {} dynamic hint, near first {near_first}",
+                    if static_near { "before" } else { "behind" }
+                ),
+                near,
+                far,
+                holder: two(static_near, !static_near, near_first),
+                predicted: 'R',
+            });
+        }
+    }
+    // (Static cards of the soft kinds, by the means.)
+    for kind in [Kind::Hint, Kind::Mtr, Kind::Dxt5] {
+        for (static_mean, other_mean) in [(0.9, 0.3), (0.3, 0.9)] {
+            for static_near in [true, false] {
+                let s = card(Kind::Alpha, 'R', static_mean);
+                let o = card(kind, 'B', other_mean);
+                let (near, far) = if static_near { (s, o) } else { (o, s) };
+                pairs.push(Pair {
+                    label: format!(
+                        "static alpha {static_mean} {} static {kind:?} {other_mean}",
+                        if static_near { "before" } else { "behind" }
+                    ),
+                    near,
+                    far,
+                    holder: two(true, true, true),
+                    predicted: if static_mean > other_mean { 'R' } else { 'B' },
+                });
+            }
+        }
+    }
+    // (Water: the card's color through it where the card is drawn first.)
+    for static_near in [true, false] {
+        let s = card(Kind::Alpha, 'R', 1.0);
+        let w = card(Kind::Water, 'G', 1.0);
+        let (near, far) = if static_near { (s, w) } else { (w, s) };
+        pairs.push(Pair {
+            label: format!(
+                "static alpha {} static water",
+                if static_near { "before" } else { "behind" }
+            ),
+            near,
+            far,
+            holder: two(true, true, true),
+            predicted: 'R',
+        });
+    }
+    // (One static model.)
+    for (alpha_mean, hint_mean) in [(0.9, 0.3), (0.3, 0.9)] {
+        let near = card(Kind::Alpha, 'R', alpha_mean);
+        let far = card(Kind::Hint, 'B', hint_mean);
+        pairs.push(Pair {
+            label: format!("one static model: alpha {alpha_mean} before hint {hint_mean}"),
+            near,
+            far,
+            holder: Holder::OneModel { statics: true, near_first: true },
+            predicted: if alpha_mean > hint_mean { 'R' } else { 'B' },
+        });
+    }
+    // (Controls.)
+    for (near_mean, far_mean) in [(0.9, 0.3), (0.3, 0.9)] {
+        pairs.push(Pair {
+            label: format!("control: static alpha {near_mean} before static alpha {far_mean}"),
+            near: card(Kind::Alpha, 'R', near_mean),
+            far: card(Kind::Alpha, 'B', far_mean),
+            holder: two(true, true, true),
+            predicted: if near_mean > far_mean { 'R' } else { 'B' },
+        });
+    }
+    for hint_near in [true, false] {
+        let h = card(Kind::Hint, 'R', 0.5);
+        let a = card(Kind::Alpha, 'B', 1.0);
+        let (near, far) =
+            if hint_near { (h, a) } else { (Card { color: 'R', ..a }, Card { color: 'B', ..h }) };
+        pairs.push(Pair {
+            label: format!("control: dynamic {:?} before dynamic {:?}", near.kind, far.kind),
+            near,
+            far,
+            holder: two(false, false, true),
+            predicted: 'B',
+        });
+    }
+    pairs
+}
+
+/// A static see-through mesh against the other see-through meshes (the
+/// deferred list's "See-through meshes": a static one was drawn by depth
+/// against a soft texture's parts and water, the client's order there not
+/// read): [`static_pairs`], in tcn01, read as
+/// [`batch10_soft_kinds_in_a_model`]'s.
+///
+/// Predicted before the run: each pair's in [`static_pairs`]: the static
+/// geometry's meshes before the dynamic objects', and among them by their
+/// textures' alpha means whatever their kind; water after the card.
+#[test]
+#[ignore]
+fn batch10_static_against_soft() {
+    shoot_kind_pairs("batch10_static_s", &static_pairs());
+}
+
+// ---------------------------------------------------------------------------
+// The shadow plane's own world position beside its alpha.
+
+/// The lamp post's light offset (placeables.2da row 73's `LightOffsetX`
+/// and `Y`; its `Z`, 3.87363, and `fx_placeable01`'s lift, 3).
+const LAMP_LIGHT: [f32; 2] = [0.003989, 0.010826];
+
+/// What a painted run of the plane paints beside its vertex alpha (red):
+/// the world's x, y or z of the fragment (from `vPosView` and
+/// `m_view_inv`), its fraction in green and its whole metres in blue as
+/// `8 k + 4` (k from x − 6, y − 6 or z + 4: 0 to 31), so that the plane's
+/// pixels are told apart from the ground's (every value exact: the
+/// client's pictures hold what is painted, `batch6_lamp_shadow_levels`'
+/// 128 and 64 read back as such).
+fn plane_paint(base: &GameData, axis: char) -> String {
+    let v = match axis {
+        'x' => "mgW.x - 6.0",
+        'y' => "mgW.y - 6.0",
+        _ => "mgW.z + 4.0",
+    };
+    patched(
+        &program(base, "fs_shadowplane"),
+        "gl_FragColor = FragmentColor;",
+        &format!(
+            "vec3 mgW = (m_view_inv * vec4(vPosView, 1.0)).xyz;\n\
+             \tfloat mgV = clamp({v}, 0.0, 31.99);\n\
+             \tgl_FragColor = vec4(VertexColor.a, fract(mgV), (8.0 * floor(mgV) + 4.0) / 255.0, 1.0);"
+        ),
+    )
+}
+
+/// A painted run's value at pixel `i` of `img` (the alpha and the axis'
+/// metres), where the plane is: the pixel differs from the run without
+/// creatures' shadows (`off`) and its blue is `8 k + 4`.
+fn painted(img: &Rgba, off: &Rgba, i: usize, axis: char) -> Option<(f32, f32)> {
+    let p = &img.data[i..i + 3];
+    let o = &off.data[i..i + 3];
+    if p.iter().zip(o).all(|(a, b)| a.abs_diff(*b) <= 2) || p[2] % 8 != 4 {
+        return None;
+    }
+    let base = match axis {
+        'x' | 'y' => 6.0,
+        _ => -4.0,
+    };
+    let whole = f32::from(p[2] / 8);
+    Some((f32::from(p[0]) / 255.0, base + whole + f32::from(p[1]) / 255.0))
+}
+
+/// A scene of [`plane_runs`]: lamp posts (their places and whether low,
+/// `LightOffsetZ` 1.5), commoners (their places and the lamp each faces
+/// away from), the player's place being the area's start (20, 20).
+struct LampScene {
+    name: &'static str,
+    lamps: Vec<([f32; 2], bool)>,
+    casters: Vec<[f32; 2]>,
+}
+
+/// A run's picture and its reading's area, kept for Moonglow's side.
+struct Shot {
+    img: Rgba,
+    dir: PathBuf,
+    are: Gff,
+    git: Gff,
+}
+
+/// Shoots `scene` once per run of `runs`: `x`, `y` and `z` with the
+/// plane painted ([`plane_paint`]), `off` without creatures' shadows,
+/// each from nearly overhead (`SetCameraFacing(90, 25, 10)`, the plane's
+/// fade 1), in ttr01 by night, ambient and diffuse 0x303030, no sun or
+/// moon shadows, ShadowOpacity 100.
+fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
+    let base = base_game();
+    let lamp_row: Vec<String> = {
+        let t = base.resman.get_named("placeables", ResType::TWODA).unwrap();
+        let t = String::from_utf8_lossy(&t).into_owned();
+        t.lines()
+            .find(|l| l.split_whitespace().next() == Some("73"))
+            .unwrap()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut low_row = 73;
+    if scene.lamps.iter().any(|l| l.1) {
+        let (mut t, first) = placeables_with(&base, &[]);
+        let mut r = lamp_row.clone();
+        r[0] = first.to_string();
+        r[7] = "1.5".into();
+        t += &(r.join(" ") + "\n");
+        files.push(("placeables.2da".into(), t.into_bytes()));
+        low_row = first;
+    }
+    let light = Lighting { ambient: 0x303030, diffuse: 0x303030, main_light: 0, only_tile: None };
+    let mut shots = HashMap::new();
+    for &run in runs {
+        let mut overrides = files.clone();
+        if run != 'o' {
+            overrides.push(("fs_shadowplane.shd".into(), plane_paint(&base, run).into_bytes()));
+        }
+        let mut r =
+            Reading::new(&format!("{}_{run}", scene.name), "ttr01", light, &as_refs(&overrides));
+        for (label, v) in
+            [("SunShadows", 0u8), ("MoonShadows", 0), ("ShadowOpacity", 100), ("IsNight", 1)]
+        {
+            r.are.root.set(label, Value::Byte(v));
+        }
+        for &at in &scene.casters {
+            let at = Vec3::new(at[0], at[1], 0.0);
+            let lamp = scene
+                .lamps
+                .iter()
+                .map(|l| Vec3::new(l.0[0], l.0[1], 0.0))
+                .min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)))
+                .unwrap();
+            let facing = (at - lamp).y.atan2((at - lamp).x).to_degrees();
+            super::batch3::put_creature(&mut r, "nw_commale", at.to_array(), facing);
+        }
+        for &(at, low) in &scene.lamps {
+            let row = if low { low_row } else { 73 };
+            r.place(row, [at[0], at[1], 0.0], 0.0, &[("Static", Value::Byte(0))]);
+        }
+        let (are, git) = (r.are.clone(), r.git.clone());
+        let body = format!("{INVISIBLE}\n{}", super::batch3::WHERE);
+        let mode = if run == 'o' { 0 } else { 2 };
+        let (dir, img) = r.shoot(
+            &enter(&super::readings::logged(&body), (90.0, 25.0, 10.0)),
+            &super::batch3::shadow_settings(mode),
+        );
+        print_log(&dir);
+        shots.insert(run, Shot { img, dir, are, git });
+    }
+    shots
+}
+
+/// A pixel of the plane read in every painted run: where it is on the
+/// screen, its world place (x, y and, where read, z) and its alpha.
+struct PlanePixel {
+    px: [usize; 2],
+    at: Vec3,
+    z_read: bool,
+    alpha: f32,
+}
+
+/// The plane's pixels of `shots` (an `x` and a `y` run, `z` if there, and
+/// `off`), each read in all of them, the alpha of the `x` run's.
+fn plane_pixels(shots: &HashMap<char, Shot>) -> Vec<PlanePixel> {
+    let off = &shots[&'o'].img;
+    let (w, h) = (off.width as usize, off.height as usize);
+    let mut out = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            let read = |c: char| shots.get(&c).and_then(|s| painted(&s.img, off, i, c));
+            let (Some((alpha, wx)), Some((_, wy))) = (read('x'), read('y')) else { continue };
+            let z = read('z');
+            out.push(PlanePixel {
+                px: [x, y],
+                at: Vec3::new(wx, wy, z.map_or(0.0, |z| z.1)),
+                z_read: z.is_some(),
+                alpha,
+            });
+        }
+    }
+    out
+}
+
+/// The client's camera for `SetCameraFacing(90, 25, 10)` about the player
+/// as `batch6_lamp_shadow_levels` fits it, and where a world point is on
+/// its screen (fractions).
+fn overhead_camera(pc: Vec3) -> Camera {
+    super::batch4::close_camera(pc, (90.0, 25.0, 10.0))
+}
+
+/// The player's place, as the reading's log has it (`MG_PC`).
+fn logged_pc(dir: &Path) -> Vec3 {
+    let log = std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap_or_default();
+    log.lines()
+        .find_map(|l| {
+            let p: Vec<f32> = l
+                .split("MG_PC ")
+                .nth(1)?
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            (p.len() == 3).then(|| Vec3::new(p[0], p[1], p[2]))
+        })
+        .unwrap_or(Vec3::new(20.0, 20.0, 0.0))
+}
+
+/// Where the commoners stand, as the reading's log has them (`MG_AT`),
+/// each placed one's nearest.
+fn logged_casters(dir: &Path, placed: &[[f32; 2]]) -> Vec<Vec3> {
+    let log = std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap_or_default();
+    let at: Vec<Vec3> = log
+        .lines()
+        .filter_map(|l| {
+            let p: Vec<f32> = l
+                .split("MG_AT ")
+                .nth(1)?
+                .split_whitespace()
+                .skip(1)
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            (p.len() == 3).then(|| Vec3::new(p[0], p[1], p[2]))
+        })
+        .collect();
+    placed
+        .iter()
+        .map(|&[x, y]| {
+            let p = Vec3::new(x, y, 0.0);
+            at.iter()
+                .copied()
+                .filter(|a| (*a - p).truncate().length() < 1.5)
+                .min_by(|a, b| (*a - p).length().total_cmp(&(*b - p).length()))
+                .unwrap_or(p)
+        })
+        .collect()
+}
+
+/// The median of `v` (sorted in place); NaN where empty.
+fn median(v: &mut [f32]) -> f32 {
+    if v.is_empty() {
+        return f32::NAN;
+    }
+    v.sort_by(f32::total_cmp);
+    v[v.len() / 2]
+}
+
+/// How dark Moonglow's picture `on` is against `off` at world point `at`
+/// seen by `camera` (1 less the ratio of their brightness), where lit.
+fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32> {
+    let (x, y) = project(camera, at, on.width, on.height);
+    if x < 0.0 || y < 0.0 || x >= on.width as f32 || y >= on.height as f32 {
+        return None;
+    }
+    let i = (y as usize * on.width as usize + x as usize) * 4;
+    let lum = |img: &Rgba| img.data[i..i + 3].iter().map(|&c| f32::from(c)).sum::<f32>();
+    (lum(off) >= 6.0).then(|| 1.0 - lum(on) / lum(off))
+}
+
+/// The plane read by its own world position (the deferred list's
+/// "Shadows" (c): the lamp-shadow rule, alpha = (√(r² − h²) − d) / r, ran
+/// about 0.02 dark against the client, with `d` the distance the fitted
+/// camera put each pixel at): `batch6_lamp_shadow_levels`' scene (ttr01
+/// by night, a lamp post at (22, 22), eight commoners about it), the plane
+/// painted with its alpha and the world's x, y and z of each of its
+/// pixels ([`plane_paint`]), so that no camera is fitted. `MG_B10_RING`:
+/// `a`, [`super::batch6::LAMP_RING`]'s commoners (2 to 12 m out at
+/// bearings 0 to 315); `b`, the same distances turned three places on
+/// (each bearing another distance). Prints, per commoner, the median of
+/// the client's alpha less the rule's at the painted place (its own z
+/// and the lamp's light at its row's offset), the fitted camera's error
+/// (its ground point against the painted one), and Moonglow's Fast and
+/// High at the painted place; every pixel to `plane_world_<ring>.csv`.
+///
+/// Predicted before the run: the painted places are the ground's (z within
+/// 0.05 of the commoners' feet) and the fitted camera is off by up to
+/// half a metre, more toward the picture's edges; by the painted places
+/// the alpha is the rule's within 0.01 at every commoner and bearing, the
+/// 0.02 of the fitted camera's readings its error.
+#[test]
+#[ignore]
+fn batch10_plane_world() {
+    let _ = oracle_tool!("nwn_script_comp");
+    let ring_name = std::env::var("MG_B10_RING").unwrap_or_else(|_| "a".into());
+    let lamp = super::batch6::LAMP_AT;
+    let turn = if ring_name == "b" { 3 } else { 0 };
+    let ring = super::batch6::LAMP_RING;
+    let casters: Vec<[f32; 2]> = (0..ring.len())
+        .map(|k| {
+            let bearing = ring[k].0.to_radians();
+            let d = ring[(k + turn) % ring.len()].1;
+            [lamp[0] + bearing.cos() * d, lamp[1] + bearing.sin() * d]
+        })
+        .collect();
+    let scene = LampScene {
+        name: if ring_name == "b" { "batch10_plane_b" } else { "batch10_plane_a" },
+        lamps: vec![(lamp, false)],
+        casters: casters.clone(),
+    };
+    let runs: &[char] = if ring_name == "b" { &['x', 'y', 'o'] } else { &['x', 'y', 'z', 'o'] };
+    let shots = plane_runs(&scene, runs);
+    let dir = shots[&'o'].dir.clone();
+    let pixels = plane_pixels(&shots);
+    let stood = logged_casters(&shots[&'x'].dir, &casters);
+    let pc = logged_pc(&shots[&'x'].dir);
+    let (w, h) = (shots[&'o'].img.width, shots[&'o'].img.height);
+    let camera = overhead_camera(pc);
+    let x_shot = &shots[&'x'];
+    let moonglow =
+        super::batch6::moonglow_lamp_pictures(&dir, &x_shot.are, &x_shot.git, &camera, (w, h));
+    let light = Vec3::new(lamp[0] + LAMP_LIGHT[0], lamp[1] + LAMP_LIGHT[1], 3.87363 + 3.0);
+    let ground = |px: [usize; 2]| {
+        let from = (camera.projection(w as f32 / h as f32) * camera.view()).inverse();
+        let ndc = [
+            (px[0] as f32 + 0.5) / w as f32 * 2.0 - 1.0,
+            1.0 - (px[1] as f32 + 0.5) / h as f32 * 2.0,
+        ];
+        let at = |z: f32| {
+            let p = from * glam::Vec4::new(ndc[0], ndc[1], z, 1.0);
+            p.truncate() / p.w
+        };
+        let (a, b) = (at(0.2), at(0.8));
+        a + (b - a) * (a.z / (a.z - b.z))
+    };
+    let mut csv = String::from("caster,px,py,x,y,z,z_read,d,alpha,rule,camera_d,fast,high\n");
+    let mut per: Vec<[Vec<f32>; 6]> = vec![Default::default(); stood.len()];
+    for p in &pixels {
+        // (The commoner whose shadow it is: the nearest in bearing from
+        // the lamp; not on the commoner itself.)
+        let rel = (p.at - light).truncate();
+        let k = (0..stood.len())
+            .min_by(|&a, &b| {
+                let ang = |c: Vec3| {
+                    let r = (c - light).truncate();
+                    r.angle_to(rel).abs()
+                };
+                ang(stood[a]).total_cmp(&ang(stood[b]))
+            })
+            .unwrap();
+        if (p.at - stood[k]).truncate().length() < 0.5 || p.alpha <= 0.0 {
+            continue;
+        }
+        let z = if p.z_read { p.at.z } else { stood[k].z };
+        let at = p.at.with_z(z);
+        let rule = mg_render::light_shadow_fall(light, 15.0, at);
+        let d = rel.length();
+        let camera_d = (ground(p.px).truncate() - light.truncate()).length();
+        let (fast, high) = moonglow.as_ref().map_or((None, None), |m| {
+            (moonglow_dark(&m.1, &m.0, &camera, at), moonglow_dark(&m.2, &m.0, &camera, at))
+        });
+        let shown = |v: Option<f32>| v.map_or(String::new(), |v| format!("{v:.4}"));
+        csv += &format!(
+            "{k},{},{},{:.3},{:.3},{:.3},{},{d:.3},{:.4},{rule:.4},{camera_d:.3},{},{}\n",
+            p.px[0],
+            p.px[1],
+            p.at.x,
+            p.at.y,
+            z,
+            p.z_read,
+            p.alpha,
+            shown(fast),
+            shown(high)
+        );
+        let v = &mut per[k];
+        v[0].push(p.alpha - rule);
+        v[1].push(camera_d - d);
+        v[2].push(d);
+        v[3].push(z - stood[k].z);
+        if let Some(f) = fast {
+            v[4].push(f - p.alpha);
+        }
+        if let Some(f) = high {
+            v[5].push(f - p.alpha);
+        }
+    }
+    std::fs::write(mg_testkit::test_output().join(format!("plane_world_{ring_name}.csv")), csv)
+        .unwrap();
+    eprintln!("{} plane pixels read by place", pixels.len());
+    for (k, v) in per.iter_mut().enumerate() {
+        let n = v[0].len();
+        let [a, b, c, d, e, f] = v;
+        eprintln!(
+            "commoner {k} at {:.2} m, bearing {:.0}: {n:5} pixels, d {:.2}, client − rule {:+.4}, \
+             camera's d − painted {:+.3} m, z − feet {:+.3}, Moonglow − client: Fast {:+.4}, High {:+.4}",
+            (stood[k] - light).truncate().length(),
+            (stood[k] - light).y.atan2((stood[k] - light).x).to_degrees(),
+            median(c),
+            median(a),
+            median(b),
+            median(d),
+            median(e),
+            median(f)
+        );
+    }
+    eprintln!("{}", dir.display());
+}
+
+/// Which lamp's fall a shadow takes where two lamps light it (the
+/// deferred list's "Shadows" (b): at High with several casting lights a
+/// shadowed pixel took the darkest of their falls): ttr01 by night, two
+/// low lamp posts (`LightOffsetZ` 1.5: long shadows) at (17, 22) and
+/// (27, 22), the player at (20, 20) (nearer the west one, which the
+/// client casts from); a commoner 4.5 m east of the west lamp, its shadow
+/// running toward the east lamp, a commoner 4.5 m west of it, and one 2.5 m
+/// east of the east lamp (so that Moonglow, whose creatures cast from
+/// their own nearest lamp, has the east lamp cast too). The plane painted
+/// with its alpha and the world's x and y; per commoner, the client's
+/// alpha against each lamp's fall at the painted place, and Moonglow's
+/// Fast and High there.
+///
+/// Predicted before the run: the client's alpha is the west lamp's fall
+/// (within the rule's own error) over the whole of the first commoner's
+/// shadow, up to 0.3 lighter than the east lamp's near its end; Moonglow's
+/// Fast as the client, its High (before) the east lamp's there.
+#[test]
+#[ignore]
+fn batch10_two_lamps() {
+    let _ = oracle_tool!("nwn_script_comp");
+    let west = [17.0, 22.0];
+    let east = [27.0, 22.0];
+    let casters = vec![[21.5, 22.0], [12.5, 22.0], [29.5, 22.0]];
+    let scene = LampScene {
+        name: "batch10_two_lamps",
+        lamps: vec![(west, true), (east, true)],
+        casters: casters.clone(),
+    };
+    let shots = plane_runs(&scene, &['x', 'y', 'o']);
+    let dir = shots[&'o'].dir.clone();
+    let pixels = plane_pixels(&shots);
+    let stood = logged_casters(&shots[&'x'].dir, &casters);
+    let pc = logged_pc(&shots[&'x'].dir);
+    let (w, h) = (shots[&'o'].img.width, shots[&'o'].img.height);
+    let camera = overhead_camera(pc);
+    let x_shot = &shots[&'x'];
+    let moonglow =
+        super::batch6::moonglow_lamp_pictures(&dir, &x_shot.are, &x_shot.git, &camera, (w, h));
+    let source = |l: [f32; 2]| Vec3::new(l[0] + LAMP_LIGHT[0], l[1] + LAMP_LIGHT[1], 1.5 + 3.0);
+    let (a, b) = (source(west), source(east));
+    let mut csv = String::from("caster,x,y,alpha,west,east,fast,high\n");
+    let mut per: Vec<[Vec<f32>; 4]> = vec![Default::default(); stood.len()];
+    for p in &pixels {
+        let k = (0..stood.len())
+            .min_by(|&i, &j| {
+                let d = |c: Vec3| (c - p.at).truncate().length();
+                d(stood[i]).total_cmp(&d(stood[j]))
+            })
+            .unwrap();
+        if (p.at - stood[k]).truncate().length() < 0.5 || p.alpha <= 0.0 {
+            continue;
+        }
+        let at = p.at.with_z(stood[k].z);
+        let (fa, fb) =
+            (mg_render::light_shadow_fall(a, 15.0, at), mg_render::light_shadow_fall(b, 15.0, at));
+        let (fast, high) = moonglow.as_ref().map_or((None, None), |m| {
+            (moonglow_dark(&m.1, &m.0, &camera, at), moonglow_dark(&m.2, &m.0, &camera, at))
+        });
+        let shown = |v: Option<f32>| v.map_or(String::new(), |v| format!("{v:.4}"));
+        csv += &format!(
+            "{k},{:.3},{:.3},{:.4},{fa:.4},{fb:.4},{},{}\n",
+            p.at.x,
+            p.at.y,
+            p.alpha,
+            shown(fast),
+            shown(high)
+        );
+        let v = &mut per[k];
+        v[0].push(p.alpha - fa);
+        v[1].push(p.alpha - fb);
+        if let Some(f) = fast {
+            v[2].push(f - fa);
+        }
+        if let Some(f) = high {
+            v[3].push(f - fa);
+        }
+    }
+    std::fs::write(mg_testkit::test_output().join("two_lamps.csv"), csv).unwrap();
+    for (k, v) in per.iter_mut().enumerate() {
+        let n = v[0].len();
+        let [c, d, e, f] = v;
+        eprintln!(
+            "commoner {k} at ({:.2}, {:.2}): {n:5} pixels, client − west's fall {:+.4}, client − east's {:+.4}, \
+             Moonglow − west's: Fast {:+.4}, High {:+.4}",
+            stood[k].x,
+            stood[k].y,
+            median(c),
+            median(d),
+            median(e),
+            median(f)
+        );
+    }
+    eprintln!("{}", dir.display());
+}
+
+// ---------------------------------------------------------------------------
+// A body part's skin weighted to a node of its own.
+
+/// Where [`batch10_own_part_skin`]'s bone stands in its part (from the
+/// part's origin, the chest's hanging point) and how it is turned (90
+/// degrees about z).
+const BONE_AT: [f32; 3] = [0.25, 0.0, 0.3];
+
+/// A bar of the tripod: a box from `lo` to `hi` (the bone's space) as a
+/// node `node` of `parent`, a skin weighted wholly to `bone` or a plain
+/// mesh, its vertices moved by `place` (the bone's place in the part, for
+/// a skin hung from the root).
+fn bar(
+    parent: &str,
+    node: &str,
+    bitmap: &str,
+    (lo, hi): ([f32; 3], [f32; 3]),
+    skin: Option<&str>,
+    place: &dyn Fn([f32; 3]) -> [f32; 3],
+) -> String {
+    let v: Vec<[f32; 3]> = (0..8)
+        .map(|i| {
+            place([
+                if i & 1 == 0 { lo[0] } else { hi[0] },
+                if i & 2 == 0 { lo[1] } else { hi[1] },
+                if i & 4 == 0 { lo[2] } else { hi[2] },
+            ])
+        })
+        .collect();
+    let quads =
+        [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+    let mut faces = Vec::new();
+    for q in quads {
+        for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+            faces.push(format!("    {} {} {} 1 0 0 0 0", t[0], t[1], t[2]));
+            faces.push(format!("    {} {} {} 1 0 0 0 0", t[0], t[2], t[1]));
+        }
+    }
+    let verts: Vec<String> = v.iter().map(|p| format!("    {} {} {}", p[0], p[1], p[2])).collect();
+    let (kind, weights) = match skin {
+        Some(bone) => ("skin", format!("  weights 8\n{}", format!("    {bone} 1\n").repeat(8))),
+        None => ("trimesh", String::new()),
+    };
+    format!(
+        "node {kind} {node}\n  parent {parent}\n  position 0 0 0\n  orientation 0 0 0 0\n  \
+         ambient 1 1 1\n  diffuse 1 1 1\n  specular 0 0 0\n  shininess 1\n  bitmap {bitmap}\n  \
+         render 1\n  shadow 0\n  verts 8\n{}\n  tverts 1\n    0.5 0.5 0\n{weights}  faces {}\n{}\nendnode\n",
+        verts.join("\n"),
+        faces.len(),
+        faces.join("\n")
+    )
+}
+
+/// How a variant of [`batch10_own_part_skin`] is made: a plain tripod
+/// under the bone (the control), or a skin of the root weighted to the
+/// bone or to the part's root dummy; text or compiled by Moonglow.
+#[derive(Clone, Copy, Debug)]
+enum SkinVariant {
+    Plain,
+    SkinToBone { compiled: bool },
+    SkinToRoot { compiled: bool },
+}
+
+/// A chest part `pmh0_chest<n>` of a tripod of bars (red along x, green
+/// along y, blue along z, 0.5 m from the bone's origin, a white cube at
+/// it) as `variant` makes it: the bone a dummy at [`BONE_AT`] turned 90
+/// degrees about z, the skins' vertices where the plain tripod's are
+/// (the bone's place applied), so that a skin posed by its bind pose
+/// stands where the control does.
+fn tripod_part(n: u16, variant: SkinVariant) -> Vec<u8> {
+    let name = format!("pmh0_chest{n}");
+    let bone = format!("{name}_b");
+    let [bx, by, bz] = BONE_AT;
+    // (Turned 90 degrees about z: x to y, y to −x.)
+    let at_bone = move |p: [f32; 3]| [bx - p[1], by + p[0], bz + p[2]];
+    let as_is = |p: [f32; 3]| p;
+    let bars = [
+        ("x", "mg_red", ([0.0, -0.03, -0.03], [0.5, 0.03, 0.03])),
+        ("y", "mg_green", ([-0.03, 0.0, -0.03], [0.03, 0.5, 0.03])),
+        ("z", "mg_blue", ([-0.03, -0.03, 0.0], [0.03, 0.03, 0.5])),
+        ("o", "mg_white", ([-0.06, -0.06, -0.06], [0.06, 0.06, 0.06])),
+    ];
+    let mut s = format!(
+        "newmodel {name}\nsetsupermodel {name} NULL\nclassification character\n\
+         setanimationscale 1\nbeginmodelgeom {name}\nnode dummy {name}\n  parent NULL\nendnode\n\
+         node dummy {bone}\n  parent {name}\n  position {bx} {by} {bz}\n  \
+         orientation 0 0 1 1.5707964\nendnode\n"
+    );
+    let compiled = match variant {
+        SkinVariant::Plain => {
+            for (axis, bitmap, b) in bars {
+                s += &bar(&bone, &format!("{name}_{axis}"), bitmap, b, None, &as_is);
+            }
+            false
+        }
+        SkinVariant::SkinToBone { compiled } | SkinVariant::SkinToRoot { compiled } => {
+            let to = if matches!(variant, SkinVariant::SkinToBone { .. }) { &bone } else { &name };
+            for (axis, bitmap, b) in bars {
+                s += &bar(&name, &format!("{name}_{axis}"), bitmap, b, Some(to), &at_bone);
+            }
+            compiled
+        }
+    };
+    s += &format!("endmodelgeom {name}\ndonemodel {name}\n");
+    if compiled {
+        mg_mdl::compile::compile(s.as_bytes(), &Default::default()).unwrap().binary
+    } else {
+        s.into_bytes()
+    }
+}
+
+/// [`batch10_own_part_skin`]'s creatures, west to east: their chest's
+/// number and how its tripod is made.
+const SKIN_PARTS: [(u16, SkinVariant); 5] = [
+    (231, SkinVariant::Plain),
+    (232, SkinVariant::SkinToBone { compiled: false }),
+    (233, SkinVariant::SkinToBone { compiled: true }),
+    (234, SkinVariant::SkinToRoot { compiled: false }),
+    (235, SkinVariant::SkinToRoot { compiled: true }),
+];
+
+/// A body part's skin weighted to a node of its own part (the deferred
+/// list's "Builders' reports after 1.21.0": the client draws it out of
+/// place, compiled "at the creature's feet", text "out of shape, above its
+/// place", and Moonglow drew none): five human men of
+/// [`SKIN_PARTS`]' chests (`pmh0_chest231` to `235`, their other parts the
+/// game's), 1.6 m apart at y 23, each turned 30 degrees from facing the
+/// camera, in a bright tic01 room, from the reference camera beside
+/// Moonglow's (`MG_B10_SIDE=1`: from the west instead, `SetCameraFacing(0,
+/// 7, 80)`).
+///
+/// Predicted before the run: the control's tripod at the chest, its red
+/// bar pointing along the creature's left; a skin weighted to the bone,
+/// compiled, drawn as if its part hung at the creature's root (the tripod
+/// about 0.3 m over the feet, its shape kept), and as text drawn with the
+/// bone's transform taken twice (its place and turn applied again: the
+/// tripod turned 180 degrees and further out, higher); a skin weighted to
+/// the part's root drawn where the control is (text) and at the feet
+/// (compiled).
+#[test]
+#[ignore]
+fn batch10_own_part_skin() {
+    let _ = oracle_tool!("nwn_script_comp");
+    let side = std::env::var_os("MG_B10_SIDE").is_some();
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("mg_red.tga".into(), super::part_textures::flat_tga(8, 8, [255, 0, 0])),
+        ("mg_green.tga".into(), super::part_textures::flat_tga(8, 8, [0, 255, 0])),
+        ("mg_blue.tga".into(), super::part_textures::flat_tga(8, 8, [0, 0, 255])),
+        ("mg_white.tga".into(), super::part_textures::flat_tga(8, 8, [255, 255, 255])),
+    ];
+    for (n, variant) in SKIN_PARTS {
+        files.push((format!("pmh0_chest{n}.mdl"), tripod_part(n, variant)));
+    }
+    let light = Lighting { ambient: 0x909090, diffuse: 0xC0C0C0, main_light: 0, only_tile: None };
+    let name = if side { "batch10_own_skin_side" } else { "batch10_own_skin" };
+    let mut r = Reading::new(name, "tic01", light, &as_refs(&files));
+    let bp = Gff::read(&r.game.resman.get_named("nw_commale", ResType::UTC).unwrap()).unwrap();
+    for (i, (n, _)) in SKIN_PARTS.iter().enumerate() {
+        use mg_module::instances::{Placement, Placing, instance};
+        let mut c = bp.root.clone();
+        let look = mg_preview::CreatureLook {
+            phenotype: 0,
+            gender: 0,
+            ..mg_preview::CreatureLook::new(6)
+        };
+        for f in look.to_utc().fields {
+            c.set(&f.label.to_string_lossy(), f.value);
+        }
+        c.set("Race", Value::Byte(6));
+        c.set("BodyPart_Torso", Value::Byte(*n as u8));
+        c.set(&mg_rules::items::wide_label("BodyPart_Torso"), Value::Word(*n));
+        c.set("Equip_ItemList", Value::List(Vec::new()));
+        c.set("ItemList", Value::List(Vec::new()));
+        let scripts: Vec<String> = c
+            .fields
+            .iter()
+            .map(|f| f.label.to_string_lossy())
+            .filter(|l| l.starts_with("Script"))
+            .collect();
+        for label in scripts {
+            c.set(&label, Value::resref(ResRef::EMPTY));
+        }
+        let none = |_: ResRef| None;
+        let placing = Placing { game: &r.game, item: &none };
+        let x = 16.8 + 1.6 * i as f32;
+        let at = Placement { position: [x, 23.0, 0.0], rotation: 240f32.to_radians() };
+        let placed = instance(&placing, ResType::UTC, &c, at, &[]).unwrap();
+        let mut list = r.git.root.list("Creature List").map(<[_]>::to_vec).unwrap_or_default();
+        list.push(placed);
+        r.git.root.set("Creature List", Value::List(list));
+    }
+    let dir = r.dir.clone();
+    if side {
+        let (dir, _) =
+            r.shoot(&enter(&super::readings::logged(INVISIBLE), (0.0, 7.0, 80.0)), SETTINGS);
+        print_log(&dir);
+    } else {
+        let _ = r.shoot_beside(INVISIBLE, SETTINGS, &|_| {});
+    }
+    eprintln!("{}", dir.display());
+}

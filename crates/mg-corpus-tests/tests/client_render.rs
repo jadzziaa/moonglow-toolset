@@ -54,6 +54,8 @@ use common::{SETTINGS, client_capture, client_screenshot, compile, save_png};
 mod animated_objects;
 #[path = "client_render/armourer.rs"]
 mod armourer;
+#[path = "client_render/batch10.rs"]
+mod batch10;
 #[path = "client_render/batch2.rs"]
 mod batch2;
 #[path = "client_render/batch3.rs"]

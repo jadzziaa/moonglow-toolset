@@ -42,8 +42,8 @@ pub use creature::{
 pub use item::{armor_part, ground_turn, item, item_on, item_placed};
 pub use look::{DressedLook, ITEM_SCOPES, ItemLook, LightProperty, VisualTransform, slot};
 pub use object::{
-    PLACEABLE_DEFAULT_ENV_MAP, door, placeable, placeable_state_of, saved_state, sound, state_idle,
-    store, waypoint,
+    PLACEABLE_DEFAULT_ENV_MAP, PLACEABLE_LIGHT_MODEL, door, placeable, placeable_light,
+    placeable_state_of, saved_state, sound, state_idle, store, waypoint,
 };
 
 /// Why a preview could not be made.
@@ -172,6 +172,29 @@ pub struct PreviewLight {
     /// Whether it shines: a placeable's **Illuminated** (`LightState`);
     /// one off is still its light, shown as such in the area view.
     pub on: bool,
+    /// Whether it casts creatures' shadows, how far above its place they
+    /// are cast from (`verticaldisplacement`) and how far they reach
+    /// (`shadowradius`): `fx_placeable01`'s light node's, as the game
+    /// loads it ([`PreviewLight::SHIPPED`] where it has none).
+    pub shadow: bool,
+    pub lift: f32,
+    pub shadow_radius: f32,
+}
+
+impl PreviewLight {
+    /// The light of `fx_placeable01` as the game ships it (radius 10,
+    /// `shadow 1`, `verticaldisplacement 3`, `shadowradius 15`), at the
+    /// base's origin, white: what a placeable's light is where the model
+    /// can't be read.
+    pub const SHIPPED: PreviewLight = PreviewLight {
+        offset: Vec3::ZERO,
+        color: Vec3::ONE,
+        radius: 10.0,
+        on: true,
+        shadow: true,
+        lift: 3.0,
+        shadow_radius: 15.0,
+    };
 }
 
 /// The light an effect model gives an object, as the game's lighting

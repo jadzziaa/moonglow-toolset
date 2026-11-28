@@ -1602,8 +1602,7 @@ fn an_object_casts_its_models_lights() {
     p.lights.push(mg_preview::PreviewLight {
         offset: glam::Vec3::new(0.0, 0.0, 1.0),
         color: glam::Vec3::ONE,
-        radius: 10.0,
-        on: true,
+        ..mg_preview::PreviewLight::SHIPPED
     });
     let c = Composed::new(&gpu, &p, &load).unwrap();
     assert_eq!(c.lamp_count(), 2);
