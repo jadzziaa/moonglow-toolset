@@ -174,11 +174,32 @@ pub struct PointLight {
 /// `at`: as dark at once in a bright area as in a dim one, and whatever
 /// the light's color or radius (`batch6_lamp_shadow_levels`, the findings:
 /// "A light's shadow fades with the distance along the ground"). It ends
-/// where the source is `r` away, where the client's volumes end.
+/// where the source is `r` away, where the client's volumes end. `d`
+/// is taken over the client's plane, a fan of [`SHADOW_FAN`] triangles
+/// about the light, its alpha worked out at their corners and blended
+/// between ([`fan_distance`]).
 pub fn light_shadow_fall(source: Vec3, shadow_radius: f32, at: Vec3) -> f32 {
     let h = source.z - at.z;
     let edge = (shadow_radius * shadow_radius - h * h).max(0.0).sqrt();
-    ((edge - (source - at).truncate().length()) / shadow_radius.max(1e-3)).clamp(0.0, 1.0)
+    let d = fan_distance((at - source).truncate());
+    ((edge - d) / shadow_radius.max(1e-3)).clamp(0.0, 1.0)
+}
+
+/// How many triangles the client's plane under a light's shadows has, a
+/// fan about the light, their corners east of it and every 40 degrees on
+/// (`batch10_plane_world`: the plane's alpha is flat over each, in the
+/// world, whichever way the lamp and the camera are turned).
+pub const SHADOW_FAN: u32 = 9;
+
+/// The distance along the ground of a place `v` from the light, as the
+/// client's plane has it: blended between its fan's corners, each its
+/// own distance, so that between two the distance is longer than the
+/// straight one by as much as `1 / cos 20°` (the plane's triangle the
+/// place is in, its middle's direction).
+pub fn fan_distance(v: glam::Vec2) -> f32 {
+    let w = std::f32::consts::TAU / SHADOW_FAN as f32;
+    let middle = ((v.y.atan2(v.x) / w).floor() + 0.5) * w;
+    v.dot(glam::Vec2::from_angle(middle)) / (w * 0.5).cos()
 }
 
 /// The least radius of a light a creature's shadow is cast from.

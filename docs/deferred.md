@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T19:23:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:07:50Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -704,15 +704,17 @@ Nothing open.
   case held by `the_placeables_light_is_as_moonglow_takes_it`); and
   at High each casting light's volumes are counted and laid by
   themselves, so a shadow in two lights' reach takes its own light's
-  fall, as the client's (`batch10_two_lamps`). Open, beyond what the
-  pictures can settle: the client's alpha runs under the rule's by an
-  amount of each shadow's own (0.003 to 0.045, the same along it), as
-  from a source about 0.15 to 0.26 m east and 0 to 0.08 m north of
-  the lamp's light with a radius of about 14.5 for 15: in the world,
-  whichever way the lamp or the camera is turned (`batch10_plane_world`,
-  rings `a`, `b`, `a90`, `a180`, `ag` and `ac`; the plane's
-  own world positions painted, no camera fitted). The client's code is
-  the owner's last resort: waits on his word. (?) Settled by the owner's rulings
+  fall, as the client's (`batch10_two_lamps`). And the distance is
+  taken over the client's plane, a fan of nine triangles about the
+  light, since 2026-11-28 (`batch10_plane_world`: the 0.02 the rule
+  ran dark, each shadow now within 0.003). Open, found in the
+  replays: with a `shadowradius` of 25 or 30, the commoner 10.5 m
+  south-west of the lamp has a shadow darker in the client than the
+  fan gives (0.56 against 0.51, 0.47 against 0.41, `fresh_mix`'s 0.19
+  against 0.11; with 15 it is the client's, and so is every other
+  shadow of those cases, within 0.01): not chased in this session; it
+  takes a client run of `batch10_plane_world` with a `shadowradius`
+  of 25 (the replays' pictures paint no world positions). (?) Settled by the owner's rulings
   of 2026-11-26 (the entry kept as their record):
   - each creature casts from its own nearest lamp, by design: the
     client casts from one light alone, the one nearest the player
@@ -730,12 +732,14 @@ Nothing open.
     over the 6.94 ms line, where Fast's maps take 1.2; 1,590 MHz,
     2026-11-26), since each creature's volume reaches to the light's
     radius. batch6's room (eight) is as before. Counted light by light
-    since 2026-11-28 (a full-screen darkening a casting light more, the
-    volumes' count the same): under one lamp no change past the runs'
-    own spread (frame_perf's `lamps`, each side run first and second,
-    the clock left alone: 30 creatures close 2.6 to 4.2 ms the quickest
-    tenth, whichever ran second the slower; 100, 7.0 ms both). Kept as
-    the record of the cost.
+    since 2026-11-28 (a count and a darkening a casting light more, the
+    darkening cut to the light's reach on the screen, the mask resolved
+    once after them): under one lamp no change past the runs' own
+    spread (frame_perf's `lamps`, each side run first and second, the
+    clock left alone: 30 creatures close 2.6 to 4.2 ms the quickest
+    tenth, whichever ran second the slower; 100, 7.0 ms both); with 16
+    casting lights (`light_shadows_cost`, `MG_VOLUMES=1`) 2.5 ms a
+    frame against 1.5 counted at once. Kept as the record of the cost.
   (Grass and the see-through meshes of tiles and static placeables,
   their solid and soft parts, take the shadows as the client's since
   2026-11-25: [the findings](findings.md), "Grass and a tile's

@@ -3,7 +3,7 @@ type: Research Note
 title: 'NWN:EE rendering and lighting pipeline: research notes (game 89.8193.37-17)'
 description: The NWN:EE rendering and lighting pipeline read from the stock shaders - shader selection, vertex attributes and uniforms, texture slots, lighting equations, light sources, fog, shadows, gamma and tonemapping, keyholing - every claim tagged with its evidence.
 tags: [rendering, shaders, lighting, renderer]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:07:50Z }
 sources:
   - id: shadows-on-see-through
     resource: crates/mg-corpus-tests/tests/client_render/shadows.rs (shadows_on_see_through, shadows_look with MG_SHADOW_GRASS=1), run 2026-11-25 on 89.8193.37-17
@@ -657,7 +657,7 @@ The earlier reconstruction (att(0) = 1.5, k ≈ 12.33, colours uploaded as-is) m
   - Clamped to the near/far planes (frustum clipping in the VS, [CL] .31).
   - Volumes come from `shadow 1` trimeshes (a `render 0` low-poly shadow mesh is common). Edges must be 2-manifold, or you get "shadow tearing".
 - **Plane** (`vs_shadowplane/fs_shadowplane`):
-  - Covers the stencil-marked pixels. `VertexColor = lin(vColor)` supplies the colour/alpha: black, the alpha ShadowOpacity/100 for the sun's; for a light's, ShadowOpacity/100 × (√(r² − h²) − d)/r, `r` the light's `shadowradius`, `h` the height of its lifted place over the floor, `d` the floor's distance from the light along the ground [CLIENT] (`batch6_lamp_shadow_levels`, 2026-11-28: the patched plane painted its vertex alpha; [findings](../findings.md), "A light's shadow fades with the distance along the ground").
+  - Covers the stencil-marked pixels. `VertexColor = lin(vColor)` supplies the colour/alpha: black, the alpha ShadowOpacity/100 for the sun's; for a light's, ShadowOpacity/100 × (√(r² − h²) − d)/r, `r` the light's `shadowradius`, `h` the height of its lifted place over the floor, `d` the floor's distance from the light along the ground, over a fan of nine triangles about the light (corners east and every 40 degrees on, the alpha blended between them: `batch10_plane_world`) [CLIENT] (`batch6_lamp_shadow_levels`, 2026-11-28: the patched plane painted its vertex alpha; [findings](../findings.md), "A light's shadow fades with the distance along the ground").
   - Alpha fades toward the top of the screen (fog end / far clip, from camera pitch) and with fog: `a = clamp(min(fade, a·(1−fog)), 0, 1)`.
 - **Which lights cast**:
   - Area sun/moon when `SunShadows`/`MoonShadows`; the sun is the only caster onto static geometry (tiles, static placeables) via precomputed static projections (`ComputeStaticProjections`).

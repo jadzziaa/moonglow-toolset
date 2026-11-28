@@ -1034,7 +1034,20 @@ fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32
 /// shadow, so the per-pixel and the per-triangle readings look alike
 /// (one to four levels for each shadow either way); its means run 0.0002
 /// to 0.0003 a pixel over the radial fit's for four shadows of six.
-/// Not settled by pictures; the client's code is the owner's last resort.
+///
+/// Settled from the same pictures (2026-11-28): over each shadow the
+/// alpha is flat in the world (an affine fit to 0.0011, the pictures'
+/// own steps, where the radial one is 0.0013 to 0.0022), its gradient
+/// 1/14.2 a metre and turned from the lamp's direction by up to 16
+/// degrees, toward the middles of 40-degree sectors: the client's plane
+/// is a fan of nine triangles about the lamp's light, corners east and
+/// every 40 degrees on, its alpha the rule's at the corners and blended
+/// between (every pixel of every ring to 0.0016 to 0.0020, where the
+/// rule's straight distance was 0.016 to 0.019; nine and east the best
+/// of 5 to 16 and every degree, in all five rings). Moonglow takes the
+/// distance over that fan since (`mg_render::fan_distance`), and drawn
+/// again beside these pictures each shadow is within 0.003 of the
+/// client's (ring `a`) where it was 0.003 to 0.044 under.
 #[test]
 #[ignore]
 fn batch10_plane_world() {

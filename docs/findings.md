@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T19:23:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:07:50Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2274,7 +2274,19 @@ is fitted to 0.003 to 0.006 by the rule from a source 0.15 to 0.26 m
 east and 0 to 0.08 m north of the lamp's light, of radius 14.5 for
 15: the same with the lamp post turned 90 and 180 degrees and the
 camera turned to face east, so in the world, not the lamp's model's
-or the view's. Not settled by pictures. Every creature
+or the view's. That is the plane's shape: over each shadow the alpha is
+flat in the world (fitted to 0.0011, the pictures' own steps), its
+gradient 1/14.2 a metre and turned toward the middle of a 40-degree
+sector: the client's plane under a light's shadows is a fan of nine
+triangles about the light, corners east of it and every 40 degrees on,
+its alpha the rule's at the corners and blended between, so that
+between two corners the distance is longer than the straight one, by
+up to `1 / cos 20°`. Taken so, every pixel of the five rings is the
+client's to 0.0016 to 0.0020 (by the straight distance, 0.016 to
+0.019), and each shadow within 0.003. In the replays of
+`batch6_lamp_shadow_levels`, a `shadowradius` of 25 or 30 leaves one
+shadow darker in the client than the fan gives, the commoner 10.5 m
+south-west (0.56 against 0.51), not read. Every creature
 in a lamp's reach casts at once (eight ogres in a row, each its
 shadow), and a light the player is given (`VFX_DUR_LIGHT_WHITE_20`)
 casts the shadows of the creatures about the player; the player's
@@ -2317,10 +2329,10 @@ vision light casts none ("The player's own light in a dim area").
   casting light's reach is over it, in the client and since 2026-11-28
   at High too (`batch10_two_lamps`: two low lamp posts 10 m apart, a
   commoner between them; its shadow from the west lamp, lying 1 to 3 m
-  from the east one, 0.58, 0.52 and 0.45 against the west lamp's fall
-  0.59, 0.52 and 0.46 and the east one's 0.65, 0.72 and 0.79; High,
+  from the east one, 0.58, 0.52 and 0.46 against the west lamp's fall
+  0.59, 0.52 and 0.46 and the east one's 0.65, 0.72 and 0.78; High,
   which had counted every light's volumes at once and taken the
-  darkest fall, gave 0.62, 0.68 and 0.70, Fast 0.56, 0.49 and 0.41;
+  darkest fall, gave 0.62, 0.68 and 0.70, Fast 0.55, 0.49 and 0.40, as High is since;
   render test `a_shadow_in_two_lamps_reach_takes_its_own_lamp_s_fall`).
   There both lamps cast, every creature and each other's posts, unlike
   the six lamp posts of the next section, where one did: not chased
@@ -2340,6 +2352,15 @@ vision light casts none ("The player's own light in a dim area").
   where Moonglow had drawn the shipped light's (with `shadowradius` 30,
   0.14, 0.37 and 0.62 at 9, 6 and 3 m). A light node of a model's own reads
   its `shadowradius` (its radius where it has none, as the wiki says).
+  The distance is taken over the client's fan of nine triangles since
+  2026-11-28 (`mg_render::fan_distance`, in `light_shadow_fall` and
+  the darkening's shader): drawn again beside the client's pictures,
+  `batch6_lamp_shadow_levels`' `gray30` 0.140, 0.361, 0.604, 0.485,
+  0.069, 0.697 and 0.243 against the client's plane 0.152, 0.375, 0.605,
+  0.488, 0.066, 0.699 and 0.254 (by the straight distance 0.143, 0.371,
+  0.615, 0.510, 0.094, 0.706 and 0.263), `batch10_plane_world`'s ring
+  `a` each shadow within 0.003; test
+  `a_light_s_shadow_is_blended_over_the_client_s_fan`.
 - **Wiki:** says `shadowradius` defaults to the radius and that the
   "shadow fades to transparent at 50%"; the fall along the ground, and
   that it is the same in every light, is missing.

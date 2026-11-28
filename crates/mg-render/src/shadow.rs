@@ -878,14 +878,20 @@ struct Params {{
 // fall there in what fog leaves (as opaque as the opacity where its light
 // isn't known). The fall: from the receiver's distance from the light
 // along the ground to where its source is its shadow radius away, over
-// that radius (`light_shadow_fall`).
+// that radius (`light_shadow_fall`), the distance over the client's fan
+// of triangles about the light (`fan_distance`).
+fn fan_distance(v: vec2<f32>) -> f32 {{
+    let w = 6.2831853 / {fan}.0;
+    let middle = (floor(atan2(v.y, v.x) / w) + 0.5) * w;
+    return dot(v, vec2<f32>(cos(middle), sin(middle))) / cos(w * 0.5);
+}}
 fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
     var fall = 1.0;
     if (source < p.fade_count.x) {{
         let s = p.fades[source];
         let h = s.z - world.z;
         let edge = sqrt(max(s.w * s.w - h * h, 0.0));
-        fall = clamp((edge - length(world.xy - s.xy)) / max(s.w, 1e-3), 0.0, 1.0);
+        fall = clamp((edge - fan_distance(world.xy - s.xy)) / max(s.w, 1e-3), 0.0, 1.0);
     }}
     return clamp(min(fade, p.screen.w * fall * (1.0 - fogged)), 0.0, 1.0);
 }}
@@ -921,6 +927,7 @@ fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
 }}
 ",
         fade_lights = MAX_FADE_LIGHTS,
+        fan = crate::scene::SHADOW_FAN,
         vs = if stencil && lights { LIGHT_VS } else { crate::framebuffer::FULLSCREEN_VS },
         light = if stencil && lights { ", @location(0) @interpolate(flat) light: u32" } else { "" },
     )
@@ -976,7 +983,8 @@ static NEXT_MASK_ID: AtomicU64 = AtomicU64::new(1);
 /// picture was multiplied by. What is drawn after the shadows and
 /// receives them (a see-through mesh's soft part, which hides nothing
 /// and so can't be under them) multiplies itself by it. Multisampled as
-/// the picture is, resolved into `view` at every pass.
+/// the picture is, resolved into `view` at every pass (the stencil
+/// volumes' once, after their passes).
 #[derive(Debug)]
 pub(crate) struct Mask {
     pub(crate) id: u64,
@@ -1026,6 +1034,31 @@ impl Mask {
             resolve_target,
             ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
             depth_slice: None,
+        }
+    }
+
+    /// The mask as a pass draws into it without resolving it (a pass of
+    /// many after which [`Mask::resolve`] does): a resolve over the whole
+    /// screen at every light's darkening was the most of what the stencil
+    /// volumes' lights cost.
+    pub(crate) fn unresolved(&self) -> wgpu::RenderPassColorAttachment<'_> {
+        let view = self.msaa.as_ref().unwrap_or(&self.view);
+        wgpu::RenderPassColorAttachment {
+            view,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            depth_slice: None,
+        }
+    }
+
+    /// Resolves what passes drew [`Mask::unresolved`] into `view`.
+    pub(crate) fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
+        if self.msaa.is_some() {
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadows' mask resolved"),
+                color_attachments: &[Some(self.attachment(false))],
+                ..Default::default()
+            });
         }
     }
 
@@ -2474,6 +2507,36 @@ mod tests {
         // (A higher receiver is nearer the source.)
         let raised = crate::scene::light_shadow_fall(source, 15.0, Vec3::new(5.0, 0.0, 1.0));
         assert!(raised > fall(5.0));
+    }
+
+    /// The distance is the client's plane's, a fan of nine triangles about
+    /// the light with corners east and every 40 degrees on
+    /// (`batch10_plane_world`): the straight one toward a corner, longer
+    /// by `1 / cos 20°` toward a triangle's middle, and flat over each
+    /// triangle (the client's alpha 0.488 over the north-west commoner's
+    /// shadow, about 5.7 m out, its triangle's middle 5 degrees off, where
+    /// the straight distance gave 0.511).
+    #[test]
+    fn a_light_s_shadow_is_blended_over_the_client_s_fan() {
+        use crate::scene::fan_distance;
+        let at = |deg: f32, d: f32| glam::Vec2::from_angle(deg.to_radians()) * d;
+        for corner in [0.0, 40.0, 80.0, 160.0, 320.0, -40.0] {
+            assert!((fan_distance(at(corner, 6.0)) - 6.0).abs() < 1e-4, "{corner}");
+        }
+        let longer = 1.0 / 20f32.to_radians().cos();
+        for middle in [20.0, 60.0, 140.0, 340.0, -100.0] {
+            assert!((fan_distance(at(middle, 6.0)) - 6.0 * longer).abs() < 1e-4, "{middle}");
+        }
+        assert_eq!(fan_distance(glam::Vec2::ZERO), 0.0);
+        // (Flat over a triangle: halfway between two places of it, the
+        // distance halfway between theirs.)
+        let (a, b) = (at(5.0, 3.0), at(35.0, 9.0));
+        let half = fan_distance((a + b) * 0.5);
+        assert!((half - (fan_distance(a) + fan_distance(b)) * 0.5).abs() < 1e-4);
+        let source = Vec3::new(22.004, 22.011, 6.87);
+        let north_west = source.truncate() + at(135.0, 5.7);
+        let fall = crate::scene::light_shadow_fall(source, 15.0, north_west.extend(0.0));
+        assert!((fall - 0.488).abs() < 0.01, "{fall}");
     }
 
     /// The atlas holds 16 maps of 512 texels at least, grows to 64 of them,

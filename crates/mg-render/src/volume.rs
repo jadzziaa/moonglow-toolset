@@ -789,6 +789,9 @@ struct Counted {
     /// Each group's light (its place in the fades', [`OVERFLOW`] past
     /// them; 0 for the sun) and where its meshes start in `meshes`.
     groups: Vec<(u32, usize)>,
+    /// Each group's reach in the world, the least and the most (a light's
+    /// volumes end at its radius); `None`, the whole screen (the sun's).
+    reach: Vec<Option<(Vec3, Vec3)>>,
     pending: usize,
 }
 
@@ -798,22 +801,44 @@ const OVERFLOW: u32 = crate::shadow::MAX_FADE_LIGHTS as u32;
 
 impl Counted {
     fn new() -> Self {
-        Counted { meshes: Vec::new(), casters: Vec::new(), groups: vec![(0, 0)], pending: 0 }
+        Counted {
+            meshes: Vec::new(),
+            casters: Vec::new(),
+            groups: vec![(0, 0)],
+            reach: vec![None],
+            pending: 0,
+        }
     }
 
     /// Starts the group of `light`'s casters (in place of an empty one).
     fn group(&mut self, light: u32) {
         match self.groups.last_mut() {
-            Some(last) if last.1 == self.meshes.len() => *last = (light, last.1),
-            _ => self.groups.push((light, self.meshes.len())),
+            Some(last) if last.1 == self.meshes.len() => {
+                *last = (light, last.1);
+                *self.reach.last_mut().expect("one a group") = None;
+            }
+            _ => {
+                self.groups.push((light, self.meshes.len()));
+                self.reach.push(None);
+            }
         }
     }
 
-    /// The groups' lights and meshes, the empty ones left out.
-    fn grouped(&self) -> impl Iterator<Item = (u32, &[(u32, std::ops::Range<u32>)])> {
+    /// Widens the last group's reach to the sphere about `at`.
+    fn reaches(&mut self, at: Vec3, radius: f32) {
+        let (lo, hi) = (at - Vec3::splat(radius), at + Vec3::splat(radius));
+        let reach = self.reach.last_mut().expect("one a group");
+        *reach = Some(reach.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+    }
+
+    /// The groups' lights, reaches and meshes, the empty ones left out.
+    #[allow(clippy::type_complexity)]
+    fn grouped(
+        &self,
+    ) -> impl Iterator<Item = (u32, Option<(Vec3, Vec3)>, &[(u32, std::ops::Range<u32>)])> {
         self.groups.iter().enumerate().filter_map(|(k, &(light, start))| {
             let end = self.groups.get(k + 1).map_or(self.meshes.len(), |g| g.1);
-            (end > start).then(|| (light, &self.meshes[start..end]))
+            (end > start).then(|| (light, self.reach[k], &self.meshes[start..end]))
         })
     }
 }
@@ -867,6 +892,7 @@ impl VolumeMeshes {
                 counted.group(light_of(k));
             }
             let light_world = at.extend(radius.max(MIN_OFFSET));
+            counted.reaches(at, radius.max(MIN_OFFSET));
             let casters = &plan.casters[range.start as usize..range.end as usize];
             for c in casters.iter().filter(|c| c.bones.is_none()) {
                 self.stamp(c.model.id);
@@ -969,8 +995,13 @@ impl ShadowVolumes {
             gpu.queue.write_buffer(&set.params, 0, &params);
             // (Each group counted and laid apart: a light's shadow takes
             // its own light's fall, and where two lights' meet, both lay
-            // theirs, as the client's planes do.)
-            for (light, group) in counted.grouped() {
+            // theirs, as the client's planes do. A light's darkening is
+            // drawn only where its volumes can reach on the screen.)
+            for (light, reach, group) in counted.grouped() {
+                let scissor = match reach.and_then(|r| on_screen(r, camera, size)) {
+                    Some(None) => continue,
+                    rect => rect.flatten(),
+                };
                 pipelines.count(
                     gpu,
                     encoder,
@@ -985,13 +1016,56 @@ impl ShadowVolumes {
                     encoder,
                     (target_view, mask),
                     (stencil, depth),
-                    (set, lit, light),
+                    (set, lit, light, scissor),
                     darken_cache.as_deref_mut().map(|slots| &mut slots[usize::from(lit)]),
                 );
             }
         }
+        // (The mask resolved once, after every darkening.)
+        if copied {
+            mask.resolve(encoder);
+        }
         pending
     }
+}
+
+/// Where the box `reach` (its least and most corners) lies on a screen of
+/// `size` seen by `camera`: a rectangle of pixels (x, y, width, height),
+/// `Some(None)` where it is off the screen, `None` where it can't be said
+/// (a corner behind the eye: the whole screen).
+#[allow(clippy::option_option)]
+fn on_screen(
+    (lo, hi): (Vec3, Vec3),
+    camera: &Camera,
+    size: (u32, u32),
+) -> Option<Option<[u32; 4]>> {
+    let aspect = size.0 as f32 / size.1.max(1) as f32;
+    let clip = camera.projection(aspect) * camera.view();
+    let (mut min, mut max) = (glam::Vec2::splat(f32::MAX), glam::Vec2::splat(f32::MIN));
+    for k in 0..8 {
+        let corner = Vec3::new(
+            if k & 1 == 0 { lo.x } else { hi.x },
+            if k & 2 == 0 { lo.y } else { hi.y },
+            if k & 4 == 0 { lo.z } else { hi.z },
+        );
+        let p = clip * corner.extend(1.0);
+        if p.w <= 1e-4 || !p.is_finite() {
+            return None;
+        }
+        let ndc = glam::Vec2::new(p.x, p.y) / p.w;
+        min = min.min(ndc);
+        max = max.max(ndc);
+    }
+    let (min, max) = (min.max(glam::Vec2::splat(-1.0)), max.min(glam::Vec2::splat(1.0)));
+    if min.x >= max.x || min.y >= max.y {
+        return Some(None);
+    }
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let x0 = ((min.x + 1.0) * 0.5 * w).floor().clamp(0.0, w) as u32;
+    let x1 = ((max.x + 1.0) * 0.5 * w).ceil().clamp(0.0, w) as u32;
+    let y0 = ((1.0 - max.y) * 0.5 * h).floor().clamp(0.0, h) as u32;
+    let y1 = ((1.0 - min.y) * 0.5 * h).ceil().clamp(0.0, h) as u32;
+    Some((x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0]))
 }
 
 /// Adds a caster of `volume` to `counted` (beside its mesh's others where
@@ -1315,7 +1389,7 @@ impl Pipelines {
         encoder: &mut wgpu::CommandEncoder,
         (target, mask): (&wgpu::TextureView, &crate::shadow::Mask),
         (stencil, depth): (&wgpu::TextureView, &wgpu::TextureView),
-        (set, lights, light): (&Set, bool, u32),
+        (set, lights, light, scissor): (&Set, bool, u32, Option<[u32; 4]>),
         darken_cache: Option<&mut Option<wgpu::BindGroup>>,
     ) {
         let mut scratch = None;
@@ -1345,7 +1419,7 @@ impl Pipelines {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                     depth_slice: None,
                 }),
-                Some(mask.attachment(false)),
+                Some(mask.unresolved()),
             ],
             // (Read only: the counts tested, nothing written.)
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -1358,6 +1432,9 @@ impl Pipelines {
         pass.set_pipeline(&self.darken[usize::from(lights)]);
         pass.set_bind_group(0, &*group, &[]);
         pass.set_stencil_reference(0);
+        if let Some([x, y, w, h]) = scissor {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         pass.draw(0..3, light..light + 1);
     }
 }
@@ -1365,6 +1442,26 @@ impl Pipelines {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A light's darkening is drawn where its reach is on the screen: its
+    /// box seen ahead a rectangle about its middle, off the screen
+    /// nothing, about the eye the whole screen.
+    #[test]
+    fn a_light_s_reach_is_its_rectangle_on_the_screen() {
+        let camera = Camera::orbit(Vec3::ZERO, 40.0, 0.0, 0.9);
+        let size = (1000, 500);
+        let ahead = on_screen((Vec3::splat(-1.0), Vec3::splat(1.0)), &camera, size);
+        let [x, y, w, h] = ahead.flatten().expect("on the screen");
+        assert!(x < 500 && x + w > 500 && y < 250 && y + h > 250, "{:?}", (x, y, w, h));
+        assert!(w < 200 && h < 200, "about the box alone");
+        let aside = (Vec3::new(-1.0, 200.0, -1.0), Vec3::new(1.0, 202.0, 1.0));
+        assert_eq!(on_screen(aside, &camera, size), Some(None));
+        let about = (camera.eye - Vec3::ONE, camera.eye + Vec3::ONE);
+        assert_eq!(on_screen(about, &camera, size), None);
+        // (A box over the whole view: the whole screen, cut to it.)
+        let wide = on_screen((Vec3::splat(-500.0), Vec3::new(500.0, 500.0, 0.0)), &camera, size);
+        assert!(matches!(wide, None | Some(Some([0, 0, 1000, 500]))), "{wide:?}");
+    }
 
     /// Where the volume shader puts a vertex for a light (`to_light`, the
     /// direction towards the sun, w 0; or a point light's place, w 1, and
