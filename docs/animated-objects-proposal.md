@@ -995,11 +995,11 @@ client readings beside Moonglow's pictures; [findings](findings.md),
 Instant 245, Beam 21, Projectile 6), 503 with a model and 39 lighting
 effects; every one of the 503 applied to a medium creature, a small
 one, a placeable and a location (2,012 effects), stepped and drawn with
-its particles (98,001,438 particle vertices in all, at most 4 models at
+its particles (95,764,608 particle vertices in all, at most 4 models at
 once, since fired models stand 3 s after their impacts), a kept one
 removed after 2 s: every one ended, and every cessation's particles
 lived out and were let go. One model named is nowhere in the install
-(`vdr_light`); the longest to play out is `VFX_IMP_CLOUD` (20.0 s, of
+(`vdr_light`); the longest to play out is `VFX_IMP_CLOUD` (19.7 s, of
 which 3 s standing after its impact).
 
 **Pictures unchanged where no effect is applied:** M1's 21 pictures and
