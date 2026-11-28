@@ -2753,7 +2753,8 @@ particle, read by a patched `fsparticle` painting the floor's depth
 (`GetDepth`) and the particle's own (`-GetFragmentViewZ`) in 16 bits, is
 0 at the row its foot covers (344.98, against 345.02 measured from the
 coverage), and grows 0.0319 m a row. With anti-aliasing on (2, 4, 8 or
-16) the client reads it lower in the pixel: its fade's half 2.88, 3.01,
+16) the client reads it as if from lower in the pixel (a flat floor does
+not tell a lower sample from the nearest of the samples): its fade's half 2.88, 3.01,
 2.95 and 2.95 rows over the foot, against 2.65 without; the root of its
 fade starts 0.2 to 0.3 rows over the foot, against 0.23 under it
 without. The client's near plane is 0.1 m here and its far 45 m
@@ -2776,8 +2777,9 @@ without. The client's near plane is 0.1 m here and its far 45 m
   Against the client, the fade's half over the foot, before and after:
   2.11 to 2.52 rows (Normal), 2.11 to 2.54 (Lighten), the client's 2.65
   and 2.69; its root starts 0.61 rows under the foot before, 0.23
-  after, as the client's. What is left is the comparison's camera:
-  Moonglow's fitted camera stands a metre nearer (the particle 22.10 m
+  after, as the client's (0.17 to 0.23 in two pictures). Of the 0.13
+  rows left, 0.08 is the comparison's camera and the rest within the
+  reading's noise: Moonglow's fitted camera stands a metre nearer (the particle 22.10 m
   away against 23.10 m in the client), and the floor's depth grows 3%
   faster a row (0.0329 m against 0.0319), which alone puts the half
   0.08 rows nearer the foot (2.58 rows against 2.66, from the depths).
@@ -2787,6 +2789,10 @@ without. The client's near plane is 0.1 m here and its far 45 m
   on the mesh. Test
   `a_soft_particle_s_foot_reads_the_depth_at_the_pixel_s_middle`
   (the fade the same with one sample and four, 18 of 255 apart before).
+  Shiny water, which reads the same copy, is unchanged against the
+  client (`surfaces_in_the_client`, `MG_RUNS=unmarked`: the far water
+  11.2 of 255 away and the shiny-water card 13.8, before and after; the
+  picture 16.83 to 16.82).
   Left ([deferred list](deferred.md), "Soft particles under the client's
   anti-aliasing"): what to follow when the client's anti-aliasing is on.
 - **Wiki:** missing.

@@ -1,7 +1,7 @@
 ---
 type: Gotcha
 title: "Soft particle foot: the MSAA depth copy's first sample is off the pixel's middle"
-description: "Why Moonglow's soft particle foot faded 0.37 rows early (the depth copy took MSAA sample 0, a 3/8 row above the middle; now the mean), how the client reads it with and without anti-aliasing, and what the remaining 0.13 rows are (the fitted test camera)."
+description: "Why Moonglow's soft particle foot faded 0.37 rows early (the depth copy took MSAA sample 0, a 3/8 row above the middle; now the mean), how the client reads it with and without anti-aliasing, and what the remaining 0.13 rows are (0.08 the fitted test camera)."
 tags: []
 status: stable
 generated: { by: agdb/0.2.0, at: 2026-11-28T08:42:07Z }
@@ -23,6 +23,6 @@ author: augustaugur
 - Client: `batch8d_soft_foot` with `MG_SOFT_FOOT_AA` (0 default; schema default 0), and `batch8d_soft_foot_depths`: patched fsparticle paints GetDepth, -GetFragmentViewZ, nearClip, far in 16 bits (R hi, G lo, B=1 marker, alpha 1, Normal particle only). Depth behind = 0 exactly at the coverage edge in both: lookup and linearization are right. Client near 0.1 / far 45; Moonglow 0.1 / 200 (irrelevant: each linearizes its own).
 - Edges: a no-AA picture's edge is whole rows; compare feet by the zero of the painted depth-behind, or by the line through sqrt(fade) (linear in rows), not the 0.9 crossing.
 ## Left
-- 0.13 rows remain: the fitted reference camera is ~1 m nearer than the client's eye (particle 22.10 vs 23.10 m), floor depth 0.0329 vs 0.0319 m/row. Test camera only.
+- 0.13 rows remain, 0.08 of it the fitted reference camera (the rest reading noise): it is ~1 m nearer than the client's eye (particle 22.10 vs 23.10 m), floor depth 0.0329 vs 0.0319 m/row. Test camera only.
 - With client AA 2/4/8/16 the client reads lower in the pixel (half at 2.88-3.01 rows): deferred "Soft particles under the client's anti-aliasing", waits on the owner.
 - Punch-Through reads fade 0 in the client's painted picture (old oddity of the reading).

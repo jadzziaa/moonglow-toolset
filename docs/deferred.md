@@ -567,8 +567,9 @@ Nothing open.
     picture".) (S)
 - **Soft particles under the client's anti-aliasing:** with
   anti-aliasing on (2, 4, 8 or 16 samples; the owner plays at 16) the
-  client reads the depth behind a soft particle lower in the pixel than
-  its middle, and its foot fades about 0.3 to 0.4 rows later (the fade's
+  client reads the depth behind a soft particle as if from lower in the
+  pixel than its middle (or the nearest of its samples: a flat floor does
+  not tell them apart), and its foot fades about 0.23 to 0.36 rows later (the fade's
   half 2.88 to 3.01 rows over the foot, against 2.65 at its default, no
   anti-aliasing). Moonglow reads the middle, as the client's default does
   (since 2026-11-28: [findings](findings.md), "A soft particle's foot"),

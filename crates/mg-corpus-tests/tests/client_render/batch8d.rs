@@ -1170,7 +1170,7 @@ fn foot_of(
 /// half at 2.52 rows, with four 2.11. The copy takes the samples' mean
 /// since (`docs/findings.md`, "A soft particle's foot"): 2.52 and 2.54
 /// rows with four, the root starting 0.23 rows under the foot as the
-/// client's (2.65 and 2.69; the rest is the fitted camera,
+/// client's (2.65 and 2.69; 0.08 rows of the rest is the fitted camera,
 /// [`batch8d_soft_foot_depths`]). With anti-aliasing 2, 4, 8 and 16 the
 /// client's half is at 2.88, 3.01, 2.95 and 2.95 rows.
 #[test]
