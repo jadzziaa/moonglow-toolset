@@ -864,10 +864,14 @@ fn effects_with(game: &GameData, rows: &[(&str, &[(&str, &str)])]) -> (String, u
     (table, first as u32)
 }
 
+/// An effect row's cells by column, or a stick's animations and lengths.
+type Cells = &'static [(&'static str, &'static str)];
+type Anims = &'static [(&'static str, f32)];
+
 /// The size readings' effect rows: (label, models by column, texture,
 /// east offset). Heights tell the size column a stick was named in: S
 /// 2.5 m, M 4, L 5.5, H 7.
-const SIZE_ROWS: [(&str, &[(&str, &str)], &str, f32); 5] = [
+const SIZE_ROWS: [(&str, Cells, &str, f32); 5] = [
     (
         "MG_SIZES",
         &[
@@ -1308,7 +1312,7 @@ fn reading_effects_fired_at_places() {
     let _ = mg_testkit::oracle_tool!("nwn_script_comp");
     let root = mg_testkit::nwn_root().expect("the game");
     let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
-    let sticks: [(&str, &str, &[(&str, f32)], f32); 4] = [
+    let sticks: [(&str, &str, Anims, f32); 4] = [
         ("mgl_dur", "mgwhite", &[("duration", 1.0)], 14.0),
         ("mgl_impdur", "mgred", &[("impact", 1.5), ("duration", 1.0)], 18.0),
         ("mgl_imp", "mggreen", &[("impact", 1.5)], 22.0),
