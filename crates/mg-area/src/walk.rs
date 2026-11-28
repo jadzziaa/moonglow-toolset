@@ -267,6 +267,9 @@ impl FaceGrid {
     }
 }
 
+/// A tile model's walkmesh and its faces by where they are.
+type TileWalk = (Arc<Walkmesh>, Arc<FaceGrid>);
+
 /// Per-tile cached world inverse and world-space AABB for [`Ground`].
 #[derive(Debug, Clone)]
 struct GroundTile {
@@ -284,7 +287,7 @@ struct GroundTile {
 pub struct Ground {
     /// By tile index, with precomputed inverse transform and world AABB.
     tiles: Vec<Option<GroundTile>>,
-    cache: HashMap<String, Option<(Arc<Walkmesh>, Arc<FaceGrid>)>>,
+    cache: HashMap<String, Option<TileWalk>>,
     /// By tile index, its ground level ([`Ground::tile_level`]).
     levels: Vec<Option<f32>>,
     /// Each model's level, measured once.
@@ -303,7 +306,7 @@ impl Ground {
     }
 
     /// Builds a [`GroundTile`]: tile `walk` placed by `to`.
-    fn place_tile((walk, grid): (Arc<Walkmesh>, Arc<FaceGrid>), to: Mat4) -> GroundTile {
+    fn place_tile((walk, grid): TileWalk, to: Mat4) -> GroundTile {
         let inv = to.inverse();
         let (min, max) = world_aabb(walk.min, walk.max, to);
         GroundTile { walk, grid, to, inv, min, max }

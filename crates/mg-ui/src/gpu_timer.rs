@@ -60,7 +60,7 @@ impl GpuTimer {
             return None;
         }
         let period = f64::from(gpu.queue.get_timestamp_period());
-        if !(period > 0.0) {
+        if period.is_nan() || period <= 0.0 {
             return None;
         }
         let queries = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {

@@ -539,7 +539,7 @@ pub struct AreaView {
     /// drag, not every frame of it. By place in the model's objects, with
     /// the object it was for (not a map: a drag of 5,000 hashed each one
     /// each frame).
-    lifts: std::cell::RefCell<Vec<Option<((ObjectKind, usize), f32)>>>,
+    lifts: std::cell::RefCell<Vec<Option<Lift>>>,
     /// The outlines of tile-sized squares laid along the ground
     /// ([`AreaView::tile_outline`]), by the square's place: asked of the
     /// walkmesh once for the ground as it is, not every frame (every tile
@@ -1908,7 +1908,7 @@ impl AreaView {
     pub(crate) fn tile_outline_kept(&self, x: f32, y: f32, z: f32) -> std::sync::Arc<Vec<Vec3>> {
         let key = [x, y, z].map(f32::to_bits);
         let kept = self.outlines.borrow().get(&key).cloned();
-        let outline = kept.unwrap_or_else(|| {
+        kept.unwrap_or_else(|| {
             let laid = std::sync::Arc::new(self.tile_outline(x, y, z));
             self.outlines_laid.set(self.outlines_laid.get() + 1);
             let mut outlines = self.outlines.borrow_mut();
@@ -1919,8 +1919,7 @@ impl AreaView {
             }
             outlines.insert(key, laid.clone());
             laid
-        });
-        outline
+        })
     }
 
     /// How often the animations step, seconds: [`ANIMATION_STEP`], longer
@@ -4645,6 +4644,10 @@ impl OverlayKey {
         })
     }
 }
+
+/// How high above the ground an object being moved stood as its drag
+/// began, and the object (kind, index) it was for ([`AreaView::lifts`]).
+type Lift = ((ObjectKind, usize), f32);
 
 /// What the selected tiles' outlines were made for: the area as read
 /// ([`AreaView::overlay_generation`]), the workspace's revision it was
