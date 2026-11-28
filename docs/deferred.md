@@ -278,8 +278,11 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   objects, the rest each one's height at its new place, now asked of
   the faces near it, `mg_area::walk`'s grid, and its lift kept by its
   place, not in a map), posing the model's copy 0.1 and the boxes'
-  copies 0.1; under the line would mean a drag not working out where
-  each object stands until it is dropped. Every tile of a hilly area
+  copies 0.1. Left for its consequence: under the line would mean a
+  drag not working out where each object stands on the ground until it
+  is dropped (what is dragged floating or sinking under hills while it
+  moves), or moving the objects' walk onto a worker a frame behind the
+  pointer. Every tile of a hilly area
   selected, the camera turning: +808 to +931 µs (its outlines put on
   screen each frame), now −70 to +241, the outlines kept in the area
   and drawn in the picture (`Scene::outlines`). The Position menu's walkmesh
@@ -289,9 +292,9 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   model's walkmesh read), now 8.1 to 8.6, as many frames at rest 7.9
   to 8.9 (a frame among them draws the area's picture: the menu's own
   part is under a millisecond; each row's walkmesh read once, the GIT
-  looked at in place), and kept open +129 to +167 µs over its rest
-  (+139 to +229 before), over the line by its own items: left, under a
-  tenth of the budget.
+  looked at in place), and kept open +8 to +170 µs over its rest, its
+  median +39, within (+129 to +229 before, from the run of the day
+  before the change, `[bake]`'s menu worked out every frame).
   The blueprint editors' have theirs since 26 November
   (`frame_perf::blueprint_editors_at_scale`, [the log](log.md)); what
   they leave, timed in the same slot: Select Texture's first opening
@@ -315,8 +318,10 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   by letting go of the picture's models on the window's thread (5 to 9
   ms each) and by pictures drawn again every frame while they waited
   for their textures (three in five draws thrown away): at the last
-  commit 2.5 to 2.8 ms (one run of five 8.6) against 12.1 to 14.5 at
-  3459b143, all made in 0.28 to 0.36 s (0.34 to 0.43), their models let
+  commit 2.4 to 3.2 ms in 12 runs of 13 (one 8.6, the machine busier:
+  half as many frames in its time; not seen again in eight runs alone)
+  against 12.1 to 14.5 at 3459b143, all made in 0.28 to 0.36 s (0.34 to
+  0.43), their models let
   go of on a thread kept for it and a picture drawn again once the
   renderer has read or made something since. Drawing them on a worker's
   device is not needed for the budget.
