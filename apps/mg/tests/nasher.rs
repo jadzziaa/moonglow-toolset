@@ -198,3 +198,67 @@ fn a_build_that_fails_says_its_notes() {
     assert_eq!(json["compiled"]["failed"], 1, "{json}");
     assert!(json["notes"].to_string().contains("hak tdod_core not found"), "{json}");
 }
+
+/// `mg build --no-compile` (after ALFA's fork): the sources packed as they
+/// are, with no game install, the compiled scripts the project keeps among
+/// them packed too, and a warning that counts the scripts without one.
+#[test]
+fn a_build_without_compiling_packs_the_sources() {
+    use mg_module::ModuleLocation;
+    let dir = mg_testkit::scratch_dir("mg-build-no-compile");
+    let mut m = Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    let key = |name: &str, t| ResKey::parse(name, t).unwrap();
+    m.set(key("bare", ResType::NSS), b"void main() {}\n".to_vec());
+    m.set(key("both", ResType::NSS), b"void main() {}\n".to_vec());
+    m.set(key("both", ResType::NCS), b"NCS V1.0 both".to_vec());
+    m.set(key("orphan", ResType::NCS), b"NCS V1.0 orphan".to_vec());
+    let model = b"newmodel kid\nsetsupermodel kid base\nbeginmodelgeom kid\nendmodelgeom kid\ndonemodel kid\n";
+    m.set(key("kid", ResType::MDL), model.to_vec());
+    let project = dir.join("project");
+    m.save_as(&ModuleLocation::Project { root: project.clone(), target: "default".into() })
+        .unwrap();
+    // Models asked compiled go in as text: nothing is compiled.
+    std::fs::write(project.join("moonglow.toml"), "[pack]\ncompile_models = true\n").unwrap();
+    // (A project's tree keeps a compiled script beside its source only
+    // where the builder put it: the save leaves it out as build output.)
+    std::fs::write(project.join("src/both.ncs"), b"NCS V1.0 both").unwrap();
+    let built = dir.join("built.mod");
+    let build = |json: &[&str]| {
+        crate::mg()
+            .args(["--root", dir.join("no-game").to_str().unwrap(), "--no-user-dir"])
+            .args(json)
+            .args(["build", project.to_str().unwrap(), "-o", built.to_str().unwrap()])
+            .arg("--no-compile")
+            .output()
+            .unwrap()
+    };
+    let out = build(&[]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let warning = "warning: 1 scripts go in without a compiled script (--no-compile)";
+    assert_eq!(said.matches(warning).count(), 1, "said once: {said}");
+    let packed = Module::open(&built).unwrap();
+    let mut have: Vec<String> = packed.keys().map(|k| k.to_string()).collect();
+    have.sort();
+    assert!(!packed.contains(&key("bare", ResType::NCS)), "{have:?}");
+    for (name, t) in [("bare", ResType::NSS), ("both", ResType::NSS)] {
+        assert_eq!(packed.get(&key(name, t)), m.get(&key(name, t)), "{name}: {have:?}");
+    }
+    assert_eq!(packed.get(&key("kid", ResType::MDL)), Some(&model[..]), "{have:?}");
+    for name in ["both", "orphan"] {
+        let k = key(name, ResType::NCS);
+        assert_eq!(packed.get(&k), m.get(&k), "{name}'s compiled script kept: {have:?}");
+    }
+    let out = build(&["--json"]);
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(json["compiled"].is_null(), "{json}");
+    assert_eq!(json["scripts_without_compiled"], 1, "{json}");
+    assert_eq!(json["compiled_scripts_kept"], 2, "{json}");
+    // It doesn't go with the options of compiling.
+    let out = crate::mg()
+        .args(["build", project.to_str().unwrap(), "--no-compile", "--ndb"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}

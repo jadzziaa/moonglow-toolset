@@ -1130,6 +1130,13 @@ enum Cmd {
         /// it.
         #[arg(long)]
         ndb: bool,
+        /// Don't compile the scripts: pack the sources as they are, the
+        /// compiled scripts the project keeps among them too, as `nasher
+        /// pack --noCompile` does. No game install is needed (models kept
+        /// as text that the project file asks compiled go in as text).
+        /// Warns of the scripts that go in without a compiled script.
+        #[arg(long, conflicts_with_all = ["keep_going", "ndb"])]
+        no_compile: bool,
     },
     /// Put a module into a nasher project: its resources as source files
     /// (GFF as JSON), with a nasher.cfg like `nasher init` writes unless the
@@ -3920,7 +3927,7 @@ fn run(cli: &Cli) -> Result<Output> {
             out.note(format!("updated {total} objects from {} blueprints", wanted.len()));
             out
         }
-        Cmd::Build { project, target, output, keep_going, ndb } => {
+        Cmd::Build { project, target, output, keep_going, ndb, no_compile } => {
             // A target that packs a talk table: its JSON made into the
             // table, as nasher packs it.
             let package = mg_module::nasher::Package::read(project)?;
@@ -3946,6 +3953,35 @@ fn run(cli: &Cli) -> Result<Output> {
                 for w in &p.warnings {
                     out.note(format!("warning: {w}"));
                 }
+            }
+            if *no_compile {
+                // After ALFA's fork (alfa050moonshaes): the sources packed
+                // as they are, no game install looked up.
+                let bare = m
+                    .keys_of(ResType::NSS)
+                    .filter(|k| !m.contains(&ResKey::new(k.resref, ResType::NCS)))
+                    .count();
+                if bare > 0 {
+                    out.note(format!(
+                        "warning: {bare} scripts go in without a compiled script (--no-compile)"
+                    ));
+                }
+                // (Nor models compiled: those kept as text go in so.)
+                let (path, bytes) = m.target_archive()?.context("not a nasher project")?;
+                let path = output.clone().unwrap_or(path);
+                write_bytes_whole(&path, &bytes)?;
+                let kept = m.keys_of(ResType::NCS).count();
+                out.json = json!({
+                    "compiled": null,
+                    "packed": path_text(&path),
+                    "compiled_scripts_kept": kept,
+                    "scripts_without_compiled": bare,
+                });
+                out.note(format!(
+                    "packed {} (scripts not compiled; {kept} compiled scripts kept)",
+                    path.display()
+                ));
+                return Ok(out);
             }
             let gi = install(cli)?;
             let rm = module_resman(&gi, &m, &mut out)?;
