@@ -2001,6 +2001,9 @@ void Fire(object area)
     moonglow_effects(&r.dir, &are, &git, last, &[], &at, 4.5, "moonglow_fired_4_5s");
 }
 
+/// A mesh's position keys: (time, east, up).
+type Keys<'a> = &'a [(f32, f32, f32)];
+
 /// A stick `height` high, `dx` east of its model's origin, of the texture
 /// `texture`, with the animations `anims` (name, length, and its mesh's
 /// keys as (time, east, up), east measured from `dx`): [`stick_keyed`]
@@ -2010,7 +2013,7 @@ fn stick_moving(
     texture: &str,
     dx: f32,
     height: f32,
-    anims: &[(&str, f32, &[(f32, f32, f32)])],
+    anims: &[(&str, f32, Keys)],
 ) -> String {
     let anims: String = anims
         .iter()
@@ -2107,9 +2110,11 @@ fn reading_effect_model_pairs() {
         ("MG_A1K", &[(ROOT, "mgp_ri"), (IMPACT, "mgp_id"), ("Type_FD", "D")]),
     ];
     let (table, first) = effects_with(&base, &rows);
-    let rise: &[(f32, f32, f32)] = &[(0.0, 0.0, 0.0), (1.0, 0.0, 0.5)];
-    let still: &[(f32, f32, f32)] = &[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)];
-    let (h, sticks): (f32, [(&str, &str, f32, &str, f32, &[(f32, f32, f32)]); 9]) = (
+    let rise: Keys = &[(0.0, 0.0, 0.0), (1.0, 0.0, 0.5)];
+    let still: Keys = &[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)];
+    // (Name, texture, east, the animation, its length and keys.)
+    type Stick<'a> = (&'a str, &'a str, f32, &'a str, f32, Keys<'a>);
+    let (h, sticks): (f32, [Stick; 9]) = (
         0.6,
         [
             ("mgp_ri", "mgyellow", -0.4, "impact", 1.0, rise),
