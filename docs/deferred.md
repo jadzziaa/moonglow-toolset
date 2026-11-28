@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T16:21:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T19:23:00Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -449,31 +449,21 @@ Nothing open.
 
 ## Rendering: creatures, particles, water and shaders
 
-- **Soft see-through texels: two ways the client's differ, left**
-  (`soft::reading_soft_depth`, 2026-11-26; since that day a
-  see-through mesh's soft part writes its depth as the client's, and
-  shiny water drawn by `fswater` is hidden behind it: [the
-  findings](findings.md), "A see-through mesh's soft texels write their
-  depth"):
-  - **Moonglow's own water (the Shaders switch off) shows through a
-    soft card in front of it:** its shiny water is drawn with the solid
-    meshes, before the card, so the card's soft part is laid over it
-    (`soft_texels_hide_the_water_behind_them` keeps to the switch on),
-    where the client draws its water after them and none behind the
-    card. Deferred for its consequences: drawing it after the soft
-    parts takes it out of the solid draws the sun's shadows are laid
-    between, and the fallback's water would want its own shadow path.
-    (M)
-  - **Two soft meshes of one model, one behind the other:** the
-    client's order between them was not one rule. With
-    `transparencyhint 1`, the pair whose nearer mesh is listed first
-    blends and the pair listed the other way hides the farther; with
-    an MTR's `transparency 1`, the reverse. Moonglow sorts them by
-    distance, the farther first, and both pairs blend. (Within one mesh
-    it draws the faces in their order, as the client does, and meshes
-    of `alpha` under 1 in the model's order.) Deferred as beyond what
-    was asked: it wants a reading of how the client orders a model's
-    see-through meshes by their kind. (M)
+- **Soft see-through texels: Moonglow's own water (the Shaders switch
+  off) shows through a soft card in front of it** (`soft::reading_soft_depth`,
+  2026-11-26; since that day a see-through mesh's soft part writes its
+  depth as the client's, and shiny water drawn by `fswater` is hidden
+  behind it: [the findings](findings.md), "A see-through mesh's soft
+  texels write their depth"; two soft meshes of one model are in the
+  client's order since 2026-11-28: "See-through meshes of every kind go
+  in one list"): its shiny water is drawn with the solid meshes, before
+  the card, so the card's soft part is laid over it
+  (`soft_texels_hide_the_water_behind_them` keeps to the switch on,
+  and `batch10_static_against_soft`'s one pair of 24 that differs is
+  this), where the client draws its water after them and none behind the
+  card. Deferred for its consequences: drawing it after the soft parts
+  takes it out of the solid draws the sun's shadows are laid between,
+  and the fallback's water would want its own shadow path. (M)
 
 - **The frame budget of the game's shaders (M3 of [the shaders
   proposal](shaders-proposal.md)):** what the Shaders switch, on by
@@ -597,9 +587,12 @@ Nothing open.
   set to none (0), as in Aurora; a body part whose mesh is a skin is
   drawn as the client draws it ([findings](findings.md), "A skin mesh
   in a body part or a held item": not where it is compiled, a plain
-  mesh where it is text; a held item's never). Not done: a skin
-  weighted to nodes of its own part, which the client draws out of
-  place, is not drawn (S). The compiled skins tried were `mgv
+  mesh where it is text; a held item's never). A skin weighted to
+  nodes of its own part is drawn as the client draws it since
+  2026-11-28 (`batch10_own_part_skin`, three cameras: compiled, each
+  bone's number taken for the skeleton's node of that number through
+  the part's own bind pose; text, drawn nowhere): [the
+  findings](findings.md), same section. The compiled skins tried were `mgv
   compile`'s: the game's own compiler (`nwmain compilemodel`) compiles
   none (2026-10-30, `reading_game_compiler_skins` in the fifth client
   batch: a part as a plain mesh written, 1,400 bytes, the same as a skin
@@ -642,15 +635,19 @@ Nothing open.
   three batches had found no rule, and confirmed by running it:
   `batch9_static_alpha_mean`, 34 pairs predicted before the run, all
   held; [the findings](findings.md), "Static placeables' see-through
-  meshes go by their textures' alpha means"). Not matchable: textures
-  of one alpha mean (every opaque texture's is 1) are left in the
-  client to `std::sort` over its whole static texture list, an order
-  of no rule Moonglow can know; Moonglow keeps their origins' order,
-  so such pairs still differ from the client in about half
-  (`batch9_static_order`, `batch9_static_tiles`). Only these meshes
-  are put in that order among themselves: against other see-through
-  meshes (a soft texture's parts, water) a static one is drawn by depth,
-  the client's order there not read. Each see-through mesh of alpha 1
+  meshes go by their textures' alpha means"). Since 2026-11-28 every
+  kind of see-through mesh is in that list, as the client's
+  (`batch10_soft_kinds_in_a_model`, `batch10_static_against_soft` and
+  `batch10_see_through_confirmed`, 61 pairs; [the findings](findings.md),
+  "See-through meshes of every kind go in one list"): a soft texture's
+  soft part and a mesh of `alpha` under 1 alike, static ones by their
+  means (a bitmap naming an MTR of mean 1), then the dynamic objects by
+  their origins, an object's meshes in its model's order with those of
+  `transparencyhint` after the others, more than 16 of those in
+  libstdc++'s `std::sort` order (textures of one mean among the static
+  ones: "Settled"). Grass is put among the dynamic objects by its own
+  depth, after the static meshes: how the client orders grass against
+  them was not read. Each see-through mesh of alpha 1
   costs two draws. On macOS the solid part's discarded fragments wrote
   their depth (the plant's edge hid the ground again) until the shader
   stopped at each discard: seen and mended on the CI's Mac, a virtual
@@ -701,24 +698,29 @@ Nothing open.
   sixteen cases; [the findings](findings.md), "A light's shadow fades
   with the distance along the ground"; the reading it was found in
   drawn again: 0.42, 0.40 and 0.25 against the client's 0.39, 0.38
-  and 0.21, dim and bright alike). Open, each beyond what was asked:
-  (a) an override of `fx_placeable01` changes a placeable's light in
-  the client (radius, `shadowradius`, lift) and not in Moonglow, which
-  takes the model as the game ships it (`row_lights`, held to the
-  shipped model by `the_placeables_light_is_as_moonglow_takes_it`):
-  reading the model would change every placeable's light, not only its
-  shadow; (b) at High with several casting lights a pixel the volumes
-  count takes the darkest of their falls, not its own light's, and was
-  not compared with the client (the volumes would have to be counted
-  light by light); (c) the rule runs about 0.02 darker than the client
-  (0.3 m along the ground, with two cameras), which the pictures did
-  not settle: the client's code is the owner's last resort. Settled by the owner's rulings
+  and 0.21, dim and bright alike). A placeable's light is read from the
+  loaded `fx_placeable01` since 2026-11-28, so an override of it
+  changes the light and its shadows as in the client's (the shipped
+  case held by `the_placeables_light_is_as_moonglow_takes_it`); and
+  at High each casting light's volumes are counted and laid by
+  themselves, so a shadow in two lights' reach takes its own light's
+  fall, as the client's (`batch10_two_lamps`). Open, beyond what the
+  pictures can settle: the client's alpha runs under the rule's by an
+  amount of each shadow's own (0.003 to 0.045, the same along it), as
+  from a source about 0.15 to 0.26 m east and 0 to 0.08 m north of
+  the lamp's light with a radius of about 14.5 for 15: in the world,
+  whichever way the lamp or the camera is turned (`batch10_plane_world`,
+  rings `a`, `b`, `a90`, `a180`, `ag` and `ac`; the plane's
+  own world positions painted, no camera fitted). The client's code is
+  the owner's last resort: waits on his word. (?) Settled by the owner's rulings
   of 2026-11-26 (the entry kept as their record):
   - each creature casts from its own nearest lamp, by design: the
     client casts from one light alone, the one nearest the player
     (every creature in its reach casts from it, and the creatures by
     other lamps cast nothing: six lamp posts, `batch6_light_shadow_ring`'s
-    `lamps`), and the toolset has no player to take it from. (A light's
+    `lamps`), and the toolset has no player to take it from (two low
+    lamp posts 10 m apart both cast, `batch10_two_lamps`, 2026-11-28:
+    when the client casts from more than one was not chased). (A light's
     shadow fades with the floor's distance from the light, as the
     client's, since 2026-11-28: [the findings](findings.md), "A light's
     shadow fades with the distance along the ground".);
@@ -727,8 +729,13 @@ Nothing open.
     creatures under one lamp: 4.1 ms the quickest tenth; 100: 11.6 ms,
     over the 6.94 ms line, where Fast's maps take 1.2; 1,590 MHz,
     2026-11-26), since each creature's volume reaches to the light's
-    radius. batch6's room (eight) is as before. Kept as the record of
-    the cost.
+    radius. batch6's room (eight) is as before. Counted light by light
+    since 2026-11-28 (a full-screen darkening a casting light more, the
+    volumes' count the same): under one lamp no change past the runs'
+    own spread (frame_perf's `lamps`, each side run first and second,
+    the clock left alone: 30 creatures close 2.6 to 4.2 ms the quickest
+    tenth, whichever ran second the slower; 100, 7.0 ms both). Kept as
+    the record of the cost.
   (Grass and the see-through meshes of tiles and static placeables,
   their solid and soft parts, take the shadows as the client's since
   2026-11-25: [the findings](findings.md), "Grass and a tile's
@@ -1294,6 +1301,15 @@ log. None waits now.
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **Static see-through meshes of one alpha mean, by design** (moved
+  here 2026-11-28 from "See-through meshes"): textures of one alpha
+  mean (every opaque texture's is 1) are left in the client to
+  `std::sort` over its whole static texture list, an order of no rule
+  Moonglow can know (which textures the client has loaded, in its own
+  order); Moonglow keeps their origins' order, so such pairs differ
+  from the client in about half (`batch9_static_order`,
+  `batch9_static_tiles`). Kept as it is: not matchable.
 
 - **A builder's own haks over the NWSync manifest when newer** (the
   owner's word, 2026-11-27, "newer local wins"; was "A builder's own

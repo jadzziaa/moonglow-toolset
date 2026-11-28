@@ -540,44 +540,86 @@ const DYNAMIC: u16 = 0x8000;
 /// sort (`_S_threshold`): so many or fewer keep their order.
 const STD_SORT_THRESHOLD: usize = 16;
 
-/// The order libstdc++'s `std::sort` leaves `n` elements of one key in
-/// (each place's element, by its place before): its introsort's
-/// partitions (the pivot, the median of the first, middle and last, is
-/// the middle when all are equal, swapped to the front; then the rest
-/// swapped from both ends inwards) move them, its final insertion sort
-/// none. The client sorts a dynamic object's meshes with
-/// `transparencyhint` so, by a key they share (`batch10_see_through_confirmed`:
-/// of 20, the 2nd drawn after the 3rd and the 19th after the 20th, as this
-/// order has it, the 1st before the 2nd and the 11th before the 12th).
-/// (The depth limit, past which it would sort by a heap, is not reached:
-/// equal keys split in the middle.)
-fn std_sort_of_equals(n: usize) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..n).collect();
-    let mut stack = vec![(0, n)];
-    while let Some((first, mut last)) = stack.pop() {
-        while last - first > STD_SORT_THRESHOLD {
-            let mid = first + (last - first) / 2;
-            order.swap(first, mid);
-            let (mut lo, mut hi) = (first + 1, last);
+/// The order libstdc++'s `std::sort` puts elements of `keys` in, the
+/// smallest first (each place's element, by its place before): its
+/// introsort (the pivot the median of the first after the front, the
+/// middle and the last, swapped to the front; the rest partitioned from
+/// both ends inwards, so that elements of one key are moved past each
+/// other), then an insertion sort. 16 or fewer keep the order of those of
+/// one key. The client sorts a dynamic object's meshes with
+/// `transparencyhint` so, by it (`batch10_see_through_confirmed`: of 20 of
+/// one hint, the 2nd drawn after the 3rd and the 19th after the 20th, as
+/// this order has them, the 1st before the 2nd and the 11th before the
+/// 12th). (Past the depth limit, where it would sort by a heap, a stable
+/// sort stands in: a heap is reached only by a pivot that keeps choosing
+/// badly, which keys of a few values don't.)
+fn std_sort_order(keys: &[u32]) -> Vec<usize> {
+    fn introsort(a: &mut [(u32, usize)], depth: u32) {
+        let mut a = a;
+        let mut depth = depth;
+        while a.len() > STD_SORT_THRESHOLD {
+            if depth == 0 {
+                a.sort_by_key(|e| e.0);
+                return;
+            }
+            depth -= 1;
+            let (mid, last) = (a.len() / 2, a.len() - 1);
+            let (x, y, z) = (a[1].0, a[mid].0, a[last].0);
+            let median = if x < y {
+                if y < z {
+                    mid
+                } else if x < z {
+                    last
+                } else {
+                    1
+                }
+            } else if x < z {
+                1
+            } else if y < z {
+                last
+            } else {
+                mid
+            };
+            a.swap(0, median);
+            let pivot = a[0].0;
+            let (mut lo, mut hi) = (1, a.len());
             let cut = loop {
+                while a[lo].0 < pivot {
+                    lo += 1;
+                }
                 hi -= 1;
+                while pivot < a[hi].0 {
+                    hi -= 1;
+                }
                 if lo >= hi {
                     break lo;
                 }
-                order.swap(lo, hi);
+                a.swap(lo, hi);
                 lo += 1;
             };
-            // (The upper part first, then the lower: the recursion's
-            // order, which is the result's whatever the order.)
-            stack.push((cut, last));
-            last = cut;
+            let (low, high) = std::mem::take(&mut a).split_at_mut(cut);
+            introsort(high, depth);
+            a = low;
         }
     }
-    order
+    let mut a: Vec<(u32, usize)> = keys.iter().copied().zip(0..).collect();
+    let n = a.len();
+    if n > 1 {
+        introsort(&mut a, 2 * n.ilog2());
+        // (The insertion sort: of one key, none moved.)
+        for i in 1..n {
+            let mut j = i;
+            while j > 0 && a[j].0 < a[j - 1].0 {
+                a.swap(j, j - 1);
+                j -= 1;
+            }
+        }
+    }
+    a.into_iter().map(|e| e.1).collect()
 }
 
 /// Puts each dynamic object's see-through draws with `transparencyhint`
-/// in the client's order among themselves ([`std_sort_of_equals`]) where
+/// in the client's order among themselves ([`std_sort_order`]) where
 /// it has more than [`STD_SORT_THRESHOLD`] of them: their [`Draw::nth`]
 /// made their places in it. (An object's draws come together; the
 /// framebuffer's readers, drawn after its copy, are left out.)
@@ -591,7 +633,8 @@ fn in_client_hint_order(draws: &mut [Draw<'_>]) {
             .collect();
         if hinted.len() > STD_SORT_THRESHOLD {
             hinted.sort_by_key(|&k| draws[k].nth);
-            for (place, was) in std_sort_of_equals(hinted.len()).into_iter().enumerate() {
+            let keys: Vec<u32> = hinted.iter().map(|&k| draws[k].hint).collect();
+            for (place, was) in std_sort_order(&keys).into_iter().enumerate() {
                 draws[hinted[was]].nth = place as u16;
             }
         }
@@ -3819,8 +3862,9 @@ impl Renderer {
             lights_chosen: reach_cache.made,
             ..Drawn::default()
         };
-        // Opaque (in the order they came), then blended back to front by
-        // hint then depth, then additive. (Sorted by a number made of each,
+        // Opaque (in the order they came), then blended back to front
+        // (the see-through meshes as `see_through_order` has them), then
+        // additive. (Sorted by a number made of each,
         // and its place for the order they came in: sorting the draws
         // themselves by comparing them was a tenth of a large area's frame.)
         let mut keys = std::mem::take(&mut self.sort_keys);
@@ -3864,8 +3908,8 @@ impl Renderer {
                 if d.order < DYNAMIC {
                     4 << 61 | u64::from(d.order) << 32 | far_first
                 } else {
-                    let hint = u64::from(d.hint.min(1));
-                    4 << 61 | 1 << 60 | far_first << 17 | hint << 16 | u64::from(d.nth)
+                    let hint = u64::from(d.hint.min(255));
+                    4 << 61 | 1 << 60 | far_first << 24 | hint << 16 | u64::from(d.nth)
                 }
             } else {
                 // (The depth's bits in `total_cmp`'s order, the farthest
@@ -5210,12 +5254,13 @@ mod tests {
     use super::{LOST_RIPPLE_GRAY, procedure_picture, ripple_of};
     use glam::{Mat4, Vec3};
 
-    /// libstdc++'s `std::sort` of elements of one key: 16 or fewer kept in
+    /// libstdc++'s `std::sort`'s order: of one key, 16 or fewer kept in
     /// their order, more moved by its partitions (as a simulation of its
-    /// code gives them, and the client's 20 hint meshes were drawn).
+    /// code gives them, and the client's 20 hint meshes were drawn); of
+    /// several, by the key, those of one moved so too.
     #[test]
     fn equal_keys_go_in_std_sort_s_order() {
-        use super::std_sort_of_equals as order;
+        let order = |n: usize| super::std_sort_order(&vec![1; n]);
         assert_eq!(order(2), [0, 1]);
         assert_eq!(order(16), (0..16).collect::<Vec<_>>());
         assert_eq!(order(17), [8, 16, 15, 14, 13, 12, 11, 10, 9, 0, 7, 6, 5, 4, 3, 2, 1]);
@@ -5232,6 +5277,13 @@ mod tests {
             .chain(11..20)
             .collect();
         assert_eq!(order(40), forty);
+        // (Of three keys, as the simulation of its code gives them.)
+        let keys: Vec<u32> = (0..30).map(|i| (i * 7) % 3 + 1).collect();
+        let mixed = [
+            0, 3, 27, 6, 24, 9, 21, 12, 18, 15, 1, 28, 25, 22, 19, 16, 13, 10, 7, 4, 14, 17, 11,
+            20, 8, 23, 5, 26, 2, 29,
+        ];
+        assert_eq!(super::std_sort_order(&keys), mixed);
         let mut every = order(1000);
         every.sort_unstable();
         assert_eq!(every, (0..1000).collect::<Vec<_>>());

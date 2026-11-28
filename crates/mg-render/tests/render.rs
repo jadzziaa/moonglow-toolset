@@ -9350,7 +9350,9 @@ fn high_shadows_volumes_are_made_apart_and_let_go_with_their_model() {
 /// What the lights' shadows cost at their most: as many creatures as cast
 /// them at once ([`mg_render`]'s 16), each with a light, over a ground
 /// that receives, at the development machine's screen (3440×1440, 4×
-/// MSAA): the frame's time with them and without, printed. Run by hand:
+/// MSAA): the frame's time with them and without, printed (`MG_VOLUMES`:
+/// at High, the stencil volumes, each light's counted and laid apart).
+/// Run by hand:
 /// `cargo test --release -p mg-render --test render light_shadows_cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -9391,6 +9393,7 @@ fn light_shadows_cost() {
     let camera = Camera::orbit(Vec3::ZERO, 45.0, -1.2, 0.9);
     let (w, h) = (3440, 1440);
     let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    r.shadow_volumes = std::env::var_os("MG_VOLUMES").is_some();
     let targets = Targets::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4, w, h);
     let wait = || {
         let _ = gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });

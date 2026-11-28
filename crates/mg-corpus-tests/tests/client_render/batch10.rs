@@ -708,7 +708,7 @@ fn confirmed_pairs() -> Vec<Pair> {
 /// hint pairs went and its MTR pairs did not). The hint's four, the static
 /// MTR's two and the dynamic three as predicted. Moonglow, the same
 /// pictures drawn again with the hint's meshes put in `std::sort`'s order
-/// (`std_sort_of_equals` in mg-render), 13 of 13.
+/// (`std_sort_order` in mg-render), 13 of 13.
 #[test]
 #[ignore]
 fn batch10_see_through_confirmed() {
@@ -730,6 +730,16 @@ const LAMP_LIGHT: [f32; 2] = [0.003989, 0.010826];
 /// client's pictures hold what is painted, `batch6_lamp_shadow_levels`'
 /// 128 and 64 read back as such).
 fn plane_paint(base: &GameData, axis: char) -> String {
+    if axis == 'g' {
+        // (The alpha's change across the screen: a pixel right in green, a
+        // pixel up in blue, 0.5 none, by 40 times.)
+        return patched(
+            &program(base, "fs_shadowplane"),
+            "gl_FragColor = FragmentColor;",
+            "float mgA = VertexColor.a;\n\
+             \tgl_FragColor = vec4(mgA, 0.5 + 40.0 * dFdx(mgA), 0.5 + 40.0 * dFdy(mgA), 1.0);",
+        );
+    }
     let v = match axis {
         'x' => "mgW.x - 6.0",
         'y' => "mgW.y - 6.0",
@@ -842,8 +852,10 @@ fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
         let (are, git) = (r.are.clone(), r.git.clone());
         let body = format!("{INVISIBLE}\n{}", super::batch3::WHERE);
         let mode = if run == 'o' { 0 } else { 2 };
+        // (`MG_B10_CAMERA`: another facing for the camera.)
+        let facing = std::env::var("MG_B10_CAMERA").ok().and_then(|f| f.parse().ok());
         let (dir, img) = r.shoot(
-            &enter(&super::readings::logged(&body), (90.0, 25.0, 10.0)),
+            &enter(&super::readings::logged(&body), (facing.unwrap_or(90.0), 25.0, 10.0)),
             &super::batch3::shadow_settings(mode),
         );
         print_log(&dir);
@@ -968,7 +980,10 @@ fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32
 /// `a`, [`super::batch6::LAMP_RING`]'s commoners (2 to 12 m out at
 /// bearings 0 to 315); `b`, the same distances turned three places on
 /// (each bearing another distance); `a90` and `a180`, ring `a` with the
-/// lamp post turned 90 and 180 degrees. Prints, per commoner, the median of
+/// lamp post turned 90 and 180 degrees; `ag`, ring `a` with a run more,
+/// the plane painted with its alpha's change across the screen
+/// ([`plane_paint`]'s `g`); `ac`, ring `a` from the camera
+/// `MG_B10_CAMERA` gives the facing of. Prints, per commoner, the median of
 /// the client's alpha less the rule's at the painted place (its own z
 /// and the lamp's light at its row's offset), the fitted camera's error
 /// (its ground point against the painted one), and Moonglow's Fast and
@@ -987,6 +1002,16 @@ fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32
 /// m west and 0.25 north, `a180` 0.25 west and 0.07 south); where it is
 /// not, it stays.
 ///
+/// Predicted before `ag` and `ac`: where the plane's alpha is the rule's
+/// from a point source, its change across the screen points, at every
+/// pixel, away from that source (0.2 to 0.26 m east of the lamp's light),
+/// and is 1 over about 14.5 a metre; where the client interpolates a
+/// vertex alpha over the plane's triangles, it is the same over each
+/// triangle and turns only at their edges. From the camera turned to
+/// face east (`ac`, `MG_B10_CAMERA=0`): the offset stays 0.2 to 0.26 m
+/// east where it is the world's, turns to about 0.25 m north (the
+/// screen's right) where it is the view's.
+///
 /// Seen (2026-11-28): the painted places are the ground's (z the feet's
 /// exactly) and the fitted camera was off by 0.05 to 0.12 m, so it was not
 /// the 0.02. The client's alpha runs under the rule's by an amount of its
@@ -998,8 +1023,18 @@ fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32
 /// rule from a source 0.18 to 0.26 m east and 0.06 to 0.08 m north of the
 /// lamp's light, of radius 14.4 to 14.7. Turned 90 and 180 degrees, the
 /// lamp changed nothing (the same offset, 0.24 to 0.26 east, and each
-/// shadow's amount within 0.002): not its model's. Not settled by
-/// pictures; the client's code is the owner's last resort.
+/// shadow's amount within 0.002): not its model's.
+///
+/// Seen in `ag` and `ac` (2026-11-28): with the camera turned to face
+/// east the offset stayed east (0.15 m east, 0.01 north, radius 14.5,
+/// each shadow's amount within 0.001 of `ag`'s): the world's, not the
+/// view's, as predicted for a world offset. The gradient run settled
+/// nothing: at 40 times, its steps (1/255) hold the alpha's change to
+/// 0.0001 a pixel, about the spread a point source gives over one
+/// shadow, so the per-pixel and the per-triangle readings look alike
+/// (one to four levels for each shadow either way); its means run 0.0002
+/// to 0.0003 a pixel over the radial fit's for four shadows of six.
+/// Not settled by pictures; the client's code is the owner's last resort.
 #[test]
 #[ignore]
 fn batch10_plane_world() {
@@ -1025,13 +1060,19 @@ fn batch10_plane_world() {
             "b" => "batch10_plane_b",
             "a90" => "batch10_plane_a90",
             "a180" => "batch10_plane_a180",
+            "ag" => "batch10_plane_ag",
+            "ac" => "batch10_plane_ac",
             _ => "batch10_plane_a",
         },
         lamps: vec![(lamp, false)],
         facing,
         casters: casters.clone(),
     };
-    let runs: &[char] = if ring_name == "a" { &['x', 'y', 'z', 'o'] } else { &['x', 'y', 'o'] };
+    let runs: &[char] = match ring_name.as_str() {
+        "a" => &['x', 'y', 'z', 'o'],
+        "ag" => &['x', 'y', 'g', 'o'],
+        _ => &['x', 'y', 'o'],
+    };
     let shots = plane_runs(&scene, runs);
     let dir = shots[&'o'].dir.clone();
     let pixels = plane_pixels(&shots);
@@ -1385,6 +1426,14 @@ const SKIN_PARTS: [(u16, SkinVariant); 5] = [
 /// 1 `rootdummy`) through the part's own bind pose, as a skin compiled
 /// against the skeleton is drawn. Moonglow, which drew neither, draws
 /// both so since (`bound_to_skeleton` in mg-preview), the text ones not.
+///
+/// Predicted before the wide run (`MG_B10_SKIN_CAMERA=90,14,70`, from
+/// the south, farther and lower, the room's height in view): the text
+/// skins drawn nowhere in it either.
+///
+/// Seen (2026-11-28): as predicted. The whole room in view, the walls and
+/// the vault too, the two compiled skins where they were, the text ones
+/// nowhere.
 #[test]
 #[ignore]
 fn batch10_own_part_skin() {
@@ -1400,7 +1449,17 @@ fn batch10_own_part_skin() {
         files.push((format!("pmh0_chest{n}.mdl"), tripod_part(n, variant)));
     }
     let light = Lighting { ambient: 0x909090, diffuse: 0xC0C0C0, main_light: 0, only_tile: None };
-    let name = if side { "batch10_own_skin_side" } else { "batch10_own_skin" };
+    // (`MG_B10_SKIN_CAMERA`: `facing,distance,pitch` of a camera of its
+    // own, a wide one to look for a skin drawn far from its place.)
+    let wide: Option<(f32, f32, f32)> = std::env::var("MG_B10_SKIN_CAMERA").ok().and_then(|v| {
+        let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        (n.len() == 3).then(|| (n[0], n[1], n[2]))
+    });
+    let name = match (wide, side) {
+        (Some(_), _) => "batch10_own_skin_wide",
+        (None, true) => "batch10_own_skin_side",
+        (None, false) => "batch10_own_skin",
+    };
     let mut r = Reading::new(name, "tic01", light, &as_refs(&files));
     let bp = Gff::read(&r.game.resman.get_named("nw_commale", ResType::UTC).unwrap()).unwrap();
     for (i, (n, _)) in SKIN_PARTS.iter().enumerate() {
@@ -1438,7 +1497,10 @@ fn batch10_own_part_skin() {
         r.git.root.set("Creature List", Value::List(list));
     }
     let dir = r.dir.clone();
-    if side {
+    if let Some(camera) = wide {
+        let (dir, _) = r.shoot(&enter(&super::readings::logged(INVISIBLE), camera), SETTINGS);
+        print_log(&dir);
+    } else if side {
         let (dir, _) =
             r.shoot(&enter(&super::readings::logged(INVISIBLE), (0.0, 7.0, 80.0)), SETTINGS);
         print_log(&dir);
