@@ -5,6 +5,7 @@
 //! [`AreaScene::particles_live`]). What a row shows and how its models
 //! play is `mg_preview::vfx`'s.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use glam::{Mat4, Vec3};
@@ -17,7 +18,10 @@ use mg_render::{Gpu, particles};
 use mg_rules::GameData;
 
 use super::{AreaScene, Models, SimKey, View};
-use crate::live::{Effect, EffectDrawn, EffectKey, EffectModel, Live, Notice, ObjectKey};
+use crate::live::{
+    Effect, EffectDrawn, EffectKey, EffectModel, LEFTOVER_LONGEST, Leftover, Live, Notice,
+    ObjectKey,
+};
 use crate::{AreaModel, ObjectKind};
 
 /// Why an effect was not applied.
@@ -162,8 +166,36 @@ impl AreaScene {
     ) -> usize {
         let mut heard = Vec::new();
         let mut posed = 0;
-        let Live { objects, effects } = live;
+        let Live { objects, effects, leftovers, leftover_serial } = live;
+        // (Gone models' particles: let go once lived out, or after the
+        // longest.)
+        leftovers.retain_mut(|l| {
+            l.age += dt;
+            !l.done.load(Ordering::Relaxed) && l.age <= LEFTOVER_LONGEST
+        });
+        // (A model gone, its particles left to live out where it stood.)
+        let mut leave = |from: (Option<ObjectKey>, EffectKey, usize), m: &mut EffectModel| {
+            let Some(d) = m.drawn.take() else { return };
+            if !m.composed.emits() {
+                return;
+            }
+            *leftover_serial += 1;
+            leftovers.push(Leftover {
+                serial: *leftover_serial,
+                from,
+                composed: m.composed.clone(),
+                world: d.world,
+                animation: d.animation,
+                time: d.time,
+                age: 0.0,
+                done: AtomicBool::new(false),
+            });
+        };
         effects.retain(|&(object, key), e| {
+            // (Removed without a `cessation`: gone at once.)
+            for (n, m) in e.models.iter_mut().enumerate().filter(|(_, m)| m.gone) {
+                leave((object, key, n), m);
+            }
             // (Its object, as this step left it: the transform, and the
             // nodes the hooks are.)
             let host = object.and_then(|k| {
@@ -173,13 +205,13 @@ impl AreaScene {
                 let pose = drawn.filter(|d| d.look == Arc::as_ptr(shown) as usize);
                 Some((area.objects[i].model_transform(), shown, pose.map(|d| &d.pose)))
             });
-            for m in e.models.iter_mut().filter(|m| !m.gone) {
+            for (n, m) in e.models.iter_mut().enumerate().filter(|(_, m)| !m.gone) {
                 let c = m.composed.clone();
                 m.player.step(dt, &|n| c.animation(n), &mut heard);
                 heard.clear();
                 if m.player.held() || (m.player.current().is_none() && !e.lasting) {
                     m.gone = true;
-                    m.drawn = None;
+                    leave((object, key, n), m);
                     continue;
                 }
                 let world = match (e.at, &host) {
@@ -307,6 +339,34 @@ impl AreaScene {
                     seen.extend(keys);
                     out.extend(batches);
                 }
+            }
+        }
+        // Gone models' particles, living out under keys of their own: the
+        // effect's taken over and stopped (none born), and let go once
+        // none is left.
+        for l in &live.leftovers {
+            let c = &l.composed;
+            let (object, effect, n) = l.from;
+            let mut any = false;
+            for em in c.emitting(l.animation.as_deref(), l.time) {
+                let key = SimKey::of_leftover(l.serial, n, em.source, em.model);
+                let owned = SimKey::of_effect(object, effect, n, em.source, em.model);
+                if let Some(mut sim) = sims.remove(&owned) {
+                    sim.stop();
+                    sims.insert(key, sim);
+                }
+                let Some(sim) = sims.get_mut(&key) else { continue };
+                let at = l.world * em.transform;
+                let t = em.held_at.unwrap_or(l.time);
+                sim.update(em.model, em.animation, t, dt, &em.pose, at);
+                if sim.live() {
+                    out.extend(sim.batches(em.model, em.animation, t, &em.pose, at, camera));
+                    seen.insert(key);
+                    any = true;
+                }
+            }
+            if !any {
+                l.done.store(true, Ordering::Relaxed);
             }
         }
     }

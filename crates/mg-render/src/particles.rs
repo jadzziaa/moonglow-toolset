@@ -32,9 +32,16 @@
 //!   `alphastart` and `sizestart` (metres) to the end values. Textures are
 //!   `xgrid` × `ygrid` flip-books played from `framestart` to `frameend` at
 //!   `fps` (from a random frame with the `random` flag).
-//! - `inherit`/`inherit_local` particles move with the emitter; others stay
-//!   where they were born, but a looping Single emitter's one particle,
-//!   which never dies and stays at its emitter.
+//! - `inherit`/`inherit_local` particles move with the model the emitter
+//!   is in (its object walking, turning or dragged), but not with the
+//!   emitter's own node as the model's animation moves it: the elemental
+//!   shield's emitters, which a dummy turns once a second, leave a ring of
+//!   fire all round in the client, either flag set or neither
+//!   (`reading_effect_hooks_and_particles`). Others stay where they were
+//!   born, but a looping Single emitter's one particle, which never dies
+//!   and stays at its emitter.
+//! - A simulation stopped ([`Particles::stop`]: its model gone) makes no
+//!   more, and those it has live out their lives.
 //! - `bounce` particles bounce off the ground ([`Particles::ground`]),
 //!   keeping 0.8 of their speed along it and 0.8 × `bounce_co` of their
 //!   speed off it, until they come to rest.
@@ -263,7 +270,8 @@ const NAMES: [&str; 30] = [
 
 #[derive(Debug, Clone)]
 struct Particle {
-    /// World space, or the emitter's space for inheriting emitters.
+    /// World space, or the emitter's space for inheriting emitters (moved
+    /// back as the emitter moves in its model: [`EmitterSim::last_node`]).
     pos: Vec3,
     /// Where it was born (same space), for Bezier paths.
     origin: Vec3,
@@ -291,6 +299,9 @@ struct EmitterSim {
     /// Where the emitter was at the last update (a looping Single
     /// emitter's particle goes with it).
     last_world: Option<Mat4>,
+    /// Where the emitter was in its model at the last update (an
+    /// inheriting emitter's particles stay where they are in the model).
+    last_node: Option<Mat4>,
     particles: Vec<Particle>,
     /// Fractional particles owed.
     owed: f32,
@@ -344,6 +355,8 @@ pub struct Particles {
     /// The height `bounce` particles bounce at (world space): the ground
     /// under the object; 0 unless set.
     pub ground: f32,
+    /// Stopped ([`Particles::stop`]): no more are born.
+    stopped: bool,
 }
 
 /// An emitter's parameter now: keyed by the animation, else its rest value.
@@ -452,6 +465,7 @@ impl Particles {
                 rest: NAMES.map(|name| n.value(name).and_then(|v| v.first().copied())),
                 colors: ["colorstart", "colorend"].map(|name| color3(n.value(name))),
                 last_world: None,
+                last_node: None,
                 particles: Vec::new(),
                 owed: 0.0,
                 last_time: None,
@@ -460,7 +474,24 @@ impl Particles {
                 bolt_age: 0.0,
             })
             .collect();
-        Particles { emitters, rng, ground: 0.0 }
+        Particles { emitters, rng, ground: 0.0, stopped: false }
+    }
+
+    /// Makes no more particles from now on: those there live out their
+    /// lives (a looping Single emitter's, which never dies, goes now, and
+    /// so does a bolt), as the client lets a fired effect's particles
+    /// finish after its model is gone.
+    pub fn stop(&mut self) {
+        self.stopped = true;
+        for e in &mut self.emitters {
+            e.particles.retain(|q| q.life >= 0.0);
+            e.bolt.clear();
+        }
+    }
+
+    /// Whether it was stopped ([`Particles::stop`]).
+    pub fn stopped(&self) -> bool {
+        self.stopped
     }
 
     pub fn is_empty(&self) -> bool {
@@ -487,7 +518,7 @@ impl Particles {
         let dt = dt.clamp(0.0, 0.25);
         let t = anim.map_or(time, |a| crate::anim::time_in(a, time));
         let at = anim.map(|a| (a, t));
-        let ground = self.ground;
+        let (ground, stopped) = (self.ground, self.stopped);
         for e in &mut self.emitters {
             let node = &model.nodes[e.node];
             let NodeKind::Emitter(em) = &node.kind else { continue };
@@ -501,8 +532,22 @@ impl Particles {
                 }
                 rest[which as usize].unwrap_or(default)
             };
-            let world = transform * pose.get(e.node).copied().unwrap_or(Mat4::IDENTITY);
+            let node_pose = pose.get(e.node).copied().unwrap_or(Mat4::IDENTITY);
+            let world = transform * node_pose;
             let inherit = em.flags & (0x40 | 0x100) != 0;
+            // (Kept in the emitter's space, they stay where they are in
+            // the model as its animation moves the emitter: moved back by
+            // as much. A still emitter's are left as they are.)
+            if inherit && let Some(last) = e.last_node.filter(|last| *last != node_pose) {
+                let back = node_pose.inverse() * last;
+                // (A looping Single emitter's particle stays at it.)
+                for q in e.particles.iter_mut().filter(|q| q.life >= 0.0) {
+                    q.pos = back.transform_point3(q.pos);
+                    q.origin = back.transform_point3(q.origin);
+                    q.vel = back.transform_vector3(q.vel);
+                }
+            }
+            e.last_node = Some(node_pose);
             // (A looping Single emitter's particle never dies: it goes
             // with its emitter where that moved, an object dragged or
             // turned in the area; it stayed where it was born until the
@@ -530,6 +575,10 @@ impl Particles {
 
             // Lightning: a new bolt now and then.
             if update == Update::Lightning {
+                if stopped {
+                    e.bolt.clear();
+                    continue;
+                }
                 e.bolt_age += dt;
                 let delay = p(P::LightningDelay, 0.0).max(0.0);
                 if let Some(target) = target_world
@@ -623,6 +672,7 @@ impl Particles {
             e.last_pos = Some(here);
             let trail = em.spawntype == 1;
             let count = match update {
+                _ if stopped => 0,
                 Update::Single => usize::from(e.particles.is_empty()),
                 Update::Explosion => {
                     // A detonate key between the last time and now.
@@ -1153,6 +1203,104 @@ mod tests {
             let highest = b[0].vertices.iter().map(|v| v.pos[2]).fold(f32::MIN, f32::max);
             assert!(lowest < -1.0 && highest < 1.0, "{flags:#x} {turned}: {lowest} to {highest}");
         }
+    }
+
+    /// An emitter 1 m off a dummy that its animation turns once a second
+    /// (the elemental shield's ring): its particles, kept in the
+    /// emitter's space by either flag or neither, stay where they were
+    /// born in the model, so they lie all round the circle, as in the
+    /// client (`reading_effect_hooks_and_particles`); and kept ones go with
+    /// the model where it moves. A still emitter's are left as they were.
+    #[test]
+    fn particles_stay_in_the_model_as_its_animation_turns_their_emitter() {
+        for flags in [0x100, 0x40, 0] {
+            let mut m = fountain_with(
+                "Normal",
+                &[("lifeexp", 2.0), ("velocity", 0.0), ("birthrate", 30.0)],
+            );
+            let NodeKind::Emitter(em) = &mut m.nodes[1].kind else { unreachable!() };
+            em.flags = flags;
+            let mut p = Particles::new(&m);
+            // (The emitter's place in the model as the dummy turns: the
+            // pose the model's animation gives it.)
+            let at = |t: f32| {
+                let turn = Mat4::from_rotation_z(t * std::f32::consts::TAU);
+                vec![Mat4::IDENTITY, turn * Mat4::from_translation(Vec3::X)]
+            };
+            let place = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+            let mut t = 0.0;
+            while t < 1.0 {
+                p.update(&m, None, t, 0.05, &at(t), place);
+                t += 0.05;
+            }
+            let eye =
+                Mat4::look_at_rh(Vec3::new(10.0, 0.0, 10.0), Vec3::new(10.0, 0.0, 0.0), Vec3::Y);
+            let b = p.batches(&m, None, t, &at(t), place, eye);
+            // (Each particle's middle, about the model's origin.)
+            let angles: Vec<f32> = b[0]
+                .vertices
+                .chunks(6)
+                .map(|q| {
+                    let c = q.iter().fold(Vec3::ZERO, |a, v| a + Vec3::from(v.pos)) / 6.0;
+                    (c.y).atan2(c.x - 10.0)
+                })
+                .collect();
+            let quarters: std::collections::BTreeSet<i32> =
+                angles.iter().map(|a| (a / std::f32::consts::FRAC_PI_2).floor() as i32).collect();
+            assert_eq!(
+                quarters.len(),
+                4,
+                "{flags:#x}: all round the circle, {} particles",
+                angles.len()
+            );
+        }
+        // Kept ones go with the model where it moves; the others stay.
+        for (flags, follows) in [(0x40, true), (0, false)] {
+            let mut m = fountain_with("Normal", &[("lifeexp", 5.0), ("velocity", 0.0)]);
+            let NodeKind::Emitter(em) = &mut m.nodes[1].kind else { unreachable!() };
+            em.flags = flags;
+            let pose = crate::rest_pose(&m);
+            let mut p = Particles::new(&m);
+            p.update(&m, None, 0.0, 0.2, &pose, Mat4::IDENTITY);
+            p.stop();
+            let moved = Mat4::from_translation(Vec3::new(5.0, 0.0, 0.0));
+            p.update(&m, None, 0.0, 0.1, &pose, moved);
+            let eye = Mat4::look_at_rh(Vec3::new(0.0, -5.0, 1.0), Vec3::ZERO, Vec3::Z);
+            let b = p.batches(&m, None, 0.0, &pose, moved, eye);
+            let x =
+                b[0].vertices.iter().map(|v| v.pos[0]).sum::<f32>() / b[0].vertices.len() as f32;
+            assert_eq!(x > 2.5, follows, "{flags:#x}: {x}");
+        }
+    }
+
+    /// Stopped, a simulation makes no more and its particles live out
+    /// their lives; a looping Single emitter's goes at once.
+    #[test]
+    fn stopped_particles_live_out_their_lives() {
+        let m = fountain_with("Normal", &[("lifeexp", 1.0)]);
+        let pose = crate::rest_pose(&m);
+        let mut p = Particles::new(&m);
+        for _ in 0..10 {
+            p.update(&m, None, 0.0, 0.1, &pose, Mat4::IDENTITY);
+        }
+        let had = p.emitters[0].particles.len();
+        p.stop();
+        assert!(p.stopped() && p.live());
+        p.update(&m, None, 0.0, 0.5, &pose, Mat4::IDENTITY);
+        let left = p.emitters[0].particles.len();
+        assert!(left > 0 && left < had, "{had} then {left}: none born, the oldest gone");
+        for _ in 0..3 {
+            p.update(&m, None, 0.0, 0.25, &pose, Mat4::IDENTITY);
+        }
+        assert!(!p.live(), "all lived out");
+        let mut single = fountain_with("Normal", &[]);
+        let NodeKind::Emitter(em) = &mut single.nodes[1].kind else { unreachable!() };
+        (em.update, em.looping) = ("Single".into(), true);
+        let mut p = Particles::new(&single);
+        p.update(&single, None, 0.0, 0.1, &pose, Mat4::IDENTITY);
+        assert!(p.live());
+        p.stop();
+        assert!(!p.live(), "a looping Single's goes with its model");
     }
 
     /// `fountain` with `params` set (replacing its own).

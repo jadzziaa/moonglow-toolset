@@ -105,7 +105,36 @@ pub struct Live {
     pub(crate) objects: BTreeMap<ObjectKey, Entry>,
     /// By the object they are on (`None`: at a location) and their key.
     pub(crate) effects: BTreeMap<(Option<ObjectKey>, EffectKey), Effect>,
+    /// Effects' models gone whose particles live out (as the client lets
+    /// them): no effect's any more.
+    pub(crate) leftovers: Vec<Leftover>,
+    /// The next leftover's number.
+    pub(crate) leftover_serial: u64,
 }
+
+/// An effect's model gone (played out or removed) whose particles live
+/// out where it last stood, under a key of their own
+/// ([`crate::scene::SimKey`]): the effect, ended, no longer owns them.
+#[derive(Debug)]
+pub(crate) struct Leftover {
+    pub(crate) serial: u64,
+    /// The effect's model it was: its object, the effect and the model's
+    /// number in it, which its particles were kept by.
+    pub(crate) from: (Option<ObjectKey>, EffectKey, usize),
+    pub(crate) composed: Arc<Composed>,
+    pub(crate) world: Mat4,
+    pub(crate) animation: Option<String>,
+    pub(crate) time: f32,
+    /// Seconds since its model went: it is let go after
+    /// [`LEFTOVER_LONGEST`] whether or not its particles were drawn.
+    pub(crate) age: f32,
+    /// Its particles all lived out (set as they are drawn).
+    pub(crate) done: std::sync::atomic::AtomicBool,
+}
+
+/// The longest a gone model's particles are kept to live out, seconds
+/// (where they are never drawn, or live longer).
+pub(crate) const LEFTOVER_LONGEST: f32 = 30.0;
 
 /// A visual effect applied ([`crate::AreaScene::apply_effect`]): its
 /// models, each with its own player, and its light.
@@ -222,6 +251,11 @@ impl Live {
     /// order.
     pub fn effects(&self) -> impl Iterator<Item = (Option<ObjectKey>, EffectKey, u32)> + '_ {
         self.effects.iter().map(|(&(o, k), e)| (o, k, e.row))
+    }
+
+    /// How many gone effect models' particles are living out.
+    pub fn leftovers(&self) -> usize {
+        self.leftovers.len()
     }
 
     /// How many models of effect `effect` on `object` (`None`: at a

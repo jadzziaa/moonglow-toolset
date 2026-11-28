@@ -497,19 +497,22 @@ pub struct SimKey {
     /// A visual effect's ([`AreaScene::apply_effect`]): on `object`, or at
     /// a location where that is `None`.
     effect: Option<EffectKey>,
+    /// A gone effect model's particles living out: by its number
+    /// ([`crate::live::Leftover`]), no effect's.
+    leftover: Option<u64>,
     at: (usize, usize),
 }
 
 impl SimKey {
     const fn placed(at: (usize, usize)) -> SimKey {
-        SimKey { object: None, effect: None, at }
+        SimKey { object: None, effect: None, leftover: None, at }
     }
 
     /// Of keyed object `object`'s model `model` (its address), its
     /// `source`th that emits.
     fn keyed(object: ObjectKey, source: usize, model: &mg_mdl::Model) -> SimKey {
         let at = (source, std::ptr::from_ref(model) as usize);
-        SimKey { object: Some(object), effect: None, at }
+        SimKey { object: Some(object), effect: None, leftover: None, at }
     }
 
     /// Of effect `effect` on `object` (`None`: at a location), its
@@ -522,7 +525,15 @@ impl SimKey {
         model: &mg_mdl::Model,
     ) -> SimKey {
         let at = ((n << 16) + source, std::ptr::from_ref(model) as usize);
-        SimKey { object, effect: Some(effect), at }
+        SimKey { object, effect: Some(effect), leftover: None, at }
+    }
+
+    /// Of a gone effect model's particles living out (leftover `serial`),
+    /// its `source`th that emits, `model`: the effect's key for it
+    /// ([`SimKey::of_effect`]) less the effect.
+    fn of_leftover(serial: u64, n: usize, source: usize, model: &mg_mdl::Model) -> SimKey {
+        let at = ((n << 16) + source, std::ptr::from_ref(model) as usize);
+        SimKey { object: None, effect: None, leftover: Some(serial), at }
     }
 
     /// The seed of its simulation's random numbers: each its own.

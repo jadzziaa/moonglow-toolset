@@ -4,7 +4,7 @@ title: 'Animated objects in the area scene: a proposal'
 description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0.
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T14:51:27Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:23:23Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -956,14 +956,28 @@ client readings beside Moonglow's pictures; [findings](findings.md),
   and goes, one without stays (`vfx::lasts`) until
   `remove_effect_at`. This is why M0's effects at a location were not
   seen.
-- **Not matched yet** (filed in [deferred](deferred.md), "Effect
-  particles: two ways the client's differ"): particles an emitter keeps
-  (`inherit`, `inherit_local`) turn with an animated parent here and not
-  in the client (the shield's ring draws as two blobs), and a fired
-  model's particles go with it here and live out in the client.
-- **Not read:** a `D` row applied to an object as `DURATION_TYPE_INSTANT`
-  (the Lexicon: played a couple of seconds). The API takes the row's
-  kind; a client that gets such an effect can remove it itself.
+- **Kept particles stay in the model:** particles an emitter keeps
+  (`inherit`, `inherit_local`) go with their object but not with the
+  node an animation moves (the shield's ring, whose dummy turns, trails
+  all round; Moonglow had drawn two blobs). `Particles::update` moves
+  them back by the node's change in the model each step, so a still
+  emitter is untouched. This changes every kept emitter on an animated
+  node: in the install, 794 emitters of 267 models, nearly all creatures'
+  (their walk and fight animations move the root) and effects'; at
+  rest in the area view, `plc_cndl02` and `plc_cndl04` (`default`),
+  `px2_f06` and `px2_g01` (`on`) and five tiles' `animloop01`
+  (`tde01_o11_01`, `tds01_c01_02`, `tii01_e15_01`, `ttu01_w19_01`,
+  `twc03_a04_07`).
+- **A gone model's particles live out** (the owner's ruling):
+  `Notice::EffectEnded` comes as the effect's last model goes, as
+  before; the particles it leaves (played out, or removed with no
+  `cessation`) go on under a key the effect no longer owns, born no
+  more (`Particles::stop`), drawn until the last has died (at most 30
+  s, `LEFTOVER_LONGEST`), and `remove_effect` does not cut them.
+  `Live::leftovers` counts them.
+- **A `D` row applied to an object as `DURATION_TYPE_INSTANT`** lasts
+  about 3 s in the client, whatever its animations. The API takes no
+  duration type; a client that gets such an effect removes it itself.
 
 **The row sweep** (`effects_sweep.rs`, the whole install with
 `MOONGLOW_FULL_CORPUS=1`): 10,100 rows, 773 labeled (Duration 501,

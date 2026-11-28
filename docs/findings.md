@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T14:53:06Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T15:23:23Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1885,7 +1885,11 @@ fading mesh or none, as Aurora's does.
 ### Particles: kept, flip-books and ribbons
 
 Particles an emitter keeps in its own space (`inherit`) fall the
-world's way down, whatever way the emitter is turned. A flip-book's
+world's way down, whatever way the emitter is turned. Kept particles
+(`inherit`, `inherit_local`) go with the object as it moves but not
+with the node an animation moves: they stay where they are in the
+model's space as the emitter's node turns or slides (visual effects,
+"Particles kept by the emitter"). A flip-book's
 first frame is the picture's top left, and its frames go along a row
 and down the rows. A `Linked` ribbon is twice its particles' size
 across, each piece showing its particle's frame whole.
@@ -3086,22 +3090,33 @@ and for how long:
   turns once a second, `inherit_local` 1) trails all round the ring, and
   so it does with `inherit` 1 and with both 0 (three renamed copies,
   side by side): neither flag keeps the particles turning with an
-  emitter's animated parent. The shipped flags (`inherit_local` 1) are
-  the sure case; the other two rest on the client reading the edited
-  ASCII copies' flags, which nothing in the picture shows apart.
+  emitter's animated parent. On a bandit running back and forth, the
+  ring with `inherit` 1 or the shipped `inherit_local` 1 stays a ring
+  about it, and with both 0 its fire is left behind along the path. So
+  a kept particle stays where it is in the model's space: it goes with
+  the object, not with the node an animation moves. The shipped flags
+  are the sure case; the other two rest on the client reading the
+  edited ASCII copies' flags.
+- **A duration row applied to an object as instant** lasts about 3 s,
+  whatever its animations: a stick with a 1.5 s `impact` and a
+  `duration` was there at least 2.9 s and gone by 3.5 s, one with a
+  `duration` alone gone by the same picture (where, fired at a
+  location, it would stay).
 
 - **Checked:** game client, `animated_objects.rs`'s
   `reading_visual_effects_on_hooks`, `reading_instant_effects`,
+  `reading_effect_particles_and_instants`,
   `reading_effect_sizes`, `reading_effect_hooks_and_particles`,
   `reading_effect_columns_and_places` and
   `reading_effects_fired_at_places` (2026-11-28, 89.8193.37), each
   beside Moonglow's picture of the same effects through `mg_area::Live`.
 - **Moonglow:** `crates/mg-preview/src/vfx.rs` (`root_for`,
   `hook_node`, `sequence`, `lasts`, `Kind::of_cell`) and
-  `crates/mg-area/src/scene/effects.rs`. Not yet: the particles' last
-  two points (Moonglow keeps `inherit` and `inherit_local` particles in
-  the emitter's space, so the ring's fire turns as two blobs, and drops
-  a fired model's particles with it), filed in [deferred](deferred.md).
+  `crates/mg-area/src/scene/effects.rs` (a gone model's particles live
+  out, `Leftover`), `crates/mg-render/src/particles.rs` (kept
+  particles moved back as their node moves in the model;
+  `Particles::stop`). Not modeled: the instant duration row's 3 s (the
+  API takes no duration type).
 - **Wiki:** differs. visualeffects.2da asks whether `Imp_Root_S_Node`
   works at all: it does not. Model Special Nodes says a missing node
   "should default to the root node": a missing hook draws nothing.

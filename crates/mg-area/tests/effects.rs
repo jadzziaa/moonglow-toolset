@@ -230,6 +230,20 @@ fn game() -> GameData {
                     "****",
                 ]),
             ),
+            (
+                9,
+                r([
+                    "VFX_DUR_BURST",
+                    "D",
+                    "0",
+                    "****",
+                    "****",
+                    "****",
+                    "tst_vburst",
+                    "****",
+                    "****",
+                ]),
+            ),
         ],
     );
     add("visualeffects", ResType::TWODA, effects);
@@ -402,7 +416,9 @@ fn an_effect_turns_as_its_row_says_and_takes_its_object_s_size() {
 
 /// An instant effect at a location plays once and is gone by itself; its
 /// particles start as it does, nothing run ahead (an object's emitters
-/// run 20 s ahead as they are first seen), and go with it.
+/// run 20 s ahead as they are first seen), and live out after its model
+/// goes, none born, under a key the effect no longer owns (as the
+/// client's do), then let go.
 #[test]
 fn an_instant_effect_ends_by_itself_its_particles_begun_with_it() {
     let game = game();
@@ -425,10 +441,58 @@ fn an_instant_effect_ends_by_itself_its_particles_begun_with_it() {
     for _ in 0..11 {
         notices.extend(scene.step(&area, &mut live, 0.1));
     }
-    assert_eq!(notices, [Notice::EffectEnded { object: None, effect: FX }]);
+    assert_eq!(notices, [Notice::EffectEnded { object: None, effect: FX }], "as its model goes");
     assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty());
-    scene.particles_live(&area, &v, &live, &mut sims, 0.1, Mat4::IDENTITY);
-    assert!(sims.is_empty(), "its particles let go");
+    assert_eq!(live.leftovers(), 1);
+    let drawn = |scene: &AreaScene, live: &Live, sims: &mut HashMap<_, _>| {
+        let (batches, _) = scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
+        batches.iter().map(|b| b.vertices.len()).sum::<usize>() / 6
+    };
+    let mut counts = vec![drawn(&scene, &live, &mut sims)];
+    assert_eq!(sims.len(), 1, "kept, under a key of its own");
+    for _ in 0..50 {
+        scene.step(&area, &mut live, 0.1);
+        counts.push(drawn(&scene, &live, &mut sims));
+    }
+    assert!(counts[..39].iter().all(|&n| n == counts[0] && n > 0), "living out: {counts:?}");
+    assert!(counts.windows(2).all(|w| w[1] <= w[0]), "none born: {counts:?}");
+    assert!(sims.is_empty() && counts.last() == Some(&0), "lived out (4 s): {counts:?}");
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(live.leftovers(), 0, "let go");
+}
+
+/// A kept effect removed: its model without a `cessation` goes at once,
+/// its particles living out all the same (`remove_effect` doesn't cut
+/// them), and the effect ends as the model goes.
+#[test]
+fn a_removed_effect_s_particles_live_out() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, None, 1)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 9).unwrap();
+    let v = view(&area);
+    let mut sims = HashMap::new();
+    let drawn = |scene: &AreaScene, live: &Live, sims: &mut HashMap<_, _>| {
+        let (batches, _) = scene.particles_live(&area, &v, live, sims, 0.1, Mat4::IDENTITY);
+        batches.iter().map(|b| b.vertices.len()).sum::<usize>() / 6
+    };
+    for _ in 0..10 {
+        scene.step(&area, &mut live, 0.1);
+        drawn(&scene, &live, &mut sims);
+    }
+    live.remove_effect(ObjectKey(1), FX);
+    let notices = scene.step(&area, &mut live, 0.1);
+    assert_eq!(notices, [Notice::EffectEnded { object: Some(ObjectKey(1)), effect: FX }]);
+    assert!(effects(&scene.scene_live(&area, &v, &live)).is_empty(), "the model gone");
+    assert!(drawn(&scene, &live, &mut sims) > 10, "its particles not cut");
+    for _ in 0..45 {
+        scene.step(&area, &mut live, 0.1);
+        drawn(&scene, &live, &mut sims);
+    }
+    assert!(sims.is_empty());
 }
 
 /// A lighting effect lights its object while it lasts: at a creature's
