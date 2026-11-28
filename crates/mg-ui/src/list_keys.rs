@@ -21,6 +21,18 @@
 
 use egui::{Id, Key, Modifiers, Rect, Response, Sense, Ui};
 
+/// Where the list that has the keyboard is told (for [`has_keyboard`]).
+fn focused_list() -> Id {
+    Id::unique("list-keys-focused")
+}
+
+/// Whether the keyboard is a list's (one of these): Enter in a dialog is
+/// still the dialog's main button then, as a double click on a row is.
+pub(crate) fn has_keyboard(ctx: &egui::Context) -> bool {
+    let list: Option<Id> = ctx.data(|d| d.get_temp(focused_list()));
+    list.is_some() && ctx.memory(|m| m.focused()) == list
+}
+
 /// A key's step in a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Move {
@@ -177,7 +189,7 @@ impl ListKeys {
             ui.memory_mut(|m| m.request_focus(self.id));
         }
         let name = self.name;
-        list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ListBox, true, &name));
+        list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::List, true, &name));
         if self.clicked || list.has_focus() {
             let keep = egui::EventFilter {
                 horizontal_arrows: false,
@@ -186,6 +198,7 @@ impl ListKeys {
                 escape: false,
             };
             ui.memory_mut(|m| m.set_focus_lock_filter(self.id, keep));
+            ui.data_mut(|d| d.insert_temp(focused_list(), self.id));
             ui.painter().rect_stroke(
                 shown,
                 2.0,

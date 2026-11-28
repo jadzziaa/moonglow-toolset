@@ -315,3 +315,12 @@ fn the_creature_wizard_s_races_and_classes_and_the_item_types_have_the_keys() {
     press(&mut h, Key::ArrowUp);
     assert_eq!(item(&h), Some(first));
 }
+
+#[test]
+fn enter_is_still_next_with_the_tileset_list_having_the_keys() {
+    let mut h = area_wizard(0);
+    give_keys(&mut h, "Cave");
+    press(&mut h, Key::ArrowDown);
+    press(&mut h, Key::Enter);
+    assert_eq!(wizard(&h).page, 1, "Enter goes on from the list, as from a double click");
+}
