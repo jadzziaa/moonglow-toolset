@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T11:30:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:18:52Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2857,36 +2857,41 @@ each linearizes its own depth.
 - **Moonglow:** since 2026-11-28 (`crates/mg-render/src/framebuffer.rs`,
   `client_depth_read`) the framebuffer's depth copy is read where the
   client reads it with as many samples: Options › Area › Anti-aliasing
-  offers 1, 2 and 4 (`SAMPLE_COUNTS`, 4 by default), read as the
-  client's 0, 2 and 4. None of Moonglow's samples lies there, so the
+  offers 1, 2, 4, 8 and 16 where the GPU takes them (`SAMPLE_COUNTS`, 4
+  by default; 8 and 16 since 2026-11-28 by the owner's word, "add"; this
+  machine's takes up to 8), read as the client's 0, 2, 4, 8 and 16. None
+  of Moonglow's samples lies there (the standard patterns, the Vulkan
+  specification's), so the
   copy takes the samples' mean (the depth at the pixel's middle over a
   surface) moved by the depth's gradient across the pixels beside it;
   where the samples are not of one plane (an edge), the sample nearest
   that place, of one surface as the client's is. For the game's programs
   and Moonglow's own particles (the Shaders switch off) alike. Read the
-  same way: Moonglow 2x at (−0.257, +0.252), 4x at (−0.127, +0.373).
+  same way: Moonglow 2x at (−0.257, +0.252), 4x at (−0.127, +0.373), 8x
+  at (−0.196, +0.313) (the client at 8 and 16 that day: (−0.190,
+  +0.315)). Sixteen samples' mean lies a 32nd of a pixel up and left of
+  the middle (the pattern's samples sum to −1/2 a sixteenth each way),
+  which the copy allows for; eight's and fewer's lie at the middle.
   The copy took the first sample until then, (−0.125, −0.375) at 4x:
   the foot faded 0.37 rows early (the depth behind 0 at row 346.42
   against 346.05 with one sample); for a day it took the samples' mean.
   The fade's half over the foot against the client's, Normal particle:
   0 against 1x 2.65 / 2.52; 2 against 2x 2.89 / 2.74; 4 against 4x 3.01 /
-  2.86 (2.11 with the first sample); 8 and 16 against 4x 2.95 / 2.86
-  (Lighten within 0.04 of these). The 0.13 to 0.15 rows left at 0, 2
-  and 4 (0.09 at 8 and 16) are what was left at 0 before: 0.08 is the comparison's camera, and the
+  2.86 (2.11 with the first sample); 8 and 16 against 8x 2.95 / 2.88
+  (against 4x 2.86; Lighten within 0.04 of these). The 0.13 to 0.15 rows
+  left at 0, 2 and 4 (0.07 at 8 and 16) are what was left at 0 before: 0.08 is the comparison's camera, and the
   rest within the reading's noise. Moonglow's fitted camera stands a
   metre nearer (the particle 22.10 m away against 23.10 m in the
   client), and the floor's depth grows 3% faster a row (0.0329 m
   against 0.0319), which alone puts the half 0.08 rows nearer the foot
-  (2.58 rows against 2.66, from the depths). Moonglow offers no 8 or
-  16: at the client's 8 and 16 its 4x reads 1/16 of a pixel from the
-  client's place each way. Test
+  (2.58 rows against 2.66, from the depths). Test
   `a_soft_particle_s_foot_reads_the_depth_where_the_client_does`.
   Shiny water, which reads the same copy, is unchanged against the
   client's picture at mode 0 (`surfaces_in_the_client`,
   `MG_RUNS=unmarked`: the far water 11.2 of 255 away and the
   shiny-water card 13.8 to 13.7; the picture 16.83). Left ([deferred
-  list](deferred.md), "Soft particles under the client's anti-aliasing
-  of 8 and 16").
+  list](deferred.md), "Anti-aliasing 16× on a GPU that takes it"): 16×
+  drawn and read, unchecked on this machine's GPU, which takes up to 8.
 - **Wiki:** missing.
 
 ### When the client shows an area transition

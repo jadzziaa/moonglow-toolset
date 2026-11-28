@@ -33,6 +33,24 @@ fn sample_counts(gpu: &Gpu) -> Vec<u32> {
     gpu.sample_counts(&adapter, wgpu::TextureFormat::Rgba8Unorm)
 }
 
+/// Of `pixels`, those whose four neighbours are among them too: a mesh's
+/// pixels it covers whole, not those of its edge, which hold the picture
+/// behind it in the share of their samples it leaves (8 samples catch an
+/// edge in pixels 4 miss).
+fn covered_whole(pixels: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let set: std::collections::HashSet<_> = pixels.iter().copied().collect();
+    let has = |x: u32, y: u32, dx: i32, dy: i32| {
+        set.contains(&(x.wrapping_add_signed(dx), y.wrapping_add_signed(dy)))
+    };
+    pixels
+        .iter()
+        .copied()
+        .filter(|&(x, y)| {
+            [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().all(|&(dx, dy)| has(x, y, dx, dy))
+        })
+        .collect()
+}
+
 struct Unfail;
 impl Drop for Unfail {
     fn drop(&mut self) {
@@ -1504,8 +1522,9 @@ fn a_solid_draw_leaves_the_picture_s_alpha() {
 }
 
 /// Anti-aliasing's counts: one always, four on every backend but OpenGL,
-/// two where the adapter takes it for each target (with its own format
-/// features, which the device asks for: `OPTIONAL_FEATURES`).
+/// two, eight and sixteen where the adapter takes them for each target
+/// (with its own format features, which the device asks for:
+/// `OPTIONAL_FEATURES`).
 #[test]
 fn the_sample_counts_offered_are_the_adapter_s() {
     let Some(gpu) = gpu() else { return };
@@ -1518,13 +1537,12 @@ fn the_sample_counts_offered_are_the_adapter_s() {
     let backend = gpu.device.adapter_info().backend;
     assert_eq!(counts.contains(&4), backend != wgpu::Backend::Gl, "{backend:?}: {counts:?}");
     let adapter = mg_render::headless_adapter().unwrap();
-    let two = [
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::TextureFormat::Depth32Float,
-        wgpu::TextureFormat::R8Unorm,
-    ]
-    .iter()
-    .all(|f| adapter.get_texture_format_features(*f).flags.sample_count_supported(2));
+    let takes = |n: u32| {
+        [wgpu::TextureFormat::Rgba8Unorm, mg_render::DEPTH_FORMAT, wgpu::TextureFormat::R8Unorm]
+            .iter()
+            .all(|f| adapter.get_texture_format_features(*f).flags.sample_count_supported(n))
+    };
+    let two = takes(2);
     let specific =
         gpu.device.features().contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
     assert_eq!(
@@ -1534,6 +1552,11 @@ fn the_sample_counts_offered_are_the_adapter_s() {
     );
     if !two || !specific || backend == wgpu::Backend::Gl {
         assert!(!counts.contains(&2), "{counts:?}");
+    }
+    for n in [8, 16] {
+        if !takes(n) || !specific || backend == wgpu::Backend::Gl {
+            assert!(!counts.contains(&n), "{n}: {counts:?}");
+        }
     }
 }
 
@@ -1775,7 +1798,8 @@ fn on_picture(camera: &Camera, w: u32, h: u32, p: Vec3) -> glam::Vec2 {
 /// Boxes (`Scene::boxes`) lie over the whole picture, a mesh in front of
 /// them too (no depth test), whether the meshes are drawn by Moonglow's
 /// own shaders or the game's, into a picture of one sample or into a
-/// view's targets of the device's most (with their framebuffer copies).
+/// view's targets of each count Anti-aliasing offers (with their
+/// framebuffer copies).
 #[test]
 fn a_box_is_drawn_over_the_mesh_in_front_of_it() {
     let Some(gpu) = gpu() else { return };
@@ -1797,8 +1821,11 @@ fn a_box_is_drawn_over_the_mesh_in_front_of_it() {
     // The box's front face's left edge, halfway up, and its middle.
     let edge = on_picture(&camera, size, size, Vec3::new(-1.0, 0.0, 1.0));
     let (ex, ey) = (edge.x.round() as u32, edge.y.round() as u32);
+    let runs: Vec<(bool, u32)> = std::iter::once((false, 1))
+        .chain(sample_counts(&gpu).into_iter().map(|n| (true, n)))
+        .collect();
     for game_shaders in [false, true] {
-        for (into_targets, samples) in [(false, 1), (true, gpu.samples(4))] {
+        for &(into_targets, samples) in &runs {
             let format = wgpu::TextureFormat::Rgba8Unorm;
             let mut r = Renderer::new(&gpu, format, samples);
             r.game_shaders = game_shaders;
@@ -6431,7 +6458,7 @@ void main ()
                     (0..3).any(|i| a[i].abs_diff(b[i]) > 8)
                 }
             };
-            let wrong = pool.iter().filter(far).count();
+            let wrong = covered_whole(&pool).iter().filter(far).count();
             assert!(wrong <= 4, "{name}, {samples}x: {wrong} of {} water pixels", pool.len());
             // The same into BGRA targets (a window's,
             // `present::targets_format`), their copies BGRA too.
@@ -6585,7 +6612,7 @@ fn the_water_s_copy_holds_the_see_through_meshes_behind_it() {
                 .collect();
             let red = pool.iter().filter(|&&(x, y)| behind.pixel(x, y)[0] > 100).count();
             assert!(red > 100, "{name}: {red} of {} water pixels before the red wall", pool.len());
-            let wrong = pool
+            let wrong = covered_whole(&pool)
                 .iter()
                 .filter(|&&(x, y)| {
                     // (The copy's red and blue, and the water's own green
@@ -7066,9 +7093,10 @@ void main ()
 /// The soft particles read the depth behind them where the game client
 /// does with as many samples a pixel (`framebuffer::client_depth_read`,
 /// `docs/findings.md`, "A soft particle's foot"): with one sample, the
-/// pixel's middle (the client's default, no anti-aliasing); with two and
-/// four, the place of one of the client's samples, a quarter and
-/// three-eighths of a row down. With the game's shaders, an authored
+/// pixel's middle (the client's default, no anti-aliasing); with two,
+/// four, eight and sixteen, the place of one of the client's samples, a
+/// quarter, three-eighths and five-sixteenths of a row down (the client's
+/// 16 reads as its 8). With the game's shaders, an authored
 /// `fsparticle` paints the depth it reads over the floor and a card at a
 /// slant ([`DEPTH_FS`]): each count's depths against one sample's, by
 /// those depths' gradients, give where in the pixel they were read. With

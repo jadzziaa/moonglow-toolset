@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T09:25:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:18:52Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -565,18 +565,18 @@ Nothing open.
     drawn flat gray as the client draws it since 2026-11-02:
     [findings](findings.md), "A DDS with a rippling procedure loses its
     picture".) (S)
-- **Soft particles under the client's anti-aliasing of 8 and 16:** the
-  depth behind a soft particle (and under shiny water) is read where the
-  client reads it with as many samples, Moonglow's 1, 2 and 4 as the
-  client's 0, 2 and 4 (since 2026-11-28 by the owner's word, "follow":
-  [findings](findings.md), "A soft particle's foot"). Moonglow offers no
-  8 or 16 (`SAMPLE_COUNTS`), and the owner plays the client at 16, which
-  reads as its 8 at (−3/16, +5/16) of a pixel; Moonglow's 4x reads at
-  (−1/8, +3/8), 1/16 of a pixel from it each way (the fade's half 0.06
-  rows apart, within the comparison's own 0.13). Offering 8 and 16, or
-  reading 4x at the place of the client's 16, would be beyond the ruling
-  as given (a new setting, or 4x read as another count): waits on the
-  owner's word. (S) (from the soft-foot work, 2026-11-28)
+- **Anti-aliasing 16× on a GPU that takes it:** Options › Area ›
+  Anti-aliasing offers 8× and 16× where every target's format takes
+  them (since 2026-11-28, the owner's word "add"), and a soft particle's
+  depth is read at 16 where the client's 16 reads it, as its 8 at
+  (−3/16, +5/16) of a pixel (the sixteen samples' mean, a 32nd of a
+  pixel up and left of the middle, moved there; [findings](findings.md),
+  "A soft particle's foot"). The development machine's GPU (RADV on an
+  RX 9070 XT, and its integrated one) takes up to 8, so 16×'s pictures,
+  its depth read against the client's and its time are checked only by
+  naga's validation of its shaders and the pattern's unit test
+  (`the_sample_patterns_are_the_standard_ones`). Waits on a GPU that
+  offers 16×. (S) (from the aa-8-16 work, 2026-11-28)
 - **Emitters a builder does not see** (GitHub issue 8: a demon's wings,
   braziers, shafts of light, all without particles in his area): the
   wings are likely explained and fixed on 2026-11-10. Wings a creature

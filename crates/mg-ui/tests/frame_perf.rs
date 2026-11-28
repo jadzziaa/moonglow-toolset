@@ -32,8 +32,9 @@
 //! `FRAME_TEXTURE_LIMIT=<pixels>` is Options › Area › Largest textures,
 //! and `FRAME_UNCOMPRESSED=1` uploads TGAs as RGBA8, not compressed as
 //! they are read, and `FRAME_AREAS=<resref,…>` opens those areas instead
-//! of the campaign's middle and largest, and `FRAME_SAMPLES=1` (or `2`) is
-//! Options › Area › Anti-aliasing Off (or 2×). (With another program drawing, the game say,
+//! of the campaign's middle and largest, and `FRAME_SAMPLES=1` (or `2`, `8`,
+//! `16`) is Options › Area › Anti-aliasing Off (or 2×, 8×, 16×), and
+//! `FRAME_PARTS_SAMPLES=8,16` times the areas taken apart at those counts too. (With another program drawing, the game say,
 //! the GPU's times are as much that program's: close it for those.) Each
 //! view's figures say the GPU's clock while it was timed (Linux's amdgpu;
 //! "n/a" elsewhere): its times follow it. The areas taken apart are drawn
@@ -1078,7 +1079,7 @@ fn harness<'a>(mut app: Moonglow, rs: egui_wgpu::RenderState) -> App<'a> {
     }
     // (`FRAME_SHADOW_QUALITY=high`: the area views' shadows as stencil
     // volumes, Options › Area's High.)
-    // (`FRAME_SAMPLES=1` or `2`: Options › Area › Anti-aliasing.)
+    // (`FRAME_SAMPLES=1`, `2`, `8` or `16`: Options › Area › Anti-aliasing.)
     app.settings.anti_aliasing = std::env::var("FRAME_SAMPLES").ok().and_then(|n| n.parse().ok());
     if std::env::var("FRAME_SHADOW_QUALITY").is_ok_and(|q| q.eq_ignore_ascii_case("high")) {
         app.settings.shadow_quality = mg_ui::settings::ShadowQuality::High;
@@ -1590,6 +1591,11 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
     let app = h.state_mut();
     let Some(vp) = app.viewport.as_ref() else { return };
     let gpu = vp.gpu.clone();
+    let offered = vp.sample_counts().to_vec();
+    println!(
+        "  the window's views drew with {} samples a pixel (this GPU takes {offered:?})",
+        vp.renderer.sample_count()
+    );
     let game = app.game.clone().unwrap();
     let ws = app.ws.as_mut().unwrap();
     let are = ws.doc(&ResKey::new(area, ResType::ARE)).unwrap().clone();
@@ -1646,6 +1652,20 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
         ("turned, 4x MSAA", span * 1.45, 0.9, 4, true),
         ("close, 4x MSAA", 25.0, 0.7, 4, true),
     ];
+    // (`FRAME_PARTS_SAMPLES=<n,…>`: the overview, turned and close views at
+    // those counts too, each this GPU takes: Anti-aliasing's 8× and 16×.)
+    for n in std::env::var("FRAME_PARTS_SAMPLES").iter().flat_map(|s| s.split(',')) {
+        let Some(n) = n.trim().parse::<u32>().ok().filter(|n| offered.contains(n)) else {
+            println!("  {n} samples a pixel: not taken by this GPU ({offered:?})");
+            continue;
+        };
+        let name = |view: &str| -> &'static str { format!("{view}, {n}x MSAA").leak() };
+        configs.extend([
+            (name("overview"), span * 1.45, 1.5695, n, true),
+            (name("turned"), span * 1.45, 0.9, n, true),
+            (name("close"), 25.0, 0.7, n, true),
+        ]);
+    }
     if grass {
         configs.extend([
             ("across, 4x MSAA", 50.0, 0.3, 4, true),

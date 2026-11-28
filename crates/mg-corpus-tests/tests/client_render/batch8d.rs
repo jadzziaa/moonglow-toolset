@@ -868,6 +868,16 @@ fn moonglow_particles(
 }
 
 /// [`moonglow_particles`] with `samples` samples a pixel.
+/// Of `mg_render::SAMPLE_COUNTS`, those this machine's GPU draws an area
+/// with (Options › Area › Anti-aliasing offers them).
+fn offered_counts() -> Vec<u32> {
+    crate::common::gpu_after_display();
+    match (Gpu::headless(), mg_render::headless_adapter()) {
+        (Some(gpu), Some(adapter)) => gpu.sample_counts(&adapter, wgpu::TextureFormat::Rgba8Unorm),
+        _ => vec![1],
+    }
+}
+
 fn moonglow_particles_with(
     game: &GameData,
     are: &Gff,
@@ -891,6 +901,7 @@ fn moonglow_particles_with(
     let mut sims = HashMap::new();
     scene.particles = area_scene.particles(&model, &v, &mut sims, 0.0, camera.view());
     let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+    assert_eq!(r.sample_count(), samples, "drawn with as many samples as named");
     r.game_shaders = true;
     r.soft_particles = true;
     Some(r.render_image(&gpu, &game.resman, &scene, &camera, w, h))
@@ -1175,7 +1186,8 @@ fn read_offset(base: &Depths, other: &Depths) -> Option<((f32, f32), f32, usize)
 /// as 8). Moonglow read at the middle at every count then (the samples'
 /// mean); since, where the client reads with as many
 /// (`mg_render::framebuffer::client_depth_read`): 2x (−0.257, +0.252), 4x
-/// (−0.127, +0.373).
+/// (−0.127, +0.373); with 8x, offered since, (−0.196, +0.313), the client
+/// at 8 and 16 (−0.190, +0.315) that run (this machine's GPU takes no 16).
 #[test]
 #[ignore]
 fn batch8d_soft_foot_offsets() {
@@ -1212,7 +1224,7 @@ fn batch8d_soft_foot_offsets() {
         let rect = (x0 as u32, y0 as u32, x1 as u32, y1 as u32);
         pictures.push((format!("client, anti-aliasing {mode}"), depth_pixels(&client, rect)));
         if ours.is_empty() {
-            for samples in mg_render::SAMPLE_COUNTS {
+            for samples in offered_counts() {
                 let Some(img) = moonglow_particles_with(&game, &are, &git, (w, h), |_| {}, samples)
                 else {
                     continue;
@@ -1313,8 +1325,8 @@ fn foot_of(
 /// edge up, in both, where it reaches a half and 0.9, and the line through
 /// its root (the fade is a square): its slope and where it starts. The
 /// client with its default anti-aliasing, or `MG_SOFT_FOOT_AA`'s mode
-/// (`client_batch8d_soft_foot_aa<mode>`); Moonglow with four samples a
-/// pixel and with one.
+/// (`client_batch8d_soft_foot_aa<mode>`); Moonglow with each count of samples
+/// a pixel its GPU takes, the one that reads as the mode first.
 ///
 /// Seen (2026-11-25, 89.8193.37): Normal and Lighten feet have the same
 /// shape in each (0.5 reached at 2.64 and 2.66 rows in the client, 2.10 and
@@ -1336,7 +1348,9 @@ fn foot_of(
 /// [`batch8d_soft_foot_offsets`]): the client's half against Moonglow's
 /// at the count that reads as its mode, Normal: 0 / 1x 2.65 / 2.52, 2 / 2x
 /// 2.89 / 2.74, 4 / 4x 3.01 / 2.86, 8 and 16 / 4x 2.95 / 2.86; Lighten
-/// within 0.04 of these.
+/// within 0.04 of these. With 8x, offered since (the most this machine's
+/// GPU takes, so the count for the client's 16 too): 8 / 8x and 16 / 8x
+/// 2.95 / 2.88.
 #[test]
 #[ignore]
 fn batch8d_soft_foot() {
@@ -1391,10 +1405,10 @@ fn batch8d_soft_foot() {
     // one that reads as the client's mode first (1 for its 0, the most it
     // offers up to the mode for the rest).)
     let mode: u32 = aa.as_deref().and_then(|m| m.parse().ok()).unwrap_or(0);
-    let matched =
-        mg_render::SAMPLE_COUNTS.into_iter().filter(|&n| n <= mode.max(1)).max().unwrap_or(1);
+    let offered = offered_counts();
+    let matched = offered.iter().copied().filter(|&n| n <= mode.max(1)).max().unwrap_or(1);
     let mut counts = vec![matched];
-    counts.extend(mg_render::SAMPLE_COUNTS.into_iter().filter(|&n| n != matched));
+    counts.extend(offered.into_iter().filter(|&n| n != matched));
     let mut ours = Vec::new();
     for samples in counts {
         let size = (client.width, client.height);
