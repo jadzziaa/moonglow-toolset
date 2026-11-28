@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T06:41:14Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:05Z }
 ---
 
 # Areas
@@ -188,10 +188,11 @@ then the shadows, the fog and how the scene is drawn.
   Opacity 100 is as dark as the game makes them; like the game, Moonglow
   fades them toward the top of the picture (from a camera looking
   straight down, not at all), so they look as dark as in the game from
-  the same angle; a light's shadow is lighter than the sun's at the same
-  opacity, as the game's, and darkens the floor only by the light's share
-  of the light falling there: dark near the lamp, fainter farther off and
-  where other lights and the area's light are bright. Grass stays bright
+  the same angle; a light's shadow fades with the floor's distance from
+  the light, as the game's: dark near a lamp, fainter farther off, and
+  gone where the light's `shadowradius` ends (a lamp post's, 15 m, from
+  3 m above its light), as dark in a bright area as in a dim one and
+  whatever the light's color. Grass stays bright
   in a shadow, and with **Fade Geometry** on the roofs it leaves out
   still cast their shadows, as in the game. Switched off (or with
   **Lighting** off) there are none; areas opened later open as you left

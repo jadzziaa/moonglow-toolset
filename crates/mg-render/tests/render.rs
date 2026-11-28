@@ -4053,6 +4053,7 @@ fn an_authored_glsl_pair_draws_on_this_platform_s_gpu() {
         priority: 1,
         casts_shadows: false,
         shadow_lift: 0.0,
+        shadow_radius: 10.0,
     };
     let scene = Scene {
         instances: vec![beside(-3.0), quad.clone(), beside(3.0)],
@@ -7442,6 +7443,7 @@ fn a_mesh_a_skin_sways_takes_its_lights_as_chosen() {
             priority: 1,
             casts_shadows: false,
             shadow_lift: 0.0,
+            shadow_radius: 10.0,
         }],
         ..Default::default()
     };
@@ -7564,11 +7566,11 @@ fn a_skinned_mesh_casts_as_its_bones_pose_it() {
 
 /// Light shadows: a plate that casts (as a creature does) a metre over a
 /// ground that receives, a lamp that casts shadows 3 m to its west and 2 m
-/// up (lifted 2 m more): the plate's shadow falls east of it, away from the
-/// lamp, as dark as the opacity where the lamp gives the ground nearly all
-/// of its light, lighter where the area's light gives it most (the lamp's
-/// share of it, as the client's: `reading_light_shadows`); none without
-/// the lights' shadows, nor from a light that casts none.
+/// up (lifted 2 m more, shadow radius 10): the plate's shadow falls east
+/// of it, away from the lamp, as dark as the opacity times the lamp's fall
+/// there (`mg_render::light_shadow_fall`), as dark under a bright sun as
+/// in the dark, as the client's (`batch6_lamp_shadow_levels`); none
+/// without the lights' shadows, nor from a light that casts none.
 #[test]
 fn a_creature_s_shadow_falls_away_from_its_light() {
     let Some(gpu) = gpu() else { return };
@@ -7576,7 +7578,7 @@ fn a_creature_s_shadow_falls_away_from_its_light() {
     let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
     let lamp = |casts: bool| {
         mg_render::PointLight::new(Vec3::new(-3.0, 0.0, 2.0), Vec3::ONE, 10.0, false, 4)
-            .casting(casts, 10.0, 2.0)
+            .casting(casts, 10.0, 2.0, 10.0)
     };
     let scene = |shadows: bool, casts: bool, sun: f32| Scene {
         instances: vec![
@@ -7635,18 +7637,22 @@ fn a_creature_s_shadow_falls_away_from_its_light() {
         assert!(lit > 40.0, "{lit}");
         let at = |img: &mg_image::Rgba, (x, y): (u32, u32)| grey(img.pixel(x, y));
         let context = format!("volumes {volumes}");
-        assert!(
-            (at(&cast, east) - lit * 0.5).abs() <= 2.0,
-            "{context}: {} of {lit}",
-            at(&cast, east)
+        // (The pixel 3 east of the middle is 0.48 m east of it: 3.48 m
+        // from the lamp along the ground, under its source 4 m up.)
+        let fall = mg_render::light_shadow_fall(
+            Vec3::new(-3.0, 0.0, 4.0),
+            10.0,
+            Vec3::new(3.0 / 6.3, 0.0, 0.0),
         );
+        assert!((fall - 0.569).abs() < 0.01, "{fall}");
+        let dark = 1.0 - at(&cast, east) / lit;
+        assert!((dark - 0.5 * fall).abs() <= 0.03, "{context}: darker by {dark}");
         assert!((at(&cast, west) - at(&off, west)).abs() <= 1.0, "{context}: west");
         assert!((at(&unflagged, east) - lit).abs() <= 1.0, "{context}: a light that casts none");
-        // (Under a bright sun the lamp gives the ground a small share of
-        // its light: its shadow is lighter.)
+        // (Under a bright sun the shadow is as dark.)
         let sunlit_dark = 1.0 - at(&sunlit, east) / at(&sunlit_off, east);
-        eprintln!("{context}: in the sun the shadow darkens by {sunlit_dark:.3}");
-        assert!(sunlit_dark > 0.02 && sunlit_dark < 0.35, "{context}: {sunlit_dark}");
+        eprintln!("{context}: the shadow darkens by {dark:.3}, in the sun {sunlit_dark:.3}");
+        assert!((sunlit_dark - dark).abs() <= 0.02, "{context}: {sunlit_dark} against {dark}");
         // A caster of the lights' shadows alone (`casts_shadows` off) casts
         // its shadow from the lamp all the same: whether it does is the
         // scene's maker's (`mg_area::View::light_shadows_cast`, the
@@ -7690,8 +7696,9 @@ fn ring_of_casters(
     let scene = Scene {
         instances,
         lights: vec![
+            // (Its shadows reaching 20 m: as dark as 0.36 where they fall.)
             mg_render::PointLight::new(Vec3::new(0.0, 0.0, 2.0), Vec3::ONE, 10.0, false, 4)
-                .casting(true, 10.0, 2.0),
+                .casting(true, 10.0, 2.0, 20.0),
         ],
         area: AreaLight {
             ambient: Vec3::splat(0.004),
@@ -8229,7 +8236,7 @@ fn a_creature_of_parts_casts_one_shadow_from_a_light() {
             instances,
             lights: vec![
                 mg_render::PointLight::new(Vec3::new(0.0, 0.0, 2.0), Vec3::ONE, 10.0, false, 4)
-                    .casting(true, 10.0, 2.0),
+                    .casting(true, 10.0, 2.0, 10.0),
             ],
             area: AreaLight {
                 ambient: Vec3::splat(0.004),
@@ -8602,7 +8609,7 @@ fn light_shadows_cost() {
         });
         lights.push(
             mg_render::PointLight::new(at + Vec3::new(-3.0, 0.0, 1.0), Vec3::ONE, 10.0, false, 4)
-                .casting(true, 10.0, 3.0),
+                .casting(true, 10.0, 3.0, 10.0),
         );
     }
     let scene = |on: bool| Scene {

@@ -463,9 +463,11 @@ pub struct Lamp {
     pub multiplier: f32,
     pub ambient_only: bool,
     pub priority: u32,
-    /// Its node's `shadow` flag, and its `verticaldisplacement`.
+    /// Its node's `shadow` flag, its `verticaldisplacement` and its
+    /// `shadowradius` (its radius where it has none).
     pub shadow: bool,
     pub lift: f32,
+    pub shadow_radius: f32,
 }
 
 impl Lamp {
@@ -499,7 +501,7 @@ impl Lamp {
             self.ambient_only,
             self.priority,
         );
-        Some(light.casting(self.shadow, radius, self.lift))
+        Some(light.casting(self.shadow, radius, self.lift, self.shadow_radius))
     }
 }
 
@@ -560,6 +562,8 @@ impl Playing<'_> {
         let mult_len = value("multiplier", &mut mult_buf);
         let mut lift_buf = [0.0; 4];
         let lift_len = value("verticaldisplacement", &mut lift_buf);
+        let mut shadow_buf = [0.0; 4];
+        let shadow_len = value("shadowradius", &mut shadow_buf);
         let lower = n.name.to_ascii_lowercase();
         let main = if lower.ends_with("ml1") {
             Some(0)
@@ -568,6 +572,7 @@ impl Playing<'_> {
         } else {
             None
         };
+        let radius = if radius_len >= 1 { radius_buf[0] } else { 5.0 };
         Lamp {
             at: node_position(pose, i),
             main,
@@ -576,12 +581,17 @@ impl Playing<'_> {
             } else {
                 Vec3::ONE
             },
-            radius: if radius_len >= 1 { radius_buf[0] } else { 5.0 },
+            radius,
             multiplier: if mult_len >= 1 { mult_buf[0] } else { 1.0 },
             ambient_only: l.ambient_only,
             priority: l.priority.clamp(1, 5),
             shadow: l.shadow,
             lift: if lift_len >= 1 { lift_buf[0] } else { 0.0 },
+            shadow_radius: if shadow_len >= 1 && shadow_buf[0] > 0.0 {
+                shadow_buf[0]
+            } else {
+                radius
+            },
         }
     }
 
@@ -743,6 +753,7 @@ mod tests {
             priority: 2,
             shadow: false,
             lift: 0.0,
+            shadow_radius: radius,
         }
     }
 
@@ -773,6 +784,7 @@ mod tests {
         let casting =
             |radius: f32| at(Lamp { shadow: true, lift: 3.0, ..lamp(Vec3::ONE, radius, 1.0) });
         assert!(casting(10.0).casts_shadows && casting(10.0).shadow_lift == 3.0);
+        assert_eq!(casting(10.0).shadow_radius, 10.0);
         assert!(!casting(7.0).casts_shadows && !at(lamp(Vec3::ONE, 10.0, 1.0)).casts_shadows);
         // A main light keeps the engine's radius, times its multiplier (the
         // game's tiles have 1).

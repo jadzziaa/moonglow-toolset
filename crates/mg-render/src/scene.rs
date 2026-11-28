@@ -159,6 +159,26 @@ pub struct PointLight {
     /// node's `verticaldisplacement`: a placeable's light, 3, casts
     /// shorter shadows than one from where it is, as the client's).
     pub shadow_lift: f32,
+    /// How far from where its shadows are cast from they reach, metres:
+    /// its node's `shadowradius` (its radius where it has none; a
+    /// placeable's light, 15). A shadow ends where that place is this far
+    /// away, and fades towards there ([`light_shadow_fall`]).
+    pub shadow_radius: f32,
+}
+
+/// How dark a light's shadow is at `at`, as a share of the area's shadow
+/// opacity: the light's shadows cast from `source` (lifted by its
+/// `verticaldisplacement`), `shadow_radius` its node's `shadowradius`.
+/// The client lays a shadow of a light by its `d` metres from the light
+/// along the ground, `(√(r² − h²) − d) / r`, `h` the source's height over
+/// `at`: as dark at once in a bright area as in a dim one, and whatever
+/// the light's color or radius (`batch6_lamp_shadow_levels`, the findings:
+/// "A light's shadow fades with the distance along the ground"). It ends
+/// where the source is `r` away, where the client's volumes end.
+pub fn light_shadow_fall(source: Vec3, shadow_radius: f32, at: Vec3) -> f32 {
+    let h = source.z - at.z;
+    let edge = (shadow_radius * shadow_radius - h * h).max(0.0).sqrt();
+    ((edge - (source - at).truncate().length()) / shadow_radius.max(1e-3)).clamp(0.0, 1.0)
 }
 
 /// The least radius of a light a creature's shadow is cast from.
@@ -188,15 +208,16 @@ impl PointLight {
             priority,
             casts_shadows: false,
             shadow_lift: 0.0,
+            shadow_radius: radius,
         }
     }
 
     /// This light, casting creatures' shadows where `shadow` (its node's
     /// flag) and its `radius` is [`SHADOW_LIGHT_RADIUS`] or more, from
-    /// `lift` metres above it.
-    pub fn casting(self, shadow: bool, radius: f32, lift: f32) -> Self {
+    /// `lift` metres above it, out to `shadow_radius` from there.
+    pub fn casting(self, shadow: bool, radius: f32, lift: f32, shadow_radius: f32) -> Self {
         let casts_shadows = shadow && radius >= SHADOW_LIGHT_RADIUS;
-        PointLight { casts_shadows, shadow_lift: lift, ..self }
+        PointLight { casts_shadows, shadow_lift: lift, shadow_radius, ..self }
     }
 }
 

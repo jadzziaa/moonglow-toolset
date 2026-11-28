@@ -1493,7 +1493,8 @@ fn batch6_player_light_at_night() {
 /// Moonglow's player's light, which casts none, draws the same. (The
 /// lamp's shadows darken alike in the dim area and the bright one, whose
 /// picture is 38 against 22 of 255 Off: Moonglow's, by the lamp's share,
-/// 0.48 and 0.11; the deferred list's "Shadows".)
+/// 0.48 and 0.11; alike since 2026-11-28, by the floor's distance from the
+/// lamp, [`batch6_lamp_shadow_levels`].)
 #[test]
 #[ignore]
 fn batch6_player_light_shadows() {
@@ -1827,4 +1828,477 @@ fn batch6_cut_out_lighter() {
         }
         region_means(&dir, &format!("{part}: floor"), [0.40, 0.60, 0.44, 0.64], &names);
     }
+}
+
+/// A case of [`batch6_lamp_shadow_levels`]: the area's ambient and diffuse
+/// (the moon's, by night), the lamp's lightcolor.2da row (the lamp post's
+/// is 6, PaleYellow), its light's `radius` and `shadowradius`
+/// (`fx_placeable01`'s 10 and 15) and the area's ShadowOpacity.
+#[derive(Clone, Copy)]
+struct LampCase {
+    name: &'static str,
+    ambient: u32,
+    diffuse: u32,
+    color: u8,
+    radius: f32,
+    shadow_radius: f32,
+    opacity: u8,
+    /// The light's `verticaldisplacement` (3) and the lamp's
+    /// `LightOffsetZ` (3.87).
+    vertical: f32,
+    height: f32,
+    /// The creatures' blueprint.
+    caster: &'static str,
+}
+
+/// [`batch6_lamp_shadow_levels`]'s cases.
+const LAMP_CASES: [LampCase; 20] = {
+    const fn gray(name: &'static str, level: u32) -> LampCase {
+        LampCase {
+            name,
+            ambient: level,
+            diffuse: level,
+            color: 6,
+            radius: 10.0,
+            shadow_radius: 15.0,
+            opacity: 100,
+            vertical: 3.0,
+            height: 3.87363,
+            caster: "nw_commale",
+        }
+    }
+    let base = gray("x", 0x303030);
+    [
+        gray("gray00", 0x000000),
+        gray("gray10", 0x101010),
+        gray("gray30", 0x303030),
+        gray("gray60", 0x606060),
+        gray("gray90", 0x909090),
+        gray("grayc0", 0xC0C0C0),
+        LampCase { name: "warm", ambient: 0x603010, diffuse: 0x804018, ..base },
+        LampCase { name: "white", color: 2, ..base },
+        LampCase { name: "red", color: 25, ..base },
+        LampCase { name: "radius15", radius: 15.0, ..base },
+        LampCase { name: "shadow30", shadow_radius: 30.0, ..base },
+        LampCase { name: "opacity50", opacity: 50, ..base },
+        LampCase { name: "shadow20", shadow_radius: 20.0, ..base },
+        LampCase { name: "shadow12", shadow_radius: 12.0, ..base },
+        LampCase { name: "vertical0", vertical: 0.0, ..base },
+        LampCase { name: "low", height: 1.5, ..base },
+        // (Predicted before they were run: the findings.)
+        LampCase { name: "fresh_sr25", shadow_radius: 25.0, ..base },
+        LampCase { name: "fresh_tall", height: 6.0, ..base },
+        LampCase {
+            name: "fresh_mix",
+            ambient: 0x202060,
+            diffuse: 0x404080,
+            color: 19,
+            shadow_radius: 18.0,
+            vertical: 1.0,
+            opacity: 70,
+            ..base
+        },
+        LampCase { name: "fresh_ogre", caster: "nw_ogre01", ..base },
+    ]
+};
+
+/// The lamp of [`batch6_lamp_shadow_levels`] and where its commoners stand
+/// about it: (bearing from east, degrees; metres from the lamp).
+const LAMP_AT: [f32; 2] = [22.0, 22.0];
+const LAMP_RING: [(f32, f32); 8] = [
+    (0.0, 9.0),
+    (45.0, 6.0),
+    (90.0, 3.0),
+    (135.0, 4.5),
+    (180.0, 12.0),
+    (225.0, 10.5),
+    (270.0, 2.0),
+    (315.0, 7.5),
+];
+
+/// How dark a lamp's shadow is across the area's light (the deferred
+/// list's "Shadows": a lamp's shadow is as dark in a bright area as in a
+/// dim one): a rural field (ttr01) by night, no sun or moon shadows, the
+/// player invisible at (20, 20), a lamp post (placeables.2da row 73, or a
+/// copy of it with another `LightColor`) at [`LAMP_AT`] and eight
+/// commoners about it ([`LAMP_RING`]), seen from 25 m nearly overhead
+/// (`SetCameraFacing(90, 25, 10)`, where the shadow plane's fade is 1).
+/// Each case ([`LAMP_CASES`]; `MG_LD_CASES` picks) is three client runs:
+/// `fs_shadowplane` patched to paint its vertex alpha (red) beside two
+/// constants (green 0.5, blue 0.25, from which the picture's gamma is
+/// read back), then Creature Shadow Detail Best and Off unpatched
+/// (`MG_LD_RUNS`: `plane`, `best`, `off`). Each commoner's shadow is read
+/// half its length beyond it: the plane's alpha, how much darker Best is
+/// than Off (the median of its pixels), and Moonglow's (Shaders on) at
+/// Fast and High, light shadows on against off. Each commoner's line is
+/// written to `lamp_dark_table.txt` and every shadow pixel's to
+/// `lamp_dark_<case>.csv` in the test output (`MG_CLIENT_PICTURES` draws
+/// Moonglow's side again from an earlier run's pictures).
+///
+/// Seen (2026-11-28, 89.8193.37): the plane's alpha is the darkness the
+/// picture shows (Best against Off within 0.01 but at the commoner 2 m
+/// out, 0.68 against 0.70, its body over it) and the same, to 0.005, at
+/// every area level (black to 0xC0C0C0), in the warm area, with a white
+/// or a red lamp and with radius 15: 0.70, 0.61, 0.49, 0.38, 0.25, 0.15
+/// and 0.07 for the commoners 2, 3, 4.5, 6, 7.5, 9 and 10.5 m out, the one
+/// 12 m out a sliver. Half as dark at opacity 50; darker and longer with a
+/// `shadowradius` of 20, 25 or 30, lighter with 12; lighter as the light
+/// is higher. By the metre the floor's alpha falls in a line, 1 over the
+/// `shadowradius` a metre, to nothing about where its source is the
+/// `shadowradius` away (the findings, "A light's shadow fades with the
+/// distance along the ground"; the `fresh_` cases were predicted by it
+/// before they were run, within 0.04). Moonglow, by the lamp's share, gave
+/// 0.86 to 1.0 in the black field and under 0.2 from 0x909090; since the
+/// fall, within 0.035 of the client's in every case made with the game's
+/// own lamp light, at Fast and at High alike. (The cases that override
+/// `fx_placeable01` change nothing in Moonglow, which takes the lamp's
+/// light as the game ships it.)
+#[test]
+#[ignore]
+fn batch6_lamp_shadow_levels() {
+    let only = std::env::var("MG_LD_CASES").ok();
+    let runs = std::env::var("MG_LD_RUNS").unwrap_or_else(|_| "plane,best,off".into());
+    let base = base_game();
+    let plane = program(&base, "fs_shadowplane");
+    let painted = patched(
+        &plane,
+        "gl_FragColor = FragmentColor;",
+        "gl_FragColor = vec4(VertexColor.a, 0.5, 0.25, 1.0);",
+    );
+    let lamp_row: Vec<String> = {
+        let t = base.resman.get_named("placeables", ResType::TWODA).unwrap();
+        let t = String::from_utf8_lossy(&t).into_owned();
+        t.lines()
+            .find(|l| l.split_whitespace().next() == Some("73"))
+            .unwrap()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect()
+    };
+    let camera = (90.0, 25.0, 10.0);
+    let lamp = Vec3::new(LAMP_AT[0], LAMP_AT[1], 0.0);
+    let ring: Vec<Vec3> = LAMP_RING
+        .iter()
+        .map(|&(a, d)| lamp + Vec3::new(a.to_radians().cos(), a.to_radians().sin(), 0.0) * d)
+        .collect();
+    let mut table = Vec::new();
+    for case in LAMP_CASES {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|x| x == case.name)) {
+            continue;
+        }
+        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut row = 73;
+        if case.color != 6 || case.height != 3.87363 {
+            let (mut t, first) = placeables_with(&base, &[]);
+            let mut r = lamp_row.clone();
+            r[0] = first.to_string();
+            r[4] = case.color.to_string();
+            r[7] = case.height.to_string();
+            t += &(r.join(" ") + "\n");
+            files.push(("placeables.2da".into(), t.into_bytes()));
+            row = first;
+        }
+        if (case.radius, case.shadow_radius, case.vertical) != (10.0, 15.0, 3.0) {
+            files.push(("fx_placeable01.mdl".into(), lamp_light_model(case).into_bytes()));
+        }
+        let light = Lighting {
+            ambient: case.ambient,
+            diffuse: case.diffuse,
+            main_light: 0,
+            only_tile: None,
+        };
+        let mut shots: HashMap<&str, (PathBuf, Rgba)> = HashMap::new();
+        let mut kept = None;
+        for run in ["plane", "best", "off"] {
+            if !runs.split(',').any(|x| x == run) {
+                continue;
+            }
+            let mut overrides = files.clone();
+            if run == "plane" {
+                overrides.push(("fs_shadowplane.shd".into(), painted.clone().into_bytes()));
+            }
+            let mut r = Reading::new(
+                &format!("lamp_dark_{}_{run}", case.name),
+                "ttr01",
+                light,
+                &as_overrides(&overrides),
+            );
+            for (label, v) in [
+                ("SunShadows", 0u8),
+                ("MoonShadows", 0),
+                ("ShadowOpacity", case.opacity),
+                ("IsNight", 1),
+            ] {
+                r.are.root.set(label, Value::Byte(v));
+            }
+            for &at in &ring {
+                let facing = (at - lamp).y.atan2((at - lamp).x).to_degrees();
+                super::batch3::put_creature(&mut r, case.caster, at.to_array(), facing);
+            }
+            r.place(row, lamp.to_array(), 0.0, &[("Static", Value::Byte(0))]);
+            if run == "best" || kept.is_none() {
+                kept = Some((r.are.clone(), r.git.clone(), r.dir.clone()));
+            }
+            let body = format!("{INVISIBLE}\n{}", super::batch3::WHERE);
+            let mode = if run == "off" { 0 } else { 2 };
+            let (dir, shot) = r.shoot(
+                &enter(&super::readings::logged(&body), camera),
+                &super::batch3::shadow_settings(mode),
+            );
+            print_log(&dir);
+            shots.insert(run, (dir, shot));
+        }
+        let Some((are, git, dir)) = kept else { continue };
+        let pc = {
+            let log =
+                std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap_or_default();
+            log.lines()
+                .find_map(|l| {
+                    let p: Vec<f32> = l
+                        .split("MG_PC ")
+                        .nth(1)?
+                        .split_whitespace()
+                        .filter_map(|v| v.parse().ok())
+                        .collect();
+                    (p.len() == 3).then(|| Vec3::new(p[0], p[1], p[2]))
+                })
+                .unwrap_or(Vec3::new(20.0, 20.0, 0.0))
+        };
+        // Where the server stood the commoners (it may push them).
+        let stood: Vec<Vec3> = {
+            let log =
+                std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap_or_default();
+            let at: Vec<Vec3> = log
+                .lines()
+                .filter_map(|l| {
+                    let p: Vec<f32> = l
+                        .split("MG_AT ")
+                        .nth(1)?
+                        .split_whitespace()
+                        .skip(1)
+                        .filter_map(|v| v.parse().ok())
+                        .collect();
+                    (p.len() == 3).then(|| Vec3::new(p[0], p[1], p[2]))
+                })
+                .collect();
+            ring.iter()
+                .map(|&p| {
+                    at.iter()
+                        .copied()
+                        .filter(|a| (*a - p).truncate().length() < 1.5)
+                        .min_by(|a, b| (*a - p).length().partial_cmp(&(*b - p).length()).unwrap())
+                        .map_or(p, |a| a.with_z(0.0))
+                })
+                .collect()
+        };
+        let (w, h) = shots.values().next().map(|s| (s.1.width, s.1.height)).unwrap();
+        let cam = super::batch4::close_camera(pc, camera);
+        let to_screen = cam.projection(w as f32 / h.max(1) as f32) * cam.view();
+        let on_screen = |p: Vec3| {
+            let c = to_screen * p.extend(1.0);
+            [(c.x / c.w + 1.0) * 0.5, (1.0 - c.y / c.w) * 0.5]
+        };
+        // Moonglow's pictures: light shadows off, on at Fast, on at High.
+        let moonglow = moonglow_lamp_pictures(&dir, &are, &git, &cam, (w, h));
+        // Every pixel of the shadows: the plane's alpha (red over twice
+        // the green constant, 0.5: the picture is linear in it), how much
+        // darker Best is than Off, and Moonglow's at Fast and High, with
+        // the ground's distance from the lamp under it.
+        let from_screen = to_screen.inverse();
+        let ground = |x: usize, y: usize| {
+            let ndc =
+                [(x as f32 + 0.5) / w as f32 * 2.0 - 1.0, 1.0 - (y as f32 + 0.5) / h as f32 * 2.0];
+            let at = |z: f32| {
+                let p = from_screen * glam::Vec4::new(ndc[0], ndc[1], z, 1.0);
+                p.truncate() / p.w
+            };
+            let (a, b) = (at(0.2), at(0.8));
+            a + (b - a) * (a.z / (a.z - b.z))
+        };
+        let lamp_px = on_screen(lamp);
+        let bearing = |p: [f32; 2]| {
+            ((lamp_px[1] - p[1]) * h as f32).atan2((p[0] - lamp_px[0]) * w as f32).to_degrees()
+        };
+        let sectors: Vec<f32> = stood.iter().map(|&p| bearing(on_screen(p))).collect();
+        let mut csv = String::from("case,caster,x,y,d,alpha,client,fast,high\n");
+        let mut per: Vec<[Vec<f32>; 4]> = vec![Default::default(); stood.len()];
+        let plane_img = shots.get("plane").map(|s| &s.1);
+        let pair = shots.get("best").zip(shots.get("off")).map(|(b, o)| (&b.1, &o.1));
+        let lum =
+            |img: &Rgba, i: usize| img.data[i..i + 3].iter().map(|&c| f32::from(c)).sum::<f32>();
+        let dark = |a: &Rgba, b: &Rgba, i: usize| {
+            let o = lum(b, i);
+            (o >= 6.0).then(|| 1.0 - lum(a, i) / o)
+        };
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let i = (y * w as usize + x) * 4;
+                let fx = [(x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32];
+                let b = bearing(fx);
+                let Some(k) = sectors.iter().position(|s| {
+                    let d = (b - s).rem_euclid(360.0);
+                    d.min(360.0 - d) < 12.0
+                }) else {
+                    continue;
+                };
+                let g = ground(x, y);
+                let d = (g - lamp).truncate().length();
+                if d < (stood[k] - lamp).truncate().length() + 0.2 {
+                    continue;
+                }
+                let alpha = plane_img.and_then(|img| {
+                    let px = &img.data[i..i + 3];
+                    (px[1].abs_diff(128) <= 3 && px[2].abs_diff(64) <= 3)
+                        .then(|| f32::from(px[0]) * 0.5 / f32::from(px[1]))
+                });
+                let client = pair.and_then(|(b, o)| dark(b, o, i));
+                let (fast, high) = moonglow
+                    .as_ref()
+                    .map_or((None, None), |m| (dark(&m.1, &m.0, i), dark(&m.2, &m.0, i)));
+                let shown = |v: Option<f32>| v.map_or(String::new(), |v| format!("{v:.4}"));
+                let in_shadow = alpha.is_some()
+                    || (plane_img.is_none() && client.is_some_and(|c| c > 0.05))
+                    || fast.is_some_and(|c| c > 0.03)
+                    || high.is_some_and(|c| c > 0.03);
+                if !in_shadow {
+                    continue;
+                }
+                csv += &format!(
+                    "{},{k},{:.3},{:.3},{d:.3},{},{},{},{}\n",
+                    case.name,
+                    g.x,
+                    g.y,
+                    shown(alpha),
+                    shown(client),
+                    shown(fast),
+                    shown(high)
+                );
+                let masked = alpha.is_some() || plane_img.is_none();
+                if masked {
+                    if let Some(a) = alpha {
+                        per[k][0].push(a);
+                    }
+                    if let Some(c) = client.filter(|&c| plane_img.is_some() || c > 0.05) {
+                        per[k][1].push(c);
+                    }
+                }
+                if let Some(v) = fast.filter(|&v| v > 0.03) {
+                    per[k][2].push(v);
+                }
+                if let Some(v) = high.filter(|&v| v > 0.03) {
+                    per[k][3].push(v);
+                }
+            }
+        }
+        std::fs::write(mg_testkit::test_output().join(format!("lamp_dark_{}.csv", case.name)), csv)
+            .unwrap();
+        for (k, (&at, &(bearing, d))) in stood.iter().zip(&LAMP_RING).enumerate() {
+            let m = |v: &mut Vec<f32>| {
+                if v.len() < 4 { "-".to_string() } else { format!("{:.3}", median(v)) }
+            };
+            let [a, c, f, hh] = &mut per[k];
+            let line = format!(
+                "{} commoner {k} (bearing {bearing}, {d} m; stood {:.2} m): plane alpha {} \
+                 ({} px), client darker {}, Moonglow Fast {} High {}",
+                case.name,
+                (at - lamp).truncate().length(),
+                m(a),
+                a.len(),
+                m(c),
+                m(f),
+                m(hh),
+            );
+            eprintln!("{line}");
+            // (Seen: the plane's alpha is the picture's darkness, and
+            // Moonglow's the client's where it draws the same lamp; but by
+            // the commoner 2 m out, whose body lies over its short shadow.)
+            let (alpha, client) = (median_of(a), median_of(c));
+            let clear = d > 2.5 && a.len() >= 100;
+            if let (Some(alpha), Some(client), true) = (alpha, client, clear) {
+                assert!((alpha - client).abs() < 0.05, "{line}: the plane's alpha");
+            }
+            let stock = (case.radius, case.shadow_radius, case.vertical) == (10.0, 15.0, 3.0);
+            // (Where the shadow is faint, Moonglow's median is of the pixels
+            // darker by 0.03 or more alone.)
+            let seen = client.or(alpha).filter(|&c| c >= 0.1);
+            if let (true, Some(client), true) = (stock, seen, clear) {
+                for mine in [median_of(f), median_of(hh)].into_iter().flatten() {
+                    assert!((mine - client).abs() < 0.05, "{line}: Moonglow's");
+                }
+            }
+            table.push(line);
+        }
+        eprintln!("{}: {}", case.name, dir.display());
+    }
+    let out = mg_testkit::test_output().join("lamp_dark_table.txt");
+    use std::io::Write as _;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&out).unwrap();
+    file.write_all((table.join("\n") + "\n").as_bytes()).unwrap();
+    eprintln!("the readings: {}", out.display());
+}
+
+/// `fx_placeable01` (the light the game gives a placeable with a
+/// `LightColor`) with `case`'s radius and shadow radius.
+fn lamp_light_model(case: LampCase) -> String {
+    format!(
+        "newmodel fx_placeable01\nsetsupermodel fx_placeable01 NULL\nclassification effect\n\
+         setanimationscale 1\nbeginmodelgeom fx_placeable01\nnode dummy fx_placeable01\n  \
+         parent NULL\n  position 0 0 0\n  orientation 0 0 0 0\nendnode\n\
+         node light AuroraLight01\n  parent fx_placeable01\n  ambientonly 0\n  shadow 1\n  \
+         isdynamic 0\n  affectdynamic 1\n  lightpriority 4\n  fadingLight 1\n  \
+         position 0 0 0\n  orientation 0 0 0 0\n  radius {}\n  color 0 0 0\n  \
+         shadowradius {}\n  verticaldisplacement {}\nendnode\nendmodelgeom fx_placeable01\n\
+         donemodel fx_placeable01\n",
+        case.radius, case.shadow_radius, case.vertical
+    )
+}
+
+/// The median of `v` (sorted in place).
+fn median(v: &mut [f32]) -> f32 {
+    v.sort_by(f32::total_cmp);
+    v[v.len() / 2]
+}
+
+/// The median of `v` where it has 4 values or more.
+fn median_of(v: &mut [f32]) -> Option<f32> {
+    (v.len() >= 4).then(|| median(v))
+}
+
+/// Moonglow's area view (Shaders on) of a reading's area from `camera`:
+/// light shadows off, on at Fast and on at High, kept beside the client's
+/// picture as `moonglow_off.png`, `moonglow_fast.png`, `moonglow_high.png`.
+fn moonglow_lamp_pictures(
+    dir: &Path,
+    are: &Gff,
+    git: &Gff,
+    camera: &Camera,
+    (w, h): (u32, u32),
+) -> Option<(Rgba, Rgba, Rgba)> {
+    crate::common::gpu_after_display();
+    let gpu = Gpu::headless()?;
+    let game = GameData::open(&GameInstall::new(
+        mg_testkit::nwn_root().unwrap(),
+        Some(dir.join("user")),
+        "en",
+    ))
+    .unwrap();
+    let tileset = mg_area::tileset(&game, are.root.resref("Tileset").unwrap()).ok();
+    let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
+    let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
+    let draw = |on: bool, high: bool, name: &str| {
+        let mut v = mg_area::View { fog: false, ..mg_area::View::of(&model) };
+        (v.creature_shadows, v.light_shadows) = (on, on);
+        let scene = area_scene.scene(&model, &v);
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        r.game_shaders = true;
+        r.shadow_volumes = high;
+        let img = r.render_image(&gpu, &game.resman, &scene, camera, w, h);
+        save_png(&img, &dir.join(format!("{name}.png")));
+        img
+    };
+    Some((
+        draw(false, false, "moonglow_off"),
+        draw(true, false, "moonglow_fast"),
+        draw(true, true, "moonglow_high"),
+    ))
 }

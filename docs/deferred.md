@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T16:33:35Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T08:48:05Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -693,29 +693,25 @@ Nothing open.
   post, `batch6_light_shadow_ring`; Moonglow cast 16: a tile each of an
   atlas that grows now, up to 4,096 creatures; [the
   findings](findings.md), "Every creature in a lamp's reach casts; one
-  lamp casts"). Open: a lamp's shadow is as dark in a bright area as
-  in a dim one (beyond what was asked: seen 2026-11-27 while reading
-  the player's light's shadows, `batch6_player_light_shadows`, which
-  found that the player's vision light casts none, as Moonglow's). The
-  client darkened the floor beyond the commoners north and south of
-  the player, about 5 m from a lamp post, by 0.38 and 0.39 in a dim
-  field (ambient and diffuse 0x101010; 22 of 255 across the picture,
-  Shadow Detail Off) and by 0.39 and 0.38 in a bright one (0x606060; 38
-  of 255), and west of the west commoner by 0.21 in both. Moonglow,
-  darkening by the lamp's share of the light there (read in one room
-  of 0x303030), gave 0.48 and 0.51 in the dim field and 0.11 in the
-  bright one: the share rule holds within one area's light and not
-  across them. What the client's darkness follows wants readings of
-  one lamp in areas of several levels. Settled by the owner's rulings
+  lamp casts"). A lamp's shadow is as dark in a bright area as in a
+  dim one, as the client's, since 2026-11-28 (seen 2026-11-27 beside
+  `batch6_player_light_shadows`: Moonglow darkened by the lamp's share
+  of the light, 0.48 in a dim field and 0.11 in a bright one where the
+  client's was 0.38 and 0.39): the client lays it by the floor's
+  distance from the light along the ground, fading to nothing where its
+  source is the light's `shadowradius` away, whatever the area's light
+  or the lamp's color, at Fast and at High (`batch6_lamp_shadow_levels`,
+  sixteen cases; [the findings](findings.md), "A light's shadow fades
+  with the distance along the ground"). Settled by the owner's rulings
   of 2026-11-26 (the entry kept as their record):
   - each creature casts from its own nearest lamp, by design: the
     client casts from one light alone, the one nearest the player
     (every creature in its reach casts from it, and the creatures by
     other lamps cast nothing: six lamp posts, `batch6_light_shadow_ring`'s
     `lamps`), and the toolset has no player to take it from. (A light's
-    shadow darkens by the light's share of the light there, as the
-    client's, since 2026-11-02: [the findings](findings.md), "A light's
-    shadow takes the light's share".);
+    shadow fades with the floor's distance from the light, as the
+    client's, since 2026-11-28: [the findings](findings.md), "A light's
+    shadow fades with the distance along the ground".);
   - High's volumes for the lights are not capped and not cut short:
     they cost their fill, about 0.1 ms a casting creature close up (30
     creatures under one lamp: 4.1 ms the quickest tenth; 100: 11.6 ms,
