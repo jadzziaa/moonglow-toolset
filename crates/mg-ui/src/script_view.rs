@@ -1488,6 +1488,8 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     let tools_state = &mut app.script_tools;
     if open_find || open_replace {
         let s = &mut tools_state.search;
+        // (Opened afresh, it says nothing of the last search.)
+        s.not_found &= s.open;
         s.open = true;
         s.replace_mode = open_replace;
         s.script = Some(key);
@@ -2571,7 +2573,7 @@ fn header(app: &mut Moonglow, ui: &mut Ui, key: ResKey, dirty: bool) -> Asked {
         .right(
             Item::toggle(Some(crate::icons::POP_IN), "Reference Pane", &mut reference)
                 .icon_only()
-                .tip("Show or hide the Reference and Help beside the script"),
+                .tip("Show or hide the Reference beside the script"),
         )
         .right(Item::separator())
         .right(Item::custom(name, width, shown).more(width, shown_more))
@@ -2901,16 +2903,22 @@ pub(crate) fn open_line(app: &mut Moonglow, file: &str, line: usize) {
     }
 }
 
+/// The Replace Text window's least width.
+const REPLACE_WIDTH: f32 = 400.0;
+
 /// Whether `key`'s editor is the one the keys are for when its text has
-/// not them: the editor in front (docked, or its window's pane the dock's
-/// focus), or its floating window under the pointer or pressed in last
-/// (as the Status Bar follows a floating editor).
+/// not them: the script in front of the pane with the dock's focus (the
+/// one pressed in last, docked or in a window; `keys_tab`, since the dock
+/// is out of the app while its tabs draw), only that one; else its
+/// floating window under the pointer or pressed in last (as the Status
+/// Bar follows a floating editor).
 fn script_in_front(app: &Moonglow, key: ResKey) -> bool {
     let tab = Tab::Script(key);
+    if let Some(front) = app.keys_tab.as_ref().filter(|t| matches!(t, Tab::Script(_))) {
+        return *front == tab;
+    }
     let pressed = |l: &egui::LayerId| app.last_press.is_some_and(|(_, p)| p == Some(*l));
-    app.active_editor() == Some(&tab)
-        || app.front_tab().as_ref() == Some(&tab)
-        || (app.window_tabs_next.iter()).any(|(t, l, over)| *t == tab && (*over || pressed(l)))
+    (app.window_tabs_next.iter()).any(|(t, l, over)| *t == tab && (*over || pressed(l)))
 }
 
 /// Moves an editor's cursor (and selection), the keys left where they
@@ -3945,6 +3953,12 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
             .resizable(false)
             .show_foot(&ctx, |ui| {
                 layer = Some(ui.layer_id());
+                // (Room in the footer for "No results found" beside Replace's
+                // three buttons, whether or not it shows: the window keeps
+                // its size.)
+                if s.replace_mode {
+                    ui.set_min_width(REPLACE_WIDTH);
+                }
                 egui::Grid::new("find-grid").num_columns(2).show(ui, |ui| {
                     crate::widgets::field_label(ui, "Find What");
                     let field = ui.add(mg_uikit::text_field(&mut s.find));
@@ -3993,7 +4007,8 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
                 let all = (s.in_files || s.in_open) && !s.replace_mode;
                 // (Enter finds the next, or all.)
                 let mut foot = crate::widgets::Foot::new();
-                // (Aurora's red line in the gap, until a search finds one.)
+                // (A red line in the gap, until a search finds one: a
+                // builder's request on 5.5.0. Aurora asks in a message box.)
                 if s.not_found {
                     foot = foot.error_note("No results found");
                 }

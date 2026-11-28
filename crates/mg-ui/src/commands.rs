@@ -703,7 +703,7 @@ impl Id {
                 ("view-properties", "Properties Panel", "Show or hide only the Properties panel")
             }
             Id::ViewReference => {
-                ("view-reference", "Reference Pane", "Show or hide a script's Reference and Help")
+                ("view-reference", "Reference Pane", "Show or hide a script's Reference")
             }
             Id::ViewLog => ("view-log", "Log", "Show the log, or fold it away"),
             Id::CopyLog => {

@@ -1777,11 +1777,33 @@ fn a_script_window_s_reference_narrows_past_its_names() {
     settle(&mut h);
     let thin = side(&h, keys[0]);
     assert!((thin - mg_ui::SCRIPT_PANE_LEAST).abs() < 4.0, "as thin as its least: {thin}");
+    // Docked (As Tabs): the Right Dock, holding Reference alone, too.
+    let (mut h, _) = scripts_window(
+        Mode::Tabs,
+        "ui-script-dock-least",
+        &[("aaa", "void main()\n{\n}\n")],
+        1600.0,
+    );
+    settle(&mut h);
+    let dock = |h: &Harness<'_, Moonglow>| {
+        let body = h.get_by_label(mg_ui::SCRIPT_REFERENCE);
+        let left = body.get_by_role(egui::accesskit::Role::TextInput).rect().left() - 8.0;
+        h.ctx.content_rect().right() - left
+    };
+    let wide = dock(&h);
+    assert!(wide >= mg_ui::RIGHT_DOCK_LEAST - 4.0, "opens no narrower than the docks': {wide}");
+    let edge = h.ctx.content_rect().right() - wide;
+    let y = h.ctx.content_rect().center().y;
+    drag(&mut h, egui::pos2(edge, y), egui::pos2(edge + 600.0, y));
+    settle(&mut h);
+    let thin = dock(&h);
+    // (Its filter set in a few points more by the dock's frame.)
+    assert!((thin - mg_ui::SCRIPT_PANE_LEAST).abs() < 10.0, "the dock as thin: {thin}");
 }
 
 /// The Reference Pane switch at the script header's right end, and View ›
-/// Reference Pane, hide a script's Reference and Help and show them
-/// again, for every script, kept in the settings.
+/// Reference Pane, hide a script's Reference and show it again, for
+/// every script, kept in the settings; Help stays, under the text.
 #[test]
 fn the_reference_pane_is_shown_and_hidden() {
     let (mut h, keys) = scripts_window(
@@ -1795,16 +1817,18 @@ fn the_reference_pane_is_shown_and_hidden() {
     let shown = |h: &Harness<'_, Moonglow>| h.query_by_label(mg_ui::SCRIPT_REFERENCE).is_some();
     assert!(shown(&h));
     let switch = || "Reference Pane";
+    let helps = h.query_all_by_label("Help").count();
     h.get_by_label(mg_ui::SCRIPT_HEADER).get_by_label(switch()).click();
     settle(&mut h);
     assert!(!shown(&h), "hidden by the header's switch");
+    assert_eq!(h.query_all_by_label("Help").count(), helps, "Help stays");
     assert!(h.state().settings.hide_script_reference, "kept in the settings");
     assert!(h.state().settings.saved_text().contains("hide_script_reference:true"));
     menu_command(&mut h, "View", "Reference Pane");
     settle(&mut h);
     assert!(shown(&h), "shown by View › Reference Pane");
     assert!(!h.state().settings.hide_script_reference);
-    // Docked (As Tabs): the Right Dock's Reference and Help go too.
+    // Docked (As Tabs): the Right Dock's Reference goes too.
     let (mut h, _) = scripts_window(
         Mode::Tabs,
         "ui-script-pane-hide-docked",
@@ -1816,4 +1840,43 @@ fn the_reference_pane_is_shown_and_hidden() {
     menu_command(&mut h, "View", "Reference Pane");
     settle(&mut h);
     assert!(!shown(&h), "the Right Dock's Reference hidden");
+}
+
+/// Two scripts in windows of their own: Ctrl+F, their texts without the
+/// keys, opens Find on the one whose header was pressed last, the other's
+/// window under the pointer or not.
+#[test]
+fn ctrl_f_finds_in_the_script_pressed_last() {
+    let (mut h, keys) = scripts_window(
+        Mode::Floating,
+        "ui-script-ctrl-f-two",
+        &[("aaa", "void main()\n{\n}\n"), ("bbb", "void main()\n{\n}\n")],
+        1600.0,
+    );
+    own_window(&mut h, &Tab::Script(keys[0]), egui::pos2(20.0, 60.0), egui::vec2(450.0, 500.0));
+    own_window(&mut h, &Tab::Script(keys[1]), egui::pos2(500.0, 60.0), egui::vec2(450.0, 500.0));
+    settle(&mut h);
+    let header_at = |h: &Harness<'_, Moonglow>, left: bool| {
+        let rects = h.get_all_by_label(mg_ui::SCRIPT_HEADER).map(|n| n.rect());
+        let mut rects: Vec<egui::Rect> = rects.collect();
+        rects.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        if left { rects[0] } else { rects[rects.len() - 1] }
+    };
+    for (left, key) in [(true, keys[0]), (false, keys[1]), (true, keys[0])] {
+        h.state_mut().script_tools.search.open = false;
+        settle(&mut h);
+        let header = header_at(&h, left);
+        click_pos(&h, header.left_center() + egui::vec2(4.0, 0.0));
+        settle(&mut h);
+        // (The pointer then over the other script's window.)
+        let other = header_at(&h, !left);
+        h.hover_at(other.center() + egui::vec2(0.0, 80.0));
+        settle(&mut h);
+        assert!(!h.ctx.egui_wants_keyboard_input(), "nothing has the keys");
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+        settle(&mut h);
+        let search = &h.state().script_tools.search;
+        assert!(search.open, "Find opened");
+        assert_eq!(search.script, Some(key), "on the script pressed last");
+    }
 }

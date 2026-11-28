@@ -16,13 +16,17 @@ fn script_cursor(h: &Harness<'_, Moonglow>, key: ResKey) -> Option<(usize, usize
 
 /// The sample module's `hello` with [`TEXT`], its tab open.
 fn opened(name: &str) -> (Harness<'static, Moonglow>, ResKey) {
+    opened_in(Mode::Floating, name)
+}
+
+fn opened_in(mode: Mode, name: &str) -> (Harness<'static, Moonglow>, ResKey) {
     let dir = mg_testkit::scratch_dir(name);
     let path = sample_module(&dir);
     let key = ResKey::parse("hello", ResType::NSS).unwrap();
     let mut m = Module::open(&path).unwrap();
     m.set(key, TEXT.as_bytes().to_vec());
     m.save().unwrap();
-    let mut app = app_with(Vec::new());
+    let mut app = app_in(mode, Vec::new());
     app.open_module(&path);
     app.actions.push(mg_ui::Action::OpenTab(Tab::Script(key)));
     let mut h = harness(app, 1200.0, 800.0);
@@ -129,6 +133,11 @@ fn a_search_that_finds_nothing_says_so() {
     h.key_press(egui::Key::Enter);
     settle(&mut h);
     assert!(said(&h), "Find All of nothing");
+    // Closed and opened again: nothing said until it searches.
+    h.state_mut().script_tools.search.open = false;
+    settle(&mut h);
+    open_window(&mut h, key, egui::Key::F);
+    assert!(!said(&h), "opened afresh");
 }
 
 /// Ctrl+F opens Find Text from the script's window when its text does not
@@ -158,4 +167,20 @@ fn ctrl_f_opens_find_from_the_script_s_window() {
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
     settle(&mut h);
     assert!(h.query_by_label("Find What").is_some(), "Ctrl+F after a press in its header");
+}
+
+/// Docked (As Tabs), Ctrl+F opens Find from the script's header pressed,
+/// its text without the keys.
+#[test]
+fn ctrl_f_opens_find_from_a_docked_script_s_header() {
+    let (mut h, key) = opened_in(Mode::Tabs, "ui-script-ctrl-f-docked");
+    assert!(h.state().dock.find_tab(&Tab::Script(key)).unwrap().surface.is_main());
+    let header = h.get_by_label(mg_ui::SCRIPT_HEADER).rect();
+    click_pos(&h, header.left_center() + egui::vec2(4.0, 0.0));
+    settle(&mut h);
+    assert!(!h.ctx.egui_wants_keyboard_input(), "nothing has the keys");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+    settle(&mut h);
+    assert_eq!(h.state().script_tools.search.script, Some(key));
+    assert!(h.query_by_label("Find What").is_some(), "Ctrl+F in the docked script");
 }

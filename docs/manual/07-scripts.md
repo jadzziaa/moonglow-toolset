@@ -26,7 +26,7 @@ then **Save As…**, **Print…**, **Open…** and **External Editor**,
 **Find…** and **Replace…**, **Bookmark**, and **Definition**,
 **References**, **Rename Symbol…** and **Used By** as icons (each named
 in its tooltip with its key); at its right end **Reference Pane**,
-which shows or hides Reference and Help beside the script (also
+which shows or hides Reference beside the script (also
 **View › Reference Pane**; kept after a restart), the codepage the script
 is read and saved in (below), **More** (…), which holds **To
 Scratch**, and **OK** and **Cancel**: OK puts the text into the module
@@ -52,8 +52,9 @@ Replace, as Options › Keyboard binds them).
 Beside the text, a script brings Aurora's lists to the **Right Dock**:
 **Reference**, with its header. Where the script floats in a window of
 its own, it stands at the window's right instead, and narrows to half
-the window in a small one. Dragged by its edge it narrows to 160
-points, whatever the names, which are then cut short. The Right Dock is there whenever a script's
+the window in a small one. Dragged by its edge, in the Right Dock
+or the window, it narrows to 160 points, whatever the names, which are
+then cut short. The Right Dock is there whenever a script's
 tab is the editor in front, in its group too: click an area's tab and
 the area's panels are back.
 

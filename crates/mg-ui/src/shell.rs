@@ -865,7 +865,7 @@ impl Panel {
                 brings.has(self) || brings.window_has(self)
             }
             // (Hidden by View › Reference Pane: a builder's request.)
-            Panel::Reference | Panel::Help if app.settings.hide_script_reference => false,
+            Panel::Reference if app.settings.hide_script_reference => false,
             Panel::Reference
             | Panel::Help
             | Panel::Compiler
@@ -5081,7 +5081,13 @@ pub(crate) fn right_dock(app: &mut Moonglow, ui: &mut Ui) {
     let room = ui.available_rect_before_wrap().width().max(0.0);
     let least = RIGHT_DOCK_LEAST.min(room);
     let most = (window.x * 0.4).min(room - kit::EDITOR_LEAST).max(least);
-    let range = least..=most.min(room.max(least));
+    // (A script's Reference alone is dragged narrower, its names cut
+    // short, as in a script's window: a builder's report on 5.5.0.)
+    let drag_least = match held.iter().all(|p| *p == Panel::Reference) {
+        true => SCRIPT_PANE_LEAST.min(room),
+        false => least,
+    };
+    let range = drag_least..=most.min(room.max(least));
     // (Drawn at the width chosen, else the layout's (320, 741 in a wide
     // window), held to what the window allows, as the Left Dock; in a
     // window under 1400 at its narrow 280, whatever was chosen, which is
