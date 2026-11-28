@@ -2125,8 +2125,12 @@ fn the_game_s_creatures_as_values() {
 /// frames a second (a budget of 6.94 ms). Prints the posing's median and
 /// worst tenth, per creature, the draws' encoding and the GPU's time.
 /// `POSE_COUNTS=50,150,300` (the default) sets the counts, `POSE_FRAMES`
-/// the frames timed (300), `POSE_SHOTS=<folder>` saves each count's last
-/// picture. Needs the game and a GPU; run in release, under the quiet
+/// the frames timed (300), `POSE_SETS=bodies` or `=game` one set alone,
+/// `POSE_SHOTS=<folder>` saves each count's last picture and
+/// `POSE_DRAWN=1` prints what each count's last frame drew (its meshes,
+/// draws and lights chosen). The path a game client drives (`Live`,
+/// `step_seen`, `scene_live`) is timed by mg-corpus-tests'
+/// `live_creatures_cost_a_frame`. Needs the game and a GPU; run in release, under the quiet
 /// lock: `cargo test --release -p mg-preview --test previews
 /// posing_stock_creatures -- --ignored --nocapture`.
 #[test]
@@ -2247,7 +2251,10 @@ fn posing_stock_creatures_costs_a_frame() {
     let (width, height) = (3440, 1440);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let fps = 144.0f64;
-    for ((what, composed), &count) in sets.iter().flat_map(|s| counts.iter().map(move |c| (s, c))) {
+    // (`POSE_SETS=bodies` or `=game`: one set alone.)
+    let only = std::env::var("POSE_SETS").unwrap_or_default();
+    let timed = sets.iter().filter(|(what, _)| only.is_empty() || what.contains(only.as_str()));
+    for ((what, composed), &count) in timed.flat_map(|s| counts.iter().map(move |c| (s, c))) {
         // (Every so many of the most, so that each count is as mixed.)
         let every = (composed.len() / count.max(1)).max(1);
         let chosen: Vec<&Composed> = composed.iter().step_by(every).take(count).collect();
@@ -2332,6 +2339,9 @@ fn posing_stock_creatures_costs_a_frame() {
             ms(at(gpu_times, 0.5)),
             ms(at(whole, 0.5)),
         );
+        if std::env::var("POSE_DRAWN").is_ok() {
+            eprintln!("  {:?}", renderer.drawn);
+        }
         if let Ok(dir) = std::env::var("POSE_SHOTS") {
             let img = gpu.read_rgba(&targets.color);
             std::fs::create_dir_all(&dir).unwrap();

@@ -4,7 +4,7 @@ title: 'Animated objects in the area scene: a proposal'
 description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0.
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T11:30:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:38:00Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -51,7 +51,8 @@ an order to build it in after 5.5.0. M0 (the measures and the client's
 readings) and M1 (the player and the pose) are built: see
 [Built so far](#built-so-far-m0-and-m1-2026-11-28). M2 (the objects
 live in the area) is built too: see
-[M2 as built](#m2-as-built-live-in-the-area-2026-11-28).
+[M2 as built](#m2-as-built-live-in-the-area-2026-11-28). M3 (the cost)
+is built: see [M3 as built](#m3-as-built-the-cost-2026-11-28).
 
 **Marks.** *Read* means read in the code at develop `321a1ef2` (the
 viewer at `b81b03e`). *Inferred* means reasoned from the code but not run.
@@ -691,6 +692,190 @@ and its timing test is `step` plus `scene_live`. The binding cache still
 comes first. M4's effects key by `ObjectKey` and add
 `Notice::EffectEnded`.
 
+## M3 as built: the cost (2026-11-28)
+
+**The target is met.** 300 bodies of parts, each idling at a phase of
+its own, posed and drawn at 3440×1440 (4x MSAA, the game's shaders):
+the frame was 6.4–7.8 ms before M3 (by the run; M0 measured 7.6): over
+the 6.94 ms budget, or under it without margin in the quietest run.
+It is 3.3 ms now on the path a game client
+drives (`step_seen`, `scene_live`, the draw), 3.8 ms in M0's test.
+Parallel posing was not needed: posing 300 bodies of parts takes about
+a millisecond now.
+
+Medians of five rounds, the builds alternated in one quiet hold
+(2026-11-28, `tools/locks.sh hold quiet`), in ms. *Before* is develop
+`b54b1aab`; *s1* adds the binding cache; *s2* the lights' cache too;
+*tip* is M3's tip (with the still and unseen skips, which M0's test does
+not reach: it poses every creature each frame).
+
+M0's test (`posing_stock_creatures_costs_a_frame`), the frame (posed, the
+draws encoded):
+
+| Set | before | s1 | s2 | tip |
+| --- | --- | --- | --- | --- |
+| The game's mix, 50 | 0.82 (0.31, 0.50) | 0.76 | 0.66 | 0.65 (0.10, 0.39) |
+| The game's mix, 150 | 2.42 (1.00, 1.39) | 1.72 | 1.40 | 1.40 (0.32, 1.06) |
+| The game's mix, 300 | 5.29 (2.27, 2.99) | 3.57 | 2.84 | 2.87 (0.68, 2.15) |
+| Bodies of parts, 50 | 1.06 (0.38, 0.66) | 0.94 | 0.83 | 0.83 (0.14, 0.55) |
+| Bodies of parts, 150 | 2.93 (1.27, 1.65) | 2.12 | 1.77 | 1.76 (0.44, 1.28) |
+| Bodies of parts, 300 | 6.44 (2.91, 3.50) | 4.40 | 3.80 | 3.76 (1.03, 2.72) |
+
+The client's path (`live_creatures_cost_a_frame`), the frame (stepped,
+the draws encoded), and how many were posed at the tip:
+
+| Set | before | tip | posed |
+| --- | --- | --- | --- |
+| The game's mix, 50 | 0.81 (0.30, 0.49) | 0.49 (0.10, 0.38) | 50 |
+| The game's mix, 150 | 2.03 (0.89, 1.09) | 1.45 (0.29, 1.10) | 150 |
+| The game's mix, 300 | 4.12 (1.80, 2.19) | 2.85 (0.58, 2.15) | 292 |
+| Bodies of parts, 50 | 0.99 (0.34, 0.62) | 0.65 (0.11, 0.51) | 50 |
+| Bodies of parts, 150 | 2.72 (1.05, 1.58) | 1.67 (0.34, 1.23) | 150 |
+| Bodies of parts, 300 | 5.73 (2.28, 3.21) | 3.26 (0.71, 2.30) | 300 |
+| 300, paused | 4.74 (2.17, 2.35) | 2.40 (0.02, 2.16) | 0 |
+| 300, the camera near | 2.68 (2.02, 0.49) | 0.78 (0.17, 0.44) | 47 |
+
+An earlier five rounds, on a busier machine and before the lights'
+gate took in parts that their node's transform carries, ran higher on
+every build (300 bodies of parts: 7.77, 4.84, 3.93 ms in M0's test,
+6.53 before and 3.97 at the tip on the client's path) and in the same
+order. The game's mix at 300 had 8 creatures wholly out of the
+camera's sight.
+
+**What cost, and what was done.** Stacks of M0's test were sampled
+(`eu-stack` over the test's thread: this machine's
+`perf_event_paranoid` of 2 keeps `perf` and `samply` out). Before M3,
+binding each animation to its model's nodes at every call (`Nodes::of`:
+two maps, a lower-case name for every node) was a third of the frame;
+encoding the draws was 58% of it, and of that, choosing the lights
+again for nearly every mesh was the largest part.
+
+1. **A cache of animation bindings in `Composed`.** Each placed model
+   keeps its bindings (`Placed::bindings`, by the animation's address and
+   a worn part's wearer's scale), made once by `anim::Binding::scaled` and
+   `anim::Binding::worn`, which bind exactly as `locals_scaled` and
+   `locals_worn` did (a test compares the poses). Posing 300 bodies of
+   parts went from 2.9–3.5 ms to 1.1–1.2 ms (by the run).
+2. **The draws' encoding: the lights chosen again for every mesh that
+   moves with a node.** 300 bodies of parts are 2,382 instances and
+   6,521 draws, and 6,388 meshes chose their lights anew every frame
+   (`Drawn::lights_chosen`). A part hung from a node of its body (a
+   weapon, a head, a robe's pieces) is not skinned: the lights' cache
+   knew it by its own ball, which moves every frame of an idle.
+   `ReachCache::moving` now gives such a mesh its coarse ball once its
+   own has moved since the frame before, as a skinned mesh already had
+   (the lights still chosen for its own ball: the decision of
+   2026-11-24, `coarse_ball`). Any instance's mesh counts but a tile's
+   or grass's, so a part carried by its node's transform, with no pose
+   of its own, counts too (a test holds it); a still mesh and every
+   mesh in a renderer's first frame keep their own ball (a still one
+   but for a frame after the scene's meshes shift: see the decisions),
+   so a picture drawn once is drawn as before. Nine meshes a frame choose their
+   lights afterwards, and the encoding at 300 bodies went from 3.30 ms
+   to 2.77 ms (M0's test, s1 to s2). What is left of
+   the encoding is the cost of each draw (about 0.4 µs a draw):
+   wgpu's recording of the pass, the game's draw values
+   (`GameShaders::push`), a model's surfaces looked up for each
+   instance, the uploads. Nothing more is instanced, since each pose is
+   its own. Fewer draws (posed meshes instanced with their bones in a
+   storage buffer) would cut it further, but the target is met without
+   that.
+3. **Still playbacks posed once.** `step` keeps an object's pose when
+   what it plays and its time are the same as at the last step and no
+   blend runs (paused, held at a one-shot's end, a static placeable,
+   whose time is always its idle's start). `Composed` keeps its idle's
+   start, posed once (`start_pose`): what holds still is drawn in it (a
+   view that does not animate, a static placeable, an object out of
+   sight).
+4. **`View::sight` and `AreaScene::step_seen`.** An object whose box as
+   it stands, grown to twice its size for what its animations reach,
+   is wholly out of the camera's sight is not posed. It **stays in the
+   scene**, so its shadow still falls into view: the sun's shadow plan
+   takes every instance as a caster, whatever the camera sees. A keyed
+   object keeps the pose of its last step in sight, its time, lights
+   and emitters running on, and is posed where it then is once seen; an
+   unkeyed one is drawn at its idle's start. `step_seen` is a sibling of
+   `step` (`step` is `step_seen` with no sight), so M2's signature stays.
+   The area view passes no sight: it poses its objects only every 40 ms.
+5. **`Usage::posed`**: the objects posed anew by the last step and by
+   the last scene (not those drawn from a step's pose, nor those out of
+   sight).
+6. **The timing test.** M0's test (mg-preview's
+   `posing_stock_creatures_costs_a_frame`) gained `POSE_SETS` and
+   `POSE_DRAWN`, and the client's path has its own:
+   `live_creatures_cost_a_frame` (mg-corpus-tests, `--test areas`, run
+   by hand): the same creatures, keyed and added to a `Live` one after
+   another, and each frame `step_seen`, `scene_live` and the draw; then
+   300 bodies of parts paused, and with the camera near.
+7. **A time kept for days.** Only one time grew without bound: a loop
+   the look lacks, which M2 kept running for the parts that have one of
+   the name. A playback is now timed by the first animated part that
+   has the animation where the base has none (`Composed::timed_by`:
+   `invis_cr_030` carrying `c_cat`), so its loop comes round where the
+   part's does. A loop no model has is taken back by `play::REBASE`
+   (an hour) each time it reaches one. Tested over three days of steps:
+   each event heard once, and a frame's step still moving the part a
+   frame on.
+
+**Decisions.**
+
+- **Out of sight stays drawn** (above), rather than being left out of
+  the scene: leaving it out would lose its shadow, and the renderer
+  culls its meshes from the main pass anyway.
+- **A one-shot that only a part has now lasts the part's length**
+  (a change to M2, through `timed_by`), where it ended at once.
+- **A mesh's place is its number among the scene's meshes**, counted
+  before the camera culls, so it stays as the camera moves. It shifts
+  when an object is put in or taken out ahead of it, when a model's
+  textures finish reading, and when a sky fade begins or ends. For that
+  one frame, a still mesh that comes to a place another mesh had is
+  taken for moving: its coarse ball's choice, made for its own ball
+  unless another mesh in the same coarse ball chose first. The next
+  frame it is known by its own ball again (the render test holds it). A
+  shift-proof check would take a hash lookup for every moving mesh in
+  every frame, about 0.2 ms at 300 bodies, for a choice that is wrong
+  only at a light's cutoff and only for a frame.
+- **The lights' coarse ball for meshes a node carries** keeps the
+  accepted trade-off of the skinned ones: while a mesh drifts within
+  its coarse ball (0.25 m), a light at its cutoff that reaches only the
+  drifted ball is not added, and two moving meshes in one coarse ball
+  share the first one's choice.
+
+**Pictures unchanged.** At M3's tip, against M1's 21 pictures: 21 of
+21 byte for byte, and 21 of 21 through `scene_live` (`MG_LIVE=1`). The
+particles against the build before M2: 8 of 8. The doors drawn open
+after 60 steps (`MG_LIVE=open`) against M2's: identical. And what the
+lights' cache keeps from frame to frame: `render_area`'s new
+`MG_LIVE_FRAMES=1` has one renderer draw each of the 60 steps' scenes
+before the last, against a renderer drawing the last at once, for
+Chapter 1's two areas (an overview and a close view, both shader paths,
+lit): 8 of 8 byte for byte.
+
+**Tests.** mg-area's `tests/live.rs`: `what_holds_still_is_posed_once`
+(paused, held, a static placeable, posed again once asked),
+`what_is_out_of_sight_is_not_posed_and_stays_drawn` (a narrow camera:
+the one out of sight kept as it was and still drawn, its time running
+on; the unkeyed one at its idle's start) and
+`a_time_kept_for_days_stays_fine` (three days of quarter-hour steps: a
+loop's events each heard once, a part-timed idle within the part's
+length, and four frames' steps moving it a frame each). mg-preview's
+`bindings_and_the_idle_s_start_are_made_once` (the poses equal to the
+unbound ones, each binding made once, the start pose kept) and
+`a_loop_the_model_lacks_is_taken_back_by_an_hour`. mg-render's
+`a_mesh_its_node_carries_takes_its_lights_as_chosen` (chosen at the
+first frame and once by its coarse ball, the picture after eight frames
+equal to a fresh renderer's, a still mesh and a tile by their own
+balls, a part its node's transform carries by its coarse one, and an
+object put in ahead of a still one, the picture a fresh renderer's). The corpus's `shipped_areas_draw_through_live_as_the_area_view`
+passes over the whole install with `timed_by`.
+
+**For M4.** Effects key by `ObjectKey` and add `Notice::EffectEnded`,
+and an effect's model out of sight follows the same rule (not posed,
+still drawn). The area view's own clock (`View::time`, counted from
+when its tab opened) is an `f32` too: a tab kept open for days loses
+its grain as the player's time did. That is the caller's clock, not
+M3's.
+
 ## AnimationState and the run-time state
 
 **Found (read).**
@@ -862,6 +1047,9 @@ These are breaking for code written against `v5.4.0`:
   opaque key that follows `ObjectKey` keeps particles across shifts and
   re-dresses.
 - **New public field** on `Usage` (`posed`).
+- **Added, not breaking** (M3): `AreaScene::step_seen`,
+  `Composed::timed_by`, `play::REBASE`, `anim::Binding::scaled` and
+  `anim::Binding::worn`.
 
 Nothing is removed, and nothing depends on the `edit` feature.
 
@@ -928,7 +1116,7 @@ moving and removing objects held with 184 objects live.
 | **M0 Measure** (done 2026-11-28) | Time posing 50, 150 and 300 stock creatures through today's `Composed::instances` in a `world_perf`-style test. Read in the client: door states and a replaced idle (Q4), effects' shadows (Q7). (Q3 and Q6 are read: Moonglow Client, 2026-11-27.) | S |
 | **M1 Player and Pose** (done 2026-11-28) | `mg_preview::play` (`Player`, `Heard`). `Composed::sample`, `blend` and `instances_posed`, with `instances` rewritten over them (pictures unchanged). The mesh state follows what plays. The viewer can start on `play`. | M |
 | **M2 Live in the area** (done 2026-11-28) | `ObjectKey`, `SimKey`, `Live`, `step`, `scene_live`, `particles` by key, notices (ends and events), `set_state` and `state_idle`. The look keeps `AnimationReplace` whole, and every play and state goes through it (Q4). Migration test with an empty `Live`. Doors and placeables. | M–L |
-| **M3 Cost** | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling (of `step`'s posing as well as the scene's: M2 poses in `step`), `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it. | M |
+| **M3 Cost** (done 2026-11-28) | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling (of `step`'s posing as well as the scene's: M2 poses in `step`), `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it (it did not). | M |
 | **M4 Effects** | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass by their meshes' `shadow` flag (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
 | **M5 Viewer** | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
 | Later | Blends of two loops by weight, once the client has measured the need (`Pose` takes it). Beams, projectiles and `progfx`, if asked. | — |

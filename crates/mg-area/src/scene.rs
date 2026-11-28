@@ -93,6 +93,15 @@ pub struct View {
     /// Grass is drawn wherever this camera sees it ([`Sight`]); `None`:
     /// none.
     pub grass: Option<Sight>,
+    /// What the camera sees, for the objects' posing: an object whose box
+    /// as it stands, grown to twice its size for what its animations
+    /// reach, is wholly out of it is not posed anew. It is drawn still,
+    /// so that its shadow falls where it did: a keyed object of
+    /// [`crate::Live`] in the pose its last step in sight left it in
+    /// ([`AreaScene::step_seen`], given the same), any other as it stands
+    /// at its idle's start. Its time runs on, its lights and emitters
+    /// with it. `None`: every object is posed.
+    pub sight: Option<Sight>,
     /// The sun's or moon's shadows are drawn where the area has them
     /// ([`View::shadows_of`]): cast by tiles, placeables and doors.
     pub shadows: bool,
@@ -148,6 +157,7 @@ impl View {
             animate: true,
             fade: false,
             grass: None,
+            sight: None,
             shadows: true,
             creature_shadows: true,
             light_shadows: true,
@@ -540,6 +550,11 @@ pub struct Usage {
     pub triangles: usize,
     pub buffer_bytes: u64,
     pub textures: usize,
+    /// The objects posed anew by the last step ([`AreaScene::step`]) and
+    /// by the last scene drawn: not those holding still as they were
+    /// (paused, held at a one-shot's end, a static placeable), drawn as a
+    /// step posed them, or out of sight ([`View::sight`]).
+    pub posed: usize,
 }
 
 /// An area's models, loaded. Models are kept by name (tiles) and by
@@ -595,6 +610,9 @@ pub struct AreaScene {
     grown_tiles: Vec<Grown>,
     grass_gen: u64,
     grass_sight_cache: RefCell<Option<(u64, Sight, Vec<GrassDraw>)>>,
+    /// The objects the last step and the last scene posed anew
+    /// ([`Usage::posed`]).
+    posed: std::cell::Cell<(usize, usize)>,
     /// What grows (by material) that the grass was made for, and the
     /// grass of each tile model, by name.
     grass_for: Vec<(u32, GrassLook)>,
@@ -1758,11 +1776,30 @@ impl AreaScene {
     /// crossed ([`Notice`]), object by object in the order of their keys.
     /// An object `live` has that the area has not (not listed yet, or a
     /// marker) has its time moved on, its one-shots ending at once.
+    /// Every object is posed; [`AreaScene::step_seen`] leaves out those
+    /// out of a camera's sight.
     pub fn step(&self, area: &AreaModel, live: &mut Live, dt: f32) -> Vec<Notice> {
+        self.step_seen(area, live, dt, None)
+    }
+
+    /// [`AreaScene::step`], posing only what may be seen: an object out of
+    /// `sight` (as [`View::sight`] has it: give the view's) keeps the pose
+    /// it had, its time running on; one holding still as it was (paused,
+    /// held at a one-shot's end, a static placeable) keeps its pose too.
+    /// Either is posed once where it has none of its look.
+    /// [`Usage::posed`] counts those posed anew.
+    pub fn step_seen(
+        &self,
+        area: &AreaModel,
+        live: &mut Live,
+        dt: f32,
+        sight: Option<&Sight>,
+    ) -> Vec<Notice> {
         let at: HashMap<ObjectKey, usize> =
             (area.objects.iter().enumerate()).filter_map(|(i, o)| Some((o.key?, i))).collect();
         let mut notices = Vec::new();
         let mut heard = Vec::new();
+        let mut posed = 0;
         for (&key, e) in &mut live.objects {
             let shown = at.get(&key).and_then(|&i| {
                 let shown = self.objects.get(i)?.as_ref()?;
@@ -1775,8 +1812,8 @@ impl AreaScene {
             };
             let c = &shown.composed;
             let find = |n: Option<&str>| match n {
-                Some(n) => c.animation(Some(&c.play_name(n))),
-                None => c.animation(None),
+                Some(n) => c.timed_by(Some(&c.play_name(n))),
+                None => c.timed_by(None),
             };
             e.player.step(dt, &find, &mut heard);
             notices.extend(heard.drain(..).map(|h| Notice::of(key, h)));
@@ -1786,6 +1823,17 @@ impl AreaScene {
                 e.from = e.drawn.take().map(|d| d.pose);
             }
             let (animation, time) = played(o, c, &e.player);
+            let look = Arc::as_ptr(shown) as usize;
+            // (Holding still as it was, or out of sight: as it stood.)
+            let blending = e.player.blend_weight().is_some() && e.from.is_some();
+            if let Some(d) = e.drawn.as_mut().filter(|d| d.look == look) {
+                let same = d.animation == animation && d.time.to_bits() == time.to_bits();
+                if (same && !blending) || out_of(sight, o, shown) {
+                    (d.animation, d.time) = (animation, time);
+                    continue;
+                }
+            }
+            posed += 1;
             let to = c.sample(animation.as_deref(), time);
             let pose = match (e.player.blend_weight(), &e.from) {
                 (Some(w), Some(from)) => c.blend(from, &to, w),
@@ -1794,9 +1842,9 @@ impl AreaScene {
                     to
                 }
             };
-            let look = Arc::as_ptr(shown) as usize;
             e.drawn = Some(Drawn { look, pose, animation, time });
         }
+        self.posed.set((posed, self.posed.get().1));
         notices
     }
 
@@ -1922,6 +1970,7 @@ impl AreaScene {
             }
         }
         let lit_shadows = view.light_shadows_of(&area.lighting).is_some();
+        let mut posed = 0;
         for (n, (o, shown)) in area.objects.iter().zip(&self.objects).enumerate() {
             if !view.shows(o.kind) {
                 continue;
@@ -1942,12 +1991,21 @@ impl AreaScene {
                 continue;
             }
             let idle = c.idle.as_deref();
-            // (A keyed object in `live`: as its last step posed it.)
+            // (A keyed object in `live`: as its last step posed it. One out
+            // of sight that no step posed: as it stands at its idle's
+            // start, the pose kept once, its time running on.)
             let now = live_now(o, shown, live);
+            let unseen =
+                !matches!(now, Some(Now::Posed(_))) && out_of(view.sight.as_ref(), o, shown);
+            posed += usize::from(!unseen && !matches!(now, Some(Now::Posed(_))));
             let (drawn, animation, time) = match &now {
                 Some(Now::Posed(d)) => {
                     let a = d.animation.as_deref();
                     (c.instances_posed(&d.pose, a, d.time, transform), a, d.time)
+                }
+                _ if unseen => {
+                    let (a, t) = now.as_ref().map_or((idle, time), Now::played);
+                    (c.instances(idle, 0.0, transform), a, t)
                 }
                 Some(Now::Asked(a, t)) => {
                     (c.instances(a.as_deref(), *t, transform), a.as_deref(), *t)
@@ -2026,6 +2084,7 @@ impl AreaScene {
         } else {
             [0.0; 3]
         };
+        self.posed.set((self.posed.get().0, posed));
         Scene {
             instances,
             lights,
@@ -2192,6 +2251,7 @@ impl AreaScene {
         textures.sort_unstable();
         textures.dedup();
         u.textures = textures.len();
+        u.posed = self.posed.get().0 + self.posed.get().1;
         u
     }
 }
@@ -2352,6 +2412,27 @@ impl Now<'_> {
             Now::Asked(a, t) => (a.as_deref(), *t),
         }
     }
+}
+
+/// Whether object `o`, shown as `shown`, is wholly out of `sight`
+/// ([`View::sight`]): its box as it stands, grown to twice its size (what
+/// its animations may reach: an arm swung, wings spread), where it is.
+/// None is without a sight, or with a box that is nowhere.
+fn out_of(sight: Option<&Sight>, o: &AreaObject, shown: &Shown) -> bool {
+    let Some(sight) = sight else { return false };
+    let (min, max) = shown.bounds;
+    if !(min.is_finite() && max.is_finite()) || bare(shown.bounds) {
+        return false;
+    }
+    let t = o.model_transform();
+    let scale = t
+        .x_axis
+        .truncate()
+        .length()
+        .max(t.y_axis.truncate().length())
+        .max(t.z_axis.truncate().length());
+    let centre = t.transform_point3((min + max) * 0.5);
+    sight.frustum.hides(centre, (max - min).length() * scale)
 }
 
 fn live_now<'a>(o: &AreaObject, shown: &Arc<Shown>, live: Option<&'a Live>) -> Option<Now<'a>> {
@@ -2583,6 +2664,7 @@ mod tests {
             animate: true,
             fade: false,
             grass: None,
+            sight: None,
             shadows: false,
             creature_shadows: false,
             light_shadows: false,
@@ -2715,6 +2797,7 @@ mod tests {
             animate: false,
             fade: false,
             grass: None,
+            sight: None,
             shadows: true,
             creature_shadows: true,
             light_shadows: false,
@@ -2786,6 +2869,7 @@ mod tests {
             animate: false,
             fade: false,
             grass: None,
+            sight: None,
             shadows: true,
             creature_shadows: true,
             light_shadows: true,

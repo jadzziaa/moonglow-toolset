@@ -22,11 +22,21 @@
 //! model lacks plays as one of no length, played once, and looped keeps
 //! its time running (its parts may have one of the name: an invisible
 //! creature's base carrying a cat, whose own `cpause1` plays on the
-//! area view's clock).
+//! area view's clock), taken back by [`REBASE`] seconds each time it
+//! reaches as many, so that a time kept for days stays as fine as an
+//! hour's. A caller whose look's parts have the animation the base lacks
+//! gives the part's (`Composed::timed_by`), and the loop comes round
+//! where the part's does.
 
 use std::collections::VecDeque;
 
 use mg_mdl::Animation;
+
+/// How far a loop the look lacks keeps its time running before it is
+/// taken back to 0 (seconds: an hour): a time kept in an `f32` loses a
+/// hundredth of a second's grain past a day. A loop the look has comes
+/// round at its length.
+pub const REBASE: f32 = 3600.0;
 
 /// What follows an animation played once ([`Mode::Once`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -334,8 +344,9 @@ impl Player {
                 if !self.queue.is_empty() {
                     return self.give_way(left, *left * speed, speed, heard);
                 }
-                // (Its time runs on, for parts that have one of the name.)
-                self.now.time = to;
+                // (Its time runs on, for parts that have one of the name,
+                // taken back by an hour once it reaches one.)
+                self.now.time = if to >= REBASE { to % REBASE } else { to };
                 *left = 0.0;
                 return Advanced::Done;
             }
@@ -634,6 +645,21 @@ mod tests {
         p.play(Play::new("nothing", Mode::Loop));
         assert_eq!(step(&mut p, &anims, 0.5), []);
         assert_eq!(p.now(), Some(("nothing", 0.5)));
+    }
+
+    /// A loop the model lacks, kept running for three days, is taken back
+    /// by an hour each time it reaches one: its time as fine as an hour's.
+    #[test]
+    fn a_loop_the_model_lacks_is_taken_back_by_an_hour() {
+        let anims = model();
+        let mut p = Player::new();
+        p.play(Play::new("nothing", Mode::Loop));
+        for _ in 0..288 {
+            assert_eq!(step(&mut p, &anims, 900.25), []);
+            assert!(p.time() < REBASE);
+        }
+        // (288 quarter hours and a quarter second: 72 hours and 72 s.)
+        assert_eq!(p.now(), Some(("nothing", 72.0)));
     }
 
     #[test]

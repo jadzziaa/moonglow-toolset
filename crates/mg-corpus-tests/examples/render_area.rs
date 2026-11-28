@@ -23,7 +23,10 @@
 //! animated objects' migration: the same picture as without it);
 //! `MG_LIVE=open` adds every object to the `Live` and has every door play
 //! `opening1` once and hold it, stepped two seconds in frames of a
-//! thirtieth, before it is drawn.
+//! thirtieth, before it is drawn; with `MG_LIVE_FRAMES=1` too, one
+//! renderer draws every step's scene before the last (what it keeps from
+//! frame to frame, such as the lights chosen for meshes that move, then
+//! draws the last), against a renderer drawing the last at once.
 
 use mg_area::{AreaModel, AreaScene, View, overview};
 use mg_core::{ResRef, ResType};
@@ -83,6 +86,7 @@ fn main() {
             took[took.len() / 2].as_secs_f64() * 1e3
         );
     }
+    let mut steps = Vec::new();
     let s = if std::env::var_os("MG_LIVE").is_some() {
         let mut keyed = model.clone();
         for (i, o) in keyed.objects.iter_mut().enumerate() {
@@ -99,9 +103,14 @@ fn main() {
                 }
             }
             let mut ended = 0;
+            let frames = std::env::var("MG_LIVE_FRAMES").is_ok_and(|v| v == "1");
             for _ in 0..60 {
                 ended += scene.step(&keyed, &mut live, 1.0 / 30.0).len();
+                if frames {
+                    steps.push(scene.scene_live(&keyed, &view, &live));
+                }
             }
+            steps.pop();
             eprintln!("{ended} notices of {} objects", live.len());
         }
         scene.scene_live(&keyed, &view, &live)
@@ -210,7 +219,17 @@ fn main() {
             r.drawn
         );
     }
-    let img = r.render_image(&gpu, &game.resman, &s, &camera, 1280, 800);
+    let img = if steps.is_empty() {
+        r.render_image(&gpu, &game.resman, &s, &camera, 1280, 800)
+    } else {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let targets = mg_render::Targets::new(&gpu, format, 4, 1280, 800);
+        for step in &steps {
+            r.render_targets(&gpu, &game.resman, step, &camera, &targets);
+        }
+        r.render_targets(&gpu, &game.resman, &s, &camera, &targets);
+        gpu.read_rgba(&targets.color)
+    };
     if r.game_shaders {
         eprintln!("game shader failures: {:?}", r.game_shader_failures());
         eprintln!("drawn: {:?}", r.drawn);

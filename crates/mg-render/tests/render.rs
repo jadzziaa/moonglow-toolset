@@ -7820,6 +7820,141 @@ fn a_mesh_a_skin_sways_takes_its_lights_as_chosen() {
     assert_eq!(r.drawn.lights_chosen, 1, "carried 3 m away: chosen anew");
 }
 
+/// A mesh its node carries about (a creature's part hung from a node of
+/// its body, an idle swaying it) takes its lights as chosen once it has
+/// moved, as a skinned one does: its own ball, of a new place every
+/// frame, had them chosen anew every frame (nearly every mesh of 300
+/// creatures, the animated objects proposal's M3), whether a pose moves it
+/// or its instance's place does (a part hung from a node). One that stands
+/// still keeps its own ball, and a tile its node carries is chosen for as
+/// before; and the picture after the frames is the picture a renderer
+/// draws of the last one at once.
+#[test]
+fn a_mesh_its_node_carries_takes_its_lights_as_chosen() {
+    let Some(gpu) = gpu() else { return };
+    let plate = {
+        let mut root = Node::new("plate", NodeKind::Dummy);
+        root.children = vec![1];
+        let mesh = Mesh {
+            diffuse: [1.0; 3],
+            ambient: [1.0; 3],
+            render: true,
+            vertices: vec![[-0.5, -0.5, 1.0], [0.5, -0.5, 1.0], [0.5, 0.5, 1.0], [-0.5, 0.5, 1.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            uvs: [vec![[0.0, 0.0]; 4], vec![], vec![], vec![]],
+            faces: vec![
+                Face { vertices: [0, 1, 2], material: 0 },
+                Face { vertices: [0, 2, 3], material: 0 },
+            ],
+            source: vec![0, 1, 2, 3],
+            ..Default::default()
+        };
+        let mut part = Node::new("part", NodeKind::Mesh(Box::new(mesh)));
+        part.parent = Some(0);
+        let model = Model {
+            name: "plate".into(),
+            animation_scale: 1.0,
+            nodes: vec![root, part],
+            ..Default::default()
+        };
+        Arc::new(GpuModel::new(&gpu, Arc::new(model)))
+    };
+    let light = |z: f32, priority: u32| mg_render::PointLight {
+        position: Vec3::new(0.0, 0.0, z),
+        color: Vec3::ONE,
+        cutoff: 20.0,
+        ambient_only: false,
+        priority,
+        casts_shadows: false,
+        shadow_lift: 0.0,
+        shadow_radius: 10.0,
+    };
+    let scene = |part: Mat4, tile: bool| Scene {
+        instances: vec![Instance {
+            pose: Some(Arc::new(vec![Mat4::IDENTITY, part])),
+            tile,
+            ..Instance::new(plate.clone(), Mat4::IDENTITY)
+        }],
+        lights: vec![light(3.0, 1), light(7.0, 2)],
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let targets = mg_render::Targets::new(&gpu, format, 1, 32, 32);
+    // (A sway: a centimeter over and a degree about the plate's middle.)
+    let sway = |frame: usize| {
+        let f = frame as f32 / 8.0;
+        Mat4::from_translation(Vec3::new(0.01 * f, 0.0, 0.0))
+            * Mat4::from_rotation_y(f.to_radians())
+    };
+    let frames = |r: &mut Renderer, still: bool, tile: bool| -> Vec<usize> {
+        (0..8)
+            .map(|frame| {
+                let part = if still { Mat4::IDENTITY } else { sway(frame) };
+                r.render_targets(&gpu, &NoAssets, &scene(part, tile), &camera, &targets);
+                assert_eq!(r.drawn.meshes, 1);
+                r.drawn.lights_chosen
+            })
+            .collect()
+    };
+    let mut r = Renderer::new(&gpu, format, 1);
+    let carried = frames(&mut r, false, false);
+    assert_eq!(carried, [1, 1, 0, 0, 0, 0, 0, 0], "once at first, once by its coarse ball");
+    let after = gpu.read_rgba(&targets.color);
+    let mut fresh = Renderer::new(&gpu, format, 1);
+    fresh.render_targets(&gpu, &NoAssets, &scene(sway(7), false), &camera, &targets);
+    let at_once = gpu.read_rgba(&targets.color);
+    assert!(after.data.iter().any(|&b| b > 0), "something drawn");
+    assert!(after.data == at_once.data, "the picture after the frames is drawn at once");
+    let mut r = Renderer::new(&gpu, format, 1);
+    assert_eq!(frames(&mut r, true, false), [1, 0, 0, 0, 0, 0, 0, 0], "still: its own ball");
+    let mut r = Renderer::new(&gpu, format, 1);
+    assert_eq!(frames(&mut r, false, true), [1; 8], "a tile: chosen for its own ball");
+    // A part hung from a node of a body: no pose of its own, carried by
+    // its instance's place.
+    let mut r = Renderer::new(&gpu, format, 1);
+    let hung = (0..8).map(|frame| {
+        let s = Scene {
+            instances: vec![Instance::new(plate.clone(), sway(frame))],
+            ..scene(Mat4::IDENTITY, false)
+        };
+        r.render_targets(&gpu, &NoAssets, &s, &camera, &targets);
+        r.drawn.lights_chosen
+    });
+    assert_eq!(hung.collect::<Vec<_>>(), [1, 1, 0, 0, 0, 0, 0, 0], "carried by its place");
+    // An object put in ahead of a still one: the meshes' places shift, and
+    // the one that comes to a place another had is taken for moving for a
+    // frame (its coarse ball's choice, made for its own ball), then known
+    // by its own; the picture is a fresh renderer's.
+    let mut r = Renderer::new(&gpu, format, 1);
+    let still = scene(Mat4::IDENTITY, false);
+    let two = Scene {
+        instances: [Instance::new(plate.clone(), Mat4::from_translation(Vec3::X * 0.3))]
+            .into_iter()
+            .chain(still.instances.iter().cloned())
+            .collect(),
+        ..scene(Mat4::IDENTITY, false)
+    };
+    let shifted: Vec<usize> = [&still, &still, &two, &two, &two]
+        .iter()
+        .map(|s| {
+            r.render_targets(&gpu, &NoAssets, s, &camera, &targets);
+            r.drawn.lights_chosen
+        })
+        .collect();
+    assert_eq!(shifted, [1, 0, 1, 1, 0], "the new one by its coarse ball once, then its own");
+    let after = gpu.read_rgba(&targets.color);
+    let mut fresh = Renderer::new(&gpu, format, 1);
+    fresh.render_targets(&gpu, &NoAssets, &two, &camera, &targets);
+    assert!(after.data == gpu.read_rgba(&targets.color).data, "the picture as drawn at once");
+}
+
 /// Creature shadows: a skinned plate that only casts, a metre over a
 /// ground that receives, its one bone posed 3 m east: its shadow falls
 /// where the bone has taken it (as it is drawn), not where it was bound;

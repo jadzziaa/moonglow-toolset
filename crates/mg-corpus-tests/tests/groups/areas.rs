@@ -15,6 +15,8 @@ mod areas;
 mod hlsl;
 #[path = "../live_scenes.rs"]
 mod live_scenes;
+#[path = "../live_timing.rs"]
+mod live_timing;
 #[path = "../minimaps.rs"]
 mod minimaps;
 #[path = "../object_walkmeshes.rs"]

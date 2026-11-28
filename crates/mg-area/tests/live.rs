@@ -431,3 +431,151 @@ fn particles_follow_the_key() {
     frame(&scene, &area, &mut sims);
     assert_eq!(keys(&sims), before[1..], "a re-dress keeps the base's");
 }
+
+/// What holds still as it was is not posed again (the animated objects
+/// proposal's M3): an object paused, held at a one-shot's end, or a static
+/// placeable keeps the pose its step made (`Usage::posed` counts those
+/// posed anew), and is drawn as it was.
+#[test]
+fn what_holds_still_is_posed_once() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let crit = |x, k| object(ObjectKind::Creature, x, look("tst_crit", "cpause1"), Some(k));
+    let still = Object {
+        is_static: true,
+        ..object(ObjectKind::Placeable, 9.0, look("tst_chest", "default"), Some(3))
+    };
+    let area = area(&game, vec![crit(3.0, 1), crit(6.0, 2), still]);
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    for k in 1..=3 {
+        live.add(ObjectKey(k));
+    }
+    let v = view(&area, 0.0);
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(scene.usage().posed, 3, "each posed once at first");
+    scene.scene_live(&area, &v, &live);
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(scene.usage().posed, 2, "the static placeable stands as it stood");
+    // Paused: as it was, the pose the same one.
+    live.pause(ObjectKey(1), true);
+    scene.step(&area, &mut live, 0.1);
+    let before = drawn(&scene.scene_live(&area, &v, &live));
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(scene.usage().posed, 1, "the paused one not posed");
+    let after = scene.scene_live(&area, &v, &live);
+    assert_eq!(drawn(&after)[0], before[0], "drawn as it was");
+    assert_ne!(drawn(&after)[1], before[1], "the other plays on");
+    // Held at a one-shot's end: posed while it plays, then no more.
+    live.play(ObjectKey(2), Play::new("crun", Mode::Once(Then::Hold)));
+    scene.step(&area, &mut live, 2.0);
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(scene.usage().posed, 0, "held at its end");
+    // Asked to play again, posed again.
+    live.pause(ObjectKey(1), false);
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(scene.usage().posed, 1);
+}
+
+/// What the camera does not see is not posed (`View::sight`,
+/// `AreaScene::step_seen`), but stays in the scene, so that its shadow
+/// falls where it did: a keyed object as its last step in sight left it,
+/// its time running on, posed where it is again once seen; another object
+/// as it stands at its idle's start.
+#[test]
+fn what_is_out_of_sight_is_not_posed_and_stays_drawn() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let crit = |x, k| object(ObjectKind::Creature, x, look("tst_crit", "cpause1"), k);
+    let area = area(&game, vec![crit(3.0, Some(1)), crit(40.0, Some(2)), crit(60.0, None)]);
+    let scene = AreaScene::new(&gpu, &game, &area);
+    // (A narrow camera on the first.)
+    let camera = mg_render::Camera {
+        eye: Vec3::new(3.0, -10.0, 2.0),
+        target: Vec3::new(3.0, 5.0, 0.0),
+        fov_y: 0.3,
+        near: 0.1,
+        far: 100.0,
+    };
+    let sight = mg_area::Sight::of(&camera, 1.0);
+    let v = View { sight: Some(sight), ..view(&area, 0.7) };
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    live.add(ObjectKey(2));
+    scene.step_seen(&area, &mut live, 0.5, Some(&sight));
+    assert_eq!(scene.usage().posed, 2, "posed once where it had no pose");
+    let at_first = node_x(&scene.scene_live(&area, &v, &live), 1);
+    scene.step_seen(&area, &mut live, 0.5, Some(&sight));
+    let s = scene.scene_live(&area, &v, &live);
+    assert_eq!(scene.usage().posed, 1, "the one in sight posed; the scene posed none");
+    assert!((node_x(&s, 0) - 1.0).abs() < 1e-4, "{}", node_x(&s, 0));
+    assert_eq!(node_x(&s, 1), at_first, "out of sight: as it was");
+    assert_eq!(of(&s, 1).len(), 1, "still drawn");
+    assert_eq!(live.player(ObjectKey(2)).map(|p| p.time()), Some(1.0), "its time runs on");
+    // The unkeyed one out of sight: at its idle's start, not at the view's
+    // time; without the sight, at the view's.
+    assert!(node_x(&s, 2).abs() < 1e-6, "{}", node_x(&s, 2));
+    let unseen = View { sight: None, ..v };
+    assert!((node_x(&scene.scene_live(&area, &unseen, &live), 2) - 0.7).abs() < 1e-4);
+    // Without the sight, every object is posed, as `step` does.
+    scene.step(&area, &mut live, 0.25);
+    assert_eq!(scene.usage().posed, 3, "the two stepped, and the one the last scene posed");
+    assert!((node_x(&scene.scene_live(&area, &v, &live), 1) - 1.25).abs() < 1e-4);
+}
+
+/// A time kept for days stays as fine as a minute's: a loop comes round at
+/// its length, every event heard once; a creature whose base lacks its
+/// idle and whose part has it (`invis_cr_030` carrying `c_cat`) comes
+/// round at the part's, and a frame's step still moves it a frame on.
+#[test]
+fn a_time_kept_for_days_stays_fine() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let carried = Preview {
+        idle: Some("cpause1".into()),
+        parts: vec![mg_preview::Part { animated: true, ..Preview::model("tst_crit").base }],
+        ..Preview::model("tst_chest")
+    };
+    let area = area(
+        &game,
+        vec![
+            object(ObjectKind::Creature, 3.0, Look::Model(carried), Some(1)),
+            object(ObjectKind::Door, 8.0, look("tst_door", "closed"), Some(2)),
+        ],
+    );
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    live.play(ObjectKey(2), Play::new("opening1", Mode::Loop));
+    // Three days in steps of a quarter of an hour and a quarter second.
+    let (step, steps) = (900.25f32, 288);
+    let mut hits = 0;
+    for _ in 0..steps {
+        hits += scene
+            .step(&area, &mut live, step)
+            .iter()
+            .filter(|n| matches!(n, Notice::Event { .. }))
+            .count();
+    }
+    let days = f64::from(step) * f64::from(steps);
+    assert!(days > 3.0 * 86_400.0);
+    // (The door's `hit`, half a second into each second.)
+    assert_eq!(hits as f64, (days - 0.5).floor() + 1.0, "every event once");
+    let (_, door) = live.playing(ObjectKey(2)).unwrap();
+    assert!((f64::from(door) - days % 1.0).abs() < 1e-3, "{door}");
+    // (The part's `cpause1`: 2 s.)
+    let cat = live.player(ObjectKey(1)).unwrap().time();
+    assert!(cat < 2.0 && (f64::from(cat) - days % 2.0).abs() < 1e-3, "{cat}");
+    let v = view(&area, 0.0);
+    let part_x = |live: &Live| {
+        of(&scene.scene_live(&area, &v, live), 0)[1].pose.as_ref().unwrap()[1].w_axis.x
+    };
+    let mut last = part_x(&live);
+    for _ in 0..4 {
+        scene.step(&area, &mut live, 1.0 / 144.0);
+        let x = part_x(&live);
+        // (`cpause1` moves the body a metre a second.)
+        assert!((x - last - 1.0 / 144.0).abs() < 1e-4, "a frame on: {last} to {x}");
+        last = x;
+    }
+}

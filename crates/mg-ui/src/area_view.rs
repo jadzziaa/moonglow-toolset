@@ -3925,6 +3925,9 @@ fn viewport(
             let size = ui.available_size().max(egui::vec2(32.0, 32.0));
             mg_area::Sight::of(&o.camera(), size.x / size.y)
         }),
+        // (Every object posed: the view poses its own only every
+        // `ANIMATION_STEP`, and a game client's sight is its camera's.)
+        sight: None,
         camera: fog_camera(view.orbit.map(|o| o.distance)),
         // (No script runs in the editor: its own, the wallpaper's tint.)
         script_uniforms: None,
