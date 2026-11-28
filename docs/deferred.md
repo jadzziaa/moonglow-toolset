@@ -232,32 +232,46 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   The command line's and Verify's (V15 to V17, C3, C4, M17, P19) were timed on 26 November
   (`mg-module`'s `tests/timing.rs`, `mg-plugin`'s `tests/timing.rs`, `apps/mg`'s
   `tests/timing.rs`; three alternating rounds at load 10 to 30, the lowest, the
-  median, the highest of nine runs, [the log](log.md)). All held; what is
-  left, each with its reason: a second Find with the haks and the game
-  over 45,000 blueprints (V15) 1,952 / 2,169 / 3,731 ms before, 54 / 77 / 112
-  after, 29 / 36 / 41 with the sort's rank looked up once; the rest
-  (the layers' key lists walked and sorted again at each Find, about 25 ms)
-  is a cache of the wanted list by the game's generation and the module's
-  revision, a design of its own (beyond a local change). Delete's question
-  of 20 areas in 5,000 (V16) 29.8 / 39.0 / 58.7 s before, 0.65 / 0.70 / 1.05
-  s after, 0.35 s the first time and 0.14 to 0.17 s after with the tag
-  counts kept per index; the rest is the index's walk for the transitions
-  (7 ms an area, over the line; beyond a local change: a map of the
-  transitions by their destination tag, made with the index). Rename of a
+  median, the highest of nine runs, [the log](log.md)), and all held. The
+  two that were left over a line are closed (28 November, [the log](log.md)):
+  a second Find with the haks and the game over 45,000 blueprints (V15)
+  took 1,952 / 2,169 / 3,731 ms before the first fix, 54 / 77 / 112 after
+  it, 29 / 36 / 41 with the sort's rank looked up once, and 21.4 / 26.7 /
+  35.7 ms with the key lists still walked and sorted at each Find; they are
+  now kept by the game's generation, the layers' fingerprints and the
+  module's `names_revision` (a resource added or removed, not one set
+  again), and a second Find takes 12.3 / 14.9 / 23.3 ms (fifteen runs in
+  five alternating pairs; the rest is the walk of the 45,000 results kept
+  and their sort, a Find's own work, not a frame's). Delete's question
+  of 20 areas in 5,000 (V16) took 29.8 / 39.0 / 58.7 s before the first fix,
+  0.65 / 0.70 / 1.05 s after it, 0.35 s the first time and 0.12 / 0.13 /
+  0.19 s after with the tag counts kept per index; the index's walk for the
+  transitions (7 ms an area) is now a map of them by destination tag, made
+  with the index: the first question of an index 148 / 189 / 230 ms (was
+  309 / 324 / 449, the map's making, once for the index), the others
+  0.88 / 0.93 / 1.00 ms for the 20 areas. Rename of a
   script in 5,000 areas (V17) 21.4 / 23.1 / 40.1 ms before, 5.6 / 6.6 /
   11.1 after (the module's copy and the 255 references' rewrite, at the
-  line). A panel over 500 selected objects (C3) 389 / 411 / 564 ms before
-  (it ran out of time), 3.5 / 4.3 / 6.8 after; 1,024 tiles 13.4 to 2.7 ms.
+  line), 2.3 / 2.6 / 3.2 ms in the quiet slot. A panel over 500 selected objects (C3) 389 / 411 / 564 ms before
+  (it ran out of time), 3.5 / 4.3 / 6.8 after, 3.1 / 3.4 / 4.5 in the quiet slot;
+  1,024 tiles 13.4 to 2.7 ms, 2.4 / 2.5 / 2.8.
   A check of 2,000 fixes over 10,000 resources (C4) 1,752 / 2,262 / 3,114
-  ms before, 61 / 90 / 92 after (a job's thread, not a frame).
-  `mg haks --usage` of 20,000 creatures and 10,000 scripts (M17) 3.1 / 3.3 /
-  4.6 s before, 1.4 / 1.5 / 2.8 after, against 0.94 / 1.0 / 1.4 and 0.82 /
-  0.85 / 1.3 for a small module (the process's own cost): +2.2 s to +0.6
-  s (a command, no frame). Opening a project of 30,000 sources (P19) 272 /
-  289 / 522 ms before, 230 / 239 / 255 after, its walk for the files left
-  out 117 / 118 / 214, then 69 / 71 / 78 (what is left is the folder's own
-  walk). Quiet-machine confirmation of all: waits on a calm machine
-  (load under 5).
+  ms before, 61 / 90 / 92 after, 28 / 30 / 33 in the quiet slot (a job's
+  thread, not a frame). `mg haks --usage` of 20,000 creatures and 10,000
+  scripts (M17) 3.1 / 3.3 / 4.6 s before, 1.4 / 1.5 / 2.8 after, 1.26 / 1.27 /
+  1.28 in the quiet slot, against 0.94 / 1.0 / 1.4 and 0.82 / 0.85 / 1.3
+  for a small module, 0.71 / 0.72 / 1.04 in the quiet slot (the process's own cost):
+  +0.55 s (a command, no frame). Opening a project of 30,000 sources
+  (P19) 272 / 289 / 522 ms before, 230 / 239 / 255 after, 219 / 222 / 232
+  in the quiet slot, its walk for the files left out 117 / 118 / 214, then
+  69 / 71 / 78, 79 / 80 / 83 (what is left is the folder's own walk).
+  The quiet slot's confirmation of all (the quiet lock held exclusively,
+  three rounds of the three files, the lowest, the median, the highest of
+  nine runs): every number holds within a few percent of the earlier
+  ones, and no entry is left for the command line and Verify. (The load
+  average was 11 to 20 all the same, from other sessions' builds outside
+  the lock; the spreads are as tight as at load 10 to 30, which is what
+  a calm machine would add little to.)
   The area editor's have
   theirs since 25 November (`frame_perf::area_editor_at_scale`, [the
   log](log.md)); what they leave, timed in a quiet slot (26 November

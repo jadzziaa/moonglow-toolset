@@ -103,10 +103,21 @@ pub struct UsageIndex {
     seen: std::collections::HashMap<ResKey, Read>,
     /// How many resources the last [`refresh`](Self::refresh) read.
     pub read: usize,
-    /// How many areas' GITs have an object of each tag of its own, made
-    /// when [`links_into`](Self::links_into) first asks after a change
-    /// to what the index holds (Delete's question asks it for each area).
-    tag_areas: std::sync::OnceLock<std::collections::HashMap<Vec<u8>, u32>>,
+    /// The tags' maps, made when [`links_into`](Self::links_into) first
+    /// asks after a change to what the index holds (Delete's question
+    /// asks it for each area).
+    tag_areas: std::sync::OnceLock<TagMaps>,
+}
+
+/// What [`UsageIndex::links_into`] asks of the tags, made once for the
+/// index.
+#[derive(Debug, Clone, Default)]
+struct TagMaps {
+    /// How many areas' GITs have an object of each tag of its own.
+    areas: std::collections::HashMap<Vec<u8>, u32>,
+    /// The transitions (a `LinkedTo` field) by the tag they name: the
+    /// resource, and which of its `tags` (in their order).
+    leads: std::collections::HashMap<Vec<u8>, Vec<(ResKey, usize)>>,
 }
 
 /// What one resource holds that a question may ask for.
@@ -475,42 +486,49 @@ impl UsageIndex {
         // (A tag another area's object has too: a transition to it still
         // goes there. Each tag's areas are counted once for the index, not
         // walked for each area asked of.)
-        let areas = self.tag_areas.get_or_init(|| {
-            let mut count: std::collections::HashMap<Vec<u8>, u32> = Default::default();
-            for (_, r) in self.seen.iter().filter(|(k, _)| k.restype == ResType::GIT) {
-                let own_tags: std::collections::HashSet<&[u8]> = (r.tags.iter())
-                    .filter(|(path, tag)| own(path) && !tag.is_empty())
-                    .map(|(_, tag)| &tag[..])
-                    .collect();
-                for tag in own_tags {
-                    *count.entry(tag.to_vec()).or_default() += 1;
+        let maps = self.tag_areas.get_or_init(|| {
+            let mut maps = TagMaps::default();
+            for (key, r) in self.seen.iter() {
+                if key.restype == ResType::GIT {
+                    let own_tags: std::collections::HashSet<&[u8]> = (r.tags.iter())
+                        .filter(|(path, tag)| own(path) && !tag.is_empty())
+                        .map(|(_, tag)| &tag[..])
+                        .collect();
+                    for tag in own_tags {
+                        *maps.areas.entry(tag.to_vec()).or_default() += 1;
+                    }
+                }
+                for (i, (path, tag)) in r.tags.iter().enumerate() {
+                    if matches!(path.0.last(), Some(Step::Field(l)) if l == "LinkedTo") {
+                        maps.leads.entry(tag.clone()).or_default().push((*key, i));
+                    }
                 }
             }
-            count
+            maps
         });
-        tags.retain(|tag| areas.get(*tag).is_none_or(|n| *n <= 1));
-        if tags.is_empty() {
-            return Vec::new();
-        }
-        let leads = |path: &GffPath, tag: &[u8]| {
-            matches!(path.0.last(), Some(Step::Field(l)) if l == "LinkedTo") && tags.contains(&tag)
-        };
-        let mut keys: Vec<&ResKey> = (self.seen.iter())
+        tags.retain(|tag| maps.areas.get(*tag).is_none_or(|n| *n <= 1));
+        // (Looked up by the tags it names, not found by walking every
+        // resource's tags for each area asked of.)
+        let mut leads: Vec<(ResKey, usize)> = (tags.iter())
+            .filter_map(|tag| maps.leads.get(*tag))
+            .flatten()
             .filter(|(k, _)| {
                 k.resref != area || !matches!(k.restype, ResType::ARE | ResType::GIT | ResType::GIC)
             })
-            .filter(|(_, r)| r.tags.iter().any(|(p, t)| leads(p, t)))
-            .map(|(k, _)| k)
+            .copied()
             .collect();
-        keys.sort();
+        leads.sort();
+        leads.dedup();
         let mut out = Vec::new();
-        for key in keys {
-            let read = &self.seen[key];
-            let gff = Gff::read(&read.data).ok();
-            for (path, _) in read.tags.iter().filter(|(p, t)| leads(p, t)) {
-                let place = describe(*key, gff.as_ref(), path);
-                out.push(Usage { from: *key, path: Location::Gff(path.clone()), place });
+        let mut gff: Option<(ResKey, Option<Gff>)> = None;
+        for (key, i) in leads {
+            let read = &self.seen[&key];
+            if gff.as_ref().is_none_or(|(k, _)| *k != key) {
+                gff = Some((key, Gff::read(&read.data).ok()));
             }
+            let path = &read.tags[i].0;
+            let place = describe(key, gff.as_ref().and_then(|(_, g)| g.as_ref()), path);
+            out.push(Usage { from: key, path: Location::Gff(path.clone()), place });
         }
         out
     }
@@ -1776,6 +1794,99 @@ mod tests {
         let paths: Vec<String> =
             index.links_into(rr("keep")).into_iter().map(|u| u.path.to_string()).collect();
         assert_eq!(paths, ["/Door List[1]/LinkedTo"]);
+    }
+
+    /// [`UsageIndex::links_into`] as it was made: the index's resources
+    /// all walked for the transitions that name the tags.
+    fn links_by_walking(index: &UsageIndex, area: ResRef) -> Vec<Usage> {
+        let git = ResKey::new(area, ResType::GIT);
+        let own = |path: &GffPath| matches!(&path.0[..], [_, Step::Field(l)] if l == "Tag");
+        let Some(read) = index.seen.get(&git) else { return Vec::new() };
+        let mut tags: std::collections::HashSet<&[u8]> = (read.tags.iter())
+            .filter(|(path, tag)| own(path) && !tag.is_empty())
+            .map(|(_, tag)| &tag[..])
+            .collect();
+        let others = |tag: &[u8]| {
+            (index.seen.iter())
+                .filter(|(k, r)| {
+                    k.restype == ResType::GIT
+                        && **k != git
+                        && r.tags.iter().any(|(p, t)| own(p) && t == tag)
+                })
+                .count()
+        };
+        tags.retain(|tag| others(tag) == 0);
+        let leads = |path: &GffPath, tag: &[u8]| {
+            matches!(path.0.last(), Some(Step::Field(l)) if l == "LinkedTo") && tags.contains(&tag)
+        };
+        let mut keys: Vec<&ResKey> = (index.seen.iter())
+            .filter(|(k, _)| {
+                k.resref != area || !matches!(k.restype, ResType::ARE | ResType::GIT | ResType::GIC)
+            })
+            .filter(|(_, r)| r.tags.iter().any(|(p, t)| leads(p, t)))
+            .map(|(k, _)| k)
+            .collect();
+        keys.sort();
+        let mut out = Vec::new();
+        for key in keys {
+            let read = &index.seen[key];
+            let gff = Gff::read(&read.data).ok();
+            for (path, _) in read.tags.iter().filter(|(p, t)| leads(p, t)) {
+                let place = describe(*key, gff.as_ref(), path);
+                out.push(Usage { from: *key, path: Location::Gff(path.clone()), place });
+            }
+        }
+        out
+    }
+
+    /// The map of the transitions by their destination tag finds what the
+    /// walk of every resource's tags found, in the same order: doors and
+    /// triggers, several to one tag, a tag two areas have, areas with
+    /// neither.
+    #[test]
+    fn the_map_of_transitions_finds_what_the_walk_does() {
+        let mut m = module();
+        let leading = |list: &str, kind: u32, objects: &[(&str, &str)]| {
+            let items: Vec<Struct> = (objects.iter())
+                .map(|(tag, to)| {
+                    let mut o = Struct::new(kind);
+                    o.set("Tag", Value::String(tag.as_bytes().to_vec()));
+                    o.set("LinkedTo", Value::String(to.as_bytes().to_vec()));
+                    o
+                })
+                .collect();
+            (list.to_string(), Value::List(items))
+        };
+        // Area N holds the tag Tn (a door), leads to T(N+1) and T(N+3) by
+        // a door and a trigger; T5 is held by areas 5 and 6.
+        for n in 0..9 {
+            let mut g = Gff::new(*b"GIT ");
+            let own = format!("T{n}");
+            let mut doors = vec![(own.as_str(), ""), ("", "")];
+            let one = format!("T{}", (n + 1) % 9);
+            let two = format!("T{}", (n + 3) % 9);
+            doors.push(("D", one.as_str()));
+            doors.push(("D2", two.as_str()));
+            let (l, v) = leading("Door List", 8, &doors);
+            g.root.set(&l, v);
+            let (l, v) = leading("TriggerList", 1, &[("TR", one.as_str()), ("TR2", "NOWHERE")]);
+            g.root.set(&l, v);
+            if n == 6 {
+                let (l, v) = leading("Waypoint List", 5, &[("T5", "")]);
+                g.root.set(&l, v);
+            }
+            m.set_gff(key(&format!("area{n}"), ResType::GIT), &g).unwrap();
+        }
+        let mut index = UsageIndex::default();
+        index.refresh(&m);
+        let mut total = 0;
+        for n in 0..10 {
+            let area = rr(&format!("area{n}"));
+            let (map, walk) = (index.links_into(area), links_by_walking(&index, area));
+            assert_eq!(map, walk, "area{n}");
+            total += map.len();
+        }
+        assert!(total >= 8, "{total} transitions found: the world has them");
     }
 
     /// A window reads only a few resources where it asks: past that, it
