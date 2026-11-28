@@ -189,6 +189,19 @@ fn anti_aliasing_draws_the_area_with_the_samples_chosen() {
         let differ = four.pixels().zip(one.pixels()).filter(|(a, b)| a != b).count();
         assert!(differ > 100, "the edges stepped: {differ} pixels differ");
     }
+    // (8× and 16×, where the GPU takes them; else the most it takes under
+    // the choice: this harness's device, made without the adapter's own
+    // format features, takes 1 and 4, so both draw 4×. The app's device
+    // asks for them: `frame_perf` draws 8× on this machine.)
+    let counts = h.state().viewport.as_ref().unwrap().sample_counts().to_vec();
+    for chosen in [8u8, 16] {
+        let drawn = counts.iter().copied().filter(|&n| n <= u32::from(chosen)).max().unwrap();
+        h.state_mut().settings.anti_aliasing = Some(chosen);
+        settle(&mut h);
+        h.run_steps(3);
+        assert_eq!(samples(&h), (drawn, Some(drawn)), "{chosen}× of {counts:?}");
+        h.render().unwrap().save(dir.join(format!("chosen_{chosen}.png"))).unwrap();
+    }
     h.state_mut().settings.anti_aliasing = None;
     settle(&mut h);
     h.run_steps(3);
@@ -222,6 +235,15 @@ fn anti_aliasing_draws_the_thumbnails_and_the_model_viewer_alike() {
     let source = mg_ui::model_view::Source::Resource(key);
     let model = |h: &Harness<'_, Moonglow>| h.state().model_views[&source].picture_samples();
     assert_eq!(model(&h), Some(1), "the model viewer with one");
+    // (16× chosen: the most the GPU takes up to it, 8 or 16 where it does.)
+    let counts = h.state().viewport.as_ref().unwrap().sample_counts().to_vec();
+    let most = counts.iter().copied().max().unwrap();
+    h.state_mut().settings.anti_aliasing = Some(16);
+    settle(&mut h);
+    h.run_steps(3);
+    assert_eq!(model(&h), Some(most), "the model viewer with {most} of {counts:?}");
+    assert_eq!(h.state().thumbnails.waiting(), 0, "made again");
+    assert_eq!(h.state().thumbnails.picture_samples(), Some(most), "the chests' with {most}");
     h.state_mut().settings.anti_aliasing = None;
     settle(&mut h);
     h.run_steps(3);
