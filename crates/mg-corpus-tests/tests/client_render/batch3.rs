@@ -241,6 +241,25 @@ pub(super) fn darker(best: &Rgba, off: &Rgba, r: [f32; 4]) -> f32 {
 /// `equal_ns_north`): still the west lamp's and the south lamp's, the
 /// lights set off by their row's `LightOffsetX` and `Y` (0.004, 0.011)
 /// nearer the ogre's place, whichever way it faces.
+///
+/// Read again (2026-11-28, beside `batch10_casting_lights`, where the
+/// three casting lights nearest the player cast every creature in their
+/// reach and its `equal_we`, the same two lamps and ogre seen from 25 m
+/// at a pitch of 10, had both cast): `equal_we` as before, the player
+/// logged at (20, 20), still one shadow, east of the ogre (the west
+/// lamp's: 187 pixels west of the middle, 3,324 east), and the east lamp
+/// post's from the west lamp. Predicted before `MG_B3_VIEW` runs, where
+/// lights nearer the camera's eye than the lamps (the room's wall
+/// flames) take the casting lights' places: from 25 m at a pitch of 10
+/// (`90,25,10`), both lamps cast, as in batch10; looking south from the
+/// north (`270,12,45`, the picture's west on its right), one lamp. Seen:
+/// the west lamp alone in both (108 pixels west of the middle and 3,558
+/// east; from the north the shadow and the east post's toward the
+/// picture's left, the east): not the eye. Predicted before `MG_B3_NIGHT`
+/// (the area by night, as batch10's readings have it, the one difference
+/// left between them): both lamps cast by night. Seen: so (2,466 pixels
+/// west of the middle, 3,113 east). By day the client casts from one
+/// light, by night from three (`batch10_casting_lights`).
 #[test]
 #[ignore]
 fn reading_light_shadows() {
@@ -281,14 +300,26 @@ fn reading_light_shadows() {
             for (label, v) in [("SunShadows", 0u8), ("MoonShadows", 0), ("ShadowOpacity", 100)] {
                 r.are.root.set(label, Value::Byte(v));
             }
+            // (`MG_B3_NIGHT`: the area by night.)
+            if std::env::var_os("MG_B3_NIGHT").is_some() {
+                r.are.root.set("IsNight", Value::Byte(1));
+            }
             put_creature(&mut r, "nw_ogre01", [20.0, 22.0, 0.0], facing);
             for &(x, y) in lamps {
                 r.place(73, [x, y, 0.0], 0.0, &[("Static", Value::Byte(0))]);
             }
             // (Where the ogre and the lamps stand in the game, written to
             // the log: the creature's place is the walkmesh's.)
-            let body = format!("{INVISIBLE}\n{WHERE}");
-            let (dir, client) = r.shoot(&enter(&body, (90.0, 12.0, 45.0)), &shadow_settings(mode));
+            let body = super::readings::logged(&format!("{INVISIBLE}\n{WHERE}"));
+            // (`MG_B3_VIEW`: the camera's facing, distance and pitch.)
+            let view = std::env::var("MG_B3_VIEW")
+                .ok()
+                .and_then(|v| {
+                    let v: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+                    (v.len() == 3).then(|| (v[0], v[1], v[2]))
+                })
+                .unwrap_or((90.0, 12.0, 45.0));
+            let (dir, client) = r.shoot(&enter(&body, view), &shadow_settings(mode));
             super::readings::print_log(&dir);
             pictures.push((dir, client));
         }

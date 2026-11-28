@@ -326,8 +326,10 @@ fn the_area_view_is_lit_by_objects_lights_and_illumination() {
 /// or moon's shadows, an ogre beside a lamp post (placeables.2da row 73)
 /// casts one from the lamp with both ticked, none with Creature Shadows
 /// unticked and Light Shadows left ticked, and casts it again, Light
-/// Shadows as they were, when Creature Shadows are ticked again. The
-/// pictures go to `target/test-output/ui-area-light-shadows-shots/`.
+/// Shadows as they were, when Creature Shadows are ticked again. By day
+/// only the nearer of two lamp posts casts it, by night both, as the
+/// client's (`batch10_casting_lights`). The pictures go to
+/// `target/test-output/ui-area-light-shadows-shots/`.
 #[test]
 fn light_shadows_are_cast_only_with_creature_shadows() {
     let prepare = |m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef| {
@@ -365,9 +367,13 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
         let mut lamp = mg_module::blueprints::placeable(ResRef::EMPTY, "Lamp Post", 0);
         lamp.root.set("Appearance", mg_gff::Value::Dword(73));
         lamp.root.set("Static", mg_gff::Value::Byte(0));
-        let at = Placement { position: [22.5, 22.0, 0.0], rotation: 0.0 };
-        let lamp = instance(&placing, ResType::UTP, &lamp.root, at, &[]).unwrap();
-        git.root.set("Placeable List", mg_gff::Value::List(vec![lamp]));
+        // (And a second 6 m west, which casts by night alone: by day one
+        // light casts, the nearest the camera's target, as the client's.)
+        let lamps = [22.5, 14.0].map(|x| {
+            let at = Placement { position: [x, 22.0, 0.0], rotation: 0.0 };
+            instance(&placing, ResType::UTP, &lamp.root, at, &[]).unwrap()
+        });
+        git.root.set("Placeable List", mg_gff::Value::List(lamps.to_vec()));
         m.set_gff(git_key, &git).unwrap();
     };
     let Some((mut h, area)) = area_harness_with("light-shadows", "tic01", None, 4, None, &prepare)
@@ -402,6 +408,8 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
         (v.creature_shadows, v.light_shadows)
     };
     assert_eq!(kinds(&h), (true, true), "both at first");
+    // (By day: the nearer lamp alone.)
+    h.state_mut().area_views.get_mut(&area).unwrap().night = false;
     until(&mut h, "the ogre's shadow from the lamp", &|n| n == 1);
     // The floor west of the ogre, away from the lamp: where its shadow
     // falls.
@@ -421,6 +429,10 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
     h.state_mut().area_views.get_mut(&area).unwrap().creature_shadows = true;
     until(&mut h, "the lamp's shadow again", &|n| n == 1);
     h.render().unwrap().save(dir.join("both-again.png")).unwrap();
+    // By night both lamps cast it.
+    h.state_mut().area_views.get_mut(&area).unwrap().night = true;
+    until(&mut h, "both lamps' shadows by night", &|n| n == 2);
+    h.render().unwrap().save(dir.join("night.png")).unwrap();
 }
 
 /// Opens `area` again as the desktop app opens one (the window kept going:

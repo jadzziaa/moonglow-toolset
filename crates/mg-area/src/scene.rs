@@ -202,8 +202,10 @@ impl View {
     /// [`View::light_shadows`] asks for them, [`View::creature_shadows`] are
     /// on ([`View::light_shadows_cast`]) and the area has no sun or moon
     /// shadows at the time (as the client: each creature then casts one
-    /// from the nearest light that casts them, `mg_render::PointLight::casts_shadows`;
-    /// with the sun's or moon's, it casts that alone), as opaque as its
+    /// from each light that casts them and reaches it, of the one nearest
+    /// the player by day and the three by night,
+    /// `mg_render::PointLight::casts_shadows`; with the sun's or moon's,
+    /// it casts that alone), as opaque as its
     /// Shadow Opacity (measured in `shadows_look`).
     pub fn light_shadows_of(&self, l: &Lighting) -> Option<mg_render::SunShadows> {
         let sky = l.sky(self.night).shadows;
@@ -2153,6 +2155,7 @@ impl AreaScene {
             environment: environment(l, view.script_uniforms),
             shadows: view.shadows_of(l),
             light_shadows: view.light_shadows_of(l),
+            light_shadows_by_day: !view.night,
         }
     }
 

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:07:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:17:25Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -686,8 +686,8 @@ Nothing open.
   casts at once, as the client's, since 2026-11-26 (24 round one lamp
   post, `batch6_light_shadow_ring`; Moonglow cast 16: a tile each of an
   atlas that grows now, up to 4,096 creatures; [the
-  findings](findings.md), "Every creature in a lamp's reach casts; one
-  lamp casts"). A lamp's shadow is as dark in a bright area as in a
+  findings](findings.md), "Every creature in a casting light's reach
+  casts; one light by day, three by night"). A lamp's shadow is as dark in a bright area as in a
   dim one, as the client's, since 2026-11-28 (seen 2026-11-27 beside
   `batch6_player_light_shadows`: Moonglow darkened by the lamp's share
   of the light, 0.48 in a dim field and 0.11 in a bright one where the
@@ -707,22 +707,40 @@ Nothing open.
   fall, as the client's (`batch10_two_lamps`). And the distance is
   taken over the client's plane, a fan of nine triangles about the
   light, since 2026-11-28 (`batch10_plane_world`: the 0.02 the rule
-  ran dark, each shadow now within 0.003). Open, found in the
-  replays: with a `shadowradius` of 25 or 30, the commoner 10.5 m
-  south-west of the lamp has a shadow darker in the client than the
-  fan gives (0.56 against 0.51, 0.47 against 0.41, `fresh_mix`'s 0.19
-  against 0.11; with 15 it is the client's, and so is every other
-  shadow of those cases, within 0.01): not chased in this session; it
-  takes a client run of `batch10_plane_world` with a `shadowradius`
-  of 25 (the replays' pictures paint no world positions). (?) Settled by the owner's rulings
-  of 2026-11-26 (the entry kept as their record):
-  - each creature casts from its own nearest lamp, by design: the
-    client casts from one light alone, the one nearest the player
-    (every creature in its reach casts from it, and the creatures by
-    other lamps cast nothing: six lamp posts, `batch6_light_shadow_ring`'s
-    `lamps`), and the toolset has no player to take it from (two low
-    lamp posts 10 m apart both cast, `batch10_two_lamps`, 2026-11-28:
-    when the client casts from more than one was not chased). (A light's
+  ran dark, each shadow now within 0.003). The commoner 10.5 m
+  south-west of the lamp with a `shadowradius` of 25 or 30, darker in
+  the replays than the fan gave, is the client's: its shadow lies on
+  ground 1.78 m below its feet, and painted (`batch10_plane_world`,
+  `MG_B10_SR=25`, 2026-11-28) Moonglow is within 0.0045 of the client
+  there, at Fast and at High (the replays' place, fitted by the camera,
+  was 5.9 m off). Open: the client's dynamic placeables cast the lights'
+  shadows too (a lamp post from the other lamps that cast: two lamp
+  posts 2.5 m either side of an ogre, `batch10_casting_lights`'
+  `equal_we`, and six, `six_tic`, by night and by day, each post's
+  shadow within 0.0015 of its lamp's fall; `batch10_two_lamps`), where
+  Moonglow's cast none (`mg_area`'s scene gives creatures alone
+  `casts_light_shadows`). Deferred as beyond what was asked (the
+  owner's ruling of 2026-11-28 was on which lights cast, not which
+  objects) and for its cost, the owner's call so far: a map, or High's
+  volumes, for every dynamic placeable in a casting light's reach. Not
+  read: doors, static placeables, a post under its own lamp. (M,
+  2026-11-28) Settled by the owner's rulings of 2026-11-26 and
+  2026-11-28 (the entry kept as their record):
+  - the lights that cast are the client's (the owner's ruling of
+    2026-11-28, "several lamps: read and match", which replaced that of
+    2026-11-26, "each creature casts from its own nearest lamp"): by
+    night its `max-casting-lights`, 3 as it comes, that cast shadows
+    nearest the player, by day the nearest alone, each casting every
+    creature in its reach; Moonglow takes the camera's target for the
+    player and the area view's day or night
+    (`mg_render::Scene::light_shadows_by_day`), at Fast and at High
+    (`batch10_casting_lights`: of six lamp posts by night the three
+    nearest the player, by day one; two lamp posts both by night, one by
+    day; whatever the room, the lamps' height, the creature or the
+    camera; Moonglow within 0.0025 of the client on each shadow; the six
+    lamp posts' one lamp, `batch6_light_shadow_ring`, was by day; [the
+    findings](findings.md), "Every creature in a casting light's reach
+    casts; one light by day, three by night"). (A light's
     shadow fades with the floor's distance from the light, as the
     client's, since 2026-11-28: [the findings](findings.md), "A light's
     shadow fades with the distance along the ground".);
@@ -739,7 +757,9 @@ Nothing open.
     clock left alone: 30 creatures close 2.6 to 4.2 ms the quickest
     tenth, whichever ran second the slower; 100, 7.0 ms both); with 16
     casting lights (`light_shadows_cost`, `MG_VOLUMES=1`) 2.5 ms a
-    frame against 1.5 counted at once. Kept as the record of the cost.
+    frame against 1.5 counted at once (the owner's word of 2026-11-28:
+    kept). Kept as the record of the cost; since 2026-11-28 three lights
+    cast at most, so sixteen no longer arise in an area.
   (Grass and the see-through meshes of tiles and static placeables,
   their solid and soft parts, take the shadows as the client's since
   2026-11-25: [the findings](findings.md), "Grass and a tile's

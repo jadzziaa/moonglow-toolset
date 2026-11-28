@@ -345,10 +345,14 @@ pub struct Scene {
     /// The area light's shadows; `None`: none.
     pub shadows: Option<SunShadows>,
     /// The shadows cast from point lights (each object whose instances
-    /// [`Instance::casts_light_shadows`] casts one from the nearest light
-    /// that [`PointLight::casts_shadows`]: [`Instance::object`]), as dark
-    /// as these say; `None`: none.
+    /// [`Instance::casts_light_shadows`] casts one from each casting light
+    /// that reaches it, [`Scene::light_shadows_by_day`] saying how many
+    /// cast: [`Instance::object`]), as dark as these say; `None`: none.
     pub light_shadows: Option<SunShadows>,
+    /// By day: then one light casts the creatures' shadows, the nearest
+    /// the camera's target; by night the three nearest, as the client's
+    /// (its `max-casting-lights` by night; `batch10_casting_lights`).
+    pub light_shadows_by_day: bool,
 }
 
 /// What the game's shaders read of an area besides its light

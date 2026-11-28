@@ -778,6 +778,8 @@ fn painted(img: &Rgba, off: &Rgba, i: usize, axis: char) -> Option<(f32, f32)> {
 /// away from), the player's place being the area's start (20, 20).
 struct LampScene {
     name: &'static str,
+    /// The area's tileset (`ttr01` by night, or `tic01`'s room).
+    tileset: &'static str,
     lamps: Vec<([f32; 2], bool)>,
     /// The lamps' facing (degrees).
     facing: f32,
@@ -820,6 +822,10 @@ fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
         files.push(("placeables.2da".into(), t.into_bytes()));
         low_row = first;
     }
+    // (`MG_B10_SR`: the lamps' light given that `shadowradius`.)
+    if let Some(radius) = shadow_radius_set() {
+        files.push(("fx_placeable01.mdl".into(), lamp_light(radius).into_bytes()));
+    }
     let light = Lighting { ambient: 0x303030, diffuse: 0x303030, main_light: 0, only_tile: None };
     let mut shots = HashMap::new();
     for &run in runs {
@@ -827,12 +833,20 @@ fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
         if run != 'o' {
             overrides.push(("fs_shadowplane.shd".into(), plane_paint(&base, run).into_bytes()));
         }
-        let mut r =
-            Reading::new(&format!("{}_{run}", scene.name), "ttr01", light, &as_refs(&overrides));
+        let mut r = Reading::new(
+            &format!("{}_{run}", scene.name),
+            scene.tileset,
+            light,
+            &as_refs(&overrides),
+        );
         for (label, v) in
             [("SunShadows", 0u8), ("MoonShadows", 0), ("ShadowOpacity", 100), ("IsNight", 1)]
         {
             r.are.root.set(label, Value::Byte(v));
+        }
+        // (`MG_B10_DAY`: the area by day.)
+        if std::env::var_os("MG_B10_DAY").is_some() {
+            r.are.root.set("IsNight", Value::Byte(0));
         }
         for &at in &scene.casters {
             let at = Vec3::new(at[0], at[1], 0.0);
@@ -843,7 +857,9 @@ fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
                 .min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)))
                 .unwrap();
             let facing = (at - lamp).y.atan2((at - lamp).x).to_degrees();
-            super::batch3::put_creature(&mut r, "nw_commale", at.to_array(), facing);
+            // (`MG_B10_CREATURE`: another creature in the commoners' places.)
+            let creature = std::env::var("MG_B10_CREATURE").unwrap_or_else(|_| "nw_commale".into());
+            super::batch3::put_creature(&mut r, &creature, at.to_array(), facing);
         }
         for &(at, low) in &scene.lamps {
             let row = if low { low_row } else { 73 };
@@ -854,14 +870,43 @@ fn plane_runs(scene: &LampScene, runs: &[char]) -> HashMap<char, Shot> {
         let mode = if run == 'o' { 0 } else { 2 };
         // (`MG_B10_CAMERA`: another facing for the camera.)
         let facing = std::env::var("MG_B10_CAMERA").ok().and_then(|f| f.parse().ok());
+        // (`MG_CASTING_LIGHTS`: the client's `max-casting-lights`.)
+        let mut settings = super::batch3::shadow_settings(mode);
+        if let Ok(n) = std::env::var("MG_CASTING_LIGHTS") {
+            settings = settings.replace(
+                "\t[graphics.shadows]\n",
+                &format!("\t[graphics.shadows]\n\t\tmax-casting-lights = {n}\n"),
+            );
+        }
         let (dir, img) = r.shoot(
             &enter(&super::readings::logged(&body), (facing.unwrap_or(90.0), 25.0, 10.0)),
-            &super::batch3::shadow_settings(mode),
+            &settings,
         );
         print_log(&dir);
         shots.insert(run, Shot { img, dir, are, git });
     }
     shots
+}
+
+/// `MG_B10_SR`: a `shadowradius` the lamps' light is given in place of
+/// `fx_placeable01`'s 15.
+fn shadow_radius_set() -> Option<f32> {
+    std::env::var("MG_B10_SR").ok().and_then(|v| v.parse().ok())
+}
+
+/// `fx_placeable01` as the game ships it (radius 10, lifted 3) with
+/// `shadow_radius`.
+fn lamp_light(shadow_radius: f32) -> String {
+    format!(
+        "newmodel fx_placeable01\nsetsupermodel fx_placeable01 NULL\nclassification effect\n\
+         setanimationscale 1\nbeginmodelgeom fx_placeable01\nnode dummy fx_placeable01\n  \
+         parent NULL\n  position 0 0 0\n  orientation 0 0 0 0\nendnode\n\
+         node light AuroraLight01\n  parent fx_placeable01\n  ambientonly 0\n  shadow 1\n  \
+         isdynamic 0\n  affectdynamic 1\n  lightpriority 4\n  fadingLight 1\n  \
+         position 0 0 0\n  orientation 0 0 0 0\n  radius 10\n  color 0 0 0\n  \
+         shadowradius {shadow_radius}\n  verticaldisplacement 3\nendnode\nendmodelgeom fx_placeable01\n\
+         donemodel fx_placeable01\n"
+    )
 }
 
 /// A pixel of the plane read in every painted run: where it is on the
@@ -1048,6 +1093,19 @@ fn moonglow_dark(on: &Rgba, off: &Rgba, camera: &Camera, at: Vec3) -> Option<f32
 /// distance over that fan since (`mg_render::fan_distance`), and drawn
 /// again beside these pictures each shadow is within 0.003 of the
 /// client's (ring `a`) where it was 0.003 to 0.044 under.
+///
+/// Predicted before ring `a` with a `shadowradius` of 25 (`MG_B10_SR=25`,
+/// the replays' south-west commoner 10.5 m out darker than the fan by
+/// 0.05): the alpha follows the fan out to a rim about 13 to 15 m from
+/// the light, every shadow nearer than that within 0.003, and the
+/// south-west one darker than the fan only past that rim. Seen
+/// (2026-11-28): no rim. Every shadow but the south-west one within 0.001
+/// of the rule; that one lies on ground 1.78 m below the commoner's feet
+/// (the painted heights), 21 m from the lifted light along it, and at
+/// the feet's height the rule is within 0.03 of the client, Moonglow
+/// within 0.0045 (Fast) and 0.0039 (High) of the client there. The
+/// replays' 0.05 came from a place the camera's fit put 5.9 m off on that
+/// lower ground: not the client's.
 #[test]
 #[ignore]
 fn batch10_plane_world() {
@@ -1075,8 +1133,10 @@ fn batch10_plane_world() {
             "a180" => "batch10_plane_a180",
             "ag" => "batch10_plane_ag",
             "ac" => "batch10_plane_ac",
+            _ if shadow_radius_set().is_some() => "batch10_plane_a_sr",
             _ => "batch10_plane_a",
         },
+        tileset: "ttr01",
         lamps: vec![(lamp, false)],
         facing,
         casters: casters.clone(),
@@ -1130,7 +1190,7 @@ fn batch10_plane_world() {
         }
         let z = if p.z_read { p.at.z } else { stood[k].z };
         let at = p.at.with_z(z);
-        let rule = mg_render::light_shadow_fall(light, 15.0, at);
+        let rule = mg_render::light_shadow_fall(light, shadow_radius_set().unwrap_or(15.0), at);
         let d = rel.length();
         let camera_d = (ground(p.px).truncate() - light.truncate()).length();
         let (fast, high) = moonglow.as_ref().map_or((None, None), |m| {
@@ -1218,6 +1278,7 @@ fn batch10_two_lamps() {
     let casters = vec![[21.5, 22.0], [12.5, 22.0], [29.5, 22.0]];
     let scene = LampScene {
         name: "batch10_two_lamps",
+        tileset: "ttr01",
         lamps: vec![(west, true), (east, true)],
         facing: 0.0,
         casters: casters.clone(),
@@ -1285,6 +1346,230 @@ fn batch10_two_lamps() {
             median(e),
             median(f)
         );
+    }
+    eprintln!("{}", dir.display());
+}
+
+// ---------------------------------------------------------------------------
+// Which lights cast the creatures' shadows where there are several.
+
+/// A case of [`batch10_casting_lights`]: its tileset, its lamp posts (each
+/// its place and whether low) and its commoners.
+type CastingCase = (&'static str, Vec<([f32; 2], bool)>, Vec<[f32; 2]>);
+
+/// The [`CastingCase`] named `case`.
+fn casting_case(case: &str) -> CastingCase {
+    // (Six lamp posts, as `batch6_light_shadow_ring`'s `lamps`; two, as
+    // [`batch10_two_lamps`]'s.)
+    let six: Vec<[f32; 2]> =
+        [26.0, 14.0].iter().flat_map(|&y| [14.0, 20.0, 26.0].map(|x| [x, y])).collect();
+    let toward_middle = |l: &[f32; 2]| [l[0], l[1] + if l[1] > 20.0 { -2.5 } else { 2.5 }];
+    let two = [[17.0, 22.0], [27.0, 22.0]];
+    let beside_two = vec![[21.5, 22.0], [12.5, 22.0], [29.5, 22.0]];
+    match case {
+        "six_ttr" => (
+            "ttr01",
+            six.iter().map(|&l| (l, false)).collect(),
+            six.iter().map(toward_middle).collect(),
+        ),
+        "six_low" => (
+            "ttr01",
+            six.iter().map(|&l| (l, true)).collect(),
+            six.iter().map(toward_middle).collect(),
+        ),
+        "six_tic" => (
+            "tic01",
+            six.iter().map(|&l| (l, false)).collect(),
+            six.iter().map(toward_middle).collect(),
+        ),
+        "two_tic" => ("tic01", two.iter().map(|&l| (l, true)).collect(), beside_two),
+        "two_high" => ("ttr01", two.iter().map(|&l| (l, false)).collect(), beside_two),
+        // (`reading_light_shadows`' `equal_we`: two lamp posts 2.5 m west
+        // and east of one creature.)
+        "equal_we" => (
+            "tic01",
+            [[17.5, 22.0], [22.5, 22.0]].iter().map(|&l| (l, false)).collect(),
+            vec![[20.0, 22.0]],
+        ),
+        other => panic!("no case {other}"),
+    }
+}
+
+/// Which lights cast the creatures' shadows where several could (the
+/// owner's ruling of 2026-11-28, "several lamps: read and match":
+/// `batch6_light_shadow_ring`'s six lamp posts in tic01, one casting, the
+/// one nearest the player; [`batch10_two_lamps`]' two low ones in ttr01,
+/// both): [`plane_runs`]' readings of `MG_B10_CASE` ([`casting_case`]:
+/// `six_ttr`, batch6's six lamp posts in ttr01 by night; `six_low`, the
+/// same low; `two_tic`, batch10's two low lamp posts in tic01's room;
+/// `two_high`, the two at the lamp post's own height in ttr01; `equal_we`), the player
+/// at (20, 20). Each pixel of the plane is given to the commoner nearest
+/// it and to the lamp it lies beyond that commoner from (within 30
+/// degrees) whose fall ([`mg_render::light_shadow_fall`]) is nearest its
+/// alpha; per commoner and lamp, the pixels and the median of the
+/// client's alpha less that fall, and Moonglow's Fast and High there.
+///
+/// Predicted before the runs, by the two readings that differ: where the
+/// interior room (tic01, its walls' flames) is what keeps the client to
+/// one light, `six_ttr` has every lamp post cast (each commoner's own
+/// lamp, the nearer ones' too), `two_tic` only the west one and
+/// `two_high` both; where it is the lamps' height (low ones cast where
+/// high ones don't), `six_ttr` one lamp (the nearest the player, as in
+/// tic01), `two_tic` both and `two_high` the west one.
+///
+/// Seen (2026-11-28): neither. Both lamps cast in `two_tic` and in
+/// `two_high`; in `six_ttr` three of the six, the two 6 m from the player
+/// and (14, 14), the nearest of the four 8.5 m away once the lamp's light
+/// offset (0.004, 0.011) is counted; the other three nothing, every pixel
+/// of each shadow within 0.0025 of its lamp's fall. In `six_tic`
+/// (batch6's room, its lamp posts high, commoners) the same three, and
+/// with batch6's ogres (`MG_B10_CREATURE=nw_ogre01`) the same three.
+/// (`batch6_light_shadow_ring`'s one lamp was by day: see below.)
+///
+/// Predicted before the runs with `max-casting-lights` set
+/// (`MG_CASTING_LIGHTS`, `six_tic`): the lights nearest the player, as
+/// many as it says: 1, only (20, 14); 2, (20, 14) and (20, 26). Seen:
+/// so, each within 0.0025 of its fall.
+///
+/// Predicted before the run of `equal_we` (`reading_light_shadows`' two
+/// lamp posts 2.5 m west and east of an ogre in tic01, where the client
+/// was read to cast the west one's alone, by which half of the middle of
+/// the picture was darker): by the three nearest the player, both lamps
+/// cast the ogre, east and west of it, each by its own fall. Seen: so,
+/// within 0.002, Moonglow too.
+///
+/// Predicted before the runs with the lamp posts read as casters of their
+/// own and Moonglow casting from the three lights nearest its camera's
+/// target (`six_tic`, `equal_we`): Moonglow's Fast and High within 0.01 of
+/// the client on each commoner's shadows from (20, 14), (20, 26) and
+/// (14, 14), and nothing from the other three; the posts cast from the
+/// other chosen lamps in the client, and nothing in Moonglow, whose
+/// placeables cast no light's shadow. And `reading_light_shadows`'
+/// `equal_we` read again: both halves of the middle darker, the record's
+/// "west lamp's alone" the larger of the two. Seen: Moonglow's Fast and
+/// High within 0.0025 of the client on every commoner's shadow from the
+/// three, by night (the reading's figures above, before the posts were
+/// read apart, mixed the posts' shadows into the commoners'); the posts
+/// cast from the other chosen lamps in the client, within 0.0015 of the
+/// fall, and nothing in Moonglow (the deferred list's "Shadows"). But
+/// `reading_light_shadows` saw the west lamp alone again: it is by day.
+///
+/// Predicted before `equal_we` by day (`MG_B10_DAY`, the ogre), since
+/// `reading_light_shadows` (by day) still saw the west lamp alone from
+/// three cameras: one lamp casts by day, the west one. Seen: so (the
+/// west lamp's shadow alone, each pixel within 0.0025 of its fall), and
+/// `reading_light_shadows` by night (`MG_B3_NIGHT`) both. Predicted
+/// before `six_tic` by day (`MG_B10_DAY`) and by day with
+/// `max-casting-lights` 2: one lamp, (20, 14), casts every commoner in
+/// its reach, the setting changing nothing (as `batch6_light_shadow_ring`
+/// by day, 1 and 3 alike). Seen: so, every commoner from (20, 14) alone,
+/// within 0.0025 of its fall, with 3 and with 2. By day one light casts,
+/// the nearest the player; by night `max-casting-lights` of them, 3 as it
+/// comes: Moonglow since, by its view's day or night
+/// (`mg_render::Scene::light_shadows_by_day`).
+#[test]
+#[ignore]
+fn batch10_casting_lights() {
+    let _ = oracle_tool!("nwn_script_comp");
+    let case = std::env::var("MG_B10_CASE").unwrap_or_else(|_| "six_ttr".into());
+    let (tileset, lamps, casters) = casting_case(&case);
+    let name: &'static str = Box::leak(
+        format!(
+            "batch10_casting_{case}{}{}{}",
+            std::env::var("MG_B10_CREATURE").map_or(String::new(), |c| format!("_{c}")),
+            std::env::var("MG_CASTING_LIGHTS").map_or(String::new(), |n| format!("_cast{n}")),
+            if std::env::var_os("MG_B10_DAY").is_some() { "_day" } else { "" }
+        )
+        .into_boxed_str(),
+    );
+    let scene =
+        LampScene { name, tileset, lamps: lamps.clone(), facing: 0.0, casters: casters.clone() };
+    let shots = plane_runs(&scene, &['x', 'y', 'o']);
+    let dir = shots[&'o'].dir.clone();
+    let pixels = plane_pixels(&shots);
+    let stood = logged_casters(&shots[&'x'].dir, &casters);
+    let pc = logged_pc(&shots[&'x'].dir);
+    let (w, h) = (shots[&'o'].img.width, shots[&'o'].img.height);
+    let camera = overhead_camera(pc);
+    let x_shot = &shots[&'x'];
+    let moonglow =
+        super::batch6::moonglow_lamp_pictures(&dir, &x_shot.are, &x_shot.git, &camera, (w, h));
+    let sources: Vec<Vec3> = lamps
+        .iter()
+        .map(|&(l, low)| {
+            let up = if low { 1.5 } else { 3.87363 };
+            Vec3::new(l[0] + LAMP_LIGHT[0], l[1] + LAMP_LIGHT[1], up + 3.0)
+        })
+        .collect();
+    // (The lamp posts cast too, from the other lamps: casters of their own,
+    // after the commoners, so that their shadows are not counted as a
+    // commoner's.)
+    let ground = stood.first().map_or(0.0, |s| s.z);
+    let posts = lamps.iter().map(|&(l, _)| Vec3::new(l[0], l[1], ground));
+    let stood: Vec<Vec3> = stood.iter().copied().chain(posts).collect();
+    // (Per caster and lamp: the client less the fall, Moonglow's Fast and
+    // High less it.)
+    let mut per: Vec<Vec<[Vec<f32>; 3]>> = vec![vec![Default::default(); lamps.len()]; stood.len()];
+    for p in &pixels {
+        let k = (0..stood.len())
+            .min_by(|&i, &j| {
+                let d = |c: Vec3| (c - p.at).truncate().length();
+                d(stood[i]).total_cmp(&d(stood[j]))
+            })
+            .unwrap();
+        let out = (p.at - stood[k]).truncate();
+        if out.length() < 0.5 || p.alpha <= 0.0 {
+            continue;
+        }
+        let at = p.at.with_z(stood[k].z);
+        let beyond = |s: Vec3| {
+            let from = (stood[k] - s).truncate();
+            from.length() > 0.1 && out.normalize().dot(from.normalize()) > 30f32.to_radians().cos()
+        };
+        let Some(l) = (0..sources.len()).filter(|&l| beyond(sources[l])).min_by(|&a, &b| {
+            let off =
+                |l: usize| (mg_render::light_shadow_fall(sources[l], 15.0, at) - p.alpha).abs();
+            off(a).total_cmp(&off(b))
+        }) else {
+            continue;
+        };
+        let fall = mg_render::light_shadow_fall(sources[l], 15.0, at);
+        let v = &mut per[k][l];
+        v[0].push(p.alpha - fall);
+        if let Some(m) = &moonglow {
+            if let Some(d) = moonglow_dark(&m.1, &m.0, &camera, at) {
+                v[1].push(d - fall);
+            }
+            if let Some(d) = moonglow_dark(&m.2, &m.0, &camera, at) {
+                v[2].push(d - fall);
+            }
+        }
+    }
+    eprintln!("{case}: the player at ({:.2}, {:.2})", pc.x, pc.y);
+    for (k, row) in per.iter_mut().enumerate() {
+        for (l, v) in row.iter_mut().enumerate() {
+            let n = v[0].len();
+            if n < 20 {
+                continue;
+            }
+            let [c, fast, high] = v;
+            let what = if k < casters.len() { "commoner" } else { "lamp post" };
+            let i = if k < casters.len() { k } else { k - casters.len() };
+            eprintln!(
+                "{case}: {what} {i} at ({:5.2}, {:5.2}), lamp {l} at ({:.0}, {:.0}) ({:.1} m from the player): \
+                 {n:5} pixels, client − fall {:+.4}, Moonglow − fall: Fast {:+.4} ({}), High {:+.4} ({})",
+                stood[k].x,
+                stood[k].y,
+                lamps[l].0[0],
+                lamps[l].0[1],
+                (sources[l] - pc).truncate().length(),
+                median(c),
+                median(fast),
+                fast.len(),
+                median(high),
+                high.len()
+            );
+        }
     }
     eprintln!("{}", dir.display());
 }

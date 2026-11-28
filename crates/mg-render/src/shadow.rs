@@ -45,18 +45,17 @@ pub(crate) const LIGHT_MAP_SIZE: u32 = 512;
 /// The lights' maps' atlas's greatest side, texels: 64 MiB of depth.
 pub(crate) const LIGHT_ATLAS_SIZE: u32 = 4096;
 
-/// The lights' maps' least side, texels: at that many creatures (4,096) a
+/// The lights' maps' least side, texels: at that many maps (4,096) a
 /// creature's shadow from a lamp a few metres off is still some 6 cm a
 /// texel on the ground beyond it.
 pub(crate) const LEAST_LIGHT_MAP: u32 = 64;
 
-/// How many creatures cast the lights' shadows at once: every creature in
+/// How many maps the lights' shadows take at once (a creature's for each
+/// casting light that reaches it: [`casting_lights`]): every creature in
 /// the reach of a light that casts, as the client's (24 round one lamp
-/// post: `batch6_light_shadow_ring`; the client casts from one light, the
-/// nearest the player, which waits on the owner's ruling: the deferred
-/// list's "Shadows"), as many as the atlas holds at its least maps. Past
-/// that, the nearest the camera looks at (a creature made of parts is one:
-/// [`Instance::object`]).
+/// post: `batch6_light_shadow_ring`), as many as the atlas holds at its
+/// least maps. Past that, the creatures nearest the camera's target (a
+/// creature made of parts is one: [`Instance::object`]).
 pub(crate) const MAX_LIGHT_SHADOWS: usize =
     ((LIGHT_ATLAS_SIZE / LEAST_LIGHT_MAP) * (LIGHT_ATLAS_SIZE / LEAST_LIGHT_MAP)) as usize;
 
@@ -502,31 +501,41 @@ impl Fades {
     }
 }
 
-/// The light a creature at `at` (its box's middle), `radius` round,
-/// standing at `feet` (its place), casts its shadow from: of `lights` that
-/// cast shadows, reach it and are outside it (a torch it holds casts
-/// none), the nearest to its place, as the client picks (`shadows_look`:
-/// of two lamps, the nearer; `reading_light_shadows`: of two lamp posts
-/// 2.5 m either side, the one whose light, set off 1 cm by its row's
-/// `LightOffsetX` and `Y`, is nearer the ogre's feet, whichever way it
-/// faces, where its box's middle turns with it).
-pub(crate) fn casting_light(
-    lights: &[PointLight],
-    at: Vec3,
-    radius: f32,
-    feet: Vec3,
-) -> Option<usize> {
-    lights
+/// How many lights cast the creatures' shadows at once by night: the
+/// client's `max-casting-lights` as it comes (3; it casts from as many as
+/// the setting says, `batch10_casting_lights` with 1 and 2). By day one
+/// does, whatever the setting (`batch10_casting_lights` by day, with 3
+/// and 2; `batch6_light_shadow_ring`, by day, with 1 and 3).
+pub(crate) const MAX_CASTING_LIGHTS: usize = 3;
+
+/// The lights of `lights` that cast the creatures' shadows, seen about
+/// `target` (the client's player, the camera's target here): of those
+/// that cast shadows (not ambient only), the [`MAX_CASTING_LIGHTS`]
+/// nearest it by night and the nearest by day (`by_day`), each casting
+/// every creature in its reach, as the client picks them
+/// (`batch10_casting_lights`: of six lamp posts by night, the two 6 m
+/// from the player and the nearest of four 8.5 m away, the lamp's light
+/// set off 1 cm by its row's `LightOffsetX` and `Y` breaking the tie; in
+/// an interior room and outside, low lamps and high, commoners and ogres
+/// alike; by day, one of them, 6 m off).
+pub(crate) fn casting_lights(lights: &[PointLight], target: Vec3, by_day: bool) -> Vec<usize> {
+    let mut casting: Vec<(usize, f32)> = lights
         .iter()
         .enumerate()
         .filter(|(_, l)| l.casts_shadows && !l.ambient_only)
-        .filter(|(_, l)| {
-            let d = l.position.distance(at);
-            d > radius && d <= l.cutoff
-        })
-        .map(|(i, l)| (i, l.position.distance(feet)))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+        .map(|(i, l)| (i, l.position.distance(target)))
+        .collect();
+    casting.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    let count = if by_day { 1 } else { MAX_CASTING_LIGHTS };
+    casting.into_iter().take(count).map(|(i, _)| i).collect()
+}
+
+/// Whether `light` casts the shadow of a creature at `at` (its box's
+/// middle), `radius` round: it reaches it and is outside it (a torch it
+/// holds casts none).
+pub(crate) fn reaches(light: &PointLight, at: Vec3, radius: f32) -> bool {
+    let d = light.position.distance(at);
+    d > radius && d <= light.cutoff
 }
 
 /// A perspective view from `light` that holds a ball at `at`, `radius`
@@ -597,6 +606,10 @@ pub(crate) fn light_plan<'a>(
     };
     // (Each map's light, by its place in the scene's.)
     let mut cast_from = Vec::new();
+    let casting = casting_lights(&scene.lights, camera.target, scene.light_shadows_by_day);
+    if casting.is_empty() {
+        return None;
+    }
     for (_, parts) in creatures {
         if plan.lights.len() == MAX_LIGHT_SHADOWS {
             break;
@@ -633,25 +646,31 @@ pub(crate) fn light_plan<'a>(
         if plan.casters.len() == first {
             continue;
         }
-        // (One light for the whole of it, from where its base stands, and
-        // one map: its box is all its parts'.)
+        // (A map for each casting light that reaches it, its box all its
+        // parts', its casters and bones the same for each.)
         let (at, radius) = ((lo + hi) * 0.5, (hi - lo).length() * 0.5);
-        let feet = parts[0].transform.w_axis.truncate();
-        let Some(light) = casting_light(&scene.lights, at, radius, feet) else {
+        let mut cast =
+            casting.iter().filter(|&&l| reaches(&scene.lights[l], at, radius)).peekable();
+        if cast.peek().is_none() {
             // (With its bones: nothing draws them.)
             plan.casters.truncate(first);
             plan.bones.truncate(first_bone);
             continue;
-        };
-        cast_from.push(light);
-        let light = &scene.lights[light];
-        let from = light.position + Vec3::Z * light.shadow_lift;
-        let reach = light.shadow_radius;
-        plan.lights.push(light_projection(from, at, radius, reach));
-        plan.sources.push((from, reach));
+        }
         in_drawing_order(&mut plan.casters[first..]);
-        plan.ranges.push(first as u32..plan.casters.len() as u32);
-        plan.bone_ranges.push(first_bone as u32..plan.bones.len() as u32);
+        for &l in cast {
+            if plan.lights.len() == MAX_LIGHT_SHADOWS {
+                break;
+            }
+            cast_from.push(l);
+            let light = &scene.lights[l];
+            let from = light.position + Vec3::Z * light.shadow_lift;
+            let reach = light.shadow_radius;
+            plan.lights.push(light_projection(from, at, radius, reach));
+            plan.sources.push((from, reach));
+            plan.ranges.push(first as u32..plan.casters.len() as u32);
+            plan.bone_ranges.push(first_bone as u32..plan.bones.len() as u32);
+        }
     }
     if plan.lights.is_empty() {
         return None;
@@ -2246,33 +2265,36 @@ mod tests {
         assert!(min.z == -0.01 && max.z == -0.01 && max.x > min.x + 1.0, "{min} {max}");
     }
 
-    /// A creature casts its lights' shadow from the light nearest its
-    /// place that casts shadows, reaches it and stands outside it, as the
-    /// client (of two lamps, the nearer); a tile's flame (radius 7) casts
-    /// none.
+    /// The lights that cast are the three nearest the camera's target (the
+    /// client's player) that cast shadows, as the client's
+    /// (`batch10_casting_lights`: six lamp posts about the player, the two
+    /// 6 m off and the nearest of four 8.5 m off, the lamps' 1 cm offset
+    /// breaking the tie); a tile's flame (radius 7) and an ambient light
+    /// are none of them, however near; each casts a creature it reaches
+    /// and stands outside of.
     #[test]
-    fn a_creature_casts_from_the_nearest_light_that_casts() {
-        let lamp = |x: f32, radius: f32| {
-            PointLight::new(Vec3::new(x, 3.0, 4.0), Vec3::ONE, radius, false, 4)
-                .casting(true, radius, 3.0, radius)
+    fn the_three_lights_nearest_the_target_cast() {
+        let lamp = |x: f32, y: f32| {
+            PointLight::new(Vec3::new(x + 0.004, y + 0.011, 3.87), Vec3::ONE, 10.0, false, 4)
+                .casting(true, 10.0, 3.0, 15.0)
         };
-        let at = Vec3::new(0.0, 0.0, 1.0);
-        let feet = Vec3::ZERO;
-        let lights = [lamp(-2.6, 10.0), lamp(3.0, 10.0), lamp(1.0, 7.0)];
-        assert!(!lights[2].casts_shadows);
-        assert_eq!(casting_light(&lights, at, 1.0, feet), Some(0));
-        // (Too far for its light, or inside the creature: none.)
-        let far = Vec3::new(40.0, 0.0, 0.0);
-        assert_eq!(casting_light(&lights[1..2], far, 1.0, far), None);
-        assert_eq!(casting_light(&lights[1..2], lights[1].position, 1.0, feet), None);
-        // An ambient light casts none.
-        let ambient = PointLight { ambient_only: true, ..lights[0] };
-        assert_eq!(casting_light(&[ambient], at, 1.0, feet), None);
-        // Nearly as near: the nearer to its place, not to its box's
-        // middle (which a creature facing aside carries off its feet).
-        let pair = [lamp(-2.504, 10.0), lamp(2.496, 10.0)];
-        let aside = Vec3::new(-0.2, 0.0, 1.0);
-        assert_eq!(casting_light(&pair, aside, 1.0, feet), Some(1));
+        let target = Vec3::new(20.0, 20.0, 0.0);
+        let six: Vec<PointLight> =
+            [26.0, 14.0].iter().flat_map(|&y| [14.0, 20.0, 26.0].map(|x| lamp(x, y))).collect();
+        assert_eq!(casting_lights(&six, target, false), vec![4, 1, 3]);
+        assert_eq!(casting_lights(&six, target, true), vec![4]);
+        let flame = PointLight::new(Vec3::new(20.0, 20.5, 1.0), Vec3::ONE, 7.0, false, 4)
+            .casting(true, 7.0, 0.0, 15.0);
+        assert!(!flame.casts_shadows);
+        let ambient = PointLight { ambient_only: true, ..lamp(20.0, 21.0) };
+        let crowded: Vec<PointLight> = [flame, ambient].into_iter().chain(six).collect();
+        assert_eq!(casting_lights(&crowded, target, false), vec![6, 3, 5]);
+        assert!(casting_lights(&[], target, false).is_empty());
+        // (Too far for its light, or inside the creature: it casts none.)
+        let one = lamp(0.0, 3.0);
+        assert!(reaches(&one, Vec3::new(0.0, 0.0, 1.0), 1.0));
+        assert!(!reaches(&one, Vec3::new(40.0, 0.0, 1.0), 1.0));
+        assert!(!reaches(&one, one.position, 1.0));
     }
 
     /// The player's vision light (`mg_area::player_light`: ambient only,
@@ -2287,8 +2309,9 @@ mod tests {
         let player =
             PointLight::new(Vec3::new(0.0, 0.64, 2.65), Vec3::new(0.3, 0.3, 0.4), 11.0, true, 3);
         let (at, feet) = (Vec3::new(0.0, 3.0, 1.0), Vec3::new(0.0, 3.0, 0.0));
-        assert_eq!(casting_light(&[player, lamp], at, 0.6, feet), Some(1));
-        assert_eq!(casting_light(&[player], at, 0.6, feet), None);
+        assert_eq!(casting_lights(&[player, lamp], feet, true), vec![1]);
+        assert!(casting_lights(&[player], feet, true).is_empty());
+        assert!(reaches(&lamp, at, 0.6));
     }
 
     /// A light's view holds the creature and what lies behind it: the

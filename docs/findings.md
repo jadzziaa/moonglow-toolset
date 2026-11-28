@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:07:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:17:25Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2324,8 +2324,7 @@ vision light casts none ("The player's own light in a dim area").
   0.38 and 0.21 (by the share 0.48 and 0.51, and 0.11 in the bright
   one). Of six lamp posts (`batch6_light_shadow_ring`'s `lamps`), where
   both cast, 0.392 against the client's 0.391 (by the share 0.14 to
-  0.19); Moonglow's other ogres cast from their own lamps, by the
-  owner's ruling. A shadow takes its own light's fall where another
+  0.19). A shadow takes its own light's fall where another
   casting light's reach is over it, in the client and since 2026-11-28
   at High too (`batch10_two_lamps`: two low lamp posts 10 m apart, a
   commoner between them; its shadow from the west lamp, lying 1 to 3 m
@@ -2334,10 +2333,8 @@ vision light casts none ("The player's own light in a dim area").
   which had counted every light's volumes at once and taken the
   darkest fall, gave 0.62, 0.68 and 0.70, Fast 0.55, 0.49 and 0.40, as High is since;
   render test `a_shadow_in_two_lamps_reach_takes_its_own_lamp_s_fall`).
-  There both lamps cast, every creature and each other's posts, unlike
-  the six lamp posts of the next section, where one did: not chased
-  (Moonglow casts each creature from its own nearest light by the
-  owner's ruling). Where two lights' shadows meet, each lays its own
+  There both lamps cast, every creature and each other's posts, by
+  night; by day one light casts (the next section). Where two lights' shadows meet, each lays its own
   over the other at High, as two passes of the client's plane would;
   Fast takes the darker. A placeable's `LightColor` light is read from
   the loaded `fx_placeable01` since 2026-11-28 (its first light
@@ -2360,49 +2357,74 @@ vision light casts none ("The player's own light in a dim area").
   0.488, 0.066, 0.699 and 0.254 (by the straight distance 0.143, 0.371,
   0.615, 0.510, 0.094, 0.706 and 0.263), `batch10_plane_world`'s ring
   `a` each shadow within 0.003; test
-  `a_light_s_shadow_is_blended_over_the_client_s_fan`.
+  `a_light_s_shadow_is_blended_over_the_client_s_fan`. The commoner
+  10.5 m south-west with a `shadowradius` of 25, which the replays had
+  darker in the client than the fan (0.19 against 0.12), is the
+  client's: painted (`batch10_plane_world` with `MG_B10_SR=25`,
+  2026-11-28) its shadow lies on ground 1.78 m below its feet, and there
+  the client is within 0.03 of the rule at the feet's height and
+  Moonglow within 0.0045 (Fast) and 0.0039 (High) of the client; the
+  replays' place was 5.9 m off on that lower ground, and every other
+  shadow of the ring is within 0.001 of the rule.
 - **Wiki:** says `shadowradius` defaults to the radius and that the
   "shadow fades to transparent at 50%"; the fall along the ground, and
   that it is the same in every light, is missing.
 
-### Every creature in a lamp's reach casts; one lamp casts
+### Every creature in a casting light's reach casts; one light by day, three by night
 
-Every creature within the casting lamp's reach casts its shadow from
-it, however many: 24 commoners in a ring 5.5 m round one lamp post each
+Every creature within a casting light's reach casts its shadow from it,
+however many: 24 commoners in a ring 5.5 m round one lamp post each
 cast one, outward (Moonglow cast 16 until 2026-11-26, the nearest the
-camera's target). But only one light casts in the whole view: of six
-lamp posts, each with an ogre 2.5 m from it, only the lamp nearest the
-player casts, and every creature in its reach casts from it, the
-ogres beside other lamps too (their shadows fall away from the chosen
-lamp, not their own), and the other lamp posts themselves; the ogres
-by the other lamps cast nothing. Moved 3 m, so that another lamp is
-nearest the player (and still not nearest the camera's eye), that lamp
-is the one. `max-casting-lights` 1 and 3 (written where the client
-reads it, in its `settings.tml`) changed nothing. Against that, two
-low lamp posts 10 m apart, a commoner between them, both cast
-(2026-11-28, `batch10_two_lamps`: each lamp casts the commoner and the
-other's post, each shadow by its own lamp's fall): when the client
-casts from more than one light was not chased, Moonglow casting each
-creature from its nearest light by the owner's ruling.
+camera's target). Which lights cast is chosen in the whole view, about
+the player: by night the `max-casting-lights` (3 as it comes, as many as
+`settings.tml` says) that cast shadows nearest the player, by day only
+the nearest, whatever the setting. Each chosen light casts every
+creature in its reach, one creature from two or three of them where
+they all reach it, and the dynamic placeables too (a lamp post from the
+other lamps); the lights not chosen cast nothing. The distance is to
+the light's place, the lamp row's `LightOffsetX` and `Y` (0.004, 0.011)
+counted, which breaks a tie between lamps the same distance off. Of six
+lamp posts 6 m apart in two rows, the player in the middle: by night the
+two 6 m off and (14, 14), the nearest of the four 8.5 m off; by day
+(20, 14) alone, the setting 3 or 2. With `max-casting-lights` 1 by
+night, (20, 14) alone; with 2, the two 6 m off. In an interior room and
+outside, low lamps and high, commoners and ogres alike. Two lamp posts
+2.5 m either side of an ogre: by day the west one's shadow alone, from
+three cameras; by night both. The camera's place changes nothing.
 
-- **Checked:** game client 89.8193.37, `batch6.rs`'s
-  `batch6_light_shadow_ring` (`ring`: 24 cast of 24, by eye in
-  `darker.png`, 19 of them above 0.15 by the per-creature reading;
-  `lamps`, `MG_LAMPS_DY=-3`, `MG_CASTING_LIGHTS=1` and `3`) and
-  `batch6_light_shadow_casters` (eight ogres, every one casting, the
-  server having pushed some together), each with Moonglow beside it,
-  2026-11-26.
-- **Moonglow:** since 2026-11-26 every creature in a casting light's
-  reach casts (`crates/mg-render/src/shadow.rs`: a tile each of an atlas
-  that grows, up to 4,096 creatures), 24 of 24 in the ring as the
-  client's. Each creature still casts from its own nearest light, so with
-  several lamps Moonglow draws shadows the client doesn't: by design,
-  by the owner's ruling of 2026-11-26, since the toolset has no player
-  to take the one light from (the deferred list's "Shadows"). Where both cast, the client's shadow beside
-  a lamp was darker (0.39 to 0.51 against Moonglow's 0.14 to 0.19 in the
-  lamps' room, where six lamps light the floor), while Moonglow darkened by
-  the lamp's share of the light; since 2026-11-28 by the fall along the
-  ground ("A light's shadow fades with the distance along the ground").
+- **Checked:** game client 89.8193.37, `batch10.rs`'s
+  `batch10_casting_lights` (2026-11-28: the plane painted with its
+  alpha and the world's x and y; per creature and lamp post, the lamp
+  each pixel lies beyond and the client's alpha against that lamp's
+  fall; `six_ttr`, `six_tic`, `two_tic`, `two_high` and `equal_we`, by
+  night, with commoners and ogres, `MG_CASTING_LIGHTS` 1 and 2; `six_tic`
+  and `equal_we` by day, `MG_B10_DAY`); `batch3.rs`'s
+  `reading_light_shadows` `equal_we` read again by day from three
+  cameras (`MG_B3_VIEW`) and by night (`MG_B3_NIGHT`);
+  `batch6.rs`'s `batch6_light_shadow_ring` (`ring`: 24 cast of 24, by
+  eye in `darker.png`; `lamps`, by day: the lamp nearest the player,
+  `MG_LAMPS_DY=-3` moving which, `MG_CASTING_LIGHTS` 1 and 3 alike) and
+  `batch6_light_shadow_casters` (eight ogres, every one casting),
+  2026-11-26. Predicted before each run (the tests' documents say
+  where a prediction failed: neither the room nor the lamps' height,
+  nor the camera's eye, decided; day and night did).
+- **Moonglow:** since 2026-11-28 the lights that cast are the client's,
+  the camera's target taking the player's place
+  (`crates/mg-render/src/shadow.rs`'s `casting_lights`; by day as the
+  view shows it, `mg_render::Scene::light_shadows_by_day` from the area
+  view's day or night), and each casts every creature in its reach, a
+  map for each (a tile of an atlas that grows, up to 4,096 maps), at
+  Fast and at High: beside the client in `six_tic` by night and by day
+  and `equal_we`, every commoner's and ogre's shadow from every chosen
+  lamp within 0.0025 of the client's; render test
+  `the_three_lamps_nearest_the_target_cast`. (From 2026-11-26 each
+  creature had cast from its own nearest lamp, by the owner's ruling,
+  which the ruling of 2026-11-28, "several lamps: read and match",
+  replaced.) The posts' shadows from the other lamps are not drawn:
+  Moonglow's placeables cast no light's shadow (the deferred list's
+  "Shadows"). Where one creature's shadows from two lamps lie over
+  each other, Fast takes the darker and High lays each over the other;
+  the client's there was not read apart.
 - **Cost** (`frame_perf`'s `game_shaders_frames_at_144`, in process on
   alternate frames against the old path as a hook simulates it, 2026-11-26,
   about 1,500 MHz): the woods' overview and turned unchanged (6.28
@@ -2415,8 +2437,8 @@ creature from its nearest light by the owner's ruling.
   creatures play their animations, so every map is drawn again each
   frame there (the timings include it); with the scene's time held
   still none is (500: 2.65 ms against 2.94). The maps past 64 are
-  smaller: 512 texels up to 64 creatures, 256 up to 256, 128 up to
-  1,024, 64 up to 4,096. Sixteen
+  smaller: 512 texels up to 64 maps (a creature's for each light that
+  casts it), 256 up to 256, 128 up to 1,024, 64 up to 4,096. Sixteen
   lamps of 500, close up, from 2.6 to 4.9 ms as the camera turns and
   more lamps' maps come into its squares (the quickest tenth 2.7, the
   median 4.4). High's volumes grow with the casting creatures: 4.1 ms at

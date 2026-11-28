@@ -8337,6 +8337,107 @@ fn a_creature_s_shadow_falls_away_from_its_light() {
     }
 }
 
+/// Four lamps about a plate, 2, 2.5, 3 and 3.5 m from it, every one
+/// reaching it: the three nearest the camera's target cast its shadow (the
+/// client's `max-casting-lights`, about its player: `batch10_casting_lights`),
+/// the fourth none; the target moved by the farthest, it casts and the
+/// one then farthest from the target doesn't. By day only the nearest
+/// casts (the client's). Fast and High alike.
+#[test]
+fn the_three_lamps_nearest_the_target_cast() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let lamp = |x: f32, y: f32| {
+        mg_render::PointLight::new(Vec3::new(x, y, 2.0), Vec3::ONE, 10.0, false, 4)
+            .casting(true, 10.0, 2.0, 15.0)
+    };
+    let scene = |shadows: bool| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(8.0)))
+            },
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(
+                    plate.clone(),
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.4),
+                        glam::Quat::IDENTITY,
+                        Vec3::new(0.0, 0.0, 1.0),
+                    ),
+                )
+            },
+        ],
+        lights: vec![lamp(2.0, 0.0), lamp(0.0, 2.5), lamp(-3.0, 0.0), lamp(0.0, -3.5)],
+        area: AreaLight {
+            ambient: Vec3::splat(0.004),
+            diffuse: Vec3::splat(0.012),
+            direction: Vec3::Z,
+        },
+        light_shadows: shadows.then_some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = |target: Vec3| Camera {
+        eye: Vec3::new(0.0, -0.01, 14.0),
+        target,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    let size = 96;
+    // (How much darker a place on the ground is with the shadows.)
+    let darker = |cast: &mg_image::Rgba, off: &mg_image::Rgba, c: &Camera, at: Vec3| {
+        let clip = c.projection(1.0) * c.view() * at.extend(1.0);
+        let (x, y) = (clip.x / clip.w, clip.y / clip.w);
+        let px = (((x + 1.0) * 0.5 * size as f32) as u32, ((1.0 - y) * 0.5 * size as f32) as u32);
+        1.0 - grey(cast.pixel(px.0, px.1)) / grey(off.pixel(px.0, px.1)).max(1.0)
+    };
+    // (Each lamp lifted 2 m, at 4 m: a shadow a third of its way beyond.)
+    let south = Vec3::new(0.0, -2.5 / 3.0, 0.0);
+    let north = Vec3::new(0.0, 3.5 / 3.0, 0.0);
+    for volumes in [false, true] {
+        for (target, north_cast, south_cast) in
+            [(Vec3::ZERO, false, true), (Vec3::new(0.0, -4.5, 0.0), true, false)]
+        {
+            let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+            r.shadow_volumes = volumes;
+            let c = camera(target);
+            let cast = r.render_image(&gpu, &NoAssets, &scene(true), &c, size, size);
+            if !volumes {
+                assert_eq!(r.drawn.light_shadows, 3, "a map for each of the three");
+            }
+            let off = r.render_image(&gpu, &NoAssets, &scene(false), &c, size, size);
+            let name = format!(
+                "three_lamps_{}{}.png",
+                if target == Vec3::ZERO { "middle" } else { "south" },
+                if volumes { "_high" } else { "" }
+            );
+            save(&cast, &mg_testkit::output_dir("render").join(name));
+            let (n, s) = (darker(&cast, &off, &c, north), darker(&cast, &off, &c, south));
+            eprintln!("volumes {volumes}, target {target}: north {n:.3}, south {s:.3}");
+            assert_eq!(n > 0.1, north_cast, "north of the plate: {n}");
+            assert_eq!(s > 0.1, south_cast, "south of the plate: {s}");
+        }
+        // (By day, the east lamp alone, 2 m off: neither.)
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        r.shadow_volumes = volumes;
+        let c = camera(Vec3::ZERO);
+        let day = |shadows: bool| Scene { light_shadows_by_day: true, ..scene(shadows) };
+        let cast = r.render_image(&gpu, &NoAssets, &day(true), &c, size, size);
+        if !volumes {
+            assert_eq!(r.drawn.light_shadows, 1, "by day, one map");
+        }
+        let off = r.render_image(&gpu, &NoAssets, &day(false), &c, size, size);
+        let (n, s) = (darker(&cast, &off, &c, north), darker(&cast, &off, &c, south));
+        let west = darker(&cast, &off, &c, Vec3::new(-2.0 / 3.0, 0.0, 0.0));
+        eprintln!("volumes {volumes}, by day: north {n:.3}, south {s:.3}, west {west:.3}");
+        assert!(n < 0.1 && s < 0.1 && west > 0.1, "by day: {n}, {s}, {west}");
+    }
+}
+
 /// Two lamps that cast, 3 m west (shadow radius 10) and 1.5 m east of the
 /// middle (shadow radius 20), both 2 m up and lifted 2 m: a plate a metre
 /// up 1 m west of the middle, the west lamp's (the nearer), throws its
