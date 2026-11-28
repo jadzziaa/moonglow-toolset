@@ -32,12 +32,16 @@
 //!   `alphastart` and `sizestart` (metres) to the end values. Textures are
 //!   `xgrid` × `ygrid` flip-books played from `framestart` to `frameend` at
 //!   `fps` (from a random frame with the `random` flag).
-//! - `inherit`/`inherit_local` particles move with the model the emitter
-//!   is in (its object walking, turning or dragged), but not with the
-//!   emitter's own node as the model's animation moves it: the elemental
-//!   shield's emitters, which a dummy turns once a second, leave a ring of
-//!   fire all round in the client, either flag set or neither
-//!   (`reading_effect_hooks_and_particles`). Others stay where they were
+//! - `inherit` particles are kept in their emitter's space: they move
+//!   with it, its node turned by the model's animation or its object
+//!   walking. `inherit_local` ones move with the model the emitter is in
+//!   (its object walking, turning or dragged), but not with the emitter's
+//!   own node as the animation moves it. Read in the client
+//!   (`reading_kept_particle_flags`): the elemental shield's emitters,
+//!   which a dummy turns once a second, leave an even ring of fire with
+//!   `inherit_local` (as shipped) or neither flag, and two bright spots
+//!   that go round with `inherit`, its text or binary alike. With both
+//!   flags (not read) `inherit` is taken. Others stay where they were
 //!   born, but a looping Single emitter's one particle, which never dies
 //!   and stays at its emitter.
 //! - A simulation stopped ([`Particles::stop`]: its model gone) makes no
@@ -270,8 +274,9 @@ const NAMES: [&str; 30] = [
 
 #[derive(Debug, Clone)]
 struct Particle {
-    /// World space, or the emitter's space for inheriting emitters (moved
-    /// back as the emitter moves in its model: [`EmitterSim::last_node`]).
+    /// World space, or the emitter's space for inheriting emitters (an
+    /// `inherit_local` one's moved back as the emitter moves in its
+    /// model: [`EmitterSim::last_node`]).
     pos: Vec3,
     /// Where it was born (same space), for Bezier paths.
     origin: Vec3,
@@ -300,7 +305,8 @@ struct EmitterSim {
     /// emitter's particle goes with it).
     last_world: Option<Mat4>,
     /// Where the emitter was in its model at the last update (an
-    /// inheriting emitter's particles stay where they are in the model).
+    /// `inherit_local` emitter's particles stay where they are in the
+    /// model).
     last_node: Option<Mat4>,
     particles: Vec<Particle>,
     /// Fractional particles owed.
@@ -535,10 +541,12 @@ impl Particles {
             let node_pose = pose.get(e.node).copied().unwrap_or(Mat4::IDENTITY);
             let world = transform * node_pose;
             let inherit = em.flags & (0x40 | 0x100) != 0;
-            // (Kept in the emitter's space, they stay where they are in
-            // the model as its animation moves the emitter: moved back by
-            // as much. A still emitter's are left as they are.)
-            if inherit && let Some(last) = e.last_node.filter(|last| *last != node_pose) {
+            // (`inherit_local`'s, kept in the emitter's space, stay where
+            // they are in the model as its animation moves the emitter:
+            // moved back by as much. `inherit`'s go with it. A still
+            // emitter's are left as they are.)
+            let local = em.flags & 0x100 != 0 && em.flags & 0x40 == 0;
+            if local && let Some(last) = e.last_node.filter(|last| *last != node_pose) {
                 let back = node_pose.inverse() * last;
                 // (A looping Single emitter's particle stays at it.)
                 for q in e.particles.iter_mut().filter(|q| q.life >= 0.0) {
@@ -1206,14 +1214,15 @@ mod tests {
     }
 
     /// An emitter 1 m off a dummy that its animation turns once a second
-    /// (the elemental shield's ring): its particles, kept in the
-    /// emitter's space by either flag or neither, stay where they were
-    /// born in the model, so they lie all round the circle, as in the
-    /// client (`reading_effect_hooks_and_particles`); and kept ones go with
-    /// the model where it moves. A still emitter's are left as they were.
+    /// (the elemental shield's ring): with `inherit_local` or neither
+    /// flag its particles stay where they were born in the model, so they
+    /// lie all round the circle; with `inherit` (or both) they turn with
+    /// the emitter, all in one quarter, as in the client
+    /// (`reading_kept_particle_flags`). Kept ones go with the model where
+    /// it moves. A still emitter's are left as they were.
     #[test]
     fn particles_stay_in_the_model_as_its_animation_turns_their_emitter() {
-        for flags in [0x100, 0x40, 0] {
+        for (flags, all_round) in [(0x100, true), (0, true), (0x40, false), (0x140, false)] {
             let mut m = fountain_with(
                 "Normal",
                 &[("lifeexp", 2.0), ("velocity", 0.0), ("birthrate", 30.0)],
@@ -1229,7 +1238,9 @@ mod tests {
             };
             let place = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
             let mut t = 0.0;
-            while t < 1.0 {
+            // (Past a whole turn, the emitter an eighth or so on: off the
+            // quarters' edges.)
+            while t < 1.1 {
                 p.update(&m, None, t, 0.05, &at(t), place);
                 t += 0.05;
             }
@@ -1245,17 +1256,19 @@ mod tests {
                     (c.y).atan2(c.x - 10.0)
                 })
                 .collect();
-            let quarters: std::collections::BTreeSet<i32> =
-                angles.iter().map(|a| (a / std::f32::consts::FRAC_PI_2).floor() as i32).collect();
+            let quarters: std::collections::BTreeSet<i32> = angles
+                .iter()
+                .map(|a| ((a / std::f32::consts::FRAC_PI_2).floor() as i32).rem_euclid(4))
+                .collect();
             assert_eq!(
                 quarters.len(),
-                4,
-                "{flags:#x}: all round the circle, {} particles",
+                if all_round { 4 } else { 1 },
+                "{flags:#x}: all round the circle or at the emitter, {} particles",
                 angles.len()
             );
         }
         // Kept ones go with the model where it moves; the others stay.
-        for (flags, follows) in [(0x40, true), (0, false)] {
+        for (flags, follows) in [(0x40, true), (0x100, true), (0, false)] {
             let mut m = fountain_with("Normal", &[("lifeexp", 5.0), ("velocity", 0.0)]);
             let NodeKind::Emitter(em) = &mut m.nodes[1].kind else { unreachable!() };
             em.flags = flags;

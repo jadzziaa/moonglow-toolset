@@ -614,8 +614,8 @@ const RED_LIGHT: u32 = 168;
 /// pictures: [`reading_effects_fired_at_places`]). I and J: red light about
 /// each. The ring's fire trails all round the circle in the client;
 /// Moonglow had drawn it as two blobs that turned with the ring's dummy,
-/// and draws the full ring since kept particles stay in the model's
-/// space ([`reading_effect_particles_and_instants`]). Moonglow, before
+/// and draws the full ring since `inherit_local` particles stay in the
+/// model's space ([`reading_kept_particle_flags`]). Moonglow, before
 /// the fixes, had drawn the ring on E and F and none on B; after them its
 /// picture holds the client's models.
 #[test]
@@ -1046,12 +1046,14 @@ fn shield_variant(game: &GameData, name: &str, inherit: u8, local: u8) -> String
 /// Seen (2026-11-28): P and Q: white and red at the pillar's
 /// `aaa_ground` and the door's ground hook, as predicted. R: no stick
 /// (the hook missing, nothing is drawn: the prediction was wrong). S: the
-/// stick from the bandit's chest, as predicted. T, U and V: the fire
-/// trails all round each ring alike: neither `inherit` nor
-/// `inherit_local` keeps the ring's particles turning with its emitter
-/// (Moonglow had drawn T and U as blobs, V as the client does; since
-/// [`reading_effect_particles_and_instants`] all three as the client
-/// does). At the locations: the shield's impact (blue) then
+/// stick from the bandit's chest, as predicted. T, U and V: each ring's
+/// flames (the model's mesh, `Cylinder02`); U's particles in two bright
+/// spots, V's an even glow all round, T's half behind the door. First
+/// read as all three alike, wrongly: the spots are `inherit`'s, which
+/// turn with the dummy, and `inherit_local`'s glow evenly
+/// ([`reading_kept_particle_flags`]). Moonglow had drawn T and U as
+/// spots, V as the client does; since that reading, U alone. At the
+/// locations: the shield's impact (blue) then
 /// its ring each time, and the fireball's burst each time.
 #[test]
 #[ignore]
@@ -1389,21 +1391,17 @@ fn reading_effects_fired_at_places() {
 /// location's ring lives on about 2 s after the shield's impact."
 ///
 /// Seen (2026-11-28, 89.8193.37; `eng-logs` m4/b6): W1 and W3: the ring
-/// stayed a ring about each bandit as it ran, as predicted (W1, the
-/// decompiled copy, shows its fire as two bright spots on the ring where
-/// the shipped W3 glows evenly). W2: the fire left behind along its path,
-/// as predicted. So kept particles go with the object, not with the node
-/// an animation turns (batch 3's rings). I1: the red stick was there in
-/// the first six pictures (at least 2.9 s after the first) and gone by
-/// 3.5 s: not after its 1.5 s impact (the prediction was wrong). I2: the
-/// white stick, partly behind the portrait, in the first picture and gone
-/// by the sixth, where a duration-only model fired at a location stays
-/// (the prediction was wrong): applied to an object as instant, a
-/// duration row lasts about 3 s whatever its animations. The location's
-/// ring lived on after the impact, as predicted. Moonglow, since the
-/// change, draws all three rings whole (`moonglow_particles`, the bandits
-/// standing) and the location's ring living on; that kept particles go
-/// with a moving object and others stay behind is mg-render's
+/// stayed a ring about each bandit as it ran, as predicted; W1's
+/// particles in two bright spots that go round, W3's an even glow (the
+/// flag decides: [`reading_kept_particle_flags`]). W2: the fire left
+/// behind along its path, as predicted. So kept particles go with the
+/// object. I1 and I2: the sticks were there in the first pictures and
+/// gone by 3.5 s after the first, the location's ring by 1.2 s; the
+/// pictures' times are from the first, not from the effects, so how long
+/// each stood is read in [`reading_fired_effect_lifetimes`]. Moonglow
+/// (`moonglow_particles`, the bandits standing): W1's particles in two
+/// spots that go round, W2's and W3's even; that kept particles go with a
+/// moving object and others stay behind is mg-render's
 /// `particles_stay_in_the_model_as_its_animation_turns_their_emitter`.
 #[test]
 #[ignore]
@@ -1511,4 +1509,299 @@ void Once(object area)
         2.5,
         "moonglow_particles",
     );
+}
+
+/// The elemental shield's model compiled by Moonglow (`mg_mdl::compile`)
+/// from [`shield_variant`]'s text: a binary copy, as the game ships its
+/// models, with the flags given.
+fn shield_binary(game: &GameData, name: &str, inherit: u8, local: u8) -> Vec<u8> {
+    let text = shield_variant(game, name, inherit, local);
+    mg_mdl::compile::compile(text.as_bytes(), &Default::default()).unwrap().binary
+}
+
+/// Which flag keeps the shield's particles turning with its dummy (after
+/// [`reading_effect_particles_and_instants`], whose decompiled `inherit`
+/// copy drew two spots where the shipped model glows evenly), and whether
+/// a fired model's particles live on after it. Five bandits standing in
+/// the open at y = 23, west to east: A (x = 13) the shield as shipped
+/// (147, `inherit_local` 1), B (16.5) the decompiled text with the same
+/// flags, C (20) the text with `inherit` 1 and `inherit_local` 0, D (23.5)
+/// Moonglow's binary of B's text, E (27) Moonglow's binary of C's. The
+/// shield fired at a location (20, 29) every 5 s. Twenty-four pictures a
+/// quarter of a second apart.
+///
+/// Predicted before the run (2026-11-28): "The flag decides, not the
+/// file's form: A, B and D glow evenly all round (`inherit_local`: the
+/// particles stay in the model as the dummy turns), C and E show two
+/// bright spots that go round (`inherit`: the particles turn with the
+/// dummy). At the location: the flame mesh fades in and is gone about a
+/// second later, and the yellow goes with it (batch 6's location ring was
+/// gone 1.2 s after the first picture)."
+///
+/// Seen (2026-11-28, 89.8193.37; `eng-logs` m4/b7): A, B and D glow
+/// evenly all round, C and E show two bright spots that go round, as
+/// predicted: `inherit_local` keeps the particles in the model, `inherit`
+/// in the emitter, the text or the binary alike. At the location: the
+/// impact (blue), the ring glowing evenly just after it, then its
+/// particles in two still spots, the mesh standing, for about 3 s more,
+/// and then mesh and particles gone together (the prediction was wrong:
+/// the model stood after its impact, held still, and its particles went
+/// with it; [`reading_fired_effect_lifetimes`] times it). Moonglow
+/// (`moonglow_kept`): A, B and D even, C and E in two spots.
+#[test]
+#[ignore]
+fn reading_kept_particle_flags() {
+    let _ = mg_testkit::oracle_tool!("nwn_script_comp");
+    let root = mg_testkit::nwn_root().expect("the game");
+    let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let rows: [(&str, Cells); 4] = [
+        ("MG_RING_B", &[("Imp_Root_M_Node", "mgx_kept_b"), ("Type_FD", "D")]),
+        ("MG_RING_C", &[("Imp_Root_M_Node", "mgx_kept_c"), ("Type_FD", "D")]),
+        ("MG_RING_D", &[("Imp_Root_M_Node", "mgx_kept_d"), ("Type_FD", "D")]),
+        ("MG_RING_E", &[("Imp_Root_M_Node", "mgx_kept_e"), ("Type_FD", "D")]),
+    ];
+    let (table, first) = effects_with(&base, &rows);
+    let overrides: Vec<(String, Vec<u8>)> = vec![
+        ("mgx_kept_b.mdl".to_owned(), shield_variant(&base, "mgx_kept_b", 0, 1).into_bytes()),
+        ("mgx_kept_c.mdl".to_owned(), shield_variant(&base, "mgx_kept_c", 1, 0).into_bytes()),
+        ("mgx_kept_d.mdl".to_owned(), shield_binary(&base, "mgx_kept_d", 0, 1)),
+        ("mgx_kept_e.mdl".to_owned(), shield_binary(&base, "mgx_kept_e", 1, 0)),
+        ("visualeffects.2da".to_owned(), table.into_bytes()),
+    ];
+    let overrides: Vec<(&str, Vec<u8>)> =
+        overrides.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+    let light = Lighting { ambient: 0x404040, diffuse: 0x707070, main_light: 0, only_tile: None };
+    let mut r = Reading::new("kept_particle_flags", "ttr01", light, &overrides);
+    let tags = ["MG_A", "MG_B", "MG_C", "MG_D", "MG_E"];
+    let creatures = tags
+        .iter()
+        .enumerate()
+        .map(|(i, tag)| {
+            creature_at(&r, "nw_bandit001", [13.0 + 3.5 * i as f32, 23.0, 0.0], 270.0, tag)
+        })
+        .collect();
+    r.git.root.set("Creature List", Value::List(creatures));
+    let body = format!(
+        "{INVISIBLE}\n    On(\"MG_A\", 147);\n    On(\"MG_B\", {});\n    On(\"MG_C\", {});\n    \
+         On(\"MG_D\", {});\n    On(\"MG_E\", {});\n    DelayCommand(2.0, Fire(area));",
+        first,
+        first + 1,
+        first + 2,
+        first + 3
+    );
+    let helpers = r#"
+void On(string tag, int row)
+{
+    ApplyEffectToObject(DURATION_TYPE_PERMANENT, EffectVisualEffect(row), GetObjectByTag(tag));
+}
+void Fire(object area)
+{
+    ApplyEffectAtLocation(DURATION_TYPE_INSTANT, EffectVisualEffect(147), Location(area, Vector(20.0, 29.0, 0.0), 0.0));
+    Log("MG_FIRE");
+    DelayCommand(5.0, Fire(area));
+}
+"#;
+    let (are, git) = (r.are.clone(), r.git.clone());
+    r.save(
+        &entry(helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &super::shadows::settings(),
+    );
+    let shots = common::client_screenshots(&r.dir, "MgScene", 24, Duration::from_millis(250));
+    print_log(&r.dir);
+    let shots =
+        shots.unwrap_or_else(|| panic!("no pictures of the client (see {})", r.dir.display()));
+    for (i, (t, img)) in shots.iter().enumerate() {
+        let again = i > 0 && shots[i - 1].1.data == img.data;
+        eprintln!(
+            "client_{i}.png at {t:.1} s after the first{}",
+            if again { " (again)" } else { "" }
+        );
+    }
+    let on = [
+        ("MG_A", 147),
+        ("MG_B", first),
+        ("MG_C", first + 1),
+        ("MG_D", first + 2),
+        ("MG_E", first + 3),
+    ];
+    moonglow_effects(&r.dir, &are, &git, &shots.last().unwrap().1, &on, &[], 2.5, "moonglow_kept");
+}
+
+/// A stick ([`stick_playing`]) whose animations show which plays: its
+/// `impact` (if `impact` gives a length) raises it from the ground to 1 m
+/// up, its `duration` (a second, if `duration`) sinks it 0.5 m, and its
+/// `cessation` (if given) raises it 2 m. Held after its impact, it stays
+/// 1 m up.
+fn stick_phased(
+    name: &str,
+    texture: &str,
+    impact: Option<f32>,
+    duration: bool,
+    cessation: Option<f32>,
+) -> String {
+    let mut anims: Vec<(&str, f32, String)> = Vec::new();
+    if let Some(t) = impact {
+        anims.push(("impact", t, format!("  positionkey 2\n    0 0 0 0\n    {t} 0 0 1\n")));
+    }
+    if duration {
+        anims.push(("duration", 1.0, "  positionkey 2\n    0 0 0 -0.5\n    1 0 0 -0.5\n".into()));
+    }
+    if let Some(t) = cessation {
+        anims.push(("cessation", t, format!("  positionkey 2\n    0 0 0 2\n    {t} 0 0 2\n")));
+    }
+    let anims: String = anims
+        .iter()
+        .map(|(a, length, keys)| {
+            format!(
+                "newanim {a} {name}\n  length {length}\n  transtime 0\n  animroot {name}\n\
+                 node dummy {name}\n  parent NULL\nendnode\n\
+                 node trimesh {name}_box\n  parent {name}\n{keys}endnode\ndoneanim {a} {name}\n"
+            )
+        })
+        .collect();
+    stick_playing(name, texture, 0.0, 2.0, &[]).replacen(
+        &format!("donemodel {name}\n"),
+        &format!("{anims}donemodel {name}\n"),
+        1,
+    )
+}
+
+/// How long a fired effect's model stays, what it plays, and whether its
+/// particles outlive it (after [`reading_kept_particle_flags`], where the
+/// shield fired at a location stood about 4 s, its ring of particles
+/// gathered in two still spots after its impact, and went with it). Every
+/// 12 s from 2 s after the player enters: at locations (y = 29.5, west to
+/// east, x = 12, 16, 20, 24, 28) L1 the shield (147), L2 a red stick with
+/// a 1 s impact and a duration, L3 a green one with a 2.5 s impact and a
+/// duration, L4 a white one with only a duration, L5 a yellow one with
+/// only a 1 s impact; on bandits (y = 24, x = 12, 16, 20, 24) as
+/// `DURATION_TYPE_INSTANT`, O1 to O4 the same as L1 to L4. Two more
+/// bandits given the shield for good and, 5 s later, rid of it
+/// (`RemoveEffect`): R1 (y = 26.5, x = 14) as shipped (a 1 s cessation),
+/// R2 (x = 26) a copy with no cessation. A stick's impact raises it from
+/// the ground to 1 m up, its duration sinks it 0.5 m, a cessation raises
+/// it 2 m ([`stick_phased`]). Fifty pictures 0.4 s apart.
+///
+/// Predicted before the run (2026-11-28): "L1, L2, L3, L5: each plays its
+/// impact and then holds its last frame (the sticks 1 m up, the shield's
+/// spots still), all gone together about 4 s after they were fired,
+/// whatever the impact's length. L4: its duration (sunk), staying (M4's
+/// reading). O1 to O4: as at the locations but for O4, which goes with
+/// the others. R1: its cessation, then gone, its particles with it; R2:
+/// gone at once with its particles."
+///
+/// Seen: (to be filled in from the pictures and the log).
+#[test]
+#[ignore]
+fn reading_fired_effect_lifetimes() {
+    let _ = mg_testkit::oracle_tool!("nwn_script_comp");
+    let root = mg_testkit::nwn_root().expect("the game");
+    let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let rows: [(&str, Cells); 5] = [
+        ("MG_RED", &[("Imp_Root_M_Node", "mgf_red"), ("Type_FD", "D")]),
+        ("MG_GREEN", &[("Imp_Root_M_Node", "mgf_green"), ("Type_FD", "D")]),
+        ("MG_WHITE", &[("Imp_Root_M_Node", "mgf_white"), ("Type_FD", "D")]),
+        ("MG_YELLOW", &[("Imp_Root_M_Node", "mgf_yellow"), ("Type_FD", "D")]),
+        ("MG_NOCES", &[("Imp_Root_M_Node", "mgx_noces"), ("Type_FD", "D")]),
+    ];
+    let (table, first) = effects_with(&base, &rows);
+    let shield = shield_variant(&base, "mgx_noces", 0, 1);
+    let noces = match (shield.find("newanim cessation"), shield.find("doneanim cessation")) {
+        (Some(a), Some(b)) => {
+            let end = b + shield[b..].find('\n').unwrap() + 1;
+            format!("{}{}", &shield[..a], &shield[end..])
+        }
+        _ => panic!("the shield has a cessation"),
+    };
+    let mut overrides: Vec<(String, Vec<u8>)> =
+        size_sticks().into_iter().filter(|(n, _)| n.ends_with(".tga")).collect();
+    overrides.extend([
+        ("mgf_red.mdl".to_owned(), stick_phased("mgf_red", "mgred", Some(1.0), true, None).into()),
+        (
+            "mgf_green.mdl".to_owned(),
+            stick_phased("mgf_green", "mggreen", Some(2.5), true, None).into(),
+        ),
+        ("mgf_white.mdl".to_owned(), stick_phased("mgf_white", "mgwhite", None, true, None).into()),
+        (
+            "mgf_yellow.mdl".to_owned(),
+            stick_phased("mgf_yellow", "mgyellow", Some(1.0), false, None).into(),
+        ),
+        ("mgx_noces.mdl".to_owned(), noces.into_bytes()),
+        ("visualeffects.2da".to_owned(), table.into_bytes()),
+    ]);
+    let overrides: Vec<(&str, Vec<u8>)> =
+        overrides.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+    let light = Lighting { ambient: 0x404040, diffuse: 0x707070, main_light: 0, only_tile: None };
+    let mut r = Reading::new("fired_effect_lifetimes", "ttr01", light, &overrides);
+    let mut creatures: Vec<Struct> = ["MG_O1", "MG_O2", "MG_O3", "MG_O4"]
+        .iter()
+        .enumerate()
+        .map(|(i, tag)| {
+            creature_at(&r, "nw_bandit001", [12.0 + 4.0 * i as f32, 24.0, 0.0], 270.0, tag)
+        })
+        .collect();
+    creatures.push(creature_at(&r, "nw_bandit001", [14.0, 26.5, 0.0], 270.0, "MG_R1"));
+    creatures.push(creature_at(&r, "nw_bandit001", [26.0, 26.5, 0.0], 270.0, "MG_R2"));
+    r.git.root.set("Creature List", Value::List(creatures));
+    let body = format!("{INVISIBLE}\n    DelayCommand(2.0, Fire(area));");
+    let helpers = format!(
+        r#"
+void At(object area, float x, int row)
+{{
+    ApplyEffectAtLocation(DURATION_TYPE_INSTANT, EffectVisualEffect(row), Location(area, Vector(x, 29.5, 0.0), 0.0));
+}}
+void On(string tag, int row, int how)
+{{
+    ApplyEffectToObject(how, EffectVisualEffect(row), GetObjectByTag(tag));
+}}
+void Rid(string tag)
+{{
+    object o = GetObjectByTag(tag);
+    effect e = GetFirstEffect(o);
+    while (GetIsEffectValid(e)) {{
+        if (GetEffectType(e) == EFFECT_TYPE_VISUALEFFECT) RemoveEffect(o, e);
+        e = GetNextEffect(o);
+    }}
+    Log("MG_RID " + tag);
+}}
+void Fire(object area)
+{{
+    At(area, 12.0, 147);
+    At(area, 16.0, {red});
+    At(area, 20.0, {green});
+    At(area, 24.0, {white});
+    At(area, 28.0, {yellow});
+    On("MG_O1", 147, DURATION_TYPE_INSTANT);
+    On("MG_O2", {red}, DURATION_TYPE_INSTANT);
+    On("MG_O3", {green}, DURATION_TYPE_INSTANT);
+    On("MG_O4", {white}, DURATION_TYPE_INSTANT);
+    On("MG_R1", 147, DURATION_TYPE_PERMANENT);
+    On("MG_R2", {noces}, DURATION_TYPE_PERMANENT);
+    Log("MG_FIRE");
+    DelayCommand(5.0, Rid("MG_R1"));
+    DelayCommand(5.0, Rid("MG_R2"));
+    DelayCommand(12.0, Fire(area));
+}}
+"#,
+        red = first,
+        green = first + 1,
+        white = first + 2,
+        yellow = first + 3,
+        noces = first + 4,
+    );
+    r.save(
+        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &super::shadows::settings(),
+    );
+    let shots = common::client_screenshots(&r.dir, "MgScene", 50, Duration::from_millis(400));
+    print_log(&r.dir);
+    let shots =
+        shots.unwrap_or_else(|| panic!("no pictures of the client (see {})", r.dir.display()));
+    for (i, (t, img)) in shots.iter().enumerate() {
+        let again = i > 0 && shots[i - 1].1.data == img.data;
+        eprintln!(
+            "client_{i}.png at {t:.1} s after the first{}",
+            if again { " (again)" } else { "" }
+        );
+    }
 }
