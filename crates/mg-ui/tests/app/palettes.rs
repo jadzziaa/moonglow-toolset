@@ -3283,3 +3283,59 @@ fn the_palette_groups_blueprints_by_the_project_s_groupings() {
     assert_eq!(h.query_all_by_label("Edit").count(), menus + 1, "its menu has Edit");
     h.query_all_by_label("Edit Copy…").next().expect("and Edit Copy");
 }
+
+/// Raise/Lower is offered where the tileset's palette lists it, whatever
+/// its SET says, as Aurora offers it: dag01's palette lists it though the
+/// SET says `HasHeightTransition=0`, tdm01's doesn't, and a builder's
+/// palette for tdm01 that lists it (El Grillo's report: his tdm01 and
+/// trf01 have raised tiles and the flag at 0) has it offered and chosen.
+/// (Aurora under Wine, 2026-11-28: dag01's Terrain is Black, Eraser,
+/// Floor, Raise/Lower; tdm01's has no Raise/Lower.) `MG_SHOT` keeps a
+/// picture of each.
+#[test]
+fn raise_lower_is_offered_where_the_tileset_s_palette_lists_it() {
+    let Some(root) = mg_testkit::nwn_root() else { return };
+    let game = mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+    // The builder's palette: the game's tdm01 palette with Raise/Lower put
+    // into its Terrain, in a user folder's override.
+    let dir = mg_testkit::scratch_dir("ui-raise-lower-palette");
+    let over = dir.join("user/override");
+    std::fs::create_dir_all(&over).unwrap();
+    let data = game.resman.get_named("tdm01palstd", mg_core::ResType::ITP).unwrap();
+    let mut itp = mg_gff::Gff::read(&data).unwrap();
+    for branch in itp.root.list_mut("MAIN").unwrap() {
+        if branch.integer("ID") == Some(2) {
+            let mut leaf = mg_gff::Struct::new(0);
+            leaf.set("STRREF", mg_gff::Value::Dword(63292));
+            leaf.set("RESREF", mg_gff::Value::ResRef(b"raiselower".to_vec()));
+            branch.list_mut("LIST").unwrap().push(leaf);
+        }
+    }
+    std::fs::write(over.join("tdm01palstd.itp"), itp.to_bytes().unwrap()).unwrap();
+    let shots = shot_dir("ui-raise-lower-shots");
+    let cases =
+        [("dag01", None, true), ("tdm01", None, false), ("tdm01", Some(dir.join("user")), true)];
+    for (i, (tileset, user, offered)) in cases.into_iter().enumerate() {
+        let name = format!("raise-lower-{tileset}-{i}");
+        let Some((mut h, _)) = area_ui_harness_with(&name, tileset, None, 4, user, &|_, _, _| {})
+        else {
+            return;
+        };
+        h.state_mut().palette.tiles = true;
+        h.state_mut().palette.filter.clear();
+        h.state_mut().settings.palette_gallery = false;
+        show_palette(h.state_mut());
+        settle(&mut h);
+        if let Some(dir) = &shots {
+            h.render().unwrap().save(dir.join(format!("{name}.png"))).unwrap();
+        }
+        let shown = palette_labels(&h, search_rect(&h, "Search name, model"));
+        assert_eq!(shown.contains("Raise/Lower"), offered, "{tileset} ({i}): {shown:?}");
+        if offered {
+            palette_row(&h, "Raise/Lower").click();
+            settle(&mut h);
+            let brush = h.state().palette.tile_brush.as_ref().map(|b| b.label.clone());
+            assert_eq!(brush.as_deref(), Some("Raise/Lower"), "{tileset} ({i})");
+        }
+    }
+}
