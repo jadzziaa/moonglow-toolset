@@ -1762,9 +1762,13 @@ fn areas_well<R>(
 /// Outliner shows, the tree stops following the selection"), the
 /// Outliner follows instead: the tree marks the object's row (and the
 /// keys' row goes to it) but neither opens its area out nor scrolls to
-/// it, staying where the builder left it. What the builder does in the
-/// tree, and what asks the tree by name (Show in Module Tree, a tab
-/// chosen), still moves it.
+/// it, staying where the builder left it. Folded to its header (its
+/// chevron, or a dock too short for its rows: `Outliner::folded`), it
+/// lists nothing, and the tree follows again (the owner's second ruling
+/// on Taro49's report, 2026-11-28); from the next selection on, not
+/// moving as it is folded, which a builder does to browse the tree. What
+/// the builder does in the tree, and what asks the tree by name (Show in
+/// Module Tree, a tab chosen), still moves it.
 fn follow_selection(app: &mut Moonglow) {
     // (Shown this frame: the tree is drawn, so the Left Dock is, unfolded,
     // and the Outliner under it where the active editor brings it. The
@@ -1773,7 +1777,10 @@ fn follow_selection(app: &mut Moonglow) {
     // unfolded by hand there with `hide_tree` true.)
     // (The Outliner listing an area's objects: beside a conversation it
     // lists bookmarks, and the tree follows as without it, M4's U15.)
-    let outliner = crate::outliner::area(app).is_some() && !crate::shell::left_folded(app);
+    // (Folded to its header, as drawn this frame, set before the tree is.)
+    let outliner = crate::outliner::area(app).is_some()
+        && !crate::shell::left_folded(app)
+        && !app.outliner.folded;
     let seen = app.palette.area.and_then(|area| {
         let view = app.area_views.get(&area)?;
         Some((area, view.selection.clone()))

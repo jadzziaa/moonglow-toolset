@@ -1019,6 +1019,14 @@ pub struct Settings {
     /// module. Written only once chosen, so files stay as they were.
     #[serde(skip_serializing_if = "AreasHeight::is_fit")]
     pub areas_height: AreasHeight,
+    /// The Left Dock's Outliner folded to its header by its chevron
+    /// (Taro49's report, the owner's ruling of 2026-11-28, option B): the
+    /// panel over it takes the dock's height, and the seam kept comes back
+    /// as it is unfolded. One for every editor that brings the Outliner,
+    /// per installation as the seams are; View › Reset Layout unfolds it.
+    /// Written only when true, so files stay as they were.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outliner_folded: bool,
     /// The height of the Left Dock's panel over the Outliner beside a
     /// tileset, its parts (M4's U20: a seam of its own, as the Layers').
     /// `None`: not chosen, the Tileset board's (394). Written only once
@@ -3059,6 +3067,32 @@ mod tests {
         let merged: Settings =
             ron::from_str(&mine.saved_over(&started, &theirs.saved_text())).unwrap();
         assert_eq!(merged.areas_height, AreasHeight::Open);
+    }
+
+    /// The Outliner's fold: not written while unfolded (files stay as they
+    /// were), written and read back folded (RON and JSON), and merged with
+    /// another window's as the other layout settings are.
+    #[test]
+    fn outliner_folded_omits_unfolded_reads_back_and_merges() {
+        let started = Settings::default();
+        assert!(!started.saved_text().contains("outliner_folded"), "{}", started.saved_text());
+        let folded = Settings { outliner_folded: true, ..Default::default() };
+        let text = folded.saved_text();
+        assert!(text.contains("outliner_folded:true"), "{text}");
+        assert_eq!(Settings::read_fields(&text).unwrap(), (folded.clone(), Vec::new()));
+        let json = serde_json::to_string(&folded).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), folded);
+        // Another untouched window takes theirs; their unfolded (not
+        // written) is kept over this window's unchanged fold; this
+        // window's own wins.
+        let merged: Settings = ron::from_str(&started.saved_over(&started, &text)).unwrap();
+        assert!(merged.outliner_folded);
+        let merged: Settings =
+            ron::from_str(&folded.saved_over(&folded, &started.saved_text())).unwrap();
+        assert!(!merged.outliner_folded);
+        let merged: Settings =
+            ron::from_str(&folded.saved_over(&started, &started.saved_text())).unwrap();
+        assert!(merged.outliner_folded);
     }
 
     #[test]

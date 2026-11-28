@@ -738,7 +738,7 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
         .detail(key.resref.to_string())
         .name(crate::outliner::OUTLINER_HEADER);
     if begin(&ws.module, &ctx, key, &mut state).is_err() {
-        header.show(ui, |_| ());
+        header.show(ui, |ui| crate::outliner::header_end(ui, window));
         app.nui_views.insert(key, state);
         return;
     }
@@ -784,6 +784,7 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
                 });
                 menu.response.on_hover_text("What can be done to the chosen layers");
             }
+            crate::outliner::header_end(ui, window);
             (expand, collapse)
         })
         .inner;
@@ -799,7 +800,8 @@ pub(crate) fn layers(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool)
         // (Its own choice: not a new one to bring into sight.)
         state.tree_selection.clear();
     }
-    // (Folded to its header in a dock too short for its rows.)
+    // (Folded to its header in a dock too short for its rows, or by its
+    // chevron.)
     if ui.available_height() < mg_uikit::row_height(ui) {
         end_layers(app, key, state, before);
         return;
