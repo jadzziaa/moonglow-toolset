@@ -4336,11 +4336,11 @@ fn viewport(
         // often while a picture costs more than a frame.)
         let timer = view.gpu_timer.get_or_insert_with(|| crate::gpu_timer::GpuTimer::new(&vp.gpu));
         if let Some(t) = timer.as_mut() {
-            t.begin(&vp.gpu);
+            t.begin(&vp.gpu, &mut vp.renderer);
         }
         vp.renderer.render_targets(&vp.gpu, &game.resman, &frame, &camera, targets);
         if let Some(t) = timer.as_mut() {
-            t.end(&vp.gpu);
+            t.end(&vp.gpu, &mut vp.renderer);
         }
         // (The watch: a look at what was drawn, now and then.)
         let failed = scene.failed_tiles(shown, &hidden);

@@ -1,14 +1,15 @@
 //! How long the GPU takes over a 3D view's picture, by its timestamps
 //! (`wgpu::Features::TIMESTAMP_QUERY`, which not every backend has): a
-//! timestamp before the picture's work and one after it, read back a few
-//! frames later, without waiting for the GPU. The area view steps its
+//! timestamp as the picture's work begins on the GPU and one as it ends
+//! (`Renderer::frame_stamps`), read back a few frames later, without
+//! waiting for the GPU. The area view steps its
 //! animations less often while its pictures cost more than a frame's
 //! budget ([`animation_step`]).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use mg_render::Gpu;
+use mg_render::{Gpu, Renderer};
 
 /// How many pictures can be timed at once, their times not read back yet.
 const SLOTS: u32 = 4;
@@ -88,26 +89,29 @@ impl GpuTimer {
         Some(GpuTimer { queries, resolve, slots, period, timing: None, smoothed: None, read: 0 })
     }
 
-    /// Before a picture's work is sent: its first timestamp, in a slot of
-    /// its own (none free: not timed).
-    pub(crate) fn begin(&mut self, gpu: &Gpu) {
+    /// Before a picture is drawn: `renderer` writes its two timestamps
+    /// into a slot of its own as its work begins and ends on the GPU, in
+    /// its own submission (none free: not timed). (Stamped in a submission
+    /// before it, the time took in the picture's encoding on the
+    /// processor too.)
+    pub(crate) fn begin(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         // (What the GPU has finished, read back without waiting.)
         let _ = gpu.device.poll(wgpu::PollType::Poll);
         self.collect();
         self.timing = self.slots.iter().position(|s| s.state.load(Ordering::Acquire) == FREE);
-        let Some(slot) = self.timing else { return };
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        self.stamp(&mut encoder, 2 * slot as u32);
-        gpu.queue.submit([encoder.finish()]);
+        renderer.frame_stamps = self.timing.map(|slot| (self.queries.clone(), 2 * slot as u32));
     }
 
-    /// After its work is sent: its second timestamp, both read back as
-    /// the GPU is done with them.
-    pub(crate) fn end(&mut self, gpu: &Gpu) {
+    /// After it is drawn: its timestamps read back as the GPU is done with
+    /// them (none written, nothing drawn: not timed).
+    pub(crate) fn end(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
+        let unwritten = renderer.frame_stamps.take().is_some();
         let Some(slot) = self.timing.take() else { return };
+        if unwritten {
+            return;
+        }
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let first = 2 * slot as u32;
-        self.stamp(&mut encoder, first + 1);
         let at = SLOT_BYTES * slot as u64;
         encoder.resolve_query_set(&self.queries, first..first + 2, &self.resolve, at);
         let s = &self.slots[slot];
@@ -118,19 +122,6 @@ impl GpuTimer {
         s.buffer.map_async(wgpu::MapMode::Read, .., move |done| {
             // (Not read: the slot given back, the picture not timed.)
             state.store(if done.is_ok() { MAPPED } else { FREE }, Ordering::Release);
-        });
-    }
-
-    /// A timestamp, written as an empty pass begins (which takes
-    /// `TIMESTAMP_QUERY` alone, not timestamps within an encoder).
-    fn stamp(&self, encoder: &mut wgpu::CommandEncoder, index: u32) {
-        let _ = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("picture time"),
-            timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
-                query_set: &self.queries,
-                beginning_of_pass_write_index: Some(index),
-                end_of_pass_write_index: None,
-            }),
         });
     }
 
