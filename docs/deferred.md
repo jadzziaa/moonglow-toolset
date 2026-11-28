@@ -266,35 +266,37 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   keeps its objects' places and counts their items anew only when they
   change), most of it their turning rings, 96 pieces each, now kept on
   screen while the view and the rings stand. Timed again on 28
-  November (the load 4 to 8, five rounds alternated): all 5,000
-  selected at rest +82 to +232 µs over one (+1 to +128 at develop's
-  3459b143), over the line by a little, the boxes' list and the rings
-  kept; at rest after a drag and its undo as before it (0.79 to 0.90
-  ms against 0.76 to 0.88: the 0.4 to 0.7 ms more is gone); a drag of
-  all 5,000 +840 to +1,253 µs over one dragged (+1,283 to +1,479 before
-  the day's change, +2.1 to +2.3 ms on 26 November at a load of 10 to
-  15). Timed by its parts, what is left of the drag is each object
+  November at the sprint's last commit against develop's 3459b143 (the
+  load 2.5 to 9, five rounds alternated): all 5,000 selected at rest
+  −43 to +58 µs over one (+59 to +105 at 3459b143; 0.80 to 0.95 ms
+  against 0.79 to 0.91), within the line; at rest after a drag and its
+  undo as before it (0.86 to 1.00 ms against 0.80 to 0.95: the 0.4 to
+  0.7 ms more is gone); a drag of all 5,000 +954 to +1,199 µs over one
+  dragged (+1,280 to +1,495 at 3459b143, +2.1 to +2.3 ms on 26 November
+  at a load of 10 to 15). Timed by its parts, what is left of the drag is each object
   moved along the ground, 0.8 ms (a third the walk through 5,000
   objects, the rest each one's height at its new place, now asked of
   the faces near it, `mg_area::walk`'s grid, and its lift kept by its
   place, not in a map), posing the model's copy 0.1 and the boxes'
   copies 0.1; under the line would mean a drag not working out where
   each object stands until it is dropped. Every tile of a hilly area
-  selected, the camera turning: +628 to +969 µs (its outlines put on
-  screen each frame), now −111 to +137, the outlines kept in the area
+  selected, the camera turning: +808 to +931 µs (its outlines put on
+  screen each frame), now −70 to +241, the outlines kept in the area
   and drawn in the picture (`Scene::outlines`). The Position menu's walkmesh
   items, timed with a `[bake]` (`frame_perf`'s "Position menu with
   [bake]", the scratch module copied as a project): 2,000 selected
   opened it in 19.0 to 27.8 ms (each one's struct copied and its
-  model's walkmesh read), now 3.4 to 10.0 (each row's walkmesh read
-  once, the GIT looked at in place; 9 to 10 is a frame that draws the
-  area's picture, the view's own at rest), and kept open +129 to +167
-  µs over its rest (+139 to +229 before).
+  model's walkmesh read), now 8.1 to 8.6, as many frames at rest 7.9
+  to 8.9 (a frame among them draws the area's picture: the menu's own
+  part is under a millisecond; each row's walkmesh read once, the GIT
+  looked at in place), and kept open +129 to +167 µs over its rest
+  (+139 to +229 before), over the line by its own items: left, under a
+  tenth of the budget.
   The blueprint editors' have theirs since 26 November
   (`frame_perf::blueprint_editors_at_scale`, [the log](log.md)); what
   they leave, timed in the same slot: Select Texture's first opening
   11.7 to 12.6 ms (from 27; 135,094 textures, their names sorted as
-  numbers), 3.5 to 3.8 since 28 November (the game's names listed on a
+  numbers; 11.9 to 13.3 at 3459b143 on 28 November), 3.5 to 3.6 since (the game's names listed on a
   worker once a load order, the window shown at once and its list
   when ready), and a letter typed in its Find 6.0 to 6.3 (within the
   budget: it looks among what the last filter found); Select Portrait's
@@ -312,8 +314,9 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   rounds), not by their drawing (0.2 ms a creature, 1.7 at most) but
   by letting go of the picture's models on the window's thread (5 to 9
   ms each) and by pictures drawn again every frame while they waited
-  for their textures (three in five draws thrown away): now 2.4 to 2.8
-  ms, all made in 0.27 to 0.32 s (0.27 to 0.45 before), their models let
+  for their textures (three in five draws thrown away): at the last
+  commit 2.5 to 2.8 ms (one run of five 8.6) against 12.1 to 14.5 at
+  3459b143, all made in 0.28 to 0.36 s (0.34 to 0.43), their models let
   go of on a thread kept for it and a picture drawn again once the
   renderer has read or made something since. Drawing them on a worker's
   device is not needed for the budget.
@@ -328,8 +331,8 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   still 12 to 18, had read +194 to +330); Choose Model open over 82,856
   models +34 to +41 (within). At 00:00 (load 12 to 18): the raw fields
   view with an area's Placeable List of 3,000 opened, +79 to +80 µs
-  over 20, +80 to +87 at develop's 3459b143 (28 November, five rounds)
-  and −1 to +31 since: the view keeps its own set of the items open and
+  over 20, +62 to +91 at develop's 3459b143 (28 November, five rounds)
+  and +6 to +37 since: the view keeps its own set of the items open and
   passes over those out of sight in blocks (open ones out of sight had
   been taken as closed, their id looked up in the wrong scope); within then: a
   hak's Save with the large module open (the click 0.8 to 0.9 ms, its
