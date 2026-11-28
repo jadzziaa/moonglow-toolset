@@ -159,6 +159,12 @@ impl GpuMesh {
     pub(crate) fn chunk(&self) -> u64 {
         self.slot.chunk.id
     }
+
+    /// The chunk its indices lie in ([`crate::pool`]: apart from its
+    /// vertices', and shared by many vertex chunks).
+    pub(crate) fn index_chunk(&self) -> u64 {
+        self.slot.index_chunk.id
+    }
 }
 
 /// Each mesh's [`GpuMesh::bucket`]: the first mesh before it naming the
@@ -308,7 +314,7 @@ impl GpuModel {
             let mesh = GpuMesh {
                 node: i,
                 vertices: slot.chunk.vertices.clone(),
-                indices: slot.chunk.indices.clone(),
+                indices: slot.index_chunk.indices.clone(),
                 index_count: slot.index_count,
                 first_index: slot.first_index,
                 base_vertex: slot.base_vertex as i32,

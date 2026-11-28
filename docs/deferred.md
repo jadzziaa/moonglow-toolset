@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:07:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:52:30Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -182,12 +182,30 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   validation of each sub-draw costs what it saves: the woods were a
   millisecond slower), each pass's batcher on a thread of its own (no
   gain), the meshes' chunk in the batcher's state (a third fewer draws,
-  no quicker, the GPU slower). Untried: render bundles recorded on
-  threads (at most half of `finish` off the window's thread: a bundle's
-  initialized-state checks and the driver's calls stay on it), and the
-  draws' values written on threads straight into the GPU's staging
-  memory. ([the frames note](research/notes_frames.md), 27 and 30
-  October, 2 November) (L) (After 3.0.0, the owner's word, 2026-11-01:
+  no quicker, the GPU slower). Tried on 28 November and dropped:
+  the game's solid draws recorded in four render bundles on threads
+  (the pictures the same; area084 with the Shaders on 0.3 to 0.5 ms
+  slower in three alternated pairs, the woods inside the spread: wgpu
+  30 still checks and replays each bundle's commands on the window's
+  thread at `finish`, and each bundle binds its state again), and the
+  draws' values written on threads into the GPU's staging memory (not
+  possible: wgpu 30's view of it is `WriteOnly<[u8]>`, which can't be
+  sent to another thread, and the crate allows no `unsafe`; the values'
+  writing is 1.4 to 1.5 ms and their upload 0.5 to 0.8 of the woods' 18.7
+  and area084's 8.7 ms with the Shaders on, so filling them on threads
+  into the renderer's own buffers would be about 1 ms at most, and needs
+  `push` split in two). Done that day: an area's meshes lie together in
+  the meshes' chunks (`Gpu::meshes_together`), which an area opened
+  first had spread over the device's small first chunks: area084 drawn
+  by `render_area`, its scene the process's first, encodes in 8.09 to
+  8.23 ms with the Shaders on (8.74 to 8.95 before, three alternated
+  pairs) and 6.60 to 6.73 off (6.81 to 6.94); and 2,000 of The Domains
+  of Dread's placeables tinted in 50 colorways (the review's R22, folded
+  in here) now encode 0.16 to 0.25 ms more than untinted (0.63 to 0.95
+  in the same runs before), their draws binding another chunk 111 times
+  a frame (1,933): what is left is about what their 288 more draws take.
+  ([the frames note](research/notes_frames.md), 27 and 30 October, 2 and
+  28 November) (L) (After 3.0.0, the owner's word, 2026-11-01:
   10th by complexity.)
 - **The performance audit's leftovers** ([the audit](performance-audit.md)
   of 2026-11-01; beyond what it was asked, filed by the owner's word the
@@ -205,36 +223,12 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   N16; [the log](log.md), 10 November). The renderer's six (R9, R12,
   R13, R15, R16, R22) have theirs since 26 November
   (`frame_perf::render_views::renderer_fixes_at_scale`, [the
-  log](log.md)); what they leave, each an area's draw alone: 2,000 of
-  The Domains of Dread's placeables tinted in 50 colorways encode 0.6
-  to 0.8 ms more than untinted, as much before R22's fix as after (its
-  lookup was not this cost; their 288 more draws, each colorway of a
-  model batched apart, are about a third by the average time a draw
-  takes, the rest not found): under a millisecond, and the area's draw
-  of 2,000 placeables (5.8 to 7.6 ms encoded) is "The largest areas in
-  full view"'s cost, so left (the views now print how often each arm's
-  draws bind another of the meshes' chunks, `Drawn::chunks`: R22's
-  arms did 2,296 and 3 times run after the other views, 95 and 15 alone,
-  so a part of that figure may be the chunks' as R9's was; timed alone
-  at a load of 22 to 25 the tinted arm was -0.07 to +0.20 ms over four
-  runs, two with the arms made in the other order). R9's
-  second view, drawn through the area's renderer, now costs what it
-  does through a renderer of its own (26 November, [the log](log.md));
-  what told them apart was where each arm's meshes lay in the meshes'
-  pool. What that showed is left: **the game's solid draws of one
-  material bind the buffers of each chunk their meshes lie in, as often
-  as they alternate**: the same 24 by 24 tiles made three times in turn
-  bound chunks' buffers 2,106, 237 and 3 times a frame (185, 3 and 625
-  with another scene made before them: where an area's meshes go in the
-  pool, `pool.rs`, decides it), 2,106 against 3 being 0.27 ms more of
-  wgpu's encoding (`CommandEncoder::finish`: the
-  buffers bound, and the driver's draws after a binding). Drawing them
-  by chunk within a
-  material would change the order of a material's draws, which
-  `game::sort` keeps as the meshes came so that coplanar meshes (a decal
-  on the ground) draw the same each run, and a chunk depends on what was
-  loaded before; placing an area's meshes together in the pool is a
-  design of its own. Deferred as beyond what was asked (R9's view).
+  log](log.md)); what they left (R22's 2,000 tinted placeables, and
+  the game's solid draws of a material binding each chunk their meshes
+  lay in, R9's 2,106 binds a frame) was done on 28 November: an area's
+  meshes now lie together in the meshes' chunks and the tinted
+  placeables' cost is under "The largest areas in full view" ([the
+  frames note](research/notes_frames.md), 28 November).
   The command line's and Verify's (V15 to V17, C3, C4, M17, P19) were timed on 26 November
   (`mg-module`'s `tests/timing.rs`, `mg-plugin`'s `tests/timing.rs`, `apps/mg`'s
   `tests/timing.rs`; three alternating rounds at load 10 to 30, the lowest, the
@@ -528,7 +522,26 @@ Nothing open.
     than the gap: the meshes' indices in one buffer for every chunk, so
     that a chunk change binds a vertex buffer alone (5,300 fewer chunk
     changes were worth 0.4 to 0.5 ms; halving the cost of 21,800 would
-    be about 1 ms at most, against 3.3 seen whole). (M)
+    be about 1 ms at most, against 3.3 seen whole). Done on 28 November:
+    the meshes' indices lie in chunks of their own, an area's in one or
+    a few, so a chunk change binds its vertices alone; the indices bound
+    again at each chunk change, on alternate frames of one `render_area`
+    run, were 0.0 to 0.25 ms of the woods' encoding seen whole and 0.08
+    to 0.35 turned, less than that estimate (the cost is the vertices'
+    binds and the draws). `frame_perf` in six alternated pairs (load 5
+    to 22), with the meshes put together too: the draws encoded seen
+    whole, on, lower in five pairs of six (the median difference 2.6
+    ms), turned, on, in all six (0.9 to 7.3, the median 2.7); spread too
+    wide at that load for a figure (the calmest pair: 16.63 to 15.91
+    seen whole, 25.05 to 23.85 turned; off 12.91 to 12.95). The pipeline
+    changes (5,673 turned against 3,167 off) are the see-through draws',
+    back to front: fewer would change their order, and so the pictures.
+    `NO_DISCARD` 1 is the client's for 1,043 of the 16,823 meshes seen
+    whole (frame_perf prints it): putting more of them on a program
+    without the cut would draw differently where a texture's alpha is
+    under the cut. What is left of the gap: 2.9 ms seen whole (15.9
+    against 12.95, the calmest pair) and 6.5 turned (23.85 against 17.3).
+    (M)
   - A program whose uniforms can't be split falls back to Moonglow's
     shader, reported. Since 2026-11-02 a block a program names besides
     its loose uniforms (`uniform Name { … };`) is split with them; what

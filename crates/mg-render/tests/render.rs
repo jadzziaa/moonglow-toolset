@@ -83,9 +83,10 @@ fn quad() -> Model {
 }
 
 /// The meshes' chunks grow as large as all before them together, but no
-/// larger than half a million vertices: what lies unused in them stays
-/// under one chunk of the largest (an area's last chunk held up to 184 MB
-/// of room). And what a dropped model held is given back.
+/// larger than half a million vertices (and their indices' chunks, eight
+/// million indices): what lies unused in them stays under one chunk of
+/// the largest of each (an area's last chunk held up to 184 MB of room).
+/// And what a dropped model held is given back.
 #[test]
 fn the_meshes_chunks_hold_little_room() {
     let Some(gpu) = gpu() else { return };
@@ -107,14 +108,46 @@ fn the_meshes_chunks_hold_little_room() {
     let models: Vec<_> = (0..9).map(|_| mesh(99_999)).collect();
     let m = gpu.mesh_memory();
     let (held, used) = (m.held - before.held, m.used - before.used);
-    // (A vertex, 76 bytes, and the chunk's four indices for it.)
-    let (vertex, largest) = (76 + 16, (1u64 << 19) * (76 + 16));
+    // (A vertex, 76 bytes, and its index, 4; the largest chunks of
+    // vertices and of indices, 38 and 32 MiB.)
+    let (vertex, largest) = (76 + 4, (1u64 << 19) * 76 + (1u64 << 23) * 4);
     let room = held - 9 * 99_999 * vertex;
     assert!(room <= largest, "{m:?}: {} MiB of room", room >> 20);
     assert!(used >= 9 * 99_999 * 76, "{m:?}");
     drop(models);
     let after = gpu.mesh_memory();
     assert_eq!(after.used, before.used, "given back");
+}
+
+/// An area's meshes, put together (`Gpu::meshes_together`), lie in a
+/// chunk of the largest size, not in the room a model put before left in
+/// a small one: one chunk of vertices and one of indices more for nine
+/// meshes of 30,000 vertices.
+#[test]
+fn meshes_put_together_take_one_large_chunk() {
+    let Some(gpu) = gpu() else { return };
+    let mesh = |n: usize| {
+        let mut m = quad();
+        let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
+        mesh.vertices = (0..n).map(|i| [i as f32 * 1e-3, 0.0, 0.0]).collect();
+        mesh.normals = vec![[0.0, 0.0, 1.0]; n];
+        mesh.uvs[0] = vec![[0.0, 0.0]; n];
+        mesh.source = (0..n as u32).collect();
+        mesh.faces = (0..n as u32 / 3)
+            .map(|k| Face { vertices: [3 * k, 3 * k + 1, 3 * k + 2], material: 0 })
+            .collect();
+        Arc::new(GpuModel::new(&gpu, Arc::new(m)))
+    };
+    // (A model viewer's model first: small chunks, with room left.)
+    let viewer = mesh(3_000);
+    let before = gpu.mesh_memory();
+    let together = gpu.meshes_together();
+    let area: Vec<_> = (0..9).map(|_| mesh(30_000)).collect();
+    drop(together);
+    let after = gpu.mesh_memory();
+    assert_eq!(after.chunks, before.chunks + 2, "{before:?} {after:?}");
+    assert!(after.held - before.held >= (1 << 19) * 76, "{before:?} {after:?}");
+    drop((viewer, area));
 }
 
 /// The shader's equations for an untextured white surface, one area light

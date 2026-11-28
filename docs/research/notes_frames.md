@@ -1,9 +1,9 @@
 ---
 type: Research Note
 title: 'Frames at 144 a second: where a frame''s time went'
-description: Frame times against a 144 fps budget (6.94 ms) on the development machine - how each view is timed, what an area's picture, the galleries and the lists cost before and after October 2026's work, a dense area seen whole and an area's opening (27 October), the largest stock area seen whole taken apart (30 October) and again (2 November), the script editor on nwscript.nss (2 November), High shadows' first frame with the stencil volumes made apart, textures compressed as read, the opening's wait and anti-aliasing, the Shaders switch's cost in the woods and the water and the review's small slowdowns (25 November), the woods test's two GPU levels, what decides them (the test's waiting for each frame) and the soft-depth change's cost at each (26 November), what the profile found, and what is left.
+description: Frame times against a 144 fps budget (6.94 ms) on the development machine - how each view is timed, what an area's picture, the galleries and the lists cost before and after October 2026's work, a dense area seen whole and an area's opening (27 October), the largest stock area seen whole taken apart (30 October) and again (2 November), the script editor on nwscript.nss (2 November), High shadows' first frame with the stencil volumes made apart, textures compressed as read, the opening's wait and anti-aliasing, the Shaders switch's cost in the woods and the water and the review's small slowdowns (25 November), the woods test's two GPU levels, what decides them (the test's waiting for each frame) and the soft-depth change's cost at each (26 November), an area's meshes put together, the indices apart, render bundles and threaded value writing tried (28 November), what the profile found, and what is left.
 tags: [performance, frames, renderer, area-view, galleries]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-26T22:26:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:52:18Z }
 sources:
   - id: frame-perf
     resource: crates/mg-ui/tests/frame_perf.rs
@@ -41,6 +41,9 @@ sources:
   - id: softlevels
     resource: crates/mg-ui/tests/frame_perf.rs
     title: 'The soft-depth change (62a1d436, soft-water-2) on alternate frames, the woods turned and overview, 48 runs of 160 frames each waited for, paced as the app and paced so but held low, with A/A and old-on-both controls, beside the sampler (26 November 2026)'
+  - id: together
+    resource: crates/mg-ui/tests/render_views/mod.rs
+    title: 'renderer_fixes_at_scale (R9, R22, "scenes made in turn"), game_shaders_frames_at_144 (FRAME_AREA=tdod, FRAME_PARTS_SHOTS) and render_area MG_TIME_RENDER on area084 and the woods, 6f5dedd8 and the change built apart and alternated, with the old index binding, render bundles and the values'' timing as variants never committed (28 November 2026)'
   - id: editor-perf
     resource: crates/mg-ui/tests/editor_perf.rs
     title: editing_a_huge_script on the game's nwscript.nss, before and after the lines laid out one at a time, its stacks sampled with eu-stack (2 November 2026)
@@ -1108,6 +1111,83 @@ the app, nothing else drawing, the woods were drawn at the second.
 The change was taken on the owner's word of 26 November, with these
 figures on record.
 
+## An area's meshes together, the indices apart, and the largest areas' last options (28 November 2026)
+
+Four of the deferred list's frame entries, timed against the build
+before (6f5dedd8) on the RX 9070 XT at load 5 to 22, the builds
+alternated with the order swapped each round, and the pictures compared
+byte for byte[^together].
+
+**Where an area's meshes lie.** R9's view had shown the same 24 by 24
+tiles, made three times in turn, binding another chunk's buffers 2,106,
+237 and 3 times a frame. The cause was not that a mesh went to the first
+chunk with room (a mesh now goes where the one before it went, and that
+alone changed 1,768 to 1,766): it was the pool's ladder of chunk sizes,
+16,384 vertices doubling to 524,288, which the first area put on a
+device spread over seven chunks, while the game's solid draws of a
+material keep the order their meshes came in (`game::sort`), so that
+each material walked all seven. An area's scene is now made with its
+meshes put together (`Gpu::meshes_together`, held by
+`AreaScene::update_with`): they take only room for many and a chunk
+made for them is of the largest size. The three scenes made in turn
+(`render_views`' "R9, scenes made in turn") now bind 3, 3 and 3.
+
+| View | Before | After |
+|---|---|---|
+| R9's three scenes made in turn, chunks' buffers bound | 2,106 / 237 / 3 (1,768 / 148 / 3 with the indices apart) | 3 / 3 / 3 |
+| R22: 2,000 placeables in 50 colorways less untinted, draws encoded (same run) | +0.63 / +0.68 / +0.95 ms | +0.16 / +0.25 / +0.22 ms |
+| R22's tinted arm, chunks' buffers bound | 1,933 | 111 |
+| area084, `render_area` (the process's first scene), Shaders on, encoded | 8.87 / 8.95 / 8.74 ms | 8.17 / 8.09 / 8.23 ms |
+| area084, the same, Shaders off | 6.90 / 6.81 / 6.94 ms | 6.60 / 6.73 / 6.69 ms |
+
+R22's tinted arm was mostly its chunks, as the review had guessed: what
+is left of it, 0.16 to 0.25 ms, is about what its 288 more draws take.
+
+**The indices apart.** The meshes' indices now lie in chunks of their
+own (up to eight million indices), an area's in one or a few, so that a
+draw of another vertex chunk binds a vertex buffer alone. Measured in
+one `render_area` run, the old binding (the indices bound again at
+each chunk change) on alternate frames, three runs: the woods seen whole
+0.00 to 0.25 ms, turned 0.08 to 0.35, area084 -0.23 to +0.07. The
+estimate of about 1 ms was high: a see-through chunk change costs its
+vertex buffer and the draws after it, not the index buffer. In
+`frame_perf`'s woods, six pairs at load 5 to 22, the draws encoded
+with the Shaders on came out lower in five pairs seen whole and in all
+six turned (medians 2.6 and 2.7 ms lower), too spread at that load to
+take as a figure. In the woods the game's solid draws change chunk about
+20 times a frame (`Drawn::solid_chunks`): the 12,000 to 17,000 chunk
+changes are the see-through draws', back to front.
+
+**Fewer pipeline changes, and `NO_DISCARD`.** The woods turned changes
+pipeline 5,673 times with the Shaders on, 3,167 off; the difference is
+the see-through draws' runs, back to front, and fewer would change their
+order. `NO_DISCARD` 1 is the client's choice for 1,043 of 16,823 meshes
+seen whole: the rest are cut by their texture's alpha, and a program
+without the cut draws them otherwise where a texel's alpha is under it.
+Neither is a change that keeps the pictures.
+
+**Render bundles recorded on threads.** The game's solid draws in four
+bundles, each recorded on a thread of its own and executed in the pass
+(the same pictures): area084 with the Shaders on 8.86, 8.66 and 8.62 ms
+encoded against 8.41, 5.97 and 8.17 without, area092 0.1 to 0.35 ms
+slower, the woods inside the spread. wgpu 30 still checks a bundle's
+commands and plays them to the driver on the thread that finishes the
+encoder, and each bundle binds its state again. Dropped.
+
+**The draws' values written on threads into staging memory.** wgpu 30
+hands out its staging memory as a `WriteOnly<[u8]>`, which cannot be
+sent to another thread, and the crate allows no `unsafe`. Measured for
+the size of the prize: writing each draw's values (`push`) 1.43 to
+1.50 ms a frame and their upload 0.52 (area084) to 0.84 ms (the woods),
+of 8.75 and 18.7 ms encoded with the Shaders on. Filling them on threads
+into the renderer's own buffers would need `push` split into placing
+and filling, for about 1 ms at most.
+
+| Pictures, before and after | Views | Identical |
+|---|---|---|
+| `frame_perf`'s woods (`FRAME_PARTS_SHOTS`), Shaders off and on | 9 | 9 (and the build before against itself, 9) |
+| `render_area`: area084, area092 and the woods, whole and close, Shaders off and on | 12 | 12 (and the build before against itself, 12) |
+
 ## Not covered
 
 What is left is in [the deferred list](../deferred.md), under "Frames".
@@ -1139,4 +1219,5 @@ In short:
 [^woods]: game_shaders_frames_at_144 with the builder's haks: TDoD's woods, area092 and the water area, before and after (27 October 2026)
 [^cause]: game_shaders_frames_at_144 (FRAME_AREA=tdod, FRAME_PARTS="overview, 4x MSAA, Shaders on", FRAME_DETAIL=1) at ee071b1c with the clock line and, built apart and never committed, a sleep before each frame (FRAME_GAP_MS) and the driver's GPU time of the process read about each frame; then at the woods-levels branch, paced as the app and with FRAME_BLOCKING=1 alternately; each run beside a read-only sampler of card1's pp_dpm_sclk, pp_dpm_mclk, gpu_busy_percent, mem_info_vram_used and every process's drm-engine-gfx (26 November 2026, 16:20 to 17:25, the load 2 to 23)
 [^softlevels]: fp-softab (4ef2d2c9 with target/retime/softab-variants.patch, never committed) with the test's pacing switched by FRAME_PACED (the woods-levels branch's GpuWatch) FRAME_ALT_ALL (the variant on both sides) and FRAME_GAP_MS (a sleep before each frame), FRAME_COUNT=160; 48 runs, each beside the sampler; 30 runs of 72 frames before them with the binary as it was, whose medians differed by up to 4.6 ms between the A/A's two sides and are not used (26 November 2026, 16:49 to 17:40, the load 2 to 55)
+[^together]: renderer_fixes_at_scale (R9, R22, "scenes made in turn"), game_shaders_frames_at_144 (FRAME_AREA=tdod, FRAME_PARTS_SHOTS) and render_area MG_TIME_RENDER on area084 and the woods, 6f5dedd8 and the change built apart and alternated, with the old index binding, render bundles and the values' timing as variants never committed (28 November 2026)
 [^levels]: game_shaders_frames_at_144 (FRAME_AREA=tdod, "overview, 4x MSAA, Shaders on") built at 42027e27 and with its order's variants on alternate frames of one run; six runs with FRAME_MEMORY=1 beside a read-only sampler of the RX 9070 XT's pp_dpm_sclk, gpu_busy_percent, mem_info_vram_used and mem_info_gtt_used (26 November 2026)

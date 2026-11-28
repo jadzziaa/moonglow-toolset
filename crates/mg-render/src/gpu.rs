@@ -79,6 +79,13 @@ impl Gpu {
         self.pool.memory()
     }
 
+    /// The meshes uploaded through this device (and its clones) from now
+    /// until it is dropped are one lot, an area's: they lie together in
+    /// the meshes' chunks, in as few as they fill ([`crate::MeshesTogether`]).
+    pub fn meshes_together(&self) -> crate::MeshesTogether {
+        self.pool.together()
+    }
+
     /// The largest side a texture is uploaded at ([`Gpu::set_texture_limit`]).
     pub fn texture_limit(&self) -> Option<u32> {
         Some(self.texture_limit.load(std::sync::atomic::Ordering::Relaxed)).filter(|&l| l > 0)

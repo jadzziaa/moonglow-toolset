@@ -980,8 +980,13 @@ pub struct Drawn {
     /// it (Moonglow's own, or a program pair's of the game's).
     pub pipelines: usize,
     /// How many times a draw's mesh lay in another of the meshes' chunks
-    /// than the draw's before it, its buffers bound anew (`pool.rs`).
+    /// than the draw's before it, its vertices bound anew (`pool.rs`; its
+    /// indices lie in chunks of their own, bound anew far less often).
     pub chunks: usize,
+    /// Of [`Drawn::chunks`], those of the game's solid draws (sorted by
+    /// pipeline and material, then their meshes' first draws: their
+    /// meshes' places in the pool decide it).
+    pub solid_chunks: usize,
     /// The meshes drawn with the game's own shaders
     /// ([`Renderer::game_shaders`]), each a draw of its own (two for a
     /// see-through one).
@@ -4462,6 +4467,7 @@ impl Renderer {
                     if !received_drawn {
                         let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
                         let received = &game_draws[..received];
+                        let before = game_bound.mesh.chunks;
                         self.drawn.batches += self.game.draw(
                             &mut pass,
                             received,
@@ -4469,6 +4475,7 @@ impl Renderer {
                             particles,
                             &mut game_bound,
                         );
+                        self.drawn.solid_chunks += game_bound.mesh.chunks - before;
                         received_drawn = true;
                     }
                 }};
@@ -4568,8 +4575,10 @@ impl Renderer {
                 if !game_drawn && past_solid {
                     let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
                     let solid = &game_draws[received..early];
+                    let before = game_bound.mesh.chunks;
                     self.drawn.batches +=
                         self.game.draw(&mut pass, solid, dynamic, particles, &mut game_bound);
+                    self.drawn.solid_chunks += game_bound.mesh.chunks - before;
                     game_drawn = true;
                     own_lost = true;
                 }
@@ -4644,8 +4653,10 @@ impl Renderer {
             if !game_drawn {
                 let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
                 let solid = &game_draws[received..early];
+                let before = game_bound.mesh.chunks;
                 self.drawn.batches +=
                     self.game.draw(&mut pass, solid, dynamic, particles, &mut game_bound);
+                self.drawn.solid_chunks += game_bound.mesh.chunks - before;
             }
             if !copied {
                 drop(pass);
@@ -4901,8 +4912,10 @@ pub(crate) struct BoundMesh {
     /// at every pipeline (the same buffer for all, and a dense area's
     /// see-through draws change pipeline thousands of times a frame).
     zeros: u32,
-    /// How many times a draw bound another chunk's indices than the
-    /// draw's before it ([`Drawn::chunks`]).
+    /// The chunk of the mesh drawn last in the pass.
+    chunk: Option<u64>,
+    /// How many times a draw's mesh lay in another chunk than the draw's
+    /// before it ([`Drawn::chunks`]).
     pub(crate) chunks: usize,
 }
 
@@ -4958,6 +4971,10 @@ impl BoundMesh {
         skin_slot: Option<u32>,
     ) -> i32 {
         let chunk = mesh.chunk();
+        if self.chunk != Some(chunk) {
+            self.chunk = Some(chunk);
+            self.chunks += 1;
+        }
         if self.vertices != Some((chunk, dynamic)) {
             match dynamic {
                 Some((from, to)) => pass.set_vertex_buffer(0, replaced.slice(from..to)),
@@ -4965,10 +4982,9 @@ impl BoundMesh {
             }
             self.vertices = Some((chunk, dynamic));
         }
-        if self.indices != Some(chunk) {
+        if self.indices != Some(mesh.index_chunk()) {
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            self.indices = Some(chunk);
-            self.chunks += 1;
+            self.indices = Some(mesh.index_chunk());
         }
         // (Replaced vertices begin at the first; a skinned mesh's bones
         // and weights are then bound from its own.)

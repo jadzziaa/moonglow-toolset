@@ -814,6 +814,10 @@ impl AreaScene {
     /// [`AreaScene::update`]'s tiles and objects, their models read by
     /// `models`.
     fn update_with(&mut self, gpu: &Gpu, area: &AreaModel, models: &Models<'_>) {
+        // (The area's meshes lie together in the meshes' chunks, in the
+        // order its tiles and objects are met: the game's solid draws of a
+        // material, in that order, then bind few chunks.)
+        let _together = gpu.meshes_together();
         let load = |name: &str| models.load(name);
         // (A model that is read and then breaks what builds it is left out,
         // as a missing one is: the toolset carries on.)
