@@ -4640,6 +4640,8 @@ fn edge_dragged(ui: &Ui, id: &str) -> bool {
 /// Outliner's after its tabs') under the chevron that brings it back.
 pub(crate) fn left_dock(app: &mut Moonglow, ui: &mut Ui) {
     app.left_rect = None;
+    // (Set again where the Outliner is drawn under the tabs.)
+    app.outliner.folded = false;
     app.strips[0] = None;
     let held = panels(app, Dock::Left);
     let front = left_shown(app);
@@ -4678,10 +4680,12 @@ pub(crate) fn left_dock(app: &mut Moonglow, ui: &mut Ui) {
         app.strips[0] = Some(shown.response.rect);
         match shown.inner {
             Some(StripClick::Panel(i)) if i < held.len() => app.show_dock_panel(held[i]),
-            // (The Outliner's: the dock unfolded, the keys the Outliner's,
-            // the tab shown as it was.)
+            // (The Outliner's: the dock unfolded, the Outliner too where
+            // its chevron had folded it, the keys the Outliner's, the tab
+            // shown as it was.)
             Some(StripClick::Panel(_)) => {
                 app.show_panel(Id::ViewTree, true);
+                app.settings.outliner_folded = false;
                 crate::outliner::take_keys(app, &ctx);
             }
             Some(StripClick::Unfold) => app.show_panel(Id::ViewTree, true),
@@ -4750,8 +4754,13 @@ pub(crate) fn left_dock(app: &mut Moonglow, ui: &mut Ui) {
             let whole = ui.max_rect().height();
             // (A dock too short for both at their least: the Outliner
             // folds to its header first, the panel over it keeping at
-            // least its own least, and the seam rests.)
-            let folded = outliner && whole - MODULE_PANEL_LEAST < OUTLINER_LEAST;
+            // least its own least, and the seam rests. Folded by its
+            // chevron, the same, the seam kept for when it comes back.)
+            let short = outliner && whole - MODULE_PANEL_LEAST < OUTLINER_LEAST;
+            let folded = short || (outliner && app.settings.outliner_folded);
+            // (Read by the module tree as it is drawn, in the panel over
+            // it: folded, it follows the selection again.)
+            app.outliner.folded = folded;
             let most = (whole - OUTLINER_LEAST).max(MODULE_PANEL_LEAST);
             let range = MODULE_PANEL_LEAST..=most;
             // (The board's seam where none is chosen: 496, 760 in a wide
@@ -4838,8 +4847,8 @@ pub(crate) fn left_dock(app: &mut Moonglow, ui: &mut Ui) {
                     _ => app.settings.module_panel_height = high,
                 }
             }
-            if outliner {
-                crate::outliner::ui(app, ui);
+            if outliner && crate::outliner::ui(app, ui, folded, short) {
+                fold_outliner(app, ui.ctx(), !folded);
             }
             top.inner
         });
@@ -4861,6 +4870,27 @@ pub(crate) fn left_dock(app: &mut Moonglow, ui: &mut Ui) {
     if let Some(panel) = chosen {
         app.show_dock_panel(panel);
     }
+}
+
+/// The Outliner under the Left Dock's tabs folded to its header by its
+/// chevron (`fold`), or unfolded at the seam kept. Folded with the keys,
+/// they go to the panel over it, its rows no longer drawn.
+fn fold_outliner(app: &mut Moonglow, ctx: &egui::Context, fold: bool) {
+    use crate::palette_view::{Keys, give_keys, keys_are};
+    app.settings.outliner_folded = fold;
+    let owner = crate::outliner::contents(app).and_then(crate::outliner::Contents::owner);
+    let marks = keys_are(ctx, Keys::Marks) && owner.is_some() && app.outliner.marks_keys == owner;
+    if fold
+        && (keys_are(ctx, Keys::Outliner) || marks)
+        && let Some(front) = left_shown(app)
+    {
+        give_keys(ctx, front.keys());
+        if front == Panel::Module && app.tree_cursor.is_none() {
+            app.tree_cursor = Some(tree::first_row());
+            app.tree_cursor_moved = true;
+        }
+    }
+    ctx.request_repaint();
 }
 
 /// The Left Dock's widths: drawn at the width chosen (else the layout's:

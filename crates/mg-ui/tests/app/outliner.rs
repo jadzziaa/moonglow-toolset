@@ -5,7 +5,8 @@
 //! follow an edit and Undo; it comes and goes with the active editor in
 //! both modes of the Open editors switch; the seam over it is kept across
 //! a restart and a short window; Expand All and Collapse All; its names
-//! for a screen reader; its keys.
+//! for a screen reader; its keys; its chevron, which folds it to its
+//! header (the tree following the selection while it is folded).
 
 use crate::common::*;
 use egui::accesskit::Toggled;
@@ -817,6 +818,7 @@ fn tab_goes_through_the_outliner_by_named_stops() {
     // (A kind with nothing placed: its eye alone, its row no stop.)
     let order = [
         "Collapse All",
+        "Fold the Outliner",
         "Show Creatures",
         "Show Doors",
         "Show Encounters",
@@ -868,4 +870,125 @@ fn the_tree_s_open_groups_are_kept_across_two_restarts() {
         until(&mut h, "drawn", |h| h.query_by_label("Module Tree Rows").is_some());
         assert!(!open(&h), "restart {run}: still closed");
     }
+}
+
+/// The chevron at the end of the Outliner's header (Taro49's report, the
+/// owner's ruling of 2026-11-28, option B) folds it to that header, the
+/// Module panel taking the rest of the dock, the fold kept in the
+/// settings; clicked again, the Outliner comes back at the seam it had. A
+/// restart with those settings draws it folded; Reset Layout unfolds it.
+#[test]
+fn the_chevron_folds_the_outliner_to_its_header_and_back() {
+    let Some((mut h, _)) = outliner_harness("outliner-chevron", 3) else { return };
+    let before = seam(&h);
+    assert!(!h.state().settings.outliner_folded);
+    assert!(h.get_by_label(mg_ui::OUTLINER).query_by_label(mg_ui::UNFOLD_OUTLINER).is_none());
+    in_outliner(&h, mg_ui::FOLD_OUTLINER).click();
+    settle(&mut h);
+    assert!(h.state().settings.outliner_folded, "kept in the settings");
+    assert!(h.state().settings.saved_text().contains("outliner_folded:true"));
+    assert!(outliner_row(&h, "3 placeables").is_none(), "its rows out");
+    // (Its header at the dock's foot, its tools still there.)
+    let dock = h.state().left_dock_rect().expect("the Left Dock");
+    let chevron = in_outliner(&h, mg_ui::UNFOLD_OUTLINER).rect();
+    assert!(dock.bottom() - chevron.bottom() < 8.0, "{chevron:?} at the foot of {dock:?}");
+    in_outliner(&h, "Collapse All");
+    assert!(seam(&h) > before + 200.0, "the Module panel the dock's height: {}", seam(&h));
+    // Unfolded: at the seam it had.
+    in_outliner(&h, mg_ui::UNFOLD_OUTLINER).click();
+    settle(&mut h);
+    assert!(!h.state().settings.outliner_folded);
+    assert!(outliner_row(&h, "3 placeables").is_some(), "its rows back");
+    assert!((seam(&h) - before).abs() < 1.5, "the seam as it was: {before} {}", seam(&h));
+    // Folded, a restart: folded still.
+    in_outliner(&h, mg_ui::FOLD_OUTLINER).click();
+    settle(&mut h);
+    let settings = h.state().settings.clone();
+    let Some((mut again, _)) = outliner_harness("outliner-chevron-again", 3) else { return };
+    again.state_mut().settings = settings;
+    until(&mut again, "folded after a restart", |h| {
+        h.query_by_label(mg_ui::UNFOLD_OUTLINER).is_some()
+            && outliner_row(h, "3 placeables").is_none()
+    });
+    // Reset Layout: unfolded.
+    menu_command(&mut again, "View", "Reset Layout");
+    // (Folded by the width again, as designed: unfolded by hand.)
+    unfold_left_dock(&mut again);
+    settle(&mut again);
+    assert!(!again.state().settings.outliner_folded, "reset");
+    until(&mut again, "unfolded by Reset Layout", |h| outliner_row(h, "3 placeables").is_some());
+}
+
+/// The owner's second ruling on Taro49's report (2026-11-28): while the
+/// Outliner is folded to its header, the module tree follows the view's
+/// selection again (the object's area opened out to it); while it shows,
+/// the tree stays where it was (the ruling of 2026-11-14).
+#[test]
+fn the_tree_follows_the_selection_only_while_the_outliner_is_folded() {
+    let Some((mut h, area)) = outliner_harness("outliner-folded-follows", 3) else { return };
+    let select = |h: &mut Harness<'_, Moonglow>, index: usize| {
+        h.state_mut().area_views.get_mut(&area).unwrap().selection =
+            vec![(ObjectKind::Placeable, index)];
+    };
+    // Shown: the tree stays.
+    assert!(h.query_by_label("Placeables (3)").is_none(), "the tree's area closed");
+    select(&mut h, 0);
+    until(&mut h, "the Outliner's row marked", |h| {
+        outliner_row(h, "tag CHEST_00").is_some_and(|n| selected(&n))
+    });
+    settle(&mut h);
+    assert!(h.query_by_label("Placeables (3)").is_none(), "shown: the tree's area still closed");
+    // Folded: the tree follows, from the next selection on.
+    in_outliner(&h, mg_ui::FOLD_OUTLINER).click();
+    settle(&mut h);
+    assert!(h.query_by_label("Placeables (3)").is_none(), "not moved by the fold itself");
+    select(&mut h, 1);
+    until(&mut h, "the tree gone to it", |h| h.query_by_label("Placeables (3)").is_some());
+    settle(&mut h);
+    assert_eq!(h.state().tree_object, Some((area, ObjectKind::Placeable, 1)));
+    assert!(!h.state().tree_object_pending, "gone to");
+    // Shown again, the tree's groups closed: it stays again.
+    in_outliner(&h, mg_ui::UNFOLD_OUTLINER).click();
+    settle(&mut h);
+    module_tool(&h, "Collapse All").click();
+    until(&mut h, "the tree closed", |h| h.query_by_label("Placeables (3)").is_none());
+    select(&mut h, 2);
+    until(&mut h, "the Outliner's row marked again", |h| {
+        outliner_row(h, "tag CHEST_02").is_some_and(|n| selected(&n))
+    });
+    settle(&mut h);
+    assert!(h.query_by_label("Placeables (3)").is_none(), "shown again: the tree stays");
+}
+
+/// Folded by its chevron with the keys, the Outliner hands them to the
+/// module tree over it (no rows of its to take them), and F6 passes it by
+/// until it is unfolded.
+#[test]
+fn the_folded_outliner_lets_go_of_the_keys_and_f6_passes_it_by() {
+    let Some((mut h, _)) = outliner_harness("outliner-folded-keys", 3) else { return };
+    let keys = |h: &Harness<'_, Moonglow>| mg_ui::palette_view::arrow_keys_are(&h.ctx);
+    in_outliner(&h, "3 placeables").click();
+    until(&mut h, "the keys", |h| keys(h) == "Outliner");
+    in_outliner(&h, mg_ui::FOLD_OUTLINER).click();
+    settle(&mut h);
+    assert_eq!(keys(&h), "Tree", "the module tree's");
+    // (Away from the view, which takes the keys while the pointer is in it.)
+    h.hover_at(egui::pos2(600.0, 20.0));
+    let mut stops = Vec::new();
+    for _ in 0..6 {
+        h.key_press(egui::Key::F6);
+        settle(&mut h);
+        stops.push(keys(&h));
+    }
+    assert!(!stops.iter().any(|s| s == "Outliner"), "passed by: {stops:?}");
+    assert!(stops.iter().any(|s| s == "Tree"), "the tree a stop: {stops:?}");
+    in_outliner(&h, mg_ui::UNFOLD_OUTLINER).click();
+    settle(&mut h);
+    let mut stops = Vec::new();
+    for _ in 0..6 {
+        h.key_press(egui::Key::F6);
+        settle(&mut h);
+        stops.push(keys(&h));
+    }
+    assert!(stops.iter().any(|s| s == "Outliner"), "a stop again: {stops:?}");
 }

@@ -1520,6 +1520,8 @@ fn a_table_without_a_module_lists_its_columns_in_the_left_dock() {
     // (The whole height: from the top of the dock to its foot.)
     let dock = h.state().left_dock_rect().expect("the dock drawn");
     let fold = h.get_by_label("Outliner Header").get_by_label("Fold the Left Dock");
+    // (Alone in the dock, no chevron of its own: folding it is the dock's.)
+    assert!(h.query_by_label(mg_ui::FOLD_OUTLINER).is_none(), "no chevron alone");
     let at = fold.rect();
     assert!(at.top() - dock.top() < 8.0, "{at:?} in the header at the top of {dock:?}");
     // Folded by the button at the end of its header, unfolded by the strip.
@@ -1567,6 +1569,34 @@ fn a_table_without_a_module_lists_its_columns_in_the_left_dock() {
     assert!(
         h.query_by_label("Left Dock").is_none() && h.query_by_label("Show the Left Dock").is_none()
     );
+}
+
+/// Beside a table under the Module panel, the Outliner's chevron folds its
+/// columns to its header (the one fold of every editor's Outliner, the
+/// areas' too: `Settings::outliner_folded`), the list letting go of the
+/// keys it had to the Module panel's tree; clicked again, the columns are
+/// back, the seam beside a table as it was.
+#[test]
+fn the_chevron_folds_a_table_s_columns_to_the_outliner_s_header() {
+    let (mut h, id) = table_window(Mode::Tabs, "ui-table-outliner-chevron", 1920.0);
+    select(&mut h, id, (2, LABEL));
+    column_row(&h, "Name").click();
+    settle(&mut h);
+    assert_eq!(mg_ui::palette_view::arrow_keys_are(&h.ctx), "Marks", "the list has the keys");
+    let top = column_row(&h, "Label").rect().top();
+    h.get_by_label("Outliner Header").get_by_label(mg_ui::FOLD_OUTLINER).click();
+    settle(&mut h);
+    assert!(h.state().settings.outliner_folded, "kept");
+    assert!(outliner_drawn(&h), "its header still drawn");
+    let out = !(h.query_all_by(|n| n.label().is_some_and(|l| l.starts_with("Label"))))
+        .any(|n| in_group(&n, mg_ui::OUTLINER));
+    assert!(out, "its rows out");
+    assert_eq!(mg_ui::palette_view::arrow_keys_are(&h.ctx), "Tree", "handed to the tree");
+    h.get_by_label("Outliner Header").get_by_label(mg_ui::UNFOLD_OUTLINER).click();
+    settle(&mut h);
+    assert!(!h.state().settings.outliner_folded);
+    let back = column_row(&h, "Label").rect().top();
+    assert!((back - top).abs() < 1.5, "at the seam it had: {top} {back}");
 }
 
 /// The other editors' Left Dock as before the Outliner was drawn alone

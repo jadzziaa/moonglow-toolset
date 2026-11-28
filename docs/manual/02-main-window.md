@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: The main window
-description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
+description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:46:29Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:20:01Z }
 ---
 
 # The main window
@@ -820,6 +820,22 @@ Collapse All still on it), the panel over it keeping its Filter and five
 rows, and its rows come back once there is room. **View › Reset
 Layout** puts it back.
 
+**Folding it**: the chevron at the right end of the Outliner's header
+folds it to that one header bar at the foot of the Left Dock, and the
+panel over it (the module tree) takes the dock's whole height, which
+helps when you browse a long list of areas. Click the chevron again and
+the Outliner comes back at the height it had. The fold is one for every
+editor that brings the Outliner (an area, a conversation, a 2DA, a NUI
+window, a tileset, a hak, the Faction Editor), and is kept the next time
+Moonglow starts; **View › Reset Layout** unfolds it, and so does the
+Outliner's button on the folded dock's strip. While it is folded, the
+module tree follows the selection in the area again (see [The module
+tree](#the-module-tree)), and F6 passes the Outliner by; folded with the
+arrow keys, it hands them to the panel over it. In a dock too short for
+its rows the chevron is dimmed: only a taller window brings them back.
+Where the Outliner is alone in the Left Dock (a 2DA with no module
+open), the end of its header holds the dock's own fold button instead.
+
 **When it shows**: only while an area's tab is the one in front of the
 middle (the docks follow the tab you work in, as the Right Dock does),
 and the Left Dock is unfolded: a window under 1500 points folds the
@@ -1163,7 +1179,9 @@ unfolded there by hand (see [Narrow and wide
 windows](#narrow-and-wide-windows)), the Outliner shows and the tree
 stays still, even where you had folded the dock yourself. Without the
 Outliner (another tab in front, such as a script or Module Properties),
-the tree follows: where the area is opened out in the tree (the arrow
+or with the Outliner folded to its header by its chevron (see [The
+Outliner](#the-outliner)), the tree follows, from the next object you
+select (folding it does not move the tree): where the area is opened out in the tree (the arrow
 beside its row), the object's kind opens and its row is brought into
 view (a row in view stays where it is; one out of sight comes to the
 middle); an area left closed in the tree is opened out to it, as in

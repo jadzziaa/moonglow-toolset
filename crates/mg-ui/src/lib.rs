@@ -159,7 +159,7 @@ pub(crate) fn note_panel(ui: &egui::Ui, salt: &str) -> egui::Id {
 fn panel_key(salt: &str) -> egui::Id {
     egui::Id::unique("mg-ui-panel").with(salt)
 }
-pub use outliner::OUTLINER;
+pub use outliner::{FOLD_OUTLINER, OUTLINER, UNFOLD_OUTLINER};
 pub use script_panels::{BOOKMARKED_LINES, COMPILER_MESSAGES, FOUND_AS_YOU_TYPE};
 pub use script_reference::{SCRIPT_HELP, SCRIPT_REFERENCE};
 pub use script_view::SCRIPT_HEADER;
@@ -3376,6 +3376,8 @@ impl Moonglow {
             // (The Outliner is no tab: the dock unfolded, the keys its.)
             shell::Dock::Left if panel == Panel::OUTLINER => {
                 shell::set_dock_open(self, mg_uikit::shell::Side::Left, true);
+                // (Its rows too, where its chevron had folded it.)
+                self.settings.outliner_folded = false;
                 self.outliner.to_first |= self.outliner.cursor.is_none();
             }
             shell::Dock::Left => {
@@ -3815,6 +3817,8 @@ impl Moonglow {
         self.settings.layers_panel_height = None;
         // (The Areas group's well fitted again.)
         self.settings.areas_height = settings::AreasHeight::Fit;
+        // (The Outliner unfolded again.)
+        self.settings.outliner_folded = false;
         self.settings.parts_panel_height = None;
         self.settings.types_panel_height = None;
         self.settings.factions_panel_height = None;
@@ -3987,8 +3991,9 @@ impl Moonglow {
                 marks.push(None);
             }
             // (The Outliner under its tabs' panel, before the editor
-            // area: left to right, then down.)
-            if Panel::OUTLINER.available(self) {
+            // area: left to right, then down. Folded to its header, by its
+            // chevron or a short dock, passed by: no rows to take them.)
+            if Panel::OUTLINER.available(self) && !self.outliner.folded {
                 panes.push((outliner::keys_of(self), None));
                 marks.push(outliner::contents(self).and_then(outliner::Contents::owner));
             }
