@@ -91,16 +91,19 @@ type Side = (usize, Vec<(u32, u32)>, Step, u32);
 /// A step from a cell to the next, along X and Y.
 type Step = (i64, i64);
 
-/// A tile's corners (terrain and level: the tile's height and the
-/// corner's) and edges' crossers, turned as it lies, counter-clockwise
-/// from the south-west and the south ([`mg_tiles::SW`], [`mg_tiles::SOUTH`]).
+/// A tile's corners (terrain and level: the corner's own in the tileset,
+/// above the tile's height) and edges' crossers, turned as it lies,
+/// counter-clockwise from the south-west and the south
+/// ([`mg_tiles::SW`], [`mg_tiles::SOUTH`]). (The tile's own height is
+/// where its border stands, not part of the names: an area shifted whole
+/// by Shift Height, every tile 3 steps down or up, has the client's
+/// border shifted with it, the same pieces: `reading_shift_height`.)
 fn sides(set: &Tileset, tile: &AreaTile) -> Option<(Corners, Crossers)> {
     let t = set.tiles.get(usize::try_from(tile.id).ok()?)?;
     // (The set's own order of corners and edges, and the turn, are
     // `mg_tiles::tile_sides`'s, as the painting grid's index has them.)
     let (corners, edges) = mg_tiles::tile_sides(t, tile.orientation);
-    let corners =
-        corners.map(|(name, height)| (name.to_string(), tile.height.saturating_add(height)));
+    let corners = corners.map(|(name, height)| (name.to_string(), height));
     let edges = edges.map(|crosser| (!crosser.is_empty()).then(|| crosser.to_ascii_lowercase()));
     Some((corners, edges))
 }
@@ -152,7 +155,7 @@ pub fn border(
             else {
                 continue;
             };
-            let level = row.height.max(left.1.min(right.1));
+            let level = tile(x, y).height.saturating_add(row.height.max(left.1.min(right.1)));
             let turns = if reversed { turns + 2 } else { turns } % 4;
             for d in 1..=i64::from(DEPTH) {
                 let at = (i64::from(x) + dx * d, i64::from(y) + dy * d);
@@ -172,7 +175,7 @@ pub fn border(
         let Some((corners, _)) = sides(set, tile(x, y)) else { continue };
         let (name, level) = &corners[corner];
         let Some(row) = corner_row(rows, &terrain(name, *level)) else { continue };
-        let level = row.height.max(*level);
+        let level = tile(x, y).height.saturating_add(row.height.max(*level));
         for i in 1..=i64::from(DEPTH) {
             for j in 1..=i64::from(DEPTH) {
                 let at = (i64::from(x) + dx * i, i64::from(y) + dy * j);
@@ -311,6 +314,32 @@ mod tests {
         assert_eq!(at(&b, 0, 4), Some(("eh".into(), 1, 5.0)));
         // Its corner's square: the raised corner's terrain has no row.
         assert_eq!(at(&b, -1, 2), None);
+    }
+
+    /// An area shifted whole (Shift Height: every tile 3 steps down, or
+    /// up): the same border, each piece as far down or up with it, as the
+    /// client draws it (`reading_shift_height`, 2026-11-28); a raised
+    /// corner's piece (`Grass+`) too.
+    #[test]
+    fn a_shifted_area_s_border_goes_with_it() {
+        let set = Tileset::parse(SET.as_bytes(), Codepage::WINDOWS_1252).unwrap();
+        for tiles in [&[][..], &[(0, 1, 3, 0)][..]] {
+            let flat = area(tiles);
+            let at_0 = border(&set, &rows(), &flat, (2, 2), 5.0);
+            for by in [-3, 3] {
+                let mut shifted = flat.clone();
+                for t in &mut shifted {
+                    t.height += by;
+                }
+                let b = border(&set, &rows(), &shifted, (2, 2), 5.0);
+                assert_eq!(b.len(), at_0.len());
+                for (s, o) in b.iter().zip(&at_0) {
+                    assert_eq!(s.model, o.model);
+                    let up = Mat4::from_translation(Vec3::Z * (by as f32 * 5.0));
+                    assert!(s.transform.abs_diff_eq(up * o.transform, 1e-4), "{by}: {s:?}");
+                }
+            }
+        }
     }
 
     #[test]

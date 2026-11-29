@@ -83,6 +83,7 @@ mod scripts;
 mod search;
 mod selection_boxes;
 mod shell;
+mod shift_height;
 mod sounds;
 mod status_bar;
 mod status_hints;

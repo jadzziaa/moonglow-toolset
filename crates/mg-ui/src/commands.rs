@@ -43,6 +43,9 @@ pub enum Id {
     ClaimsTable,
     ResizeArea,
     RotateArea,
+    /// Edit › Shift Height…: the area's tiles (or the selected ones)
+    /// raised or lowered with what stands on them.
+    ShiftHeight,
     ChangeTileset,
     FindInstance,
     /// Edit › Edit Areas Together…: the areas to edit as one.
@@ -232,6 +235,7 @@ pub const MENUS: [(&str, &[Item]); 8] = [
             Separator,
             Do(Id::ResizeArea),
             Do(Id::RotateArea),
+            Do(Id::ShiftHeight),
             Do(Id::ChangeTileset),
             Separator,
             Do(Id::FindInstance),
@@ -494,6 +498,11 @@ impl Id {
             ),
             Id::ResizeArea => ("resize-area", "Resize Area…", ""),
             Id::RotateArea => ("rotate-area", "Rotate Area…", ""),
+            Id::ShiftHeight => (
+                "shift-height",
+                "Shift Height…",
+                "Raise or lower the area's tiles, or the selected ones, with what stands on them",
+            ),
             Id::ChangeTileset => ("change-tileset", "Change Tileset…", ""),
             Id::FindInstance => ("find-instance", "Find Instance…", ""),
             Id::EditAreasTogether => (
@@ -888,6 +897,7 @@ impl Id {
             }),
             Id::ResizeArea
             | Id::RotateArea
+            | Id::ShiftHeight
             | Id::ChangeTileset
             | Id::AreaStatistics
             | Id::ReorientCamera => shown_area(app).is_some(),
@@ -955,6 +965,7 @@ impl Id {
             Id::CloseReport => "No report tab is in front of the Bottom Dock",
             Id::ResizeArea
             | Id::RotateArea
+            | Id::ShiftHeight
             | Id::ChangeTileset
             | Id::AreaStatistics
             | Id::ReorientCamera
@@ -1062,6 +1073,18 @@ impl Id {
             Id::RotateArea => {
                 if let Some(a) = shown_area(app) {
                     app.rotate_area = Some(crate::area_reshape::RotateDraft { area: a, turns: 1 });
+                }
+                return;
+            }
+            Id::ShiftHeight => {
+                if let Some(a) = shown_area(app) {
+                    let cells = app
+                        .area_views
+                        .get(&a)
+                        .filter(|v| v.tile_mode)
+                        .map(|v| v.tile_selection.clone())
+                        .unwrap_or_default();
+                    crate::area_reshape::open_shift(app, a, cells);
                 }
                 return;
             }

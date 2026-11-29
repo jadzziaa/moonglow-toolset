@@ -1288,6 +1288,8 @@ pub struct Moonglow {
     pub resize_area: Option<area_reshape::ResizeDraft>,
     /// The Rotate Area window, while it is open.
     pub rotate_area: Option<area_reshape::RotateDraft>,
+    /// The Shift Height window, while it is open.
+    pub shift_height: Option<area_reshape::ShiftDraft>,
     /// The Change Tileset window, while it is open.
     pub change_tileset: Option<area_reshape::TilesetDraft>,
     /// What to open after the Area Wizard's area is made: the viewer, its
@@ -2072,6 +2074,7 @@ impl Moonglow {
             creature_wizard: None,
             resize_area: None,
             rotate_area: None,
+            shift_height: None,
             change_tileset: None,
             palette: Default::default(),
             hak_report: None,
@@ -5607,6 +5610,7 @@ impl Moonglow {
         self.claims = Default::default();
         self.resize_area = None;
         self.rotate_area = None;
+        self.shift_height = None;
         self.change_tileset = None;
         self.adjust = None;
         self.light_draft = None;

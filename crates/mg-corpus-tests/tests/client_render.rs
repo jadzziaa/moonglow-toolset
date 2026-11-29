@@ -104,6 +104,8 @@ mod readings;
 mod script_uniforms;
 #[path = "client_render/shadows.rs"]
 mod shadows;
+#[path = "client_render/shift_height.rs"]
+mod shift_height;
 #[path = "client_render/soft.rs"]
 mod soft;
 #[path = "client_render/soft_particles.rs"]
