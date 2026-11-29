@@ -18616,3 +18616,38 @@ fn minimized_windows() {
     h.run_steps(20);
     shoot(&mut h, &dir, "minimize-560");
 }
+
+/// The Left Dock beside an area with the Outliner shown and folded to its
+/// header by its chevron (Taro49's report, the owner's ruling of
+/// 2026-11-28, option B), Chapter1's 113 areas in the tree: the window
+/// whole (`window_<name>.png`) and the dock cropped (`dock_<name>.png`)
+/// in `screens/outliner-fold/`.
+#[test]
+#[ignore]
+fn shell_outliner_folded() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("outliner-fold");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let size = egui::vec2(1600.0, 1000.0);
+    let mut h = shell_with_area(&root, size);
+    unfold_left_dock(&mut h);
+    for (name, chevron) in [("shown", None), ("folded", Some(mg_ui::FOLD_OUTLINER))] {
+        if let Some(chevron) = chevron {
+            h.get_by_label(mg_ui::OUTLINER).get_by_label(chevron).click();
+            frames_until(&mut h, "the Outliner folded", |h| {
+                h.query_by_label(mg_ui::UNFOLD_OUTLINER).is_some()
+            });
+        }
+        h.hover_at(egui::pos2(800.0, 500.0));
+        h.run_steps(10);
+        shoot(&mut h, &dir, &format!("window_{name}"));
+        let dock = h.state().left_dock_rect().expect("the Left Dock");
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / size.x;
+        let (x, y) = ((dock.left() * ppp) as u32, (dock.top() * ppp) as u32);
+        let (w, hh) = ((dock.width() * ppp) as u32, (dock.height() * ppp) as u32);
+        let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        crop.save(picture_dir(&dir).join(format!("dock_{name}.png"))).unwrap();
+    }
+}

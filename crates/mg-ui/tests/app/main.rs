@@ -104,6 +104,7 @@ mod updates;
 mod welcome;
 mod window_pane_sizes;
 mod windows;
+mod wizard_keys;
 mod yields;
 
 /// A file of this folder not named above as a module is not compiled: its

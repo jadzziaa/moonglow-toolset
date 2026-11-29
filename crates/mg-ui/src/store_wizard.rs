@@ -308,7 +308,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             }
             Page::Store => {
                 ui.label("Choose the store to use.");
-                ui.horizontal(|ui| {
+                let finder = ui.horizontal(|ui| {
                     ui.selectable_value(&mut w.custom, false, "Standard");
                     ui.selectable_value(&mut w.custom, true, "Custom");
                     crate::widgets::SearchField::new(
@@ -318,19 +318,37 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     .hint("Find a store")
                     .width(180.0)
                     .find_over()
-                    .show(ui);
-                });
+                    .show(ui)
+                    .response
+                })
+                .inner;
                 let needle = mg_core::text::Needle::new(&w.filter);
+                // The stores the filter finds, the keys' list: a click on
+                // it gives it the keys; Down from the filter does too.
+                let found: Vec<(ResRef, String)> = (choices.iter())
+                    .map(|(r, name)| (*r, format!("{name} ({r})")))
+                    .filter(|(_, label)| needle.finds(label))
+                    .collect();
+                let names: Vec<&str> = found.iter().map(|(_, l)| l.as_str()).collect();
+                let at = found.iter().position(|(r, _)| w.store == Some(*r));
+                let mut keys = crate::list_keys::ListKeys::begin(
+                    ui,
+                    egui::Id::unique("store-wizard-store-list"),
+                    "Stores",
+                    &names,
+                    at,
+                    Some(&finder),
+                );
+                if let Some((r, _)) = keys.to().and_then(|p| found.get(p)) {
+                    w.store = Some(*r);
+                }
                 let scroll = egui::ScrollArea::vertical().id_salt("store-wizard-stores");
-                scroll.max_height(260.0).show(ui, |ui| {
+                let out = scroll.max_height(260.0).show(ui, |ui| {
                     mg_uikit::list_rows(ui);
-                    for (r, name) in &choices {
-                        let label = format!("{name} ({r})");
-                        if !needle.finds(&label) {
-                            continue;
-                        }
+                    for (r, label) in &found {
                         let chosen = w.store == Some(*r);
                         let row = ui.selectable_label(chosen, label);
+                        keys.row(ui, &row, chosen);
                         if chosen && !w.scrolled {
                             row.scroll_to_me(Some(egui::Align::Center));
                         }
@@ -339,6 +357,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                         }
                     }
                 });
+                keys.end(ui, out.inner_rect);
                 w.scrolled = true;
             }
             Page::Finish => {

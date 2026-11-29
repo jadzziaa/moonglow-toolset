@@ -1130,6 +1130,32 @@ enum Cmd {
         /// it.
         #[arg(long)]
         ndb: bool,
+        /// Don't compile the scripts: pack the sources as they are, the
+        /// compiled scripts the project keeps among them too, as `nasher
+        /// pack --noCompile` does. No game install is needed (models kept
+        /// as text that the project file asks compiled go in as text).
+        /// Warns of the scripts that go in without a compiled script.
+        #[arg(long, conflicts_with_all = ["keep_going", "ndb"])]
+        no_compile: bool,
+    },
+    /// Take a module saved in another editor (Aurora) back into its nasher
+    /// project, as `nasher unpack --removeDeleted` does: only files whose
+    /// contents changed are written, new ones go where nasher.cfg's rules
+    /// put them, and the files of resources the module no longer has are
+    /// deleted. Compiled scripts (.ncs, .ndb) are not taken.
+    UpdateProject {
+        /// The module the other editor saved.
+        module: PathBuf,
+        /// The project's folder (with its nasher.cfg).
+        project: PathBuf,
+        /// The module as it was packed. Only what changed between it and
+        /// MODULE is taken; files changed in the project since are kept.
+        #[arg(long)]
+        base: Option<PathBuf>,
+        /// The target to unpack into (default: the target that packs a
+        /// module).
+        #[arg(long)]
+        target: Option<String>,
     },
     /// Put a module into a nasher project: its resources as source files
     /// (GFF as JSON), with a nasher.cfg like `nasher init` writes unless the
@@ -3920,7 +3946,7 @@ fn run(cli: &Cli) -> Result<Output> {
             out.note(format!("updated {total} objects from {} blueprints", wanted.len()));
             out
         }
-        Cmd::Build { project, target, output, keep_going, ndb } => {
+        Cmd::Build { project, target, output, keep_going, ndb, no_compile } => {
             // A target that packs a talk table: its JSON made into the
             // table, as nasher packs it.
             let package = mg_module::nasher::Package::read(project)?;
@@ -3946,6 +3972,35 @@ fn run(cli: &Cli) -> Result<Output> {
                 for w in &p.warnings {
                     out.note(format!("warning: {w}"));
                 }
+            }
+            if *no_compile {
+                // After ALFA's fork (alfa050moonshaes): the sources packed
+                // as they are, no game install looked up.
+                let bare = m
+                    .keys_of(ResType::NSS)
+                    .filter(|k| !m.contains(&ResKey::new(k.resref, ResType::NCS)))
+                    .count();
+                if bare > 0 {
+                    out.note(format!(
+                        "warning: {bare} scripts go in without a compiled script (--no-compile)"
+                    ));
+                }
+                // (Nor models compiled: those kept as text go in so.)
+                let (path, bytes) = m.target_archive()?.context("not a nasher project")?;
+                let path = output.clone().unwrap_or(path);
+                write_bytes_whole(&path, &bytes)?;
+                let kept = m.keys_of(ResType::NCS).count();
+                out.json = json!({
+                    "compiled": null,
+                    "packed": path_text(&path),
+                    "compiled_scripts_kept": kept,
+                    "scripts_without_compiled": bare,
+                });
+                out.note(format!(
+                    "packed {} (scripts not compiled; {kept} compiled scripts kept)",
+                    path.display()
+                ));
+                return Ok(out);
             }
             let gi = install(cli)?;
             let rm = module_resman(&gi, &m, &mut out)?;
@@ -4013,6 +4068,39 @@ fn run(cli: &Cli) -> Result<Output> {
                 results.len() - failed,
                 results.len(),
                 path.display()
+            ));
+            out
+        }
+        Cmd::UpdateProject { module, project, base, target } => {
+            let (mut p, current) = mg_module::nasher::Project::open(project, target.as_deref())?;
+            let read = |path: &Path| -> Result<mg_module::nasher::Resources> {
+                let m = Module::open(path)?;
+                Ok(m.keys().filter_map(|k| Some((*k, m.shared(k)?.clone()))).collect())
+            };
+            let saved = read(module)?;
+            let base = base.as_deref().map(read).transpose()?;
+            let (report, taken) = p.unpack(&current, &saved, base.as_ref())?;
+            let mut out = Output::new(json!({
+                "taken": taken,
+                "written": report.written.iter().map(|f| path_text(f)).collect::<Vec<_>>(),
+                "removed": report.removed.iter().map(|f| path_text(f)).collect::<Vec<_>>(),
+            }));
+            for w in &p.warnings {
+                out.note(format!("warning: {w}"));
+            }
+            let shown = |f: &Path| f.strip_prefix(project).unwrap_or(f).display().to_string();
+            for f in &report.written {
+                out.note(format!("wrote {}", shown(f)));
+            }
+            for f in &report.removed {
+                out.note(format!("removed {}", shown(f)));
+            }
+            out.note(format!(
+                "unpacked {}: {} changed in the module, {} files written, {} removed",
+                module.display(),
+                taken,
+                report.written.len(),
+                report.removed.len()
             ));
             out
         }

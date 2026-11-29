@@ -6906,14 +6906,15 @@ pub(crate) fn mark_clipboard(ctx: &egui::Context, what: &str) {
 }
 
 /// Enter in a dialog: what its main button (Create, OK, Next, Finish) does,
-/// when nothing else has the keyboard: after typing in a one-line field
+/// when nothing else has the keyboard (a list of the wizards, whose rows
+/// Enter does not press, does not count): after typing in a one-line field
 /// (which lets go of it on Enter), or with nothing focused. Not while a
 /// multi-line field (where Enter starts a line) or a button (which Enter
 /// presses) has it. The press is taken, so one Enter does one thing: a
 /// wizard's Next and its Finish both asked, and an Enter on the page
 /// before the last went on and finished at once.
 pub(crate) fn enter(ui: &egui::Ui) -> bool {
-    ui.memory(|m| m.focused().is_none())
+    (ui.memory(|m| m.focused().is_none()) || crate::list_keys::has_keyboard(ui.ctx()))
         && ui.input_mut(|i| {
             i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
         })

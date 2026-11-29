@@ -4,7 +4,8 @@
 //! The palette has a Features and a Groups branch (tile groups, named by
 //! their first tile's model) and a Terrain branch: the tileset's terrains
 //! and crossers by lower-case name, the Eraser (chooses one tile again)
-//! and Raise/Lower (only with height transitions).
+//! and Raise/Lower (wherever the palette lists it, as Aurora offers it,
+//! whatever the set's HasHeightTransition says).
 //! Aurora shows each branch's entries sorted by name.
 
 use mg_core::{ResRef, ResType, StrRef};
@@ -129,9 +130,20 @@ impl TilesetPalette {
 /// A node's label: its name as every palette's is read
 /// ([`mg_module::palette::node_name`]), a name written out as UTF-8 (the
 /// tileset palettes Moonglow and its builders write).
+/// A string the talk tables don't have (a custom one without the
+/// module's talk table) falls back to the brush's resref, or the strref.
 fn label(s: &Struct, string: &dyn Fn(StrRef) -> String) -> String {
     match mg_module::palette::node_name(s) {
-        mg_module::palette::PaletteName::StrRef(r) => string(StrRef(r)),
+        mg_module::palette::PaletteName::StrRef(r) => {
+            let text = string(StrRef(r));
+            if !text.is_empty() {
+                text
+            } else if let Some(resref) = s.resref("RESREF") {
+                resref.to_string()
+            } else {
+                format!("StrRef {r}")
+            }
+        }
         mg_module::palette::PaletteName::Text(t) => String::from_utf8_lossy(&t).into_owned(),
     }
 }
@@ -159,7 +171,7 @@ fn items(
         let brush = if terrain {
             match resref.as_str() {
                 "eraser" => Some(Brush::Eraser),
-                "raiselower" => set.general.has_height_transition.then_some(Brush::RaiseLower),
+                "raiselower" => Some(Brush::RaiseLower),
                 r => index
                     .terrain(r)
                     .map(Brush::Terrain)
@@ -189,3 +201,56 @@ fn group_of(set: &Tileset, model: &str) -> Option<usize> {
 }
 
 pub use mg_edit::terrain::{door_edits, grid, tile_edits, tile_fields, tile_struct, typed_hooks};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mg_gff::Value;
+
+    /// Raise/Lower comes from the palette, not the set's
+    /// HasHeightTransition (0 here, as in dag01 and El Grillo's tdm01,
+    /// where Aurora offers it); a string the talk tables lack shows the
+    /// resref, or the strref for a folder.
+    #[test]
+    fn raise_lower_and_missing_strings_from_the_palette() {
+        let set = "[GENERAL]\nName=ZZZ01\nHasHeightTransition=0\n[TERRAIN TYPES]\nCount=1\n\
+                   [TERRAIN0]\nName=Grass\n[TILES]\nCount=0\n";
+        let set = Tileset::parse(set.as_bytes(), mg_core::Codepage::WINDOWS_1252).unwrap();
+        let index = TileIndex::new(&set);
+        let leaf = |resref: &str, strref: u32| {
+            let mut s = Struct::new(0);
+            s.set("STRREF", Value::Dword(strref));
+            s.set("RESREF", Value::ResRef(resref.as_bytes().to_vec()));
+            s
+        };
+        let mut folder = Struct::new(0);
+        folder.set("STRREF", Value::Dword(16_777_300));
+        folder.set("LIST", Value::List(vec![]));
+        let mut terrain = Struct::new(0);
+        terrain.set("ID", Value::Byte(2));
+        terrain.set("STRREF", Value::Dword(8282));
+        terrain.set(
+            "LIST",
+            Value::List(vec![
+                leaf("eraser", 63291),
+                leaf("raiselower", 63292),
+                leaf("grass", 16_777_216),
+                folder,
+            ]),
+        );
+        let mut root = Struct::new(u32::MAX);
+        root.set("MAIN", Value::List(vec![terrain]));
+        let string = |r: StrRef| match r.0 {
+            63291 => "Eraser".to_string(),
+            63292 => "Raise/Lower".to_string(),
+            8282 => "Terrain".to_string(),
+            _ => String::new(),
+        };
+        let p = TilesetPalette::from_itp(&root, &string, &set, &index);
+        assert_eq!(p.brush("Raise/Lower"), Some(Brush::RaiseLower));
+        assert_eq!(p.brush("Eraser"), Some(Brush::Eraser));
+        assert!(matches!(p.brush("grass"), Some(Brush::Terrain(_))), "{p:?}");
+        let PaletteItem::Folder { items, .. } = &p.branches[0] else { panic!() };
+        assert!(items.iter().any(|i| i.label() == "StrRef 16777300"), "{items:?}");
+    }
+}
