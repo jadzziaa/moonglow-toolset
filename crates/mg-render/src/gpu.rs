@@ -82,8 +82,10 @@ impl Gpu {
     /// The meshes uploaded through this device (and its clones) from now
     /// until it is dropped are one lot, an area's: they lie together in
     /// the meshes' chunks, in as few as they fill ([`crate::MeshesTogether`]).
-    pub fn meshes_together(&self) -> crate::MeshesTogether {
-        self.pool.together()
+    /// `expected`: about how many vertices and indices its rigid meshes
+    /// have ([`crate::rigid_extent`]), the size of a chunk made for them.
+    pub fn meshes_together(&self, expected: (u64, u64)) -> crate::MeshesTogether {
+        self.pool.together(expected.0, expected.1)
     }
 
     /// The largest side a texture is uploaded at ([`Gpu::set_texture_limit`]).

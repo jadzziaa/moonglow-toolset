@@ -6845,3 +6845,67 @@ fn editors_at_scale() {
     );
     r.end();
 }
+
+/// What the GPU holds with area tabs open (1, 4 and 8 of the campaign's,
+/// those of the commonest size) and with the Appearance Gallery open
+/// (its pictures made): the meshes' chunks an area's scene takes
+/// (`Gpu::meshes_together`), shared by the scenes of one device. Needs
+/// the game and a GPU; run in release with `FRAME_MEMORY=1`: `cargo test
+/// --release -p mg-ui --test frame_perf memory_with_tabs_open -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore]
+fn memory_with_tabs_open() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let path = root.join("data/nwm").join(CAMPAIGN);
+    let rs = render_state();
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&path);
+    let chosen: Vec<ResRef> = {
+        let ws = app.ws.as_mut().unwrap();
+        let keys: Vec<_> = ws.module.keys_of(ResType::ARE).copied().collect();
+        let mut sized: Vec<(i64, ResRef)> = keys
+            .into_iter()
+            .filter_map(|k| {
+                let g = ws.doc(&k).ok()?;
+                Some((g.root.integer("Width")? * g.root.integer("Height")?, k.resref))
+            })
+            .collect();
+        sized.sort();
+        let middle = sized.len() / 2;
+        sized[middle.saturating_sub(4)..(middle + 4).min(sized.len())]
+            .iter()
+            .map(|&(_, r)| r)
+            .collect()
+    };
+    let mut h = harness(app, rs);
+    for tab in h.state().dock.iter_all_tabs().map(|(_, t)| t.clone()).collect::<Vec<_>>() {
+        close(&mut h, &tab);
+    }
+    h.run_steps(3 * FPS as usize);
+    said_memory(&h, "no area open");
+    for (n, &area) in chosen.iter().enumerate() {
+        open(&mut h, Tab::Area(area));
+        h.run_steps(60);
+        if [1, 4, 8].contains(&(n + 1)) {
+            said_memory(&h, &format!("{} area tabs open", n + 1));
+        }
+    }
+    for &area in &chosen {
+        close(&mut h, &Tab::Area(area));
+    }
+    h.run_steps(3 * FPS as usize);
+    said_memory(&h, "the area tabs closed");
+    let background = h.state().background_jobs;
+    h.state_mut().background_jobs = true;
+    open(&mut h, Tab::PlaceableGallery);
+    h.run_steps(600);
+    said_memory(&h, "the Appearance Gallery open");
+    open(&mut h, Tab::Area(chosen[0]));
+    h.run_steps(60);
+    said_memory(&h, "the Gallery and one area tab open");
+    h.state_mut().background_jobs = background;
+}

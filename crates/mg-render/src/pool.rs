@@ -32,7 +32,8 @@
 //!
 //! An area's meshes lie together, in the order they were put
 //! ([`MeshesTogether`], held while an area's scene is made): they go to
-//! room for many and, where a chunk is made, to one of the largest; and
+//! room for what is left of them and, where a chunk is made, to one of
+//! about their size (the scene's estimate, up to the largest); and
 //! a mesh goes where the one before it of its kind went, if it fits there,
 //! else to the first chunk it fits. The game's solid draws of a material
 //! are drawn in the order of their meshes' first draws (`game::sort`,
@@ -59,9 +60,6 @@ const FIRST_INDICES: u32 = 1 << 16;
 /// The largest chunk's indices: 32 MiB of them, the indices of a few
 /// million vertices (an area's, mostly).
 const MAX_INDICES: u32 = 1 << 23;
-/// The least indices of a chunk made for meshes put together
-/// ([`MeshesTogether`]): 16 MiB, those of a few chunks of vertices.
-const TOGETHER_INDICES: u32 = 1 << 22;
 
 /// Ranges free in a chunk's buffer (start, length), in order and apart.
 #[derive(Debug, Default)]
@@ -268,8 +266,9 @@ pub(crate) struct MeshPool {
 
 /// While held, the meshes put through its device are one lot (an area's,
 /// as its scene is made: `Gpu::meshes_together`): they go to chunks with
-/// room for many, of the largest size where one is made, not to the
-/// room left in small ones. Where the meshes before went, the lot's go
+/// room for what the lot expects still, of about that size where one is
+/// made (a power of two, up to the largest), not to the room left in
+/// small ones. Where the meshes before went, the lot's go
 /// after them, so an area's meshes lie in as few chunks as they fill,
 /// in the order they were put (and the game's solid draws, in that
 /// order within a material, bind few chunks).
@@ -302,6 +301,9 @@ struct Chunks {
     vertices: [Shelf<Chunk>; 2],
     indices: Shelf<IndexChunk>,
     made: u64,
+    /// The vertices and indices of rigid meshes the lot being put
+    /// together expects still ([`MeshPool::together`]).
+    left: (u64, u64),
 }
 
 fn buffer(gpu: &Gpu, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -320,15 +322,19 @@ fn free_of(free: &Mutex<Free>) -> u64 {
 
 impl MeshPool {
     /// The meshes put from now until it is dropped are one lot
-    /// ([`MeshesTogether`]).
-    pub(crate) fn together(self: &Arc<Self>) -> MeshesTogether {
+    /// ([`MeshesTogether`]), of about `vertices` and `indices` in rigid
+    /// meshes.
+    pub(crate) fn together(self: &Arc<Self>, vertices: u64, indices: u64) -> MeshesTogether {
+        let mut chunks = self.chunks.lock().unwrap_or_else(|e| e.into_inner());
         if self.together.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
-            let mut chunks = self.chunks.lock().unwrap_or_else(|e| e.into_inner());
             for shelf in &mut chunks.vertices {
                 shelf.begin();
             }
             chunks.indices.begin();
+            chunks.left = (0, 0);
         }
+        chunks.left.0 += vertices;
+        chunks.left.1 += indices;
         MeshesTogether(self.clone())
     }
 
@@ -367,23 +373,38 @@ impl MeshPool {
         let stride = std::mem::size_of::<Vertex>() as u64;
         let largest = gpu.device.limits().max_buffer_size;
         let debug = std::env::var_os("MG_POOL_DEBUG").is_some();
-        // (Put together, rigid meshes go to room for an eighth of the
-        // largest chunk at least, and a chunk made is of the largest.)
         let together = self.together.load(std::sync::atomic::Ordering::Relaxed) > 0;
         let vertex_fits = u32::try_from(largest / stride).unwrap_or(u32::MAX).min(MAX_VERTICES);
         let index_fits = u32::try_from(largest / 4).unwrap_or(u32::MAX).min(MAX_INDICES);
-        let (vertex_room, index_room) = match together && !skinned {
-            true => (vertex_fits / 8, TOGETHER_INDICES.min(index_fits) / 8),
-            false => (0, 0),
-        };
         let mut chunks = self.chunks.lock().unwrap_or_else(|e| e.into_inner());
-        let Chunks { vertices: shelves, indices: index_shelf, made } = &mut *chunks;
+        let Chunks { vertices: shelves, indices: index_shelf, made, left } = &mut *chunks;
+        // (Put together, a rigid mesh goes to room for what is left of its
+        // lot (all of it, up to the largest chunk), and a chunk made is of
+        // the size of what is left, a power of two, at most the largest:
+        // an area's meshes in one chunk of about their size, not split
+        // between the room another left and a chunk of their own.)
+        let lot = |left: u64, n: u32, fits: u32, first: u32| {
+            let n = u64::from(n);
+            let size = (left.max(n) * 5 / 4).next_power_of_two().max(u64::from(first));
+            let size = u32::try_from(size).unwrap_or(u32::MAX).min(fits);
+            let room = u32::try_from(left.max(n)).unwrap_or(u32::MAX).min(fits);
+            (room, (size, size))
+        };
+        let ((vertex_room, vertex_sizes), (index_room, index_sizes)) = match together && !skinned {
+            true => (
+                lot(left.0, nv, vertex_fits, FIRST_VERTICES),
+                lot(left.1, ni, index_fits, FIRST_INDICES),
+            ),
+            // (As large as those of its kind together, within the device's
+            // largest buffer; a chunk of its own for a mesh too large for
+            // one.)
+            false => ((0, (FIRST_VERTICES, vertex_fits)), (0, (FIRST_INDICES, index_fits))),
+        };
+        if together && !skinned {
+            *left = (left.0.saturating_sub(u64::from(nv)), left.1.saturating_sub(u64::from(ni)));
+        }
         let shelf = &mut shelves[usize::from(skinned)];
-        // (As large as those of its kind together, within the device's
-        // largest buffer; a chunk of its own for a mesh too large for one.
-        // Put together: the largest.)
-        let first = if vertex_room > 0 { vertex_fits } else { FIRST_VERTICES };
-        let (chunk, base_vertex) = shelf.put(nv, vertex_room, (first, vertex_fits), |size| {
+        let (chunk, base_vertex) = shelf.put(nv, vertex_room, vertex_sizes, |size| {
             *made += 1;
             if debug {
                 eprintln!("pool: chunk {made} of {size} vertices, skinned {skinned}");
@@ -400,24 +421,19 @@ impl MeshPool {
                 free: Mutex::default(),
             }
         });
-        let first = match index_room > 0 {
-            true => TOGETHER_INDICES.min(index_fits),
-            false => FIRST_INDICES,
-        };
-        let (index_chunk, first_index) =
-            index_shelf.put(ni, index_room, (first, index_fits), |size| {
-                *made += 1;
-                if debug {
-                    eprintln!("pool: chunk {made} of {size} indices");
-                }
-                let label = format!("mesh indices {made}");
-                IndexChunk {
-                    id: *made,
-                    indices: buffer(gpu, &label, u64::from(size) * 4, wgpu::BufferUsages::INDEX),
-                    size,
-                    free: Mutex::default(),
-                }
-            });
+        let (index_chunk, first_index) = index_shelf.put(ni, index_room, index_sizes, |size| {
+            *made += 1;
+            if debug {
+                eprintln!("pool: chunk {made} of {size} indices");
+            }
+            let label = format!("mesh indices {made}");
+            IndexChunk {
+                id: *made,
+                indices: buffer(gpu, &label, u64::from(size) * 4, wgpu::BufferUsages::INDEX),
+                size,
+                free: Mutex::default(),
+            }
+        });
         drop(chunks);
         let write = |buffer: &wgpu::Buffer, at: u64, bytes: &[u8]| {
             if !bytes.is_empty() {

@@ -517,6 +517,23 @@ pub fn mesh_vertices(m: &Mesh) -> Vec<Vertex> {
 
 /// A mesh as it is uploaded ([`mesh_vertices`]), with its triangles and
 /// each vertex's original.
+/// About how many vertices and indices [`GpuModel::new`] puts in the
+/// meshes' chunks for `model`'s rigid meshes (before the copies made
+/// where a vertex's texture coordinates or normals part): what a lot put
+/// together expects ([`crate::Gpu::meshes_together`]).
+pub fn rigid_extent(model: &Model) -> (u64, u64) {
+    let mut extent = (0, 0);
+    for node in &model.nodes {
+        let NodeKind::Mesh(m) = &node.kind else { continue };
+        if !(m.render || m.shadow) || matches!(m.extra, MeshExtra::Aabb(_) | MeshExtra::Skin(_)) {
+            continue;
+        }
+        extent.0 += m.vertices.len() as u64;
+        extent.1 += 3 * m.triangles().count() as u64;
+    }
+    extent
+}
+
 pub(crate) fn uploaded(m: &Mesh) -> Uploaded {
     let n = m.vertices.len();
     let split = made_split(m);

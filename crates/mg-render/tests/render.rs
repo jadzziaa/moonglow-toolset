@@ -119,35 +119,57 @@ fn the_meshes_chunks_hold_little_room() {
     assert_eq!(after.used, before.used, "given back");
 }
 
+/// A model of one mesh of `n` vertices (`n / 3` triangles).
+fn model_of(n: usize) -> Arc<Model> {
+    let mut m = quad();
+    let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
+    mesh.vertices = (0..n).map(|i| [i as f32 * 1e-3, 0.0, 0.0]).collect();
+    mesh.normals = vec![[0.0, 0.0, 1.0]; n];
+    mesh.uvs[0] = vec![[0.0, 0.0]; n];
+    mesh.source = (0..n as u32).collect();
+    mesh.faces = (0..n as u32 / 3)
+        .map(|k| Face { vertices: [3 * k, 3 * k + 1, 3 * k + 2], material: 0 })
+        .collect();
+    Arc::new(m)
+}
+
 /// An area's meshes, put together (`Gpu::meshes_together`), lie in a
-/// chunk of the largest size, not in the room a model put before left in
+/// chunk of about their size, not in the room a model put before left in
 /// a small one: one chunk of vertices and one of indices more for nine
-/// meshes of 30,000 vertices.
+/// meshes of 30,000 vertices, the vertices' of 524,288.
 #[test]
-fn meshes_put_together_take_one_large_chunk() {
+fn meshes_put_together_take_one_chunk_of_their_size() {
     let Some(gpu) = gpu() else { return };
-    let mesh = |n: usize| {
-        let mut m = quad();
-        let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
-        mesh.vertices = (0..n).map(|i| [i as f32 * 1e-3, 0.0, 0.0]).collect();
-        mesh.normals = vec![[0.0, 0.0, 1.0]; n];
-        mesh.uvs[0] = vec![[0.0, 0.0]; n];
-        mesh.source = (0..n as u32).collect();
-        mesh.faces = (0..n as u32 / 3)
-            .map(|k| Face { vertices: [3 * k, 3 * k + 1, 3 * k + 2], material: 0 })
-            .collect();
-        Arc::new(GpuModel::new(&gpu, Arc::new(m)))
-    };
     // (A model viewer's model first: small chunks, with room left.)
-    let viewer = mesh(3_000);
+    let viewer = GpuModel::new(&gpu, model_of(3_000));
     let before = gpu.mesh_memory();
-    let together = gpu.meshes_together();
-    let area: Vec<_> = (0..9).map(|_| mesh(30_000)).collect();
+    let model = model_of(30_000);
+    let (v, i) = mg_render::rigid_extent(&model);
+    assert_eq!((v, i), (30_000, 30_000));
+    let together = gpu.meshes_together((9 * v, 9 * i));
+    let area: Vec<_> = (0..9).map(|_| GpuModel::new(&gpu, model.clone())).collect();
     drop(together);
     let after = gpu.mesh_memory();
     assert_eq!(after.chunks, before.chunks + 2, "{before:?} {after:?}");
-    assert!(after.held - before.held >= (1 << 19) * 76, "{before:?} {after:?}");
+    let vertices = (1u64 << 19) * 76;
+    assert!(after.held - before.held >= vertices, "{before:?} {after:?}");
     drop((viewer, area));
+}
+
+/// A small area's meshes put together take a small chunk: what a scene
+/// holds is about what it draws, not the largest chunk.
+#[test]
+fn a_small_lot_takes_a_small_chunk() {
+    let Some(gpu) = gpu() else { return };
+    let model = model_of(1_500);
+    let (v, i) = mg_render::rigid_extent(&model);
+    let together = gpu.meshes_together((4 * v, 4 * i));
+    let area: Vec<_> = (0..4).map(|_| GpuModel::new(&gpu, model.clone())).collect();
+    drop(together);
+    let m = gpu.mesh_memory();
+    // (The first chunk's sizes, 16,384 vertices and 65,536 indices.)
+    assert_eq!((m.chunks, m.held), (2, (1 << 14) * 76 + (1 << 16) * 4), "{m:?}");
+    drop(area);
 }
 
 /// The shader's equations for an untextured white surface, one area light

@@ -3,7 +3,7 @@ type: Research Note
 title: 'Frames at 144 a second: where a frame''s time went'
 description: Frame times against a 144 fps budget (6.94 ms) on the development machine - how each view is timed, what an area's picture, the galleries and the lists cost before and after October 2026's work, a dense area seen whole and an area's opening (27 October), the largest stock area seen whole taken apart (30 October) and again (2 November), the script editor on nwscript.nss (2 November), High shadows' first frame with the stencil volumes made apart, textures compressed as read, the opening's wait and anti-aliasing, the Shaders switch's cost in the woods and the water and the review's small slowdowns (25 November), the woods test's two GPU levels, what decides them (the test's waiting for each frame) and the soft-depth change's cost at each (26 November), an area's meshes put together, the indices apart, render bundles and threaded value writing tried (28 November), what the profile found, and what is left.
 tags: [performance, frames, renderer, area-view, galleries]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T22:52:08Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:44:31Z }
 sources:
   - id: frame-perf
     resource: crates/mg-ui/tests/frame_perf.rs
@@ -1131,8 +1131,10 @@ device spread over five chunks (`MG_POOL_DEBUG`: 16,384, 16,384, 32,768,
 material keep the order their meshes came in (`game::sort`), so that
 each material walked all five. An area's scene is now made with its
 meshes put together (`Gpu::meshes_together`, held by
-`AreaScene::update_with`): they take only room for many and a chunk
-made for them is of the largest size. The three scenes made in turn
+`AreaScene::update_with`, with what the models it has not built yet
+hold, `mg_render::rigid_extent`): they take only room for all that is
+left of them, and a chunk made for them is of about their size (the
+next power of two of a quarter more, up to the largest). The three scenes made in turn
 (`render_views`' "R9, scenes made in turn") now bind 3, 3 and 3, and
 their indices 3, 3 and 3 (`Drawn::index_chunks`). Some runs had shown
 the scene made second 0.2 to 0.4 ms slower to encode than the others;
@@ -1204,18 +1206,40 @@ a frame, of 8.75 and 18.7 ms encoded with the Shaders on, so filling the
 values on threads, with `push` split into placing and filling, is about
 1 ms at most. Not built.
 
-**What the meshes hold.** An area now holds at least one of the largest
-vertex chunks (38 MiB) and an index chunk of 16 MiB: `FRAME_MEMORY`
-counts area092 (784 tiles, 9.3 MiB of meshes) in 58.8 MiB of chunks
-against 15.4 before, the GPU's allocations 390 MiB against 346 (498
-reserved against 380); the woods 369.7 MiB against 368.0, for the same
-325.6 used.
+**What the meshes hold.** The chunks are the device's (`Gpu`, one for
+the window: every area tab, the galleries, the previews), let go of
+when their last mesh is; only an area's scene puts its meshes together.
+A first build gave a lot a chunk of the largest size, 38 MiB of
+vertices and 16 of indices, whatever the area: area092 (9.3 MiB of
+meshes) held 58.8 MiB of chunks, one area tab of the commonest size
+(3.5 MiB used) 57.1. Sized from the scene's estimate, with
+`frame_perf`'s `memory_with_tabs_open` (`FRAME_MEMORY=1`, the
+campaign's areas of the commonest size):
+
+| Open | Before (6f5dedd8) | The largest chunk for a lot | Sized to the lot |
+|---|---|---|---|
+| 1 area tab, meshes' chunks (used 3.5 MiB) | 7.7 MiB | 57.1 MiB | 5.8 MiB |
+| 4 area tabs (used 29.2) | 54.0 | 82.4 | 44.2 |
+| 8 area tabs (used 44.4) | 77.0 | 82.4 | 61.9 |
+| 8 area tabs, all the GPU's allocations | 1,027.6 | 1,032.7 | 1,012.5 |
+| the Appearance Gallery (no area) | 0 (260.0 in all) | 0 (259.8) | 0 (260.1) |
+| the Gallery and 1 area tab | 7.7 (413.3) | 57.1 (462.5) | 5.8 (411.4) |
+| area092 (`game_shaders`' stock area, used 9.3) | 15.4 | 58.8 | 10.1 |
+| the woods (used 325.6) | 368.0 | 369.7 | 350.4 |
+
+The binds held: R9's three scenes 3, 3 and 3 (and 3 index chunks
+each); R22's tinted arm 111 (3 index chunks); area084 in
+`render_area` 5 with the Shaders on, 1 of them the solid draws'. The
+room a lot takes is for all of it: with an eighth of the largest chunk,
+R9's second scene began in the room the first left and went on in a
+chunk of its own, binding 144.
 
 | Pictures, before and after | Views | Identical |
 |---|---|---|
 | `frame_perf`'s woods (`FRAME_PARTS_SHOTS`), Shaders off and on | 9 | 9 (and the build before against itself, 9) |
 | `render_area`: area084, area092 and the woods, whole and close, Shaders off and on (area084 with 4,779 casting the sun's shadows) | 12 | 12 (and the build before against itself, 12), at the last build too |
 | `frame_perf`'s woods with `FRAME_SHADOWS=sun` (none casting in its views), at the last build | 9 | 9 |
+| The same 12 `render_area` pictures and 9 woods views, chunks sized to the lot | 21 | 21 |
 | `frame_perf`'s lake (`FRAME_AREA=water`: water, grass, fires; 155 to 245 casting the sun's shadows), at the last build | 9 | 9 |
 
 ## Not covered

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T22:52:08Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:44:31Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -198,9 +198,9 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   for each region and frame block (47 in area084, 82 in the woods),
   their upload 0.05 to 0.12 ms quicker in area084 and 0.11 to 0.16 in
   the woods (alternate frames); an area's meshes lie together in
-  the meshes' chunks (`Gpu::meshes_together`; a small area holds a
-  large chunk for it, area092's 9.3 MiB of meshes 58.8 MiB of chunks
-  against 15.4), which an area opened
+  the meshes' chunks (`Gpu::meshes_together`, a chunk of about the
+  area's size: area092's 9.3 MiB of meshes in 10.1 MiB of chunks
+  against 15.4, eight area tabs 61.9 against 77.0), which an area opened
   first had spread over the device's small first chunks: area084 drawn
   by `render_area`, its scene the process's first, encodes in 8.09 to
   8.23 ms with the Shaders on (8.74 to 8.95 before, three alternated
