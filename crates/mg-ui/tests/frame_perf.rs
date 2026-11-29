@@ -1809,6 +1809,12 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
             encode_cpu.push(Duration::ZERO);
         }
         let did = renderer.drawn;
+        if on {
+            println!(
+                "      bones for the game's programs: {} slices, {} bytes",
+                did.game_bone_slices, did.game_bone_bytes
+            );
+        }
         if let Some(programs) = renderer.game_programs.take() {
             let solid = programs.iter().filter(|p| p.no_discard).count();
             println!("      NO_DISCARD 1 for {solid} of the game's {} meshes", programs.len());
