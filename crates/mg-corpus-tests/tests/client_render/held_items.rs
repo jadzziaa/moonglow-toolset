@@ -178,7 +178,7 @@ fn post_mdl() -> String {
 
 /// The painted textures: every metal part is magenta, the tower shield's
 /// face green (unlike a man, a horse, a stinger or the room).
-fn paint() -> Vec<(String, Vec<u8>)> {
+fn paint() -> Files {
     let flat = super::part_textures::flat_tga;
     vec![
         ("w_metal_tex.tga".into(), flat(8, 8, [255, 0, 255])),
@@ -187,6 +187,9 @@ fn paint() -> Vec<(String, Vec<u8>)> {
         ("ashto_011.tga".into(), flat(8, 8, [0, 255, 0])),
     ]
 }
+
+/// Override files.
+type Files = Vec<(String, Vec<u8>)>;
 
 /// The heavy flail's head, from which the light flail's and the
 /// morningstar's inherit their animations: at rest (none of its
@@ -1059,7 +1062,7 @@ fn held_items() {
     // (Each changes one thing of each subject, so one drawing serves them
     // all; every one of these lives in a folder of its own, never the
     // client's.)
-    let games: [(&str, Vec<(String, Vec<u8>)>); 5] = [
+    let games: [(&str, Files); 5] = [
         ("own", Vec::new()),
         (
             "rest",
