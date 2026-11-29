@@ -2,7 +2,8 @@
 //!
 //! A tile's walkmesh is its `.wok` (what the engine uses), else the walkmesh
 //! node (`aabb`) its model carries. Faces keep their surface material
-//! (surfacemat.2da).
+//! (surfacemat.2da). Where a creature may walk, the objects' walkmeshes
+//! on it: [`Walkable`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,6 +16,9 @@ use mg_rules::GameData;
 
 use crate::AreaModel;
 use crate::pick::Ray;
+
+mod query;
+pub use query::{Blocker, ObjectFaces, STOP_SHORT, Spot, Walk, Walkable, Wall, door_state};
 
 /// A walkmesh triangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1118,11 +1122,7 @@ impl ObjectWalkmeshes {
         let mut out = Vec::new();
         for (i, o) in area.objects.iter().enumerate() {
             let door = match o.kind {
-                crate::ObjectKind::Door => Some(match o.state {
-                    1 => DoorState::Open1,
-                    2 => DoorState::Open2,
-                    _ => DoorState::Closed,
-                }),
+                crate::ObjectKind::Door => Some(door_state(o.state)),
                 crate::ObjectKind::Placeable => None,
                 _ => continue,
             };

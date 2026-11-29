@@ -54,7 +54,7 @@ use mg_testkit::{corpus, oracle_tool, scratch_dir};
 use crate::common;
 use common::compile;
 
-fn r(s: &str) -> ResRef {
+pub(crate) fn r(s: &str) -> ResRef {
     ResRef::from_str(s).unwrap()
 }
 
@@ -106,13 +106,18 @@ fn square(model: &str, at: [f32; 2]) -> Vec<u8> {
 }
 
 /// [`square`], `2 * half` m across.
-fn square_of(model: &str, at: [f32; 2], half: f32) -> Vec<u8> {
+pub(crate) fn square_of(model: &str, at: [f32; 2], half: f32) -> Vec<u8> {
+    square_made_of(model, at, half, 7)
+}
+
+/// [`square_of`], of surface material `material` (a surfacemat.2da row).
+pub(crate) fn square_made_of(model: &str, at: [f32; 2], half: f32, material: u32) -> Vec<u8> {
     let h = half;
     format!(
         "node trimesh {model}_wg\n  parent {model}_pwk\n  position {} {} 0.0\n  \
          orientation 0.0 0.0 0.0 0.0\n  bitmap NULL\n  verts 4\n    -{h:.1} -{h:.1} 0.0\n    \
          {h:.1} -{h:.1} 0.0\n    -{h:.1} {h:.1} 0.0\n    {h:.1} {h:.1} 0.0\n  faces 2\n    \
-         2 0 3  1  0 0 0  7\n    1 3 0  1  0 0 0  7\nendnode\n",
+         2 0 3  1  0 0 0  {material}\n    1 3 0  1  0 0 0  {material}\nendnode\n",
         at[0], at[1]
     )
     .into_bytes()
@@ -120,7 +125,7 @@ fn square_of(model: &str, at: [f32; 2], half: f32) -> Vec<u8> {
 
 /// The walker: the game's commoner with no scripts of its own (its AI
 /// would walk it elsewhere), as `mg_walker`.
-fn walker(game: &GameData) -> Gff {
+pub(crate) fn walker(game: &GameData) -> Gff {
     let mut walker =
         Gff::read(&game.resman.get(&ResKey::new(r("nw_bandit001"), ResType::UTC)).unwrap())
             .unwrap();
@@ -135,7 +140,7 @@ fn walker(game: &GameData) -> Gff {
 
 /// Lane `lane`'s walker's path (its `MG_AT` lines: x, y every half
 /// second).
-fn path(run: &ServerRun, lane: &str) -> Vec<(f32, f32)> {
+pub(crate) fn path(run: &ServerRun, lane: &str) -> Vec<(f32, f32)> {
     let path: Vec<(f32, f32)> = run
         .values("MG_AT")
         .iter()
@@ -150,7 +155,7 @@ fn path(run: &ServerRun, lane: &str) -> Vec<(f32, f32)> {
 
 /// How far lane `lane`'s walker (on x `x`) went aside at most, and where
 /// along the lane (y); it must have ended at `end`.
-fn walked(run: &ServerRun, lane: &str, x: f32, end: f32) -> (f32, f32) {
+pub(crate) fn walked(run: &ServerRun, lane: &str, x: f32, end: f32) -> (f32, f32) {
     let path = path(run, lane);
     let (aside, at) = path
         .iter()
@@ -840,7 +845,7 @@ fn baked_walkmeshes_block_as_drawn() {
 
 /// Whether the segment from `a` to `b` passes through the rectangle
 /// `[x0, x1, y0, y1]` (clipped against its slabs).
-fn crosses(a: (f32, f32), b: (f32, f32), [x0, x1, y0, y1]: [f32; 4]) -> bool {
+pub(crate) fn crosses(a: (f32, f32), b: (f32, f32), [x0, x1, y0, y1]: [f32; 4]) -> bool {
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
     for (p, d, lo, hi) in [(a.0, b.0 - a.0, x0, x1), (a.1, b.1 - a.1, y0, y1)] {
         if d.abs() < 1e-6 {
@@ -865,7 +870,7 @@ fn crosses(a: (f32, f32), b: (f32, f32), [x0, x1, y0, y1]: [f32; 4]) -> bool {
 /// Gives every tile of `area` one tile of its tileset whose walkmesh is
 /// walkable all over (of those the area was filled with), turned 0: a
 /// tile's rocks and trees turn walkers aside as a walkmesh of ours would.
-fn open_ground(m: &mut mg_module::Module, game: &GameData, area: ResRef) {
+pub(crate) fn open_ground(m: &mut mg_module::Module, game: &GameData, area: ResRef) {
     let are_key = ResKey::new(area, ResType::ARE);
     let mut are = m.gff(&are_key).unwrap().unwrap();
     let tileset = are.root.resref("Tileset").unwrap();
