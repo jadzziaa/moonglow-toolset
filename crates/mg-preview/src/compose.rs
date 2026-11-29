@@ -2794,9 +2794,13 @@ mod pose_tests {
         let (walk, run) = (c.sample(Some("walk"), 0.0), c.sample(Some("run"), 0.0));
         let at = Mat4::from_translation(Vec3::new(-2.0, 0.0, 0.0));
         let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
-        // (From the south: the foot lags west, across the picture.)
+        // (`run` turns the cape's bone a quarter: the cape hangs in the
+        // plane x = 0, facing west. Seen from the south-west, not edge on
+        // from the south, as it was when the cape was not drawn at all and
+        // the test counted the background's rounding, 76 or 77 for 0.3 by
+        // the GPU; the foot lags west, across the picture.)
         let camera =
-            Camera::orbit(Vec3::new(0.0, 0.0, 1.0), 3.0, -std::f32::consts::FRAC_PI_2, 0.0);
+            Camera::orbit(Vec3::new(0.0, 0.0, 0.5), 2.5, -0.75 * std::f32::consts::PI, 0.0);
         let mut picture = |instances: Vec<Instance>| {
             let scene = Scene {
                 instances,
@@ -2806,9 +2810,10 @@ mod pose_tests {
             };
             r.render_image(&gpu, &NoAssets, &scene, &camera, 128, 128).data
         };
+        let empty = picture(Vec::new());
         let posed = picture(c.instances_posed(&run, None, 0.0, at));
-        let drawn = posed.chunks(4).filter(|p| p[..3] != [51, 64, 77]).count();
-        assert!(drawn > 100, "the cape and its wearer are drawn: {drawn} pixels");
+        let drawn = posed.chunks(4).zip(empty.chunks(4)).filter(|(a, b)| a != b).count();
+        assert!(drawn > 100, "the cape is drawn: {drawn} pixels");
         let mut swing = Swing::default();
         c.swing(&mut swing, &walk, 1.0 / 60.0, Vec3::ZERO);
         c.swing(&mut swing, &run, 1.0 / 60.0, Vec3::ZERO);
