@@ -345,30 +345,6 @@ fn a_height_kept_from_a_taller_window_is_held_to_the_fitted_well() {
     assert!(in_sight(&h, &far.to_string()), "{far} in sight");
 }
 
-/// A tree's view too short for the least well (five rows) and every
-/// group's row under it lays the areas out in the tree, no handle under
-/// them, one scroll bar: the tree's (a well there scrolled in a tree that
-/// scrolled too). Taller again, a well.
-#[test]
-fn a_view_too_short_for_the_well_lays_the_areas_out() {
-    let mut h = many("ui-areas-height-short", 200, (1000.0, 800.0), None);
-    assert!(handle(&h).is_some(), "a well at 800");
-    h.set_size(egui::vec2(1000.0, 480.0));
-    settle(&mut h);
-    assert!(handle(&h).is_none(), "no handle");
-    let all = areas(&h);
-    let at = h.get_by_label(&all[2].to_string()).rect().center();
-    assert_eq!(well_rows(&h), 200.0, "every area laid out in the tree");
-    let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
-    let was = top(&h);
-    wheel(&mut h, at, -200.0, 3);
-    assert!(top(&h) < was - 300.0, "the tree scrolled: {} from {was}", top(&h));
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Fit, "the choice kept");
-    h.set_size(egui::vec2(1000.0, 800.0));
-    settle(&mut h);
-    assert!(handle(&h).is_some(), "a well again");
-}
-
 /// The Module panel's settled frame with 2,000 areas (a builder has
 /// 1,850) fitted, dragged to 30 rows and opened out, at the top and with
 /// area_1000 brought into view: the median of 60 frames each, printed

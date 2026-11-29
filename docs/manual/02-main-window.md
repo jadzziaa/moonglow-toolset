@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T07:58:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T08:09:15Z }
 ---
 
 # The main window
@@ -515,10 +515,10 @@ the well again. To list every area in the tree instead, choose **Open
 Out** (below): the areas are rows of the tree, as they were before
 Moonglow 5.1, and the tree alone scrolls (one scroll bar; the mouse
 wheel, Home and End, the keys, typing a name and the tree going to an
-area are the tree's). Where the Module panel is too short for a well
-of five rows with every group's row under it (a short window, or the
-Outliner tall under it), the areas are laid out in the tree so, with
-no line under them, until it is taller again. The Areas group's right-click menu has the
+area are the tree's). Where the Module panel is too short for the
+well's least five rows and every group's row under it (a short window,
+or the Outliner tall under it), the well keeps five rows and the tree
+scrolls to the groups under it. The Areas group's right-click menu has the
 choices under **Areas Group Height**: **Fit** (the well as high as
 leaves every group in sight, the default), **As Dragged (N Rows)**
 (shown while the well has a height you dragged it to) and **Open Out**.
