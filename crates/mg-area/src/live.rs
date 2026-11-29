@@ -42,7 +42,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glam::Mat4;
-use mg_preview::compose::{Composed, Pose};
+use mg_preview::compose::{Composed, Pose, Swing};
 use mg_preview::play::{Heard, Mode, Play, Player, Then};
 use mg_preview::vfx;
 
@@ -207,6 +207,9 @@ pub(crate) struct Entry {
     pub(crate) from: Option<Pose>,
     /// The pose of the last step, and what it was made of.
     pub(crate) drawn: Option<Drawn>,
+    /// How its dangly meshes swing, stepped with its pose
+    /// ([`Composed::swing`]).
+    pub(crate) swing: Swing,
 }
 
 /// A pose made by a step, of a look.
@@ -377,6 +380,13 @@ impl Live {
 
     /// The pose object `key` was drawn in at the last step, if it was of
     /// the look at `look`.
+    /// How object `key`'s dangly meshes swing as the last step left them
+    /// (hair, capes, a robe's panels, tails: [`Composed::swing`]):
+    /// `None` for one not added.
+    pub fn swing(&self, key: ObjectKey) -> Option<&Swing> {
+        self.objects.get(&key).map(|e| &e.swing)
+    }
+
     pub(crate) fn drawn(&self, key: ObjectKey, look: usize) -> Option<&Drawn> {
         self.objects.get(&key)?.drawn.as_ref().filter(|d| d.look == look)
     }

@@ -11,6 +11,8 @@
 //! - a vertex strays at most `displacement` × 0.5 m × its constraint / 255
 //!   from its anchor (constraint 0: fixed).
 
+use std::sync::Arc;
+
 use glam::{Mat4, Vec3};
 use mg_mdl::MeshExtra;
 
@@ -26,14 +28,20 @@ const STEPS: f32 = 240.0;
 /// Below this speed (m/s) a vertex is at rest.
 const REST: f32 = 1e-4;
 
-/// The dangly meshes of one model instance.
+/// Below this distance (m) from its anchor a vertex at rest is on it.
+const ON: f32 = 1e-4;
+
+/// The dangly meshes of one model instance. A clone shares the meshes'
+/// shapes (their vertices at rest and limits), so one made for a model
+/// ([`Dangly::new`]) is cloned for each object that shows it.
 #[derive(Debug, Clone, Default)]
 pub struct Dangly {
     meshes: Vec<DanglyMesh>,
 }
 
-#[derive(Debug, Clone)]
-struct DanglyMesh {
+/// What a dangly mesh is, made once for its model.
+#[derive(Debug)]
+struct Shape {
     /// Index in [`GpuModel::meshes`].
     mesh: usize,
     node: usize,
@@ -42,11 +50,26 @@ struct DanglyMesh {
     limit: Vec<f32>,
     omega: f32,
     zeta: f32,
+}
+
+#[derive(Debug, Clone)]
+struct DanglyMesh {
+    shape: Arc<Shape>,
     /// World-space positions and velocities; empty until the first update.
     pos: Vec<Vec3>,
     vel: Vec<Vec3>,
     /// Reusable world-space anchor positions scratch.
     anchors: Vec<Vec3>,
+    /// Every vertex on its anchor and still: drawn as the model has it
+    /// ([`Dangly::apply`] leaves it).
+    still: bool,
+}
+
+impl DanglyMesh {
+    fn new(shape: Shape) -> DanglyMesh {
+        let shape = Arc::new(shape);
+        DanglyMesh { shape, pos: Vec::new(), vel: Vec::new(), anchors: Vec::new(), still: true }
+    }
 }
 
 impl Dangly {
@@ -72,17 +95,14 @@ impl Dangly {
             if !limit.iter().any(|&l| l > 0.0) {
                 continue;
             }
-            meshes.push(DanglyMesh {
+            meshes.push(DanglyMesh::new(Shape {
                 mesh: i,
                 node: model.meshes[i].node,
                 rest: up.vertices,
                 limit,
                 omega,
                 zeta,
-                pos: Vec::new(),
-                vel: Vec::new(),
-                anchors: Vec::new(),
-            });
+            }));
         }
         Dangly { meshes }
     }
@@ -95,23 +115,26 @@ impl Dangly {
     /// `transform` (world), pushed by `wind` (m/s², world space).
     pub fn update(&mut self, dt: f32, pose: &[Mat4], transform: Mat4, wind: Vec3) {
         for d in &mut self.meshes {
-            let world = transform * pose.get(d.node).copied().unwrap_or(Mat4::IDENTITY);
+            let shape = &*d.shape;
+            let world = transform * pose.get(shape.node).copied().unwrap_or(Mat4::IDENTITY);
             d.anchors.clear();
-            d.anchors.extend(d.rest.iter().map(|v| world.transform_point3(Vec3::from(v.pos))));
+            d.anchors.extend(shape.rest.iter().map(|v| world.transform_point3(Vec3::from(v.pos))));
             if d.pos.len() != d.anchors.len() {
                 d.pos.clear();
                 d.pos.extend_from_slice(&d.anchors);
                 d.vel.clear();
                 d.vel.resize(d.anchors.len(), Vec3::ZERO);
+                d.still = true;
                 continue;
             }
             // (A time that is no number, or runs back, is none passed.)
             let dt = if dt.is_finite() { dt.clamp(0.0, STEPS * STEP) } else { 0.0 };
             let steps = (dt / STEP).ceil().clamp(1.0, STEPS) as usize;
             let h = dt / steps as f32;
-            let (k, c) = (d.omega * d.omega, 2.0 * d.zeta * d.omega);
+            let (k, c) = (shape.omega * shape.omega, 2.0 * shape.zeta * shape.omega);
+            let mut still = true;
             for ((p, v), (&a, &limit)) in
-                d.pos.iter_mut().zip(&mut d.vel).zip(d.anchors.iter().zip(&d.limit))
+                d.pos.iter_mut().zip(&mut d.vel).zip(d.anchors.iter().zip(&shape.limit))
             {
                 // (Fixed; so one whose limit is no number.)
                 if limit.is_nan() || limit <= 0.0 {
@@ -137,8 +160,30 @@ impl Dangly {
                     *p = a + dir * limit;
                     *v -= dir * v.dot(dir).max(0.0);
                 }
+                // (At rest on its anchor: put there, so that it is drawn
+                // as the model has it.)
+                if v.length() <= REST && p.distance(a) <= ON {
+                    (*p, *v) = (a, Vec3::ZERO);
+                } else {
+                    still = false;
+                }
             }
+            d.still = still;
         }
+    }
+
+    /// Forgets where the vertices are: from the next update they start on
+    /// their anchors, still (an object out of sight, or moved far at once).
+    pub fn settle(&mut self) {
+        for d in &mut self.meshes {
+            (d.still, d.pos, d.vel) = (true, Vec::new(), Vec::new());
+        }
+    }
+
+    /// Whether any vertex is off its anchor or moving: what
+    /// [`Dangly::apply`] writes.
+    pub fn swung(&self) -> bool {
+        self.meshes.iter().any(|d| !d.still)
     }
 
     /// Whether any vertex is still moving.
@@ -148,18 +193,21 @@ impl Dangly {
 
     /// Writes the meshes' current vertices (in their own space) into
     /// `state`, for the same `pose` and `transform` as the last update.
+    /// A mesh at rest on its anchors is left as the model has it.
     pub fn apply(&self, state: &mut MeshState, pose: &[Mat4], transform: Mat4) {
         for d in &self.meshes {
-            let Some(out) = state.meshes.get_mut(d.mesh) else { continue };
-            if d.pos.len() != d.rest.len() {
+            let shape = &*d.shape;
+            let Some(out) = state.meshes.get_mut(shape.mesh) else { continue };
+            if d.still || d.pos.len() != shape.rest.len() {
                 continue;
             }
-            let world = transform * pose.get(d.node).copied().unwrap_or(Mat4::IDENTITY);
+            let world = transform * pose.get(shape.node).copied().unwrap_or(Mat4::IDENTITY);
             let to_local = world.inverse();
-            let buf = out.vertices.get_or_insert_with(|| Vec::with_capacity(d.rest.len()));
+            let buf = out.vertices.get_or_insert_with(|| Vec::with_capacity(shape.rest.len()));
             buf.clear();
             buf.extend(
-                d.rest
+                shape
+                    .rest
                     .iter()
                     .zip(&d.pos)
                     .map(|(v, p)| Vertex { pos: to_local.transform_point3(*p).to_array(), ..*v }),
@@ -167,12 +215,19 @@ impl Dangly {
         }
     }
 
+    /// The largest distance of a vertex from its anchor at the last
+    /// update, metres.
+    pub fn last_offset(&self) -> f32 {
+        let each = self.meshes.iter().flat_map(|d| d.pos.iter().zip(&d.anchors));
+        each.map(|(p, a)| p.distance(*a)).fold(0.0, f32::max)
+    }
+
     /// The largest distance of a vertex from its anchor, metres.
     pub fn max_offset(&self, pose: &[Mat4], transform: Mat4) -> f32 {
         let mut max = 0.0f32;
         for d in &self.meshes {
-            let world = transform * pose.get(d.node).copied().unwrap_or(Mat4::IDENTITY);
-            for (v, p) in d.rest.iter().zip(&d.pos) {
+            let world = transform * pose.get(d.shape.node).copied().unwrap_or(Mat4::IDENTITY);
+            for (v, p) in d.shape.rest.iter().zip(&d.pos) {
                 max = max.max(world.transform_point3(Vec3::from(v.pos)).distance(*p));
             }
         }
@@ -213,17 +268,7 @@ mod tests {
                 uv3: [0.0; 2],
             })
             .collect();
-        DanglyMesh {
-            mesh: 0,
-            node: 0,
-            rest,
-            limit,
-            omega: 8.0,
-            zeta: 0.3,
-            anchors: Vec::new(),
-            pos: Vec::new(),
-            vel: Vec::new(),
-        }
+        DanglyMesh::new(Shape { mesh: 0, node: 0, rest, limit, omega: 8.0, zeta: 0.3 })
     }
 
     #[test]
@@ -237,7 +282,7 @@ mod tests {
         let m = &d.meshes[0];
         assert_eq!(m.pos[0], Vec3::new(0.0, 1.0, 0.0));
         assert!(m.pos[1].y < 1.0 && m.pos[2].y < 1.0);
-        for (p, (v, limit)) in m.pos.iter().zip(m.rest.iter().zip(&m.limit)) {
+        for (p, (v, limit)) in m.pos.iter().zip(m.shape.rest.iter().zip(&m.shape.limit)) {
             let anchor = Vec3::from(v.pos) + Vec3::Y;
             assert!(p.distance(anchor) <= limit + 1e-5);
         }
@@ -260,13 +305,14 @@ mod tests {
         let pose = [Mat4::IDENTITY];
         let at = |x: f32| Mat4::from_translation(Vec3::new(0.0, x, 0.0));
         let mut stiff = mesh(vec![0.0, 0.05, 0.1, f32::NAN]);
-        (stiff.omega, stiff.zeta) = (59.0, 0.05);
+        let shape = Arc::get_mut(&mut stiff.shape).unwrap();
+        (shape.omega, shape.zeta) = (59.0, 0.05);
         let mut d = Dangly { meshes: vec![stiff] };
         d.update(0.0, &pose, at(0.0), Vec3::ZERO);
         for step in [60.0, 8.0, f32::INFINITY, f32::NAN, -1.0, 60.0] {
             d.update(step, &pose, at(1.0), Vec3::new(0.0, 0.0, 3.0));
             let m = &d.meshes[0];
-            for (p, (v, limit)) in m.pos.iter().zip(m.rest.iter().zip(&m.limit)) {
+            for (p, (v, limit)) in m.pos.iter().zip(m.shape.rest.iter().zip(&m.shape.limit)) {
                 // (A limit that is no number: fixed.)
                 let limit = if limit.is_nan() { 0.0 } else { *limit };
                 let anchor = Vec3::from(v.pos) + Vec3::Y;

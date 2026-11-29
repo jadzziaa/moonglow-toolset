@@ -105,6 +105,20 @@ fn game() -> GameData {
         "tst_crit",
         moving("tst_crit", "body", &[k("cpause1", (0.0, 2.0), 2.0), k("crun", (10.0, 10.0), 1.0)]),
     );
+    // A creature wearing a strip of dangly mesh 1 m long, fixed at its top
+    // (2 m up) and free at its foot, standing still in its idle.
+    add(
+        "tst_cape",
+        "newmodel tst_cape\nsetsupermodel tst_cape NULL\nclassification character\n\
+         beginmodelgeom tst_cape\nnode dummy tst_cape\n  parent NULL\nendnode\n\
+         node danglymesh tst_cape_strip\n  parent tst_cape\n  bitmap white\n  displacement 1\n  \
+         tightness 3\n  period 4\n  verts 4\n    0 0 2\n    0.2 0 2\n    0 0 1\n    0.2 0 1\n\
+         faces 2\n    0 2 1 1 0 0 0 1\n    1 2 3 1 0 0 0 1\n  constraints 4\n    0\n    0\n    255\n    255\n\
+         endnode\nendmodelgeom tst_cape\n\
+         newanim cpause1 tst_cape\n  length 1\n  transtime 0\n  animroot tst_cape\n\
+         node dummy tst_cape\n  parent NULL\nendnode\ndoneanim cpause1 tst_cape\ndonemodel tst_cape\n"
+            .into(),
+    );
     add(
         "tst_fire",
         "newmodel tst_fire\nsetsupermodel tst_fire NULL\nclassification EFFECT\n\
@@ -578,4 +592,61 @@ fn a_time_kept_for_days_stays_fine() {
         assert!((x - last - 1.0 / 144.0).abs() < 1e-4, "a frame on: {last} to {x}");
         last = x;
     }
+}
+
+/// A keyed creature's dangly mesh swings as it moves through the world
+/// (`Composed::swing`, stepped by `step`): moved a metre east, its strip's
+/// foot is drawn left behind, its top where it was; held still, it comes
+/// to rest and is drawn as an empty `Live` draws it; out of sight it
+/// settles. An unkeyed one never swings.
+#[test]
+fn a_dangly_mesh_swings_as_its_object_moves() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let cape = |x, k| object(ObjectKind::Creature, x, look("tst_cape", "cpause1"), k);
+    let mut area = area(&game, vec![cape(3.0, Some(1)), cape(8.0, None)]);
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    let v = view(&area, 0.0);
+    let foot = |s: &Scene| {
+        let state = of(s, 0)[0].state.clone()?;
+        let v = state.meshes[0].vertices.clone()?;
+        Some((v[0].pos, v[2].pos))
+    };
+    let dt = 1.0 / 60.0;
+    scene.step(&area, &mut live, dt);
+    let s = scene.scene_live(&area, &v, &live);
+    assert_eq!(foot(&s), None, "standing still: drawn as its model has it");
+    assert_eq!(drawn(&s), drawn(&scene.scene_live(&area, &v, &Live::default())));
+    // A metre east at once.
+    area.objects[0].position.x += 1.0;
+    scene.step(&area, &mut live, dt);
+    let s = scene.scene_live(&area, &v, &live);
+    let (top, low) = foot(&s).expect("the strip swings");
+    assert_eq!(top, [0.0, 0.0, 2.0], "its top is fixed");
+    assert!(low[0] < -1e-3 && low[0] >= -0.5 - 1e-4, "its foot lags, within reach: {low:?}");
+    assert!(live.swing(ObjectKey(1)).is_some_and(|s| s.swung()));
+    assert!(of(&s, 1)[0].state.is_none(), "the unkeyed one stands as it is");
+    // Held still, it comes to rest.
+    for _ in 0..1200 {
+        scene.step(&area, &mut live, dt);
+    }
+    let s = scene.scene_live(&area, &v, &live);
+    assert_eq!(foot(&s), None, "at rest again");
+    assert!(!live.swing(ObjectKey(1)).unwrap().swung());
+    // Moved, then out of sight: it settles, to start on its mesh once seen.
+    area.objects[0].position.x += 1.0;
+    scene.step(&area, &mut live, dt);
+    assert!(live.swing(ObjectKey(1)).unwrap().swung());
+    let camera = mg_render::Camera {
+        eye: Vec3::new(40.0, -10.0, 2.0),
+        target: Vec3::new(40.0, 5.0, 0.0),
+        fov_y: 0.3,
+        near: 0.1,
+        far: 100.0,
+    };
+    let sight = mg_area::Sight::of(&camera, 1.0);
+    scene.step_seen(&area, &mut live, dt, Some(&sight));
+    assert!(!live.swing(ObjectKey(1)).unwrap().swung(), "out of sight: settled");
 }
