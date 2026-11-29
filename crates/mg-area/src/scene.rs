@@ -604,6 +604,8 @@ pub struct Usage {
 /// what is new.
 #[derive(Debug, Default)]
 pub struct AreaScene {
+    /// How many times it was settled ([`AreaScene::settled`]).
+    settled: u64,
     /// By tile index.
     tiles: Vec<Option<Arc<Loaded>>>,
     /// The tile border's models, as [`AreaModel::border`] lists them.
@@ -723,6 +725,7 @@ impl AreaScene {
     /// read that nothing drawn is made of; and says what is missing of
     /// what `area` has now.
     fn settle(&mut self, area: &AreaModel) {
+        self.settled += 1;
         let gone = self.object_cache.sweep();
         self.settle_tiles(area, gone);
     }
@@ -1099,11 +1102,32 @@ impl AreaScene {
     /// they show, one place on, and the models no object shows any more
     /// are let go after a few updates. Nothing is loaded or read.
     pub fn remove_object(&mut self, area: &AreaModel, i: usize) {
-        if i < self.objects.len() && i < self.object_missing.len() {
-            self.objects.remove(i);
-            self.object_missing.remove(i);
+        self.remove_objects(area, &[i]);
+    }
+
+    /// [`AreaScene::remove_object`] for several objects at once, after
+    /// they were taken out of `area`: `places` are where they were
+    /// before any was taken out (in any order; one given twice, or past
+    /// the end, is taken out once or not at all). The scene is settled
+    /// once (the looks and tiles nothing shows let go of in one sweep), not
+    /// once for each: a game client's crowd leaving the view in one update.
+    pub fn remove_objects(&mut self, area: &AreaModel, places: &[usize]) {
+        let mut places = places.to_vec();
+        places.sort_unstable();
+        places.dedup();
+        for &i in places.iter().rev() {
+            if i < self.objects.len() && i < self.object_missing.len() {
+                self.objects.remove(i);
+                self.object_missing.remove(i);
+            }
         }
         self.settle(area);
+    }
+
+    /// How many times the scene has been settled (what nothing shows let
+    /// go of): for the tests, which hold a batch of changes to one.
+    pub fn settled(&self) -> u64 {
+        self.settled
     }
 
     /// Grows `growing` (what grows on each surface material: the area's

@@ -150,10 +150,7 @@ impl App {
         };
         d.renderer.render_targets(&d.gpu, &NoAssets, &scene, &camera, frame.targets());
         d.window.pre_present_notify();
-        let way = frame.present(&d.gpu);
-        if self.frames == 0 {
-            println!("presented by {way:?}");
-        }
+        frame.present(&d.gpu);
         self.frames += 1;
         Ok(())
     }
