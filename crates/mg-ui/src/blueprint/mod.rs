@@ -16,6 +16,7 @@ use mg_resman::ResKey;
 use mg_rules::Choice;
 
 use crate::dialogs::FileKind;
+use crate::model_view::Pictured;
 use crate::text::{decode, encode, with_edited_text};
 use crate::widgets::{FieldTarget, LocStringEdit, VarTableEdit, commit_number, resref_field};
 use crate::{Action, Moonglow, Tab};
@@ -694,13 +695,13 @@ pub(crate) fn sort_feats(app: &mut Moonglow, key: ResKey, path: &GffPath) {
 /// [`Thumbnails::creature`](crate::model_view::Thumbnails::creature)
 /// keeps them: its head, colors, what it wears) in that appearance.
 fn creature_picture(app: &mut Moonglow, ui: &mut Ui, dressed: u64, row: usize) {
-    let key = crate::model_view::Pictured::Creature(dressed, row as u16);
+    let key = Pictured::Creature(dressed, row as u16);
     picture(ui, app.thumbnails.get(key));
 }
 
-/// A placeable appearance's picture (its model).
+/// A placeable appearance's picture (its model, from its front).
 fn placeable_picture(app: &mut Moonglow, ui: &mut Ui, row: usize) {
-    model_picture(app, ui, ("placeables", "ModelName"), row);
+    model_picture(app, ui, ("placeables", "ModelName"), row, Pictured::Placeable);
 }
 
 /// A tileset door's picture (doortypes.2da's model; the generic door, row
@@ -710,24 +711,30 @@ fn placeable_picture(app: &mut Moonglow, ui: &mut Ui, row: usize) {
 pub(super) fn door_type_picture(app: &mut Moonglow, ui: &mut Ui, row: usize, generic: i64) {
     match usize::try_from(generic) {
         Ok(generic) if row == 0 => generic_door_picture(app, ui, generic),
-        _ => model_picture(app, ui, ("doortypes", "Model"), row),
+        _ => model_picture(app, ui, ("doortypes", "Model"), row, Pictured::Resource),
     }
 }
 
 /// A generic door's picture (genericdoors.2da's model).
 pub(super) fn generic_door_picture(app: &mut Moonglow, ui: &mut Ui, row: usize) {
-    model_picture(app, ui, ("genericdoors", "ModelName"), row);
+    model_picture(app, ui, ("genericdoors", "ModelName"), row, Pictured::Resource);
 }
 
-/// The picture of the model a 2DA row names in a column.
-fn model_picture(app: &mut Moonglow, ui: &mut Ui, (table, column): (&str, &str), row: usize) {
+/// The picture of the model a 2DA row names in a column, `pictured` as.
+fn model_picture(
+    app: &mut Moonglow,
+    ui: &mut Ui,
+    (table, column): (&str, &str),
+    row: usize,
+    pictured: fn(ResKey) -> Pictured,
+) {
     let model = app.game.as_deref().and_then(|g| {
         let t = g.table(table).ok()?;
         let name = t.get(row, column).map(str::trim).filter(|m| !m.is_empty() && *m != "****")?;
         ResKey::parse(&name.to_ascii_lowercase(), ResType::MDL)
     });
     let made = match model {
-        Some(m) => app.thumbnails.get(crate::model_view::Pictured::Resource(m)),
+        Some(m) => app.thumbnails.get(pictured(m)),
         None => Some(None),
     };
     picture(ui, made);

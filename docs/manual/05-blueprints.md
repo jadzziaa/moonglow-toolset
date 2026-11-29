@@ -260,7 +260,10 @@ the dock), and not while something is dragged. In a window 2560
 points wide or more, the Gallery's column of the Right Dock is 480
 points wide (drag the line between the columns to change it; that
 width is kept). The pictures are made a few at a time as they come
-into sight, and only those in sight and the row after them. A shield is pictured from its front (its model
+into sight, and only those in sight and the row after them. Each is pictured from its front, a little to the
+side: a creature from the side it faces, a placeable from the side it
+faces at Bearing 0 (south, as the game and Aurora show it; the
+Preview opens on the same side), a shield from its front (its model
 faces its bearer), and a thing made for a wall from the side that
 shows it; the light goes round with the view. Each fills its picture
 as it stands, a long or tall thing too (a dragon, a banner).

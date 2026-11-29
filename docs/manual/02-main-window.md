@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:37:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T08:46:10Z }
 ---
 
 # The main window
@@ -325,7 +325,9 @@ panes freely: drag any tab or panel header onto another pane or dock edge
 tab or panel header to choose **Two Columns**, **Stacked
 (Half-Height)**, **One Tab Bar**, per-pane moves, or **Reset Right Dock
 Layout** (keeping half-height Properties available even on ultrawide
-displays). Each panel or column remembers its selected tab and share. An
+displays). Each panel or column remembers its selected tab and share, and
+a section keeps its height as a pane in it is shown or hidden (Properties
+while nothing is selected, in a wide window). An
 area dragged out into a window of its own has Properties (or Tile
 Properties) in its window's right pane, the palettes staying in the
 Right Dock; in a window too narrow for the pane and a view of 400 points
@@ -504,14 +506,26 @@ in the well, and the well into the tree's view.
 
 **The Areas group's height is yours to choose.** A line with a grip in
 its middle runs along the well's foot, over the next group's row: drag
-it down to make the well taller, in whole rows (the groups under it are
-pushed down, and the tree scrolls to them as any tree does), or up to
-make it shorter, down to five rows. Dragged down to all its areas or
-past them and let go, the well opens out: the areas are rows of the
-tree, as they were before Moonglow 5.1, and the tree alone scrolls (one
-scroll bar; the mouse wheel, Home and End, the keys, typing a name and
-the tree going to an area are the tree's). A double click on the line
-fits the well again. The Areas group's right-click menu has the same
+it up to make the well shorter, in whole rows, down to five rows, or
+down again to make it taller, as far as leaves every group under it in
+sight and no farther (the grip stops there however far you drag, and
+the well's is the one scroll bar). A height dragged to in a taller
+window is held so in a shorter one. **A double click on the line hides
+the groups under the areas**, for when you want only the areas and the
+Outliner: the areas take the room down to the panel's foot, and the
+line stays there as a bar (not dragged then), with one scroll bar, the
+areas'. A double click on the bar shows the groups again, the areas
+as high as before. While the Filter has something typed the groups are
+shown, for what it finds in them. The choice is kept from run to run;
+the Areas group's right-click menu has it too (**Hide Other Groups**),
+and **View › Reset Layout** shows the groups again. To list every area in the tree instead, choose **Open
+Out** (below): the areas are rows of the tree, as they were before
+Moonglow 5.1, and the tree alone scrolls (one scroll bar; the mouse
+wheel, Home and End, the keys, typing a name and the tree going to an
+area are the tree's). Where the Module panel is too short for the
+well's least five rows and every group's row under it (a short window,
+or the Outliner tall under it), the well keeps five rows and the tree
+scrolls to the groups under it. The Areas group's right-click menu has the
 choices under **Areas Group Height**: **Fit** (the well as high as
 leaves every group in sight, the default), **As Dragged (N Rows)**
 (shown while the well has a height you dragged it to) and **Open Out**.
@@ -520,8 +534,7 @@ back up. The choice is kept from run to run, for every module, and
 **View › Reset Layout** fits the well again. It is not drawn while the
 areas fit as they are or the group is closed (its row's arrow folds the
 whole group, and **Collapse All** every group). While the Filter has
-something typed, the well keeps its height, and dragging it past what
-the Filter finds does not open it out.
+something typed, the well keeps its height.
 
 A row too long for the
 pane is cut short with an ellipsis at its edge (its name, and what is
