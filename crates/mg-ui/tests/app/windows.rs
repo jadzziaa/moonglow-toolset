@@ -1080,10 +1080,10 @@ fn views_draw_nothing_over_anything_else() {
     let mut app = game_app(&root, None);
     app.open_module(&path);
     let mut h = harness(app, 1280.0, 800.0);
-    h.run();
+    settle(&mut h);
     let mut found: Vec<String> = Vec::new();
     let mut look = |h: &mut Harness<'_, Moonglow>, what: &str| {
-        h.run();
+        settle(h);
         let width = h.ctx.content_rect().width();
         found.extend(overlapping(h).into_iter().map(|o| format!("{what} at {width}: {o}")));
     };
@@ -1189,22 +1189,22 @@ fn views_draw_nothing_over_anything_else() {
                 if !button(&h, "Next >") {
                     break;
                 }
-                h.run();
+                settle(&mut h);
             }
             h.state_mut().blueprint_wizard = None;
         }
         h.state_mut().creature_wizard = Some(Default::default());
-        h.run();
+        settle(&mut h);
         for step in 0..8 {
             if step == 1 {
                 assert!(button(&h, "Human"));
-                h.run();
+                settle(&mut h);
             }
             look(&mut h, &format!("Creature Wizard, page {step}"));
             if !button(&h, "Next >") {
                 break;
             }
-            h.run();
+            settle(&mut h);
         }
         h.state_mut().creature_wizard = None;
     }
