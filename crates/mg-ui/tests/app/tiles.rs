@@ -2150,8 +2150,14 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
         h.render().unwrap().save(dir.join("ground.png")).unwrap();
     }
     assert_eq!(
-        items[..4],
-        ["Next Tile Appearance", "Previous Tile Appearance", "Rotate Tile", "Tile Properties"],
+        items[..5],
+        [
+            "Next Tile Appearance",
+            "Previous Tile Appearance",
+            "Rotate Tile",
+            "Shift Height…",
+            "Tile Properties"
+        ],
         "{items:?}"
     );
     popup_item(&h, "Tile Properties").click();
@@ -2186,6 +2192,7 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",
+            "Shift Height…",
             "Tile Properties"
         ]
     );

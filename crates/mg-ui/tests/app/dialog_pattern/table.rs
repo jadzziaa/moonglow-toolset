@@ -8,6 +8,7 @@
 pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("area_reshape.rs:resize_window#1", &["OK", "Cancel"], None),
     ("area_reshape.rs:rotate_window#1", &["OK", "Cancel"], None),
+    ("area_reshape.rs:shift_window#1", &["OK", "Cancel"], None),
     ("area_reshape.rs:tileset_window#1", &["OK", "Cancel"], None),
     ("area_tools.rs:adjust_window#1", &["OK", "Apply", "Cancel"], None),
     ("area_view.rs:set_window#1", &["OK", "Cancel"], None),
