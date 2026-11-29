@@ -35,6 +35,7 @@ mod dock_pictures;
 mod dock_tabs;
 mod drawing;
 mod fields;
+mod find_in_palette;
 mod focus_frames;
 mod form_columns;
 mod form_pages;

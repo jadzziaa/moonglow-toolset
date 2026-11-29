@@ -295,6 +295,19 @@ pub struct PaletteView {
     palette_total: Option<(Arc<Palette>, usize)>,
     open_synced: Vec<String>,
     open_set: std::collections::HashSet<String>,
+    /// Find in Palette's blueprint, while its row is still to be brought
+    /// into view ([`find_in_palette`]).
+    finding: Option<Finding>,
+}
+
+/// Find in Palette's request: the blueprint, in which palette (Custom or
+/// Standard), and the frames it has waited for its row to show (its
+/// categories open over a few frames, the list scrolling as they do).
+#[derive(Debug, Clone, Copy)]
+struct Finding {
+    key: ResKey,
+    custom: bool,
+    frames: u32,
 }
 
 /// A branch of a palette's tree: a category (by its place among the
@@ -1246,6 +1259,7 @@ impl Default for PaletteView {
             palette_total: None,
             open_synced: Vec::new(),
             open_set: Default::default(),
+            finding: None,
         }
     }
 }
@@ -1297,6 +1311,106 @@ pub fn copy_resref_named(
 ) -> Option<ResRef> {
     let stem = naming.strip(from).trim_end_matches(|c: char| c.is_ascii_digit());
     naming.numbered(mg_module::palette_add::first_chars(stem, 13), 1, taken)
+}
+
+/// Find in Palette (a placed object's right-click menu, in the area's
+/// view, the module tree and the Outliner): the Palette shown, on the
+/// object's type, with the blueprint it was made from (`template`, its
+/// `TemplateResRef`) selected, its categories opened down to it and its
+/// row brought into view, in the Custom palette where that has it, else
+/// in the Standard one. The search is cleared where it would hide it. The
+/// blueprint is then in hand, as a click on its row puts it. Where no
+/// palette has it (or the object names none), the log says so and the
+/// palette is left as it was.
+pub(crate) fn find_in_palette(app: &mut Moonglow, kind: BlueprintKind, template: Option<ResRef>) {
+    let Some(resref) = template else {
+        let field = kind.resref_field();
+        app.log
+            .warn(format!("Find in Palette: the object names no blueprint (its {field} is empty)"));
+        return;
+    };
+    let has = |p: Option<Arc<Palette>>| p.is_some_and(|p| path_in(&p.nodes, resref).is_some());
+    let custom = if app.ws.is_some() && has(palette(app, kind, true)) {
+        true
+    } else if has(palette(app, kind, false)) {
+        false
+    } else {
+        app.log.warn(format!("Find in Palette: no blueprint named {resref} in the palettes"));
+        return;
+    };
+    // (Before the palettes are first drawn: the search they bring back
+    // from the settings, which the rest of what they bring back is set
+    // over below.)
+    let view = &mut app.palette;
+    if !std::mem::replace(&mut view.restored, true) && !app.settings.palette_search.is_empty() {
+        view.filter = app.settings.palette_search.clone();
+    }
+    view.kind = kind;
+    view.custom = custom;
+    // The search kept where it finds the blueprint, cleared where it would
+    // hide it.
+    if !app.palette.filter.trim().is_empty()
+        && let Some(p) = palette(app, kind, custom)
+    {
+        let tags = tags(app, &p, kind, custom);
+        if !found(app, &p, kind, custom, &tags).0.contains(&resref) {
+            app.palette.filter.clear();
+        }
+    }
+    let key = ResKey::new(resref, kind.restype());
+    let view = &mut app.palette;
+    // (The blueprints' page: not the tiles', the prefabs', the lights' or
+    // the start location's, nothing else in hand.)
+    (view.tiles, view.prefabs, view.lights, view.start) = (false, false, false, false);
+    (view.placing_start, view.placing_light, view.placing_appearance) = (false, None, None);
+    view.tile_brush = None;
+    view.selected = Some(key);
+    view.chosen.clear();
+    view.finding = Some(Finding { key, custom, frames: 0 });
+    // (Kept for the next start, as the palette's own buttons keep them.)
+    app.settings.palette_type = kind.restype().extension().map(str::to_string);
+    app.settings.palette_custom = custom;
+    app.settings.palette_search.clone_from(&app.palette.filter);
+    app.actions.push(Action::ShowPanel(crate::Panel::Palette));
+}
+
+/// [`find_in_palette`] for the object at `index` of `kind`'s list in
+/// `area`'s GIT (its view open or not), as the module tree and the
+/// Outliner ask for it.
+pub(crate) fn find_placed_in_palette(
+    app: &mut Moonglow,
+    area: ResRef,
+    kind: BlueprintKind,
+    index: usize,
+) {
+    let git = ResKey::new(area, mg_core::ResType::GIT);
+    let template = (app.ws.as_mut())
+        .and_then(|ws| ws.doc(&git).ok())
+        .and_then(|g| g.root.list(kind.list())?.get(index)?.resref(kind.resref_field()))
+        .filter(|r| !r.is_empty());
+    find_in_palette(app, kind, template);
+}
+
+/// The path (child indices, down from the top) of the first category of
+/// `nodes` that holds the blueprint `resref`.
+pub(crate) fn path_in(nodes: &[PaletteNode], resref: ResRef) -> Option<Vec<usize>> {
+    fn walk(n: &PaletteNode, path: &mut Vec<usize>, resref: ResRef) -> bool {
+        if n.blueprints.iter().any(|b| b.resref == resref) {
+            return true;
+        }
+        for (i, c) in n.children.iter().enumerate() {
+            path.push(i);
+            if walk(c, path, resref) {
+                return true;
+            }
+            path.pop();
+        }
+        false
+    }
+    nodes.iter().enumerate().find_map(|(i, n)| {
+        let mut path = vec![i];
+        walk(n, &mut path, resref).then_some(path)
+    })
 }
 
 /// Opens one of the game's blueprints to look at (the module's own of
@@ -2569,6 +2683,29 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             }
         }
     });
+    // Find in Palette: the cursor at the blueprint's row (in the palette as
+    // it is grouped) and brought into view, its categories opened, until
+    // its row shows; given up where the palette shown is another now.
+    let finding = match view.finding {
+        Some(f) if f.key.restype == kind.restype() && f.custom == custom => {
+            let nodes = grouped.as_ref().map_or(&palette.nodes, |g| &g.palette.nodes);
+            path_in(nodes, f.key.resref).map(|path| (f.key, path))
+        }
+        _ => None,
+    };
+    if finding.is_none() {
+        view.finding = None;
+    }
+    if let Some((key, path)) = &finding {
+        view.cursor = Some(At {
+            kind,
+            custom,
+            grouping: grouping.map(|g| (g.id.clone(), nested)),
+            branch: Branch::Category(path.clone()),
+            blueprint: Some(*key),
+        });
+        view.reveal = true;
+    }
     ui.separator();
     // While Paint is on (in an area that is not read-only, where Paint's
     // header shows), the Brush section right under the list (the
@@ -2724,6 +2861,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         has_plugin_menu,
         meta,
         found_at: picks,
+        finding: finding.as_ref().map(|(_, path)| path.as_slice()),
+        found_shown: false,
     };
     if find.is_in_order() {
         ui.weak("No exact matches: close ones");
@@ -2864,6 +3003,17 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         give_arrows(ui.ctx(), true);
     }
     view.cursor = tree.cursor.take();
+    // Find in Palette's request kept until its row is in sight: its
+    // categories take a few frames to open, and the list scrolls as they
+    // do. Given up after 60 frames (about a second) if it never shows.
+    if let Some(f) = &mut view.finding {
+        f.frames += 1;
+        if tree.found_shown || f.frames > 60 {
+            view.finding = None;
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
     let (sel, picks, hovered) = (tree.sel, tree.picks, tree.hovered);
     let enlarged = tree.enlarged.take();
     if view.open_synced != app.settings.palette_open {
@@ -3157,6 +3307,11 @@ struct Tree<'a> {
     meta: Arc<[NodeMeta]>,
     /// The places of the blueprints the search finds ([`MetaCache::picks`]).
     found_at: Arc<[u32]>,
+    /// Find in Palette's category, opened with those above it while its
+    /// blueprint's row is brought into view ([`find_in_palette`]).
+    finding: Option<&'a [usize]>,
+    /// Find in Palette's row was drawn whole in sight.
+    found_shown: bool,
 }
 
 /// Where a blueprint's row is: its branch, the branch's place in the
@@ -3215,6 +3370,17 @@ impl Tree<'_> {
             self.open.remove(&key);
         }
         self.open_changed = true;
+    }
+
+    /// How the cursor's row is brought into view: by the keys, just into
+    /// sight, as a list scrolls; by Find in Palette, at once to the middle
+    /// (its row's place known only as its categories open, a scroll still
+    /// on its way would end where the row was a frame before).
+    fn scroll_how(&self, ui: &egui::Ui) -> (Option<egui::Align>, egui::style::ScrollAnimation) {
+        match self.finding {
+            Some(_) => (Some(egui::Align::Center), egui::style::ScrollAnimation::none()),
+            None => (None, ui.style().scroll_animation),
+        }
     }
 
     /// Whether a blueprint the search finds since the module changed is in
@@ -3373,7 +3539,10 @@ impl Tree<'_> {
             .icon(mg_uikit::collapsing_icon)
             .id_salt(("palette", kind, custom, path, searching, &self.grouping))
             .default_open(default_open)
-            .open(self.asked(&branch).or_else(|| self.arrives_in(node).then_some(true)))
+            .open(self.asked(&branch).or_else(|| {
+                let finding = self.finding.is_some_and(|f| f.starts_with(path));
+                (finding || self.arrives_in(node)).then_some(true)
+            }))
             .show(ui, |ui| {
                 for (i, child) in node.children.iter().enumerate() {
                     let mut p = path.to_vec();
@@ -3489,6 +3658,16 @@ impl Tree<'_> {
         }
         // (The row the keys moved the cursor to is brought into view.)
         let reveal = self.reveal && cursor == Some(key);
+        // (Find in Palette's, until it is drawn whole in sight.)
+        if reveal && self.finding.is_some() {
+            let height = ui.spacing().interact_size.y;
+            let at = cell.as_ref().map_or_else(
+                || egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, height)),
+                |c| c.at,
+            );
+            let seen = ui.clip_rect().y_range();
+            self.found_shown |= seen.contains(at.top()) && seen.contains(at.bottom());
+        }
         // In the Gallery, a cell where the grid's arithmetic puts it: out of
         // sight, its place alone (for the keys), and its picture asked for
         // in the row ahead.
@@ -3499,7 +3678,8 @@ impl Tree<'_> {
             if reveal {
                 // (With a selected ring's room above it.)
                 let room = egui::vec2(0.0, mg_uikit::gallery::RING_ROOM);
-                ui.scroll_to_rect(cell.at.expand2(room), None);
+                let (align, animation) = self.scroll_how(ui);
+                ui.scroll_to_rect_animation(cell.at.expand2(room), align, animation);
             }
             if cell.ahead {
                 self.shown.push(key);
@@ -3548,7 +3728,8 @@ impl Tree<'_> {
             self.hovered = Some(key);
         }
         if reveal && cell.is_none() {
-            r.scroll_to_me(None);
+            let (align, animation) = self.scroll_how(ui);
+            r.scroll_to_me_animation(align, animation);
         }
         if r.clicked() {
             // The arrow keys go on from here.
