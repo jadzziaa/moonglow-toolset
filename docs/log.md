@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-11-29
+
+* **Fix**: **The swung cape's picture test looks at the cape** (mg-preview). CI's macOS job failed `a_swung_cape_is_drawn_where_it_swings_and_at_rest_as_posed`: "0 pixels" drawn. Its camera looked from the south at a cape `run` turns a quarter, which then hangs in the plane x = 0 with the eye in it: edge on, nothing of it drawn on any GPU (its wearer off to the west, out of the picture). The test had passed on Linux only because it counted pixels unlike `[51, 64, 77]`, and RADV writes the background's 0.3 as 76 (Metal 77): every pixel counted. Now it looks from the south-west and counts pixels unlike a picture of the empty scene (198 drawn on RADV, 1513 differ when swung), so its at-rest check compares a picture with the cape in it.
+
 ## 2026-11-28
 
 * **Fix**: **The skybox stands on the ground where the camera looks** (mg-area, mg-render, mg-ui, mg-corpus-tests; [findings](findings.md#the-skyboxs-height-and-a-scripts-camera)). Moonglow Client saw the sky band under a red fog off by tints of 6 to 16 in `kz_bridge`, where the player stands 5 m up. The client's picture of a field raised whole by 5 m is its picture of the field at 0, sky included; Moonglow's sky stood at height 0, its fade's band 5 m too low (the sky region 2.4 to 4.9 off a channel). New: `mg_area::View::ground`, the height the skybox and its fade stand on (the area view gives its orbit's target height; `View::of` 0). Now every region is within 1 of the client's under red fog at amounts 0 and 80, cameras at 10 and 20 m, raised or not (`sky_under_fog_matches_the_client`, new; `the_sky_stands_on_the_ground_the_camera_looks_at`, new). Read besides: a script's camera is its distance and pitch as given, with a field of view of 45 degrees.
