@@ -3542,7 +3542,7 @@ impl Renderer {
                     if matches!(pass, Pass::Blend | Pass::Additive) {
                         bounds = bounds.map(|b| screen_box(on_screen, &b));
                     }
-                    let ghost_solid = pass == Pass::Blend
+                    let mut ghost_solid = pass == Pass::Blend
                         && inst.opacity < 1.0
                         && alpha / inst.opacity >= 1.0
                         && !see_through;
@@ -3691,6 +3691,11 @@ impl Renderer {
                             let reads_fb =
                                 copies.is_some() && (draw.pipeline.wants_fb || slots.late);
                             draw.late = reads_fb && game_pass == crate::game::GamePass::Opaque;
+                            // (Not one drawn after the copy, shiny water: its
+                            // depth laid before the rest would hide what lies
+                            // under it, a fountain's floor, from the copy
+                            // it reads, and the ground showed through.)
+                            ghost_solid &= !reads_fb;
                             draw.receives = receives
                                 && !draw.late
                                 && game_pass == crate::game::GamePass::Opaque;
@@ -3724,7 +3729,12 @@ impl Renderer {
                                         bounds,
                                         instance: instance as u32,
                                         receives: false,
-                                        late: false,
+                                        // (A see-through mesh drawn in one
+                                        // part that reads the copy, shiny
+                                        // water of `alpha` under 1, the
+                                        // Shrine of Umberlee's: after it,
+                                        // or it read a copy not yet made.)
+                                        late: reads_fb && pass == Pass::Blend,
                                         after_soft: false,
                                     });
                                 }

@@ -6928,6 +6928,125 @@ fn the_water_s_copy_holds_the_see_through_meshes_behind_it() {
     }
 }
 
+/// A blueprint about to be placed (an instance drawn see-through, a
+/// ghost) whose model has shiny water over a floor of its own, as The
+/// Domains of Dread's fountain has, draws its water as the placed object
+/// does: the copy `fswater` reads holds the ghost's floor under the water,
+/// not the ground behind the ghost. (The water's depth was laid with the
+/// ghost's solid meshes', before the floor was drawn, and hid it from the
+/// copy: the ghost's basin showed the ground through, no water, no floor.)
+/// A solid mesh of the ghost before the water still hides it. And water
+/// of `alpha` under 1 (drawn in one part), placed, reads the copy made
+/// before it, as the solid water does.
+#[test]
+fn a_ghost_s_shiny_water_shows_its_own_floor() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    assets.opaque("pool", [0, 0, 255]);
+    assets.txis.insert("pool".into(), mg_image::txi::Txi::parse(b"bumpmaptexture shinywater\n"));
+    assets.shaders.insert(
+        "vswater".into(),
+        "#define SHADER_TYPE 1\nuniform mat4 m_mv;\nuniform mat4 m_proj;\nattribute vec4 vPos;\n\
+         void main ()\n{\n    gl_Position = m_proj * (m_mv * vPos);\n}\n"
+            .into(),
+    );
+    // (The water paints the copy at its pixel: red where the floor is in
+    // it, its own green on top.)
+    assets.shaders.insert(
+        "fswater".into(),
+        "#define SHADER_TYPE 2\nuniform vec3 pixelParams;\nuniform sampler2D texFBColor;\n\
+         void main ()\n{\n    vec3 c = texture2D(texFBColor, gl_FragCoord.xy * pixelParams.xy).rgb;\n    \
+         gl_FragColor = vec4(c.r, 0.5, c.b, 1.0);\n}\n"
+            .into(),
+    );
+    // One model: a red floor, and the water before it, nearer the eye.
+    let mut model = quad();
+    if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
+        m.textures[0] = Some("red".into());
+    }
+    let mut water = model.nodes[1].clone();
+    water.name = "water".into();
+    if let NodeKind::Mesh(m) = &mut water.kind {
+        m.textures[0] = Some("pool".into());
+        m.vertices = m.vertices.iter().map(|v| [v[0] * 0.4, v[1] * 0.4, 0.5]).collect();
+    }
+    // (And a blue bar before the water, a bridge over it: the water,
+    // drawn after the copy, is not drawn over it.)
+    let mut bridge = model.nodes[1].clone();
+    bridge.name = "bridge".into();
+    if let NodeKind::Mesh(m) = &mut bridge.kind {
+        m.textures[0] = Some("blue".into());
+        let (x, y) = ([-0.35, -0.15], [-0.15, 0.15]);
+        m.vertices =
+            vec![[x[0], y[0], 1.0], [x[1], y[0], 1.0], [x[1], y[1], 1.0], [x[0], y[1], 1.0]];
+    }
+    model.nodes[0].children.extend([2, 3]);
+    model.nodes.extend([water, bridge]);
+    let model = Arc::new(GpuModel::new(&gpu, Arc::new(model)));
+    let t = Mat4::from_translation(Vec3::new(0.0, 0.0, 1.0))
+        * Mat4::from_rotation_x(90f32.to_radians())
+        * Mat4::from_scale(Vec3::splat(2.5));
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 1.0),
+        target: Vec3::new(0.0, 0.0, 1.0),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    // (Its water of `alpha` 0.8, drawn in one part in its model's order.)
+    let mut clear = mg_render::MeshState::new(&model);
+    for (mesh, o) in model.meshes.iter().zip(&mut clear.meshes) {
+        if mesh.material.texture.as_deref() == Some("pool") {
+            o.alpha = Some(0.8);
+        }
+    }
+    let clear = Arc::new(clear);
+    let scene = |opacity: f32, state: Option<Arc<mg_render::MeshState>>| Scene {
+        instances: vec![Instance { opacity, state, ..Instance::new(model.clone(), t) }],
+        background: [0.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    let dir = mg_testkit::scratch_dir("render-ghost-water-floor");
+    for samples in sample_counts(&gpu) {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+        r.game_shaders = true;
+        let placed = r.render_image(&gpu, &assets, &scene(1.0, None), &camera, 64, 64);
+        let ghost = r.render_image(&gpu, &assets, &scene(0.8, None), &camera, 64, 64);
+        let one_part =
+            r.render_image(&gpu, &assets, &scene(1.0, Some(clear.clone())), &camera, 64, 64);
+        save(&placed, &dir.join(format!("placed_{samples}x.png")));
+        save(&ghost, &dir.join(format!("ghost_{samples}x.png")));
+        save(&one_part, &dir.join(format!("one_part_{samples}x.png")));
+        assert_eq!(r.game_shader_failures(), &[]);
+        // (The middle: the water; a corner of the floor beside it.)
+        let (water, floor) = ((32, 32), (32, 20));
+        assert_eq!(&placed.pixel(water.0, water.1)[..3], &[255, 128, 0], "{samples}x");
+        let w = ghost.pixel(water.0, water.1);
+        let f = ghost.pixel(floor.0, floor.1);
+        // (The authored floor's program gives its texture's alpha, not
+        // the ghost's: red whole.)
+        assert!(f[0] > 200 && f[1] < 8, "{samples}x: the ghost's floor {f:?}");
+        assert!(w[0].abs_diff(f[0]) <= 4, "{samples}x: the ghost's water {w:?}, floor {f:?}");
+        assert!(w[1] > 80, "{samples}x: the ghost's water {w:?}");
+        // The bridge, in the ghost as in the placed picture.
+        let bridge = |img: &mg_image::Rgba| {
+            let blue = |x| {
+                let p = img.pixel(x, 32);
+                p[2] > 200 && p[0] < 8 && p[1] < 8
+            };
+            (0..64).filter(|&x| blue(x)).count()
+        };
+        let (in_placed, in_ghost) = (bridge(&placed), bridge(&ghost));
+        assert!(in_placed >= 3, "{samples}x: the bridge, {in_placed} pixels");
+        assert!(in_ghost.abs_diff(in_placed) <= 1, "{samples}x: {in_ghost} of {in_placed}");
+        // Water of `alpha` under 1, drawn in one part, reads the copy
+        // after it is made, the floor in it (it read a copy not yet made:
+        // black, the Shrine of Umberlee's pool dark).
+        let o = one_part.pixel(water.0, water.1);
+        assert!(o[0] > 200 && o[1].abs_diff(128) <= 8, "{samples}x: one part {o:?}");
+    }
+}
+
 /// A see-through mesh's soft texels lay their depth, as the client's do
 /// (`soft::reading_soft_depth` in `mg-corpus-tests`' `client_render`):
 /// shiny water behind a card of alpha 0.5, drawn by the game's `fswater`

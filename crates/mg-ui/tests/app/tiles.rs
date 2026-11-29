@@ -5978,3 +5978,90 @@ fn other_brushes_on_an_object_today() {
     ];
     assert_eq!(table, pinned, "what the other brushes do on an object, as pinned");
 }
+
+/// A terrain brush's preview of water (Rural's shiny water, drawn by the
+/// game's `fswater` with the Shaders switch on, after the framebuffer's
+/// copy) draws its water as the laid tiles do, see-through: over the
+/// pixels laying it changes from the grass (the brush's square outline
+/// left out), the preview's colour fitted to the laid picture's is near
+/// its whole (0.93 to 0.96 when it was pictured: the preview is 0.85
+/// opaque, over the dark of the tiles it hides). Moonglow's own water
+/// drawn in its place, as while the game's programs are being made, was
+/// 1.11 of it.
+/// With the game's shaders and with Moonglow's own. Pictures
+/// `grass.png`, `preview.png` and `laid.png` in the test's scratch folder
+/// (`ui-brush-water-on`, `-off`).
+#[test]
+fn a_water_brush_s_preview_draws_its_water_as_laid() {
+    let mut wrong = Vec::new();
+    for shaders in [false, true] {
+        with_game_shaders(shaders, || {
+            if let Some(w) = a_water_brush_s_preview_draws_its_water_as_laid_in() {
+                wrong.push(w);
+            }
+        });
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+fn a_water_brush_s_preview_draws_its_water_as_laid_in() -> Option<String> {
+    use glam::Vec3;
+    let on = chosen_game_shaders();
+    let name = if on { "ui-brush-water-on" } else { "ui-brush-water-off" };
+    let (mut h, area) = area_harness(name)?;
+    let dir = mg_testkit::scratch_dir(name);
+    game_shaders_ready(&mut h);
+    show_palette(h.state_mut());
+    h.run_steps(3);
+    palette_type(&mut h, "Tiles");
+    h.run_steps(3);
+    h.get_by_label("Water").click();
+    h.run_steps(2);
+    // (The game's programs made and the textures read for the picture,
+    // and it drawn again with them.)
+    let picture = |h: &mut Harness<'_, Moonglow>| {
+        settle(h);
+        h.run_steps(3);
+        let rect = h.state().area_views[&area].rect;
+        let img = h.render().expect("render");
+        let ppp = h.ctx.pixels_per_point();
+        let (x, y) = ((rect.min.x * ppp) as u32, (rect.min.y * ppp) as u32);
+        let (w, hh) = ((rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
+        image::imageops::crop_imm(&img, x, y, w.min(img.width() - x), hh.min(img.height() - y))
+            .to_image()
+    };
+    let off_view = egui::pos2(5.0, 5.0);
+    h.hover_at(off_view);
+    let grass = picture(&mut h);
+    let at = screen(&h, area, Vec3::new(20.0, 20.0, 0.0));
+    h.hover_at(at);
+    let preview = picture(&mut h);
+    assert!(!h.state().area_views[&area].tile_preview.is_empty(), "a preview");
+    press(&h, at, true, egui::Modifiers::NONE);
+    press(&h, at, false, egui::Modifiers::NONE);
+    h.run_steps(3);
+    h.hover_at(off_view);
+    let laid = picture(&mut h);
+    grass.save(dir.join("grass.png")).unwrap();
+    preview.save(dir.join("preview.png")).unwrap();
+    laid.save(dir.join("laid.png")).unwrap();
+    let (mut along, mut whole, mut n) = (0.0f64, 0.0f64, 0);
+    for (x, y, l) in laid.enumerate_pixels() {
+        let (g, p) = (grass.get_pixel(x, y), preview.get_pixel(x, y));
+        let far: u32 = (0..3).map(|i| u32::from(l[i].abs_diff(g[i]))).sum();
+        // (The brush's square, green.)
+        let outline = p[1] > p[0].saturating_add(40) && p[1] > p[2].saturating_add(40);
+        if far < 60 || outline {
+            continue;
+        }
+        n += 1;
+        for i in 0..3 {
+            along += f64::from(p[i]) * f64::from(l[i]);
+            whole += f64::from(l[i]) * f64::from(l[i]);
+        }
+    }
+    let share = along / whole.max(1.0);
+    eprintln!("shaders {on}: over {n} pixels the preview is {share:.2} of the laid water");
+    (n <= 2000 || !(0.85..=1.05).contains(&share))
+        .then(|| format!("shaders {on}: {n} pixels, the preview {share:.2} of the laid water"))
+}

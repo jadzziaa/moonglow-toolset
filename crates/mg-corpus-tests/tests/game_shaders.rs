@@ -428,3 +428,136 @@ fn a_backlit_cut_out_s_edge_is_lit_through_by_the_game_s_programs() {
         );
     }
 }
+
+/// The fountain (`dd_tap_stron1030`) as a blueprint about to be placed (a
+/// ghost, drawn at 0.8 opacity) draws its basin as the placed fountain
+/// does, see-through: its water and the floor under it over the ground
+/// at the ghost's opacity, with the game's shaders and their water, with
+/// Moonglow's water, and with Moonglow's own shaders. (With the game's
+/// water the ghost's basin showed the ground through, no water and no
+/// floor: the water's depth, laid before the floor was drawn, hid it from
+/// the copy `fswater` reads. 0.06 of the placed fountain's colour over the
+/// basin then.) Pictures `ghost_dd_tap_stron1030_*.png`, the placed
+/// fountain on the left, its ghost on the right.
+#[test]
+fn tdod_fountain_ghost_draws_its_basin_as_placed() {
+    let root = corpus!();
+    let Some(dir) = tdod_haks() else { return };
+    let Some(gpu) = gpu() else { return };
+    let rm = tdod(&root, &dir);
+    ghost_draws_its_water_as_placed(&gpu, &rm, "dd_tap_stron1030", 2, 2000);
+}
+
+/// The game's Shrine of Umberlee (`plc_shrine`, its pool of `ttr01`'s
+/// shiny water) as a ghost: its pool as the placed shrine's, as
+/// [`tdod_fountain_ghost_draws_its_basin_as_placed`] has the fountain's.
+#[test]
+fn a_shrine_s_ghost_draws_its_pool_as_placed() {
+    let root = corpus!();
+    let Some(gpu) = gpu() else { return };
+    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    ghost_draws_its_water_as_placed(&gpu, &rm, "plc_shrine", 1, 500);
+}
+
+/// Model `name` placed and as a ghost (0.8 opaque), alone at the origin:
+/// over the pixels its `waters` water meshes change (at least `least`),
+/// the ghost's share of the placed model's colour against the ground,
+/// fitted, is its opacity, with the game's shaders and water, with
+/// Moonglow's water, and with Moonglow's own shaders.
+fn ghost_draws_its_water_as_placed(
+    gpu: &Gpu,
+    rm: &ResMan,
+    name: &str,
+    waters: usize,
+    least: usize,
+) {
+    let fountain = model(gpu, rm, name);
+    let watery = |m: &mg_render::model::GpuMesh| {
+        m.material.texture.as_deref().is_some_and(|t| t.contains("water") || t.contains("fm01"))
+    };
+    assert_eq!(fountain.meshes.iter().filter(|m| watery(m)).count(), waters, "{name}'s waters");
+    let (lo, hi) = bounds(&fountain, |_| true);
+    let middle = (lo + hi) * 0.5;
+    let w = (hi.x - lo.x) * 1.2;
+    let camera = Camera {
+        eye: middle + Vec3::new(0.0, -1.1 * w, 0.8 * w),
+        target: middle,
+        fov_y: 0.8,
+        near: 0.05,
+        far: 200.0,
+    };
+    let mut dry = mg_render::MeshState::new(&fountain);
+    for (mesh, o) in fountain.meshes.iter().zip(&mut dry.meshes) {
+        if watery(mesh) {
+            o.alpha = Some(0.0);
+        }
+    }
+    let dry = Arc::new(dry);
+    const GROUND: [u8; 3] = [51, 153, 51];
+    let scene = |opacity: f32, state: Option<Arc<mg_render::MeshState>>| Scene {
+        instances: vec![Instance {
+            opacity,
+            state,
+            ..Instance::new(fountain.clone(), Mat4::IDENTITY)
+        }],
+        background: [0.2, 0.6, 0.2],
+        environment: Environment::from_are(0, 1),
+        time: 1.0,
+        ..Default::default()
+    };
+    let mut wrong = Vec::new();
+    for (path, on, water) in
+        [("game_water", true, true), ("own_water", true, false), ("own_shaders", false, false)]
+    {
+        let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        (r.game_shaders, r.game_water) = (on, water);
+        let mut shot =
+            |opacity, state| r.render_image(gpu, rm, &scene(opacity, state), &camera, SIZE, SIZE);
+        let placed = shot(1.0, None);
+        let ghost = shot(0.8, None);
+        let without = shot(1.0, Some(dry.clone()));
+        assert_eq!(r.game_shader_failures(), &[], "{name}, {path}");
+        let mut both = mg_image::Rgba {
+            width: 2 * SIZE,
+            height: SIZE,
+            data: vec![0; (8 * SIZE * SIZE) as usize],
+        };
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let at = ((y * 2 * SIZE + x) * 4) as usize;
+                both.data[at..at + 4].copy_from_slice(&placed.pixel(x, y));
+                both.data[at + 4 * SIZE as usize..at + 4 * SIZE as usize + 4]
+                    .copy_from_slice(&ghost.pixel(x, y));
+            }
+        }
+        save(&both, &format!("ghost_{name}_{path}.png"));
+        // The basin: where the water changes the placed fountain's
+        // picture. The ghost's share of the placed fountain's colour
+        // there, against the ground's: its opacity, fitted.
+        let (mut along, mut whole) = (0.0f64, 0.0f64);
+        let mut basin = 0;
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let (p, g, d) = (placed.pixel(x, y), ghost.pixel(x, y), without.pixel(x, y));
+                if (0..3).all(|i| p[i].abs_diff(d[i]) <= 6) {
+                    continue;
+                }
+                basin += 1;
+                for i in 0..3 {
+                    let (p, g) = (
+                        f64::from(p[i]) - f64::from(GROUND[i]),
+                        f64::from(g[i]) - f64::from(GROUND[i]),
+                    );
+                    along += p * g;
+                    whole += p * p;
+                }
+            }
+        }
+        let share = along / whole.max(1.0);
+        eprintln!("{name}, {path}: the ghost's share over the basin's {basin} pixels: {share:.2}");
+        if basin <= least || !(0.65..=0.95).contains(&share) {
+            wrong.push(format!("{path}: {basin} pixels of water, the ghost's at {share:.2}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{name}: {wrong:?}");
+}
