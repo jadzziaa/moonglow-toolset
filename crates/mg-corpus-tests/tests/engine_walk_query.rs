@@ -1005,12 +1005,12 @@ fn stock_walk(
     from: Vec2,
     to: Vec2,
 ) -> Option<(Vec<Vec2>, mg_area::walk::Wall)> {
-    if server_binary(&root).is_none() {
+    if server_binary(root).is_none() {
         eprintln!("skipped: no nwserver for this platform");
         return None;
     }
     let dir = scratch_dir(&format!("engine_walk_query_{model_name}"));
-    let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut game = GameData::open(&GameInstall::new(root, None, "en")).unwrap();
     let mut rng = fastrand::Rng::with_seed(37);
     let mut m = new_module(&game, "Walk T", &mut rng).unwrap();
     let spec = AreaSpec { name: "T".into(), tileset: r(tileset), width: 3, height: 3 };
@@ -1068,7 +1068,7 @@ void main()
     m.set(ResKey::new(r("mg_probe"), ResType::NCS), probe);
     let user = dir.join("user");
     m.save_as(&ModuleLocation::Archive(user.join("modules/mg_t.mod"))).unwrap();
-    let run = run_server(&root, &user, "mg_t", "MG_DONE", Duration::from_secs(180)).unwrap();
+    let run = run_server(root, &user, "mg_t", "MG_DONE", Duration::from_secs(180)).unwrap();
     assert!(run.finished, "the server did not finish:\n{}", run.log);
     let path: Vec<Vec2> = (run.values("MG_AT").iter())
         .map(|v| {
