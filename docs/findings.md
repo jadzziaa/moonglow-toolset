@@ -745,6 +745,47 @@ value. The fog color is the stored color, in gamma space.
   Skyboxes" say a skybox extends the fog clip distance; the fog end stays
   at `FogClipDist` (the draw distance was not measured).
 
+### The skybox's height and a script's camera
+
+The client stands the skybox and its horizon fade (`skyfade1`, in the
+fog's color) on the ground where its camera looks, the player's feet,
+around the eye: a rural field raised whole by a level (every tile's
+`Tile_Height` 1, the player 5 m up) gives the client the same picture as
+the field at 0 to the pixel (0.006 to 0.3 of 255), its sky and fade
+included. Moonglow's sky stood at height 0 whatever the ground, so over
+the raised field (and in The Domains of Dread's `kz_bridge`, where the
+player stands at 5 m) the fade's band showed 5 m too low: Moonglow
+Client's "sky under fog" tint of 6 to 16 at pitch 65. With the sky on
+the ground where the camera looks, every region of the picture is
+within 1 of 255 of the client's under a red fog at amounts 0 and 80,
+cameras at 10 and 20 m, raised or not. The fog itself needed nothing:
+the fog's start and the sky's fade color were right. Against Moonglow
+Client's retail pictures of `kz_bridge` (session e10fog2, read locally),
+the sky's rows came within 3 of retail's once it stood on the player's
+ground (green and blue of the `sky` region 6.4 off before, 2.0 after);
+what is left (red 7 to 9 low) is the ground's far edge, which lies
+lower in retail's picture: it follows where the player stands (6 m
+further north brings the region within 1.5 to 4) and the camera's
+focus, not the fog.
+
+A script's `SetCameraFacing(90, distance, 65)` (given a second after
+entry) is drawn from exactly that distance and pitch with a vertical
+field of view of 45 degrees about a point 1.25 m over the feet: fitted
+with all three free, the ground matched to 0.2 to 0.3 of 255 at 10 and
+20 m. The toolset's `Camera::GAME_FOV` (48) and its fitted entry and
+scripted cameras (19 m at 50, 11 m at 44 for 12 and 45: the "0.92 of
+the distance") were fitted with that wider field of view and have not
+been fitted again at 45; Moonglow Client's `CAMERA_FOV` is 45.
+
+- **Checked:** game client, `client_render.rs`
+  `sky_under_fog_matches_the_client` (`client_render/sky_fog.rs`,
+  89.8193.37, 2026-11-28).
+- **Moonglow:** `mg_area::View::ground` (the area view gives the
+  orbit's target height), the scene's sky instances, and
+  `mg_render::renderer::sky_place`;
+  `areas.rs` `the_sky_stands_on_the_ground_the_camera_looks_at`.
+- **Wiki:** not described.
+
 ### Point lights
 
 For a light color c (MDL `color`, or lightcolor.2da RED/GREEN/BLUE):

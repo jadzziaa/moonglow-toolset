@@ -5381,7 +5381,10 @@ impl Targets {
 }
 
 /// Where the skybox (and the game's horizon fade over it) is drawn for
-/// `camera`: around its eye, at ground level, as the client draws it
+/// `camera`: around its eye, at the level of the ground (the scene's sky
+/// instance carries that ground's height, the ground where the camera
+/// looks: the client's sky goes up and down with the player's, read in
+/// `sky_fog_look`), as the client draws it
 /// (`grass_and_sky_look`, `sky_under_the_game_s_farthest_camera_look`),
 /// so its horizon fade covers what the camera sees of the horizon. The
 /// game's camera stands at most [`shadow::GAME_CAMERA_REACH`] from what it
@@ -5493,9 +5496,10 @@ mod tests {
         assert_eq!(see_through_order(false, Some(1.0)), super::UNORDERED);
     }
 
-    /// The sky is around the camera at ground level for every camera the
-    /// game can have (at most `GAME_CAMERA_REACH` from its target, over a
-    /// raised tile too, at any pitch), as the client draws it, and raised
+    /// The sky is around the camera at the ground's level (0 here: the
+    /// scene's sky instance raises it to the ground where the camera
+    /// looks) for every camera the game can have (at most
+    /// `GAME_CAMERA_REACH` from its target, at any pitch), and raised
     /// with a view's camera farther off to stand as high under it as
     /// under the game's at its farthest at the same pitch: an area seen
     /// whole from 151 m showed the horizon fade's fog-colored band at the
@@ -5509,7 +5513,8 @@ mod tests {
         };
         let at = |c: &crate::Camera| super::sky_place(c).transform_point3(Vec3::ZERO);
         // The game's cameras: where the sky stood before M3 T15 (around
-        // the eye, at z 0), over a level-2 tile (tiles step 5 m) too.
+        // the eye, at z 0), whatever the target's height (that of the
+        // ground under it is the sky instance's own).
         for target in [Vec3::new(30.0, 40.0, 0.0), Vec3::new(30.0, 40.0, 10.0)] {
             for (distance, pitch) in [(REACH, 30.0), (REACH, 89.0), (12.0, 45.0), (1.0, 10.0)] {
                 let c = camera(target, distance, pitch);

@@ -337,9 +337,10 @@ pub struct Scene {
     /// The area's environment map (the tileset's `EnvMap`), for textures
     /// asking for `default`; `chrome1` when `None`.
     pub env_map: Option<String>,
-    /// The skybox: drawn around the camera (its transform taken from the
-    /// camera's position, at ground level), behind everything, unlit and
-    /// without fog.
+    /// The skybox: drawn around the camera (about its eye, from the height
+    /// its own transform puts it at: the ground where the camera looks, as
+    /// the client stands it there, `mg_area::View::ground`), behind
+    /// everything, unlit and without fog.
     pub sky: Option<Instance>,
     /// The game's `skyfade1` over the sky's lower part, with the colour it
     /// lays over it (gamma: the area's fog colour) as much as its texture
@@ -693,7 +694,12 @@ impl Camera {
 /// "from about where the client looks"; Moonglow Client fitted the Shard's 5.5 m and 84 degrees as
 /// 5.25 m and 83 degrees about 1.5 m up (its `first-picture.md`). No rule
 /// is drawn from them here: a caller passes the distance and pitch it
-/// wants the picture taken from.
+/// wants the picture taken from. Since read (2026-11-28, `sky_fog.rs`):
+/// a script's `SetCameraFacing(90, 10 or 20, 65)` is drawn from exactly
+/// that distance and pitch with a field of view of 45 degrees (the ground
+/// within 0.3 of 255; `docs/findings.md`, "The skybox's height and a
+/// script's camera"). The fits above were made with 48 and not made again
+/// at 45; the constants stay as the readings fitted them.
 ///
 /// The fog does not follow this eye: `mg_area::View::camera` takes the
 /// script's distance (5.5 for the Shard, where the eye is fitted at 5.0

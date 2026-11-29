@@ -4000,6 +4000,9 @@ fn viewport(
         // `ANIMATION_STEP`, and a game client's sight is its camera's.)
         sight: None,
         camera: fog_camera(view.orbit.map(|o| o.distance)),
+        // (The sky on the ground where the view looks: the orbit's target
+        // stands on it.)
+        ground: sky_ground(view.orbit),
         // (No script runs in the editor: its own, the wallpaper's tint.)
         script_uniforms: None,
     };
@@ -7073,9 +7076,18 @@ const GAME_CAMERA: f32 = mg_area::GAME_CAMERA;
 /// `View::camera` wants the distance as the game keeps it (a script's
 /// `SetCameraFacing` distance); the orbit's is an eye's, which the game's
 /// fitted cameras put a little nearer (19 m for its 20, 11 for 12, 5.0
-/// for 5.5). With no rule between them the orbit's is taken as it is:
-/// the fog starts up to a metre nearer than the game's would for the
-/// camera that draws the same picture.
+/// for 5.5, fitted with a field of view of 48; at the client's 45 a
+/// script's camera stands at its distance as given: `docs/findings.md`,
+/// "The skybox's height and a script's camera"). The orbit's is taken as
+/// it is.
+/// The ground the skybox stands on in the view ([`View::ground`]): the
+/// height of the orbit's target, which stands on the ground where the
+/// view looks, as the client stands the sky on its player's ground; 0
+/// with no orbit yet.
+fn sky_ground(orbit: Option<Orbit>) -> f32 {
+    orbit.map_or(0.0, |o| o.target.z)
+}
+
 fn fog_camera(distance: Option<f32>) -> f32 {
     distance.map_or(GAME_CAMERA, |d| d.min(GAME_CAMERA))
 }
@@ -10017,6 +10029,11 @@ mod tests {
         // near as the view (`fog_camera`: the area gives it).
         assert_eq!(view_fog(city, 15.0), city);
         assert_eq!(fog_camera(Some(15.0)), 15.0);
+        // The sky on the ground the orbit looks at (a raised tile's 5 m).
+        let raised =
+            Orbit { target: Vec3::new(5.0, 5.0, 5.0), yaw: 0.0, pitch: 0.5, distance: 20.0 };
+        assert_eq!(sky_ground(Some(raised)), 5.0);
+        assert_eq!(sky_ground(None), 0.0);
         assert_eq!(fog_camera(Some(60.0)), GAME_CAMERA);
         assert_eq!(fog_camera(None), GAME_CAMERA);
         assert_eq!(view_fog(city, GAME_CAMERA), city);

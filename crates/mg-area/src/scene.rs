@@ -130,6 +130,14 @@ pub struct View {
     /// `night_fog.rs`, 11 m for 12 in `armourer.rs`): the client's fog
     /// was read back against the script's distance.
     pub camera: f32,
+    /// The height of the ground where the camera looks, metres: the
+    /// player's feet in the game, the orbit's target in the area view.
+    /// The skybox and its horizon fade stand on it, as the client draws
+    /// them: a field raised whole by a level (5 m), the player and camera
+    /// with it, gives the client the same picture to the pixel, sky and
+    /// all (`sky_fog_look` in `client_render`, 2026-11-28), where a sky at
+    /// height 0 showed its fade's band 5 m too low. [`View::of`] gives 0.
+    pub ground: f32,
     /// The game's player stands here (on the ground) facing this way
     /// (radians, counter-clockwise from east), carrying its vision light
     /// where the area is dim as shown ([`crate::player_light`]): the area
@@ -166,6 +174,7 @@ impl View {
             light_shadows: true,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         }
@@ -2203,15 +2212,16 @@ impl AreaScene {
             background,
             particles: Vec::new(),
             env_map: l.env_map.clone(),
+            // (On the ground where the camera looks: `View::ground`.)
             sky: self.sky[usize::from(view.night)]
                 .clone()
-                .map(|m| Instance::new(m, glam::Mat4::IDENTITY)),
+                .map(|m| Instance::new(m, sky_ground(view))),
             // Over a sky, the fade in the fog's colour (whether or not the
             // fog is shown).
             sky_fade: self.sky[usize::from(view.night)]
                 .as_ref()
                 .and(self.sky_fade.clone())
-                .map(|m| (Instance::new(m, glam::Mat4::IDENTITY), self::fog(l, view.night).color)),
+                .map(|m| (Instance::new(m, sky_ground(view)), self::fog(l, view.night).color)),
             lines: Vec::new(),
             line_shapes: Vec::new(),
             boxes: Vec::new(),
@@ -2470,6 +2480,13 @@ fn working_light() -> AreaLight {
 /// 4000, 4500, 7000).
 fn sun_direction() -> Vec3 {
     Vec3::new(4000.0, 4500.0, 7000.0).normalize()
+}
+
+/// Where the skybox and its fade stand ([`mg_render::Scene::sky`]): on
+/// the ground where the view's camera looks ([`View::ground`]), the
+/// renderer putting them about the camera's eye from there.
+fn sky_ground(view: &View) -> glam::Mat4 {
+    glam::Mat4::from_translation(Vec3::new(0.0, 0.0, view.ground))
 }
 
 /// How far the game's camera stands from the player as a player enters
@@ -2782,6 +2799,7 @@ mod tests {
             light_shadows: false,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         };
@@ -2915,6 +2933,7 @@ mod tests {
             light_shadows: false,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         };
@@ -2987,6 +3006,7 @@ mod tests {
             light_shadows: true,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         };
