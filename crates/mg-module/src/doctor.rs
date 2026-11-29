@@ -3280,6 +3280,7 @@ enum Once {
     TileReplacements,
     TileSeams,
     AreaSounds,
+    MusicDelay,
     Transitions,
     /// The tags of the areas and their objects, for `tag-unique`.
     Tags,
@@ -3288,7 +3289,7 @@ enum Once {
 }
 
 impl Once {
-    const ALL: [Once; 14] = [
+    const ALL: [Once; 15] = [
         Once::Objects,
         Once::PcFaction,
         Once::StaticTransforms,
@@ -3299,6 +3300,7 @@ impl Once {
         Once::TileReplacements,
         Once::TileSeams,
         Once::AreaSounds,
+        Once::MusicDelay,
         Once::Transitions,
         Once::Tags,
         Once::Described,
@@ -3318,6 +3320,7 @@ impl Once {
             Once::TileReplacements => "tiles' replacement textures",
             Once::TileSeams => "tiles' seams",
             Once::AreaSounds => "music, ambient and placed sounds",
+            Once::MusicDelay => "areas' music delays",
             Once::Transitions => "area transitions' outlines",
             Once::Tags => "areas' and objects' tags",
             Once::Described => "described variables",
@@ -3338,7 +3341,8 @@ impl Once {
             Once::AreaVariables => &[AreaVariables],
             Once::TileReplacements => &[TileReplace],
             Once::TileSeams => &[TileSeam],
-            Once::AreaSounds => &[SoundSilent, MusicDelay],
+            Once::AreaSounds => &[SoundSilent],
+            Once::MusicDelay => &[MusicDelay],
             Once::Transitions => &[TransitionHidden],
             Once::Tags => &[TagUnique],
             Once::Described => &[VarType, VarValue, VarObject, VarName, VarRuntime, VarRequires],
@@ -3354,7 +3358,7 @@ impl Once {
                 matches!(t, T::UTC | T::UTP | T::UTI | T::UTD | T::UTM | T::UTW | T::GIT)
             }
             Once::PcFaction => matches!(t, T::UTC | T::UTP | T::UTD | T::UTE | T::GIT),
-            Once::StaticTransforms | Once::Transitions => t == T::GIT,
+            Once::StaticTransforms | Once::Transitions | Once::MusicDelay => t == T::GIT,
             Once::AreaSounds => matches!(t, T::GIT | T::UTS),
             Once::StaticTints | Once::TintsStored | Once::AppearanceRange => {
                 matches!(t, T::GIT | T::UTP)
@@ -3506,6 +3510,7 @@ fn resources_once(
             });
             run(Once::TileSeams, &mut || tile_seams(&mut w, key, &gff, &indexes));
             run(Once::AreaSounds, &mut || area_sounds(&mut w, key, &gff, &judged));
+            run(Once::MusicDelay, &mut || music_delay(&mut w, key, &gff));
             run(Once::Transitions, &mut || {
                 transitions_hidden(&mut w, module, key, &gff, &mut kept.ground)
             });
@@ -4086,7 +4091,8 @@ pub fn bake(module: &Module, rm: &ResMan, codepage: Codepage, skip: &Skip) -> Ve
 /// seconds, -99 to 99, so a delay set there was stored 1000 times too
 /// short. The game's own areas hold whole seconds (90000 and the like).
 /// Nothing is changed: the finding says the value likely meant.
-fn music_delay(d: &mut Doctor, key: ResKey, props: &Struct) {
+fn music_delay(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) {
+    let Some(props) = gff.root.child("AreaProperties") else { return };
     let Some(ms) = props.integer("MusicDelay").filter(|&v| v != 0 && (-99..=99).contains(&v))
     else {
         return;
@@ -4243,7 +4249,6 @@ fn area_sounds(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff, judged: &crate::s
         placed(d, s, &format!("SoundList[{i}]{tag}, "));
     }
     let Some(props) = gff.root.child("AreaProperties") else { return };
-    music_delay(d, key, props);
     for (field, table, role) in crate::sounds::AREA_SOUNDS {
         let Some(row) = props.integer(field).and_then(|r| usize::try_from(r).ok()) else {
             continue;
