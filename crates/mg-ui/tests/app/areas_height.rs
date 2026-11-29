@@ -3,10 +3,10 @@
 //! drags it shorter or taller in whole rows, never taller than the fitted
 //! well (the groups under it in sight, one scroll bar: the owner's report
 //! on 5.7.0), kept in the settings from run to run; Open Out on the
-//! group's menu, or a view too short for the least well, lays the areas
-//! out in the tree, which alone scrolls, as before 5.1; a double click on
-//! the handle, or Fit, fits the well again. With modules of empty areas
-//! made for the test: no game needed.
+//! group's menu lays the areas out in the tree, which alone scrolls, as
+//! before 5.1; Fit fits the well again; a double click on the handle
+//! hides the groups under the areas (the owner's ruling on 5.7.0's
+//! fixes). With modules of empty areas made for the test: no game needed.
 
 use mg_ui::{AreasHeight, TreeAt};
 
@@ -111,18 +111,16 @@ fn dragging_the_well_s_foot_sizes_it_in_whole_rows_kept_after_a_restart() {
     assert_eq!(group(&h, "Conversations").rect(), groups);
 }
 
-/// A double click on the handle fits the well again; so does the menu's
-/// Fit, as its Open Out opens the areas out, and View › Reset Layout.
+/// The menu's Fit fits the well again, as its Open Out opens the areas
+/// out, and View › Reset Layout.
 #[test]
-fn a_double_click_on_the_handle_or_fit_fits_the_well_again() {
+fn fit_on_the_menu_fits_the_well_again() {
     let mut h = many("ui-areas-height-fit", 200, (1000.0, 800.0), None);
     let fit = well_rows(&h);
     h.state_mut().settings.areas_height = AreasHeight::Rows(7);
     settle(&mut h);
     assert_eq!(well_rows(&h), 7.0);
-    let at = handle(&h).expect("the handle").center();
-    double_click_now(&mut h, at);
-    settle(&mut h);
+    choose(&mut h, "Fit");
     assert_eq!(h.state().settings.areas_height, AreasHeight::Fit);
     assert_eq!(well_rows(&h), fit, "fitted again");
     // The menu: Open Out, then Fit.
@@ -385,4 +383,93 @@ fn frame_times_with_two_thousand_areas() {
     let fit = medians[0].1.max(medians[1].1);
     let open = medians[4].1.max(medians[5].1);
     assert!(open < fit * 1.5 + 1.0, "opened out {open:.2} ms, fitted {fit:.2} ms");
+}
+
+/// A double click on the handle hides the groups under the areas (the
+/// owner's ruling on 5.7.0's fixes): the areas take the room down to the
+/// panel's foot, the handle a bar there with a tip that says so, the tree
+/// not scrolling (the well's the one scroll bar), whatever height the
+/// handle was dragged to; it is not dragged then. A double click there
+/// shows the groups again, the well as it was. Kept in the settings
+/// (written and read back, a restart), shown while the Filter has
+/// something typed, by the Areas group's menu's Hide Other Groups too, and
+/// shown again by View › Reset Layout.
+#[test]
+fn a_double_click_on_the_handle_hides_the_groups_under_the_areas_and_shows_them() {
+    let mut h = many("ui-areas-alone", 200, (1000.0, 800.0), None);
+    h.state_mut().settings.areas_height = AreasHeight::Rows(7);
+    settle(&mut h);
+    let at = handle(&h).expect("the handle").center();
+    let grip = handle(&h).unwrap();
+    let tip = tip_at(&mut h, grip);
+    assert!(tip.as_deref().is_some_and(|t| t.contains("double-click to hide")), "{tip:?}");
+    double_click_now(&mut h, at);
+    settle(&mut h);
+    assert!(h.state().settings.areas_alone, "hidden");
+    let rows = h.get_by_label("Module Tree Rows");
+    let shown = |name: &str| {
+        rows.query_all_by(|n| n.label().is_some_and(|l| l.starts_with(&format!("{name} ("))))
+            .next()
+            .is_some()
+    };
+    for name in ["Conversations", "Scripts", "Journal and Factions"] {
+        assert!(!shown(name), "{name} hidden");
+    }
+    assert!(rows.query_by_label_contains("other resources").is_none());
+    // The areas down to the panel's foot, the handle there.
+    let bar = handle(&h).expect("the handle at the foot");
+    let row = mg_uikit::metrics::ROW_HEIGHT;
+    assert!(view_bottom(&h) - bar.center().y < row, "{bar:?} at {}", view_bottom(&h));
+    let room = (bar.center().y - group(&h, "Areas").rect().bottom()) / row;
+    assert!(room > 20.0, "the room: {room} rows");
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(7), "the height kept");
+    let tip = tip_at(&mut h, bar);
+    assert!(tip.as_deref().is_some_and(|t| t.contains("show the groups")), "{tip:?}");
+    // One scroll bar: the tree does not scroll, the well does.
+    let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
+    let was = top(&h);
+    let first = areas(&h)[0].to_string();
+    let over = h.get_by_label(&first).rect();
+    wheel(&mut h, over.center(), -100.0, 3);
+    assert_eq!(top(&h), was, "the tree stays");
+    let now = h.get_by_label("Module Tree Rows").query_by_label(&first).map(|n| n.rect().top());
+    assert!(now.is_none_or(|y| y < over.top() - 2.0 * row), "the well scrolled: {now:?}");
+    // Not dragged.
+    let at = bar.center() + egui::vec2(0.0, -1.0);
+    drag(&mut h, at, at - egui::vec2(0.0, 5.0 * row));
+    settle(&mut h);
+    assert!(view_bottom(&h) - handle(&h).unwrap().center().y < row, "not dragged");
+    // Kept: written, read back, a restart.
+    let settings = h.state().settings.clone();
+    let (read, unread) = mg_ui::Settings::read_fields(&settings.saved_text()).unwrap();
+    assert!(unread.is_empty() && read.areas_alone, "{unread:?}");
+    drop(h);
+    let mut h = many("ui-areas-alone-2", 200, (1000.0, 800.0), Some(read));
+    assert!(h.get_by_label("Module Tree Rows").query_by_label_contains("Scripts (").is_none());
+    // Something typed in the Filter: the groups shown, for what it finds.
+    type_into_tree_filter(&mut h, "zqxw");
+    settle(&mut h);
+    group(&h, "Scripts");
+    h.get_by_label("Clear Filter").click();
+    settle(&mut h);
+    assert!(h.get_by_label("Module Tree Rows").query_by_label_contains("Scripts (").is_none());
+    // A double click on the bar: shown again, the well as dragged.
+    let at = handle(&h).unwrap().center();
+    double_click_now(&mut h, at);
+    settle(&mut h);
+    assert!(!h.state().settings.areas_alone);
+    group(&h, "Journal and Factions");
+    assert_eq!(well_rows(&h), 7.0, "as it was");
+    // The menu's switch, and View › Reset Layout.
+    group(&h, "Areas").click_secondary();
+    settle(&mut h);
+    popup_item(&h, "Hide Other Groups").click();
+    settle(&mut h);
+    assert!(h.state().settings.areas_alone, "the menu's");
+    menu_command(&mut h, "View", "Reset Layout");
+    settle(&mut h);
+    assert!(!h.state().settings.areas_alone, "Reset Layout");
+    // (Reset Layout folds the Left Dock at this width: unfolded again.)
+    unfold_left_dock(&mut h);
+    group(&h, "Scripts");
 }

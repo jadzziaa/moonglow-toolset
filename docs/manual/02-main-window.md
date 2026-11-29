@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T08:09:15Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T08:46:10Z }
 ---
 
 # The main window
@@ -510,8 +510,15 @@ it up to make the well shorter, in whole rows, down to five rows, or
 down again to make it taller, as far as leaves every group under it in
 sight and no farther (the grip stops there however far you drag, and
 the well's is the one scroll bar). A height dragged to in a taller
-window is held so in a shorter one. A double click on the line fits
-the well again. To list every area in the tree instead, choose **Open
+window is held so in a shorter one. **A double click on the line hides
+the groups under the areas**, for when you want only the areas and the
+Outliner: the areas take the room down to the panel's foot, and the
+line stays there as a bar (not dragged then), with one scroll bar, the
+areas'. A double click on the bar shows the groups again, the areas
+as high as before. While the Filter has something typed the groups are
+shown, for what it finds in them. The choice is kept from run to run;
+the Areas group's right-click menu has it too (**Hide Other Groups**),
+and **View › Reset Layout** shows the groups again. To list every area in the tree instead, choose **Open
 Out** (below): the areas are rows of the tree, as they were before
 Moonglow 5.1, and the tree alone scrolls (one scroll bar; the mouse
 wheel, Home and End, the keys, typing a name and the tree going to an

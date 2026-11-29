@@ -18652,6 +18652,58 @@ fn shell_outliner_folded() {
     }
 }
 
+/// The groups under the Areas group hidden by a double click on the grip
+/// at the areas' foot (the owner's ruling on 5.7.0's fixes), with an
+/// area open and the Outliner under the Module panel: before, hidden (the
+/// grip a bar just over the Outliner), and shown again by a double click
+/// there. The dock cropped in `screens/areas-alone/`.
+#[test]
+#[ignore]
+fn areas_alone_by_double_click() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("areas-alone");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let size = egui::vec2(1600.0, 1000.0);
+    let mut h = shell_with_area(&root, size);
+    unfold_left_dock(&mut h);
+    h.run_steps(10);
+    let dock_shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        let dock = h.state().left_dock_rect().expect("the Left Dock");
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / size.x;
+        let (x, y) = ((dock.left() * ppp) as u32, (dock.top() * ppp) as u32);
+        let (w, hh) = ((dock.width() * ppp) as u32, (dock.height() * ppp) as u32);
+        let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        crop.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    let double_click = |h: &mut Harness<'_, Moonglow>| {
+        let at = h.get_by_label("Resize the Areas Group").rect().center();
+        h.hover_at(at);
+        h.run_steps(1);
+        let now = h.ctx.input(|i| i.time);
+        h.input_mut().time = Some(now + 1.0);
+        h.run_steps(1);
+        h.input_mut().time = None;
+        for pressed in [true, false, true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(10);
+    };
+    dock_shot(&mut h, "01-shown");
+    double_click(&mut h);
+    assert!(h.state().settings.areas_alone, "hidden");
+    dock_shot(&mut h, "02-hidden");
+    double_click(&mut h);
+    assert!(!h.state().settings.areas_alone, "shown");
+    dock_shot(&mut h, "03-shown-again");
+}
+
 /// The owner's report on 5.7.0: the Areas group's grip in the Module
 /// panel over the Outliner (Chapter1's 113 areas) dragged far down, held
 /// and let go; the Outliner folded with that height kept and the tree
