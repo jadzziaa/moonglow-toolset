@@ -81,10 +81,18 @@ mg_lock_wait_words() {
 mg_flock_by() {
   local fd=$1 mode=$2 deadline=$3 line=$4 chunk
   flock "$mode" -n "$fd" && return 0
+  # (Said before the deadline is read, where a wait is asked for: a second
+  # ticking over in between must not leave a short wait unsaid.)
+  local said=0
+  if (($(mg_lock_wait) > 0)); then
+    eval "echo \"$line\"" >&2
+    said=1
+  fi
   while true; do
     chunk=$((deadline - $(date +%s)))
     ((chunk < 1)) && break
-    eval "echo \"$line\"" >&2
+    ((said)) || eval "echo \"$line\"" >&2
+    said=0
     ((chunk > 300)) && chunk=300
     flock "$mode" -w "$chunk" "$fd" && return 0
   done
