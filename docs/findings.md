@@ -1017,40 +1017,51 @@ mesh), the other state's place left free; `ActionOpenDoor` with no one
 opening it opens it the second way (`open2`).
 
 A walker goes on from a tile's walkmesh face only into a face of the same
-tile that has both ends of the edge it crosses, each within about 1 mm
-(ends of their own 0.97 mm apart are walked across, 0.99 mm apart and
-1 cm apart, up or down, are not), whatever the slope: a welded ramp 1 m up
-over 10 cm is walked up and down. Height has nothing to do with it: an
-edge whose ends are not both the other face's is a wall even level (a
-T-junction: the walker goes round by the vertex the two share), and a
-step of 1 cm is as much a wall as one of 1 m. At the sides of a tile's
-square it goes on into the next tile whatever the height (a seam 1 m high
-walked up and down). A tile's `.wok` is text (every one of the game's),
-which the engine reads and joins itself. The game's own tiles have such
-walls: of 12,469 tile walkmeshes, 258 level T-junctions between walkable
-faces and 75 edges of ends under 1 mm apart; City Exterior's
-`tcn01_r02_01` has one along the street's edge at a raised walk's slope,
-which a walker sent straight across goes round. One more thing seen, not
-settled: a creature made (`CreateObject`) or jumped onto a corridor
-1.1 m wide between `Nonwalk` at its height was put elsewhere (on a ramp's
-top 1 m up, or left where it was), and one 1.4 m wide, or 0.5 m above the
-`Nonwalk`, was not: placing a creature seems to want room about it,
-which walking doesn't.
+tile that has both ends of the edge it crosses, whatever the slope: a
+welded ramp 1 m up over 10 cm is walked up and down. Height has nothing to
+do with it: a level T-junction is a wall, and a step of 1 cm, up or down,
+as much as one of 30 cm. Two ends are one not by how near they are: a
+coordinate within about 1 mm of a whole metre (0.97 mm is, 0.99 mm isn't)
+is taken as that metre, and elsewhere only equal ones are one (0.01 mm
+apart at 0.5 m aren't). Vertices of their own at one place are one. That
+rule was the third tried: nearness (within 1 mm) and cells of 1/512 m
+each fitted the probes they were made from and failed on new ones (the
+cells 8 of 12); this one was written down before 12 new probes, and all
+12 came out as it said. Seen in y and z; x, and other whole metres than
+-1 to 3, are taken to be alike. At the sides of a tile's square the walker
+goes on into the next tile whatever the height (a seam 1 m high walked up
+and down); which face it takes where the next tile has two there (a deck
+over ground) was not tried: the query takes the nearest in height.
+
+A tile's `.wok` is text, which the engine joins itself, and the game's own
+tiles have such walls. Of 12,469 tile walkmeshes, 91 inner edges of
+walkable faces (60 tiles) lie level along another's at a T-junction, and
+103 (34 tiles) have ends within 1 cm of another's that aren't one, 43 of
+them within 0.1 mm. Walkers sent straight across went round, or stopped:
+at City Exterior's `tcn01_r02_01` (a T-junction), `tds01_s15_01` (1 µm: a
+walk of some 25 m round), `tts01_s15_01` (20 µm) and `tdm01_j01_03`
+(1 µm); `tdc01_c01_01` told nothing (the walker was put past its edge).
+
+Not settled: a creature made (`CreateObject`) in a corridor 1.1 m wide
+between `Nonwalk` was sometimes put elsewhere (on a ramp's top, 1 m up),
+and one jumped there sometimes stayed where it was.
 
 - **Checked:** engine (`engine_walk_query.rs`: a grid of 6,626 points
   over Rural's random tiles, every height and every material but
   `Nonwalk`'s the query's; 76 jumps; walkers across a square of `Nonwalk`,
   one of `Dirt`, one beside the lane, a door locked shut and one opened,
   jumps onto its two leaves' places; `steps_by_the_engine`, walkers along
-  corridors of a tile walkmesh of our own, and probes of 0.5 to 0.99 mm;
-  `a_stock_t_junction_by_the_engine`).
+  corridors of a tile walkmesh of our own, `welds_by_the_engine`, how near;
+  `a_stock_t_junction_by_the_engine`, `a_stock_hair_by_the_engine`; the other
+  probes and the sweep of the install's tiles were run once, not kept).
 - **Moonglow:** `crates/mg-area/src/walk/query.rs` (`Walkable`: the point
   and segment queries a game client stops its character at walls by).
 - **Wiki:** "Placeable Walkmesh (PWK)" says every pwk's material is 7;
   that another blocks as well, and what the two script calls see, is
   missing. "Walkmesh Notes" says unwelded vertices make a gap that
-  prevents pathing; how near is welded, that a level T-junction is one
-  too and that tiles join at any height is missing.
+  prevents pathing, and that a tile's edge must be on a whole metre; that
+  whole metres alone are snapped, that a level T-junction is a gap too and
+  that tiles join at any height is missing.
 
 ## Drawing, seen in the game client
 

@@ -9,7 +9,7 @@
 //!   surfacemat.2da `Walk` is 1 (read from the game's table, never assumed).
 //!   A walk goes on from the face it is on, as the engine walks
 //!   creatures, only into a face of its tile that has both ends of the
-//!   edge it crosses ([`WELD`]), at whatever slope (a welded ramp 1 m up
+//!   edge it crosses ([`SNAP`]), at whatever slope (a welded ramp 1 m up
 //!   over 10 cm is walked up and down); an edge no face of the tile goes
 //!   on from that way is a wall (an edge of its own a step up or down,
 //!   however small; a T-junction, even level). At a side of a tile's
@@ -55,13 +55,11 @@ const EPS: f32 = 1e-4;
 /// wall.
 pub const STOP_SHORT: f32 = 1e-3;
 
-/// How near the ends of two faces' edges of a tile are for a walk to go on
-/// from one face into the other there, metres. The engine walks across
-/// an edge whose ends are each two vertices 0.97 mm apart and stops at one
-/// 0.99 mm apart, up or down, at 0 and at 0.5 m
-/// (`engine_walk_query::steps_by_the_engine` and probes of its; the game's
-/// own tiles are text the engine reads as it reads those).
-const WELD: f32 = 9.8e-4;
+/// How near a whole metre a vertex's coordinate is to be taken as that
+/// metre when the engine joins a tile's faces, metres: 0.97 mm is, 0.99 mm
+/// isn't (1/1024 m, a guess between them). Elsewhere two ends are one only
+/// where they are equal: 0.01 mm apart aren't (`welds_by_the_engine`).
+const SNAP: f32 = 1.0 / 1024.0;
 
 /// How near two edges' crossings are for a walk to meet them at once (a
 /// corner), metres.
@@ -467,7 +465,7 @@ impl Walkable {
         let mut t = 0.0f32;
         loop {
             let (exit, line, edges) = face.exit(a, d, t);
-            if exit >= end {
+            if line >= end {
                 break;
             }
             let on = a + d * line;
@@ -477,7 +475,7 @@ impl Walkable {
                 let normal = (self.ground_normal(ground, &face, on, d))
                     .unwrap_or_else(|| face.inward(&edges));
                 let by = next.map_or(Blocker::Edge, |f| Blocker::Ground { material: f.material });
-                return self.stopped(a, d, line, &face, normal, by);
+                return self.stopped(ground, a, d, line, &face, normal, by);
             }
             let Some(next) = next else {
                 // (From unwalkable ground off the walkmesh: nothing more.)
@@ -487,31 +485,69 @@ impl Walkable {
             on_walkable |= walks_next;
             t = exit;
         }
+        // (Where two faces that don't go on into each other lie at the
+        // walk's end, within EPS, the next walk may start on the other: it
+        // ends before them instead.)
+        let last = a + d * end;
+        if object.is_none() && on_walkable && !self.keeps(ground, &face, last) {
+            let normal = self.ground_normal(ground, &face, last, d);
+            return self.stopped(
+                ground,
+                a,
+                d,
+                1.0,
+                &face,
+                normal.unwrap_or_default(),
+                Blocker::Edge,
+            );
+        }
         // (An object stops it on any ground, walkable or not.)
         match object {
             Some((t, normal, index)) => {
-                self.stopped(a, d, t, &face, normal, Blocker::Object { index })
+                self.stopped(ground, a, d, t, &face, normal, Blocker::Object { index })
             }
             None => Walk { to: to.extend(face.height(to)), wall: None },
         }
     }
 
+    /// Whether a walk that starts at `p`, where one on `face` ended, starts
+    /// on `face` or a walkable face that goes on from it there.
+    fn keeps(&self, ground: &Ground, face: &Face, p: Vec2) -> bool {
+        let Some(g) = self.face_at(ground, p, face.height(p)) else { return false };
+        let is = |f: &Face| (f.tile, f.index) == (g.tile, g.index);
+        is(face) || (self.walks(g.material) && self.around(ground, face, p, true).iter().any(is))
+    }
+
     /// A walk stopped at the wall `t` of the way `a` + `d`, on `face`:
     /// [`STOP_SHORT`] off it along its normal (back along the walk, for
     /// none), which a walk along the wall at a grazing angle can't round
-    /// to the wall's far side.
-    fn stopped(&self, a: Vec2, d: Vec2, t: f32, face: &Face, normal: Vec2, by: Blocker) -> Walk {
-        let len = d.length();
+    /// to the wall's far side; where that isn't on the same ground (in a
+    /// narrow corner), back along the walk, or where it began.
+    #[allow(clippy::too_many_arguments)]
+    fn stopped(
+        &self,
+        ground: &Ground,
+        a: Vec2,
+        d: Vec2,
+        t: f32,
+        face: &Face,
+        normal: Vec2,
+        by: Blocker,
+    ) -> Walk {
         let at = a + d * t;
-        let stop = if normal != Vec2::ZERO {
-            at + normal * STOP_SHORT
-        } else if len > 0.0 {
-            a + d * (t - STOP_SHORT / len).max(0.0)
-        } else {
-            a
-        };
+        let back = a + d * (t - STOP_SHORT / d.length().max(1e-9)).max(0.0);
+        let off = if normal != Vec2::ZERO { at + normal * STOP_SHORT } else { back };
+        let on_walkable = self.walks(face.material);
+        let stop = [off, back]
+            .into_iter()
+            .find(|&p| !on_walkable || self.keeps(ground, face, p))
+            .unwrap_or(a);
         let wall = Wall { at: at.extend(face.height(at)), along: t, normal, by };
-        Walk { to: stop.extend(face.height(stop)), wall: Some(wall) }
+        let height = match stop == a {
+            true => self.face_at(ground, a, face.height(a)).map_or(face.height(a), |f| f.height(a)),
+            false => face.height(stop),
+        };
+        Walk { to: stop.extend(height), wall: Some(wall) }
     }
 
     /// The first object's walkmesh the walk `a` to `b` goes into: how far
@@ -555,7 +591,7 @@ impl Walkable {
     }
 
     /// The face across `f`'s edge `k` near `p` (a point on it): of its
-    /// tile, one whose edge has both of that edge's ends (within [`WELD`]),
+    /// tile, one whose edge has both of that edge's ends ([`Face::joined`]),
     /// the one beyond it if two do; where the edge is on a side of the
     /// tile's square and none does, the face of the tile beyond that is
     /// nearest in height there (tiles go on into each other at their sides
@@ -769,6 +805,9 @@ struct Face {
     index: usize,
     corners: [Vec3; 3],
     material: u32,
+    /// Its corners in its tile's own space, as the engine joins faces by
+    /// them ([`snapped`]).
+    ends: [Vec3; 3],
 }
 
 /// The faces of tile `i` listed where `p` is (its grid's cell), placed.
@@ -782,13 +821,15 @@ fn faces_near(tile: &GroundTile, i: usize, p: Vec2) -> impl Iterator<Item = Face
     let at = if outside { &[][..] } else { tile.grid.at(local) };
     at.iter().filter_map(move |&k| {
         let f = tile.walk.faces.get(k as usize)?;
-        let corners = f.corners.map(|c| tile.to.transform_point3(c));
+        let ends = f.corners.map(snapped);
+        let corners = ends.map(|c| tile.to.transform_point3(c));
         let [a, b, c] = corners.map(Vec3::truncate);
         ((b - a).perp_dot(c - a).abs() > 1e-9).then_some(Face {
             tile: i,
             index: k as usize,
             corners,
             material: f.material,
+            ends,
         })
     })
 }
@@ -850,17 +891,17 @@ impl Face {
     }
 
     /// Whether `other`, a face of its tile, has an edge with both ends of
-    /// its edge `k` (within [`WELD`]): a walk goes on into it across that
-    /// edge.
+    /// its edge `k` (as [`snapped`]): a walk
+    /// goes on into it across that edge.
     fn joined(&self, k: usize, other: &Face) -> bool {
         if (other.tile, other.index) == (self.tile, self.index) || other.tile != self.tile {
             return false;
         }
-        let (p, q) = (self.corners[k], self.corners[(k + 1) % 3]);
+        let same = |i: usize, j: usize| self.ends[i] == other.ends[j];
+        let (p, q) = (k, (k + 1) % 3);
         (0..3).any(|m| {
-            let (r, s) = (other.corners[m], other.corners[(m + 1) % 3]);
-            (p.distance(s) <= WELD && q.distance(r) <= WELD)
-                || (p.distance(r) <= WELD && q.distance(s) <= WELD)
+            let (r, s) = (m, (m + 1) % 3);
+            (same(p, s) && same(q, r)) || (same(p, r) && same(q, s))
         })
     }
 
@@ -869,6 +910,13 @@ impl Face {
         let sum: Vec2 = edges.iter().map(|&k| self.edge(k, Vec2::ZERO).0).sum();
         sum.normalize_or_zero()
     }
+}
+
+/// `v` (a tile's own space) with each coordinate nearer a whole metre than
+/// [`SNAP`] put on it.
+fn snapped(v: Vec3) -> Vec3 {
+    let on = v.round();
+    Vec3::select((v - on).abs().cmplt(Vec3::splat(SNAP)), on, v)
 }
 
 /// Edge `k` of triangle `t`: its inward normal (unit) and the signed

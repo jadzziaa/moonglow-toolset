@@ -419,7 +419,13 @@ fn the_queries_by_the_grids_match_every_face() {
         };
         let under = (all.iter())
             .filter(|(c, _)| inside(c))
-            .map(|(c, m)| (Face { tile: 0, index: 0, corners: *c, material: *m }.height(p), *m))
+            .map(|(c, m)| {
+                (
+                    Face { tile: 0, index: 0, corners: *c, material: *m, ends: Default::default() }
+                        .height(p),
+                    *m,
+                )
+            })
             .min_by(|a, b| (a.0 - near).abs().total_cmp(&(b.0 - near).abs()));
         let object = objects.iter().find(|(_, o)| o.covers(p)).map(|(i, _)| *i);
         match (got, under) {
@@ -591,9 +597,97 @@ fn faces_go_on_into_each_other_only_across_a_whole_edge() {
     // Ends 0.97 mm apart: across, both ways.
     let walk = w.segment(&g, Vec3::new(2.0, 5.0, 0.0), v2(8.0, 5.0));
     assert_eq!(walk.wall, None, "{walk:?}");
-    assert!((walk.to.z - 0.00097).abs() < 1e-6, "{walk:?}");
+    assert_eq!(walk.to.z, 0.0, "{walk:?}: taken as 0");
     let walk = w.segment(&g, Vec3::new(8.0, 5.0, 0.00097), v2(2.0, 5.0));
     assert_eq!((walk.wall, walk.to.z), (None, 0.0), "{walk:?}");
+}
+
+/// A walk that ends a hair past an edge no face goes on from (inside the
+/// faces' own slack, `EPS`) is stopped at it, so the next walk can't go on
+/// from the far side: at the step and at the level T-junction, both ways;
+/// and sliding along and into them never crosses x 5.
+#[test]
+fn a_walk_never_ends_past_an_edge_that_does_not_go_on() {
+    let (g, w) = (joins(), Walkable::with_walks(walks()));
+    for (y, z_west, z_east) in [(1.0, 0.0, 0.01), (3.0, 0.0, 0.0), (3.5, 0.0, 0.0)] {
+        let hairs = [-9e-5, -5e-5, -1e-6, 0.0, 1e-6, 5e-5, 9e-5];
+        for (from, hair, beyond, west) in hairs.into_iter().flat_map(|h| {
+            [
+                (Vec3::new(2.0, y, z_west), v2(5.0 + h, y), v2(8.0, y), true),
+                (Vec3::new(8.0, y, z_east), v2(5.0 + h, y), v2(2.0, y), false),
+            ]
+        }) {
+            let first = w.segment(&g, from, hair);
+            let next = w.segment(&g, first.to, beyond);
+            let kept = if west { next.to.x <= 5.0 } else { next.to.x >= 5.0 };
+            assert!(kept, "{from} to {hair}, on to {beyond}: {first:?} {next:?}");
+        }
+        for (from, step) in [
+            (Vec3::new(3.0, y - 0.5, z_west), v2(0.07, 0.03)),
+            (Vec3::new(7.0, y - 0.5, z_east), v2(-0.07, 0.03)),
+        ] {
+            let mut at = from;
+            for frame in 0..60 {
+                at = w.slide(&g, at, at.truncate() + step, 2);
+                // (North of y 4 the rows' halves go on into each other.)
+                if at.y > 3.95 {
+                    break;
+                }
+                assert!((at.x < 5.0) == (from.x < 5.0), "{from}, frame {frame}: {at}");
+            }
+        }
+    }
+}
+
+/// Random sliding in the step's row (y 0 to 2), both sides of it, and in
+/// the T-junction's: no frame crosses x 5 (but north of y 4, where the
+/// halves go on into each other).
+#[test]
+fn random_slides_never_cross_an_edge_that_does_not_go_on() {
+    let (g, w) = (joins(), Walkable::with_walks(walks()));
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut pressed = 0;
+    for run in 0..400 {
+        let west = rng.bool();
+        let x = if west { 4.0 + rng.f32() } else { 5.001 + rng.f32() };
+        let y = 0.2 + rng.f32() * 3.6;
+        let z = if !west && y < 2.0 { 0.01 } else { 0.0 };
+        let mut at = Vec3::new(x.min(if west { 4.99 } else { 9.0 }), y, z);
+        for frame in 0..200 {
+            let aim = if west { 0.0 } else { std::f32::consts::PI };
+            let way = aim + (rng.f32() - 0.5) * 3.6;
+            let step = v2(way.cos(), way.sin()) * rng.f32() * 0.12;
+            at = w.slide(&g, at, at.truncate() + step, 2);
+            if at.y > 3.9 {
+                break;
+            }
+            pressed += usize::from((at.x - 5.0).abs() < 2e-3);
+            let kept = if west { at.x <= 5.0 } else { at.x >= 5.0 };
+            assert!(kept, "run {run}, frame {frame}, west {west}: {at}");
+        }
+    }
+    assert!(pressed > 1000, "{pressed} frames against the edge");
+}
+
+/// The ends of two faces' edges are one as the engine joins them: each
+/// coordinate within 1/1024 m of a whole metre taken as it, equal
+/// elsewhere, however near (the engine's outcomes, `welds_by_the_engine`).
+#[test]
+fn ends_are_one_where_equal_or_on_one_whole_metre() {
+    let face = |index: usize, y: f32, z: f32| {
+        let corners = [Vec3::new(0.0, y, z), Vec3::new(1.0, y, z), Vec3::new(0.5, 3.0, z)];
+        Face { tile: 0, index, corners, material: GRASS, ends: corners.map(snapped) }
+    };
+    let z = |a: f32, b: f32| face(0, -1.0, a).joined(0, &face(1, -1.0, b));
+    let y = |a: f32, b: f32| face(0, a, 0.0).joined(0, &face(1, b, 0.0));
+    for (a, b) in [(0.0, 0.00097), (-0.0008, 0.0008), (1.0004, 0.9995), (2.99906, 3.00094)] {
+        assert!(z(a, b) && z(b, a) && z(a, a), "{a} {b}");
+    }
+    for (a, b) in [(0.0, 0.00099), (0.001, 0.0011), (0.5, 0.50001), (1.0009, 1.0011)] {
+        assert!(!z(a, b) && !z(b, a), "{a} {b}");
+    }
+    assert!(y(-1.0008, -0.9993) && y(1.9993, 2.0006));
+    assert!(!y(-0.9995, -0.9984) && !y(-0.5003, -0.4997));
 }
 
 /// A walk through a vertex: on where faces that walk go on round it (a

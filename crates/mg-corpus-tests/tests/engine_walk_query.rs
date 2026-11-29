@@ -597,6 +597,8 @@ enum Join {
     /// The face above has a third vertex in the middle of the row (a
     /// T-junction): the two ends shared.
     T,
+    /// As `Apart`, the face above's vertices that much further along y.
+    Shifted(f32),
 }
 
 /// A corridor of [`steps_by_the_engine`]'s tile: its rows along y (tile
@@ -657,13 +659,18 @@ fn corridor_x(k: usize) -> f32 {
     -4.0 + 1.6 * k as f32
 }
 
+/// A walker of [`walk_corridors`]: its name, corridor, the area y it
+/// starts at and the one it is sent to, and where the engine stops it
+/// (`None`: it gets there).
+type Walker = (&'static str, usize, f32, f32, Option<f32>);
+
 /// The walkers: each one's name, corridor, the area y it starts at and the
 /// one it is sent to, and where the engine stops it (`None`: it gets
 /// there). Tile row 2 is y 20 to 30, so tile y -1 is area y 24 there.
 /// `ramp_100`'s walker is put on the ramp's top in tile row 3 by the
 /// engine (it is sent to start on the ground at y 39, and is put at 35.7),
 /// goes down it, across the seam and up the ramp of row 2.
-const WALKERS: [(&str, usize, f32, f32, Option<f32>); 8] = [
+const WALKERS: [Walker; 8] = [
     ("welded", 0, 21.0, 28.0, None),
     ("seam_down", 0, 36.0, 44.0, None),
     ("unwelded", 1, 21.0, 28.0, None),
@@ -676,7 +683,7 @@ const WALKERS: [(&str, usize, f32, f32, Option<f32>); 8] = [
 
 /// A tile walkmesh (`.wok`) of the corridors, named `model`, its faces'
 /// AABB tree written out as the game's own are.
-fn corridors_wok(model: &str) -> Vec<u8> {
+fn corridors_wok(model: &str, corridors: &[(&str, Rows)]) -> Vec<u8> {
     let mut verts: Vec<[f32; 3]> = Vec::new();
     let mut keys: Vec<([i64; 3], u32)> = Vec::new();
     let mut faces: Vec<([usize; 3], u32)> = Vec::new();
@@ -692,12 +699,13 @@ fn corridors_wok(model: &str) -> Vec<u8> {
     };
     let mut group = 1u32;
     let half = 0.55;
-    for (k, (_, rows)) in CORRIDORS.iter().enumerate() {
+    for (k, (_, rows)) in corridors.iter().enumerate() {
         let cx = corridor_x(k);
         let (x0, x1) = (cx - half, cx + half);
         for pair in rows.windows(2) {
             let ((y0, _, z0, join), (y1, z1, _, _)) = (pair[0], pair[1]);
-            let g0 = if join == Apart { group } else { 0 };
+            let g0 = if matches!(join, Apart | Join::Shifted(_)) { group } else { 0 };
+            let y0 = if let Join::Shifted(by) = join { y0 + by } else { y0 };
             group += 1;
             let a = vertex([x0, y0, z0], g0);
             let b = vertex([x1, y0, z0], g0);
@@ -714,7 +722,7 @@ fn corridors_wok(model: &str) -> Vec<u8> {
     }
     // The Nonwalk strips between and beside them (to the tile's edges).
     let mut edges: Vec<f32> = vec![-5.0];
-    for k in 0..CORRIDORS.len() {
+    for k in 0..corridors.len() {
         let cx = corridor_x(k);
         edges.push(cx - half);
         edges.push(cx + half);
@@ -782,19 +790,99 @@ fn corridors_wok(model: &str) -> Vec<u8> {
 /// own tiles' are) of six corridors of `Dirt` between strips of `Nonwalk`
 /// (`CORRIDORS`), walked along (`WALKERS`). Faces of a tile go on into
 /// each other across an edge whose two ends are both theirs: at whatever
-/// slope, and with ends of their own less than 1 mm apart (0.97 mm), not
-/// 0.99 mm or 1 cm (up or down), nor at a T-junction. Tiles go on into each
+/// slope, and with ends 0.97 mm apart at a whole metre, not 0.99 mm, nor
+/// 1 cm (how near: `welds_by_the_engine`), nor at a T-junction. Tiles go on into each
 /// other at their edges whatever the height (1 m, up and down). The query
 /// does the same.
 #[test]
 fn steps_by_the_engine() {
+    walk_corridors("steps", &CORRIDORS, &WALKERS);
+}
+
+/// When the engine takes the ends of two faces' edges as one
+/// (`WELD_CORRIDORS`): not by how near they are. A coordinate within
+/// about 1 mm of a whole metre is that metre (0.9 mm above 2 m and 0.8 mm
+/// below are one, and so in y), and elsewhere only equal ones are one
+/// (0.01 mm apart at 0.5 m aren't).
+#[test]
+fn welds_by_the_engine() {
+    walk_corridors("welds", &WELD_CORRIDORS, &WELD_WALKERS);
+}
+
+/// The corridors of [`welds_by_the_engine`], each with one row of ends
+/// apart at y -1 (or about it).
+const WELD_CORRIDORS: [(&str, Rows); 6] = [
+    (
+        "z_either_side_of_2",
+        &[
+            (-5.0, 2.00090, 2.00090, Welded),
+            (-1.0, 2.00090, 1.99920, Apart),
+            (5.0, 1.99920, 1.99920, Welded),
+        ],
+    ),
+    (
+        "z_at_half",
+        &[
+            (-5.0, 0.50000, 0.50000, Welded),
+            (-1.0, 0.50000, 0.50001, Apart),
+            (5.0, 0.50001, 0.50001, Welded),
+        ],
+    ),
+    (
+        "y_either_side_of_-1",
+        &[
+            (-5.0, 0.0, 0.0, Welded),
+            (-1.00080, 0.0, 0.0, Join::Shifted(0.00150)),
+            (5.0, 0.0, 0.0, Welded),
+        ],
+    ),
+    (
+        "z_beside_1mm",
+        &[
+            (-5.0, 0.00100, 0.00100, Welded),
+            (-1.0, 0.00100, 0.00110, Apart),
+            (5.0, 0.00110, 0.00110, Welded),
+        ],
+    ),
+    (
+        "z_down_1cm",
+        &[
+            (-5.0, 0.01000, 0.01000, Welded),
+            (-1.0, 0.01000, 0.00000, Apart),
+            (5.0, 0.00000, 0.00000, Welded),
+        ],
+    ),
+    (
+        "y_off_-1",
+        &[
+            (-5.0, 0.0, 0.0, Welded),
+            (-0.99950, 0.0, 0.0, Join::Shifted(0.00110)),
+            (5.0, 0.0, 0.0, Welded),
+        ],
+    ),
+];
+
+/// The walkers of [`welds_by_the_engine`].
+const WELD_WALKERS: [Walker; 6] = [
+    ("z_either_side_of_2", 0, 21.0, 28.0, None),
+    ("z_at_half", 1, 21.0, 28.0, Some(24.0)),
+    ("y_either_side_of_-1", 2, 21.0, 28.0, None),
+    ("z_beside_1mm", 3, 21.0, 28.0, Some(24.0)),
+    ("z_down_1cm", 4, 21.0, 28.0, Some(24.0)),
+    ("y_off_-1", 5, 21.0, 28.0, Some(24.0005)),
+];
+
+/// Every tile of an area's open ground made of `corridors` (6 at most),
+/// `walkers` sent along them, and where each stopped against where the
+/// query's walk ends.
+fn walk_corridors(name: &str, corridors: &[(&str, Rows)], walkers: &[Walker]) {
     let root = corpus!();
     if server_binary(&root).is_none() {
         eprintln!("skipped: no nwserver for this platform");
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let dir = scratch_dir("engine_walk_query_steps");
+    let dir = scratch_dir(&format!("engine_walk_query_{name}"));
     let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
     let mut rng = fastrand::Rng::with_seed(31);
     let mut m = new_module(&game, "Walk Steps", &mut rng).unwrap();
@@ -808,7 +896,7 @@ fn steps_by_the_engine() {
         .model
         .clone()
         .unwrap();
-    let wok = corridors_wok(&model);
+    let wok = corridors_wok(&model, corridors);
     std::fs::write(dir.join(format!("{model}.wok")), &wok).unwrap();
     m.set(ResKey::new(r(&model), ResType::WOK), wok);
     // A placeable to find the area by.
@@ -824,7 +912,7 @@ fn steps_by_the_engine() {
     // Corridor k in tile column k + 1.
     let x = |k: usize| 10.0 * (k + 1) as f32 + 5.0 + corridor_x(k);
     let mut walks = String::new();
-    for (name, k, y0, y1, _) in WALKERS {
+    for &(name, k, y0, y1, _) in walkers {
         walks += &format!(
             "    DelayCommand(2.0, Walk(oArea, \"{name}\", {:.2}, {y0:.1}, {y1:.1}));\n",
             x(k)
@@ -878,7 +966,7 @@ void main()
     let model = mg_area::AreaModel::read(&game, &are.root, &git.root, Some(&set));
     let ground = mg_area::walk::Ground::new(&game, &model);
     let walk = Walkable::new(&game, &model);
-    for (name, k, y0, y1, stop) in WALKERS {
+    for &(name, k, y0, y1, stop) in walkers {
         let path: Vec<(f32, f32)> = (run.values("MG_AT").iter())
             .filter_map(|v| {
                 let f: Vec<&str> = v.split('|').collect();
@@ -897,7 +985,7 @@ void main()
             }
             Some(stop) => {
                 let short = (y1 - y0).signum() * (stop - last);
-                assert!((0.0..0.05).contains(&short), "{name}: stopped at {last}: {path:?}");
+                assert!((-0.002..0.05).contains(&short), "{name}: stopped at {last}: {path:?}");
                 let wall = ours.wall.unwrap_or_else(|| panic!("{name}: no wall of ours"));
                 assert_eq!(wall.by, Blocker::Edge, "{name}");
                 assert!((wall.at.y - stop).abs() < 0.01, "{name}: {wall:?}");
@@ -907,32 +995,30 @@ void main()
     }
 }
 
-/// A T-junction of the game's own tiles (City Exterior's `tcn01_r02_01`:
-/// the street's edge, from x 0.34 to 1.98 at y -2.90, against the long
-/// edge of the raised walk's slope, from x -2.16 to 1.98). A walker sent
-/// straight across it, from (1, -3.5) to (1, -2), goes round by the
-/// slope's west end, where the two share a vertex; the query's walk stops
-/// at it. (Of the install's 12,469 tile walkmeshes, a sweep found 258
-/// such level T-junctions between walkable faces and 75 edges with ends
-/// under 1 mm apart, which the engine walks across.)
-#[test]
-fn a_stock_t_junction_by_the_engine() {
-    let root = corpus!();
+/// A walker sent from `from` to `to` in the middle tile of 3 × 3 of
+/// `tileset`'s tile `model_name`: where it went, and the wall the query's
+/// walk meets. `None`: no game, or no server for this platform.
+fn stock_walk(
+    root: &std::path::Path,
+    tileset: &str,
+    model_name: &str,
+    from: Vec2,
+    to: Vec2,
+) -> Option<(Vec<Vec2>, mg_area::walk::Wall)> {
     if server_binary(&root).is_none() {
         eprintln!("skipped: no nwserver for this platform");
-        return;
+        return None;
     }
-    let _ = oracle_tool!("nwn_script_comp");
-    let dir = scratch_dir("engine_walk_query_t_junction");
+    let dir = scratch_dir(&format!("engine_walk_query_{model_name}"));
     let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
     let mut rng = fastrand::Rng::with_seed(37);
     let mut m = new_module(&game, "Walk T", &mut rng).unwrap();
-    let spec = AreaSpec { name: "T".into(), tileset: r("tcn01"), width: 3, height: 3 };
+    let spec = AreaSpec { name: "T".into(), tileset: r(tileset), width: 3, height: 3 };
     let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
     let are_key = ResKey::new(area, ResType::ARE);
     let mut are = m.gff(&are_key).unwrap().unwrap();
-    let set = mg_area::tileset(&game, r("tcn01")).unwrap();
-    let id = set.tiles.iter().position(|t| t.model == "tcn01_r02_01").expect("the tile") as i32;
+    let set = mg_area::tileset(&game, r(tileset)).unwrap();
+    let id = set.tiles.iter().position(|t| t.model == model_name).expect("the tile") as i32;
     let Some(Value::List(tiles)) = are.root.get_mut("Tile_List") else { panic!("no Tile_List") };
     for t in tiles.iter_mut() {
         t.set("Tile_ID", Value::Int(id));
@@ -947,7 +1033,6 @@ fn a_stock_t_junction_by_the_engine() {
     b.set("Plot", Value::Byte(1));
     tile_area_objects(&mut m, &game, area, &[(ResType::UTP, b, [5.0, 5.0])]);
     m.set_gff(ResKey::new(r("mg_walker"), ResType::UTC), &walker(&game)).unwrap();
-    let (from, to) = (Vec2::new(16.0, 11.5), Vec2::new(16.0, 13.0));
     let script = format!(
         r#"
 void Log(string s) {{ WriteTimestampedLogEntry(s); }}
@@ -992,15 +1077,6 @@ void main()
         })
         .collect();
     eprintln!("the walker: {path:?}");
-    // (The T-junction's line, area y 12.098, crossed only west of x 13.)
-    let line = 10.0 + 5.0 - 2.902;
-    assert!(path.last().unwrap().distance(to) < 0.05, "{path:?}");
-    for s in path.windows(2) {
-        if (s[0].y - line) * (s[1].y - line) <= 0.0 && s[0].y != s[1].y {
-            let x = s[0].x + (s[1].x - s[0].x) * (line - s[0].y) / (s[1].y - s[0].y);
-            assert!(x < 13.0, "crossed it at x {x}: {path:?}");
-        }
-    }
     game.resman.add(
         mg_resman::priority::MODULE,
         mg_resman::MODULE_LABEL,
@@ -1014,7 +1090,48 @@ void main()
     let walk = Walkable::new(&game, &model);
     let at = walk.point(&ground, from, 0.0).unwrap();
     let wall = walk.segment(&ground, from.extend(at.height), to).wall.expect("a wall");
-    eprintln!("ours: {wall:?}");
+    eprintln!("{model_name}: ours {wall:?}");
+    Some((path, wall))
+}
+
+/// A T-junction of the game's own tiles (City Exterior's `tcn01_r02_01`:
+/// the street's edge, from x 0.34 to 1.98 at y -2.90, against the long
+/// edge of the raised walk's slope, from x -2.16 to 1.98). A walker sent
+/// straight across it, from (1, -3.5) to (1, -2), goes round by the
+/// slope's west end; the query's walk stops at it.
+#[test]
+fn a_stock_t_junction_by_the_engine() {
+    let root = corpus!();
+    let _ = oracle_tool!("nwn_script_comp");
+    let (from, to) = (Vec2::new(16.0, 11.5), Vec2::new(16.0, 13.0));
+    let Some((path, wall)) = stock_walk(&root, "tcn01", "tcn01_r02_01", from, to) else { return };
+    // (The T-junction's line, area y 12.098, crossed only west of x 13.)
+    let line = 10.0 + 5.0 - 2.902;
+    assert!(path.last().unwrap().distance(to) < 0.05, "{path:?}");
+    for s in path.windows(2) {
+        if (s[0].y - line) * (s[1].y - line) <= 0.0 && s[0].y != s[1].y {
+            let x = s[0].x + (s[1].x - s[0].x) * (line - s[0].y) / (s[1].y - s[0].y);
+            assert!(x < 13.0, "crossed it at x {x}: {path:?}");
+        }
+    }
     assert_eq!(wall.by, Blocker::Edge);
     assert!((wall.at.y - line).abs() < 1e-3 && wall.normal.y < -0.99, "{wall:?}");
+}
+
+/// A hair between two faces of the game's own tiles: `tds01_s15_01`'s
+/// floor has an edge from (0, -0.539131) to (5, 2.5), and the face across
+/// it from (0, -0.53913), 1 µm off. A walker sent straight across its
+/// middle goes all round the block, some 25 m; the query's walk stops at
+/// it.
+#[test]
+fn a_stock_hair_by_the_engine() {
+    let root = corpus!();
+    let _ = oracle_tool!("nwn_script_comp");
+    let (from, to) = (Vec2::new(18.0, 15.1), Vec2::new(17.0, 16.85));
+    let Some((path, wall)) = stock_walk(&root, "tds01", "tds01_s15_01", from, to) else { return };
+    let way: f32 = path.windows(2).map(|s| s[0].distance(s[1])).sum();
+    assert!(path.last().unwrap().distance(to) < 0.5, "{path:?}");
+    assert!(way > 15.0, "straight across ({way} m): {path:?}");
+    assert_eq!(wall.by, Blocker::Edge);
+    assert!((wall.at.truncate() - Vec2::new(17.5, 15.98)).length() < 0.02, "{wall:?}");
 }
