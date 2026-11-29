@@ -328,7 +328,9 @@ fn the_area_view_is_lit_by_objects_lights_and_illumination() {
 /// unticked and Light Shadows left ticked, and casts it again, Light
 /// Shadows as they were, when Creature Shadows are ticked again. By day
 /// only the nearer of two lamp posts casts it, by night both, as the
-/// client's (`batch10_casting_lights`). The pictures go to
+/// client's (`batch10_casting_lights`); the lamp posts, dynamic, cast
+/// theirs from the other lamp that casts and none from their own, as the
+/// client's (its `kinds`). The pictures go to
 /// `target/test-output/ui-area-light-shadows-shots/`.
 #[test]
 fn light_shadows_are_cast_only_with_creature_shadows() {
@@ -368,7 +370,8 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
         lamp.root.set("Appearance", mg_gff::Value::Dword(73));
         lamp.root.set("Static", mg_gff::Value::Byte(0));
         // (And a second 6 m west, which casts by night alone: by day one
-        // light casts, the nearest the camera's target, as the client's.)
+        // light casts, the nearest the camera's target, as the client's.
+        // Each post casts from the other lamp, never its own.)
         let lamps = [22.5, 14.0].map(|x| {
             let at = Placement { position: [x, 22.0, 0.0], rotation: 0.0 };
             instance(&placing, ResType::UTP, &lamp.root, at, &[]).unwrap()
@@ -408,9 +411,10 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
         (v.creature_shadows, v.light_shadows)
     };
     assert_eq!(kinds(&h), (true, true), "both at first");
-    // (By day: the nearer lamp alone.)
+    // (By day: the nearer lamp alone, the ogre's shadow and the west
+    // post's.)
     h.state_mut().area_views.get_mut(&area).unwrap().night = false;
-    until(&mut h, "the ogre's shadow from the lamp", &|n| n == 1);
+    until(&mut h, "the ogre's and the west post's shadows from the lamp", &|n| n == 2);
     // The floor west of the ogre, away from the lamp: where its shadow
     // falls.
     let ppp = h.ctx.pixels_per_point();
@@ -427,11 +431,11 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
     assert_eq!(kinds(&h), (false, true), "Light Shadows kept as left");
     assert!(!h.state().settings.no_light_shadows, "and stored so");
     h.state_mut().area_views.get_mut(&area).unwrap().creature_shadows = true;
-    until(&mut h, "the lamp's shadow again", &|n| n == 1);
+    until(&mut h, "the lamp's shadows again", &|n| n == 2);
     h.render().unwrap().save(dir.join("both-again.png")).unwrap();
-    // By night both lamps cast it.
+    // By night both lamps cast it, and each post's from the other.
     h.state_mut().area_views.get_mut(&area).unwrap().night = true;
-    until(&mut h, "both lamps' shadows by night", &|n| n == 2);
+    until(&mut h, "both lamps' shadows by night", &|n| n == 4);
     h.render().unwrap().save(dir.join("night.png")).unwrap();
 }
 

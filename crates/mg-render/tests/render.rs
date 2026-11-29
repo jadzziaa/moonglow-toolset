@@ -4405,6 +4405,7 @@ fn an_authored_glsl_pair_draws_on_this_platform_s_gpu() {
         casts_shadows: false,
         shadow_lift: 0.0,
         shadow_radius: 10.0,
+        object: None,
     };
     let scene = Scene {
         instances: vec![beside(-3.0), quad.clone(), beside(3.0)],
@@ -7982,6 +7983,7 @@ fn a_mesh_a_skin_sways_takes_its_lights_as_chosen() {
             casts_shadows: false,
             shadow_lift: 0.0,
             shadow_radius: 10.0,
+            object: None,
         }],
         ..Default::default()
     };
@@ -8061,6 +8063,7 @@ fn a_mesh_its_node_carries_takes_its_lights_as_chosen() {
         casts_shadows: false,
         shadow_lift: 0.0,
         shadow_radius: 10.0,
+        object: None,
     };
     let scene = |part: Mat4, tile: bool| Scene {
         instances: vec![Instance {

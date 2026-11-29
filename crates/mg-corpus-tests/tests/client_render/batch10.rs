@@ -1563,6 +1563,18 @@ fn casting_case(case: &str) -> CastingCase {
 /// the static armoire casts nothing in either (what lies nearest it is the
 /// dynamic armoire's shadow, Moonglow there as the client); High in
 /// `overlap` +0.0000 from the darker, Fast −0.0003.
+///
+/// A post's shadow from its own lamp the rows cannot tell (the lamp a
+/// centimeter from the post: no way "beyond" it), so it is read in the
+/// picture: no plane at the posts' feet in the client's, and nothing drawn
+/// there by Moonglow, which had planned a map for it (the lamp 2.1 m from
+/// the post's middle, outside its 1.8 m ball) that drew nothing seen.
+/// Since, a light knows its object (`PointLight::object`), which casts
+/// none of its shadow. Predicted before the runs again: every row as
+/// before, and Moonglow's pixels darkened where the client's plane is not
+/// the same count. Seen: so (`kinds` 2,107 and 2,100 against 2,106 and
+/// 2,099; each row within 0.0017 of the client's at Fast and High;
+/// `overlap` High +0.0000 from the darker).
 #[test]
 #[ignore]
 fn batch10_casting_lights() {

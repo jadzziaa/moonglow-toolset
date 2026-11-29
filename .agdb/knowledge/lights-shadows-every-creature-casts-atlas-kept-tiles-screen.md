@@ -1,17 +1,17 @@
 ---
 type: Fact
-title: "Lights' shadows: every creature casts (atlas, kept tiles, screen squares); one light by day, three by night"
-description: "How the lights' shadow cap of 16 was lifted (Nov 2026), which lights the client casts from (by night the three nearest the player, by day the nearest) and how Moonglow matches it, how it was timed, and the owner's rulings."
+title: "Lights' shadows: every creature, door and dynamic placeable casts; one light by day, three by night"
+description: "How the lights' shadow cap was lifted, which lights the client casts from (three nearest the player by night, the nearest by day), which objects cast (creatures, doors, dynamic placeables; not static ones, not a post from its own lamp), how Moonglow matches it and what it costs."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-11-28T21:17:49Z }
-touches: [crates/mg-render/src/shadow.rs, crates/mg-corpus-tests/tests/client_render/batch10.rs, crates/mg-corpus-tests/tests/client_render/batch6.rs, crates/mg-ui/tests/frame_perf.rs]
+generated: { by: agdb/0.2.0, at: 2026-11-29T00:52:24Z }
+touches: [crates/mg-render/src/shadow.rs, crates/mg-area/src/scene.rs, crates/mg-corpus-tests/tests/client_render/batch10.rs, crates/mg-ui/tests/frame_perf.rs]
 asks:
   - Why do only some lamps cast creature shadows in the client?
+  - "Do placeables and doors cast shadows from lamps, and does a lamp post shadow itself?"
   - "How many creatures can cast a light's shadow in Moonglow, and how is the atlas laid out?"
-  - "Does the client cast a creature's shadow from more than one lamp, and does day or night matter?"
-  - Why does frame_perf draw every light map again each frame?
-fingerprint: v2-f7f3a2da64e0bdb8
+  - What does a dynamic placeable near a lamp cost at Fast and High?
+fingerprint: v2-0991a438da532a52
 created: 2026-11-27
 author: augustaugur
 ---
@@ -23,7 +23,11 @@ author: augustaugur
 ## Client findings (superseded 28 Nov 2026)
 - Which lights cast: by NIGHT the max-casting-lights (3 default; the setting is honored, 1 and 2 checked) shadow-casting lights nearest the player; by DAY only the nearest, whatever the setting. Each chosen light casts every creature in its reach (one creature from 2-3 lamps), and dynamic placeables (lamp posts) too. Distance to the light's place incl. LightOffsetX/Y (0.004, 0.011), which breaks ties. Camera eye, room (tic01/ttr01), lamp height, creature (commoner/ogre) change nothing. batch10_casting_lights (MG_B10_CASE six_tic|six_ttr|two_tic|two_high|equal_we, MG_B10_DAY, MG_CASTING_LIGHTS, MG_B10_CREATURE), reading_light_shadows (MG_B3_VIEW, MG_B3_NIGHT).
 - batch6_light_shadow_ring's one-of-six lamps (and max-casting-lights 1 vs 3 alike) was right: batch6 is BY DAY. batch3's equal pairs (one lamp) also by day.
-- Moonglow since 28 Nov (owner's ruling 'several lamps: read and match', replacing 26 Nov 'each creature its own nearest lamp'): shadow::casting_lights(lights, camera.target, scene.light_shadows_by_day) and one map per (creature, chosen light that reaches it); mg-area sets light_shadows_by_day = !view.night. Within 0.0025 of the client. Not done: dynamic placeables casting lights' shadows (deferred 'Shadows', the owner's call for cost).
+- Moonglow since 28 Nov (owner's ruling 'several lamps: read and match', replacing 26 Nov 'each creature its own nearest lamp'): shadow::casting_lights(lights, camera.target, scene.light_shadows_by_day) and one map per (creature, chosen light that reaches it); mg-area sets light_shadows_by_day = !view.night. Within 0.0025 of the client.
+## Who casts (28 Nov 2026, owner's ruling 'placeable lamp shadows: match'; batch10_casting_lights kinds/overlap)
+- Client: creatures, doors and DYNAMIC placeables cast every chosen light's shadow; static placeables none; a lamp post none from its own lamp (seen in the picture only: the per-lamp rows can't attribute it, the lamp is 1 cm from the post and rows under 20 px are dropped). One object's shadows from two lamps overlapping: the client lays the DARKER (High fixed with the lights' mask, see highs-light-shadow-volumes-...).
+- Moonglow: mg-area's from_lights = Creature | Door | Placeable && !is_static. PointLight.object (pub, new) = the object the light belongs to; mg-area sets it for an object's lights; light_plan skips a light whose object == the caster's object. The ball test in reaches() did NOT exclude a post's own lamp: frame_perf's lamp light is 2.12 m from the post's box middle, radius 1.79, so the post planned an unseen map and the whole lights' pass ran for it (+0.46 ms Fast, +1.0 High with nothing else near).
+- Cost (frame_perf FRAME_LAMP_PLACEABLES armoires 0.6 m apart round 1 lamp, 3440x1440 close, Shaders on, quickest tenth): Fast 0/20/100 0.43/0.95/1.15 vs creatures-only build 0.43/0.44/0.47 (the pass ~0.5 ms, then little; still objects' maps kept); High 0.43/2.8-3.0/6.6 vs 0.44/0.48 (volumes' fill to shadowradius, kept volumes already). Machine was shared: some runs read a 0.0 quickest tenth (a glitch) - take the other run.
 ## Watch out
 - frame_perf's creatures animate, so their bones change and every map is drawn again each frame (its line prints "N of their maps drawn again"); kept tiles help only at rest.
 - Timing the 16-cap path in process (hooks MG_VAR=cap16 via target/ab/hooks.py, never committed) on alternate frames thrashes tiles and GPU clocks in big scenes; trust the A/A round for absolute figures there.

@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T21:17:25Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:52:02Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2334,9 +2334,9 @@ vision light casts none ("The player's own light in a dim area").
   darkest fall, gave 0.62, 0.68 and 0.70, Fast 0.55, 0.49 and 0.40, as High is since;
   render test `a_shadow_in_two_lamps_reach_takes_its_own_lamp_s_fall`).
   There both lamps cast, every creature and each other's posts, by
-  night; by day one light casts (the next section). Where two lights' shadows meet, each lays its own
-  over the other at High, as two passes of the client's plane would;
-  Fast takes the darker. A placeable's `LightColor` light is read from
+  night; by day one light casts (the next section). Where one object's
+  shadows from two lights lie over each other, the client takes the
+  darker, as Fast does and High since 2026-11-28 (the next section). A placeable's `LightColor` light is read from
   the loaded `fx_placeable01` since 2026-11-28 (its first light
   node's radius, `shadow`, `verticaldisplacement` and `shadowradius`,
   as shipped 10, on, 3 and 15: `mg_preview::placeable_light`), so an
@@ -2380,8 +2380,14 @@ the player: by night the `max-casting-lights` (3 as it comes, as many as
 `settings.tml` says) that cast shadows nearest the player, by day only
 the nearest, whatever the setting. Each chosen light casts every
 creature in its reach, one creature from two or three of them where
-they all reach it, and the dynamic placeables too (a lamp post from the
-other lamps); the lights not chosen cast nothing. The distance is to
+they all reach it; the lights not chosen cast nothing. Dynamic
+placeables and doors cast as creatures do, from every chosen light that
+reaches them; static placeables cast none; a lamp post casts none from
+its own lamp, only from the others. Where one object's shadows from two
+lamps lie over each other, the darker of the two is laid, not one over
+the other: two lamp posts 1 m apart, a commoner 2.5 m east of them, the
+pixels beyond both lamps 0.003 lighter than the darker fall and 0.229
+lighter than the two laid one over the other. The distance is to
 the light's place, the lamp row's `LightOffsetX` and `Y` (0.004, 0.011)
 counted, which breaks a tie between lamps the same distance off. Of six
 lamp posts 6 m apart in two rows, the player in the middle: by night the
@@ -2405,7 +2411,14 @@ three cameras; by night both. The camera's place changes nothing.
   eye in `darker.png`; `lamps`, by day: the lamp nearest the player,
   `MG_LAMPS_DY=-3` moving which, `MG_CASTING_LIGHTS` 1 and 3 alike) and
   `batch6_light_shadow_casters` (eight ogres, every one casting),
-  2026-11-26. Predicted before each run (the tests' documents say
+  2026-11-26; `batch10_casting_lights`' `kinds` (two high lamp posts
+  10 m apart in an interior, a commoner, a dynamic and a static armoire
+  and a door between them: the dynamic armoire's shadows from both lamps
+  within 0.0014 of their falls, the door's within 0.0011, the static
+  armoire's none, each post's from the other lamp within 0.0005; none
+  from its own, seen in the picture, no plane at the posts' feet, since
+  the per-lamp reading cannot tell it, the lamp a centimeter from the post) and `overlap` (the two lamps 1 m apart), by night,
+  2026-11-28. Predicted before each run (the tests' documents say
   where a prediction failed: neither the room nor the lamps' height,
   nor the camera's eye, decided; day and night did).
 - **Moonglow:** since 2026-11-28 the lights that cast are the client's,
@@ -2420,11 +2433,16 @@ three cameras; by night both. The camera's place changes nothing.
   `the_three_lamps_nearest_the_target_cast`. (From 2026-11-26 each
   creature had cast from its own nearest lamp, by the owner's ruling,
   which the ruling of 2026-11-28, "several lamps: read and match",
-  replaced.) The posts' shadows from the other lamps are not drawn:
-  Moonglow's placeables cast no light's shadow (the deferred list's
-  "Shadows"). Where one creature's shadows from two lamps lie over
-  each other, Fast takes the darker and High lays each over the other;
-  the client's there was not read apart.
+  replaced.) Since 2026-11-28 dynamic placeables and doors cast them
+  too, and static placeables not (`mg_area`'s scene gives them
+  `casts_light_shadows`, and a light the object it is of,
+  `mg_render::PointLight::object`, which casts none from it), beside the client in `kinds` within 0.0016 on every
+  shadow at Fast and at High. Where one object's shadows from two lamps
+  lie over each other both take the darker, beside the client in
+  `overlap` within 0.0003 (Fast) and 0.0000 (High; High had laid each
+  over the other, 0.221 too dark, until each light's darkening went into
+  a mask of the darkest, laid once after the lights); render test
+  `two_lamps_shadows_over_each_other_take_the_darker`.
 - **Cost** (`frame_perf`'s `game_shaders_frames_at_144`, in process on
   alternate frames against the old path as a hook simulates it, 2026-11-26,
   about 1,500 MHz): the woods' overview and turned unchanged (6.28
@@ -2443,7 +2461,12 @@ three cameras; by night both. The camera's place changes nothing.
   more lamps' maps come into its squares (the quickest tenth 2.7, the
   median 4.4). High's volumes grow with the casting creatures: 4.1 ms at
   30 close up, 11.6 at 100 (2.3 with 16 casting), batch6's room as
-  before (the deferred list's "Shadows").
+  before (the deferred list's "Shadows"). Dynamic placeables round one
+  lamp (2026-11-28, `FRAME_LAMP_PLACEABLES`, 3440×1440, close up, Shaders
+  on, against a build where creatures alone cast): Fast 0.95 and 1.15 ms
+  with 20 and 100 against 0.44 and 0.47, the first caster near a lamp
+  costing the pass (about 0.5 ms), each more little, their maps kept;
+  High 2.8 to 3.0 and 6.6 ms against 0.44 and 0.48, the volumes' fill.
 - **Wiki:** missing.
 
 ### The grass's material: linear colors, and a fade by distance

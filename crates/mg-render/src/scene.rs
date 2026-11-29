@@ -164,6 +164,10 @@ pub struct PointLight {
     /// placeable's light, 15). A shadow ends where that place is this far
     /// away, and fades towards there ([`light_shadow_fall`]).
     pub shadow_radius: f32,
+    /// The object it is a light of ([`Instance::object`]: a lamp post's
+    /// placeable), which casts no shadow from it, as in the client
+    /// (`batch10_casting_lights`' `kinds`); `None` for none.
+    pub object: Option<u32>,
 }
 
 /// How dark a light's shadow is at `at`, as a share of the area's shadow
@@ -230,6 +234,7 @@ impl PointLight {
             casts_shadows: false,
             shadow_lift: 0.0,
             shadow_radius: radius,
+            object: None,
         }
     }
 

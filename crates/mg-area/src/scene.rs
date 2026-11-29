@@ -2095,7 +2095,8 @@ impl AreaScene {
                 receives_shadows: o.is_static,
                 ..i
             }));
-            lights.extend(lit);
+            // (Its own lights: it casts no shadow from them.)
+            lights.extend(lit.into_iter().map(|l| PointLight { object: Some(n as u32), ..l }));
         }
         if let Some(live) = live {
             self.effect_instances(area, view, live, &mut instances, &mut lights);

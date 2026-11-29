@@ -649,8 +649,15 @@ pub(crate) fn light_plan<'a>(
         // (A map for each casting light that reaches it, its box all its
         // parts', its casters and bones the same for each.)
         let (at, radius) = ((lo + hi) * 0.5, (hi - lo).length() * 0.5);
-        let mut cast =
-            casting.iter().filter(|&&l| reaches(&scene.lights[l], at, radius)).peekable();
+        // (Not from its own light: a lamp post's.)
+        let own = parts[0].object;
+        let mut cast = casting
+            .iter()
+            .filter(|&&l| {
+                let light = &scene.lights[l];
+                (own.is_none() || light.object != own) && reaches(light, at, radius)
+            })
+            .peekable();
         if cast.peek().is_none() {
             // (With its bones: nothing draws them.)
             plan.casters.truncate(first);
@@ -2416,6 +2423,16 @@ mod tests {
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 0));
         let lit = light_plan(&near, &camera, VOLUMES).expect("a plan");
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 0));
+        // The lamp the rigid one's own (a lamp post's light): the skin
+        // alone casts from it, as in the client; with the post alone,
+        // nothing is planned.
+        let mut owned = scene(1.0);
+        owned.instances[1].object = Some(1);
+        owned.lights[0].object = Some(1);
+        let lit = light_plan(&owned, &camera, MAP).expect("a plan");
+        assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 1));
+        owned.instances.pop();
+        assert!(light_plan(&owned, &camera, MAP).is_none());
     }
 
     /// A tile or a static placeable whose place is no number (a corrupt
