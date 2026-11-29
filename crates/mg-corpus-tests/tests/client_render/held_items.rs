@@ -1,0 +1,1194 @@
+//! Four readings in one module and one start of the client: how it poses
+//! held items that have a `default` animation (flails and morningstars);
+//! whether it draws a rider's tower shield, and where; at which scale a
+//! goblin and a tanarukk play a supermodel's supermodel's animation; and
+//! whether it draws the tail of a creature with no `tail` node (a bodak).
+//!
+//! `MG_HELD_CLIENT=1` runs the client; without it [`held_items`] makes the
+//! module, runs it in a private server and draws Moonglow's side alone
+//! (nothing on any display):
+//! `cargo test -p mg-corpus-tests --release --test client_render held_items -- --ignored --nocapture --test-threads 1`.
+
+use std::collections::HashSet;
+use std::f32::consts::FRAC_PI_2;
+
+use mg_mdl::ascii_write;
+use mg_module::instances::{Placement, Placing, instance};
+
+use super::batch8d::{as_refs, project};
+use super::readings::{INVISIBLE, Reading};
+use super::*;
+
+/// The client's camera and Moonglow's for it (distance, pitch, focus), as
+/// `night_fog.rs` fitted it to two pictures.
+const SCRIPTED: (f32, f32, f32) = (90.0, 5.5, 84.0);
+const FITTED: (f32, f32, f32) = (5.0, 84.0, 1.25);
+const SIZE: (u32, u32) = (1024, 768);
+
+/// Where the player stands for each station's pictures and which way the
+/// camera looks (1 north, -1 south): the men; the riders; the goblin and
+/// the tanarukk; the stinger and the bodaks. Back to back, so that no
+/// station is in another's pictures.
+const STATIONS: [(Vec3, f32); 4] = [
+    (Vec3::new(10.0, 22.0, 0.0), 1.0),
+    (Vec3::new(30.0, 22.0, 0.0), 1.0),
+    (Vec3::new(10.0, 18.0, 0.0), -1.0),
+    (Vec3::new(30.0, 18.0, 0.0), -1.0),
+];
+
+/// The client's stages: the station, and whether the hands are emptied
+/// (and the figures gone) by then. The goblin and the riders come first.
+const STAGES: [(usize, bool); 8] =
+    [(2, false), (1, false), (0, false), (3, false), (2, true), (1, true), (0, true), (3, true)];
+/// Seconds from one stage to the next, and from a stage's start (the jump)
+/// to its mark.
+const EVERY: f32 = 26.0;
+const SETTLE: f32 = 8.0;
+
+/// The hands' slots: the equipped item's struct id, and NWScript's number.
+const RIGHT: u32 = 0x10;
+const LEFT: u32 = 0x20;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Who {
+    /// A nude human man holding this, or nothing.
+    Man(Option<(&'static str, u32)>),
+    Stinger,
+    /// `x3_hummount001`, with its shield or without.
+    Mounted(bool),
+    /// The same man on foot (phenotype 0, appearance 6, no tail).
+    Foot(bool),
+    Goblin,
+    Tanarukk,
+    /// `nw_bodak` with its tail (68, a horse) or with none.
+    Bodak(bool),
+}
+
+/// What is read of one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Ask {
+    /// How its item's chain hangs.
+    Flail,
+    /// Its item has no animations: how well the camera and the body fit.
+    Still,
+    /// Whether the shield's green face is there.
+    Shield,
+    /// Nothing is to be found.
+    Nothing,
+    /// How high it stands, against the post.
+    Figure,
+    /// Whether its tail is there, against its twin's without.
+    Tail,
+    Twin,
+}
+
+struct Cast {
+    tag: &'static str,
+    station: usize,
+    /// Meters to the right, and ahead of the player, as the camera sees.
+    right: f32,
+    ahead: f32,
+    /// Faces right in the picture (its right side to the camera), else left.
+    faces_right: bool,
+    who: Who,
+    ask: Ask,
+    /// What is looked at around it, meters to the right.
+    span: (f32, f32),
+}
+
+impl Cast {
+    fn at(&self, right: f32) -> Vec3 {
+        let (pc, way) = STATIONS[self.station];
+        Vec3::new(pc.x + (self.right + right) * way, pc.y + self.ahead * way, 0.0)
+    }
+}
+
+const fn cast(
+    tag: &'static str,
+    (station, right, ahead): (usize, f32, f32),
+    faces_right: bool,
+    who: Who,
+    ask: Ask,
+    span: (f32, f32),
+) -> Cast {
+    Cast { tag, station, right, ahead, faces_right, who, ask, span }
+}
+
+/// A man, the items reaching ahead of him (to the right).
+const fn man(
+    tag: &'static str,
+    right: f32,
+    item: Option<(&'static str, u32)>,
+    ask: Ask,
+    faces_right: bool,
+) -> Cast {
+    cast(tag, (0, right, 4.1), faces_right, Who::Man(item), ask, (-0.42, 0.98))
+}
+
+const CAST: [Cast; 16] = [
+    man("h_flailh", -3.75, Some(("nw_wblfh001", RIGHT)), Ask::Flail, true),
+    man("h_flaill", -2.35, Some(("nw_wblfl001", RIGHT)), Ask::Flail, true),
+    man("h_mstar", -0.95, Some(("nw_wblms001", RIGHT)), Ask::Flail, true),
+    man("h_sword", 0.45, Some(("nw_wswls001", RIGHT)), Ask::Still, true),
+    man("h_shield", 1.85, Some(("nw_ashto001", LEFT)), Ask::Shield, false),
+    man("h_bare", 3.25, None, Ask::Nothing, true),
+    cast("h_mount", (1, -3.1, 4.9), false, Who::Mounted(true), Ask::Shield, (-1.5, 1.5)),
+    cast("h_mount_off", (1, 0.1, 4.9), false, Who::Mounted(false), Ask::Nothing, (-1.5, 1.5)),
+    cast("h_foot", (1, 2.4, 4.9), false, Who::Foot(true), Ask::Shield, (-0.7, 0.85)),
+    cast("h_foot_off", (1, 3.9, 4.9), false, Who::Foot(false), Ask::Nothing, (-0.45, 0.6)),
+    cast("h_goblin", (2, -1.4, 2.6), true, Who::Goblin, Ask::Figure, (-0.9, 0.9)),
+    cast("h_tanarukk", (2, 1.5, 2.6), true, Who::Tanarukk, Ask::Figure, (-1.0, 1.0)),
+    cast("h_stinger", (3, -2.9, 4.1), true, Who::Stinger, Ask::Flail, (-0.4, 1.2)),
+    cast("h_bodak", (3, -0.2, 4.1), true, Who::Bodak(true), Ask::Tail, (-1.45, 1.35)),
+    cast("h_bodak_off", (3, 1.8, 4.1), true, Who::Bodak(false), Ask::Twin, (-0.6, 0.6)),
+    cast(
+        "h_sword3",
+        (3, 2.9, 4.1),
+        true,
+        Who::Man(Some(("nw_wswls001", RIGHT))),
+        Ask::Still,
+        (-0.42, 0.98),
+    ),
+];
+
+fn who(tag: &str) -> &'static Cast {
+    CAST.iter().find(|c| c.tag == tag).unwrap()
+}
+
+/// The post beside the goblin and the tanarukk: our own model, a box 1.5 m
+/// high standing on the ground, painted magenta.
+const POST: f32 = 1.5;
+const POST_AT: Cast =
+    cast("post", (2, 0.0, 2.6), true, Who::Man(None), Ask::Nothing, (-0.25, 0.25));
+
+fn post_mdl() -> String {
+    let node = super::part_textures::box_node(
+        "mg_post",
+        "mg_post_box",
+        "w_metal_tex",
+        [-0.06, -0.06, 0.0],
+        [0.06, 0.06, POST],
+    );
+    format!(
+        "newmodel mg_post\nsetsupermodel mg_post NULL\nclassification item\n\
+         setanimationscale 1\nbeginmodelgeom mg_post\nnode dummy mg_post\n  parent NULL\n\
+         endnode\n{node}endmodelgeom mg_post\ndonemodel mg_post\n"
+    )
+}
+
+/// The painted textures: every metal part is magenta, the tower shield's
+/// face green (unlike a man, a horse, a stinger or the room).
+fn paint() -> Vec<(String, Vec<u8>)> {
+    let flat = super::part_textures::flat_tga;
+    vec![
+        ("w_metal_tex.tga".into(), flat(8, 8, [255, 0, 255])),
+        // (The game's has an environment map.)
+        ("w_metal_tex.txi".into(), b"\n".to_vec()),
+        ("ashto_011.tga".into(), flat(8, 8, [0, 255, 0])),
+    ]
+}
+
+/// The heavy flail's head, from which the light flail's and the
+/// morningstar's inherit their animations: at rest (none of its
+/// animations), or its `default` replaced by its `1hreadyr`, which swings.
+fn head(game: &GameData, default: Option<&str>) -> Vec<u8> {
+    let data = game.resman.get_named("wblfh_t_011", ResType::MDL).unwrap();
+    let mut m = Model::read(&data).unwrap();
+    m.animations.retain(|a| default == Some(a.name.as_str()));
+    for a in &mut m.animations {
+        a.name = "default".into();
+    }
+    assert_eq!(m.animations.len(), usize::from(default.is_some()));
+    ascii_write::to_ascii(&m, &Default::default()).into_bytes()
+}
+
+/// A model of the game's at `setanimationscale` 1 (the creature's own scale
+/// alone, where the chain's other links are not 1).
+fn unscaled(game: &GameData, name: &str) -> (String, Vec<u8>) {
+    let mut m = Model::read(&game.resman.get_named(name, ResType::MDL).unwrap()).unwrap();
+    m.animation_scale = 1.0;
+    (format!("{name}.mdl"), ascii_write::to_ascii(&m, &Default::default()).into_bytes())
+}
+
+/// A model of the game's with a node it has not.
+fn with_node(game: &GameData, name: &str, node: &str, at: &str) -> (String, Vec<u8>) {
+    let m = Model::read(&game.resman.get_named(name, ResType::MDL).unwrap()).unwrap();
+    assert!(m.node(node).is_none(), "{name} has {node}");
+    let text = ascii_write::to_ascii(&m, &Default::default());
+    let end = text.to_ascii_lowercase().find("endmodelgeom").unwrap();
+    let text = format!("{}node dummy {node}\n{at}endnode\n{}", &text[..end], &text[end..]);
+    (format!("{name}.mdl"), text.into_bytes())
+}
+
+/// Where a rider's shield may hang, for Moonglow's other pictures (the
+/// first as `pmh0`'s `lforearm` hangs), and a bodak's tail (as `pmh0`'s
+/// `tail`, or on the ground).
+const ON_FOREARM: &str =
+    "  parent lforearm_g\n  position -0.0301827 0 -0.187034\n  orientation 0 -1 0 -0.069811\n";
+const IN_HAND: &str = "  parent lhand\n  position 0 0 0\n  orientation 0 0 0 0\n";
+const ON_HORSE: &str = "  parent lforearm_h\n  position 0 0 0\n  orientation 0 0 0 0\n";
+const ON_GROUND: &str = "  parent pmh3\n  position 0 0 0\n  orientation 0 0 0 0\n";
+const TAIL_HIP: &str =
+    "  parent pelvis_g\n  position 0.000507 -0.168357 -0.179517\n  orientation 0 0 0 0\n";
+const TAIL_ROOT: &str = "  parent c_Bodak\n  position 0 0 0\n  orientation 0 0 0 0\n";
+
+/// The game with the painted textures and `extra` in a user directory of
+/// Moonglow's own (never the client's).
+fn game_with(dir: &Path, name: &str, extra: &[(String, Vec<u8>)]) -> GameData {
+    let user = dir.join(format!("moonglow_{name}"));
+    std::fs::create_dir_all(user.join("override")).unwrap();
+    let post = [("mg_post.mdl".to_string(), post_mdl().into_bytes())];
+    for (file, data) in paint().iter().chain(&post).chain(extra) {
+        std::fs::write(user.join("override").join(file), data).unwrap();
+    }
+    GameData::open(&GameInstall::new(&mg_testkit::nwn_root().unwrap(), Some(user), "en")).unwrap()
+}
+
+/// The script's functions: what each creature holds, the hands emptied,
+/// the player sent to a station.
+const FUNCTIONS: &str = r#"
+void Log(string s) { WriteTimestampedLogEntry(s); }
+void Holds(string when)
+{
+    object area = GetArea(GetObjectByTag("h_bare"));
+    object o = GetFirstObjectInArea(area);
+    while (GetIsObjectValid(o))
+    {
+        if (GetObjectType(o) == OBJECT_TYPE_CREATURE && GetStringLeft(GetTag(o), 2) == "h_")
+        {
+            string s;
+            int i;
+            for (i = 0; i < NUM_INVENTORY_SLOTS; i++)
+            {
+                object it = GetItemInSlot(i, o);
+                if (GetIsObjectValid(it)) s += " " + IntToString(i) + "=" + GetResRef(it);
+            }
+            object bag = GetFirstItemInInventory(o);
+            while (GetIsObjectValid(bag)) { s += " bag=" + GetResRef(bag); bag = GetNextItemInInventory(o); }
+            Log("MG_HOLDS " + when + " " + GetTag(o) + " phenotype=" + IntToString(GetPhenoType(o))
+                + " appearance=" + IntToString(GetAppearanceType(o)) + " tail=" + IntToString(GetCreatureTailType(o)) + " z=" + FloatToString(GetPosition(o).z, 0, 2)
+                + " combat=" + IntToString(GetIsInCombat(o)) + " action=" + IntToString(GetCurrentAction(o)) + ":" + s);
+        }
+        o = GetNextObjectInArea(area);
+    }
+}
+void Empty(string tag)
+{
+    object o = GetObjectByTag(tag);
+    DestroyObject(GetItemInSlot(INVENTORY_SLOT_RIGHTHAND, o));
+    DestroyObject(GetItemInSlot(INVENTORY_SLOT_LEFTHAND, o));
+}
+void Gone(string tag) { DestroyObject(GetObjectByTag(tag)); }
+"#;
+
+/// Whether the creature itself is the difference of the pictures (else
+/// what it holds).
+fn goes(c: &Cast) -> bool {
+    matches!(c.ask, Ask::Figure | Ask::Tail | Ask::Twin)
+}
+
+fn empty_all() -> String {
+    (CAST.iter())
+        .map(|c| format!("    {}(\"{}\");\n", if goes(c) { "Gone" } else { "Empty" }, c.tag))
+        .collect()
+}
+
+/// The private server's script: what each holds as the module loads, six
+/// seconds later, and with the hands emptied.
+fn load_script() -> String {
+    format!(
+        "{FUNCTIONS}\nvoid EmptyAll()\n{{\n{}}}\nvoid Done()\n{{\n    Log(\"MG_DONE\");\n    int i;\n    \
+         for (i = 0; i < 2000; i++) Log(\"MG_PAD ......................................\");\n}}\n\
+         void main()\n{{\n    Holds(\"load\");\n    DelayCommand(6.0, Holds(\"later\"));\n    \
+         DelayCommand(7.0, EmptyAll());\n    DelayCommand(10.0, Holds(\"emptied\"));\n    \
+         DelayCommand(11.0, Done());\n}}\n",
+        empty_all()
+    )
+}
+
+/// The client's script: [`STAGES`], `MG_STAGE` in the log as each can be
+/// pictured; the hands emptied halfway.
+fn enter_script() -> String {
+    let (_, d, p) = SCRIPTED;
+    let mut steps = String::new();
+    for (k, (s, _)) in STAGES.iter().enumerate() {
+        let (at, way) = STATIONS[*s];
+        let t = 1.0 + EVERY * k as f32;
+        steps += &format!(
+            "    DelayCommand({t:.1}, Go(pc, Vector({:.1}, {:.1}, 0.0), {:.1}));\n    \
+             DelayCommand({:.1}, Stage(pc, {}));\n",
+            at.x,
+            at.y,
+            90.0 * way,
+            t + SETTLE,
+            k + 1
+        );
+        if STAGES.get(k + 1).is_some_and(|n| n.1) && !STAGES[k].1 {
+            steps += &format!("    DelayCommand({:.1}, EmptyAll());\n", t + EVERY - 1.0);
+        }
+    }
+    format!(
+        "{FUNCTIONS}\nvoid EmptyAll()\n{{\n{}}}\n\
+         void Go(object pc, vector v, float f)\n{{\n    AssignCommand(pc, ClearAllActions());\n    \
+         AssignCommand(pc, JumpToLocation(Location(GetArea(pc), v, 90.0)));\n    \
+         DelayCommand(2.0, AssignCommand(pc, SetCameraFacing(f, {d:.1}, {p:.1}, \
+         CAMERA_TRANSITION_TYPE_SNAP)));\n}}\n\
+         void Stage(object pc, int n)\n{{\n    vector v = GetPosition(pc);\n    \
+         Holds(\"stage\" + IntToString(n));\n    \
+         Log(\"MG_PC \" + FloatToString(v.x, 0, 3) + \" \" + FloatToString(v.y, 0, 3) + \" \" + \
+         FloatToString(v.z, 0, 3));\n    Log(\"MG_STAGE \" + IntToString(n));\n}}\n\
+         void main()\n{{\n    object pc = GetEnteringObject();\n    if (!GetIsPC(pc)) return;\n    \
+         {INVISIBLE}\n    LockCameraDirection(pc, TRUE);\n    LockCameraPitch(pc, TRUE);\n    \
+         LockCameraDistance(pc, TRUE);\n{steps}}}\n",
+        empty_all(),
+    )
+}
+
+/// The creatures, their hands empty where `bare` (their scripts off and
+/// all of one peaceful faction: nobody takes a fighting stance).
+fn creatures(game: &GameData, bare: bool) -> Vec<mg_gff::Struct> {
+    let read = |name: &str, t| Gff::read(&game.resman.get_named(name, t).unwrap()).unwrap();
+    let item = |r: ResRef| Some(read(r.as_str()?, ResType::UTI).root);
+    let placing = Placing { game, item: &item };
+    let equipped = |slot: u32, resref: &str| {
+        let mut e = mg_gff::Struct::new(slot);
+        e.set("EquippedRes", Value::resref(ResRef::from_str(resref).unwrap()));
+        e
+    };
+    (CAST.iter())
+        .filter(|c| !(bare && goes(c)))
+        .map(|cast| {
+            let mut c = match cast.who {
+                Who::Man(_) => read("nw_commale", ResType::UTC).root,
+                Who::Stinger => read("x0_stinger", ResType::UTC).root,
+                Who::Mounted(_) | Who::Foot(_) => read("x3_hummount001", ResType::UTC).root,
+                Who::Goblin => read("nw_goblinb", ResType::UTC).root,
+                Who::Tanarukk => read("db_tanarukk", ResType::UTC).root,
+                Who::Bodak(_) => read("nw_bodak", ResType::UTC).root,
+            };
+            let mut worn = c.list("Equip_ItemList").unwrap_or(&[]).to_vec();
+            match cast.who {
+                Who::Man(held) => {
+                    for f in mg_preview::CreatureLook::new(6).to_utc().fields {
+                        c.set(&f.label.to_string_lossy(), f.value);
+                    }
+                    c.set("Race", Value::Byte(6));
+                    worn = held.iter().map(|(r, slot)| equipped(*slot, r)).collect();
+                    // (The tower shield's proficiency and the three of
+                    // weapons, or the game takes the item off.)
+                    let feats = [32u16, 44, 45, 46].map(|f| {
+                        let mut e = mg_gff::Struct::new(1);
+                        e.set("Feat", Value::Word(f));
+                        e
+                    });
+                    c.set("FeatList", Value::List(feats.to_vec()));
+                }
+                Who::Mounted(shield) | Who::Foot(shield) => {
+                    if !shield {
+                        worn.retain(|e| e.id != LEFT);
+                    }
+                    if matches!(cast.who, Who::Foot(_)) {
+                        c.set("Phenotype", Value::Int(0));
+                        c.set("Appearance_Type", Value::Word(6));
+                        c.set("Tail", Value::Byte(0));
+                        c.set("Tail_New", Value::Dword(0));
+                    }
+                }
+                // (What they hold hides them, and is not what is read.)
+                Who::Goblin | Who::Tanarukk | Who::Bodak(true) => worn.clear(),
+                Who::Bodak(false) => {
+                    worn.clear();
+                    c.set("Tail", Value::Byte(0));
+                    c.set("Tail_New", Value::Dword(0));
+                }
+                Who::Stinger => {}
+            }
+            for e in &worn {
+                let resref = e.resref("EquippedRes").unwrap();
+                let problem = game.wear_problem(&c, &item(resref).unwrap());
+                assert!(problem.is_none(), "{} may not wear {resref:?}: {problem:?}", cast.tag);
+            }
+            if bare {
+                worn.retain(|e| e.id != RIGHT && e.id != LEFT);
+            }
+            c.set("Equip_ItemList", Value::List(worn));
+            c.set("ItemList", Value::List(Vec::new()));
+            c.set("Tag", Value::String(cast.tag.as_bytes().to_vec()));
+            c.set("FactionID", Value::Word(2));
+            let scripts: Vec<String> = (c.fields.iter())
+                .map(|f| f.label.to_string_lossy())
+                .filter(|l| l.starts_with("Script"))
+                .collect();
+            for label in scripts {
+                c.set(&label, Value::resref(ResRef::EMPTY));
+            }
+            // (A model's +Y is its front.)
+            let side = if cast.faces_right { -FRAC_PI_2 } else { FRAC_PI_2 };
+            let rotation = side * STATIONS[cast.station].1;
+            let at = Placement { position: cast.at(0.0).to_array(), rotation };
+            instance(&placing, ResType::UTC, &c, at, &[]).unwrap()
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// The measure.
+
+/// The painted pixels a creature's item covers.
+type Mask = HashSet<(i32, i32)>;
+
+/// Whether a pixel is painted: magenta, or green.
+fn painted(p: &[u8], green: bool) -> bool {
+    let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
+    if green { g - r >= 40 && g - b >= 40 } else { r - g >= 40 && b - g >= 40 }
+}
+
+/// What is looked at around a creature: its place, between its neighbors',
+/// clear of the game's GUI.
+fn around(c: &Cast, camera: &Camera) -> [i32; 4] {
+    let (w, h) = SIZE;
+    let x = |dx: f32| project(camera, c.at(dx), w, h).0 as i32;
+    let (w, h) = (w as i32, h as i32);
+    [x(c.span.0).max(w / 10), x(c.span.1).min(w * 9 / 10), h / 10, h * 7 / 10]
+}
+
+/// A creature's item pixels: painted in the picture with the item and not
+/// in the one without (a difference of the two that a body's motion between
+/// them doesn't come into: no body, horse or room is painted).
+fn item_pixels(with: &Rgba, bare: &Rgba, [x0, x1, y0, y1]: [i32; 4], green: bool) -> Mask {
+    let at = |img: &Rgba, x: i32, y: i32| {
+        let i = (y as usize * img.width as usize + x as usize) * 4;
+        painted(&img.data[i..i + 3], green)
+    };
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| at(with, x, y) && !at(bare, x, y))
+        .collect()
+}
+
+/// The plain difference of two pictures (any channel over 24), for the
+/// record: how much of it is the body's motion.
+fn plain_difference(a: &Rgba, b: &Rgba, [x0, x1, y0, y1]: [i32; 4]) -> Mask {
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let i = (y as usize * a.width as usize + x as usize) * 4;
+            (0..3).any(|c| a.data[i + c].abs_diff(b.data[i + c]) > 24)
+        })
+        .collect()
+}
+
+/// The first and last row (the top edge of the first, the bottom edge of
+/// the last) with three or more of a mask's pixels.
+fn rows(m: &Mask) -> Option<(f32, f32)> {
+    let mut n = HashMap::new();
+    for (_, y) in m {
+        *n.entry(*y).or_insert(0) += 1;
+    }
+    let y: Vec<i32> = n.into_iter().filter(|(_, n)| *n >= 3).map(|(y, _)| y).collect();
+    Some((*y.iter().min()? as f32, *y.iter().max()? as f32 + 1.0))
+}
+
+/// A figure's feet and top, meters above the post's foot by the post's own
+/// height in the same picture: medians of the pictures'; and the least
+/// pixels it has.
+fn heights(p: &Pictures, c: &Cast, cameras: &[Camera]) -> Option<(f32, f32, usize)> {
+    let camera = &cameras[c.station];
+    let bare = &p.bare[c.station][0];
+    let mut feet = Vec::new();
+    let mut tops = Vec::new();
+    let mut least = usize::MAX;
+    for img in &p.with[c.station] {
+        let [x0, x1, y0, y1] = around(&POST_AT, camera);
+        let post: Mask = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let i = (y as usize * img.width as usize + x as usize) * 4;
+                painted(&img.data[i..i + 3], false)
+            })
+            .collect();
+        let (top, foot) = rows(&post)?;
+        let figure = plain_difference(img, bare, around(c, camera));
+        least = least.min(figure.len());
+        let (a, b) = rows(&figure)?;
+        let meter = (foot - top) / POST;
+        feet.push((foot - b) / meter);
+        tops.push((foot - a) / meter);
+    }
+    Some((median(feet), median(tops), least))
+}
+
+/// How alike two items' pixels are, over the pixels of both: the share of
+/// the union that both have, the second moved by `(dx, dy)`.
+fn overlap(a: &Mask, b: &Mask, (dx, dy): (i32, i32)) -> f32 {
+    let both = b.iter().filter(|(x, y)| a.contains(&(x + dx, y + dy))).count();
+    both as f32 / (a.len() + b.len() - both).max(1) as f32
+}
+
+/// [`overlap`], the second moved by what fits best, up to [`SHIFT`] pixels
+/// each way (the camera's fit, the body's sway).
+fn best(a: &Mask, b: &Mask) -> f32 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    (-SHIFT..=SHIFT)
+        .flat_map(|dy| (-SHIFT..=SHIFT).map(move |dx| (dx, dy)))
+        .map(|d| overlap(a, b, d))
+        .fold(0.0, f32::max)
+}
+const SHIFT: i32 = 8;
+
+/// The pixels below which nothing is said: an item's in a picture, and
+/// those that only one of the two poses has.
+const LEAST: usize = 120;
+const LEAST_TELLING: usize = 80;
+/// The shield is there with this many green pixels, not with this few.
+const SHIELD: usize = 150;
+const NO_SHIELD: usize = 10;
+
+fn median(mut v: Vec<f32>) -> f32 {
+    v.sort_by(f32::total_cmp);
+    v.get(v.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// One creature's item in a set of pictures, each against the picture with
+/// the hands empty; and the two of Moonglow's it is held to.
+struct Ours {
+    own: Vec<Mask>,
+    rest: Vec<Mask>,
+}
+
+/// A flail's numbers: how like Moonglow's own pose and rest the pictures
+/// are (medians of each picture's best over the idle's phases), and how
+/// like each other they are (the least of any two).
+struct Numbers {
+    pixels: usize,
+    telling: usize,
+    own: f32,
+    rest: f32,
+    /// How like each other Moonglow's two poses are (the most of any
+    /// phases).
+    apart: f32,
+    steady: f32,
+}
+
+fn numbers(seen: &[Mask], ours: &Ours) -> Numbers {
+    let like = |m: &Mask, set: &[Mask]| set.iter().map(|o| best(m, o)).fold(0.0, f32::max);
+    let telling = ours.own[0].symmetric_difference(&ours.rest[0]).count();
+    let apart = ours.own.iter().map(|o| like(o, &ours.rest)).fold(0.0, f32::max);
+    let mut steady = 1.0f32;
+    for (i, a) in seen.iter().enumerate() {
+        for b in &seen[i + 1..] {
+            steady = steady.min(best(a, b));
+        }
+    }
+    Numbers {
+        pixels: seen.iter().map(Mask::len).min().unwrap_or(0),
+        telling,
+        own: median(seen.iter().map(|m| like(m, &ours.own)).collect()),
+        rest: median(seen.iter().map(|m| like(m, &ours.rest)).collect()),
+        apart,
+        steady,
+    }
+}
+
+/// A flail's answer, by the rule written before the run. `frame`: whether
+/// the still item of its station is where Moonglow has it; `floor`: how
+/// unlike each other Moonglow's own pictures of it are through the idle
+/// (its [`Numbers::steady`]).
+fn verdict(n: &Numbers, frame: bool, floor: f32) -> &'static str {
+    let need = (1.0 - n.apart) / 2.0;
+    if n.pixels < LEAST || n.telling < LEAST_TELLING || !frame {
+        "can't tell"
+    } else if n.own >= 0.6 && n.own - n.rest >= need {
+        "its own pose"
+    } else if n.rest >= 0.6 && n.rest - n.own >= need {
+        "at rest"
+    } else if n.own < 0.6 && n.rest < 0.6 && n.steady < floor - 0.1 {
+        "a swing"
+    } else if n.own < 0.6 && n.rest < 0.6 {
+        "something else"
+    } else {
+        "can't tell"
+    }
+}
+
+/// The idle's phases Moonglow draws (`pause1` of `a_ba` is 2 s long): the
+/// masks', and others for what stands in for the client's.
+const PHASES: [f32; 8] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75];
+const STAND_IN: [f32; 8] = [0.1, 0.47, 0.84, 1.21, 1.58, 1.95, 2.32, 2.69];
+
+/// Moonglow's pictures of a station at `times`, the game's shaders on.
+fn draw(
+    gpu: &Gpu,
+    game: &GameData,
+    are: &Gff,
+    git: &Gff,
+    camera: &Camera,
+    times: &[f32],
+    to: Option<(&Path, String)>,
+) -> Vec<Rgba> {
+    let tileset = mg_area::tileset(game, ResRef::from_str("ttr01").unwrap()).ok();
+    let model = mg_area::AreaModel::read(game, &are.root, &git.root, tileset.as_ref());
+    for o in model.objects.iter().filter(|o| o.problem.is_some()) {
+        eprintln!("object {:?} problem {:?}", o.kind, o.problem);
+    }
+    let area = mg_area::AreaScene::new(gpu, game, &model);
+    let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    r.game_shaders = true;
+    (times.iter().enumerate())
+        .map(|(i, &time)| {
+            let view = mg_area::View { fog: false, time, ..mg_area::View::of(&model) };
+            let scene = area.scene(&model, &view);
+            let img = r.render_image(gpu, &game.resman, &scene, camera, SIZE.0, SIZE.1);
+            if let Some((dir, name)) = &to {
+                save_png(&img, &dir.join(format!("{name}_{i}.png")));
+            }
+            img
+        })
+        .collect()
+}
+
+/// The pictures of the stations, with the items and with the hands empty.
+struct Pictures {
+    with: Vec<Vec<Rgba>>,
+    bare: Vec<Vec<Rgba>>,
+}
+
+impl Pictures {
+    /// A creature's item in each picture, against the first with the hands
+    /// empty.
+    fn masks(&self, c: &Cast, camera: &Camera, green: bool) -> Vec<Mask> {
+        let bare = &self.bare[c.station][0];
+        (self.with[c.station].iter())
+            .map(|p| item_pixels(p, bare, around(c, camera), green))
+            .collect()
+    }
+}
+
+fn middle(m: &Mask) -> (i32, i32) {
+    let n = m.len().max(1) as i32;
+    (m.iter().map(|p| p.0).sum::<i32>() / n, m.iter().map(|p| p.1).sum::<i32>() / n)
+}
+
+/// Everything read of a set of pictures (the client's, or what stands in
+/// for them) against Moonglow's, by what it changed ([`held_items`]:
+/// today's `own` first), printed; the answers by tag.
+fn read(
+    what: &str,
+    seen: &Pictures,
+    ours: &[(&'static str, Pictures)],
+    cameras: &[Camera],
+) -> Vec<(&'static str, String)> {
+    let by = |name: &str| &ours.iter().find(|o| o.0 == name).unwrap().1;
+    let (own, rest) = (by("own"), by("rest"));
+    // The still item of each station: the longswords, the rider's mace.
+    let frame = |c: &Cast| {
+        let camera = &cameras[c.station];
+        let ours = own.masks(c, camera, false);
+        let masks = seen.masks(c, camera, false);
+        let like: Vec<f32> =
+            masks.iter().map(|m| ours.iter().map(|o| best(m, o)).fold(0.0, f32::max)).collect();
+        let pixels = masks.iter().map(Mask::len).min().unwrap_or(0);
+        let like = median(like);
+        eprintln!("{what}: {} (still): {pixels} pixels, like Moonglow's {like:.3}", c.tag);
+        pixels >= LEAST / 2 && like >= 0.6
+    };
+    let frames = [frame(who("h_sword")), frame(who("h_mount_off")), true, frame(who("h_sword3"))];
+    let figures = |p: &Pictures, c: &Cast| -> Vec<Mask> {
+        (p.with[c.station].iter())
+            .map(|i| plain_difference(i, &p.bare[c.station][0], around(c, &cameras[c.station])))
+            .collect()
+    };
+    let least = |m: &[Mask]| m.iter().map(Mask::len).min().unwrap_or(0);
+    let most = |m: &[Mask]| m.iter().map(Mask::len).max().unwrap_or(0);
+    let mut answers = Vec::new();
+    for c in &CAST {
+        let camera = &cameras[c.station];
+        let moved = figures(seen, c);
+        eprintln!(
+            "{what}: {}: {} to {} pixels differ plainly from the emptied picture's",
+            c.tag,
+            least(&moved),
+            most(&moved)
+        );
+        let answer = match c.ask {
+            Ask::Flail => {
+                let ours =
+                    Ours { own: own.masks(c, camera, false), rest: rest.masks(c, camera, false) };
+                let masks = seen.masks(c, camera, false);
+                let n = numbers(&masks, &ours);
+                let floor = numbers(&ours.own, &ours).steady.min(numbers(&ours.rest, &ours).steady);
+                let v = verdict(&n, frames[c.station], floor);
+                eprintln!(
+                    "{what}: {}: {} item pixels ({:?}), {} telling; like its own pose {:.3}, rest \
+                     {:.3} (the two {:.3}); its pictures like each other {:.3} (Moonglow's {floor:.3}): {v}",
+                    c.tag,
+                    n.pixels,
+                    masks.iter().map(Mask::len).collect::<Vec<_>>(),
+                    n.telling,
+                    n.own,
+                    n.rest,
+                    n.apart,
+                    n.steady
+                );
+                v.to_string()
+            }
+            Ask::Shield => {
+                let green = seen.masks(c, camera, true);
+                let place = green.first().map(middle);
+                // (Not drawn only where the same measure finds the man's on
+                // foot beside him, and the rider himself is seen by his
+                // mace.)
+                let proven = least(&seen.masks(who("h_foot"), camera, true)) >= SHIELD && frames[1];
+                let v = if least(&green) >= SHIELD {
+                    let mut like: Vec<(f32, &str)> = (ours.iter())
+                        .map(|(name, p)| {
+                            let masks = p.masks(c, camera, true);
+                            let l = green
+                                .iter()
+                                .map(|g| masks.iter().map(|m| best(g, m)).fold(0.0, f32::max));
+                            (median(l.collect()), *name)
+                        })
+                        .collect();
+                    like.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    eprintln!("{what}: {}: the shield like {like:?}", c.tag);
+                    match like[0] {
+                        (l, name) if l >= 0.6 => format!("drawn as {name}"),
+                        _ => "drawn elsewhere".into(),
+                    }
+                } else if most(&green) <= NO_SHIELD && proven {
+                    "not drawn".into()
+                } else {
+                    "can't tell".into()
+                };
+                eprintln!(
+                    "{what}: {}: green {} to {} around {place:?}: {v}",
+                    c.tag,
+                    least(&green),
+                    most(&green)
+                );
+                v
+            }
+            Ask::Still => String::new(),
+            Ask::Nothing => {
+                let green = most(&seen.masks(c, camera, true));
+                let metal = most(&seen.masks(c, camera, false));
+                eprintln!("{what}: {}: green {green}, metal {metal}", c.tag);
+                if green <= NO_SHIELD { "nothing".into() } else { format!("{green} green") }
+            }
+            Ask::Figure => {
+                let h = [seen, own, rest].map(|p| heights(p, c, cameras));
+                eprintln!("{what}: {}: feet, top, pixels: {h:?} (seen, chain, own scale)", c.tag);
+                match h {
+                    [Some(s), Some(chain), Some(one)] if s.2 >= FIGURE => {
+                        // (Feet and top both within a quarter of the two
+                        // rules' difference.)
+                        let near = |to: (f32, f32, usize)| {
+                            (s.0 - to.0).abs() <= (one.0 - chain.0).abs() / 4.0
+                                && (s.1 - to.1).abs() <= (one.1 - chain.1).abs() / 4.0
+                        };
+                        match (near(chain), near(one)) {
+                            (true, false) => "the chain's scale".into(),
+                            (false, true) => "its own scale".into(),
+                            (false, false) => "something else".into(),
+                            _ => "can't tell".into(),
+                        }
+                    }
+                    _ => "can't tell".into(),
+                }
+            }
+            Ask::Tail => {
+                let twin = least(&figures(seen, who("h_bodak_off")));
+                let ratio = least(&moved) as f32 / twin.max(1) as f32;
+                for (name, p) in ours {
+                    let masks = figures(p, c);
+                    let l = median(
+                        (moved.iter())
+                            .map(|g| masks.iter().map(|m| best(g, m)).fold(0.0, f32::max))
+                            .collect(),
+                    );
+                    eprintln!(
+                        "{what}: {}: like {name}'s {l:.3} ({} pixels, {:?})",
+                        c.tag,
+                        least(&masks),
+                        middle(&masks[0])
+                    );
+                }
+                eprintln!("{what}: {}: {ratio:.2} times its twin's {twin} pixels", c.tag);
+                // The tail's own pixels, where it hangs at the hip and at the
+                // root: those of Moonglow's figure with it and not without.
+                let body = &figures(own, c)[0];
+                let mut at: Vec<(f32, &str)> = [("the hip", rest), ("the root", by("swung"))]
+                    .map(|(name, p)| {
+                        let with = &figures(p, c)[0];
+                        let tail: Mask = with.difference(body).copied().collect();
+                        let share = median(
+                            (moved.iter())
+                                .map(|m| tail.intersection(m).count() as f32 / tail.len() as f32)
+                                .collect(),
+                        );
+                        eprintln!(
+                            "{what}: {}: at {name} the tail has {} pixels around {:?}: {share:.3} of \
+                             them differ",
+                            c.tag,
+                            tail.len(),
+                            middle(&tail)
+                        );
+                        (share, name)
+                    })
+                    .to_vec();
+                at.sort_by(|a, b| b.0.total_cmp(&a.0));
+                if twin < FIGURE || !frames[3] {
+                    "can't tell".into()
+                } else if ratio >= 1.5 {
+                    match (at[0], at[1]) {
+                        ((a, name), (b, _)) if a >= 0.5 && a - b >= 0.2 => {
+                            format!("drawn at {name}")
+                        }
+                        _ => "drawn elsewhere".into(),
+                    }
+                } else if (0.8..=1.2).contains(&ratio) && at[0].0 <= 0.1 {
+                    "not drawn".into()
+                } else {
+                    "can't tell".into()
+                }
+            }
+            Ask::Twin => String::new(),
+        };
+        answers.push((c.tag, answer));
+    }
+    answers
+}
+/// The pixels below which a whole figure says nothing.
+const FIGURE: usize = 1500;
+
+/// Runs the client once and takes eight pictures of each of [`STAGES`], kept as
+/// `client_s<stage>_<i>.png`, each with its time in `client_times.txt`. A
+/// `nwmain-linux` with no scratch `-userdirectory` before the start: not
+/// run (the runner watches for one after it). Gaps of 0.37 s: with the
+/// items' loops of 0.5 and 1 s and the idle's of 2 s, eight pictures fall
+/// at phases apart; the times are measured.
+fn run_client(dir: &Path) -> Option<Pictures> {
+    use std::process::{Command, Stdio};
+    let _only = common::client_lock();
+    let ps = || {
+        let out = Command::new("ps").args(["-o", "pid,lstart,args", "-C", "nwmain-linux"]).output();
+        String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
+    };
+    let before = ps();
+    eprintln!("MG_RUN ps before:\n{before}");
+    assert!(
+        before.lines().nth(1).is_none(),
+        "a client runs already: not started (the display lock is held)"
+    );
+    let log = dir.join("user/logs/nwclientLog1.txt");
+    let display = std::env::var("DISPLAY").unwrap_or_default();
+    let mut child = common::client_script()
+        .arg(dir)
+        .args(["+TestNewModule", "MgScene"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .ok()?;
+    eprintln!("MG_RUN run-client.sh PID {} on DISPLAY {display}, {}", child.id(), dir.display());
+    let start = std::time::Instant::now();
+    let mut times = String::new();
+    let mut out = vec![Vec::new(); STAGES.len()];
+    'stages: for (k, shots) in out.iter_mut().enumerate() {
+        let mark = format!("MG_STAGE {}", k + 1);
+        loop {
+            if std::fs::read_to_string(&log).is_ok_and(|l| l.contains(&mark)) {
+                break;
+            }
+            let ended = child.try_wait().is_ok_and(|s| s.is_some());
+            if ended || start.elapsed() > Duration::from_secs(600) {
+                eprintln!("MG_RUN {mark} did not come (ended {ended})");
+                break 'stages;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if k == 0 {
+            eprintln!("MG_RUN ps at the first stage:\n{}", ps());
+        }
+        // (The window's picture lags seconds behind the client.)
+        std::thread::sleep(Duration::from_secs(7));
+        for i in 0..STAND_IN.len() {
+            let began = std::time::Instant::now();
+            let shot = dir.join(format!("client_s{}_{i}.png", k + 1));
+            let ok = Command::new("python3")
+                .arg(common::repo().join("tools/aurora/xdrive.py"))
+                .args(["winshot", "Neverwinter Nights: Enhanced Edition"])
+                .arg(&shot)
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                eprintln!("MG_RUN no picture {i} of stage {}", k + 1);
+                break 'stages;
+            }
+            let at = start.elapsed() - began.elapsed() / 2;
+            times += &format!("s{} {i} {:.3}\n", k + 1, at.as_secs_f64());
+            shots.push(common::read_png(&shot));
+            std::thread::sleep(Duration::from_millis(370).saturating_sub(began.elapsed()));
+        }
+    }
+    common::stop_client(&mut child);
+    eprintln!("MG_RUN run-client.sh ended {:?}; ps after:\n{}", child.try_wait(), ps());
+    std::fs::write(dir.join("client_times.txt"), &times).unwrap();
+    eprintln!("{times}");
+    if out.iter().any(|s| s.len() != STAND_IN.len()) {
+        return None;
+    }
+    let take = |station: usize, bare: bool| {
+        out[STAGES.iter().position(|s| *s == (station, bare)).unwrap()].clone()
+    };
+    Some(Pictures {
+        with: (0..STATIONS.len()).map(|s| take(s, false)).collect(),
+        bare: (0..STATIONS.len()).map(|s| take(s, true)).collect(),
+    })
+}
+
+/// What the client draws of sixteen creatures, against Moonglow's pictures
+/// of the same scene from the same camera as it draws them today (`own`)
+/// and otherwise (`rest`, `swung`, `ground`, `horse`: scratch models in
+/// Moonglow's own user folders, the client's has none of them). A station
+/// at a time ([`STAGES`]), first as they are, then emptied: what they hold
+/// destroyed, or, where the creature itself is read, the creature.
+///
+/// Not as shipped: scripts off and the commoners' faction, so that none
+/// fights (a fighting stance has animations of the flails' own); the
+/// metal, the shield's face and the post painted; the goblin, the tanarukk
+/// and the bodaks hold nothing.
+///
+/// The rules, written before the run (pictures: eight of each stage;
+/// "like": the pixels both have, of those either has, at the best of the
+/// idle's eight phases and up to 8 pixels each way; medians).
+/// An item's pixels are those painted with it and not with it destroyed,
+/// same creature and place (a body's motion paints nothing); a figure's are
+/// those that differ by more than 24 from the picture without it.
+///
+/// A flail: its own pose, 0.6 or more like Moonglow's own pose, and over
+/// rest by half of what tells Moonglow's two apart; at rest, the same the
+/// other way around; a swing (another of its animations: it has no dangly
+/// mesh), under 0.6 like both and any two pictures less alike, by 0.1,
+/// than any two of Moonglow's; something else, under 0.6 like both and
+/// steady; can't tell, under 120 pixels in a picture, under 80 that only
+/// one pose has, the station's longsword under 60 pixels or 0.6 like
+/// Moonglow's, or none of these. A swing too small to leave 0.6 reads as
+/// the pose it is about: the log's "like each other" beside Moonglow's.
+///
+/// A shield: drawn, 150 green pixels or more in every picture, where by
+/// the picture of Moonglow's it is 0.6 or more like (`rest` the forearm,
+/// `swung` the hand, `ground` the origin, `horse` the horse's foreleg
+/// bone), else elsewhere; not drawn, 10 or fewer in every picture, the
+/// man's on foot beside it 150 or more and the other rider's mace 60
+/// pixels and 0.6 like; else can't tell. The creatures without one: 10
+/// green pixels at most.
+///
+/// A goblin, a tanarukk: feet and top above the post's foot, by the post's
+/// 1.5 m in the same picture; a rule's where both are within a quarter of
+/// the two rules' difference of its own; neither, something else; under
+/// 1500 pixels or no post, can't tell.
+///
+/// A bodak's tail: drawn, 1.5 times its tailless twin's pixels or more, at
+/// the hip or the root by which of Moonglow's tails has 0.5 of its pixels
+/// there and 0.2 over the other, else elsewhere; not drawn, 0.8 to 1.2
+/// times and under 0.1 of either tail; can't tell between, the twin under
+/// 1500 pixels, or the station's longsword not where Moonglow's is.
+///
+/// Predicted: every flail its own pose, steady (no flail has an animation
+/// of the idle's name, and `default`'s keys are equal); the rider's shield
+/// not drawn and the man's on foot drawn (`pmh3` has no `lforearm`); the
+/// goblin and the tanarukk at the chain's scale (0.58 and 0.68); the
+/// bodak's tail not drawn (`c_bodak` has no `tail`).
+/// The heights, as Moonglow's pictures have them (feet, top, meters):
+/// goblin, chain -0.05 and 1.17, its own scale 0.45 and 1.68; tanarukk,
+/// chain -0.08 and 1.39, its own scale 0.31 and 1.77.
+#[test]
+#[ignore]
+fn held_items() {
+    let _ = oracle_tool!("nwn_script_comp");
+    let run = std::env::var_os("MG_HELD_CLIENT").is_some();
+    if run {
+        crate::common::gpu_after_display();
+    } else {
+        mg_testkit::gpu::hold();
+    }
+    let name = if run { "held_items_client" } else { "held_items_dry" };
+    let light = Lighting { ambient: 0xFFFFFF, diffuse: 0xFFFFFF, main_light: 0, only_tile: None };
+    let base = super::batch5::base_game();
+    let (table, post) = super::readings::placeables_with(&base, &[("mg_post", 0)]);
+    let mut files = paint();
+    files.push(("mg_post.mdl".into(), post_mdl().into_bytes()));
+    files.push(("placeables.2da".into(), table.clone().into_bytes()));
+    let mut r = Reading::new(name, "ttr01", light, &as_refs(&files));
+    // (The men's plain grass everywhere: no rocks or trees.)
+    let tiles = r.are.root.list_mut("Tile_List").unwrap();
+    let plain = tiles[8].int("Tile_ID").unwrap();
+    for t in tiles {
+        t.set("Tile_ID", Value::Int(plain));
+        t.set("Tile_Orientation", Value::Int(0));
+    }
+    r.place(post, POST_AT.at(0.0).to_array(), 0.0, &[]);
+    r.git.root.set("Creature List", Value::List(creatures(&r.game, false)));
+    let mut bare = r.git.clone();
+    bare.root.set("Creature List", Value::List(creatures(&r.game, true)));
+    let settings = format!(
+        "{SETTINGS}\t\t[graphics.video.vsync]\n\t\t\tmode = \"off\"\n\t[graphics.framelimiter]\n\
+         \t\tenabled = true\n\t\t[graphics.framelimiter.background]\n\t\t\ttarget-fps = 30\n\
+         \t\t[graphics.framelimiter.foreground]\n\t\t\ttarget-fps = 30\n\
+         \t\t[graphics.framelimiter.non-interactive]\n\t\t\ttarget-fps = 30\n"
+    );
+    r.save(&enter_script(), &settings);
+    let camera = |distance: f32, pitch: f32, focus: f32| -> Vec<Camera> {
+        (STATIONS.iter())
+            .map(|(at, way)| camera_facing(*at, 90.0 * way, FIT_FOV, focus, distance, pitch))
+            .collect()
+    };
+    let cameras = camera(FITTED.0, FITTED.1, FITTED.2);
+    let dir = r.dir.clone();
+    if !run {
+        server(&mut r);
+    }
+    let Some(gpu) = Gpu::headless() else { panic!("no GPU") };
+    let g = &r.game;
+    let flail = |default| ("wblfh_t_011.mdl".to_string(), head(g, default));
+    let shield = |at| with_node(g, "pmh3", "lforearm", at);
+    let tail = |at| with_node(g, "c_bodak", "tail", at);
+    // (Each changes one thing of each subject, so one drawing serves them
+    // all; every one of these lives in a folder of its own, never the
+    // client's.)
+    let mut games: Vec<(&'static str, Vec<(String, Vec<u8>)>)> = vec![
+        ("own", Vec::new()),
+        (
+            "rest",
+            vec![
+                flail(None),
+                unscaled(g, "c_goblina"),
+                unscaled(g, "pmd0"),
+                unscaled(g, "a_da"),
+                shield(ON_FOREARM),
+                tail(TAIL_HIP),
+            ],
+        ),
+        ("swung", vec![flail(Some("1hreadyr")), shield(IN_HAND), tail(TAIL_ROOT)]),
+        ("ground", vec![shield(ON_GROUND)]),
+        ("horse", vec![shield(ON_HORSE)]),
+    ];
+    let mut draw_all =
+        |games: &[(&'static str, GameData)], cameras: &[Camera], times: &[f32], to: &str| {
+            (games.iter())
+                .map(|(name, game)| {
+                    let mut one = |git: &Gff, n: &str| {
+                        (0..STATIONS.len())
+                            .map(|s| {
+                                let to = (dir.as_path(), format!("{name}_{to}_{s}{n}"));
+                                draw(&gpu, game, &r.are, git, &cameras[s], times, Some(to))
+                            })
+                            .collect()
+                    };
+                    (*name, Pictures { with: one(&r.git, ""), bare: one(&bare, "_bare") })
+                })
+                .collect::<Vec<_>>()
+        };
+    let games: Vec<(&'static str, GameData)> = (games.drain(..))
+        .map(|(name, mut files)| {
+            files.push(("placeables.2da".into(), table.clone().into_bytes()));
+            (name, game_with(&dir, name, &files))
+        })
+        .collect();
+    let ours = draw_all(&games, &cameras, &PHASES, "at");
+    if run {
+        let client = run_client(&dir).expect("the client's pictures");
+        let log = std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap();
+        for line in log.lines().filter(|l| l.contains("MG_")) {
+            eprintln!("{line}");
+        }
+        for (tag, answer) in read("client", &client, &ours, &cameras) {
+            eprintln!("ANSWER {tag}: {answer}");
+        }
+        eprintln!("{}", dir.display());
+        return;
+    }
+    // The measure on pictures whose answer is known: Moonglow's, at other
+    // times, from a camera a little off (what a fit leaves), standing in
+    // for the client's.
+    let seen = draw_all(&games[..3], &camera(5.1, 84.4, 1.27), &STAND_IN, "off");
+    let mut wrong = Vec::new();
+    for (k, (name, pictures)) in seen.iter().enumerate() {
+        for (tag, answer) in read(name, pictures, &ours, &cameras) {
+            eprintln!("ANSWER ({name}) {tag}: {answer}");
+            let c = who(tag);
+            let want: &[&str] = match c.ask {
+                Ask::Flail => &["its own pose", "at rest", "a swing"],
+                Ask::Shield if tag == "h_mount" => {
+                    &["not drawn", "drawn as rest", "drawn as swung"]
+                }
+                Ask::Shield => &["drawn as own"; 3],
+                Ask::Nothing => &["nothing"; 3],
+                Ask::Figure => &["the chain's scale", "its own scale", "the chain's scale"],
+                Ask::Tail => &["not drawn", "drawn at the hip", "drawn at the root"],
+                Ask::Still | Ask::Twin => &[""; 3],
+            };
+            if answer != want[k] {
+                wrong.push(format!("{tag} {name}: {answer}, not {}", want[k]));
+            }
+        }
+    }
+    eprintln!("{}", dir.display());
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The module in a private server: what every creature holds.
+fn server(r: &mut Reading) {
+    let ncs = compile(&r.dir, "mg_load", &load_script());
+    r.m.set(ResKey::parse("mg_load", ResType::NCS).unwrap(), ncs);
+    let mut info = r.m.info().unwrap();
+    let kept = info.clone();
+    info.root.write(&ifo::MOD_ON_MOD_LOAD, ResRef::from_str("mg_load").unwrap());
+    r.m.set_info(&info).unwrap();
+    let user = r.dir.join("server");
+    r.m.save_as(&ModuleLocation::Archive(user.join("modules/MgServer.mod"))).unwrap();
+    r.m.set_info(&kept).unwrap();
+    let root = mg_testkit::nwn_root().unwrap();
+    let run = mg_testkit::engine::run_server(
+        &root,
+        &user,
+        "MgServer",
+        "MG_DONE",
+        Duration::from_secs(120),
+    )
+    .unwrap();
+    assert!(run.finished, "{:?}", run.why);
+    let lines = run.values("MG_HOLDS");
+    for line in &lines {
+        eprintln!("MG_HOLDS {line}");
+    }
+    for c in &CAST {
+        let held: Vec<String> = match c.who {
+            Who::Man(held) => (held.iter())
+                .map(|(item, slot)| format!("{}={item}", if *slot == RIGHT { 4 } else { 5 }))
+                .collect(),
+            Who::Stinger => vec!["4=nw_wblfh001".into()],
+            Who::Goblin | Who::Tanarukk | Who::Bodak(_) => Vec::new(),
+            Who::Mounted(true) | Who::Foot(true) => {
+                vec!["4=nw_wblml001".into(), "5=nw_ashto001".into()]
+            }
+            Who::Mounted(false) | Who::Foot(false) => vec!["4=nw_wblml001".into()],
+        };
+        for when in ["load", "later", "emptied"] {
+            let start = format!("{when} {} ", c.tag);
+            if when == "emptied" && goes(c) {
+                assert!(!lines.iter().any(|l| l.starts_with(&start)), "{start}");
+                continue;
+            }
+            let line = lines.iter().find(|l| l.starts_with(&start)).expect(c.tag);
+            let hands: Vec<&str> = (line.split(' '))
+                .filter(|w| ["4=", "5=", "bag="].iter().any(|s| w.starts_with(s)))
+                .collect();
+            let want = if when == "emptied" { Vec::new() } else { held.clone() };
+            assert_eq!(hands, want, "{line}");
+            assert!(line.contains(" combat=0 "), "{line}");
+        }
+    }
+}
