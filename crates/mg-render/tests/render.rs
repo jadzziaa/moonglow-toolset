@@ -10003,6 +10003,59 @@ fn light_shadows_cost() {
     }
 }
 
+/// `Renderer::cap_creature_light_shadows` (Moonglow Client's): off (the
+/// toolset's), every creature round a lamp casts its shadow at High; on,
+/// the six nearest it; at Fast every one either way.
+#[test]
+fn a_renderer_caps_the_creatures_at_high_where_asked() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let mut instances = vec![Instance {
+        receives_shadows: true,
+        ..Instance::new(ground, Mat4::from_scale(Vec3::splat(20.0)))
+    }];
+    let crowd = mg_render::MAX_CAPPED_LIGHT_SHADOWS + 4;
+    for k in 0..crowd {
+        // (Round the lamp, each a little farther than the one before.)
+        let a = k as f32 * std::f32::consts::TAU / crowd as f32;
+        let at = Vec3::new(a.cos(), a.sin(), 0.0) * (2.0 + 0.2 * k as f32) + Vec3::Z;
+        instances.push(Instance {
+            casts_light_shadows: true,
+            object: Some(k as u32),
+            ..Instance::new(
+                plate.clone(),
+                Mat4::from_scale_rotation_translation(Vec3::splat(0.5), glam::Quat::IDENTITY, at),
+            )
+        });
+    }
+    let scene = Scene {
+        instances,
+        lights: vec![
+            mg_render::PointLight::new(Vec3::new(0.0, 0.0, 4.0), Vec3::ONE, 10.0, false, 4)
+                .casting(true, 10.0, 3.0, 10.0),
+        ],
+        area: AreaLight {
+            ambient: Vec3::splat(0.2),
+            diffuse: Vec3::splat(0.6),
+            direction: Vec3::Z,
+        },
+        light_shadows: Some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera::orbit(Vec3::ZERO, 20.0, -1.2, 0.9);
+    let mut cast = Vec::new();
+    for (volumes, cap) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.shadow_volumes = volumes;
+        r.cap_creature_light_shadows = cap;
+        r.render_image(&gpu, &NoAssets, &scene, &camera, 64, 64);
+        cast.push(r.drawn.light_shadows);
+    }
+    let six = mg_render::MAX_CAPPED_LIGHT_SHADOWS;
+    assert_eq!(cast, [crowd, six, crowd, crowd], "High, High capped, Fast, Fast capped");
+}
+
 /// Puts the draws back as they were when a test that blanked them ends,
 /// even by a panic.
 struct Unblank;

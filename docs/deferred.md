@@ -1323,7 +1323,9 @@ is not taken for a new gap.
     Client caps the creatures too, six of their own nearest each light
     (`mg_render::Renderer::cap_creature_light_shadows`, off in the
     toolset; the owner's ruling of 2026-11-29), though the client casts
-    every one in reach (`creature_ring`, twelve commoners round one lamp);
+    every one it was read casting (`creature_ring`, twelve commoners
+    round one lamp: eleven seen casting, the twelfth's place unread by
+    either renderer);
   - the lights that cast are the client's (the owner's ruling of
     2026-11-28, "several lamps: read and match", which replaced that of
     2026-11-26, "each creature casts from its own nearest lamp"): by
