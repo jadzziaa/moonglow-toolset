@@ -6008,7 +6008,7 @@ fn a_water_brush_s_preview_draws_its_water_as_laid_in() -> Option<String> {
     use glam::Vec3;
     let on = chosen_game_shaders();
     let name = if on { "ui-brush-water-on" } else { "ui-brush-water-off" };
-    let Some((mut h, area)) = area_harness(name) else { return None };
+    let (mut h, area) = area_harness(name)?;
     let dir = mg_testkit::scratch_dir(name);
     game_shaders_ready(&mut h);
     show_palette(h.state_mut());
