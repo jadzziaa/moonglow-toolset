@@ -18,7 +18,9 @@
 //! game's own shaders and Moonglow's are darkened alike, after either has
 //! lit the pixel.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use crate::scene::MAX_CAPPED_LIGHT_SHADOWS;
 use std::collections::hash_map::Entry;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -596,6 +598,25 @@ pub(crate) fn light_plan<'a>(
     if creatures.len() * casting.len() > MAX_LIGHT_SHADOWS {
         creatures.sort_by(|a, b| a.0.total_cmp(&b.0));
     }
+    // (At High, of the capped ones, placeables and doors, only the nearest
+    // each light casts: by the distance from their place to the light,
+    // among those it reaches, not from its own light.)
+    let mut capped_cast: HashSet<(usize, usize)> = HashSet::new();
+    if volumes {
+        for &l in &casting {
+            let light = &scene.lights[l];
+            let mut near: Vec<(f32, usize)> = (creatures.iter().enumerate())
+                .filter(|(_, (_, parts))| parts[0].light_shadow_capped)
+                .filter(|(_, (_, parts))| light.object.is_none() || light.object != parts[0].object)
+                .map(|(k, (_, parts))| {
+                    (light.position.distance(parts[0].transform.w_axis.truncate()), k)
+                })
+                .filter(|&(d, _)| d <= light.cutoff)
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            capped_cast.extend(near.iter().take(MAX_CAPPED_LIGHT_SHADOWS).map(|&(_, k)| (l, k)));
+        }
+    }
     let mut plan = LightPlan {
         lights: Vec::new(),
         sources: Vec::new(),
@@ -610,7 +631,7 @@ pub(crate) fn light_plan<'a>(
     };
     // (Each map's light, by its place in the scene's.)
     let mut cast_from = Vec::new();
-    for (_, parts) in creatures {
+    for (k, (_, parts)) in creatures.into_iter().enumerate() {
         if plan.lights.len() == MAX_LIGHT_SHADOWS {
             break;
         }
@@ -655,7 +676,10 @@ pub(crate) fn light_plan<'a>(
             .iter()
             .filter(|&&l| {
                 let light = &scene.lights[l];
-                (own.is_none() || light.object != own) && reaches(light, at, radius)
+                let capped = volumes && parts[0].light_shadow_capped;
+                (own.is_none() || light.object != own)
+                    && reaches(light, at, radius)
+                    && (!capped || capped_cast.contains(&(l, k)))
             })
             .peekable();
         if cast.peek().is_none() {
@@ -2433,6 +2457,86 @@ mod tests {
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 1));
         owned.instances.pop();
         assert!(light_plan(&owned, &camera, MAP).is_none());
+    }
+
+    /// At High, of the placeables and doors (capped) in a casting light's
+    /// reach only the [`MAX_CAPPED_LIGHT_SHADOWS`] nearest it cast its
+    /// shadow, by the owner's ruling ("high cost for placeables: cap");
+    /// every creature still casts, and at Fast every placeable too.
+    #[test]
+    fn at_high_the_placeables_nearest_each_light_cast_alone() {
+        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let mut quad = crate::probe::quad("rigid", 0.5, 1.0, [1.0; 3], false);
+        for n in &mut quad.nodes {
+            if let mg_mdl::NodeKind::Mesh(mesh) = &mut n.kind {
+                mesh.shadow = true;
+            }
+        }
+        let quad = std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(quad)));
+        let ground = crate::probe::quad("ground", 80.0, 0.0, [1.0; 3], false);
+        let ground = std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(ground)));
+        let at = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 0.0));
+        let extra = 4;
+        // (By each lamp, 10 m north and south of the middle, placeables 2,
+        // 3... m east of it, farthest first in the scene; two creatures
+        // west of the middle, in both lamps' reach.)
+        let placeables = MAX_CAPPED_LIGHT_SHADOWS + extra;
+        let lamps = [10.0, -10.0];
+        let mut instances =
+            vec![Instance { receives_shadows: true, ..Instance::new(ground, at(0.0, 0.0)) }];
+        for (l, &y) in lamps.iter().enumerate() {
+            for i in (0..placeables).rev() {
+                instances.push(Instance {
+                    casts_light_shadows: true,
+                    light_shadow_capped: true,
+                    object: Some((l * placeables + i) as u32),
+                    ..Instance::new(quad.clone(), at(2.0 + i as f32, y))
+                });
+            }
+        }
+        for c in 0..2 {
+            instances.push(Instance {
+                casts_light_shadows: true,
+                object: Some(100 + c),
+                ..Instance::new(quad.clone(), at(-8.0 - c as f32, 0.0))
+            });
+        }
+        let light = |y: f32| {
+            PointLight::new(Vec3::new(0.0, y, 3.0), Vec3::ONE, 15.0, false, 4)
+                .casting(true, 15.0, 0.0, 15.0)
+        };
+        let scene = Scene {
+            instances,
+            light_shadows: Some(SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+            lights: lamps.iter().map(|&y| light(y)).collect(),
+            ..Default::default()
+        };
+        let camera = Camera {
+            eye: Vec3::new(0.0, -0.01, 60.0),
+            target: Vec3::ZERO,
+            fov_y: 0.8,
+            near: 0.1,
+            far: 100.0,
+        };
+        let high = light_plan(&scene, &camera, VOLUMES).expect("a plan");
+        // (Each lamp its cap; each creature from both lamps.)
+        assert_eq!(high.lights.len(), 2 * MAX_CAPPED_LIGHT_SHADOWS + 4);
+        // (By each lamp the nearest: their casters' places 2 to 2 + the
+        // cap less one m east.)
+        for &y in &lamps {
+            let mut xs: Vec<f32> = (high.ranges.iter())
+                .map(|r| high.casters[r.start as usize].world.w_axis)
+                .filter(|w| w.x > 0.0 && w.y == y)
+                .map(|w| w.x)
+                .collect();
+            xs.sort_by(f32::total_cmp);
+            let nearest: Vec<f32> = (0..MAX_CAPPED_LIGHT_SHADOWS).map(|i| 2.0 + i as f32).collect();
+            assert_eq!(xs, nearest, "by the lamp at {y}");
+        }
+        let fast = light_plan(&scene, &camera, MAP).expect("a plan");
+        // (Every placeable from both lamps, whose cutoff, past their
+        // radius, reaches the other's crowd.)
+        assert_eq!(fast.lights.len(), 2 * (2 * placeables) + 4);
     }
 
     /// A tile or a static placeable whose place is no number (a corrupt

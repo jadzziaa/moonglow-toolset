@@ -68,6 +68,13 @@ pub struct Instance {
     /// whatever [`Instance::casts_shadows`] says (its meshes flagged
     /// `shadow`, solid, cast).
     pub casts_light_shadows: bool,
+    /// Of [`Instance::casts_light_shadows`], one capped at High: a
+    /// placeable or a door, of which only the
+    /// [`crate::MAX_CAPPED_LIGHT_SHADOWS`] nearest each casting light cast
+    /// its shadow with the stencil volumes (the owner's ruling of
+    /// 2026-11-28, "high cost for placeables: cap"; the client casts every
+    /// one, as Fast does). A creature is never capped.
+    pub light_shadow_capped: bool,
     /// The object it is a part of, where an object is drawn as several
     /// instances (a creature made of body parts, with what it wears and
     /// holds): those of one number are one object, the first of them in
@@ -105,6 +112,7 @@ impl Instance {
             receives_shadows: false,
             casts_shadows: true,
             casts_light_shadows: false,
+            light_shadow_capped: false,
             object: None,
             material: None,
             material_values: None,
@@ -205,6 +213,15 @@ pub fn fan_distance(v: glam::Vec2) -> f32 {
     let middle = ((v.y.atan2(v.x) / w).floor() + 0.5) * w;
     v.dot(glam::Vec2::from_angle(middle)) / (w * 0.5).cos()
 }
+
+/// How many placeables and doors ([`Instance::light_shadow_capped`]) cast
+/// each casting light's shadow at High, the nearest it: the owner's
+/// ruling of 2026-11-28, "high cost for placeables: cap" (the client casts
+/// every one in reach; Fast here too). Six from frame_perf's `lamps`
+/// (three lamps chosen by night, 100 armoires by each, 3440×1440, 4×
+/// MSAA, close up): their shadows 0.7 to 1.1 ms at High, 1.25 to 1.6
+/// with eight, 11 uncapped.
+pub const MAX_CAPPED_LIGHT_SHADOWS: usize = 6;
 
 /// The least radius of a light a creature's shadow is cast from.
 pub const SHADOW_LIGHT_RADIUS: f32 = 10.0;

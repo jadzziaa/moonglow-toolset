@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:52:02Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
 ---
 
 # Areas
@@ -179,6 +179,10 @@ then the shadows, the fog and how the scene is drawn.
     a creature between two lamps casts two shadows by night; where they
     lie over each other, the darker shows. Static placeables cast none,
     and a lamp post casts none from its own light, as in the game.
+    With High, only the six placeables and doors nearest each light
+    cast its shadow, so that a crowd of them by a lamp stays quick
+    (every creature in reach still casts); the game, and Fast, cast
+    them all.
     They are the creatures' shadows, so they need **Creature shadows**
     too, as the game's Creature Shadow Detail Off takes them away: with
     Creature shadows unchecked, Light shadows is grayed out and no light

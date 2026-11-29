@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:43:11Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -1285,6 +1285,13 @@ is not taken for a new gap.
   nothing else near).
   Settled by the owner's rulings of 2026-11-26 and
   2026-11-28 (the entry kept as their record):
+  - at High each chosen light casts only the six placeables and doors
+    nearest it, every creature still (the owner's ruling of 2026-11-28,
+    "high cost for placeables: cap"; `mg_render::MAX_CAPPED_LIGHT_SHADOWS`):
+    the client casts every one in reach (`ring`, twelve armoires round
+    one lamp, each within 0.002), and Fast does here; with three lamps
+    chosen and 100 armoires by each, their shadows at High take 0.7 to
+    1.1 ms close up, 11 uncapped ([the findings](findings.md));
   - the lights that cast are the client's (the owner's ruling of
     2026-11-28, "several lamps: read and match", which replaced that of
     2026-11-26, "each creature casts from its own nearest lamp"): by
