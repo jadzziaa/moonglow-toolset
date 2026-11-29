@@ -37,7 +37,11 @@ fn replaced(pairs: &[(&str, &str)]) -> Value {
 /// enters (with `pc`, `area` and `p` in scope), the camera held at
 /// `(facing, distance, pitch)`, `MG_READY` written four seconds after
 /// (as `readings::enter`, with room for functions of its own).
-fn entry(helpers: &str, body: &str, (facing, distance, pitch): (f32, f32, f32)) -> String {
+pub(super) fn entry(
+    helpers: &str,
+    body: &str,
+    (facing, distance, pitch): (f32, f32, f32),
+) -> String {
     format!(
         r#"
 void Log(string s) {{ WriteTimestampedLogEntry(s); }}
@@ -468,7 +472,13 @@ string Effects(string tag)
 
 /// A stock creature blueprint `resref` placed at `at` facing `facing`
 /// (degrees), its scripts cleared and tagged `tag`.
-fn creature_at(r: &Reading, resref: &str, at: [f32; 3], facing: f32, tag: &str) -> Struct {
+pub(super) fn creature_at(
+    r: &Reading,
+    resref: &str,
+    at: [f32; 3],
+    facing: f32,
+    tag: &str,
+) -> Struct {
     let bp = Gff::read(&r.game.resman.get_named(resref, ResType::UTC).unwrap()).unwrap();
     let none = |_: ResRef| None;
     let placing = Placing { game: &r.game, item: &none };
@@ -843,7 +853,7 @@ fn solid_tga([r, g, b]: [u8; 3]) -> Vec<u8> {
 /// visualeffects.2da with `rows` after the game's, each a label and its
 /// cells by column (the rest `****`, `OrientWithGround` 0), and the first
 /// new row's number.
-fn effects_with(game: &GameData, rows: &[(&str, &[(&str, &str)])]) -> (String, u32) {
+pub(super) fn effects_with(game: &GameData, rows: &[(&str, &[(&str, &str)])]) -> (String, u32) {
     let table = game.resman.get_named("visualeffects", ResType::TWODA).unwrap();
     let mut table = String::from_utf8_lossy(&table).into_owned();
     let header: Vec<String> =

@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: 'Animated objects in the area scene: a proposal'
-description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0.
+description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0; and dangly meshes swung in Composed by the client's rule, as read in the client.
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T16:21:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:23:12Z }
 sources:
   - id: request
     resource: '~/Projects/moonglow-client, branch main at b6d7bbb: docs/research/stage-for-a-client.md, the section "Draft request for Moonglow Toolset" (a draft Finding, read at the client''s pin v5.4.0)'
@@ -18,6 +18,9 @@ sources:
   - id: render
     resource: crates/mg-render/src/anim.rs, scene.rs (Instance), renderer.rs (bones from Instance::pose), particles.rs, dangly.rs, reach.rs (Frustum) at develop 321a1ef2
     title: The renderer's animation primitives, instances, skinning and particles
+  - id: dangly-readings
+    resource: crates/mg-corpus-tests/tests/client_render/dangly.rs (reading_dangly_strips, reading_dangly_limits, reading_dangly_on_a_walker, reading_dangly_stock_walkers), run 2026-11-28 on 89.8193.37
+    title: The client's dangly meshes read
   - id: mgv-stage
     resource: '~/Projects/moonglow-viewer at b81b03e (on toolset tag v5.4.0): crates/mgv-stage/src/lib.rs, actor.rs, vfx.rs, subject.rs; crates/mgv-library/src/lib.rs'
     title: Moonglow Viewer's stage
@@ -1038,6 +1041,198 @@ name and none drawn where missing, fired effects at a location. Its
 `clip` of an effect alone (no target) is a location's: fired. A
 `Preview` literal without `..` adds `size`.
 
+## Dangly meshes in Composed (2026-11-28)
+
+**The ruling (owner, 2026-11-28): "Viewer M5 dangly: b, Engine adds
+swing to Composed".** Dangly meshes (hair, robes' panels, tails, beards)
+swing in `Composed` as the game client swings them, so the area view,
+the previews, the model view and Moonglow Client all get them from one
+place, and the viewer's M5 drops its own.
+
+### The client's rule
+
+Three client batches settled it (`client_render/dangly.rs` in
+mg-corpus-tests, 2026-11-28, 89.8193.37). The probes are strips of
+eleven rows of vertices hung from a node, which each placeable's
+`default` animation moves. A patched `inc_standard` paints each row's
+place in the world into the picture. A probe running east at a steady
+speed paints the time since the last step.
+
+| What | Predicted (the wiki, the old approximation) | Seen in the client |
+| --- | --- | --- |
+| A constraint's sense | 0 fixed, 255 free | 0 **and** 255 fixed. Between them, the higher the constraint the less a vertex strays and the stiffer its spring. |
+| How far a vertex strays | `displacement` × 0.5 m × c / 255 | `displacement` × (1 − c / 255) m. Steps of 0.6 m at displacement 0.5: c 64 lagged 0.35 m, c 127/128 0.22, c 192 0.13 (predicted by the rule: 0.37, 0.25, 0.12). |
+| `period` | the spring's angular frequency | **Damping**. `p2` swings on, `p4` overshoots once, `p8` barely passes its anchor. |
+| `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` swings twice as fast as `t2`. `t05` creeps back with no swing. |
+| Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192. Stiffness ∝ c. |
+| World motion | swings it (simulated in the world) | **None.** A strip worn as an effect by a walking bandit stayed within 0.02 m of its marker through walking, stopping and turning. Only the node's moving in the model swings it. |
+| Frame rate | none | The client steps its springs **once a frame**. At 30 frames a second every swing takes twice as long as at 60. |
+| ASCII or compiled | the same | The same: nwnmdlcomp's binary strips swung row for row as the ASCII ones did. |
+
+The first batch read the old sense backwards. Its strips (0 at the top,
+255 at the foot) swung in the middle with both ends still. The limits
+batch's strips of one constraint throughout (`u0` to `u255`) settled it.
+
+The game's own models agree with this rule. Antoine's beard and bangs
+have 0 at the root and up to 225 at the tips, and the manticore's hips
+have 200 to 240 on the body. Most of the 7,444 stock dangly meshes are
+foliage at displacement 0.3, tightness 1, period 0.8. Body parts and
+creatures have reaches of 0.02 to 0.1 m.
+
+### Moonglow's rule (`mg_render::dangly`)
+
+Each vertex of constraint 0 < c < 255 is a damped spring anchored where
+its node carries it, in the **model's** space. Its values:
+
+- **Reach**: `displacement` × (1 − c / 255) m.
+- **Stiffness**: `STIFFNESS` (180) × `tightness` × c / 127.5 s⁻², at
+  most `STIFFEST`² (120²).
+- **Damping**: `DAMPING` (2.4) × `period` per second.
+
+Constraints of 0, of 255 and above, and of no number are fixed, and are
+not simulated. These values are fitted to the client at 60 frames a
+second:
+
+| Reading at 60 frames a second | Client | Moonglow (`a_step_swings_as_the_client_s_does`) |
+| --- | --- | --- |
+| Most behind after the step | 0.19 m at 69 ms | 0.25 m at 33 ms |
+| First past the anchor | by 134 ms | 108 ms |
+| Most ahead | 0.11 m at 212 ms | 0.13 m at 180 ms |
+| Behind again | 0.04 m at 356–422 ms | 0.06 m at 350 ms |
+| At rest | from 500 ms | within 0.015 m from 700 ms |
+
+The client's times are known to about 60 ms: in its pictures its
+animated nodes moved in steps of about 66 ms, so its readings may lag
+by up to a step.
+
+Other parts of the rule:
+
+- The steps are 1/120 s with implicit damping, stable however damped.
+- `period` from 60 up locks the mesh, as the wiki says (not re-read).
+- A tightness of 0 or less is no spring: the mesh is not simulated.
+- A mesh whose vertices are all within `SHOWN` (0.2 mm) of their anchors
+  is drawn as the model has it, moving or not. This is a fifth of a
+  pixel 1 m away. A creature's breathing does not upload its hair anew
+  every frame.
+
+**Where it diverges from the client, and why:**
+
+- **Time, not frames.** Moonglow steps by the time passed, as the client
+  does at 60 frames a second. A view at 144 frames a second would swing
+  2.4 times as fast if it stepped by frames.
+- **Wind is not read.** The client's area wind (`WindPower`) was not
+  read. `step_seen` passes none; `Composed::swing` takes one for a
+  caller that has it.
+
+### The API
+
+```rust
+// mg_render::dangly: the viewer's own code, kept (same names, structure, API)
+pub const STIFFNESS: f32;  pub const DAMPING: f32;  pub const SHOWN: f32;
+impl Dangly {
+    pub fn new(model: &GpuModel) -> Dangly;
+    pub fn update(&mut self, dt: f32, pose: &[Mat4], transform: Mat4, wind: Vec3); // model space: transform the identity
+    pub fn apply(&self, state: &mut MeshState, pose: &[Mat4], transform: Mat4);    // the same transform
+    pub fn settle(&mut self);           // new: start again on the anchors
+    pub fn swung(&self) -> bool;        // new: some mesh beyond SHOWN (what apply writes)
+    pub fn last_offset(&self) -> f32;   // new
+    pub fn moving(&self) -> bool;  pub fn max_offset(&self, pose: &[Mat4], transform: Mat4) -> f32;
+    pub fn is_empty(&self) -> bool;
+}
+
+// mg_preview::compose
+#[derive(Debug, Clone, Default)] pub struct Swing { .. }   // the caller's, per object
+impl Swing { pub fn swung(&self) -> bool; pub fn settle(&mut self); pub fn max_offset(&self) -> f32; }
+impl Composed {
+    pub fn swings(&self) -> bool;                                          // any dangly mesh
+    pub fn swing(&self, swing: &mut Swing, pose: &Pose, dt: f32, wind: Vec3);
+    pub fn instances_swung(&self, pose: &Pose, swing: &Swing, animation: Option<&str>,
+                           t: f32, transform: Mat4) -> Vec<Instance>;     // instances_posed + the swing
+}
+
+// mg_area
+impl Live { pub fn swing(&self, key: ObjectKey) -> Option<&Swing>; }
+```
+
+**Who drives it:**
+
+- **`Live`** holds a `Swing` per object (`Entry::swing`), beside its pose.
+  `step_seen` steps it with the pose it draws.
+  - A playback holding still steps it only while it is swung, to rest.
+  - Out of sight, it settles.
+  - `scene_live` draws through `instances_swung`.
+- **Effects** hold one per model (`EffectModel::swing`), stepped with the
+  model's own animation.
+- **The model view** holds one for the composed preview. A single model
+  keeps its own `Dangly`.
+- **An unkeyed object** (the area view without `Live`) never swings, and
+  is drawn as before.
+- **The client (Moonglow Client)** gets it through `Live` with no change
+  to its calls.
+- **The viewer** calls `Composed::swing` and `instances_swung` per actor
+  with its actor's pose. For a single model, it calls `Dangly::update` and
+  `apply` with `Mat4::IDENTITY` as the transform (the model's space), not
+  the actor's world transform.
+
+**Pictures.** Where nothing swings, the drawn instances are
+`instances_posed`'s, with no mesh state. Three tests cover this:
+
+- `a_cape_swings_as_its_wearer_s_animation_moves_it_and_rests_as_posed`;
+- `a_dangly_mesh_swings_as_its_animation_moves_it`, which also compares
+  with an empty `Live`;
+- the render test `a_swung_cape_is_drawn_where_it_swings_and_at_rest_as_posed`,
+  which is byte for byte.
+
+mg-preview's `previews_render` and
+`previews_draw_with_the_game_s_shaders` pictures (13) are byte-identical
+to 5.6.0's.
+
+### What the viewer's M5 drops
+
+- Its own call of `Dangly::update` and `apply` per actor in the world's
+  space, for `Composed::swing` and `instances_swung` (model space).
+- `FIGURES_SWING = false`: composed figures now swing.
+- The old math, which it had from the toolset: 0 fixed and 255 free, a
+  reach of 0.5 m × displacement, `period` as frequency. It gets the
+  client's rule with the toolset tag that carries this work.
+- `Dangly::apply` now writes only meshes beyond `SHOWN`. A caller that
+  read `moving()` to redraw should read `swung()`.
+
+### The cost
+
+`live_creatures_cost_a_frame` at 300 creatures (3440 by 1440, 4x MSAA,
+the game's shaders): three alternating pairs of 5.6.0 and this work, in
+one quiet hold (2026-11-28, 20:33 to 20:34). The figures are ms, the
+median frame of each run, given as the median of the three runs. Base
+pair 2 ran slow on the bodies (5.50 ms), so for the bodies the base is
+the median of pairs 1 and 3.
+
+| Set (swinging of 300) | 5.6.0: stepped, scene, encoded, frame | Dangly: stepped, scene, encoded, frame |
+| --- | --- | --- |
+| The game's mix (60) | 0.60, 0.13, 2.30, 3.02 | 0.76, 0.23, 2.76, 3.75 |
+| Bodies of parts (163) | 0.76, 0.33, 2.66, 3.76 | 1.14, 0.58, 3.82, 5.58 |
+| 300 paused (3) | 0.02, 0.34, 2.42, 2.79 | 0.04, 0.38, 2.41, 2.85 |
+| 300, camera near (15) | 0.17, 0.19, 0.45, 0.81 | 0.19, 0.22, 0.47, 0.88 |
+
+The worst case is 300 idling bodies of parts, with every head, chest,
+bicep and robe panel stepped. It costs 1.8 ms more a frame and stays
+within the budget of 6.94 ms. The cost is in three places:
+
+- the springs (stepped: +0.38 ms);
+- the swung meshes' vertices written (scene: +0.25 ms);
+- their upload and draws (encoded: +1.2 ms).
+
+163 bodies breathe their meshes further than `SHOWN`. At 1 mm only 99
+did, a cut that would show in a model view near a head, so `SHOWN`
+stays at 0.2 mm. Paused or out of sight, nothing swings or costs.
+
+Decision: **CPU**. A vertex shader cannot carry the springs' state from
+frame to frame. Each dangly vertex's state needs a compute pass and
+buffers per object, a larger change in mg-render than the cost asks for.
+The cost is in stepping the free vertices (fixed ones are not
+simulated) and in uploading the meshes drawn swung. `SHOWN` keeps
+breathing below a fifth of a pixel off the upload.
+
 ## AnimationState and the run-time state
 
 **Found (read).**
@@ -1138,7 +1333,9 @@ its step in `lib.rs` (`Stage::step`), and its effects in `vfx.rs` and
   `replace_model`, `reload` on edits), on the shared `Player`;
 - the camera, lighting rigs, ground and its shadow, the casters view,
   overlays, `posed`, framing, and headless stills and turntables;
-- dangly meshes, per actor (the area scene has none: not asked);
+- dangly meshes for a single model alone (`Dangly`, in the model's
+  space); composed previews swing through `Composed::swing` (see
+  "Dangly meshes in Composed");
 - its texture fallbacks, if `Composed` does not already do the same
   (*not compared*).
 
@@ -1298,6 +1495,7 @@ moving and removing objects held with 184 objects live.
 | **M3 Cost** (done 2026-11-28) | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling (of `step`'s posing as well as the scene's: M2 poses in `step`), `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it (it did not). | M |
 | **M4 Effects** (done 2026-11-28) | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass by their meshes' `shadow` flag (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
 | **M5 Viewer** (waits on a toolset tag) | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
+| **Dangly** (done 2026-11-28) | Dangly meshes swing in `Composed` by the client's rule (`Swing`, `Composed::swing` and `instances_swung`), held per object in `Live` and per effect model; the client's rule read in three batches. | M |
 | Later | Blends of two loops by weight, once the client has measured the need (`Pose` takes it). Beams, projectiles and `progfx`, if asked. | — |
 
 M1 to M4 each land in a toolset release. The client can move objects and

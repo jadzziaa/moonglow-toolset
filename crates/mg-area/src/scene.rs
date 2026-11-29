@@ -1837,6 +1837,9 @@ impl AreaScene {
         let mut notices = Vec::new();
         let mut heard = Vec::new();
         let mut posed = 0;
+        // (No wind: how an area's wind swings them in the client is not
+        // read yet.)
+        let wind = Vec3::ZERO;
         for (&key, e) in &mut live.objects {
             let shown = at.get(&key).and_then(|&i| {
                 let shown = self.objects.get(i)?.as_ref()?;
@@ -1861,12 +1864,24 @@ impl AreaScene {
             }
             let (animation, time) = played(o, c, &e.player);
             let look = Arc::as_ptr(shown) as usize;
-            // (Holding still as it was, or out of sight: as it stood.)
+            // (Holding still as it was, or out of sight: as it stood. Its
+            // dangly meshes still swing on where it holds still; out of
+            // sight they settle, to start again on their meshes once seen.)
             let blending = e.player.blend_weight().is_some() && e.from.is_some();
             if let Some(d) = e.drawn.as_mut().filter(|d| d.look == look) {
                 let same = d.animation == animation && d.time.to_bits() == time.to_bits();
-                if (same && !blending) || out_of(sight, o, shown) {
+                if out_of(sight, o, shown) {
                     (d.animation, d.time) = (animation, time);
+                    e.swing.settle();
+                    continue;
+                }
+                if same && !blending {
+                    (d.animation, d.time) = (animation, time);
+                    // (Its meshes swung: on to rest. Else what moved them
+                    // stands still, and so do they.)
+                    if e.swing.swung() {
+                        c.swing(&mut e.swing, &d.pose, dt, wind);
+                    }
                     continue;
                 }
             }
@@ -1879,6 +1894,7 @@ impl AreaScene {
                     to
                 }
             };
+            c.swing(&mut e.swing, &pose, dt, wind);
             e.drawn = Some(Drawn { look, pose, animation, time });
         }
         // (The effects after their objects: hung where this step put them.)
@@ -2035,12 +2051,12 @@ impl AreaScene {
             // start, the pose kept once, its time running on.)
             let now = live_now(o, shown, live);
             let unseen =
-                !matches!(now, Some(Now::Posed(_))) && out_of(view.sight.as_ref(), o, shown);
-            posed += usize::from(!unseen && !matches!(now, Some(Now::Posed(_))));
+                !matches!(now, Some(Now::Posed(..))) && out_of(view.sight.as_ref(), o, shown);
+            posed += usize::from(!unseen && !matches!(now, Some(Now::Posed(..))));
             let (drawn, animation, time) = match &now {
-                Some(Now::Posed(d)) => {
+                Some(Now::Posed(d, swing)) => {
                     let a = d.animation.as_deref();
-                    (c.instances_posed(&d.pose, a, d.time, transform), a, d.time)
+                    (c.instances_swung(&d.pose, swing, a, d.time, transform), a, d.time)
                 }
                 _ if unseen => {
                     let (a, t) = now.as_ref().map_or((idle, time), Now::played);
@@ -2442,7 +2458,7 @@ pub fn fog_from(l: &Lighting, night: bool, camera: f32) -> Fog {
 /// where that was of the look it has now; else (not stepped since it was
 /// added or re-dressed) what it plays, at its time, posed as it is drawn.
 enum Now<'a> {
-    Posed(&'a Drawn),
+    Posed(&'a Drawn, &'a mg_preview::compose::Swing),
     Asked(Option<String>, f32),
 }
 
@@ -2450,7 +2466,7 @@ impl Now<'_> {
     /// The animation and the time.
     fn played(&self) -> (Option<&str>, f32) {
         match self {
-            Now::Posed(d) => (d.animation.as_deref(), d.time),
+            Now::Posed(d, _) => (d.animation.as_deref(), d.time),
             Now::Asked(a, t) => (a.as_deref(), *t),
         }
     }
@@ -2481,7 +2497,7 @@ fn live_now<'a>(o: &AreaObject, shown: &Arc<Shown>, live: Option<&'a Live>) -> O
     let key = o.key?;
     let live = live?;
     if let Some(d) = live.drawn(key, Arc::as_ptr(shown) as usize) {
-        return Some(Now::Posed(d));
+        return Some(Now::Posed(d, live.swing(key)?));
     }
     let (animation, time) = played(o, &shown.composed, live.player(key)?);
     Some(Now::Asked(animation, time))
@@ -2496,7 +2512,7 @@ fn live_stance(
 ) -> Option<mg_preview::compose::Stance> {
     let c = &shown.composed;
     Some(match live_now(o, shown, Some(live))? {
-        Now::Posed(d) => c.stance_posed(&d.pose),
+        Now::Posed(d, _) => c.stance_posed(&d.pose),
         Now::Asked(a, t) => c.stance(a.as_deref(), t),
     })
 }
