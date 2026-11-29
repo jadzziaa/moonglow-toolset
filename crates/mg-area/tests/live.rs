@@ -92,7 +92,28 @@ fn game() -> GameData {
                 d("opened1", (5.0, 5.0), 1.0, 0.5, ""),
                 d("opened2", (-5.0, -5.0), 1.0, 0.5, ""),
                 d("opening1", (0.0, 5.0), 1.0, 0.0, "  event 0.5 hit\n"),
+                d("opening3", (0.0, 5.0), 0.75, 0.0, ""),
             ],
+        ),
+    );
+    // A creature model whose supermodel has `sup_only`, `crun` and a
+    // `walk` it overrides; and a door with a second opening.
+    let sup = |name, length| slide("tst_sup", name, "body", (0.0, 1.0), length, 0.0, "");
+    add(
+        "tst_sup",
+        moving(
+            "tst_sup",
+            "body",
+            &[sup("sup_only", 2.5), sup("crun", 1.5), sup("walk", 9.0), sup("cpause1", 7.0)],
+        ),
+    );
+    let kid = |name, length| slide("tst_kid", name, "body", (0.0, 1.0), length, 0.0, "");
+    add(
+        "tst_kid",
+        moving("tst_kid", "body", &[kid("walk", 3.5), kid("cpause1", 2.0)]).replacen(
+            "setsupermodel tst_kid NULL",
+            "setsupermodel tst_kid tst_sup",
+            1,
         ),
     );
     let p = |name, x| slide("tst_chest", name, "lid", (x, x), 1.0, 0.0, "");
@@ -370,6 +391,49 @@ fn a_chest_s_replaced_open_stays_shut() {
     live.stop(ObjectKey(4));
     scene.step(&area, &mut live, 0.1);
     assert!(node_x(&scene.scene_live(&area, &v, &live), 0).abs() < 1e-4, "at rest");
+}
+
+/// An animation's authored length as the object plays it: its model's own,
+/// a supermodel's (a creature's `crun` is asked as `run`), a replaced
+/// name's replacement's; `None` for a name or index nothing has; and the
+/// time a one-shot of it takes to end.
+#[test]
+fn an_animations_length_is_what_playing_it_takes() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let mut kid = Preview::model("tst_kid");
+    kid.idle = Some("cpause1".into());
+    let mut swapped = Preview::model("tst_door");
+    swapped.idle = Some("closed".into());
+    swapped.animation_replace = vec![("opened1".into(), "opening3".into())];
+    let area = area(
+        &game,
+        vec![
+            object(ObjectKind::Door, 1.0, look("tst_door", "closed"), Some(1)),
+            object(ObjectKind::Creature, 2.0, Look::Model(kid), Some(2)),
+            object(ObjectKind::Door, 3.0, Look::Model(swapped), None),
+        ],
+    );
+    let scene = AreaScene::new(&gpu, &game, &area);
+    let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 1e-5);
+    assert!(near(scene.animation_length(&area, 0, "opening1"), 1.0), "the base's own");
+    assert!(near(scene.animation_length(&area, 0, "OPENING1"), 1.0), "any case");
+    assert!(near(scene.animation_length(&area, 1, "walk"), 3.5), "its own over the super's");
+    assert!(near(scene.animation_length(&area, 1, "cpause1"), 2.0), "its own");
+    assert!(near(scene.animation_length(&area, 1, "sup_only"), 2.5), "only the supermodel's");
+    assert!(near(scene.animation_length(&area, 1, "run"), 1.5), "crun, as asked");
+    assert!(near(scene.animation_length(&area, 2, "opened1"), 0.75), "the replacement's");
+    assert!(near(scene.animation_length(&area, 2, "opening3"), 0.75), "itself");
+    assert_eq!(scene.animation_length(&area, 0, "nothing"), None);
+    assert_eq!(scene.animation_length(&area, 0, "run"), None);
+    assert_eq!(scene.animation_length(&area, 9, "closed"), None);
+    // What playing it to its end takes (the creature's `walk`, 3.5 s).
+    let mut live = Live::default();
+    live.play(ObjectKey(2), Play::new("walk", Mode::Once(Then::Hold)));
+    let length = scene.animation_length(&area, 1, "walk").unwrap();
+    assert!(scene.step(&area, &mut live, length - 0.01).is_empty());
+    let notices = scene.step(&area, &mut live, 0.02);
+    assert!(notices.contains(&Notice::Ended { object: ObjectKey(2), animation: "walk".into() }));
 }
 
 /// A creature asked to `run` plays its model's `crun`, as the creature
