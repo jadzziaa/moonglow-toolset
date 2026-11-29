@@ -265,6 +265,13 @@ impl Moonglow {
         if self.script_tools.reading_symbols() {
             return Some("a script's symbols being read");
         }
+        // (Textures and the game's programs read and made apart for a
+        // picture: it is drawn again with them, and may ask for more. A
+        // test's `settle` went on before Largest textures' textures were
+        // all read again, under load.)
+        if self.viewport.as_ref().is_some_and(|vp| vp.renderer.still_finishing() > 0) {
+            return Some("textures being read or programs made for a picture");
+        }
         None
     }
 

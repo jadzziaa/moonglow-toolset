@@ -3033,6 +3033,13 @@ impl Renderer {
         self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
     }
 
+    /// How much is being read and made apart (the textures asked for, the
+    /// game's pipelines), as [`Renderer::take_finished`] last saw it and
+    /// with what was asked since: what a window's work under way counts.
+    pub fn still_finishing(&self) -> usize {
+        self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
+    }
+
     /// Takes the textures read apart since the last frame.
     fn take_textures(&mut self) {
         let Some(r) = &mut self.reader else { return };
