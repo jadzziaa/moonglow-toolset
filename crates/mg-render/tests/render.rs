@@ -3628,8 +3628,10 @@ fn instances_are_drawn_in_the_order_of_the_meshes_they_meet() {
     // Solid: the first white, the red, and the two other whites together.
     // See-through (their fringes: nothing of them is solid): the same of
     // the greens, after their depths. Sixteen meshes (the
-    // see-through ones in three parts: the depth and two).
-    assert_eq!((drawn.meshes, drawn.batches), (16, 11), "{drawn:?}");
+    // see-through ones in three parts: the depth and two), the depths by
+    // a pipeline of their own (`DEPTH_FIRST_BIAS`), apart from the parts
+    // of the same mesh drawn after them.
+    assert_eq!((drawn.meshes, drawn.batches), (16, 12), "{drawn:?}");
     assert!(instanced.data == one_by_one.data, "the same picture");
     // (And the see-through green over the red is what is seen: more green
     // than red there, as it would not be with the red drawn last.)

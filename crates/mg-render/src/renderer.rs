@@ -58,6 +58,17 @@ pub(crate) const SOLID_ALPHA: f32 = 0.95;
 pub(crate) const OVERLAY_DEPTH_BIAS: wgpu::DepthBiasState =
     wgpu::DepthBiasState { constant: -8, slope_scale: -1.0, clamp: 0.0 };
 
+/// The depth a mesh solid of its own in an instance drawn see-through (a
+/// blueprint about to be placed, a brush's tiles) lays first, alone, by
+/// Moonglow's shader ([`Draw::depth_first`]): a little away from the eye,
+/// so that its colour drawn after at its own depth, by the game's
+/// programs, is not hidden by it. Their depth is worked out apart from
+/// Moonglow's (OpenGL's clip space taken to wgpu's), and on some back ends
+/// came out a little farther: the ghost's floor was hidden (wgpu's OpenGL
+/// back end on Mesa, Direct3D 12 on WARP at one sample).
+pub(crate) const DEPTH_FIRST_BIAS: wgpu::DepthBiasState =
+    wgpu::DepthBiasState { constant: 8, slope_scale: 1.0, clamp: 0.0 };
+
 /// Moonglow's own shaders, each as wgpu is given it: the frame's uniforms
 /// (`frame.wgsl`, [`FrameUniform`]'s fields, the one `Frame` of the three)
 /// and its own source.
@@ -506,6 +517,10 @@ struct Draw<'a> {
     /// (`soft::reading_soft_depth`, `shadows_on_see_through` in
     /// `client_render`).
     after_soft: bool,
+    /// The depth alone of a mesh solid of its own in an instance drawn
+    /// see-through, laid before the rest is drawn, by its own pipeline
+    /// ([`DEPTH_FIRST_BIAS`]).
+    depth_first: bool,
 }
 
 /// [`Draw::order`] of a draw that is not a mesh of `alpha` under 1 drawn
@@ -741,7 +756,9 @@ pub struct Renderer {
     frame_layout: wgpu::BindGroupLayout,
     material_layout: wgpu::BindGroupLayout,
     /// By pass, whether the mesh is skinned and whether it is two-sided.
-    pipelines: HashMap<(Pass, bool, bool), wgpu::RenderPipeline>,
+    /// Moonglow's own pipelines by pass, skinned, two-sided and
+    /// [`Draw::depth_first`].
+    pipelines: HashMap<(Pass, bool, bool, bool), wgpu::RenderPipeline>,
     /// Prebuilt particle pipeline keys indexed by `[PunchThrough, Normal, Lighten]`.
     particle_keys: [crate::game::PipelineKey; 3],
     /// The frame's uniforms as the particles' and the lines' pipelines bind
@@ -1744,10 +1761,16 @@ impl Renderer {
         let mut pipelines = HashMap::new();
         let passes =
             [Pass::Sky, Pass::SkyFade, Pass::Opaque, Pass::Blend, Pass::Fringe, Pass::Additive];
-        for (pass, skinned, twosided) in passes
+        for (pass, skinned, twosided, depth_first) in passes
             .into_iter()
             .flat_map(|p| [(p, false), (p, true)])
             .flat_map(|(p, s)| [(p, s, false), (p, s, true)])
+            .flat_map(|(p, s, t)| {
+                // (Only a see-through instance's solid meshes lay their
+                // depth first, in the Blend pass.)
+                let first = (p == Pass::Blend).then_some((p, s, t, true));
+                std::iter::once((p, s, t, false)).chain(first)
+            })
         {
             let sky = matches!(pass, Pass::Sky | Pass::SkyFade);
             let blend = match pass {
@@ -1793,7 +1816,9 @@ impl Renderer {
                     depth_write_enabled: Some(!sky && pass != Pass::Additive),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
-                    bias: if matches!(pass, Pass::Additive | Pass::Fringe) {
+                    bias: if depth_first {
+                        DEPTH_FIRST_BIAS
+                    } else if matches!(pass, Pass::Additive | Pass::Fringe) {
                         OVERLAY_DEPTH_BIAS
                     } else {
                         Default::default()
@@ -1822,7 +1847,7 @@ impl Renderer {
                 multiview_mask: None,
                 cache: None,
             });
-            pipelines.insert((pass, skinned, twosided), pipeline);
+            pipelines.insert((pass, skinned, twosided, depth_first), pipeline);
         }
         // Particles.
         let particle_frame_layout =
@@ -3736,6 +3761,7 @@ impl Renderer {
                                         // or it read a copy not yet made.)
                                         late: reads_fb && pass == Pass::Blend,
                                         after_soft: false,
+                                        depth_first: false,
                                     });
                                 }
                                 Some(q) => {
@@ -3765,6 +3791,7 @@ impl Renderer {
                                         receives: soft_receives && !reads_fb,
                                         late: reads_fb,
                                         after_soft: false,
+                                        depth_first: false,
                                     };
                                     draws.push(draw);
                                     draws.push(Draw {
@@ -3895,6 +3922,7 @@ impl Renderer {
                         receives: (receives && pass == Pass::Opaque && !own_water) || soft_receives,
                         late: false,
                         after_soft: own_water,
+                        depth_first: false,
                     };
                     // A see-through mesh is drawn in two parts: what is solid
                     // of it, then the rest.
@@ -3906,11 +3934,12 @@ impl Renderer {
                         // (Its depth alone, before any of the rest is drawn.)
                         if ghost_solid {
                             uniforms.push(part(4.0));
-                            draws.push(Draw { depth: f32::INFINITY, ..draw });
+                            draws.push(Draw { depth: f32::INFINITY, depth_first: true, ..draw });
                         }
                         // (The rest the game's programs draw, above: its two
-                        // parts, the second a little towards the eye, so that
-                        // this depth laid by another shader doesn't hide it.)
+                        // parts, the second a little towards the eye, and this
+                        // depth laid a little away from it, so that laid by
+                        // another shader it doesn't hide them.)
                         if game_drawn {
                             continue;
                         }
@@ -4094,7 +4123,14 @@ impl Renderer {
                     Some(None) => {
                         (usize::MAX - d.game.unwrap_or(0) as usize, u32::MAX, u32::MAX, None)
                     }
-                    None => (std::ptr::from_ref(d.mesh) as usize, d.material, 0, d.dynamic),
+                    // (A depth laid first, by a pipeline of its own: not with
+                    // the mesh's colour.)
+                    None => (
+                        std::ptr::from_ref(d.mesh) as usize,
+                        d.material,
+                        if d.depth_first { u32::MAX } else { 0 },
+                        d.dynamic,
+                    ),
                 };
                 let batch = if !instancing || matches!(game_key, Some(None)) {
                     batcher.place(key, None, None, None)
@@ -4108,7 +4144,10 @@ impl Renderer {
                     // (The pipeline: the game's, past Moonglow's four.)
                     let pipeline = match game_key {
                         Some(Some((pipeline, _))) => pipeline + 4,
-                        _ => u32::from(d.mesh.skin.is_some()) * 2 + u32::from(d.twosided),
+                        _ => {
+                            let own = u32::from(d.mesh.skin.is_some()) * 2 + u32::from(d.twosided);
+                            if d.depth_first { u32::MAX - own } else { own }
+                        }
                     };
                     // (And, for Moonglow's own pipelines, the chunk its
                     // mesh lies in: a dense area's see-through meshes of
@@ -4117,7 +4156,8 @@ impl Renderer {
                     // at most of its draws. The game's are left by
                     // material: their pipelines and groups cost more to
                     // set again than a chunk's buffers.)
-                    let chunk = if pipeline < 4 { d.mesh.chunk() as u32 } else { 0 };
+                    let own = pipeline < 4 || pipeline > u32::MAX - 4;
+                    let chunk = if own { d.mesh.chunk() as u32 } else { 0 };
                     let state = (pipeline, key.1, chunk);
                     batcher.place(key, Some(state), d.bounds, None)
                 };
@@ -4747,7 +4787,7 @@ impl Renderer {
                     game_bound.lost();
                     own_lost = false;
                 }
-                let key = (d.pass, d.mesh.skin.is_some(), d.twosided);
+                let key = (d.pass, d.mesh.skin.is_some(), d.twosided, d.depth_first);
                 if pipeline != Some(key) {
                     pass.set_pipeline(&self.pipelines[&key]);
                     pipeline = Some(key);
