@@ -1033,8 +1033,9 @@ goes on into the next tile whatever the height (a seam 1 m high walked up
 and down); which face it takes where the next tile has two there (a deck
 over ground) was not tried: the query takes the nearest in height.
 
-A tile's `.wok` is text, which the engine joins itself, and the game's own
-tiles have such walls. Of 12,469 tile walkmeshes, 91 inner edges of
+A tile's `.wok` is text in the game's own files opened (two of them, and a
+probe for binary faces found none in 12,468), so the engine is taken to
+join the faces itself. The game's own tiles have such walls. Of 12,469 tile walkmeshes, 91 inner edges of
 walkable faces (60 tiles) lie level along another's at a T-junction, and
 103 (34 tiles) have ends within 1 cm of another's that aren't one, 43 of
 them within 0.1 mm. Walkers sent straight across went round, or stopped:
