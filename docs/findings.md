@@ -2602,7 +2602,7 @@ three cameras; by night both. The camera's place changes nothing.
   `reading_light_shadows` `equal_we` read again by day from three
   cameras (`MG_B3_VIEW`) and by night (`MG_B3_NIGHT`);
   `batch6.rs`'s `batch6_light_shadow_ring` (`ring`: 24 cast of 24, by
-  eye in `darker.png`; `lamps`, by day: the lamp nearest the player,
+  eye in `darker.png`, picture not reopened: it was not kept; `lamps`, by day: the lamp nearest the player,
   `MG_LAMPS_DY=-3` moving which, `MG_CASTING_LIGHTS` 1 and 3 alike) and
   `batch6_light_shadow_casters` (eight ogres, every one casting),
   2026-11-26; `batch10_casting_lights`' `kinds` (two high lamp posts
