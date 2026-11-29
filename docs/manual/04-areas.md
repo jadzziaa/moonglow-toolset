@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T10:35:36Z }
 ---
 
 # Areas
@@ -2050,6 +2050,14 @@ header, which shows the area's name and ResRef:
     distance: choosing it sets those back to none and 45 meters.
   With several areas edited together, both give each of them the
   lighting.
+  - **Sky Box** shows each sky as a picture beside the list's row the
+    pointer rests on, and its **Gallery…** opens **Select Sky Box**: every
+    row of `skyboxes.2da` as its day sky, seen from the ground toward the
+    horizon as the area view draws it (**(None)** an empty tile), the
+    one chosen at dawn, day, dusk and night beside them. Click one and
+    **OK** (or double-click it, or Enter) to give it to the area, and to
+    each area edited with it, as one undoable step; **Cancel** or Escape
+    leaves the sky as it was. Aurora's Sky Box is a plain list.
 - **Grass**: the grass the area grows, by surface material (see
   [Grass](#grass)).
 - **Audio**: day and night ambient sounds and their volumes, music, battle
