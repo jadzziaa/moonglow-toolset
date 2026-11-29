@@ -82,6 +82,7 @@ pub fn wgsl_sources() -> Vec<(String, String)> {
 pub use mg_image::mtr::MaterialValue;
 pub use scene::{
     AreaLight, BoxCopy, BoxStroke, Camera, Environment, Fog, Instance, Line, LineCopy, LineShape,
-    MeshOverride, MeshState, ModuleClock, Outline, PointLight, SCRIPT_UNIFORMS, SHADOW_FAN, Scene,
-    ScriptUniforms, SunShadows, fan_distance, light_shadow_fall,
+    MAX_CAPPED_LIGHT_SHADOWS, MeshOverride, MeshState, ModuleClock, Outline, PointLight,
+    SCRIPT_UNIFORMS, SHADOW_FAN, Scene, ScriptUniforms, SunShadows, fan_distance,
+    light_shadow_fall,
 };

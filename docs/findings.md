@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:43:11Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2471,7 +2471,24 @@ three cameras; by night both. The camera's place changes nothing.
   `overlap` within 0.0003 (Fast) and 0.0000 (High; High had laid each
   over the other, 0.221 too dark, until each light's darkening went into
   a mask of the darkest, laid once after the lights); render test
-  `two_lamps_shadows_over_each_other_take_the_darker`.
+  `two_lamps_shadows_over_each_other_take_the_darker`. The client casts
+  every dynamic placeable in a chosen light's reach, however many
+  (`batch10_casting_lights`' `ring`, 2026-11-28: twelve armoires 4 m
+  round one lamp post, every shadow within 0.002 of the fall). Moonglow
+  at High departs from it by the owner's ruling of 2026-11-28, "high
+  cost for placeables: cap": each chosen light casts only the six
+  placeables and doors nearest it (`mg_render::MAX_CAPPED_LIGHT_SHADOWS`,
+  `Instance::light_shadow_capped`), every creature still; Fast casts
+  them all. The count from frame_perf's `lamps` (three lamps, all
+  three chosen by night, a commoner and 100 dynamic armoires by each,
+  3440×1440, 4× MSAA, the quickest tenth, two alternating rounds,
+  2026-11-28), the armoires' shadows against the same armoires casting
+  none: close up 0.3 ms with two, 0.7 to 0.8 with four, 0.9 to 1.1
+  with six, 1.25 to 1.6 with eight and 10.9 uncapped (Shaders on 0.65
+  to 0.74, 0.9, 0.7 to 1.1, 1.6 and 11.3); the whole area seen 0.1 to
+  0.3 with up to eight and 3.1 to 4.0 uncapped. Six keeps the owner's
+  bound of about 1.5 ms with room; render test
+  `at_high_the_placeables_nearest_each_light_cast_alone`.
 - **Cost** (`frame_perf`'s `game_shaders_frames_at_144`, in process on
   alternate frames against the old path as a hook simulates it, 2026-11-26,
   about 1,500 MHz): the woods' overview and turned unchanged (6.28

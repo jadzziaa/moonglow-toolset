@@ -1392,6 +1392,14 @@ fn casting_others(case: &str) -> Vec<(&'static str, [f32; 2], f32)> {
             ("static", [24.5, 25.5], 90.0),
             ("door", [21.5, 18.5], 0.0),
         ],
+        // (Twelve dynamic armoires 4 m round one lamp post, each facing
+        // it: whether the client casts every one, or caps them.)
+        "ring" => (0..12)
+            .map(|i| {
+                let a = (i as f32 * 30.0).to_radians();
+                ("dynamic", [22.0 + 4.0 * a.cos(), 22.0 + 4.0 * a.sin()], i as f32 * 30.0 + 180.0)
+            })
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -1433,6 +1441,11 @@ fn casting_case(case: &str) -> CastingCase {
             [[17.0, 21.5], [17.0, 22.5]].iter().map(|&l| (l, false)).collect(),
             vec![[19.5, 22.0]],
         ),
+        // (One lamp post, twelve armoires round it ([`casting_others`]),
+        // a commoner 6.5 m out between two of them.)
+        "ring" => {
+            ("tic01", vec![([22.0, 22.0], false)], vec![[22.0 + 6.5 * 0.966, 22.0 + 6.5 * 0.259]])
+        }
         // (`reading_light_shadows`' `equal_we`: two lamp posts 2.5 m west
         // and east of one creature.)
         "equal_we" => (
@@ -1575,6 +1588,16 @@ fn casting_case(case: &str) -> CastingCase {
 /// the same count. Seen: so (`kinds` 2,107 and 2,100 against 2,106 and
 /// 2,099; each row within 0.0017 of the client's at Fast and High;
 /// `overlap` High +0.0000 from the darker).
+///
+/// Predicted before `ring` (the owner's ruling of 2026-11-28, "high cost
+/// for placeables: cap", to be followed by the client's rule where it has
+/// one): one lamp post, twelve dynamic armoires 4 m round it, every one
+/// casting within 0.003 of the lamp's fall, as every creature in reach
+/// does (no cap in the client). Seen (2026-11-28): so, every armoire's
+/// shadow within 0.002 of the fall (the second, behind the lamp's
+/// pillar, under 20 pixels); the client casts every placeable in reach,
+/// and Moonglow's cap of six at High (`mg_render::MAX_CAPPED_LIGHT_SHADOWS`)
+/// is the owner's ruling, not the client's.
 #[test]
 #[ignore]
 fn batch10_casting_lights() {

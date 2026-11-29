@@ -3715,7 +3715,10 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     for (label, v) in [("SunShadows", 0u8), ("MoonShadows", 0), ("ShadowOpacity", 60)] {
         are.root.set(label, Value::Byte(v));
     }
+    // (Night without the cycle, which the tileset's default may set: by
+    // day only the nearest lamp would cast.)
     are.root.set("IsNight", Value::Byte(1));
+    are.root.set("DayNightCycle", Value::Byte(0));
     for label in ["SunAmbientColor", "SunDiffuseColor", "MoonAmbientColor", "MoonDiffuseColor"] {
         are.root.set(label, Value::Dword(0x303030));
     }

@@ -2144,6 +2144,9 @@ impl AreaScene {
                 unlit,
                 casts_shadows: casts && i.casts_shadows,
                 casts_light_shadows: from_lights && i.casts_shadows,
+                // (A placeable's or a door's: capped at High, by the owner's
+                // ruling, "high cost for placeables: cap".)
+                light_shadow_capped: o.kind != ObjectKind::Creature,
                 // (Its parts are one object: one shadow from a light.)
                 object: Some(n as u32),
                 receives_shadows: o.is_static,

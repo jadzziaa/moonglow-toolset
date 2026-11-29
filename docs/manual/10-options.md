@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T13:18:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
 ---
 
 # Options
@@ -158,6 +158,10 @@ again from its file.
   and stencil buffer of the view's size (about 160 MB at 3440×1440 with
   four samples a pixel). Skins (a robe's or a dragon's wings' skinned
   meshes) cast none with High, as the wiki says of the game, where Fast casts them.
+  A light's shadows with High are cast by every creature in its reach
+  but only by the six placeables and doors nearest it, which keeps
+  three lamps among a hundred of them each to about 1 ms (the game
+  casts all).
   A model's High shadow is made beside the frames the first time it
   casts, so an area opens without waiting for its shadows: they show a
   few frames later (about 30 ms for the largest stock area).
