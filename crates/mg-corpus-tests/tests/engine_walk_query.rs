@@ -24,7 +24,8 @@
 //!   lane; the game's generic door shut (and locked: a path goes through a
 //!   door, which a walker opens, and stops at a locked one's face); and
 //!   that door opened (`ActionOpenDoor`) before anyone walks. Jumps onto
-//!   each object's spot as well.
+//!   each object's spot as well, and onto the open door's leaf where each
+//!   open state puts it.
 //!
 //! What the server can't say: where exactly a walk driven by the keys
 //! stops, and with what normal it slides (a walker's path goes round what
@@ -70,10 +71,6 @@ const LANE_TO: f32 = 37.0;
 /// Where `beside`'s square stands: 4 m east of its lane (2 m clear).
 const BESIDE: f32 = 48.0;
 
-/// Seconds from one jump to the next (each reported half a second after
-/// it: 0.6 apart, a report came after the next jump).
-const JUMP_EVERY: f32 = 1.0;
-
 /// A point of the grid.
 fn grid(i: usize) -> f32 {
     FROM + SPACING * i as f32
@@ -104,14 +101,16 @@ fn tile_area_objects(
 /// ended), the lanes' walkers (`MG_AT`, as `engine_placeable_walkmesh`'s)
 /// and whether the open door is open (`MG_OPEN`).
 fn probe(jumps: &[(&str, f32, f32)]) -> String {
-    let mut jump_calls = String::new();
+    // (Each jump reported starts the next: on a fixed clock, a report came
+    // after the next jump under a busy server.)
+    let mut next = String::new();
     for (k, (area, x, y)) in jumps.iter().enumerate() {
-        jump_calls += &format!(
-            "    DelayCommand({:.1}, Jump(GetArea(GetObjectByTag(\"{area}\")), {k}, {x:.3}, {y:.3}));\n",
-            8.0 + JUMP_EVERY * k as f32
+        next += &format!(
+            "    {}if (k == {k}) Jump(GetArea(GetObjectByTag(\"{area}\")), {k}, {x:.3}, {y:.3});\n",
+            if k == 0 { "" } else { "else " }
         );
     }
-    let done = 8.0 + JUMP_EVERY * jumps.len() as f32 + 3.0;
+    next += "    else DelayCommand(1.0, Log(\"MG_DONE\"));\n";
     let lanes: String = LANES
         .iter()
         .map(|(name, x)| {
@@ -124,6 +123,7 @@ fn probe(jumps: &[(&str, f32, f32)]) -> String {
         r#"
 void Log(string s) {{ WriteTimestampedLogEntry(s); }}
 string F(float f) {{ return FloatToString(f, 0, 3); }}
+void Next(int k);
 
 void Row(object oArea, int j)
 {{
@@ -149,6 +149,7 @@ void Report(object o, int k)
 {{
     vector v = GetPosition(o);
     Log("MG_LANDED " + IntToString(k) + "|" + F(v.x) + "|" + F(v.y));
+    DelayCommand(0.1, Next(k + 1));
 }}
 
 void Jump(object oArea, int k, float x, float y)
@@ -159,6 +160,10 @@ void Jump(object oArea, int k, float x, float y)
     AssignCommand(o, JumpToLocation(Location(oArea, Vector(x, y, 0.0), 0.0)));
     DelayCommand(0.5, Report(o, k));
 }}
+
+void Next(int k)
+{{
+{next}}}
 
 void Track(object o, string sLane, int n)
 {{
@@ -196,7 +201,7 @@ void main()
     object oDoor = GetObjectByTag("MG_door_open");
     AssignCommand(oDoor, ActionOpenDoor(oDoor));
     DelayCommand(2.0, Log("MG_OPEN " + IntToString(GetIsOpen(oDoor))));
-{lanes}{jump_calls}    DelayCommand({done:.1}, Log("MG_DONE"));
+{lanes}    DelayCommand(8.0, Next(0));
 }}
 "#,
         px = TILES_PWK[0],
@@ -222,7 +227,10 @@ void main()
 /// squares, `Dirt` alike (so an object's walkmesh keeps creatures out
 /// whatever its material), straight past the one beside, stop 0.11 m
 /// short of the shut door's face (y 24.74, the query's wall at 24.85) and
-/// walk through the open door.
+/// walk through the open door; its leaf keeps creatures off where it
+/// swung (`ActionOpenDoor`, no one opening it, opened it the second way,
+/// `open2`: a jump onto that leaf is put 0.6 m off, one onto `open1`'s
+/// stays). A step and a point over these tiles: 0.54 µs.
 #[test]
 fn walkable_ground_by_the_engine() {
     let root = corpus!();
@@ -364,9 +372,24 @@ fn walkable_ground_by_the_engine() {
         ("door_open", Vec2::new(LANES[4].1, 25.0)),
         ("door_open_beside", Vec2::new(LANES[4].1 + 3.0, 25.0)),
     ];
+    // And the opened door's leaf, opened one way and the other: the middle
+    // of each state's walkmesh, where the object puts it.
+    let open = (lanes_model.objects.iter())
+        .position(|o| (o.position.truncate() - Vec2::new(LANES[4].1, 25.0)).length() < 0.1)
+        .unwrap();
+    let door_model = lanes_model.objects[open].preview.as_ref().unwrap().base.model.clone();
+    let leaf = |state| {
+        let w = mg_area::walk::Walkmesh::of_object(&game, &door_model, Some(state)).unwrap();
+        let mid = (w.min + w.max) / 2.0;
+        lanes_model.objects[open].transform().transform_point3(mid).truncate()
+    };
+    let leaves =
+        [(DoorState::Open1, leaf(DoorState::Open1)), (DoorState::Open2, leaf(DoorState::Open2))];
+    eprintln!("the open door's leaves: {leaves:?}");
     let mut jumps: Vec<(&str, f32, f32)> = Vec::new();
     jumps.extend(on.iter().chain(&off).map(|p| (tiles_tag, p.x, p.y)));
     jumps.extend(lane_jumps.iter().map(|(_, p)| (lanes_tag, p.x, p.y)));
+    jumps.extend(leaves.iter().map(|(_, p)| (lanes_tag, p.x, p.y)));
 
     let probe = compile(&dir, "mg_probe", &probe(&jumps));
     let mut info = m.info().unwrap();
@@ -434,6 +457,21 @@ fn walkable_ground_by_the_engine() {
     assert_eq!(spots["off"], (0, -6.0));
     assert_eq!(spot(Vec2::new(-1.0, 30.0)), None);
 
+    // What a step costs over Rural's own tiles: a frame's step (7 cm) and
+    // a point, all over the area.
+    let start = std::time::Instant::now();
+    let steps = 50_000;
+    for k in 0..steps {
+        let t = k as f32 * 0.37;
+        let p = Vec2::new(1.0 + (t * 1.3) % 58.0, 1.0 + (t * 0.7) % 58.0);
+        let to = p + Vec2::new(t.cos(), t.sin()) * 0.07;
+        std::hint::black_box(tiles_walk.segment(&tiles_ground, p.extend(0.0), to));
+        std::hint::black_box(tiles_walk.point(&tiles_ground, to, 0.0));
+    }
+    let each = start.elapsed().as_secs_f64() * 1e6 / f64::from(steps);
+    eprintln!("a step and a point over Rural's tiles: {each:.2} µs");
+    assert!(each < 50.0, "{each} µs a step");
+
     // 2. The jumps: each one onto a point the query calls walkable stays
     // there; each one onto a point it doesn't is put elsewhere (0.6 m off
     // and more).
@@ -455,12 +493,26 @@ fn walkable_ground_by_the_engine() {
         let by = moved(on.len() + k);
         assert!(by > 0.3, "a jump onto {p} (ours: {:?}) moved {by}", spot(*p));
     }
-    // On the lanes, the door as the engine opened it (either way: neither
-    // leaf is on the doorway's middle).
-    let open = (lanes_model.objects.iter())
-        .position(|o| (o.position.truncate() - Vec2::new(LANES[4].1, 25.0)).length() < 0.1)
-        .unwrap();
+    // The opened door's leaf: the engine keeps a creature off the leaf of
+    // the way it opened, not the other's, as the query has that state.
     assert_eq!(run.values("MG_OPEN"), ["1"], "the door was opened");
+    let first_leaf = on.len() + off.len() + lane_jumps.len();
+    let leaf_moved: Vec<f32> = (0..2).map(|k| moved(first_leaf + k)).collect();
+    eprintln!("jumps onto the open door's leaves (open1, open2): moved {leaf_moved:?}");
+    let blocked: Vec<bool> = leaf_moved.iter().map(|m| *m > 0.3).collect();
+    assert!(leaf_moved.iter().all(|m| *m < 0.01 || *m > 0.3), "{leaf_moved:?}");
+    assert_eq!(
+        blocked.iter().filter(|b| **b).count(),
+        1,
+        "one leaf keeps creatures off: {leaf_moved:?}"
+    );
+    let opened = if blocked[0] { DoorState::Open1 } else { DoorState::Open2 };
+    eprintln!("ActionOpenDoor opened it {opened:?}");
+    assert!(lanes_walk.set_door(open, opened));
+    for (k, (_, p)) in leaves.iter().enumerate() {
+        let ours = lanes_walk.point(&lanes_ground, *p, 0.0).unwrap();
+        assert_eq!(!ours.walkable, blocked[k], "leaf {k}: {ours:?}, moved {}", leaf_moved[k]);
+    }
     assert!(lanes_walk.set_door(open, DoorState::Open1));
     for (k, (name, p)) in lane_jumps.iter().enumerate() {
         let by = moved(on.len() + off.len() + k);

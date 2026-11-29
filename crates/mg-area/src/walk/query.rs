@@ -393,26 +393,32 @@ impl Walkable {
 
     /// The face of `p`'s tile nearest `near` at `p`.
     fn face_at(&self, ground: &Ground, p: Vec2, near: f32) -> Option<Face> {
-        // (A walk may end as far as EPS off its face, past the area's
-        // edge.)
-        let i = ground.tile_at(p).or_else(|| {
-            [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
-                .into_iter()
-                .find_map(|(x, y)| ground.tile_at(p + Vec2::new(x, y) * EPS))
-        })?;
-        let tile = ground.tiles.get(i)?.as_ref()?;
+        // (A walk may end as far as EPS off its face, past the area's edge
+        // or into a tile with no walkmesh.)
+        let mut tiles: Vec<usize> = std::iter::once(Vec2::ZERO)
+            .chain(
+                [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+                    .map(|(x, y)| Vec2::new(x, y) * EPS),
+            )
+            .filter_map(|o| ground.tile_at(p + o))
+            .collect();
+        tiles.sort_unstable();
+        tiles.dedup();
         let mut best: Option<(f32, bool, Face)> = None;
-        for f in faces_near(tile, i, p) {
-            if !f.contains(p) {
-                continue;
-            }
-            let dz = (f.height(p) - near).abs();
-            let walks = self.walks(f.material);
-            let better = best.as_ref().is_none_or(|(bz, bw, _)| {
-                dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
-            });
-            if better {
-                best = Some((dz, walks, f));
+        for i in tiles {
+            let Some(tile) = ground.tiles.get(i).and_then(Option::as_ref) else { continue };
+            for f in faces_near(tile, i, p) {
+                if !f.contains(p) {
+                    continue;
+                }
+                let dz = (f.height(p) - near).abs();
+                let walks = self.walks(f.material);
+                let better = best.as_ref().is_none_or(|(bz, bw, _)| {
+                    dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
+                });
+                if better {
+                    best = Some((dz, walks, f));
+                }
             }
         }
         best.map(|(_, _, f)| f)
@@ -430,8 +436,10 @@ impl Walkable {
     /// A walk from where a creature may not stand isn't held there: it
     /// goes on over ground that doesn't walk until it comes onto ground
     /// that does (a wall stops it only after that), and out of an object's
-    /// walkmesh it starts in (that object stops it no more on this walk),
-    /// so a character the server put there can step out. A walk from where
+    /// walkmesh it starts deeper than [`STOP_SHORT`] in (that object stops it
+    /// no more on this walk), so a character the server put there can step
+    /// out. One that starts less deep in one is on its wall: going further
+    /// in it stops at once, [`STOP_SHORT`] off it. A walk from where
     /// there is no ground at all (outside the area) has nothing to walk on
     /// or meet: it ends at `to`, at `from`'s height; and so does one from
     /// ground that doesn't walk that leaves the walkmesh before it comes
@@ -515,10 +523,17 @@ impl Walkable {
                     }
                     seen.push(i);
                     let Some(o) = &self.objects[i] else { continue };
-                    if o.covers(a) {
-                        continue;
-                    }
-                    if let Some(t) = o.entry(a, d)
+                    // (Deep in it: walked out of freely. Within STOP_SHORT of
+                    // its edge: on its wall, stopped at once going further in.)
+                    let t = if o.covers(a) {
+                        if o.deep(a) || self.object_normal(i, a, d).is_none() {
+                            continue;
+                        }
+                        Some(0.0)
+                    } else {
+                        o.entry(a, d)
+                    };
+                    if let Some(t) = t
                         && best.is_none_or(|(bt, _, _)| t < bt)
                     {
                         best = Some((t, Vec2::ZERO, i));
@@ -837,6 +852,16 @@ impl Placed {
         })
     }
 
+    /// Whether `p` is inside it by more than [`STOP_SHORT`] all round.
+    fn deep(&self, p: Vec2) -> bool {
+        self.covers(p)
+            && (0..8).all(|k| {
+                let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                let q = p + Vec2::new(c, s) * STOP_SHORT;
+                self.triangles.iter().any(|t| loosely_in(t, q))
+            })
+    }
+
     /// Where the walk `a` + `d`·t (t from 0 to 1) first goes into it: the
     /// start of the first of its triangles' stretches of the walk that
     /// runs inside it (not along its outer edge).
@@ -848,7 +873,8 @@ impl Placed {
             if t1 <= t0 || best.is_some_and(|b| b <= t0) {
                 continue;
             }
-            if self.covers(a + d * ((t0 + t1) / 2.0)) {
+            // (Its middle, or its end where the walk ends on it.)
+            if self.covers(a + d * ((t0 + t1) / 2.0)) || self.covers(a + d * t1) {
                 best = Some(t0);
             }
         }

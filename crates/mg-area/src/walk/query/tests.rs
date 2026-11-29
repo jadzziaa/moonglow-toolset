@@ -435,18 +435,72 @@ fn the_queries_by_the_grids_match_every_face() {
         }
         if let Some(wall) = walk.wall {
             walled += 1;
-            let past = wall.at.truncate() + (to - p).normalize() * 5e-3;
-            let beyond = w.point(&g, past, wall.at.z);
-            assert!(
-                !beyond.is_some_and(|b| b.walkable && (b.height - wall.at.z).abs() < STEP),
-                "{p} to {to}: {wall:?} {beyond:?}"
-            );
+            // (Somewhere in the next 5 mm, ground a creature may not stand
+            // on: a corner may be clipped by less.)
+            let way = (to - p).normalize();
+            let beyond = (1..=10)
+                .map(|k| w.point(&g, wall.at.truncate() + way * (k as f32 * 5e-4), wall.at.z))
+                .find(|b| !b.is_some_and(|b| b.walkable && (b.height - wall.at.z).abs() < STEP));
+            assert!(beyond.is_some(), "{p} to {to}: {wall:?}: walkable past it");
             assert!(wall.normal.dot(to - p) < 0.0, "{wall:?}");
         } else {
             assert!(near_enough(reached, to), "{p} to {to}: {walk:?}");
         }
     }
     assert!(walled > 100, "{walled} walls met");
+}
+
+/// Walks that end a hair past a wall (half, one and a half and three
+/// times [`EPS`]: an object's edge, ground that doesn't walk, the area's
+/// edge) end where a creature may stand or are stopped, and the next walk
+/// on from there is stopped: never through, near the area's origin or
+/// 300 m out (where a float's rounding is a fair part of EPS).
+#[test]
+fn a_walk_ending_a_hair_past_a_wall_never_lets_the_next_through() {
+    let near = (ground(), walkable());
+    let far = {
+        let block = |x: usize, y: usize| {
+            if (2..4).contains(&x) && (2..4).contains(&y) { NONWALK } else { GRASS }
+        };
+        let w = tile(block, false);
+        let grid = Arc::new(FaceGrid::of(&w));
+        let mut tiles: Vec<Option<GroundTile>> = (0..32).map(|_| None).collect();
+        let to = Mat4::from_translation(Vec3::new(305.0, 5.0, 0.0));
+        tiles[30] = Some(Ground::place_tile((Arc::new(w), grid), to));
+        let mut g = Ground { tiles, width: 32, ..Ground::default() };
+        g.settle_bounds();
+        let mut q = Walkable::with_walks(walks());
+        q.place(
+            0,
+            Some(pwk(1.0, NONWALK)),
+            Mat4::from_translation(Vec3::new(302.0, 2.0, 0.0)),
+            None,
+        );
+        (g, q)
+    };
+    // (From, the wall's x; walking east along y.)
+    let cases = [
+        (&near, v2(13.0, 4.5), 14.0),
+        (&near, v2(3.0, 5.3), 4.0),
+        (&near, v2(29.0, 8.5), 30.0),
+        (&far, v2(300.2, 2.3), 301.0),
+        (&far, v2(303.5, 5.3), 304.0),
+        (&far, v2(309.0, 1.3), 310.0),
+    ];
+    for ((g, w), from, x) in cases {
+        for k in [0.5, 1.5, 3.0] {
+            let end = v2(x + k * EPS, from.y);
+            let walk = w.segment(g, from.extend(0.0), end);
+            let spot = w.point(g, walk.to.truncate(), walk.to.z);
+            assert!(spot.is_some_and(|s| s.walkable), "{from} to {end}: {walk:?} {spot:?}");
+            let on = w.segment(g, walk.to, v2(x + 3.0, from.y));
+            let wall =
+                on.wall.unwrap_or_else(|| panic!("{from} to {end}, then on: through {on:?}"));
+            assert!(wall.at.x <= x + 1e-3, "{from} {k}: {wall:?}");
+            let spot = w.point(g, on.to.truncate(), on.to.z);
+            assert!(spot.is_some_and(|s| s.walkable), "{from} {k}: {on:?} {spot:?}");
+        }
+    }
 }
 
 fn near_enough(a: Vec2, b: Vec2) -> bool {

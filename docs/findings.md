@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T16:34:42Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T16:46:12Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1011,12 +1011,16 @@ tiles alone (under a placeable and a locked door, the tile's ground), and
 `JumpToLocation` onto ground a creature may not stand on puts it 0.6 m and
 more off, and onto walkable ground leaves it there; `CreateObject` doesn't
 move it (the earlier note on placeable walkmeshes). A walker sent through
-a locked door stops 0.11 m before its walkmesh's face.
+a locked door stops 0.11 m before its walkmesh's face. An open door's
+leaf keeps creatures off where it swung (its `.dwk`'s `open1` or `open2`
+mesh), the other state's place left free; `ActionOpenDoor` with no one
+opening it opens it the second way (`open2`).
 
 - **Checked:** engine (`engine_walk_query.rs`: a grid of 6,626 points
   over Rural's random tiles, every height and every material but
   `Nonwalk`'s the query's; 76 jumps; walkers across a square of `Nonwalk`,
-  one of `Dirt`, one beside the lane, a door locked shut and one opened).
+  one of `Dirt`, one beside the lane, a door locked shut and one opened,
+  jumps onto its two leaves' places).
 - **Moonglow:** `crates/mg-area/src/walk/query.rs` (`Walkable`: the point
   and segment queries a game client stops its character at walls by).
 - **Wiki:** "Placeable Walkmesh (PWK)" says every pwk's material is 7;
