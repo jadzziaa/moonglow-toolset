@@ -2060,8 +2060,8 @@ fn placeables_look() {
 /// a pool of `ttr01_water01`'s shiny water, its mesh's `alpha` 0.8) north
 /// of the player in the client, beside Moonglow's drawing: whether the
 /// pool shows its floor through the water (Moonglow's game water, drawn
-/// after the framebuffer's copy) or is dark. Both views go to
-/// `target/test-output/client_shrine/`.
+/// after the framebuffer's copy) or is dark; its spray, its emitters run
+/// for three seconds. Both views go to `target/test-output/client_shrine/`.
 #[test]
 #[ignore]
 fn shrine_pool_look() {
@@ -2101,10 +2101,16 @@ fn shrine_pool_look() {
         mg_area::tileset(&game, ResRef::from_str("tic01").unwrap()).ok().as_ref(),
     );
     let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
-    let scene =
-        area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
+    let view = mg_area::View { fog: false, ..mg_area::View::of(&model) };
+    let mut scene = area_scene.scene(&model, &view);
     let camera =
         fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    // Its spray: its emitters run for three seconds, as the client's had
+    // run by its picture.
+    let mut sims = std::collections::HashMap::new();
+    for _ in 0..30 {
+        scene.particles = area_scene.particles(&model, &view, &mut sims, 0.1, camera.view());
+    }
     let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
     off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
     eprintln!("{}: client {}", dir.display(), client.is_some());
