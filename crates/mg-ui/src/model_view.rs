@@ -2270,6 +2270,10 @@ pub(crate) enum Pictured {
     /// Appearance Gallery or a hovered row): pictured from its front, −Y
     /// ([`front_yaw`]), which a model alone is not.
     Placeable(ResKey),
+    /// A skybox's model (a skyboxes.2da row's `DAY` or `NIGHT`, of Select
+    /// Sky Box): seen from inside, toward the horizon, as an area's view
+    /// draws it around its camera ([`draw_sky`]).
+    Sky(ResKey),
 }
 
 impl Pictured {
@@ -2816,6 +2820,10 @@ const PICTURE_READERS: usize = 2;
 struct PictureReader {
     queue: Arc<(std::sync::Mutex<PictureQueue>, std::sync::Condvar)>,
     done: std::sync::mpsc::Receiver<PictureDone>,
+    /// Its threads, waited for as it is let go of: each holds the GPU, and
+    /// one that dropped the last of it as the process exited crashed it
+    /// in the driver (a test's process, its test passed).
+    threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 #[derive(Default)]
@@ -2828,6 +2836,7 @@ impl PictureReader {
     fn new(gpu: Gpu) -> PictureReader {
         let queue: Arc<(std::sync::Mutex<PictureQueue>, std::sync::Condvar)> = Default::default();
         let (give, done) = std::sync::mpsc::channel();
+        let mut threads = Vec::new();
         for n in 0..PICTURE_READERS {
             let (queue, give, gpu) = (queue.clone(), give.clone(), gpu.clone());
             let read = move || {
@@ -2859,9 +2868,9 @@ impl PictureReader {
             };
             let name = format!("moonglow pictures {n}");
             // (No thread: the jobs wait; the window reads none apart.)
-            let _ = std::thread::Builder::new().name(name).spawn(read);
+            threads.extend(std::thread::Builder::new().name(name).spawn(read).ok());
         }
-        PictureReader { queue, done }
+        PictureReader { queue, done, threads }
     }
 
     fn ask(&self, job: PictureJob) {
@@ -2909,6 +2918,10 @@ impl Drop for PictureReader {
             q.stop = true;
         }
         ready.notify_all();
+        // (Each ends after the picture it reads, if any.)
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -2957,7 +2970,10 @@ impl Thumbnails {
 /// What a picture is drawn from: `None` for what has no picture.
 fn pictured_look(app: &Moonglow, (key, female): Kept) -> Option<(Source, Preview)> {
     match key {
-        Pictured::Resource(key) | Pictured::Tile(key, _) | Pictured::Placeable(key) => {
+        Pictured::Resource(key)
+        | Pictured::Tile(key, _)
+        | Pictured::Placeable(key)
+        | Pictured::Sky(key) => {
             // (A blueprint's, or a model's own: a gallery of appearances.)
             if !matches!(
                 key.restype,
@@ -3119,6 +3135,9 @@ fn draw_composed(
     composed: &Composed,
     apart: bool,
 ) -> Drawn {
+    if matches!(key, Pictured::Sky(_)) {
+        return draw_sky(app, composed, apart);
+    }
     let turned = matches!(key, Pictured::Tile(..));
     let shield = is_shield(app, source, preview);
     // (Drawn with the GPU: none, no picture.)
@@ -3184,6 +3203,29 @@ fn draw_composed(
         particles,
         ..Default::default()
     };
+    render_picture(app, &scene, &camera, apart)
+}
+
+/// How high above the ground a skybox's picture is seen from (metres):
+/// about where the game's camera stands when it is turned most nearly to
+/// the horizon.
+const SKY_EYE: f32 = 5.0;
+/// How far above the horizon a skybox's picture looks (radians), and its
+/// field of view: the horizon a little under the middle, the sky above it.
+const SKY_PITCH: f32 = 10.0 * PI / 180.0;
+const SKY_FOV: f32 = 60.0 * PI / 180.0;
+
+/// A skybox's picture ([`Pictured::Sky`]): drawn as an area's view draws
+/// it ([`Scene::sky`]: around the eye, on the ground, unlit), from
+/// [`SKY_EYE`] up, looking toward its horizon.
+fn draw_sky(app: &mut Moonglow, composed: &Composed, apart: bool) -> Drawn {
+    let Some(sky) = composed.instances(None, 0.0, Mat4::IDENTITY).into_iter().next() else {
+        return Ok(None);
+    };
+    let eye = Vec3::new(0.0, 0.0, SKY_EYE);
+    let look = Vec3::new(SKY_PITCH.cos(), 0.0, SKY_PITCH.sin());
+    let camera = Camera { eye, target: eye + look * 10.0, fov_y: SKY_FOV, near: 0.1, far: 1000.0 };
+    let scene = Scene { sky: Some(sky), background: [0.16, 0.18, 0.21], ..Default::default() };
     render_picture(app, &scene, &camera, apart)
 }
 
@@ -3643,6 +3685,84 @@ mod tests {
             assert!(drawn[0].iter().any(|&b| b > 0), "{key}: a picture");
             assert!(drawn[0] == drawn[1], "{key}: the same with the Shadow switch on");
         }
+    }
+
+    /// A skybox is pictured from inside, toward its horizon, as an area's
+    /// view draws it (Select Sky Box): every model of the game's
+    /// skyboxes.2da is drawn, fills its picture (no background left
+    /// showing), and each differs from the others; the day's sky is
+    /// lighter than the night's. With the game's shaders and Moonglow's
+    /// own; drawn at once, and as the window draws it, its models and
+    /// textures read apart (`background_jobs`), the same picture. The
+    /// pictures are written to `target/test-output/sky-pictures/`.
+    #[test]
+    fn a_skybox_is_pictured_from_inside_toward_its_horizon() {
+        let Some(root) = mg_testkit::nwn_root() else {
+            eprintln!("skipped: no game install");
+            return;
+        };
+        mg_testkit::gpu::hold();
+        if mg_render::Gpu::headless().is_none() {
+            eprintln!("skipped: no GPU adapter");
+            return;
+        }
+        let rs = egui_kittest::wgpu::create_render_state(
+            crate::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        let install = mg_resman::GameInstall::new(&root, None, "en");
+        let mut app = Moonglow::new(Some(install), Box::new(crate::NoDialogs::default()));
+        app.set_render_state(rs);
+        let ctx = egui::Context::default();
+        let dir = mg_testkit::scratch_dir("sky-pictures");
+        let models =
+            ["sky_001", "skyn_001", "ssky_001", "dsky_001", "wsky_001", "isky_001", "skybl_001"];
+        let brightness = |p: &mg_image::Rgba| p.data.iter().map(|&b| u64::from(b)).sum::<u64>();
+        for shaders in [true, false] {
+            app.set_game_shaders(shaders);
+            let mut drawn = Vec::new();
+            for model in models {
+                let key = ResKey::parse(model, ResType::MDL).unwrap();
+                let source = Source::Resource(key);
+                let preview = preview_of(&app, &source).unwrap();
+                app.background_jobs = false;
+                let (texture, _) = draw_thumbnail(&mut app, Pictured::Sky(key), &source, &preview)
+                    .unwrap_or_else(|| panic!("{model}: drawn"));
+                let rgba = app.viewport.as_ref().unwrap().gpu.read_rgba(&texture);
+                // As the window makes it: read apart, drawn once all is read.
+                app.background_jobs = true;
+                app.thumbnails.forget(app.viewport.as_ref());
+                let kept = (Pictured::Sky(key), false);
+                let started = std::time::Instant::now();
+                while app.thumbnails.get(Pictured::Sky(key)).is_none() {
+                    assert!(started.elapsed().as_secs() < 60, "{model}: made apart in time");
+                    make_thumbnails(&mut app, &ctx);
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                let made = app.thumbnails.pictures.get(&kept).unwrap();
+                let (texture, _) = made.picture.as_ref().expect("made apart");
+                let apart = app.viewport.as_ref().unwrap().gpu.read_rgba(texture);
+                assert!(rgba.data == apart.data, "{model} (shaders {shaders}): the same apart");
+                let name = format!("{model}{}.png", if shaders { "" } else { "-own" });
+                let (w, h) = (rgba.width, rgba.height);
+                image::RgbaImage::from_raw(w, h, rgba.data.clone())
+                    .unwrap()
+                    .save(dir.join(name))
+                    .unwrap();
+                drawn.push((model, rgba));
+            }
+            for (model, p) in &drawn {
+                let background = p.data.chunks(4).filter(|c| c[..3] == [41, 46, 54]).count();
+                assert!(background * 100 < p.data.len() / 4, "{model}: the sky fills its picture");
+            }
+            for (i, (a, p)) in drawn.iter().enumerate() {
+                for (b, q) in &drawn[i + 1..] {
+                    assert!(p.data != q.data, "{a} and {b}: told apart");
+                }
+            }
+            assert!(brightness(&drawn[0].1) > brightness(&drawn[1].1) * 3 / 2, "day over night");
+        }
+        drop(app);
     }
 
     /// A placeable is pictured and previewed from its front, −Y: the side

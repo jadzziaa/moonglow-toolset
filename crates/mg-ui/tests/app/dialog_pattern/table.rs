@@ -65,6 +65,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("script_view.rs:windows#1", &["Find Next"], None),
     ("script_wizard.rs:window#1", &["< Back", "Next >", "Finish", "Cancel"], Some(WIZARD)),
     ("side_doc.rs:closing_window#1", &["Save", "Don't Save", "Cancel"], None),
+    ("sky_picker.rs:window#1", &["OK", "Cancel"], None),
     ("store_wizard.rs:popup_window#1", &["OK", "Cancel"], None),
     ("store_wizard.rs:window#1", &["< Back", "Next >", "Finish", "Cancel"], Some(WIZARD)),
     ("table_view.rs:column_window#1", &["Add", "Cancel"], None),

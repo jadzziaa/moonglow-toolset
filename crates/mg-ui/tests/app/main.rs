@@ -84,6 +84,7 @@ mod search;
 mod selection_boxes;
 mod shell;
 mod shift_height;
+mod sky_box_gallery;
 mod sounds;
 mod status_bar;
 mod status_hints;

@@ -652,7 +652,13 @@ fn visual(f: &mut Form<'_>, ui: &mut Ui) {
         f.spin_float(ui, "Fog clip distance", "FogClipDist", 30.0..=9999.0, 1.0, 1.0);
         end_row(ui, grid);
         crate::widgets::field_label(ui, "Sky Box");
-        f.choice(ui, "Sky box", "SkyBox", &skyboxes, FieldType::Byte);
+        // (Each row's sky beside the list's row the pointer rests on, and
+        // every one as a picture: RulesOfOverwatch's ask.)
+        ui.horizontal_wrapped(|ui| {
+            let about = &mut crate::sky_picker::beside_row;
+            f.pictured_choice(ui, ("Sky box", "SkyBox"), &skyboxes, FieldType::Byte, about);
+            crate::sky_picker::gallery(f, ui, &skyboxes);
+        });
         end_row(ui, grid);
         crate::widgets::field_label(ui, "% Rain");
         f.spin(ui, "Chance of rain", "ChanceRain", 0..=100);

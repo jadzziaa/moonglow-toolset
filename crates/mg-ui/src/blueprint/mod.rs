@@ -1163,7 +1163,7 @@ impl Form<'_> {
         }
     }
 
-    fn id(&self, name: &str) -> egui::Id {
+    pub(crate) fn id(&self, name: &str) -> egui::Id {
         window_state_id(self.app, self.key, &self.path, name)
     }
 

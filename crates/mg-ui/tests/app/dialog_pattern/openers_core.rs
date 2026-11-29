@@ -1,5 +1,6 @@
 //! Openers for the dialogs of `wizards.rs`, `creature_wizard.rs` and the
-//! pickers (`blueprint/replacements.rs`, `blueprint/situated.rs`).
+//! pickers (`blueprint/replacements.rs`, `blueprint/situated.rs`,
+//! `sky_picker.rs`).
 
 use super::Opener;
 use crate::common::*;
@@ -26,6 +27,16 @@ fn creature() -> Option<Harness<'static, Moonglow>> {
 fn chest() -> Option<Harness<'static, Moonglow>> {
     let (mut h, key) = blueprint_harness("plc_chest1", "u27_texture", ResType::UTP)?;
     h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Visuals");
+    Some(h)
+}
+
+/// A module with an area open, its Area Properties on Visual.
+fn sky_area() -> Option<Harness<'static, Moonglow>> {
+    let (mut h, area) = area_ui_harness(&super::scratch("u27-pattern-sky"))?;
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::AreaProperties(area)));
+    settle(&mut h);
+    h.get_all_by_label("Visual").last().unwrap().click();
+    settle(&mut h);
     Some(h)
 }
 
@@ -95,6 +106,9 @@ pub(crate) fn openers() -> Vec<Opener> {
         }),
         Opener::new("blueprint/replacements.rs:gallery#1", "Select Texture", chest, |h| {
             click_reached(h, "Select Texture…")
+        }),
+        Opener::new("sky_picker.rs:window#1", "Select Sky Box", sky_area, |h| {
+            click_reached(h, "Gallery…")
         }),
     ]
 }

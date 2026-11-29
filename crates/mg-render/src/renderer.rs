@@ -1500,6 +1500,23 @@ struct TextureReader {
     /// The PLTs' palettes the threads keep, made anew as the textures
     /// are forgotten.
     palettes: Arc<std::sync::Mutex<Arc<crate::Palettes>>>,
+    /// Its threads, stopped and waited for as it is let go of: each holds
+    /// the GPU, and one that dropped the last of it as the process exited
+    /// crashed it in the driver (a test's process, the test passed).
+    threads: Vec<std::thread::JoinHandle<()>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for TextureReader {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        // (Its threads end as the names stop coming, those asked for and
+        // not read yet passed by.)
+        drop(std::mem::replace(&mut self.ask, std::sync::mpsc::channel().0));
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl std::fmt::Debug for TextureReader {
@@ -1525,11 +1542,13 @@ impl TextureReader {
         let asked = Arc::new(std::sync::Mutex::new(asked));
         let eras = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let palettes: Arc<std::sync::Mutex<Arc<crate::Palettes>>> = Arc::default();
-        let mut started = 0;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut threads = Vec::new();
         for n in 0..reader_threads() {
             let (gpu, assets, asked, give) =
                 (gpu.clone(), assets.clone(), asked.clone(), give.clone());
             let (waker, eras, palettes) = (waker.clone(), eras.clone(), palettes.clone());
+            let stopped = stop.clone();
             let spawned = std::thread::Builder::new().name(format!("moonglow textures {n}")).spawn(
                 move || {
                     loop {
@@ -1540,6 +1559,9 @@ impl TextureReader {
                             Err(_) => return,
                         };
                         let Ok((name, role)) = name else { return };
+                        if stopped.load(std::sync::atomic::Ordering::Relaxed) {
+                            return;
+                        }
                         // (Made never to come back, in a test.)
                         if crate::guard::textures_stalled() {
                             continue;
@@ -1562,14 +1584,14 @@ impl TextureReader {
                     }
                 },
             );
-            if spawned.is_err() {
-                break;
+            match spawned {
+                Ok(thread) => threads.push(thread),
+                Err(_) => break,
             }
-            started += 1;
         }
         // (No thread to read on: textures are read as they are met.)
         let source = assets.source().map_or(0, mg_resman::Identity::id);
-        (started > 0).then(|| TextureReader {
+        (!threads.is_empty()).then(|| TextureReader {
             assets,
             source,
             ask,
@@ -1579,6 +1601,8 @@ impl TextureReader {
             era: 0,
             eras,
             palettes,
+            threads,
+            stop,
         })
     }
 
