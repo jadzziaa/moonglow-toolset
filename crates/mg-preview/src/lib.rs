@@ -36,8 +36,8 @@ pub mod usage;
 pub mod vfx;
 
 pub use creature::{
-    CREATURE_LIGHT_NODE, CREATURE_LIGHT_OFFSET, CreatureLook, TORCH_OVERLAY, creature,
-    creature_look, dressed_look, item_light,
+    CREATURE_LIGHT_NODE, CREATURE_LIGHT_OFFSET, CROSSBOW_OVERLAY, CreatureLook, TORCH_OVERLAY,
+    creature, creature_look, dressed_look, item_light,
 };
 pub use item::{armor_part, ground_turn, item, item_on, item_placed};
 pub use look::{DressedLook, ITEM_SCOPES, ItemLook, LightProperty, VisualTransform, slot};
@@ -230,7 +230,8 @@ pub struct Preview {
     pub idle: Option<String>,
     /// An animation the base plays over whichever it plays, moving only
     /// the nodes it keys: `torchl`, the left arm raised, for a creature
-    /// holding a torch ([`creature::TORCH_OVERLAY`]).
+    /// holding a torch ([`creature::TORCH_OVERLAY`]); `xbowr`, the right
+    /// raised, for one holding a crossbow ([`creature::CROSSBOW_OVERLAY`]).
     pub overlay: Option<String>,
     pub lights: Vec<PreviewLight>,
     /// The lights of its effects: its items' Light property.

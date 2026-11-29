@@ -392,7 +392,10 @@ fn place_unguarded(
         .attach
         .as_deref()
         .and_then(|name| base?.nodes.iter().position(|n| n.name.eq_ignore_ascii_case(name)));
-    let anims = if part.animated || base.is_none() {
+    // (A held item's own: a whip's lash posed by them, `held_pose`.)
+    let held = part.item
+        && part.attach.as_deref().is_some_and(|n| HANDS.iter().any(|h| h.eq_ignore_ascii_case(n)));
+    let anims = if part.animated || base.is_none() || held {
         anim::animations_scaled(&model, load)
     } else {
         Vec::new()
@@ -413,11 +416,7 @@ fn place_unguarded(
         skeleton,
         anims,
         bindings: Bindings::default(),
-        held: part.item
-            && part
-                .attach
-                .as_deref()
-                .is_some_and(|n| HANDS.iter().any(|h| h.eq_ignore_ascii_case(n))),
+        held,
     })
 }
 
@@ -459,8 +458,10 @@ pub struct Emitting<'a> {
 /// one is drawn on the skeleton ([`bound_to_skeleton`]), whether compiled
 /// against it or weighted to the part's own nodes, and not where its
 /// bones are no nodes of either; a text skin weighted to the part's own
-/// nodes is not drawn (`batch10_own_part_skin`); a held item's is drawn
-/// in neither.
+/// nodes is not drawn (`batch10_own_part_skin`). A held item's skin
+/// weighted to the item's own nodes is drawn, text or compiled, posed by
+/// them (a bow's string, a whip's lash: `batch10_held_skin`), and one
+/// weighted to nodes it has not (the skeleton's) is not.
 /// (`body_part`: the skeleton, where it hangs from one of its part nodes.)
 fn without_skins(model: Arc<Model>, body_part: Option<&Model>) -> Arc<Model> {
     let hidden = |n: &mg_mdl::Node| {
@@ -469,7 +470,10 @@ fn without_skins(model: Arc<Model>, body_part: Option<&Model>) -> Arc<Model> {
                 // (Text: no bind pose is stored.)
                 let text = s.bones.is_empty() && s.inverse_bind.is_empty();
                 let bound = body_part.is_some_and(|base| bound_to_skeleton(s, &model, base));
-                m.render && !(body_part.is_some() && text) && !bound
+                // (A held item's weighted to nodes of its own: a bow's
+                // string, a whip's lash.)
+                let own = body_part.is_none() && own_nodes(s, &model);
+                m.render && !(body_part.is_some() && text) && !bound && !own
             }
             _ => false,
         })
@@ -484,6 +488,18 @@ fn without_skins(model: Arc<Model>, body_part: Option<&Model>) -> Arc<Model> {
         }
     }
     Arc::new(rigid)
+}
+
+/// Whether `skin`'s bones are all nodes of `model`, its own (text: the
+/// names its weights give that it has; compiled: its node numbers, each
+/// with its bind pose), and it has one.
+fn own_nodes(skin: &mg_mdl::Skin, model: &Model) -> bool {
+    let text = skin.inverse_bind.is_empty();
+    !skin.bones.is_empty()
+        && skin
+            .bones
+            .iter()
+            .all(|&b| b < model.nodes.len() && (text || b < skin.inverse_bind.len()))
 }
 
 /// Whether a compiled body part's skin is drawn on the skeleton it hangs
@@ -932,6 +948,19 @@ impl Composed {
         self.sampled_anew(animation, t)
     }
 
+    /// A held item's own nodes where `animation` is asked at `t`: its own
+    /// animation of the name, else its `default`, as the client poses one
+    /// (a sling's cords gathered in the hand by its `default`, a whip's
+    /// lash: `batch10_held_skin`); none (at rest) for an item with
+    /// neither, or a part that is not held.
+    fn held_pose(&self, p: &Placed, animation: Option<&str>, t: f32) -> Option<Nodes> {
+        if !p.held {
+            return None;
+        }
+        let own = animation.and_then(|a| p.animation(a)).or_else(|| p.animation("default"))?;
+        Some(Nodes::of(&p.gpu.model, p.locals(&[(own, None)], t)))
+    }
+
     /// [`Composed::sampled`], made anew.
     fn sampled_anew(&self, animation: Option<&str>, t: f32) -> Pose {
         let (base_anim, base) = self.base_sampled(animation, t);
@@ -979,7 +1008,7 @@ impl Composed {
         t: f32,
     ) -> Option<Nodes> {
         if !p.animated {
-            return None;
+            return self.held_pose(p, animation, t);
         }
         let own = animation.and_then(|a| p.animation(a));
         // (A skeleton's animation, the base's or its supermodel's, moves
@@ -1014,7 +1043,7 @@ impl Composed {
         bones: Mat4,
         t: f32,
     ) -> Option<Vec<Mat4>> {
-        if !p.animated {
+        if !p.animated && !p.held {
             return p.skeleton_pose(base_pose, bones);
         }
         let nodes = self.part_sampled(p, animation, base_anim, t)?;
@@ -1031,7 +1060,7 @@ impl Composed {
         base: &[Mat4],
         bones: Mat4,
     ) -> Option<Arc<Vec<Mat4>>> {
-        if !p.animated {
+        if !p.animated && !p.held {
             return p.skeleton_pose(base, bones).map(Arc::new);
         }
         let own = pose.parts.get(i)?.as_ref()?;
@@ -1681,6 +1710,29 @@ mod ray_tests {
         part
     }
 
+    /// A held item's skin weighted to a node of its own (a bow's string
+    /// to its dummies) is drawn, text and compiled, as the client draws
+    /// one (`batch10_held_skin`); one weighted to the skeleton's is not.
+    #[test]
+    fn a_held_item_s_skin_of_its_own_nodes_is_drawn() {
+        let own = SKINNED_PART
+            .replace(
+                "node skin part_g",
+                "node dummy tip\n  parent part\n  position 0 0 1\nendnode\nnode skin part_g",
+            )
+            .replace("torso_g 1.0", "tip 1.0");
+        let drawn = |model: Model| {
+            let rigid = without_skins(Arc::new(model), None);
+            rigid.nodes.iter().find_map(|n| n.mesh()).expect("a mesh").render
+        };
+        let as_text = Model::read(own.as_bytes()).unwrap();
+        let compiled = mg_mdl::compile::compile(own.as_bytes(), &Default::default()).unwrap();
+        let as_binary = Model::read(&compiled.binary).unwrap();
+        assert!(drawn(as_text), "text, weighted to its own dummy: drawn");
+        assert!(drawn(as_binary), "compiled, weighted to its own dummy: drawn");
+        assert!(!drawn(Model::read(SKINNED_PART.as_bytes()).unwrap()), "to the skeleton's: not");
+    }
+
     #[test]
     fn a_body_part_s_skin_is_drawn_as_the_game_draws_it() {
         // As text, and compiled (on its own, not against the skeleton).
@@ -2157,6 +2209,63 @@ mod ray_tests {
             ..Preview::model("base")
         };
         Composed::new(gpu, &preview, &load)
+    }
+
+    /// A held item is posed by its own animation of the name asked, else
+    /// its `default` (a sling's cords gathered, a whip's lash coiled, as
+    /// the client's: `batch10_held_skin`), else at rest.
+    #[test]
+    fn a_held_item_plays_its_own_animation_or_its_default() {
+        mg_testkit::gpu::hold();
+        let Some(gpu) = Gpu::headless() else {
+            eprintln!("skipped: no GPU");
+            return;
+        };
+        let base = "newmodel base\nsetsupermodel base NULL\nclassification character\n\
+            beginmodelgeom base\nnode dummy base\n  parent NULL\nendnode\n\
+            node dummy rhand\n  parent base\n  position 0 0 1\nendnode\n\
+            endmodelgeom base\ndonemodel base\n";
+        let tip_at = |anim: &str, z: f32| {
+            format!(
+                "newanim {anim} whip\n  length 1\n  transtime 0\n  animroot whip\n\
+                 node dummy whip\n  parent NULL\nendnode\nnode dummy tip\n  parent whip\n\
+                 positionkey 2\n    0 0 0 {z}\n    1 0 0 {z}\nendnode\ndoneanim {anim} whip\n"
+            )
+        };
+        let whip = |anims: &str| {
+            let text = format!(
+                "newmodel whip\nsetsupermodel whip NULL\nclassification character\n\
+                 beginmodelgeom whip\nnode dummy whip\n  parent NULL\nendnode\n\
+                 node dummy tip\n  parent whip\n  position 0 0 0.5\nendnode\n\
+                 endmodelgeom whip\n{anims}donemodel whip\n"
+            );
+            Arc::new(Model::read(text.as_bytes()).unwrap())
+        };
+        let base = Arc::new(Model::read(base.as_bytes()).unwrap());
+        let tip = |item: Arc<Model>, asked: &str| {
+            let load = |name: &str| match name {
+                "base" => Some(base.clone()),
+                "whip" => Some(item.clone()),
+                _ => None,
+            };
+            let held = crate::Part {
+                attach: Some("rhand".into()),
+                item: true,
+                ..crate::Part::new("whip")
+            };
+            let preview = Preview {
+                parts: vec![held],
+                idle: Some("pause1".into()),
+                ..Preview::model("base")
+            };
+            let c = Composed::new(&gpu, &preview, &load).unwrap();
+            let pose = c.sample(Some(asked), 0.5);
+            pose.parts[0].as_ref().map(|n| n.nodes[1].w_axis.z)
+        };
+        let both = whip(&(tip_at("default", 2.0) + &tip_at("1hreadyr", 3.0)));
+        assert_eq!(tip(both.clone(), "pause1"), Some(2.0), "its default where it has no pause1");
+        assert_eq!(tip(both, "1hreadyr"), Some(3.0), "its own of the name");
+        assert_eq!(tip(whip(""), "pause1"), None, "none: at rest");
     }
 
     /// The birthrate an [`Emitting`]'s emitter has as it is keyed.

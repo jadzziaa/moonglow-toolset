@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:52:02Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:43:11Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1243,6 +1243,7 @@ copy could not be taken for the game's).
 | Body part, compiled | the part's own dummy | drawn as if the skeleton's node of the bone's number held it, through the part's own bind pose: at the feet for its root (node 0, the skeleton's root), near the waist for a node of number 1 (`rootdummy`) |
 | Body part, text | the part's own dummy | not drawn (2026-11-28, three cameras; seen in 2026-10 as out of shape, above its place) |
 | Held item, compiled or text | the skeleton's (`lforearm_g`) | not drawn |
+| Held item, compiled or text | the item's own (a bow's string to `BowDummyT`, `DrawDummy` and `BowDummyB`; a whip's lash to its `whipbone*`) | drawn, posed by the item's own nodes as its animation of the creature's has them, else its `default` |
 
 A builder's report (a body part exported as a skin shows in Moonglow
 and not in the game) is the first row. Another's (an armor showing only
@@ -1264,7 +1265,23 @@ is posed by the skeleton's nodes of its bones' numbers through its own
 bind pose, as one compiled against the skeleton is
 (`bound_to_skeleton`, its bind pose filled out with the identity to the
 skeleton's count), and a text one is not drawn
-(`mg_preview::compose::without_skins`).
+(`mg_preview::compose::without_skins`). And since 2026-11-28 the last:
+a held item's skin weighted to its own nodes (the game's bows' strings,
+`wbwln_m_*` and `wbwsh_m_*`, text and compiled; the whip's lash,
+`wwhip_m_011`; a heavy crossbow's string, `wbwxh_t_011`; a sling's
+cords, `wbwsl_011`), which Moonglow had left undrawn as a skin of no
+skeleton, is drawn posed by the item (`own_nodes`), and a held item is
+posed by its own animation of the name the creature plays, else its
+`default` (`Composed::held_pose`: a sling's cords gathered in the hand,
+where at rest they hang to the knee).
+
+Held so in the client too: a bow (baseitems.2da `WeaponWield` 5), worn
+in the right hand's slot, in the creature's **left** hand (`lhand`); a
+crossbow (6) in the right hand, the arm raised by the skeleton's `xbowr`
+over the creature's own animation, as a torch raises the left; a sling in
+the right, its arm as it is. Moonglow had held a bow in the right hand
+and a crossbow hanging; as the client since 2026-11-28
+(`mg_preview::creature`, `CROSSBOW_OVERLAY`).
 
 - **Checked:** by eye, in the client's pictures (2026-10-11); the rule
   on a model read as text and compiled, in `mg-preview`'s
@@ -1283,6 +1300,18 @@ skeleton's count), and a text one is not drawn
   to-bone one at about the waist with its bone's turn undone, the text
   ones nowhere; Moonglow's picture alike since
   (`a_body_part_s_skin_of_its_own_nodes_is_posed_by_the_skeleton_s_nodes_of_their_numbers`).
+  The held items' own skins (2026-11-28, `batch10_held_skin`: four human
+  men holding the game's longbows 11, text, and 12, compiled, its whip
+  11, text, and a copy compiled by Moonglow; with
+  `MG_B10_HELD_SET=ranged` a longbow, a heavy crossbow and a sling, from
+  4 m, Moonglow's picture beside it): every string, lash and cord drawn,
+  the bows in the left hand, the crossbow raised, the sling's cords
+  gathered; Moonglow's alike since
+  (`a_held_item_s_skin_of_its_own_nodes_is_drawn`,
+  `a_held_item_plays_its_own_animation_or_its_default`,
+  `a_bow_is_held_in_the_left_hand_and_a_crossbow_raised`). A held item in
+  an attack (a bow's `bowshot`, a whip's `1hslashl`) was not read: the
+  area view shows creatures idle.
 
 ### A builder's FFXIV body
 

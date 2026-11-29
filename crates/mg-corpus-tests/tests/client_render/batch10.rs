@@ -1998,3 +1998,163 @@ fn batch10_own_part_skin() {
     }
     eprintln!("{}", dir.display());
 }
+
+// ---------------------------------------------------------------------------
+// A held item's skin weighted to its own nodes.
+
+/// [`batch10_held_skin`]'s creatures, west to east: the item's base item
+/// (8 the longbow, 111 the whip) and its three parts (the bottom, middle
+/// and top models' numbers).
+const HELD_SKINS: [(&str, i32, [u8; 3]); 4] = [
+    ("mg_bow_text", 8, [11, 11, 11]),
+    ("mg_bow_comp", 8, [12, 12, 12]),
+    ("mg_whip_text", 111, [11, 11, 11]),
+    ("mg_whip_comp", 111, [11, 211, 11]),
+];
+
+/// [`batch10_held_skin`]'s creatures with `MG_B10_HELD_SET=ranged`: which
+/// hand the client holds a ranged weapon in, held in the right hand's
+/// slot (a longbow, a heavy crossbow, a sling).
+const HELD_RANGED: [(&str, i32, [u8; 3]); 3] =
+    [("mg_bow_text", 8, [11, 11, 11]), ("mg_xbow", 6, [11, 11, 11]), ("mg_sling", 61, [11, 0, 0])];
+
+/// A held item's skin weighted to the item's own nodes (Moonglow
+/// Viewer's report: through `mg_preview::compose` a bow's string,
+/// `wbwln_m_*`'s `BowString` weighted to `BowDummyT`, `DrawDummy` and
+/// `BowDummyB`, and a whip's lash, `wwhip_m_011`'s `g_WWhip_m_011`
+/// weighted to its `whipbone*` nodes, were not drawn): four human men
+/// holding [`HELD_SKINS`]' items in the right hand, 1 m apart, facing the
+/// camera, in a bright tic01 room, from 4 m (`MG_B10_HELD_CAMERA`:
+/// `facing,distance,pitch` of another camera). The game's longbow 11 is
+/// text and 12 compiled (BioWare's); the whip 11 is text, and 211 its
+/// middle compiled by Moonglow (`mg_mdl::compile`), the others the game's.
+/// The game's whip has its own animations of the creature's names
+/// (`1hreadyr`, `1hslashl`... and `default`); the text longbow its
+/// `bowshot`.
+///
+/// Predicted before the run: every bow's string and every whip's lash
+/// drawn, text and compiled alike, where the item's own nodes put them at
+/// rest: the string straight from tip to tip along the bow, the lash
+/// hanging as `wwhip_m_011`'s geometry has it (the creatures idle, no
+/// animation of the item's of their idle's name: the whip as its rest
+/// pose, unless the client takes its `default`).
+///
+/// Seen (2026-11-28): as predicted, every string and lash drawn, text and
+/// compiled alike, the lash coiled as its rest pose and `default` (the
+/// same) have it; Moonglow drew none of them (`without_skins`), and draws
+/// them since, posed by the item's own nodes. Not predicted: the client
+/// holds both longbows in the creature's left hand (`lhand`), though
+/// equipped in the right hand's slot, where Moonglow held them in the
+/// right.
+///
+/// Predicted before the `ranged` run (`MG_B10_HELD_SET=ranged`: a
+/// longbow, a heavy crossbow and a sling, each in the right hand's slot):
+/// the longbow in the left hand again, the crossbow and the sling in the
+/// right.
+///
+/// Seen (2026-11-28): the bow in the left hand and the sling in the
+/// right, as predicted; not predicted, the crossbow raised in the right
+/// hand, its arm bent up by the skeleton's `xbowr` (over `pause1`, as
+/// `torchl` raises a torch-bearer's left), and the sling's cords gathered
+/// in the hand by its own `default`, where Moonglow's hung to the knee at
+/// rest. Moonglow alike since, both runs again: the bows in the left
+/// hand, the crossbow raised, the sling's cords and the whips' lashes as
+/// their `default` has them.
+#[test]
+#[ignore]
+fn batch10_held_skin() {
+    use mg_module::instances::{Placement, Placing, instance};
+    let _ = oracle_tool!("nwn_script_comp");
+    let base = base_game();
+    let text = base.resman.get_named("wwhip_m_011", ResType::MDL).expect("the game's whip");
+    let text = String::from_utf8_lossy(&text).replace("WWhip_m_011", "WWhip_m_211");
+    let compiled = mg_mdl::compile::compile(text.as_bytes(), &Default::default()).unwrap().binary;
+    let files = vec![("wwhip_m_211.mdl".to_string(), compiled)];
+    let light = Lighting { ambient: 0x909090, diffuse: 0xC0C0C0, main_light: 0, only_tile: None };
+    let camera: (f32, f32, f32) = std::env::var("MG_B10_HELD_CAMERA")
+        .ok()
+        .and_then(|v| {
+            let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            (n.len() == 3).then(|| (n[0], n[1], n[2]))
+        })
+        .unwrap_or((90.0, 4.0, 50.0));
+    let ranged = std::env::var("MG_B10_HELD_SET").is_ok_and(|s| s == "ranged");
+    let held: &[(&str, i32, [u8; 3])] = if ranged { &HELD_RANGED } else { &HELD_SKINS };
+    let name = match (ranged, std::env::var_os("MG_B10_HELD_CAMERA").is_some()) {
+        (true, _) => "batch10_held_ranged",
+        (false, true) => "batch10_held_skin_cam",
+        (false, false) => "batch10_held_skin",
+    };
+    let mut r = Reading::new(name, "tic01", light, &as_refs(&files));
+    let blueprint =
+        Gff::read(&r.game.resman.get_named("nw_wbwln001", ResType::UTI).unwrap()).unwrap();
+    let mut items = HashMap::new();
+    for &(name, base_item, parts) in held {
+        let mut g = blueprint.clone();
+        g.root.set("BaseItem", Value::Int(base_item));
+        for (k, part) in parts.iter().enumerate() {
+            g.root.set(&format!("ModelPart{}", k + 1), Value::Byte(*part));
+        }
+        g.root.set("PropertiesList", Value::List(Vec::new()));
+        g.root.set("TemplateResRef", Value::resref(ResRef::from_str(name).unwrap()));
+        let key = ResKey::new(ResRef::from_str(name).unwrap(), ResType::UTI);
+        r.m.set_gff(key, &g).unwrap();
+        items.insert(name.to_string(), g);
+    }
+    let bp = Gff::read(&r.game.resman.get_named("nw_commale", ResType::UTC).unwrap()).unwrap();
+    let item = |r: ResRef| items.get(r.as_str()?).map(|g| g.root.clone());
+    let placing = Placing { game: &r.game, item: &item };
+    let mut list = Vec::new();
+    for (n, (name, ..)) in held.iter().enumerate() {
+        let mut c = bp.root.clone();
+        for f in mg_preview::CreatureLook::new(6).to_utc().fields {
+            c.set(&f.label.to_string_lossy(), f.value);
+        }
+        c.set("Race", Value::Byte(6));
+        let mut e = mg_gff::Struct::new(0x10);
+        e.set("EquippedRes", Value::resref(ResRef::from_str(name).unwrap()));
+        c.set("Equip_ItemList", Value::List(vec![e]));
+        // (The weapon proficiencies, or the game takes the item off.)
+        let feats = [32u16, 44, 45, 46]
+            .map(|f| {
+                let mut e = mg_gff::Struct::new(1);
+                e.set("Feat", Value::Word(f));
+                e
+            })
+            .to_vec();
+        c.set("FeatList", Value::List(feats));
+        c.set("ItemList", Value::List(Vec::new()));
+        let scripts: Vec<String> = c
+            .fields
+            .iter()
+            .map(|f| f.label.to_string_lossy())
+            .filter(|l| l.starts_with("Script"))
+            .collect();
+        for label in scripts {
+            c.set(&label, Value::resref(ResRef::EMPTY));
+        }
+        let x = 20.0 + (n as f32 - (held.len() as f32 - 1.0) / 2.0);
+        let at = Placement { position: [x, 22.2, 0.0], rotation: std::f32::consts::PI };
+        list.push(instance(&placing, ResType::UTC, &c, at, &[]).unwrap());
+        eprintln!("creature {n}: holds {name} (x {x:.2})");
+    }
+    r.git.root.set("Creature List", Value::List(list));
+    let kept = mg_testkit::test_output().join(name);
+    std::fs::create_dir_all(&kept).unwrap();
+    let (are, git) = (r.are.clone(), r.git.clone());
+    let (dir, client) = r.shoot(&enter(&super::readings::logged(INVISIBLE), camera), SETTINGS);
+    print_log(&dir);
+    save_png(&client, &kept.join("client.png"));
+    super::part_textures::moonglow(
+        &dir,
+        &are,
+        &git,
+        &[],
+        "held",
+        "moonglow",
+        &kept,
+        &client,
+        "3.68,49,1.0,48",
+    );
+    eprintln!("{}", kept.display());
+}

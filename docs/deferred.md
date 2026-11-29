@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:52:02Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:43:11Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -1272,7 +1272,7 @@ is not taken for a new gap.
   tenth, against a build where creatures alone cast, in alternating
   runs, 2026-11-28): at Fast 0.43, 0.95 and 1.15 ms with 0, 20 and 100
   against 0.43, 0.44 and 0.47 (with a creature there too, whose shadows
-  run the pass either way, 0.97 and 1.18 against 0.92 and 1.04: the
+  run the pass either way, 0.97 and 1.17 against 0.92 and 1.03 to 1.12: the
   first caster near a lamp costs the pass, about 0.5 ms, each more
   little; the maps of still objects are kept, none drawn again); at High
   2.8 to 3.0 and 6.6 ms against 0.44 and 0.48 (the pass about 1 ms, then
