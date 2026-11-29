@@ -2260,6 +2260,7 @@ impl AreaScene {
                 .map(|m| (Instance::new(m, sky_ground(view)), self::fog(l, view.night).color)),
             lines: Vec::new(),
             line_shapes: Vec::new(),
+            fills: Vec::new(),
             boxes: Vec::new(),
             outlines: Vec::new(),
             // (Water ripples whether or not the objects' animations play,

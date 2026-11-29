@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3};
 use mg_mdl::{Face, Mesh, Model, Node, NodeKind};
 use mg_render::{
-    AreaLight, BoxCopy, BoxStroke, Camera, DEPTH_FORMAT, Gpu, GpuModel, Instance, LineCopy,
+    AreaLight, BoxCopy, BoxStroke, Camera, DEPTH_FORMAT, Fill, Gpu, GpuModel, Instance, LineCopy,
     LineShape, NoAssets, Outline, PointLight, Renderer, Scene, Targets,
 };
 
@@ -1847,6 +1847,205 @@ fn a_line_shape_s_copies_draw_what_their_lines_would() {
     }
     // Drawn no more: nothing of it.
     assert!(shot(&base).data == bare.data);
+}
+
+/// What the fill tests draw on: a 6 m ground, a camera looking down at it,
+/// and where a world point lands in the picture.
+struct FillRig {
+    gpu: Gpu,
+    model: Arc<GpuModel>,
+    camera: Camera,
+}
+
+const FILL_SIZE: (u32, u32) = (128, 128);
+
+impl FillRig {
+    fn new() -> Option<FillRig> {
+        let gpu = gpu()?;
+        let model = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+        let camera = Camera {
+            eye: Vec3::new(0.0, -4.0, 6.0),
+            target: Vec3::ZERO,
+            fov_y: 0.8,
+            near: 0.1,
+            far: 100.0,
+        };
+        Some(FillRig { gpu, model, camera })
+    }
+
+    /// The ground; and with `board`, a 2 m board a metre above its middle.
+    fn scene(&self, board: bool) -> Scene {
+        let mut instances =
+            vec![Instance::new(self.model.clone(), Mat4::from_scale(Vec3::new(3.0, 3.0, 1.0)))];
+        if board {
+            instances.push(Instance::new(self.model.clone(), Mat4::from_translation(Vec3::Z)));
+        }
+        let area = AreaLight { ambient: Vec3::splat(0.3), ..Default::default() };
+        Scene { instances, area, ..Default::default() }
+    }
+
+    fn pixel_of(&self, img: &mg_image::Rgba, p: Vec3) -> [u8; 4] {
+        let ndc = (self.camera.projection(1.0) * self.camera.view()).project_point3(p);
+        let x = ((ndc.x + 1.0) / 2.0 * img.width as f32) as u32;
+        let y = ((1.0 - ndc.y) / 2.0 * img.height as f32) as u32;
+        img.pixel(x, y)
+    }
+
+    fn shot(&self, samples: u32, scene: &Scene) -> mg_image::Rgba {
+        let mut r = Renderer::new(&self.gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+        r.render_image(&self.gpu, &NoAssets, scene, &self.camera, FILL_SIZE.0, FILL_SIZE.1)
+    }
+}
+
+/// A square of side `2 * half` about `(x, y, z)`.
+fn square_at(x: f32, y: f32, z: f32, half: f32) -> Arc<[[Vec3; 3]]> {
+    Fill::fan(&[
+        Vec3::new(x - half, y - half, z),
+        Vec3::new(x + half, y - half, z),
+        Vec3::new(x + half, y + half, z),
+        Vec3::new(x - half, y + half, z),
+    ])
+}
+
+/// Retail's transition floor, about (4, 7, 230) at 0.28 (in 0..255).
+const RETAIL_FILL: [f32; 4] = [4.0 / 255.0, 7.0 / 255.0, 230.0 / 255.0, 0.28];
+
+/// A fill over a plain floor reads the floor blended with the fill's
+/// color at its alpha, at 1, 4 and 8 samples; the picture of it before and
+/// after goes to the test output.
+#[test]
+fn a_fill_over_the_floor_reads_the_blended_color() {
+    let Some(rig) = FillRig::new() else { return };
+    let base = rig.scene(false);
+    let triangles = square_at(0.0, 0.0, 0.0, 1.5);
+    let filled = Scene { fills: vec![Fill { triangles, color: RETAIL_FILL }], ..base.clone() };
+    for samples in [1, 4, 8] {
+        let bare = rig.shot(samples, &base);
+        let img = rig.shot(samples, &filled);
+        let (before, after) = (
+            rig.pixel_of(&bare, Vec3::new(0.2, 0.3, 0.0)),
+            rig.pixel_of(&img, Vec3::new(0.2, 0.3, 0.0)),
+        );
+        let a = RETAIL_FILL[3];
+        for c in 0..3 {
+            let want = f32::from(before[c]) * (1.0 - a) + RETAIL_FILL[c] * 255.0 * a;
+            assert!(
+                (f32::from(after[c]) - want).abs() <= 2.0,
+                "{samples}x channel {c}: {after:?} from {before:?}, wanted {want}"
+            );
+        }
+        // Outside the square: the floor as it was.
+        let out = Vec3::new(2.4, 2.4, 0.0);
+        assert_eq!(rig.pixel_of(&bare, out), rig.pixel_of(&img, out), "{samples}x");
+        if samples == 4 {
+            let dir = mg_testkit::output_dir("render");
+            save(&bare, &dir.join("fill-before.png"));
+            save(&img, &dir.join("fill-after.png"));
+        }
+    }
+}
+
+/// Behind a nearer opaque mesh, a fill is hidden (the depth test).
+#[test]
+fn a_fill_is_hidden_behind_a_nearer_mesh() {
+    let Some(rig) = FillRig::new() else { return };
+    let base = rig.scene(true);
+    let filled = Scene {
+        fills: vec![Fill { triangles: square_at(0.0, 0.0, 0.0, 2.5), color: RETAIL_FILL }],
+        ..base.clone()
+    };
+    for samples in [1, 4, 8] {
+        let (bare, img) = (rig.shot(samples, &base), rig.shot(samples, &filled));
+        let under = Vec3::new(0.0, 0.0, 0.0);
+        assert_eq!(rig.pixel_of(&bare, under), rig.pixel_of(&img, under), "{samples}x hidden");
+        let open = Vec3::new(2.0, 2.0, 0.0);
+        assert_ne!(rig.pixel_of(&bare, open), rig.pixel_of(&img, open), "{samples}x shown");
+    }
+}
+
+/// A fill writes no depth: a line drawn after it, behind it, still shows.
+#[test]
+fn a_fill_does_not_hide_what_is_drawn_behind_it_later() {
+    let Some(rig) = FillRig::new() else { return };
+    let base = rig.scene(false);
+    // The fill a metre above the ground, a red line along the ground
+    // under it.
+    let fills = vec![Fill { triangles: square_at(0.0, 0.0, 1.0, 1.5), color: RETAIL_FILL }];
+    let line = mg_render::Line {
+        from: Vec3::new(-1.0, 0.0, 0.0),
+        to: Vec3::new(1.0, 0.0, 0.0),
+        color: [1.0, 0.0, 0.0, 1.0],
+    };
+    let filled = Scene { fills: fills.clone(), ..base.clone() };
+    let both = Scene { fills, lines: vec![line], ..base };
+    for samples in [1, 4, 8] {
+        let (a, b) = (rig.shot(samples, &filled), rig.shot(samples, &both));
+        let ndc = (rig.camera.projection(1.0) * rig.camera.view()).project_point3(Vec3::ZERO);
+        let x = ((ndc.x + 1.0) / 2.0 * b.width as f32) as i32;
+        let y = ((1.0 - ndc.y) / 2.0 * b.height as f32) as i32;
+        let red = |img: &mg_image::Rgba| {
+            (-2..=2).any(|dy| {
+                (-2..=2).any(|dx| {
+                    let [r, g, _, _] = img.pixel((x + dx) as u32, (y + dy) as u32);
+                    r > g.saturating_add(100)
+                })
+            })
+        };
+        assert!(red(&b), "{samples}x the line shows");
+        assert!(!red(&a), "{samples}x and is the line's");
+    }
+}
+
+/// No fills, or a fill of no triangles, draw nothing; a still fill's
+/// triangles are sent once, and sent again for another `Arc`.
+#[test]
+fn an_empty_fill_list_draws_nothing_and_a_still_fill_is_sent_once() {
+    let Some(rig) = FillRig::new() else { return };
+    let base = rig.scene(false);
+    let bare = rig.shot(4, &base);
+    let empty: Arc<[[Vec3; 3]]> = Arc::from(Vec::new());
+    let nothing =
+        Scene { fills: vec![Fill { triangles: empty, color: RETAIL_FILL }], ..base.clone() };
+    assert!(rig.shot(4, &nothing).data == bare.data);
+    assert!(rig.shot(4, &Scene { fills: Vec::new(), ..base.clone() }).data == bare.data);
+    assert!(Fill::fan(&[Vec3::X, Vec3::Y]).is_empty());
+
+    let mut r = Renderer::new(&rig.gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    let (w, h) = FILL_SIZE;
+    // (A view's targets: what a view keeps is kept for them.)
+    let targets = Targets::new(&rig.gpu, wgpu::TextureFormat::Rgba8Unorm, 4, w, h);
+    let render = |r: &mut Renderer, scene: &Scene| {
+        r.render_targets(&rig.gpu, &NoAssets, scene, &rig.camera, &targets);
+        rig.gpu.read_rgba(&targets.color)
+    };
+    let triangles = square_at(0.0, 0.0, 0.0, 1.5);
+    let scene = Scene {
+        fills: vec![Fill { triangles: triangles.clone(), color: RETAIL_FILL }],
+        ..base.clone()
+    };
+    let mut sent = Vec::new();
+    let mut shots = Vec::new();
+    for _ in 0..2 {
+        shots.push(render(&mut r, &scene));
+        sent.push((r.drawn.fills, r.drawn.fills_sent));
+    }
+    assert_eq!(sent, [(1, 1), (1, 0)], "sent once, then kept");
+    assert!(shots[0].data == shots[1].data);
+    // Another color on the same triangles: no new triangles.
+    let recolored =
+        Scene { fills: vec![Fill { triangles, color: [1.0, 0.0, 0.0, 0.5] }], ..base.clone() };
+    let img = render(&mut r, &recolored);
+    assert_eq!(r.drawn.fills_sent, 0);
+    assert!(img.data != shots[0].data);
+    // The same numbers in another `Arc`: sent again; none: let go.
+    let again = Scene {
+        fills: vec![Fill { triangles: square_at(0.0, 0.0, 0.0, 1.5), color: RETAIL_FILL }],
+        ..base.clone()
+    };
+    render(&mut r, &again);
+    assert_eq!(r.drawn.fills_sent, 1);
+    render(&mut r, &base);
+    assert_eq!((r.drawn.fills, r.drawn.fills_sent), (0, 0));
 }
 
 /// A box from `min` to `max` (the unit cube put there: [`BoxCopy`]'s
