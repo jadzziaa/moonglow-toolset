@@ -262,6 +262,9 @@ impl AreaScene {
                     let animation = m.player.animation().map(str::to_string);
                     let time = m.player.time();
                     let pose = c.sample(animation.as_deref(), time);
+                    // (Swung by its own animation, as the client swings
+                    // one: not by its object's moving.)
+                    c.swing(&mut m.swing, &pose, dt, Vec3::ZERO);
                     EffectDrawn { world, pose, animation, time }
                 });
             }
@@ -297,7 +300,7 @@ impl AreaScene {
                 let Some(d) = m.drawn.as_ref().filter(|_| !m.gone) else { continue };
                 let c = &m.composed;
                 let a = d.animation.as_deref();
-                let drawn = c.instances_posed(&d.pose, a, d.time, d.world);
+                let drawn = c.instances_swung(&d.pose, &m.swing, a, d.time, d.world);
                 instances.extend(drawn.into_iter().map(|i| Instance {
                     casts_shadows: view.creature_shadows && i.casts_shadows,
                     casts_light_shadows: false,
@@ -433,6 +436,7 @@ fn started(
                 held: 0.0,
                 still,
                 drawn: None,
+                swing: Default::default(),
             }
         })
         .collect();

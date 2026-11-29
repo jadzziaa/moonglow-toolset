@@ -139,6 +139,9 @@ pub(crate) fn openers() -> Vec<Opener> {
         Opener::new("area_reshape.rs:rotate_window#1", "Rotate Area", ui_area, |h| {
             edit_item(h, "Rotate Area…")
         }),
+        Opener::new("area_reshape.rs:shift_window#1", "Shift Height", ui_area, |h| {
+            edit_item(h, "Shift Height…")
+        }),
         Opener::new("area_reshape.rs:tileset_window#1", "Change Tileset", ui_area, |h| {
             edit_item(h, "Change Tileset…")
         }),

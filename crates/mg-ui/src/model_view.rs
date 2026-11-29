@@ -16,6 +16,7 @@ use mg_gff::{Gff, Struct};
 use mg_mdl::Model;
 use mg_preview::Preview;
 use mg_preview::compose::Composed;
+use mg_preview::compose::Swing;
 use mg_render::anim;
 use mg_render::dangly::Dangly;
 use mg_render::particles::Particles;
@@ -414,6 +415,9 @@ pub struct ModelView {
     /// ([`mg_preview::compose::Emitting::source`]).
     part_particles: HashMap<usize, Particles>,
     dangly: Option<Dangly>,
+    /// How a blueprint's parts' dangly meshes swing (a cape, a robe's
+    /// panels, a tail): the base's are [`ModelView::dangly`].
+    swing: Swing,
     /// Chunk emitters' models, by name.
     chunk_models: HashMap<String, Option<Arc<GpuModel>>>,
     /// The base model with its attached parts (a blueprint's body parts,
@@ -1049,7 +1053,7 @@ impl ModelView {
                 self.model = Err(e);
                 (self.composed, self.preview) = (None, None);
                 self.composed_own.clear();
-                (self.particles, self.dangly) = (None, None);
+                (self.particles, self.dangly, self.swing) = (None, None, Swing::default());
                 self.part_particles.clear();
                 self.last_sim_time = None;
                 self.content_gen = self.content_gen.wrapping_add(1);
@@ -1081,7 +1085,7 @@ impl ModelView {
         self.anims_cache = None;
         self.drawn = None;
         self.last_sim_time = None;
-        (self.particles, self.dangly) = (None, None);
+        (self.particles, self.dangly, self.swing) = (None, None, Swing::default());
         self.part_particles.clear();
         self.chunk_models.clear();
         // (Another model, framed anew where the camera is where Frame put
@@ -1145,6 +1149,7 @@ impl ModelView {
             particles: None,
             part_particles: HashMap::new(),
             dangly: None,
+            swing: Swing::default(),
             chunk_models: HashMap::new(),
             composed,
             preview: preview.ok(),
@@ -1932,7 +1937,16 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
                 chunk_instances.push(Instance::new(gm, c.transform));
             }
         }
-        let dangly_moving = dangly.moving();
+        // (The parts' dangly meshes swing as the base stands, where it is
+        // stood. The base's are the viewer's own above.)
+        let asked = view.animation.clone();
+        let asked = asked.as_deref();
+        let posed = view.composed.as_ref().map(|c| {
+            let pose = c.sample(asked, view.time);
+            c.swing(&mut view.swing, &pose, render_dt, Vec3::ZERO);
+            pose
+        });
+        let dangly_moving = dangly.moving() || view.swing.swung();
         let has_emitters =
             !particles.is_empty() || view.part_particles.values().any(|p| !p.is_empty());
         // Keep drawing while something moves (an animation, live particles or
@@ -1950,9 +1964,11 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         let (targets, _) = view.targets.as_ref().expect("made above");
         // The base (with the viewer's animated meshes and dangly state), then
         // what hangs from it.
-        let mut instances = match &view.composed {
-            Some(c) => c.instances(view.animation.as_deref(), view.time, view.stand),
-            None => vec![Instance::new(model.clone(), Mat4::IDENTITY)],
+        let mut instances = match (&view.composed, &posed) {
+            (Some(c), Some(pose)) => {
+                c.instances_swung(pose, &view.swing, asked, view.time, view.stand)
+            }
+            _ => vec![Instance::new(model.clone(), Mat4::IDENTITY)],
         };
         if let Some(base) = instances.first_mut() {
             base.pose = pose;

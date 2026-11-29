@@ -76,6 +76,8 @@ mod chrome_reflection;
 mod copies;
 #[path = "client_render/custom_body.rs"]
 mod custom_body;
+#[path = "client_render/dangly.rs"]
+mod dangly;
 #[path = "client_render/ee_visuals.rs"]
 mod ee_visuals;
 #[path = "client_render/heads.rs"]
@@ -104,6 +106,8 @@ mod readings;
 mod script_uniforms;
 #[path = "client_render/shadows.rs"]
 mod shadows;
+#[path = "client_render/shift_height.rs"]
+mod shift_height;
 #[path = "client_render/soft.rs"]
 mod soft;
 #[path = "client_render/soft_particles.rs"]

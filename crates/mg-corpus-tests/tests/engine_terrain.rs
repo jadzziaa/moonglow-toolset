@@ -231,6 +231,101 @@ fn a_tile_s_own_height_stands_where_the_engine_puts_it() {
     }
 }
 
+/// Shift Height on a whole area (`mg_area::edit::shift_height_edits`, the
+/// area editor's command): three steps up, a creature, a waypoint and a
+/// placeable with it. The server loads the area with its ground 15 m up
+/// (Rural's step is 5 m) and the three standing on it, where the shifted
+/// files put them.
+#[test]
+fn a_shifted_area_stands_where_the_engine_puts_it() {
+    use mg_module::instances::{Placement, Placing, instance};
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let dir = scratch_dir("engine_shift_height");
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(&game, "Shifted", &mut rng).unwrap();
+    let spec = AreaSpec { name: "Shifted".into(), tileset: r("ttr01"), width: 4, height: 4 };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let (are_key, git_key) = (ResKey::new(area, ResType::ARE), ResKey::new(area, ResType::GIT));
+    // Flat grass everywhere (as tile 5 is), at 0.
+    let mut are = m.gff(&are_key).unwrap().unwrap();
+    let flat = are.root.list("Tile_List").unwrap()[5].integer("Tile_ID").unwrap();
+    for t in are.root.list_mut("Tile_List").unwrap() {
+        t.set("Tile_ID", mg_gff::Value::Int(flat as i32));
+        t.set("Tile_Orientation", mg_gff::Value::Int(0));
+        t.set("Tile_Height", mg_gff::Value::Int(0));
+    }
+    m.set_gff(are_key, &are).unwrap();
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let none = |_: ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let blueprint = |name: &str, t: ResType| {
+        Gff::read(&game.resman.get_named(name, t).expect("the blueprint")).unwrap().root
+    };
+    let mut put = |list: &str, name: &str, t: ResType, at: [f32; 3], tag: &str| {
+        let at = Placement { position: at, rotation: 0.0 };
+        let mut s = instance(&placing, t, &blueprint(name, t), at, &[]).unwrap();
+        s.set("Tag", mg_gff::Value::String(tag.as_bytes().to_vec()));
+        let mut items = git.root.list(list).map(<[_]>::to_vec).unwrap_or_default();
+        items.push(s);
+        git.root.set(list, mg_gff::Value::List(items));
+    };
+    put("Creature List", "nw_badger", ResType::UTC, [15.0, 15.0, 0.0], "MG_CREATURE");
+    put("WaypointList", "nw_waypoint001", ResType::UTW, [25.0, 15.0, 0.0], "MG_WAYPOINT");
+    put("Placeable List", "plc_armoire", ResType::UTP, [25.0, 25.0, 0.0], "MG_PLACEABLE");
+    m.set_gff(git_key, &git).unwrap();
+    // The shift, as the command makes it.
+    let files = mg_area::edit::AreaFiles {
+        are: are_key,
+        are_root: &are.root,
+        git: git_key,
+        git_root: &git.root,
+    };
+    let edits = mg_area::edit::shift_height_edits(&files, 5.0, None, 3).unwrap();
+    let mut ws = Workspace::new(m);
+    ws.apply(Command::new("Shift Height", edits)).unwrap();
+    let mut m = ws.snapshot().unwrap();
+    let tag = are.root.string("Tag").map(|t| String::from_utf8_lossy(t).into_owned()).unwrap();
+    let probe = format!(
+        "string F(float f) {{ return FloatToString(f, 0, 2); }}\n\
+         void Say(string tag) {{ object o = GetObjectByTag(tag);\n\
+         WriteTimestampedLogEntry(\"MG_AT \" + tag + \"|\" + F(GetPosition(o).z) + \"|\" + \
+         F(GetGroundHeight(GetLocation(o)))); }}\n\
+         void main()\n{{\n    object a = GetObjectByTag(\"{tag}\");\n\
+         WriteTimestampedLogEntry(\"MG_AT ground|\" + \
+         F(GetGroundHeight(Location(a, Vector(5.0, 35.0, 0.0), 0.0))));\n\
+         Say(\"MG_CREATURE\"); Say(\"MG_WAYPOINT\"); Say(\"MG_PLACEABLE\");\n\
+         WriteTimestampedLogEntry(\"MG_DONE\");\n}}\n"
+    );
+    let ncs = compile(&dir, "mg_probe", &probe);
+    let mut info = m.info().unwrap();
+    info.root.write(&ifo::MOD_ON_MOD_LOAD, r("mg_probe"));
+    m.set_info(&info).unwrap();
+    m.set(ResKey::new(r("mg_probe"), ResType::NCS), ncs);
+    let user = dir.join("user");
+    m.save_as(&ModuleLocation::Archive(user.join("modules/mg_shifted.mod"))).unwrap();
+    let run = run_server(&root, &user, "mg_shifted", "MG_DONE", Duration::from_secs(120)).unwrap();
+    assert!(run.finished, "the server did not finish:\n{}", run.log);
+    let got = run.values("MG_AT");
+    for want in [
+        "ground|15.00",
+        "MG_CREATURE|15.00|15.00",
+        "MG_WAYPOINT|15.00|15.00",
+        "MG_PLACEABLE|15.00|15.00",
+    ] {
+        assert!(
+            got.iter().any(|g| g == want),
+            "expected {want}; the engine reported:\n{}",
+            got.join("\n")
+        );
+    }
+}
+
 /// With group tiles freed (Options › Area), a stroke over one tile of a
 /// placed group gives that tile the terrain tile that fits it, and the
 /// group's door on it goes with it; the door on the group's tile left as

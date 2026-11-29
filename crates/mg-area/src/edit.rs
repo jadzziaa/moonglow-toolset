@@ -319,16 +319,21 @@ pub struct AreaFiles<'a> {
 /// height steps of `step` metres) into the area's ARE, only their
 /// `Tile_Height` where it changes (nothing around them is fitted to them:
 /// a tile raised alone stands above its neighbours, with gaps between),
-/// and move the objects of its GIT standing on those tiles (their
-/// position over the tile's square) up or down with them, as far. The
-/// objects are read from the GIT as it is (not from a view of the area,
-/// which may not have caught up with the last change).
+/// and move the objects of its GIT standing on those tiles up or down
+/// with them, as far. An object stands on the tile under its position,
+/// or the area's edge tile nearest it when it stands past the edge (an
+/// area transition on the edge, its first point there). A trigger's or
+/// an encounter's outline points each go with the tile under them (they
+/// are kept relative to its `ZPosition`), and an encounter's spawn points
+/// with theirs: an outline across tiles raised and tiles left keeps to
+/// the ground. The objects are read from the GIT as it is (not from a
+/// view of the area, which may not have caught up with the last change).
 pub fn tile_height_edits(files: &AreaFiles, step: f32, heights: &[(usize, i32)]) -> Vec<Edit> {
     let width = files.are_root.integer("Width").unwrap_or(0).max(0) as usize;
     let list = files.are_root.list("Tile_List").unwrap_or(&[]);
     let mut edits = Vec::new();
-    // (Each tile raised or lowered, in steps.)
-    let mut moved: Vec<(usize, i32)> = Vec::new();
+    // (Each tile's rise, in steps: 0 where it stays.)
+    let mut rise = vec![0i32; list.len()];
     for &(i, height) in heights {
         let Some(tile) = list.get(i) else { continue };
         let was = tile.integer("Tile_Height").unwrap_or(0) as i32;
@@ -341,26 +346,142 @@ pub fn tile_height_edits(files: &AreaFiles, step: f32, heights: &[(usize, i32)])
             label: "Tile_Height".into(),
             value: Some(Value::Int(height)),
         });
-        if was != height {
-            moved.push((i, height - was));
-        }
+        rise[i] = height.saturating_sub(was);
     }
-    if width == 0 || moved.is_empty() {
+    if width == 0 || rise.iter().all(|&r| r == 0) {
         return edits;
     }
+    // (How far a point rises, metres: by the tile under it, or the edge
+    // tile nearest it.)
+    let up = |x: f32, y: f32| -> f32 {
+        nearest_tile(width, list.len(), x, y).map_or(0.0, |i| rise[i] as f32 * step)
+    };
     for kind in ObjectKind::ALL {
         for (index, s) in files.git_root.list(kind.list()).unwrap_or(&[]).iter().enumerate() {
             let o = AreaObject::placed(kind, index, s);
-            let width = u32::try_from(width).unwrap_or(u32::MAX);
-            let Some(i) = crate::tile_at(width, list.len(), o.position.x, o.position.y) else {
+            let by = up(o.position.x, o.position.y);
+            if !kind.has_outline() {
+                if by != 0.0 {
+                    let to = o.position + Vec3::Z * by;
+                    edits.extend(move_edits(files.git, &o, s, to, o.rotation));
+                }
                 continue;
-            };
-            let Some(&(_, steps)) = moved.iter().find(|(t, _)| *t == i) else { continue };
-            let to = o.position + Vec3::Z * (steps as f32 * step);
-            edits.extend(move_edits(files.git, &o, s, to, o.rotation));
+            }
+            edits.extend(outline_rise_edits(files.git, &o, s, by, &up));
         }
     }
     edits
+}
+
+/// The edits that raise a trigger or an encounter `o` (its GIT struct `s`)
+/// by `by` metres at its position, each point of its outline by `up` at
+/// that point (kept relative to the position: a point raised as far as
+/// the position keeps its field) and an encounter's spawn points by `up`
+/// at each.
+fn outline_rise_edits(
+    git: ResKey,
+    o: &AreaObject,
+    s: &Struct,
+    by: f32,
+    up: &dyn Fn(f32, f32) -> f32,
+) -> Vec<Edit> {
+    let path = GffPath::root().item(o.kind.list(), o.index);
+    let set = |path: GffPath, label: &str, value: f32| Edit::SetField {
+        key: git,
+        path,
+        label: label.into(),
+        value: Some(Value::Float(value)),
+    };
+    let mut out = Vec::new();
+    let [_, _, z_label] = mg_module::placement::position_fields(o.kind);
+    if by != 0.0 {
+        out.push(set(path.clone(), z_label, s.float(z_label).unwrap_or(o.position.z) + by));
+    }
+    if let Some([x, y, z]) = mg_module::placement::point_fields(o.kind) {
+        for (i, p) in s.list("Geometry").unwrap_or(&[]).iter().enumerate() {
+            let f = |label: &str| p.float(label).unwrap_or(0.0);
+            let point = up(o.position.x + f(x), o.position.y + f(y));
+            if point != by {
+                out.push(set(path.item("Geometry", i), z, f(z) + point - by));
+            }
+        }
+    }
+    if o.kind == ObjectKind::Encounter {
+        for (i, p) in s.list("SpawnPointList").unwrap_or(&[]).iter().enumerate() {
+            let f = |label: &str| p.float(label).unwrap_or(0.0);
+            let point = up(f("X"), f("Y"));
+            if point != 0.0 {
+                out.push(set(path.item("SpawnPointList", i), "Z", f("Z") + point));
+            }
+        }
+    }
+    out
+}
+
+/// The index of the tile under (`x`, `y`) in an area of `tiles` tiles
+/// `width` to a row, or past its edge the edge tile nearest the point;
+/// `None` for a coordinate that is no number or an area of no tiles.
+pub fn nearest_tile(width: usize, tiles: usize, x: f32, y: f32) -> Option<usize> {
+    if width == 0 || tiles == 0 || !x.is_finite() || !y.is_finite() {
+        return None;
+    }
+    let rows = tiles.div_ceil(width);
+    let cell = |v: f32, n: usize| ((v / crate::TILE_SIZE).floor().max(0.0) as usize).min(n - 1);
+    let (column, row) = (cell(x, width), cell(y, rows));
+    Some((row * width + column).min(tiles - 1))
+}
+
+/// The most steps up or down Shift Height takes a tile: the heights
+/// Moonglow reads ([`mg_tiles::MAX_HEIGHT`]; the game stands a tile at
+/// -3 to 1000 steps where it says, and no limit of its own was found).
+pub const SHIFT_LIMIT: i32 = mg_tiles::MAX_HEIGHT;
+
+/// Why Shift Height refuses: a tile (its `Tile_List` index) would stand
+/// at `height` steps, past [`SHIFT_LIMIT`]; `count` tiles in all would.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShiftRefused {
+    pub tile: usize,
+    pub height: i64,
+    pub count: usize,
+}
+
+/// Shift Height: the tiles `tiles` (`Tile_List` indices; every tile of
+/// the area with `None`) raised `by` steps (lowered, below 0), each from
+/// its own height, and what stands on them with them
+/// ([`tile_height_edits`]). Refused, writing nothing, where a tile would
+/// go past [`SHIFT_LIMIT`] steps either way.
+pub fn shift_height_edits(
+    files: &AreaFiles,
+    step: f32,
+    tiles: Option<&[usize]>,
+    by: i32,
+) -> Result<Vec<Edit>, ShiftRefused> {
+    let list = files.are_root.list("Tile_List").unwrap_or(&[]);
+    let all: Vec<usize>;
+    let tiles = match tiles {
+        Some(t) => t,
+        None => {
+            all = (0..list.len()).collect();
+            &all
+        }
+    };
+    let mut heights = Vec::new();
+    let mut refused: Option<ShiftRefused> = None;
+    for &i in tiles {
+        let Some(tile) = list.get(i) else { continue };
+        let height = tile.integer("Tile_Height").unwrap_or(0) + i64::from(by);
+        match i32::try_from(height) {
+            Ok(h) if h.abs() <= SHIFT_LIMIT => heights.push((i, h)),
+            _ => match refused.as_mut() {
+                Some(r) => r.count += 1,
+                None => refused = Some(ShiftRefused { tile: i, height, count: 1 }),
+            },
+        }
+    }
+    match refused {
+        Some(r) => Err(r),
+        None => Ok(tile_height_edits(files, step, &heights)),
+    }
 }
 
 /// The edits that delete `objects` (kind and index in its list) from the
@@ -663,6 +784,219 @@ mod tests {
         assert_eq!(labels(&edits), ["1Tile_Height", "1ZPosition"]);
         let Edit::SetField { value, .. } = &edits[1] else { panic!() };
         assert_eq!(value, &Some(Value::Float(-5.0)));
+    }
+
+    /// An area of `width` by `rows` tiles at `heights` (row by row), its
+    /// ARE root; and an empty GIT root.
+    fn shift_area(width: i32, heights: &[i32]) -> (Struct, Struct) {
+        let tiles = heights
+            .iter()
+            .map(|&h| {
+                let mut t = Struct::new(1);
+                t.set("Tile_ID", Value::Int(0));
+                t.set("Tile_Height", Value::Int(h));
+                t
+            })
+            .collect();
+        let mut are = Struct::new(0xffff_ffff);
+        are.set("Width", Value::Int(width));
+        are.set("Tile_List", Value::List(tiles));
+        (are, Struct::new(0xffff_ffff))
+    }
+
+    /// A placed object of `kind` at `at`, as its kind's fields have it;
+    /// with `outline`'s points (relative to it) for a trigger or an
+    /// encounter, and `spawns` (absolute) for an encounter.
+    fn placed_at(kind: ObjectKind, at: Vec3, outline: &[Vec3], spawns: &[Vec3]) -> Struct {
+        let mut s = Struct::new(kind.struct_id());
+        let labels = mg_module::placement::position_fields(kind);
+        for (label, v) in labels.iter().zip(at.to_array()) {
+            s.set(label, Value::Float(v));
+        }
+        if kind.has_bearing() {
+            s.set("Bearing", Value::Float(0.0));
+        }
+        if let Some(fields) = mg_module::placement::point_fields(kind) {
+            let points = outline
+                .iter()
+                .map(|p| {
+                    let mut q = Struct::new(3);
+                    for (label, v) in fields.iter().zip(p.to_array()) {
+                        q.set(label, Value::Float(v));
+                    }
+                    q
+                })
+                .collect();
+            s.set("Geometry", Value::List(points));
+        }
+        if kind == ObjectKind::Encounter {
+            let points = spawns
+                .iter()
+                .map(|p| {
+                    let mut q = Struct::new(0);
+                    for (label, v) in ["X", "Y", "Z"].iter().zip(p.to_array()) {
+                        q.set(label, Value::Float(v));
+                    }
+                    q.set("Orientation", Value::Float(0.0));
+                    q
+                })
+                .collect();
+            s.set("SpawnPointList", Value::List(points));
+        }
+        s
+    }
+
+    /// The ARE and GIT roots with `edits` made, by their paths.
+    fn applied(are: &Struct, git_root: &Struct, edits: &[Edit]) -> (Struct, Struct) {
+        let (mut are, mut git_root) = (are.clone(), git_root.clone());
+        for e in edits {
+            let Edit::SetField { key, path, label, value: Some(v) } = e else { panic!("{e:?}") };
+            let root = if key.restype == ResType::ARE { &mut are } else { &mut git_root };
+            path.get_mut(root).expect("the edit's place").set(label, v.clone());
+        }
+        (are, git_root)
+    }
+
+    fn area_files<'a>(are: &'a Struct, git_root: &'a Struct) -> AreaFiles<'a> {
+        AreaFiles {
+            are: ResKey::new(ResRef::from_str("area").unwrap(), ResType::ARE),
+            are_root: are,
+            git: git(),
+            git_root,
+        }
+    }
+
+    fn tile_heights(are: &Struct) -> Vec<i64> {
+        let list = are.list("Tile_List").unwrap();
+        list.iter().map(|t| t.integer("Tile_Height").unwrap()).collect()
+    }
+
+    /// Shift Height on all of an area's tiles: every tile `by` steps from
+    /// its own height, and every kind of object with them, as far:
+    /// creatures, doors, encounters (their spawn points too), items,
+    /// placeables, sounds, stores, triggers and waypoints, a trigger and
+    /// an encounter with their outlines; one past the area's east edge
+    /// (where Aurora stands a transition at its first point) too.
+    #[test]
+    fn shift_height_moves_every_kind_of_object() {
+        let (are, mut git_root) = shift_area(2, &[0, 1, -1, 2]);
+        let square = [Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0), Vec3::new(2.0, 2.0, 0.1)];
+        for (n, kind) in ObjectKind::ALL.into_iter().enumerate() {
+            let at = Vec3::new(3.0 + n as f32, 4.0, 0.5);
+            let spawns = [Vec3::new(4.0, 6.0, 0.5)];
+            let mut list = vec![placed_at(kind, at, &square, &spawns)];
+            // (A second past the east edge, at x = 20.)
+            list.push(placed_at(kind, Vec3::new(20.0, 15.0, 10.0), &square, &spawns));
+            git_root.set(kind.list(), Value::List(list));
+        }
+        let files = area_files(&are, &git_root);
+        let edits = shift_height_edits(&files, 5.0, None, 3).unwrap();
+        let (are2, git2) = applied(&are, &git_root, &edits);
+        assert_eq!(tile_heights(&are2), [3, 4, 2, 5]);
+        for kind in ObjectKind::ALL {
+            let list = git2.list(kind.list()).unwrap();
+            for (index, (s, was)) in list.iter().zip([0.5, 10.0]).enumerate() {
+                let o = AreaObject::placed(kind, index, s);
+                assert_eq!(o.position.z, was + 15.0, "{kind:?} {index}");
+                // (The outline's points go with it: kept relative to it.)
+                for (p, q) in o.outline.iter().zip(square) {
+                    assert_eq!(p.z, o.position.z + q.z, "{kind:?}'s outline");
+                }
+            }
+            if kind == ObjectKind::Encounter {
+                let spawn = &list[0].list("SpawnPointList").unwrap()[0];
+                assert_eq!(spawn.float("Z"), Some(15.5), "the spawn point, as far");
+                assert_eq!(spawn.float("X"), Some(4.0));
+            }
+        }
+        // Lowered back: as it was, field for field.
+        let files = area_files(&are2, &git2);
+        let back = shift_height_edits(&files, 5.0, None, -3).unwrap();
+        let (are3, git3) = applied(&are2, &git2, &back);
+        assert_eq!(are3, are);
+        for kind in ObjectKind::ALL {
+            assert_eq!(git3.list(kind.list()), git_root.list(kind.list()), "{kind:?}");
+        }
+    }
+
+    /// Shift Height on selected tiles: those alone, each from its own
+    /// height, and only what stands on them; an area transition across
+    /// the selection's border keeps each point on its own tile's ground
+    /// (absolute heights: `ZPosition` + `PointZ`), its stand point on a
+    /// tile left where it was; one on the selected tile's north edge,
+    /// past the area, goes up with it.
+    #[test]
+    fn shift_height_on_selected_tiles_moves_what_stands_on_them() {
+        // 2 by 2: tile 1 (south-east) and 3 (north-east) selected.
+        let (are, mut git_root) = shift_area(2, &[0, 0, 1, 1]);
+        let trigger = |at: Vec3, outline: &[Vec3]| placed_at(ObjectKind::Trigger, at, outline, &[]);
+        // Standing on tile 0, its points on tiles 0 and 1.
+        let across = trigger(
+            Vec3::new(8.0, 5.0, 0.0),
+            &[Vec3::ZERO, Vec3::new(4.0, 0.0, 0.025), Vec3::new(4.0, 2.0, 0.025)],
+        );
+        // On tile 3's north edge (y = 20, past the area).
+        let edge = trigger(
+            Vec3::new(15.0, 20.0, 5.0),
+            &[Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0), Vec3::new(2.0, -1.0, 0.0)],
+        );
+        git_root.set("TriggerList", Value::List(vec![across, edge]));
+        let waypoints = [(5.0, 5.0), (15.0, 5.0), (15.0, 15.0)]
+            .map(|(x, y)| placed_at(ObjectKind::Waypoint, Vec3::new(x, y, 0.0), &[], &[]));
+        git_root.set("WaypointList", Value::List(waypoints.to_vec()));
+        let files = area_files(&are, &git_root);
+        let edits = shift_height_edits(&files, 5.0, Some(&[1, 3]), 2).unwrap();
+        let (are2, git2) = applied(&are, &git_root, &edits);
+        assert_eq!(tile_heights(&are2), [0, 2, 1, 3]);
+        let z = |kind: ObjectKind, i: usize| {
+            AreaObject::placed(kind, i, &git2.list(kind.list()).unwrap()[i]).position.z
+        };
+        assert_eq!(
+            [0, 1, 2].map(|i| z(ObjectKind::Waypoint, i)),
+            [0.0, 10.0, 10.0],
+            "on the selected tiles alone"
+        );
+        let outline = |i: usize| {
+            AreaObject::placed(ObjectKind::Trigger, i, &git2.list("TriggerList").unwrap()[i])
+                .outline
+                .iter()
+                .map(|p| p.z)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(z(ObjectKind::Trigger, 0), 0.0, "its stand point on tile 0");
+        assert_eq!(outline(0), [0.0, 10.025, 10.025], "its points on tile 1 up with it");
+        assert_eq!(z(ObjectKind::Trigger, 1), 15.0, "past the edge: by the tile nearest");
+        assert_eq!(outline(1), [15.0, 15.0, 15.0]);
+        // The trigger standing on tile 0 has its ZPosition kept.
+        let across = &git2.list("TriggerList").unwrap()[0];
+        assert_eq!(across.float("ZPosition"), Some(0.0));
+    }
+
+    /// Shift Height takes no tile past ±[`SHIFT_LIMIT`] steps: refused,
+    /// saying the first tile that would and how many would, with nothing
+    /// written; the limit itself is taken.
+    #[test]
+    fn shift_height_refuses_heights_past_the_limit() {
+        let (are, git_root) = shift_area(2, &[0, 1020, -1020, 5]);
+        let files = area_files(&are, &git_root);
+        assert_eq!(
+            shift_height_edits(&files, 5.0, None, 5),
+            Err(ShiftRefused { tile: 1, height: 1025, count: 1 })
+        );
+        assert_eq!(
+            shift_height_edits(&files, 5.0, None, -5),
+            Err(ShiftRefused { tile: 2, height: -1025, count: 1 })
+        );
+        assert_eq!(
+            shift_height_edits(&files, 5.0, None, i32::MAX),
+            Err(ShiftRefused { tile: 0, height: i64::from(i32::MAX), count: 4 })
+        );
+        let up = shift_height_edits(&files, 5.0, None, 4).unwrap();
+        assert_eq!(tile_heights(&applied(&are, &git_root, &up).0), [4, 1024, -1016, 9]);
+        // Not on the tile selected: taken.
+        let up = shift_height_edits(&files, 5.0, Some(&[0, 3]), 5).unwrap();
+        assert_eq!(tile_heights(&applied(&are, &git_root, &up).0), [5, 1020, -1020, 10]);
+        assert_eq!(shift_height_edits(&files, 5.0, None, 0), Ok(Vec::new()));
     }
 
     #[test]

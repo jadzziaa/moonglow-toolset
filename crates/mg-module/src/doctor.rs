@@ -76,6 +76,7 @@ pub enum Check {
     TileReplace,
     TileSeam,
     SoundSilent,
+    MusicDelay,
     TransitionHidden,
     TagUnique,
     NuiSources,
@@ -100,7 +101,7 @@ pub enum Check {
 macro_rules! check_table {
     ($(($variant:ident, $id:expr, $group:ident, $about:expr),)+) => {
         impl Check {
-            pub const ALL: [Check; 57] = [$(Check::$variant),+];
+            pub const ALL: [Check; 58] = [$(Check::$variant),+];
 
             pub fn id(self) -> &'static str {
                 match self {
@@ -328,6 +329,14 @@ check_table! {
          an ambient sound a .wav holding a WAVE or a .bmu holding MP3, a placed sound a \
          .wav holding a WAVE (mono where the sound is positional) or MP3 behind the BMU \
          V1.0 header"
+    ),
+    (
+        MusicDelay,
+        "music-delay",
+        Objects,
+        "an area's music delay (its GIT's MusicDelay, in milliseconds) is not a few \
+         milliseconds off zero (1 to 99, or -1 to -99): Moonglow up to 5.6.0 stored the \
+         seconds typed in Area Properties as milliseconds, which the game plays as no delay"
     ),
     (
         TransitionHidden,
@@ -3271,6 +3280,7 @@ enum Once {
     TileReplacements,
     TileSeams,
     AreaSounds,
+    MusicDelay,
     Transitions,
     /// The tags of the areas and their objects, for `tag-unique`.
     Tags,
@@ -3279,7 +3289,7 @@ enum Once {
 }
 
 impl Once {
-    const ALL: [Once; 14] = [
+    const ALL: [Once; 15] = [
         Once::Objects,
         Once::PcFaction,
         Once::StaticTransforms,
@@ -3290,6 +3300,7 @@ impl Once {
         Once::TileReplacements,
         Once::TileSeams,
         Once::AreaSounds,
+        Once::MusicDelay,
         Once::Transitions,
         Once::Tags,
         Once::Described,
@@ -3309,6 +3320,7 @@ impl Once {
             Once::TileReplacements => "tiles' replacement textures",
             Once::TileSeams => "tiles' seams",
             Once::AreaSounds => "music, ambient and placed sounds",
+            Once::MusicDelay => "areas' music delays",
             Once::Transitions => "area transitions' outlines",
             Once::Tags => "areas' and objects' tags",
             Once::Described => "described variables",
@@ -3330,6 +3342,7 @@ impl Once {
             Once::TileReplacements => &[TileReplace],
             Once::TileSeams => &[TileSeam],
             Once::AreaSounds => &[SoundSilent],
+            Once::MusicDelay => &[MusicDelay],
             Once::Transitions => &[TransitionHidden],
             Once::Tags => &[TagUnique],
             Once::Described => &[VarType, VarValue, VarObject, VarName, VarRuntime, VarRequires],
@@ -3345,7 +3358,7 @@ impl Once {
                 matches!(t, T::UTC | T::UTP | T::UTI | T::UTD | T::UTM | T::UTW | T::GIT)
             }
             Once::PcFaction => matches!(t, T::UTC | T::UTP | T::UTD | T::UTE | T::GIT),
-            Once::StaticTransforms | Once::Transitions => t == T::GIT,
+            Once::StaticTransforms | Once::Transitions | Once::MusicDelay => t == T::GIT,
             Once::AreaSounds => matches!(t, T::GIT | T::UTS),
             Once::StaticTints | Once::TintsStored | Once::AppearanceRange => {
                 matches!(t, T::GIT | T::UTP)
@@ -3497,6 +3510,7 @@ fn resources_once(
             });
             run(Once::TileSeams, &mut || tile_seams(&mut w, key, &gff, &indexes));
             run(Once::AreaSounds, &mut || area_sounds(&mut w, key, &gff, &judged));
+            run(Once::MusicDelay, &mut || music_delay(&mut w, key, &gff));
             run(Once::Transitions, &mut || {
                 transitions_hidden(&mut w, module, key, &gff, &mut kept.ground)
             });
@@ -4070,6 +4084,32 @@ pub fn bake(module: &Module, rm: &ResMan, codepage: Codepage, skip: &Skip) -> Ve
         push(Check::BakeUnused, Severity::Warning, format!("{hak}.hak"), message);
     }
     out
+}
+
+/// An area's music delay a few milliseconds off zero: Moonglow up to
+/// 5.6.0 edited the GIT's MusicDelay (milliseconds) with Aurora's range of
+/// seconds, -99 to 99, so a delay set there was stored 1000 times too
+/// short. The game's own areas hold whole seconds (90000 and the like).
+/// Nothing is changed: the finding says the value likely meant.
+fn music_delay(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) {
+    let Some(props) = gff.root.child("AreaProperties") else { return };
+    let Some(ms) = props.integer("MusicDelay").filter(|&v| v != 0 && (-99..=99).contains(&v))
+    else {
+        return;
+    };
+    let message = format!(
+        "the music delay is {ms} ms, likely set in Moonglow 5.6.0 or earlier, which stored \
+         the seconds typed as milliseconds: {ms} s was probably meant (set it in Area \
+         Properties, Audio)"
+    );
+    d.push(
+        Severity::Warning,
+        Check::MusicDelay,
+        "module",
+        key,
+        "AreaProperties/MusicDelay",
+        message,
+    );
 }
 
 /// Areas with variables in their ARE: the game reads an area's from its
@@ -7828,6 +7868,34 @@ endwalkmeshgeom tst_a01\n";
             .collect();
         t.set("Geometry", Value::List(list));
         t
+    }
+
+    /// A music delay a few milliseconds off zero (`music-delay`), as
+    /// Moonglow up to 5.6.0 stored the seconds typed: said with the seconds
+    /// likely meant; 0, whole seconds and -99 s are not said.
+    #[test]
+    fn a_music_delay_stored_as_seconds_is_found() {
+        let found = |delay: i32| {
+            let (mut m, rm) = two_level_area();
+            let mut props = Struct::new(100);
+            props.set("MusicDelay", Value::Int(delay));
+            let mut git = Gff::new(*b"GIT ");
+            git.root.set("AreaProperties", Value::Struct(props));
+            m.set_gff(key("area", ResType::GIT), &git).unwrap();
+            let f = examine(&m, &rm, TalkTables::default());
+            f.into_iter()
+                .filter(|f| f.check == "music-delay")
+                .map(|f| f.message)
+                .collect::<Vec<_>>()
+        };
+        for delay in [90, -5, 1, 99] {
+            let said = found(delay);
+            assert_eq!(said.len(), 1, "{delay}: {said:?}");
+            assert!(said[0].contains(&format!("{delay} s was probably meant")), "{said:?}");
+        }
+        for delay in [0, 100, 90000, -99000, 47500] {
+            assert!(found(delay).is_empty(), "{delay}");
+        }
     }
 
     /// Area transitions the game hides (`transition-hidden`): one whose

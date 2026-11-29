@@ -3,7 +3,7 @@ type: Research Note
 title: 'The tile border: what the client draws past an area''s edge'
 description: What the NWN:EE client draws past an area's edge (its tile border, the "void" that Aurora and Moonglow drew black), read from the client's pictures and its shader uniforms - which edge tile goes where, how it is turned, how deep, how it is lit - and how Moonglow's area view draws it (Tile Border, off by default).
 tags: [research, tilesets, rendering, client, area-view]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-01T23:04:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:37:50Z }
 verified:
   - { by: claude-code/claude-opus-5-5, at: 2026-11-01T22:54:51Z }
 sources:
@@ -28,6 +28,9 @@ sources:
   - id: readings
     resource: crates/mg-corpus-tests/tests/client_render/readings.rs (reading_tile_border), run 2026-11-01 on game 89.8193.37; pictures in target/test-output/client_reading_tile_border_* (not committed)
     title: The client's pictures and its material and light uniforms, beside Moonglow's area view
+  - id: shift
+    resource: crates/mg-corpus-tests/tests/client_render/shift_height.rs (reading_shift_height), run 2026-11-28 on game 89.8193.37; pictures in target/test-output/client_reading_shift_* (not committed)
+    title: A 4×4 area shifted whole by Shift Height, 3 steps up and down, beside the same unshifted
 ---
 
 # The tile border: what the client draws past an area's edge
@@ -107,6 +110,15 @@ the fog's color; past the border is the fog's or sky's color. At night
 the moon's diffuse takes the sun's place (`MG_MOON`: 3 of 255 for a moon
 of 404040 under a sun of C0C0C0).
 
+**An area at another height.** An area shifted whole (Shift Height:
+every tile's `Tile_Height` 3 steps up, or 3 down) has its border drawn
+as far up or down with it, the same pieces: the client's pictures of
+ttr01 at +3 and -3 differ from the unshifted area's only where its
+creature's idle pose does (the player stood at 15 and -15 m). So a
+border piece stands at the edge tile's own height plus the row's level,
+and its terrain's `+` is the corner's height in the tileset, above the
+tile's.[^shift]
+
 **Tilesets.** Rural (ttr01): grass, trees, water, roads and streams
 carried on. City (tcn01): its houses, walls and water past the edge,
 darkened. Dungeon (tdc01): floor and fences where the floor reaches the
@@ -133,11 +145,19 @@ whose corners no row fits (Moonglow draws nothing there), a crosser with
 no row of its own (Moonglow takes the row of the corners alone), and how
 the corner squares are turned (their models are even all over).
 
+Until 2026-11-28 Moonglow took a corner's level as the tile's height
+plus its own and stood a piece no lower than the row's `Height`: an area
+lowered whole lost its border (it stood at 0, 15 m above the area and
+out of sight), and an area raised whole took the raised (`+`) rows.
+Now the tile's height is where the piece stands and the names are the
+tileset's corners alone, as the client draws both (`a_shifted_area_s_border_goes_with_it`).
+
 **Off by default**: Aurora draws nothing past the edge, where the area
 ends shows plainest so, and a builder asked for it as an option. On, an
 area of 32 by 32 tiles draws 740 more tiles.
 
 [^request]: human:august, 2026-11-01
+[^shift]: `reading_shift_height`, 2026-11-28; source `shift`
 [^wiki-tutorial]: nwn.wiki: Tileset Construction Tutorial, Edge Tiles
 [^wiki-options]: nwn.wiki: Game Options
 [^wiki-render]: nwn.wiki: Render Distance with Fog and Skyboxes

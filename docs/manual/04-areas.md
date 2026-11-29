@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:52:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:37:50Z }
 ---
 
 # Areas
@@ -1850,6 +1850,33 @@ group)" (unless **Allow editing tiles of groups and
 features** is on). The minimap shows a tile's picture whatever its
 height, as the game's does.
 
+**Shift Height…** (Moonglow's own, after a builder's request) raises or
+lowers tiles by so many height steps, each from its own height: in the
+tile menu (a right click on a tile in Select Tiles, or with a tile
+brush) and in **Edit › Shift Height…** for the area shown last. Its
+window takes **By** (steps up, or down below 0) and **Tiles**:
+**Selected** (the tiles selected in Select Tiles, or the tile clicked)
+or **All** of the area's; with none selected, All is the only choice.
+OK is **one step to undo**, and what stands on the tiles goes with
+them, as far: creatures, doors, placeables, items, sounds, stores,
+waypoints, encounters (their spawn points too) and triggers (area
+transitions too), and the module's start location. An object stands on
+the tile under it, or the edge tile nearest it when it is past the
+area's edge (an area transition drawn along the edge); each point of a
+trigger's or an encounter's outline goes with the tile under it, so an
+outline across shifted and unshifted tiles keeps to the ground. Like
+Height, a shift of selected tiles fits nothing around them: steps
+(gaps) are left at the selection's border, and the log and the status
+line say so. A shift that would take a tile past the -1024 to 1024
+steps Moonglow reads is refused, with nothing written, and the window
+says which tile and why (the game stands a tile at any height tested,
+from 3 steps below 0 to 1000 above). A group's tile is shifted only with
+the rest of its group, as Height has it. The
+game's client draws a shifted area as before: its lights and shadows
+are the same (Rural and an interior, seen 3 steps up), and its tile
+border goes up or down with it, as the area view's **Tile Border**
+does.
+
 **All Tiles (Ignore Fit)** (Moonglow's own; off until you check it, and
 kept while the same tiles stay selected) shows every tile of the tileset in place of the variants, in the
 tileset's order, groups' pieces too, with **Turn** (0°, ↺90°, ↺180°,
@@ -2015,7 +2042,10 @@ header, which shows the area's name and ResRef:
 - **Grass**: the grass the area grows, by surface material (see
   [Grass](#grass)).
 - **Audio**: day and night ambient sounds and their volumes, music, battle
-  music, the environment's sound effects.
+  music, the environment's sound effects, and the music's playing delay
+  in seconds, as Aurora shows it: the file keeps milliseconds, so 90
+  is stored as 90000, and a delay that isn't whole seconds shows its
+  whole seconds (47500 as 47) until it is changed.
 - **Events**, **Advanced** (the tag, the loading screen, Variables; flags
   such as interior, underground, natural, no rest, PvP; **Shader Flags**, the area flags past those three, which
   custom shaders read from their `areaFlags` uniform: they do nothing

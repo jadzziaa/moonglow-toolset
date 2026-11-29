@@ -263,3 +263,94 @@ fn an_area_s_layout_is_laid_in_another_tileset() {
     assert!(tried >= 15, "{tried} tilesets");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Shift Height and an area transition as Aurora draws one along an
+/// area's north edge (standing at its first point, on the edge, at
+/// height 0; its points on the ground, `OUTLINE_LIFT` up, by their
+/// `PointZ`), and one across the edge of a selection: shifted, the
+/// selected north row two steps up and then the whole area three down,
+/// each stays on the ground the game finds under it (Verify's
+/// `transition-hidden` says nothing of either); one point left on a tile
+/// not shifted stays on its ground.
+#[test]
+fn a_shifted_area_s_transitions_stay_on_the_ground() {
+    use mg_gff::Value;
+    use mg_module::instances::{Placement, Placing, instance};
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    let root = corpus!();
+    let game = mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(3);
+    let mut m = new_module(&game, "Shift", &mut rng).unwrap();
+    let tileset = mg_core::ResRef::from_str("ttr01").unwrap();
+    let spec = AreaSpec { name: "Shift".into(), tileset, width: 4, height: 4 };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let (are_key, git_key) = (ResKey::new(area, ResType::ARE), ResKey::new(area, ResType::GIT));
+    let mut are = m.gff(&are_key).unwrap().unwrap();
+    let flat = are.root.list("Tile_List").unwrap()[5].integer("Tile_ID").unwrap();
+    for t in are.root.list_mut("Tile_List").unwrap() {
+        t.set("Tile_ID", Value::Int(flat as i32));
+        t.set("Tile_Orientation", Value::Int(0));
+        t.set("Tile_Height", Value::Int(0));
+    }
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let bp = game.resman.get_named("newtransition", ResType::UTT).expect("newtransition");
+    let bp = Gff::read(&bp).unwrap().root;
+    let none = |_: mg_core::ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let lift = mg_module::instances::OUTLINE_LIFT;
+    // Counterclockwise, as Aurora saves one. On the north edge, (12, 40)
+    // to (18, 38): on tile 13 (row 3) alone. Across rows 2 and 3, (25, 27)
+    // to (28, 33), standing on row 2.
+    let trigger = |at: [f32; 2], points: &[[f32; 2]]| {
+        let outline: Vec<[f32; 3]> = points.iter().map(|p| [p[0], p[1], lift]).collect();
+        let at = Placement { position: [at[0], at[1], 0.0], rotation: 0.0 };
+        instance(&placing, ResType::UTT, &bp, at, &outline).unwrap()
+    };
+    let edge = trigger([12.0, 40.0], &[[0.0, 0.0], [0.0, -2.0], [6.0, -2.0], [6.0, 0.0]]);
+    let across = trigger([25.0, 27.0], &[[0.0, 0.0], [3.0, 0.0], [3.0, 6.0], [0.0, 6.0]]);
+    git.root.set("TriggerList", Value::List(vec![edge, across]));
+    let set = mg_area::tileset(&game, tileset).unwrap();
+    let walkable = mg_module::ground::walkable_materials(&game.resman);
+    let ground = |are: &mg_gff::Struct| {
+        let mut kept = Default::default();
+        mg_module::ground::AreaGround::new(&game.resman, are, &set, walkable.as_deref(), &mut kept)
+    };
+    let hidden = |are: &mg_gff::Struct, git: &mg_gff::Struct| -> Vec<String> {
+        let g = ground(are);
+        let list = git.list("TriggerList").unwrap();
+        list.iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
+                mg_module::doctor::hidden_transition(t, Some(&g)).map(|h| format!("{i}: {h:?}"))
+            })
+            .collect()
+    };
+    assert_eq!(hidden(&are.root, &git.root), Vec::<String>::new(), "on the ground at first");
+    m.set_gff(are_key, &are).unwrap();
+    m.set_gff(git_key, &git).unwrap();
+    let mut ws = mg_edit::Workspace::new(m);
+    let step = set.general.transition;
+    for (tiles, by) in [(Some(vec![12, 13, 14, 15]), 2), (None, -3)] {
+        let are = ws.doc(&are_key).unwrap().root.clone();
+        let git = ws.doc(&git_key).unwrap().root.clone();
+        let files =
+            mg_area::edit::AreaFiles { are: are_key, are_root: &are, git: git_key, git_root: &git };
+        let edits = mg_area::edit::shift_height_edits(&files, step, tiles.as_deref(), by).unwrap();
+        ws.apply(mg_edit::Command::new("Shift Height", edits)).unwrap();
+        let are = ws.doc(&are_key).unwrap().root.clone();
+        let git = ws.doc(&git_key).unwrap().root.clone();
+        assert_eq!(hidden(&are, &git), Vec::<String>::new(), "shifted {by}: {tiles:?}");
+        // Each point at its own tile's ground, lifted as Aurora lifts it.
+        let g = ground(&are);
+        for t in git.list("TriggerList").unwrap() {
+            let f = |s: &mg_gff::Struct, l: &str| s.float(l).unwrap();
+            for p in t.list("Geometry").unwrap() {
+                let (x, y) =
+                    (f(t, "XPosition") + f(p, "PointX"), f(t, "YPosition") + f(p, "PointY"));
+                let z = f(t, "ZPosition") + f(p, "PointZ");
+                let under = g.height(x.min(39.99), y.min(39.99), z).expect("ground under it");
+                assert!((z - under - lift).abs() < 1e-3, "({x}, {y}) at {z}, its ground {under}");
+            }
+        }
+    }
+}

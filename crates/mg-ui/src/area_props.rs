@@ -1096,7 +1096,12 @@ fn audio(
             end_row(ui, grid);
         }
         crate::widgets::field_label(ui, "Music, Playing Delay");
-        f.spin(ui, "Music delay", "MusicDelay", -99..=99);
+        // (Seconds, as Aurora shows it; the GIT holds milliseconds.)
+        f.mark_mixed(ui, "MusicDelay");
+        let seconds = f.int("MusicDelay") / 1000;
+        if let Some(v) = crate::widgets::spin_number(ui, seconds, -99..=99) {
+            f.set_int("Music delay", "MusicDelay", v * 1000, FieldType::Int);
+        }
         end_row(ui, grid);
         crate::widgets::field_label(ui, "Environmental Audio Effects");
         f.choice(ui, "Environmental audio", "EnvAudio", &eax, FieldType::Int);

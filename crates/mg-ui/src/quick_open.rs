@@ -1248,6 +1248,7 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::ClaimsTable
         | Id::ResizeArea
         | Id::RotateArea
+        | Id::ShiftHeight
         | Id::ChangeTileset
         | Id::EditAreasTogether
         | Id::UpdateAllInstances

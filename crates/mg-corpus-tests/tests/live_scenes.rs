@@ -2,7 +2,8 @@
 //! `mg_area::Live` (the animated objects proposal's M2): with every object
 //! keyed and none added, each area's scene is the area view's; with each
 //! added and stepped to a time, each stands in its idle as the area view
-//! draws it at that time; and a door's look made as a client makes it
+//! draws it at that time (its dangly meshes swung as its idle moves them,
+//! which the area view does not); and a door's look made as a client makes it
 //! (`Look::door`) is the look read of it.
 
 use std::collections::HashMap;
@@ -32,7 +33,7 @@ fn gpu() -> Option<Gpu> {
 }
 
 /// What is drawn of an object: which instance (its object, model and
-/// whether its meshes' state is played) and its numbers (where, its
+/// whether its meshes' state is played, a dangly mesh's swing aside) and its numbers (where, its
 /// nodes); and the lights, where they are.
 type Drawn = Vec<(String, Vec<f32>)>;
 
@@ -42,7 +43,19 @@ fn objects(scene: &Scene) -> Drawn {
         for m in i.pose.as_deref().into_iter().flatten() {
             numbers.extend(m.to_cols_array());
         }
-        let which = format!("{:?} {} {}", i.object, i.model.model.name, i.state.is_some());
+        // (A dangly mesh's vertices are not counted: `Live` swings them
+        // as an object's animation moves them, the area view does not.)
+        let played = i.state.as_ref().is_some_and(|s| {
+            s.meshes.iter().enumerate().any(|(k, m)| {
+                let dangly = (i.model.mesh_data(k))
+                    .is_some_and(|d| matches!(d.extra, mg_mdl::MeshExtra::Dangly(_)));
+                m.alpha.is_some()
+                    || m.selfillum.is_some()
+                    || m.hidden
+                    || (m.vertices.is_some() && !dangly)
+            })
+        });
+        let which = format!("{:?} {} {played}", i.object, i.model.model.name);
         (which, numbers)
     });
     let lights = scene.lights.iter().map(|l| ("light".to_string(), l.position.to_array().to_vec()));

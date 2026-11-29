@@ -1,6 +1,8 @@
 //! The Resize Area and Rotate Area windows (Aurora's Edit menu): the
 //! area shown last, resized at two of its edges or turned a
-//! multiple of 90°, as one undoable command (`mg_area::reshape`).
+//! multiple of 90°, as one undoable command (`mg_area::reshape`); and
+//! Shift Height, its tiles (or the selected ones) raised or lowered with
+//! what stands on them (`mg_area::edit::shift_height_edits`).
 
 use mg_core::{ResRef, ResType};
 use mg_edit::Command;
@@ -47,6 +49,7 @@ pub(crate) fn open_resize(app: &mut Moonglow, area: ResRef) {
 pub(crate) fn windows(app: &mut Moonglow, ctx: &egui::Context) {
     resize_window(app, ctx);
     rotate_window(app, ctx);
+    shift_window(app, ctx);
     tileset_window(app, ctx);
 }
 
@@ -398,4 +401,196 @@ fn change_tileset(app: &mut Moonglow, d: &TilesetDraft) {
         );
     }
     app.log.info(said);
+}
+
+/// The Shift Height window's values: the area, the steps (up; below 0,
+/// down), and the tiles: the selected ones (`cells`, the view's tile
+/// selection as it opened) or all of the area's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShiftDraft {
+    pub area: ResRef,
+    pub by: i32,
+    pub cells: Vec<(u32, u32)>,
+    /// Only the selected tiles (`cells`); all the area's tiles when off,
+    /// the only choice when none is selected.
+    pub selected: bool,
+    /// Why the last OK was refused, shown in the window.
+    pub refused: Option<String>,
+}
+
+/// Why a shift of the selected tiles is refused with a group's tile among
+/// them without the rest of its group.
+pub const GROUP_PARTIAL: &str = "A tile of a group or feature is selected without the rest of \
+     it: select the whole group, or allow editing them in Options › Area";
+
+/// The window's title and the command's name.
+pub const SHIFT_HEIGHT: &str = "Shift Height";
+
+/// Opens Shift Height for `area`, on `cells` (the tiles selected; none:
+/// all of them).
+pub fn open_shift(app: &mut Moonglow, area: ResRef, cells: Vec<(u32, u32)>) {
+    let selected = !cells.is_empty();
+    app.shift_height = Some(ShiftDraft { area, by: 1, cells, selected, refused: None });
+}
+
+/// The most steps Shift Height asks for at once: twice the heights a
+/// tile takes, so that any tile can go from one end to the other.
+const SHIFT_RANGE: i32 = 2 * mg_area::edit::SHIFT_LIMIT;
+
+fn shift_window(app: &mut Moonglow, ctx: &egui::Context) {
+    let Some(mut d) = app.shift_height.take() else { return };
+    let mut open = true;
+    let footed = crate::widgets::dialog(ctx, SHIFT_HEIGHT, &mut open)
+        .collapsible(false)
+        .resizable(false)
+        .show_foot(ctx, |ui| {
+            egui::Grid::new("shift-height").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                crate::widgets::field_label(ui, "By");
+                ui.horizontal(|ui| {
+                    let before = d.by;
+                    crate::widgets::spin_draft(
+                        ui,
+                        &mut d.by,
+                        -SHIFT_RANGE..=SHIFT_RANGE,
+                        1.0,
+                        |v| v,
+                    )
+                    .on_hover_text("Height steps up, or down below 0");
+                    ui.label("steps");
+                    if d.by != before {
+                        d.refused = None;
+                    }
+                });
+                ui.end_row();
+                crate::widgets::field_label(ui, "Tiles");
+                ui.horizontal(|ui| {
+                    let some = !d.cells.is_empty();
+                    ui.add_enabled_ui(some, |ui| {
+                        let n = d.cells.len();
+                        let words =
+                            if some { format!("Selected ({n})") } else { "Selected".into() };
+                        ui.radio_choice(&mut d.selected, true, words).on_hover_text(
+                            "The tiles selected in the area, each from its own height",
+                        );
+                    });
+                    ui.radio_choice(&mut d.selected, false, "All")
+                        .on_hover_text("Every tile of the area, each from its own height");
+                });
+                ui.end_row();
+            });
+            let mut foot = crate::widgets::Foot::new()
+                .main("OK", d.by != 0)
+                .tip("Raise or lower the tiles and what stands on them")
+                .cancel_discard();
+            if let Some(why) = &d.refused {
+                foot = foot.error_note(why.clone());
+            }
+            ((), foot)
+        });
+    let (ok, cancel) = footed.map_or((false, false), |f| (f.pressed.main(), f.pressed.cancelled()));
+    if ok {
+        d.selected &= !d.cells.is_empty();
+        match shift(app, &d) {
+            Ok(()) => return,
+            Err(why) => d.refused = Some(why),
+        }
+    }
+    if open && !cancel {
+        app.shift_height = Some(d);
+    }
+}
+
+/// Shift Height as `d` asks: one command, the tiles each `d.by` steps
+/// from its own height and what stands on them (and the module's start
+/// location, on one of them) with them. Why not, where it is refused: a
+/// tile would go past the heights Moonglow reads, or a group's tile is
+/// among the selected without the rest of its group.
+fn shift(app: &mut Moonglow, d: &ShiftDraft) -> Result<(), String> {
+    let (are_key, git_key) = (ResKey::new(d.area, ResType::ARE), ResKey::new(d.area, ResType::GIT));
+    let free = app.settings.edit_group_tiles;
+    let Some(Ok(are)) = app.ws.as_mut().map(|ws| ws.doc(&are_key).map(|g| g.root.clone())) else {
+        return Err("The area is not open".into());
+    };
+    let tileset = are.resref("Tileset").unwrap_or(ResRef::EMPTY);
+    let Some(set) = app.tileset(tileset) else {
+        return Err(format!("Tileset {tileset} not found"));
+    };
+    let width = are.integer("Width").unwrap_or(0).max(0) as u32;
+    let tiles: Option<Vec<usize>> = d
+        .selected
+        .then(|| d.cells.iter().map(|&(x, y)| (y * width + x) as usize).collect::<Vec<_>>());
+    if d.selected {
+        // (As Tile Properties' Height: a group's tile changes height only
+        // with the rest of its group.)
+        let index = TileIndex::new(&set);
+        if let Some(mut g) = mg_area::terrain::grid(&are, &index) {
+            g.free_groups = free;
+            let partial = d.cells.iter().any(|&(x, y)| {
+                g.locked(&index, x, y)
+                    && !g
+                        .group_cells(&index, x, y)
+                        .is_some_and(|group| group.iter().all(|c| d.cells.contains(c)))
+            });
+            if partial {
+                return Err(GROUP_PARTIAL.into());
+            }
+        }
+    }
+    let Some(ws) = app.ws.as_mut() else { return Err("No module is open".into()) };
+    let git = ws.doc(&git_key).map(|g| g.root.clone()).unwrap_or_default();
+    let step = set.general.transition;
+    let files =
+        mg_area::edit::AreaFiles { are: are_key, are_root: &are, git: git_key, git_root: &git };
+    let mut edits = match mg_area::edit::shift_height_edits(&files, step, tiles.as_deref(), d.by) {
+        Ok(edits) => edits,
+        Err(r) => return Err(refusal(&r, width)),
+    };
+    let count =
+        tiles.as_ref().map_or_else(|| are.list("Tile_List").map_or(0, <[_]>::len), Vec::len);
+    // The module's start location, standing on a tile moved: with it.
+    if let Some((at, _)) = crate::area_view::start_location(app, d.area) {
+        let list = are.list("Tile_List").unwrap_or(&[]);
+        let on = mg_area::edit::nearest_tile(width as usize, list.len(), at.x, at.y);
+        if on.is_some_and(|i| tiles.as_ref().is_none_or(|t| t.contains(&i))) {
+            edits.extend(crate::area_view::start_at(at + glam::Vec3::Z * (d.by as f32 * step)));
+        }
+    }
+    app.actions.push(Action::Apply(Command::new(SHIFT_HEIGHT, edits)));
+    let way = if d.by > 0 { "raised" } else { "lowered" };
+    let steps = d.by.unsigned_abs();
+    let s = if steps == 1 { "" } else { "s" };
+    let tile_s = if count == 1 { "" } else { "s" };
+    let said = if d.selected {
+        format!(
+            "Shift Height: {count} selected tile{tile_s} {way} {steps} step{s}, with what stands \
+             on them. Steps (gaps) are left at the selection's border, where the tiles around \
+             were not shifted."
+        )
+    } else {
+        format!(
+            "Shift Height: all {count} tiles of the area {way} {steps} step{s}, with what stands \
+             on them."
+        )
+    };
+    app.log.info(said.clone());
+    if let Some(view) = app.area_views.get_mut(&d.area) {
+        view.notice = Some(said);
+    }
+    Ok(())
+}
+
+/// Why a shift is refused: the first tile it would take past the heights
+/// Moonglow reads (and how many it would).
+fn refusal(r: &mg_area::edit::ShiftRefused, width: u32) -> String {
+    let width = width.max(1) as usize;
+    let (x, y) = (r.tile % width, r.tile / width);
+    let others = match r.count {
+        1 => String::new(),
+        n => format!(" (and {} other tiles)", n - 1),
+    };
+    format!(
+        "Tile ({x}, {y}){others} would stand at {} steps, past the ±{} Moonglow reads",
+        r.height,
+        mg_area::edit::SHIFT_LIMIT
+    )
 }

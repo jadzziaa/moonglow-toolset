@@ -8809,7 +8809,7 @@ fn start_field(label: &str, value: Value) -> mg_edit::Edit {
     }
 }
 
-fn start_at(at: Vec3) -> [mg_edit::Edit; 3] {
+pub(crate) fn start_at(at: Vec3) -> [mg_edit::Edit; 3] {
     [
         start_field("Mod_Entry_X", Value::Float(at.x)),
         start_field("Mod_Entry_Y", Value::Float(at.y)),
