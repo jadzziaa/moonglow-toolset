@@ -241,7 +241,7 @@ fn game_with(dir: &Path, name: &str, extra: &[(String, Vec<u8>)]) -> GameData {
     for (file, data) in paint().iter().chain(&post).chain(extra) {
         std::fs::write(user.join("override").join(file), data).unwrap();
     }
-    GameData::open(&GameInstall::new(&mg_testkit::nwn_root().unwrap(), Some(user), "en")).unwrap()
+    GameData::open(&GameInstall::new(mg_testkit::nwn_root().unwrap(), Some(user), "en")).unwrap()
 }
 
 /// The script's functions: what each creature holds, the hands emptied,
@@ -1002,8 +1002,9 @@ fn run_client(dir: &Path) -> Option<Pictures> {
 /// goblin and the tanarukk at the chain's scale (0.58 and 0.68); the
 /// bodak's tail not drawn (`c_bodak` has no `tail`).
 /// The heights, as Moonglow's pictures have them (feet, top, meters):
-/// goblin, chain -0.05 and 1.17, its own scale 0.45 and 1.68; tanarukk,
-/// chain -0.08 and 1.39, its own scale 0.31 and 1.77.
+/// goblin, chain -0.05 and 1.17, its own scale 0.44 and 1.68 (within
+/// 0.12 m); tanarukk, chain -0.08 and 1.40, its own scale 0.31 and 1.79
+/// (within 0.09 m).
 #[test]
 #[ignore]
 fn held_items() {
@@ -1058,7 +1059,7 @@ fn held_items() {
     // (Each changes one thing of each subject, so one drawing serves them
     // all; every one of these lives in a folder of its own, never the
     // client's.)
-    let mut games: Vec<(&'static str, Vec<(String, Vec<u8>)>)> = vec![
+    let games: [(&str, Vec<(String, Vec<u8>)>); 5] = [
         ("own", Vec::new()),
         (
             "rest",
@@ -1075,11 +1076,11 @@ fn held_items() {
         ("ground", vec![shield(ON_GROUND)]),
         ("horse", vec![shield(ON_HORSE)]),
     ];
-    let mut draw_all =
+    let draw_all =
         |games: &[(&'static str, GameData)], cameras: &[Camera], times: &[f32], to: &str| {
             (games.iter())
                 .map(|(name, game)| {
-                    let mut one = |git: &Gff, n: &str| {
+                    let one = |git: &Gff, n: &str| {
                         (0..STATIONS.len())
                             .map(|s| {
                                 let to = (dir.as_path(), format!("{name}_{to}_{s}{n}"));
@@ -1091,7 +1092,8 @@ fn held_items() {
                 })
                 .collect::<Vec<_>>()
         };
-    let games: Vec<(&'static str, GameData)> = (games.drain(..))
+    let games: Vec<(&'static str, GameData)> = games
+        .into_iter()
         .map(|(name, mut files)| {
             files.push(("placeables.2da".into(), table.clone().into_bytes()));
             (name, game_with(&dir, name, &files))
