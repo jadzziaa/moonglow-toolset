@@ -1444,7 +1444,8 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
 /// `add` in the Areas group's well ([`areas_well`]) where `well`, else as
 /// it is; opened out ([`AreasHeight::Open`]), the Areas group's rows are
 /// laid out in the tree as any group's, and their foot kept for the
-/// handle under them ([`WellFoot`]).
+/// handle under them ([`WellFoot`]); so too, with no handle, where the
+/// tree's view is too short for the least well and the groups' rows.
 fn in_well<R>(
     ui: &mut Ui,
     well: bool,
@@ -1454,7 +1455,13 @@ fn in_well<R>(
     if !well {
         return add(ui);
     }
-    if height != AreasHeight::Open {
+    let row = mg_uikit::row_height(ui);
+    // (A view too short for the least well and every group's row under it
+    // has the areas opened out, no handle under them: a well there scrolled
+    // in a tree that scrolled too, two scroll bars, the owner's report on
+    // 5.7.0.)
+    let room = (view / row).floor() - others as f32;
+    if height != AreasHeight::Open && room >= WELL_LEAST_ROWS {
         return areas_well(ui, view, others, filtered, height, add);
     }
     // (Laid out as the other groups' rows are, in the group's own ui: no
@@ -1462,11 +1469,12 @@ fn in_well<R>(
     // a row into view are the tree's, as before 5.1.)
     let top = ui.cursor().top();
     let inner = add(ui);
-    let foot = ui.min_rect().bottom().max(top);
-    let row = mg_uikit::row_height(ui);
-    let auto = ((view / row).floor() - others as f32).max(WELL_LEAST_ROWS) * row;
-    let kept = WellFoot { top, foot, content: foot - top, auto, scrolls: false, filtered };
-    ui.data_mut(|d| d.insert_temp(well_foot(), kept));
+    if height == AreasHeight::Open {
+        let foot = ui.min_rect().bottom().max(top);
+        let auto = room.max(WELL_LEAST_ROWS) * row;
+        let kept = WellFoot { top, foot, content: foot - top, auto, scrolls: false };
+        ui.data_mut(|d| d.insert_temp(well_foot(), kept));
+    }
     inner
 }
 
@@ -1485,8 +1493,6 @@ struct WellFoot {
     auto: f32,
     /// Whether the well holds more than it shows.
     scrolls: bool,
-    /// Whether the Filter has something typed.
-    filtered: bool,
 }
 
 /// Where [`WellFoot`] is kept for the frame.
@@ -1582,18 +1588,11 @@ fn well_handle(app: &mut Moonglow, ui: &mut Ui, foot: WellFoot, view: egui::Rect
         ui.ctx().request_repaint();
         return;
     }
-    // (All its rows: the well as high as they are while it is held, so
-    // that the handle stays under the pointer, then opened out once let
-    // go there.)
+    // (At most all its rows and the fitted well's: the groups under it
+    // stay in sight, the handle held at that stop however far the pointer
+    // goes. Open Out is the menu's.)
     let all = (foot.content / row).ceil().max(WELL_LEAST_ROWS);
-    if r.drag_stopped()
-        && !foot.filtered
-        && matches!(height, AreasHeight::Rows(n) if f32::from(n) >= all)
-    {
-        app.settings.areas_height = AreasHeight::Open;
-        ui.ctx().request_repaint();
-        return;
-    }
+    let most = all.min((foot.auto / row).round()).max(WELL_LEAST_ROWS);
     let Some(at) = r.interact_pointer_pos() else { return };
     // (By how far the pointer has gone since it was pressed (not since the
     // drag began, a few points on), from the rows shown then: taken from
@@ -1606,12 +1605,13 @@ fn well_handle(app: &mut Moonglow, ui: &mut Ui, foot: WellFoot, view: egui::Rect
         ui.ctx().data_mut(|d| d.insert_temp(taken, (from, shown)));
     }
     let (from, shown) = ui.ctx().data(|d| d.get_temp::<(f32, f32)>(taken)).unwrap_or((at.y, 0.0));
-    let rows = (shown + ((at.y - from) / row).round()).clamp(WELL_LEAST_ROWS, all);
+    let rows = (shown + ((at.y - from) / row).round()).clamp(WELL_LEAST_ROWS, most);
     if r.dragged() {
         let now = ((foot.foot - foot.top) / row).round();
-        if rows != now || matches!(height, AreasHeight::Rows(_)) {
-            let rows = rows.min(f32::from(u16::MAX)) as u16;
-            app.settings.areas_height = AreasHeight::Rows(rows);
+        let next = AreasHeight::Rows(rows.min(f32::from(u16::MAX)) as u16);
+        // (Only as it changes: held still, the frame settles.)
+        if (rows != now || matches!(height, AreasHeight::Rows(_))) && height != next {
+            app.settings.areas_height = next;
             ui.ctx().request_repaint();
         }
     }
@@ -1660,8 +1660,12 @@ fn areas_well<R>(
     let row = mg_uikit::row_height(ui);
     let auto = ((view / row).floor() - others as f32).max(WELL_LEAST_ROWS);
     // (Or as high as its foot was dragged to: [`well_handle`].)
+    // (Never taller than the fitted well: the groups under it stay in
+    // sight, and the well's is the one scroll bar. Dragged taller than the
+    // tree's view in 5.7.0 it pushed them out of it, under a second one,
+    // the owner's report; a height kept from a taller window is held so.)
     let rows = match given {
-        AreasHeight::Rows(n) => f32::from(n).max(WELL_LEAST_ROWS),
+        AreasHeight::Rows(n) => f32::from(n).clamp(WELL_LEAST_ROWS, auto),
         AreasHeight::Fit | AreasHeight::Open => auto,
     };
     let height = rows * row;
@@ -1726,14 +1730,8 @@ fn areas_well<R>(
         d.insert_temp(egui::Id::unique("tree-well-rect"), rect);
         let content = out.content_size.y;
         let scrolls = content > view.height() + 0.5;
-        let kept = WellFoot {
-            top: rect.top(),
-            foot: rect.bottom(),
-            content,
-            auto: auto * row,
-            scrolls,
-            filtered,
-        };
+        let kept =
+            WellFoot { top: rect.top(), foot: rect.bottom(), content, auto: auto * row, scrolls };
         d.insert_temp(well_foot(), kept);
     });
     if let Some(target) = target {

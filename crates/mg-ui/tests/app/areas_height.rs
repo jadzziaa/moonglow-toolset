@@ -1,7 +1,9 @@
 //! The Areas group's height in the Module panel (builders' request of
 //! 2026-11-24, amending ruling 10): the handle along the well's foot
-//! drags it taller or shorter in whole rows, kept in the settings from run
-//! to run; dragged open, or Open Out on the group's menu, the areas open
+//! drags it shorter or taller in whole rows, never taller than the fitted
+//! well (the groups under it in sight, one scroll bar: the owner's report
+//! on 5.7.0), kept in the settings from run to run; Open Out on the
+//! group's menu, or a view too short for the least well, lays the areas
 //! out in the tree, which alone scrolls, as before 5.1; a double click on
 //! the handle, or Fit, fits the well again. With modules of empty areas
 //! made for the test: no game needed.
@@ -58,11 +60,12 @@ fn choose(h: &mut Harness<'_, Moonglow>, choice: &str) {
     settle(h);
 }
 
-/// The handle dragged down three and a half rows makes the well three
-/// rows taller (whole rows: the groups under it pushed down, the tree
-/// then scrolling to them), up again to its least, five rows, however far;
-/// the height dragged to is the settings', and a window started anew with
-/// them (and the settings written and read back) shows the well so.
+/// The handle dragged up three and a half rows makes the well three rows
+/// shorter (whole rows), down again as far as the fitted well and no
+/// farther (the groups under it in sight), up to its least, five rows,
+/// however far; the height dragged to is the settings', and a window
+/// started anew with them (and the settings written and read back) shows
+/// the well so.
 #[test]
 fn dragging_the_well_s_foot_sizes_it_in_whole_rows_kept_after_a_restart() {
     let mut h = many("ui-areas-height-drag", 200, (1000.0, 800.0), None);
@@ -75,30 +78,26 @@ fn dragging_the_well_s_foot_sizes_it_in_whole_rows_kept_after_a_restart() {
     assert!((at.center().y - group(&h, "Conversations").rect().top()).abs() < 0.5, "{at:?}");
     let tip = tip_at(&mut h, at);
     assert!(tip.as_deref().is_some_and(|t| t.contains("Drag to resize")), "{tip:?}");
-    drag_handle(&mut h, 3.4);
-    assert_eq!(well_rows(&h), fit + 3.0, "three rows taller");
-    let taller = AreasHeight::Rows((fit + 3.0) as u16);
-    assert_eq!(h.state().settings.areas_height, taller);
-    // (The other groups pushed down: the last out of sight, reached by
-    // the tree's own scroll.)
+    drag_handle(&mut h, -3.4);
+    assert_eq!(well_rows(&h), fit - 3.0, "three rows shorter");
+    let shorter = AreasHeight::Rows((fit - 3.0) as u16);
+    assert_eq!(h.state().settings.areas_height, shorter);
+    // Down again: no taller than fitted, every group in sight.
+    drag_handle(&mut h, 10.0);
+    assert_eq!(well_rows(&h), fit, "stopped at the fitted well");
     let last = group(&h, "Journal and Factions").rect();
-    assert!(last.bottom() > view_bottom(&h), "pushed down: {last:?}");
-    let at = group(&h, "Conversations").rect().center();
-    wheel(&mut h, at, -200.0, 10);
-    let last = group(&h, "Journal and Factions").rect();
-    assert!(last.bottom() <= view_bottom(&h) + 0.5, "the tree scrolls to it: {last:?}");
-    assert_eq!(well_rows(&h), fit + 3.0);
-    let at = group(&h, "Conversations").rect().center();
-    wheel(&mut h, at, 200.0, 10);
+    assert!(last.bottom() <= view_bottom(&h) + 0.5, "the groups in sight: {last:?}");
+    drag_handle(&mut h, -3.4);
+    assert_eq!(h.state().settings.areas_height, shorter);
     // Kept: a window started anew with these settings, and with them
     // written and read back.
     let settings = h.state().settings.clone();
     let (read, unread) = mg_ui::Settings::read_fields(&settings.saved_text()).unwrap();
     assert!(unread.is_empty(), "{unread:?}");
-    assert_eq!(read.areas_height, taller, "written and read");
+    assert_eq!(read.areas_height, shorter, "written and read");
     drop(h);
     let mut h = many("ui-areas-height-drag-2", 200, (1000.0, 800.0), Some(read));
-    assert_eq!(well_rows(&h), fit + 3.0, "after a restart");
+    assert_eq!(well_rows(&h), fit - 3.0, "after a restart");
     // Up past its least: five rows.
     drag_handle(&mut h, -18.0);
     assert_eq!(well_rows(&h), 5.0, "no fewer than five rows");
@@ -224,22 +223,48 @@ fn opened_out_the_areas_are_the_tree_s_rows_and_it_alone_scrolls() {
     assert!(conversations.top() > view_bottom(&h), "still opened out: {conversations:?}");
 }
 
-/// The handle dragged down to all the areas' rows and past them makes the
-/// well as high as they are while it is held, and opens them out once let
-/// go; dragged up from under the last area, it is a well again.
+/// The handle dragged far down (the owner's report on 5.7.0: it went on
+/// past the tree's end, pushing the groups out of sight under a second
+/// scroll bar) stops at the fitted well, held there however far the
+/// pointer goes; held still, the frame settles; let go, it is still a
+/// well, the groups under it in sight. Twelve areas, fewer than the fitted
+/// well would show: it stops at all twelve, not opened out.
 #[test]
-fn dragged_past_all_its_rows_the_well_opens_out() {
-    let mut h = many("ui-areas-height-past", 24, (1000.0, 800.0), None);
+fn dragged_down_the_well_stops_at_the_fitted_height() {
+    let mut h = many("ui-areas-height-past", 200, (1000.0, 800.0), None);
     let fit = well_rows(&h);
-    assert!(fit < 24.0, "{fit}");
-    drag_handle(&mut h, 24.0 - fit + 2.0);
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
+    let at = handle(&h).expect("the handle").center() + egui::vec2(0.0, 1.0);
+    let row = mg_uikit::metrics::ROW_HEIGHT;
+    h.hover_at(at);
+    h.run_steps(2);
+    press(&h, at, true, egui::Modifiers::NONE);
+    h.run_steps(2);
+    for i in 1..=40 {
+        h.hover_at(at + egui::vec2(0.0, i as f32 * row));
+        h.run_steps(2);
+    }
+    // (Held still: settles.)
+    settle(&mut h);
+    assert_eq!(well_rows(&h), fit, "held at the fitted well");
+    let conversations = group(&h, "Conversations").rect();
+    let foot = handle(&h).expect("the handle, at the well's foot").center().y;
+    assert!((foot - conversations.top()).abs() < 0.5, "{foot} {conversations:?}");
+    let end = at + egui::vec2(0.0, 40.0 * row);
+    press(&h, end, false, egui::Modifiers::NONE);
+    settle(&mut h);
+    assert_ne!(h.state().settings.areas_height, AreasHeight::Open, "not opened out");
+    assert_eq!(well_rows(&h), fit);
+    let last = group(&h, "Journal and Factions").rect();
+    assert!(last.bottom() <= view_bottom(&h) + 0.5, "the groups in sight: {last:?}");
+    // Twelve areas, the well six rows: dragged down past them, all twelve.
+    let mut h = many("ui-areas-height-twelve", 12, (1000.0, 800.0), None);
+    h.state_mut().settings.areas_height = AreasHeight::Rows(6);
+    settle(&mut h);
+    assert_eq!(well_rows(&h), 6.0);
+    drag_handle(&mut h, 10.0);
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(12));
     let rows = well(&h);
-    assert_eq!((rows.end() - rows.start()) / mg_uikit::metrics::ROW_HEIGHT, 24.0, "every area");
-    // Up from under the last area: a well of the height dragged to.
-    drag_handle(&mut h, -10.0);
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(14));
-    assert_eq!(well_rows(&h), 14.0);
+    assert_eq!((rows.end() - rows.start()) / row, 12.0, "every area");
 }
 
 /// No handle where there is nothing to give: the areas fitting as they
@@ -285,29 +310,26 @@ fn the_filter_keeps_the_well_s_height_and_does_not_open_it_out() {
     assert_eq!(last.bottom(), group(&h, "Conversations").rect().top(), "laid out in the tree");
 }
 
-/// A well dragged taller than the tree's view (30 rows in an 800 px
-/// window): Up from Conversations goes to the last area, in sight (the
-/// well scrolled to it, the tree to where the row then is, not only to the
-/// well's top); an area far down brought into view is in sight; wheeled
-/// over the well past its last area, the tree goes on to the groups
-/// under it.
+/// A height kept from a taller window (30 rows in an 800 px one) is held
+/// to the fitted well, the groups under it in sight; Up from Conversations
+/// goes to the last area, in sight (the well scrolled to it); an area far
+/// up the well brought into view is in sight.
 #[test]
-fn a_well_taller_than_the_tree_s_view_brings_its_rows_into_sight() {
+fn a_height_kept_from_a_taller_window_is_held_to_the_fitted_well() {
     let mut h = many("ui-areas-height-tall", 200, (1000.0, 800.0), None);
+    let fit = well_rows(&h);
     h.state_mut().settings.areas_height = AreasHeight::Rows(30);
     settle(&mut h);
-    assert_eq!(well_rows(&h), 30.0);
+    assert!(fit < 30.0, "{fit}");
+    assert_eq!(well_rows(&h), fit, "no taller than fitted");
+    let journal = group(&h, "Journal and Factions").rect();
+    assert!(journal.bottom() <= view_bottom(&h) + 0.5, "the groups in sight: {journal:?}");
     let all = areas(&h);
     let in_sight = |h: &Harness<'_, Moonglow>, label: &str| {
         let r = h.get_by_label("Module Tree Rows").get_by_label(label).rect();
         let filter = h.get(egui_kittest::kittest::by().predicate(tree_filter)).rect();
         r.top() >= filter.bottom() - 0.5 && r.bottom() <= view_bottom(h) + 0.5 && in_well(h, label)
     };
-    // (Conversations' row in sight first: the tree wheeled down to it.)
-    let at = group(&h, "Areas").rect().center() + egui::vec2(0.0, 200.0);
-    wheel(&mut h, at, -400.0, 40);
-    let conversations = group(&h, "Conversations").rect();
-    assert!(conversations.bottom() <= view_bottom(&h) + 0.5, "wheeled on: {conversations:?}");
     group(&h, "Conversations").click();
     settle(&mut h);
     h.key_press(egui::Key::ArrowUp);
@@ -323,31 +345,28 @@ fn a_well_taller_than_the_tree_s_view_brings_its_rows_into_sight() {
     assert!(in_sight(&h, &far.to_string()), "{far} in sight");
 }
 
-/// The handle held while its foot goes out of the tree's view (dragged
-/// past the Status Bar) or the well comes to all its rows (fewer areas
-/// than the fitted well would show) is still the builder's: the height
-/// dragged to taken, and opened out once let go at all its rows.
+/// A tree's view too short for the least well (five rows) and every
+/// group's row under it lays the areas out in the tree, no handle under
+/// them, one scroll bar: the tree's (a well there scrolled in a tree that
+/// scrolled too). Taller again, a well.
 #[test]
-fn the_handle_stays_held_out_of_sight_and_at_all_its_rows() {
-    let mut h = many("ui-areas-height-held", 200, (1000.0, 800.0), None);
-    let fit = well_rows(&h);
-    drag_handle(&mut h, 25.0);
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Rows((fit + 25.0) as u16));
-    assert_eq!(well_rows(&h), fit + 25.0);
-    // Taken again, the tree wheeled down to it.
-    let at = group(&h, "Areas").rect().center() + egui::vec2(0.0, 100.0);
-    wheel(&mut h, at, -400.0, 20);
-    drag_handle(&mut h, -10.0);
-    assert_eq!(well_rows(&h), fit + 15.0, "taken again");
-    // Twelve areas, the well six rows where fitted it shows them all:
-    // dragged down to all twelve and let go, opened out.
-    let mut h = many("ui-areas-height-twelve", 12, (1000.0, 800.0), None);
-    h.state_mut().settings.areas_height = AreasHeight::Rows(6);
+fn a_view_too_short_for_the_well_lays_the_areas_out() {
+    let mut h = many("ui-areas-height-short", 200, (1000.0, 800.0), None);
+    assert!(handle(&h).is_some(), "a well at 800");
+    h.set_size(egui::vec2(1000.0, 480.0));
     settle(&mut h);
-    assert_eq!(well_rows(&h), 6.0);
-    drag_handle(&mut h, 8.0);
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
-    assert!(handle(&h).is_none(), "twelve rows fit");
+    assert!(handle(&h).is_none(), "no handle");
+    let all = areas(&h);
+    let at = h.get_by_label(&all[2].to_string()).rect().center();
+    assert_eq!(well_rows(&h), 200.0, "every area laid out in the tree");
+    let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
+    let was = top(&h);
+    wheel(&mut h, at, -200.0, 3);
+    assert!(top(&h) < was - 300.0, "the tree scrolled: {} from {was}", top(&h));
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Fit, "the choice kept");
+    h.set_size(egui::vec2(1000.0, 800.0));
+    settle(&mut h);
+    assert!(handle(&h).is_some(), "a well again");
 }
 
 /// The Module panel's settled frame with 2,000 areas (a builder has
