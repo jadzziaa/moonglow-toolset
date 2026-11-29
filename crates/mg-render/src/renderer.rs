@@ -3729,7 +3729,12 @@ impl Renderer {
                                         bounds,
                                         instance: instance as u32,
                                         receives: false,
-                                        late: false,
+                                        // (A see-through mesh drawn in one
+                                        // part that reads the copy, shiny
+                                        // water of `alpha` under 1, the
+                                        // Shrine of Umberlee's: after it,
+                                        // or it read a copy not yet made.)
+                                        late: reads_fb && pass == Pass::Blend,
                                         after_soft: false,
                                     });
                                 }

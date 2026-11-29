@@ -2056,6 +2056,60 @@ fn placeables_look() {
     eprintln!("{}: client {}", dir.display(), client.is_some());
 }
 
+/// Exploration: the Shrine of Umberlee (placeables.2da 392, `plc_shrine`:
+/// a pool of `ttr01_water01`'s shiny water, its mesh's `alpha` 0.8) north
+/// of the player in the client, beside Moonglow's drawing: whether the
+/// pool shows its floor through the water (Moonglow's game water, drawn
+/// after the framebuffer's copy) or is dark. Both views go to
+/// `target/test-output/client_shrine/`.
+#[test]
+#[ignore]
+fn shrine_pool_look() {
+    use mg_module::instances::{Placement, Placing, instance};
+    let root = corpus!();
+    let _ = oracle_tool!("nwn_script_comp");
+    crate::common::gpu_after_display();
+    let Some(gpu) = Gpu::headless() else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let dir = scratch_dir("client_shrine");
+    std::fs::create_dir_all(dir.join("user/override")).unwrap();
+    let game = GameData::open(&GameInstall::new(&root, Some(dir.join("user")), "en")).unwrap();
+    let light = Lighting { ambient: 0x606060, diffuse: 0xC0C0C0, main_light: 0, only_tile: None };
+    let (mut m, are) = build_module(&game, &dir, light);
+    let enter: String =
+        ENTER.lines().filter(|l| !l.contains("CreateObject")).collect::<Vec<_>>().join("\n");
+    m.set(ResKey::parse("mg_enter", ResType::NCS).unwrap(), compile(&dir, "mg_enter", &enter));
+    let git_key = *m.keys_of(ResType::GIT).next().unwrap();
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let bp = game.resman.get_named("plc_armoire", ResType::UTP).unwrap();
+    let mut bp = Gff::read(&bp).unwrap();
+    bp.root.set("Appearance", Value::Dword(392));
+    let none = |_: ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let at = Placement { position: [20.0, 21.5, 0.0], rotation: 0.0 };
+    let shrine = instance(&placing, ResType::UTP, &bp.root, at, &[]).unwrap();
+    git.root.set("Placeable List", Value::List(vec![shrine]));
+    m.set_gff(git_key, &git).unwrap();
+    m.save_as(&ModuleLocation::Archive(dir.join("user/modules/MgScene.mod"))).unwrap();
+    let client = client_screenshot(&dir, "MgScene");
+    let model = mg_area::AreaModel::read(
+        &game,
+        &are.root,
+        &git.root,
+        mg_area::tileset(&game, ResRef::from_str("tic01").unwrap()).ok().as_ref(),
+    );
+    let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
+    let scene =
+        area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
+    let camera =
+        fitted_camera(Vec3::new(20.0, 20.0, 0.0), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
+    let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
+    off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
+    eprintln!("{}: client {}", dir.display(), client.is_some());
+}
+
 /// Exploration: a builder's mirror given a visual transform by Adjust
 /// Location (Scale 0.46, X Rotation -50.8: `mg_area::edit`'s edits), in
 /// the client beside Moonglow's drawing. Five mirrors (placeables.2da
