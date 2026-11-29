@@ -344,3 +344,120 @@ fn find_in_palette_from_the_area_view() {
     let items = menu_items(&h, "Properties");
     assert!(!items.contains(&"Find in Palette".to_string()), "one at a time: {items:?}");
 }
+
+/// The palette's own Expand All or Collapse All clicked (the Outliner has
+/// its own), then the list at rest.
+fn palette_fold(h: &mut Harness<'static, Moonglow>, name: &str) {
+    let dock = right_dock_rect(h);
+    let button = h.get_all_by_label(name).find(|n| dock.contains(n.rect().center()));
+    button.unwrap_or_else(|| panic!("the palette's {name}")).click();
+    settle(h);
+}
+
+/// The palette's list scrolled to its end (every category open, the
+/// chest far above), the blueprint in hand let go of, and the chest's
+/// row out of sight.
+fn palette_to_its_end(h: &mut Harness<'static, Moonglow>) {
+    h.state_mut().palette.selected = None;
+    palette_fold(h, "Expand All");
+    let dock = right_dock_rect(h);
+    h.hover_at(dock.center());
+    for _ in 0..60 {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -2000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(1);
+    }
+    settle(h);
+    let dock = right_dock_rect(h);
+    let seen = h.query_all_by_label_contains("(plc_chest1)").any(|n| dock.contains_rect(n.rect()));
+    assert!(!seen, "the chest out of sight");
+}
+
+/// Find in Palette on the game's chest (the Outliner's menu), until its
+/// row or cell is selected and in sight.
+fn find_the_chest(h: &mut Harness<'static, Moonglow>, area: ResRef) {
+    open_row_menu(h, area, 0, "FIP_STANDARD");
+    popup_item(h, "Find in Palette").click();
+    until(h, "the chest selected in sight", |h| shown_selected(h, "plc_chest1"));
+    let chest = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
+    assert_eq!(palette_state(h).0, Some(chest));
+    // (And still once the request is done.)
+    settle(h);
+    assert!(shown_selected(h, "plc_chest1"), "still in sight");
+}
+
+/// The placeables grouped by the project's grouping (Group by, as
+/// TDoD's project has it: a group of chests, Other last): Find in Palette
+/// finds the chest in the palette as grouped, with every group folded
+/// (Collapse All), and again with every group open and the list scrolled
+/// to its end, the group's row open and the chest selected and in sight.
+#[test]
+fn find_in_palette_finds_a_blueprint_in_a_grouped_palette() {
+    let name = "find-in-palette-grouped";
+    let Some((mut h, area)) = harness_with(name, |app| {
+        // (The project's groupings beside the module, read as it opens.)
+        let dir = mg_testkit::test_output().join(format!("ui-area-{name}"));
+        let groupings = "[palette.kind]\ntypes = [\"utp\"]\n[[palette.kind.group]]\n\
+                         name = \"Chests\"\ntypes = [\"utp\"]\nnames = [\"chest\"]\n";
+        std::fs::write(dir.join("area.moonglow.toml"), groupings).unwrap();
+        app.open_module(&dir.join("area.mod"));
+        let warnings = &app.ws.as_ref().unwrap().module.project_file.warnings;
+        assert!(warnings.is_empty(), "{warnings:?}");
+        app.settings.palette_type = Some("utp".into());
+        app.settings.palette_group_by.insert("utp".into(), "kind".into());
+        app.actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Palette));
+    }) else {
+        return;
+    };
+    settle(&mut h);
+    // (The Chests group's row: whether it is open, if it is there.)
+    let group = |h: &Harness<'_, Moonglow>| -> Option<bool> {
+        let row = h
+            .query_all_by_label_contains("Chests (")
+            .find(|n| n.accesskit_node().label().is_some_and(|l| l.starts_with("Chests (")))?;
+        Some(row.accesskit_node().data().is_expanded() == Some(true))
+    };
+    assert!(group(&h).is_some(), "grouped: the Chests group's row");
+    // Every group folded.
+    palette_fold(&mut h, "Collapse All");
+    assert!(
+        !h.query_all_by_label_contains("(plc_chest1)").any(|_| true),
+        "the chest's row folded away"
+    );
+    find_the_chest(&mut h, area);
+    assert_eq!(group(&h), Some(true), "its group opened");
+    // Every group open, the list at its end.
+    h.key_press(egui::Key::Escape);
+    palette_to_its_end(&mut h);
+    find_the_chest(&mut h, area);
+}
+
+/// The palette's Gallery: Find in Palette on the game's chest, with every
+/// category open and the list scrolled to its end, selects its cell and
+/// brings it into sight; the module's own blueprint, in the Custom
+/// palette's Gallery, the same. (No GPU: the cells' places are the grid's
+/// arithmetic, drawn with or without their pictures.)
+#[test]
+fn find_in_palette_finds_a_blueprint_in_the_gallery() {
+    let Some((mut h, area)) = harness_with("find-in-palette-gallery", |app| {
+        app.settings.palette_type = Some("utp".into());
+        app.settings.palette_gallery = true;
+        app.actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Palette));
+    }) else {
+        return;
+    };
+    settle(&mut h);
+    palette_to_its_end(&mut h);
+    assert!(h.query_all_by_label("Pictures").next().is_some(), "the Gallery's grids");
+    find_the_chest(&mut h, area);
+    // The module's own, in the Custom palette's Gallery.
+    open_row_menu(&mut h, area, 1, "FIP_CUSTOM");
+    popup_item(&h, "Find in Palette").click();
+    until(&mut h, "the custom chest's cell selected in sight", |h| shown_selected(h, CUSTOM));
+    assert!(h.state().palette.custom, "the Custom palette");
+}
