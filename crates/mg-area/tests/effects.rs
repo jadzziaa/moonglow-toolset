@@ -12,8 +12,12 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3};
 use mg_area::values::{Area, Look, Object, Tile};
 use mg_area::{
-    AreaModel, AreaScene, EffectError, EffectKey, Live, Notice, ObjectKey, ObjectKind, View,
+    AreaModel, AreaScene, EffectDuration, EffectError, EffectKey, Live, Notice, ObjectKey,
+    ObjectKind, View,
 };
+
+/// Applied for a while (`DURATION_TYPE_PERMANENT`).
+const KEPT: EffectDuration = EffectDuration::Lasting;
 use mg_core::ResType;
 use mg_preview::Preview;
 use mg_render::{Gpu, Instance, Scene};
@@ -72,10 +76,13 @@ fn table(columns: &[&str], rows: &[(u32, Vec<&str>)]) -> String {
 /// duration effect whose model is nowhere, 5 a duration effect on the
 /// head turning with it; ...; 9 a duration burst on the medium ground
 /// (`tst_vburst`), 10 a duration effect there whose model has an emitter
-/// and a `cessation` (`tst_vcess`: `impact` 0.5 s, `cessation` 0.5 s), 11
-/// a duration effect on the head whose model's dangly strip its own
-/// animation swings (`tst_vdang`: its node at the origin in `impact`, a
-/// metre east in `duration`).
+/// and a `cessation` (`tst_vcess`: `impact` 0.5 s, `cessation` 0.5 s),
+/// 11 a duration effect of three models (`tst_vhd` on the head,
+/// `tst_vroot` on the impact point, `tst_vburst` on the medium ground),
+/// 12 one of two (`tst_vroot` on the impact point, `tst_vburst` on the
+/// medium ground), 13 a duration effect on the head whose model's
+/// dangly strip its own animation swings (`tst_vdang`: its node at the
+/// origin in `impact`, a metre east in `duration`).
 const COLUMNS: [&str; 9] = [
     "Label",
     "Type_FD",
@@ -304,6 +311,34 @@ fn game() -> GameData {
             (
                 11,
                 r([
+                    "VFX_DUR_THREE",
+                    "D",
+                    "0",
+                    "tst_vhd",
+                    "tst_vroot",
+                    "****",
+                    "tst_vburst",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                12,
+                r([
+                    "VFX_DUR_TWO",
+                    "D",
+                    "0",
+                    "****",
+                    "tst_vroot",
+                    "****",
+                    "tst_vburst",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                13,
+                r([
                     "VFX_DUR_DANGLY",
                     "D",
                     "0",
@@ -381,7 +416,8 @@ fn an_effect_hangs_on_its_hook_and_plays_through_its_cessation() {
     let mut scene = AreaScene::new(&gpu, &game, &area);
     let mut live = Live::default();
     live.add(ObjectKey(1));
-    let missing = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 0).unwrap();
+    let missing =
+        scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 0, KEPT).unwrap();
     assert!(missing.is_empty());
     assert_eq!(live.effects().collect::<Vec<_>>(), [(Some(ObjectKey(1)), FX, 0)]);
     let v = view(&area);
@@ -436,8 +472,8 @@ fn an_effect_turns_as_its_row_says_and_takes_its_object_s_size() {
     let mut scene = AreaScene::new(&gpu, &game, &area);
     let mut live = Live::default();
     let (a, b) = (EffectKey(1), EffectKey(2));
-    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), a, 0).unwrap();
-    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), b, 5).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), a, 0, KEPT).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), b, 5, KEPT).unwrap();
     scene.step(&area, &mut live, 0.0);
     let v = view(&area);
     let drawn = scene.scene_live(&area, &v, &live);
@@ -454,7 +490,9 @@ fn an_effect_turns_as_its_row_says_and_takes_its_object_s_size() {
     let (s, l, m) = (EffectKey(3), EffectKey(4), EffectKey(5));
     for k in 2..=4 {
         for (key, row) in [(s, 2), (l, 6), (m, 7)] {
-            scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(k), key, row).unwrap();
+            scene
+                .apply_effect(&gpu, &game, &area, &mut live, ObjectKey(k), key, row, KEPT)
+                .unwrap();
         }
     }
     assert_eq!([s, l, m].map(|e| models(&live, 2, e)), [0, 0, 1], "size 1: M alone");
@@ -469,16 +507,17 @@ fn an_effect_turns_as_its_row_says_and_takes_its_object_s_size() {
     assert_eq!(live.effects().count(), 2 + 9, "those of no model last all the same");
     // A hook the object lacks: no model (the creature has no `impact`),
     // and a row of no Type_FD kept as a D is.
-    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), EffectKey(6), 8).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), EffectKey(6), 8, KEPT).unwrap();
     assert_eq!(models(&live, 1, EffectKey(6)), 0);
     scene.step(&area, &mut live, 5.0);
     assert!(live.effects().any(|(o, e, _)| o == Some(ObjectKey(1)) && e == EffectKey(6)));
     // What it could not load, and what it could not apply.
-    let missing = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(2), EffectKey(9), 4);
+    let missing =
+        scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(2), EffectKey(9), 4, KEPT);
     assert_eq!(missing, Ok(vec!["tst_nothere".to_string()]));
-    let no_row = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(2), FX, 99);
+    let no_row = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(2), FX, 99, KEPT);
     assert_eq!(no_row, Err(EffectError::NoRow(99)));
-    let no_one = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(7), FX, 0);
+    let no_one = scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(7), FX, 0, KEPT);
     assert_eq!(no_one, Err(EffectError::NoObject(ObjectKey(7))));
     // Forgotten, its object's effects go with it.
     live.forget(ObjectKey(1));
@@ -557,7 +596,7 @@ fn a_removed_effect_s_particles_go_with_it_or_live_out_its_cessation() {
     let mut scene = AreaScene::new(&gpu, &game, &area);
     let mut live = Live::default();
     live.add(ObjectKey(1));
-    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 9).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 9, KEPT).unwrap();
     let mut sims = HashMap::new();
     for _ in 0..10 {
         scene.step(&area, &mut live, 0.1);
@@ -572,7 +611,7 @@ fn a_removed_effect_s_particles_go_with_it_or_live_out_its_cessation() {
     // (A cessation.)
     let mut live = Live::default();
     live.add(ObjectKey(1));
-    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 10).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 10, KEPT).unwrap();
     let mut sims = HashMap::new();
     for _ in 0..10 {
         scene.step(&area, &mut live, 0.1);
@@ -614,7 +653,7 @@ fn a_lighting_effect_lights_and_effect_models_cast_shadows() {
     let lights = |scene: &AreaScene, live: &Live| scene.scene_live(&area, &v, live).lights.len();
     let none = lights(&scene, &live);
     for k in 1..=2 {
-        scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(k), FX, 3).unwrap();
+        scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(k), FX, 3, KEPT).unwrap();
     }
     scene.step(&area, &mut live, 0.1);
     let lit = scene.scene_live(&area, &v, &live);
@@ -625,7 +664,7 @@ fn a_lighting_effect_lights_and_effect_models_cast_shadows() {
     scene.step(&area, &mut live, 0.1);
     assert_eq!(lights(&scene, &live), none + 1, "removed, its light goes");
     // Shadows: as what moves casts them.
-    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 0).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 0, KEPT).unwrap();
     scene.step(&area, &mut live, 0.1);
     for (creature_shadows, casts) in [(true, true), (false, false)] {
         let v = View { creature_shadows, ..view(&area) };
@@ -671,6 +710,92 @@ fn a_duration_effect_at_a_location_is_fired() {
     );
 }
 
+/// A duration row applied to an object as `DURATION_TYPE_INSTANT` is
+/// fired, as the client fires it (`client_render`'s
+/// `reading_effect_model_pairs` and `reading_fired_effect_lifetimes`): a
+/// model with an `impact` plays it and stands held 3 s, gone at 4 s; one
+/// with only a `duration` plays nothing, stands still and is gone as
+/// soon; applied for a while, the same rows stay.
+#[test]
+fn a_duration_effect_applied_as_instant_is_fired() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, Some(3), 1)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    let v = view(&area);
+    let o = Some(ObjectKey(1));
+    let (impact, still, kept) = (EffectKey(1), EffectKey(2), EffectKey(3));
+    let instant = EffectDuration::Instant;
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), impact, 9, instant).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), still, 7, instant).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), kept, 7, KEPT).unwrap();
+    let playing =
+        |live: &Live, e| live.effect_player(o, e, 0).unwrap().now().map(|(a, _)| a.to_string());
+    scene.step(&area, &mut live, 0.1);
+    assert_eq!(playing(&live, impact).as_deref(), Some("impact"));
+    assert_eq!(playing(&live, still), None, "its duration not played");
+    assert_eq!(playing(&live, kept).as_deref(), Some("duration"));
+    let (mut t, mut ended) = (0.1f32, Vec::new());
+    while t < 8.0 {
+        for n in scene.step(&area, &mut live, 0.1) {
+            ended.push((n, t + 0.1));
+        }
+        t += 0.1;
+        let drawn = effects(&scene.scene_live(&area, &v, &live)).len();
+        let standing = 1 + usize::from(t < 3.95) * 2;
+        if !(3.95..=4.15).contains(&t) {
+            assert_eq!(drawn, standing, "at {t}");
+        }
+    }
+    assert_eq!(ended.len(), 2, "{ended:?}");
+    for (n, at) in &ended {
+        assert!(matches!(n, Notice::EffectEnded { object: Some(ObjectKey(1)), .. }));
+        assert!((3.9..=4.2).contains(at), "its impact and 3 s, or 4 s still: {at}");
+    }
+    assert_eq!(live.effects().map(|(_, e, _)| e).collect::<Vec<_>>(), [kept], "the kept stays");
+}
+
+/// A row of several models fired at a location draws one of them, as the
+/// client's (`client_render`'s `reading_effect_model_pairs`): the head's,
+/// else the impact point's, else the ground's; on an object, every one
+/// its hooks take.
+#[test]
+fn a_location_draws_one_model_of_a_row() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, Some(3), 1)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    let here = Mat4::from_translation(Vec3::new(5.0, 5.0, 0.0));
+    let (three, two) = (EffectKey(1), EffectKey(2));
+    scene.apply_effect_at(&gpu, &game, &mut live, three, 11, here).unwrap();
+    scene.apply_effect_at(&gpu, &game, &mut live, two, 12, here).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), three, 11, KEPT).unwrap();
+    assert_eq!(live.effect_models(None, three), 1);
+    assert_eq!(live.effect_models(None, two), 1);
+    // (On the creature: the head's and the ground's, it has no impact
+    // node.)
+    assert_eq!(live.effect_models(Some(ObjectKey(1)), three), 2);
+    scene.step(&area, &mut live, 0.1);
+    let playing = |e| {
+        let p = live.effect_player(None, e, 0).unwrap();
+        p.now().map(|(a, _)| a.to_string())
+    };
+    // (The head's `tst_vhd` its impact; the impact point's `tst_vroot`,
+    // with only a duration, its duration.)
+    assert_eq!(playing(three).as_deref(), Some("impact"));
+    assert_eq!(playing(two).as_deref(), Some("duration"));
+    let v = view(&area);
+    let at_location = effects(&scene.scene_live(&area, &v, &live))
+        .iter()
+        .filter(|i| at(i).distance(Vec3::new(5.0, 5.0, 0.0)) < 1e-4)
+        .count();
+    assert_eq!(at_location, 2, "one of each row");
+}
+
 /// An effect model's dangly mesh swings as its own animation moves its
 /// node (its `impact` ending, `duration` puts it a metre east), and
 /// comes to rest drawn as its model has it.
@@ -682,7 +807,7 @@ fn an_effect_s_dangly_mesh_swings_as_its_animation_moves_it() {
     let mut scene = AreaScene::new(&gpu, &game, &area);
     let mut live = Live::default();
     live.add(ObjectKey(1));
-    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 11).unwrap();
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 13, KEPT).unwrap();
     let v = view(&area);
     let swung = |scene: &AreaScene, live: &Live| {
         let drawn = scene.scene_live(&area, &v, live);

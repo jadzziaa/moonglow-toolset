@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T16:21:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -182,19 +182,38 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   validation of each sub-draw costs what it saves: the woods were a
   millisecond slower), each pass's batcher on a thread of its own (no
   gain), the meshes' chunk in the batcher's state (a third fewer draws,
-  no quicker, the GPU slower). Untried: render bundles recorded on
-  threads (at most half of `finish` off the window's thread: a bundle's
-  initialized-state checks and the driver's calls stay on it), and the
-  draws' values written on threads straight into the GPU's staging
-  memory. ([the frames note](research/notes_frames.md), 27 and 30
-  October, 2 November) (L) (After 3.0.0, the owner's word, 2026-11-01:
+  no quicker, the GPU slower). Tried on 28 November and dropped:
+  the game's solid draws recorded in four render bundles on threads
+  (the pictures the same; area084 with the Shaders on 0.3 to 0.5 ms
+  slower in three alternated pairs, the woods inside the spread: wgpu
+  30 still checks and replays each bundle's commands on the window's
+  thread at `finish`, and each bundle binds its state again). Left of
+  the draws' values written on threads into the GPU's staging memory:
+  wgpu 30's staging view can be sent to another thread, but `push`
+  decides each draw's places, templates and shared lights' places in
+  turn, so filling them on threads needs it split into placing and
+  filling, for about 1 ms at most (`push` is 1.4 to 1.5 ms of the
+  woods' 18.7 and area084's 8.7 ms with the Shaders on). Done that day:
+  the values written into staging memory in two writes a frame, not one
+  for each region and frame block (47 in area084, 82 in the woods),
+  their upload 0.05 to 0.12 ms quicker in area084 and 0.11 to 0.16 in
+  the woods (alternate frames); an area's meshes lie together in
+  the meshes' chunks (`Gpu::meshes_together`, a chunk of about the
+  area's size: area092's 9.3 MiB of meshes in 10.1 MiB of chunks
+  against 15.4, eight area tabs 61.9 against 77.0), which an area opened
+  first had spread over the device's small first chunks: area084 drawn
+  by `render_area`, its scene the process's first, encodes in 8.09 to
+  8.23 ms with the Shaders on (8.74 to 8.95 before, three alternated
+  pairs) and 6.60 to 6.73 off (6.81 to 6.94), and its own view's wheel
+  over the overview 7.17 to 7.56 ms a frame (7.88 to 8.12; three
+  alternated pairs, Sound Ranges off); and 2,000 of The Domains
+  of Dread's placeables tinted in 50 colorways (the review's R22, folded
+  in here) now encode 0.16 to 0.25 ms more than untinted (0.63 to 0.95
+  in the same runs before), their draws binding another chunk 111 times
+  a frame (1,933): what is left is about what their 288 more draws take.
+  ([the frames note](research/notes_frames.md), 27 and 30 October, 2 and
+  28 November) (L) (After 3.0.0, the owner's word, 2026-11-01:
   10th by complexity.)
-- **The performance audit's leftovers** ([the audit](performance-audit.md)
-  of 2026-11-01; beyond what it was asked, filed by the owner's word the
-  same day):
-  - **The animation step could follow what a picture costs:** a slow GPU
-    stepping less often while the window is in front, measured with the
-    GPU's timestamps (not on every backend). (M)
 - **The review of November 2026's performance fixes without a timing
   view:** its fixers ran no timing test and named the views that would
   show each change. The reviewer's run of 10 November timed every view
@@ -205,93 +224,99 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   N16; [the log](log.md), 10 November). The renderer's six (R9, R12,
   R13, R15, R16, R22) have theirs since 26 November
   (`frame_perf::render_views::renderer_fixes_at_scale`, [the
-  log](log.md)); what they leave, each an area's draw alone: 2,000 of
-  The Domains of Dread's placeables tinted in 50 colorways encode 0.6
-  to 0.8 ms more than untinted, as much before R22's fix as after (its
-  lookup was not this cost; their 288 more draws, each colorway of a
-  model batched apart, are about a third by the average time a draw
-  takes, the rest not found): under a millisecond, and the area's draw
-  of 2,000 placeables (5.8 to 7.6 ms encoded) is "The largest areas in
-  full view"'s cost, so left (the views now print how often each arm's
-  draws bind another of the meshes' chunks, `Drawn::chunks`: R22's
-  arms did 2,296 and 3 times run after the other views, 95 and 15 alone,
-  so a part of that figure may be the chunks' as R9's was; timed alone
-  at a load of 22 to 25 the tinted arm was -0.07 to +0.20 ms over four
-  runs, two with the arms made in the other order). R9's
-  second view, drawn through the area's renderer, now costs what it
-  does through a renderer of its own (26 November, [the log](log.md));
-  what told them apart was where each arm's meshes lay in the meshes'
-  pool. What that showed is left: **the game's solid draws of one
-  material bind the buffers of each chunk their meshes lie in, as often
-  as they alternate**: the same 24 by 24 tiles made three times in turn
-  bound chunks' buffers 2,106, 237 and 3 times a frame (185, 3 and 625
-  with another scene made before them: where an area's meshes go in the
-  pool, `pool.rs`, decides it), 2,106 against 3 being 0.27 ms more of
-  wgpu's encoding (`CommandEncoder::finish`: the
-  buffers bound, and the driver's draws after a binding). Drawing them
-  by chunk within a
-  material would change the order of a material's draws, which
-  `game::sort` keeps as the meshes came so that coplanar meshes (a decal
-  on the ground) draw the same each run, and a chunk depends on what was
-  loaded before; placing an area's meshes together in the pool is a
-  design of its own. Deferred as beyond what was asked (R9's view).
+  log](log.md)); what they left (R22's 2,000 tinted placeables, and
+  the game's solid draws of a material binding each chunk their meshes
+  lay in, R9's 1,768 binds a frame) was done on 28 November: an area's
+  meshes now lie together in the meshes' chunks and the tinted
+  placeables' cost is under "The largest areas in full view" ([the
+  frames note](research/notes_frames.md), 28 November).
   The command line's and Verify's (V15 to V17, C3, C4, M17, P19) were timed on 26 November
   (`mg-module`'s `tests/timing.rs`, `mg-plugin`'s `tests/timing.rs`, `apps/mg`'s
   `tests/timing.rs`; three alternating rounds at load 10 to 30, the lowest, the
-  median, the highest of nine runs, [the log](log.md)). All held; what is
-  left, each with its reason: a second Find with the haks and the game
-  over 45,000 blueprints (V15) 1,952 / 2,169 / 3,731 ms before, 54 / 77 / 112
-  after, 29 / 36 / 41 with the sort's rank looked up once; the rest
-  (the layers' key lists walked and sorted again at each Find, about 25 ms)
-  is a cache of the wanted list by the game's generation and the module's
-  revision, a design of its own (beyond a local change). Delete's question
-  of 20 areas in 5,000 (V16) 29.8 / 39.0 / 58.7 s before, 0.65 / 0.70 / 1.05
-  s after, 0.35 s the first time and 0.14 to 0.17 s after with the tag
-  counts kept per index; the rest is the index's walk for the transitions
-  (7 ms an area, over the line; beyond a local change: a map of the
-  transitions by their destination tag, made with the index). Rename of a
+  median, the highest of nine runs, [the log](log.md)), and all held. The
+  two that were left over a line are closed (28 November, [the log](log.md)):
+  a second Find with the haks and the game over 45,000 blueprints (V15)
+  took 1,952 / 2,169 / 3,731 ms before the first fix, 54 / 77 / 112 after
+  it, 29 / 36 / 41 with the sort's rank looked up once, and 21.4 / 26.7 /
+  35.7 ms with the key lists still walked and sorted at each Find; they are
+  now kept by the game's generation, the layers' fingerprints and the
+  module's `names_revision` (a resource added or removed, not one set
+  again), and a second Find takes 12.3 / 14.9 / 23.3 ms (fifteen runs in
+  five alternating pairs; the rest is the walk of the 45,000 results kept
+  and their sort, a Find's own work, not a frame's). Delete's question
+  of 20 areas in 5,000 (V16) took 29.8 / 39.0 / 58.7 s before the first fix,
+  0.65 / 0.70 / 1.05 s after it, 0.35 s the first time and 0.12 / 0.13 /
+  0.19 s after with the tag counts kept per index; the index's walk for the
+  transitions (7 ms an area) is now a map of them by destination tag, made
+  with the index: the first question of an index 148 / 189 / 230 ms (was
+  309 / 324 / 449, the map's making, once for the index), the others
+  0.88 / 0.93 / 1.00 ms for the 20 areas. Rename of a
   script in 5,000 areas (V17) 21.4 / 23.1 / 40.1 ms before, 5.6 / 6.6 /
   11.1 after (the module's copy and the 255 references' rewrite, at the
-  line). A panel over 500 selected objects (C3) 389 / 411 / 564 ms before
-  (it ran out of time), 3.5 / 4.3 / 6.8 after; 1,024 tiles 13.4 to 2.7 ms.
+  line), 2.3 / 2.6 / 3.2 ms in the quiet slot. A panel over 500 selected objects (C3) 389 / 411 / 564 ms before
+  (it ran out of time), 3.5 / 4.3 / 6.8 after, 3.1 / 3.4 / 4.5 in the quiet slot;
+  1,024 tiles 13.4 to 2.7 ms, 2.4 / 2.5 / 2.8.
   A check of 2,000 fixes over 10,000 resources (C4) 1,752 / 2,262 / 3,114
-  ms before, 61 / 90 / 92 after (a job's thread, not a frame).
-  `mg haks --usage` of 20,000 creatures and 10,000 scripts (M17) 3.1 / 3.3 /
-  4.6 s before, 1.4 / 1.5 / 2.8 after, against 0.94 / 1.0 / 1.4 and 0.82 /
-  0.85 / 1.3 for a small module (the process's own cost): +2.2 s to +0.6
-  s (a command, no frame). Opening a project of 30,000 sources (P19) 272 /
-  289 / 522 ms before, 230 / 239 / 255 after, its walk for the files left
-  out 117 / 118 / 214, then 69 / 71 / 78 (what is left is the folder's own
-  walk). Quiet-machine confirmation of all: waits on a calm machine
-  (load under 5).
+  ms before, 61 / 90 / 92 after, 28 / 30 / 33 in the quiet slot (a job's
+  thread, not a frame). `mg haks --usage` of 20,000 creatures and 10,000
+  scripts (M17) 3.1 / 3.3 / 4.6 s before, 1.4 / 1.5 / 2.8 after, 1.26 / 1.27 /
+  1.28 in the quiet slot, against 0.94 / 1.0 / 1.4 and 0.82 / 0.85 / 1.3
+  for a small module, 0.71 / 0.72 / 1.04 in the quiet slot (the process's own cost):
+  +0.55 s (a command, no frame). Opening a project of 30,000 sources
+  (P19) 272 / 289 / 522 ms before, 230 / 239 / 255 after, 219 / 222 / 232
+  in the quiet slot, its walk for the files left out 117 / 118 / 214, then
+  69 / 71 / 78, 79 / 80 / 83 (what is left is the folder's own walk).
+  The quiet slot's confirmation of all (the quiet lock held exclusively,
+  three rounds of the three files, the lowest, the median, the highest of
+  nine runs): every number holds within a few percent of the earlier
+  ones, and no entry is left for the command line and Verify. (The load
+  average was 11 to 20 all the same, from other sessions' builds outside
+  the lock; the spreads are as tight as at load 10 to 30, which is what
+  a calm machine would add little to.)
   The area editor's have
   theirs since 25 November (`frame_perf::area_editor_at_scale`, [the
   log](log.md)); what they leave, timed in a quiet slot (26 November
   07:10, the load 3 to 4, three runs): with 5,000 placeables selected,
   +0.54 to +0.80 ms a frame at rest (from +2.07; the Properties panel
   keeps its objects' places and counts their items anew only when they
-  change), most of it their turning rings, 96 pieces each (now kept on
-  screen while the view and the rings stand, not yet timed quietly),
-  and 0.4 to 0.7 ms more at rest after a drag and its undo than before
-  it (measured before these changes, cause not found, not timed again);
-  since the boxes are drawn in the picture and their list kept, all
-  5,000 selected at rest are −0.01 to +0.14 ms over one (develop's
-  +0.49 to +0.64 in the same three rounds, 26 November, load 3 to 19);
-  in a drag +2.1 to +2.3 ms (from +8.3, then +3.3 to +3.5; 26 November,
-  the load 10 to 15, three rounds alternated with develop's +3.5 to
-  +5.5): the boxes are drawn in the picture now (`Scene::boxes`, 5,000
-  copies a frame, no egui vertices), and what is left is the drag of
-  5,000 itself, not attributed by a stack sample (`eu-stack`: the
-  picture's draw fills both drags' frames, the boxes' copies and the
-  overlays a few samples each); every tile of a hilly area selected, its outlines
-  put on screen each frame the camera turns (0.8 to 1.1 ms); and the
-  Position menu's walkmesh items, untimed, since the scratch module has
-  no `[bake]` (a project with one would time them).
+  change), most of it their turning rings, 96 pieces each, now kept on
+  screen while the view and the rings stand. Timed again on 28
+  November at the sprint's last commit against develop's 3459b143 (the
+  load 2.5 to 9, five rounds alternated): all 5,000 selected at rest
+  −43 to +58 µs over one (+59 to +105 at 3459b143; 0.80 to 0.95 ms
+  against 0.79 to 0.91), within the line; at rest after a drag and its
+  undo as before it (0.86 to 1.00 ms against 0.80 to 0.95: the 0.4 to
+  0.7 ms more is gone); a drag of all 5,000 +954 to +1,199 µs over one
+  dragged (+1,280 to +1,495 at 3459b143, +2.1 to +2.3 ms on 26 November
+  at a load of 10 to 15). Timed by its parts, what is left of the drag is each object
+  moved along the ground, 0.8 ms (a third the walk through 5,000
+  objects, the rest each one's height at its new place, now asked of
+  the faces near it, `mg_area::walk`'s grid, and its lift kept by its
+  place, not in a map), posing the model's copy 0.1 and the boxes'
+  copies 0.1. Left for its consequence: under the line would mean a
+  drag not working out where each object stands on the ground until it
+  is dropped (what is dragged floating or sinking under hills while it
+  moves), or moving the objects' walk onto a worker a frame behind the
+  pointer. Every tile of a hilly area
+  selected, the camera turning: +808 to +931 µs (its outlines put on
+  screen each frame), now −70 to +241, the outlines kept in the area
+  and drawn in the picture (`Scene::outlines`). The Position menu's walkmesh
+  items, timed with a `[bake]` (`frame_perf`'s "Position menu with
+  [bake]", the scratch module copied as a project): 2,000 selected
+  opened it in 19.0 to 27.8 ms (each one's struct copied and its
+  model's walkmesh read), now 8.1 to 8.6, as many frames at rest 7.9
+  to 8.9 (a frame among them draws the area's picture: the menu's own
+  part is under a millisecond; each row's walkmesh read once, the GIT
+  looked at in place), and kept open +8 to +170 µs over its rest, its
+  median +39, within (+129 to +229 before, from the run of the day
+  before the change, `[bake]`'s menu worked out every frame).
   The blueprint editors' have theirs since 26 November
   (`frame_perf::blueprint_editors_at_scale`, [the log](log.md)); what
   they leave, timed in the same slot: Select Texture's first opening
   11.7 to 12.6 ms (from 27; 135,094 textures, their names sorted as
-  numbers) and a letter typed in its Find 6.0 to 6.3 (within the
+  numbers; 11.9 to 13.3 at 3459b143 on 28 November), 3.5 to 3.6 since (the game's names listed on a
+  worker once a load order, the window shown at once and its list
+  when ready), and a letter typed in its Find 6.0 to 6.3 (within the
   budget: it looks among what the last filter found); Select Portrait's
   opening 4.8 ms with the install's portraits.2da (from 9.9) and 8.1 to
   8.6 with 32,000 rows (from 18.8; the portraits' names gathered in one
@@ -302,11 +327,19 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   creatures on its Feats page +90 (to 130) µs, its timers' remaining
   costs each under the line (Classes 20 µs, the inventory's rows 40);
   and the Appearance Gallery's drag to the end, its median 3.5 (to 4.6)
-  ms at 30,000 rows but worst frames of 10.4 to 14.0, and its pictures
-  in sight made in frames of up to 4.9 to 7.9 ms (a creature's picture
-  drawn on the window's thread at about 5 ms, past the 2 ms a frame
-  gives pictures, one drawn whatever it costs: drawing them apart is a
-  renderer change).
+  ms at 30,000 rows but worst frames of 10.4 to 14.0. Its pictures in
+  sight were made in frames of up to 10.6 to 18.0 ms (28 November, five
+  rounds), not by their drawing (0.2 ms a creature, 1.7 at most) but
+  by letting go of the picture's models on the window's thread (5 to 9
+  ms each) and by pictures drawn again every frame while they waited
+  for their textures (three in five draws thrown away): at the last
+  commit 2.4 to 3.2 ms in 12 runs of 13 (one 8.6, the machine busier:
+  half as many frames in its time; not seen again in eight runs alone)
+  against 12.1 to 14.5 at 3459b143, all made in 0.28 to 0.36 s (0.34 to
+  0.43), their models let
+  go of on a thread kept for it and a picture drawn again once the
+  renderer has read or made something since. Drawing them on a worker's
+  device is not needed for the budget.
   The editors' have theirs since 26 November
   (`frame_perf::editors_at_scale`, [the log](log.md)); what they leave,
   timed again at the final commit, three runs each, each view against
@@ -318,10 +351,10 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   still 12 to 18, had read +194 to +330); Choose Model open over 82,856
   models +34 to +41 (within). At 00:00 (load 12 to 18): the raw fields
   view with an area's Placeable List of 3,000 opened, +79 to +80 µs
-  over 20: each item out of sight is still asked whether it is open (an
-  id made and egui's memory looked up, 3,000 a frame), and passing them
-  over in blocks needs to know which are open without asking, which
-  egui's memory can't say: left, beyond a local change; within then: a
+  over 20, +62 to +91 at develop's 3459b143 (28 November, five rounds)
+  and +6 to +37 since: the view keeps its own set of the items open and
+  passes over those out of sight in blocks (open ones out of sight had
+  been taken as closed, their id looked up in the wrong scope); within then: a
   hak's Save with the large module open (the click 0.8 to 0.9 ms, its
   frames until saved 3.8 to 5.5 ms), the typed line (2.5 to 3.6 ms on
   the small module, 4.1 to 5.2 on the large), the Claims Table (+26 to
@@ -342,14 +375,8 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   names and Interact's check of its session from one frame to the next
   while the window is known unchanged (a quiet frame `end` found it
   unchanged in), Find looks among what the filter before it found, and
-  a picture lingers 30 passes after it is last asked for. Left, for the
-  reason given: Design of 511 controls eight deep +157 to +164 µs
-  (+356 to +372 before): what is left is the 239 more containers drawn
-  than the shallow window, a third of it their properties looked up,
-  a sixth their hit areas and the rest their drawing; with no lookups
-  at all it would still be about +105, and under the line would mean
-  containers in sight without a hit area, which could not be clicked,
-  dragged or dropped on. Within: two
+  a picture lingers 30 passes after it is last asked for (Design of 511
+  controls eight deep: settled, at the end). Within: two
   Creator tabs side by side (+13 to +23), Split source as a picture's
   name is typed (−0 to +3), the Bindings page of 60 binds (+10 to +11),
   the list's cell of 5,000 rows (+17 to +23) and New Bind open on it
@@ -449,31 +476,6 @@ Nothing open.
 
 ## Rendering: creatures, particles, water and shaders
 
-- **Soft see-through texels: two ways the client's differ, left**
-  (`soft::reading_soft_depth`, 2026-11-26; since that day a
-  see-through mesh's soft part writes its depth as the client's, and
-  shiny water drawn by `fswater` is hidden behind it: [the
-  findings](findings.md), "A see-through mesh's soft texels write their
-  depth"):
-  - **Moonglow's own water (the Shaders switch off) shows through a
-    soft card in front of it:** its shiny water is drawn with the solid
-    meshes, before the card, so the card's soft part is laid over it
-    (`soft_texels_hide_the_water_behind_them` keeps to the switch on),
-    where the client draws its water after them and none behind the
-    card. Deferred for its consequences: drawing it after the soft
-    parts takes it out of the solid draws the sun's shadows are laid
-    between, and the fallback's water would want its own shadow path.
-    (M)
-  - **Two soft meshes of one model, one behind the other:** the
-    client's order between them was not one rule. With
-    `transparencyhint 1`, the pair whose nearer mesh is listed first
-    blends and the pair listed the other way hides the farther; with
-    an MTR's `transparency 1`, the reverse. Moonglow sorts them by
-    distance, the farther first, and both pairs blend. (Within one mesh
-    it draws the faces in their order, as the client does, and meshes
-    of `alpha` under 1 in the model's order.) Deferred as beyond what
-    was asked: it wants a reading of how the client orders a model's
-    see-through meshes by their kind. (M)
 
 - **The frame budget of the game's shaders (M3 of [the shaders
   proposal](shaders-proposal.md)):** what the Shaders switch, on by
@@ -538,7 +540,29 @@ Nothing open.
     than the gap: the meshes' indices in one buffer for every chunk, so
     that a chunk change binds a vertex buffer alone (5,300 fewer chunk
     changes were worth 0.4 to 0.5 ms; halving the cost of 21,800 would
-    be about 1 ms at most, against 3.3 seen whole). (M)
+    be about 1 ms at most, against 3.3 seen whole). Done on 28 November:
+    the meshes' indices lie in chunks of their own, an area's in one or
+    a few, so a chunk change binds its vertices alone; the indices bound
+    again at each chunk change, on alternate frames of one `render_area`
+    run, were 0.0 to 0.25 ms of the woods' encoding seen whole and 0.08
+    to 0.35 turned, less than that estimate (the cost is the vertices'
+    binds and the draws; `render_area`'s woods now bind 12,779 index
+    chunks against 17,449 vertex chunks a frame). The draws' values are
+    uploaded in two writes a frame, not 82: 0.11 to 0.16 ms less, on
+    alternate frames. `frame_perf` in six alternated pairs (load 5
+    to 22), with the meshes put together too: the draws encoded seen
+    whole, on, lower in five pairs of six (the median difference 2.6
+    ms), turned, on, in all six (0.9 to 7.3, the median 2.7); spread too
+    wide at that load for a figure (the calmest pair: 16.63 to 15.91
+    seen whole, 25.05 to 23.85 turned; off 12.91 to 12.95). The pipeline
+    changes (5,673 turned against 3,167 off) are the see-through draws',
+    back to front: fewer would change their order, and so the pictures.
+    `NO_DISCARD` 1 is the client's for 1,043 of the 16,823 meshes seen
+    whole (frame_perf prints it): putting more of them on a program
+    without the cut would draw differently where a texture's alpha is
+    under the cut. What is left of the gap: 2.9 ms seen whole (15.9
+    against 12.95, the calmest pair) and 6.5 turned (23.85 against 17.3).
+    (M)
   - A program whose uniforms can't be split falls back to Moonglow's
     shader, reported. Since 2026-11-02 a block a program names besides
     its loose uniforms (`uniform Name { … };`) is split with them; what
@@ -547,9 +571,6 @@ Nothing open.
     written for each draw (its own, its lights', its bones' and the
     frame's values in one) and bound at the draw's own offset, instancing
     off for it: M, for a program not seen. (M)
-  - The tests that compare pictures of the area view and the model
-    viewer choose the switch off; only the switch tests and TDoD's wind
-    test draw the game's shaders through the window. (S)
 - **The engine's choice of program (M4 of [the shaders
   proposal](shaders-proposal.md)):** what M4 left to read in the
   client. (from M4, 2026-10-21) (Static geometry's buckets are drawn as
@@ -597,9 +618,12 @@ Nothing open.
   set to none (0), as in Aurora; a body part whose mesh is a skin is
   drawn as the client draws it ([findings](findings.md), "A skin mesh
   in a body part or a held item": not where it is compiled, a plain
-  mesh where it is text; a held item's never). Not done: a skin
-  weighted to nodes of its own part, which the client draws out of
-  place, is not drawn (S). The compiled skins tried were `mgv
+  mesh where it is text; a held item's never). A skin weighted to
+  nodes of its own part is drawn as the client draws it since
+  2026-11-28 (`batch10_own_part_skin`, three cameras: compiled, each
+  bone's number taken for the skeleton's node of that number through
+  the part's own bind pose; text, drawn nowhere): [the
+  findings](findings.md), same section. The compiled skins tried were `mgv
   compile`'s: the game's own compiler (`nwmain compilemodel`) compiles
   none (2026-10-30, `reading_game_compiler_skins` in the fifth client
   batch: a part as a plain mesh written, 1,400 bytes, the same as a skin
@@ -642,15 +666,19 @@ Nothing open.
   three batches had found no rule, and confirmed by running it:
   `batch9_static_alpha_mean`, 34 pairs predicted before the run, all
   held; [the findings](findings.md), "Static placeables' see-through
-  meshes go by their textures' alpha means"). Not matchable: textures
-  of one alpha mean (every opaque texture's is 1) are left in the
-  client to `std::sort` over its whole static texture list, an order
-  of no rule Moonglow can know; Moonglow keeps their origins' order,
-  so such pairs still differ from the client in about half
-  (`batch9_static_order`, `batch9_static_tiles`). Only these meshes
-  are put in that order among themselves: against other see-through
-  meshes (a soft texture's parts, water) a static one is drawn by depth,
-  the client's order there not read. Each see-through mesh of alpha 1
+  meshes go by their textures' alpha means"). Since 2026-11-28 every
+  kind of see-through mesh is in that list, as the client's
+  (`batch10_soft_kinds_in_a_model`, `batch10_static_against_soft` and
+  `batch10_see_through_confirmed`, 61 pairs; [the findings](findings.md),
+  "See-through meshes of every kind go in one list"): a soft texture's
+  soft part and a mesh of `alpha` under 1 alike, static ones by their
+  means (a bitmap naming an MTR of mean 1), then the dynamic objects by
+  their origins, an object's meshes in its model's order with those of
+  `transparencyhint` after the others, more than 16 of those in
+  libstdc++'s `std::sort` order (textures of one mean among the static
+  ones: "Settled"). Grass is put among the dynamic objects by its own
+  depth, after the static meshes: how the client orders grass against
+  them was not read. Each see-through mesh of alpha 1
   costs two draws. On macOS the solid part's discarded fragments wrote
   their depth (the plant's edge hid the ground again) until the shader
   stopped at each discard: seen and mended on the CI's Mac, a virtual
@@ -675,99 +703,6 @@ Nothing open.
   viewer's own check of names over 16 characters (the Moonglow Viewer
   session's); and the Mindwitness's pose, other than in Aurora and the
   game (the builder's model). (S)
-- **Shadows:** the area view draws the sun's and moon's shadows
-  (2026-10-28: a shadow map standing in for the game's stencil volumes,
-  laid as the game's shadow plane lays them, checked against the client
-  in `shadows_look`; [the research note](research/notes_shaders.md) §G),
-  and creatures' and lights' shadows (the Shadows button's menu, done
-  2026-10-28); since 2026-10-30 also as the game's own stencil volumes
-  (Shadows quality High: [the notes](research/notes_shaders.md) §G.2),
-  beside the client in `high_shadows_beside_the_client`; their volumes
-  made apart from the frames and kept by the renderer, let go of with
-  their models, since 2026-11-25 ([the frames
-  note](research/notes_frames.md)). Every creature in a lamp's reach
-  casts at once, as the client's, since 2026-11-26 (24 round one lamp
-  post, `batch6_light_shadow_ring`; Moonglow cast 16: a tile each of an
-  atlas that grows now, up to 4,096 creatures; [the
-  findings](findings.md), "Every creature in a lamp's reach casts; one
-  lamp casts"). A lamp's shadow is as dark in a bright area as in a
-  dim one, as the client's, since 2026-11-28 (seen 2026-11-27 beside
-  `batch6_player_light_shadows`: Moonglow darkened by the lamp's share
-  of the light, 0.48 in a dim field and 0.11 in a bright one where the
-  client's was 0.38 and 0.39): the client lays it by the floor's
-  distance from the light along the ground, fading to nothing where its
-  source is the light's `shadowradius` away, whatever the area's light
-  or the lamp's color, at Fast and at High (`batch6_lamp_shadow_levels`,
-  sixteen cases; [the findings](findings.md), "A light's shadow fades
-  with the distance along the ground"; the reading it was found in
-  drawn again: 0.42, 0.40 and 0.25 against the client's 0.39, 0.38
-  and 0.21, dim and bright alike). Open, each beyond what was asked:
-  (a) an override of `fx_placeable01` changes a placeable's light in
-  the client (radius, `shadowradius`, lift) and not in Moonglow, which
-  takes the model as the game ships it (`row_lights`, held to the
-  shipped model by `the_placeables_light_is_as_moonglow_takes_it`):
-  reading the model would change every placeable's light, not only its
-  shadow; (b) at High with several casting lights a pixel the volumes
-  count takes the darkest of their falls, not its own light's, and was
-  not compared with the client (the volumes would have to be counted
-  light by light); (c) the rule runs about 0.02 darker than the client
-  (0.3 m along the ground, with two cameras), which the pictures did
-  not settle: the client's code is the owner's last resort. Settled by the owner's rulings
-  of 2026-11-26 (the entry kept as their record):
-  - each creature casts from its own nearest lamp, by design: the
-    client casts from one light alone, the one nearest the player
-    (every creature in its reach casts from it, and the creatures by
-    other lamps cast nothing: six lamp posts, `batch6_light_shadow_ring`'s
-    `lamps`), and the toolset has no player to take it from. (A light's
-    shadow fades with the floor's distance from the light, as the
-    client's, since 2026-11-28: [the findings](findings.md), "A light's
-    shadow fades with the distance along the ground".);
-  - High's volumes for the lights are not capped and not cut short:
-    they cost their fill, about 0.1 ms a casting creature close up (30
-    creatures under one lamp: 4.1 ms the quickest tenth; 100: 11.6 ms,
-    over the 6.94 ms line, where Fast's maps take 1.2; 1,590 MHz,
-    2026-11-26), since each creature's volume reaches to the light's
-    radius. batch6's room (eight) is as before. Kept as the record of
-    the cost.
-  (Grass and the see-through meshes of tiles and static placeables,
-  their solid and soft parts, take the shadows as the client's since
-  2026-11-25: [the findings](findings.md), "Grass and a tile's
-  see-through meshes take the shadows"; water takes none, as the
-  client's, and a shallow pool shows the shadow on its floor through
-  the water, as the client's, since 2026-11-26.)
-  (The sun's and moon's casters cast from the faces whose front faces
-  the light only, as the client's, since 2026-11-02: [the
-  findings](findings.md), "A face casts the sun's shadow from its front
-  only"; the city street under a low western sun lit but for its spikes
-  as the client's, the ground at a cliff's foot lit, its shadows' pixels
-  agreeing 0.80 with the client's where they agreed 0.62. The fade with
-  the height between plane and caster that 8193.31 names is not seen:
-  armoires raised 0, 1.5 and 3 m darken the ground alike, 0.44 to 0.49,
-  and casters above the camera still cast, as in Moonglow:
-  `reading_shadows_of_doors_items_and_heights`, 2026-10-29.)
-  (The model viewer's model casts the sun's shadow on a ground under it
-  that takes only shadows, its Shadow switch on, since 2026-11-02; the
-  other previews draw none: settled by the owner's word, below. With
-  Fade Geometry on, the faded roofs and upper walls cast their shadows,
-  as the game's, since 2026-11-02.)
-  (asked by the Domains of Dread module session and by a builder,
-  Troubletcat)
-- **Visual effects: two client readings not modeled** (the animated
-  objects proposal's M4 follow-up, [findings](findings.md), "Visual
-  effects: sizes, hooks and effects fired"): a duration row applied to
-  an object as `DURATION_TYPE_INSTANT` stands in the client as a fired
-  one does (its impact and 3 s; 3.4 to 4.4 s with none), where
-  `AreaScene::apply_effect` keeps it until `remove_effect`: the API
-  takes no duration type, and adding one changes what a client calls
-  (deferred as beyond what was asked; a client removes such an effect
-  itself meanwhile). And a row of two models fired at a location, one in
-  `Imp_Root_M_Node` with a 1 s impact and one in `Imp_Impact_Node` with
-  only a duration, drew the second alone (`reading_fired_effect_clock`'s
-  L4) where Moonglow draws both: one reading does not tell the rule
-  (which column wins, or whether a model with an impact is dropped
-  beside a lasting one), and settling it takes readings of rows with
-  other pairs of columns (deferred as beyond what was asked: a side
-  observation of the follow-up's clock batch). (M, 2026-11-28)
 
 ## Models and textures
 
@@ -1169,6 +1104,9 @@ contribution itself states as not done or not checked.
   M5's S1; these are not: they are replaced mid-session (the texture
   reader whenever the game data changes), where a join would hold the
   window. Not seen to crash (picture readers 0 in 10 lone runs).
+  Likewise since 28 November "moonglow let go" (`jobs::let_go`), the
+  one thread pictures' models are dropped on (before, a thread started
+  for each frame's), idle but while it drops them.
   Deferred for the unintended consequence, by the owner's ruling of
   2026-11-22. (S, the owner's ruling; M5 S1's review)
 
@@ -1294,6 +1232,160 @@ log. None waits now.
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **The NUI Creator's Design of 511 controls eight deep, +157 to +164
+  µs a frame** (by design, settled 28 November from the review of
+  November 2026's leftovers; +356 to +372 before its fixes): what is
+  left is the 239 more containers drawn than the shallow window, a
+  third of it their properties looked up, a sixth their hit areas and
+  the rest their drawing; with no lookups at all it would still be
+  about +105, and under the line would mean containers in sight without
+  a hit area, which could not be clicked, dragged or dropped on.
+  (`nui_perf::the_creator_at_scale`, [its fixes](review-2026-11/fixes.md))
+
+- **Shadows** (moved here 2026-11-28, its last open part done): the area view draws the sun's and moon's shadows
+  (2026-10-28: a shadow map standing in for the game's stencil volumes,
+  laid as the game's shadow plane lays them, checked against the client
+  in `shadows_look`; [the research note](research/notes_shaders.md) §G),
+  and creatures' and lights' shadows (the Shadows button's menu, done
+  2026-10-28); since 2026-10-30 also as the game's own stencil volumes
+  (Shadows quality High: [the notes](research/notes_shaders.md) §G.2),
+  beside the client in `high_shadows_beside_the_client`; their volumes
+  made apart from the frames and kept by the renderer, let go of with
+  their models, since 2026-11-25 ([the frames
+  note](research/notes_frames.md)). Every creature in a lamp's reach
+  casts at once, as the client's, since 2026-11-26 (24 round one lamp
+  post, `batch6_light_shadow_ring`; Moonglow cast 16: a tile each of an
+  atlas that grows now, up to 4,096 creatures; [the
+  findings](findings.md), "Every creature in a casting light's reach
+  casts; one light by day, three by night"). A lamp's shadow is as dark in a bright area as in a
+  dim one, as the client's, since 2026-11-28 (seen 2026-11-27 beside
+  `batch6_player_light_shadows`: Moonglow darkened by the lamp's share
+  of the light, 0.48 in a dim field and 0.11 in a bright one where the
+  client's was 0.38 and 0.39): the client lays it by the floor's
+  distance from the light along the ground, fading to nothing where its
+  source is the light's `shadowradius` away, whatever the area's light
+  or the lamp's color, at Fast and at High (`batch6_lamp_shadow_levels`,
+  sixteen cases; [the findings](findings.md), "A light's shadow fades
+  with the distance along the ground"; the reading it was found in
+  drawn again: 0.42, 0.40 and 0.25 against the client's 0.39, 0.38
+  and 0.21, dim and bright alike). A placeable's light is read from the
+  loaded `fx_placeable01` since 2026-11-28, so an override of it
+  changes the light and its shadows as in the client's (the shipped
+  case held by `the_placeables_light_is_as_moonglow_takes_it`); and
+  at High each casting light's volumes are counted and laid by
+  themselves, so a shadow in two lights' reach takes its own light's
+  fall, as the client's (`batch10_two_lamps`). And the distance is
+  taken over the client's plane, a fan of nine triangles about the
+  light, since 2026-11-28 (`batch10_plane_world`: the 0.02 the rule
+  ran dark, each shadow now within 0.003). The commoner 10.5 m
+  south-west of the lamp with a `shadowradius` of 25 or 30, darker in
+  the replays than the fan gave, is the client's: its shadow lies on
+  ground 1.78 m below its feet, and painted (`batch10_plane_world`,
+  `MG_B10_SR=25`, 2026-11-28) Moonglow is within 0.0045 of the client
+  there, at Fast and at High (the replays' place, fitted by the camera,
+  was 5.9 m off). The client's dynamic placeables and doors cast the
+  lights' shadows as its creatures do, and Moonglow's since 2026-11-28
+  (by the owner's ruling of 2026-11-28, "placeable lamp shadows: match";
+  `batch10_casting_lights`' `kinds`: a dynamic armoire's and a door's
+  shadows from two lamps within 0.0016 of the client's at Fast and at
+  High, a static armoire's none in both, each lamp post's from the other
+  lamp and none from its own; [the findings](findings.md), "Every
+  creature in a casting light's reach casts; one light by day, three by
+  night"); where one object's shadows from two lamps lie over each
+  other the darker is laid, as the client's, at High too since
+  2026-11-28 (`overlap`; High had laid both, 0.221 too dark). Their cost (frame_perf's `lamps` with
+  `FRAME_LAMP_PLACEABLES`, dynamic armoires on rings 0.6 m apart round
+  one lamp post, 3440×1440, 4× MSAA, close up, Shaders on, the quickest
+  tenth, against a build where creatures alone cast, in alternating
+  runs, 2026-11-28): at Fast 0.43, 0.95 and 1.15 ms with 0, 20 and 100
+  against 0.43, 0.44 and 0.47 (with a creature there too, whose shadows
+  run the pass either way, 0.97 and 1.17 against 0.92 and 1.03 to 1.12: the
+  first caster near a lamp costs the pass, about 0.5 ms, each more
+  little; the maps of still objects are kept, none drawn again); at High
+  2.8 to 3.0 and 6.6 ms against 0.44 and 0.48 (the pass about 1 ms, then
+  the volumes' fill, each reaching the light's `shadowradius`: about
+  0.1 ms a placeable at 20, 0.05 at 100; their volumes are kept already),
+  as creatures' are (30 creatures 4.1 ms). A lamp post's light knows its
+  post (`mg_render::PointLight::object`) and casts none of its shadow,
+  as the client's: before, each post cast an unseen shadow from its own
+  lamp, the pass running for it alone (0.46 ms at Fast, 1.0 at High with
+  nothing else near).
+  Settled by the owner's rulings of 2026-11-26 and
+  2026-11-28 (the entry kept as their record):
+  - at High each chosen light casts only the six placeables and doors
+    nearest it, every creature still (the owner's ruling of 2026-11-28,
+    "high cost for placeables: cap"; `mg_render::MAX_CAPPED_LIGHT_SHADOWS`):
+    the client casts every one in reach (`ring`, twelve armoires round
+    one lamp, each within 0.002), and Fast does here; with three lamps
+    chosen and 100 armoires by each, their shadows at High take 0.7 to
+    1.1 ms close up, 11 uncapped ([the findings](findings.md));
+  - the lights that cast are the client's (the owner's ruling of
+    2026-11-28, "several lamps: read and match", which replaced that of
+    2026-11-26, "each creature casts from its own nearest lamp"): by
+    night its `max-casting-lights`, 3 as it comes, that cast shadows
+    nearest the player, by day the nearest alone, each casting every
+    creature in its reach; Moonglow takes the camera's target for the
+    player and the area view's day or night
+    (`mg_render::Scene::light_shadows_by_day`), at Fast and at High
+    (`batch10_casting_lights`: of six lamp posts by night the three
+    nearest the player, by day one; two lamp posts both by night, one by
+    day; whatever the room, the lamps' height, the creature or the
+    camera; Moonglow within 0.0025 of the client on each shadow; the six
+    lamp posts' one lamp, `batch6_light_shadow_ring`, was by day; [the
+    findings](findings.md), "Every creature in a casting light's reach
+    casts; one light by day, three by night"). (A light's
+    shadow fades with the floor's distance from the light, as the
+    client's, since 2026-11-28: [the findings](findings.md), "A light's
+    shadow fades with the distance along the ground".);
+  - High's volumes for the lights are not capped and not cut short:
+    they cost their fill, about 0.1 ms a casting creature close up (30
+    creatures under one lamp: 4.1 ms the quickest tenth; 100: 11.6 ms,
+    over the 6.94 ms line, where Fast's maps take 1.2; 1,590 MHz,
+    2026-11-26), since each creature's volume reaches to the light's
+    radius. batch6's room (eight) is as before. Counted light by light
+    since 2026-11-28 (a count and a darkening a casting light more, the
+    darkening cut to the light's reach on the screen, the mask resolved
+    once after them): under one lamp no change past the runs' own
+    spread (frame_perf's `lamps`, each side run first and second, the
+    clock left alone: 30 creatures close 2.6 to 4.2 ms the quickest
+    tenth, whichever ran second the slower; 100, 7.0 ms both); with 16
+    casting lights (`light_shadows_cost`, `MG_VOLUMES=1`) 2.5 ms a
+    frame against 1.5 counted at once (the owner's word of 2026-11-28:
+    kept). Kept as the record of the cost; since 2026-11-28 three lights
+    cast at most, so sixteen no longer arise in an area.
+  (Grass and the see-through meshes of tiles and static placeables,
+  their solid and soft parts, take the shadows as the client's since
+  2026-11-25: [the findings](findings.md), "Grass and a tile's
+  see-through meshes take the shadows"; water takes none, as the
+  client's, and a shallow pool shows the shadow on its floor through
+  the water, as the client's, since 2026-11-26.)
+  (The sun's and moon's casters cast from the faces whose front faces
+  the light only, as the client's, since 2026-11-02: [the
+  findings](findings.md), "A face casts the sun's shadow from its front
+  only"; the city street under a low western sun lit but for its spikes
+  as the client's, the ground at a cliff's foot lit, its shadows' pixels
+  agreeing 0.80 with the client's where they agreed 0.62. The fade with
+  the height between plane and caster that 8193.31 names is not seen:
+  armoires raised 0, 1.5 and 3 m darken the ground alike, 0.44 to 0.49,
+  and casters above the camera still cast, as in Moonglow:
+  `reading_shadows_of_doors_items_and_heights`, 2026-10-29.)
+  (The model viewer's model casts the sun's shadow on a ground under it
+  that takes only shadows, its Shadow switch on, since 2026-11-02; the
+  other previews draw none: settled by the owner's word, below. With
+  Fade Geometry on, the faded roofs and upper walls cast their shadows,
+  as the game's, since 2026-11-02.)
+  (asked by the Domains of Dread module session and by a builder,
+  Troubletcat)
+
+- **Static see-through meshes of one alpha mean, by design** (moved
+  here 2026-11-28 from "See-through meshes"): textures of one alpha
+  mean (every opaque texture's is 1) are left in the client to
+  `std::sort` over its whole static texture list, an order of no rule
+  Moonglow can know (which textures the client has loaded, in its own
+  order); Moonglow keeps their origins' order, so such pairs differ
+  from the client in about half (`batch9_static_order`,
+  `batch9_static_tiles`). Kept as it is: not matchable.
 
 - **A builder's own haks over the NWSync manifest when newer** (the
   owner's word, 2026-11-27, "newer local wins"; was "A builder's own

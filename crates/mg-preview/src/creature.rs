@@ -347,14 +347,18 @@ pub(crate) fn dressed_with(
     if !model_type.starts_with('S') {
         let weapon_scale = cell_f32(&appearance, r, "WEAPONSCALE").unwrap_or(1.0);
         let baseitems = game.table("baseitems")?;
-        preview.overlay = held_overlay(look).map(str::to_string);
+        let wield = |base_item: u32| cell_int(&baseitems, base_item as usize, "WeaponWield");
+        preview.overlay = held_overlay(look, &wield).map(str::to_string);
         for (right, it) in [(true, &look.right_hand), (false, &look.left_hand)] {
             let Some(it) = it else { continue };
-            let shield = cell_int(&baseitems, it.base_item as usize, "WeaponWield") == Some(7);
-            let node = match right {
-                true => "rhand",
-                false if shield => "lforearm",
-                false => "lhand",
+            let node = match (right, wield(it.base_item)) {
+                // (A bow is held in the left hand, though worn in the
+                // right's slot, as the client holds one:
+                // `batch10_held_skin`.)
+                (true, Some(WIELD_BOW)) => "lhand",
+                (true, _) => "rhand",
+                (false, Some(WIELD_SHIELD)) => "lforearm",
+                (false, _) => "lhand",
             };
             // (One that names no model, nor a default one, is left off, as
             // a helmet or a cloak whose model is nowhere is: the creature
@@ -394,11 +398,27 @@ pub(crate) const TORCH: u32 = 15;
 /// the torch's, and no other base item's overlay).
 pub const TORCH_OVERLAY: &str = "torchl";
 
-/// The animation a creature plays over its own for what it holds: a torch
-/// in its left hand raises that arm ([`TORCH_OVERLAY`]); anything else,
-/// none.
-fn held_overlay(look: &DressedLook) -> Option<&'static str> {
-    look.left_hand.as_ref().is_some_and(|it| it.base_item == TORCH).then_some(TORCH_OVERLAY)
+/// baseitems.2da's `WeaponWield` of a bow (the longbow's and the
+/// shortbow's), a crossbow and a shield.
+const WIELD_BOW: i64 = 5;
+const WIELD_CROSSBOW: i64 = 6;
+const WIELD_SHIELD: i64 = 7;
+
+/// The animation a creature holding a crossbow in its right hand plays
+/// over its own, its right arm raised with the crossbow held up (the
+/// client's, `batch10_held_skin`'s `ranged`).
+pub const CROSSBOW_OVERLAY: &str = "xbowr";
+
+/// The animation a creature plays over its own for what it holds (`wield`:
+/// a base item's `WeaponWield`): a torch in its left hand raises that arm
+/// ([`TORCH_OVERLAY`]), a crossbow in its right that one
+/// ([`CROSSBOW_OVERLAY`]); anything else, none.
+fn held_overlay(look: &DressedLook, wield: &dyn Fn(u32) -> Option<i64>) -> Option<&'static str> {
+    if look.left_hand.as_ref().is_some_and(|it| it.base_item == TORCH) {
+        return Some(TORCH_OVERLAY);
+    }
+    let crossbow = |it: &crate::ItemLook| wield(it.base_item) == Some(WIELD_CROSSBOW);
+    look.right_hand.as_ref().is_some_and(crossbow).then_some(CROSSBOW_OVERLAY)
 }
 
 /// The rows of visualeffects.2da an item's Light property applies, by
@@ -679,12 +699,18 @@ mod tests {
                 right_hand: right.map(item),
                 ..DressedLook::default()
             };
-            held_overlay(&look)
+            held_overlay(&look, &|b| match b {
+                6 => Some(WIELD_CROSSBOW),
+                14 => Some(WIELD_SHIELD),
+                _ => Some(1),
+            })
         };
         assert_eq!(holding(Some(TORCH), None), Some(TORCH_OVERLAY));
         assert_eq!(holding(Some(TORCH), Some(1)), Some(TORCH_OVERLAY));
         assert_eq!(holding(Some(14), None), None, "a shield");
         assert_eq!(holding(None, Some(TORCH)), None);
         assert_eq!(holding(None, None), None);
+        assert_eq!(holding(None, Some(6)), Some(CROSSBOW_OVERLAY), "a crossbow in the right");
+        assert_eq!(holding(Some(6), None), None, "a crossbow in the left");
     }
 }

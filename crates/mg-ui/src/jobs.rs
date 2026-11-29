@@ -180,6 +180,27 @@ pub(crate) fn repaint_in(ctx: &egui::Context, secs: f64) {
     }
 }
 
+/// Lets go of `what` on a thread kept for it, not the window's: a model's
+/// buffers and textures, dropped in the frame, took it milliseconds (a
+/// gallery's creature 5 to 9 ms). One thread for all: a thread started
+/// for each frame's took the readers' time, the gallery's pictures in
+/// sight made in 0.55 s instead of 0.3.
+pub(crate) fn let_go(what: impl Send + 'static) {
+    type Gone = Box<dyn Send>;
+    static TO: std::sync::OnceLock<Option<std::sync::Mutex<std::sync::mpsc::Sender<Gone>>>> =
+        std::sync::OnceLock::new();
+    let to = TO.get_or_init(|| {
+        let (to, from) = std::sync::mpsc::channel::<Gone>();
+        let thread = std::thread::Builder::new().name("moonglow let go".into());
+        thread.spawn(move || from.into_iter().for_each(drop)).ok()?;
+        Some(std::sync::Mutex::new(to))
+    });
+    // (No thread for it: let go of here.)
+    if let Some(Ok(to)) = to.as_ref().map(|to| to.lock()) {
+        let _ = to.send(Box::new(what));
+    }
+}
+
 impl Moonglow {
     /// What of the window's own work is under way, to be taken at a later
     /// frame, in a few words (`None`: nothing): a job, a look at the
@@ -243,6 +264,13 @@ impl Moonglow {
         }
         if self.script_tools.reading_symbols() {
             return Some("a script's symbols being read");
+        }
+        // (Textures and the game's programs read and made apart for a
+        // picture: it is drawn again with them, and may ask for more. A
+        // test's `settle` went on before Largest textures' textures were
+        // all read again, under load.)
+        if self.viewport.as_ref().is_some_and(|vp| vp.renderer.still_finishing() > 0) {
+            return Some("textures being read or programs made for a picture");
         }
         None
     }

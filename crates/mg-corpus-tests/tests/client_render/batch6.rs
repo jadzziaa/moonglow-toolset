@@ -1218,10 +1218,14 @@ fn batch6_light_shadow_casters() {
 /// and the other lamp posts, away from it); the ogres by the other lamps
 /// nothing; with `MG_LAMPS_DY=-3` the lamp then nearest the player (not
 /// the camera's eye); `max-casting-lights` 1 and 3 alike. The findings,
-/// "Every creature in a lamp's reach casts; one lamp casts". Seen again
+/// "Every creature in a casting light's reach casts; one light by day,
+/// three by night". Seen again
 /// (2026-11-28, `lamps`, Moonglow laying the fall along the ground): the
 /// ogre whose lamp the client casts from 0.391 dark in the client, 0.392
-/// in Moonglow.
+/// in Moonglow. The area is by day, and by day the client casts from one
+/// light, the nearest the player, whatever `max-casting-lights` says; by
+/// night from that many (3 as it comes): `batch10_casting_lights`,
+/// 2026-11-28.
 #[test]
 #[ignore]
 fn batch6_light_shadow_ring() {
@@ -1909,8 +1913,8 @@ const LAMP_CASES: [LampCase; 20] = {
 
 /// The lamp of [`batch6_lamp_shadow_levels`] and where its commoners stand
 /// about it: (bearing from east, degrees; metres from the lamp).
-const LAMP_AT: [f32; 2] = [22.0, 22.0];
-const LAMP_RING: [(f32, f32); 8] = [
+pub(super) const LAMP_AT: [f32; 2] = [22.0, 22.0];
+pub(super) const LAMP_RING: [(f32, f32); 8] = [
     (0.0, 9.0),
     (45.0, 6.0),
     (90.0, 3.0),
@@ -2272,7 +2276,7 @@ fn median_of(v: &mut [f32]) -> Option<f32> {
 /// Moonglow's area view (Shaders on) of a reading's area from `camera`:
 /// light shadows off, on at Fast and on at High, kept beside the client's
 /// picture as `moonglow_off.png`, `moonglow_fast.png`, `moonglow_high.png`.
-fn moonglow_lamp_pictures(
+pub(super) fn moonglow_lamp_pictures(
     dir: &Path,
     are: &Gff,
     git: &Gff,

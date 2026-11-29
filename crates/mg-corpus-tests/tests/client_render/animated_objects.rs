@@ -495,9 +495,9 @@ pub(super) fn creature_at(
 }
 
 /// Moonglow's picture of a reading's scene with the effects the entry
-/// script applies applied through `mg_area::Live` (`on`: an object's tag
-/// and a row; `at`: a location and a row; each as a duration effect is
-/// applied, or an instant one first), stepped `seconds` in frames of a
+/// script applies applied through `mg_area::Live` (`on`: an object's tag,
+/// a row and how long it lasts; `at`: a location and a row), stepped
+/// `seconds` in frames of a
 /// 30th (its particles too), from the reference scenes' camera
 /// (`{name}.png`, `{name}_on.png`).
 #[allow(clippy::too_many_arguments)]
@@ -506,7 +506,7 @@ fn moonglow_effects(
     are: &Gff,
     git: &Gff,
     client: &Rgba,
-    on: &[(&str, u32)],
+    on: &[(&str, u32, mg_area::EffectDuration)],
     at: &[(Vec3, u32)],
     seconds: f32,
     name: &str,
@@ -530,11 +530,19 @@ fn moonglow_effects(
         live.add(k);
     }
     let mut n = 0;
-    for (tag, row) in on {
+    for (tag, row, duration) in on {
         let o = model.objects.iter().find(|o| o.tag == *tag).unwrap_or_else(|| panic!("no {tag}"));
         n += 1;
-        let missing =
-            scene.apply_effect(&gpu, &game, &model, &mut live, o.key.unwrap(), EffectKey(n), *row);
+        let missing = scene.apply_effect(
+            &gpu,
+            &game,
+            &model,
+            &mut live,
+            o.key.unwrap(),
+            EffectKey(n),
+            *row,
+            *duration,
+        );
         let size = o.preview.as_ref().and_then(|p| p.size);
         let drawn = live.effect_models(o.key, EffectKey(n));
         eprintln!(
@@ -579,6 +587,12 @@ fn moonglow_effects(
         dir,
         name,
     );
+}
+
+/// `on` of [`moonglow_effects`], each kept on its object (applied as
+/// `DURATION_TYPE_PERMANENT`).
+fn kept<'a>(on: &[(&'a str, u32)]) -> Vec<(&'a str, u32, mg_area::EffectDuration)> {
+    on.iter().map(|&(t, r)| (t, r, mg_area::EffectDuration::Lasting)).collect()
 }
 
 /// The effects of [`reading_visual_effects_on_hooks`]: elemental shield
@@ -728,7 +742,7 @@ string Counts() {{ return {counts}; }}
         eprintln!("client_{i}.png at {t:.1} s after the first");
     }
     let last = &shots.last().unwrap().1;
-    moonglow_effects(&r.dir, &are, &git, last, &on, &at, 8.0, "moonglow_effects");
+    moonglow_effects(&r.dir, &are, &git, last, &kept(&on), &at, 8.0, "moonglow_effects");
 }
 
 /// Instant effects (milestone M4's client comparison), on the same field
@@ -805,7 +819,8 @@ void Ball(object area)
             if again { " (again)" } else { "" }
         );
     }
-    let on = [("MG_K", 280), ("MG_L", 60)];
+    let instant = mg_area::EffectDuration::Instant;
+    let on = [("MG_K", 280, instant), ("MG_L", 60, instant)];
     let at = [(Vec3::new(20.0, 28.0, 0.0), 22)];
     for (seconds, name) in
         [(0.4, "moonglow_instant"), (0.8, "moonglow_instant_08"), (1.2, "moonglow_instant_12")]
@@ -1012,6 +1027,7 @@ void On(string tag, int row)
     for (i, (t, _)) in shots.iter().enumerate() {
         eprintln!("client_{i}.png at {t:.1} s after the first");
     }
+    let on = kept(&on);
     moonglow_effects(&r.dir, &are, &git, &shots.last().unwrap().1, &on, &[], 2.0, "moonglow_sizes");
 }
 
@@ -1175,7 +1191,16 @@ void Places(object area)
     }
     let at = [(Vec3::new(17.0, 29.0, 0.0), 147), (Vec3::new(23.0, 29.0, 0.0), 22)];
     for (seconds, name) in [(0.8, "moonglow_hooks"), (2.0, "moonglow_hooks_2")] {
-        moonglow_effects(&r.dir, &are, &git, &shots.last().unwrap().1, &on, &at, seconds, name);
+        moonglow_effects(
+            &r.dir,
+            &are,
+            &git,
+            &shots.last().unwrap().1,
+            &kept(&on),
+            &at,
+            seconds,
+            name,
+        );
     }
 }
 
@@ -1294,7 +1319,7 @@ void Places(object area)
         &are,
         &git,
         &shots.last().unwrap().1,
-        &on,
+        &kept(&on),
         &at,
         1.0,
         "moonglow_columns",
@@ -1517,7 +1542,7 @@ void Once(object area)
         &are,
         &git,
         &shots.last().unwrap().1,
-        &on,
+        &kept(&on),
         &at,
         2.5,
         "moonglow_particles",
@@ -1637,7 +1662,16 @@ void Fire(object area)
         ("MG_D", first + 2),
         ("MG_E", first + 3),
     ];
-    moonglow_effects(&r.dir, &are, &git, &shots.last().unwrap().1, &on, &[], 2.5, "moonglow_kept");
+    moonglow_effects(
+        &r.dir,
+        &are,
+        &git,
+        &shots.last().unwrap().1,
+        &kept(&on),
+        &[],
+        2.5,
+        "moonglow_kept",
+    );
 }
 
 /// A stick ([`stick_playing`]) whose animations show which plays: its
@@ -1875,11 +1909,13 @@ void Fire(object area)
 /// prediction's 3 s held). The sticks rose above the picture's top, so
 /// they time nothing here. L4: only its white stick was drawn, never the
 /// yellow one on the ground (the prediction was wrong: a row of two
-/// models at a location drew the impact node's alone; not modeled).
+/// models at a location drew the impact node's alone, one model a
+/// location: [`reading_effect_model_pairs`]).
 /// Moonglow (its hold set to 3 s from this reading): at 2 s the shield's
 /// mesh with its particles in two still spots, red and yellow raised,
 /// green rising, as the client's; at 4.5 s the shield, red and yellow
-/// gone, green held, white and the clock on. It draws L4's yellow too.
+/// gone, green held, white and the clock on. It drew L4's yellow too
+/// until [`reading_effect_model_pairs`].
 #[test]
 #[ignore]
 fn reading_fired_effect_clock() {
@@ -1973,4 +2009,214 @@ void Fire(object area)
     let last = &shots.last().unwrap().1;
     moonglow_effects(&r.dir, &are, &git, last, &[], &at, 2.0, "moonglow_fired_2s");
     moonglow_effects(&r.dir, &are, &git, last, &[], &at, 4.5, "moonglow_fired_4_5s");
+}
+
+/// A mesh's position keys: (time, east, up).
+type Keys<'a> = &'a [(f32, f32, f32)];
+
+/// A stick `height` high, `dx` east of its model's origin, of the texture
+/// `texture`, with the animations `anims` (name, length, and its mesh's
+/// keys as (time, east, up), east measured from `dx`): [`stick_keyed`]
+/// with its place kept in the keys.
+fn stick_moving(
+    name: &str,
+    texture: &str,
+    dx: f32,
+    height: f32,
+    anims: &[(&str, f32, Keys)],
+) -> String {
+    let anims: String = anims
+        .iter()
+        .map(|(a, length, keys)| {
+            let lines: String =
+                keys.iter().map(|(t, x, z)| format!("    {t} {} 0 {z}\n", dx + x)).collect();
+            format!(
+                "newanim {a} {name}\n  length {length}\n  transtime 0\n  animroot {name}\n\
+                 node dummy {name}\n  parent NULL\nendnode\n\
+                 node trimesh {name}_box\n  parent {name}\n  positionkey {}\n{lines}endnode\n\
+                 doneanim {a} {name}\n",
+                keys.len()
+            )
+        })
+        .collect();
+    stick_playing(name, texture, dx, height, &[]).replacen(
+        &format!("donemodel {name}\n"),
+        &format!("{anims}donemodel {name}\n"),
+        1,
+    )
+}
+
+/// Which models of a row of two or three the client draws when it is
+/// fired at a location (after [`reading_fired_effect_clock`], whose row
+/// of two drew one stick of two in one place, the other's top out of the
+/// picture), and how long a duration row's model with no `impact` stands
+/// on an object as `DURATION_TYPE_INSTANT`. Sticks 0.6 m high, each
+/// column's in its own place: the ground's (`Imp_Root_M_Node`) 0.4 m
+/// west, the impact node's (`Imp_Impact_Node`) at the origin, the head's
+/// (`Imp_HeadCon_Node`) 0.4 m east. A stick with only a 1 s `impact`
+/// rises 0.5 m in it (yellow on the ground, red on the impact node, blue
+/// on the head); one with only a `duration` of 1 s stands still (white,
+/// cyan on the head). Every 12 s from 2 s after the player enters, as
+/// `DURATION_TYPE_INSTANT`, at locations (y = 21.5, x = 12.5 to 27.2,
+/// 2.1 m apart, west to east): A1 ground fired, impact lasting (the clock
+/// reading's row of two, set apart); A2 ground lasting, impact fired; A3
+/// both fired; A4 both lasting; A5 head and ground fired; A6 head and
+/// impact fired; A7 all three fired; A8 head lasting, ground fired; and
+/// the clock (magenta, at (20, 23.5): its 12 s impact slides it 4 m east).
+/// On bandits (y = 26, facing the camera): O1 A1's row as instant; O2 a
+/// row whose ground stick (orange) has only a `duration` of 2.5 s that
+/// slides it 1 m east, as instant; O3 the same with a `duration` of 0.5 s
+/// (green), as instant; O4 A1's row as `DURATION_TYPE_PERMANENT`, given
+/// once. Seventy pictures 0.3 s apart.
+///
+/// Predicted before the run (2026-11-28): "At the locations every fired
+/// stick rises and stands 3 s held, and every lasting one stays, the
+/// clock reading's one stick of two being one hidden in the other: A1 to
+/// A8 draw all their sticks, the head's at the ground as the others are
+/// (a location has no head). O1 both; O2 its orange stick slides once
+/// over 2.5 s, stands 3 s at the end and goes (5.5 s); O3 its green one
+/// 3.5 s; O4 both, kept, the white one still there a round later."
+///
+/// Seen (2026-11-28, 89.8193.37; `eng-logs` def-e/out, the second round,
+/// fired between pictures 17 and 18, 0.4 s apart): each location drew one
+/// stick of its row, whatever each plays: A1 the impact node's white
+/// (lasting), A2 and A3 the impact node's red, A4 the impact node's white
+/// (none on the ground), A5 to A7 the head's blue, A8 the head's cyan
+/// (lasting); a head's stick stood at the location's ground as the others
+/// do. So a location takes the head's model, else the impact node's,
+/// else the ground's, and the clock reading's row of two was that, not
+/// one stick hidden in the other. The fired ones stood their impact and
+/// held, gone between pictures 26 and 27 (3.6 to 4.4 s), the lasting ones
+/// stayed. O1 drew both sticks (an object takes every hook's model), gone
+/// with the others; O4 both, kept. O2's and O3's sticks never slid: they
+/// stood still where their `duration` starts and went with O1's, 3.6 to
+/// 4.4 s, whatever the duration's length (2.5 or 0.5 s): a fired model
+/// with no `impact` plays nothing and stands as long as one with a 1 s
+/// impact. The prediction was wrong for the locations and for O2 and O3.
+/// Moonglow (`moonglow_pairs_*`, since the reading): one stick a
+/// location, O2 and O3 still at 2 s and gone with O1 by 4.5 s, as the
+/// client's.
+#[test]
+#[ignore]
+fn reading_effect_model_pairs() {
+    let _ = mg_testkit::oracle_tool!("nwn_script_comp");
+    let root = mg_testkit::nwn_root().expect("the game");
+    let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    const ROOT: &str = "Imp_Root_M_Node";
+    const IMPACT: &str = "Imp_Impact_Node";
+    const HEAD: &str = "Imp_HeadCon_Node";
+    let rows: [(&str, Cells); 12] = [
+        ("MG_A1", &[(ROOT, "mgp_ri"), (IMPACT, "mgp_id"), ("Type_FD", "D")]),
+        ("MG_A2", &[(ROOT, "mgp_rd"), (IMPACT, "mgp_ii"), ("Type_FD", "D")]),
+        ("MG_A3", &[(ROOT, "mgp_ri"), (IMPACT, "mgp_ii"), ("Type_FD", "D")]),
+        ("MG_A4", &[(ROOT, "mgp_rd"), (IMPACT, "mgp_id"), ("Type_FD", "D")]),
+        ("MG_A5", &[(HEAD, "mgp_hi"), (ROOT, "mgp_ri"), ("Type_FD", "D")]),
+        ("MG_A6", &[(HEAD, "mgp_hi"), (IMPACT, "mgp_ii"), ("Type_FD", "D")]),
+        ("MG_A7", &[(HEAD, "mgp_hi"), (ROOT, "mgp_ri"), (IMPACT, "mgp_ii"), ("Type_FD", "D")]),
+        ("MG_A8", &[(HEAD, "mgp_hd"), (ROOT, "mgp_ri"), ("Type_FD", "D")]),
+        ("MG_CLOCK", &[(ROOT, "mgp_clock"), ("Type_FD", "D")]),
+        ("MG_SLOW", &[(ROOT, "mgp_slow"), ("Type_FD", "D")]),
+        ("MG_QUICK", &[(ROOT, "mgp_quick"), ("Type_FD", "D")]),
+        ("MG_A1K", &[(ROOT, "mgp_ri"), (IMPACT, "mgp_id"), ("Type_FD", "D")]),
+    ];
+    let (table, first) = effects_with(&base, &rows);
+    let rise: Keys = &[(0.0, 0.0, 0.0), (1.0, 0.0, 0.5)];
+    let still: Keys = &[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)];
+    // (Name, texture, east, the animation, its length and keys.)
+    type Stick<'a> = (&'a str, &'a str, f32, &'a str, f32, Keys<'a>);
+    let (h, sticks): (f32, [Stick; 9]) = (
+        0.6,
+        [
+            ("mgp_ri", "mgyellow", -0.4, "impact", 1.0, rise),
+            ("mgp_rd", "mgwhite", -0.4, "duration", 1.0, still),
+            ("mgp_ii", "mgred", 0.0, "impact", 1.0, rise),
+            ("mgp_id", "mgwhite", 0.0, "duration", 1.0, still),
+            ("mgp_hi", "mgblue", 0.4, "impact", 1.0, rise),
+            ("mgp_hd", "mgcyan", 0.4, "duration", 1.0, still),
+            ("mgp_clock", "mgmagenta", -2.0, "impact", 12.0, &[(0.0, 0.0, 0.0), (12.0, 4.0, 0.0)]),
+            ("mgp_slow", "mgorange", -0.5, "duration", 2.5, &[(0.0, 0.0, 0.0), (2.5, 1.0, 0.0)]),
+            ("mgp_quick", "mggreen", -0.5, "duration", 0.5, &[(0.0, 0.0, 0.0), (0.5, 1.0, 0.0)]),
+        ],
+    );
+    let mut overrides: Vec<(String, Vec<u8>)> =
+        size_sticks().into_iter().filter(|(n, _)| n.ends_with(".tga")).collect();
+    overrides.push(("mgcyan.tga".to_owned(), solid_tga([40, 220, 230])));
+    overrides.push(("mgorange.tga".to_owned(), solid_tga([250, 140, 20])));
+    for (name, texture, dx, anim, length, keys) in sticks {
+        let model = stick_moving(name, texture, dx, h, &[(anim, length, keys)]);
+        overrides.push((format!("{name}.mdl"), model.into_bytes()));
+    }
+    overrides.push(("visualeffects.2da".to_owned(), table.into_bytes()));
+    let overrides: Vec<(&str, Vec<u8>)> =
+        overrides.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+    let light = Lighting { ambient: 0x404040, diffuse: 0x707070, main_light: 0, only_tile: None };
+    let mut r = Reading::new("effect_model_pairs", "ttr01", light, &overrides);
+    let bandits: [(&str, f32); 4] =
+        [("MG_O1", 13.0), ("MG_O2", 17.5), ("MG_O3", 22.0), ("MG_O4", 26.5)];
+    let creatures: Vec<Struct> = bandits
+        .iter()
+        .map(|(tag, x)| creature_at(&r, "nw_bandit001", [*x, 26.0, 0.0], 270.0, tag))
+        .collect();
+    r.git.root.set("Creature List", Value::List(creatures));
+    let body = format!(
+        "{INVISIBLE}\n    DelayCommand(2.0, Fire(area));\n    \
+         DelayCommand(2.0, On(\"MG_O4\", {kept}, DURATION_TYPE_PERMANENT));",
+        kept = first + 11
+    );
+    let helpers = format!(
+        r#"
+void At(object area, float x, float y, int row)
+{{
+    ApplyEffectAtLocation(DURATION_TYPE_INSTANT, EffectVisualEffect(row), Location(area, Vector(x, y, 0.0), 0.0));
+}}
+void On(string tag, int row, int how)
+{{
+    ApplyEffectToObject(how, EffectVisualEffect(row), GetObjectByTag(tag));
+}}
+void Fire(object area)
+{{
+    int i;
+    for (i = 0; i < 8; i++) At(area, 12.5 + 2.1 * IntToFloat(i), 21.5, {first} + i);
+    At(area, 20.0, 23.5, {clock});
+    On("MG_O1", {first}, DURATION_TYPE_INSTANT);
+    On("MG_O2", {slow}, DURATION_TYPE_INSTANT);
+    On("MG_O3", {quick}, DURATION_TYPE_INSTANT);
+    Log("MG_FIRE");
+    DelayCommand(12.0, Fire(area));
+}}
+"#,
+        clock = first + 8,
+        slow = first + 9,
+        quick = first + 10,
+    );
+    let (are, git) = (r.are.clone(), r.git.clone());
+    r.save(
+        &entry(&helpers, &super::readings::logged(&body), (90.0, 12.0, 45.0)),
+        &super::shadows::settings(),
+    );
+    let shots = common::client_screenshots(&r.dir, "MgScene", 70, Duration::from_millis(300));
+    print_log(&r.dir);
+    let shots =
+        shots.unwrap_or_else(|| panic!("no pictures of the client (see {})", r.dir.display()));
+    for (i, (t, img)) in shots.iter().enumerate() {
+        let again = i > 0 && shots[i - 1].1.data == img.data;
+        eprintln!(
+            "client_{i}.png at {t:.2} s after the first{}",
+            if again { " (again)" } else { "" }
+        );
+    }
+    let at: Vec<(Vec3, u32)> = (0..8)
+        .map(|i| (Vec3::new(12.5 + 2.1 * i as f32, 21.5, 0.0), first + i))
+        .chain([(Vec3::new(20.0, 23.5, 0.0), first + 8)])
+        .collect();
+    let (instant, lasting) = (mg_area::EffectDuration::Instant, mg_area::EffectDuration::Lasting);
+    let on = [
+        ("MG_O1", first, instant),
+        ("MG_O2", first + 9, instant),
+        ("MG_O3", first + 10, instant),
+        ("MG_O4", first + 11, lasting),
+    ];
+    let last = &shots.last().unwrap().1;
+    moonglow_effects(&r.dir, &are, &git, last, &on, &at, 2.0, "moonglow_pairs_2s");
+    moonglow_effects(&r.dir, &are, &git, last, &on, &at, 4.5, "moonglow_pairs_4_5s");
 }

@@ -1602,8 +1602,7 @@ fn an_object_casts_its_models_lights() {
     p.lights.push(mg_preview::PreviewLight {
         offset: glam::Vec3::new(0.0, 0.0, 1.0),
         color: glam::Vec3::ONE,
-        radius: 10.0,
-        on: true,
+        ..mg_preview::PreviewLight::SHIPPED
     });
     let c = Composed::new(&gpu, &p, &load).unwrap();
     assert_eq!(c.lamp_count(), 2);
@@ -2354,4 +2353,50 @@ fn posing_stock_creatures_costs_a_frame() {
             enc.write_header().unwrap().write_image_data(&img.data).unwrap();
         }
     }
+}
+
+/// A bow worn in the right hand's slot is held in the left hand, and a
+/// crossbow in the right raises that arm (`xbowr`), as the client holds
+/// them (`batch10_held_skin`'s `ranged`); a sling stays in the right hand.
+#[test]
+fn a_bow_is_held_in_the_left_hand_and_a_crossbow_raised() {
+    let Some(game) = game() else {
+        eprintln!("skipped: no game install");
+        return;
+    };
+    let holding = |base_item: i32| {
+        let mut utc = CreatureLook::new(6).to_utc();
+        let mut s = mg_gff::Struct::new(0x10);
+        s.set("EquippedRes", mg_gff::Value::resref("held".parse().unwrap()));
+        utc.set("Equip_ItemList", mg_gff::Value::List(vec![s]));
+        // (The weapon proficiencies, or the game takes the item off.)
+        let feats = [32u16, 44, 45, 46].map(|f| {
+            let mut e = mg_gff::Struct::new(1);
+            e.set("Feat", mg_gff::Value::Word(f));
+            e
+        });
+        utc.set("FeatList", mg_gff::Value::List(feats.to_vec()));
+        let items = move |_: ResRef| -> Option<Gff> {
+            let mut g = Gff::new(*b"UTI ");
+            g.root.set("BaseItem", mg_gff::Value::Int(base_item));
+            for part in ["ModelPart1", "ModelPart2", "ModelPart3"] {
+                g.root.set(part, mg_gff::Value::Byte(11));
+            }
+            Some(g)
+        };
+        let preview = creature(&game, &utc, &items).unwrap();
+        let hands: Vec<String> =
+            preview.parts.iter().filter(|p| p.item).filter_map(|p| p.attach.clone()).collect();
+        (hands, preview.overlay)
+    };
+    let (bow, over) = holding(8);
+    assert_eq!((bow, over), (vec!["lhand".to_string(); 3], None), "a longbow");
+    let (xbow, over) = holding(6);
+    assert_eq!(
+        (xbow, over.as_deref()),
+        (vec!["rhand".to_string(); 3], Some(mg_preview::CROSSBOW_OVERLAY)),
+        "a heavy crossbow"
+    );
+    let (sling, over) = holding(61);
+    assert_eq!((sling, over), (vec!["rhand".to_string()], None), "a sling");
 }

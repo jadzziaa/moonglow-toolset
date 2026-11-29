@@ -131,6 +131,13 @@ impl ModuleLocation {
     }
 }
 
+/// A number no module's resource names have had as their
+/// [`Module::names_revision`].
+fn next_names_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A module's resources.
 #[derive(Debug, Clone)]
 pub struct Module {
@@ -139,6 +146,9 @@ pub struct Module {
     pub file_type: [u8; 4],
     pub description: Description,
     resources: IndexMap<ResKey, Arc<[u8]>>,
+    /// A number no other set of resource names has had: another one each
+    /// time a resource is added or removed ([`Module::names_revision`]).
+    names_revision: u64,
     dirty: bool,
     /// The nasher project the module is kept in, when it is.
     pub project: Option<Box<nasher::Project>>,
@@ -178,6 +188,7 @@ impl Module {
             file_type: *b"MOD ",
             description: Description::default(),
             resources: IndexMap::new(),
+            names_revision: next_names_revision(),
             dirty: false,
             project: None,
             folder: None,
@@ -268,6 +279,7 @@ impl Module {
         let (project, resources) = nasher::Project::open(root, target)?;
         let mut m = Module::new();
         m.resources = resources;
+        m.names_revision = next_names_revision();
         m.location =
             Some(ModuleLocation::Project { root: root.into(), target: project.target.clone() });
         m.project = Some(Box::new(project));
@@ -324,6 +336,7 @@ impl Module {
     /// this one's location and project.
     pub fn adopt_resources(&mut self, other: Module) {
         self.resources = other.resources;
+        self.names_revision = next_names_revision();
         self.dirty = true;
     }
 
@@ -358,6 +371,14 @@ impl Module {
         self.resources.contains_key(key)
     }
 
+    /// A number that stands for the resources' names as the module holds
+    /// them: the same until a resource is added or removed (not when one
+    /// is set again), and one no other module or earlier state has had,
+    /// so a cache of what the names decide can tell it is stale.
+    pub fn names_revision(&self) -> u64 {
+        self.names_revision
+    }
+
     /// A resource's bytes as the module holds them: another `Arc` once
     /// the resource is set again, so a cache can tell what changed.
     pub fn shared(&self, key: &ResKey) -> Option<&Arc<[u8]>> {
@@ -366,12 +387,17 @@ impl Module {
 
     /// Adds or replaces a resource (a replaced resource keeps its position).
     pub fn set(&mut self, key: ResKey, data: impl Into<Arc<[u8]>>) {
-        self.resources.insert(key, data.into());
+        if self.resources.insert(key, data.into()).is_none() {
+            self.names_revision = next_names_revision();
+        }
         self.dirty = true;
     }
 
     pub fn remove(&mut self, key: &ResKey) -> Option<Arc<[u8]>> {
         let removed = self.resources.shift_remove(key);
+        if removed.is_some() {
+            self.names_revision = next_names_revision();
+        }
         self.dirty |= removed.is_some();
         removed
     }

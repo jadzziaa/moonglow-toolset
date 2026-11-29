@@ -8,7 +8,7 @@ use glam::{Mat4, Vec3};
 use mg_mdl::{Face, Mesh, Model, Node, NodeKind};
 use mg_render::{
     AreaLight, BoxCopy, BoxStroke, Camera, DEPTH_FORMAT, Gpu, GpuModel, Instance, LineCopy,
-    LineShape, NoAssets, PointLight, Renderer, Scene, Targets,
+    LineShape, NoAssets, Outline, PointLight, Renderer, Scene, Targets,
 };
 
 fn gpu() -> Option<Gpu> {
@@ -83,9 +83,10 @@ fn quad() -> Model {
 }
 
 /// The meshes' chunks grow as large as all before them together, but no
-/// larger than half a million vertices: what lies unused in them stays
-/// under one chunk of the largest (an area's last chunk held up to 184 MB
-/// of room). And what a dropped model held is given back.
+/// larger than half a million vertices (and their indices' chunks, eight
+/// million indices): what lies unused in them stays under one chunk of
+/// the largest of each (an area's last chunk held up to 184 MB of room).
+/// And what a dropped model held is given back.
 #[test]
 fn the_meshes_chunks_hold_little_room() {
     let Some(gpu) = gpu() else { return };
@@ -107,14 +108,68 @@ fn the_meshes_chunks_hold_little_room() {
     let models: Vec<_> = (0..9).map(|_| mesh(99_999)).collect();
     let m = gpu.mesh_memory();
     let (held, used) = (m.held - before.held, m.used - before.used);
-    // (A vertex, 76 bytes, and the chunk's four indices for it.)
-    let (vertex, largest) = (76 + 16, (1u64 << 19) * (76 + 16));
+    // (A vertex, 76 bytes, and its index, 4; the largest chunks of
+    // vertices and of indices, 38 and 32 MiB.)
+    let (vertex, largest) = (76 + 4, (1u64 << 19) * 76 + (1u64 << 23) * 4);
     let room = held - 9 * 99_999 * vertex;
     assert!(room <= largest, "{m:?}: {} MiB of room", room >> 20);
     assert!(used >= 9 * 99_999 * 76, "{m:?}");
     drop(models);
     let after = gpu.mesh_memory();
     assert_eq!(after.used, before.used, "given back");
+}
+
+/// A model of one mesh of `n` vertices (`n / 3` triangles).
+fn model_of(n: usize) -> Arc<Model> {
+    let mut m = quad();
+    let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
+    mesh.vertices = (0..n).map(|i| [i as f32 * 1e-3, 0.0, 0.0]).collect();
+    mesh.normals = vec![[0.0, 0.0, 1.0]; n];
+    mesh.uvs[0] = vec![[0.0, 0.0]; n];
+    mesh.source = (0..n as u32).collect();
+    mesh.faces = (0..n as u32 / 3)
+        .map(|k| Face { vertices: [3 * k, 3 * k + 1, 3 * k + 2], material: 0 })
+        .collect();
+    Arc::new(m)
+}
+
+/// An area's meshes, put together (`Gpu::meshes_together`), lie in a
+/// chunk of about their size, not in the room a model put before left in
+/// a small one: one chunk of vertices and one of indices more for nine
+/// meshes of 30,000 vertices, the vertices' of 524,288.
+#[test]
+fn meshes_put_together_take_one_chunk_of_their_size() {
+    let Some(gpu) = gpu() else { return };
+    // (A model viewer's model first: small chunks, with room left.)
+    let viewer = GpuModel::new(&gpu, model_of(3_000));
+    let before = gpu.mesh_memory();
+    let model = model_of(30_000);
+    let (v, i) = mg_render::rigid_extent(&model);
+    assert_eq!((v, i), (30_000, 30_000));
+    let together = gpu.meshes_together((9 * v, 9 * i));
+    let area: Vec<_> = (0..9).map(|_| GpuModel::new(&gpu, model.clone())).collect();
+    drop(together);
+    let after = gpu.mesh_memory();
+    assert_eq!(after.chunks, before.chunks + 2, "{before:?} {after:?}");
+    let vertices = (1u64 << 19) * 76;
+    assert!(after.held - before.held >= vertices, "{before:?} {after:?}");
+    drop((viewer, area));
+}
+
+/// A small area's meshes put together take a small chunk: what a scene
+/// holds is about what it draws, not the largest chunk.
+#[test]
+fn a_small_lot_takes_a_small_chunk() {
+    let Some(gpu) = gpu() else { return };
+    let model = model_of(1_500);
+    let (v, i) = mg_render::rigid_extent(&model);
+    let together = gpu.meshes_together((4 * v, 4 * i));
+    let area: Vec<_> = (0..4).map(|_| GpuModel::new(&gpu, model.clone())).collect();
+    drop(together);
+    let m = gpu.mesh_memory();
+    // (The first chunk's sizes, 16,384 vertices and 65,536 indices.)
+    assert_eq!((m.chunks, m.held), (2, (1 << 14) * 76 + (1 << 16) * 4), "{m:?}");
+    drop(area);
 }
 
 /// The shader's equations for an untextured white surface, one area light
@@ -1855,6 +1910,59 @@ fn a_box_is_drawn_over_the_mesh_in_front_of_it() {
     }
 }
 
+/// An outline (`Scene::outlines`) is drawn as a box's lines are: over the
+/// mesh in front of it, each line as wide as asked; the box's twelve edges
+/// as an outline draw the box's very picture, and again with its lines
+/// kept on the GPU; drawn no more, nothing of it.
+#[test]
+fn an_outline_is_drawn_as_a_box_s_lines() {
+    let Some(gpu) = gpu() else { return };
+    let assets = clip_space_assets();
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 1.0),
+        target: Vec3::new(0.0, 0.0, 1.0),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let board = standing_quad(&gpu, "red", Vec3::new(0.0, -3.0, 1.0), 3.0);
+    let green = [0.0, 1.0, 0.0, 1.0];
+    let (min, max) = (Vec3::new(-1.0, 0.0, 0.0), Vec3::new(1.0, 2.0, 2.0));
+    let base = Scene { instances: vec![board], ..Default::default() };
+    let boxed = Scene { boxes: vec![plain_box(min, max, 3.0, green)], ..base.clone() };
+    let corner = |i: usize| {
+        let pick = |bit: usize, axis: usize| if i & bit == 0 { min[axis] } else { max[axis] };
+        Vec3::new(pick(1, 0), pick(2, 1), pick(4, 2))
+    };
+    let edges = [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5)];
+    let edges = edges.into_iter().chain([(2, 6), (3, 7)]);
+    let lines: Arc<[[Vec3; 2]]> = edges.map(|(a, b)| [corner(a), corner(b)]).collect();
+    let line = mg_render::BoxStroke { width: 3.0, color: green };
+    let outlined = Scene { outlines: vec![Outline { lines, line }], ..base.clone() };
+    let size = 96;
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut r = Renderer::new(&gpu, format, 1);
+    let mut shot = |scene: &Scene| {
+        let targets = Targets::new(&gpu, format, 1, size, size);
+        r.render_targets(&gpu, &assets, scene, &camera, &targets);
+        (gpu.read_rgba(&targets.color), r.drawn.outlines)
+    };
+    let (bare, _) = shot(&base);
+    let (as_box, _) = shot(&boxed);
+    let (first, drawn) = shot(&outlined);
+    let (again, _) = shot(&outlined);
+    save(&first, &mg_testkit::output_dir("render").join("outline_over_a_mesh.png"));
+    assert_eq!(drawn, 1, "one outline, one draw");
+    assert!(first.data != bare.data, "the outline is drawn");
+    assert!(first.data == as_box.data, "as the box's lines");
+    assert!(again.data == first.data, "and again, its lines kept");
+    let edge = on_picture(&camera, size, size, Vec3::new(-1.0, 0.0, 1.0));
+    let (ex, ey) = (edge.x.round() as u32, edge.y.round() as u32);
+    assert_eq!(first.pixel(ex, ey), [0, 255, 0, 255], "over the board in front of it");
+    let (gone, drawn) = shot(&base);
+    assert!(gone.data == bare.data && drawn == 0, "drawn no more: nothing of it");
+}
+
 /// How much of each pixel of row `y` from `x0` to `x1` a channel holds
 /// (0 to 1).
 fn row_of(img: &mg_image::Rgba, y: u32, x0: u32, x1: u32, channel: usize) -> Vec<f32> {
@@ -2871,9 +2979,11 @@ fn static_see_through_meshes_go_by_their_textures_alpha_means() {
         }
     }
     // Against a see-through mesh that is not of `alpha` under 1 (a blue
-    // card of `alpha` 1, its texture opaque west and soft east), a static
-    // card is drawn as a dynamic one: by depth (how the client orders
-    // those was not read).
+    // card of `alpha` 1, its texture opaque west and soft east, a dynamic
+    // one's), a static card is drawn first, as against a dynamic card of
+    // `alpha` under 1, and a dynamic one by the origins, the farther
+    // first: the soft parts are in the same list
+    // (`batch10_static_against_soft`).
     for red_near in [true, false] {
         let soft = |red_holder| {
             let instances = vec![
@@ -2884,8 +2994,199 @@ fn static_see_through_meshes_go_by_their_textures_alpha_means() {
         };
         let (fixed, tile, moving) = (soft('S'), soft('T'), soft('D'));
         save(&fixed, &dir.join(format!("static_see_through_soft_{red_near}.png")));
-        assert!(fixed.data == moving.data, "red nearer {red_near}: static and dynamic differ");
-        assert!(tile.data == moving.data, "red nearer {red_near}: tile and dynamic differ");
+        assert!(tile.data == fixed.data, "red nearer {red_near}: tile and static differ");
+        // (Farther, the red is drawn first whatever holds it; nearer, the
+        // static one first, the dynamic one after the blue.)
+        assert_eq!(
+            fixed.data == moving.data,
+            !red_near,
+            "red nearer {red_near}: static and dynamic alike"
+        );
+    }
+}
+
+/// The soft parts of see-through meshes (a texture's alpha below opaque)
+/// and the meshes of mesh `alpha` under 1 are drawn in one list, as the
+/// client draws them (`batch10_soft_kinds_in_a_model` and
+/// `batch10_static_against_soft` in `client_render.rs`): a dynamic
+/// object's in its model's order whichever is nearer, those with
+/// `transparencyhint` after the others; dynamic objects by their origins,
+/// the farther first, whatever kind each is; static ones before, by their
+/// textures' alpha means, whatever kind. Two cards, red and blue, as in
+/// [`static_see_through_meshes_go_by_their_textures_alpha_means`].
+#[test]
+fn see_through_kinds_are_drawn_in_one_list() {
+    let Some(gpu) = gpu() else { return };
+    let wall = colored_quad(&gpu, [0.5, 0.5, 0.5]);
+    let behind = Mat4::from_translation(Vec3::new(0.0, 3.0, 0.8))
+        * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
+        * Mat4::from_scale(Vec3::splat(8.0));
+    let camera = Camera {
+        eye: Vec3::new(0.0, -8.0, 0.8),
+        target: Vec3::new(0.0, 0.0, 0.8),
+        fov_y: 0.9,
+        near: 0.1,
+        far: 100.0,
+    };
+    let (near_at, far_at) = (Vec3::new(-0.3, -0.5, 0.0), Vec3::new(0.3, 0.5, 0.0));
+    // (A card's kind: 'S' soft, its texture half see-through, 'H' the same
+    // with `transparencyhint 1`, 'A' of mesh `alpha` 0.5, its texture
+    // opaque, 'M' soft, its bitmap an MTR's name, the MTR's texture the
+    // soft one.)
+    let model = |list: &[(&'static str, char, Vec3)]| {
+        let made: Vec<Card> = list
+            .iter()
+            .map(|&(color, kind, at)| Card {
+                bitmap: match (kind, color) {
+                    ('A', "red") => "red_a",
+                    ('A', _) => "blue_a",
+                    ('M', "red") => "red_m",
+                    ('M', _) => "blue_m",
+                    _ => color,
+                },
+                alpha: if kind == 'A' { 0.5 } else { 1.0 },
+                at,
+                turn: 0.0,
+            })
+            .collect();
+        let mut m = cards(&made);
+        for (node, &(_, kind, _)) in m.nodes[1..].iter_mut().zip(list) {
+            if let NodeKind::Mesh(mesh) = &mut node.kind {
+                mesh.transparency_hint = u32::from(kind == 'H');
+            }
+        }
+        Arc::new(GpuModel::new(&gpu, Arc::new(m)))
+    };
+    let (w, h) = (96u32, 96u32);
+    let dir = mg_testkit::output_dir("render");
+    let assets = |red_mean: f32, blue_mean: f32| {
+        let mut assets = TestAssets::default();
+        assets.solid("red", [255, 0, 0, 128]);
+        assets.solid("blue", [0, 0, 255, 128]);
+        assets.solid("red_a", [255, 0, 0, 255]);
+        assets.solid("blue_a", [0, 0, 255, 255]);
+        for (names, mean) in [(["red", "red_a"], red_mean), (["blue", "blue_a"], blue_mean)] {
+            for name in names {
+                let txi = mg_image::txi::Txi::parse(format!("alphamean {mean}").as_bytes());
+                assets.txis.insert(name.to_string(), txi);
+            }
+            let mtr = format!("texture0 {}\n", names[0]);
+            let mtr = mg_image::mtr::Mtr::parse(mtr.as_bytes());
+            assets.materials.insert(format!("{}_m", names[0]), mtr);
+        }
+        assets
+    };
+    let render = |instances: Vec<Instance>, assets: &TestAssets| {
+        let scene = Scene {
+            instances: std::iter::once(Instance::new(wall.clone(), behind))
+                .chain(instances)
+                .collect(),
+            area: AreaLight { ambient: Vec3::splat(1.0), ..Default::default() },
+            ..Default::default()
+        };
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.render_image(&gpu, assets, &scene, &camera, w, h)
+    };
+    let nearer_first = |img: &mg_image::Rgba| {
+        let at = |p: Vec3| {
+            let c = (camera.projection(w as f32 / h as f32) * camera.view()).project_point3(p);
+            img.pixel(((c.x + 1.0) * 0.5 * w as f32) as u32, ((1.0 - c.y) * 0.5 * h as f32) as u32)
+        };
+        let overlap = at(Vec3::new(0.0, -0.5, 1.0));
+        let nearer_alone = at(Vec3::new(-0.9, -0.5, 1.0));
+        ((0..3).all(|k| overlap[k].abs_diff(nearer_alone[k]) <= 6), overlap, nearer_alone)
+    };
+    // One dynamic model, the red card listed first: (the red's kind, the
+    // blue's, the nearer, the color drawn first).
+    let in_a_model = [
+        ('S', 'S', 'R', 'R'),
+        ('S', 'S', 'B', 'R'),
+        ('H', 'H', 'B', 'R'),
+        ('A', 'A', 'B', 'R'),
+        ('S', 'A', 'B', 'R'),
+        ('A', 'S', 'R', 'R'),
+        // (The hint's after the others, whichever is listed first.)
+        ('H', 'S', 'R', 'B'),
+        ('H', 'A', 'R', 'B'),
+        ('S', 'H', 'B', 'R'),
+    ];
+    for (i, (red, blue, near, first)) in in_a_model.into_iter().enumerate() {
+        let (r, b) = if near == 'R' { (near_at, far_at) } else { (far_at, near_at) };
+        let m = model(&[("red", red, r), ("blue", blue, b)]);
+        let img = render(vec![Instance::new(m, Mat4::IDENTITY)], &assets(0.5, 0.5));
+        save(&img, &dir.join(format!("see_through_kinds_model_{i}.png")));
+        let (nearer, overlap, alone) = nearer_first(&img);
+        assert_eq!(
+            nearer,
+            first == near,
+            "in a model, case {i}: overlap {overlap:?}, the nearer alone {alone:?}"
+        );
+    }
+    // One dynamic model of 20 cards of one kind, the nearer red the
+    // `at`th (from 0), the farther blue the next, the others behind the
+    // wall: those with the hint in the client's `std::sort` order
+    // (`batch10_see_through_confirmed`), the others in the model's.
+    for (kind, at, first) in [
+        ('H', 0, 'R'),
+        ('H', 1, 'B'),
+        ('H', 10, 'R'),
+        ('H', 18, 'B'),
+        ('S', 1, 'R'),
+        ('S', 18, 'R'),
+    ] {
+        let mut list = vec![("red", kind, Vec3::new(0.0, 10.0, 0.0)); 20];
+        list[at] = ("red", kind, near_at);
+        list[at + 1] = ("blue", kind, far_at);
+        let img = render(vec![Instance::new(model(&list), Mat4::IDENTITY)], &assets(0.5, 0.5));
+        save(&img, &dir.join(format!("see_through_kinds_twenty_{kind}{at}.png")));
+        let (nearer, overlap, alone) = nearer_first(&img);
+        assert_eq!(
+            nearer,
+            first == 'R',
+            "20 of {kind}, the nearer the {at}th: overlap {overlap:?}, the nearer alone {alone:?}"
+        );
+    }
+    // Two objects: (the red's kind and holder ('D' dynamic, 'S' static),
+    // the blue's, the means, the nearer, the color drawn first).
+    let apart = [
+        // (Dynamic: the farther first, whatever the kinds.)
+        (('A', 'D'), ('H', 'D'), (0.5, 0.5), 'R', 'B'),
+        (('A', 'D'), ('S', 'D'), (0.5, 0.5), 'R', 'B'),
+        (('H', 'D'), ('A', 'D'), (0.5, 0.5), 'R', 'B'),
+        // (Static before dynamic, whatever the kinds.)
+        (('H', 'S'), ('A', 'D'), (0.5, 0.5), 'B', 'R'),
+        (('S', 'D'), ('A', 'S'), (0.5, 0.5), 'R', 'B'),
+        // (Static: by the means, whatever the kinds.)
+        (('H', 'S'), ('A', 'S'), (0.9, 0.6), 'B', 'R'),
+        (('H', 'S'), ('A', 'S'), (0.6, 0.9), 'R', 'B'),
+        (('S', 'S'), ('A', 'S'), (0.9, 0.6), 'B', 'R'),
+        (('A', 'S'), ('H', 'S'), (0.6, 0.9), 'R', 'B'),
+        // (A bitmap that names an MTR: of mean 1, whatever its texture's.)
+        (('M', 'S'), ('A', 'S'), (0.3, 0.9), 'B', 'R'),
+        (('A', 'S'), ('M', 'S'), (0.9, 0.3), 'R', 'B'),
+    ];
+    for (i, ((red, red_holder), (blue, blue_holder), (red_mean, blue_mean), near, first)) in
+        apart.into_iter().enumerate()
+    {
+        let place = |color: &'static str, kind: char, holder: char, nearer: bool| Instance {
+            receives_shadows: holder == 'S',
+            ..Instance::new(
+                model(&[(color, kind, Vec3::ZERO)]),
+                Mat4::from_translation(if nearer { near_at } else { far_at }),
+            )
+        };
+        let instances = vec![
+            place("red", red, red_holder, near == 'R'),
+            place("blue", blue, blue_holder, near == 'B'),
+        ];
+        let img = render(instances, &assets(red_mean, blue_mean));
+        save(&img, &dir.join(format!("see_through_kinds_apart_{i}.png")));
+        let (nearer, overlap, alone) = nearer_first(&img);
+        assert_eq!(
+            nearer,
+            first == near,
+            "apart, case {i}: overlap {overlap:?}, the nearer alone {alone:?}"
+        );
     }
 }
 
@@ -4212,6 +4513,7 @@ fn an_authored_glsl_pair_draws_on_this_platform_s_gpu() {
         casts_shadows: false,
         shadow_lift: 0.0,
         shadow_radius: 10.0,
+        object: None,
     };
     let scene = Scene {
         instances: vec![beside(-3.0), quad.clone(), beside(3.0)],
@@ -6631,8 +6933,7 @@ fn the_water_s_copy_holds_the_see_through_meshes_behind_it() {
 /// shiny water behind a card of alpha 0.5, drawn by the game's `fswater`
 /// after the copy, is not drawn where the card is, and the picture there
 /// is the card's over what lies behind the water. (Moonglow's own water,
-/// the Shaders switch off, is drawn with the solid meshes, before the
-/// card: filed in `docs/deferred.md`.)
+/// the Shaders switch off: `moonglow_s_own_water_is_hidden_behind_a_soft_card`.)
 #[test]
 fn soft_texels_hide_the_water_behind_them() {
     let Some(gpu) = gpu() else { return };
@@ -6706,6 +7007,162 @@ fn soft_texels_hide_the_water_behind_them() {
             })
             .count();
         assert!(wrong <= 4, "{samples}x: {wrong} of {} card pixels show the water", card_px.len());
+    }
+}
+
+/// Moonglow's own shiny water (the Shaders switch off, or the game's
+/// water off) is drawn after the see-through meshes' soft parts, as the
+/// client draws its water: behind a card of alpha 0.5 it is not drawn
+/// where the card is, and the picture there is the card's over what lies
+/// behind the water. (It was drawn with the solid meshes, before the
+/// card, which was laid over it.)
+#[test]
+fn moonglow_s_own_water_is_hidden_behind_a_soft_card() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    let txi = |text: &str| mg_image::txi::Txi::parse(text.as_bytes());
+    let data = [255u8, 0, 0, 128].repeat(64);
+    assets
+        .textures
+        .insert("soft".into(), mg_image::Rgba { width: 8, height: 8, data }.into_texture(true));
+    assets.opaque("pool", [0, 255, 0]);
+    assets.txis.insert("pool".into(), txi("bumpmaptexture shinywater\n"));
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 1.0),
+        target: Vec3::new(0.0, 0.0, 1.0),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let card = standing_quad(&gpu, "soft", Vec3::new(0.0, -7.0, 1.0), 0.4);
+    let water = standing_quad(&gpu, "pool", Vec3::new(0.0, -5.0, 1.0), 2.0);
+    let dir = mg_testkit::scratch_dir("render-soft-hides-own-water");
+    for samples in sample_counts(&gpu) {
+        // (Moonglow's shader, and the game's with their water off.)
+        for (shaders, game_water) in [(false, true), (true, false)] {
+            let scene = |with_water: bool| Scene {
+                instances: std::iter::once(card.clone())
+                    .chain(with_water.then(|| water.clone()))
+                    .collect(),
+                background: [0.0, 0.0, 0.0],
+                ..Default::default()
+            };
+            let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+            (r.game_shaders, r.game_water) = (shaders, game_water);
+            let alone = r.render_image(&gpu, &assets, &scene(false), &camera, 64, 64);
+            let img = r.render_image(&gpu, &assets, &scene(true), &camera, 64, 64);
+            save(&img, &dir.join(format!("own_water_{samples}x_{shaders}.png")));
+            assert_eq!(r.game_shader_failures(), &[]);
+            let card_px: Vec<(u32, u32)> = (0..64)
+                .flat_map(|y| (0..64).map(move |x| (x, y)))
+                .filter(|&(x, y)| alone.pixel(x, y)[0] > 60)
+                .collect();
+            assert!(card_px.len() > 20, "the card: {} pixels", card_px.len());
+            let water_px = (0..64)
+                .flat_map(|y| (0..64).map(move |x| (x, y)))
+                .filter(|&(x, y)| alone.pixel(x, y)[0] <= 60 && img.pixel(x, y)[1] > 60)
+                .count();
+            assert!(water_px > 100, "the water around it: {water_px} pixels");
+            let wrong = card_px
+                .iter()
+                .filter(|&&(x, y)| {
+                    let (a, b) = (img.pixel(x, y), alone.pixel(x, y));
+                    (0..3).any(|i| a[i].abs_diff(b[i]) > 8)
+                })
+                .count();
+            assert!(
+                wrong <= 4,
+                "{samples}x, shaders {shaders}: {wrong} of {} card pixels show the water",
+                card_px.len()
+            );
+        }
+    }
+}
+
+/// Moonglow's own shiny water on a tile that receives the sun's shadows
+/// takes none, as the client's deep water takes none (`shadows_on_see_through`
+/// in `client_render`: 0.002 where its ground darkens by 0.37), drawn
+/// after the shadows are laid; the ground beside it is darkened.
+#[test]
+fn moonglow_s_own_water_takes_no_shadow() {
+    let Some(gpu) = gpu() else { return };
+    let dir = mg_testkit::output_dir("render");
+    let mut assets = TestAssets::default();
+    let txi = |text: &str| mg_image::txi::Txi::parse(text.as_bytes());
+    assets.opaque("gray", [200, 200, 200]);
+    assets.opaque("pool", [0, 200, 0]);
+    assets.txis.insert("pool".into(), txi("bumpmaptexture shinywater\n"));
+    let model = |bitmap: &str| {
+        let mut m = quad();
+        let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
+        mesh.textures[0] = Some(bitmap.into());
+        Arc::new(GpuModel::new(&gpu, Arc::new(m)))
+    };
+    let (ground, pool) = (model("gray"), model("pool"));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let scene = |shadows: Option<f32>| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(5.0)))
+            },
+            // (The water, a strip 5 cm over the ground, from the shadow
+            // into the sun, a tile's.)
+            Instance {
+                receives_shadows: true,
+                tile: true,
+                ..Instance::new(
+                    pool.clone(),
+                    Mat4::from_translation(Vec3::new(0.0, -1.9, 0.05))
+                        * Mat4::from_scale(Vec3::new(4.0, 0.5, 1.0)),
+                )
+            },
+            Instance::new(
+                plate.clone(),
+                Mat4::from_scale_rotation_translation(
+                    Vec3::new(1.25, 1.25, 1.0),
+                    glam::Quat::IDENTITY,
+                    Vec3::new(0.0, -1.25, 1.0),
+                ),
+            ),
+        ],
+        area: AreaLight { ambient: Vec3::splat(1.0), diffuse: Vec3::ZERO, direction: Vec3::Z },
+        shadows: shadows.map(|opacity| mg_render::SunShadows { opacity, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    let (water_y, ground_y) = (44, 36);
+    let (shade_x, sun_x) = (32, 52);
+    for samples in sample_counts(&gpu) {
+        for volumes in [false, true] {
+            let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
+            (r.game_shaders, r.shadow_volumes) = (false, volumes);
+            let bare = r.render_image(&gpu, &assets, &scene(None), &camera, 64, 64);
+            let half = r.render_image(&gpu, &assets, &scene(Some(0.5)), &camera, 64, 64);
+            save(&half, &dir.join(format!("own_water_shadow_{samples}_{volumes}.png")));
+            let context = format!("{samples} samples, volumes {volumes}");
+            let ground = (grey(bare.pixel(shade_x, ground_y)), grey(half.pixel(shade_x, ground_y)));
+            assert!(
+                ground.0 > 40.0 && (ground.1 - ground.0 * 0.5).abs() <= 3.0,
+                "{context}: {ground:?}"
+            );
+            let water = grey(bare.pixel(shade_x, water_y));
+            assert!(half.pixel(shade_x, water_y)[1] > 60, "{context}: the water is drawn");
+            for x in [shade_x, sun_x] {
+                let shaded = grey(half.pixel(x, water_y));
+                assert!(
+                    (shaded - grey(bare.pixel(x, water_y))).abs() <= 1.5,
+                    "{context}: the water at {x} takes no shadow: {shaded} of {water}"
+                );
+            }
+        }
     }
 }
 
@@ -7789,6 +8246,7 @@ fn a_mesh_a_skin_sways_takes_its_lights_as_chosen() {
             casts_shadows: false,
             shadow_lift: 0.0,
             shadow_radius: 10.0,
+            object: None,
         }],
         ..Default::default()
     };
@@ -7868,6 +8326,7 @@ fn a_mesh_its_node_carries_takes_its_lights_as_chosen() {
         casts_shadows: false,
         shadow_lift: 0.0,
         shadow_radius: 10.0,
+        object: None,
     };
     let scene = |part: Mat4, tile: bool| Scene {
         instances: vec![Instance {
@@ -8141,6 +8600,279 @@ fn a_creature_s_shadow_falls_away_from_its_light() {
         alone.instances[1].casts_shadows = false;
         let alone = draw(&alone);
         assert!((at(&alone, east) - at(&cast, east)).abs() <= 1.0, "{context}: lights' alone");
+    }
+}
+
+/// Four lamps about a plate, 2, 2.5, 3 and 3.5 m from it, every one
+/// reaching it: the three nearest the camera's target cast its shadow (the
+/// client's `max-casting-lights`, about its player: `batch10_casting_lights`),
+/// the fourth none; the target moved by the farthest, it casts and the
+/// one then farthest from the target doesn't. By day only the nearest
+/// casts (the client's). Fast and High alike.
+#[test]
+fn the_three_lamps_nearest_the_target_cast() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let lamp = |x: f32, y: f32| {
+        mg_render::PointLight::new(Vec3::new(x, y, 2.0), Vec3::ONE, 10.0, false, 4)
+            .casting(true, 10.0, 2.0, 15.0)
+    };
+    let scene = |shadows: bool| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(8.0)))
+            },
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(
+                    plate.clone(),
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.4),
+                        glam::Quat::IDENTITY,
+                        Vec3::new(0.0, 0.0, 1.0),
+                    ),
+                )
+            },
+        ],
+        lights: vec![lamp(2.0, 0.0), lamp(0.0, 2.5), lamp(-3.0, 0.0), lamp(0.0, -3.5)],
+        area: AreaLight {
+            ambient: Vec3::splat(0.004),
+            diffuse: Vec3::splat(0.012),
+            direction: Vec3::Z,
+        },
+        light_shadows: shadows.then_some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = |target: Vec3| Camera {
+        eye: Vec3::new(0.0, -0.01, 14.0),
+        target,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    let size = 96;
+    // (How much darker a place on the ground is with the shadows.)
+    let darker = |cast: &mg_image::Rgba, off: &mg_image::Rgba, c: &Camera, at: Vec3| {
+        let clip = c.projection(1.0) * c.view() * at.extend(1.0);
+        let (x, y) = (clip.x / clip.w, clip.y / clip.w);
+        let px = (((x + 1.0) * 0.5 * size as f32) as u32, ((1.0 - y) * 0.5 * size as f32) as u32);
+        1.0 - grey(cast.pixel(px.0, px.1)) / grey(off.pixel(px.0, px.1)).max(1.0)
+    };
+    // (Each lamp lifted 2 m, at 4 m: a shadow a third of its way beyond.)
+    let south = Vec3::new(0.0, -2.5 / 3.0, 0.0);
+    let north = Vec3::new(0.0, 3.5 / 3.0, 0.0);
+    for volumes in [false, true] {
+        for (target, north_cast, south_cast) in
+            [(Vec3::ZERO, false, true), (Vec3::new(0.0, -4.5, 0.0), true, false)]
+        {
+            let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+            r.shadow_volumes = volumes;
+            let c = camera(target);
+            let cast = r.render_image(&gpu, &NoAssets, &scene(true), &c, size, size);
+            if !volumes {
+                assert_eq!(r.drawn.light_shadows, 3, "a map for each of the three");
+            }
+            let off = r.render_image(&gpu, &NoAssets, &scene(false), &c, size, size);
+            let name = format!(
+                "three_lamps_{}{}.png",
+                if target == Vec3::ZERO { "middle" } else { "south" },
+                if volumes { "_high" } else { "" }
+            );
+            save(&cast, &mg_testkit::output_dir("render").join(name));
+            let (n, s) = (darker(&cast, &off, &c, north), darker(&cast, &off, &c, south));
+            eprintln!("volumes {volumes}, target {target}: north {n:.3}, south {s:.3}");
+            assert_eq!(n > 0.1, north_cast, "north of the plate: {n}");
+            assert_eq!(s > 0.1, south_cast, "south of the plate: {s}");
+        }
+        // (By day, the east lamp alone, 2 m off: neither.)
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        r.shadow_volumes = volumes;
+        let c = camera(Vec3::ZERO);
+        let day = |shadows: bool| Scene { light_shadows_by_day: true, ..scene(shadows) };
+        let cast = r.render_image(&gpu, &NoAssets, &day(true), &c, size, size);
+        if !volumes {
+            assert_eq!(r.drawn.light_shadows, 1, "by day, one map");
+        }
+        let off = r.render_image(&gpu, &NoAssets, &day(false), &c, size, size);
+        let (n, s) = (darker(&cast, &off, &c, north), darker(&cast, &off, &c, south));
+        let west = darker(&cast, &off, &c, Vec3::new(-2.0 / 3.0, 0.0, 0.0));
+        eprintln!("volumes {volumes}, by day: north {n:.3}, south {s:.3}, west {west:.3}");
+        assert!(n < 0.1 && s < 0.1 && west > 0.1, "by day: {n}, {s}, {west}");
+    }
+}
+
+/// Two lamps 1 m apart west of a plate cast its shadow twice, east of it,
+/// the two over each other in the middle: there the darker of the two
+/// falls, as the client's (`batch10_casting_lights`' `overlap`: the darker
+/// within 0.003, the two laid one over the other 0.23 darker), not one
+/// laid over the other; Fast and High alike (High had laid them).
+#[test]
+fn two_lamps_shadows_over_each_other_take_the_darker() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let lamp = |y: f32, shadow_radius: f32| {
+        mg_render::PointLight::new(Vec3::new(-2.0, y, 2.0), Vec3::ONE, 10.0, false, 4).casting(
+            true,
+            10.0,
+            2.0,
+            shadow_radius,
+        )
+    };
+    let scene = |shadows: bool| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(6.0)))
+            },
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(
+                    plate.clone(),
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.5),
+                        glam::Quat::IDENTITY,
+                        Vec3::new(0.0, 0.0, 1.0),
+                    ),
+                )
+            },
+        ],
+        lights: vec![lamp(-0.5, 10.0), lamp(0.5, 20.0)],
+        area: AreaLight {
+            ambient: Vec3::splat(0.004),
+            diffuse: Vec3::splat(0.012),
+            direction: Vec3::Z,
+        },
+        light_shadows: shadows.then_some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    // (Both shadows, lifted 2 m to 4 m, a third of the way beyond: about
+    // (0.67, 0), each 0.67 across.)
+    let at = Vec3::new(0.67, 0.0, 0.0);
+    let falls = [(-0.5, 10.0), (0.5, 20.0)]
+        .map(|(y, r)| 0.5 * mg_render::light_shadow_fall(Vec3::new(-2.0, y, 4.0), r, at));
+    let darker = falls[0].max(falls[1]);
+    let laid = 1.0 - (1.0 - falls[0]) * (1.0 - falls[1]);
+    assert!(laid - darker > 0.1, "{falls:?}");
+    let size = 64;
+    let clip = camera.projection(1.0) * camera.view() * at.extend(1.0);
+    let px = (
+        ((clip.x / clip.w + 1.0) * 0.5 * size as f32) as u32,
+        ((1.0 - clip.y / clip.w) * 0.5 * size as f32) as u32,
+    );
+    for volumes in [false, true] {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        r.shadow_volumes = volumes;
+        let cast = r.render_image(&gpu, &NoAssets, &scene(true), &camera, size, size);
+        let off = r.render_image(&gpu, &NoAssets, &scene(false), &camera, size, size);
+        let name = format!("shadows_overlap{}.png", if volumes { "_high" } else { "" });
+        save(&cast, &mg_testkit::output_dir("render").join(name));
+        let dark = 1.0 - grey(cast.pixel(px.0, px.1)) / grey(off.pixel(px.0, px.1)).max(1.0);
+        eprintln!("volumes {volumes}: {dark:.3}, the darker {darker:.3}, laid {laid:.3}");
+        assert!((dark - darker).abs() <= 0.03, "volumes {volumes}: {dark}, not {darker}");
+    }
+}
+
+/// Two lamps that cast, 3 m west (shadow radius 10) and 1.5 m east of the
+/// middle (shadow radius 20), both 2 m up and lifted 2 m: a plate a metre
+/// up 1 m west of the middle, the west lamp's (the nearer), throws its
+/// shadow over the middle, where the east lamp's fall is the darker (and
+/// another, 3 m east, the east lamp's, throws its own east of it). The
+/// shadow takes its own light's fall, High (the stencil volumes, counted
+/// light by light) as Fast (the maps): the client's, where a lamp's shadow
+/// lies in another's reach (`batch10_two_lamps`). High took the darkest
+/// of the casting lights' falls.
+#[test]
+fn a_shadow_in_two_lamps_reach_takes_its_own_lamp_s_fall() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let lamp = |x: f32, shadow_radius: f32| {
+        mg_render::PointLight::new(Vec3::new(x, 0.0, 2.0), Vec3::ONE, 10.0, false, 4).casting(
+            true,
+            10.0,
+            2.0,
+            shadow_radius,
+        )
+    };
+    let scene = |shadows: bool| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(6.0)))
+            },
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(
+                    plate.clone(),
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.5),
+                        glam::Quat::IDENTITY,
+                        Vec3::new(-1.0, 0.0, 1.0),
+                    ),
+                )
+            },
+            // (The east lamp's: it casts too, its shadow east of it.)
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(
+                    plate.clone(),
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.5),
+                        glam::Quat::IDENTITY,
+                        Vec3::new(3.0, 0.0, 1.0),
+                    ),
+                )
+            },
+        ],
+        lights: vec![lamp(-3.0, 10.0), lamp(1.5, 20.0)],
+        area: AreaLight {
+            ambient: Vec3::splat(0.004),
+            diffuse: Vec3::splat(0.012),
+            direction: Vec3::Z,
+        },
+        light_shadows: shadows.then_some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    let middle = Vec3::ZERO;
+    let west = mg_render::light_shadow_fall(Vec3::new(-3.0, 0.0, 4.0), 10.0, middle);
+    let east = mg_render::light_shadow_fall(Vec3::new(1.5, 0.0, 4.0), 20.0, middle);
+    assert!(east - west > 0.2, "west {west}, east {east}");
+    for volumes in [false, true] {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        r.shadow_volumes = volumes;
+        let cast = r.render_image(&gpu, &NoAssets, &scene(true), &camera, 64, 64);
+        let off = r.render_image(&gpu, &NoAssets, &scene(false), &camera, 64, 64);
+        let name = format!("shadows_two_lamps{}.png", if volumes { "_high" } else { "" });
+        save(&cast, &mg_testkit::output_dir("render").join(name));
+        let lit = grey(off.pixel(32, 32));
+        assert!(lit > 40.0, "{lit}");
+        let dark = 1.0 - grey(cast.pixel(32, 32)) / lit;
+        eprintln!("volumes {volumes}: darker by {dark:.3}, west's {west:.3}, east's {east:.3}");
+        assert!(
+            (dark - 0.5 * west).abs() <= 0.03,
+            "volumes {volumes}: darker by {dark}, not by the west lamp's {}",
+            0.5 * west
+        );
     }
 }
 
@@ -9065,7 +9797,9 @@ fn high_shadows_volumes_are_made_apart_and_let_go_with_their_model() {
 /// What the lights' shadows cost at their most: as many creatures as cast
 /// them at once ([`mg_render`]'s 16), each with a light, over a ground
 /// that receives, at the development machine's screen (3440×1440, 4×
-/// MSAA): the frame's time with them and without, printed. Run by hand:
+/// MSAA): the frame's time with them and without, printed (`MG_VOLUMES`:
+/// at High, the stencil volumes, each light's counted and laid apart).
+/// Run by hand:
 /// `cargo test --release -p mg-render --test render light_shadows_cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -9106,6 +9840,7 @@ fn light_shadows_cost() {
     let camera = Camera::orbit(Vec3::ZERO, 45.0, -1.2, 0.9);
     let (w, h) = (3440, 1440);
     let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+    r.shadow_volumes = std::env::var_os("MG_VOLUMES").is_some();
     let targets = Targets::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4, w, h);
     let wait = || {
         let _ = gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });

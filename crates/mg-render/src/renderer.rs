@@ -463,10 +463,14 @@ struct Draw<'a> {
     twosided: bool,
     depth: f32,
     hint: u32,
-    /// A mesh of mesh `alpha` under 1 drawn in one part: where it comes
-    /// among those of its hint ([`see_through_order`]); [`UNORDERED`]
-    /// for any other draw.
+    /// A see-through mesh's draw among the others (one of mesh `alpha`
+    /// under 1, drawn in one part, or a see-through mesh's soft part):
+    /// where it comes ([`see_through_order`]); [`UNORDERED`] for any other
+    /// draw.
     order: u16,
+    /// Its mesh's place in its model: the order of an object's
+    /// see-through meshes among themselves.
+    nth: u16,
     /// Its uniforms' place among the frame's.
     uniform: u32,
     /// Its material's bind group, in [`Renderer::groups`].
@@ -495,54 +499,150 @@ struct Draw<'a> {
     /// `sample_framebuffer`), both its parts: after the copy, which is
     /// made after the other see-through meshes, their soft parts too.
     late: bool,
+    /// Moonglow's own shiny water (the Shaders switch off, or the game's
+    /// water off): solid, but drawn after the see-through meshes' soft
+    /// parts and the shadows, as the client draws its water, so that a soft
+    /// part in front of it hides it and it takes no shadow
+    /// (`soft::reading_soft_depth`, `shadows_on_see_through` in
+    /// `client_render`).
+    after_soft: bool,
 }
 
 /// [`Draw::order`] of a draw that is not a mesh of `alpha` under 1 drawn
 /// in one part.
 const UNORDERED: u16 = u16::MAX;
 
-/// The order among themselves of the meshes of mesh `alpha` under 1
-/// drawn in one part (`ordered`), as the client draws them: a tile's or a
-/// static placeable's (`Some`, its texture's alpha mean) before the
-/// dynamic ones', by the mean, the highest first, whichever tile or
-/// placeable holds it; the client draws its static geometry's meshes by
-/// texture (`Scene::AddPartsToDrawBuckets` walks `meshbuckets` in
-/// `AurTextureGetOrdering`'s order, the textures sorted by alpha mean,
-/// the highest first) into the draw buckets before the sorted dynamic
-/// objects' (`batch9_static_alpha_mean` and
-/// `batch9_static_tile_alpha_mean` in `client_render.rs`). Those of one
-/// mean, and the dynamic ones, keep the depth's order (an ordered draw
-/// is never a receiver's solid part, and the framebuffer's readers are a
-/// rank of their own, so none is moved across the copy; the client
-/// leaves textures of one mean to `std::sort`
-/// over its whole static texture list, an order Moonglow can't know).
-/// Only these draws are put in this order, in the places the depth gave
-/// them ([`in_client_order`]): how the client orders them against other
-/// see-through meshes was not read.
-fn see_through_order(ordered: bool, static_mean: Option<f32>) -> u16 {
-    match (ordered, static_mean) {
+/// The order among themselves of the see-through meshes, as the client
+/// draws them (`batch10_soft_kinds_in_a_model` and
+/// `batch10_static_against_soft` in `client_render.rs`): the meshes of
+/// mesh `alpha` under 1 (drawn in one part) and the soft parts of those of
+/// a see-through texture, in one list. A tile's or a static placeable's
+/// first (`Some`, its texture's alpha mean, 1 where its bitmap names an
+/// MTR: the client takes the bitmap's own texture, which has no picture),
+/// by the mean, the highest first, whichever tile or placeable holds it
+/// and whatever kind of see-through it is; the client draws its static
+/// geometry's meshes by texture (`Scene::AddPartsToDrawBuckets` walks
+/// `meshbuckets` in `AurTextureGetOrdering`'s order, the textures sorted by
+/// alpha mean, the highest first) into the draw buckets before the
+/// dynamic objects' (`batch9_static_alpha_mean` and
+/// `batch9_static_tile_alpha_mean`). Those of one mean keep the depth's
+/// order (the client leaves textures of one mean to `std::sort` over its
+/// whole static texture list, an order Moonglow can't know). Then the
+/// dynamic objects', by where each object stands, the farthest first,
+/// and an object's own meshes in its model's order, those with
+/// `transparencyhint` after the others (and grass's by its own depth).
+fn see_through_order(sorted: bool, static_mean: Option<f32>) -> u16 {
+    match (sorted, static_mean) {
         (false, _) => UNORDERED,
         // (Means of 0 to 2 in 15 bits, the highest the smallest.)
         (true, Some(mean)) => 0x7FFF - (mean.clamp(0.0, 2.0) * 16383.5) as u16,
-        (true, None) => 0x8000,
+        (true, None) => DYNAMIC,
     }
 }
 
-/// Puts the ordered draws ([`see_through_order`]) of each run of `draws`
-/// sorted by `keys` (one pass and hint) in their order, in the places
-/// they hold: the other draws keep theirs, and those of one order their
-/// depth's.
-fn in_client_order(keys: &[(u64, u32)], draws: &mut [Draw<'_>]) {
+/// [`Draw::order`] of a dynamic object's see-through draw.
+const DYNAMIC: u16 = 0x8000;
+
+/// How many elements libstdc++'s `std::sort` leaves to its insertion
+/// sort (`_S_threshold`): so many or fewer keep their order.
+const STD_SORT_THRESHOLD: usize = 16;
+
+/// The order libstdc++'s `std::sort` puts elements of `keys` in, the
+/// smallest first (each place's element, by its place before): its
+/// introsort (the pivot the median of the first after the front, the
+/// middle and the last, swapped to the front; the rest partitioned from
+/// both ends inwards, so that elements of one key are moved past each
+/// other), then an insertion sort. 16 or fewer keep the order of those of
+/// one key. The client sorts a dynamic object's meshes with
+/// `transparencyhint` so, by it (`batch10_see_through_confirmed`: of 20 of
+/// one hint, the 2nd drawn after the 3rd and the 19th after the 20th, as
+/// this order has them, the 1st before the 2nd and the 11th before the
+/// 12th). (Past the depth limit, where it would sort by a heap, a stable
+/// sort stands in: a heap is reached only by a pivot that keeps choosing
+/// badly, which keys of a few values don't.)
+fn std_sort_order(keys: &[u32]) -> Vec<usize> {
+    fn introsort(a: &mut [(u32, usize)], depth: u32) {
+        let mut a = a;
+        let mut depth = depth;
+        while a.len() > STD_SORT_THRESHOLD {
+            if depth == 0 {
+                a.sort_by_key(|e| e.0);
+                return;
+            }
+            depth -= 1;
+            let (mid, last) = (a.len() / 2, a.len() - 1);
+            let (x, y, z) = (a[1].0, a[mid].0, a[last].0);
+            let median = if x < y {
+                if y < z {
+                    mid
+                } else if x < z {
+                    last
+                } else {
+                    1
+                }
+            } else if x < z {
+                1
+            } else if y < z {
+                last
+            } else {
+                mid
+            };
+            a.swap(0, median);
+            let pivot = a[0].0;
+            let (mut lo, mut hi) = (1, a.len());
+            let cut = loop {
+                while a[lo].0 < pivot {
+                    lo += 1;
+                }
+                hi -= 1;
+                while pivot < a[hi].0 {
+                    hi -= 1;
+                }
+                if lo >= hi {
+                    break lo;
+                }
+                a.swap(lo, hi);
+                lo += 1;
+            };
+            let (low, high) = std::mem::take(&mut a).split_at_mut(cut);
+            introsort(high, depth);
+            a = low;
+        }
+    }
+    let mut a: Vec<(u32, usize)> = keys.iter().copied().zip(0..).collect();
+    let n = a.len();
+    if n > 1 {
+        introsort(&mut a, 2 * n.ilog2());
+        // (The insertion sort: of one key, none moved.)
+        for i in 1..n {
+            let mut j = i;
+            while j > 0 && a[j].0 < a[j - 1].0 {
+                a.swap(j, j - 1);
+                j -= 1;
+            }
+        }
+    }
+    a.into_iter().map(|e| e.1).collect()
+}
+
+/// Puts each dynamic object's see-through draws with `transparencyhint`
+/// in the client's order among themselves ([`std_sort_order`]) where
+/// it has more than [`STD_SORT_THRESHOLD`] of them: their [`Draw::nth`]
+/// made their places in it. (An object's draws come together; the
+/// framebuffer's readers, drawn after its copy, are left out.)
+fn in_client_hint_order(draws: &mut [Draw<'_>]) {
     let mut start = 0;
-    while start < keys.len() {
-        let run = keys[start].0 >> 32;
-        let end = start + keys[start..].iter().take_while(|k| k.0 >> 32 == run).count();
-        let places: Vec<usize> = (start..end).filter(|&k| draws[k].order != UNORDERED).collect();
-        if places.len() > 1 {
-            let mut ordered: Vec<Draw<'_>> = places.iter().map(|&k| draws[k]).collect();
-            ordered.sort_by_key(|d| d.order);
-            for (&k, d) in places.iter().zip(ordered) {
-                draws[k] = d;
+    while start < draws.len() {
+        let instance = draws[start].instance;
+        let end = start + draws[start..].iter().take_while(|d| d.instance == instance).count();
+        let mut hinted: Vec<usize> = (start..end)
+            .filter(|&k| draws[k].order == DYNAMIC && draws[k].hint > 0 && !draws[k].late)
+            .collect();
+        if hinted.len() > STD_SORT_THRESHOLD {
+            hinted.sort_by_key(|&k| draws[k].nth);
+            let keys: Vec<u32> = hinted.iter().map(|&k| draws[k].hint).collect();
+            for (place, was) in std_sort_order(&keys).into_iter().enumerate() {
+                draws[hinted[was]].nth = place as u16;
             }
         }
         start = end;
@@ -743,6 +843,11 @@ pub struct Renderer {
     /// are read ([`Drawn::textures_pending`]). Off (pictures drawn once,
     /// tests), they are read as they are met. Off by default.
     pub textures_apart: bool,
+    /// Where `Some((queries, i))`, the next frame drawn writes timestamps
+    /// `i` and `i + 1` of `queries` as its work begins and ends on the GPU,
+    /// in its own submission (`wgpu::Features::TIMESTAMP_QUERY`): how long
+    /// the GPU takes over it, its encoding on the processor left out.
+    pub frame_stamps: Option<(wgpu::QuerySet, u32)>,
     /// What the last frame drew.
     pub drawn: Drawn,
 }
@@ -812,6 +917,8 @@ struct ViewState {
     /// The line shapes' lines, by where their `Arc` points: those of the
     /// view's last frame's shapes.
     shapes: HashMap<usize, ShapeBuffer>,
+    /// The outlines' lines as the boxes' draws read them, likewise.
+    outlines: HashMap<usize, ShapeBuffer>,
     /// The sun's shadow map and what it holds, from the view's first
     /// frame with the sun's shadows as a map.
     sun: Option<crate::shadow::SunMap>,
@@ -887,8 +994,16 @@ pub struct Drawn {
     /// it (Moonglow's own, or a program pair's of the game's).
     pub pipelines: usize,
     /// How many times a draw's mesh lay in another of the meshes' chunks
-    /// than the draw's before it, its buffers bound anew (`pool.rs`).
+    /// than the draw's before it, its vertices bound anew (`pool.rs`; its
+    /// indices lie in chunks of their own, bound anew far less often).
     pub chunks: usize,
+    /// Of [`Drawn::chunks`], those of the game's solid draws (sorted by
+    /// pipeline and material, then their meshes' first draws: their
+    /// meshes' places in the pool decide it).
+    pub solid_chunks: usize,
+    /// How many times a draw's indices lay in another of the index chunks
+    /// than the draw's before it, the index buffer bound anew.
+    pub index_chunks: usize,
     /// The meshes drawn with the game's own shaders
     /// ([`Renderer::game_shaders`]), each a draw of its own (two for a
     /// see-through one).
@@ -932,6 +1047,8 @@ pub struct Drawn {
     /// one for their edges (where any has one) and one for their lines.
     pub boxes: usize,
     pub box_draws: usize,
+    /// The outlines drawn ([`crate::Scene::outlines`]), a draw each.
+    pub outlines: usize,
 }
 
 /// A line's end ([`crate::Line`]), in world space.
@@ -1007,6 +1124,51 @@ const CUBE_EDGES: [(usize, usize); 12] = [
     (2, 6),
     (3, 7),
 ];
+
+/// The outlines' lines on the GPU, each as a box's edges are
+/// ([`box_cube_vertices`]): those of outlines not drawn in the view's last
+/// frame made (and those no longer drawn let go). Each drawn's key in
+/// `buffers`, in the outlines' order.
+fn outline_buffers(
+    gpu: &Gpu,
+    outlines: &[crate::Outline],
+    buffers: &mut HashMap<usize, ShapeBuffer>,
+) -> Vec<usize> {
+    use wgpu::util::DeviceExt;
+    let mut drawn = Vec::new();
+    for outline in outlines.iter().filter(|o| !o.lines.is_empty()) {
+        let key = Arc::as_ptr(&outline.lines) as *const () as usize;
+        buffers.entry(key).or_insert_with(|| {
+            let corners = line_quads(&outline.lines);
+            ShapeBuffer {
+                _lines: outline.lines.clone(),
+                buffer: gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("outline"),
+                    contents: bytemuck::cast_slice(&corners),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                ends: corners.len() as u32,
+            }
+        });
+        drawn.push(key);
+    }
+    buffers.retain(|key, _| drawn.contains(key));
+    drawn
+}
+
+/// Lines, each a quad of two triangles, as [`box_cube_vertices`] makes
+/// the unit cube's edges.
+fn line_quads(lines: &[[glam::Vec3; 2]]) -> Vec<[[f32; 4]; 2]> {
+    let mut out = Vec::with_capacity(lines.len() * 6);
+    for [a, b] in lines {
+        for (end, side) in
+            [(0.0, -1.0), (1.0, -1.0), (1.0, 1.0), (0.0, -1.0), (1.0, 1.0), (0.0, 1.0)]
+        {
+            out.push([[a.x, a.y, a.z, end], [b.x, b.y, b.z, side]]);
+        }
+    }
+    out
+}
 
 /// The unit cube's edges, each a quad of two triangles: for each corner
 /// of a quad, the edge's two ends with which end the corner is at and its
@@ -2004,6 +2166,7 @@ impl Renderer {
             made: (0, 0, 0),
             reader: None,
             textures_apart: false,
+            frame_stamps: None,
             drawn: Drawn::default(),
         }
     }
@@ -2624,6 +2787,7 @@ impl Renderer {
                 && slots.names[0].as_deref().is_some_and(|n| n.eq_ignore_ascii_case(m))
                 && names[0].as_deref().is_some_and(|n| n.eq_ignore_ascii_case(m))
         });
+        let bitmap_names_mtr = bitmap_mtr.is_some();
         let blending = match bitmap_mtr {
             Some(_) if tex.is_some() && blending != Blending::Additive => {
                 if slots.mtr_cut {
@@ -2704,7 +2868,14 @@ impl Renderer {
             ripple: tex.as_ref().and_then(|t| t.ripple),
             water: tex.as_ref().is_some_and(|t| t.water),
             has_alpha,
-            alpha_mean: tex.as_ref().map_or(1.0, |t| t.alpha_mean),
+            // (Where its bitmap names an MTR, the client's static buckets
+            // take the bitmap's own texture, which has no picture: 1,
+            // `batch10_static_against_soft`.)
+            alpha_mean: if bitmap_names_mtr {
+                1.0
+            } else {
+                tex.as_ref().map_or(1.0, |t| t.alpha_mean)
+            },
             reflects,
             // (An environment-mapped texture's alpha is its reflectivity.)
             cut: cut && !env_mapped,
@@ -2847,6 +3018,26 @@ impl Renderer {
     pub fn textures_still_read(&mut self) -> usize {
         self.take_textures();
         self.reader.as_ref().map_or(0, |r| r.asked.len())
+    }
+
+    /// Takes what was read and made apart since the last frame (the
+    /// textures, the game's pipelines) now, not at the next frame drawn:
+    /// [`Renderer::progress`] then counts it, for a picture that waits for
+    /// it to be drawn again only once it has moved on. And says how much
+    /// is still being read and made (none: what a picture waits for was
+    /// let go of, as at a change of the textures or the programs, and it
+    /// is drawn again to ask anew).
+    pub fn take_finished(&mut self) -> usize {
+        self.game.poll();
+        self.take_textures();
+        self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
+    }
+
+    /// How much is being read and made apart (the textures asked for, the
+    /// game's pipelines), as [`Renderer::take_finished`] last saw it and
+    /// with what was asked since: what a window's work under way counts.
+    pub fn still_finishing(&self) -> usize {
+        self.reader.as_ref().map_or(0, |r| r.asked.len()) + self.game.busy()
     }
 
     /// Takes the textures read apart since the last frame.
@@ -3328,16 +3519,18 @@ impl Renderer {
                         && inst.opacity >= 1.0
                         && alpha < 1.0
                         && surface.blending != Blending::Punchthrough;
-                    let sort_depth =
-                        if ordered { instance_depth } else { -view.transform_point3(centre).z };
                     // (A tile's or a static placeable's by its texture's
                     // alpha mean, before the dynamic ones': both are in the
                     // client's static buckets, `batch9_static_alpha_mean`
-                    // and `batch9_static_tile_alpha_mean`.)
-                    let order = see_through_order(
-                        ordered,
-                        (inst.receives_shadows || inst.tile).then_some(surface.alpha_mean),
-                    );
+                    // and `batch9_static_tile_alpha_mean`. A dynamic
+                    // object's by where it stands, grass by its own depth.)
+                    let static_mean = ((inst.receives_shadows || inst.tile) && !inst.grass)
+                        .then_some(surface.alpha_mean);
+                    let by_object =
+                        ordered || (pass == Pass::Blend && static_mean.is_none() && !inst.grass);
+                    let sort_depth =
+                        if by_object { instance_depth } else { -view.transform_point3(centre).z };
+                    let order = see_through_order(pass == Pass::Blend, static_mean);
                     // A mesh solid of its own in an instance drawn see-through
                     // (a tile or a blueprint about to be placed): its depth is
                     // laid first, so that the instance's nearer surfaces hide
@@ -3516,7 +3709,12 @@ impl Renderer {
                                         twosided: slots.twosided,
                                         depth: sort_depth,
                                         hint: mat.transparency_hint,
-                                        order,
+                                        order: if pass == Pass::Blend && !ordered {
+                                            UNORDERED
+                                        } else {
+                                            order
+                                        },
+                                        nth: j as u16,
                                         uniform: 0,
                                         material: surface.material,
                                         mesh,
@@ -3527,6 +3725,7 @@ impl Renderer {
                                         instance: instance as u32,
                                         receives: false,
                                         late: false,
+                                        after_soft: false,
                                     });
                                 }
                                 Some(q) => {
@@ -3543,7 +3742,8 @@ impl Renderer {
                                         twosided: slots.twosided,
                                         depth: sort_depth,
                                         hint: mat.transparency_hint,
-                                        order,
+                                        order: UNORDERED,
+                                        nth: j as u16,
                                         uniform: 0,
                                         material: surface.material,
                                         mesh,
@@ -3554,10 +3754,12 @@ impl Renderer {
                                         instance: instance as u32,
                                         receives: soft_receives && !reads_fb,
                                         late: reads_fb,
+                                        after_soft: false,
                                     };
                                     draws.push(draw);
                                     draws.push(Draw {
                                         pass: Pass::Fringe,
+                                        order,
                                         game: Some(at + 1),
                                         game_batch: batches.1,
                                         receives: false,
@@ -3663,12 +3865,15 @@ impl Renderer {
                         ],
                         light_index,
                     };
+                    // (Moonglow's own shiny water: after the soft parts.)
+                    let own_water = pass == Pass::Opaque && surface.water;
                     let draw = Draw {
                         pass,
                         twosided: slots.twosided,
                         depth: sort_depth,
                         hint: mat.transparency_hint,
-                        order,
+                        order: if pass == Pass::Blend && !ordered { UNORDERED } else { order },
+                        nth: j as u16,
                         uniform: uniforms.len() as u32,
                         material: surface.material,
                         mesh,
@@ -3677,8 +3882,9 @@ impl Renderer {
                         game_batch: None,
                         bounds,
                         instance: instance as u32,
-                        receives: receives && pass == Pass::Opaque || soft_receives,
+                        receives: (receives && pass == Pass::Opaque && !own_water) || soft_receives,
                         late: false,
+                        after_soft: own_water,
                     };
                     // A see-through mesh is drawn in two parts: what is solid
                     // of it, then the rest.
@@ -3713,6 +3919,7 @@ impl Renderer {
                             .push(DrawUniform { water: [far, fast, water, shaded], ..part(2.0) });
                         draws.push(Draw {
                             pass: Pass::Fringe,
+                            order,
                             uniform: draw.uniform + 1,
                             receives: false,
                             ..draw
@@ -3750,12 +3957,14 @@ impl Renderer {
             lights_chosen: reach_cache.made,
             ..Drawn::default()
         };
-        // Opaque (in the order they came), then blended back to front by
-        // hint then depth, then additive. (Sorted by a number made of each,
+        // Opaque (in the order they came), then blended back to front
+        // (the see-through meshes as `see_through_order` has them), then
+        // additive. (Sorted by a number made of each,
         // and its place for the order they came in: sorting the draws
         // themselves by comparing them was a tenth of a large area's frame.)
         let mut keys = std::mem::take(&mut self.sort_keys);
         keys.clear();
+        in_client_hint_order(&mut draws);
         keys.extend(draws.iter().enumerate().map(|(i, d)| {
             // (The see-through draws that read the framebuffer's copy, both
             // their parts: after it, and so after the other see-through
@@ -3764,6 +3973,9 @@ impl Renderer {
             let rank: u64 = match d.pass {
                 Pass::Sky => 0,
                 Pass::SkyFade => 1,
+                // (Moonglow's own water: after the soft parts, `after_soft`
+                // below.)
+                Pass::Opaque if d.after_soft => 4,
                 Pass::Opaque => 2,
                 Pass::Blend if d.late => 5,
                 Pass::Fringe if d.late => 6,
@@ -3771,7 +3983,8 @@ impl Renderer {
                 Pass::Fringe => 4,
                 Pass::Additive => 7,
             };
-            let key = if matches!(d.pass, Pass::Sky | Pass::SkyFade | Pass::Opaque) {
+            let key = if matches!(d.pass, Pass::Sky | Pass::SkyFade | Pass::Opaque) && !d.after_soft
+            {
                 // (What the shadows fall on first.)
                 rank << 61 | u64::from(!d.receives) << 60
             } else if d.receives {
@@ -3782,6 +3995,28 @@ impl Renderer {
                 let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
                 let hint = u64::from(d.hint.min((1 << 27) - 1));
                 2 << 61 | 1 << 59 | hint << 32 | u64::from(!ascending)
+            } else if !d.late && d.order != UNORDERED {
+                // (A see-through mesh's draw among the others, the soft
+                // parts' rank: a static one's by its mean, then the
+                // farthest first; a dynamic one's by where its object
+                // stands, the farthest first, then the hint, then its
+                // place in its model: `see_through_order`.)
+                let bits = d.depth.to_bits();
+                let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
+                let far_first = u64::from(!ascending);
+                if d.order < DYNAMIC {
+                    4 << 61 | u64::from(d.order) << 32 | far_first
+                } else {
+                    let hint = u64::from(d.hint.min(255));
+                    4 << 61 | 1 << 60 | far_first << 24 | hint << 16 | u64::from(d.nth)
+                }
+            } else if d.after_soft {
+                // (Moonglow's own water: after every soft part of the
+                // rank, a dynamic one's too, whose keys keep under bit 56,
+                // then the farthest first.)
+                let bits = d.depth.to_bits();
+                let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
+                4 << 61 | 1 << 60 | 1 << 59 | u64::from(!ascending)
             } else {
                 // (The depth's bits in `total_cmp`'s order, the farthest
                 // first.)
@@ -3794,7 +4029,6 @@ impl Renderer {
         }));
         keys.sort_unstable();
         let mut draws: Vec<Draw<'_>> = keys.iter().map(|&(_, i)| draws[i as usize]).collect();
-        in_client_order(&keys, &mut draws);
         self.sort_keys = keys;
 
         // Draws of one mesh become one draw of as many instances, where
@@ -4190,6 +4424,16 @@ impl Renderer {
         box_copies.clear();
         box_copies.extend(scene.boxes.iter().map(BoxRaw::of));
         let box_edges = box_copies.iter().any(|b| b.widths[1] > 0.0);
+        // The outlines: one copy each after the boxes', of their lines
+        // kept on the GPU.
+        let outlines = outline_buffers(gpu, &scene.outlines, &mut kept_view.outlines);
+        box_copies.extend(scene.outlines.iter().filter(|o| !o.lines.is_empty()).map(|o| {
+            BoxRaw::of(&crate::BoxCopy {
+                transform: glam::Mat4::IDENTITY,
+                line: o.line,
+                edge: None,
+            })
+        }));
         if !box_copies.is_empty() {
             upload(
                 gpu,
@@ -4283,6 +4527,10 @@ impl Renderer {
         }
         let bg = scene.background;
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let stamps = self.frame_stamps.take();
+        if let Some((queries, i)) = &stamps {
+            stamp(&mut encoder, queries, *i);
+        }
         // The shadow maps, before the scene (none for the volumes).
         let volumes = self.shadow_volumes;
         // (A view drawn without the volumes lets go of their target: as
@@ -4334,6 +4582,7 @@ impl Renderer {
                     if !received_drawn {
                         let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
                         let received = &game_draws[..received];
+                        let before = game_bound.mesh.chunks;
                         self.drawn.batches += self.game.draw(
                             &mut pass,
                             received,
@@ -4341,6 +4590,7 @@ impl Renderer {
                             particles,
                             &mut game_bound,
                         );
+                        self.drawn.solid_chunks += game_bound.mesh.chunks - before;
                         received_drawn = true;
                     }
                 }};
@@ -4435,13 +4685,16 @@ impl Renderer {
                 }
                 // (What is solid of the scene ends at the first draw neither
                 // solid nor under the shadows.)
-                let past_solid =
-                    !(matches!(d.pass, Pass::Sky | Pass::SkyFade | Pass::Opaque) || d.receives);
+                let solid_draw = matches!(d.pass, Pass::Sky | Pass::SkyFade)
+                    || (d.pass == Pass::Opaque && !d.after_soft);
+                let past_solid = !(solid_draw || d.receives);
                 if !game_drawn && past_solid {
                     let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
                     let solid = &game_draws[received..early];
+                    let before = game_bound.mesh.chunks;
                     self.drawn.batches +=
                         self.game.draw(&mut pass, solid, dynamic, particles, &mut game_bound);
+                    self.drawn.solid_chunks += game_bound.mesh.chunks - before;
                     game_drawn = true;
                     own_lost = true;
                 }
@@ -4516,8 +4769,10 @@ impl Renderer {
             if !game_drawn {
                 let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
                 let solid = &game_draws[received..early];
+                let before = game_bound.mesh.chunks;
                 self.drawn.batches +=
                     self.game.draw(&mut pass, solid, dynamic, particles, &mut game_bound);
+                self.drawn.solid_chunks += game_bound.mesh.chunks - before;
             }
             if !copied {
                 drop(pass);
@@ -4570,6 +4825,7 @@ impl Renderer {
                 pass.draw(range.clone(), 0..1);
             }
             self.drawn.chunks = game_bound.mesh.chunks;
+            self.drawn.index_chunks = game_bound.mesh.index_chunks;
             if !line_vertices.is_empty() {
                 pass.set_pipeline(&self.line_pipeline);
                 pass.set_bind_group(0, &self.particle_frame, &[]);
@@ -4587,8 +4843,8 @@ impl Renderer {
                 }
             }
             // The boxes, over everything: every edge, then every line.
-            if !box_copies.is_empty() {
-                let copies = 0..box_copies.len() as u32;
+            if !scene.boxes.is_empty() {
+                let copies = 0..scene.boxes.len() as u32;
                 pass.set_bind_group(0, &self.particle_frame, &[]);
                 pass.set_vertex_buffer(0, self.box_cube.slice(..));
                 pass.set_vertex_buffer(1, self.box_buffer.slice(..));
@@ -4600,8 +4856,24 @@ impl Renderer {
                 pass.set_pipeline(&self.box_line_pipeline);
                 pass.draw(0..BOX_CUBE_CORNERS, copies);
                 self.drawn.box_draws += 1;
-                self.drawn.boxes = box_copies.len();
+                self.drawn.boxes = scene.boxes.len();
             }
+            // And the outlines, as the boxes' lines.
+            if !outlines.is_empty() {
+                pass.set_pipeline(&self.box_line_pipeline);
+                pass.set_bind_group(0, &self.particle_frame, &[]);
+                pass.set_vertex_buffer(1, self.box_buffer.slice(..));
+                for (n, key) in outlines.iter().enumerate() {
+                    let shape = &kept_view.outlines[key];
+                    let copy = (scene.boxes.len() + n) as u32;
+                    pass.set_vertex_buffer(0, shape.buffer.slice(..));
+                    pass.draw(0..shape.ends, copy..copy + 1);
+                }
+                self.drawn.outlines = outlines.len();
+            }
+        }
+        if let Some((queries, i)) = &stamps {
+            stamp(&mut encoder, queries, i + 1);
         }
         gpu.queue.submit([encoder.finish()]);
         drop(draws);
@@ -4656,7 +4928,7 @@ impl Renderer {
         (copies || state.is_some()).then(|| ViewKept {
             copies,
             sun_map: state.is_some_and(|s| s.sun.is_some()),
-            stencil_target: state.and_then(|s| s.stencil.as_ref()).map(|(_, size, _)| *size),
+            stencil_target: state.and_then(|s| s.stencil.as_ref()).map(|(_, size, ..)| *size),
             line_shapes: state.map_or(0, |s| s.shapes.len()),
         })
     }
@@ -4773,9 +5045,13 @@ pub(crate) struct BoundMesh {
     /// at every pipeline (the same buffer for all, and a dense area's
     /// see-through draws change pipeline thousands of times a frame).
     zeros: u32,
-    /// How many times a draw bound another chunk's indices than the
-    /// draw's before it ([`Drawn::chunks`]).
+    /// The chunk of the mesh drawn last in the pass.
+    chunk: Option<u64>,
+    /// How many times a draw's mesh lay in another chunk than the draw's
+    /// before it ([`Drawn::chunks`]).
     pub(crate) chunks: usize,
+    /// How many times the index buffer was bound ([`Drawn::index_chunks`]).
+    pub(crate) index_chunks: usize,
 }
 
 impl BoundMesh {
@@ -4789,7 +5065,11 @@ impl BoundMesh {
     /// A new render pass began: nothing is bound in it. (The count goes
     /// on.)
     pub(crate) fn new_pass(&mut self) {
-        *self = BoundMesh { chunks: self.chunks, ..BoundMesh::default() };
+        *self = BoundMesh {
+            chunks: self.chunks,
+            index_chunks: self.index_chunks,
+            ..BoundMesh::default()
+        };
     }
 
     /// Something else than a mesh's vertices was bound at the first slot
@@ -4830,6 +5110,10 @@ impl BoundMesh {
         skin_slot: Option<u32>,
     ) -> i32 {
         let chunk = mesh.chunk();
+        if self.chunk != Some(chunk) {
+            self.chunk = Some(chunk);
+            self.chunks += 1;
+        }
         if self.vertices != Some((chunk, dynamic)) {
             match dynamic {
                 Some((from, to)) => pass.set_vertex_buffer(0, replaced.slice(from..to)),
@@ -4837,10 +5121,10 @@ impl BoundMesh {
             }
             self.vertices = Some((chunk, dynamic));
         }
-        if self.indices != Some(chunk) {
+        if self.indices != Some(mesh.index_chunk()) {
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            self.indices = Some(chunk);
-            self.chunks += 1;
+            self.indices = Some(mesh.index_chunk());
+            self.index_chunks += 1;
         }
         // (Replaced vertices begin at the first; a skinned mesh's bones
         // and weights are then bound from its own.)
@@ -5097,7 +5381,10 @@ impl Targets {
 }
 
 /// Where the skybox (and the game's horizon fade over it) is drawn for
-/// `camera`: around its eye, at ground level, as the client draws it
+/// `camera`: around its eye, at the level of the ground (the scene's sky
+/// instance carries that ground's height, the ground where the camera
+/// looks: the client's sky goes up and down with the player's, read in
+/// `sky_fog_look`), as the client draws it
 /// (`grass_and_sky_look`, `sky_under_the_game_s_farthest_camera_look`),
 /// so its horizon fade covers what the camera sees of the horizon. The
 /// game's camera stands at most [`shadow::GAME_CAMERA_REACH`] from what it
@@ -5121,10 +5408,58 @@ pub(crate) fn sky_place(camera: &Camera) -> Mat4 {
     Mat4::from_translation(camera.eye.with_z(raised))
 }
 
+/// Timestamp `index` of `queries`, written as an empty pass begins (which
+/// takes `TIMESTAMP_QUERY` alone, not timestamps within an encoder).
+fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u32) {
+    let _ = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        label: Some("frame time"),
+        timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+            query_set: queries,
+            beginning_of_pass_write_index: Some(index),
+            end_of_pass_write_index: None,
+        }),
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::{LOST_RIPPLE_GRAY, procedure_picture, ripple_of};
     use glam::{Mat4, Vec3};
+
+    /// libstdc++'s `std::sort`'s order: of one key, 16 or fewer kept in
+    /// their order, more moved by its partitions (as a simulation of its
+    /// code gives them, and the client's 20 hint meshes were drawn); of
+    /// several, by the key, those of one moved so too.
+    #[test]
+    fn equal_keys_go_in_std_sort_s_order() {
+        let order = |n: usize| super::std_sort_order(&vec![1; n]);
+        assert_eq!(order(2), [0, 1]);
+        assert_eq!(order(16), (0..16).collect::<Vec<_>>());
+        assert_eq!(order(17), [8, 16, 15, 14, 13, 12, 11, 10, 9, 0, 7, 6, 5, 4, 3, 2, 1]);
+        let twenty = [10, 19, 18, 17, 16, 15, 14, 13, 12, 11, 0, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+        assert_eq!(order(20), twenty);
+        let forty: Vec<usize> = [30]
+            .into_iter()
+            .chain(21..30)
+            .chain([20])
+            .chain(31..40)
+            .chain([10])
+            .chain(1..10)
+            .chain([0])
+            .chain(11..20)
+            .collect();
+        assert_eq!(order(40), forty);
+        // (Of three keys, as the simulation of its code gives them.)
+        let keys: Vec<u32> = (0..30).map(|i| (i * 7) % 3 + 1).collect();
+        let mixed = [
+            0, 3, 27, 6, 24, 9, 21, 12, 18, 15, 1, 28, 25, 22, 19, 16, 13, 10, 7, 4, 14, 17, 11,
+            20, 8, 23, 5, 26, 2, 29,
+        ];
+        assert_eq!(super::std_sort_order(&keys), mixed);
+        let mut every = order(1000);
+        every.sort_unstable();
+        assert_eq!(every, (0..1000).collect::<Vec<_>>());
+    }
 
     /// A texture's alpha mean as the client's, from each source it reads:
     /// a PLT's 0.5; a BioWare DDS's header over its TXI; a TXI's
@@ -5161,9 +5496,10 @@ mod tests {
         assert_eq!(see_through_order(false, Some(1.0)), super::UNORDERED);
     }
 
-    /// The sky is around the camera at ground level for every camera the
-    /// game can have (at most `GAME_CAMERA_REACH` from its target, over a
-    /// raised tile too, at any pitch), as the client draws it, and raised
+    /// The sky is around the camera at the ground's level (0 here: the
+    /// scene's sky instance raises it to the ground where the camera
+    /// looks) for every camera the game can have (at most
+    /// `GAME_CAMERA_REACH` from its target, at any pitch), and raised
     /// with a view's camera farther off to stand as high under it as
     /// under the game's at its farthest at the same pitch: an area seen
     /// whole from 151 m showed the horizon fade's fog-colored band at the
@@ -5177,7 +5513,8 @@ mod tests {
         };
         let at = |c: &crate::Camera| super::sky_place(c).transform_point3(Vec3::ZERO);
         // The game's cameras: where the sky stood before M3 T15 (around
-        // the eye, at z 0), over a level-2 tile (tiles step 5 m) too.
+        // the eye, at z 0), whatever the target's height (that of the
+        // ground under it is the sky instance's own).
         for target in [Vec3::new(30.0, 40.0, 0.0), Vec3::new(30.0, 40.0, 10.0)] {
             for (distance, pitch) in [(REACH, 30.0), (REACH, 89.0), (12.0, 45.0), (1.0, 10.0)] {
                 let c = camera(target, distance, pitch);

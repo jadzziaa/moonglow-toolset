@@ -40,11 +40,20 @@ fn model_viewer_plays_animations() {
 /// that.
 #[test]
 fn the_model_viewer_s_model_casts_its_shadow_on_an_unseen_ground() {
+    for shaders in [false, true] {
+        with_game_shaders(
+            shaders,
+            the_model_viewer_s_model_casts_its_shadow_on_an_unseen_ground_in,
+        );
+    }
+}
+
+fn the_model_viewer_s_model_casts_its_shadow_on_an_unseen_ground_in() {
     let root = mg_testkit::corpus!();
     let Some(rs) = gpu() else { return };
     let mut app = game_app(&root, None);
     app.set_render_state(rs.clone());
-    app.settings.game_shaders = Some(false);
+    app.settings.game_shaders = Some(chosen_game_shaders());
     assert!(app.settings.model_shadows(), "on by default");
     let key = ResKey::parse("plc_a01", ResType::MDL).unwrap();
     app.actions.push(mg_ui::Action::OpenTab(Tab::Model(key)));
@@ -229,6 +238,12 @@ fn mean_around(image: &image::RgbaImage, ppp: f32, at: egui::Pos2, half: f32) ->
 /// The pictures go to `target/test-output/ui-area-lamps-shots/`.
 #[test]
 fn the_area_view_is_lit_by_objects_lights_and_illumination() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, the_area_view_is_lit_by_objects_lights_and_illumination_in);
+    }
+}
+
+fn the_area_view_is_lit_by_objects_lights_and_illumination_in() {
     let user = mg_testkit::scratch_dir("ui-area-lamps-user");
     std::fs::create_dir_all(user.join("override")).unwrap();
     std::fs::write(
@@ -275,6 +290,7 @@ fn the_area_view_is_lit_by_objects_lights_and_illumination() {
     else {
         return;
     };
+    game_shaders_ready(&mut h);
     // (Close over the room, from above.)
     if let Some(o) = h.state_mut().area_views.get_mut(&area).and_then(|v| v.orbit.as_mut()) {
         o.target = glam::Vec3::new(20.0, 20.0, 0.0);
@@ -326,10 +342,20 @@ fn the_area_view_is_lit_by_objects_lights_and_illumination() {
 /// or moon's shadows, an ogre beside a lamp post (placeables.2da row 73)
 /// casts one from the lamp with both ticked, none with Creature Shadows
 /// unticked and Light Shadows left ticked, and casts it again, Light
-/// Shadows as they were, when Creature Shadows are ticked again. The
-/// pictures go to `target/test-output/ui-area-light-shadows-shots/`.
+/// Shadows as they were, when Creature Shadows are ticked again. By day
+/// only the nearer of two lamp posts casts it, by night both, as the
+/// client's (`batch10_casting_lights`); the lamp posts, dynamic, cast
+/// theirs from the other lamp that casts and none from their own, as the
+/// client's (its `kinds`). The pictures go to
+/// `target/test-output/ui-area-light-shadows-shots/`.
 #[test]
 fn light_shadows_are_cast_only_with_creature_shadows() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, light_shadows_are_cast_only_with_creature_shadows_in);
+    }
+}
+
+fn light_shadows_are_cast_only_with_creature_shadows_in() {
     let prepare = |m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef| {
         use mg_module::instances::{Placement, Placing, instance};
         let key = ResKey::new(area, ResType::ARE);
@@ -365,15 +391,21 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
         let mut lamp = mg_module::blueprints::placeable(ResRef::EMPTY, "Lamp Post", 0);
         lamp.root.set("Appearance", mg_gff::Value::Dword(73));
         lamp.root.set("Static", mg_gff::Value::Byte(0));
-        let at = Placement { position: [22.5, 22.0, 0.0], rotation: 0.0 };
-        let lamp = instance(&placing, ResType::UTP, &lamp.root, at, &[]).unwrap();
-        git.root.set("Placeable List", mg_gff::Value::List(vec![lamp]));
+        // (And a second 6 m west, which casts by night alone: by day one
+        // light casts, the nearest the camera's target, as the client's.
+        // Each post casts from the other lamp, never its own.)
+        let lamps = [22.5, 14.0].map(|x| {
+            let at = Placement { position: [x, 22.0, 0.0], rotation: 0.0 };
+            instance(&placing, ResType::UTP, &lamp.root, at, &[]).unwrap()
+        });
+        git.root.set("Placeable List", mg_gff::Value::List(lamps.to_vec()));
         m.set_gff(git_key, &git).unwrap();
     };
     let Some((mut h, area)) = area_harness_with("light-shadows", "tic01", None, 4, None, &prepare)
     else {
         return;
     };
+    game_shaders_ready(&mut h);
     if let Some(o) = h.state_mut().area_views.get_mut(&area).and_then(|v| v.orbit.as_mut()) {
         o.target = glam::Vec3::new(20.0, 22.0, 0.0);
         (o.distance, o.pitch, o.yaw) = (14.0, 0.9, (-90f32).to_radians());
@@ -402,7 +434,10 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
         (v.creature_shadows, v.light_shadows)
     };
     assert_eq!(kinds(&h), (true, true), "both at first");
-    until(&mut h, "the ogre's shadow from the lamp", &|n| n == 1);
+    // (By day: the nearer lamp alone, the ogre's shadow and the west
+    // post's.)
+    h.state_mut().area_views.get_mut(&area).unwrap().night = false;
+    until(&mut h, "the ogre's and the west post's shadows from the lamp", &|n| n == 2);
     // The floor west of the ogre, away from the lamp: where its shadow
     // falls.
     let ppp = h.ctx.pixels_per_point();
@@ -419,8 +454,12 @@ fn light_shadows_are_cast_only_with_creature_shadows() {
     assert_eq!(kinds(&h), (false, true), "Light Shadows kept as left");
     assert!(!h.state().settings.no_light_shadows, "and stored so");
     h.state_mut().area_views.get_mut(&area).unwrap().creature_shadows = true;
-    until(&mut h, "the lamp's shadow again", &|n| n == 1);
+    until(&mut h, "the lamp's shadows again", &|n| n == 2);
     h.render().unwrap().save(dir.join("both-again.png")).unwrap();
+    // By night both lamps cast it, and each post's from the other.
+    h.state_mut().area_views.get_mut(&area).unwrap().night = true;
+    until(&mut h, "both lamps' shadows by night", &|n| n == 4);
+    h.render().unwrap().save(dir.join("night.png")).unwrap();
 }
 
 /// Opens `area` again as the desktop app opens one (the window kept going:
@@ -472,10 +511,18 @@ fn view_picture(h: &mut Harness<'_, Moonglow>, area: ResRef) -> image::RgbaImage
 /// the window's thread (`mg_render::guard`).
 #[test]
 fn an_area_read_apart_looks_as_one_read_in_the_frame() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, an_area_read_apart_looks_as_one_read_in_the_frame_in);
+    }
+}
+
+fn an_area_read_apart_looks_as_one_read_in_the_frame_in() {
     let Some((mut h, area)) = area_harness("read-apart") else { return };
+    game_shaders_ready(&mut h);
     h.run_steps(6);
     let here = view_picture(&mut h, area);
     assert!(open_apart(&mut h, area), "a frame went by while the area was read");
+    game_shaders_ready(&mut h);
     let apart = view_picture(&mut h, area);
     assert_eq!(here.dimensions(), apart.dimensions());
     let differ = here.pixels().zip(apart.pixels()).filter(|(a, b)| a != b).count();
@@ -535,6 +582,7 @@ fn a_texture_the_gpu_refuses_is_left_out_and_told() {
     else {
         return;
     };
+    game_shaders_ready(&mut h);
     h.run_steps(6);
     let told: Vec<&String> = h
         .state()
@@ -812,6 +860,7 @@ fn a_stock_interior_looks_alike_with_the_shaders_on_and_off() {
     else {
         return;
     };
+    game_shaders_ready(&mut h);
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     let dir = mg_testkit::scratch_dir("ui-interior-shaders");
@@ -902,6 +951,7 @@ fn a_builders_area_in_the_view_draws_as_the_comparison() {
     else {
         return;
     };
+    game_shaders_ready(&mut h);
     let dir = mg_testkit::scratch_dir("ui-heed-area");
     // (Where the client's player stood, the camera's facing, its pitch above
     // the ground and its distance: `heed_armourer_look`'s cameras.)
@@ -1509,8 +1559,15 @@ fn an_area_s_picture_is_kept_until_something_in_it_changes() {
 /// picture.
 #[test]
 fn grass_is_set_in_area_properties_and_grown_in_the_view() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, grass_is_set_in_area_properties_and_grown_in_the_view_in);
+    }
+}
+
+fn grass_is_set_in_area_properties_and_grown_in_the_view_in() {
     use mg_area::grass::{AreaGrass, GRASS_MATERIAL};
     let Some((mut h, area)) = area_harness("grass") else { return };
+    game_shaders_ready(&mut h);
     if let Some(o) = &mut h.state_mut().area_views.get_mut(&area).unwrap().orbit {
         o.target = glam::Vec3::new(20.0, 20.0, 0.0);
         (o.pitch, o.yaw, o.distance) = (35f32.to_radians(), -60f32.to_radians(), 9.0);
@@ -1636,6 +1693,12 @@ fn grass_is_set_in_area_properties_and_grown_in_the_view() {
 #[test]
 #[ignore = "a look at grass over a field of one tile model"]
 fn grass_over_a_field_of_one_tile_looks() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, grass_over_a_field_of_one_tile_looks_in);
+    }
+}
+
+fn grass_over_a_field_of_one_tile_looks_in() {
     let one_model = |m: &mut mg_module::Module, _: &mg_rules::GameData, area: ResRef| {
         let key = ResKey::new(area, ResType::ARE);
         let mut are = m.gff(&key).unwrap().unwrap();
@@ -1652,6 +1715,7 @@ fn grass_over_a_field_of_one_tile_looks() {
     else {
         return;
     };
+    game_shaders_ready(&mut h);
     h.state_mut().area_views.get_mut(&area).unwrap().grid = false;
     if let Some(o) = &mut h.state_mut().area_views.get_mut(&area).unwrap().orbit {
         o.target = glam::Vec3::new(60.0, 60.0, 0.0);
@@ -1682,8 +1746,15 @@ fn grass_over_a_field_of_one_tile_looks() {
 #[test]
 #[ignore = "a look at grass thinned with distance"]
 fn grass_thinned_with_distance_looks() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, grass_thinned_with_distance_looks_in);
+    }
+}
+
+fn grass_thinned_with_distance_looks_in() {
     use mg_area::grass::{GRASS_MATERIAL, GrassOverride, set_override};
     let Some((mut h, area)) = area_harness_sized("grass-band", "ttr01", None, 12) else { return };
+    game_shaders_ready(&mut h);
     let git = ResKey::new(area, ResType::GIT);
     let edits = {
         let app = h.state_mut();
@@ -1734,7 +1805,14 @@ fn grass_thinned_with_distance_looks() {
 /// or far: the view from there is drawn, not judged.
 #[test]
 fn grass_covers_the_whole_view() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, grass_covers_the_whole_view_in);
+    }
+}
+
+fn grass_covers_the_whole_view_in() {
     let Some((mut h, area)) = area_harness_sized("grass-far", "ttr01", None, 32) else { return };
+    game_shaders_ready(&mut h);
     // (A view as large as the test's points want, whatever the toolbars
     // above it take: the grass far off is what is looked at.)
     h.set_size(egui::vec2(1600.0, 1000.0));
@@ -2393,16 +2471,29 @@ fn the_sky_under_a_camera_higher_than_the_game_s() {
 
 #[test]
 fn idle_model_view_keeps_rendered_picture_across_frames() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, idle_model_view_keeps_rendered_picture_across_frames_in);
+    }
+}
+
+fn idle_model_view_keeps_rendered_picture_across_frames_in() {
     let root = mg_testkit::corpus!();
     let Some(rs) = gpu() else { return };
     let mut app = game_app(&root, None);
-    app.settings.game_shaders = Some(false);
+    app.settings.game_shaders = Some(chosen_game_shaders());
     app.set_render_state(rs.clone());
     let key = ResKey::parse("plc_a01", ResType::MDL).unwrap();
     app.actions.push(mg_ui::Action::OpenTab(Tab::Model(key)));
     let mut h = gpu_harness(app, rs, 900.0, 700.0);
     h.run_steps(2);
+    game_shaders_ready(&mut h);
     let source = mg_ui::model_view::Source::Resource(key);
+    // (The game's shaders read the clock, and a playing view draws again as
+    // the clock steps (`last_timed`, by design): idle is a view that is paused.)
+    if chosen_game_shaders() {
+        h.state_mut().model_views.get_mut(&source).unwrap().playing = false;
+        h.run_steps(3);
+    }
     let (r0, g0) = {
         let v = &h.state().model_views[&source];
         (v.renders(), v.gpu_renders())
@@ -2426,16 +2517,29 @@ fn idle_model_view_keeps_rendered_picture_across_frames() {
 /// C-9: it kept the old picture until the camera moved).
 #[test]
 fn an_idle_model_view_is_drawn_again_at_another_texture_size() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, an_idle_model_view_is_drawn_again_at_another_texture_size_in);
+    }
+}
+
+fn an_idle_model_view_is_drawn_again_at_another_texture_size_in() {
     let root = mg_testkit::corpus!();
     let Some(rs) = gpu() else { return };
     let mut app = game_app(&root, None);
-    app.settings.game_shaders = Some(false);
+    app.settings.game_shaders = Some(chosen_game_shaders());
     app.set_render_state(rs.clone());
     let key = ResKey::parse("plc_a01", ResType::MDL).unwrap();
     app.actions.push(mg_ui::Action::OpenTab(Tab::Model(key)));
     let mut h = gpu_harness(app, rs, 900.0, 700.0);
     settle(&mut h);
+    game_shaders_ready(&mut h);
     let source = mg_ui::model_view::Source::Resource(key);
+    // (The game's shaders read the clock, and a playing view draws again as
+    // the clock steps (`last_timed`, by design): idle is a view that is paused.)
+    if chosen_game_shaders() {
+        h.state_mut().model_views.get_mut(&source).unwrap().playing = false;
+        h.run_steps(3);
+    }
     let renders = |h: &Harness<'_, Moonglow>| h.state().model_views[&source].gpu_renders();
     let before = renders(&h);
     h.run_steps(3);

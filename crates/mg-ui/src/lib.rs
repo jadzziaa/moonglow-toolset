@@ -35,6 +35,7 @@ pub mod dock_reports;
 pub mod faction_view;
 mod form_pages;
 mod gff_view;
+mod gpu_timer;
 pub mod hak_view;
 mod icons;
 mod images;
@@ -2420,6 +2421,12 @@ impl Moonglow {
         // them let go, as the switch does.)
         if self.viewport.as_ref().is_some_and(|vp| vp.renderer.game_shaders != shaders) {
             self.thumbnails.forget(self.viewport.as_ref());
+        }
+        // (What the renderer read and made apart since the last frame taken,
+        // whoever draws next: what is still being read is the window's work
+        // under way, `under_way`.)
+        if let Some(vp) = self.viewport.as_mut() {
+            vp.renderer.take_finished();
         }
         // (Options › Area › Largest textures changed: the textures read
         // again at the new size, and the pictures made anew.)

@@ -11,10 +11,13 @@ use mg_image::Rgba;
 /// 32-bit float depth with a stencil (the shadow volumes' depth copy as
 /// exact as the scene's; 24 bits without), and the adapter's own format
 /// features (without them a target takes 1 or 4 samples a pixel, never
-/// 2: Options › Area › Anti-aliasing, [`Gpu::sample_counts`]).
+/// 2: Options › Area › Anti-aliasing, [`Gpu::sample_counts`]), and
+/// timestamps (how long the GPU takes over an area's picture, which its
+/// animations' step follows).
 pub const OPTIONAL_FEATURES: wgpu::Features = wgpu::Features::TEXTURE_COMPRESSION_BC
     .union(wgpu::Features::DEPTH32FLOAT_STENCIL8)
-    .union(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    .union(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+    .union(wgpu::Features::TIMESTAMP_QUERY);
 
 /// The samples a pixel a 3D view may be drawn with: none (1), 2, 4, 8
 /// and 16, those the adapter takes ([`Gpu::sample_counts`]).
@@ -77,6 +80,15 @@ impl Gpu {
     /// (their chunks, `pool.rs`), and what of it they use.
     pub fn mesh_memory(&self) -> crate::MeshMemory {
         self.pool.memory()
+    }
+
+    /// The meshes uploaded through this device (and its clones) from now
+    /// until it is dropped are one lot, an area's: they lie together in
+    /// the meshes' chunks, in as few as they fill ([`crate::MeshesTogether`]).
+    /// `expected`: about how many vertices and indices its rigid meshes
+    /// have ([`crate::rigid_extent`]), the size of a chunk made for them.
+    pub fn meshes_together(&self, expected: (u64, u64)) -> crate::MeshesTogether {
+        self.pool.together(expected.0, expected.1)
     }
 
     /// The largest side a texture is uploaded at ([`Gpu::set_texture_limit`]).

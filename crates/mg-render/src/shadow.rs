@@ -18,7 +18,9 @@
 //! game's own shaders and Moonglow's are darkened alike, after either has
 //! lit the pixel.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use crate::scene::MAX_CAPPED_LIGHT_SHADOWS;
 use std::collections::hash_map::Entry;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -45,18 +47,17 @@ pub(crate) const LIGHT_MAP_SIZE: u32 = 512;
 /// The lights' maps' atlas's greatest side, texels: 64 MiB of depth.
 pub(crate) const LIGHT_ATLAS_SIZE: u32 = 4096;
 
-/// The lights' maps' least side, texels: at that many creatures (4,096) a
+/// The lights' maps' least side, texels: at that many maps (4,096) a
 /// creature's shadow from a lamp a few metres off is still some 6 cm a
 /// texel on the ground beyond it.
 pub(crate) const LEAST_LIGHT_MAP: u32 = 64;
 
-/// How many creatures cast the lights' shadows at once: every creature in
+/// How many maps the lights' shadows take at once (a creature's for each
+/// casting light that reaches it: [`casting_lights`]): every creature in
 /// the reach of a light that casts, as the client's (24 round one lamp
-/// post: `batch6_light_shadow_ring`; the client casts from one light, the
-/// nearest the player, which waits on the owner's ruling: the deferred
-/// list's "Shadows"), as many as the atlas holds at its least maps. Past
-/// that, the nearest the camera looks at (a creature made of parts is one:
-/// [`Instance::object`]).
+/// post: `batch6_light_shadow_ring`), as many as the atlas holds at its
+/// least maps. Past that, the creatures nearest the camera's target (a
+/// creature made of parts is one: [`Instance::object`]).
 pub(crate) const MAX_LIGHT_SHADOWS: usize =
     ((LIGHT_ATLAS_SIZE / LEAST_LIGHT_MAP) * (LIGHT_ATLAS_SIZE / LEAST_LIGHT_MAP)) as usize;
 
@@ -421,24 +422,24 @@ pub(crate) fn plan<'a>(
     })
 }
 
-/// The lights' shadows of a frame: per creature casting one, the light's
-/// projection (from the world to its map's clip space) and its casters
-/// (in [`LightPlan::casters`], from and to).
+/// The lights' shadows of a frame: per map (a creature and a casting light
+/// that reaches it), the light's projection (from the world to its map's
+/// clip space) and its casters (in [`LightPlan::casters`], from and to).
 pub(crate) struct LightPlan<'a> {
     pub(crate) lights: Vec<Mat4>,
-    /// Per creature, where its shadow is cast from (its light, lifted) and
+    /// Per map, where its shadow is cast from (its light, lifted) and
     /// how far its shadow reaches from there (its shadow volume's radius:
     /// the light's `shadowradius`, where the client's volumes end).
     pub(crate) sources: Vec<(Vec3, f32)>,
     pub(crate) ranges: Vec<std::ops::Range<u32>>,
-    /// Per creature, its bones in [`LightPlan::bones`].
+    /// Per map, its creature's bones in [`LightPlan::bones`].
     pub(crate) bone_ranges: Vec<std::ops::Range<u32>>,
     pub(crate) casters: Vec<Caster<'a>>,
     pub(crate) bones: Vec<Mat4>,
     pub(crate) shadows: SunShadows,
     /// The casting lights a shadow's darkness fades from ([`Fades`]).
     pub(crate) fades: Fades,
-    /// Per creature, its light's place in the fades' lights (`u32::MAX`
+    /// Per map, its light's place in the fades' lights (`u32::MAX`
     /// where it is not one of them).
     pub(crate) fade_index: Vec<u32>,
     /// The height of the lowest of what receives shadows: no shadow falls
@@ -502,31 +503,41 @@ impl Fades {
     }
 }
 
-/// The light a creature at `at` (its box's middle), `radius` round,
-/// standing at `feet` (its place), casts its shadow from: of `lights` that
-/// cast shadows, reach it and are outside it (a torch it holds casts
-/// none), the nearest to its place, as the client picks (`shadows_look`:
-/// of two lamps, the nearer; `reading_light_shadows`: of two lamp posts
-/// 2.5 m either side, the one whose light, set off 1 cm by its row's
-/// `LightOffsetX` and `Y`, is nearer the ogre's feet, whichever way it
-/// faces, where its box's middle turns with it).
-pub(crate) fn casting_light(
-    lights: &[PointLight],
-    at: Vec3,
-    radius: f32,
-    feet: Vec3,
-) -> Option<usize> {
-    lights
+/// How many lights cast the creatures' shadows at once by night: the
+/// client's `max-casting-lights` as it comes (3; it casts from as many as
+/// the setting says, `batch10_casting_lights` with 1 and 2). By day one
+/// does, whatever the setting (`batch10_casting_lights` by day, with 3
+/// and 2; `batch6_light_shadow_ring`, by day, with 1 and 3).
+pub(crate) const MAX_CASTING_LIGHTS: usize = 3;
+
+/// The lights of `lights` that cast the creatures' shadows, seen about
+/// `target` (the client's player, the camera's target here): of those
+/// that cast shadows (not ambient only), the [`MAX_CASTING_LIGHTS`]
+/// nearest it by night and the nearest by day (`by_day`), each casting
+/// every creature in its reach, as the client picks them
+/// (`batch10_casting_lights`: of six lamp posts by night, the two 6 m
+/// from the player and the nearest of four 8.5 m away, the lamp's light
+/// set off 1 cm by its row's `LightOffsetX` and `Y` breaking the tie; in
+/// an interior room and outside, low lamps and high, commoners and ogres
+/// alike; by day, one of them, 6 m off).
+pub(crate) fn casting_lights(lights: &[PointLight], target: Vec3, by_day: bool) -> Vec<usize> {
+    let mut casting: Vec<(usize, f32)> = lights
         .iter()
         .enumerate()
         .filter(|(_, l)| l.casts_shadows && !l.ambient_only)
-        .filter(|(_, l)| {
-            let d = l.position.distance(at);
-            d > radius && d <= l.cutoff
-        })
-        .map(|(i, l)| (i, l.position.distance(feet)))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+        .map(|(i, l)| (i, l.position.distance(target)))
+        .collect();
+    casting.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    let count = if by_day { 1 } else { MAX_CASTING_LIGHTS };
+    casting.into_iter().take(count).map(|(i, _)| i).collect()
+}
+
+/// Whether `light` casts the shadow of a creature at `at` (its box's
+/// middle), `radius` round: it reaches it and is outside it (a torch it
+/// holds casts none).
+pub(crate) fn reaches(light: &PointLight, at: Vec3, radius: f32) -> bool {
+    let d = light.position.distance(at);
+    d > radius && d <= light.cutoff
 }
 
 /// A perspective view from `light` that holds a ball at `at`, `radius`
@@ -555,6 +566,10 @@ pub(crate) fn light_plan<'a>(
 ) -> Option<LightPlan<'a>> {
     let skins = !volumes;
     let shadows = scene.light_shadows.filter(|s| s.opacity > 0.0)?;
+    let casting = casting_lights(&scene.lights, camera.target, scene.light_shadows_by_day);
+    if casting.is_empty() {
+        return None;
+    }
     // A creature's instances (its base first, then its parts: one made of
     // body parts is an instance a part), the nearest the camera's target
     // first.
@@ -578,10 +593,29 @@ pub(crate) fn light_plan<'a>(
     }
     // (In the scene's order, which keeps each creature's map where it was
     // from one frame to the next, and drawn again only when it changes:
-    // the nearest the camera's target first only where there are more
-    // than the maps.)
-    if creatures.len() > MAX_LIGHT_SHADOWS {
+    // the nearest the camera's target first only where there could be
+    // more maps, one a creature and casting light, than the atlas holds.)
+    if creatures.len() * casting.len() > MAX_LIGHT_SHADOWS {
         creatures.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    // (At High, of the capped ones, placeables and doors, only the nearest
+    // each light casts: by the distance from their place to the light,
+    // among those it reaches, not from its own light.)
+    let mut capped_cast: HashSet<(usize, usize)> = HashSet::new();
+    if volumes {
+        for &l in &casting {
+            let light = &scene.lights[l];
+            let mut near: Vec<(f32, usize)> = (creatures.iter().enumerate())
+                .filter(|(_, (_, parts))| parts[0].light_shadow_capped)
+                .filter(|(_, (_, parts))| light.object.is_none() || light.object != parts[0].object)
+                .map(|(k, (_, parts))| {
+                    (light.position.distance(parts[0].transform.w_axis.truncate()), k)
+                })
+                .filter(|&(d, _)| d <= light.cutoff)
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            capped_cast.extend(near.iter().take(MAX_CAPPED_LIGHT_SHADOWS).map(|&(_, k)| (l, k)));
+        }
     }
     let mut plan = LightPlan {
         lights: Vec::new(),
@@ -597,7 +631,7 @@ pub(crate) fn light_plan<'a>(
     };
     // (Each map's light, by its place in the scene's.)
     let mut cast_from = Vec::new();
-    for (_, parts) in creatures {
+    for (k, (_, parts)) in creatures.into_iter().enumerate() {
         if plan.lights.len() == MAX_LIGHT_SHADOWS {
             break;
         }
@@ -633,25 +667,41 @@ pub(crate) fn light_plan<'a>(
         if plan.casters.len() == first {
             continue;
         }
-        // (One light for the whole of it, from where its base stands, and
-        // one map: its box is all its parts'.)
+        // (A map for each casting light that reaches it, its box all its
+        // parts', its casters and bones the same for each.)
         let (at, radius) = ((lo + hi) * 0.5, (hi - lo).length() * 0.5);
-        let feet = parts[0].transform.w_axis.truncate();
-        let Some(light) = casting_light(&scene.lights, at, radius, feet) else {
+        // (Not from its own light: a lamp post's.)
+        let own = parts[0].object;
+        let mut cast = casting
+            .iter()
+            .filter(|&&l| {
+                let light = &scene.lights[l];
+                let capped = volumes && parts[0].light_shadow_capped;
+                (own.is_none() || light.object != own)
+                    && reaches(light, at, radius)
+                    && (!capped || capped_cast.contains(&(l, k)))
+            })
+            .peekable();
+        if cast.peek().is_none() {
             // (With its bones: nothing draws them.)
             plan.casters.truncate(first);
             plan.bones.truncate(first_bone);
             continue;
-        };
-        cast_from.push(light);
-        let light = &scene.lights[light];
-        let from = light.position + Vec3::Z * light.shadow_lift;
-        let reach = light.shadow_radius;
-        plan.lights.push(light_projection(from, at, radius, reach));
-        plan.sources.push((from, reach));
+        }
         in_drawing_order(&mut plan.casters[first..]);
-        plan.ranges.push(first as u32..plan.casters.len() as u32);
-        plan.bone_ranges.push(first_bone as u32..plan.bones.len() as u32);
+        for &l in cast {
+            if plan.lights.len() == MAX_LIGHT_SHADOWS {
+                break;
+            }
+            cast_from.push(l);
+            let light = &scene.lights[l];
+            let from = light.position + Vec3::Z * light.shadow_lift;
+            let reach = light.shadow_radius;
+            plan.lights.push(light_projection(from, at, radius, reach));
+            plan.sources.push((from, reach));
+            plan.ranges.push(first as u32..plan.casters.len() as u32);
+            plan.bone_ranges.push(first_bone as u32..plan.bones.len() as u32);
+        }
     }
     if plan.lights.is_empty() {
         return None;
@@ -769,8 +819,9 @@ pub(crate) fn stencil_uniform(
 /// opacity. A light's: no more opaque than the fade nor the opacity times
 /// its fall at the receiver (the client's plane, `fs_shadowplane`, with
 /// the alpha the client gives a light's shadow: [`Fades`]). Where the
-/// stencil volumes count a light's shadow, which light's isn't known: the
-/// darkest of the lights that cast one.
+/// stencil volumes count a light's shadow (each light's volumes counted
+/// and laid apart, as the client lays them: `batch10_two_lamps`), the
+/// light the pass is drawn for, its place in the fades' its instance's.
 pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String {
     let (depth, sample, load) = if samples > 1 {
         (
@@ -783,16 +834,9 @@ pub(crate) fn darken_source(samples: u32, lights: bool, stencil: bool) -> String
     };
     let (map, dark) = match (stencil, lights) {
         (true, false) => ("", "let a = clamp(min(fade, p.screen.w * (1.0 - fogged)), 0.0, 1.0);"),
-        // (Which light cast what the volumes count isn't known: the
-        // darkest of the lights casting, each once.)
-        (true, true) => (
-            "",
-            "var a = 0.0;
-    if (p.count.w != 0u) { a = cap; }
-    for (var i = 0u; i < p.fade_count.x; i = i + 1u) {
-        a = max(a, dark_of(i, world, fade, fogged));
-    }",
-        ),
+        // (The light whose volumes are counted: as dark as the opacity
+        // past the fades' lights.)
+        (true, true) => ("", "let a = dark_of(light, world, fade, fogged);"),
         (false, true) => (
             "texture_depth_2d",
             "var a = 0.0;
@@ -884,18 +928,24 @@ struct Params {{
 // fall there in what fog leaves (as opaque as the opacity where its light
 // isn't known). The fall: from the receiver's distance from the light
 // along the ground to where its source is its shadow radius away, over
-// that radius (`light_shadow_fall`).
+// that radius (`light_shadow_fall`), the distance over the client's fan
+// of triangles about the light (`fan_distance`).
+fn fan_distance(v: vec2<f32>) -> f32 {{
+    let w = 6.2831853 / {fan}.0;
+    let middle = (floor(atan2(v.y, v.x) / w) + 0.5) * w;
+    return dot(v, vec2<f32>(cos(middle), sin(middle))) / cos(w * 0.5);
+}}
 fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
     var fall = 1.0;
     if (source < p.fade_count.x) {{
         let s = p.fades[source];
         let h = s.z - world.z;
         let edge = sqrt(max(s.w * s.w - h * h, 0.0));
-        fall = clamp((edge - length(world.xy - s.xy)) / max(s.w, 1e-3), 0.0, 1.0);
+        fall = clamp((edge - fan_distance(world.xy - s.xy)) / max(s.w, 1e-3), 0.0, 1.0);
     }}
     return clamp(min(fade, p.screen.w * fall * (1.0 - fogged)), 0.0, 1.0);
 }}
-{vs}@fragment fn fs(@builtin(position) frag: vec4<f32>{sample}) -> Out {{
+{vs}@fragment fn fs(@builtin(position) frag: vec4<f32>{sample}{light}) -> Out {{
     let at = vec2<i32>(frag.xy);
     let d = {load};
     let ndc = vec2<f32>(frag.x / p.screen.x * 2.0 - 1.0, 1.0 - frag.y / p.screen.y * 2.0);
@@ -923,13 +973,36 @@ fn dark_of(source: u32, world: vec3<f32>, fade: f32, fogged: f32) -> f32 {{
         discard;
         return Out(vec4<f32>(0.0), vec4<f32>(0.0));
     }}
-    return Out(vec4<f32>(0.0, 0.0, 0.0, a), vec4<f32>(0.0, 0.0, 0.0, a));
+    {out}
 }}
 ",
         fade_lights = MAX_FADE_LIGHTS,
-        vs = crate::framebuffer::FULLSCREEN_VS,
+        fan = crate::scene::SHADOW_FAN,
+        vs = if stencil && lights { LIGHT_VS } else { crate::framebuffer::FULLSCREEN_VS },
+        light = if stencil && lights { ", @location(0) @interpolate(flat) light: u32" } else { "" },
+        // (The stencil volumes' lights: what the shadow leaves, into the
+        // lights' mask, the least of them kept.)
+        out = if stencil && lights {
+            "return Out(vec4<f32>(1.0 - a), vec4<f32>(1.0 - a));"
+        } else {
+            "return Out(vec4<f32>(0.0, 0.0, 0.0, a), vec4<f32>(0.0, 0.0, 0.0, a));"
+        },
     )
 }
+
+/// The stencil volumes' darkening of a light's shadows: the whole screen,
+/// as [`crate::framebuffer::FULLSCREEN_VS`], its light's place in the
+/// fades' the draw's instance.
+const LIGHT_VS: &str = "\
+struct Light {
+    @builtin(position) at: vec4<f32>,
+    @location(0) @interpolate(flat) light: u32,
+}
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) light: u32) -> Light {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return Light(vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0), light);
+}
+";
 
 /// How the darkening is laid (the map's and the stencil volumes'): black
 /// over what is there, as opaque as the shadow: its colour times one less
@@ -967,7 +1040,8 @@ static NEXT_MASK_ID: AtomicU64 = AtomicU64::new(1);
 /// picture was multiplied by. What is drawn after the shadows and
 /// receives them (a see-through mesh's soft part, which hides nothing
 /// and so can't be under them) multiplies itself by it. Multisampled as
-/// the picture is, resolved into `view` at every pass.
+/// the picture is, resolved into `view` at every pass (the stencil
+/// volumes' once, after their passes).
 #[derive(Debug)]
 pub(crate) struct Mask {
     pub(crate) id: u64,
@@ -1017,6 +1091,31 @@ impl Mask {
             resolve_target,
             ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
             depth_slice: None,
+        }
+    }
+
+    /// The mask as a pass draws into it without resolving it (a pass of
+    /// many after which [`Mask::resolve`] does): a resolve over the whole
+    /// screen at every light's darkening was the most of what the stencil
+    /// volumes' lights cost.
+    pub(crate) fn unresolved(&self) -> wgpu::RenderPassColorAttachment<'_> {
+        let view = self.msaa.as_ref().unwrap_or(&self.view);
+        wgpu::RenderPassColorAttachment {
+            view,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            depth_slice: None,
+        }
+    }
+
+    /// Resolves what passes drew [`Mask::unresolved`] into `view`.
+    pub(crate) fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
+        if self.msaa.is_some() {
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadows' mask resolved"),
+                color_attachments: &[Some(self.attachment(false))],
+                ..Default::default()
+            });
         }
     }
 
@@ -1897,7 +1996,7 @@ impl Casting {
     ) {
         let group = self.group.as_ref().expect("casters uploaded before draw");
         pass.set_bind_group(0, group, &[light_index * self.light_stride]);
-        let (mut chunk, mut skinned) = (None, None);
+        let (mut chunk, mut index_chunk, mut skinned) = (None, None, None);
         let mut i = 0;
         while i < casters.len() {
             let c = casters[i];
@@ -1913,11 +2012,14 @@ impl Casting {
             }
             if chunk != Some(c.mesh.chunk()) {
                 pass.set_vertex_buffer(0, c.mesh.vertices.slice(..));
-                pass.set_index_buffer(c.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 if let Some(skin) = skin {
                     pass.set_vertex_buffer(1, skin.vertices.slice(..));
                 }
                 chunk = Some(c.mesh.chunk());
+            }
+            if index_chunk != Some(c.mesh.index_chunk()) {
+                pass.set_index_buffer(c.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                index_chunk = Some(c.mesh.index_chunk());
             }
             let index = c.mesh.first_index;
             let instances = first + i as u32..first + (i + n) as u32;
@@ -2204,33 +2306,36 @@ mod tests {
         assert!(min.z == -0.01 && max.z == -0.01 && max.x > min.x + 1.0, "{min} {max}");
     }
 
-    /// A creature casts its lights' shadow from the light nearest its
-    /// place that casts shadows, reaches it and stands outside it, as the
-    /// client (of two lamps, the nearer); a tile's flame (radius 7) casts
-    /// none.
+    /// The lights that cast are the three nearest the camera's target (the
+    /// client's player) that cast shadows, as the client's
+    /// (`batch10_casting_lights`: six lamp posts about the player, the two
+    /// 6 m off and the nearest of four 8.5 m off, the lamps' 1 cm offset
+    /// breaking the tie); a tile's flame (radius 7) and an ambient light
+    /// are none of them, however near; each casts a creature it reaches
+    /// and stands outside of.
     #[test]
-    fn a_creature_casts_from_the_nearest_light_that_casts() {
-        let lamp = |x: f32, radius: f32| {
-            PointLight::new(Vec3::new(x, 3.0, 4.0), Vec3::ONE, radius, false, 4)
-                .casting(true, radius, 3.0, radius)
+    fn the_three_lights_nearest_the_target_cast() {
+        let lamp = |x: f32, y: f32| {
+            PointLight::new(Vec3::new(x + 0.004, y + 0.011, 3.87), Vec3::ONE, 10.0, false, 4)
+                .casting(true, 10.0, 3.0, 15.0)
         };
-        let at = Vec3::new(0.0, 0.0, 1.0);
-        let feet = Vec3::ZERO;
-        let lights = [lamp(-2.6, 10.0), lamp(3.0, 10.0), lamp(1.0, 7.0)];
-        assert!(!lights[2].casts_shadows);
-        assert_eq!(casting_light(&lights, at, 1.0, feet), Some(0));
-        // (Too far for its light, or inside the creature: none.)
-        let far = Vec3::new(40.0, 0.0, 0.0);
-        assert_eq!(casting_light(&lights[1..2], far, 1.0, far), None);
-        assert_eq!(casting_light(&lights[1..2], lights[1].position, 1.0, feet), None);
-        // An ambient light casts none.
-        let ambient = PointLight { ambient_only: true, ..lights[0] };
-        assert_eq!(casting_light(&[ambient], at, 1.0, feet), None);
-        // Nearly as near: the nearer to its place, not to its box's
-        // middle (which a creature facing aside carries off its feet).
-        let pair = [lamp(-2.504, 10.0), lamp(2.496, 10.0)];
-        let aside = Vec3::new(-0.2, 0.0, 1.0);
-        assert_eq!(casting_light(&pair, aside, 1.0, feet), Some(1));
+        let target = Vec3::new(20.0, 20.0, 0.0);
+        let six: Vec<PointLight> =
+            [26.0, 14.0].iter().flat_map(|&y| [14.0, 20.0, 26.0].map(|x| lamp(x, y))).collect();
+        assert_eq!(casting_lights(&six, target, false), vec![4, 1, 3]);
+        assert_eq!(casting_lights(&six, target, true), vec![4]);
+        let flame = PointLight::new(Vec3::new(20.0, 20.5, 1.0), Vec3::ONE, 7.0, false, 4)
+            .casting(true, 7.0, 0.0, 15.0);
+        assert!(!flame.casts_shadows);
+        let ambient = PointLight { ambient_only: true, ..lamp(20.0, 21.0) };
+        let crowded: Vec<PointLight> = [flame, ambient].into_iter().chain(six).collect();
+        assert_eq!(casting_lights(&crowded, target, false), vec![6, 3, 5]);
+        assert!(casting_lights(&[], target, false).is_empty());
+        // (Too far for its light, or inside the creature: it casts none.)
+        let one = lamp(0.0, 3.0);
+        assert!(reaches(&one, Vec3::new(0.0, 0.0, 1.0), 1.0));
+        assert!(!reaches(&one, Vec3::new(40.0, 0.0, 1.0), 1.0));
+        assert!(!reaches(&one, one.position, 1.0));
     }
 
     /// The player's vision light (`mg_area::player_light`: ambient only,
@@ -2245,8 +2350,9 @@ mod tests {
         let player =
             PointLight::new(Vec3::new(0.0, 0.64, 2.65), Vec3::new(0.3, 0.3, 0.4), 11.0, true, 3);
         let (at, feet) = (Vec3::new(0.0, 3.0, 1.0), Vec3::new(0.0, 3.0, 0.0));
-        assert_eq!(casting_light(&[player, lamp], at, 0.6, feet), Some(1));
-        assert_eq!(casting_light(&[player], at, 0.6, feet), None);
+        assert_eq!(casting_lights(&[player, lamp], feet, true), vec![1]);
+        assert!(casting_lights(&[player], feet, true).is_empty());
+        assert!(reaches(&lamp, at, 0.6));
     }
 
     /// A light's view holds the creature and what lies behind it: the
@@ -2344,6 +2450,96 @@ mod tests {
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 0));
         let lit = light_plan(&near, &camera, VOLUMES).expect("a plan");
         assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 0));
+        // The lamp the rigid one's own (a lamp post's light): the skin
+        // alone casts from it, as in the client; with the post alone,
+        // nothing is planned.
+        let mut owned = scene(1.0);
+        owned.instances[1].object = Some(1);
+        owned.lights[0].object = Some(1);
+        let lit = light_plan(&owned, &camera, MAP).expect("a plan");
+        assert_eq!((lit.lights.len(), lit.casters.len(), lit.bones.len()), (1, 1, 1));
+        owned.instances.pop();
+        assert!(light_plan(&owned, &camera, MAP).is_none());
+    }
+
+    /// At High, of the placeables and doors (capped) in a casting light's
+    /// reach only the [`MAX_CAPPED_LIGHT_SHADOWS`] nearest it cast its
+    /// shadow, by the owner's ruling ("high cost for placeables: cap");
+    /// every creature still casts, and at Fast every placeable too.
+    #[test]
+    fn at_high_the_placeables_nearest_each_light_cast_alone() {
+        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let mut quad = crate::probe::quad("rigid", 0.5, 1.0, [1.0; 3], false);
+        for n in &mut quad.nodes {
+            if let mg_mdl::NodeKind::Mesh(mesh) = &mut n.kind {
+                mesh.shadow = true;
+            }
+        }
+        let quad = std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(quad)));
+        let ground = crate::probe::quad("ground", 80.0, 0.0, [1.0; 3], false);
+        let ground = std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(ground)));
+        let at = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 0.0));
+        let extra = 4;
+        // (By each lamp, 10 m north and south of the middle, placeables 2,
+        // 3... m east of it, farthest first in the scene; two creatures
+        // west of the middle, in both lamps' reach.)
+        let placeables = MAX_CAPPED_LIGHT_SHADOWS + extra;
+        let lamps = [10.0, -10.0];
+        let mut instances =
+            vec![Instance { receives_shadows: true, ..Instance::new(ground, at(0.0, 0.0)) }];
+        for (l, &y) in lamps.iter().enumerate() {
+            for i in (0..placeables).rev() {
+                instances.push(Instance {
+                    casts_light_shadows: true,
+                    light_shadow_capped: true,
+                    object: Some((l * placeables + i) as u32),
+                    ..Instance::new(quad.clone(), at(2.0 + i as f32, y))
+                });
+            }
+        }
+        for c in 0..2 {
+            instances.push(Instance {
+                casts_light_shadows: true,
+                object: Some(100 + c),
+                ..Instance::new(quad.clone(), at(-8.0 - c as f32, 0.0))
+            });
+        }
+        let light = |y: f32| {
+            PointLight::new(Vec3::new(0.0, y, 3.0), Vec3::ONE, 15.0, false, 4)
+                .casting(true, 15.0, 0.0, 15.0)
+        };
+        let scene = Scene {
+            instances,
+            light_shadows: Some(SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+            lights: lamps.iter().map(|&y| light(y)).collect(),
+            ..Default::default()
+        };
+        let camera = Camera {
+            eye: Vec3::new(0.0, -0.01, 60.0),
+            target: Vec3::ZERO,
+            fov_y: 0.8,
+            near: 0.1,
+            far: 100.0,
+        };
+        let high = light_plan(&scene, &camera, VOLUMES).expect("a plan");
+        // (Each lamp its cap; each creature from both lamps.)
+        assert_eq!(high.lights.len(), 2 * MAX_CAPPED_LIGHT_SHADOWS + 4);
+        // (By each lamp the nearest: their casters' places 2 to 2 + the
+        // cap less one m east.)
+        for &y in &lamps {
+            let mut xs: Vec<f32> = (high.ranges.iter())
+                .map(|r| high.casters[r.start as usize].world.w_axis)
+                .filter(|w| w.x > 0.0 && w.y == y)
+                .map(|w| w.x)
+                .collect();
+            xs.sort_by(f32::total_cmp);
+            let nearest: Vec<f32> = (0..MAX_CAPPED_LIGHT_SHADOWS).map(|i| 2.0 + i as f32).collect();
+            assert_eq!(xs, nearest, "by the lamp at {y}");
+        }
+        let fast = light_plan(&scene, &camera, MAP).expect("a plan");
+        // (Every placeable from both lamps, whose cutoff, past their
+        // radius, reaches the other's crowd.)
+        assert_eq!(fast.lights.len(), 2 * (2 * placeables) + 4);
     }
 
     /// A tile or a static placeable whose place is no number (a corrupt
@@ -2465,6 +2661,36 @@ mod tests {
         // (A higher receiver is nearer the source.)
         let raised = crate::scene::light_shadow_fall(source, 15.0, Vec3::new(5.0, 0.0, 1.0));
         assert!(raised > fall(5.0));
+    }
+
+    /// The distance is the client's plane's, a fan of nine triangles about
+    /// the light with corners east and every 40 degrees on
+    /// (`batch10_plane_world`): the straight one toward a corner, longer
+    /// by `1 / cos 20°` toward a triangle's middle, and flat over each
+    /// triangle (the client's alpha 0.488 over the north-west commoner's
+    /// shadow, about 5.7 m out, its triangle's middle 5 degrees off, where
+    /// the straight distance gave 0.511).
+    #[test]
+    fn a_light_s_shadow_is_blended_over_the_client_s_fan() {
+        use crate::scene::fan_distance;
+        let at = |deg: f32, d: f32| glam::Vec2::from_angle(deg.to_radians()) * d;
+        for corner in [0.0, 40.0, 80.0, 160.0, 320.0, -40.0] {
+            assert!((fan_distance(at(corner, 6.0)) - 6.0).abs() < 1e-4, "{corner}");
+        }
+        let longer = 1.0 / 20f32.to_radians().cos();
+        for middle in [20.0, 60.0, 140.0, 340.0, -100.0] {
+            assert!((fan_distance(at(middle, 6.0)) - 6.0 * longer).abs() < 1e-4, "{middle}");
+        }
+        assert_eq!(fan_distance(glam::Vec2::ZERO), 0.0);
+        // (Flat over a triangle: halfway between two places of it, the
+        // distance halfway between theirs.)
+        let (a, b) = (at(5.0, 3.0), at(35.0, 9.0));
+        let half = fan_distance((a + b) * 0.5);
+        assert!((half - (fan_distance(a) + fan_distance(b)) * 0.5).abs() < 1e-4);
+        let source = Vec3::new(22.004, 22.011, 6.87);
+        let north_west = source.truncate() + at(135.0, 5.7);
+        let fall = crate::scene::light_shadow_fall(source, 15.0, north_west.extend(0.0));
+        assert!((fall - 0.488).abs() < 0.01, "{fall}");
     }
 
     /// The atlas holds 16 maps of 512 texels at least, grows to 64 of them,

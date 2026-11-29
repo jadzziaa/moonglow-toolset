@@ -612,6 +612,7 @@ mod tests {
             casts_shadows: false,
             shadow_lift: 0.0,
             shadow_radius: cutoff,
+            object: None,
         }
     }
 

@@ -2903,9 +2903,16 @@ impl GameShaders {
             self.storage_gen += 1;
             self.storage_group = None;
         }
-        for r in self.regions.iter().flatten().filter(|r| !r.bytes.is_empty()) {
-            let at = u64::from(r.base) * u64::from(r.stride.max(16));
-            gpu.queue.write_buffer(&self.data, at, &r.bytes);
+        // (The regions written in one staging buffer, not one each: a
+        // dense area has dozens, and each write makes its own. The gaps
+        // between them no draw reads.)
+        if let Some(mut view) = wgpu::BufferSize::new(end)
+            .and_then(|size| gpu.queue.write_buffer_with(&self.data, 0, size))
+        {
+            for r in self.regions.iter().flatten().filter(|r| !r.bytes.is_empty()) {
+                let at = (u64::from(r.base) * u64::from(r.stride.max(16))) as usize;
+                view.slice(at..at + r.bytes.len()).copy_from_slice(&r.bytes);
+            }
         }
         for d in solid.iter_mut().chain(blended.iter_mut()) {
             d.instance = self.order.len() as u32;
@@ -2948,9 +2955,13 @@ impl GameShaders {
         if !self.bones.bytes.is_empty() {
             gpu.queue.write_buffer(&self.bones.buffer, 0, &self.bones.bytes);
         }
-        for &(at, size) in &self.written {
-            let bytes = &self.frames.bytes[at as usize..(at + size) as usize];
-            gpu.queue.write_buffer(&self.frames.buffer, u64::from(at), bytes);
+        // (The frame blocks written this frame in one write, from the
+        // first to the last: those between are as the buffer holds them.)
+        let first = self.written.iter().map(|&(at, _)| at).min();
+        let last = self.written.iter().map(|&(at, size)| at + size).max();
+        if let (Some(first), Some(last)) = (first, last) {
+            let bytes = &self.frames.bytes[first as usize..last as usize];
+            gpu.queue.write_buffer(&self.frames.buffer, u64::from(first), bytes);
         }
     }
 

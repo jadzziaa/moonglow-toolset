@@ -130,6 +130,14 @@ pub struct View {
     /// `night_fog.rs`, 11 m for 12 in `armourer.rs`): the client's fog
     /// was read back against the script's distance.
     pub camera: f32,
+    /// The height of the ground where the camera looks, metres: the
+    /// player's feet in the game, the orbit's target in the area view.
+    /// The skybox and its horizon fade stand on it, as the client draws
+    /// them: a field raised whole by a level (5 m), the player and camera
+    /// with it, gives the client the same picture to the pixel, sky and
+    /// all (`sky_fog_look` in `client_render`, 2026-11-28), where a sky at
+    /// height 0 showed its fade's band 5 m too low. [`View::of`] gives 0.
+    pub ground: f32,
     /// The game's player stands here (on the ground) facing this way
     /// (radians, counter-clockwise from east), carrying its vision light
     /// where the area is dim as shown ([`crate::player_light`]): the area
@@ -166,6 +174,7 @@ impl View {
             light_shadows: true,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         }
@@ -202,8 +211,10 @@ impl View {
     /// [`View::light_shadows`] asks for them, [`View::creature_shadows`] are
     /// on ([`View::light_shadows_cast`]) and the area has no sun or moon
     /// shadows at the time (as the client: each creature then casts one
-    /// from the nearest light that casts them, `mg_render::PointLight::casts_shadows`;
-    /// with the sun's or moon's, it casts that alone), as opaque as its
+    /// from each light that casts them and reaches it, of the one nearest
+    /// the player by day and the three by night,
+    /// `mg_render::PointLight::casts_shadows`; with the sun's or moon's,
+    /// it casts that alone), as opaque as its
     /// Shadow Opacity (measured in `shadows_look`).
     pub fn light_shadows_of(&self, l: &Lighting) -> Option<mg_render::SunShadows> {
         let sky = l.sky(self.night).shadows;
@@ -814,6 +825,11 @@ impl AreaScene {
     /// [`AreaScene::update`]'s tiles and objects, their models read by
     /// `models`.
     fn update_with(&mut self, gpu: &Gpu, area: &AreaModel, models: &Models<'_>) {
+        // (The area's meshes lie together in the meshes' chunks, in the
+        // order its tiles and objects are met: the game's solid draws of a
+        // material, in that order, then bind few chunks. A chunk made for
+        // them is of about their size: that of the models not built yet.)
+        let _together = gpu.meshes_together(self.unbuilt_extent(area, models));
         let load = |name: &str| models.load(name);
         // (A model that is read and then breaks what builds it is left out,
         // as a missing one is: the toolset carries on.)
@@ -839,6 +855,39 @@ impl AreaScene {
             self.flame = Some(loaded("fx_flame01"));
         }
         self.load_chunks(gpu, models);
+    }
+
+    /// About how many vertices and indices the rigid meshes of `area`'s
+    /// tiles, tile border and objects' base models have, of those the
+    /// scene has not built ([`mg_render::rigid_extent`]): each model
+    /// counted once (models are read once, [`Models`]).
+    fn unbuilt_extent(&self, area: &AreaModel, models: &Models<'_>) -> (u64, u64) {
+        let mut extent = (0, 0);
+        let mut add = |name: &str| {
+            if let Some(model) = models.load(name) {
+                let (v, i) = mg_render::rigid_extent(&model);
+                extent = (extent.0 + v, extent.1 + i);
+            }
+        };
+        let tiles: std::collections::HashSet<String> =
+            (area.tiles.iter().filter_map(|t| t.model.as_deref()))
+                .chain(area.border.iter().map(|b| b.model.as_str()))
+                .filter(|name| !self.tile_cache.contains_key(*name))
+                .map(str::to_ascii_lowercase)
+                .collect();
+        tiles.iter().for_each(|name| add(name));
+        // (Each look of the objects its base model's, a look its own
+        // meshes (a tinted one's are copies); only while the scene has
+        // none built: after an edit few are new, and their keys are dear
+        // to make.)
+        if self.object_cache.kept.is_empty() {
+            let looks: HashMap<String, &str> = (area.objects.iter())
+                .filter_map(|o| o.preview.as_ref())
+                .map(|p| (format!("{p:?}"), p.base.model.as_str()))
+                .collect();
+            looks.values().for_each(|name| add(name));
+        }
+        extent
     }
 
     /// A tile's model `name` as it is drawn: built (read, given its
@@ -2091,17 +2140,29 @@ impl AreaScene {
                 }
                 _ => false,
             };
-            let from_lights = lit_shadows && o.kind == ObjectKind::Creature;
+            // The lights' shadows: cast by what moves, as the sun's are by
+            // Creature Shadows (a lamp post from the other lamps that cast,
+            // as the client's: `batch10_casting_lights`' `kinds`).
+            let from_lights = lit_shadows
+                && match o.kind {
+                    ObjectKind::Creature | ObjectKind::Door => true,
+                    ObjectKind::Placeable => !o.is_static,
+                    _ => false,
+                };
             instances.extend(drawn.into_iter().map(|i| Instance {
                 unlit,
                 casts_shadows: casts && i.casts_shadows,
                 casts_light_shadows: from_lights && i.casts_shadows,
+                // (A placeable's or a door's: capped at High, by the owner's
+                // ruling, "high cost for placeables: cap".)
+                light_shadow_capped: o.kind != ObjectKind::Creature,
                 // (Its parts are one object: one shadow from a light.)
                 object: Some(n as u32),
                 receives_shadows: o.is_static,
                 ..i
             }));
-            lights.extend(lit);
+            // (Its own lights: it casts no shadow from them.)
+            lights.extend(lit.into_iter().map(|l| PointLight { object: Some(n as u32), ..l }));
         }
         if let Some(live) = live {
             self.effect_instances(area, view, live, &mut instances, &mut lights);
@@ -2151,24 +2212,27 @@ impl AreaScene {
             background,
             particles: Vec::new(),
             env_map: l.env_map.clone(),
+            // (On the ground where the camera looks: `View::ground`.)
             sky: self.sky[usize::from(view.night)]
                 .clone()
-                .map(|m| Instance::new(m, glam::Mat4::IDENTITY)),
+                .map(|m| Instance::new(m, sky_ground(view))),
             // Over a sky, the fade in the fog's colour (whether or not the
             // fog is shown).
             sky_fade: self.sky[usize::from(view.night)]
                 .as_ref()
                 .and(self.sky_fade.clone())
-                .map(|m| (Instance::new(m, glam::Mat4::IDENTITY), self::fog(l, view.night).color)),
+                .map(|m| (Instance::new(m, sky_ground(view)), self::fog(l, view.night).color)),
             lines: Vec::new(),
             line_shapes: Vec::new(),
             boxes: Vec::new(),
+            outlines: Vec::new(),
             // (Water ripples whether or not the objects' animations play,
             // as the tiles' animations go on.)
             time: view.time,
             environment: environment(l, view.script_uniforms),
             shadows: view.shadows_of(l),
             light_shadows: view.light_shadows_of(l),
+            light_shadows_by_day: !view.night,
         }
     }
 
@@ -2416,6 +2480,13 @@ fn working_light() -> AreaLight {
 /// 4000, 4500, 7000).
 fn sun_direction() -> Vec3 {
     Vec3::new(4000.0, 4500.0, 7000.0).normalize()
+}
+
+/// Where the skybox and its fade stand ([`mg_render::Scene::sky`]): on
+/// the ground where the view's camera looks ([`View::ground`]), the
+/// renderer putting them about the camera's eye from there.
+fn sky_ground(view: &View) -> glam::Mat4 {
+    glam::Mat4::from_translation(Vec3::new(0.0, 0.0, view.ground))
 }
 
 /// How far the game's camera stands from the player as a player enters
@@ -2728,6 +2799,7 @@ mod tests {
             light_shadows: false,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         };
@@ -2861,6 +2933,7 @@ mod tests {
             light_shadows: false,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         };
@@ -2933,6 +3006,7 @@ mod tests {
             light_shadows: true,
             border: false,
             camera: GAME_CAMERA,
+            ground: 0.0,
             player: None,
             script_uniforms: None,
         };

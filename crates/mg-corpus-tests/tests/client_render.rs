@@ -54,6 +54,8 @@ use common::{SETTINGS, client_capture, client_screenshot, compile, save_png};
 mod animated_objects;
 #[path = "client_render/armourer.rs"]
 mod armourer;
+#[path = "client_render/batch10.rs"]
+mod batch10;
 #[path = "client_render/batch2.rs"]
 mod batch2;
 #[path = "client_render/batch3.rs"]
@@ -108,6 +110,8 @@ mod script_uniforms;
 mod shadows;
 #[path = "client_render/shift_height.rs"]
 mod shift_height;
+#[path = "client_render/sky_fog.rs"]
+mod sky_fog;
 #[path = "client_render/soft.rs"]
 mod soft;
 #[path = "client_render/soft_particles.rs"]
@@ -3217,6 +3221,23 @@ fn save_area_module_facing(
     haks: &[String],
     facing: f32,
 ) {
+    save_area_module_camera(game, dir, are, git, pc, haks, facing, None);
+}
+
+/// [`save_area_module_facing`] with the camera `SetCameraFacing(facing,
+/// distance, pitch)` given a second after the player enters, when
+/// `camera` gives the distance and pitch.
+#[allow(clippy::too_many_arguments)]
+fn save_area_module_camera(
+    game: &GameData,
+    dir: &Path,
+    are: &mut Gff,
+    git: &Gff,
+    pc: glam::Vec2,
+    haks: &[String],
+    facing: f32,
+    camera: Option<(f32, f32)>,
+) {
     let mut rng = fastrand::Rng::with_seed(11);
     let mut m = new_module(game, "MgScene", &mut rng).unwrap();
     let spec = AreaSpec {
@@ -3241,14 +3262,15 @@ fn save_area_module_facing(
     let turn = |l: &str| {
         let at_once =
             "AssignCommand(pc, SetCameraFacing(90.0, 12.0, 45.0, CAMERA_TRANSITION_TYPE_SNAP));";
-        if facing == FACING || !l.contains(at_once) {
+        if (facing == FACING && camera.is_none()) || !l.contains(at_once) {
             return l.to_string();
         }
+        let (distance, pitch) = camera.unwrap_or((12.0, 45.0));
         l.replace(
             at_once,
             &format!(
-                "DelayCommand(1.0, AssignCommand(pc, SetCameraFacing({facing:.1}, 12.0, 45.0, \
-                 CAMERA_TRANSITION_TYPE_SNAP)));"
+                "DelayCommand(1.0, AssignCommand(pc, SetCameraFacing({facing:.1}, {distance:.1}, \
+                 {pitch:.1}, CAMERA_TRANSITION_TYPE_SNAP)));"
             ),
         )
     };

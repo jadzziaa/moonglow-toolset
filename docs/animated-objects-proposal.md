@@ -895,13 +895,17 @@ pub fn light(game: &GameData, fx: &VisualEffect) -> Option<(String, String, bool
 pub fn hook_node(model: &Model, target: Target, hook: Hook) -> Option<Option<usize>>;
 pub fn sequence(has: &dyn Fn(&str) -> bool, kind: Kind, fired: bool) -> Vec<Play>;
 pub fn lasts(has: &dyn Fn(&str) -> bool, kind: Kind, fired: bool) -> bool;
-impl VisualEffect { pub fn root_for(&self, size: u32) -> Option<&str>; pub fn models(&self, size: u32) -> Vec<(Hook, &str)>; }
+impl VisualEffect { pub fn root_for(&self, size: u32) -> Option<&str>; pub fn models(&self, size: u32) -> Vec<(Hook, &str)>;
+                    pub fn model_at_location(&self) -> Option<(Hook, &str)>; }
+pub enum Applied { Kept, Instant, AtLocation }
 
 // mg_area
 pub struct EffectKey(pub u64);
+pub enum EffectDuration { Instant, Lasting }
 impl AreaScene {
     pub fn apply_effect(&mut self, gpu, game, area, live: &mut Live, object: ObjectKey,
-                        effect: EffectKey, row: u32) -> Result<Vec<String>, EffectError>;
+                        effect: EffectKey, row: u32, duration: EffectDuration)
+                        -> Result<Vec<String>, EffectError>;
     pub fn apply_effect_at(&mut self, gpu, game, live: &mut Live, effect: EffectKey,
                            row: u32, at: Mat4) -> Result<Vec<String>, EffectError>;
 }
@@ -915,8 +919,12 @@ Notice::EffectEnded { object: Option<ObjectKey>, effect: EffectKey }
 
 **How a client drives it.** On the server's word that an effect was
 applied to an object, `apply_effect` with that object's key, a key of
-its own for the effect (the game's effect id fits) and the row; at a
-location, `apply_effect_at` with where and how it is turned. Both give
+its own for the effect (the game's effect id fits), the row and its
+duration type (`EffectDuration::Instant` for `DURATION_TYPE_INSTANT`,
+`Lasting` for a temporary or permanent one, which the client removes
+itself when its time is up; since 2026-11-28); at a location,
+`apply_effect_at` with where and how it is turned (one model of the row
+drawn there: the head's, else the impact's, else the ground's). Both give
 the names of models the row names that could not be loaded; the effect
 is applied with the rest. Removed on the object, `remove_effect`: a
 model with a `cessation` plays it, the others go at once. Then nothing

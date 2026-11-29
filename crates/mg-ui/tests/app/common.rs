@@ -397,6 +397,53 @@ pub(crate) fn user_folder(dir: &std::path::Path, subfolders: &[&str]) -> std::pa
     user
 }
 
+thread_local! {
+    static GAME_SHADERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `test` with the area harnesses (and the set-ups that ask
+/// [`chosen_game_shaders`]) choosing the Shaders switch `on`: the game's
+/// shaders drawing through the window, or Moonglow's own, which is what
+/// they choose otherwise. A test that compares pictures runs its body for
+/// both. (The test's own thread: the choice is put back after it.)
+pub(crate) fn with_game_shaders(on: bool, test: impl FnOnce()) {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            GAME_SHADERS.with(|c| c.set(self.0));
+        }
+    }
+    let _back = Back(GAME_SHADERS.with(|c| c.replace(on)));
+    test();
+}
+
+/// The Shaders switch a set-up chooses: off, or what
+/// [`with_game_shaders`] asked for.
+pub(crate) fn chosen_game_shaders() -> bool {
+    GAME_SHADERS.with(|c| c.get())
+}
+
+/// With the game's shaders chosen ([`with_game_shaders`]), frames until
+/// their programs, made while the frames go on, draw (at most a minute);
+/// with Moonglow's own, nothing.
+pub(crate) fn game_shaders_ready(h: &mut Harness<'_, Moonglow>) {
+    if !chosen_game_shaders() {
+        return;
+    }
+    let start = std::time::Instant::now();
+    loop {
+        h.run_steps(1);
+        let d = h.state().viewport.as_ref().unwrap().renderer.drawn;
+        if d.game > 0 && d.game_pending == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            h.run_steps(2);
+            return;
+        }
+        assert!(start.elapsed().as_secs() < 60, "the game's programs never drew: {d:?}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// The GPU for a test that draws (the area view, a model view, a
 /// preview): takes it for the rest of the test (`mg_testkit::gpu::hold`,
 /// a few devices open at a time in this binary) and makes a render state
@@ -2081,9 +2128,10 @@ fn area_app_with(
     if let Some(rs) = &rs {
         app.set_render_state(rs.clone());
     }
-    // (Moonglow's own shader, chosen: the area view tests' pictures don't
-    // change as the game's programs are made.)
-    app.settings.game_shaders = Some(false);
+    // (Moonglow's own shader unless the test is run `with_game_shaders`: the
+    // area view tests' pictures don't change as the game's programs are
+    // made.)
+    app.settings.game_shaders = Some(chosen_game_shaders());
     app.open_module(&path);
     app.actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
     Some((app, rs, area))

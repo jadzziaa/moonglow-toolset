@@ -1840,7 +1840,7 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
             "    {what:32} first frame {:6.0} ms, scene {:5.2} ms, particles {:5.2} ms, draws \
              encoded {:5.2} ms (worst {:5.2}; on the processor {:5.2}), GPU {:5.2} ms (the quickest tenth {:5.2}) \
              ({instances} instances, {meshes} meshes, {lights} lights, {quads} particles; {} \
-             meshes in {} draws of {} materials, {} pipelines and {} chunks in turn, {} of the game's, {} \
+             meshes in {} draws of {} materials, {} pipelines and {} chunks in turn ({} in the game's solid draws, {} index chunks), {} of the game's, {} \
              meshes out of sight; {} casting the sun's shadows, {} creatures the lights', {light_maps} of their \
              maps drawn again)",
             ms(first),
@@ -1856,6 +1856,8 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
             did.materials,
             did.pipelines,
             did.chunks,
+            did.solid_chunks,
+            did.index_chunks,
             did.game,
             did.hidden,
             did.sun_casters,
@@ -3685,9 +3687,10 @@ fn water_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
 /// 7.5 m from each (0.6 m apart, every one in its lamp's reach), on 8 by 8
 /// of the rural tileset (`ttr01`), no sun or moon shadows, dark. Or
 /// `FRAME_LAMP_LAYOUT=batch6`: `batch6_light_shadow_casters`'s room (4 by
-/// 4 of `tic01`, eight ogres in a row 3 m south of one lamp post). Time it
-/// with `FRAME_SHADOWS=creatures,lights`. The module, the area and its
-/// tiles.
+/// 4 of `tic01`, eight ogres in a row 3 m south of one lamp post). And
+/// `FRAME_LAMP_PLACEABLES` dynamic armoires (0 by default) on the rings
+/// after the creatures, which cast the lights' shadows too. Time it with
+/// `FRAME_SHADOWS=creatures,lights`. The module, the area and its tiles.
 fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     use mg_gff::{Gff, Value};
     use mg_module::ModuleLocation;
@@ -3712,7 +3715,10 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     for (label, v) in [("SunShadows", 0u8), ("MoonShadows", 0), ("ShadowOpacity", 60)] {
         are.root.set(label, Value::Byte(v));
     }
+    // (Night without the cycle, which the tileset's default may set: by
+    // day only the nearest lamp would cast.)
     are.root.set("IsNight", Value::Byte(1));
+    are.root.set("DayNightCycle", Value::Byte(0));
     for label in ["SunAmbientColor", "SunDiffuseColor", "MoonAmbientColor", "MoonDiffuseColor"] {
         are.root.set(label, Value::Dword(0x303030));
     }
@@ -3720,9 +3726,10 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     let centre = side as f32 * 5.0;
     // (A creature: where it stands, and its facing in degrees.)
     type Placed = ([f32; 2], f32);
-    let (lamps, creatures): (Vec<[f32; 2]>, Vec<Placed>) = if batch6 {
+    let things = var("FRAME_LAMP_PLACEABLES", 0);
+    let (lamps, creatures, armoires): (Vec<[f32; 2]>, Vec<Placed>, Vec<Placed>) = if batch6 {
         let ogres = (0..8).map(|i| ([20.0 + 1.2 * (i as f32 - 3.5), 22.0], 270.0)).collect();
-        (vec![[20.0, 25.0]], ogres)
+        (vec![[20.0, 25.0]], ogres, Vec::new())
     } else {
         let count = var("FRAME_LAMPS", 1).max(1);
         let n = var("FRAME_LAMP_CREATURES", 100);
@@ -3737,7 +3744,7 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
         // (Each lamp's rings filled in turn, out from the lamp.)
         let mut spots = Vec::new();
         let mut r = 1.5f32;
-        while spots.len() < n.div_ceil(count) && r <= 7.6 {
+        while spots.len() < (n + things).div_ceil(count) && r <= 7.6 {
             let k = ((std::f32::consts::TAU * r / 0.6) as usize).max(1);
             spots.extend((0..k).map(|j| {
                 let turn = (j as f32 + r) / k as f32 * std::f32::consts::TAU;
@@ -3745,18 +3752,18 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
             }));
             r += 0.6;
         }
-        let creatures = (0..n)
-            .map(|i| {
-                let (l, s) = (lamps[i % count], spots[(i / count) % spots.len()]);
-                ([l[0] + s.0[0], l[1] + s.0[1]], s.1)
-            })
-            .collect();
-        (lamps, creatures)
+        let at = |i: usize| {
+            let (l, s) = (lamps[i % count], spots[(i / count) % spots.len()]);
+            ([l[0] + s.0[0], l[1] + s.0[1]], s.1)
+        };
+        let creatures = (0..n).map(at).collect();
+        let armoires = (n..n + things).map(at).collect();
+        (lamps, creatures, armoires)
     };
     let none = |_: ResRef| None;
     let placing = Placing { game: &game, item: &none };
     let lamp = Gff::read(&game.resman.get_named("plc_armoire", ResType::UTP).unwrap()).unwrap();
-    let placed: Vec<_> = lamps
+    let mut placed: Vec<_> = lamps
         .iter()
         .map(|&[x, y]| {
             let mut root = lamp.root.clone();
@@ -3766,6 +3773,12 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
             instance(&placing, ResType::UTP, &root, at, &[]).unwrap()
         })
         .collect();
+    placed.extend(armoires.iter().map(|&([x, y], facing)| {
+        let mut root = lamp.root.clone();
+        root.set("Static", Value::Byte(0));
+        let at = Placement { position: [x, y, 0.0], rotation: facing.to_radians() };
+        instance(&placing, ResType::UTP, &root, at, &[]).unwrap()
+    }));
     let kinds = ["nw_ogre01", "nw_commale"];
     let blueprints: Vec<Gff> = kinds
         .iter()
@@ -3788,8 +3801,9 @@ fn lamps_area(root: &std::path::Path) -> (std::path::PathBuf, ResRef, i64) {
     let path = mg_testkit::scratch_dir("frame-lamps").join("lamps.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
     println!(
-        "Lamps: {side} by {side} of {tileset}, {} creatures round {} lamp posts",
+        "Lamps: {side} by {side} of {tileset}, {} creatures and {} armoires round {} lamp posts",
         creatures.len(),
+        armoires.len(),
         lamps.len()
     );
     (path, area, i64::from(side) * i64::from(side))
@@ -4782,6 +4796,91 @@ fn area_editor_at_scale() {
         close(&mut h, &Tab::Area(area));
     }
 
+    // The Position menu's walkmesh items (Bake Walkmesh to Transform…),
+    // with the project's `[bake]`: 2,000 dynamic placeables selected, each
+    // with a visual transform and a walkmesh, as the menu opens and while
+    // it stays open.
+    let name = "Position menu with [bake]";
+    if wanted(&r, name) {
+        close_areas(&mut h);
+        h.state_mut().open_module(&scale.baking);
+        h.run_steps(5);
+        let area = scale.placed;
+        let rect = open_area(&mut h, area);
+        let two: Vec<_> = (0..2_000).map(|i| (mg_area::ObjectKind::Placeable, i)).collect();
+        let Some((_, grip)) = grip_near(&h, area, rect, |i| i < 2_000) else {
+            panic!("{name}: none of the 2,000 in sight")
+        };
+        h.state_mut().area_views.get_mut(&area).unwrap().selection = two;
+        h.hover_at(grip);
+        h.run_steps(3);
+        let rest = timed(
+            &mut h,
+            &mut r,
+            &format!("{name}, 2,000 selected"),
+            "still",
+            rect,
+            Pointer::Rests(grip),
+        );
+        // (Its worst frame of as many at rest: the control for the
+        // opening's, a frame that draws the area's picture among them.)
+        let control = format!("{name}, 2,000 selected, at rest (the control)");
+        landed(&mut h, &mut lines, &control, Pointer::Rests(grip), 8);
+        // (The area's menu opened, the pointer still on the object, then
+        // onto Position: its items worked out as it opens, then kept while
+        // it stays open.)
+        h.hover_at(grip);
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: grip,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(3);
+        // (The menu's own Position, the last so named: opened as the
+        // pointer comes onto it, in the first frame timed.)
+        let on = h.query_all_by_label("Position").last().map(|n| n.rect().center());
+        if let Some(at) = on {
+            let worked = h.state().bake.menus_worked;
+            let what = format!("{name}, 2,000 selected, the Position menu opened");
+            landed(&mut h, &mut lines, &what, Pointer::Rests(at), 8);
+            assert!(h.state().bake.menus_worked > worked, "{name}: its items not worked out");
+            // (The frames timed without the accessibility tree: one with it.)
+            h.run_steps(1);
+            assert!(
+                h.query_by_label_contains("Bake Walkmesh").is_some(),
+                "{name}: no walkmesh items"
+            );
+            let menu = timed(
+                &mut h,
+                &mut r,
+                &format!("{name}, 2,000 selected, the Position menu open"),
+                "still",
+                rect,
+                Pointer::Rests(at),
+            );
+            h.run_steps(1);
+            assert!(
+                h.query_by_label_contains("Bake Walkmesh").is_some(),
+                "{name}: Position closed"
+            );
+            against(
+                &mut lines,
+                &format!("{name}, 2,000 selected, the Position menu open"),
+                rest,
+                menu,
+            );
+            close_menu(&mut h);
+        }
+        h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
+        close(&mut h, &Tab::Area(area));
+        h.state_mut().open_module(&scale.path);
+        h.run_steps(5);
+    }
+
     // A18's rest: Update Instances of the 30,000, no area open.
     let name = "Update Instances";
     if wanted(&r, name) {
@@ -5029,6 +5128,11 @@ fn close_menu(h: &mut App<'_>) {
 /// The areas [`area_editor_at_scale`] times, in a module of its own.
 struct Scale {
     path: std::path::PathBuf,
+    /// The same module as a project folder with a `[bake]` (Bake Walkmesh
+    /// to Transform), the first 2,000 of `placed`'s placeables dynamic and
+    /// turned by a visual transform: each one the Position menu's walkmesh
+    /// items look at.
+    baking: std::path::PathBuf,
     /// 32 by 32, 5,000 placeables (`plc_armoire`).
     placed: ResRef,
     /// 32 by 32, nothing placed.
@@ -5097,7 +5201,23 @@ fn scale_module(game: &mg_rules::GameData, dir: &std::path::Path) -> Scale {
     m.set_gff(key, &are).unwrap();
     let path = dir.join("scale.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    Scale { path, placed, empty, hills, sloped }
+    let key = ResKey::new(placed, ResType::GIT);
+    let mut git = m.gff(&key).unwrap().unwrap();
+    let turned = mg_area::VisualTransform {
+        scale: glam::Vec3::splat(1.2),
+        rotate: glam::Vec3::new(30.0, 0.0, 0.0),
+        translate: glam::Vec3::ZERO,
+    };
+    for p in git.root.list_mut("Placeable List").unwrap().iter_mut().take(2_000) {
+        p.set("Static", Value::Byte(0));
+        p.set("VisTransformList", mg_area::edit::visual_transform_list(turned));
+    }
+    m.set_gff(key, &git).unwrap();
+    let baking = dir.join("baking");
+    m.save_as(&ModuleLocation::Folder(baking.clone())).unwrap();
+    let rules = "[bake]\nrows = \"50000-50099\"\nhak = \"mg_baked\"\nnames = \"mgbk_\"\n";
+    std::fs::write(baking.join("moonglow.toml"), rules).unwrap();
+    Scale { path, baking, placed, empty, hills, sloped }
 }
 
 /// Places `count` of blueprint `bp` in `area` at random within `span`
@@ -6842,4 +6962,68 @@ fn editors_at_scale() {
         lines.join("\n  ")
     );
     r.end();
+}
+
+/// What the GPU holds with area tabs open (1, 4 and 8 of the campaign's,
+/// those of the commonest size) and with the Appearance Gallery open
+/// (its pictures made): the meshes' chunks an area's scene takes
+/// (`Gpu::meshes_together`), shared by the scenes of one device. Needs
+/// the game and a GPU; run in release with `FRAME_MEMORY=1`: `cargo test
+/// --release -p mg-ui --test frame_perf memory_with_tabs_open -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore]
+fn memory_with_tabs_open() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let path = root.join("data/nwm").join(CAMPAIGN);
+    let rs = render_state();
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&path);
+    let chosen: Vec<ResRef> = {
+        let ws = app.ws.as_mut().unwrap();
+        let keys: Vec<_> = ws.module.keys_of(ResType::ARE).copied().collect();
+        let mut sized: Vec<(i64, ResRef)> = keys
+            .into_iter()
+            .filter_map(|k| {
+                let g = ws.doc(&k).ok()?;
+                Some((g.root.integer("Width")? * g.root.integer("Height")?, k.resref))
+            })
+            .collect();
+        sized.sort();
+        let middle = sized.len() / 2;
+        sized[middle.saturating_sub(4)..(middle + 4).min(sized.len())]
+            .iter()
+            .map(|&(_, r)| r)
+            .collect()
+    };
+    let mut h = harness(app, rs);
+    for tab in h.state().dock.iter_all_tabs().map(|(_, t)| t.clone()).collect::<Vec<_>>() {
+        close(&mut h, &tab);
+    }
+    h.run_steps(3 * FPS as usize);
+    said_memory(&h, "no area open");
+    for (n, &area) in chosen.iter().enumerate() {
+        open(&mut h, Tab::Area(area));
+        h.run_steps(60);
+        if [1, 4, 8].contains(&(n + 1)) {
+            said_memory(&h, &format!("{} area tabs open", n + 1));
+        }
+    }
+    for &area in &chosen {
+        close(&mut h, &Tab::Area(area));
+    }
+    h.run_steps(3 * FPS as usize);
+    said_memory(&h, "the area tabs closed");
+    let background = h.state().background_jobs;
+    h.state_mut().background_jobs = true;
+    open(&mut h, Tab::PlaceableGallery);
+    h.run_steps(600);
+    said_memory(&h, "the Appearance Gallery open");
+    open(&mut h, Tab::Area(chosen[0]));
+    h.run_steps(60);
+    said_memory(&h, "the Gallery and one area tab open");
+    h.state_mut().background_jobs = background;
 }

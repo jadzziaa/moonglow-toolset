@@ -335,6 +335,12 @@ fn the_browser_lists_the_copies_a_higher_layer_overrides() {
 /// report on 2.0.0: Preview showed only the copy the game reads).
 #[test]
 fn an_overridden_copy_is_previewed_as_its_layer_has_it() {
+    for shaders in [false, true] {
+        with_game_shaders(shaders, an_overridden_copy_is_previewed_as_its_layer_has_it_in);
+    }
+}
+
+fn an_overridden_copy_is_previewed_as_its_layer_has_it_in() {
     let root = mg_testkit::corpus!();
     let Some(rs) = gpu() else { return };
     let dir = mg_testkit::scratch_dir("ui-preview-copy");
@@ -359,7 +365,7 @@ fn an_overridden_copy_is_previewed_as_its_layer_has_it() {
     let path = sample_module(&dir);
     let mut app = game_app(&root, Some(user));
     app.set_render_state(rs.clone());
-    app.settings.game_shaders = Some(false);
+    app.settings.game_shaders = Some(chosen_game_shaders());
     app.settings.no_last_area = true;
     app.open_module(&path);
     let key = ResKey::parse("plc_a01", ResType::MDL).unwrap();

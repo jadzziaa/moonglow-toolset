@@ -62,12 +62,19 @@ pub struct Instance {
     /// Its meshes flagged `shadow` cast shadows (with `render 0` meshes
     /// that only do): on, unless it is a marker, see-through or grass.
     pub casts_shadows: bool,
-    /// It casts a shadow from the nearest light that casts them
+    /// It casts a shadow from each casting light that reaches it
     /// ([`Scene::light_shadows`]): a creature, as the client's do where
     /// the area has no sun or moon shadows at the time. Its own switch,
     /// whatever [`Instance::casts_shadows`] says (its meshes flagged
     /// `shadow`, solid, cast).
     pub casts_light_shadows: bool,
+    /// Of [`Instance::casts_light_shadows`], one capped at High: a
+    /// placeable or a door, of which only the
+    /// [`crate::MAX_CAPPED_LIGHT_SHADOWS`] nearest each casting light cast
+    /// its shadow with the stencil volumes (the owner's ruling of
+    /// 2026-11-28, "high cost for placeables: cap"; the client casts every
+    /// one, as Fast does). A creature is never capped.
+    pub light_shadow_capped: bool,
     /// The object it is a part of, where an object is drawn as several
     /// instances (a creature made of body parts, with what it wears and
     /// holds): those of one number are one object, the first of them in
@@ -105,6 +112,7 @@ impl Instance {
             receives_shadows: false,
             casts_shadows: true,
             casts_light_shadows: false,
+            light_shadow_capped: false,
             object: None,
             material: None,
             material_values: None,
@@ -164,6 +172,10 @@ pub struct PointLight {
     /// placeable's light, 15). A shadow ends where that place is this far
     /// away, and fades towards there ([`light_shadow_fall`]).
     pub shadow_radius: f32,
+    /// The object it is a light of ([`Instance::object`]: a lamp post's
+    /// placeable), which casts no shadow from it, as in the client
+    /// (`batch10_casting_lights`' `kinds`); `None` for none.
+    pub object: Option<u32>,
 }
 
 /// How dark a light's shadow is at `at`, as a share of the area's shadow
@@ -174,12 +186,42 @@ pub struct PointLight {
 /// `at`: as dark at once in a bright area as in a dim one, and whatever
 /// the light's color or radius (`batch6_lamp_shadow_levels`, the findings:
 /// "A light's shadow fades with the distance along the ground"). It ends
-/// where the source is `r` away, where the client's volumes end.
+/// where the source is `r` away, where the client's volumes end. `d`
+/// is taken over the client's plane, a fan of [`SHADOW_FAN`] triangles
+/// about the light, its alpha worked out at their corners and blended
+/// between ([`fan_distance`]).
 pub fn light_shadow_fall(source: Vec3, shadow_radius: f32, at: Vec3) -> f32 {
     let h = source.z - at.z;
     let edge = (shadow_radius * shadow_radius - h * h).max(0.0).sqrt();
-    ((edge - (source - at).truncate().length()) / shadow_radius.max(1e-3)).clamp(0.0, 1.0)
+    let d = fan_distance((at - source).truncate());
+    ((edge - d) / shadow_radius.max(1e-3)).clamp(0.0, 1.0)
 }
+
+/// How many triangles the client's plane under a light's shadows has, a
+/// fan about the light, their corners east of it and every 40 degrees on
+/// (`batch10_plane_world`: the plane's alpha is flat over each, in the
+/// world, whichever way the lamp and the camera are turned).
+pub const SHADOW_FAN: u32 = 9;
+
+/// The distance along the ground of a place `v` from the light, as the
+/// client's plane has it: blended between its fan's corners, each its
+/// own distance, so that between two the distance is longer than the
+/// straight one by as much as `1 / cos 20°` (the plane's triangle the
+/// place is in, its middle's direction).
+pub fn fan_distance(v: glam::Vec2) -> f32 {
+    let w = std::f32::consts::TAU / SHADOW_FAN as f32;
+    let middle = ((v.y.atan2(v.x) / w).floor() + 0.5) * w;
+    v.dot(glam::Vec2::from_angle(middle)) / (w * 0.5).cos()
+}
+
+/// How many placeables and doors ([`Instance::light_shadow_capped`]) cast
+/// each casting light's shadow at High, the nearest it: the owner's
+/// ruling of 2026-11-28, "high cost for placeables: cap" (the client casts
+/// every one in reach; Fast here too). Six from frame_perf's `lamps`
+/// (three lamps chosen by night, 100 armoires by each, 3440×1440, 4×
+/// MSAA, close up): their shadows 0.7 to 1.1 ms at High, 1.25 to 1.6
+/// with eight, 11 uncapped.
+pub const MAX_CAPPED_LIGHT_SHADOWS: usize = 6;
 
 /// The least radius of a light a creature's shadow is cast from.
 pub const SHADOW_LIGHT_RADIUS: f32 = 10.0;
@@ -209,6 +251,7 @@ impl PointLight {
             casts_shadows: false,
             shadow_lift: 0.0,
             shadow_radius: radius,
+            object: None,
         }
     }
 
@@ -294,9 +337,10 @@ pub struct Scene {
     /// The area's environment map (the tileset's `EnvMap`), for textures
     /// asking for `default`; `chrome1` when `None`.
     pub env_map: Option<String>,
-    /// The skybox: drawn around the camera (its transform taken from the
-    /// camera's position, at ground level), behind everything, unlit and
-    /// without fog.
+    /// The skybox: drawn around the camera (about its eye, from the height
+    /// its own transform puts it at: the ground where the camera looks, as
+    /// the client stands it there, `mg_area::View::ground`), behind
+    /// everything, unlit and without fog.
     pub sky: Option<Instance>,
     /// The game's `skyfade1` over the sky's lower part, with the colour it
     /// lays over it (gamma: the area's fog colour) as much as its texture
@@ -315,6 +359,11 @@ pub struct Scene {
     /// the unit cube's edges sent to the GPU once and only the copies
     /// each frame, every copy's edge under every copy's line.
     pub boxes: Vec<BoxCopy>,
+    /// Lines drawn over the whole picture after the boxes, as their lines
+    /// are (no depth test, screen pixels wide): each outline's lines sent
+    /// to the GPU once, while it is drawn (the area view's tiles
+    /// selected, along the ground).
+    pub outlines: Vec<Outline>,
     /// Seconds, for what moves by itself: the game's water ripples, and
     /// the game's shaders' clock (`worldtimerTimeOfDay`,
     /// `sceneCurrentFrame`: wind-swayed grass, flowing water).
@@ -324,10 +373,14 @@ pub struct Scene {
     /// The area light's shadows; `None`: none.
     pub shadows: Option<SunShadows>,
     /// The shadows cast from point lights (each object whose instances
-    /// [`Instance::casts_light_shadows`] casts one from the nearest light
-    /// that [`PointLight::casts_shadows`]: [`Instance::object`]), as dark
-    /// as these say; `None`: none.
+    /// [`Instance::casts_light_shadows`] casts one from each casting light
+    /// that reaches it, [`Scene::light_shadows_by_day`] saying how many
+    /// cast: [`Instance::object`]), as dark as these say; `None`: none.
     pub light_shadows: Option<SunShadows>,
+    /// By day: then one light casts the creatures' shadows, the nearest
+    /// the camera's target; by night the three nearest, as the client's
+    /// (its `max-casting-lights` by night; `batch10_casting_lights`).
+    pub light_shadows_by_day: bool,
 }
 
 /// What the game's shaders read of an area besides its light
@@ -536,6 +589,17 @@ pub struct BoxCopy {
     pub edge: Option<BoxStroke>,
 }
 
+/// Lines drawn over the picture as a box's are ([`Scene::outlines`]). The
+/// renderer keeps an outline's lines on the GPU while it is drawn, known
+/// by its `lines` (the same `Arc` from frame to frame).
+#[derive(Debug, Clone)]
+pub struct Outline {
+    /// The lines' ends, in the area.
+    pub lines: Arc<[[Vec3; 2]]>,
+    /// How each line is drawn.
+    pub line: BoxStroke,
+}
+
 /// How a [`BoxCopy`]'s line or its edge is drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoxStroke {
@@ -630,7 +694,12 @@ impl Camera {
 /// "from about where the client looks"; Moonglow Client fitted the Shard's 5.5 m and 84 degrees as
 /// 5.25 m and 83 degrees about 1.5 m up (its `first-picture.md`). No rule
 /// is drawn from them here: a caller passes the distance and pitch it
-/// wants the picture taken from.
+/// wants the picture taken from. Since read (2026-11-28, `sky_fog.rs`):
+/// a script's `SetCameraFacing(90, 10 or 20, 65)` is drawn from exactly
+/// that distance and pitch with a field of view of 45 degrees (the ground
+/// within 0.3 of 255; `docs/findings.md`, "The skybox's height and a
+/// script's camera"). The fits above were made with 48 and not made again
+/// at 45; the constants stay as the readings fitted them.
 ///
 /// The fog does not follow this eye: `mg_area::View::camera` takes the
 /// script's distance (5.5 for the Shard, where the eye is fitted at 5.0

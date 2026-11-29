@@ -35,8 +35,8 @@ pub use game::part as uniform_part;
 #[doc(hidden)]
 pub use game::{Captured, CapturedPipeline};
 pub use gpu::{Gpu, OPTIONAL_FEATURES, SAMPLE_COUNTS, headless_adapter};
-pub use model::{GpuModel, rest_pose};
-pub use pool::MeshMemory;
+pub use model::{GpuModel, rest_pose, rigid_extent};
+pub use pool::{MeshMemory, MeshesTogether};
 pub use reach::{Frustum, box_corners, box_of};
 #[doc(hidden)]
 pub use renderer::ViewKept;
@@ -82,6 +82,7 @@ pub fn wgsl_sources() -> Vec<(String, String)> {
 pub use mg_image::mtr::MaterialValue;
 pub use scene::{
     AreaLight, BoxCopy, BoxStroke, Camera, Environment, Fog, Instance, Line, LineCopy, LineShape,
-    MeshOverride, MeshState, ModuleClock, PointLight, SCRIPT_UNIFORMS, Scene, ScriptUniforms,
-    SunShadows, light_shadow_fall,
+    MAX_CAPPED_LIGHT_SHADOWS, MeshOverride, MeshState, ModuleClock, Outline, PointLight,
+    SCRIPT_UNIFORMS, SHADOW_FAN, Scene, ScriptUniforms, SunShadows, fan_distance,
+    light_shadow_fall,
 };

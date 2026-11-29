@@ -578,7 +578,9 @@ fn reading_tangents_flat_in_uv() {
 /// fix, the east lamp's shadow (falling west) where the client casts the
 /// west one's, and with the ogre facing east the north one's; after
 /// (`casting_light` measuring from the creature's place), the client's
-/// lamps in every case.
+/// lamps in every case. (By day, as these readings are; since 2026-11-28
+/// the one light nearest the camera's target casts by day, the three by
+/// night: `batch10_casting_lights`.)
 #[test]
 #[ignore]
 fn moonglow_light_shadows() {

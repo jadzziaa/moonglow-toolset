@@ -159,6 +159,12 @@ impl GpuMesh {
     pub(crate) fn chunk(&self) -> u64 {
         self.slot.chunk.id
     }
+
+    /// The chunk its indices lie in ([`crate::pool`]: apart from its
+    /// vertices', and shared by many vertex chunks).
+    pub(crate) fn index_chunk(&self) -> u64 {
+        self.slot.index_chunk.id
+    }
 }
 
 /// Each mesh's [`GpuMesh::bucket`]: the first mesh before it naming the
@@ -308,7 +314,7 @@ impl GpuModel {
             let mesh = GpuMesh {
                 node: i,
                 vertices: slot.chunk.vertices.clone(),
-                indices: slot.chunk.indices.clone(),
+                indices: slot.index_chunk.indices.clone(),
                 index_count: slot.index_count,
                 first_index: slot.first_index,
                 base_vertex: slot.base_vertex as i32,
@@ -511,6 +517,23 @@ pub fn mesh_vertices(m: &Mesh) -> Vec<Vertex> {
 
 /// A mesh as it is uploaded ([`mesh_vertices`]), with its triangles and
 /// each vertex's original.
+/// About how many vertices and indices [`GpuModel::new`] puts in the
+/// meshes' chunks for `model`'s rigid meshes (before the copies made
+/// where a vertex's texture coordinates or normals part): what a lot put
+/// together expects ([`crate::Gpu::meshes_together`]).
+pub fn rigid_extent(model: &Model) -> (u64, u64) {
+    let mut extent = (0, 0);
+    for node in &model.nodes {
+        let NodeKind::Mesh(m) = &node.kind else { continue };
+        if !(m.render || m.shadow) || matches!(m.extra, MeshExtra::Aabb(_) | MeshExtra::Skin(_)) {
+            continue;
+        }
+        extent.0 += m.vertices.len() as u64;
+        extent.1 += 3 * m.triangles().count() as u64;
+    }
+    extent
+}
+
 pub(crate) fn uploaded(m: &Mesh) -> Uploaded {
     let n = m.vertices.len();
     let split = made_split(m);
