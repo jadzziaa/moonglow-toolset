@@ -5820,6 +5820,21 @@ struct Stack<'a> {
     brings: &'a Brings,
 }
 
+/// The panels the area's arrangement puts in `section`'s place, shown or
+/// not, by which its share is kept: a section of Preview and Properties
+/// with Properties hidden (the wide layout's while nothing editable is
+/// selected) is still theirs, not Preview's alone, whose share is another
+/// (the owner's report on 5.7.0: the seam over it moved at each selection
+/// and each clear). Elsewhere `section` as it is.
+fn arranged(app: &Moonglow, brings: &Brings, section: &[Panel]) -> Vec<Panel> {
+    let place = brings.area.is_some().then(|| active_area_right_base(app)).and_then(|base| {
+        let first = to_area_panel(*section.first()?)?;
+        let (c, s, _) = base.stack().find(first)?;
+        Some(base.columns[c][s].iter().copied().map(from_area_panel).collect())
+    });
+    place.unwrap_or_else(|| section.to_vec())
+}
+
 fn section_share_index(brings: &Brings, section: &[Panel]) -> Option<usize> {
     if brings.area.is_some() && section == [Panel::Preview] {
         return Some(2);
@@ -5839,7 +5854,7 @@ impl Stack<'_> {
     /// (`Brings::shares`), 1000 where it has none.
     fn share(&self, app: &Moonglow, section: &[Panel]) -> f32 {
         let layout = self.kind.and_then(|k| app.settings.dock_layouts.get(k));
-        let index = section_share_index(self.brings, section);
+        let index = section_share_index(self.brings, &arranged(app, self.brings, section));
         let kept = layout.zip(index).and_then(|(l, i)| l.shares.get(i));
         let first = index.and_then(|i| self.brings.shares.get(i));
         kept.or(first).map_or(1000.0, |s| f32::from((*s).max(1)))
@@ -5940,8 +5955,9 @@ fn section_seams(
         return;
     }
     let Some(kind) = stack.kind else { return };
-    let own: Vec<Option<usize>> =
-        sections.iter().map(|s| section_share_index(stack.brings, s)).collect();
+    let own: Vec<Option<usize>> = (sections.iter())
+        .map(|s| section_share_index(stack.brings, &arranged(app, stack.brings, s)))
+        .collect();
     let layout = app.settings.dock_layouts.entry(kind.to_string()).or_default();
     mg_uikit::stack::keep_shares(&mut layout.shares, stack.brings.right.len(), &now, &own);
 }

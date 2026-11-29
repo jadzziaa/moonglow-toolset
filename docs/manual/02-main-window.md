@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T07:48:57Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T07:58:55Z }
 ---
 
 # The main window
@@ -325,7 +325,9 @@ panes freely: drag any tab or panel header onto another pane or dock edge
 tab or panel header to choose **Two Columns**, **Stacked
 (Half-Height)**, **One Tab Bar**, per-pane moves, or **Reset Right Dock
 Layout** (keeping half-height Properties available even on ultrawide
-displays). Each panel or column remembers its selected tab and share. An
+displays). Each panel or column remembers its selected tab and share, and
+a section keeps its height as a pane in it is shown or hidden (Properties
+while nothing is selected, in a wide window). An
 area dragged out into a window of its own has Properties (or Tile
 Properties) in its window's right pane, the palettes staying in the
 Right Dock; in a window too narrow for the pane and a view of 400 points
