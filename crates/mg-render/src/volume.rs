@@ -756,15 +756,81 @@ struct Pipelines {
     copy_layout: wgpu::BindGroupLayout,
     volumes: wgpu::RenderPipeline,
     volume_layout: wgpu::BindGroupLayout,
-    /// The sun's darkening and the lights'.
+    /// The sun's darkening and the lights' (into the lights' mask).
     darken: [wgpu::RenderPipeline; 2],
     darken_layout: wgpu::BindGroupLayout,
+    /// The lights' mask laid over the picture and the shadows' mask.
+    apply: wgpu::RenderPipeline,
+    apply_layout: wgpu::BindGroupLayout,
 }
 
 /// A view's depth and stencil target for the volumes, its size and
-/// samples: kept from one of the view's frames to the next
-/// ([`crate::views`]) while it is drawn with High shadows.
-pub(crate) type StencilTarget = (wgpu::TextureView, (u32, u32), u32);
+/// samples, and its lights' mask (what the lights' darkest shadow leaves
+/// of each sample, [`LIGHTS_MASK`]): kept from one of the view's frames to
+/// the next ([`crate::views`]) while it is drawn with High shadows.
+pub(crate) type StencilTarget = (wgpu::TextureView, (u32, u32), u32, wgpu::TextureView);
+
+/// How the lights' darkenings are laid in the lights' mask: each sample
+/// the least of what they leave, so that where two lights' shadows lie
+/// over each other the darker is taken, as the client's
+/// (`batch10_casting_lights`' `overlap`), not one laid over the other.
+const LIGHTS_MASK: wgpu::ColorTargetState = wgpu::ColorTargetState {
+    format: crate::shadow::MASK_FORMAT,
+    blend: Some(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Min,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Min,
+        },
+    }),
+    write_mask: wgpu::ColorWrites::RED,
+};
+
+/// The lights' mask laid over what is there: multiplied in.
+const MULTIPLY: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::Src,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
+
+/// The shader that lays the lights' mask over the picture (and the
+/// shadows' mask) of `samples`, sample by sample.
+fn apply_source(samples: u32) -> String {
+    let (texture, sample, load) = if samples > 1 {
+        ("texture_multisampled_2d<f32>", ", @builtin(sample_index) s: u32", "i32(s)")
+    } else {
+        ("texture_2d<f32>", "", "0")
+    };
+    format!(
+        "@group(0) @binding(0) var lit: {texture};
+struct Out {{
+    @location(0) color: vec4<f32>,
+    @location(1) mask: vec4<f32>,
+}}
+{vs}@fragment fn fs(@builtin(position) frag: vec4<f32>{sample}) -> Out {{
+    let m = textureLoad(lit, vec2<i32>(frag.xy), {load}).x;
+    if (m >= 1.0) {{
+        discard;
+        return Out(vec4<f32>(1.0), vec4<f32>(1.0));
+    }}
+    return Out(vec4<f32>(m, m, m, 1.0), vec4<f32>(m, m, m, 1.0));
+}}
+",
+        vs = crate::framebuffer::FULLSCREEN_VS,
+    )
+}
 
 /// What draws into a view's stencil target and reads it, made at the
 /// first frame with High shadows.
@@ -779,19 +845,67 @@ pub(crate) struct ShadowVolumes {
 }
 
 /// What [`ShadowVolumes::lay`] counts: a set's casters, each mesh's in a
-/// row.
+/// row, in groups counted and laid apart (the lights' by their light).
 /// (A caster whose volume is still being made is left out:
 /// `pending` counts them.)
 struct Counted {
     /// Each mesh's volume's place among those kept, and its casters.
     meshes: Vec<(u32, std::ops::Range<u32>)>,
     casters: Vec<VolumeCaster>,
+    /// Each group's light (its place in the fades', [`OVERFLOW`] past
+    /// them; 0 for the sun) and where its meshes start in `meshes`.
+    groups: Vec<(u32, usize)>,
+    /// Each group's reach in the world, the least and the most (a light's
+    /// volumes end at its radius); `None`, the whole screen (the sun's).
+    reach: Vec<Option<(Vec3, Vec3)>>,
     pending: usize,
 }
 
+/// The light of a group of casters whose light is past the fades'
+/// ([`crate::shadow::MAX_FADE_LIGHTS`]): as dark as the opacity.
+const OVERFLOW: u32 = crate::shadow::MAX_FADE_LIGHTS as u32;
+
 impl Counted {
     fn new() -> Self {
-        Counted { meshes: Vec::new(), casters: Vec::new(), pending: 0 }
+        Counted {
+            meshes: Vec::new(),
+            casters: Vec::new(),
+            groups: vec![(0, 0)],
+            reach: vec![None],
+            pending: 0,
+        }
+    }
+
+    /// Starts the group of `light`'s casters (in place of an empty one).
+    fn group(&mut self, light: u32) {
+        match self.groups.last_mut() {
+            Some(last) if last.1 == self.meshes.len() => {
+                *last = (light, last.1);
+                *self.reach.last_mut().expect("one a group") = None;
+            }
+            _ => {
+                self.groups.push((light, self.meshes.len()));
+                self.reach.push(None);
+            }
+        }
+    }
+
+    /// Widens the last group's reach to the sphere about `at`.
+    fn reaches(&mut self, at: Vec3, radius: f32) {
+        let (lo, hi) = (at - Vec3::splat(radius), at + Vec3::splat(radius));
+        let reach = self.reach.last_mut().expect("one a group");
+        *reach = Some(reach.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+    }
+
+    /// The groups' lights, reaches and meshes, the empty ones left out.
+    #[allow(clippy::type_complexity)]
+    fn grouped(
+        &self,
+    ) -> impl Iterator<Item = (u32, Option<(Vec3, Vec3)>, &[(u32, std::ops::Range<u32>)])> {
+        self.groups.iter().enumerate().filter_map(|(k, &(light, start))| {
+            let end = self.groups.get(k + 1).map_or(self.meshes.len(), |g| g.1);
+            (end > start).then(|| (light, self.reach[k], &self.meshes[start..end]))
+        })
     }
 }
 
@@ -832,11 +946,19 @@ impl VolumeMeshes {
     }
 
     /// The lights' casters of `plan`: each creature's rigid meshes, from
-    /// its light.
+    /// its light, a group per light.
     fn light_casters(&mut self, gpu: &crate::Gpu, plan: &LightPlan) -> Counted {
         let mut counted = Counted::new();
-        for (range, &(at, radius)) in plan.ranges.iter().zip(&plan.sources) {
+        let light_of = |k: usize| plan.fade_index.get(k).copied().unwrap_or(OVERFLOW).min(OVERFLOW);
+        let mut creatures: Vec<usize> = (0..plan.ranges.len()).collect();
+        creatures.sort_by_key(|&k| light_of(k));
+        for k in creatures {
+            let (range, (at, radius)) = (&plan.ranges[k], plan.sources[k]);
+            if counted.groups.last().is_none_or(|g| g.0 != light_of(k)) {
+                counted.group(light_of(k));
+            }
             let light_world = at.extend(radius.max(MIN_OFFSET));
+            counted.reaches(at, radius.max(MIN_OFFSET));
             let casters = &plan.casters[range.start as usize..range.end as usize];
             for c in casters.iter().filter(|c| c.bones.is_none()) {
                 self.stamp(c.model.id);
@@ -898,25 +1020,39 @@ impl ShadowVolumes {
         mut darken_cache: Option<&mut [Option<wgpu::BindGroup>; 2]>,
     ) -> usize {
         let samples = format.1;
-        if made.as_ref().is_none_or(|(_, s, n)| *s != size || *n != samples) {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("shadow volumes"),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            *made = Some((texture.create_view(&Default::default()), size, samples));
+        if made.as_ref().is_none_or(|(_, s, n, _)| *s != size || *n != samples) {
+            let texture = |label, format, usage| {
+                gpu.device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d {
+                            width: size.0,
+                            height: size.1,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: samples,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+                        view_formats: &[],
+                    })
+                    .create_view(&Default::default())
+            };
+            let stencil = texture("shadow volumes", self.format, wgpu::TextureUsages::empty());
+            let lit = texture(
+                "shadow volumes' lights' mask",
+                crate::shadow::MASK_FORMAT,
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            *made = Some((stencil, size, samples, lit));
         }
         let Self { format: stencil_format, pipelines, sun: sun_set, lights: light_set, meshes } =
             self;
         let pipelines = pipelines
             .entry(format)
             .or_insert_with(|| Pipelines::new(&gpu.device, format.0, samples, *stencil_format));
-        let Some((stencil, ..)) = made.as_ref() else { return 0 };
+        let Some((stencil, _, _, lit_mask)) = made.as_ref() else { return 0 };
         let mut copied = false;
         let sets: [(Option<Counted>, &mut Set, Option<Look>); 2] = [
             (sun.map(|p| meshes.sun_casters(gpu, p)), sun_set, sun.map(|p| (p.shadows, false))),
@@ -937,26 +1073,84 @@ impl ShadowVolumes {
             let plan = lights.filter(|_| lit);
             let params = crate::shadow::stencil_uniform(shadows, plan, camera, size, fog);
             gpu.queue.write_buffer(&set.params, 0, &params);
-            pipelines.count(
-                gpu,
-                encoder,
-                (stencil, depth),
-                (set, &counted, &meshes.kept),
-                !copied,
-                copy_cache.as_deref_mut(),
-            );
-            copied = true;
-            pipelines.darken(
-                gpu,
-                encoder,
-                (target_view, mask),
-                (stencil, depth),
-                (set, lit),
-                darken_cache.as_deref_mut().map(|slots| &mut slots[usize::from(lit)]),
-            );
+            // (Each group counted and laid apart: a light's shadow takes
+            // its own light's fall, and where two lights' meet the darker,
+            // as the client's: the lights' into their mask, laid over the
+            // picture after them. A light's darkening is drawn only where
+            // its volumes can reach on the screen.)
+            let mut first_light = lit;
+            for (light, reach, group) in counted.grouped() {
+                let scissor = match reach.and_then(|r| on_screen(r, camera, size)) {
+                    Some(None) => continue,
+                    rect => rect.flatten(),
+                };
+                pipelines.count(
+                    gpu,
+                    encoder,
+                    (stencil, depth),
+                    (set, group, &meshes.kept),
+                    !copied,
+                    copy_cache.as_deref_mut(),
+                );
+                copied = true;
+                pipelines.darken(
+                    gpu,
+                    encoder,
+                    (target_view, mask, (lit_mask, std::mem::take(&mut first_light))),
+                    (stencil, depth),
+                    (set, lit, light, scissor),
+                    darken_cache.as_deref_mut().map(|slots| &mut slots[usize::from(lit)]),
+                );
+            }
+            if lit && !first_light {
+                pipelines.apply(gpu, encoder, (target_view, mask), lit_mask);
+            }
+        }
+        // (The mask resolved once, after every darkening.)
+        if copied {
+            mask.resolve(encoder);
         }
         pending
     }
+}
+
+/// Where the box `reach` (its least and most corners) lies on a screen of
+/// `size` seen by `camera`: a rectangle of pixels (x, y, width, height),
+/// `Some(None)` where it is off the screen, `None` where it can't be said
+/// (a corner behind the eye: the whole screen).
+#[allow(clippy::option_option)]
+fn on_screen(
+    (lo, hi): (Vec3, Vec3),
+    camera: &Camera,
+    size: (u32, u32),
+) -> Option<Option<[u32; 4]>> {
+    let aspect = size.0 as f32 / size.1.max(1) as f32;
+    let clip = camera.projection(aspect) * camera.view();
+    let (mut min, mut max) = (glam::Vec2::splat(f32::MAX), glam::Vec2::splat(f32::MIN));
+    for k in 0..8 {
+        let corner = Vec3::new(
+            if k & 1 == 0 { lo.x } else { hi.x },
+            if k & 2 == 0 { lo.y } else { hi.y },
+            if k & 4 == 0 { lo.z } else { hi.z },
+        );
+        let p = clip * corner.extend(1.0);
+        if p.w <= 1e-4 || !p.is_finite() {
+            return None;
+        }
+        let ndc = glam::Vec2::new(p.x, p.y) / p.w;
+        min = min.min(ndc);
+        max = max.max(ndc);
+    }
+    let (min, max) = (min.max(glam::Vec2::splat(-1.0)), max.min(glam::Vec2::splat(1.0)));
+    if min.x >= max.x || min.y >= max.y {
+        return Some(None);
+    }
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let x0 = ((min.x + 1.0) * 0.5 * w).floor().clamp(0.0, w) as u32;
+    let x1 = ((max.x + 1.0) * 0.5 * w).ceil().clamp(0.0, w) as u32;
+    let y0 = ((1.0 - max.y) * 0.5 * h).floor().clamp(0.0, h) as u32;
+    let y1 = ((1.0 - min.y) * 0.5 * h).ceil().clamp(0.0, h) as u32;
+    Some((x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0]))
 }
 
 /// Adds a caster of `volume` to `counted` (beside its mesh's others where
@@ -976,7 +1170,9 @@ fn push(
         light_world: light_world.to_array(),
         clip: [clip, 0.0, 0.0, 0.0],
     });
-    match counted.meshes.last_mut() {
+    let start = counted.groups.last().map_or(0, |g| g.1);
+    let fresh = counted.meshes.len() <= start;
+    match counted.meshes.last_mut().filter(|_| !fresh) {
         Some((v, range)) if *v == volume && range.end == i => range.end += 1,
         _ => counted.meshes.push((volume, i..i + 1)),
     }
@@ -1168,14 +1364,18 @@ impl Pipelines {
                     module: &module,
                     entry_point: Some("fs"),
                     compilation_options: Default::default(),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format: color,
-                            blend: Some(blend),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(crate::shadow::MASK_TARGET),
-                    ],
+                    targets: &if lights {
+                        [Some(LIGHTS_MASK), None]
+                    } else {
+                        [
+                            Some(wgpu::ColorTargetState {
+                                format: color,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            }),
+                            Some(crate::shadow::MASK_TARGET),
+                        ]
+                    },
                 }),
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -1195,7 +1395,100 @@ impl Pipelines {
                 cache: None,
             })
         });
-        Pipelines { copy, copy_layout, volumes, volume_layout, darken, darken_layout }
+        // The lights' mask laid over the picture and the shadows' mask.
+        let (apply_layout, apply_pipeline_layout) = layout_of(
+            Some("shadow volumes' lights' mask"),
+            &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: samples > 1,
+                },
+                count: None,
+            }],
+        );
+        let apply_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            source: wgpu::ShaderSource::Wgsl(apply_source(samples).into()),
+        });
+        let apply = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            layout: Some(&apply_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &apply_module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &apply_module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: color,
+                        blend: Some(MULTIPLY),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: crate::shadow::MASK_FORMAT,
+                        blend: Some(MULTIPLY),
+                        write_mask: wgpu::ColorWrites::RED,
+                    }),
+                ],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample,
+            multiview_mask: None,
+            cache: None,
+        });
+        Pipelines {
+            copy,
+            copy_layout,
+            volumes,
+            volume_layout,
+            darken,
+            darken_layout,
+            apply,
+            apply_layout,
+        }
+    }
+
+    /// Lays the lights' mask `lit` over `target` and the shadows' `mask`.
+    fn apply(
+        &self,
+        gpu: &crate::Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        (target, mask): (&wgpu::TextureView, &crate::shadow::Mask),
+        lit: &wgpu::TextureView,
+    ) {
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            layout: &self.apply_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(lit),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("shadow volumes' lights' mask"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    depth_slice: None,
+                }),
+                Some(mask.unresolved()),
+            ],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.apply);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     /// Counts `counted`'s volumes in `stencil` (cleared), against the
@@ -1205,7 +1498,7 @@ impl Pipelines {
         gpu: &crate::Gpu,
         encoder: &mut wgpu::CommandEncoder,
         (stencil, depth): (&wgpu::TextureView, &wgpu::TextureView),
-        (set, counted, kept): (&mut Set, &Counted, &Slab),
+        (set, meshes, kept): (&mut Set, &[(u32, std::ops::Range<u32>)], &Slab),
         copy: bool,
         copy_cache: Option<&mut Option<wgpu::BindGroup>>,
     ) {
@@ -1261,7 +1554,7 @@ impl Pipelines {
         }
         pass.set_pipeline(&self.volumes);
         pass.set_bind_group(0, &*group, &[]);
-        for (at, instances) in &counted.meshes {
+        for (at, instances) in meshes {
             let Some(volume) = kept.volume(*at) else { continue };
             pass.set_vertex_buffer(0, volume.vertices.slice(..));
             pass.set_index_buffer(volume.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1269,15 +1562,21 @@ impl Pipelines {
         }
     }
 
-    /// Lays black over what `stencil` marks in `target` (the sun's way,
-    /// or the `lights`' way), its fade and fog from the scene's `depth`.
+    /// Lays black over what `stencil` marks in `target` (the sun's way),
+    /// or what it leaves in the lights' mask `lit` (the `lights`' way, from
+    /// `light`, its place in the fades'; cleared to white first where
+    /// `clear`), its fade and fog from the scene's `depth`.
     fn darken(
         &self,
         gpu: &crate::Gpu,
         encoder: &mut wgpu::CommandEncoder,
-        (target, mask): (&wgpu::TextureView, &crate::shadow::Mask),
+        (target, mask, (lit, clear)): (
+            &wgpu::TextureView,
+            &crate::shadow::Mask,
+            (&wgpu::TextureView, bool),
+        ),
         (stencil, depth): (&wgpu::TextureView, &wgpu::TextureView),
-        (set, lights): (&Set, bool),
+        (set, lights, light, scissor): (&Set, bool, u32, Option<[u32; 4]>),
         darken_cache: Option<&mut Option<wgpu::BindGroup>>,
     ) {
         let mut scratch = None;
@@ -1298,17 +1597,31 @@ impl Pipelines {
                 ],
             })
         });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("shadow volume darkening"),
-            color_attachments: &[
+        let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::WHITE) } else { wgpu::LoadOp::Load };
+        let attachments = if lights {
+            [
+                Some(wgpu::RenderPassColorAttachment {
+                    view: lit,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                    depth_slice: None,
+                }),
+                None,
+            ]
+        } else {
+            [
                 Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                     depth_slice: None,
                 }),
-                Some(mask.attachment(false)),
-            ],
+                Some(mask.unresolved()),
+            ]
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("shadow volume darkening"),
+            color_attachments: &attachments,
             // (Read only: the counts tested, nothing written.)
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: stencil,
@@ -1320,13 +1633,36 @@ impl Pipelines {
         pass.set_pipeline(&self.darken[usize::from(lights)]);
         pass.set_bind_group(0, &*group, &[]);
         pass.set_stencil_reference(0);
-        pass.draw(0..3, 0..1);
+        if let Some([x, y, w, h]) = scissor {
+            pass.set_scissor_rect(x, y, w, h);
+        }
+        pass.draw(0..3, light..light + 1);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A light's darkening is drawn where its reach is on the screen: its
+    /// box seen ahead a rectangle about its middle, off the screen
+    /// nothing, about the eye the whole screen.
+    #[test]
+    fn a_light_s_reach_is_its_rectangle_on_the_screen() {
+        let camera = Camera::orbit(Vec3::ZERO, 40.0, 0.0, 0.9);
+        let size = (1000, 500);
+        let ahead = on_screen((Vec3::splat(-1.0), Vec3::splat(1.0)), &camera, size);
+        let [x, y, w, h] = ahead.flatten().expect("on the screen");
+        assert!(x < 500 && x + w > 500 && y < 250 && y + h > 250, "{:?}", (x, y, w, h));
+        assert!(w < 200 && h < 200, "about the box alone");
+        let aside = (Vec3::new(-1.0, 200.0, -1.0), Vec3::new(1.0, 202.0, 1.0));
+        assert_eq!(on_screen(aside, &camera, size), Some(None));
+        let about = (camera.eye - Vec3::ONE, camera.eye + Vec3::ONE);
+        assert_eq!(on_screen(about, &camera, size), None);
+        // (A box over the whole view: the whole screen, cut to it.)
+        let wide = on_screen((Vec3::splat(-500.0), Vec3::new(500.0, 500.0, 0.0)), &camera, size);
+        assert!(matches!(wide, None | Some(Some([0, 0, 1000, 500]))), "{wide:?}");
+    }
 
     /// Where the volume shader puts a vertex for a light (`to_light`, the
     /// direction towards the sun, w 0; or a point light's place, w 1, and

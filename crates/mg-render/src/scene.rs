@@ -62,7 +62,7 @@ pub struct Instance {
     /// Its meshes flagged `shadow` cast shadows (with `render 0` meshes
     /// that only do): on, unless it is a marker, see-through or grass.
     pub casts_shadows: bool,
-    /// It casts a shadow from the nearest light that casts them
+    /// It casts a shadow from each casting light that reaches it
     /// ([`Scene::light_shadows`]): a creature, as the client's do where
     /// the area has no sun or moon shadows at the time. Its own switch,
     /// whatever [`Instance::casts_shadows`] says (its meshes flagged
@@ -164,6 +164,10 @@ pub struct PointLight {
     /// placeable's light, 15). A shadow ends where that place is this far
     /// away, and fades towards there ([`light_shadow_fall`]).
     pub shadow_radius: f32,
+    /// The object it is a light of ([`Instance::object`]: a lamp post's
+    /// placeable), which casts no shadow from it, as in the client
+    /// (`batch10_casting_lights`' `kinds`); `None` for none.
+    pub object: Option<u32>,
 }
 
 /// How dark a light's shadow is at `at`, as a share of the area's shadow
@@ -174,11 +178,32 @@ pub struct PointLight {
 /// `at`: as dark at once in a bright area as in a dim one, and whatever
 /// the light's color or radius (`batch6_lamp_shadow_levels`, the findings:
 /// "A light's shadow fades with the distance along the ground"). It ends
-/// where the source is `r` away, where the client's volumes end.
+/// where the source is `r` away, where the client's volumes end. `d`
+/// is taken over the client's plane, a fan of [`SHADOW_FAN`] triangles
+/// about the light, its alpha worked out at their corners and blended
+/// between ([`fan_distance`]).
 pub fn light_shadow_fall(source: Vec3, shadow_radius: f32, at: Vec3) -> f32 {
     let h = source.z - at.z;
     let edge = (shadow_radius * shadow_radius - h * h).max(0.0).sqrt();
-    ((edge - (source - at).truncate().length()) / shadow_radius.max(1e-3)).clamp(0.0, 1.0)
+    let d = fan_distance((at - source).truncate());
+    ((edge - d) / shadow_radius.max(1e-3)).clamp(0.0, 1.0)
+}
+
+/// How many triangles the client's plane under a light's shadows has, a
+/// fan about the light, their corners east of it and every 40 degrees on
+/// (`batch10_plane_world`: the plane's alpha is flat over each, in the
+/// world, whichever way the lamp and the camera are turned).
+pub const SHADOW_FAN: u32 = 9;
+
+/// The distance along the ground of a place `v` from the light, as the
+/// client's plane has it: blended between its fan's corners, each its
+/// own distance, so that between two the distance is longer than the
+/// straight one by as much as `1 / cos 20°` (the plane's triangle the
+/// place is in, its middle's direction).
+pub fn fan_distance(v: glam::Vec2) -> f32 {
+    let w = std::f32::consts::TAU / SHADOW_FAN as f32;
+    let middle = ((v.y.atan2(v.x) / w).floor() + 0.5) * w;
+    v.dot(glam::Vec2::from_angle(middle)) / (w * 0.5).cos()
 }
 
 /// The least radius of a light a creature's shadow is cast from.
@@ -209,6 +234,7 @@ impl PointLight {
             casts_shadows: false,
             shadow_lift: 0.0,
             shadow_radius: radius,
+            object: None,
         }
     }
 
@@ -329,10 +355,14 @@ pub struct Scene {
     /// The area light's shadows; `None`: none.
     pub shadows: Option<SunShadows>,
     /// The shadows cast from point lights (each object whose instances
-    /// [`Instance::casts_light_shadows`] casts one from the nearest light
-    /// that [`PointLight::casts_shadows`]: [`Instance::object`]), as dark
-    /// as these say; `None`: none.
+    /// [`Instance::casts_light_shadows`] casts one from each casting light
+    /// that reaches it, [`Scene::light_shadows_by_day`] saying how many
+    /// cast: [`Instance::object`]), as dark as these say; `None`: none.
     pub light_shadows: Option<SunShadows>,
+    /// By day: then one light casts the creatures' shadows, the nearest
+    /// the camera's target; by night the three nearest, as the client's
+    /// (its `max-casting-lights` by night; `batch10_casting_lights`).
+    pub light_shadows_by_day: bool,
 }
 
 /// What the game's shaders read of an area besides its light

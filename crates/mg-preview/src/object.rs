@@ -14,8 +14,8 @@ pub const PLACEABLE_DEFAULT_ENV_MAP: &str = "chrome1";
 
 /// A placeable blueprint (UTP fields): placeables.2da `ModelName`, its
 /// `Reflection` environment map unless it is static, its light
-/// (lightcolor.2da row at the light offset, as `fx_placeable01`: radius
-/// 10) unless **Illuminated** is off (`LightState` 0; absent is on) and
+/// (lightcolor.2da row at the light offset, of `fx_placeable01`'s radius
+/// and shadows: [`placeable_light`]) unless **Illuminated** is off (`LightState` 0; absent is on) and
 /// the animation of its `AnimationState`. (Illuminated off leaves the
 /// model's own light nodes on, as the client does: `model_light_uniforms`
 /// in `client_render.rs`.)
@@ -60,13 +60,55 @@ pub fn placeable(game: &GameData, utp: &Struct) -> Result<Preview, PreviewError>
                 offset("LightOffsetZ"),
             ),
             color: Vec3::new(ch("RED"), ch("GREEN"), ch("BLUE")),
-            // (Measured in the client: `placeable_light_uniforms`.)
-            radius: 10.0,
             on: illuminated,
+            ..placeable_light(game)
         });
     }
     let idle = state_idle(ObjectKind::Placeable, saved_state(ObjectKind::Placeable, utp));
     Ok(Preview { base, idle: idle.map(Into::into), lights, ..Preview::model("") })
+}
+
+/// The model the game gives a placeable's `LightColor` light.
+pub const PLACEABLE_LIGHT_MODEL: &str = "fx_placeable01";
+
+/// A placeable's `LightColor` light as the game loads its model,
+/// [`PLACEABLE_LIGHT_MODEL`] (an override of it or a hak's copy too): its
+/// first light node's `radius`, `shadow` flag, `verticaldisplacement` and
+/// `shadowradius` (its radius where it has none), each the shipped
+/// model's where the node has none ([`PreviewLight::SHIPPED`], also the
+/// whole of it where the model can't be read). The client draws a lamp
+/// post's light and its creatures' shadows by an override's (the
+/// findings, "A light's shadow fades with the distance along the ground":
+/// `batch6_lamp_shadow_levels`' cases of another radius, lift or
+/// `shadowradius`, each an override of the model). Its color is the
+/// placeable's lightcolor.2da row's, and the light stands at the row's
+/// offset; the node's own color and place are not taken.
+pub fn placeable_light(game: &GameData) -> PreviewLight {
+    let shipped = PreviewLight::SHIPPED;
+    let Some(model) = game
+        .resman
+        .get_named(PLACEABLE_LIGHT_MODEL, mg_core::ResType::MDL)
+        .ok()
+        .and_then(|d| mg_mdl::Model::read(&d).ok())
+    else {
+        return shipped;
+    };
+    let Some(node) = model.nodes.iter().find(|n| matches!(n.kind, mg_mdl::NodeKind::Light(_)))
+    else {
+        return shipped;
+    };
+    let value = |name: &str| node.value(name).and_then(|v| v.first().copied());
+    let radius = value("radius").unwrap_or(shipped.radius);
+    PreviewLight {
+        radius,
+        shadow: match &node.kind {
+            mg_mdl::NodeKind::Light(l) => l.shadow,
+            _ => shipped.shadow,
+        },
+        lift: value("verticaldisplacement").unwrap_or(shipped.lift),
+        shadow_radius: value("shadowradius").filter(|&r| r > 0.0).unwrap_or(radius),
+        ..shipped
+    }
 }
 
 /// The animation a door or placeable stands in at `state`, its
@@ -167,4 +209,46 @@ pub fn door(game: &GameData, utd: &Struct) -> Result<Preview, PreviewError> {
     // A placed door's initial state (`AnimationState`).
     let idle = state_idle(ObjectKind::Door, saved_state(ObjectKind::Door, utd));
     Ok(Preview { idle: idle.map(Into::into), ..Preview::model(&model) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game whose override holds `fx_placeable01` as `model` (ASCII), or
+    /// none.
+    fn game_with(model: Option<&str>) -> GameData {
+        let mut c = mg_resman::MemContainer::new();
+        if let Some(m) = model {
+            let key = mg_resman::ResKey::parse(PLACEABLE_LIGHT_MODEL, mg_core::ResType::MDL);
+            c.insert(key.unwrap(), m.as_bytes().to_vec());
+        }
+        let mut rm = mg_resman::ResMan::new();
+        rm.add(mg_resman::priority::OVERRIDE, "override", mg_resman::LayerClass::Directory, c);
+        GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH))
+    }
+
+    /// `fx_placeable01` with a light node of these lines.
+    fn light_model(lines: &str) -> String {
+        format!(
+            "newmodel fx_placeable01\nsetsupermodel fx_placeable01 NULL\nclassification effect\n\
+             beginmodelgeom fx_placeable01\nnode dummy fx_placeable01\n  parent NULL\nendnode\n\
+             node light AuroraLight01\n  parent fx_placeable01\n  position 0 0 0\n{lines}\
+             endnode\nendmodelgeom fx_placeable01\ndonemodel fx_placeable01\n"
+        )
+    }
+
+    /// A placeable's light is `fx_placeable01`'s as the game loads it: an
+    /// override's radius, lift and shadow radius (its radius where it has
+    /// none), and the shipped light where there is no model.
+    #[test]
+    fn a_placeable_s_light_is_the_loaded_fx_placeable01_s() {
+        let l = placeable_light(&game_with(Some(&light_model(
+            "  shadow 1\n  radius 12\n  shadowradius 30\n  verticaldisplacement 1\n",
+        ))));
+        assert_eq!((l.radius, l.shadow, l.lift, l.shadow_radius), (12.0, true, 1.0, 30.0));
+        let l = placeable_light(&game_with(Some(&light_model("  shadow 0\n  radius 14\n"))));
+        assert_eq!((l.radius, l.shadow, l.lift, l.shadow_radius), (14.0, false, 3.0, 14.0));
+        assert_eq!(placeable_light(&game_with(None)), PreviewLight::SHIPPED);
+    }
 }

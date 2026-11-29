@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T18:41:03Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:43:11Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1240,9 +1240,10 @@ copy could not be taken for the game's).
 | Body part, compiled | the skeleton's (`torso_g`, no node of the part) | not drawn |
 | Body part, compiled against the skeleton (Beamdog's HD bodies) | the skeleton's | drawn, following the skeleton's bones |
 | Body part, text | the same | drawn as a plain mesh, where the part hangs |
-| Body part, compiled | the part's own dummy | drawn at the creature's feet, not where the part hangs |
-| Body part, text | the part's own dummy | drawn out of shape, above its place |
+| Body part, compiled | the part's own dummy | drawn as if the skeleton's node of the bone's number held it, through the part's own bind pose: at the feet for its root (node 0, the skeleton's root), near the waist for a node of number 1 (`rootdummy`) |
+| Body part, text | the part's own dummy | not drawn (2026-11-28, three cameras; seen in 2026-10 as out of shape, above its place) |
 | Held item, compiled or text | the skeleton's (`lforearm_g`) | not drawn |
+| Held item, compiled or text | the item's own (a bow's string to `BowDummyT`, `DrawDummy` and `BowDummyB`; a whip's lash to its `whipbone*`) | drawn, posed by the item's own nodes as its animation of the creature's has them, else its `default` |
 
 A builder's report (a body part exported as a skin shows in Moonglow
 and not in the game) is the first row. Another's (an armor showing only
@@ -1258,8 +1259,29 @@ the head and pelvis are plain meshes. A compiled skin that is not so
 (the first row's, compiled by `mgv compile`, keeps a bind pose for the
 part's own nodes) is not drawn. Moonglow draws the first, second, third
 and last rows as the client does: the skeleton's skin posed by the base's
-nodes (`mg_preview::compose::on_skeleton`); a skin weighted to nodes of
-its own part is not drawn at all (`mg_preview::compose::without_skins`).
+nodes (`mg_preview::compose::on_skeleton`); and since 2026-11-28 the
+fourth and fifth too: a compiled skin weighted to nodes of its own part
+is posed by the skeleton's nodes of its bones' numbers through its own
+bind pose, as one compiled against the skeleton is
+(`bound_to_skeleton`, its bind pose filled out with the identity to the
+skeleton's count), and a text one is not drawn
+(`mg_preview::compose::without_skins`). And since 2026-11-28 the last:
+a held item's skin weighted to its own nodes (the game's bows' strings,
+`wbwln_m_*` and `wbwsh_m_*`, text and compiled; the whip's lash,
+`wwhip_m_011`; a heavy crossbow's string, `wbwxh_t_011`; a sling's
+cords, `wbwsl_011`), which Moonglow had left undrawn as a skin of no
+skeleton, is drawn posed by the item (`own_nodes`), and a held item is
+posed by its own animation of the name the creature plays, else its
+`default` (`Composed::held_pose`: a sling's cords gathered in the hand,
+where at rest they hang to the knee).
+
+Held so in the client too: a bow (baseitems.2da `WeaponWield` 5), worn
+in the right hand's slot, in the creature's **left** hand (`lhand`); a
+crossbow (6) in the right hand, the arm raised by the skeleton's `xbowr`
+over the creature's own animation, as a torch raises the left; a sling in
+the right, its arm as it is. Moonglow had held a bow in the right hand
+and a crossbow hanging; as the client since 2026-11-28
+(`mg_preview::creature`, `CROSSBOW_OVERLAY`).
 
 - **Checked:** by eye, in the client's pictures (2026-10-11); the rule
   on a model read as text and compiled, in `mg-preview`'s
@@ -1270,7 +1292,26 @@ its own part is not drawn at all (`mg_preview::compose::without_skins`).
   client's armored human whole and its picture beside Moonglow's alike,
   and different from the stock parts'; in Moonglow,
   `a_body_part_bound_to_the_skeleton_follows_its_bones` (a part made so
-  by hand).
+  by hand). The fourth and fifth rows again (2026-11-28,
+  `batch10_own_part_skin`: a tripod of red, green and blue bars as a
+  chest part, a control beside skins weighted to the part's root and
+  to a bone under it, compiled and text, from the reference camera, the
+  west and a wide one): the compiled to-root skin at the feet, the
+  to-bone one at about the waist with its bone's turn undone, the text
+  ones nowhere; Moonglow's picture alike since
+  (`a_body_part_s_skin_of_its_own_nodes_is_posed_by_the_skeleton_s_nodes_of_their_numbers`).
+  The held items' own skins (2026-11-28, `batch10_held_skin`: four human
+  men holding the game's longbows 11, text, and 12, compiled, its whip
+  11, text, and a copy compiled by Moonglow; with
+  `MG_B10_HELD_SET=ranged` a longbow, a heavy crossbow and a sling, from
+  4 m, Moonglow's picture beside it): every string, lash and cord drawn,
+  the bows in the left hand, the crossbow raised, the sling's cords
+  gathered; Moonglow's alike since
+  (`a_held_item_s_skin_of_its_own_nodes_is_drawn`,
+  `a_held_item_plays_its_own_animation_or_its_default`,
+  `a_bow_is_held_in_the_left_hand_and_a_crossbow_raised`). A held item in
+  an attack (a bow's `bowshot`, a whip's `1hslashl`) was not read: the
+  area view shows creatures idle.
 
 ### A builder's FFXIV body
 
@@ -2254,7 +2295,27 @@ and 0.25 against 0.55, 0.47, 0.31 and 0.23; ogres in place of
 commoners 0.69, 0.56, 0.29 and 0.16 against 0.67, 0.54, 0.26 and
 0.14). Over every pixel of the eleven cases' shadows it is 0.024 from
 the client's alpha (root mean square) and 0.019 darker on the whole,
-about 0.3 m of distance, not settled by these pictures. Every creature
+about 0.3 m of distance, not settled by these pictures. Read with the
+plane's own world positions painted (2026-11-28, `batch10_plane_world`,
+no camera fitted), each shadow runs under the rule by an amount of its
+own (0.003 east to 0.045 southwest, the same along it), and every pixel
+is fitted to 0.003 to 0.006 by the rule from a source 0.15 to 0.26 m
+east and 0 to 0.08 m north of the lamp's light, of radius 14.5 for
+15: the same with the lamp post turned 90 and 180 degrees and the
+camera turned to face east, so in the world, not the lamp's model's
+or the view's. That is the plane's shape: over each shadow the alpha is
+flat in the world (fitted to 0.0011, the pictures' own steps), its
+gradient 1/14.2 a metre and turned toward the middle of a 40-degree
+sector: the client's plane under a light's shadows is a fan of nine
+triangles about the light, corners east of it and every 40 degrees on,
+its alpha the rule's at the corners and blended between, so that
+between two corners the distance is longer than the straight one, by
+up to `1 / cos 20°`. Taken so, every pixel of the five rings is the
+client's to 0.0016 to 0.0020 (by the straight distance, 0.016 to
+0.019), and each shadow within 0.003. In the replays of
+`batch6_lamp_shadow_levels`, a `shadowradius` of 25 or 30 leaves one
+shadow darker in the client than the fan gives, the commoner 10.5 m
+south-west (0.56 against 0.51), not read. Every creature
 in a lamp's reach casts at once (eight ogres in a row, each its
 shadow), and a light the player is given (`VFX_DUR_LIGHT_WHITE_20`)
 casts the shadows of the creatures about the player; the player's
@@ -2272,8 +2333,8 @@ vision light casts none ("The player's own light in a dim area").
   down), `batch6_light_shadow_casters`, `batch6_player_light_at_night`.
 - **Moonglow:** since 2026-11-28 `crates/mg-render/src/shadow.rs` lays a
   light's shadow by that alpha at Fast (the maps) and High (the
-  volumes, which take the darkest of the casting lights' where a pixel's
-  light isn't known), `mg_render::light_shadow_fall`; a light's
+  volumes, counted and laid light by light since 2026-11-28),
+  `mg_render::light_shadow_fall`; a light's
   shadows reach its `shadowradius` from where they are cast from (they
   reached its cutoff). Beside the client within 0.035 in every case of
   `batch6_lamp_shadow_levels` made with the game's own lamp light (the
@@ -2292,52 +2353,125 @@ vision light casts none ("The player's own light in a dim area").
   0.38 and 0.21 (by the share 0.48 and 0.51, and 0.11 in the bright
   one). Of six lamp posts (`batch6_light_shadow_ring`'s `lamps`), where
   both cast, 0.392 against the client's 0.391 (by the share 0.14 to
-  0.19); Moonglow's other ogres cast from their own lamps, by the
-  owner's ruling. At High, where several lights cast, a pixel the
-  volumes count takes the darkest casting light's fall, the volumes
-  not telling whose shadow it is: not compared with the client. A placeable's `LightColor` light is taken as
-  `fx_placeable01` ships (radius 10, `shadowradius` 15, lifted 3): an
-  override of that model, which the client reads (the cases with
-  another radius, lift or `shadowradius` are made that way), changes
-  nothing in Moonglow; a light node of a model's own reads its
-  `shadowradius` (its radius where it has none, as the wiki says).
+  0.19). A shadow takes its own light's fall where another
+  casting light's reach is over it, in the client and since 2026-11-28
+  at High too (`batch10_two_lamps`: two low lamp posts 10 m apart, a
+  commoner between them; its shadow from the west lamp, lying 1 to 3 m
+  from the east one, 0.58, 0.52 and 0.46 against the west lamp's fall
+  0.59, 0.52 and 0.46 and the east one's 0.65, 0.72 and 0.78; High,
+  which had counted every light's volumes at once and taken the
+  darkest fall, gave 0.62, 0.68 and 0.70, Fast 0.55, 0.49 and 0.40, as High is since;
+  render test `a_shadow_in_two_lamps_reach_takes_its_own_lamp_s_fall`).
+  There both lamps cast, every creature and each other's posts, by
+  night; by day one light casts (the next section). Where one object's
+  shadows from two lights lie over each other, the client takes the
+  darker, as Fast does and High since 2026-11-28 (the next section). A placeable's `LightColor` light is read from
+  the loaded `fx_placeable01` since 2026-11-28 (its first light
+  node's radius, `shadow`, `verticaldisplacement` and `shadowradius`,
+  as shipped 10, on, 3 and 15: `mg_preview::placeable_light`), so an
+  override of it changes the light and its shadows as in the client:
+  drawn again beside the client's pictures, `shadowradius` 30 0.60,
+  0.71, 0.84, 0.78, 0.48 and 0.88 for the commoners 9, 6, 3, 4.5, 12
+  and 2 m out against the client's 0.60, 0.71, 0.83, 0.77, 0.45 and
+  0.88, and `shadowradius` 25 and the blue lamp's (18, lifted 1) within
+  0.03 but its commoner 10.5 m out to the southwest (0.12 against 0.19),
+  where Moonglow had drawn the shipped light's (with `shadowradius` 30,
+  0.14, 0.37 and 0.62 at 9, 6 and 3 m). A light node of a model's own reads
+  its `shadowradius` (its radius where it has none, as the wiki says).
+  The distance is taken over the client's fan of nine triangles since
+  2026-11-28 (`mg_render::fan_distance`, in `light_shadow_fall` and
+  the darkening's shader): drawn again beside the client's pictures,
+  `batch6_lamp_shadow_levels`' `gray30` 0.140, 0.361, 0.604, 0.485,
+  0.069, 0.697 and 0.243 against the client's plane 0.152, 0.375, 0.605,
+  0.488, 0.066, 0.699 and 0.254 (by the straight distance 0.143, 0.371,
+  0.615, 0.510, 0.094, 0.706 and 0.263), `batch10_plane_world`'s ring
+  `a` each shadow within 0.003; test
+  `a_light_s_shadow_is_blended_over_the_client_s_fan`. The commoner
+  10.5 m south-west with a `shadowradius` of 25, which the replays had
+  darker in the client than the fan (0.19 against 0.12), is the
+  client's: painted (`batch10_plane_world` with `MG_B10_SR=25`,
+  2026-11-28) its shadow lies on ground 1.78 m below its feet, and there
+  the client is within 0.03 of the rule at the feet's height and
+  Moonglow within 0.0045 (Fast) and 0.0039 (High) of the client; the
+  replays' place was 5.9 m off on that lower ground, and every other
+  shadow of the ring is within 0.001 of the rule.
 - **Wiki:** says `shadowradius` defaults to the radius and that the
   "shadow fades to transparent at 50%"; the fall along the ground, and
   that it is the same in every light, is missing.
 
-### Every creature in a lamp's reach casts; one lamp casts
+### Every creature in a casting light's reach casts; one light by day, three by night
 
-Every creature within the casting lamp's reach casts its shadow from
-it, however many: 24 commoners in a ring 5.5 m round one lamp post each
+Every creature within a casting light's reach casts its shadow from it,
+however many: 24 commoners in a ring 5.5 m round one lamp post each
 cast one, outward (Moonglow cast 16 until 2026-11-26, the nearest the
-camera's target). But only one light casts in the whole view: of six
-lamp posts, each with an ogre 2.5 m from it, only the lamp nearest the
-player casts, and every creature in its reach casts from it, the
-ogres beside other lamps too (their shadows fall away from the chosen
-lamp, not their own), and the other lamp posts themselves; the ogres
-by the other lamps cast nothing. Moved 3 m, so that another lamp is
-nearest the player (and still not nearest the camera's eye), that lamp
-is the one. `max-casting-lights` 1 and 3 (written where the client
-reads it, in its `settings.tml`) changed nothing.
+camera's target). Which lights cast is chosen in the whole view, about
+the player: by night the `max-casting-lights` (3 as it comes, as many as
+`settings.tml` says) that cast shadows nearest the player, by day only
+the nearest, whatever the setting. Each chosen light casts every
+creature in its reach, one creature from two or three of them where
+they all reach it; the lights not chosen cast nothing. Dynamic
+placeables and doors cast as creatures do, from every chosen light that
+reaches them; static placeables cast none; a lamp post casts none from
+its own lamp, only from the others. Where one object's shadows from two
+lamps lie over each other, the darker of the two is laid, not one over
+the other: two lamp posts 1 m apart, a commoner 2.5 m east of them, the
+pixels beyond both lamps 0.003 lighter than the darker fall and 0.229
+lighter than the two laid one over the other. The distance is to
+the light's place, the lamp row's `LightOffsetX` and `Y` (0.004, 0.011)
+counted, which breaks a tie between lamps the same distance off. Of six
+lamp posts 6 m apart in two rows, the player in the middle: by night the
+two 6 m off and (14, 14), the nearest of the four 8.5 m off; by day
+(20, 14) alone, the setting 3 or 2. With `max-casting-lights` 1 by
+night, (20, 14) alone; with 2, the two 6 m off. In an interior room and
+outside, low lamps and high, commoners and ogres alike. Two lamp posts
+2.5 m either side of an ogre: by day the west one's shadow alone, from
+three cameras; by night both. The camera's place changes nothing.
 
-- **Checked:** game client 89.8193.37, `batch6.rs`'s
-  `batch6_light_shadow_ring` (`ring`: 24 cast of 24, by eye in
-  `darker.png`, 19 of them above 0.15 by the per-creature reading;
-  `lamps`, `MG_LAMPS_DY=-3`, `MG_CASTING_LIGHTS=1` and `3`) and
-  `batch6_light_shadow_casters` (eight ogres, every one casting, the
-  server having pushed some together), each with Moonglow beside it,
-  2026-11-26.
-- **Moonglow:** since 2026-11-26 every creature in a casting light's
-  reach casts (`crates/mg-render/src/shadow.rs`: a tile each of an atlas
-  that grows, up to 4,096 creatures), 24 of 24 in the ring as the
-  client's. Each creature still casts from its own nearest light, so with
-  several lamps Moonglow draws shadows the client doesn't: by design,
-  by the owner's ruling of 2026-11-26, since the toolset has no player
-  to take the one light from (the deferred list's "Shadows"). Where both cast, the client's shadow beside
-  a lamp was darker (0.39 to 0.51 against Moonglow's 0.14 to 0.19 in the
-  lamps' room, where six lamps light the floor), while Moonglow darkened by
-  the lamp's share of the light; since 2026-11-28 by the fall along the
-  ground ("A light's shadow fades with the distance along the ground").
+- **Checked:** game client 89.8193.37, `batch10.rs`'s
+  `batch10_casting_lights` (2026-11-28: the plane painted with its
+  alpha and the world's x and y; per creature and lamp post, the lamp
+  each pixel lies beyond and the client's alpha against that lamp's
+  fall; `six_ttr`, `six_tic`, `two_tic`, `two_high` and `equal_we`, by
+  night, with commoners and ogres, `MG_CASTING_LIGHTS` 1 and 2; `six_tic`
+  and `equal_we` by day, `MG_B10_DAY`); `batch3.rs`'s
+  `reading_light_shadows` `equal_we` read again by day from three
+  cameras (`MG_B3_VIEW`) and by night (`MG_B3_NIGHT`);
+  `batch6.rs`'s `batch6_light_shadow_ring` (`ring`: 24 cast of 24, by
+  eye in `darker.png`; `lamps`, by day: the lamp nearest the player,
+  `MG_LAMPS_DY=-3` moving which, `MG_CASTING_LIGHTS` 1 and 3 alike) and
+  `batch6_light_shadow_casters` (eight ogres, every one casting),
+  2026-11-26; `batch10_casting_lights`' `kinds` (two high lamp posts
+  10 m apart in an interior, a commoner, a dynamic and a static armoire
+  and a door between them: the dynamic armoire's shadows from both lamps
+  within 0.0014 of their falls, the door's within 0.0011, the static
+  armoire's none, each post's from the other lamp within 0.0005; none
+  from its own, seen in the picture, no plane at the posts' feet, since
+  the per-lamp reading cannot tell it, the lamp a centimeter from the post) and `overlap` (the two lamps 1 m apart), by night,
+  2026-11-28. Predicted before each run (the tests' documents say
+  where a prediction failed: neither the room nor the lamps' height,
+  nor the camera's eye, decided; day and night did).
+- **Moonglow:** since 2026-11-28 the lights that cast are the client's,
+  the camera's target taking the player's place
+  (`crates/mg-render/src/shadow.rs`'s `casting_lights`; by day as the
+  view shows it, `mg_render::Scene::light_shadows_by_day` from the area
+  view's day or night), and each casts every creature in its reach, a
+  map for each (a tile of an atlas that grows, up to 4,096 maps), at
+  Fast and at High: beside the client in `six_tic` by night and by day
+  and `equal_we`, every commoner's and ogre's shadow from every chosen
+  lamp within 0.0025 of the client's; render test
+  `the_three_lamps_nearest_the_target_cast`. (From 2026-11-26 each
+  creature had cast from its own nearest lamp, by the owner's ruling,
+  which the ruling of 2026-11-28, "several lamps: read and match",
+  replaced.) Since 2026-11-28 dynamic placeables and doors cast them
+  too, and static placeables not (`mg_area`'s scene gives them
+  `casts_light_shadows`, and a light the object it is of,
+  `mg_render::PointLight::object`, which casts none from it), beside the client in `kinds` within 0.0016 on every
+  shadow at Fast and at High. Where one object's shadows from two lamps
+  lie over each other both take the darker, beside the client in
+  `overlap` within 0.0003 (Fast) and 0.0000 (High; High had laid each
+  over the other, 0.221 too dark, until each light's darkening went into
+  a mask of the darkest, laid once after the lights); render test
+  `two_lamps_shadows_over_each_other_take_the_darker`.
 - **Cost** (`frame_perf`'s `game_shaders_frames_at_144`, in process on
   alternate frames against the old path as a hook simulates it, 2026-11-26,
   about 1,500 MHz): the woods' overview and turned unchanged (6.28
@@ -2350,13 +2484,18 @@ reads it, in its `settings.tml`) changed nothing.
   creatures play their animations, so every map is drawn again each
   frame there (the timings include it); with the scene's time held
   still none is (500: 2.65 ms against 2.94). The maps past 64 are
-  smaller: 512 texels up to 64 creatures, 256 up to 256, 128 up to
-  1,024, 64 up to 4,096. Sixteen
+  smaller: 512 texels up to 64 maps (a creature's for each light that
+  casts it), 256 up to 256, 128 up to 1,024, 64 up to 4,096. Sixteen
   lamps of 500, close up, from 2.6 to 4.9 ms as the camera turns and
   more lamps' maps come into its squares (the quickest tenth 2.7, the
   median 4.4). High's volumes grow with the casting creatures: 4.1 ms at
   30 close up, 11.6 at 100 (2.3 with 16 casting), batch6's room as
-  before (the deferred list's "Shadows").
+  before (the deferred list's "Shadows"). Dynamic placeables round one
+  lamp (2026-11-28, `FRAME_LAMP_PLACEABLES`, 3440×1440, close up, Shaders
+  on, against a build where creatures alone cast): Fast 0.95 and 1.15 ms
+  with 20 and 100 against 0.44 and 0.47, the first caster near a lamp
+  costing the pass (about 0.5 ms), each more little, their maps kept;
+  High 2.8 to 3.0 and 6.6 ms against 0.44 and 0.48, the volumes' fill.
 - **Wiki:** missing.
 
 ### The grass's material: linear colors, and a fade by distance
@@ -2566,16 +2705,57 @@ only, with the owner's leave as CLAUDE.md's last resort):
   `a_texture_s_alpha_mean_is_the_client_s`): all 38 pairs of the three
   placeable batches and the 21 of the tiles' as the client's, by both
   shader paths, where before 14 of the first two's and 10 of the tiles'
-  differed. Only the meshes of `alpha` under 1 drawn in one
-  part are put in this order among themselves, in the places the depth
-  gave them: against the other see-through meshes (a soft texture's
-  parts, water) a static one is still drawn by depth, as how the client
-  orders those was not read. Textures of one mean keep their origins'
+  differed. Since 2026-11-28 every kind of see-through mesh is in this
+  order ([See-through meshes of every kind go in one
+  list](#see-through-meshes-of-every-kind-go-in-one-list), next). Textures of one mean keep their origins'
   order (the client's `std::sort` order can't be known), and so do
   means closer than about 6e-5 (Moonglow's key holds 15 bits). In the
   base game few tiles have such meshes drawn (of `alpha` above 0: 117
   in 113 of 12,182 tile models, 80 of them `ttu01`'s water, all of one
   texture), and no tile two of different textures.
+- **Wiki:** missing.
+
+### See-through meshes of every kind go in one list
+
+The client draws every see-through mesh of an object (a mesh of
+`alpha` under 1, a DXT5 with `transparencyhint` or without it, an MTR
+with `transparency 1`), its soft texels too, from one list in one
+order: the static geometry's meshes first, by their textures' alpha
+means whatever their kind ([Static placeables' see-through meshes go by
+their textures' alpha means](#static-placeables-see-through-meshes-go-by-their-textures-alpha-means);
+a bitmap that names an MTR, which has no texture of its own, counts as
+of mean 1), then the dynamic objects by their origins, farthest first,
+whatever their meshes' kinds. Within one object the meshes go in its
+model's order, those with `transparencyhint` after the others; and
+where an object has more than 16 of those, they go in libstdc++'s
+`std::sort` order of equal keys (its introsort's median of three and
+partition, then the insertion sort: 20 meshes drawn 11th, 20th, 19th
+... 12th, 1st, 10th ... 2nd), which an MTR's meshes are not put in.
+Where in its code the client does this is not known: the rule is the
+pictures'.
+
+- **Checked:** game client 89.8193.37, `client_render`'s batch10
+  (2026-11-28), cards 1 m square on placeables in tcn01, each pair read
+  by its overlap's mixed pixels: `batch10_soft_kinds_in_a_model` (24
+  pairs of one model, of one kind and of two; predicted the hint's and
+  the DXT5's in the reverse of the model's order, seen in it, the hint
+  after the others), `batch10_static_against_soft` (24 pairs, a static
+  card against the other kinds and water; as predicted but the static
+  MTR's), `batch10_see_through_confirmed` (13 pairs predicted from the
+  first two: as predicted but the MTR's 20 meshes, in the model's
+  order). `soft::reading_soft_depth`'s two pairs that looked the
+  reverse of each other were of a model of more than 16 hint meshes, as
+  the `std::sort` simulation gives both.
+- **Moonglow:** since 2026-11-28 (`mg-render`'s `renderer.rs`: the
+  see-through key, `in_client_hint_order`, `std_sort_order`): of the
+  same pictures drawn again, 24 and 24 of the model's pairs (15 and 18
+  before), 23 of the static ones' (13 before; 24 with the Shaders on,
+  the one left Moonglow's own water, the [deferred list](deferred.md)'s
+  "Soft see-through texels") and 13 of 13. Tests
+  `see_through_kinds_are_drawn_in_one_list`,
+  `static_see_through_meshes_go_by_their_textures_alpha_means`,
+  `equal_keys_go_in_std_sort_s_order`. Grass is put after the static
+  meshes, by its own depth: the client's order for it was not read.
 - **Wiki:** missing.
 
 ### The client makes an uncompressed texture's levels by plain means
@@ -2787,9 +2967,11 @@ mesh of `alpha` under 1. So soft meshes hide each other by their order:
   first hide the farther quad, listed after it the two blend; a decal
   over another decal the same;
 - grass tufts hide the decals under them;
-- two meshes of one model: the order is not one rule (with the hint,
-  the pair whose nearer mesh is listed first blends and the other pair
-  hides; with an MTR's `transparency 1`, the reverse).
+- two meshes of one model: in the model's order, but for a model of
+  more than 16 meshes with the hint, which go in `std::sort`'s order
+  (the reading's model had more: why its hint pairs looked the reverse
+  of its MTR's; [See-through meshes of every kind go in one
+  list](#see-through-meshes-of-every-kind-go-in-one-list)).
 
 A 32-bit TGA's alpha on a placeable's mesh is drawn opaque, the hint or
 not, and a texture with TXI `blending punchthrough` and the hint is a
@@ -2815,8 +2997,9 @@ cut-out](#which-txi-makes-a-mesh-a-cut-out)).
   road and splotch (`shadows_on_see_through`) unchanged. Tests
   `soft_texels_hide_the_water_behind_them` and
   `the_water_s_copy_holds_the_see_through_meshes_behind_it`. Left
-  ([deferred list](deferred.md), "Soft see-through texels"): two
-  meshes of one model ordered by distance. Moonglow's own water (the
+  (both settled 2026-11-28, once the deferred list's "Soft see-through
+  texels"): two meshes of one model go in the client's order ("See-through
+  meshes of every kind go in one list"). Moonglow's own water (the
   Shaders switch off, or the game's water off) is drawn after the soft
   parts and the shadows since 2026-11-28 (`Draw::after_soft`): hidden
   behind a card's soft texels as the client's (`reading_soft_depth`'s

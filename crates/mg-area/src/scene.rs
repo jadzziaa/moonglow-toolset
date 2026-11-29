@@ -202,8 +202,10 @@ impl View {
     /// [`View::light_shadows`] asks for them, [`View::creature_shadows`] are
     /// on ([`View::light_shadows_cast`]) and the area has no sun or moon
     /// shadows at the time (as the client: each creature then casts one
-    /// from the nearest light that casts them, `mg_render::PointLight::casts_shadows`;
-    /// with the sun's or moon's, it casts that alone), as opaque as its
+    /// from each light that casts them and reaches it, of the one nearest
+    /// the player by day and the three by night,
+    /// `mg_render::PointLight::casts_shadows`; with the sun's or moon's,
+    /// it casts that alone), as opaque as its
     /// Shadow Opacity (measured in `shadows_look`).
     pub fn light_shadows_of(&self, l: &Lighting) -> Option<mg_render::SunShadows> {
         let sky = l.sky(self.night).shadows;
@@ -2091,7 +2093,15 @@ impl AreaScene {
                 }
                 _ => false,
             };
-            let from_lights = lit_shadows && o.kind == ObjectKind::Creature;
+            // The lights' shadows: cast by what moves, as the sun's are by
+            // Creature Shadows (a lamp post from the other lamps that cast,
+            // as the client's: `batch10_casting_lights`' `kinds`).
+            let from_lights = lit_shadows
+                && match o.kind {
+                    ObjectKind::Creature | ObjectKind::Door => true,
+                    ObjectKind::Placeable => !o.is_static,
+                    _ => false,
+                };
             instances.extend(drawn.into_iter().map(|i| Instance {
                 unlit,
                 casts_shadows: casts && i.casts_shadows,
@@ -2101,7 +2111,8 @@ impl AreaScene {
                 receives_shadows: o.is_static,
                 ..i
             }));
-            lights.extend(lit);
+            // (Its own lights: it casts no shadow from them.)
+            lights.extend(lit.into_iter().map(|l| PointLight { object: Some(n as u32), ..l }));
         }
         if let Some(live) = live {
             self.effect_instances(area, view, live, &mut instances, &mut lights);
@@ -2170,6 +2181,7 @@ impl AreaScene {
             environment: environment(l, view.script_uniforms),
             shadows: view.shadows_of(l),
             light_shadows: view.light_shadows_of(l),
+            light_shadows_by_day: !view.night,
         }
     }
 

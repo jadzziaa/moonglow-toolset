@@ -947,8 +947,7 @@ const SUN_TIP: &str =
     "The sun's by day and the moon's at night, cast by tiles and static placeables";
 const CREATURES_TIP: &str =
     "Creatures, doors and dynamic placeables cast shadows too, as at the game's best detail";
-const LIGHTS_TIP: &str =
-    "Creatures cast shadows from the nearest light that casts them, without sun or moon";
+const LIGHTS_TIP: &str = "Without sun or moon, creatures, doors and dynamic placeables cast shadows from the nearest lights";
 /// (Grayed out without Creature shadows, its check kept: the lights'
 /// shadows are the creatures', as in the game.)
 const LIGHTS_OFF_TIP: &str = "Check Creature shadows first: creatures cast these";

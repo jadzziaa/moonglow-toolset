@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:37:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:52:02Z }
 ---
 
 # Areas
@@ -167,11 +167,18 @@ then the shadows, the fog and how the scene is drawn.
     Creature Shadow Detail at Best has them (its default; at Fast or Off,
     none of them casts).
   - **Light shadows**: where the area has no sun's or moon's shadows at
-    the time (an interior, or night without Moon Shadows), each creature
-    casts one from the nearest light that casts shadows, as in the game: a
+    the time (an interior, or night without Moon Shadows), the lights
+    that cast shadows cast the creatures' shadows, as in the game: a
     light with `shadow 1` and a radius of 10 m or more (a placeable's
     light, a lamp post; the tiles' torches, 7 m, cast none), from a little
-    above it (its `verticaldisplacement`: a placeable's light 3 m).
+    above it (its `verticaldisplacement`: a placeable's light 3 m). As in
+    the game, by night the three such lights nearest the player cast
+    (the camera's focus stands in for the player), by day only the
+    nearest (the header's **Night** toggle says which), and each casts the
+    shadow of every creature, door and dynamic placeable in its reach, so
+    a creature between two lamps casts two shadows by night; where they
+    lie over each other, the darker shows. Static placeables cast none,
+    and a lamp post casts none from its own light, as in the game.
     They are the creatures' shadows, so they need **Creature shadows**
     too, as the game's Creature Shadow Detail Off takes them away: with
     Creature shadows unchecked, Light shadows is grayed out and no light
