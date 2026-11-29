@@ -243,8 +243,8 @@ pub(super) fn darker(best: &Rgba, off: &Rgba, r: [f32; 4]) -> f32 {
 /// nearer the ogre's place, whichever way it faces.
 ///
 /// Read again (2026-11-28, beside `batch10_casting_lights`, where the
-/// three casting lights nearest the player cast every creature in their
-/// reach and its `equal_we`, the same two lamps and ogre seen from 25 m
+/// three casting lights nearest the player cast the creatures read in
+/// their reach and its `equal_we`, the same two lamps and ogre seen from 25 m
 /// at a pitch of 10, had both cast): `equal_we` as before, the player
 /// logged at (20, 20), still one shadow, east of the ogre (the west
 /// lamp's: 187 pixels west of the middle, 3,324 east), and the east lamp

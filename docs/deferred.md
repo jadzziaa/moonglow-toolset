@@ -1260,11 +1260,12 @@ is not taken for a new gap.
   made apart from the frames and kept by the renderer, let go of with
   their models, since 2026-11-25 ([the frames
   note](research/notes_frames.md)). Every creature in a lamp's reach
-  casts at once, as the client's, since 2026-11-26 (24 round one lamp
-  post, `batch6_light_shadow_ring`; Moonglow cast 16: a tile each of an
-  atlas that grows now, up to 4,096 creatures; [the
-  findings](findings.md), "Every creature in a casting light's reach
-  casts; one light by day, three by night"). A lamp's shadow is as dark in a bright area as in a
+  casts at once since 2026-11-26 (Moonglow cast 16: a tile each of an
+  atlas that grows now, up to 4,096 creatures; how many the client
+  casts is not settled: 24 round one lamp post by eye,
+  `batch6_light_shadow_ring`, the picture not kept; [the
+  findings](findings.md), "Which lights cast the creatures' shadows:
+  one by day, three by night"). A lamp's shadow is as dark in a bright area as in a
   dim one, as the client's, since 2026-11-28 (seen 2026-11-27 beside
   `batch6_player_light_shadows`: Moonglow darkened by the lamp's share
   of the light, 0.48 in a dim field and 0.11 in a bright one where the
@@ -1346,8 +1347,8 @@ is not taken for a new gap.
     day; whatever the room, the lamps' height, the creature or the
     camera; Moonglow within 0.0025 of the client on each shadow; the six
     lamp posts' one lamp, `batch6_light_shadow_ring`, was by day; [the
-    findings](findings.md), "Every creature in a casting light's reach
-    casts; one light by day, three by night"). (A light's
+    findings](findings.md), "Which lights cast the creatures' shadows:
+    one by day, three by night"). (A light's
     shadow fades with the floor's distance from the light, as the
     client's, since 2026-11-28: [the findings](findings.md), "A light's
     shadow fades with the distance along the ground".);

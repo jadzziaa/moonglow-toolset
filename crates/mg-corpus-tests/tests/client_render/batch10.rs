@@ -1698,7 +1698,7 @@ fn casting_case(case: &str) -> CastingCase {
 /// before `six_tic` by day (`MG_B10_DAY`) and by day with
 /// `max-casting-lights` 2: one lamp, (20, 14), casts every commoner in
 /// its reach, the setting changing nothing (as `batch6_light_shadow_ring`
-/// by day, 1 and 3 alike). Seen: so, every commoner from (20, 14) alone,
+/// by day, 1 and 3 alike). Seen: so, the commoners read from (20, 14) alone,
 /// within 0.0025 of its fall, with 3 and with 2. By day one light casts,
 /// the nearest the player; by night `max-casting-lights` of them, 3 as it
 /// comes: Moonglow since, by its view's day or night

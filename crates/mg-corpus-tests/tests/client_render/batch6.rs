@@ -1211,15 +1211,16 @@ fn batch6_light_shadow_casters() {
 /// `MG_LAMPS_DY` moves the lamps and ogres north; `MG_CASTING_LIGHTS` sets
 /// the client's `max-casting-lights`.
 ///
-/// Seen (2026-11-26, 89.8193.37): `ring`, every one of the 24 casts,
-/// outward (by eye in `darker.png`; Moonglow cast 16 before that day, 24
-/// since). `lamps`: only the lamp nearest the player casts, and every
-/// creature in its reach from it (the ogres by the other lamps of its row,
+/// Seen (2026-11-26, 89.8193.37): `ring`, 24 shadows counted of the 24,
+/// outward (by eye in `darker.png`, not kept; how many the client casts
+/// is not settled. Moonglow cast 16 before that day, 24 since).
+/// `lamps`: only the lamp nearest the player casts, from it the creatures
+/// read in its reach (the ogres by the other lamps of its row,
 /// and the other lamp posts, away from it); the ogres by the other lamps
 /// nothing; with `MG_LAMPS_DY=-3` the lamp then nearest the player (not
 /// the camera's eye); `max-casting-lights` 1 and 3 alike. The findings,
-/// "Every creature in a casting light's reach casts; one light by day,
-/// three by night". Seen again
+/// "Which lights cast the creatures' shadows: one by day, three by
+/// night". Seen again
 /// (2026-11-28, `lamps`, Moonglow laying the fall along the ground): the
 /// ogre whose lamp the client casts from 0.391 dark in the client, 0.392
 /// in Moonglow. The area is by day, and by day the client casts from one

@@ -9528,8 +9528,8 @@ fn ring_of_casters(
     (scene, (0..n).map(|i| at(i, 5.33)).collect())
 }
 
-/// Every creature in a lamp's reach casts its shadow, as the client's
-/// (`batch6_light_shadow_ring`: 24 round one lamp post): 16, 17 (one past
+/// Every creature in a lamp's reach casts its shadow (how many the
+/// client casts is not settled): 16, 17 (one past
 /// what Moonglow cast until 2026-11-26), 24, 64 and 65 (one past the
 /// maps of 512 texels, the atlas's tiles 256 then) plates in a ring, with
 /// the lights' maps and with their stencil volumes; each a pixel of

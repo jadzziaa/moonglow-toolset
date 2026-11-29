@@ -1792,7 +1792,7 @@ the last few levels (a top 45.8 to 50.1 against the client's 50.2).
   commoners 3 m about the player in a dim field at night (no moon
   shadows) cast nothing at Creature Shadow Detail Best or Fast (darker
   by 0.001 at most), and with a lamp post 5 m east of the player the
-  lamp casts every creature's shadow, the player's too, as it does in a
+  lamp casts the four commoners' shadows and the player's, as it does in a
   bright area where the vision light is out (0.38 to 0.39 north and
   south of the commoners, 0.21 west of the west one): the vision light
   takes no lamp's place as the light nearest the player. (The vision
@@ -2509,7 +2509,7 @@ vision light casts none ("The player's own light in a dim area").
   which had counted every light's volumes at once and taken the
   darkest fall, gave 0.62, 0.68 and 0.70, Fast 0.55, 0.49 and 0.40, as High is since;
   render test `a_shadow_in_two_lamps_reach_takes_its_own_lamp_s_fall`).
-  There both lamps cast, every creature and each other's posts, by
+  There both lamps cast, the creatures there and each other's posts, by
   night; by day one light casts (the next section). Where one object's
   shadows from two lights lie over each other, the client takes the
   darker, as Fast does and High since 2026-11-28 (the next section). A placeable's `LightColor` light is read from
@@ -2564,17 +2564,18 @@ vision light casts none ("The player's own light in a dim area").
   "shadow fades to transparent at 50%"; the fall along the ground, and
   that it is the same in every light, is missing.
 
-### Every creature in a casting light's reach casts; one light by day, three by night
+### Which lights cast the creatures' shadows: one by day, three by night
 
-Every creature within a casting light's reach casts its shadow from it,
-however many: 24 commoners in a ring 5.5 m round one lamp post each
-cast one, outward (Moonglow cast 16 until 2026-11-26, the nearest the
-camera's target). Which lights cast is chosen in the whole view, about
+How many creatures, and how many doors and dynamic placeables, the
+client casts from one light is not settled: of 24 commoners in a ring
+5.5 m round one lamp post, 24 were counted by eye in a picture that was
+not kept (Moonglow cast 16 until 2026-11-26, the nearest the camera's
+target). Which lights cast is chosen in the whole view, about
 the player: by night the `max-casting-lights` (3 as it comes, as many as
 `settings.tml` says) that cast shadows nearest the player, by day only
-the nearest, whatever the setting. Each chosen light casts every
-creature in its reach, one creature from two or three of them where
-they all reach it; the lights not chosen cast nothing. Dynamic
+the nearest, whatever the setting. One creature casts from two or three
+of the chosen lights where they all reach it; the lights not chosen
+cast nothing. Dynamic
 placeables and doors cast as creatures do, from every chosen light that
 reaches them; static placeables cast none; a lamp post casts none from
 its own lamp, only from the others. Where one object's shadows from two
