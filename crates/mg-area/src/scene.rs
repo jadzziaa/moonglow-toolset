@@ -816,6 +816,11 @@ impl AreaScene {
     /// [`AreaScene::update`]'s tiles and objects, their models read by
     /// `models`.
     fn update_with(&mut self, gpu: &Gpu, area: &AreaModel, models: &Models<'_>) {
+        // (The area's meshes lie together in the meshes' chunks, in the
+        // order its tiles and objects are met: the game's solid draws of a
+        // material, in that order, then bind few chunks. A chunk made for
+        // them is of about their size: that of the models not built yet.)
+        let _together = gpu.meshes_together(self.unbuilt_extent(area, models));
         let load = |name: &str| models.load(name);
         // (A model that is read and then breaks what builds it is left out,
         // as a missing one is: the toolset carries on.)
@@ -841,6 +846,39 @@ impl AreaScene {
             self.flame = Some(loaded("fx_flame01"));
         }
         self.load_chunks(gpu, models);
+    }
+
+    /// About how many vertices and indices the rigid meshes of `area`'s
+    /// tiles, tile border and objects' base models have, of those the
+    /// scene has not built ([`mg_render::rigid_extent`]): each model
+    /// counted once (models are read once, [`Models`]).
+    fn unbuilt_extent(&self, area: &AreaModel, models: &Models<'_>) -> (u64, u64) {
+        let mut extent = (0, 0);
+        let mut add = |name: &str| {
+            if let Some(model) = models.load(name) {
+                let (v, i) = mg_render::rigid_extent(&model);
+                extent = (extent.0 + v, extent.1 + i);
+            }
+        };
+        let tiles: std::collections::HashSet<String> =
+            (area.tiles.iter().filter_map(|t| t.model.as_deref()))
+                .chain(area.border.iter().map(|b| b.model.as_str()))
+                .filter(|name| !self.tile_cache.contains_key(*name))
+                .map(str::to_ascii_lowercase)
+                .collect();
+        tiles.iter().for_each(|name| add(name));
+        // (Each look of the objects its base model's, a look its own
+        // meshes (a tinted one's are copies); only while the scene has
+        // none built: after an edit few are new, and their keys are dear
+        // to make.)
+        if self.object_cache.kept.is_empty() {
+            let looks: HashMap<String, &str> = (area.objects.iter())
+                .filter_map(|o| o.preview.as_ref())
+                .map(|p| (format!("{p:?}"), p.base.model.as_str()))
+                .collect();
+            looks.values().for_each(|name| add(name));
+        }
+        extent
     }
 
     /// A tile's model `name` as it is drawn: built (read, given its

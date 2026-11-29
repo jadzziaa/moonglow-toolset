@@ -38,7 +38,7 @@
 //!   of Dread's, with its haks): the textures kept and their memory, and
 //!   the first frame, which reads them all (an area's opening).
 //!
-//! `FRAME_VIEW=<part of a name>` (R9, R12, R15, R16, R22) runs those
+//! `FRAME_VIEW=<part of a name>` (R9, "scenes", R12, R15, R16, R22) runs those
 //! alone, `FRAME_COUNT=<frames>` times that many frames of each arm, and
 //! `FRAME_DETAIL=1` prints each frame's times. Needs the game and a GPU;
 //! run in release: `cargo test --release -p mg-ui --test frame_perf --
@@ -351,7 +351,8 @@ impl Arm {
         self.chunks = d.chunks;
         self.counts = format!(
             "{} instances, {} lights, {} particles; {} meshes drawn in {} draws, {} of the \
-             game's, {} casting the sun's shadows; {} chunks' buffers bound",
+             game's, {} casting the sun's shadows; {} chunks' buffers bound, {} in the game's \
+             solid draws, {} index chunks",
             frame.instances.len(),
             frame.lights.len(),
             frame.particles.iter().map(|b| b.vertices.len() / 4).sum::<usize>(),
@@ -360,6 +361,8 @@ impl Arm {
             d.game,
             d.sun_casters,
             d.chunks,
+            d.solid_chunks,
+            d.index_chunks,
         );
         if let Some(b) = self.after.as_mut() {
             b.view.time += dt;
@@ -595,6 +598,42 @@ fn second_view(gpu: &Gpu, game: &GameData) {
         still.len()
     );
     alternate("R9, a model view drawn beside the area", gpu, game, &mut arms);
+}
+
+/// R9's cause: the same 24 by 24 tiles made three times in turn, each
+/// scene's meshes put in the pool after the one before (all kept), each
+/// drawn by a renderer of its own. Where a scene's meshes lie in the pool
+/// decides how often its draws bind another chunk's vertices
+/// (`Drawn::chunks`, of them the game's solid draws' `Drawn::solid_chunks`):
+/// the first scene's, spread over the small chunks a device begins with,
+/// bound them 2,106 times a frame, the second's 237 and the third's 3;
+/// with each area's meshes put together (`Gpu::meshes_together`), 3 each.
+fn scenes_in_turn(gpu: &Gpu, game: &GameData) {
+    let still = still_tiles(game, "ttr01");
+    let side = 24;
+    let big = || area(game, "ttr01", side, these_tiles(still.clone()), Vec::new());
+    let span = side as f32 * 10.0;
+    let at_rest = camera(Vec3::new(span / 2.0, span / 2.0, 0.0), span * 1.2, -1.2, 0.9);
+    let arm = |name, pane| Arm {
+        name,
+        renderer: renderer(gpu, true),
+        pane,
+        after: None,
+        apart: None,
+        t: Times::default(),
+        counts: String::new(),
+        chunks: 0,
+    };
+    let first = Pane::new(gpu, game, big(), at_rest, SIZE);
+    let second = Pane::new(gpu, game, big(), at_rest, SIZE);
+    let third = Pane::new(gpu, game, big(), at_rest, SIZE);
+    let mut arms = [arm("made first", first), arm("made second", second), arm("made third", third)];
+    println!(
+        "R9's cause: {side} by {side} of ttr01's {} tiles made three times in turn, the sun's \
+         shadows, the camera still; Shaders on",
+        still.len()
+    );
+    alternate("R9, scenes made in turn", gpu, game, &mut arms);
 }
 
 /// R15: a large area with the sun's shadows, the camera at rest in a
@@ -963,6 +1002,9 @@ fn renderer_fixes_at_scale() {
     println!("the renderer's fixes of the review: {} frames an arm, budget 6.94 ms", count());
     if wanted("R9") {
         second_view(&gpu, &game);
+    }
+    if wanted("R9, scenes") {
+        scenes_in_turn(&gpu, &game);
     }
     if wanted("R15") {
         far_creature(&gpu, &game);

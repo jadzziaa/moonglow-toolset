@@ -35,8 +35,8 @@ pub use game::part as uniform_part;
 #[doc(hidden)]
 pub use game::{Captured, CapturedPipeline};
 pub use gpu::{Gpu, OPTIONAL_FEATURES, SAMPLE_COUNTS, headless_adapter};
-pub use model::{GpuModel, rest_pose};
-pub use pool::MeshMemory;
+pub use model::{GpuModel, rest_pose, rigid_extent};
+pub use pool::{MeshMemory, MeshesTogether};
 pub use reach::{Frustum, box_corners, box_of};
 #[doc(hidden)]
 pub use renderer::ViewKept;

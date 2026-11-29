@@ -1972,7 +1972,7 @@ impl Casting {
     ) {
         let group = self.group.as_ref().expect("casters uploaded before draw");
         pass.set_bind_group(0, group, &[light_index * self.light_stride]);
-        let (mut chunk, mut skinned) = (None, None);
+        let (mut chunk, mut index_chunk, mut skinned) = (None, None, None);
         let mut i = 0;
         while i < casters.len() {
             let c = casters[i];
@@ -1988,11 +1988,14 @@ impl Casting {
             }
             if chunk != Some(c.mesh.chunk()) {
                 pass.set_vertex_buffer(0, c.mesh.vertices.slice(..));
-                pass.set_index_buffer(c.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 if let Some(skin) = skin {
                     pass.set_vertex_buffer(1, skin.vertices.slice(..));
                 }
                 chunk = Some(c.mesh.chunk());
+            }
+            if index_chunk != Some(c.mesh.index_chunk()) {
+                pass.set_index_buffer(c.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                index_chunk = Some(c.mesh.index_chunk());
             }
             let index = c.mesh.first_index;
             let instances = first + i as u32..first + (i + n) as u32;
