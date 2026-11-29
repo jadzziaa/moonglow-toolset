@@ -1876,6 +1876,21 @@ impl AreaScene {
         self.scene_with(area, view, &[], Some(live))
     }
 
+    /// The authored length, in seconds, of the animation `name` as the
+    /// keyed-or-not object at index `i` of `area` plays it: `name` after
+    /// the object's `AnimationReplace` and a creature model's `c` name
+    /// ([`Composed::play_name`]), looked up in its current look as a
+    /// [`Player`](mg_preview::play::Player) does ([`Composed::timed_by`]):
+    /// the model's own animations, then its supermodels', then a body
+    /// part's. At speed 1 a one-shot of it takes this long. `None` for an
+    /// index the area has not, an object with no model drawn, or a name
+    /// none of those has.
+    pub fn animation_length(&self, area: &AreaModel, i: usize, name: &str) -> Option<f32> {
+        area.objects.get(i)?;
+        let shown = self.objects.get(i)?.as_ref()?;
+        asked_of(&shown.composed, Some(name)).map(|a| a.length)
+    }
+
     /// Moves the time of what the objects in `live` play on by `dt`
     /// seconds (each at its speed; nothing reads a clock: the same steps
     /// give the same poses) and poses each for [`AreaScene::scene_live`]:
@@ -1924,10 +1939,7 @@ impl AreaScene {
                 continue;
             };
             let c = &shown.composed;
-            let find = |n: Option<&str>| match n {
-                Some(n) => c.timed_by(Some(&c.play_name(n))),
-                None => c.timed_by(None),
-            };
+            let find = |n: Option<&str>| asked_of(c, n);
             e.player.step(dt, &find, &mut heard);
             notices.extend(heard.drain(..).map(|h| Notice::of(key, h)));
             // (What plays changed: the blend runs from the pose drawn last.)
@@ -2414,6 +2426,16 @@ pub struct BareLight {
     /// Its light is its appearance's (`LightColor`: the game's lights,
     /// whose color Light Color changes), not its model's.
     pub stock: bool,
+}
+
+/// The animation a playback asking `n` (`None`: the idle) of `c` times
+/// itself by: what [`AreaScene::step`] gives its players and
+/// [`AreaScene::animation_length`] reads the length of.
+fn asked_of<'a>(c: &'a Composed, n: Option<&str>) -> Option<&'a Animation> {
+    match n {
+        Some(n) => c.timed_by(Some(&c.play_name(n))),
+        None => c.timed_by(None),
+    }
 }
 
 /// An object's models, from `cache` if an object that looks the same

@@ -85,7 +85,7 @@ fn differ(a: &Drawn, b: &Drawn) -> Option<String> {
 fn shipped_areas_draw_through_live_as_the_area_view() {
     let root = corpus!();
     let Some(gpu) = gpu() else { return };
-    let (mut areas, mut keyed, mut doors) = (0, 0, 0);
+    let (mut areas, mut keyed, mut doors, mut lengths) = (0, 0, 0, 0);
     let mut failures = Vec::new();
     each_module(&root, |opened| {
         let (name, m, game) = (&opened.name, &opened.module, &opened.game);
@@ -150,12 +150,35 @@ fn shipped_areas_draw_through_live_as_the_area_view() {
             if let Some(first) = differ(&drawn, &today) {
                 failures.push(format!("{name}/{area}: added, at 1.3 s: {first}"));
             }
+            // The authored length of an object's idle (its model's or a
+            // supermodel's) is a time, and a creature's `run` is its
+            // `crun`.
+            for (i, o) in model.objects.iter().enumerate() {
+                let Some(p) = o.preview.as_ref() else { continue };
+                let idle = p.idle.as_deref().filter(|_| p.animation_replace.is_empty());
+                if let Some(l) = idle.and_then(|n| scene.animation_length(&model, i, n)) {
+                    if !(l.is_finite() && l >= 0.0) {
+                        failures.push(format!("{name}/{area}: object {i}: length {l}"));
+                    }
+                    lengths += 1;
+                }
+                if o.kind == mg_area::ObjectKind::Creature && p.animation_replace.is_empty() {
+                    let (run, crun) = (
+                        scene.animation_length(&model, i, "run"),
+                        scene.animation_length(&model, i, "crun"),
+                    );
+                    if crun.is_some() && run != crun {
+                        failures.push(format!("{name}/{area}: object {i}: {run:?} not {crun:?}"));
+                    }
+                }
+            }
             areas += 1;
             keyed += keys.objects.len();
         }
     });
-    eprintln!("{areas} areas, {keyed} objects keyed, {doors} doors made");
+    eprintln!("{areas} areas, {keyed} objects keyed, {doors} doors made, {lengths} lengths");
     assert!(doors > mg_testkit::at_least(4000, 6), "only {doors} doors");
+    assert!(lengths > mg_testkit::at_least(1000, 6), "only {lengths} idle lengths");
     assert!(areas > mg_testkit::at_least(800, 6), "only {areas} areas");
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }
