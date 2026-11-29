@@ -4317,18 +4317,16 @@ fn viewport(
         // frame.)
         vp.renderer.game_shaders = from.shaders;
         vp.renderer.shadow_volumes = from.high_shadows;
-        // (The game's programs made while the view goes on, Moonglow's own
-        // shader drawing until they are: no frame waits on them. The view
-        // is drawn again as the animations step, and when one is ready.)
-        vp.renderer.game_background = true;
-        // (Textures met for the first time read apart, where the window is
-        // kept going: a large area's took seconds. A model shows once its
-        // textures are read.)
-        vp.renderer.textures_apart = background;
-        // (And the casters' stencil volumes made apart: a large area's
-        // first frame with High made them for 20 ms. A caster casts its
-        // shadow once its volume is made.)
-        vp.renderer.volumes_apart = background;
+        // (As a view drawn again and again, `Renderer::for_view`: the game's
+        // programs made while the view goes on, Moonglow's own shader
+        // drawing until they are, so no frame waits on them; the view is
+        // drawn again as the animations step, and when one is ready. Where
+        // the window is kept going, textures met for the first time read
+        // apart (a large area's took seconds; a model shows once its
+        // textures are read) and the casters' stencil volumes made apart (a
+        // large area's first frame with High made them for 20 ms; a caster
+        // casts once its volume is made).)
+        vp.renderer.set_for_view(background);
         if background && let Some(game) = &game_arc {
             let from = vp.textures_from(game);
             vp.renderer.read_textures_apart(&vp.gpu, Some(from));

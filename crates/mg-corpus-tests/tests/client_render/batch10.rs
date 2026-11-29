@@ -1446,6 +1446,18 @@ fn casting_case(case: &str) -> CastingCase {
         "ring" => {
             ("tic01", vec![([22.0, 22.0], false)], vec![[22.0 + 6.5 * 0.966, 22.0 + 6.5 * 0.259]])
         }
+        // (One lamp post, twelve commoners 4 m round it: whether the
+        // client casts every creature in one light's reach, or caps them.)
+        "creature_ring" => (
+            "tic01",
+            vec![([22.0, 22.0], false)],
+            (0..12)
+                .map(|i| {
+                    let a = (i as f32 * 30.0).to_radians();
+                    [22.0 + 4.0 * a.cos(), 22.0 + 4.0 * a.sin()]
+                })
+                .collect(),
+        ),
         // (`reading_light_shadows`' `equal_we`: two lamp posts 2.5 m west
         // and east of one creature.)
         "equal_we" => (
@@ -1598,6 +1610,15 @@ fn casting_case(case: &str) -> CastingCase {
 /// pillar, under 20 pixels); the client casts every placeable in reach,
 /// and Moonglow's cap of six at High (`mg_render::MAX_CAPPED_LIGHT_SHADOWS`)
 /// is the owner's ruling, not the client's.
+///
+/// Predicted before `creature_ring` (whether Moonglow Client's creature
+/// cap at High, `mg_render::Renderer::cap_creature_light_shadows`, has a
+/// rule of the client's to follow): twelve commoners 4 m round one lamp
+/// post, every one casting, as the armoires do. Seen (2026-11-29): so,
+/// eleven commoners' shadows within 0.002 of the fall (the twelfth's
+/// under 20 pixels, as the ring's second armoire; the seventh's darker,
+/// the player's shadow over it); the client casts every creature in
+/// reach, and the cap is Moonglow Client's own, by the owner's ruling.
 #[test]
 #[ignore]
 fn batch10_casting_lights() {

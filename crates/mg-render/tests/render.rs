@@ -87,6 +87,27 @@ fn quad() -> Model {
 /// million indices): what lies unused in them stays under one chunk of
 /// the largest of each (an area's last chunk held up to 184 MB of room).
 /// And what a dropped model held is given back.
+/// `Renderer::for_view` sets what the area view sets in the window (it
+/// calls `set_for_view(background)`): the game's programs made in the
+/// background, textures and volumes apart; a test's frames
+/// (`set_for_view(false)`) the programs alone; `Renderer::new` none, and
+/// the creatures uncapped by both.
+#[test]
+fn a_view_renderer_is_what_the_area_view_sets() {
+    let Some(gpu) = gpu() else { return };
+    let flags = |r: &Renderer| {
+        (r.game_background, r.textures_apart, r.volumes_apart, r.cap_creature_light_shadows)
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    assert_eq!(flags(&Renderer::for_view(&gpu, format, 4)), (true, true, true, false));
+    let mut r = Renderer::new(&gpu, format, 4);
+    assert_eq!(flags(&r), (false, false, false, false));
+    r.set_for_view(false);
+    assert_eq!(flags(&r), (true, false, false, false));
+    r.set_for_view(true);
+    assert_eq!(flags(&r), (true, true, true, false));
+}
+
 #[test]
 fn the_meshes_chunks_hold_little_room() {
     let Some(gpu) = gpu() else { return };
