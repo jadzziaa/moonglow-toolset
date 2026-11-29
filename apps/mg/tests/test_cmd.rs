@@ -248,8 +248,8 @@ void main()
     Pass("now");
     DelayCommand(0.3, Later(1));
     DelayCommand(0.4, AssignCommand(GetFirstArea(), Pass("assigned")));
-    AssignCommand(GetModule(), DelayCommand(0.5, Pass("assigned, then delayed")));
-    DelayCommand(0.6, ExecuteScript("mg_helper", GetModule()));
+    AssignCommand(GetModule(), DelayCommand(1.0, Pass("assigned, then delayed")));
+    DelayCommand(1.2, ExecuteScript("mg_helper", GetModule()));
     ExecuteScript("mg_helper", GetModule());
 }
 "#;

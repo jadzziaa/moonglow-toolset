@@ -2264,6 +2264,46 @@ fn area_properties_cancel_sets_back_its_sound_alone() {
     assert_eq!(props(&mut h).integer("MusicDay"), Some(music), "the music stays");
 }
 
+/// Area Properties' music delay is in seconds, as Aurora shows it, and the
+/// GIT's MusicDelay in milliseconds, as the game reads it (El Grillo's
+/// report): 90000 shows as 90, a step up stores 91000. Moonglow up to
+/// 5.6.0 showed the milliseconds and stored what was typed.
+#[test]
+fn the_music_delay_is_shown_in_seconds_and_stored_in_milliseconds() {
+    let Some((mut h, area)) = area_ui_harness("area-music-delay") else { return };
+    h.run_steps(3);
+    let git = ResKey::new(area, ResType::GIT);
+    let delay = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        ws.doc(&git).unwrap().root.child("AreaProperties").unwrap().integer("MusicDelay")
+    };
+    let set = mg_edit::Edit::SetField {
+        key: git,
+        path: mg_edit::GffPath::root().field("AreaProperties"),
+        label: "MusicDelay".into(),
+        value: Some(mg_gff::Value::Int(90000)),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Set", vec![set])));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::AreaProperties(area)));
+    h.run_steps(5);
+    h.get_by_label("Area Properties pages").get_by_label("Audio").click();
+    h.run_steps(3);
+    assert!(h.query_by_value("90").is_some(), "90 s shown");
+    assert!(h.query_by_value("90000").is_none());
+    let up = h.get_by_label("Music, Playing Delay: One More").rect().center();
+    h.hover_at(up);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: up,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+    assert_eq!(delay(&mut h), Some(91000), "a second more, in milliseconds");
+}
+
 #[test]
 fn arrow_keys_step_through_the_area_s_lists() {
     use mg_area::grass::{AreaGrass, GrassOverride};
