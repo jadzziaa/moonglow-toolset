@@ -241,5 +241,10 @@ fn every_program_in_the_installed_haks_compiles() {
         failed.extend(f.into_iter().map(|f| format!("{}: {f}", dir.display())));
     }
     assert!(failed.is_empty(), "{} failed:\n{}", failed.len(), failed.join("\n"));
+    if compiled == 0 && failed.is_empty() {
+        eprintln!(
+            "skipped: no shader program in any installed or builder hak (0 programs compiled)"
+        );
+    }
     eprintln!("{compiled} programs in the haks compiled");
 }
