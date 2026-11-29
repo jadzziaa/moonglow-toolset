@@ -3,7 +3,7 @@ type: Decision
 title: "The sky under a camera beyond the game's reach: raised by the height past the game's farthest camera, checked in the client"
 description: "How sky_place places the skybox for a camera (at ground level for every game camera, 25 m from its target over any tile; raised for cameras farther off), the khaki bands it cured, and what the client comparison at the game's farthest camera showed, including a misleading 32 m fit."
 tags: []
-status: stable
+status: deprecated
 generated: { by: agdb/0.2.0, at: 2026-11-14T14:15:32Z }
 touches: ["crates/mg-render/src/renderer.rs:sky_place", "crates/mg-render/src/shadow.rs:camera_fade_point", "crates/mg-ui/tests/app/drawing.rs:the_sky_under_a_camera_higher_than_the_game_s", "crates/mg-corpus-tests/tests/client_render.rs:sky_under_the_game_s_farthest_camera_look"]
 asks:

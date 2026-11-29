@@ -3945,6 +3945,9 @@ fn viewport(
         // `ANIMATION_STEP`, and a game client's sight is its camera's.)
         sight: None,
         camera: fog_camera(view.orbit.map(|o| o.distance)),
+        // (The sky on the ground where the view looks: the orbit's target
+        // stands on it.)
+        ground: view.orbit.map_or(0.0, |o| o.target.z),
         // (No script runs in the editor: its own, the wallpaper's tint.)
         script_uniforms: None,
     };

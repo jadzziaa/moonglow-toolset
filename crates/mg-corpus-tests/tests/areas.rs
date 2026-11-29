@@ -563,6 +563,65 @@ fn the_tile_border_is_drawn_past_the_edge_when_asked_for() {
     }
 }
 
+/// The skybox and its fade stand on the ground where the camera looks
+/// (`View::ground`), as the client's do: a field raised whole by a level
+/// (5 m), seen from a camera raised with it, draws the same sky as the
+/// field where it was, rows of sky and fade alike (the client's two
+/// pictures are the same to the pixel: `sky_under_fog_matches_the_client`
+/// in `client_render`); a sky left at 0 under the raised camera shows
+/// its fade's band lower.
+#[test]
+fn the_sky_stands_on_the_ground_the_camera_looks_at() {
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    let root = corpus!();
+    let Some(gpu) = gpu() else { return };
+    let game = shared_game(&root);
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut m = new_module(&game, "Sky", &mut rng).unwrap();
+    let tileset = ResRef::from_str("ttr01").unwrap();
+    let spec = AreaSpec { name: "Sky".into(), tileset, width: 4, height: 4 };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let mut are = m.gff(&ResKey::new(area, ResType::ARE)).unwrap().unwrap();
+    let objects = m.gff(&ResKey::new(area, ResType::GIT)).unwrap().unwrap();
+    are.root.set("SkyBox", mg_gff::Value::Byte(1));
+    are.root.set("SunFogColor", mg_gff::Value::Dword(0xFF));
+    let set = mg_area::tileset(&game, tileset).unwrap();
+    let field = |level: i32| {
+        let mut are = are.clone();
+        for t in are.root.list_mut("Tile_List").unwrap() {
+            t.set("Tile_Height", mg_gff::Value::Int(level));
+        }
+        AreaModel::read(&game, &are.root, &objects.root, Some(&set))
+    };
+    let (low, high) = (field(0), field(1));
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let feet = glam::Vec3::new(20.0, 5.0, 0.0);
+    // The game's camera over the player looking north, pitched towards
+    // the horizon: the picture's top rows are the sky and its fade.
+    let camera = |z: f32| {
+        let at = feet + glam::Vec3::Z * z;
+        mg_render::Camera::game(at, 90.0, 20.0, 65.0, mg_render::Camera::GAME_FOCUS, 45.0)
+    };
+    let mut top = |model: &AreaModel, ground: f32, z: f32| {
+        let loaded = AreaScene::new(&gpu, &game, model);
+        let scene = loaded.scene(model, &View { fog: true, ground, ..View::of(model) });
+        let sky = scene.sky.as_ref().expect("a skybox");
+        assert_eq!(sky.transform.w_axis.z, ground, "the sky on the ground");
+        assert_eq!(scene.sky_fade.as_ref().unwrap().0.transform.w_axis.z, ground, "its fade");
+        let img = r.render_image(&gpu, &game.resman, &scene, &camera(z), 256, 192);
+        img.data[..256 * 24 * 4].to_vec()
+    };
+    let level = 5.0;
+    let field_sky = top(&low, 0.0, 0.0);
+    let raised_sky = top(&high, level, level);
+    let differs = |a: &[u8], b: &[u8]| {
+        a.iter().zip(b).map(|(x, y)| f64::from(x.abs_diff(*y))).sum::<f64>() / a.len() as f64
+    };
+    assert!(differs(&field_sky, &raised_sky) < 0.5, "{}", differs(&field_sky, &raised_sky));
+    let left_at_0 = top(&high, 0.0, level);
+    assert!(differs(&field_sky, &left_at_0) > 2.0, "{}", differs(&field_sky, &left_at_0));
+}
+
 /// Fade Geometry: a tile's fading meshes (`tilefade` 1: an interior's
 /// upper walls) are given no alpha, so they aren't drawn; the others stay,
 /// the black strips of `tilefade` 4 too, as Aurora draws them (its Fade
