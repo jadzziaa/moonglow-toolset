@@ -794,6 +794,7 @@ fn a_location_draws_one_model_of_a_row() {
         .filter(|i| at(i).distance(Vec3::new(5.0, 5.0, 0.0)) < 1e-4)
         .count();
     assert_eq!(at_location, 2, "one of each row");
+}
 
 /// An effect model's dangly mesh swings as its own animation moves its
 /// node (its `impact` ending, `duration` puts it a metre east), and
