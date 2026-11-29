@@ -4003,13 +4003,20 @@ impl Renderer {
                     let hint = u64::from(d.hint.min(255));
                     4 << 61 | 1 << 60 | far_first << 24 | hint << 16 | u64::from(d.nth)
                 }
+            } else if d.after_soft {
+                // (Moonglow's own water: after every soft part of the
+                // rank, a dynamic one's too, whose keys keep under bit 56,
+                // then the farthest first.)
+                let bits = d.depth.to_bits();
+                let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
+                4 << 61 | 1 << 60 | 1 << 59 | u64::from(!ascending)
             } else {
                 // (The depth's bits in `total_cmp`'s order, the farthest
                 // first.)
                 let bits = d.depth.to_bits();
                 let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
-                let hint = u64::from(d.hint.min((1 << 28) - 1));
-                rank << 61 | u64::from(d.after_soft) << 60 | hint << 32 | u64::from(!ascending)
+                let hint = u64::from(d.hint.min((1 << 29) - 1));
+                rank << 61 | hint << 32 | u64::from(!ascending)
             };
             (key, i as u32)
         }));
