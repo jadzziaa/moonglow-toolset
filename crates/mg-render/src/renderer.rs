@@ -4156,7 +4156,7 @@ impl Renderer {
                     // at most of its draws. The game's are left by
                     // material: their pipelines and groups cost more to
                     // set again than a chunk's buffers.)
-                    let own = pipeline < 4 || pipeline > u32::MAX - 4;
+                    let own = !(4..=u32::MAX - 4).contains(&pipeline);
                     let chunk = if own { d.mesh.chunk() as u32 } else { 0 };
                     let state = (pipeline, key.1, chunk);
                     batcher.place(key, Some(state), d.bounds, None)
