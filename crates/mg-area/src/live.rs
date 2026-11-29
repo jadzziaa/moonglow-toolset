@@ -185,6 +185,8 @@ pub(crate) struct EffectModel {
     /// Where the last step put it and its pose there: `None` while its
     /// object is not in the area.
     pub(crate) drawn: Option<EffectDrawn>,
+    /// Its dangly meshes, as its own animation swings them.
+    pub(crate) swing: Swing,
 }
 
 /// An effect's model as a step posed it.

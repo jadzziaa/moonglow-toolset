@@ -72,7 +72,10 @@ fn table(columns: &[&str], rows: &[(u32, Vec<&str>)]) -> String {
 /// duration effect whose model is nowhere, 5 a duration effect on the
 /// head turning with it; ...; 9 a duration burst on the medium ground
 /// (`tst_vburst`), 10 a duration effect there whose model has an emitter
-/// and a `cessation` (`tst_vcess`: `impact` 0.5 s, `cessation` 0.5 s).
+/// and a `cessation` (`tst_vcess`: `impact` 0.5 s, `cessation` 0.5 s), 11
+/// a duration effect on the head whose model's dangly strip its own
+/// animation swings (`tst_vdang`: its node at the origin in `impact`, a
+/// metre east in `duration`).
 const COLUMNS: [&str; 9] = [
     "Label",
     "Type_FD",
@@ -162,6 +165,30 @@ fn game() -> GameData {
             "node emitter burst\n  parent tst_vcess\n  xsize 30\n  ysize 30\n  velocity 0.5\n  \
              lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
              render Normal\n  blend Normal\nendnode\nendmodelgeom",
+        ),
+    );
+    // (A strip of dangly mesh hung from a node its `impact` holds at the
+    // origin and its `duration` a metre east: top fixed, foot 128.)
+    let arm = |name: &str, x: f32| {
+        format!(
+            "newanim {name} tst_vdang\n  length 1\n  transtime 0\n  animroot tst_vdang\n\
+             node dummy tst_vdang\n  parent NULL\nendnode\nnode dummy arm\n  parent tst_vdang\n  \
+             positionkey 1\n    0 {x} 0 0\nendnode\ndoneanim {name} tst_vdang\n"
+        )
+    };
+    add(
+        "tst_vdang",
+        ResType::MDL,
+        format!(
+            "newmodel tst_vdang\nsetsupermodel tst_vdang NULL\nclassification effect\n\
+             beginmodelgeom tst_vdang\nnode dummy tst_vdang\n  parent NULL\nendnode\n\
+             node dummy arm\n  parent tst_vdang\nendnode\n\
+             node danglymesh strip\n  parent arm\n  bitmap white\n  displacement 1\n  \
+             tightness 3\n  period 4\n  verts 4\n    0 0 0\n    0.2 0 0\n    0 0 -1\n    \
+             0.2 0 -1\n  faces 2\n    0 2 1 1 0 0 0 1\n    1 2 3 1 0 0 0 1\n  constraints 4\n    \
+             0\n    0\n    128\n    128\nendnode\nendmodelgeom tst_vdang\n{}{}donemodel tst_vdang\n",
+            arm("impact", 0.0),
+            arm("duration", 1.0)
         ),
     );
     add(
@@ -270,6 +297,20 @@ fn game() -> GameData {
                     "****",
                     "****",
                     "tst_vcess",
+                    "****",
+                    "****",
+                ]),
+            ),
+            (
+                11,
+                r([
+                    "VFX_DUR_DANGLY",
+                    "D",
+                    "0",
+                    "tst_vdang",
+                    "****",
+                    "****",
+                    "****",
                     "****",
                     "****",
                 ]),
@@ -628,4 +669,34 @@ fn a_duration_effect_at_a_location_is_fired() {
         scene.step(&area, &mut live, 0.1),
         [Notice::EffectEnded { object: None, effect: stays }]
     );
+}
+
+/// An effect model's dangly mesh swings as its own animation moves its
+/// node (its `impact` ending, `duration` puts it a metre east), and
+/// comes to rest drawn as its model has it.
+#[test]
+fn an_effect_s_dangly_mesh_swings_as_its_animation_moves_it() {
+    let game = game();
+    let Some(gpu) = gpu() else { return };
+    let area = area(&game, vec![creature(3.0, 0.0, None, 1)]);
+    let mut scene = AreaScene::new(&gpu, &game, &area);
+    let mut live = Live::default();
+    live.add(ObjectKey(1));
+    scene.apply_effect(&gpu, &game, &area, &mut live, ObjectKey(1), FX, 11).unwrap();
+    let v = view(&area);
+    let swung = |scene: &AreaScene, live: &Live| {
+        let drawn = scene.scene_live(&area, &v, live);
+        effects(&drawn).iter().any(|i| {
+            i.state.as_ref().is_some_and(|s| s.meshes.iter().any(|m| m.vertices.is_some()))
+        })
+    };
+    scene.step(&area, &mut live, 0.5);
+    assert!(!swung(&scene, &live), "its impact holds the node still");
+    // (Into its duration: the node a metre east.)
+    scene.step(&area, &mut live, 0.6);
+    assert!(swung(&scene, &live), "the strip swings");
+    for _ in 0..1200 {
+        scene.step(&area, &mut live, 1.0 / 60.0);
+    }
+    assert!(!swung(&scene, &live), "at rest");
 }

@@ -31,7 +31,8 @@ fn gpu() -> Option<Gpu> {
 /// shaders), at 144 frames a second (a budget of 6.94 ms). Prints, as the
 /// median of the frames, what `step_seen` took (the posing), `scene_live`
 /// (the scene's instances), the draws' encoding and the whole frame, and
-/// how many objects were posed (`Usage::posed`). Then, for 300 bodies of
+/// how many objects were posed (`Usage::posed`) and how many are drawn
+/// with their dangly meshes swung (`Live::swing`). Then, for 300 bodies of
 /// parts: all of them paused (still playbacks: posed once), and the camera
 /// near (most of them out of its sight, `View::sight`).
 /// `LIVE_COUNTS=50,150,300` (the default) sets the counts, `LIVE_FRAMES`
@@ -126,7 +127,7 @@ fn live_creatures_cost_a_frame() {
         let targets = mg_render::Targets::new(&gpu, format, 4, width, height);
         let (mut step, mut made, mut encode, mut whole) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut posed, mut instances) = (0, 0);
+        let (mut posed, mut instances, mut swung) = (0, 0, 0);
         let mut last: Option<wgpu::SubmissionIndex> = None;
         for frame in 0..frames + 4 {
             let t0 = Instant::now();
@@ -136,6 +137,9 @@ fn live_creatures_cost_a_frame() {
             let t2 = Instant::now();
             posed = scene.usage().posed;
             instances = s.instances.len();
+            swung = (0..n as u64)
+                .filter(|&i| live.swing(ObjectKey(i)).is_some_and(|s| s.swung()))
+                .count();
             // (One frame drawn while the next is posed and encoded.)
             if let Some(index) = last.take() {
                 let _ = gpu.device.poll(wgpu::PollType::Wait {
@@ -160,7 +164,7 @@ fn live_creatures_cost_a_frame() {
             v.get(v.len() / 2).copied().unwrap_or_default().as_secs_f64() * 1000.0
         };
         println!(
-            "  {what}, {n:3}{}{} ({instances} instances, {posed} posed): stepped {:5.2} ms, \
+            "  {what}, {n:3}{}{} ({instances} instances, {posed} posed, {swung} swinging): stepped {:5.2} ms, \
              scene {:5.2} ms, draws encoded {:5.2} ms, the frame {:5.2} ms; budget 6.94 ms",
             if still { ", paused" } else { "" },
             if near { ", camera near" } else { "" },

@@ -915,13 +915,15 @@ impl Composed {
     }
 
     /// Moves `swing` on by `dt` seconds with the object standing in
-    /// `pose` (what [`Composed::instances_swung`] draws next), placed by
-    /// `transform`, in a wind of `wind` (m/s², the world's): each
-    /// dangly mesh's vertices lag behind where its node carries them,
-    /// through the world as through the pose, and swing back
-    /// ([`mg_render::dangly`]). A swing of another look starts anew, on
-    /// its meshes. A look with no dangly mesh leaves it as it is.
-    pub fn swing(&self, swing: &mut Swing, pose: &Pose, transform: Mat4, dt: f32, wind: Vec3) {
+    /// `pose` (what [`Composed::instances_swung`] draws next), in a wind
+    /// of `wind` (m/s², in the model's space): each dangly mesh's
+    /// vertices lag behind where its node carries them in the model, and
+    /// swing back ([`mg_render::dangly`]). As in the client, the object's
+    /// moving through the world swings nothing: only what moves the
+    /// nodes in the model (its animations) does. A swing of another look
+    /// starts anew, on its meshes. A look with no dangly mesh leaves it as
+    /// it is.
+    pub fn swing(&self, swing: &mut Swing, pose: &Pose, dt: f32, wind: Vec3) {
         if !self.swings() {
             return;
         }
@@ -932,7 +934,7 @@ impl Composed {
         }
         self.guarded((), || {
             for (k, (p, (world, nodes))) in
-                self.placed_models().zip(self.placed_in(pose, transform)).enumerate()
+                self.placed_models().zip(self.placed_in(pose, Mat4::IDENTITY)).enumerate()
             {
                 let Some(d) = swing.models.get_mut(k).filter(|d| !d.is_empty()) else {
                     continue;
@@ -943,9 +945,9 @@ impl Composed {
     }
 
     /// [`Composed::instances_posed`] with the dangly meshes as `swing`
-    /// has them ([`Composed::swing`], stepped with the same `pose` and
-    /// `transform`): those at rest, and every mesh of a swing of another
-    /// look, as their models have them.
+    /// has them ([`Composed::swing`], stepped with the same `pose`):
+    /// those at rest, and every mesh of a swing of another look, as their
+    /// models have them.
     pub fn instances_swung(
         &self,
         pose: &Pose,
@@ -958,11 +960,13 @@ impl Composed {
         if swing.of != std::ptr::from_ref(self) as usize || out.len() != swing.models.len() {
             return out;
         }
+        let to_model = transform.inverse();
         for (inst, d) in out.iter_mut().zip(&swing.models).filter(|(_, d)| d.swung()) {
             let mut state =
                 (inst.state.as_deref().cloned()).unwrap_or_else(|| MeshState::new(&inst.model));
             let nodes = inst.pose.clone().unwrap_or_else(|| Arc::new(inst.model.rest.clone()));
-            d.apply(&mut state, &nodes, inst.transform);
+            // (Swung in the model's space: the instance's place in it.)
+            d.apply(&mut state, &nodes, to_model * inst.transform);
             inst.state = Some(Arc::new(state));
         }
         out
@@ -2524,7 +2528,7 @@ mod pose_tests {
             node dummy bone\n  parent cape\n  position 0 0 1\nendnode\n\
             node danglymesh flag\n  parent bone\n  bitmap NULL\n  displacement 1\n  \
             tightness 3\n  period 4\n  verts 3\n    0 0 0\n    0.1 0 0\n    0 0 -1\n\
-            faces 1\n    0 1 2 1 0 0 0 0\n  constraints 3\n    0\n    255\n    255\nendnode\n\
+            faces 1\n    0 1 2 1 0 0 0 0\n  constraints 3\n    0\n    128\n    128\nendnode\n\
             endmodelgeom cape\ndonemodel cape\n";
         let models: Vec<Arc<Model>> = std::iter::once(base.base.gpu.model.clone())
             .chain([Arc::new(Model::read(robe.as_bytes()).unwrap())])
@@ -2538,54 +2542,99 @@ mod pose_tests {
         Composed::new(gpu, &preview, &load).unwrap()
     }
 
-    /// A cape's dangly mesh swings as its wearer moves through the world:
-    /// its foot lags behind and swings back, within its reach, and at rest
-    /// it is drawn as the pose has it, as a look without one always is; a
-    /// swing of another look draws nothing of its own.
+    /// A cape's dangly mesh swings as its wearer's animation moves the
+    /// node it hangs from, not as the wearer moves through the world (the
+    /// client's rule): its foot (constraint 128) lags behind and swings
+    /// back, within its reach, its top (0) fixed; at rest it is drawn as
+    /// the pose has it, as a look without one always is; a swing of
+    /// another look draws nothing of its own.
     #[test]
-    fn a_cape_swings_as_its_wearer_moves_and_rests_as_posed() {
+    fn a_cape_swings_as_its_wearer_s_animation_moves_it_and_rests_as_posed() {
         let Some(gpu) = gpu() else { return };
         let (c, plain) = (caped(&gpu), body(&gpu, "default"));
         assert!(c.swings() && !plain.swings());
-        let pose = c.sample(None, 0.0);
+        // (`run` has the cape's bone 2 m east of where `walk` has it.)
+        let (walk, run) = (c.sample(Some("walk"), 0.0), c.sample(Some("run"), 0.0));
         let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
         let mut swing = Swing::default();
-        // Not stepped: drawn as posed.
-        let drawn_as_posed = |swing: &Swing, x: f32| {
-            let posed = c.instances_posed(&pose, None, 0.0, at(x));
-            let swung = c.instances_swung(&pose, swing, None, 0.0, at(x));
+        let drawn_as_posed = |swing: &Swing, pose: &Pose, x: f32| {
+            let posed = c.instances_posed(pose, None, 0.0, at(x));
+            let swung = c.instances_swung(pose, swing, None, 0.0, at(x));
             drawn(&posed) == drawn(&swung) && swung.iter().all(|i| i.state.is_none())
         };
-        assert!(drawn_as_posed(&swing, 0.0));
-        c.swing(&mut swing, &pose, at(0.0), 1.0 / 60.0, Vec3::ZERO);
-        assert!(!swing.swung() && drawn_as_posed(&swing, 0.0));
-        // Moved a metre east at once: the foot is left behind (west of
-        // where the cape carries it), the top fixed.
-        c.swing(&mut swing, &pose, at(1.0), 1.0 / 60.0, Vec3::ZERO);
+        // Not stepped: drawn as posed.
+        assert!(drawn_as_posed(&swing, &walk, 0.0));
+        c.swing(&mut swing, &walk, 1.0 / 60.0, Vec3::ZERO);
+        assert!(!swing.swung() && drawn_as_posed(&swing, &walk, 0.0));
+        // Carried 5 m through the world at once: nothing swings.
+        c.swing(&mut swing, &walk, 1.0 / 60.0, Vec3::ZERO);
+        assert!(!swing.swung() && drawn_as_posed(&swing, &walk, 5.0));
+        // Its animation moves the bone: the foot is left behind, the top
+        // fixed, within the foot's reach (1 × (1 − 128 / 255) m).
+        c.swing(&mut swing, &run, 1.0 / 60.0, Vec3::ZERO);
         assert!(swing.swung() && swing.max_offset() > 0.0);
-        let swung = c.instances_swung(&pose, &swing, None, 0.0, at(1.0));
+        assert!(swing.max_offset() <= 1.0 - 128.0 / 255.0 + 1e-4, "{}", swing.max_offset());
+        let swung = c.instances_swung(&run, &swing, None, 0.0, at(5.0));
         let cape = swung[1].state.as_ref().expect("the cape's vertices");
         let v = cape.meshes[0].vertices.as_ref().expect("swung");
-        assert_eq!(v[0].pos, [0.0, 0.0, 0.0], "the top is fixed");
-        assert!(v[2].pos[0] < -1e-3, "the foot lags: {:?}", v[2].pos);
-        assert!(swing.max_offset() <= 0.5 + 1e-4, "within displacement × 0.5 m");
+        assert!(Vec3::from(v[0].pos).length() < 1e-4, "the top is fixed: {:?}", v[0].pos);
+        assert!(Vec3::from(v[2].pos).distance(Vec3::new(0.0, 0.0, -1.0)) > 1e-3, "{:?}", v[2].pos);
         assert!(swung[0].state.is_none(), "the body has no dangly mesh");
         // Held there, it comes to rest and is drawn as posed again.
         for _ in 0..1200 {
-            c.swing(&mut swing, &pose, at(1.0), 1.0 / 60.0, Vec3::ZERO);
+            c.swing(&mut swing, &run, 1.0 / 60.0, Vec3::ZERO);
         }
-        assert!(!swing.swung() && drawn_as_posed(&swing, 1.0));
+        assert!(!swing.swung() && drawn_as_posed(&swing, &run, 5.0));
         // A look without dangly meshes leaves a swing as it is, and a
         // swing of another look draws nothing of its own.
         let mut other = Swing::default();
-        plain.swing(&mut other, &plain.sample(None, 0.0), at(0.0), 0.1, Vec3::ZERO);
+        plain.swing(&mut other, &plain.sample(None, 0.0), 0.1, Vec3::ZERO);
         assert!(!other.swung() && other.models.is_empty());
-        c.swing(&mut swing, &pose, at(3.0), 1.0 / 60.0, Vec3::ZERO);
+        c.swing(&mut swing, &walk, 1.0 / 60.0, Vec3::ZERO);
+        assert!(swing.swung());
         let theirs = plain.instances_swung(&plain.sample(None, 0.0), &swing, None, 0.0, at(3.0));
         assert!(theirs.iter().all(|i| i.state.is_none()));
         // Settled, it starts again on its meshes.
         swing.settle();
         assert!(!swing.swung());
+    }
+
+    /// A swung cape is drawn where it swings, wherever its wearer stands,
+    /// and at rest its picture is the posed one's, byte for byte.
+    #[test]
+    fn a_swung_cape_is_drawn_where_it_swings_and_at_rest_as_posed() {
+        use mg_render::{AreaLight, Camera, NoAssets, Renderer, Scene};
+        let Some(gpu) = gpu() else { return };
+        let c = caped(&gpu);
+        let (walk, run) = (c.sample(Some("walk"), 0.0), c.sample(Some("run"), 0.0));
+        let at = Mat4::from_translation(Vec3::new(-2.0, 0.0, 0.0));
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        // (From the south: the foot lags west, across the picture.)
+        let camera =
+            Camera::orbit(Vec3::new(0.0, 0.0, 1.0), 3.0, -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut picture = |instances: Vec<Instance>| {
+            let scene = Scene {
+                instances,
+                area: AreaLight::default(),
+                background: [0.2, 0.25, 0.3],
+                ..Default::default()
+            };
+            r.render_image(&gpu, &NoAssets, &scene, &camera, 128, 128).data
+        };
+        let posed = picture(c.instances_posed(&run, None, 0.0, at));
+        let drawn = posed.chunks(4).filter(|p| p[..3] != [51, 64, 77]).count();
+        assert!(drawn > 100, "the cape and its wearer are drawn: {drawn} pixels");
+        let mut swing = Swing::default();
+        c.swing(&mut swing, &walk, 1.0 / 60.0, Vec3::ZERO);
+        c.swing(&mut swing, &run, 1.0 / 60.0, Vec3::ZERO);
+        let swung = picture(c.instances_swung(&run, &swing, None, 0.0, at));
+        let differ = posed.chunks(4).zip(swung.chunks(4)).filter(|(a, b)| a != b).count();
+        assert!(differ > 20, "the swung cape is drawn elsewhere: {differ} pixels differ");
+        for _ in 0..1200 {
+            c.swing(&mut swing, &run, 1.0 / 60.0, Vec3::ZERO);
+        }
+        assert!(!swing.swung());
+        assert!(picture(c.instances_swung(&run, &swing, None, 0.0, at)) == posed, "at rest");
     }
 
     /// An animation is bound to a model's nodes once and kept, the pose

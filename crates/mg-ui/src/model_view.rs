@@ -1943,7 +1943,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         let asked = asked.as_deref();
         let posed = view.composed.as_ref().map(|c| {
             let pose = c.sample(asked, view.time);
-            c.swing(&mut view.swing, &pose, view.stand, render_dt, Vec3::ZERO);
+            c.swing(&mut view.swing, &pose, render_dt, Vec3::ZERO);
             pose
         });
         let dangly_moving = dangly.moving() || view.swing.swung();

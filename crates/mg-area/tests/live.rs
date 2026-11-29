@@ -105,19 +105,32 @@ fn game() -> GameData {
         "tst_crit",
         moving("tst_crit", "body", &[k("cpause1", (0.0, 2.0), 2.0), k("crun", (10.0, 10.0), 1.0)]),
     );
-    // A creature wearing a strip of dangly mesh 1 m long, fixed at its top
-    // (2 m up) and free at its foot, standing still in its idle.
+    // A creature wearing a strip of dangly mesh 1 m long hung from a node
+    // 2 m up, fixed at its top (constraint 0) and swinging at its foot
+    // (128), the node still in its idle and a metre east in `step`.
+    let arm = |x: f32| {
+        format!(
+            "node dummy tst_cape\n  parent NULL\nendnode\nnode dummy tst_cape_arm\n  \
+             parent tst_cape\n  positionkey 1\n    0 {x} 0 2\nendnode\n"
+        )
+    };
     add(
         "tst_cape",
-        "newmodel tst_cape\nsetsupermodel tst_cape NULL\nclassification character\n\
-         beginmodelgeom tst_cape\nnode dummy tst_cape\n  parent NULL\nendnode\n\
-         node danglymesh tst_cape_strip\n  parent tst_cape\n  bitmap white\n  displacement 1\n  \
-         tightness 3\n  period 4\n  verts 4\n    0 0 2\n    0.2 0 2\n    0 0 1\n    0.2 0 1\n\
-         faces 2\n    0 2 1 1 0 0 0 1\n    1 2 3 1 0 0 0 1\n  constraints 4\n    0\n    0\n    255\n    255\n\
-         endnode\nendmodelgeom tst_cape\n\
-         newanim cpause1 tst_cape\n  length 1\n  transtime 0\n  animroot tst_cape\n\
-         node dummy tst_cape\n  parent NULL\nendnode\ndoneanim cpause1 tst_cape\ndonemodel tst_cape\n"
-            .into(),
+        format!(
+            "newmodel tst_cape\nsetsupermodel tst_cape NULL\nclassification character\n\
+             beginmodelgeom tst_cape\nnode dummy tst_cape\n  parent NULL\nendnode\n\
+             node dummy tst_cape_arm\n  parent tst_cape\n  position 0 0 2\nendnode\n\
+             node danglymesh tst_cape_strip\n  parent tst_cape_arm\n  bitmap white\n  \
+             displacement 1\n  tightness 3\n  period 4\n  verts 4\n    0 0 0\n    0.2 0 0\n    \
+             0 0 -1\n    0.2 0 -1\n  faces 2\n    0 2 1 1 0 0 0 1\n    1 2 3 1 0 0 0 1\n  \
+             constraints 4\n    0\n    0\n    128\n    128\nendnode\nendmodelgeom tst_cape\n\
+             newanim cpause1 tst_cape\n  length 1\n  transtime 0\n  animroot tst_cape\n{}\
+             doneanim cpause1 tst_cape\n\
+             newanim step tst_cape\n  length 1\n  transtime 0\n  animroot tst_cape\n{}\
+             doneanim step tst_cape\ndonemodel tst_cape\n",
+            arm(0.0),
+            arm(1.0)
+        ),
     );
     add(
         "tst_fire",
@@ -594,13 +607,15 @@ fn a_time_kept_for_days_stays_fine() {
     }
 }
 
-/// A keyed creature's dangly mesh swings as it moves through the world
-/// (`Composed::swing`, stepped by `step`): moved a metre east, its strip's
-/// foot is drawn left behind, its top where it was; held still, it comes
-/// to rest and is drawn as an empty `Live` draws it; out of sight it
-/// settles. An unkeyed one never swings.
+/// A keyed creature's dangly mesh swings as its animation moves the
+/// node it hangs from (`Composed::swing`, stepped by `step`), not as the
+/// creature moves through the world (the client's rule): moved a metre
+/// east, it is drawn as its model has it; its `step` putting the node a
+/// metre east, the strip's foot is drawn left behind, its top on the
+/// node; held still, it comes to rest and is drawn as an empty `Live`
+/// draws it; out of sight it settles. An unkeyed one never swings.
 #[test]
-fn a_dangly_mesh_swings_as_its_object_moves() {
+fn a_dangly_mesh_swings_as_its_animation_moves_it() {
     let game = game();
     let Some(gpu) = gpu() else { return };
     let cape = |x, k| object(ObjectKind::Creature, x, look("tst_cape", "cpause1"), k);
@@ -619,13 +634,20 @@ fn a_dangly_mesh_swings_as_its_object_moves() {
     let s = scene.scene_live(&area, &v, &live);
     assert_eq!(foot(&s), None, "standing still: drawn as its model has it");
     assert_eq!(drawn(&s), drawn(&scene.scene_live(&area, &v, &Live::default())));
-    // A metre east at once.
+    // A metre east at once through the world: nothing swings.
     area.objects[0].position.x += 1.0;
     scene.step(&area, &mut live, dt);
     let s = scene.scene_live(&area, &v, &live);
+    assert_eq!(foot(&s), None, "moved through the world: drawn as its model has it");
+    assert!(!live.swing(ObjectKey(1)).unwrap().swung());
+    // Its animation puts the node a metre east at once.
+    live.play(ObjectKey(1), Play::new("step", Mode::Loop));
+    scene.step(&area, &mut live, dt);
+    let s = scene.scene_live(&area, &v, &live);
     let (top, low) = foot(&s).expect("the strip swings");
-    assert_eq!(top, [0.0, 0.0, 2.0], "its top is fixed");
-    assert!(low[0] < -1e-3 && low[0] >= -0.5 - 1e-4, "its foot lags, within reach: {low:?}");
+    assert_eq!(top, [0.0, 0.0, 0.0], "its top is on its node");
+    let reach = 1.0 - 128.0 / 255.0;
+    assert!(low[0] < -1e-3 && low[0] >= -reach - 1e-4, "its foot lags, within reach: {low:?}");
     assert!(live.swing(ObjectKey(1)).is_some_and(|s| s.swung()));
     assert!(of(&s, 1)[0].state.is_none(), "the unkeyed one stands as it is");
     // Held still, it comes to rest.
@@ -635,8 +657,9 @@ fn a_dangly_mesh_swings_as_its_object_moves() {
     let s = scene.scene_live(&area, &v, &live);
     assert_eq!(foot(&s), None, "at rest again");
     assert!(!live.swing(ObjectKey(1)).unwrap().swung());
-    // Moved, then out of sight: it settles, to start on its mesh once seen.
-    area.objects[0].position.x += 1.0;
+    // Moved by its idle again, then out of sight: it settles, to start on
+    // its mesh once seen.
+    live.play(ObjectKey(1), Play::new("cpause1", Mode::Loop));
     scene.step(&area, &mut live, dt);
     assert!(live.swing(ObjectKey(1)).unwrap().swung());
     let camera = mg_render::Camera {

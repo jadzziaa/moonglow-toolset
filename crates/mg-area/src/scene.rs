@@ -1837,7 +1837,9 @@ impl AreaScene {
         let mut notices = Vec::new();
         let mut heard = Vec::new();
         let mut posed = 0;
-        let wind = swing_wind(area);
+        // (No wind: how an area's wind swings them in the client is not
+        // read yet.)
+        let wind = Vec3::ZERO;
         for (&key, e) in &mut live.objects {
             let shown = at.get(&key).and_then(|&i| {
                 let shown = self.objects.get(i)?.as_ref()?;
@@ -1862,11 +1864,9 @@ impl AreaScene {
             }
             let (animation, time) = played(o, c, &e.player);
             let look = Arc::as_ptr(shown) as usize;
-            let transform = o.model_transform();
             // (Holding still as it was, or out of sight: as it stood. Its
-            // dangly meshes still swing where it holds still, through the
-            // world too; out of sight they settle, to start again on their
-            // meshes once seen.)
+            // dangly meshes still swing on where it holds still; out of
+            // sight they settle, to start again on their meshes once seen.)
             let blending = e.player.blend_weight().is_some() && e.from.is_some();
             if let Some(d) = e.drawn.as_mut().filter(|d| d.look == look) {
                 let same = d.animation == animation && d.time.to_bits() == time.to_bits();
@@ -1877,7 +1877,11 @@ impl AreaScene {
                 }
                 if same && !blending {
                     (d.animation, d.time) = (animation, time);
-                    c.swing(&mut e.swing, &d.pose, transform, dt, wind);
+                    // (Its meshes swung: on to rest. Else what moved them
+                    // stands still, and so do they.)
+                    if e.swing.swung() {
+                        c.swing(&mut e.swing, &d.pose, dt, wind);
+                    }
                     continue;
                 }
             }
@@ -1890,7 +1894,7 @@ impl AreaScene {
                     to
                 }
             };
-            c.swing(&mut e.swing, &pose, transform, dt, wind);
+            c.swing(&mut e.swing, &pose, dt, wind);
             e.drawn = Some(Drawn { look, pose, animation, time });
         }
         // (The effects after their objects: hung where this step put them.)
@@ -2530,12 +2534,6 @@ fn played(
         None => c.idle.clone(),
     };
     (animation, player.time())
-}
-
-/// The wind an area's dangly meshes swing in ([`Composed::swing`]):
-/// none yet (the client's reading is to come).
-fn swing_wind(_area: &AreaModel) -> Vec3 {
-    Vec3::ZERO
 }
 
 /// The time a placed object's models are posed at: the view's while it
