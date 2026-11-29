@@ -625,7 +625,7 @@ pub(crate) fn light_plan<'a>(
     // each light casts: by the distance from their place to the light,
     // among those it reaches, not from its own light. With the creatures
     // capped, theirs the same, apart: a creature takes no placeable's
-    // place, nor one that casts nothing at High, all skins, a creature's.)
+    // place. One that casts nothing at High, all skins, takes none.)
     let capped = |parts: &[&Instance]| volumes && (parts[0].light_shadow_capped || cap_creatures);
     let mut capped_cast: HashSet<(usize, usize)> = HashSet::new();
     for group in [true, false].into_iter().filter(|&p| volumes && (p || cap_creatures)) {
@@ -633,7 +633,7 @@ pub(crate) fn light_plan<'a>(
             let light = &scene.lights[l];
             let mut near: Vec<(f32, usize)> = (creatures.iter().enumerate())
                 .filter(|(_, (_, parts))| parts[0].light_shadow_capped == group)
-                .filter(|(_, (_, parts))| group || casts_rigid(parts))
+                .filter(|(_, (_, parts))| casts_rigid(parts))
                 .filter(|(_, (_, parts))| light.object.is_none() || light.object != parts[0].object)
                 .map(|(k, (_, parts))| {
                     (light.position.distance(parts[0].transform.w_axis.truncate()), k)
@@ -2572,8 +2572,8 @@ mod tests {
     /// Client's), at High only the [`MAX_CAPPED_LIGHT_SHADOWS`] creatures
     /// nearest each casting light cast its shadow, a budget of their own
     /// beside the placeables', and one that casts nothing at High (all
-    /// skins) takes no place; off (the toolset's), every creature casts. At
-    /// Fast every one casts either way.
+    /// skins), creature or placeable, takes no place; off (the toolset's),
+    /// every creature casts. At Fast every one casts either way.
     #[test]
     fn creatures_capped_at_high_alone_where_asked() {
         let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
@@ -2612,7 +2612,13 @@ mod tests {
         instances.push(Instance {
             casts_light_shadows: true,
             object: Some(200),
-            ..Instance::new(skin, at(0.5, -1.0))
+            ..Instance::new(skin.clone(), at(0.5, -1.0))
+        });
+        instances.push(Instance {
+            casts_light_shadows: true,
+            light_shadow_capped: true,
+            object: Some(201),
+            ..Instance::new(skin, at(0.5, 1.0))
         });
         let scene = Scene {
             instances,
@@ -2640,19 +2646,33 @@ mod tests {
             xs
         };
         let nearest = |n: usize| (0..n).map(|i| -2.0 - i as f32).collect::<Vec<f32>>();
+        // (The placeables east, nearest first: the all-skins one, nearest
+        // the lamp of all, takes no place of their six either.)
+        let east = |plan: &LightPlan| {
+            let mut xs: Vec<f32> = (plan.ranges.iter())
+                .map(|r| plan.casters[r.start as usize].world.w_axis)
+                .filter(|w| w.y > 0.0)
+                .map(|w| w.x)
+                .collect();
+            xs.sort_by(f32::total_cmp);
+            xs
+        };
+        let placeables: Vec<f32> = (0..MAX_CAPPED_LIGHT_SHADOWS).map(|i| 2.0 + i as f32).collect();
         // Off: the placeables' cap, every creature.
         let high = light_plan(&scene, &camera, VOLUMES, false).expect("a plan");
         assert_eq!(high.lights.len(), MAX_CAPPED_LIGHT_SHADOWS + crowd);
         assert_eq!(west(&high), nearest(crowd));
+        assert_eq!(east(&high), placeables);
         // On: the nearest creatures that cast at High, as many as the
         // placeables, each their own.
         let capped = light_plan(&scene, &camera, VOLUMES, true).expect("a plan");
         assert_eq!(capped.lights.len(), 2 * MAX_CAPPED_LIGHT_SHADOWS);
         assert_eq!(west(&capped), nearest(MAX_CAPPED_LIGHT_SHADOWS));
+        assert_eq!(east(&capped), placeables);
         // Fast: every one, the skin too, either way.
         for cap in [false, true] {
             let fast = light_plan(&scene, &camera, MAP, cap).expect("a plan");
-            assert_eq!(fast.lights.len(), 2 * crowd + 1, "capped {cap}");
+            assert_eq!(fast.lights.len(), 2 * crowd + 2, "capped {cap}");
         }
     }
 
