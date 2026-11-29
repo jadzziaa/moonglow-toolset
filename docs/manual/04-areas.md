@@ -847,6 +847,19 @@ not selected selects it first; where the outlines of triggers or
 encounters alone are under the pointer, one already selected stays so;
 Properties last, as in Aurora):
 
+- **Find in Palette** (one object at a time, left out with several selected; in a read-only area too):
+  the Palette shown (unfolded, in front of the Preview), on the object's
+  type, with the blueprint it was made from (its `TemplateResRef`)
+  selected: in the Custom palette where the module's custom palette has
+  it, else in the Standard one. Its categories open down to it and its
+  row is brought to the middle of the list; a search that would hide it
+  is cleared, one that finds it kept. The blueprint is then in hand, as
+  a click on its row puts it: a click in the view places another, and
+  Escape or a right click lets go of it. Where neither palette has that
+  blueprint (one taken out of the module, or from a hak the module no
+  longer lists), or the object names none, the Log says so and the
+  palette stays as it was. The Outliner's and the module tree's menu of
+  a placed object have it too. Aurora has no such command.
 - **Adjust Location…**: an exact position and bearing, and the visual
   transform that EE added (scale, rotation and offset of the model) for
   creatures, doors, items and placeables that aren't Static. While open,

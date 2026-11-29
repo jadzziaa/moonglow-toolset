@@ -8163,12 +8163,12 @@ fn set_locked(
     }
 }
 
-/// The context menu of the selection: Preview, Adjust Location, Position
-/// (the drops, Random Facing), what the object's type offers (Aurora's
-/// `pmViewerArea`), Reuse, Delete, the start location and Test (from
-/// here); last, as in Aurora, Variables and Properties. Runs of related
-/// commands are submenus of one level, as the wide header's Shadows and
-/// Walkmesh keep theirs behind one button.
+/// The context menu of the selection: Preview, Find in Palette, Adjust
+/// Location, Position (the drops, Random Facing), what the object's type
+/// offers (Aurora's `pmViewerArea`), Reuse, Delete, the start location
+/// and Test (from here); last, as in Aurora, Variables and Properties.
+/// Runs of related commands are submenus of one level, as the wide
+/// header's Shadows and Walkmesh keep theirs behind one button.
 fn context_menu(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
     let single = match view.selection.as_slice() {
         [one] => Some(*one),
@@ -8181,6 +8181,7 @@ fn context_menu(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
         Some(why) => {
             mg_uikit::menu_note(ui, format!("{why}: read-only here"));
             preview_item(app, view, ui, single);
+            find_item(app, view, ui, single);
         }
         None => editing_items(app, view, ui, single),
     }
@@ -8232,6 +8233,28 @@ fn preview_item(
     }
 }
 
+/// The context menu's Find in Palette: the blueprint the object selected
+/// was made from, shown in the Palette (`palette_view::find_in_palette`).
+/// For one object at a time: left out with several selected, as the
+/// module tree's menu leaves it (a menu no longer than it was, which the
+/// least window has room for).
+fn find_item(
+    app: &mut Moonglow,
+    view: &AreaView,
+    ui: &mut egui::Ui,
+    single: Option<(ObjectKind, usize)>,
+) {
+    if let Some((kind, index)) = single
+        && ui
+            .button("Find in Palette")
+            .on_hover_text("Show the blueprint it was made from in the palette")
+            .clicked()
+    {
+        crate::palette_view::find_placed_in_palette(app, view.area, kind, index);
+        ui.close();
+    }
+}
+
 /// The context menu's items of an area that may be changed, Properties
 /// aside: the tile's, the selection's, where it was opened, the plugins'.
 fn editing_items(
@@ -8245,6 +8268,7 @@ fn editing_items(
         crate::tile_select::ground_items(app, view, ui, t);
     }
     preview_item(app, view, ui, single);
+    find_item(app, view, ui, single);
     let any = !view.selection.is_empty();
     let start = view.start_is_selected().then(|| start_location(app, view.area)).flatten();
     // (Adjust Location…, the start location's too, at the top as in

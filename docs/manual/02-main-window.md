@@ -605,6 +605,8 @@ from the area's view); right-click for **Go To**, for
 **Adjust Location…** (the object, or those chosen, selected in the
 area's view and [Adjust Location](04-areas.md) opened for them, as the
 view's own menu has it), for **Preview** (creatures, doors, items and placeables, as placed),
+**Find in Palette** (the blueprint it was made from, shown in the
+Palette, as [the view's menu](04-areas.md) has it; one object at a time),
 **Copy** (pasted in any area with Ctrl+V, as high above the ground as it
 stood, its area's view open or not), **Delete** and **Export as
 Blueprint…** (written into an archive as a blueprint of its own, as Add
@@ -812,7 +814,7 @@ would: you asked to see that object. Double-click a row
 to go to (focus the camera on) the object in the area, and click a third
 time to open its Properties, as its menu's Properties does; right-click it
 for the module tree's menu of a placed object (Go To, Adjust Location…,
-Preview, Copy, Delete, Export as Blueprint…, the plugins' commands,
+Preview, Find in Palette, Copy, Delete, Export as Blueprint…, the plugins' commands,
 Variables…, Properties), on all of those selected where you right-click
 one of them. A click on a row gives it the arrow keys, as in the module
 tree: Up and Down go from row to row (Page Up and Page Down by ten, Home

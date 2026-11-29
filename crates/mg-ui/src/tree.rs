@@ -750,6 +750,8 @@ pub(crate) enum Asked {
     Variables,
     /// In the model viewer, as it is placed.
     Preview,
+    /// The blueprint it was made from shown in the Palette.
+    FindInPalette,
     Copy,
     Delete,
     /// Written out as a blueprint of its own, in an archive (Export as
@@ -772,7 +774,7 @@ pub(crate) fn previewable(kind: mg_area::ObjectKind) -> bool {
 /// An area's placed objects under its row of the module tree, kind by
 /// kind as Aurora lists them. A click goes to the object in the area's
 /// view; a double click opens its Properties; a right click has both, and
-/// Adjust Location…, Copy, Delete, Export as Blueprint… and the plugins' commands for its
+/// Adjust Location…, Find in Palette, Copy, Delete, Export as Blueprint… and the plugins' commands for its
 /// kind. Ctrl and Shift with a click choose several (`chosen`, marked),
 /// which a right click on one of them acts on together. With a filter
 /// that some of them match (lower case), only those are listed. Only the
@@ -1024,6 +1026,7 @@ pub(crate) fn contents_ui(
                             ("Go To", Asked::Go),
                             ("Adjust Location…", Asked::Adjust),
                             ("Preview", Asked::Preview),
+                            ("Find in Palette", Asked::FindInPalette),
                             ("Copy", Asked::Copy),
                             ("Delete", Asked::Delete),
                             ("Export as Blueprint…", Asked::Export),
@@ -1057,7 +1060,10 @@ pub(crate) fn contents_ui(
                             // (One at a time: its variables, and a
                             // blueprint of it; Properties of several of one
                             // kind.)
-                            let one = matches!(asked, Asked::Export | Asked::Variables);
+                            let one = matches!(
+                                asked,
+                                Asked::Export | Asked::Variables | Asked::FindInPalette
+                            );
                             if several && (one || (asked == Asked::Properties && !one_kind)) {
                                 continue;
                             }
@@ -3395,6 +3401,7 @@ pub(crate) fn act_on_object(
             app.actions.push(Action::OpenTab(Tab::InstanceModel { area, path }));
         }
         Asked::Export => app.actions.push(Action::ExportObject { area, kind, index }),
+        Asked::FindInPalette => crate::palette_view::find_placed_in_palette(app, area, kind, index),
         Asked::Adjust => {
             // Selected in the area's view (once it is open and has
             // them), then Adjust Location for them, as its menu's.
