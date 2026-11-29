@@ -759,7 +759,14 @@ Client's "sky under fog" tint of 6 to 16 at pitch 65. With the sky on
 the ground where the camera looks, every region of the picture is
 within 1 of 255 of the client's under a red fog at amounts 0 and 80,
 cameras at 10 and 20 m, raised or not. The fog itself needed nothing:
-the fog's start and the sky's fade color were right.
+the fog's start and the sky's fade color were right. Against Moonglow
+Client's retail pictures of `kz_bridge` (session e10fog2, read locally),
+the sky's rows came within 3 of retail's once it stood on the player's
+ground (green and blue of the `sky` region 6.4 off before, 2.0 after);
+what is left (red 7 to 9 low) is the ground's far edge, which lies
+lower in retail's picture: it follows where the player stands (6 m
+further north brings the region within 1.5 to 4) and the camera's
+focus, not the fog.
 
 A script's `SetCameraFacing(90, distance, 65)` (given a second after
 entry) is drawn from exactly that distance and pitch with a vertical
@@ -767,8 +774,8 @@ field of view of 45 degrees about a point 1.25 m over the feet: fitted
 with all three free, the ground matched to 0.2 to 0.3 of 255 at 10 and
 20 m. The toolset's `Camera::GAME_FOV` (48) and its fitted entry and
 scripted cameras (19 m at 50, 11 m at 44 for 12 and 45: the "0.92 of
-the distance") are a fit of the same picture with too wide a field of
-view; Moonglow Client's `CAMERA_FOV` is 45.
+the distance") were fitted with that wider field of view and have not
+been fitted again at 45; Moonglow Client's `CAMERA_FOV` is 45.
 
 - **Checked:** game client, `client_render.rs`
   `sky_under_fog_matches_the_client` (`client_render/sky_fog.rs`,

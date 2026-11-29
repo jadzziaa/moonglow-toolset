@@ -21,7 +21,9 @@
 //! Needs the game and the off-screen display; run by hand:
 //! `DISPLAY=$D cargo test -p mg-corpus-tests --release --test client_render sky_fog -- --ignored --nocapture --test-threads 1`.
 //! `MG_SKY_CASES` picks cases by name (comma separated);
-//! `MG_CLIENT_PICTURES` takes the client's pictures of an earlier run.
+//! `MG_CLIENT_PICTURES` takes the client's pictures of an earlier run;
+//! `MG_SKY_GROUND0` stands the sky at 0 as before 2026-11-28 and
+//! `MG_SKY_FOCUS` turns the camera about another height, for comparisons.
 
 use super::*;
 
@@ -242,7 +244,7 @@ fn source(root: &Path, dir: &Path, raised: bool) -> Source {
 /// distance and pitch as they are with a field of view of 45 degrees
 /// (`CLIENT_FOV`); the raised field's client picture is the field's to
 /// the pixel (0.006 of 255), sky and all, where Moonglow's sky stood at 0
-/// and its fade's band showed 5 m too low (the sky region 4.8 to 14 off a
+/// and its fade's band showed 5 m too low (the sky region 2.4 to 4.9 off a
 /// channel). With the sky on the ground where the camera looks
 /// (`View::ground`) every region is within 1 of the client's.
 #[test]
@@ -328,7 +330,9 @@ fn sky_under_fog_matches_the_client() {
         eprintln!(
             "{case}: the player at {stood:.2?}; Moonglow's camera at {d} m, pitch {p}, fov {fov}"
         );
-        let camera = camera_facing(stood, FACING, fov, FIT_FOCUS, d, p);
+        // `MG_SKY_FOCUS`: another height of the point the camera turns about.
+        let focus = std::env::var("MG_SKY_FOCUS").ok().and_then(|v| v.parse().ok());
+        let camera = camera_facing(stood, FACING, fov, focus.unwrap_or(FIT_FOCUS), d, p);
         let size = (client.width, client.height);
         let (off, on) = off_and_on(&gpu, &game, &scene, &camera, size, Some(&client), &dir, "mg");
         if let Some((_, earlier)) = unraised.iter().find(|(d, _)| *d == distance)

@@ -634,9 +634,9 @@ impl Camera {
 /// wants the picture taken from. Since read (2026-11-28, `sky_fog.rs`):
 /// a script's `SetCameraFacing(90, 10 or 20, 65)` is drawn from exactly
 /// that distance and pitch with a field of view of 45 degrees (the ground
-/// within 0.3 of 255), so the fits above with 48 are one picture fitted
-/// with too wide a view (`docs/findings.md`, "The skybox's height and a
-/// script's camera"); the constants stay as the readings fitted them.
+/// within 0.3 of 255; `docs/findings.md`, "The skybox's height and a
+/// script's camera"). The fits above were made with 48 and not made again
+/// at 45; the constants stay as the readings fitted them.
 ///
 /// The fog does not follow this eye: `mg_area::View::camera` takes the
 /// script's distance (5.5 for the Shard, where the eye is fitted at 5.0
