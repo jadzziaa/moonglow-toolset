@@ -573,7 +573,7 @@ pub(crate) fn properties_of(app: &mut Moonglow, view: &mut AreaView, cells: &[(u
 }
 
 /// The tile menu's steps, on the tiles in `cells`: as the tiles
-/// palette's tools of those names.
+/// palette's tools of those names; and Shift Height, opened on them.
 pub(crate) fn tile_items(
     app: &mut Moonglow,
     view: &mut AreaView,
@@ -603,7 +603,16 @@ pub(crate) fn tile_items(
             ui.close();
         }
     }
+    if ui.button(SHIFT_ITEM).on_hover_text(SHIFT_TIP).clicked() {
+        crate::area_reshape::open_shift(app, view.area, cells.to_vec());
+        ui.close();
+    }
 }
+
+/// The tile menu's item that opens Shift Height on its tiles, and its tip.
+pub(crate) const SHIFT_ITEM: &str = "Shift Height…";
+const SHIFT_TIP: &str =
+    "Raise or lower these tiles, or all of the area's, with what stands on them";
 
 /// The tile items of the area's own menu (a right click on the ground
 /// with no object there, out of tile mode): the steps and Tile
