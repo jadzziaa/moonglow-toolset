@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, JSON output, nasher projects and NWScript in other editors.
 tags: [manual, command-line, mg]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T22:29:18Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:26:36Z }
 ---
 
 # Command-line tools
@@ -329,8 +329,9 @@ mg areas mymodule.mod --where 'Fog*=0' --where OnEnter=kz_enter
 - **`--set FIELD=VALUE`**: a field of the area's `.are` by its label
   (`SunAmbientColor`, `MoonFogAmount`, `ChanceRain`, `OnEnter`,
   `LoadScreenID`, `NoRest`…), a field of its ambient sounds and music
-  (`MusicDay`, `MusicNight`, `MusicBattle`, `MusicDelay`, `AmbientSndDay`,
-  `AmbientSndNight`, `AmbientSndDayVol`, `AmbientSndNitVol`, `EnvAudio`),
+  (`MusicDay`, `MusicNight`, `MusicBattle`, `MusicDelay` in milliseconds,
+  `AmbientSndDay`, `AmbientSndNight`, `AmbientSndDayVol`,
+  `AmbientSndNitVol`, `EnvAudio`),
   or a flag (`Interior`, `Underground`, `Natural`: `yes` or `no`; each
   area keeps its other flags). A field keeps its type, and a value that
   doesn't fit it is refused. Numbers may be hexadecimal: colors are

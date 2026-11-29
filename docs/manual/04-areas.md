@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:52:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:26:36Z }
 ---
 
 # Areas
@@ -2011,7 +2011,10 @@ header, which shows the area's name and ResRef:
 - **Grass**: the grass the area grows, by surface material (see
   [Grass](#grass)).
 - **Audio**: day and night ambient sounds and their volumes, music, battle
-  music, the environment's sound effects.
+  music, the environment's sound effects, and the music's playing delay
+  in seconds, as Aurora shows it: the file keeps milliseconds, so 90
+  is stored as 90000, and a delay that isn't whole seconds shows its
+  whole seconds (47500 as 47) until it is changed.
 - **Events**, **Advanced** (the tag, the loading screen, Variables; flags
   such as interior, underground, natural, no rest, PvP; **Shader Flags**, the area flags past those three, which
   custom shaders read from their `areaFlags` uniform: they do nothing
