@@ -45,6 +45,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.7.0" date="2026-11-29">
+      <description>
+        <p>Shift Height for an area's tiles, an Outliner that folds out of
+        the way, mg build --no-compile and mg update-project, keyboard keys
+        in the wizards' lists, the music delay in seconds again, Raise/Lower
+        wherever a tileset's palette lists it, and lamp shadows, swinging
+        capes and hair, held items and the sky drawn as the game client
+        draws them.</p>
+      </description>
+    </release>
     <release version="5.6.0" date="2026-11-28">
       <description>
         <p>Floating windows that minimize to the Status Bar, 8x and 16x
