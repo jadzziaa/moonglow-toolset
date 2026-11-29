@@ -359,8 +359,9 @@ impl AreaObject {
     /// `opened2`) and the idle its look stands in, through its
     /// `AnimationReplace` ([`mg_preview::Preview::replaced_name`]): the two
     /// copies kept in step. The scene shows it once told
-    /// ([`AreaScene::update_objects`] of it); a walkmesh made of the area
-    /// ([`walk::Ground`]) is made anew to follow a door's. A playback
+    /// ([`AreaScene::update_objects`] of it), and where creatures may walk
+    /// once told ([`walk::Walkable::update_objects`], or
+    /// [`walk::Walkable::set_door`] for a door alone). A playback
     /// ([`Live`]) never sets it: a door opened by `opening1` played once and
     /// held is set to 1 by its caller when the play ends
     /// ([`Notice::Ended`]), and then stopped, blending into its new idle.

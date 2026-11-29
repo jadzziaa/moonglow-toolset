@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T16:34:42Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -996,6 +996,32 @@ area's placeables before its waypoints, each kind in the order placed
 - **Wiki:** agrees (Placeable, "Static Placeables": found by
   `GetObjectByTag`, Plot by default); a builders' guide that says no
   script finds one is wrong. Which of two tags is found is missing.
+
+### Where creatures may walk
+
+The server's walkable ground is the tiles' walkmesh faces whose surface
+material's surfacemat.2da `Walk` is 1, less every placeable's and door's
+walkmesh (the door's of its state) seen from above, placed by the object's
+position and Bearing. An object's walkmesh keeps creatures out whatever
+its faces' material: a placeable's of `Dirt` (`Walk` 1) is gone round as
+one of `Nonwalk` is. `GetGroundHeight` and `GetSurfaceMaterial` read the
+tiles alone (under a placeable and a locked door, the tile's ground), and
+`GetSurfaceMaterial` says 0 on a `Nonwalk` face, as off the area (where
+`GetGroundHeight` is -6), though its height there is the face's.
+`JumpToLocation` onto ground a creature may not stand on puts it 0.6 m and
+more off, and onto walkable ground leaves it there; `CreateObject` doesn't
+move it (the earlier note on placeable walkmeshes). A walker sent through
+a locked door stops 0.11 m before its walkmesh's face.
+
+- **Checked:** engine (`engine_walk_query.rs`: a grid of 6,626 points
+  over Rural's random tiles, every height and every material but
+  `Nonwalk`'s the query's; 76 jumps; walkers across a square of `Nonwalk`,
+  one of `Dirt`, one beside the lane, a door locked shut and one opened).
+- **Moonglow:** `crates/mg-area/src/walk/query.rs` (`Walkable`: the point
+  and segment queries a game client stops its character at walls by).
+- **Wiki:** "Placeable Walkmesh (PWK)" says every pwk's material is 7;
+  that another blocks as well, and what the two script calls see, is
+  missing.
 
 ## Drawing, seen in the game client
 

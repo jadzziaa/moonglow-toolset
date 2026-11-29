@@ -109,3 +109,5 @@ mod engine_transfer;
 mod engine_verify;
 #[path = "../engine_visual_transforms.rs"]
 mod engine_visual_transforms;
+#[path = "../engine_walk_query.rs"]
+mod engine_walk_query;

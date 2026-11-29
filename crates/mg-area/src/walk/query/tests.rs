@@ -1,0 +1,490 @@
+//! The walkable surface's queries on walkmeshes of our own (no game data):
+//! three tiles in a row (x 0 to 30, y 0 to 10) of 2 m squares of grass,
+//! each square two faces split along its diagonal:
+//!
+//! - tile 0: a block of `Nonwalk` (rows 2 and 3, columns 2 and 3: x and y
+//!   4 to 8);
+//! - tile 1: turned a quarter, with a placeable (a 2 m square, x 14 to 16,
+//!   y 4 to 6), another of a material that walks (x 14 to 16, y 7.5 to
+//!   9.5) and a door (shut, a box x 11 to 13, y 1.85 to 2.15; open,
+//!   its leaf x 10.85 to 11.15, y 2 to 4) on it;
+//! - tile 2: a bridge's deck 2 m up across it (y 4 to 6) over the grass.
+
+use std::sync::Arc;
+
+use glam::{Mat4, Quat, Vec2, Vec3};
+use mg_mdl::walkmesh::{DoorState, WalkmeshKind};
+
+use super::*;
+use crate::walk::{FaceGrid, Ground, GroundTile, WalkFace, Walkmesh};
+
+const GRASS: u32 = 3;
+const NONWALK: u32 = 7;
+const PLACEABLE: usize = 0;
+const DOOR: usize = 1;
+const WALKABLE_PWK: usize = 2;
+
+/// surfacemat.2da's `Walk`, as the game's first rows have it.
+fn walks() -> Vec<bool> {
+    vec![false, true, false, true, true, true, true, false]
+}
+
+/// A 10 m tile (-5 to 5) of 2 m squares, the material of each by
+/// `material(column, row)`, at height `z`; and, with `deck`, a deck at
+/// height 2 over rows 2 (y -1 to 1).
+fn tile(material: impl Fn(usize, usize) -> u32, deck: bool) -> Walkmesh {
+    let mut faces = Vec::new();
+    let mut square = |x: usize, y: usize, z: f32, m: u32| {
+        let (x0, y0) = (x as f32 * 2.0 - 5.0, y as f32 * 2.0 - 5.0);
+        let c = |dx: f32, dy: f32| Vec3::new(x0 + dx, y0 + dy, z);
+        faces.push(WalkFace { corners: [c(0., 0.), c(2., 0.), c(2., 2.)], material: m });
+        faces.push(WalkFace { corners: [c(0., 0.), c(2., 2.), c(0., 2.)], material: m });
+    };
+    for y in 0..5 {
+        for x in 0..5 {
+            square(x, y, 0.0, material(x, y));
+        }
+    }
+    if deck {
+        let c = |x: f32, y: f32| Vec3::new(x, y, 2.0);
+        faces.push(WalkFace { corners: [c(-5., -1.), c(5., -1.), c(5., 1.)], material: 5 });
+        faces.push(WalkFace { corners: [c(-5., -1.), c(5., 1.), c(-5., 1.)], material: 5 });
+    }
+    let (min, max) = mg_render::box_of(faces.iter().flat_map(|f| f.corners)).unwrap();
+    Walkmesh { faces, min, max }
+}
+
+fn ground() -> Ground {
+    let block = |x: usize, y: usize| {
+        if (2..4).contains(&x) && (2..4).contains(&y) { NONWALK } else { GRASS }
+    };
+    let tiles = [
+        (tile(block, false), Mat4::from_translation(Vec3::new(5.0, 5.0, 0.0))),
+        (
+            tile(|_, _| GRASS, false),
+            Mat4::from_rotation_translation(
+                Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+                Vec3::new(15.0, 5.0, 0.0),
+            ),
+        ),
+        (tile(|_, _| GRASS, true), Mat4::from_translation(Vec3::new(25.0, 5.0, 0.0))),
+    ];
+    let tiles = tiles
+        .into_iter()
+        .map(|(w, to)| {
+            let grid = Arc::new(FaceGrid::of(&w));
+            Some(Ground::place_tile((Arc::new(w), grid), to))
+        })
+        .collect::<Vec<Option<GroundTile>>>();
+    let mut g = Ground { tiles, width: 3, ..Ground::default() };
+    g.settle_bounds();
+    g
+}
+
+/// A placeable's walkmesh: a square `2 * half` across of `material`.
+fn pwk(half: f32, material: u32) -> Arc<ObjectFaces> {
+    let h = half;
+    let text = format!(
+        "node trimesh sq_wg\n  parent sq_pwk\n  verts 4\n    -{h} -{h} 0\n    {h} -{h} 0\n    \
+         -{h} {h} 0\n    {h} {h} 0\n  faces 2\n    2 0 3  1  0 0 0  {material}\n    \
+         1 3 0  1  0 0 0  {material}\nendnode\n"
+    );
+    let w = mg_mdl::walkmesh::Walkmesh::read(text.as_bytes(), WalkmeshKind::Placeable).unwrap();
+    Arc::new(ObjectFaces::of(&w))
+}
+
+/// A door's walkmesh, as the game's are made: shut, a box 2 m along X and
+/// 0.3 m across at its origin; opened one way, its leaf swung a quarter
+/// about its hinge (x -1), 0.3 m across, 2 m to the north.
+fn dwk() -> Arc<ObjectFaces> {
+    let box_of = |name: &str, x0: f32, y0: f32, x1: f32, y1: f32| {
+        format!(
+            "node trimesh dr_wg_{name}\n  parent dr_dwk\n  verts 4\n    {x0} {y0} 0\n    \
+             {x1} {y0} 0\n    {x0} {y1} 0\n    {x1} {y1} 0\n  faces 2\n    \
+             0 1 3  1  0 0 0  7\n    0 3 2  1  0 0 0  7\nendnode\n"
+        )
+    };
+    let text = box_of("closed", -1.0, -0.15, 1.0, 0.15) + &box_of("open1", -1.15, 0.0, -0.85, 2.0);
+    let w = mg_mdl::walkmesh::Walkmesh::read(text.as_bytes(), WalkmeshKind::Door).unwrap();
+    Arc::new(ObjectFaces::of(&w))
+}
+
+fn walkable() -> Walkable {
+    let mut w = Walkable::with_walks(walks());
+    w.place(
+        PLACEABLE,
+        Some(pwk(1.0, NONWALK)),
+        Mat4::from_translation(Vec3::new(15.0, 5.0, 0.0)),
+        None,
+    );
+    w.place(
+        DOOR,
+        Some(dwk()),
+        Mat4::from_translation(Vec3::new(12.0, 2.0, 0.0)),
+        Some(DoorState::Closed),
+    );
+    w.place(
+        WALKABLE_PWK,
+        Some(pwk(1.0, 1)),
+        Mat4::from_translation(Vec3::new(15.0, 8.5, 0.0)),
+        None,
+    );
+    w
+}
+
+fn v2(x: f32, y: f32) -> Vec2 {
+    Vec2::new(x, y)
+}
+
+fn near(a: Vec2, b: Vec2) -> bool {
+    a.distance(b) < 2e-3
+}
+
+#[track_caller]
+fn wall_of(w: &Walkable, g: &Ground, from: Vec3, to: Vec2) -> Wall {
+    let walk = w.segment(g, from, to);
+    let wall = walk.wall.unwrap_or_else(|| panic!("{from} to {to}: no wall: {walk:?}"));
+    // (Where it stopped is on the walkable side.)
+    let spot = w.point(g, walk.to.truncate(), walk.to.z).unwrap();
+    assert!(spot.walkable, "{from} to {to}: stopped where none may stand: {walk:?} {spot:?}");
+    wall
+}
+
+#[test]
+fn a_point_is_walkable_by_its_material_its_height_and_the_objects_over_it() {
+    let (g, w) = (ground(), walkable());
+    let grass = w.point(&g, v2(1.3, 2.7), 0.0).unwrap();
+    assert_eq!(
+        (grass.height, grass.material, grass.walkable, grass.object),
+        (0.0, GRASS, true, None)
+    );
+    let block = w.point(&g, v2(5.0, 5.0), 0.0).unwrap();
+    assert_eq!((block.material, block.walkable), (NONWALK, false));
+    // On the block's edge: on both faces, the walkable one taken.
+    assert!(w.point(&g, v2(4.0, 5.0), 0.0).unwrap().walkable);
+    // Outside the area: no ground.
+    assert_eq!(w.point(&g, v2(-0.5, 5.0), 0.0), None);
+    assert_eq!(w.point(&g, v2(31.0, 5.0), 0.0), None);
+    // The placeable's walkmesh keeps creatures off its square, not its edge.
+    let on = w.point(&g, v2(15.2, 4.7), 0.0).unwrap();
+    assert_eq!((on.walkable, on.object, on.material), (false, Some(PLACEABLE), GRASS));
+    assert!(w.point(&g, v2(16.0, 5.0), 0.0).unwrap().walkable, "its edge");
+    // One of a material that walks as well, as the engine has it.
+    assert_eq!(w.point(&g, v2(15.0, 8.5), 0.0).unwrap().object, Some(WALKABLE_PWK));
+    // The bridge: its deck asked from above, the grass from below.
+    let deck = w.point(&g, v2(25.0, 5.0), 1.8).unwrap();
+    assert_eq!((deck.height, deck.material, deck.walkable), (2.0, 5, true));
+    assert_eq!(w.point(&g, v2(25.0, 5.0), 0.1).unwrap().height, 0.0);
+}
+
+#[test]
+fn a_walk_stops_at_ground_that_does_not_walk_with_the_edge_s_normal() {
+    let (g, w) = (ground(), walkable());
+    let wall = wall_of(&w, &g, Vec3::new(1.0, 5.3, 0.0), v2(7.0, 5.3));
+    assert!(near(wall.at.truncate(), v2(4.0, 5.3)), "{wall:?}");
+    assert!(wall.normal.distance(v2(-1.0, 0.0)) < 1e-4, "{wall:?}");
+    assert_eq!(wall.by, Blocker::Ground { material: NONWALK });
+    assert!((wall.along - 0.5).abs() < 1e-3);
+    let walk = w.segment(&g, Vec3::new(1.0, 5.3, 0.0), v2(7.0, 5.3));
+    assert!((walk.to.x - (4.0 - STOP_SHORT)).abs() < 2e-4, "{walk:?}");
+    // From the north, its normal points north.
+    let wall = wall_of(&w, &g, Vec3::new(5.5, 9.5, 0.0), v2(5.1, 6.0));
+    assert!(wall.normal.distance(v2(0.0, 1.0)) < 1e-4, "{wall:?}");
+}
+
+#[test]
+fn a_walk_crosses_faces_and_tiles_seams_alike() {
+    let (g, w) = (ground(), walkable());
+    // Across tile 0 under the block, the seam with the turned tile 1 and
+    // the seam with tile 2, south of the bridge.
+    let walk = w.segment(&g, Vec3::new(0.5, 1.3, 0.0), v2(29.5, 1.1));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    assert!(near(walk.to.truncate(), v2(29.5, 1.1)) && walk.to.z == 0.0);
+    // Along a seam, and along faces' shared diagonals.
+    assert_eq!(w.segment(&g, Vec3::new(10.0, 0.5, 0.0), v2(10.0, 9.5)).wall, None);
+    assert_eq!(w.segment(&g, Vec3::new(0.0, 0.0, 0.0), v2(3.9, 3.9)).wall, None);
+}
+
+#[test]
+fn the_area_s_edge_is_a_wall() {
+    let (g, w) = (ground(), walkable());
+    let wall = wall_of(&w, &g, Vec3::new(28.0, 8.5, 0.0), v2(31.0, 9.0));
+    assert_eq!(wall.by, Blocker::Edge);
+    assert!((wall.at.x - 30.0).abs() < 2e-3, "{wall:?}");
+    assert!(wall.normal.distance(v2(-1.0, 0.0)) < 1e-4, "{wall:?}");
+    let wall = wall_of(&w, &g, Vec3::new(13.0, 1.0, 0.0), v2(13.5, -2.0));
+    assert_eq!(wall.by, Blocker::Edge);
+    assert!(wall.normal.distance(v2(0.0, 1.0)) < 1e-4, "{wall:?}");
+    // From outside the area there is nothing to walk on or meet.
+    let walk = w.segment(&g, Vec3::new(-2.0, 5.0, 0.0), v2(2.0, 5.0));
+    assert_eq!(walk, Walk { to: Vec3::new(2.0, 5.0, 0.0), wall: None });
+}
+
+#[test]
+fn an_edge_hit_exactly_is_reached_and_a_walk_on_from_it_stops_at_once() {
+    let (g, w) = (ground(), walkable());
+    let walk = w.segment(&g, Vec3::new(1.0, 5.5, 0.0), v2(4.0, 5.5));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    assert!(near(walk.to.truncate(), v2(4.0, 5.5)));
+    let walk = w.segment(&g, walk.to, v2(6.0, 5.5));
+    let wall = walk.wall.expect("the block");
+    assert!(wall.along < 1e-3 && near(walk.to.truncate(), v2(4.0, 5.5)), "{walk:?}");
+    // And an object's edge alike.
+    let walk = w.segment(&g, Vec3::new(17.0, 5.5, 0.0), v2(16.0, 5.5));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    let wall = w.segment(&g, walk.to, v2(15.0, 5.5)).wall.expect("the placeable");
+    assert_eq!(wall.by, Blocker::Object { index: PLACEABLE });
+    assert!(wall.along < 1e-3 && wall.normal.distance(v2(1.0, 0.0)) < 1e-4, "{wall:?}");
+}
+
+#[test]
+fn a_walk_along_a_wall_goes_on() {
+    let (g, w) = (ground(), walkable());
+    // Along the block's west edge (x 4), and its south edge (y 4).
+    assert_eq!(w.segment(&g, Vec3::new(4.0, 1.0, 0.0), v2(4.0, 9.5)).wall, None);
+    assert_eq!(w.segment(&g, Vec3::new(1.0, 4.0, 0.0), v2(9.0, 4.0)).wall, None);
+    // Along the placeable's north edge (y 6) and the shut door's south
+    // face (y 1.85).
+    assert_eq!(w.segment(&g, Vec3::new(13.0, 6.0, 0.0), v2(18.0, 6.0)).wall, None);
+    assert_eq!(w.segment(&g, Vec3::new(10.5, 1.85, 0.0), v2(14.0, 1.85)).wall, None);
+}
+
+#[test]
+fn a_corner_met_exactly_has_both_walls_normals() {
+    let (g, w) = (ground(), walkable());
+    // Into the block's south-west corner (4, 4), from (2, 3): on the
+    // corner, the walls x 4 and y 4 met at once.
+    let wall = wall_of(&w, &g, Vec3::new(2.0, 3.0, 0.0), v2(6.0, 5.0));
+    assert!(near(wall.at.truncate(), v2(4.0, 4.0)), "{wall:?}");
+    let both = v2(-1.0, -1.0).normalize();
+    assert!(wall.normal.distance(both) < 1e-3, "{wall:?}");
+    // The placeable's corner (14, 4), from the south-west: its two edges.
+    let wall = wall_of(&w, &g, Vec3::new(13.0, 3.0, 0.0), v2(15.0, 5.0));
+    assert_eq!(wall.by, Blocker::Object { index: PLACEABLE });
+    assert!(near(wall.at.truncate(), v2(14.0, 4.0)), "{wall:?}");
+    assert!(wall.normal.distance(both) < 1e-3, "{wall:?}");
+    // A corner met by one of its walls alone: that wall's normal.
+    let wall = wall_of(&w, &g, Vec3::new(2.0, 4.5, 0.0), v2(6.0, 4.0));
+    assert!(wall.normal.distance(v2(-1.0, 0.0)) < 1e-4, "{wall:?}");
+}
+
+#[test]
+fn a_door_shut_keeps_creatures_out_and_one_open_where_its_leaf_is() {
+    let (g, mut w) = (ground(), walkable());
+    let lane = |w: &Walkable| w.segment(&g, Vec3::new(12.0, 0.5, 0.0), v2(12.0, 3.5));
+    let wall = lane(&w).wall.expect("the shut door");
+    assert_eq!(wall.by, Blocker::Object { index: DOOR });
+    assert!(near(wall.at.truncate(), v2(12.0, 1.85)), "{wall:?}");
+    assert!(wall.normal.distance(v2(0.0, -1.0)) < 1e-4, "{wall:?}");
+    assert!(!w.point(&g, v2(12.0, 2.0), 0.0).unwrap().walkable);
+    // Opened (one way): its doorway walked through; its leaf, at x 11,
+    // keeps creatures out.
+    assert!(w.set_door(DOOR, DoorState::Open1));
+    assert_eq!(lane(&w).wall, None);
+    assert!(w.point(&g, v2(12.0, 2.0), 0.0).unwrap().walkable);
+    let leaf = w.segment(&g, Vec3::new(10.0, 3.0, 0.0), v2(12.0, 3.0)).wall.expect("the leaf");
+    assert_eq!(leaf.by, Blocker::Object { index: DOOR });
+    assert!(near(leaf.at.truncate(), v2(10.85, 3.0)), "{leaf:?}");
+    // Opened the other way: this walkmesh has no faces for it.
+    assert!(w.set_door(DOOR, DoorState::Open2));
+    assert_eq!(w.segment(&g, Vec3::new(10.0, 3.0, 0.0), v2(12.0, 3.0)).wall, None);
+    // Shut again.
+    assert!(w.set_door(DOOR, DoorState::Closed));
+    assert!(lane(&w).wall.is_some());
+    // A placeable is no door.
+    assert!(!w.set_door(PLACEABLE, DoorState::Open1));
+    assert!(!w.set_door(9, DoorState::Open1));
+}
+
+#[test]
+fn a_placeable_s_walkmesh_keeps_creatures_out_whatever_its_material() {
+    let (g, w) = (ground(), walkable());
+    let wall = wall_of(&w, &g, Vec3::new(15.3, 1.0, 0.0), v2(15.3, 9.0));
+    assert_eq!(wall.by, Blocker::Object { index: PLACEABLE });
+    assert!(near(wall.at.truncate(), v2(15.3, 4.0)), "{wall:?}");
+    assert!(wall.normal.distance(v2(0.0, -1.0)) < 1e-4);
+    // The one of a material that walks, alike.
+    let wall = wall_of(&w, &g, Vec3::new(13.0, 8.5, 0.0), v2(18.0, 8.5));
+    assert_eq!(wall.by, Blocker::Object { index: WALKABLE_PWK });
+    // Out of one it starts in: not stopped by it, but by another after.
+    let walk = w.segment(&g, Vec3::new(15.0, 5.0, 0.0), v2(15.0, 1.0));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    let wall = w.segment(&g, Vec3::new(15.0, 5.0, 0.0), v2(11.5, 1.0)).wall.expect("the door");
+    assert_eq!(wall.by, Blocker::Object { index: DOOR });
+}
+
+#[test]
+fn a_walk_on_a_bridge_keeps_to_it_and_one_under_it_passes() {
+    let (g, w) = (ground(), walkable());
+    // On the deck (2 m up), north off its side: the edge of the walkmesh
+    // at that height.
+    let wall = wall_of(&w, &g, Vec3::new(25.0, 5.0, 2.0), v2(25.0, 8.0));
+    assert_eq!(wall.by, Blocker::Edge);
+    assert!(near(wall.at.truncate(), v2(25.0, 6.0)) && wall.at.z == 2.0, "{wall:?}");
+    assert!(wall.normal.distance(v2(0.0, -1.0)) < 1e-4);
+    // Along it west, off its end onto tile 1's ground 2 m below: an edge.
+    let wall = wall_of(&w, &g, Vec3::new(25.0, 5.0, 2.0), v2(18.0, 5.0));
+    assert!(near(wall.at.truncate(), v2(20.0, 5.0)), "{wall:?}");
+    // Under it, on the grass: across.
+    let walk = w.segment(&g, Vec3::new(25.0, 1.0, 0.0), v2(25.5, 9.0));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    assert_eq!(walk.to.z, 0.0);
+}
+
+#[test]
+fn a_walk_from_ground_that_does_not_walk_steps_out() {
+    let (g, w) = (ground(), walkable());
+    // From inside the block, west: out of it, then on.
+    let walk = w.segment(&g, Vec3::new(6.0, 6.0, 0.0), v2(1.0, 6.0));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    // Out of it and back in: stopped where it comes back.
+    let wall = w.segment(&g, Vec3::new(5.0, 5.0, 0.0), v2(5.0, 9.0)).wall;
+    assert_eq!(wall, None, "out by the north edge, never back: {wall:?}");
+    let walk = w.segment(&g, Vec3::new(6.0, 5.0, 0.0), v2(3.0, 5.0));
+    assert_eq!(walk.wall, None);
+}
+
+/// Sliding along walls into a corner, along an edge, into the door and
+/// round the placeable never ends anywhere a creature may not stand, nor
+/// past a wall, as a client stepping a frame at a time would move.
+#[test]
+fn slides_step_by_step_never_pass_a_wall() {
+    let (g, w) = (ground(), walkable());
+    let walks = [
+        // Into the block's corner and along it.
+        (Vec3::new(2.0, 2.5, 0.0), v2(0.07, 0.05)),
+        (Vec3::new(1.0, 5.0, 0.0), v2(0.08, 0.01)),
+        (Vec3::new(6.0, 9.0, 0.0), v2(-0.01, -0.09)),
+        // Into the shut door, and the placeable's corner.
+        (Vec3::new(12.3, 0.5, 0.0), v2(0.0, 0.07)),
+        (Vec3::new(13.0, 3.0, 0.0), v2(0.06, 0.06)),
+        // Off the bridge's side and end.
+        (Vec3::new(25.0, 5.0, 2.0), v2(-0.05, 0.05)),
+        // Into the area's corner.
+        (Vec3::new(27.0, 7.0, 0.0), v2(0.08, 0.06)),
+    ];
+    for (from, step) in walks {
+        let mut at = from;
+        for frame in 0..400 {
+            let next = w.slide(&g, at, at.truncate() + step, 2);
+            let spot = w.point(&g, next.truncate(), next.z);
+            assert!(
+                spot.is_some_and(|s| s.walkable),
+                "{from} {step}, frame {frame}: {next} {spot:?}"
+            );
+            // The straight way between is walkable all along.
+            for k in 1..10 {
+                let p = at.truncate().lerp(next.truncate(), k as f32 / 10.0);
+                let s = w.point(&g, p, at.z);
+                assert!(s.is_some_and(|s| s.walkable), "{from} {step}, frame {frame}: past {p}");
+            }
+            assert!((next.z - at.z).abs() <= STEP, "{from}: {at} to {next}");
+            at = next;
+        }
+    }
+}
+
+/// The queries by the grids are those of every face and every object,
+/// and a walk stops just before what it meets: at points and walks all
+/// over the area.
+#[test]
+fn the_queries_by_the_grids_match_every_face() {
+    let (g, w) = (ground(), walkable());
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = || -> f32 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1442695040888963407);
+        ((seed >> 40) as f32) / ((1u64 << 24) as f32)
+    };
+    let all: Vec<([Vec3; 3], u32)> = g.faces().collect();
+    let objects: Vec<(usize, &Placed)> =
+        (w.objects.iter().enumerate()).filter_map(|(i, o)| Some((i, o.as_ref()?))).collect();
+    let mut walled = 0;
+    for _ in 0..3000 {
+        let p = v2(next() * 32.0 - 1.0, next() * 12.0 - 1.0);
+        let near = if next() < 0.3 { 2.0 } else { 0.0 };
+        let got = w.point(&g, p, near);
+        // Every face over p (by brute force), the nearest in height.
+        let inside = |c: &[Vec3; 3]| {
+            let t = c.map(Vec3::truncate);
+            (0..3).all(|k| edge_of(&t, k, p).1 >= -EPS)
+        };
+        let under = (all.iter())
+            .filter(|(c, _)| inside(c))
+            .map(|(c, m)| (Face { tile: 0, index: 0, corners: *c, material: *m }.height(p), *m))
+            .min_by(|a, b| (a.0 - near).abs().total_cmp(&(b.0 - near).abs()));
+        let object = objects.iter().find(|(_, o)| o.covers(p)).map(|(i, _)| *i);
+        match (got, under) {
+            (None, None) => {}
+            (Some(s), Some((z, _))) => {
+                assert!((s.height - z).abs() < 1e-4, "{p}: {s:?} {under:?}");
+                assert_eq!(s.object, object, "{p}");
+            }
+            _ => panic!("{p}: {got:?} {under:?}"),
+        }
+        // A walk from a walkable p a few metres on: stopped short of a
+        // wall that is there, or not stopped where all the way walks.
+        let Some(s) = got.filter(|s| s.walkable) else { continue };
+        let to = p + v2(next() - 0.5, next() - 0.5) * 6.0;
+        let walk = w.segment(&g, p.extend(s.height), to);
+        let reached = walk.to.truncate();
+        let steps = (p.distance(reached) / 0.01).ceil() as usize;
+        for k in 0..=steps {
+            let q = p.lerp(reached, k as f32 / steps.max(1) as f32);
+            let at = w.point(&g, q, s.height);
+            assert!(at.is_some_and(|a| a.walkable), "{p} to {to}: {q} on the way: {walk:?}");
+        }
+        if let Some(wall) = walk.wall {
+            walled += 1;
+            let past = wall.at.truncate() + (to - p).normalize() * 5e-3;
+            let beyond = w.point(&g, past, wall.at.z);
+            assert!(
+                !beyond.is_some_and(|b| b.walkable && (b.height - wall.at.z).abs() < STEP),
+                "{p} to {to}: {wall:?} {beyond:?}"
+            );
+            assert!(wall.normal.dot(to - p) < 0.0, "{wall:?}");
+        } else {
+            assert!(near_enough(reached, to), "{p} to {to}: {walk:?}");
+        }
+    }
+    assert!(walled > 100, "{walled} walls met");
+}
+
+fn near_enough(a: Vec2, b: Vec2) -> bool {
+    a.distance(b) < 1e-4
+}
+
+/// What a query costs: a frame's step (7 cm) and a point, on an area of
+/// 16 × 16 of these tiles with 400 objects, in microseconds.
+#[test]
+fn a_query_costs_microseconds() {
+    let one = tile(|x, y| if (x + y) % 4 == 0 { NONWALK } else { GRASS }, false);
+    let w = Arc::new(one);
+    let grid = Arc::new(FaceGrid::of(&w));
+    let tiles = (0..256)
+        .map(|i| {
+            let at = Vec3::new((i % 16) as f32 * 10.0 + 5.0, (i / 16) as f32 * 10.0 + 5.0, 0.0);
+            Some(Ground::place_tile((w.clone(), grid.clone()), Mat4::from_translation(at)))
+        })
+        .collect();
+    let mut g = Ground { tiles, width: 16, ..Ground::default() };
+    g.settle_bounds();
+    let mut q = Walkable::with_walks(walks());
+    for i in 0..400 {
+        let at = Vec3::new((i % 20) as f32 * 8.0 + 3.0, (i / 20) as f32 * 8.0 + 3.0, 0.0);
+        q.place(i, Some(pwk(0.7, NONWALK)), Mat4::from_translation(at), None);
+    }
+    let n = 20_000;
+    let start = std::time::Instant::now();
+    let mut stopped = 0;
+    for k in 0..n {
+        let t = k as f32 * 0.37;
+        let p = v2(5.0 + (t * 1.3) % 150.0, 5.0 + (t * 0.7) % 150.0);
+        let to = p + v2(t.cos(), t.sin()) * 0.07;
+        stopped += usize::from(q.segment(&g, p.extend(0.0), to).wall.is_some());
+        std::hint::black_box(q.point(&g, to, 0.0));
+    }
+    let each = start.elapsed().as_secs_f64() * 1e6 / f64::from(n);
+    eprintln!("a step and a point: {each:.2} µs ({stopped} of {n} stopped)");
+    // (Unoptimized, on a loaded machine: well under a frame's share.)
+    assert!(each < 200.0, "{each} µs");
+}

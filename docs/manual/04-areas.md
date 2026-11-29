@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T10:35:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T16:34:42Z }
 ---
 
 # Areas
@@ -374,7 +374,9 @@ Transform** turns it on, to show the walkmeshes before and after.
   over the area (Aurora's Render AABB Nodes), walkable faces green, the
   others red; and where placeables (their `.pwk`, orange) and doors (their
   `.dwk`, blue, for the state they're placed in: closed or open) keep
-  creatures out. The selection's are brighter. In the wide row they are
+  creatures out, whatever their faces' material (the game goes round a
+  placeable's walkmesh of Dirt as round one of Nonwalk). The selection's
+  are brighter. In the wide row they are
   one **Walkmesh** toggle: a click shows the ground's (or hides what is
   shown), held or right-clicked it shows the two to choose from. They stand where the
   object stands, turned by its Bearing, and not by its visual
