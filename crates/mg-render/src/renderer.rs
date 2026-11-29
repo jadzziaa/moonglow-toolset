@@ -788,6 +788,10 @@ pub struct Renderer {
     line_copy_pipeline: wgpu::RenderPipeline,
     /// The frame's copies of its line shapes, shape after shape.
     line_copy_buffer: wgpu::Buffer,
+    /// The fills' triangles ([`crate::Scene::fills`]) and the frame's
+    /// colors, one for each fill.
+    fill_pipeline: wgpu::RenderPipeline,
+    fill_color_buffer: wgpu::Buffer,
     /// The boxes' edges and lines ([`crate::Scene::boxes`]): the unit
     /// cube's edges as quads (made once), and the frame's copies.
     box_edge_pipeline: wgpu::RenderPipeline,
@@ -948,6 +952,8 @@ struct ViewState {
     shapes: HashMap<usize, ShapeBuffer>,
     /// The outlines' lines as the boxes' draws read them, likewise.
     outlines: HashMap<usize, ShapeBuffer>,
+    /// The fills' triangles, likewise.
+    fills: HashMap<usize, FillBuffer>,
     /// The sun's shadow map and what it holds, from the view's first
     /// frame with the sun's shadows as a map.
     sun: Option<crate::shadow::SunMap>,
@@ -1004,6 +1010,8 @@ pub struct ViewKept {
     pub stencil_target: Option<(u32, u32)>,
     /// How many line shapes' lines.
     pub line_shapes: usize,
+    /// How many fills' triangles.
+    pub fills: usize,
 }
 
 /// What a frame drew ([`Renderer::drawn`]).
@@ -1078,6 +1086,11 @@ pub struct Drawn {
     pub box_draws: usize,
     /// The outlines drawn ([`crate::Scene::outlines`]), a draw each.
     pub outlines: usize,
+    /// The fills drawn ([`crate::Scene::fills`]), a draw each, and how
+    /// many had their triangles sent in this frame (not those kept from
+    /// the view's frame before).
+    pub fills: usize,
+    pub fills_sent: usize,
 }
 
 /// A line's end ([`crate::Line`]), in world space.
@@ -1232,6 +1245,31 @@ const SHAPE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout
     step_mode: wgpu::VertexStepMode::Vertex,
     attributes: &wgpu::vertex_attr_array![0 => Float32x3],
 };
+
+/// A [`crate::Fill`]'s color as its draw reads it (one instance).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct FillColorRaw {
+    color: [f32; 4],
+}
+
+impl FillColorRaw {
+    const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<FillColorRaw>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &wgpu::vertex_attr_array![1 => Float32x4],
+    };
+}
+
+/// A [`crate::Fill`]'s triangles on the GPU, kept while it is drawn: the
+/// triangles (held, so that what they are known by stays theirs), their
+/// buffer and how many corners it has.
+#[derive(Debug)]
+struct FillBuffer {
+    _triangles: Arc<[[glam::Vec3; 3]]>,
+    buffer: wgpu::Buffer,
+    corners: u32,
+}
 
 /// A [`crate::LineShape`]'s lines on the GPU, kept while it is drawn:
 /// the shape's lines (held, so that what they are known by stays theirs),
@@ -2030,7 +2068,7 @@ impl Renderer {
         // the fragment's: the grid's fading with the fog, the copies'
         // (Sound Ranges) not.
         let line_pipeline_of =
-            |label, entry, fragment, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+            |label, entry, fragment, topology, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&line_layout),
@@ -2040,10 +2078,7 @@ impl Renderer {
                         compilation_options: Default::default(),
                         buffers,
                     },
-                    primitive: wgpu::PrimitiveState {
-                        topology: wgpu::PrimitiveTopology::LineList,
-                        ..Default::default()
-                    },
+                    primitive: wgpu::PrimitiveState { topology, ..Default::default() },
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: DEPTH_FORMAT,
                         depth_write_enabled: Some(false),
@@ -2069,13 +2104,28 @@ impl Renderer {
                     cache: None,
                 })
             };
-        let line_pipeline =
-            line_pipeline_of("lines", "vs_main", "fs_main", &[Some(LineVertex::LAYOUT)]);
+        let line_pipeline = line_pipeline_of(
+            "lines",
+            "vs_main",
+            "fs_main",
+            wgpu::PrimitiveTopology::LineList,
+            &[Some(LineVertex::LAYOUT)],
+        );
         let line_copy_pipeline = line_pipeline_of(
             "line copies",
             "vs_copy",
             "fs_plain",
+            wgpu::PrimitiveTopology::LineList,
             &[Some(SHAPE_LAYOUT), Some(LineCopyRaw::LAYOUT)],
+        );
+        // The fills: triangles, the lines' vertex entry point (a corner and
+        // a color) and plain fragment, blended and tested as they are.
+        let fill_pipeline = line_pipeline_of(
+            "fills",
+            "vs_main",
+            "fs_plain",
+            wgpu::PrimitiveTopology::TriangleList,
+            &[Some(SHAPE_LAYOUT), Some(FillColorRaw::LAYOUT)],
         );
         // The boxes: the lines' shader and blending, over everything (no
         // depth test), each edge a quad of two triangles; their edges and
@@ -2204,6 +2254,8 @@ impl Renderer {
             line_buffer: buffer("lines", 1 << 16, wgpu::BufferUsages::VERTEX),
             line_copy_pipeline,
             line_copy_buffer: buffer("line copies", 1 << 12, wgpu::BufferUsages::VERTEX),
+            fill_pipeline,
+            fill_color_buffer: buffer("fill colors", 1 << 8, wgpu::BufferUsages::VERTEX),
             box_edge_pipeline,
             box_line_pipeline,
             box_cube,
@@ -4533,6 +4585,9 @@ impl Renderer {
         // The line shapes: the lines of those not drawn last frame sent,
         // and every copy; each shape's copies drawn by one draw.
         let shapes = self.line_shapes(gpu, &scene.line_shapes, &mut kept_view.shapes);
+        // The fills: the triangles of those not drawn last frame sent, and
+        // a color each.
+        let fills = self.fill_draws(gpu, &scene.fills, &mut kept_view.fills);
         // The boxes' copies (none sent where there are none), and whether
         // any has an edge to draw under the lines.
         let mut box_copies = std::mem::take(&mut self.box_copies);
@@ -4941,6 +4996,19 @@ impl Renderer {
             }
             self.drawn.chunks = game_bound.mesh.chunks;
             self.drawn.index_chunks = game_bound.mesh.index_chunks;
+            // The fills, under the lines: over the ground and the meshes
+            // and particles drawn so far, hidden behind what is nearer.
+            if !fills.is_empty() {
+                pass.set_pipeline(&self.fill_pipeline);
+                pass.set_bind_group(0, &self.particle_frame, &[]);
+                pass.set_vertex_buffer(1, self.fill_color_buffer.slice(..));
+                for (n, key) in fills.iter().enumerate() {
+                    let fill = &kept_view.fills[key];
+                    pass.set_vertex_buffer(0, fill.buffer.slice(..));
+                    pass.draw(0..fill.corners, n as u32..n as u32 + 1);
+                }
+                self.drawn.fills = fills.len();
+            }
             if !line_vertices.is_empty() {
                 pass.set_pipeline(&self.line_pipeline);
                 pass.set_bind_group(0, &self.particle_frame, &[]);
@@ -5045,7 +5113,52 @@ impl Renderer {
             sun_map: state.is_some_and(|s| s.sun.is_some()),
             stencil_target: state.and_then(|s| s.stencil.as_ref()).map(|(_, size, ..)| *size),
             line_shapes: state.map_or(0, |s| s.shapes.len()),
+            fills: state.map_or(0, |s| s.fills.len()),
         })
+    }
+
+    /// The frame's fills put on the GPU: the triangles of each not drawn
+    /// in the frame before sent (and those of fills no longer drawn let
+    /// go), and every color, fill after fill. Each fill's key in `buffers`
+    /// (the view's), in the fills' order.
+    fn fill_draws(
+        &mut self,
+        gpu: &Gpu,
+        fills: &[crate::Fill],
+        buffers: &mut HashMap<usize, FillBuffer>,
+    ) -> Vec<usize> {
+        use wgpu::util::DeviceExt;
+        let mut colors = Vec::new();
+        let mut drawn = Vec::new();
+        for fill in fills.iter().filter(|f| !f.triangles.is_empty()) {
+            let key = Arc::as_ptr(&fill.triangles) as *const () as usize;
+            buffers.entry(key).or_insert_with(|| {
+                self.drawn.fills_sent += 1;
+                let corners: Vec<[f32; 3]> =
+                    fill.triangles.iter().flatten().map(|p| p.to_array()).collect();
+                FillBuffer {
+                    _triangles: fill.triangles.clone(),
+                    buffer: gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("fill"),
+                        contents: bytemuck::cast_slice(&corners),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    }),
+                    corners: corners.len() as u32,
+                }
+            });
+            colors.push(FillColorRaw { color: fill.color });
+            drawn.push(key);
+        }
+        buffers.retain(|key, _| drawn.contains(key));
+        upload(
+            gpu,
+            &mut self.fill_color_buffer,
+            "fill colors",
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            &colors,
+            0,
+        );
+        drawn
     }
 
     /// The frame's line shapes put on the GPU: the lines of each not drawn

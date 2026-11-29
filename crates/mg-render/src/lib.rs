@@ -81,8 +81,8 @@ pub fn wgsl_sources() -> Vec<(String, String)> {
 /// What an object sets on its materials ([`Instance::material_values`]).
 pub use mg_image::mtr::MaterialValue;
 pub use scene::{
-    AreaLight, BoxCopy, BoxStroke, Camera, Environment, Fog, Instance, Line, LineCopy, LineShape,
-    MAX_CAPPED_LIGHT_SHADOWS, MeshOverride, MeshState, ModuleClock, Outline, PointLight,
+    AreaLight, BoxCopy, BoxStroke, Camera, Environment, Fill, Fog, Instance, Line, LineCopy,
+    LineShape, MAX_CAPPED_LIGHT_SHADOWS, MeshOverride, MeshState, ModuleClock, Outline, PointLight,
     SCRIPT_UNIFORMS, SHADOW_FAN, Scene, ScriptUniforms, SunShadows, fan_distance,
     light_shadow_fall,
 };
