@@ -7,11 +7,17 @@
 //!
 //! - **Tiles**: a face is walkable when its surface material's
 //!   surfacemat.2da `Walk` is 1 (read from the game's table, never assumed).
-//!   Where faces lie over one another (a bridge over a river) the one
-//!   nearest the height asked for is the ground there, and a walk follows
-//!   the face it is on across to the face that goes on from that edge at
-//!   that height ([`STEP`]): the bridge's edge is a wall to a creature on
-//!   the bridge, not to one in the river below.
+//!   A walk goes on from the face it is on, as the engine walks
+//!   creatures, only into a face of its tile that has both ends of the
+//!   edge it crosses ([`WELD`]), at whatever slope (a welded ramp 1 m up
+//!   over 10 cm is walked up and down); an edge no face of the tile goes
+//!   on from that way is a wall (an edge of its own a step up or down,
+//!   however small; a T-junction, even level). At a side of a tile's
+//!   square it goes on into the tile beyond, its face there nearest in
+//!   height (the engine walks across a seam 1 m high). Where faces lie
+//!   over one another (a bridge over a river) the one nearest the height
+//!   asked for is the ground there: the bridge's edge is a wall to a
+//!   creature on the bridge, not to one in the river below.
 //! - **Placeables and doors**: the faces of their walkmeshes (`.pwk`; `.dwk`,
 //!   the state's surfaces) keep creatures out whatever their material (the
 //!   engine goes round a placeable's of `Dirt` as round one of `Nonwalk`),
@@ -49,11 +55,13 @@ const EPS: f32 = 1e-4;
 /// wall.
 pub const STOP_SHORT: f32 = 1e-3;
 
-/// The greatest difference in height between the face a walk is on and the
-/// one it crosses onto, at the edge between them, metres: a face beyond
-/// that (a bridge's deck over the ground, the ground under it) is not
-/// walked onto. A tile's faces meet at their edges, and tiles at theirs.
-pub const STEP: f32 = 0.5;
+/// How near the ends of two faces' edges of a tile are for a walk to go on
+/// from one face into the other there, metres. The engine walks across
+/// an edge whose ends are each two vertices 0.97 mm apart and stops at one
+/// 0.99 mm apart, up or down, at 0 and at 0.5 m
+/// (`engine_walk_query::steps_by_the_engine` and probes of its; the game's
+/// own tiles are text the engine reads as it reads those).
+const WELD: f32 = 9.8e-4;
 
 /// How near two edges' crossings are for a walk to meet them at once (a
 /// corner), metres.
@@ -83,7 +91,8 @@ pub enum Blocker {
     /// A tile's face of a material that doesn't walk (surfacemat.2da row).
     Ground { material: u32 },
     /// The end of the walkmesh: the area's edge, a hole in its tiles, or
-    /// ground more than [`STEP`] above or below.
+    /// an edge of a tile's face no face of it goes on from (a step up or
+    /// down, a T-junction).
     Edge,
     /// An object's walkmesh: its index in the area's objects.
     Object { index: usize },
@@ -429,7 +438,7 @@ impl Walkable {
     ///
     /// A wall is an edge where walkable ground goes on as ground that isn't
     /// (a face whose material doesn't walk; past the area's edge or a hole
-    /// in its tiles, or ground more than [`STEP`] above or below: an
+    /// in its tiles, an edge no face of its tile goes on from: an
     /// [`Edge`](Blocker::Edge)), or where an object's walkmesh begins.
     /// The walk ends [`STOP_SHORT`] before it, on the walkable side.
     ///
@@ -461,13 +470,11 @@ impl Walkable {
             if exit >= end {
                 break;
             }
-            let at = a + d * exit;
-            let height = face.height(at);
-            let next = self.next_face(ground, &face, a, d, exit, height);
+            let on = a + d * line;
+            let next = self.next_face(ground, &face, a, d, exit, on, !on_walkable);
             let walks_next = next.as_ref().is_some_and(|f| self.walks(f.material));
             if on_walkable && !walks_next {
-                let on = a + d * line;
-                let normal = (self.ground_normal(ground, on, height, d))
+                let normal = (self.ground_normal(ground, &face, on, d))
                     .unwrap_or_else(|| face.inward(&edges));
                 let by = next.map_or(Blocker::Edge, |f| Blocker::Ground { material: f.material });
                 return self.stopped(a, d, line, &face, normal, by);
@@ -547,48 +554,83 @@ impl Walkable {
         })
     }
 
-    /// The faces of the tiles around `v` with `v` on them, within [`STEP`]
-    /// of `height` there.
-    fn faces_around(&self, ground: &Ground, v: Vec2, height: f32) -> Vec<Face> {
-        let mut tiles: Vec<usize> = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
-            .into_iter()
-            .filter_map(|(x, y)| ground.tile_at(v + Vec2::new(x, y) * 1e-3))
-            .chain(ground.overhangs.iter().copied())
-            .collect();
-        tiles.sort_unstable();
-        tiles.dedup();
-        let mut out = Vec::new();
-        for i in tiles {
-            let Some(tile) = ground.tiles.get(i).and_then(Option::as_ref) else { continue };
-            out.extend(
-                faces_near(tile, i, v)
-                    .filter(|f| f.within(v, CORNER) && (f.height(v) - height).abs() <= STEP),
-            );
+    /// The face across `f`'s edge `k` near `p` (a point on it): of its
+    /// tile, one whose edge has both of that edge's ends (within [`WELD`]),
+    /// the one beyond it if two do; where the edge is on a side of the
+    /// tile's square and none does, the face of the tile beyond that is
+    /// nearest in height there (tiles go on into each other at their sides
+    /// at any height). `None`: none goes on from it there (the end of the
+    /// walkmesh, a step however small, a T-junction).
+    fn across(&self, ground: &Ground, f: &Face, k: usize, p: Vec2) -> Option<Face> {
+        let (n, _) = f.edge(k, p);
+        let (inside, out) = (p + n * 1e-3, p - n * 1e-3);
+        let tile = ground.tiles.get(f.tile).and_then(Option::as_ref)?;
+        let joined: Vec<Face> = faces_near(tile, f.tile, p).filter(|g| f.joined(k, g)).collect();
+        if let Some(g) = joined.iter().find(|g| g.contains(out)).or(joined.first()) {
+            return Some(*g);
         }
-        out
+        let beyond = ground.tile_at(out);
+        if beyond == ground.tile_at(inside) {
+            return None;
+        }
+        let height = f.height(p);
+        let mut best: Option<(f32, bool, Face)> = None;
+        for i in beyond.into_iter().chain(ground.overhangs.iter().copied()) {
+            if i == f.tile {
+                continue;
+            }
+            let Some(tile) = ground.tiles.get(i).and_then(Option::as_ref) else { continue };
+            for g in faces_near(tile, i, out).filter(|g| g.contains(out)) {
+                let dz = (g.height(out) - height).abs();
+                let walks = self.walks(g.material);
+                let better = best.as_ref().is_none_or(|(bz, bw, _)| {
+                    dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
+                });
+                if better {
+                    best = Some((dz, walks, g));
+                }
+            }
+        }
+        best.map(|(_, _, g)| g)
+    }
+
+    /// The faces that go on from `face` round `v` (across its edges that
+    /// pass `v`, and theirs: [`across`](Self::across)), `face` first;
+    /// through faces that walk alone if `walking`. At most 32.
+    fn around(&self, ground: &Ground, face: &Face, v: Vec2, walking: bool) -> Vec<Face> {
+        let mut found = vec![*face];
+        let mut next = 0;
+        while next < found.len() && found.len() < 32 {
+            let f = found[next];
+            next += 1;
+            if walking && !self.walks(f.material) {
+                continue;
+            }
+            for k in edges_near(&f.flat(), v) {
+                let Some(g) = self.across(ground, &f, k, v) else { continue };
+                if !found.iter().any(|h| (h.tile, h.index) == (g.tile, g.index)) {
+                    found.push(g);
+                }
+            }
+        }
+        found
     }
 
     /// The normal of the walls at `v` (an edge's, or a corner's two) that
-    /// the walk's way `d` goes into: edges through `v` between ground that
-    /// walks and ground that doesn't (or none), pointing to the side that
-    /// walks; their mean.
-    fn ground_normal(&self, ground: &Ground, v: Vec2, height: f32, d: Vec2) -> Option<Vec2> {
-        let faces = self.faces_around(ground, v, height);
-        let walks_at = |p: Vec2, but: &Face| {
-            (faces.iter()).any(|g| {
-                (g.tile, g.index) != (but.tile, but.index)
-                    && g.contains(p)
-                    && self.walks(g.material)
-            })
-        };
+    /// the walk's way `d` goes into from `face`: of the walkable faces that
+    /// go on from it round `v`, the edges through `v` that no walkable face
+    /// goes on from, pointing back onto them; their mean.
+    fn ground_normal(&self, ground: &Ground, face: &Face, v: Vec2, d: Vec2) -> Option<Vec2> {
         let mut normals: Vec<Vec2> = Vec::new();
-        for f in &faces {
-            let walks = self.walks(f.material);
-            for (n, probe) in edges_through(&f.flat(), v) {
-                if walks == walks_at(probe, f) {
+        for f in self.around(ground, face, v, true) {
+            if !self.walks(f.material) {
+                continue;
+            }
+            for k in edges_near(&f.flat(), v) {
+                if self.across(ground, &f, k, v).is_some_and(|g| self.walks(g.material)) {
                     continue;
                 }
-                let n = if walks { n } else { -n };
+                let (n, _) = f.edge(k, v);
                 if n.dot(d) < 0.0 && !normals.iter().any(|m| m.dot(n) > 0.9999) {
                     normals.push(n);
                 }
@@ -620,10 +662,15 @@ impl Walkable {
         (sum.length() > 1e-6).then(|| sum.normalize())
     }
 
-    /// The face the walk goes on onto from `face` at `t` (at height
-    /// `height`): of the tiles there, one with the point on it that the
-    /// walk goes into, within [`STEP`] of `height`, the nearest (a walkable
-    /// one of two as near).
+    /// The face the walk goes on onto from `face` at `t`, where it crosses
+    /// its edge at `v`: of the faces that go on from it round `v`
+    /// through walkable faces ([`around`](Self::around): a walk through a
+    /// vertex where two walkable faces touch between two that don't
+    /// doesn't pass), one with the walk's point on it that the walk goes
+    /// into, the nearest in height (a walkable one of two as near). From
+    /// ground that doesn't walk (`stepping_out`), through any faces, and
+    /// failing those any face of the tiles there.
+    #[allow(clippy::too_many_arguments)]
     fn next_face(
         &self,
         ground: &Ground,
@@ -631,32 +678,41 @@ impl Walkable {
         a: Vec2,
         d: Vec2,
         t: f32,
-        height: f32,
+        v: Vec2,
+        stepping_out: bool,
     ) -> Option<Face> {
         let at = a + d * t;
-        let ahead = at + d.normalize_or_zero() * 1e-3;
-        let mut tiles = [ground.tile_at(at), ground.tile_at(ahead)];
-        if tiles[0] == tiles[1] {
-            tiles[1] = None;
+        let height = face.height(at);
+        let goes_into = |f: &Face| f.contains(at) && f.exit(a, d, t).0 > t + 1e-6;
+        let mut found: Vec<Face> = self
+            .around(ground, face, v, !stepping_out)
+            .into_iter()
+            .skip(1)
+            .filter(goes_into)
+            .collect();
+        if found.is_empty() && stepping_out {
+            let ahead = at + d.normalize_or_zero() * 1e-3;
+            let mut tiles = [ground.tile_at(at), ground.tile_at(ahead)];
+            if tiles[0] == tiles[1] {
+                tiles[1] = None;
+            }
+            for i in tiles.into_iter().flatten().chain(ground.overhangs.iter().copied()) {
+                let Some(tile) = ground.tiles.get(i).and_then(Option::as_ref) else { continue };
+                found.extend(
+                    faces_near(tile, i, at)
+                        .filter(|f| (f.tile, f.index) != (face.tile, face.index) && goes_into(f)),
+                );
+            }
         }
         let mut best: Option<(f32, bool, Face)> = None;
-        for i in tiles.into_iter().flatten().chain(ground.overhangs.iter().copied()) {
-            let Some(tile) = ground.tiles.get(i).and_then(Option::as_ref) else { continue };
-            for f in faces_near(tile, i, at) {
-                if (f.tile, f.index) == (face.tile, face.index) || !f.contains(at) {
-                    continue;
-                }
-                let dz = (f.height(at) - height).abs();
-                if dz > STEP || f.exit(a, d, t).0 <= t + 1e-6 {
-                    continue;
-                }
-                let walks = self.walks(f.material);
-                let better = best.as_ref().is_none_or(|(bz, bw, _)| {
-                    dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
-                });
-                if better {
-                    best = Some((dz, walks, f));
-                }
+        for f in found {
+            let dz = (f.height(at) - height).abs();
+            let walks = self.walks(f.material);
+            let better = best.as_ref().is_none_or(|(bz, bw, _)| {
+                dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
+            });
+            if better {
+                best = Some((dz, walks, f));
             }
         }
         best.map(|(_, _, f)| f)
@@ -793,6 +849,21 @@ impl Face {
         (best, line.max(from), edges)
     }
 
+    /// Whether `other`, a face of its tile, has an edge with both ends of
+    /// its edge `k` (within [`WELD`]): a walk goes on into it across that
+    /// edge.
+    fn joined(&self, k: usize, other: &Face) -> bool {
+        if (other.tile, other.index) == (self.tile, self.index) || other.tile != self.tile {
+            return false;
+        }
+        let (p, q) = (self.corners[k], self.corners[(k + 1) % 3]);
+        (0..3).any(|m| {
+            let (r, s) = (other.corners[m], other.corners[(m + 1) % 3]);
+            (p.distance(s) <= WELD && q.distance(r) <= WELD)
+                || (p.distance(r) <= WELD && q.distance(s) <= WELD)
+        })
+    }
+
     /// The inward normal of `edges` (their mean).
     fn inward(&self, edges: &[usize]) -> Vec2 {
         let sum: Vec2 = edges.iter().map(|&k| self.edge(k, Vec2::ZERO).0).sum();
@@ -807,6 +878,16 @@ fn edge_of(t: &[Vec2; 3], k: usize, p: Vec2) -> (Vec2, f32) {
     let wind = (t[1] - t[0]).perp_dot(t[2] - t[0]).signum();
     let n = (b - a).perp().normalize_or_zero() * wind;
     (n, n.dot(p - a))
+}
+
+/// The edges of triangle `t` that pass within [`CORNER`] of `v`.
+fn edges_near(t: &[Vec2; 3], v: Vec2) -> impl Iterator<Item = usize> + '_ {
+    (0..3).filter(move |&k| {
+        let (p, q) = (t[k], t[(k + 1) % 3]);
+        let e = q - p;
+        let s = ((v - p).dot(e) / e.length_squared().max(1e-12)).clamp(0.0, 1.0);
+        (p + e * s).distance(v) <= CORNER
+    })
 }
 
 /// The edges of triangle `t` that pass within [`CORNER`] of `v`: each one's

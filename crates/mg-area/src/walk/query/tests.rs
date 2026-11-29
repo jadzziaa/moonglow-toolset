@@ -322,9 +322,17 @@ fn a_walk_on_a_bridge_keeps_to_it_and_one_under_it_passes() {
     assert_eq!(wall.by, Blocker::Edge);
     assert!(near(wall.at.truncate(), v2(25.0, 6.0)) && wall.at.z == 2.0, "{wall:?}");
     assert!(wall.normal.distance(v2(0.0, -1.0)) < 1e-4);
-    // Along it west, off its end onto tile 1's ground 2 m below: an edge.
-    let wall = wall_of(&w, &g, Vec3::new(25.0, 5.0, 2.0), v2(18.0, 5.0));
-    assert!(near(wall.at.truncate(), v2(20.0, 5.0)), "{wall:?}");
+    // Along it west, off its end at the tile's side: on, onto tile 1's
+    // ground 2 m below (tiles go on into each other at their sides at any
+    // height, as the engine walks them); east, off its end at the area's
+    // edge: a wall.
+    let walk = w.segment(&g, Vec3::new(25.0, 5.0, 2.0), v2(18.0, 5.0));
+    assert_eq!((walk.wall, walk.to), (None, Vec3::new(18.0, 5.0, 0.0)), "{walk:?}");
+    let wall = wall_of(&w, &g, Vec3::new(25.0, 5.0, 2.0), v2(31.0, 5.0));
+    assert!(near(wall.at.truncate(), v2(30.0, 5.0)) && wall.at.z == 2.0, "{wall:?}");
+    // From tile 1's ground east into tile 2: onto its ground, the nearer.
+    let walk = w.segment(&g, Vec3::new(18.0, 5.0, 0.0), v2(27.0, 5.0));
+    assert_eq!((walk.wall, walk.to), (None, Vec3::new(27.0, 5.0, 0.0)), "{walk:?}");
     // Under it, on the grass: across.
     let walk = w.segment(&g, Vec3::new(25.0, 1.0, 0.0), v2(25.5, 9.0));
     assert_eq!(walk.wall, None, "{walk:?}");
@@ -358,8 +366,8 @@ fn slides_step_by_step_never_pass_a_wall() {
         // Into the shut door, and the placeable's corner.
         (Vec3::new(12.3, 0.5, 0.0), v2(0.0, 0.07)),
         (Vec3::new(13.0, 3.0, 0.0), v2(0.06, 0.06)),
-        // Off the bridge's side and end.
-        (Vec3::new(25.0, 5.0, 2.0), v2(-0.05, 0.05)),
+        // Off the bridge's side and its end at the area's edge.
+        (Vec3::new(25.0, 5.0, 2.0), v2(0.05, 0.05)),
         // Into the area's corner.
         (Vec3::new(27.0, 7.0, 0.0), v2(0.08, 0.06)),
     ];
@@ -378,7 +386,8 @@ fn slides_step_by_step_never_pass_a_wall() {
                 let s = w.point(&g, p, at.z);
                 assert!(s.is_some_and(|s| s.walkable), "{from} {step}, frame {frame}: past {p}");
             }
-            assert!((next.z - at.z).abs() <= STEP, "{from}: {at} to {next}");
+            // (Never onto the deck, 2 m up, or off it.)
+            assert!((next.z - at.z).abs() < 0.5, "{from}: {at} to {next}");
             at = next;
         }
     }
@@ -440,7 +449,7 @@ fn the_queries_by_the_grids_match_every_face() {
             let way = (to - p).normalize();
             let beyond = (1..=10)
                 .map(|k| w.point(&g, wall.at.truncate() + way * (k as f32 * 5e-4), wall.at.z))
-                .find(|b| !b.is_some_and(|b| b.walkable && (b.height - wall.at.z).abs() < STEP));
+                .find(|b| !b.is_some_and(|b| b.walkable && (b.height - wall.at.z).abs() < 0.5));
             assert!(beyond.is_some(), "{p} to {to}: {wall:?}: walkable past it");
             assert!(wall.normal.dot(to - p) < 0.0, "{wall:?}");
         } else {
@@ -501,6 +510,108 @@ fn a_walk_ending_a_hair_past_a_wall_never_lets_the_next_through() {
             assert!(spot.is_some_and(|s| s.walkable), "{from} {k}: {on:?} {spot:?}");
         }
     }
+}
+
+/// A tile (x and y 0 to 10) of rows 2 m across (y), each two halves at
+/// x 5 that meet as a builder may have left them:
+///
+/// - y 0 to 2: a step 1 cm up (each half its own vertices);
+/// - y 2 to 4: level, a T-junction (the east half has a vertex at (5, 3));
+/// - y 4 to 6: ends 0.97 mm apart (up), which the engine walks across;
+/// - y 6 to 8: a pinch (walkable x 0 to 5 at y 6 to 7 and x 5 to 10 at
+///   y 7 to 8, `Nonwalk` the other two, all welded: they touch at (5, 7));
+/// - y 8 to 10: walkable x 0 to 5 at y 8 to 9 with `Nonwalk` north of it
+///   (welded), and east of it a step 1 cm up (x 5 to 10, y 8 to 10).
+fn joins() -> Ground {
+    let mut faces = Vec::new();
+    let mut quad = |x0: f32, y0: f32, x1: f32, y1: f32, z: f32, m: u32| {
+        let c = |x: f32, y: f32| Vec3::new(x - 5.0, y - 5.0, z);
+        faces.push(WalkFace { corners: [c(x0, y0), c(x1, y0), c(x1, y1)], material: m });
+        faces.push(WalkFace { corners: [c(x0, y0), c(x1, y1), c(x0, y1)], material: m });
+    };
+    quad(0.0, 0.0, 5.0, 2.0, 0.0, GRASS);
+    quad(5.0, 0.0, 10.0, 2.0, 0.01, GRASS);
+    quad(0.0, 2.0, 5.0, 4.0, 0.0, GRASS);
+    quad(0.0, 4.0, 5.0, 6.0, 0.0, GRASS);
+    quad(5.0, 4.0, 10.0, 6.0, 0.00097, GRASS);
+    quad(0.0, 6.0, 5.0, 7.0, 0.0, GRASS);
+    quad(5.0, 6.0, 10.0, 7.0, 0.0, NONWALK);
+    quad(0.0, 7.0, 5.0, 8.0, 0.0, NONWALK);
+    quad(5.0, 7.0, 10.0, 8.0, 0.0, GRASS);
+    quad(0.0, 8.0, 5.0, 9.0, 0.0, GRASS);
+    quad(0.0, 9.0, 5.0, 10.0, 0.0, NONWALK);
+    quad(5.0, 8.0, 10.0, 10.0, 0.01, GRASS);
+    // (The T-junction's east half: three faces, one vertex on its west edge.)
+    let c = |x: f32, y: f32| Vec3::new(x - 5.0, y - 5.0, 0.0);
+    for corners in [
+        [c(5.0, 2.0), c(10.0, 2.0), c(5.0, 3.0)],
+        [c(5.0, 3.0), c(10.0, 2.0), c(10.0, 4.0)],
+        [c(5.0, 3.0), c(10.0, 4.0), c(5.0, 4.0)],
+    ] {
+        faces.push(WalkFace { corners, material: GRASS });
+    }
+    let (min, max) = mg_render::box_of(faces.iter().flat_map(|f| f.corners)).unwrap();
+    let w = Walkmesh { faces, min, max };
+    let grid = Arc::new(FaceGrid::of(&w));
+    let to = Mat4::from_translation(Vec3::new(5.0, 5.0, 0.0));
+    let mut g = Ground {
+        tiles: vec![Some(Ground::place_tile((Arc::new(w), grid), to))],
+        width: 1,
+        ..Ground::default()
+    };
+    g.settle_bounds();
+    g
+}
+
+/// The engine's way with edges (`engine_walk_query::steps_by_the_engine`):
+/// a walk goes on from a face only into one with both ends of the edge,
+/// at a step up or down of 1 cm and at a level T-junction it stops, each
+/// way, and the next walk on from where it stopped stops at once; ends
+/// 0.97 mm apart it walks across.
+#[test]
+fn faces_go_on_into_each_other_only_across_a_whole_edge() {
+    let (g, w) = (joins(), Walkable::with_walks(walks()));
+    for (y, z_west, z_east) in [(1.0, 0.0, 0.01), (3.0, 0.0, 0.0), (3.5, 0.0, 0.0)] {
+        for (from, to, normal) in [
+            (Vec3::new(2.0, y, z_west), v2(8.0, y), v2(-1.0, 0.0)),
+            (Vec3::new(8.0, y, z_east), v2(2.0, y), v2(1.0, 0.0)),
+        ] {
+            let walk = w.segment(&g, from, to);
+            let wall = wall_of(&w, &g, from, to);
+            assert_eq!(wall.by, Blocker::Edge, "{from} to {to}");
+            assert!(near(wall.at.truncate(), v2(5.0, y)), "{from} to {to}: {wall:?}");
+            assert!(wall.normal.distance(normal) < 1e-4, "{from} to {to}: {wall:?}");
+            // (From where it stopped, on: stopped at once.)
+            let again = wall_of(&w, &g, walk.to, to);
+            assert!(again.along < 1e-3 && near(again.at.truncate(), v2(5.0, y)), "{again:?}");
+            let walk = w.segment(&g, walk.to, walk.to.truncate() - normal * 2e-3);
+            assert!(walk.wall.is_some(), "{from} to {to}: past it: {walk:?}");
+        }
+    }
+    // Ends 0.97 mm apart: across, both ways.
+    let walk = w.segment(&g, Vec3::new(2.0, 5.0, 0.0), v2(8.0, 5.0));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    assert!((walk.to.z - 0.00097).abs() < 1e-6, "{walk:?}");
+    let walk = w.segment(&g, Vec3::new(8.0, 5.0, 0.00097), v2(2.0, 5.0));
+    assert_eq!((walk.wall, walk.to.z), (None, 0.0), "{walk:?}");
+}
+
+/// A walk through a vertex: on where faces that walk go on round it (a
+/// grid's diagonal), not through a pinch between two walkable faces that
+/// touch only there; a corner of a step and `Nonwalk` has both normals.
+#[test]
+fn a_walk_through_a_vertex_goes_on_only_where_walkable_faces_go_on_round_it() {
+    let (g, w) = (ground(), walkable());
+    // (Tile 2's grass, 2 m squares split along the other diagonal.)
+    let walk = w.segment(&g, Vec3::new(21.0, 9.0, 0.0), v2(29.0, 1.0));
+    assert_eq!(walk.wall, None, "{walk:?}");
+    let (g, w) = (joins(), Walkable::with_walks(walks()));
+    let wall = wall_of(&w, &g, Vec3::new(4.0, 6.0, 0.0), v2(6.0, 8.0));
+    assert!(near(wall.at.truncate(), v2(5.0, 7.0)), "{wall:?}");
+    let wall = wall_of(&w, &g, Vec3::new(4.0, 8.5, 0.0), v2(6.0, 9.5));
+    assert!(near(wall.at.truncate(), v2(5.0, 9.0)), "{wall:?}");
+    let corner = v2(-1.0, -1.0).normalize();
+    assert!(wall.normal.distance(corner) < 1e-4, "{wall:?}");
 }
 
 fn near_enough(a: Vec2, b: Vec2) -> bool {

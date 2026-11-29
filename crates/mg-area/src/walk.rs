@@ -18,7 +18,7 @@ use crate::AreaModel;
 use crate::pick::Ray;
 
 mod query;
-pub use query::{Blocker, ObjectFaces, STEP, STOP_SHORT, Spot, Walk, Walkable, Wall, door_state};
+pub use query::{Blocker, ObjectFaces, STOP_SHORT, Spot, Walk, Walkable, Wall, door_state};
 
 /// A walkmesh triangle.
 #[derive(Debug, Clone, Copy, PartialEq)]

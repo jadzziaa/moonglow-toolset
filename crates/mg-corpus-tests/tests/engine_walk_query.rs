@@ -2,7 +2,8 @@
 //! [`mg_area::walk::Walkable`] (what a game client asks to stop its
 //! character at walls as it drives it by the keys) against the engine.
 //!
-//! Two areas of one module:
+//! Two areas of one module (`walkable_ground_by_the_engine`), and two more
+//! modules on how a tile's faces go on into each other:
 //!
 //! - **Tiles**, 6 × 6 of Rural's own random tiles (rocks, trees, water):
 //!   at a grid of points over the area, `GetSurfaceMaterial` and
@@ -26,6 +27,13 @@
 //!   that door opened (`ActionOpenDoor`) before anyone walks. Jumps onto
 //!   each object's spot as well, and onto the open door's leaf where each
 //!   open state puts it.
+//! - **Steps** (`steps_by_the_engine`): a tile walkmesh of our own, every
+//!   tile of open ground, of corridors whose faces meet in the ways a
+//!   builder may leave them (welded, ends of their own at one place or a
+//!   hair apart, a step up or down, a T-junction, a steep welded ramp, a
+//!   seam 1 m high between tiles), each walked along.
+//! - **T** (`a_stock_t_junction_by_the_engine`): a T-junction of the
+//!   game's own tiles, walked across.
 //!
 //! What the server can't say: where exactly a walk driven by the keys
 //! stops, and with what normal it slides (a walker's path goes round what
@@ -576,4 +584,437 @@ fn walkable_ground_by_the_engine() {
         assert!(lanes_walk.set_door(open, state));
         assert_eq!(walk_of("door_open", &lanes_walk).wall, None, "{state:?}");
     }
+}
+
+/// How the faces below and above a row of [`CORRIDORS`] meet.
+#[derive(Clone, Copy, PartialEq)]
+enum Join {
+    /// They share the row's two vertices.
+    Welded,
+    /// Each has vertices of its own there (at the same places where the
+    /// two heights are equal).
+    Apart,
+    /// The face above has a third vertex in the middle of the row (a
+    /// T-junction): the two ends shared.
+    T,
+}
+
+/// A corridor of [`steps_by_the_engine`]'s tile: its rows along y (tile
+/// space, -5 to 5), each `(y, z below it, z above it, how they meet)`.
+type Rows = &'static [(f32, f32, f32, Join)];
+
+use Join::{Apart, T, Welded};
+
+/// The corridors, 1.1 m wide at tile x -4 to 4, 1.6 m apart, Nonwalk
+/// between. `welded` and `unwelded` rise 1 m along the tile, so where
+/// one meets the next tile's (at the tile's edge) the two are 1 m apart;
+/// `miss` rises 0.97 mm at y -1 and 0.99 mm more at y 1.
+const CORRIDORS: [(&str, Rows); 6] = [
+    (
+        "welded",
+        &[
+            (-5.0, 0.0, 0.0, Welded),
+            (-1.0, 0.4, 0.4, Welded),
+            (1.0, 0.6, 0.6, Welded),
+            (5.0, 1.0, 1.0, Welded),
+        ],
+    ),
+    ("unwelded", &[(-5.0, 0.0, 0.0, Welded), (-1.0, 0.4, 0.4, Apart), (5.0, 1.0, 1.0, Welded)]),
+    ("t_junction", &[(-5.0, 0.0, 0.0, Welded), (-1.0, 0.0, 0.0, T), (5.0, 0.0, 0.0, Welded)]),
+    (
+        "step_001",
+        &[
+            (-5.0, 0.0, 0.0, Welded),
+            (-1.0, 0.0, 0.01, Apart),
+            (1.0, 0.01, 0.0, Apart),
+            (5.0, 0.0, 0.0, Welded),
+        ],
+    ),
+    (
+        "miss",
+        &[
+            (-5.0, 0.0, 0.0, Welded),
+            (-1.0, 0.0, 0.00097, Apart),
+            (1.0, 0.00097, 0.00196, Apart),
+            (5.0, 0.00196, 0.00196, Welded),
+        ],
+    ),
+    (
+        "ramp_100",
+        &[
+            (-5.0, 0.0, 0.0, Welded),
+            (-1.0, 0.0, 0.0, Welded),
+            (-0.9, 1.0, 1.0, Welded),
+            (0.9, 1.0, 1.0, Welded),
+            (1.0, 0.0, 0.0, Welded),
+            (5.0, 0.0, 0.0, Welded),
+        ],
+    ),
+];
+
+/// Corridor `k`'s middle, in tile space.
+fn corridor_x(k: usize) -> f32 {
+    -4.0 + 1.6 * k as f32
+}
+
+/// The walkers: each one's name, corridor, the area y it starts at and the
+/// one it is sent to, and where the engine stops it (`None`: it gets
+/// there). Tile row 2 is y 20 to 30, so tile y -1 is area y 24 there.
+/// `ramp_100`'s walker is put on the ramp's top in tile row 3 by the
+/// engine (it is sent to start on the ground at y 39, and is put at 35.7),
+/// goes down it, across the seam and up the ramp of row 2.
+const WALKERS: [(&str, usize, f32, f32, Option<f32>); 8] = [
+    ("welded", 0, 21.0, 28.0, None),
+    ("seam_down", 0, 36.0, 44.0, None),
+    ("unwelded", 1, 21.0, 28.0, None),
+    ("seam_up", 1, 44.0, 36.0, None),
+    ("t_junction", 2, 21.0, 28.0, Some(24.0)),
+    ("step_001", 3, 21.0, 28.0, Some(24.0)),
+    ("miss", 4, 21.0, 28.0, Some(26.0)),
+    ("ramp_100", 5, 39.0, 25.0, None),
+];
+
+/// A tile walkmesh (`.wok`) of the corridors, named `model`, its faces'
+/// AABB tree written out as the game's own are.
+fn corridors_wok(model: &str) -> Vec<u8> {
+    let mut verts: Vec<[f32; 3]> = Vec::new();
+    let mut keys: Vec<([i64; 3], u32)> = Vec::new();
+    let mut faces: Vec<([usize; 3], u32)> = Vec::new();
+    // (A vertex of a place shared in its group, 0 or one of a row's own.)
+    let mut vertex = |p: [f32; 3], group: u32| -> usize {
+        let key = (p.map(|c| (c * 1e5).round() as i64), group);
+        if let Some(i) = keys.iter().position(|k| *k == key) {
+            return i;
+        }
+        keys.push(key);
+        verts.push(p);
+        verts.len() - 1
+    };
+    let mut group = 1u32;
+    let half = 0.55;
+    for (k, (_, rows)) in CORRIDORS.iter().enumerate() {
+        let cx = corridor_x(k);
+        let (x0, x1) = (cx - half, cx + half);
+        for pair in rows.windows(2) {
+            let ((y0, _, z0, join), (y1, z1, _, _)) = (pair[0], pair[1]);
+            let g0 = if join == Apart { group } else { 0 };
+            group += 1;
+            let a = vertex([x0, y0, z0], g0);
+            let b = vertex([x1, y0, z0], g0);
+            let c = vertex([x1, y1, z1], 0);
+            let d = vertex([x0, y1, z1], 0);
+            // (Counterclockwise from above: faces facing up.)
+            if join == T {
+                let m = vertex([cx, y0, z0], group);
+                faces.extend([([a, m, d], 1), ([m, c, d], 1), ([m, b, c], 1)]);
+            } else {
+                faces.extend([([a, b, c], 1), ([a, c, d], 1)]);
+            }
+        }
+    }
+    // The Nonwalk strips between and beside them (to the tile's edges).
+    let mut edges: Vec<f32> = vec![-5.0];
+    for k in 0..CORRIDORS.len() {
+        let cx = corridor_x(k);
+        edges.push(cx - half);
+        edges.push(cx + half);
+    }
+    edges.push(5.0);
+    for s in edges.chunks(2) {
+        let (x0, x1) = (s[0], s[1]);
+        let a = vertex([x0, -5.0, 0.0], 0);
+        let b = vertex([x1, -5.0, 0.0], 0);
+        let c = vertex([x1, 5.0, 0.0], 0);
+        let d = vertex([x0, 5.0, 0.0], 0);
+        faces.extend([([a, b, c], 7), ([a, c, d], 7)]);
+    }
+    // The AABB tree, in pre-order: each box split across its longest side.
+    let boxes: Vec<([f32; 3], [f32; 3], usize)> = (faces.iter().enumerate())
+        .map(|(i, (f, _))| {
+            let p = f.map(|v| verts[v]);
+            let lo = [0, 1, 2].map(|k| p[0][k].min(p[1][k]).min(p[2][k]));
+            let hi = [0, 1, 2].map(|k| p[0][k].max(p[1][k]).max(p[2][k]));
+            (lo, hi, i)
+        })
+        .collect();
+    fn tree(b: &mut [([f32; 3], [f32; 3], usize)], depth: usize, out: &mut String) {
+        let lo = [0, 1, 2].map(|k| b.iter().map(|x| x.0[k]).fold(f32::MAX, f32::min));
+        let hi = [0, 1, 2].map(|k| b.iter().map(|x| x.1[k]).fold(f32::MIN, f32::max));
+        let leaf = if b.len() == 1 { b[0].2 as i64 } else { -1 };
+        let pad = " ".repeat(4 + depth);
+        let head = if depth == 0 { "aabb " } else { "" };
+        out.push_str(&format!(
+            "{pad}{head}{:.5} {:.5} {:.5} {:.5} {:.5} {:.5} {leaf}\n",
+            lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]
+        ));
+        if b.len() == 1 {
+            return;
+        }
+        let axis = (0..3).fold(0, |a, k| if hi[k] - lo[k] > hi[a] - lo[a] { k } else { a });
+        b.sort_by(|x, y| (x.0[axis] + x.1[axis]).total_cmp(&(y.0[axis] + y.1[axis])));
+        let (l, r) = b.split_at_mut(b.len() / 2);
+        tree(l, depth + 1, out);
+        tree(r, depth + 1, out);
+    }
+    let mut boxes = boxes;
+    let mut aabb = String::new();
+    tree(&mut boxes, 0, &mut aabb);
+    let mut out = format!(
+        "#MAXWALKMESH ASCII\nbeginwalkmeshgeom {model}\nnode aabb {model}_wg\n  parent {model}\n  \
+         position 0.0 0.0 0.0\n  orientation 0.0 0.0 0.0 0.0\n  verts {}\n",
+        verts.len()
+    );
+    for v in &verts {
+        out.push_str(&format!("    {:.5} {:.5} {:.5}\n", v[0], v[1], v[2]));
+    }
+    out.push_str(&format!("  faces {}\n", faces.len()));
+    for (f, m) in &faces {
+        out.push_str(&format!("    {} {} {} 1 0 0 0 {m}\n", f[0], f[1], f[2]));
+    }
+    out.push_str(&aabb);
+    out.push_str(&format!("endnode\nendwalkmeshgeom {model}\n"));
+    out.into_bytes()
+}
+
+/// Whether the engine's walkable surface goes by the walkmesh's edges or by
+/// heights: a tile walkmesh of our own (every tile of the area's open
+/// ground; a tile's `.wok` is text, which the engine reads as the game's
+/// own tiles' are) of six corridors of `Dirt` between strips of `Nonwalk`
+/// (`CORRIDORS`), walked along (`WALKERS`). Faces of a tile go on into
+/// each other across an edge whose two ends are both theirs: at whatever
+/// slope, and with ends of their own less than 1 mm apart (0.97 mm), not
+/// 0.99 mm or 1 cm (up or down), nor at a T-junction. Tiles go on into each
+/// other at their edges whatever the height (1 m, up and down). The query
+/// does the same.
+#[test]
+fn steps_by_the_engine() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let dir = scratch_dir("engine_walk_query_steps");
+    let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(31);
+    let mut m = new_module(&game, "Walk Steps", &mut rng).unwrap();
+    let spec = AreaSpec { name: "Steps".into(), tileset: r("ttr01"), width: 8, height: 6 };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    open_ground(&mut m, &game, area);
+    let are = m.gff(&ResKey::new(area, ResType::ARE)).unwrap().unwrap();
+    let set = mg_area::tileset(&game, are.root.resref("Tileset").unwrap()).unwrap();
+    let git = m.gff(&ResKey::new(area, ResType::GIT)).unwrap().unwrap();
+    let model = mg_area::AreaModel::read(&game, &are.root, &git.root, Some(&set)).tiles[0]
+        .model
+        .clone()
+        .unwrap();
+    let wok = corridors_wok(&model);
+    std::fs::write(dir.join(format!("{model}.wok")), &wok).unwrap();
+    m.set(ResKey::new(r(&model), ResType::WOK), wok);
+    // A placeable to find the area by.
+    let barrel = Gff::read(&game.resman.get(&ResKey::new(r("plc_barrel"), ResType::UTP)).unwrap())
+        .unwrap()
+        .root;
+    let mut s = barrel.clone();
+    s.set("Tag", Value::String(b"MG_STEPS".to_vec()));
+    s.set("Plot", Value::Byte(1));
+    tile_area_objects(&mut m, &game, area, &[(ResType::UTP, s, [75.0, 55.0])]);
+    m.set_gff(ResKey::new(r("mg_walker"), ResType::UTC), &walker(&game)).unwrap();
+
+    // Corridor k in tile column k + 1.
+    let x = |k: usize| 10.0 * (k + 1) as f32 + 5.0 + corridor_x(k);
+    let mut walks = String::new();
+    for (name, k, y0, y1, _) in WALKERS {
+        walks += &format!(
+            "    DelayCommand(2.0, Walk(oArea, \"{name}\", {:.2}, {y0:.1}, {y1:.1}));\n",
+            x(k)
+        );
+    }
+    let script = format!(
+        r#"
+void Log(string s) {{ WriteTimestampedLogEntry(s); }}
+string F(float f) {{ return FloatToString(f, 0, 3); }}
+
+void Track(object o, string sLane, int n)
+{{
+    vector v = GetPosition(o);
+    Log("MG_AT " + sLane + "|" + IntToString(n) + "|" + F(v.x) + "|" + F(v.y) + "|" + F(v.z));
+    if (n < 40) DelayCommand(0.5, Track(o, sLane, n + 1));
+}}
+
+void Walk(object oArea, string sLane, float x, float y0, float y1)
+{{
+    object o = CreateObject(OBJECT_TYPE_CREATURE, "mg_walker",
+        Location(oArea, Vector(x, y0, 0.0), 90.0), FALSE, "MW_" + sLane);
+    SetAILevel(o, AI_LEVEL_NORMAL);
+    AssignCommand(o, ActionMoveToLocation(Location(oArea, Vector(x, y1, 0.0), 90.0)));
+    Track(o, sLane, 0);
+}}
+
+void main()
+{{
+    object oArea = GetArea(GetObjectByTag("MG_STEPS"));
+{walks}    DelayCommand(24.0, Log("MG_DONE"));
+}}
+"#
+    );
+    let probe = compile(&dir, "mg_probe", &script);
+    let mut info = m.info().unwrap();
+    info.root.write(&ifo::MOD_ON_MOD_LOAD, r("mg_probe"));
+    m.set_info(&info).unwrap();
+    m.set(ResKey::new(r("mg_probe"), ResType::NCS), probe);
+    let user = dir.join("user");
+    m.save_as(&ModuleLocation::Archive(user.join("modules/mg_steps.mod"))).unwrap();
+    let run = run_server(&root, &user, "mg_steps", "MG_DONE", Duration::from_secs(180)).unwrap();
+    assert!(run.finished, "the server did not finish:\n{}", run.log);
+
+    // The query's walks along the same corridors.
+    game.resman.add(
+        mg_resman::priority::MODULE,
+        mg_resman::MODULE_LABEL,
+        mg_resman::LayerClass::Erf,
+        m.container(),
+    );
+    let model = mg_area::AreaModel::read(&game, &are.root, &git.root, Some(&set));
+    let ground = mg_area::walk::Ground::new(&game, &model);
+    let walk = Walkable::new(&game, &model);
+    for (name, k, y0, y1, stop) in WALKERS {
+        let path: Vec<(f32, f32)> = (run.values("MG_AT").iter())
+            .filter_map(|v| {
+                let f: Vec<&str> = v.split('|').collect();
+                (f[0] == name).then(|| (f[3].parse().unwrap(), f[4].parse().unwrap()))
+            })
+            .collect();
+        let last = path.last().unwrap_or_else(|| panic!("{name}: not walked\n{}", run.log)).0;
+        let from = Vec2::new(x(k), y0);
+        let at = walk.point(&ground, from, 0.0).unwrap();
+        let ours = walk.segment(&ground, from.extend(at.height), Vec2::new(x(k), y1));
+        eprintln!("{name}: the engine's walker ended at y {last}, ours {:?}", ours.wall);
+        match stop {
+            None => {
+                assert!((last - y1).abs() < 0.05, "{name}: stopped at {last}: {path:?}");
+                assert_eq!(ours.wall, None, "{name}");
+            }
+            Some(stop) => {
+                let short = (y1 - y0).signum() * (stop - last);
+                assert!((0.0..0.05).contains(&short), "{name}: stopped at {last}: {path:?}");
+                let wall = ours.wall.unwrap_or_else(|| panic!("{name}: no wall of ours"));
+                assert_eq!(wall.by, Blocker::Edge, "{name}");
+                assert!((wall.at.y - stop).abs() < 0.01, "{name}: {wall:?}");
+                assert!(wall.normal.y * (y1 - y0) < -0.99 * (y1 - y0).abs(), "{name}: {wall:?}");
+            }
+        }
+    }
+}
+
+/// A T-junction of the game's own tiles (City Exterior's `tcn01_r02_01`:
+/// the street's edge, from x 0.34 to 1.98 at y -2.90, against the long
+/// edge of the raised walk's slope, from x -2.16 to 1.98). A walker sent
+/// straight across it, from (1, -3.5) to (1, -2), goes round by the
+/// slope's west end, where the two share a vertex; the query's walk stops
+/// at it. (Of the install's 12,469 tile walkmeshes, a sweep found 258
+/// such level T-junctions between walkable faces and 75 edges with ends
+/// under 1 mm apart, which the engine walks across.)
+#[test]
+fn a_stock_t_junction_by_the_engine() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let dir = scratch_dir("engine_walk_query_t_junction");
+    let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(37);
+    let mut m = new_module(&game, "Walk T", &mut rng).unwrap();
+    let spec = AreaSpec { name: "T".into(), tileset: r("tcn01"), width: 3, height: 3 };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let are_key = ResKey::new(area, ResType::ARE);
+    let mut are = m.gff(&are_key).unwrap().unwrap();
+    let set = mg_area::tileset(&game, r("tcn01")).unwrap();
+    let id = set.tiles.iter().position(|t| t.model == "tcn01_r02_01").expect("the tile") as i32;
+    let Some(Value::List(tiles)) = are.root.get_mut("Tile_List") else { panic!("no Tile_List") };
+    for t in tiles.iter_mut() {
+        t.set("Tile_ID", Value::Int(id));
+        t.set("Tile_Orientation", Value::Int(0));
+    }
+    m.set_gff(are_key, &are).unwrap();
+    let barrel = Gff::read(&game.resman.get(&ResKey::new(r("plc_barrel"), ResType::UTP)).unwrap())
+        .unwrap()
+        .root;
+    let mut b = barrel.clone();
+    b.set("Tag", Value::String(b"MG_T".to_vec()));
+    b.set("Plot", Value::Byte(1));
+    tile_area_objects(&mut m, &game, area, &[(ResType::UTP, b, [5.0, 5.0])]);
+    m.set_gff(ResKey::new(r("mg_walker"), ResType::UTC), &walker(&game)).unwrap();
+    let (from, to) = (Vec2::new(16.0, 11.5), Vec2::new(16.0, 13.0));
+    let script = format!(
+        r#"
+void Log(string s) {{ WriteTimestampedLogEntry(s); }}
+string F(float f) {{ return FloatToString(f, 0, 3); }}
+
+void Track(object o, int n)
+{{
+    vector v = GetPosition(o);
+    Log("MG_AT " + IntToString(n) + "|" + F(v.x) + "|" + F(v.y) + "|" + F(v.z));
+    if (n < 30) DelayCommand(0.4, Track(o, n + 1));
+}}
+
+void main()
+{{
+    object oArea = GetArea(GetObjectByTag("MG_T"));
+    object o = CreateObject(OBJECT_TYPE_CREATURE, "mg_walker",
+        Location(oArea, Vector({fx:.2}, {fy:.2}, 0.0), 90.0), FALSE, "MW_T");
+    SetAILevel(o, AI_LEVEL_NORMAL);
+    AssignCommand(o, ActionMoveToLocation(Location(oArea, Vector({tx:.2}, {ty:.2}, 0.0), 90.0)));
+    Track(o, 0);
+    DelayCommand(13.0, Log("MG_DONE"));
+}}
+"#,
+        fx = from.x,
+        fy = from.y,
+        tx = to.x,
+        ty = to.y
+    );
+    let probe = compile(&dir, "mg_probe", &script);
+    let mut info = m.info().unwrap();
+    info.root.write(&ifo::MOD_ON_MOD_LOAD, r("mg_probe"));
+    m.set_info(&info).unwrap();
+    m.set(ResKey::new(r("mg_probe"), ResType::NCS), probe);
+    let user = dir.join("user");
+    m.save_as(&ModuleLocation::Archive(user.join("modules/mg_t.mod"))).unwrap();
+    let run = run_server(&root, &user, "mg_t", "MG_DONE", Duration::from_secs(180)).unwrap();
+    assert!(run.finished, "the server did not finish:\n{}", run.log);
+    let path: Vec<Vec2> = (run.values("MG_AT").iter())
+        .map(|v| {
+            let f: Vec<f32> = v.split('|').skip(1).map(|x| x.parse().unwrap()).collect();
+            Vec2::new(f[0], f[1])
+        })
+        .collect();
+    eprintln!("the walker: {path:?}");
+    // (The T-junction's line, area y 12.098, crossed only west of x 13.)
+    let line = 10.0 + 5.0 - 2.902;
+    assert!(path.last().unwrap().distance(to) < 0.05, "{path:?}");
+    for s in path.windows(2) {
+        if (s[0].y - line) * (s[1].y - line) <= 0.0 && s[0].y != s[1].y {
+            let x = s[0].x + (s[1].x - s[0].x) * (line - s[0].y) / (s[1].y - s[0].y);
+            assert!(x < 13.0, "crossed it at x {x}: {path:?}");
+        }
+    }
+    game.resman.add(
+        mg_resman::priority::MODULE,
+        mg_resman::MODULE_LABEL,
+        mg_resman::LayerClass::Erf,
+        m.container(),
+    );
+    let are = m.gff(&are_key).unwrap().unwrap();
+    let git = m.gff(&ResKey::new(area, ResType::GIT)).unwrap().unwrap();
+    let model = mg_area::AreaModel::read(&game, &are.root, &git.root, Some(&set));
+    let ground = mg_area::walk::Ground::new(&game, &model);
+    let walk = Walkable::new(&game, &model);
+    let at = walk.point(&ground, from, 0.0).unwrap();
+    let wall = walk.segment(&ground, from.extend(at.height), to).wall.expect("a wall");
+    eprintln!("ours: {wall:?}");
+    assert_eq!(wall.by, Blocker::Edge);
+    assert!((wall.at.y - line).abs() < 1e-3 && wall.normal.y < -0.99, "{wall:?}");
 }

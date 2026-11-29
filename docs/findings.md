@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T16:46:12Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T22:32:05Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1016,16 +1016,41 @@ leaf keeps creatures off where it swung (its `.dwk`'s `open1` or `open2`
 mesh), the other state's place left free; `ActionOpenDoor` with no one
 opening it opens it the second way (`open2`).
 
+A walker goes on from a tile's walkmesh face only into a face of the same
+tile that has both ends of the edge it crosses, each within about 1 mm
+(ends of their own 0.97 mm apart are walked across, 0.99 mm apart and
+1 cm apart, up or down, are not), whatever the slope: a welded ramp 1 m up
+over 10 cm is walked up and down. Height has nothing to do with it: an
+edge whose ends are not both the other face's is a wall even level (a
+T-junction: the walker goes round by the vertex the two share), and a
+step of 1 cm is as much a wall as one of 1 m. At the sides of a tile's
+square it goes on into the next tile whatever the height (a seam 1 m high
+walked up and down). A tile's `.wok` is text (every one of the game's),
+which the engine reads and joins itself. The game's own tiles have such
+walls: of 12,469 tile walkmeshes, 258 level T-junctions between walkable
+faces and 75 edges of ends under 1 mm apart; City Exterior's
+`tcn01_r02_01` has one along the street's edge at a raised walk's slope,
+which a walker sent straight across goes round. One more thing seen, not
+settled: a creature made (`CreateObject`) or jumped onto a corridor
+1.1 m wide between `Nonwalk` at its height was put elsewhere (on a ramp's
+top 1 m up, or left where it was), and one 1.4 m wide, or 0.5 m above the
+`Nonwalk`, was not: placing a creature seems to want room about it,
+which walking doesn't.
+
 - **Checked:** engine (`engine_walk_query.rs`: a grid of 6,626 points
   over Rural's random tiles, every height and every material but
   `Nonwalk`'s the query's; 76 jumps; walkers across a square of `Nonwalk`,
   one of `Dirt`, one beside the lane, a door locked shut and one opened,
-  jumps onto its two leaves' places).
+  jumps onto its two leaves' places; `steps_by_the_engine`, walkers along
+  corridors of a tile walkmesh of our own, and probes of 0.5 to 0.99 mm;
+  `a_stock_t_junction_by_the_engine`).
 - **Moonglow:** `crates/mg-area/src/walk/query.rs` (`Walkable`: the point
   and segment queries a game client stops its character at walls by).
 - **Wiki:** "Placeable Walkmesh (PWK)" says every pwk's material is 7;
   that another blocks as well, and what the two script calls see, is
-  missing.
+  missing. "Walkmesh Notes" says unwelded vertices make a gap that
+  prevents pathing; how near is welded, that a level T-junction is one
+  too and that tiles join at any height is missing.
 
 ## Drawing, seen in the game client
 
