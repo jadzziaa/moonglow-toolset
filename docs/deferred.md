@@ -1322,16 +1322,17 @@ is not taken for a new gap.
   - at High each chosen light casts only the six placeables and doors
     nearest it, every creature still (the owner's ruling of 2026-11-28,
     "high cost for placeables: cap"; `mg_render::MAX_CAPPED_LIGHT_SHADOWS`):
-    the client casts every one in reach (`ring`, twelve armoires round
-    one lamp, each within 0.002), and Fast does here; with three lamps
+    whether the client casts every one in reach is not settled (`ring`,
+    twelve armoires round one lamp, one under 20 pixels and the
+    commoner's unread), and Fast does here; with three lamps
     chosen and 100 armoires by each, their shadows at High take 0.7 to
     1.1 ms close up, 11 uncapped ([the findings](findings.md)); Moonglow
     Client caps the creatures too, six of their own nearest each light
     (`mg_render::Renderer::cap_creature_light_shadows`, off in the
-    toolset; the owner's ruling of 2026-11-29), though the client casts
-    every one it was read casting (`creature_ring`, twelve commoners
-    round one lamp: eleven seen casting, the twelfth's place unread by
-    either renderer);
+    toolset; the owner's ruling of 2026-11-29), where of the
+    client's (`creature_ring`, twelve commoners round one lamp) ten
+    were read casting and two could not be read, so a limit of ten or
+    eleven is not excluded;
   - the lights that cast are the client's (the owner's ruling of
     2026-11-28, "several lamps: read and match", which replaced that of
     2026-11-26, "each creature casts from its own nearest lamp"): by

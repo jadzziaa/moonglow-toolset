@@ -1767,23 +1767,24 @@ fn casting_case(case: &str) -> CastingCase {
 /// for placeables: cap", to be followed by the client's rule where it has
 /// one): one lamp post, twelve dynamic armoires 4 m round it, every one
 /// casting within 0.003 of the lamp's fall, as every creature in reach
-/// does (no cap in the client). Seen (2026-11-28): so, every armoire's
-/// shadow within 0.002 of the fall (the second, behind the lamp's
-/// pillar, under 20 pixels); the client casts every placeable in reach,
-/// and Moonglow's cap of six at High (`mg_render::MAX_CAPPED_LIGHT_SHADOWS`)
-/// is the owner's ruling, not the client's.
+/// does (no cap in the client). Seen (2026-11-28): the armoires'
+/// shadows read were within 0.002 of the fall, but the second had under
+/// 20 pixels and the commoner's was not read, over the client's own plane
+/// alone: that every one casts is unsupported, and whether the client caps
+/// them is not settled. Moonglow's cap of six at High
+/// (`mg_render::MAX_CAPPED_LIGHT_SHADOWS`) is the owner's ruling.
 ///
 /// Predicted before `creature_ring` (whether Moonglow Client's creature
 /// cap at High, `mg_render::Renderer::cap_creature_light_shadows`, has a
 /// rule of the client's to follow): twelve commoners 4 m round one lamp
 /// post, every one casting, as the armoires do. Seen (2026-11-29, twice):
-/// ten commoners' shadows within 0.002 of the fall; the one at
-/// (18.54, 20) darker (+0.16 to +0.20; presumed the player's shadow,
-/// 1.5 m off, which Moonglow's picture has none of, there +0.0000); the
-/// one at (24, 25.46) 0 pixels read, the client's and Moonglow's alike
-/// (Moonglow casts every creature: the reading sees nothing there). No
-/// cap at six or near it: eleven cast, and the cap is Moonglow Client's
-/// own, by the owner's ruling.
+/// ten commoners' shadows within 0.002 of the fall, read clean; two
+/// unread: the one at (18.54, 20) lies under something darker (+0.16 to
+/// +0.20; presumed the player's shadow, 1.5 m off), and the one at
+/// (24, 25.46) has no pixel of the client's plane. (Moonglow's counts are
+/// taken over the client's pixels alone, so its 0 there says nothing.) No
+/// cap under ten, then; a client limit of ten or eleven is not excluded.
+/// The cap is Moonglow Client's own, by the owner's ruling.
 #[test]
 #[ignore]
 fn batch10_casting_lights() {

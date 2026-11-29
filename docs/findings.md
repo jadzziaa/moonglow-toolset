@@ -1403,7 +1403,7 @@ bind pose, as one compiled against the skeleton is
 skeleton's count), and a text one is not drawn
 (`mg_preview::compose::without_skins`). And since 2026-11-28 the last:
 a held item's skin weighted to its own nodes (the game's bows' strings,
-`wbwln_m_*` and `wbwsh_m_*`, text and compiled; the whip's lash,
+`wbwln_m_*`, text and compiled, and by inference `wbwsh_m_*`; the whip's lash,
 `wwhip_m_011`; a heavy crossbow's string, `wbwxh_t_011`; a sling's
 cords, `wbwsl_011`), which Moonglow had left undrawn as a skin of no
 skeleton, is drawn posed by the item (`own_nodes`), and a held item is
@@ -1411,9 +1411,10 @@ posed by its own animation of the name the creature plays, else its
 `default` (`Composed::held_pose`: a sling's cords gathered in the hand,
 where at rest they hang to the knee).
 
-Held so in the client too: a bow (baseitems.2da `WeaponWield` 5), worn
-in the right hand's slot, in the creature's **left** hand (`lhand`); a
-crossbow (6) in the right hand, the arm raised by the skeleton's `xbowr`
+Held so in the client too: a longbow (baseitems.2da `WeaponWield` 5, the
+shortbow's too, not pictured), worn in the right hand's slot, in the
+creature's **left** hand (`lhand`); a heavy crossbow (6, the light
+one's too, not pictured) in the right hand, the arm raised by the skeleton's `xbowr`
 over the creature's own animation, as a torch raises the left; a sling in
 the right, its arm as it is. Moonglow had held a bow in the right hand
 and a crossbow hanging; as the client since 2026-11-28
@@ -1442,7 +1443,8 @@ and a crossbow hanging; as the client since 2026-11-28
   to-bone one at about the waist with its bone's turn undone, the text
   ones nowhere; Moonglow's picture alike since
   (`a_body_part_s_skin_of_its_own_nodes_is_posed_by_the_skeleton_s_nodes_of_their_numbers`).
-  The held items' own skins (2026-11-28, `batch10_held_skin`: four human
+  The held items' own skins (2026-11-28, one pose, `pause1`, on human men
+  alone, `batch10_held_skin`: four human
   men holding the game's longbows 11, text, and 12, compiled, its whip
   11, text, and a copy compiled by Moonglow; with
   `MG_B10_HELD_SET=ranged` a longbow, a heavy crossbow and a sling, from
@@ -1453,7 +1455,10 @@ and a crossbow hanging; as the client since 2026-11-28
   `a_held_item_plays_its_own_animation_or_its_default`,
   `a_bow_is_held_in_the_left_hand_and_a_crossbow_raised`). A held item in
   an attack (a bow's `bowshot`, a whip's `1hslashl`) was not read: the
-  area view shows creatures idle.
+  area view shows creatures idle. **Inferred, not pictured:** shortbows,
+  light crossbows and every other model, body and pose; the rule is
+  taken from the longbows 11 and 12, the whip, one sling and one heavy
+  crossbow.
 
 ### A builder's FFXIV body
 
@@ -2631,11 +2636,13 @@ three cameras; by night both. The camera's place changes nothing.
   `overlap` within 0.0003 (Fast) and 0.0000 (High; High had laid each
   over the other, 0.221 too dark, until each light's darkening went into
   a mask of the darkest, laid once after the lights); render test
-  `two_lamps_shadows_over_each_other_take_the_darker`. The client casts
-  every dynamic placeable in a chosen light's reach, however many
-  (`batch10_casting_lights`' `ring`, 2026-11-28: twelve armoires 4 m
-  round one lamp post, every shadow within 0.002 of the fall). Moonglow
-  at High departs from it by the owner's ruling of 2026-11-28, "high
+  `two_lamps_shadows_over_each_other_take_the_darker`. Whether the
+  client casts every dynamic placeable in a chosen light's reach,
+  however many, is not settled (`batch10_casting_lights`' `ring`,
+  2026-11-28: twelve armoires 4 m round one lamp post, the shadows read
+  within 0.002 of the fall, but the second's under 20 pixels and the
+  commoner's beside them unread, over the client's own pixels alone).
+  Moonglow at High has a cap by the owner's ruling of 2026-11-28, "high
   cost for placeables: cap": each chosen light casts only the six
   placeables and doors nearest it (`mg_render::MAX_CAPPED_LIGHT_SHADOWS`,
   `Instance::light_shadow_capped`), every creature still; Fast casts

@@ -625,7 +625,7 @@ pub(crate) fn light_plan<'a>(
     // each light casts: by the distance from their place to the light,
     // among those it reaches, not from its own light. With the creatures
     // capped, theirs the same, apart: a creature takes no placeable's
-    // place. One that casts nothing at High, all skins, takes none.)
+    // place. One with no rigid mesh that casts at High takes none.)
     let capped = |parts: &[&Instance]| volumes && (parts[0].light_shadow_capped || cap_creatures);
     let mut capped_cast: HashSet<(usize, usize)> = HashSet::new();
     for group in [true, false].into_iter().filter(|&p| volumes && (p || cap_creatures)) {

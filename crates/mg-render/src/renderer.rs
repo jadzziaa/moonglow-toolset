@@ -741,9 +741,9 @@ pub struct Renderer {
     /// beside the placeables' (a creature never takes a placeable's place,
     /// nor one walking up switches a crate's shadow off). A cost cut for a
     /// game client's crowds (the owner's ruling of 2026-11-29, Moonglow
-    /// Client's alone), not the game's rule: the client casts every
-    /// creature in a casting light's reach (`batch10_casting_lights`,
-    /// `creature_ring`). Off by default: the toolset casts every one.
+    /// Client's alone), not the game's rule: of twelve commoners round a
+    /// lamp, ten were read casting in the client and two could not be
+    /// read (`batch10_casting_lights`, `creature_ring`). Off by default: the toolset casts every one.
     pub cap_creature_light_shadows: bool,
     /// Nothing is made apart while it is on ([`Renderer::hold_volumes`]).
     volumes_held: Arc<std::sync::atomic::AtomicBool>,
