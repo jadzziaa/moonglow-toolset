@@ -172,7 +172,12 @@ impl Kind {
             }),
             Kind::Placeable | Kind::Door => {
                 let model = table.get(row, "ModelName")?.to_ascii_lowercase();
-                ResKey::parse(&model, ResType::MDL).map(Pictured::Resource)
+                let key = ResKey::parse(&model, ResType::MDL)?;
+                // (A placeable from its front, as its blueprint's.)
+                Some(match self {
+                    Kind::Placeable => Pictured::Placeable(key),
+                    _ => Pictured::Resource(key),
+                })
             }
         }
     }
