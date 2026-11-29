@@ -2797,6 +2797,20 @@ mod tests {
         assert!(raised > fall(5.0));
     }
 
+    /// Between two corners of the client's fan (bearing 180) the placeable
+    /// light's shadow ends 12.53 m out, where the straight distance would
+    /// have it 13.33 m out and 0.049 dark at 12.6 m: the 12 m commoner's of
+    /// `batch6_lamp_shadow_levels`. (The shader's copy:
+    /// `a_lamp_s_shadow_ends_between_the_fan_s_corners` in tests/render.rs.)
+    #[test]
+    fn a_light_s_shadow_ends_sooner_between_the_fan_s_corners() {
+        let source = Vec3::new(0.0, 0.0, 6.87);
+        let fall = |d: f32| crate::scene::light_shadow_fall(source, 15.0, Vec3::new(-d, 0.0, 0.0));
+        assert_eq!(fall(12.6), 0.0);
+        assert!(fall(12.3) > 0.01 && fall(12.3) < 0.02, "{}", fall(12.3));
+        assert!((fall(11.5) - 0.073).abs() < 0.005, "{}", fall(11.5));
+    }
+
     /// The distance is the client's plane's, a fan of nine triangles about
     /// the light with corners east and every 40 degrees on
     /// (`batch10_plane_world`): the straight one toward a corner, longer
