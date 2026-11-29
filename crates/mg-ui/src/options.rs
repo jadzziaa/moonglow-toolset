@@ -142,6 +142,7 @@ pub struct OptionsDraft {
     /// Open editors: as tabs, or as windows of their own.
     pub open_editors: crate::settings::OpenEditors,
     pub close_cancels: bool,
+    pub open_new_blueprints: bool,
     pub tree_opens_area: bool,
     pub tree_follows_tabs: bool,
     pub tree_hides_empty: bool,
@@ -449,6 +450,7 @@ impl OptionsDraft {
             properties_together: !s.properties_own_windows,
             open_editors: s.open_editors,
             close_cancels: s.close_cancels,
+            open_new_blueprints: s.open_new_blueprints,
             tree_opens_area: !s.tree_keeps_areas_closed,
             tree_follows_tabs: !s.tree_stays,
             tree_hides_empty: s.tree_hides_empty,
@@ -585,6 +587,7 @@ impl OptionsDraft {
             properties_own_windows,
             open_editors,
             close_cancels,
+            open_new_blueprints,
             tree_keeps_areas_closed,
             tree_stays,
             tree_hides_empty,
@@ -723,6 +726,7 @@ impl OptionsDraft {
             properties_own_windows: !self.properties_together,
             open_editors: self.open_editors,
             close_cancels: self.close_cancels,
+            open_new_blueprints: self.open_new_blueprints,
             tree_keeps_areas_closed: !self.tree_opens_area,
             tree_stays: !self.tree_follows_tabs,
             tree_hides_empty: self.tree_hides_empty,
@@ -2218,8 +2222,13 @@ fn under_label<R>(ui: &mut Ui, label_w: f32, add: impl FnOnce(&mut Ui) -> R) -> 
     .inner
 }
 
+/// Options › General › Editors › Open a new blueprint's Properties
+/// (`Settings::open_new_blueprints`).
+const OPEN_NEW_BLUEPRINTS: &str = "Open a new blueprint's Properties";
+
 /// Options › General › Editors (the Options board's first section): Open
-/// editors, As Tabs or As Floating Windows, with its note; under
+/// editors, As Tabs or As Floating Windows, with its note; Open a new
+/// blueprint's Properties; under
 /// "Floating windows", the three settings of editors' windows (kept in
 /// either mode: a kind moved to a window is one in As Tabs too).
 fn editors(ui: &mut Ui, draft: &mut OptionsDraft) {
@@ -2246,6 +2255,8 @@ fn editors(ui: &mut Ui, draft: &mut OptionsDraft) {
         )
         .wrap(),
     );
+    ui.check_box(&mut draft.open_new_blueprints, OPEN_NEW_BLUEPRINTS)
+        .on_hover_text("Check the wizards' Launch Properties box to begin with.");
     ui.add_space(4.0);
     ui.label(egui::RichText::new("Floating windows").color(mg_uikit::tokens(ui.ctx()).text_2));
     ui.check_box(&mut draft.properties_together, "Open Properties as tabs of one window")
@@ -2973,6 +2984,18 @@ mod tests {
         let t = d.apply(&s);
         assert!(t.close_cancels);
         assert!(OptionsDraft::from_settings(&t).close_cancels, "and kept");
+        assert!(!d.moves_game(&s), "no reload for it");
+    }
+
+    #[test]
+    fn opening_a_new_blueprint_is_off_until_asked_for() {
+        let s = Settings::default();
+        let mut d = OptionsDraft::from_settings(&s);
+        assert!(!d.open_new_blueprints && !s.open_new_blueprints);
+        d.open_new_blueprints = true;
+        let t = d.apply(&s);
+        assert!(t.open_new_blueprints);
+        assert!(OptionsDraft::from_settings(&t).open_new_blueprints, "and kept");
         assert!(!d.moves_game(&s), "no reload for it");
     }
 

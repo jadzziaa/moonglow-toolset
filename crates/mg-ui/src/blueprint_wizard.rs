@@ -173,6 +173,16 @@ impl BlueprintWizard {
         }
     }
 
+    /// The wizard as the Wizards menu and a palette's New… open it: its
+    /// Launch Properties Dialog box checked where Options › General ›
+    /// Open a new blueprint's Properties is on, else as [`Self::new`] has
+    /// it (the Sound Wizard's alone). The box decides for its run.
+    pub fn opened(kind: BlueprintKind, settings: &crate::Settings) -> BlueprintWizard {
+        let mut w = BlueprintWizard::new(kind);
+        w.launch |= settings.open_new_blueprints;
+        w
+    }
+
     /// The wizard making its blueprint with `fields` (an appearance), named
     /// `name` where that isn't empty (the name typed: it doesn't follow
     /// the category), its Properties opened after.
@@ -768,6 +778,22 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Opened from the menu or a palette: each wizard's Launch Properties
+    /// box checked with Open a new blueprint's Properties on; off,
+    /// the Sound Wizard's alone.
+    #[test]
+    fn the_launch_box_starts_from_the_setting() {
+        let off = crate::Settings::default();
+        let on = crate::Settings { open_new_blueprints: true, ..crate::Settings::default() };
+        for kind in KINDS {
+            assert!(BlueprintWizard::opened(kind, &on).launch, "{kind:?} on");
+            let sound = kind == BlueprintKind::Sound;
+            assert_eq!(BlueprintWizard::opened(kind, &off).launch, sound, "{kind:?} off");
+        }
+        assert!(crate::creature_wizard::CreatureWizard::opened(&on).launch);
+        assert!(!crate::creature_wizard::CreatureWizard::opened(&off).launch);
+    }
 
     /// A ResRef typed that the module has by the time Finish is clicked
     /// (free when the Name page checked it) is not taken as it is, which

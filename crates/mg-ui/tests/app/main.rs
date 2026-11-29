@@ -56,6 +56,7 @@ mod menus;
 mod minimized_windows;
 mod module_panel;
 mod modules;
+mod new_blueprint_properties;
 mod nui_panels;
 mod open_editors;
 mod options_and_keys;

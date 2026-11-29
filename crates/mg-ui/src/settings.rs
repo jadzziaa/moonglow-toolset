@@ -1276,6 +1276,16 @@ pub struct Settings {
     /// Aurora's close button do (`blueprint::closing`). Off by default:
     /// closing keeps the changes, as OK does.
     pub close_cancels: bool,
+    /// Options > General: Open a new blueprint's Properties. On, every
+    /// wizard's Launch Properties box starts checked, and the box decides
+    /// for its run. Off by default, each box starts as it always has
+    /// (the Sound Wizard's alone checked), which is what Aurora's forms
+    /// have (form data: only the Item Wizard's box, unchecked, was seen in
+    /// Aurora 89.8193.37 running, `edit-copy-cancel/e6.png`). Edit Copy
+    /// and Add to Palette open the new blueprint either way, and an import
+    /// or a plugin's command never does. Written only when on.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open_new_blueprints: bool,
     /// Options > Conversation Editor: each conversation opens in a window
     /// of its own (off: as a tab of the window one is open in already).
     pub dialogs_own_windows: bool,
@@ -2066,6 +2076,18 @@ mod tests {
         let on = Settings { close_cancels: true, ..Settings::default() };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
         assert!(back.close_cancels);
+    }
+
+    /// Open a new blueprint's Properties: off by default and for settings
+    /// saved before it was; on, kept.
+    #[test]
+    fn opening_a_new_blueprint_is_off_by_default_and_kept() {
+        assert!(!Settings::default().open_new_blueprints);
+        let old: Settings = serde_json::from_str(r#"{"close_cancels":true}"#).unwrap();
+        assert!(!old.open_new_blueprints);
+        let on = Settings { open_new_blueprints: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.open_new_blueprints);
     }
 
     /// A 5.0.0 file with `test_without_steam` either way, and Read Steam

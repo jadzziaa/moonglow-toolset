@@ -1115,3 +1115,28 @@ fn interface_sizes_the_screen_has_no_room_for_are_not_offered() {
     open(&mut h);
     assert!(!off(&h, "300%") && off(&h, "250%"), "the saved size offered");
 }
+
+/// Options › General › Open a new blueprint's Properties (RulesOfOverwatch's
+/// request): unchecked at first, as Aurora's wizards start; checked and
+/// OK, the setting is on, and Options shows it checked again when it
+/// opens next.
+#[test]
+fn open_a_new_blueprint_s_properties_is_set_and_kept() {
+    let label = "Open a new blueprint's Properties";
+    let checked = |h: &Harness<'_, Moonglow>| {
+        h.get_by_label(label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    let mut h = options(Mode::Tabs, 1600.0, "General");
+    assert!(!h.state().settings.open_new_blueprints && !checked(&h), "off at first");
+    click_in_sight(&mut h, label);
+    settle(&mut h);
+    assert!(!h.state().settings.open_new_blueprints, "nothing set while open");
+    h.get_by_label("Options header").get_by_label("OK").click();
+    settle(&mut h);
+    assert!(h.state().settings.open_new_blueprints, "set by OK");
+    h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
+    settle(&mut h);
+    page_row(&h, "General").click();
+    settle(&mut h);
+    assert!(checked(&h), "shown as set");
+}

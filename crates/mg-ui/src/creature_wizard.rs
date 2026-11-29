@@ -154,6 +154,13 @@ fn races(game: &GameData) -> std::sync::Arc<Vec<Choice>> {
 }
 
 impl CreatureWizard {
+    /// The wizard as the Wizards menu and the creature palette's New…
+    /// open it: Launch Creature Properties checked where Options ›
+    /// General › Open a new blueprint's Properties is on. The box decides for its run.
+    pub fn opened(settings: &crate::Settings) -> CreatureWizard {
+        CreatureWizard { launch: settings.open_new_blueprints, ..Default::default() }
+    }
+
     /// Choosing a racial type: its appearance and default class (level 1),
     /// a male's portrait to choose again.
     fn choose_race(&mut self, game: &GameData, race: u32) {
