@@ -346,7 +346,7 @@ Key caps with a word each, ordered by importance; hints drop whole from the end 
 
 ### 8.3 Tree and well
 
-A long tree group can scroll within itself (the Areas list in the Module panel; ruling 10 of 2026-11-10, amended 2026-11-24: the well is resized by its foot or opened out, builders' request). Picture grids in dialogs sit in a well with a scroll bar. Panels scroll with a drawn bar.
+A long tree group can scroll within itself (the Areas list in the Module panel; ruling 10 of 2026-11-10, amended 2026-11-24: the well is resized by its foot or opened out, builders' request; 2026-11-29: never taller than the fitted well, the groups under it in sight and one scroll bar, Open Out the menu's alone, the owner's report on 5.7.0; a double click on its foot hides the groups under it, the owner's ruling the same day). Picture grids in dialogs sit in a well with a scroll bar. Panels scroll with a drawn bar.
 
 ### 8.4 The gallery cell ("Quiet Tiles")
 

@@ -18651,3 +18651,214 @@ fn shell_outliner_folded() {
         crop.save(picture_dir(&dir).join(format!("dock_{name}.png"))).unwrap();
     }
 }
+
+/// The groups under the Areas group hidden by a double click on the grip
+/// at the areas' foot (the owner's ruling on 5.7.0's fixes), with an
+/// area open and the Outliner under the Module panel: before, hidden (the
+/// grip a bar just over the Outliner), and shown again by a double click
+/// there. The dock cropped in `screens/areas-alone/`.
+#[test]
+#[ignore]
+fn areas_alone_by_double_click() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("areas-alone");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let size = egui::vec2(1600.0, 1000.0);
+    let mut h = shell_with_area(&root, size);
+    unfold_left_dock(&mut h);
+    h.run_steps(10);
+    let dock_shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        let dock = h.state().left_dock_rect().expect("the Left Dock");
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / size.x;
+        let (x, y) = ((dock.left() * ppp) as u32, (dock.top() * ppp) as u32);
+        let (w, hh) = ((dock.width() * ppp) as u32, (dock.height() * ppp) as u32);
+        let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        crop.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    let double_click = |h: &mut Harness<'_, Moonglow>| {
+        let at = h.get_by_label("Resize the Areas Group").rect().center();
+        h.hover_at(at);
+        h.run_steps(1);
+        let now = h.ctx.input(|i| i.time);
+        h.input_mut().time = Some(now + 1.0);
+        h.run_steps(1);
+        h.input_mut().time = None;
+        for pressed in [true, false, true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(10);
+    };
+    dock_shot(&mut h, "01-shown");
+    double_click(&mut h);
+    assert!(h.state().settings.areas_alone, "hidden");
+    dock_shot(&mut h, "02-hidden");
+    double_click(&mut h);
+    assert!(!h.state().settings.areas_alone, "shown");
+    dock_shot(&mut h, "03-shown-again");
+}
+
+/// The owner's report on 5.7.0: the Areas group's grip in the Module
+/// panel over the Outliner (Chapter1's 113 areas) dragged far down, held
+/// and let go; the Outliner folded with that height kept and the tree
+/// scrolled to its end over a group's row; the grip dragged with the
+/// Outliner folded, and the Outliner unfolded again; and the seam between
+/// the Module panel and the Outliner dragged far down and up. The dock
+/// cropped in `screens/areas-grip/`.
+#[test]
+#[ignore]
+fn areas_grip_dragged() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("areas-grip");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let size = egui::vec2(1600.0, 1000.0);
+    let mut h = shell_with_area(&root, size);
+    unfold_left_dock(&mut h);
+    h.run_steps(10);
+    let dock_shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        let dock = h.state().left_dock_rect().expect("the Left Dock");
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / size.x;
+        let (x, y) = ((dock.left() * ppp) as u32, (dock.top() * ppp) as u32);
+        let (w, hh) = ((dock.width() * ppp) as u32, (dock.height() * ppp) as u32);
+        let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        crop.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    // (Pressed at `from`, moved `by` in 20-point steps, shot while held
+    // as `held`, let go and shot as `gone`.)
+    let drag =
+        |h: &mut Harness<'_, Moonglow>, from: egui::Pos2, by: f32, held: &str, gone: &str| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            h.event(egui::Event::PointerMoved(from));
+            h.run_steps(2);
+            h.event(button(from, true));
+            h.run_steps(2);
+            let mut at = from;
+            for _ in 0..(by.abs() / 20.0) as usize {
+                at.y += 20.0 * by.signum();
+                h.event(egui::Event::PointerMoved(at));
+                h.run_steps(2);
+            }
+            dock_shot(h, held);
+            h.event(button(at, false));
+            h.run_steps(10);
+            dock_shot(h, gone);
+        };
+    let grip = |h: &Harness<'_, Moonglow>| h.get_by_label("Resize the Areas Group").rect().center();
+    dock_shot(&mut h, "01-start");
+    let at = grip(&h);
+    drag(&mut h, at, 1200.0, "02-held-1200-down", "03-let-go");
+    eprintln!("areas height after the drag: {:?}", h.state().settings.areas_height);
+    // The Outliner folded, the height kept; the tree scrolled to its end
+    // over a group's row.
+    h.get_by_label(mg_ui::OUTLINER).get_by_label(mg_ui::FOLD_OUTLINER).click();
+    frames_until(&mut h, "the Outliner folded", |h| {
+        h.query_by_label(mg_ui::UNFOLD_OUTLINER).is_some()
+    });
+    h.run_steps(5);
+    dock_shot(&mut h, "04-folded");
+    // (A group's row under the areas: a row under the grip, else near the
+    // dock's foot, over the Outliner's header.)
+    let over = match h.query_by_label("Resize the Areas Group") {
+        Some(g) => g.rect().center() + egui::vec2(0.0, 30.0),
+        None => h.get_by_label(mg_ui::OUTLINER).rect().left_top() + egui::vec2(60.0, -40.0),
+    };
+    h.hover_at(over);
+    for _ in 0..40 {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -200.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(2);
+    }
+    h.run_steps(5);
+    dock_shot(&mut h, "05-folded-tree-scrolled");
+    // The grip dragged with the Outliner folded, then unfolded.
+    if let Some(g) = h.query_by_label("Resize the Areas Group") {
+        let at = g.rect().center();
+        drag(&mut h, at, 1200.0, "06-folded-held", "07-folded-let-go");
+    } else {
+        eprintln!("no grip with the Outliner folded");
+    }
+    h.get_by_label(mg_ui::UNFOLD_OUTLINER).click();
+    frames_until(&mut h, "the Outliner back", |h| h.query_by_label(mg_ui::FOLD_OUTLINER).is_some());
+    h.run_steps(5);
+    dock_shot(&mut h, "08-unfolded");
+    // The seam between the Module panel and the Outliner (reading b).
+    let seam = h.get_by_label(mg_ui::OUTLINER).rect().top() - 2.0;
+    let x = h.state().left_dock_rect().unwrap().center().x;
+    drag(&mut h, egui::pos2(x, seam), 1200.0, "09-seam-held-down", "10-seam-down");
+    let seam = h.get_by_label(mg_ui::OUTLINER).rect().top() - 2.0;
+    drag(&mut h, egui::pos2(x, seam), -1200.0, "11-seam-held-up", "12-seam-up");
+}
+
+/// The owner's report on 5.7.0: the Right Dock beside an area (the Palette
+/// over Preview and Properties) as the selection changes: a creature, none,
+/// a placeable, none again; cropped in `screens/palette-half/`.
+#[test]
+#[ignore]
+fn palette_lower_half_selection() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("palette-half");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    for (wide, size) in [(false, egui::vec2(1600.0, 1000.0)), (true, egui::vec2(3440.0, 1440.0))] {
+        let mut h = shell_with_area(&root, size);
+        let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+        let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            let name = format!("{}{name}", if wide { "wide-" } else { "" });
+            let name = name.as_str();
+            let dock = h.state().right_dock_rect().expect("the Right Dock");
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / size.x;
+            let (x, y) = ((dock.left() * ppp) as u32, (dock.top() * ppp) as u32);
+            let (w, hh) = ((dock.width() * ppp) as u32, (dock.height() * ppp) as u32);
+            let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+            crop.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+        };
+        use mg_area::ObjectKind;
+        // (A blueprint chosen in the Placeables palette, the gallery as the
+        // owner has it, the Preview in front, then the area's selection.)
+        h.state_mut().settings.palette_gallery = true;
+        h.state_mut().palette.kind = mg_module::palette::BlueprintKind::Placeable;
+        h.run_steps(10);
+        shot(&mut h, "0a-placeables");
+        h.state_mut().palette.selected = Some(ResKey::parse("plc_bench", ResType::UTP).unwrap());
+        h.run_steps(10);
+        shot(&mut h, "0b-bench-chosen");
+        h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Preview));
+        h.run_steps(10);
+        shot(&mut h, "0c-preview");
+        h.state_mut().palette.selected = None;
+        h.run_steps(10);
+        shot(&mut h, "0d-bench-let-go");
+        h.state_mut().palette.selected = Some(ResKey::parse("plc_bench", ResType::UTP).unwrap());
+        h.run_steps(10);
+        for (name, selection) in [
+            ("1-creature", vec![(ObjectKind::Creature, 0)]),
+            ("2-none", vec![]),
+            ("3-placeable", vec![(ObjectKind::Placeable, 0)]),
+            ("4-none", vec![]),
+            ("5-placeable", vec![(ObjectKind::Placeable, 0)]),
+        ] {
+            h.state_mut().area_views.get_mut(&area).unwrap().selection = selection;
+            h.run_steps(10);
+            shot(&mut h, name);
+        }
+    }
+}
