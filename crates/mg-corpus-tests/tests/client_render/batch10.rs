@@ -1446,6 +1446,18 @@ fn casting_case(case: &str) -> CastingCase {
         "ring" => {
             ("tic01", vec![([22.0, 22.0], false)], vec![[22.0 + 6.5 * 0.966, 22.0 + 6.5 * 0.259]])
         }
+        // (One lamp post, twelve commoners 4 m round it: whether the
+        // client casts every creature in one light's reach, or caps them.)
+        "creature_ring" => (
+            "tic01",
+            vec![([22.0, 22.0], false)],
+            (0..12)
+                .map(|i| {
+                    let a = (i as f32 * 30.0).to_radians();
+                    [22.0 + 4.0 * a.cos(), 22.0 + 4.0 * a.sin()]
+                })
+                .collect(),
+        ),
         // (`reading_light_shadows`' `equal_we`: two lamp posts 2.5 m west
         // and east of one creature.)
         "equal_we" => (
@@ -1598,6 +1610,18 @@ fn casting_case(case: &str) -> CastingCase {
 /// pillar, under 20 pixels); the client casts every placeable in reach,
 /// and Moonglow's cap of six at High (`mg_render::MAX_CAPPED_LIGHT_SHADOWS`)
 /// is the owner's ruling, not the client's.
+///
+/// Predicted before `creature_ring` (whether Moonglow Client's creature
+/// cap at High, `mg_render::Renderer::cap_creature_light_shadows`, has a
+/// rule of the client's to follow): twelve commoners 4 m round one lamp
+/// post, every one casting, as the armoires do. Seen (2026-11-29, twice):
+/// ten commoners' shadows within 0.002 of the fall; the one at
+/// (18.54, 20) darker (+0.16 to +0.20; presumed the player's shadow,
+/// 1.5 m off, which Moonglow's picture has none of, there +0.0000); the
+/// one at (24, 25.46) 0 pixels read, the client's and Moonglow's alike
+/// (Moonglow casts every creature: the reading sees nothing there). No
+/// cap at six or near it: eleven cast, and the cap is Moonglow Client's
+/// own, by the owner's ruling.
 #[test]
 #[ignore]
 fn batch10_casting_lights() {
@@ -1689,6 +1713,16 @@ fn batch10_casting_lights() {
         for (l, v) in row.iter_mut().enumerate() {
             let n = v[0].len();
             if n < 20 {
+                // (A commoner whose shadow is hidden or not cast: said, of
+                // one lamp's.)
+                if k < casters.len() && lamps.len() == 1 {
+                    let (fast, high) = (v[1].len(), v[2].len());
+                    eprintln!(
+                        "{case}: commoner {k} at ({:5.2}, {:5.2}): {n} pixels, too few to read \
+                         (Moonglow: Fast {fast}, High {high})",
+                        stood[k].x, stood[k].y
+                    );
+                }
                 continue;
             }
             let [c, fast, high] = v;

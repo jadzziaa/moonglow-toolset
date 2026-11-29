@@ -26,28 +26,6 @@ use std::collections::HashMap;
 
 use crate::{Gpu, Targets};
 
-/// How the picture goes into the surface's texture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Way {
-    /// The targets' multisampled picture resolved into it again, by a pass
-    /// that draws nothing: multisampled targets of the surface's format.
-    Resolve,
-    /// A draw over the whole of it that reads the targets' (resolved)
-    /// picture texel by texel: one sample a pixel, or another format.
-    Draw,
-}
-
-impl Way {
-    /// How `targets` go into a texture of `format`.
-    pub fn of(targets: &Targets, format: wgpu::TextureFormat) -> Way {
-        if targets.msaa_view.is_some() && targets.color.format() == format {
-            Way::Resolve
-        } else {
-            Way::Draw
-        }
-    }
-}
-
 const DRAW_FS: &str = "
 @group(0) @binding(0) var picture: texture_2d<f32>;
 
@@ -80,10 +58,13 @@ pub(crate) fn draw_source(format: wgpu::TextureFormat) -> String {
 /// [`Targets::resolve_view`], or [`Targets::render_view`] with one
 /// sample): the targets keep their picture, so the view's watch
 /// ([`crate::watch`]) and the framebuffer's copies read them as ever.
-/// Either way costs one pass over the window ([`Way`]). Alpha: the draw
-/// writes 1, a resolve keeps what the renderer left (below 1 where
-/// something see-through was drawn over the background); [`Screen`] takes
-/// an opaque surface where the surface offers one, which ignores it.
+/// One pass over the window: a draw that reads the targets' resolved
+/// picture (`Targets::color_view`) texel by texel, at one sample a
+/// pixel or several, so what a caller drew into it after the scene (a
+/// game client's interface) is shown. (Multisampled targets were once
+/// resolved into the surface a second time, where the formats agreed:
+/// that lost what was drawn into the resolved picture, and read every
+/// sample again.) Alpha: the draw writes 1.
 #[derive(Debug)]
 pub struct Presenter {
     layout: wgpu::BindGroupLayout,
@@ -118,20 +99,19 @@ impl Presenter {
     }
 
     /// Puts `targets`' picture into `view`, a texture of `format` of the
-    /// targets' size, and submits it: how ([`Way`]) said.
+    /// targets' size, and submits it.
     pub fn present(
         &mut self,
         gpu: &Gpu,
         targets: &Targets,
         view: &wgpu::TextureView,
         format: wgpu::TextureFormat,
-    ) -> Way {
+    ) {
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("present") });
-        let way = self.encode(gpu, &mut encoder, targets, view, format);
+        self.encode(gpu, &mut encoder, targets, view, format);
         gpu.queue.submit([encoder.finish()]);
-        way
     }
 
     /// [`Presenter::present`] into a caller's encoder, not submitted.
@@ -142,22 +122,7 @@ impl Presenter {
         targets: &Targets,
         view: &wgpu::TextureView,
         format: wgpu::TextureFormat,
-    ) -> Way {
-        let way = Way::of(targets, format);
-        if let (Way::Resolve, Some(msaa)) = (way, &targets.msaa_view) {
-            // (A pass that draws nothing still resolves at its end.)
-            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("present resolve"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: msaa,
-                    resolve_target: Some(view),
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                    depth_slice: None,
-                })],
-                ..Default::default()
-            });
-            return way;
-        }
+    ) {
         let pipeline = self.pipelines.entry(format).or_insert_with(|| {
             let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("present"),
@@ -218,7 +183,6 @@ impl Presenter {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
-        way
     }
 }
 
@@ -236,8 +200,7 @@ pub fn pick_format(offered: &[wgpu::TextureFormat]) -> Option<wgpu::TextureForma
 }
 
 /// The format of the targets drawn for a surface of `surface`: the same
-/// where the renderer draws into it (8-bit RGBA or BGRA, so the picture
-/// is resolved straight into the surface's texture), its counterpart that
+/// where the renderer draws into it (8-bit RGBA or BGRA), its counterpart that
 /// is not sRGB for an sRGB one, else 8-bit RGBA.
 pub fn targets_format(surface: wgpu::TextureFormat) -> wgpu::TextureFormat {
     use wgpu::TextureFormat as F;
@@ -619,18 +582,31 @@ impl Frame<'_> {
     }
 
     /// Puts the targets' picture into the surface's texture and shows it
-    /// (winit: call the window's `pre_present_notify` just before).
-    pub fn present(self, gpu: &Gpu) -> Way {
+    /// (winit: call the window's `pre_present_notify` just before): what
+    /// is in [`Targets::color_view`], the scene resolved there and what
+    /// was drawn into it after ([`Presenter`]).
+    pub fn present(self, gpu: &Gpu) {
+        let encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("present") });
+        self.present_encoded(gpu, encoder);
+    }
+
+    /// [`Frame::present`], the picture put into the surface's texture by
+    /// `encoder` (the frame's own, with what the caller encoded into it
+    /// after the scene, an interface drawn into [`Targets::color_view`]),
+    /// which is then submitted: one submission for both.
+    pub fn present_encoded(self, gpu: &Gpu, mut encoder: wgpu::CommandEncoder) {
         let Frame { screen, texture, view, configure_after } = self;
         let fit = &mut screen.fit;
         let targets = fit.targets.as_ref().expect("a frame only with targets");
-        let way = fit.presenter.present(gpu, targets, &view, screen.config.format);
+        fit.presenter.encode(gpu, &mut encoder, targets, &view, screen.config.format);
+        gpu.queue.submit([encoder.finish()]);
         drop(view);
         gpu.queue.present(texture);
         if configure_after {
             screen.configure(gpu);
         }
-        way
     }
 }
 
@@ -641,7 +617,7 @@ mod tests {
     use glam::{Mat4, Vec3};
     use wgpu::TextureFormat as F;
 
-    use super::{Acquire, Fit, Presenter, Way};
+    use super::{Acquire, Fit, Presenter};
     use crate::{AreaLight, Camera, Gpu, GpuModel, Instance, NoAssets, Renderer, Scene, Targets};
 
     fn gpu() -> Option<Gpu> {
@@ -711,8 +687,8 @@ mod tests {
         data
     }
 
-    /// What is presented is what the targets read back give: resolved
-    /// again or drawn, into each format a surface offers here (BGRA, RGBA
+    /// What is presented is what the targets read back give, drawn into
+    /// each format a surface offers here (BGRA, RGBA
     /// and sRGB), from targets of either order, at one sample and four.
     #[test]
     fn what_is_presented_is_what_the_targets_hold() {
@@ -734,10 +710,8 @@ mod tests {
                 for format in [F::Bgra8Unorm, F::Rgba8Unorm, F::Bgra8UnormSrgb].repeat(2) {
                     let surface = stand_in(&gpu, format, size);
                     let view = surface.create_view(&Default::default());
-                    let way = presenter.present(&gpu, &targets, &view, format);
+                    presenter.present(&gpu, &targets, &view, format);
                     let what = format!("{samples} samples, {targets_format:?} into {format:?}");
-                    let resolves = targets.samples > 1 && format == targets_format;
-                    assert_eq!(way, if resolves { Way::Resolve } else { Way::Draw }, "{what}");
                     let got = read(&gpu, &surface);
                     // (sRGB: decoded and encoded again, within a step.)
                     let allowed = if format.is_srgb() { 1 } else { 0 };
@@ -761,6 +735,51 @@ mod tests {
                 assert!(look.colored(scene.background) >= drawn / 2, "in colour");
                 renderer.let_go_of(&targets);
             }
+        }
+    }
+
+    /// What is drawn into the resolved picture after the scene (a game
+    /// client's interface) is presented, at four samples into a surface of
+    /// the targets' format too (once resolved into it again from the
+    /// multisampled picture, which lost it), in the frame's encoder.
+    /// (Moonglow Client's interface was lost so at 4x on Bgra8Unorm.)
+    #[test]
+    fn what_is_drawn_over_the_resolved_picture_is_presented() {
+        let Some(gpu) = gpu() else { return };
+        let (scene, camera) = scene(&gpu);
+        let size = (96, 64);
+        let format = F::Bgra8Unorm;
+        let mut renderer = Renderer::new(&gpu, format, 4);
+        let targets = Targets::new(&gpu, format, 4, size.0, size.1);
+        if targets.msaa_view.is_none() {
+            return; // (One sample a pixel on this device: nothing to tell.)
+        }
+        renderer.render_targets(&gpu, &NoAssets, &scene, &camera, &targets);
+        let scene_picture = read(&gpu, &targets.color);
+        let mut presenter = Presenter::new(&gpu);
+        let surface = stand_in(&gpu, format, size);
+        let view = surface.create_view(&Default::default());
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        // (The interface: here, the whole picture covered in magenta.)
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("interface"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &targets.color_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 }),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            ..Default::default()
+        });
+        presenter.encode(&gpu, &mut encoder, &targets, &view, format);
+        gpu.queue.submit([encoder.finish()]);
+        let got = read(&gpu, &surface);
+        assert_ne!(got, scene_picture, "a picture drawn over");
+        for (i, g) in got.as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(*g, [255, 0, 255, 255], "pixel {i}: the interface");
         }
     }
 

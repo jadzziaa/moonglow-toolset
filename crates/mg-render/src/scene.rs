@@ -73,7 +73,10 @@ pub struct Instance {
     /// [`crate::MAX_CAPPED_LIGHT_SHADOWS`] nearest each casting light cast
     /// its shadow with the stencil volumes (the owner's ruling of
     /// 2026-11-28, "high cost for placeables: cap"; the client casts every
-    /// one, as Fast does). A creature is never capped.
+    /// one, as Fast does). A creature is not, unless the renderer caps
+    /// them too, a budget of their own
+    /// ([`crate::Renderer::cap_creature_light_shadows`], Moonglow
+    /// Client's).
     pub light_shadow_capped: bool,
     /// The object it is a part of, where an object is drawn as several
     /// instances (a creature made of body parts, with what it wears and
@@ -220,7 +223,8 @@ pub fn fan_distance(v: glam::Vec2) -> f32 {
 /// every one in reach; Fast here too). Six from frame_perf's `lamps`
 /// (three lamps chosen by night, 100 armoires by each, 3440×1440, 4×
 /// MSAA, close up): their shadows 0.7 to 1.1 ms at High, 1.25 to 1.6
-/// with eight, 11 uncapped.
+/// with eight, 11 uncapped. As many creatures besides, where the renderer
+/// caps them ([`crate::Renderer::cap_creature_light_shadows`]).
 pub const MAX_CAPPED_LIGHT_SHADOWS: usize = 6;
 
 /// The least radius of a light a creature's shadow is cast from.

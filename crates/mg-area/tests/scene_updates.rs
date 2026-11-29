@@ -1,5 +1,6 @@
 //! An area's scene following its objects as a game client moves, adds and
 //! takes them out (`AreaScene::update_objects`, `AreaScene::remove_object`,
+//! `AreaScene::remove_objects`,
 //! `AreaObject::move_to`), held to the scene built afresh of the same area:
 //! the same instances, no model read again, the tiles not built again.
 //!
@@ -219,6 +220,45 @@ fn objects_move_come_and_go_as_in_a_scene_built_afresh() {
     loaded.update_objects(&gpu, &game, &area, &[]);
     read("objects shown anew", before, 0);
     as_fresh(&gpu, &game, &loaded, &area, "taken out of the model alone");
+}
+
+/// Several objects taken out at once (`AreaScene::remove_objects`, a
+/// game client's crowd leaving): the same scene as taken out one by one,
+/// the scene settled once, not once for each.
+#[test]
+fn objects_taken_out_at_once_as_one_by_one_settled_once() {
+    let (game, _) = game();
+    let Some(gpu) = gpu() else { return };
+    let p = |x: f32, y: f32| Vec3::new(x, y, 0.0);
+    let objects: Vec<Object> = (0..6)
+        .map(|i| {
+            let name = ["tst_box", "tst_pole", "tst_crate", "tst_missing"][i % 4];
+            Object::new(ObjectKind::Placeable, p(3.0 + 5.0 * i as f32, 7.0), 0.0, model(name))
+        })
+        .collect();
+    let full = area(&game, 4, objects);
+    // (Places 1, 3 and 4, given out of order and one twice.)
+    let gone = [4, 1, 3, 4];
+    let mut left = full.clone();
+    for &i in [4, 3, 1].iter() {
+        left.objects.remove(i);
+    }
+    let mut at_once = AreaScene::new(&gpu, &game, &full);
+    let before = at_once.settled();
+    at_once.remove_objects(&left, &gone);
+    assert_eq!(at_once.settled(), before + 1, "settled once");
+    let mut one_by_one = AreaScene::new(&gpu, &game, &full);
+    let mut shrinking = full.clone();
+    let before = one_by_one.settled();
+    for i in [4, 3, 1] {
+        shrinking.objects.remove(i);
+        one_by_one.remove_object(&shrinking, i);
+    }
+    assert_eq!(one_by_one.settled(), before + 3);
+    let (a, b) = (at_once.scene(&left, &view(&left)), one_by_one.scene(&left, &view(&left)));
+    assert_eq!(drawn(&a), drawn(&b), "as one by one");
+    assert_eq!(at_once.missing, one_by_one.missing);
+    as_fresh(&gpu, &game, &at_once, &left, "taken out at once");
 }
 
 /// A tileset of three tiles: 0 of `tst_tile`, 1 of `tst_tile2` with a

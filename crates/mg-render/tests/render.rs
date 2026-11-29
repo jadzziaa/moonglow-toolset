@@ -87,6 +87,27 @@ fn quad() -> Model {
 /// million indices): what lies unused in them stays under one chunk of
 /// the largest of each (an area's last chunk held up to 184 MB of room).
 /// And what a dropped model held is given back.
+/// `Renderer::for_view` sets what the area view sets in the window (it
+/// calls `set_for_view(background)`): the game's programs made in the
+/// background, textures and volumes apart; a test's frames
+/// (`set_for_view(false)`) the programs alone; `Renderer::new` none, and
+/// the creatures uncapped by both.
+#[test]
+fn a_view_renderer_is_what_the_area_view_sets() {
+    let Some(gpu) = gpu() else { return };
+    let flags = |r: &Renderer| {
+        (r.game_background, r.textures_apart, r.volumes_apart, r.cap_creature_light_shadows)
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    assert_eq!(flags(&Renderer::for_view(&gpu, format, 4)), (true, true, true, false));
+    let mut r = Renderer::new(&gpu, format, 4);
+    assert_eq!(flags(&r), (false, false, false, false));
+    r.set_for_view(false);
+    assert_eq!(flags(&r), (true, false, false, false));
+    r.set_for_view(true);
+    assert_eq!(flags(&r), (true, true, true, false));
+}
+
 #[test]
 fn the_meshes_chunks_hold_little_room() {
     let Some(gpu) = gpu() else { return };
@@ -9982,6 +10003,59 @@ fn light_shadows_cost() {
             r.drawn.light_shadows, times[20], times[4]
         );
     }
+}
+
+/// `Renderer::cap_creature_light_shadows` (Moonglow Client's): off (the
+/// toolset's), every creature round a lamp casts its shadow at High; on,
+/// the six nearest it; at Fast every one either way.
+#[test]
+fn a_renderer_caps_the_creatures_at_high_where_asked() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let mut instances = vec![Instance {
+        receives_shadows: true,
+        ..Instance::new(ground, Mat4::from_scale(Vec3::splat(20.0)))
+    }];
+    let crowd = mg_render::MAX_CAPPED_LIGHT_SHADOWS + 4;
+    for k in 0..crowd {
+        // (Round the lamp, each a little farther than the one before.)
+        let a = k as f32 * std::f32::consts::TAU / crowd as f32;
+        let at = Vec3::new(a.cos(), a.sin(), 0.0) * (2.0 + 0.2 * k as f32) + Vec3::Z;
+        instances.push(Instance {
+            casts_light_shadows: true,
+            object: Some(k as u32),
+            ..Instance::new(
+                plate.clone(),
+                Mat4::from_scale_rotation_translation(Vec3::splat(0.5), glam::Quat::IDENTITY, at),
+            )
+        });
+    }
+    let scene = Scene {
+        instances,
+        lights: vec![
+            mg_render::PointLight::new(Vec3::new(0.0, 0.0, 4.0), Vec3::ONE, 10.0, false, 4)
+                .casting(true, 10.0, 3.0, 10.0),
+        ],
+        area: AreaLight {
+            ambient: Vec3::splat(0.2),
+            diffuse: Vec3::splat(0.6),
+            direction: Vec3::Z,
+        },
+        light_shadows: Some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera::orbit(Vec3::ZERO, 20.0, -1.2, 0.9);
+    let mut cast = Vec::new();
+    for (volumes, cap) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.shadow_volumes = volumes;
+        r.cap_creature_light_shadows = cap;
+        r.render_image(&gpu, &NoAssets, &scene, &camera, 64, 64);
+        cast.push(r.drawn.light_shadows);
+    }
+    let six = mg_render::MAX_CAPPED_LIGHT_SHADOWS;
+    assert_eq!(cast, [crowd, six, crowd, crowd], "High, High capped, Fast, Fast capped");
 }
 
 /// Puts the draws back as they were when a test that blanked them ends,

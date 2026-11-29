@@ -731,6 +731,18 @@ pub struct Renderer {
     /// with High made them for 20 ms. Off (pictures drawn once, tests),
     /// a frame makes them. Off by default.
     pub volumes_apart: bool,
+    /// At High ([`Renderer::shadow_volumes`]), the creatures casting the
+    /// lights' shadows (those of [`crate::Instance::casts_light_shadows`]
+    /// not [`crate::Instance::light_shadow_capped`]) are capped as the
+    /// placeables and doors are: only the [`crate::MAX_CAPPED_LIGHT_SHADOWS`]
+    /// nearest each casting light cast its shadow, a budget of their own
+    /// beside the placeables' (a creature never takes a placeable's place,
+    /// nor one walking up switches a crate's shadow off). A cost cut for a
+    /// game client's crowds (the owner's ruling of 2026-11-29, Moonglow
+    /// Client's alone), not the game's rule: the client casts every
+    /// creature in a casting light's reach (`batch10_casting_lights`,
+    /// `creature_ring`). Off by default: the toolset casts every one.
+    pub cap_creature_light_shadows: bool,
     /// Nothing is made apart while it is on ([`Renderer::hold_volumes`]).
     volumes_held: Arc<std::sync::atomic::AtomicBool>,
     /// Shiny water is drawn by the game's programs this frame: they are
@@ -1634,6 +1646,33 @@ fn blended_by(alpha: f32, opacity: f32, blending: Blending) -> bool {
 }
 
 impl Renderer {
+    /// A renderer for a view drawn again and again, as the area view is
+    /// drawn in the window ([`Renderer::new`] with
+    /// [`Renderer::set_for_view`]`(true)`): the game's programs made
+    /// while the frames go on, textures read and stencil volumes made apart
+    /// from them. Textures are read apart only once given a source to read
+    /// them from ([`Renderer::read_textures_apart`]; the waker,
+    /// [`Renderer::set_game_waker`], draws the view again as they come). A
+    /// picture drawn once (a thumbnail, a test) takes [`Renderer::new`],
+    /// which waits for them.
+    pub fn for_view(gpu: &Gpu, color_format: wgpu::TextureFormat, sample_count: u32) -> Renderer {
+        let mut r = Renderer::new(gpu, color_format, sample_count);
+        r.set_for_view(true);
+        r
+    }
+
+    /// Sets what a view drawn again and again sets: the game's programs made
+    /// in the background ([`Renderer::game_background`]); with `apart`
+    /// (the frames kept going, as a window's are), textures read
+    /// ([`Renderer::textures_apart`]) and stencil volumes made
+    /// ([`Renderer::volumes_apart`]) apart too, and without it (a test
+    /// drawing each frame to its end) in the frame.
+    pub fn set_for_view(&mut self, apart: bool) {
+        self.game_background = true;
+        self.textures_apart = apart;
+        self.volumes_apart = apart;
+    }
+
     /// A renderer drawing into `color_format` targets with `sample_count`
     /// samples (1 = no MSAA), as the device gives them ([`Gpu::samples`]:
     /// one on OpenGL).
@@ -2118,6 +2157,7 @@ impl Renderer {
             shadow_volumes: false,
             volumes: None,
             volumes_apart: false,
+            cap_creature_light_shadows: false,
             volumes_held: Default::default(),
             water_now: false,
             game: crate::game::GameShaders::new(gpu),
@@ -3232,7 +3272,8 @@ impl Renderer {
         // out beside the meshes' draws, below.)
         // (Planned for a map, or for the stencil volumes.)
         let for_volumes = self.shadow_volumes;
-        let light_plan = crate::shadow::light_plan(scene, camera, for_volumes);
+        let light_plan =
+            crate::shadow::light_plan(scene, camera, for_volumes, self.cap_creature_light_shadows);
         // (Whether there may be shadows: what they fall on is drawn first
         // where there are, and among the rest where there aren't.)
         let may_shadow = scene.shadows.is_some_and(|s| s.opacity > 0.0) || light_plan.is_some();
