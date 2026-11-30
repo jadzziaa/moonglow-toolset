@@ -118,6 +118,12 @@ fn another_tile_shows_as_if_painted_and_is_not_in_the_area() {
     }
     assert_eq!(differ(&plain, &hidden), 0, "hidden");
     h.get_by_label("2 other tiles hidden: not saved");
+    // (Copied hidden as shown.)
+    h.get_by_label("Copy as SetTileJson").click();
+    h.step();
+    assert!(copied(&h).contains("SetTileJson(oArea"));
+    h.hover_at(egui::pos2(1.0, 1.0));
+    h.run_steps(10);
     h.get_by_label("Show them").click();
     settle(&mut h);
     // (Off the box, whose tip shows over the view.)
@@ -185,8 +191,15 @@ fn the_tile_tools_are_refused_while_other_tiles_show() {
     };
     step(&mut h);
     assert_eq!(files(&mut h, area), was, "refused");
+    // Tile Properties is off.
+    let off = |h: &Harness<'_, Moonglow>| h.get_by_label("Defaults").accesskit_node().is_disabled();
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::TileProperties));
+    settle(&mut h);
+    assert!(off(&h));
     assert!(h.get_all_by_label_contains(mg_ui::swaps::HELD).next().is_some());
     h.state_mut().area_views.get_mut(&area).unwrap().swaps.show(false);
+    settle(&mut h);
+    assert!(!off(&h));
     step(&mut h);
     assert_ne!(files(&mut h, area), was, "painted with them hidden");
     h.state_mut().area_views.get_mut(&area).unwrap().swaps.show(true);
@@ -333,4 +346,34 @@ fn the_bar_fits_a_narrow_view() {
             h.render().expect("render").save(dir.join("bar.png")).unwrap();
         }
     }
+}
+
+/// A brush in hand shows and paints nothing while other tiles show.
+#[test]
+fn a_brush_waits_while_other_tiles_show() {
+    let Some((mut h, area)) = area_harness("swaps-brush") else { return };
+    swap(&mut h, area, 0, 100);
+    let was = files(&mut h, area);
+    h.state_mut().palette.tile_brush = Some(mg_ui::terrain_mode::TileBrush {
+        tileset: "ttr01".parse().unwrap(),
+        label: "Raise/Lower".into(),
+        brush: mg_area::terrain::Brush::RaiseLower,
+        target: None,
+        exact: false,
+    });
+    let click = |h: &mut Harness<'_, Moonglow>| {
+        let at = screen(h, area, glam::Vec3::new(20.0, 20.0, 0.0));
+        h.hover_at(at);
+        h.run_steps(3);
+        let previewed = !h.state().area_views[&area].tile_preview.is_empty();
+        press(h, at, true, egui::Modifiers::NONE);
+        press(h, at, false, egui::Modifiers::NONE);
+        settle(h);
+        previewed
+    };
+    assert!(!click(&mut h), "no preview");
+    assert_eq!(files(&mut h, area), was, "nothing painted");
+    h.state_mut().area_views.get_mut(&area).unwrap().swaps.show(false);
+    assert!(click(&mut h), "previewed once hidden");
+    assert_ne!(files(&mut h, area), was, "and painted");
 }
