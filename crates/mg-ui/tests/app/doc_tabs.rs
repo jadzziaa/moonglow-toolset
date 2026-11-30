@@ -1224,6 +1224,39 @@ fn a_table_s_look_under_way_asks_for_no_frames_at_once() {
     assert!(!walking(&h));
 }
 
+/// A table's description taken in by a frame after which no other is asked
+/// for is shown in the Cell panel too, which that frame drew before it.
+/// (`a_hak_s_folder_s_family_and_moonglow_s_spells_describe_tables` found
+/// "No description" in the panel and "1 cell is wrong" in the header, a
+/// loaded machine having ended the look between the two.)
+#[test]
+fn a_table_s_description_taken_in_is_shown_in_the_cell_panel() {
+    let size = egui::vec2(1400.0, 900.0);
+    let mut h = one_group_in(Mode::Tabs, "ui-doc-tab-look-shown", 0, &[], size);
+    let dir = mg_testkit::scratch_dir("ui-doc-tab-look-shown-table");
+    let file = dir.join("late.2da");
+    std::fs::write(&file, "2DA V2.0\n\n   Label Chance\n0  a     5\n").unwrap();
+    std::fs::write(dir.join("late.2da.toml"), "[columns.Chance]\nkind = \"int\"\n").unwrap();
+    let hold = h.state().hold_description_looks.clone();
+    hold.store(true, std::sync::atomic::Ordering::Relaxed);
+    mg_ui::table_view::open_path(h.state_mut(), &file).unwrap();
+    let walking = |h: &Harness<'_, Moonglow>| h.state().tables.iter().any(|t| t.walking());
+    let started = std::time::Instant::now();
+    while !walking(&h) && started.elapsed().as_secs() < 10 {
+        h.step();
+    }
+    assert!(walking(&h), "its look under way");
+    h.step();
+    h.get_by_label_contains("No description");
+    // (Ended with no frame drawn meanwhile, and within the second after
+    // which another look begins: the next frame takes it in, the last one
+    // asked for.)
+    hold.store(false, std::sync::atomic::Ordering::Relaxed);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    settle(&mut h);
+    h.get_by_label_contains("Described by late.2da.toml");
+}
+
 /// The sample module with its area `start`'s placed objects (a GIT with a
 /// placeable) and their comments (a GIC with the placeable's), open with
 /// the area's tab in front.

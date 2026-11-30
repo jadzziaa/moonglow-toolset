@@ -1067,7 +1067,10 @@ pub(crate) fn follow_looks(app: &mut Moonglow, ctx: &egui::Context) {
     }
 }
 
-/// Takes in table `at`'s look for its description where it has ended;
+/// Takes in table `at`'s look for its description where it has ended, the
+/// next frame asked for where it changed what describes the table (its
+/// panels are drawn before this, and said "No description" until something
+/// else drew a frame);
 /// where one is under way, asks for a frame soon ([`Moonglow::frame_after`]:
 /// a test's run of frames doesn't wait for the look's thread, which on
 /// Windows CI outlasted `Harness::run`'s four steps). Whether one was
@@ -1085,14 +1088,19 @@ fn take_look(app: &mut Moonglow, ctx: &egui::Context, at: usize) -> bool {
             Looked::Same => {}
             Looked::New(path, modified, files) => {
                 read_description(app, at, Some(path), modified, Arc::new(files));
+                ctx.request_repaint();
             }
             Looked::None => {
                 // Moonglow's, of the game's table of the name.
                 let had = app.tables[at].described.as_ref().map(|d| d.path.is_none());
                 match game_description(&app.tables[at].name()) {
                     Some(_) if had == Some(true) => {}
-                    Some(_) => read_description(app, at, None, None, Arc::default()),
+                    Some(_) => {
+                        read_description(app, at, None, None, Arc::default());
+                        ctx.request_repaint();
+                    }
                     None if had.is_some() => {
+                        ctx.request_repaint();
                         app.tables[at].described = None;
                         app.tables[at].changed();
                     }
