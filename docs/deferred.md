@@ -139,6 +139,38 @@ its number, what is out of sight left out, tiles of one model posed
 once, meshes of one model drawn as instances of one draw), the
 galleries' pictures made for 2 ms a frame and kept while in sight.
 
+- **Phase 1 of the renderer plan: seven items dropped, one held** (the
+  owner's word, 2026-11-30). Nine changes were built on the branch
+  `render-p1`, which is kept whole; one, the bones a skinned draw
+  writes, is taken here. The rest were timed in pairs on one scene, a
+  game client's frame (`frame_perf`'s `client_frames_at_144`), and none
+  showed a gain past the rule's noise, and none a loss. Each may come
+  back as an item of its own, with a scene that reaches what it changes
+  and the rule it is judged by fixed first:
+  - the lights chosen anew only by the meshes a changed light reaches
+    (fewer meshes choose; the frame's time was not shown to change);
+  - the lights' shadow maps kept by caster and light, and maps no square
+    reads left undrawn;
+  - the game's bind groups and the sort's room kept between frames;
+  - renames numbered by their address and kept;
+  - particles kept for 10 seconds by an emitter that leaves the nearest
+    ranks;
+  - a mesh's replaced vertices bound once for a run of draws, and their
+    see-through draws bounded;
+  - an area's scene settled by counts as objects come and go;
+  - held, not dropped: the framebuffer's copy filling the depth alone
+    where no program reads the color. Its scene, the water, was not
+    timed (next).
+
+  Deferred because their gain was not shown, and the owner dropped them
+  as they were. (M each) (Phase 1, November 2026)
+- **`game_shaders_frames_at_144` on the water area stops at 288 frames**
+  (`FRAME_AREA=water`, `FRAME_COUNT=288`): the check that a dragged
+  selection's camera rests fails, before any figure is printed, with and
+  without the held item above alike; at 12 frames it passed. Cause
+  unknown, not chased: the timing's rule, fixed beforehand, knew only
+  the frame budget's exit and did not foresee it. Waiting: the cause, and
+  then the held item's timing. (S, Phase 1, November 2026)
 - **The largest areas in full view:** Tyrants of the Moonsea's area084
   (676 tiles, 16,000 meshes) with the wheel zooming over all of it: 7.5
   to 9.6 ms a frame since 2 November (9.1 to 10.8 before;
