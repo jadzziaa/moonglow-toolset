@@ -10415,3 +10415,172 @@ fn adjust_location_follows_a_drag_in_the_view() {
     assert!((x(&h) - 23.0).abs() < 0.3, "the dialog's X followed the drag: {}", x(&h));
     assert!(!h.state().adjust.as_ref().unwrap().has_changes(), "still clean");
 }
+
+/// A placed creature's Scale (its Properties, Appearance): the slider
+/// shows in the area's view as it is dragged and is one undoable step when
+/// let go; the number sets it on each of several, the rest of each one's
+/// own transform left. At 1 nothing is left of it. A blueprint has none,
+/// and says so.
+#[test]
+fn a_placed_creature_s_scale_is_set_in_its_properties() {
+    use glam::Vec3;
+    use mg_area::ObjectKind::Creature;
+    let badgers = |m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef| {
+        use mg_module::instances::{Placement, Placing, instance};
+        let key = ResKey::parse("nw_badger", ResType::UTC).unwrap();
+        let bp = Gff::read(&game.resman.get(&key).unwrap()).unwrap().root;
+        let none = |_: ResRef| None;
+        let placing = Placing { game, item: &none };
+        let mut items = Vec::new();
+        for x in [12.0, 17.0] {
+            let at = Placement { position: [x, 20.0, 0.0], rotation: 0.0 };
+            items.push(instance(&placing, ResType::UTC, &bp, at, &[]).unwrap());
+        }
+        let turned =
+            mg_area::VisualTransform { rotate: Vec3::new(30.0, 0.0, 0.0), ..Default::default() };
+        items[1].set("VisTransformList", mg_area::edit::visual_transform_list(turned));
+        let git_key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&git_key).unwrap().unwrap();
+        git.root.set("Creature List", mg_gff::Value::List(items));
+        m.set_gff(git_key, &git).unwrap();
+    };
+    let Some((mut h, area)) = area_harness_with("scale-field", "ttr01", None, 4, None, &badgers)
+    else {
+        return;
+    };
+    h.set_size(egui::vec2(1500.0, 1200.0));
+    unfold_right_dock(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Properties));
+    settle(&mut h);
+    let git_key = ResKey::new(area, ResType::GIT);
+    let list = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        ws.doc(&git_key).unwrap().root.list("Creature List").unwrap().to_vec()
+    };
+    let scales = |h: &mut Harness<'_, Moonglow>| -> Vec<f32> {
+        list(h).iter().map(mg_area::edit::scale_of).collect()
+    };
+    let was = list(&mut h);
+    let select = |h: &mut Harness<'_, Moonglow>, which: &[usize]| {
+        let path = mg_edit::GffPath::root().item("Creature List", which[0]);
+        h.state_mut().blueprint_pages.insert((git_key, path), "Appearance");
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection = which.iter().map(|&i| (Creature, i)).collect();
+        settle(h);
+        let at = h.get_by_label("Pages").get_by_label("Appearance").rect().center();
+        press(h, at, true, egui::Modifiers::NONE);
+        press(h, at, false, egui::Modifiers::NONE);
+        settle(h);
+        h.run_steps(20);
+    };
+    if let Some(o) = h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut() {
+        (o.target, o.distance, o.yaw, o.pitch) = (Vec3::new(14.0, 20.0, 0.5), 9.0, -1.57, 0.6);
+    }
+    fn field<'a>(h: &'a Harness<'_, Moonglow>) -> egui_kittest::Node<'a> {
+        let slider =
+            |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == egui::accesskit::Role::Slider;
+        h.get_all_by_label("Scale").find(slider).expect("its slider")
+    }
+    select(&mut h, &[0]);
+    field(&h).scroll_to_me();
+    h.run_steps(20);
+    let slider = field(&h).rect();
+    let at = screen(&h, area, Vec3::new(12.0, 20.0, 1.0));
+    let before = h.render().expect("render");
+    press(&h, slider.center(), true, egui::Modifiers::NONE);
+    h.run_steps(2);
+    h.hover_at(slider.center() + egui::vec2(slider.width() * 0.3, 0.0));
+    h.run_steps(10);
+    assert_eq!(list(&mut h), was, "held: nothing written");
+    let held = h.render().expect("render");
+    if let Some(dir) = shot_dir("ui-scale-field") {
+        before.save(dir.join("before.png")).unwrap();
+        held.save(dir.join("held.png")).unwrap();
+    }
+    let ppp = before.width() as f32 / 1500.0;
+    let mut differ = 0;
+    for dy in -60..60 {
+        for dx in -60..60 {
+            let (x, y) = ((at.x * ppp) as i32 + dx, (at.y * ppp) as i32 + dy);
+            let (p, q) = (before.get_pixel(x as u32, y as u32), held.get_pixel(x as u32, y as u32));
+            differ += i32::from((0..3).any(|c| p[c].abs_diff(q[c]) > 40));
+        }
+    }
+    assert!(differ > 300, "shown larger as it is dragged: {differ} pixels");
+    press(
+        &h,
+        slider.center() + egui::vec2(slider.width() * 0.3, 0.0),
+        false,
+        egui::Modifiers::NONE,
+    );
+    settle(&mut h);
+    let now = scales(&mut h);
+    assert!(now[0] > 1.1 && now[1] == 1.0, "{now:?}");
+    assert_eq!(list(&mut h)[1], was[1]);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(list(&mut h), was, "one step");
+
+    // Past the slider's ends (0.25 and 4): shown there, changed by neither
+    // looking nor the pointer over it.
+    for x in [10.0, 0.1] {
+        let (label, value) = mg_area::edit::scale_fields(&was[0], x).remove(0);
+        let path = mg_edit::GffPath::root().item("Creature List", 0);
+        let edit = mg_edit::Edit::SetField { key: git_key, path, label: label.into(), value };
+        h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("x", vec![edit])));
+        settle(&mut h);
+        let set = list(&mut h);
+        assert_eq!(scales(&mut h)[0], x);
+        h.hover_at(field(&h).rect().center());
+        h.run_steps(20);
+        assert_eq!(list(&mut h), set, "{x}: looked at");
+        let shown = format!("{x:.2}");
+        assert!(h.get_all_by_value(&shown).next().is_some(), "{shown}");
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+    }
+    assert_eq!(list(&mut h), was);
+    // Dragged to its end, the slider goes no further.
+    let end = slider.right_center() - egui::vec2(1.0, 0.0);
+    press(&h, slider.center(), true, egui::Modifiers::NONE);
+    h.run_steps(2);
+    h.hover_at(end + egui::vec2(30.0, 0.0));
+    h.run_steps(4);
+    press(&h, end + egui::vec2(30.0, 0.0), false, egui::Modifiers::NONE);
+    settle(&mut h);
+    assert_eq!(scales(&mut h)[0], 4.0);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+
+    // The number, on both, each its own transform.
+    select(&mut h, &[0, 1]);
+    field(&h).scroll_to_me();
+    h.run_steps(20);
+    let up = h.get_by_label("Scale: One More").rect().center();
+    press(&h, up, true, egui::Modifiers::NONE);
+    press(&h, up, false, egui::Modifiers::NONE);
+    h.run_steps(60);
+    settle(&mut h);
+    assert_eq!(scales(&mut h), [1.1, 1.1]);
+    let turned = |s: &mg_gff::Struct| mg_area::VisualTransform::read(s).unwrap().rotate.x;
+    assert_eq!(list(&mut h).iter().map(turned).collect::<Vec<_>>(), [0.0, 30.0]);
+    let down = h.get_by_label("Scale: One Less").rect().center();
+    press(&h, down, true, egui::Modifiers::NONE);
+    press(&h, down, false, egui::Modifiers::NONE);
+    h.run_steps(60);
+    settle(&mut h);
+    assert_eq!(list(&mut h)[0], was[0], "nothing left of it at 1");
+    assert_eq!(list(&mut h)[1], was[1], "and the other's turn stays");
+}
+
+/// A creature's blueprint has no Scale, and its page says why.
+#[test]
+fn a_creature_s_blueprint_says_it_has_no_scale() {
+    let Some((mut h, key)) = blueprint_harness("nw_badger", "scale_blueprint", ResType::UTC) else {
+        return;
+    };
+    h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Appearance");
+    settle(&mut h);
+    assert!(h.query_by_label("Scale").is_none());
+    assert!(h.query_by_label_contains("A blueprint has no scale").is_some());
+}

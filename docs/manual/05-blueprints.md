@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T07:40:58Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T10:03:00Z }
 ---
 
 # Blueprints
@@ -451,6 +451,28 @@ palette on each (what each wore goes to its backpack; the question
 about a feat it lacks is asked of one creature only). The Levelup
 Wizard levels one creature at a time. Moving an item from one of them
 to another, and a held item's own Properties, are for one at a time.
+
+### A placed creature's scale
+
+A placed creature's Properties have **Scale** on the Appearance page: a
+slider from 0.25 to 4, and the number, which takes 0.01 to 100 (the
+slider shows a value past its ends at its end, and leaves it). It is the
+Scale of **Adjust Location…**, written the same way. The area's view
+shows it while you drag the slider, and letting go is one undoable step.
+With several creatures it is set on each, and the rest of each one's
+visual transform (its turn, its offset, its head's own scale) stays. Set
+to 1, nothing is left of it in the file where it was all the transform
+said. Where the file's `ScaleY` or `ScaleZ` is not its `ScaleX`, the
+page says that the game scales by `ScaleX` alone.
+
+The creature's **Preview** frames the model to its window, so the scale
+does not show there: look at the area. Update Instances and Replace
+Selected keep a placed creature's scale, and Add to Palette leaves it out.
+
+A blueprint has no Scale: a creature the game creates from a blueprint
+has none of the visual transform the file may hold. To scale one a script
+creates or a spawn brings, call `SetObjectVisualTransform` in its spawn
+script. What an encounter brings could not be tested.
 
 ### Update Instances
 

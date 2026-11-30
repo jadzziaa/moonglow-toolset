@@ -246,6 +246,27 @@ pub fn visual_transform_edits_with(
     v: crate::VisualTransform,
     speed: Option<f32>,
 ) -> Vec<Edit> {
+    let path = GffPath::root().item(o.kind.list(), o.index);
+    let fields = visual_transform_fields(s, v, speed).unwrap_or_default();
+    (fields.into_iter())
+        .map(|(label, value)| Edit::SetField {
+            key: git,
+            path: path.clone(),
+            label: label.into(),
+            value,
+        })
+        .collect()
+}
+
+/// A field set (or removed) on an object.
+type FieldSet = (&'static str, Option<Value>);
+
+/// What [`visual_transform_edits_with`] sets on an object that is `s`.
+fn visual_transform_fields(
+    s: &Struct,
+    v: crate::VisualTransform,
+    speed: Option<f32>,
+) -> Option<Vec<FieldSet>> {
     let current = crate::VisualTransform::read(s);
     let was = s
         .list("VisTransformList")
@@ -255,7 +276,7 @@ pub fn visual_transform_edits_with(
     let speed = speed.filter(|&x| x != speed_was);
     if speed.is_none() && current.unwrap_or_default() == v && (current.is_some() || v.is_identity())
     {
-        return Vec::new();
+        return None;
     }
     let entry = match was {
         // (The entry as it was, its axes changed one by one.)
@@ -292,17 +313,52 @@ pub fn visual_transform_edits_with(
         .cloned()
         .collect();
     list.insert(0, entry);
-    let path = GffPath::root().item(o.kind.list(), o.index);
-    let mut edits = vec![Edit::SetField {
-        key: git,
-        path: path.clone(),
-        label: "VisTransformList".into(),
-        value: Some(Value::List(list)),
-    }];
+    let mut fields = vec![("VisTransformList", Some(Value::List(list)))];
     if s.contains("VisualTransform") {
-        edits.push(Edit::SetField { key: git, path, label: "VisualTransform".into(), value: None });
+        fields.push(("VisualTransform", None));
     }
-    edits
+    Some(fields)
+}
+
+/// The scale the object `s` is drawn at: its visual transform's `ScaleX`
+/// (the game scales by it alone), 1 without one.
+pub fn scale_of(s: &Struct) -> f32 {
+    crate::VisualTransform::read(s).map_or(1.0, |v| v.scale.x)
+}
+
+/// What gives the object `s` the scale `x`, as Adjust Location writes it
+/// (`ScaleX`, `ScaleY` and `ScaleZ` alike, the rest of its transform and
+/// its other scopes as they are). At 1 its entry for the whole object
+/// goes, where it then says nothing, and the list with its last entry.
+/// Nothing where it has that scale.
+pub fn scale_fields(s: &Struct, x: f32) -> Vec<FieldSet> {
+    if scale_of(s) == x {
+        return Vec::new();
+    }
+    let v = crate::VisualTransform {
+        scale: Vec3::splat(x),
+        ..crate::VisualTransform::read(s).unwrap_or_default()
+    };
+    let mut fields = visual_transform_fields(s, v, None).unwrap_or_default();
+    if let Some((_, Some(Value::List(list)))) = fields.first_mut()
+        && list.first().is_some_and(says_nothing)
+    {
+        list.remove(0);
+        if list.is_empty() {
+            fields[0].1 = None;
+        }
+    }
+    fields
+}
+
+/// Whether an entry of `VisTransformList` is as Adjust Location writes one
+/// that changes nothing: every axis at rest, no lerp, nothing else in it.
+fn says_nothing(entry: &Struct) -> bool {
+    let rest = visual_transform_entry(crate::VisualTransform::default());
+    entry.fields.iter().all(|f| {
+        let label = f.label.to_string();
+        label == "Scope" || rest.get(&label).is_some_and(|v| *v == f.value)
+    })
 }
 
 /// An area's ARE and GIT, as workspace keys and their root structs.
@@ -536,6 +592,78 @@ mod tests {
             state: 0,
             key: None,
         }
+    }
+
+    /// Scale alone, as a creature's Properties set it: what Adjust Location
+    /// writes for it, the rest of the transform and the other scopes left,
+    /// and nothing of it left at 1 where it said nothing else.
+    #[test]
+    fn a_scale_is_written_and_taken_away_alone() {
+        let given = |s: &Struct, x: f32| {
+            let mut out = s.clone();
+            for (label, value) in scale_fields(s, x) {
+                match value {
+                    Some(v) => out.set(label, v),
+                    None => _ = out.remove(label),
+                }
+            }
+            out
+        };
+        let plain = Struct::new(4);
+        assert_eq!(scale_fields(&plain, 1.0), [], "nothing for nothing");
+        let two = given(&plain, 2.0);
+        let v = crate::VisualTransform { scale: Vec3::splat(2.0), ..Default::default() };
+        let mut adjusted = plain.clone();
+        adjusted.set("VisTransformList", visual_transform_list(v));
+        assert_eq!(two, adjusted, "as Adjust Location writes it");
+        assert_eq!((scale_of(&plain), scale_of(&two)), (1.0, 2.0));
+        assert_eq!(scale_fields(&two, 2.0), [], "it has it");
+        assert_eq!(given(&two, 1.0), plain, "taken away");
+
+        // A part's own transform stays, before and after.
+        let mut head = Struct::new(6);
+        head.set("Scope", Value::Int(254));
+        let mut parts = plain.clone();
+        parts.set("VisTransformList", Value::List(vec![head.clone()]));
+        let both = given(&parts, 0.5);
+        assert_eq!(both.list("VisTransformList").unwrap()[1], head);
+        assert_eq!(scale_of(&both), 0.5);
+        assert_eq!(given(&both, 1.0), parts);
+
+        // Turned, sped up, with a lerp, or with a field of its own: kept.
+        let turned = crate::VisualTransform { rotate: Vec3::new(0.0, 30.0, 0.0), ..v };
+        let mut lerp = Struct::new(0);
+        lerp.set("ValueTo", Value::Float(1.0));
+        lerp.set("ValueFrom", Value::Float(0.0));
+        for (label, value) in [
+            ("RotateX", axis(30.0)),
+            ("AnimationSpeed", axis(2.0)),
+            ("TranslateZ", Value::Struct(lerp)),
+            ("Mine", Value::Int(1)),
+        ] {
+            let mut e = visual_transform_entry(v);
+            e.set(label, value.clone());
+            let mut s = plain.clone();
+            s.set("VisTransformList", Value::List(vec![e]));
+            let one = given(&s, 1.0);
+            let list = one.list("VisTransformList").expect(label);
+            assert_eq!((list.len(), list[0].get(label)), (1, Some(&value)), "{label}");
+            assert_eq!(scale_of(&one), 1.0);
+        }
+        let mut s = plain.clone();
+        s.set("VisTransformList", visual_transform_list(turned));
+        let set = crate::VisualTransform::read(&given(&s, 3.0)).unwrap();
+        assert_eq!((set.scale, set.rotate), (Vec3::splat(3.0), turned.rotate));
+
+        // The older struct is read, and gives way to the list; uneven axes
+        // stay until the scale is another.
+        let mut old = Struct::new(6);
+        old.set("ScaleX", Value::Float(1.5));
+        let mut s = plain.clone();
+        s.set("VisualTransform", Value::Struct(old));
+        assert_eq!((scale_of(&s), scale_fields(&s, 1.5)), (1.5, Vec::new()));
+        assert_eq!(given(&s, 2.0), two);
+        assert_eq!(given(&s, 1.0), plain);
     }
 
     /// A static placeable is drawn upright whatever visual transform its
