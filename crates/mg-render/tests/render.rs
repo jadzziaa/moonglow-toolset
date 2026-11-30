@@ -8897,6 +8897,7 @@ fn a_lamp_s_shadow_ends_between_the_fan_s_corners() {
         (at(c.x / c.w), at(-c.y / c.w))
     };
     let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    let mut failed = Vec::new();
     for volumes in [false, true] {
         let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
         r.shadow_volumes = volumes;
@@ -8915,10 +8916,11 @@ fn a_lamp_s_shadow_ends_between_the_fan_s_corners() {
             "volumes {volumes}: {near:.4} at 11.5 m, {last:.4} at 12.3 m, {past:.4} at 12.6 m"
         );
         eprintln!("{context}");
-        assert!((near - 0.073).abs() < 0.015, "{context}");
-        assert!(last < 0.02, "{context}");
-        assert_eq!(past, 0.0, "{context}");
+        if (near - 0.073).abs() >= 0.015 || last >= 0.02 || past != 0.0 {
+            failed.push(context);
+        }
     }
+    assert!(failed.is_empty(), "{}", failed.join("; "));
 }
 
 /// Light shadows: a plate that casts (as a creature does) a metre over a

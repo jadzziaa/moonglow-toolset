@@ -27,4 +27,4 @@ Put a patched fs_shadowplane.shd in the scratch override: `gl_FragColor = vec4(V
 - 1 - D/r with D the 3D distance: wrong shape (rms 0.07).
 
 ## Moonglow
-shadow.rs `Fades` (per casting light: lifted source, shadow radius) in the darken uniform; WGSL `dark_of`; High takes the darkest casting light's where the pixel's light is unknown. Placeable LightColor lights are hardcoded in mg-preview compose.rs (radius 10, lift 3, shadowradius 15): an override of fx_placeable01 changes the client, not Moonglow.
+shadow.rs `Fades` (per casting light: lifted source, shadow radius) in the darken uniform; WGSL `dark_of`; High takes the darkest casting light's where the pixel's light is unknown. Placeable LightColor lights are read from the loaded fx_placeable01 (mg_preview::placeable_light), so an override of it changes Moonglow as it does the client.
