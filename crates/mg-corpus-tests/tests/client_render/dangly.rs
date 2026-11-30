@@ -12,18 +12,22 @@
 //! picture carries the client's clock and each strip's rows their place
 //! in the world, beside a rigid marker that its node carries under the
 //! foot; a probe whose node runs east at a steady speed tells the time
-//! since the last step to about 13 ms ([`Motion::Ramp`]). What is read
+//! since the last step to ±36 ms at best ([`Motion::Ramp`]). What is read
 //! is each row's offset from where the node has it.
 //!
 //! The rule the readings settled (2026-11-28, 89.8193.37; Moonglow's
-//! `mg_render::dangly` follows it, at 60 frames a second): a vertex of
+//! `mg_render::dangly` follows it): a vertex of
 //! constraint 0 or 255 is fixed; between them it strays at most
 //! `displacement` × (1 − c / 255) m and springs back the faster the
 //! higher its constraint and the tightness, damped by the period; the
 //! node's moving in its model swings it (by the object's walking none
 //! could be told: [`reading_dangly_on_a_walker`]);
-//! the client steps its springs a frame at a time (at 60 frames a second
-//! they swing twice as fast as at 30).
+//! in a run limited to 60 frames a second they swing twice as fast as in
+//! one at 30 (the runs' own frame counts are unread). `mg_render::dangly`
+//! steps by the time passed (in steps of at most 1/120 s), at a speed
+//! chosen against the client's strips under its frame limiter at 60; the
+//! client's own step isn't known. The figures, and whose: the proposal,
+//! "Moonglow's rule" (docs/animated-objects-proposal.md).
 //!
 //! Needs the game and the off-screen display; run by hand:
 //! `DISPLAY=$D cargo test -p mg-corpus-tests --release --test client_render reading_dangly -- --ignored --nocapture`.
@@ -451,21 +455,19 @@ fn run_probes(set: &str, probes: &[Probe]) {
 /// and swung back within a few tenths of a second: not the prediction's
 /// sense, which [`reading_dangly_limits`] settled. In the second (these
 /// probes, 255 at the top), the middle row (128), metres behind a step by
-/// milliseconds after it, at 60 frames a second: `a` 0.19 at 69, past
+/// milliseconds after it, the limiter at 60: `a` 0.19 at 69, past
 /// its anchor by 134, 0.11 ahead at 212, 0.04 behind at 356 to 422, at
 /// rest from 500; `p2` swings on longer (0.18 ahead, 0.10 behind, 0.09
 /// ahead), `p8` barely passes its anchor (0.05), `t05` creeps back with
-/// no swing; `t8` beside `t2`: at 30 frames a second the searched optima
-/// were 19.5 and 9.5 on one row, a ratio of two searched optima at one
-/// frame rate, at 60 not determined; `d025` is held
+/// no swing; `t8` against `a` is a ratio of two searched optima on one
+/// row (the proposal); every time is ±36 ms at best; `d025` is held
 /// within 0.10 to 0.12; `still` never moves and `stock` stays within
-/// 0.02. At 30 frames a second every swing takes twice as long: a spring
-/// stepped a frame at a time. `mg_render::dangly`'s
+/// 0.02. With the limiter at 30 every swing takes twice as long, the
+/// runs' own frame counts unread. `mg_render::dangly`'s
 /// stiffness, 180 × tightness × c / 127.5 s⁻², and damping, 2.4 × period
-/// s⁻¹, at 60 frames a second (at 30 the searches took 9.5² and 4.5 for
-/// `a`'s 18.5² and 10.5), come from per-probe searches on one row of the
+/// s⁻¹, come from per-probe searches on one row of the
 /// strips, two of them at their grid's edge, then two constants chosen by
-/// hand (the proposal, "Moonglow's rule").
+/// hand (the proposal, "Moonglow's rule", has the searches' numbers).
 #[test]
 #[ignore]
 fn reading_dangly_strips() {
@@ -487,8 +489,8 @@ fn reading_dangly_strips() {
 /// higher the constraint the sooner past the anchor (`u64` at about 275
 /// ms, `u127` 140, `u192` 90) and the further past it (0.13, 0.19,
 /// 0.13: `u192` to its limit); `g` and `gb` (0 at the foot fixed,
-/// 255 at the top fixed), and `ab` and the first run's `a`, compiled by
-/// nwnmdlcomp and ASCII: not compared row for row, being recomputed.
+/// 255 at the top fixed, `gb` compiled by nwnmdlcomp): the proposal's
+/// "ASCII or compiled"; `ab` and the first run's `a` not compared.
 #[test]
 #[ignore]
 fn reading_dangly_limits() {

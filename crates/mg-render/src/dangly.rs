@@ -18,9 +18,11 @@
 //! - `period` damps it: [`DAMPING`] × `period` per second. From 60 up
 //!   the game locks the mesh, and so does this.
 //!
-//! The client steps its springs once a frame, not by the time passed: at
-//! 30 frames a second they swing half as fast as at 60. This steps by the
-//! time passed, as at 60 frames a second.
+//! The client's strips swung half as fast in a run limited to 30 frames a
+//! second as in one at 60; the runs' own frame counts are unread. It steps
+//! by the time passed (in steps of at most 1/120 s), at a speed chosen
+//! against the client's strips under its frame limiter at 60; the client's
+//! own step isn't known (the proposal, "Moonglow's rule").
 
 use std::sync::Arc;
 
@@ -445,8 +447,8 @@ mod tests {
     /// The swing of a strip's middle (constraint 128, displacement 1,
     /// tightness 2, period 4) after its node steps 0.3 m in 34 ms,
     /// beside what the constants were chosen against, the client's middle
-    /// row at 60 frames a second (`reading_dangly_strips`'s `a`,
-    /// 2026-11-28; its pictures' times to about 60 ms): 0.19 m behind at
+    /// row under its limiter at 60 (`reading_dangly_strips`'s `a`,
+    /// 2026-11-28; its times ±36 ms at best): 0.19 m behind at
     /// 69 ms, past its anchor by 134, 0.11 m ahead at 212, 0.04 m behind
     /// at 356 to 422, at rest from 500.
     #[test]

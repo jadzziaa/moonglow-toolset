@@ -1077,11 +1077,11 @@ speed paints the time since the last step.
 | A constraint's sense | 0 fixed, 255 free | 0 **and** 255 fixed. Between them, the higher the constraint the less a vertex strays and the stiffer its spring. |
 | How far a vertex strays | `displacement` × 0.5 m × c / 255 | `displacement` × (1 − c / 255) m. Steps of 0.6 m at displacement 0.5: c 64 lagged 0.35 m, c 127/128 0.22, c 192 0.13 (predicted by the rule: 0.37, 0.25, 0.12). |
 | `period` | the spring's angular frequency | **Damping**. `p2` swings on, `p4` overshoots once, `p8` barely passes its anchor. |
-| `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` beside `t2`: at 30 frames a second the searched optima were 19.5 and 9.5 on one row, a ratio of two searched optima at one frame rate; at 60 not determined. `t05` creeps back with no swing. |
-| Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192. Stiffness ∝ c. |
+| `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` beside `a` (tightness 2): a ratio of two searched optima on one row, 2.05 at 30 and 2.03 at 60 (recomputed by the pipeline). `t05` creeps back with no swing. |
+| Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192 (each ±36 ms at best; the agent's, unchecked). Stiffness ∝ c. |
 | World motion | swings it (simulated in the world) | **None could be told:** in none of 150 pictures (131 clocks) could a swing be told, and one of up to 0.041 m could hide. One strip worn as an effect's root, one walking speed, 30 frames a second, one stop and one turn (which falls between two pictures). That a creature's own dangly parts don't swing by walking is inferred. The strip, worn by a walking bandit, was up to 0.078 m from its marker in the table, the whole strip read apart from it alike at all rows (cause inferred: the reader's). Moonglow swings a mesh by its node's moving in the model alone. |
-| Frame rate | none | The client steps its springs **once a frame**. At 30 frames a second every swing takes twice as long as at 60. |
-| ASCII or compiled | the same | Not compared row for row, being recomputed. |
+| Frame rate | none | **A 2 to 1 ratio between two runs**, the frame limiter at 60 and at 30, whose own frame counts are unread (the rates of the searched optima in the table below: recomputed by the pipeline). Whether the springs step once a frame isn't known. |
+| ASCII or compiled | the same | `g` against `gb` at 30 only, rows 0–2 and 5–10: median 0.008, largest 0.0275 m (the agent's, unchecked). `ab` and `a` not compared. |
 
 The first batch read the old sense backwards. Its strips (0 at the top,
 255 at the foot) swung in the middle with both ends still. The limits
@@ -1113,13 +1113,14 @@ two constants chosen by hand:
   not rechecked.
 - **The reach**, `displacement` × (1 − c / 255): settled by eye against
   the peaks. The searches took it as given.
-- **`p8` (damping) and `t8` (stiffness)** ended at the edge of their grid
-  (w to 26.5, d to 14.5), so their optima are not known.
+- **`p8` (damping) and `t8` (stiffness)** ended at the edge of that grid
+  (w to 26.5, d to 14.5) at 60, history since the wider search (below;
+  that no result of it ends at an edge is the agent's, unchecked).
 - The three search scripts are kept outside the repository.
 
 They were chosen against:
 
-| Reading at 60 frames a second | Client | Moonglow (`a_step_swings_as_the_client_s_does`) |
+| Reading, the limiter at 60 (the client's times ±36 ms at best) | Client | Moonglow (`a_step_swings_as_the_client_s_does`) |
 | --- | --- | --- |
 | Most behind after the step | 0.19 m at 69 ms | 0.25 m at 33 ms |
 | First past the anchor | by 134 ms | 108 ms |
@@ -1127,9 +1128,60 @@ They were chosen against:
 | Behind again | 0.04 m at 356–422 ms | 0.06 m at 350 ms |
 | At rest | from 500 ms | within 0.015 m from 700 ms |
 
-The client's times are known to about 60 ms: in its pictures its
-animated nodes moved in steps of about 66 ms, so its readings may lag
-by up to a step.
+The client's times are ±36 ms at best: the reader's pixel grid is 72 ms
+at the time probe's 0.3 m/s (the agent's, unchecked).
+
+**What the pictures changed at.** Under the limiter at 30 the client's
+pictures changed about 15 times a second, at 60 about 31 (the clock's
+steps, 66 ms and multiples of 32.4; recomputed by the pipeline). In the
+60 run's strips all 163 of 163 neighboring pictures of equal clock are
+identical (recomputed by the pipeline). Whether the springs stepped so
+isn't known, and a factor of two hangs on it.
+
+**The wider search** (w the angular frequency, d the damping, both s⁻¹, on
+row 5, constraint 128; rates as found at each run's
+limiter, the constants beside them at 60 as they are and at 30 halved, a
+frame at a time). Read in a table kept outside the repository; the points and ranges, row 5's rms
+(present and wide): recomputed by the pipeline.
+
+| Limiter | Probe | Wide point w, d | Within 10%: w; d | rms, wide | rms, present |
+| --- | --- | --- | --- | --- | --- |
+| 60 | `a` | 18.5, 10.5 | 18.0–18.5; 10.0–11.0 | 0.0078 | 0.0112 |
+| 60 | `p2` | 17.0, 4.5 | 16.5–17.0; 4.0–5.0 | 0.0232 | 0.0478 |
+| 60 | `p8` | not determined (20.5, 20.5) | 19.5–22.0; 18.0–24.5 | 0.0120 | 0.0132 |
+| 60 | `t05` | 9.0, 10.0 | 8.5–9.0; 9.0–10.0 | 0.0081 | 0.0122 |
+| 60 | `t8` | 37.5, 11.0 | 37.5–38.0; 10.5–12.0 | 0.0102 | 0.0118 |
+| 60 | `d025` | 18.0, 7.0 | 17.0–19.0; 6.0–8.5 | 0.0168 | 0.0185 |
+| 30 | `a` | 9.5, 4.5 | 9.5; 4.5–5.0 | 0.0209 | 0.0207 |
+| 30 | `p2` | 9.0, 2.5 | 9.0; 2.5 | 0.0361 | 0.0490 |
+| 30 | `p8` | not determined (10.5, 9.5) | 9.5–12.5; 7.5–15.0 | 0.0310 | 0.0350 |
+| 30 | `t05` | not determined (5.5, 8.5) | 4.5–7.0; 5.5–14.0 | 0.0356 | 0.0425 |
+| 30 | `t8` | 19.5, 5.5 | 19.0–20.5; 4.5–7.0 | 0.0454 | 0.0465 |
+| 30 | `d025` | 9.0, 2.5 | 9.0; 2.0–3.0 | 0.0303 | 0.0372 |
+
+The ratio of the searched optima of `t8` and `a` on row 5 is 2.05 at 30
+(19.5 / 9.5) and 2.03 at 60 (37.5 / 18.5) (recomputed by the pipeline).
+
+**The present constants** on row 5 have the rms above; the largest miss is
+`p2`'s: 0.048 against the search's 0.023 at 60 (recomputed by the
+pipeline). On the clean rows the search did not use (rows 1, 2 and 6 to 9,
+the means over the six probes) the rms is 0.020 at 60 against the
+per-probe search's 0.016 and 0.057 for a strip that never moves; at 30,
+0.039 (a frame at a time) against 0.038 and 0.082 (the agent's,
+unchecked). Stepped by time, as Moonglow steps, the present constants'
+rms there at 30 is 0.068: the 2 to 1 ratio (the agent's, unchecked).
+`p2`'s at 60 is 0.027 to 0.054, the search's 0.017 to 0.029 (the
+agent's, unchecked).
+
+**The mask.** Rows 3 and 4 of every strip but the time probe and `ab` are ground
+in the pictures (about 10 and 5% of their pixels are the strip's; the
+others 95 to 100%): the rows read are 0 to 2 and 5 to 10 (the agent's,
+unchecked).
+
+**Where a vertex meets its limit** the rule under-swings: at constraint
+127, 0.21 m past the anchor seen and 0.11 drawn, and at 192, 0.13 seen
+and 0.07 drawn, 2 to 5 of the reader's pixels (the agent's, unchecked;
+[deferred](deferred.md), "Rendering").
 
 Other parts of the rule:
 
@@ -1143,9 +1195,12 @@ Other parts of the rule:
 
 **Where it diverges from the client, and why:**
 
-- **Time, not frames.** Moonglow steps by the time passed, as at 60 frames
-  a second. A view at 144 frames a second would swing
-  2.4 times as fast if it stepped by frames.
+- **Time, not frames.** Moonglow steps by the time passed (in steps of at
+  most 1/120 s), at a speed chosen against the client's strips under its
+  frame limiter at 60; the client's own step isn't known. If the client
+  steps once a frame, its springs move by the frame: a view at 144
+  frames a second would swing 2.4 times as fast if it stepped so
+  ([deferred](deferred.md), "Rendering").
 - **Wind is not read.** The client's area wind (`WindPower`) was not
   read. `step_seen` passes none; `Composed::swing` takes one for a
   caller that has it.
