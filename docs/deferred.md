@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T01:25:22Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -777,22 +777,13 @@ Nothing open.
   on a dark card is left to the owner, who ruled on the gallery's rims.
   What else a builder who uses it finds wanting waits on that builder.
   (S) (a senior builder's review, October 2026)
-- **The docks' fold controls and a window dropped on the middle, by
-  hand** (GitHub issues 10 and 21, open: wait on a hand in the running
-  program). Issue 10's one-button rule is built as the shell's (M3, the
-  proposal's U3): each dock has one control of its own to fold it away,
-  the Left and Right Docks a button at the end of their tab bar (folded,
-  the chevron at the top of their strip, which brings the dock back as
-  wide as it was), the Bottom Dock its Log switch in the Status Bar;
-  View › Left Dock, Right Dock, Log, Hide All Panels and Reset Layout,
-  with their keys; the state kept in the settings. It waits on its
-  reporter's retest on the release that carries M3. Issue 21: a tool
-  window dragged from a window of its own onto a side target of the
-  middle was seen to move and not to dock, by the tests' drag, which
-  can't make a window of its own; it waits on a drag by hand, the
-  owner's (a tool's tab dropped on a side of the middle is docked there,
-  `a_tool_tab_dropped_on_a_side_is_docked_there`). (S) (GitHub issues 10
-  to 24, after 1.19.1 and 1.20.0; 21 after 1.30.2)
+- **An editor in a window of the system's own** (GitHub issue 46, open:
+  the script editor on a second monitor, beside the toolset). Any editor
+  opens as a movable window with Options › General › Open editors › As
+  Floating Windows, but those windows stay inside Moonglow's. Real
+  separate windows were answered on 2026-11-25 as a larger piece of
+  work, the issue staying open for it. (L, beyond what was asked so far:
+  the owner's word starts it) (GitHub issue 46)
 - **The menus by the keyboard** (GitHub issue 9), on egui's own menus:
   Alt alone or F10 opens the first menu and closes them (over an area's
   view F10 is Select Tiles', as in Aurora), Left and Right
@@ -1201,7 +1192,7 @@ File › Project. What is left:
 ## Release and packaging
 
 - **Run only here: the macOS app, and an update installed from the app
-  on Windows and macOS** (GitHub issue 28's install, built 2026-11-02:
+  on macOS** (GitHub issue 28's install, built 2026-11-02:
   [the design](update-install-proposal.md)):
   - The app and disk image are built by CI and run by a builder on
     macOS since 3.15 (a report of 2026-11-08: resizing the Open dialog
@@ -1228,7 +1219,10 @@ File › Project. What is left:
     unpacked zip and the copied-out app are checked again before they
     are swapped in (F23): on a Mac, anything that writes into the staged
     app before Moonglow closes (a `.DS_Store`) would refuse the install,
-    which needs a Mac to rule out. (S, needs a Mac and a Windows machine)
+    which needs a Mac to rule out. On Windows the issue's reporter
+    (silent-rock, 2026-11-03, closed) says the updates work; which of
+    the two ways (the installer or the zip) was not said. (S, needs a
+    Mac; the other of the two ways on Windows waits on a machine there)
 - **Windows signing:** the installer isn't code-signed, so SmartScreen
   warns. (S, needs a certificate)
 
@@ -1265,7 +1259,8 @@ File › Project. What is left:
 
 Each waits on its reporter: with no word by 2026-11-12 (a month from
 the owner's ruling of 2026-10-12) it is dropped, and said so in the
-log. None waits now.
+log. None is filed here now; El Grillo's Vulkan question waits, in its
+own entry ("The graphics backend").
 
 ## Settled: as it is, by decision or by design
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T16:34:42Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T01:25:22Z }
 ---
 
 # Areas
@@ -1875,6 +1875,12 @@ out and says why under it, "(a group's tile, without the rest of its
 group)" (unless **Allow editing tiles of groups and
 features** is on). The minimap shows a tile's picture whatever its
 height, as the game's does.
+
+How high a step is comes from the tileset: the `Transition` in its
+`.set`, which the game reads too, and a custom tileset's can be
+another than the game's own use. Changing it moves every raised tile of
+every area that uses the tileset, players need the same `.set`, and
+tiles modeled for one step don't meet at another.
 
 **Shift Height…** (Moonglow's own, after a builder's request) raises or
 lowers tiles by so many height steps, each from its own height: in the
