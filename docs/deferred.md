@@ -142,11 +142,15 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
 - **Phase 1 of the renderer plan: seven items dropped, one held** (the
   owner's word, 2026-11-30). Nine changes were built on the branch
   `render-p1`, which is kept whole; one, the bones a skinned draw
-  writes, is taken here. The rest were timed in pairs on one scene, a
+  writes, is taken here: the frame's time fell, and High's GPU time rose
+  beside it, in both timings, its cause unknown; the owner took it with
+  that cost after the figure missed its limit by one step of the median
+  (one scene, one machine). The rest were timed in pairs on one scene, a
   game client's frame (`frame_perf`'s `client_frames_at_144`), and none
-  showed a gain past the rule's noise, and none a loss. Each may come
-  back as an item of its own, with a scene that reaches what it changes
-  and the rule it is judged by fixed first:
+  showed a gain, or a loss, by the rule used, whose floor could miss a
+  small step of the GPU's time. Each may come back as an item of its
+  own, with a scene that reaches what it changes and the rule it is
+  judged by fixed first:
   - the lights chosen anew only by the meshes a changed light reaches
     (fewer meshes choose; the frame's time was not shown to change);
   - the lights' shadow maps kept by caster and light, and maps no square
