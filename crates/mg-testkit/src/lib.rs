@@ -149,7 +149,15 @@ pub fn bundled_haks(root: &Path) -> Vec<PathBuf> {
 /// (`MOONGLOW_HAKS`, separated as `PATH` is), beside the user's `hak/`
 /// and the game's `data/hk/`: a module's own build folder, say.
 pub fn builder_hak_dirs() -> Vec<PathBuf> {
-    env::var_os("MOONGLOW_HAKS").map(|v| env::split_paths(&v).collect()).unwrap_or_default()
+    hak_dirs_of(env::var_os("MOONGLOW_HAKS").as_deref())
+}
+
+/// [`builder_hak_dirs`] of the variable's value: an empty entry (an empty
+/// variable, a trailing separator) is not a folder, and is dropped.
+fn hak_dirs_of(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    value
+        .map(|v| env::split_paths(v).filter(|p| !p.as_os_str().is_empty()).collect())
+        .unwrap_or_default()
 }
 
 /// Files in `dir` (not recursive) with extension `ext` (any case), sorted.
@@ -355,6 +363,17 @@ macro_rules! aurora_capture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_entry_of_the_builders_haks_is_not_a_folder() {
+        use std::ffi::OsStr;
+        assert!(hak_dirs_of(None).is_empty());
+        assert!(hak_dirs_of(Some(OsStr::new(""))).is_empty());
+        let joined = env::join_paths(["/a/hak", "", "/b/hak"]).unwrap();
+        assert_eq!(hak_dirs_of(Some(&joined)), [PathBuf::from("/a/hak"), PathBuf::from("/b/hak")]);
+        let trailing = format!("/a/hak{}", if cfg!(windows) { ';' } else { ':' });
+        assert_eq!(hak_dirs_of(Some(OsStr::new(&trailing))), [PathBuf::from("/a/hak")]);
+    }
 
     #[test]
     fn corpus_macro_skips_or_returns_an_install() {
