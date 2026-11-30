@@ -942,11 +942,17 @@ fn reading_item_part_scopes() {
 
 /// The Domains of Dread's haks (read only): `MOONGLOW_TDOD_HAKS`, else
 /// `~/Projects/tdod-module/build/hak`.
+/// (Where `MG_TDOD` names that project; none where neither is set.)
 pub(super) fn tdod_haks() -> Option<PathBuf> {
-    let dir = std::env::var_os("MOONGLOW_TDOD_HAKS").map(PathBuf::from).or_else(|| {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Projects/tdod-module/build/hak"))
-    })?;
-    dir.is_dir().then_some(dir)
+    let dir = std::env::var_os("MOONGLOW_TDOD_HAKS")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(mg_testkit::builder_project()?.join("build/hak")))?;
+    if !dir.is_dir() {
+        eprintln!("skipped: no folder {}", dir.display());
+        return None;
+    }
+    Some(dir)
 }
 
 /// The files `names` (`name.ext`) out of the hak `hak` of [`tdod_haks`].
@@ -985,6 +991,9 @@ pub(super) fn from_hak(hak: &str, names: &[&str]) -> Vec<(String, Vec<u8>)> {
 #[test]
 #[ignore]
 fn reading_rippling_glow() {
+    if tdod_haks().is_none() {
+        return;
+    }
     let case = std::env::var("MG_B4_ZOMBIE").unwrap_or_else(|_| "as_is".into());
     let mut files = from_hak(
         "tdod_p_ce3.hak",

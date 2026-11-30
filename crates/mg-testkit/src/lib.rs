@@ -160,6 +160,30 @@ fn hak_dirs_of(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// The folder of a builder's project that some tests read, where `MG_TDOD` names it;
+/// else `None`, with the skip said. No default, and no such path anywhere
+/// else in the code (the test below): its owners say when its folders may
+/// be read, so a run that was not asked to reads none of them. Read once.
+pub fn builder_project() -> Option<&'static Path> {
+    static READ: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    match READ.get_or_init(|| builder_project_of(env::var_os("MG_TDOD").as_deref())) {
+        Ok(dir) => Some(dir),
+        Err(why) => {
+            eprintln!("skipped: {why}");
+            None
+        }
+    }
+}
+
+/// [`builder_project`] of the variable's value, or why there is none.
+fn builder_project_of(value: Option<&std::ffi::OsStr>) -> Result<PathBuf, String> {
+    match value.filter(|v| !v.is_empty()).map(PathBuf::from) {
+        None => Err("MG_TDOD is not set".into()),
+        Some(dir) if dir.is_dir() => Ok(dir),
+        Some(dir) => Err(format!("MG_TDOD is no folder: {}", dir.display())),
+    }
+}
+
 /// Files in `dir` (not recursive) with extension `ext` (any case), sorted.
 pub fn files_with_ext(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -399,6 +423,153 @@ mod tests {
         std::fs::write(d.join("x"), b"1").unwrap();
         let d = scratch_dir("mg-testkit-self");
         assert_eq!(std::fs::read_dir(d).unwrap().count(), 0);
+    }
+
+    /// The project's folder is the variable's alone: nothing unset, empty
+    /// or naming no folder, whatever there is in the home folder.
+    #[test]
+    fn the_builder_s_project_is_only_where_the_variable_names_a_folder() {
+        use std::ffi::OsStr;
+        let dir = scratch_dir("mg-testkit-builder-project");
+        std::fs::write(dir.join("file"), b"").unwrap();
+        let unset = Err("MG_TDOD is not set".to_string());
+        assert_eq!(builder_project_of(None), unset);
+        assert_eq!(builder_project_of(Some(OsStr::new(""))), unset);
+        assert_eq!(builder_project_of(Some(dir.as_os_str())), Ok(dir.clone()));
+        for no_folder in ["file", "missing"] {
+            let path = dir.join(no_folder);
+            let why = builder_project_of(Some(path.as_os_str())).unwrap_err();
+            assert!(why.starts_with("MG_TDOD is no folder: "), "{why}");
+        }
+    }
+
+    /// The lines that held the project's folder's name when its paths were
+    /// gathered into [`builder_project`] (2026-11-29): text shown or said,
+    /// none opened. By file and text (`@`: the name), each once, so that a
+    /// new one fails.
+    const NAMED: [(&str, &str); 13] = [
+        (
+            "crates/mg-corpus-tests/tests/client_render/batch4.rs",
+            r#"/// `~/Projects/@/build/hak`."#,
+        ),
+        (
+            "crates/mg-corpus-tests/tests/shaders.rs",
+            r#"//! 65 stock programs, and 37 in `~/Projects/@/build/hak`)."#,
+        ),
+        ("crates/mg-ui/src/welcome.rs", r#"assert_eq!(name("/m/@"), "@/");"#),
+        (
+            "crates/mg-ui/tests/app/quick_open.rs",
+            r#"/// or `~/Projects/@/build/hak` has them (where `MG_TDOD` names"#,
+        ),
+        (
+            "crates/mg-ui/tests/app/welcome.rs",
+            r#"recent(&["Chapter1.nwm", "Prelude.NWM", "castle.mod", "Keep.MOD", "castle", "@"]);"#,
+        ),
+        ("crates/mg-ui/tests/app/welcome.rs", r#"("@", true),"#),
+        (
+            "crates/mg-ui/tests/app/welcome.rs",
+            r#"app.settings.recent = recent(&["castle.mod", "Chapter1.nwm", "@"]);"#,
+        ),
+        (
+            "crates/mg-ui/tests/campaign_perf.rs",
+            r#"/// `MOONGLOW_HAKS=~/Projects/@/build/hak cargo test --release -p mg-ui --test campaign_perf builder_s_haks -- --ignored --nocapture`."#,
+        ),
+        (
+            "crates/mg-ui/tests/screens.rs",
+            r#"/// (`~/Projects/@/build`, where it is on this machine), the"#,
+        ),
+        (
+            "crates/mg-ui/tests/screens.rs",
+            r#"/// in Recent Modules (the board's: `~/Projects/@`, a path"#,
+        ),
+        (
+            "crates/mg-ui/tests/screens.rs",
+            r#"std::iter::once(home.join("Projects/@")).chain(modules).collect()"#,
+        ),
+        ("crates/mg-ui/tests/screens.rs", r#"home.join("Projects/@"),"#),
+        (
+            "crates/mg-ui/tests/screens.rs",
+            r#"let first = h.query_all_by_label_contains("@").next().map(|n| n.rect().center());"#,
+        ),
+    ];
+
+    /// What in the source `file` leads to the builder's project but
+    /// through [`builder_project`]: a line with its folder's name (spelled
+    /// in two here, so that this file has none) that is not `named` (and is
+    /// taken from it), and where the file takes `MOONGLOW_HAKS`'s folders,
+    /// a path joined to climb out of one.
+    fn leads_to_the_project(file: &Path, text: &str, named: &mut Vec<(&str, &str)>) -> Vec<String> {
+        let inside = ["../../target/", "../../docs/", "../mg-"];
+        // (This file's own samples are the next test's.)
+        let takes_haks =
+            text.contains("builder_hak_dirs()") && !file.ends_with("mg-testkit/src/lib.rs");
+        let mut found = Vec::new();
+        for (i, line) in text.lines().enumerate() {
+            let shown = line.trim().replace(concat!("tdod", "-module"), "@");
+            let name = line.trim() != shown && {
+                let known = named.iter().position(|(f, l)| file.ends_with(f) && *l == shown);
+                known.map(|at| named.remove(at)).is_none()
+            };
+            let climbs = takes_haks
+                && line.match_indices("join(\"..").any(|(at, _)| {
+                    let to = &line[at + "join(\"".len()..];
+                    !inside.iter().any(|i| to.starts_with(i))
+                });
+            if name || climbs {
+                found.push(format!("{}:{}: {}", file.display(), i + 1, line.trim()));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_path_to_the_builder_s_project_is_found_and_a_listed_line_passes_once() {
+        let file = Path::new("crates/a/tests/a.rs");
+        let found = |text: &str, named: &[(&str, &str)]| {
+            let text = text.replace('@', concat!("tdod", "-module"));
+            leads_to_the_project(file, &text, &mut named.to_vec()).len()
+        };
+        for path in [
+            r#"home.join("Projects/@/build/hak")"#,
+            r#"projects.join("@")"#,
+            "/// `~/Projects/@/build/hak`.",
+            r#"builder_hak_dirs()[0].join("../tdod.mod")"#,
+            r#"builder_hak_dirs()[0].join("..")"#,
+        ] {
+            assert_eq!(found(path, &[]), 1, "{path}");
+        }
+        assert_eq!(found(r#"builder_hak_dirs(); top.join("../../target/x")"#, &[]), 0);
+        assert_eq!(found(r#"top.join("../repo")"#, &[]), 0);
+        // Listed: in its own file, in its own words, once.
+        let line = r#"("@", true),"#;
+        assert_eq!(found(line, &[("tests/a.rs", line)]), 0);
+        assert_eq!(found(line, &[("tests/b.rs", line)]), 1);
+        assert_eq!(found(r#"("@", false),"#, &[("tests/a.rs", line)]), 1);
+        assert_eq!(found(&format!("{line}\n{line}"), &[("tests/a.rs", line)]), 1);
+    }
+
+    /// No source under `crates/` or `apps/` leads to the project's folder
+    /// by a path of its own: only [`builder_project`] gives it.
+    #[test]
+    fn no_source_has_a_path_to_the_builder_s_project() {
+        let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut folders = vec![top.join("crates"), top.join("apps")];
+        let (mut read, mut found, mut named) = (0, Vec::new(), NAMED.to_vec());
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let (path, kind) = (entry.path(), entry.file_type().unwrap());
+                if kind.is_dir() && entry.file_name() != "target" {
+                    folders.push(path);
+                } else if kind.is_file()
+                    && let Ok(text) = std::fs::read_to_string(&path)
+                {
+                    read += 1;
+                    found.extend(leads_to_the_project(&path, &text, &mut named));
+                }
+            }
+        }
+        assert!(read > 500, "{read} sources read");
+        assert!(found.is_empty(), "take it from builder_project():\n{}", found.join("\n"));
     }
 
     #[test]

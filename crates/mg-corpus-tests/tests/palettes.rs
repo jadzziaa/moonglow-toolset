@@ -201,14 +201,15 @@ fn a_large_palette_is_grouped_in_milliseconds() {
 
 /// TDoD's own lists, as its library build writes them (`palette_kinds.toml`:
 /// 48 groups over placeables, creatures and items; `palette_roles.toml`:
-/// the items'), beside its project (read, never changed), where
-/// `MOONGLOW_HAKS` has its haks: read without a fault, and grouping its
+/// the items'), at its project's root (`MG_TDOD`; read, never changed),
+/// where `MOONGLOW_HAKS` has its haks: read without a fault, and grouping its
 /// palettes by them takes milliseconds. A group of several types shows in
 /// each palette it has blueprints of alone.
 #[test]
 fn tdod_s_lists_read_and_group_its_palettes() {
     use mg_module::palette::PaletteName;
     use mg_module::palette_groups::group_palette;
+    let Some(project) = mg_testkit::builder_project() else { return };
     let root = corpus!();
     let Some(hak) = mg_testkit::builder_hak_dirs()
         .into_iter()
@@ -218,16 +219,10 @@ fn tdod_s_lists_read_and_group_its_palettes() {
         eprintln!("skipped: MOONGLOW_HAKS has no tdod_blueprints.hak");
         return;
     };
-    // (The project's folder: the haks are in its build/hak.)
-    let hak_dir = hak.parent().unwrap().to_path_buf();
-    let project = std::fs::canonicalize(&hak_dir).ok().and_then(|_| {
-        let p = hak_dir.parent()?.parent()?.to_path_buf();
-        p.join("palette_kinds.toml").is_file().then_some(p)
-    });
-    let Some(project) = project else {
-        eprintln!("skipped: no palette_kinds.toml beside TDoD's project");
+    if !project.join("palette_kinds.toml").is_file() {
+        eprintln!("skipped: MG_TDOD has no palette_kinds.toml");
         return;
-    };
+    }
     let dir = mg_testkit::scratch_dir("tdod-palette-lists");
     // (The project file names its lists relative to its own folder: copies, the source stays read-only.)
     for list in ["palette_kinds.toml", "palette_roles.toml"] {
