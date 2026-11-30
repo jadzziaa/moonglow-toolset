@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 
 use super::batch8d::{as_refs, project, reference_camera, solid, window};
+use super::batch10::{against_record, drawn, reading, recorded};
 use super::programs::{Quad, model};
 use super::readings::{INVISIBLE, Reading, placeables_with};
 use super::*;
@@ -1446,27 +1447,35 @@ fn batch9_static_tile_alpha_mean() {
     let dir = r.dir.clone();
     let (_, client) = r.shoot_beside(INVISIBLE, SETTINGS, &|_| {});
     let pictures = pictures(&dir, &client);
+    // (The 38 pairs of the 2026-11-26 readings have no picture or log left:
+    // they are read by their findings only, and their tests still hold the
+    // client to its prediction when run again.)
+    let recorded = recorded("tiles");
+    assert_eq!(recorded.len(), TILE_MEAN_PAIRS.len(), "a recorded order a pair");
     let mut failed = Vec::new();
-    for pair in &TILE_MEAN_PAIRS {
+    for (i, pair) in TILE_MEAN_PAIRS.iter().enumerate() {
         let ((red, red_at), (blue, blue_at), near, at, far, _) = *pair;
         let predicted = tile_mean_predicted(pair);
+        let (recorded, was) = (recorded[i].0, &recorded[i].1);
+        let colors = if near == 'R' { ('R', 'B') } else { ('B', 'R') };
         let holder = |h: Holder| match h {
             Holder::Tile(i) => format!("tile {i}"),
             Holder::Static => "static".into(),
             Holder::Dynamic => "dynamic".into(),
         };
         let label = format!("red {red} ({}), blue {blue} ({})", holder(red_at), holder(blue_at));
+        assert_eq!(&format!("{label} nearer {near}"), was, "the record's pair {i}");
         for (side, img) in &pictures {
             let (mixed, first) = first_drawn_between(img, near, at, far);
-            let verdict = if first == predicted { "as predicted" } else { "NOT as predicted" };
+            let each = drawn(img, at, far, colors);
+            let read = reading(first, each);
+            let verdict = if read == predicted { "as predicted" } else { "NOT as predicted" };
             eprintln!(
-                "{side:22} {label:40} nearer {near}: {mixed:4} mixed, {first} first ({verdict})"
+                "{side:22} {label:40} nearer {near}: {mixed:4} mixed, alone {each:?}, {read} first, client's record {recorded} ({verdict}: {predicted})"
             );
-            if *side == "client" && first != predicted {
-                failed.push(format!("{label} nearer {near}"));
-            }
+            failed.extend(against_record(side, i, read, recorded, &[]));
         }
     }
     eprintln!("{}", dir.display());
-    assert!(failed.is_empty(), "the client differs from the prediction: {failed:?}");
+    assert!(failed.is_empty(), "differs from the client's recorded order: {failed:?}");
 }

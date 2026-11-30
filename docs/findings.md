@@ -2813,7 +2813,9 @@ only, with the owner's leave as CLAUDE.md's last resort):
   two cards of one static model go by their means too, against the
   model's order (four models, all as predicted). (The first run's 245 TGA
   was written 24-bit, of mean 1, tying the 1.0 one; its pairs went as
-  predicted by the tie's order. Run again as 32-bit, all held.) A PLT's
+  predicted by the tie's order. Run again as 32-bit, all held.) The 38 pairs (computed: 24 + 10 + 4) of these
+  three tests have no picture or log left: they are read by this record
+  only. A PLT's
   0.5 and a standard DXT1's 1 are read, not run.
   `batch9_static_tile_alpha_mean` (2026-11-28): tiles' meshes are in
   the same order. Four tiles given models of their own (cards of the
@@ -2823,12 +2825,18 @@ only, with the owner's leave as CLAUDE.md's last resort):
   tiles' order and their distance), seven against a static placeable's
   card by the means, four against a dynamic one's (the tile's first,
   whichever was nearer and whichever mean was higher). All 21 held.
+  They were replayed 2026-11-29 on committed code at 2098e70a and
+  e89c9cd0, 21 of 21 by both shader paths; the client's log was not
+  kept, and the player's place came from a rebuilt log or an empty one
+  (the same pictures). The meshes were all of mesh `alpha` on test cards
+  in tile models of ours: no stock tile was compared.
 - **Moonglow:** as the client since 2026-11-26 for static placeables
   and since 2026-11-28 for tiles (`mg-render`'s `renderer.rs`:
   `client_alpha_mean`, `see_through_order`, `in_client_order`;
   `static_see_through_meshes_go_by_their_textures_alpha_means`,
   `a_texture_s_alpha_mean_is_the_client_s`): all 38 pairs of the three
-  placeable batches and the 21 of the tiles' as the client's, by both
+  placeable batches (as recorded then; none can be replayed) and the 21
+  of the tiles' as the client's, by both
   shader paths, where before 14 of the first two's and 10 of the tiles'
   differed. Since 2026-11-28 every kind of see-through mesh is in this
   order ([See-through meshes of every kind go in one
@@ -2857,7 +2865,12 @@ where an object has more than 16 of those, they go in libstdc++'s
 partition, then the insertion sort: 20 meshes drawn 11th, 20th, 19th
 ... 12th, 1st, 10th ... 2nd), which an MTR's meshes are not put in.
 Where in its code the client does this is not known: the rule is the
-pictures'.
+pictures'. It was made from 72 pairs (computed: 24 + 24 + 24, the sets
+`same`, `mixed` and `static`), three pictures. 13 pairs more were then
+predicted from it, and 11 came out as predicted; for the other two (an
+MTR's 2nd and 3rd of 20 meshes, its 19th and 20th) the rule was changed,
+so that the final rule has had no fresh test. Every card is one of ours,
+on tcn01: no stock model or tile was compared.
 
 - **Checked:** game client 89.8193.37, `client_render`'s batch10
   (2026-11-28), cards 1 m square on placeables in tcn01, each pair read
@@ -2867,16 +2880,29 @@ pictures'.
   after the others), `batch10_static_against_soft` (24 pairs, a static
   card against the other kinds and water; as predicted but the static
   MTR's), `batch10_see_through_confirmed` (13 pairs predicted from the
-  first two: as predicted but the MTR's 20 meshes, in the model's
-  order). `soft::reading_soft_depth`'s two pairs that looked the
+  first two: 11 as predicted; the two others, the MTR's 2nd before its
+  3rd and its 19th before its 20th of 20 meshes, in the model's order).
+  The predictions made before the first two sets and `static` were wrong
+  in 12, 14 and 2 of 24. `soft::reading_soft_depth`'s two pairs that looked the
   reverse of each other were of a model of more than 16 hint meshes, as
   the `std::sort` simulation gives both.
 - **Moonglow:** since 2026-11-28 (`mg-render`'s `renderer.rs`: the
   see-through key, `in_client_hint_order`, `std_sort_order`): of the
-  same pictures drawn again, 24 and 24 of the model's pairs (15 and 18
-  before), 23 of the static ones' (13 before; 24 with the Shaders on,
-  the one left Moonglow's own water, the [deferred list](deferred.md)'s
-  "Soft see-through texels") and 13 of 13. Tests
+  same pictures drawn again (those the rule was made from or altered
+  after, so agreement with them is no test of it), 24 and 24 of the
+  model's pairs (15 and 18 before), 24 of the static ones' with the Shaders on (13 before) and 22 with
+  them off (23 as first counted: pair 16 passed because Moonglow's own
+  water is then a dark solid card that gives no mixed pixels; 16 and 17,
+  a static card before and behind static water, are the
+  [deferred list](deferred.md)'s "Static water and a static card"), and
+  all of the 13, two of them by the alteration. The first counts were
+  the same at b78c80d6, e9f82cbb and e89c9cd0 (replayed 2026-11-29). The record of what the client drew first is
+  `client_render/see_through_client.txt`, made by
+  `tools/nwclient/see_through_table.py` from the client runs' logs,
+  and the tests hold Moonglow (and a client's picture) to it, pairs 16
+  and 17 as known differences. A card that was not drawn would give no mixed
+  pixels either, which reads as the nearer one first: the tests look for
+  each card's own color where the other does not stand. Tests
   `see_through_kinds_are_drawn_in_one_list`,
   `static_see_through_meshes_go_by_their_textures_alpha_means`,
   `equal_keys_go_in_std_sort_s_order`. Grass is put after the static

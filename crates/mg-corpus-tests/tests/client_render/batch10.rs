@@ -213,6 +213,87 @@ fn first_drawn(img: &Rgba, near: [f32; 2], colors: (char, char)) -> (usize, char
     (count, if count > 100 { colors.1 } else { colors.0 })
 }
 
+/// How many pixels of a card's own color, at least, show it drawn: the
+/// part of it the other card does not reach. (Of every pair's cards, the
+/// fewest seen was 42, one partly hidden by the scene; a card not there, 0.)
+const DRAWN: usize = 20;
+
+/// How many pixels of `color` alone (over both other channels by more than
+/// 25) there are in `rect`.
+fn alone(img: &Rgba, rect: [f32; 4], color: char) -> usize {
+    let i = match color {
+        'R' => 0,
+        'B' => 2,
+        _ => 1,
+    };
+    let (x0, y0) = (rect[0].max(0.0) as u32, rect[1].max(0.0) as u32);
+    let (x1, y1) = ((rect[2] as u32).min(img.width - 1), (rect[3] as u32).min(img.height - 1));
+    (y0..=y1)
+        .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let p = img.pixel(x, y).map(i32::from);
+            (0..3).all(|k| k == i || p[i] - p[k] > 25)
+        })
+        .count()
+}
+
+/// Whether each card of a pair (the nearer's place, the farther's, their
+/// colors) is in `img` at all: its color alone in its half of the pair's
+/// box, where the other card does not stand (the cards are 0.5 m apart, 1 m
+/// wide). Where the nearer is drawn first no pixel is mixed, and where one
+/// card was not drawn there is none either: this tells the two apart.
+pub(super) fn drawn(
+    img: &Rgba,
+    near: [f32; 2],
+    far: [f32; 2],
+    colors: (char, char),
+) -> (usize, usize) {
+    let (camera, west) = (reference_camera(), near[0] < far[0]);
+    let half = |at: [f32; 2], west: bool| {
+        let (x0, x1) = if west { (-0.5, 0.0) } else { (0.0, 0.5) };
+        let pts = [(x0, 0.0), (x1, 1.0)].map(|(dx, z)| {
+            project(&camera, Vec3::new(at[0] + dx, at[1], z), img.width, img.height)
+        });
+        [pts[0].0, pts[1].1, pts[1].0, pts[0].1]
+    };
+    (alone(img, half(near, west), colors.0), alone(img, half(far, !west), colors.1))
+}
+
+/// A pair's reading in a picture: which card was drawn first by the mixed
+/// pixels (`first`), `?` where a card is not in the picture ([`drawn`]).
+pub(super) fn reading(first: char, (near, far): (usize, usize)) -> char {
+    if near < DRAWN || far < DRAWN { '?' } else { first }
+}
+
+/// A pair in which Moonglow is known to differ from the client: the
+/// picture's shader path, the pair's number and what Moonglow reads. A
+/// change that makes it read otherwise fails the test, which says so.
+pub(super) struct Known {
+    pub(super) side: &'static str,
+    pub(super) pair: usize,
+    pub(super) reads: char,
+}
+
+/// What is wrong with `side`'s reading of pair `i`, if anything, against
+/// the client's `recorded` one.
+pub(super) fn against_record(
+    side: &str,
+    i: usize,
+    read: char,
+    recorded: char,
+    known: &[Known],
+) -> Option<String> {
+    match known.iter().find(|k| k.side == side && k.pair == i) {
+        Some(k) if read == recorded => Some(format!(
+            "{side} {i}: as the client now: take it off the known differences ({})",
+            k.reads
+        )),
+        Some(k) if read == k.reads => None,
+        _ if read == recorded => None,
+        _ => Some(format!("{side} {i}: reads {read}, the client's record {recorded}")),
+    }
+}
+
 /// Where a pair's two cards are: one model (`listed`: the nearer's node
 /// first or not) of a placeable static or not, or a placeable each
 /// (static or not, the nearer placed first or not).
@@ -246,11 +327,36 @@ struct Pair {
     predicted: char,
 }
 
+/// The client's order of a set's pairs (each the card drawn first and the
+/// pair's label), from `see_through_client.txt`, which
+/// `tools/nwclient/see_through_table.py` makes from the client runs' logs:
+/// our own reading of test cards we author, not a prediction. The rule
+/// Moonglow draws by was made from `same`, `mixed` and `static`, and altered
+/// after `confirm`.
+pub(super) fn recorded(set: &str) -> Vec<(char, String)> {
+    let rows = include_str!("see_through_client.txt").lines().filter(|l| !l.starts_with('#'));
+    rows.map(|l| l.split('\t').collect::<Vec<_>>())
+        .filter(|c| c[0] == set)
+        .map(|c| (c[2].parse().unwrap(), c[4].to_string()))
+        .collect()
+}
+
 /// Makes `pairs` (in [`slot`]s, in order) in a tcn01 reading named
 /// `name` (lit as `batch9`'s), shoots the client from the reference
-/// camera and Moonglow beside it, prints each pair's reading against its
-/// prediction and panics where the client's differs.
-fn shoot_kind_pairs(name: &str, pairs: &[Pair]) {
+/// camera and Moonglow beside it, and prints each pair's reading beside
+/// the client's recorded order (`set`'s of [`recorded`]) and the
+/// prediction made before the first run, a record only (`same`'s was wrong
+/// in 12 of 24, `mixed`'s in 14, `static`'s in 2, `confirm`'s in 2 of 13).
+/// Panics where Moonglow, by either shader path, or the client's picture
+/// differs from the record ([`against_record`]).
+///
+/// A card not drawn would read as the other's "drawn first" (no mixed
+/// pixels): [`drawn`] tells them apart by each card's own color where the
+/// other does not stand. The controls (two dynamic cards, `same` 22 and 23;
+/// `static` 20 to 23) are read the same way, of known order.
+fn shoot_kind_pairs(name: &str, pairs: &[Pair], set: &str, known: &[Known]) {
+    let recorded = recorded(set);
+    assert_eq!(recorded.len(), pairs.len(), "a recorded order a pair");
     let _ = oracle_tool!("nwn_script_comp");
     let base = base_game();
     let mut files: Vec<(String, Vec<u8>)> = vec![("fswater.shd".into(), water_fs(&base).into())];
@@ -327,25 +433,31 @@ fn shoot_kind_pairs(name: &str, pairs: &[Pair]) {
     let mut failed = Vec::new();
     let mut agree = [0usize; 3];
     for (i, p) in pairs.iter().enumerate() {
+        let (recorded, label) = (recorded[i].0, &recorded[i].1);
+        assert_eq!(p.label.trim(), label, "the record's pair {i}");
         for (k, (side, img)) in pictures.iter().enumerate() {
-            let (count, first) = first_drawn(img, slot(i), (p.near.color, p.far.color));
-            let verdict = if first == p.predicted { "as predicted" } else { "NOT as predicted" };
-            eprintln!("{side:22} {i:2} {:44} {count:4} mixed, {first} first ({verdict})", p.label);
-            if k == 0 && first != p.predicted {
-                failed.push(format!("{i} {}", p.label));
-            }
-            let client_first = first_drawn(&pictures[0].1, slot(i), (p.near.color, p.far.color)).1;
-            agree[k] += usize::from(first == client_first);
+            let colors = (p.near.color, p.far.color);
+            let (count, first) = first_drawn(img, slot(i), colors);
+            let at = slot(i);
+            let each = drawn(img, at, [at[0] + FAR[0], at[1] + FAR[1]], colors);
+            let read = reading(first, each);
+            let verdict = if read == p.predicted { "as predicted" } else { "NOT as predicted" };
+            eprintln!(
+                "{side:22} {i:2} {:44} {count:4} mixed, alone {each:?}, {read} first, client's record {} ({verdict}: {})",
+                p.label, recorded, p.predicted
+            );
+            failed.extend(against_record(side, i, read, recorded, known));
+            agree[k] += usize::from(read == recorded);
         }
     }
     eprintln!(
-        "{}: Moonglow as the client in {} (own shader) and {} (game's) of {} pairs",
+        "{}: as the client's record: Moonglow {} (own shader) and {} (game's) of {} pairs",
         dir.display(),
         agree[1],
         agree[2],
         pairs.len()
     );
-    assert!(failed.is_empty(), "the client differs from the prediction: {failed:?}");
+    assert!(failed.is_empty(), "differs from the client's recorded order: {failed:?}");
 }
 
 /// A card of `kind`, `color`, mean `mean`, its own texture.
@@ -481,7 +593,8 @@ fn mixed_kind_pairs() -> Vec<Pair> {
 /// reversed, were of a model of more than 16 hint meshes:
 /// [`batch10_see_through_confirmed`]). Moonglow, which had put an
 /// object's soft parts by their meshes' depth, agreed in 15 and 18 of 24;
-/// since `see_through_order` (the same pictures, drawn again) in 24 and 24.
+/// since `see_through_order` (the same pictures, drawn again: the ones the
+/// rule was made from) in 24 and 24.
 #[test]
 #[ignore]
 fn batch10_soft_kinds_in_a_model() {
@@ -490,7 +603,7 @@ fn batch10_soft_kinds_in_a_model() {
         "mixed" => mixed_kind_pairs(),
         _ => same_kind_pairs(),
     };
-    shoot_kind_pairs(&format!("batch10_kinds_{set}"), &pairs);
+    shoot_kind_pairs(&format!("batch10_kinds_{set}"), &pairs, &set, &[]);
 }
 
 /// The pairs of [`batch10_static_against_soft`]: a static card of mesh
@@ -624,13 +737,22 @@ fn static_pairs() -> Vec<Pair> {
 /// the MTR's name, has no texture of its own: taken as of mean 1,
 /// confirmed in [`batch10_see_through_confirmed`]); and the dynamic alpha
 /// card nearer than a dynamic hint card drawn after it, by the origins.
-/// Moonglow agreed in 13 of 24 before, 23 of 24 since (24 with the
-/// Shaders on: its own water, with them off, is drawn with the solid
-/// meshes, the deferred list's "Soft see-through texels").
+/// Moonglow agreed in 13 of 24 before, as then read; since, in 24 with the
+/// Shaders on and 22 with them off: its own water is then a solid dark
+/// card, as the picture shows, so that pair 16's card is blended
+/// over it (the client draws the card first) and pair 17's is hidden by it
+/// (the client shows it through). Pair 16 was counted as agreeing, 23 of
+/// 24, until the cards were looked for ([`drawn`]). The rule was made from
+/// these pictures too.
 #[test]
 #[ignore]
 fn batch10_static_against_soft() {
-    shoot_kind_pairs("batch10_static_s", &static_pairs());
+    // (Pairs 16 and 17, a static card before and behind static water, Shaders
+    // off: Moonglow's own water is a solid dark card, none of its color to read, the deferred list's "Static water
+    // and a static card".)
+    let side = "moonglow (own shader)";
+    let known = [Known { side, pair: 16, reads: '?' }, Known { side, pair: 17, reads: '?' }];
+    shoot_kind_pairs("batch10_static_s", &static_pairs(), "static", &known);
 }
 
 /// The pairs of [`batch10_see_through_confirmed`], each predicted by the
@@ -708,11 +830,13 @@ fn confirmed_pairs() -> Vec<Pair> {
 /// hint pairs went and its MTR pairs did not). The hint's four, the static
 /// MTR's two and the dynamic three as predicted. Moonglow, the same
 /// pictures drawn again with the hint's meshes put in `std::sort`'s order
-/// (`std_sort_order` in mg-render), 13 of 13.
+/// (`std_sort_order` in mg-render), in all: 11 were predicted, and the rule
+/// was changed after the picture for the MTR's two (pairs 5 and 7), so the
+/// rule as it stands has had no fresh test.
 #[test]
 #[ignore]
 fn batch10_see_through_confirmed() {
-    shoot_kind_pairs("batch10_confirm_c", &confirmed_pairs());
+    shoot_kind_pairs("batch10_confirm_c", &confirmed_pairs(), "confirm", &[]);
 }
 
 // ---------------------------------------------------------------------------
