@@ -426,6 +426,7 @@ fn place_unguarded(
     let mut skeleton = None;
     if let Some((node, base)) = part.attach.as_deref().zip(base).filter(|_| !part.animated) {
         let body_part = (!part.item || node.ends_with("_g")).then_some(base);
+        model = crate::text_skin::bound(model, part, base);
         model = without_skins(model, body_part);
         if let Some((on, at)) = body_part.and_then(|base| on_skeleton(&model, base)) {
             (model, skeleton) = (on, Some(at));
@@ -499,7 +500,8 @@ pub struct Emitting<'a> {
 /// there not drawn (the model itself if it has none such). Seen in the
 /// client (`docs/findings.md`, "A skin mesh in a body part or a held
 /// item"): a body part's skin whose bones are the skeleton's, no nodes of
-/// the part, is drawn as a plain mesh where the model is text; a compiled
+/// the part, is drawn where the model is text (on the skeleton:
+/// [`crate::text_skin`]); a compiled
 /// one is drawn on the skeleton ([`bound_to_skeleton`]), whether compiled
 /// against it or weighted to the part's own nodes, and not where its
 /// bones are no nodes of either; a text skin weighted to the part's own

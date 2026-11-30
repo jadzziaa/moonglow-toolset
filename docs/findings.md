@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T04:11:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T04:39:14Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1347,11 +1347,39 @@ copy could not be taken for the game's).
 | --- | --- | --- |
 | Body part, compiled | the skeleton's (`torso_g`, no node of the part) | not drawn |
 | Body part, compiled against the skeleton (Beamdog's HD bodies) | the skeleton's | drawn, following the skeleton's bones |
-| Body part, text | the same | drawn as a plain mesh, where the part hangs |
+| Body part, text | the same | drawn where the part hangs (read as "a plain mesh" in 2026-10, corrected 2026-11-29, below: bound to the skeleton looks the same) |
 | Body part, compiled | the part's own dummy | drawn as if the skeleton's node of the bone's number held it, through the part's own bind pose: at the feet for its root (node 0, the skeleton's root), near the waist for a node of number 1 (`rootdummy`) |
 | Body part, text | the part's own dummy | not drawn (2026-11-28, three cameras; seen in 2026-10 as out of shape, above its place) |
 | Held item, compiled or text | the skeleton's (`lforearm_g`) | not drawn |
 | Held item, compiled or text | the item's own (a bow's string to `BowDummyT`, `DrawDummy` and `BowDummyB`; a whip's lash to its `whipbone*`) | drawn, posed by the item's own nodes as its animation of the creature's has them, else its `default` |
+
+The third row said "drawn as a plain mesh". That reading could not tell a
+plain mesh from a skin bound to the skeleton: its one bone, `torso_g`, is
+the node the chest hangs from, and a skin weighted to it alone stands and
+moves as a mesh hung there does. The engine's code, as the model
+specification reads it (nwn-mdl-spec MDL-SKIN-010, -012 and -014), binds
+a body part's text skin at its first draw to the creature's skeleton, its
+bones by their names, case aside; a name the skeleton has not is dropped.
+That fits the fifth row too (the part's own nodes are no names of the
+skeleton: nothing drawn). A builder's account (2026-11-29) is of a chest
+of one text skin, 15 bones, all the body's and none a node of the part:
+the game draws it whole on the body, and following it as it walks, on 24
+bodies. Moonglow drew none of it from 2026-10-29: the reader left out
+bones that are no nodes of the model, and a skin left with none lost its
+faces (right for `c_wings2`'s wing, a skin of no bones, read in
+the client), the body parts of this row among them; no test held the
+row but by its `render` flag. Moonglow binds such a skin by its
+bones' names since 2026-11-29 (`mg_mdl::Skin::named`, which the reader
+keeps, and `mg_preview`'s `text_skin`): at rest it stands where a plain
+mesh would, and it bends with its bones. **Not seen in a client run of
+ours:** that it bends by its bones rather than hangs stiff, and the pose
+it is bound in (the rest pose is taken; the game takes the tree as it is
+at the first draw). Left as they were, each unread in the client: a skin
+with bones both of the part and of the body (not drawn; by the
+specification the body's are kept), the part drawn alone, without a body
+(not drawn), a head and a held item (the specification has the engine
+bind a head to its own tree; not drawn). A face with a vertex none of the
+body's bones weighs is not drawn, as `c_wings2`'s.
 
 A builder's report (a body part exported as a skin shows in Moonglow
 and not in the game) is the first row. Another's (an armor showing only
@@ -1365,8 +1393,8 @@ nwn-mdl-spec's MDL-SKIN-011 and -012 have it, from the engine's code:
 [the comparison](research/notes_mdl_spec.md));
 the head and pelvis are plain meshes. A compiled skin that is not so
 (the first row's, compiled by `mgv compile`, keeps a bind pose for the
-part's own nodes) is not drawn. Moonglow draws the first, second, third
-and last rows as the client does: the skeleton's skin posed by the base's
+part's own nodes) is not drawn. Moonglow draws the first, second and
+last rows as the client does, and the third as said above: the skeleton's skin posed by the base's
 nodes (`mg_preview::compose::on_skeleton`); and since 2026-11-28 the
 fourth and fifth too: a compiled skin weighted to nodes of its own part
 is posed by the skeleton's nodes of its bones' numbers through its own
@@ -1391,7 +1419,13 @@ the right, its arm as it is. Moonglow had held a bow in the right hand
 and a crossbow hanging; as the client since 2026-11-28
 (`mg_preview::creature`, `CROSSBOW_OVERLAY`).
 
-- **Checked:** by eye, in the client's pictures (2026-10-11); the rule
+- **Checked:** the third row's fix in Moonglow alone (2026-11-29,
+  `text_skin`'s tests; an authored chest on the human male's skeleton,
+  the same picture as a plain mesh's where its one bone is the node it
+  hangs from, at rest and walking; none of the game's 1,123 text skins
+  names only bones its model has not, so no stock part is drawn
+  otherwise). The rest
+  by eye, in the client's pictures (2026-10-11); the rule
   on a model read as text and compiled, in `mg-preview`'s
   `a_body_part_s_skin_is_drawn_as_the_game_draws_it`. The compiled
   models were made by `mgv compile`, not the game's own compiler; one

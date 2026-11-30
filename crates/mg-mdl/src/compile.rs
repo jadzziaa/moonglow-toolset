@@ -225,7 +225,12 @@ fn clone_vertex(mesh: &mut Mesh, v: usize) -> usize {
     copy(&mut mesh.source, v);
     copy(&mut mesh.source_uv, v);
     match &mut mesh.extra {
-        MeshExtra::Skin(s) => copy(&mut s.weights, v),
+        MeshExtra::Skin(s) => {
+            copy(&mut s.weights, v);
+            if let Some(named) = &mut s.named {
+                copy(&mut named.weights, v);
+            }
+        }
         MeshExtra::Dangly(d) => copy(&mut d.constraints, v),
         _ => {}
     }

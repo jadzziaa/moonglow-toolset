@@ -498,6 +498,20 @@ pub struct Skin {
     /// The inverse bind pose per node, as stored in binary models
     /// (rotation, translation); empty for ASCII.
     pub inverse_bind: Vec<(Quat, Vec3)>,
+    /// An ASCII skin none of whose bone names is a node of its model: the
+    /// names and weights as the text gives them, which the game matches
+    /// against the skeleton a body part hangs from. Read only: no writer
+    /// writes them, and a compiled skin has none.
+    pub named: Option<Box<NamedBones>>,
+}
+
+/// The bones a skin names that its own model has not ([`Skin::named`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NamedBones {
+    /// Each name once, in lower case, by first use.
+    pub names: Vec<String>,
+    /// As [`Skin::weights`], of [`NamedBones::names`].
+    pub weights: Vec<[(u16, f32); 4]>,
 }
 
 /// A mesh that sways (cloth, hair, plants).
