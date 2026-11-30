@@ -155,7 +155,7 @@ pub struct Nwnx {
     pub env_file: Option<PathBuf>,
     /// Its lines, in its order.
     pub env: Vec<(String, String)>,
-    /// The plugins NWNX loads by these settings (`Util`, `Tdod`), Core's
+    /// The plugins NWNX loads by these settings (`Util`, `Lantern`), Core's
     /// included.
     pub plugins: BTreeSet<String>,
 }
