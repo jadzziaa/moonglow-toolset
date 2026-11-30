@@ -57,12 +57,20 @@ for the moment it takes the lock.
 ### Held by an ancestor
 
 A holder of either kind exports `MOONGLOW_LOCKS_HELD=quiet` (in its comma
-list) to what it starts, and anything that sees `quiet` there takes
-nothing. This matters more than for the display: a child that shared the
+list) to what it starts, and anything that sees `quiet` there shares
+nothing again. A holder **alone** exports `quiet-alone` as well as `quiet`,
+and a `hold quiet` (`tools/locks.sh`, `mg_testkit::quiet::hold()`) that sees
+both takes nothing. Where it sees `quiet` without `quiet-alone` it refuses
+(status 2; a panic in Rust) and says to put `hold quiet` outside: an ancestor
+shares the lock, and a timing started in there would run with the machine
+shared and nobody told (`hold display` shares the quiet lock, so
+`hold display -- ... hold quiet -- ...` did just that). A program of yours that holds the lock alone
+but exports plain `quiet` is refused too, loudly: give it `quiet-alone`. This matters more than for the display: a child that shared the
 lock again would wait at the gate behind a quiet run that is waiting for
 the child's own parent. A Rust holder passes it in the `Command`'s
 environment (`mg_testkit::quiet::held_by_us`; `display::held_by_us`
-passes `quiet` and `display`).
+passes `quiet` and `display`; both pass `quiet-alone` where the process
+holds it alone).
 
 ### How a test run honors it
 
@@ -81,7 +89,7 @@ are light. A binary that waits mid-run does nothing in the meantime.
 
 A timing run holds the machine around the whole command:
 `tools/locks.sh hold quiet -- cargo test --release -p mg-ui --test frame_perf -- --ignored`
-(its binary sees `quiet` in `MOONGLOW_LOCKS_HELD` and shares nothing). A
+(its binary sees `quiet` and `quiet-alone` in `MOONGLOW_LOCKS_HELD` and shares nothing). A
 Rust program holds it for its own life with `mg_testkit::quiet::hold()`,
 called before any GPU or display hold.
 
@@ -148,6 +156,9 @@ state): it takes all the process's places and one slot.
 lock: a process that shares the quiet lock never takes it alone
 (`mg_testkit::quiet::hold()` panics, naming the rule, after anything that
 shared it), since two runs doing so would each wait for the other's share.
+A timing run's `hold quiet` goes outside everything else that takes a lock,
+a `hold display` included; inside one it is refused
+([Held by an ancestor](#held-by-an-ancestor)).
 Taking the display shares the quiet lock first (`mg_lock_display` in
 `tools/locks.sh`, `mg_testkit::display::hold`), and a test binary's first
 GPU hold does too, so the quiet lock always comes first.
@@ -219,8 +230,11 @@ lacks by default):
 # Holds Moonglow's quiet lock alone around "$@" (docs/locks.md).
 locks="${XDG_STATE_HOME:-$HOME/.local/state}/moonglow/locks"
 wait="${MOONGLOW_LOCK_WAIT:-1800}"
-# (Under a holder of either kind, nothing to take.)
-case ",${MOONGLOW_LOCKS_HELD:-}," in *,quiet,*) exec "$@" ;; esac
+# (Under a holder alone, nothing to take; under one that shares it, refused.)
+case ",${MOONGLOW_LOCKS_HELD:-}," in
+  *,quiet-alone,*) exec "$@" ;;
+  *,quiet,*) echo "an ancestor shares the quiet lock: nothing was run" >&2; exit 2 ;;
+esac
 mkdir -p "$locks" || exit 2
 exec 8>>"$locks/quiet.gate" 9>>"$locks/quiet.lock"
 # (The gate first: new ordinary runs stop there while this waits for the
@@ -228,7 +242,7 @@ exec 8>>"$locks/quiet.gate" 9>>"$locks/quiet.lock"
 flock -x -w "$wait" 8 || { echo "another quiet run holds the machine" >&2; exit 2; }
 flock -x -w "$wait" 9 || { echo "the machine is still busy: nothing was run" >&2; exit 2; }
 echo "PID $$, started $(date +%T), $*, in $PWD" > "$locks/quiet.lock"
-export MOONGLOW_LOCKS_HELD="quiet${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"
+export MOONGLOW_LOCKS_HELD="quiet,quiet-alone${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"
 "$@"   # the run; the locks end when this shell and what inherited 8 and 9 end
 ```
 
@@ -252,7 +266,8 @@ export MOONGLOW_LOCKS_HELD="quiet${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"
 "$@"
 ```
 
-Both take nothing where `MOONGLOW_LOCKS_HELD` already names `quiet`. Take the
+The ordinary run takes nothing where `MOONGLOW_LOCKS_HELD` names `quiet`,
+the quiet run where it names `quiet-alone`. Take the
 quiet lock before the display and before any GPU slot. A program that runs
 Moonglow's test binaries needs nothing more: they share it themselves.
 
