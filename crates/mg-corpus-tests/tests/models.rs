@@ -45,6 +45,9 @@ fn check(m: &Model) -> Option<String> {
                 if s.bones.iter().any(|&b| b >= m.nodes.len()) {
                     return Some(format!("{}: bone past the nodes", n.name));
                 }
+                if s.named.as_ref().is_some_and(|b| b.weights.len() != count) {
+                    return Some(format!("{}: named weights for {count}", n.name));
+                }
                 let used = s.weights.iter().flatten().filter(|(_, w)| *w > 0.0);
                 if used.clone().any(|(b, _)| *b as usize >= s.bones.len()) {
                     return Some(format!("{}: weight on an unknown bone", n.name));

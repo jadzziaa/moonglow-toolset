@@ -222,6 +222,7 @@ pub fn tufts(
             bones: vec![0, SWAY_NODE],
             weights: weights.collect(),
             inverse_bind: Vec::new(),
+            named: None,
         });
         let mut node =
             Node::new(&format!("{name}_grass{material}"), NodeKind::Mesh(Box::new(mesh)));

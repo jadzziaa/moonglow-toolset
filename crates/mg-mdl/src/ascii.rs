@@ -1101,15 +1101,25 @@ pub(crate) fn read_with(data: &[u8], implicit_root: bool) -> Result<(Model, Sour
         let MeshExtra::Skin(skin) = &mut m.extra else { continue };
         let mut bone_of: HashMap<usize, u16> = HashMap::new();
         let mut unknown: HashSet<String> = HashSet::new();
+        let mut missing: Vec<String> = Vec::new();
+        let mut number: HashMap<String, u16> = HashMap::new();
+        let mut missing_rows: Vec<[(u16, f32); 4]> = Vec::new();
         let per_source: Vec<[(u16, f32); 4]> = raw
             .list("weights")
             .iter()
             .map(|r| {
                 let mut out = [(0u16, 0.0f32); 4];
+                let mut named = [(0u16, 0.0f32); 4];
                 for (j, pair) in r.chunks(2).take(4).enumerate() {
                     let (Some(name), Some(w)) = (pair.first(), pair.get(1)) else { continue };
                     let Some(&node) = by_name.get(&name.to_ascii_lowercase()) else {
-                        unknown.insert(name.to_ascii_lowercase());
+                        let name = name.to_ascii_lowercase();
+                        let n = *number.entry(name.clone()).or_insert_with(|| {
+                            missing.push(name.clone());
+                            (missing.len() - 1) as u16
+                        });
+                        named[j] = (n, w.parse().unwrap_or(0.0));
+                        unknown.insert(name);
                         continue;
                     };
                     let next = skin.bones.len() as u16;
@@ -1119,6 +1129,7 @@ pub(crate) fn read_with(data: &[u8], implicit_root: bool) -> Result<(Model, Sour
                     });
                     out[j] = (bone, w.parse().unwrap_or(0.0));
                 }
+                missing_rows.push(named);
                 out
             })
             .collect();
@@ -1132,6 +1143,13 @@ pub(crate) fn read_with(data: &[u8], implicit_root: bool) -> Result<(Model, Sour
             .iter()
             .map(|&s| per_source.get(s as usize).copied().unwrap_or([(0, 0.0); 4]))
             .collect();
+        // (No bone of its own: the names kept for the skeleton a body part
+        // hangs from.)
+        if skin.bones.is_empty() && !missing.is_empty() {
+            let row = |&s: &u32| missing_rows.get(s as usize).copied().unwrap_or([(0, 0.0); 4]);
+            let weights = m.source.iter().map(row).collect();
+            skin.named = Some(Box::new(crate::NamedBones { names: missing, weights }));
+        }
     }
     model.nodes = nodes;
     let mut map = SourceMap {
@@ -1719,5 +1737,53 @@ donemodel u
         assert_eq!(full.columns, 4);
         assert_eq!(full.values.len(), 4);
         assert_eq!(full.handles.len(), 8);
+    }
+
+    /// A skin none of whose bones is a node keeps the names its text gives
+    /// ([`Skin::named`]), and neither what is written nor what is compiled
+    /// is changed by them; one with a bone of its own keeps none.
+    #[test]
+    fn a_skin_s_bones_that_are_no_nodes_are_kept_by_name_and_not_written() {
+        let text = |first: &str| {
+            format!(
+                "newmodel s\nsetsupermodel s NULL\nclassification character\nbeginmodelgeom s\n\
+                 node dummy s\n  parent NULL\nendnode\nnode dummy mine\n  parent s\nendnode\n\
+                 node skin hide\n  parent s\n  bitmap s\n  verts 3\n    0 0 0\n    1 0 0\n    0 1 0\n\
+                 tverts 3\n    0 0 0\n    1 0 0\n    0 1 0\n  faces 1\n    0 1 2 1 0 1 2 0\n\
+                 weights 3\n    {first} 1\n    Torso_g 0.25 neck_g 0.75\n    torso_g 1\nendnode\n\
+                 endmodelgeom s\ndonemodel s\n"
+            )
+        };
+        let skin_of = |m: &Model| {
+            let mesh = m.nodes.iter().find_map(|n| n.mesh()).unwrap();
+            let MeshExtra::Skin(s) = &mesh.extra else { panic!("a skin") };
+            (s.clone(), mesh.source.clone())
+        };
+        let model = read(text("pelvis_g").as_bytes()).unwrap();
+        let (skin, source) = skin_of(&model);
+        assert!(skin.bones.is_empty());
+        let named = skin.named.expect("kept");
+        assert_eq!(named.names, ["pelvis_g", "torso_g", "neck_g"]);
+        let at = |s: u32| named.weights[source.iter().position(|&x| x == s).unwrap()];
+        assert_eq!(at(0)[0], (0, 1.0));
+        assert_eq!(at(1)[..2], [(1, 0.25), (2, 0.75)]);
+        assert_eq!(at(2)[0], (1, 1.0));
+        // (Without them: the same text and the same binary.)
+        let mut without = model.clone();
+        for n in &mut without.nodes {
+            if let NodeKind::Mesh(m) = &mut n.kind
+                && let MeshExtra::Skin(s) = &mut m.extra
+            {
+                s.named = None;
+            }
+        }
+        assert_ne!(model, without);
+        let ascii = |m: &Model| crate::ascii_write::to_ascii(m, &Default::default());
+        assert_eq!(ascii(&model), ascii(&without));
+        let parts = crate::binary_write::PartNumbers { numbers: vec![0, 1, 2], count: 3 };
+        let binary = |m: &Model| crate::binary_write::write(m, &parts).unwrap();
+        assert_eq!(binary(&model), binary(&without));
+        let (skin, _) = skin_of(&read(text("mine").as_bytes()).unwrap());
+        assert_eq!((skin.bones.len(), skin.named), (1, None));
     }
 }

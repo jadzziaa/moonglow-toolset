@@ -188,6 +188,7 @@ pub(crate) fn quad(name: &str, side: f32, z: f32, color: [f32; 3], skinned: bool
             bones: vec![1],
             weights: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
             inverse_bind: Vec::new(),
+            named: None,
         });
     }
     let mut root = Node::new(name, NodeKind::Dummy);

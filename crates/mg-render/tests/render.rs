@@ -3613,6 +3613,7 @@ fn skinned_quad(x: f32) -> Model {
             bones: vec![1],
             weights: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
             inverse_bind: Vec::new(),
+            named: None,
         });
     }
     model.nodes.insert(1, bone);
@@ -3641,6 +3642,7 @@ fn a_skin_s_faces_with_a_vertex_no_bone_weighs_are_not_drawn() {
         bones: Vec::new(),
         weights: vec![[(0, 0.0); 4]; 4],
         inverse_bind: Vec::new(),
+        named: None,
     });
     let none = GpuModel::new(&gpu, Arc::new(model));
     assert_eq!(none.meshes[0].index_count, 0, "no bones: nothing drawn");
@@ -8555,6 +8557,7 @@ fn a_mesh_a_skin_sways_takes_its_lights_as_chosen() {
                 bones: vec![1],
                 weights: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
                 inverse_bind: Vec::new(),
+                named: None,
             }),
             ..Default::default()
         };
@@ -8781,6 +8784,7 @@ fn a_skinned_mesh_casts_as_its_bones_pose_it() {
                 bones: vec![1],
                 weights: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
                 inverse_bind: Vec::new(),
+                named: None,
             }),
             ..Default::default()
         };
