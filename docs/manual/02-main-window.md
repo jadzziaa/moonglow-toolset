@@ -487,8 +487,10 @@ tree's top and bottom with the pointer over it (over the Areas group's
 well, to the well's: below). Cleared, the tree and the well are where
 they were before anything was typed.
 
-**The Areas group scrolls by itself:** its rows (and the objects of the
-areas opened out) are in a well of their own, with a scroll bar of its
+**Every area is listed in the tree**, which scrolls as a whole, the other
+groups under the last area (**Open Out**, the default). With **Fit**
+(below) the Areas group scrolls by itself: its rows (and the objects of
+the areas opened out) are in a well of their own, with a scroll bar of its
 own, so the groups under it stay in sight and where they are however
 many areas the module has. The well is as high as the tree's view less
 a row for each of the tree's other rows (Module Properties, each
@@ -518,20 +520,25 @@ areas'. A double click on the bar shows the groups again, the areas
 as high as before. While the Filter has something typed the groups are
 shown, for what it finds in them. The choice is kept from run to run;
 the Areas group's right-click menu has it too (**Hide Other Groups**),
-and **View › Reset Layout** shows the groups again. To list every area in the tree instead, choose **Open
-Out** (below): the areas are rows of the tree, as they were before
-Moonglow 5.1, and the tree alone scrolls (one scroll bar; the mouse
-wheel, Home and End, the keys, typing a name and the tree going to an
-area are the tree's). Where the Module panel is too short for the
+and **View › Reset Layout** shows the groups again. Opened out
+(**Open Out**, the default), the areas are rows of the tree, as they
+were before Moonglow 5.1, and the tree alone scrolls (one scroll bar;
+the mouse wheel, Home and End, the keys, typing a name and the tree
+going to an area are the tree's). Where the Module panel is too short for the
 well's least five rows and every group's row under it (a short window,
 or the Outliner tall under it), the well keeps five rows and the tree
 scrolls to the groups under it. The Areas group's right-click menu has the
 choices under **Areas Group Height**: **Fit** (the well as high as
-leaves every group in sight, the default), **As Dragged (N Rows)**
-(shown while the well has a height you dragged it to) and **Open Out**.
-Opened out, the line is under the last area, which is where to drag it
-back up. The choice is kept from run to run, for every module, and
-**View › Reset Layout** fits the well again. It is not drawn while the
+leaves every group in sight), **As Dragged (N Rows)** (shown while the
+well has a height you dragged it to) and **Open Out** (the default). A
+right click on the line has them too, with **Hide Other Groups**.
+Opened out, the line is under the last area, where you can drag it back
+up; to go back to the well from anywhere in the list, choose **Fit** on
+the Areas group's menu. The choice is kept from run to run, for every module, and
+**View › Reset Layout** opens the areas out again. (Before 5.11, Fit was
+the default: a Moonglow updated from then, where Fit was not kept as a
+choice, opens the areas out, and a height you had dragged the line to
+stays.) It is not drawn while the
 areas fit as they are or the group is closed (its row's arrow folds the
 whole group, and **Collapse All** every group). While the Filter has
 something typed, the well keeps its height.

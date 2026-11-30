@@ -20,6 +20,8 @@ fn chapter1(width: f32, height: f32) -> Option<Harness<'static, Moonglow>> {
     };
     let mut app = game_app(&root, None);
     app.settings.no_last_area = true;
+    // (These tests are of the well: opened out is the default.)
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     let m = CH1.get(&root, || Module::open(&root.join("data/nwm/Chapter1.nwm")).unwrap());
     app.use_module(m);
     app.log.info("Opened Chapter1.nwm");

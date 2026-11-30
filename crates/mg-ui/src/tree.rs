@@ -1499,25 +1499,35 @@ fn well_foot() -> egui::Id {
     egui::Id::unique("tree-well-foot")
 }
 
-/// The Areas group's menu's Areas Group Height: fitted, as high as its
-/// foot was dragged to (shown while it is), or opened out in the tree.
+/// The Areas group's menu's Areas Group Height ([`areas_height_rows`]).
 fn areas_height_menu(ui: &mut Ui, height: &mut AreasHeight) {
-    mg_uikit::menu_button(ui, AREAS_HEIGHT_MENU, |ui| {
-        let fit = mg_uikit::menu_radio(ui, *height == AreasHeight::Fit, "Fit")
-            .on_hover_text("Keep every other group in sight under the areas");
-        if fit.clicked() {
-            *height = AreasHeight::Fit;
-        }
-        if let AreasHeight::Rows(n) = *height {
-            mg_uikit::menu_radio(ui, true, format!("As Dragged ({n} Rows)"))
-                .on_hover_text("The height the line under the areas was dragged to");
-        }
-        let open = mg_uikit::menu_radio(ui, *height == AreasHeight::Open, "Open Out")
-            .on_hover_text("List every area in the tree, which scrolls as a whole");
-        if open.clicked() {
-            *height = AreasHeight::Open;
-        }
-    });
+    mg_uikit::menu_button(ui, AREAS_HEIGHT_MENU, |ui| areas_height_rows(ui, height));
+}
+
+/// The choices of the Areas group's height, for its menu and the menu of
+/// the handle along its foot: fitted, as high as its foot was dragged to
+/// (shown while it is), or opened out in the tree.
+fn areas_height_rows(ui: &mut Ui, height: &mut AreasHeight) {
+    let fit = mg_uikit::menu_radio(ui, *height == AreasHeight::Fit, "Fit")
+        .on_hover_text("Keep every other group in sight under the areas");
+    if fit.clicked() {
+        *height = AreasHeight::Fit;
+    }
+    if let AreasHeight::Rows(n) = *height {
+        mg_uikit::menu_radio(ui, true, format!("As Dragged ({n} Rows)"))
+            .on_hover_text("The height the line under the areas was dragged to");
+    }
+    let open = mg_uikit::menu_radio(ui, *height == AreasHeight::Open, "Open Out")
+        .on_hover_text("List every area in the tree, which scrolls as a whole");
+    if open.clicked() {
+        *height = AreasHeight::Open;
+    }
+}
+
+/// The switch that hides the groups under the areas, for both menus.
+fn areas_alone_row(ui: &mut Ui, alone: &mut bool) {
+    mg_uikit::menu_check(ui, alone, AREAS_ALONE)
+        .on_hover_text("Show the areas alone, down to the Outliner");
 }
 
 /// The Areas group's menu's submenu that gives its height.
@@ -1527,7 +1537,10 @@ pub(crate) const AREAS_HEIGHT_MENU: &str = "Areas Group Height";
 pub(crate) const WELL_HANDLE: &str = "Resize the Areas Group";
 /// The handle's tip.
 const WELL_HANDLE_TIP: &str =
-    "Drag to resize the list of areas, or double-click to hide the groups under it.";
+    "Drag to resize, double-click to hide the groups below, or right-click for Open Out.";
+/// Its tip while the areas are opened out.
+const WELL_HANDLE_OPEN_TIP: &str =
+    "Drag to resize, double-click to hide the groups below, or right-click for Fit.";
 /// The handle's tip while the groups under the areas are hidden.
 const WELL_HANDLE_ALONE_TIP: &str = "Double-click to show the groups under the areas again.";
 /// The Areas group's menu's switch that hides the groups under it.
@@ -1541,7 +1554,8 @@ pub(crate) const AREAS_ALONE: &str = "Hide Other Groups";
 /// [`WELL_LEAST_ROWS`]), no taller than the fitted well. A double click
 /// hides the groups under the areas (`alone`: [`Settings::areas_alone`]),
 /// the handle then a bar at the tree's foot, not dragged, whose double
-/// click shows them again. Drawn only where there is something to give:
+/// click shows them again. Its right click has the Areas group's heights and
+/// the switch. Drawn only where there is something to give:
 /// not while the areas fit as they are (unless `alone`), nor with the
 /// group closed (no foot is kept then).
 ///
@@ -1592,7 +1606,16 @@ fn well_handle(app: &mut Moonglow, ui: &mut Ui, foot: WellFoot, view: egui::Rect
     painter.rect_filled(line_at, 0.0, line);
     let pill = egui::Rect::from_center_size(egui::pos2(view.center().x, y), egui::vec2(28.0, 4.0));
     painter.rect_filled(pill, 2.0, grip_color);
-    let r = r.on_hover_text(if alone { WELL_HANDLE_ALONE_TIP } else { WELL_HANDLE_TIP });
+    let tip = match (alone, height) {
+        (true, _) => WELL_HANDLE_ALONE_TIP,
+        (false, AreasHeight::Open) => WELL_HANDLE_OPEN_TIP,
+        (false, _) => WELL_HANDLE_TIP,
+    };
+    let r = r.on_hover_text(tip);
+    mg_uikit::context_menu(&r, |ui| {
+        areas_height_rows(ui, &mut app.settings.areas_height);
+        areas_alone_row(ui, &mut app.settings.areas_alone);
+    });
     if r.double_clicked() {
         app.settings.areas_alone = !app.settings.areas_alone;
         ui.ctx().request_repaint();
@@ -1603,7 +1626,7 @@ fn well_handle(app: &mut Moonglow, ui: &mut Ui, foot: WellFoot, view: egui::Rect
     }
     // (At most all its rows and the fitted well's: the groups under it
     // stay in sight, the handle held at that stop however far the pointer
-    // goes. Open Out is the menu's.)
+    // goes. Open Out is the menus'.)
     let all = (foot.content / row).ceil().max(WELL_LEAST_ROWS);
     let most = all.min((foot.auto / row).round()).max(WELL_LEAST_ROWS);
     let Some(at) = r.interact_pointer_pos() else { return };
@@ -1612,14 +1635,14 @@ fn well_handle(app: &mut Moonglow, ui: &mut Ui, foot: WellFoot, view: egui::Rect
     // where the foot is drawn, a tree scrolled to its end moved the well
     // down as it grew shorter, and it went on shrinking to its least.)
     let taken = id.with("taken");
-    if r.drag_started() {
+    if r.drag_started_by(egui::PointerButton::Primary) {
         let from = ui.input(|i| i.pointer.press_origin()).map_or(at.y, |p| p.y);
         let shown = ((foot.foot - foot.top) / row).round();
         ui.ctx().data_mut(|d| d.insert_temp(taken, (from, shown)));
     }
     let (from, shown) = ui.ctx().data(|d| d.get_temp::<(f32, f32)>(taken)).unwrap_or((at.y, 0.0));
     let rows = (shown + ((at.y - from) / row).round()).clamp(WELL_LEAST_ROWS, most);
-    if r.dragged() {
+    if r.dragged_by(egui::PointerButton::Primary) {
         let now = ((foot.foot - foot.top) / row).round();
         let next = AreasHeight::Rows(rows.min(f32::from(u16::MAX)) as u16);
         // (Only as it changes: held still, the frame settles.)
@@ -3019,8 +3042,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                 if types.contains(&ResType::ARE) {
                     mg_uikit::menu_separator(ui);
                     areas_height_menu(ui, &mut app.settings.areas_height);
-                    mg_uikit::menu_check(ui, &mut app.settings.areas_alone, AREAS_ALONE)
-                        .on_hover_text("Show the areas alone, down to the Outliner");
+                    areas_alone_row(ui, &mut app.settings.areas_alone);
                 }
             });
         }
