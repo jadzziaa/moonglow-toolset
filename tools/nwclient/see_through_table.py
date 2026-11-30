@@ -6,7 +6,7 @@ outside the repository:
 
     see_through_table.py SAME MIXED STATIC CONFIRM TILES > crates/mg-corpus-tests/tests/client_render/see_through_client.txt
 
-    see_through_table.py --check        # both forms of a log's line, no files
+    see_through_table.py --check        # both forms of a log's line, no logs; DRAWN
 
 The arguments are the five sets' logs, in that order. A row is of a log's client line and nothing
 else; the header names each log (its file name) and its sha256. The client's version and date in
@@ -25,6 +25,7 @@ import sys
 
 # The sets, and how many pairs each has.
 SETS = [("same", 24), ("mixed", 24), ("static", 24), ("confirm", 13), ("tiles", 21)]
+# batch10.rs's, repeated here: --check fails when the two differ.
 DRAWN = 20
 END = r" +(\d+) mixed, (?:alone \((\d+), (\d+)\), (.) first, client's record|(.) first \()"
 KINDS = re.compile(r"^client +(\d+) (.+?)" + END)
@@ -44,6 +45,9 @@ def row(line, tiles):
 
 
 def check():
+    tests = pathlib.Path(__file__).parents[2] / "crates/mg-corpus-tests/tests/client_render"
+    theirs = re.search(r"const DRAWN: usize = (\d+);", (tests / "batch10.rs").read_text())[1]
+    assert DRAWN == int(theirs), f"DRAWN is {DRAWN} here, {theirs} in batch10.rs"
     new = "alone (%s), R first, client's record R (as predicted: R)"
     cases = [
         ("client                  7 a b, c    0 mixed, R first (as predicted)", False, "7", "R", "0", "a b, c", True),
