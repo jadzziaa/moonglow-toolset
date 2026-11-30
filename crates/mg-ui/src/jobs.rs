@@ -224,6 +224,9 @@ impl Moonglow {
         if (self.plugins.panels.values()).any(|p| p.drawing() || p.waiting()) {
             return Some("a plugin's panel being drawn");
         }
+        if self.plugins.layers.under_way() || self.area_views.values().any(|v| v.layers.loading()) {
+            return Some("a plugin's layer being run or loaded");
+        }
         if self.thumbnails.reading() > 0 {
             return Some("pictures being read");
         }

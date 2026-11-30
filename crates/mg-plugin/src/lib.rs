@@ -75,6 +75,16 @@ pub enum PluginError {
     Package(String),
 }
 
+impl PluginError {
+    /// Whether it was stopped for its time.
+    pub fn ran_out(&self) -> bool {
+        matches!(self, PluginError::Script { message, .. } if message.starts_with(OUT_OF_TIME))
+    }
+}
+
+/// How the message of a job stopped for its time begins.
+pub(crate) const OUT_OF_TIME: &str = "it ran out of time:";
+
 /// A plugin as installed: its folder and what its manifest says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {

@@ -175,8 +175,8 @@ pub const PANEL_QUIET: Duration = Duration::from_millis(200);
 
 /// A panel's render as a plugin's host: nobody is asked anything, and
 /// what it logs goes nowhere (it shows what it has to say).
-struct PanelHost {
-    stop: Arc<AtomicBool>,
+pub(crate) struct PanelHost {
+    pub(crate) stop: Arc<AtomicBool>,
 }
 
 impl Host for PanelHost {
@@ -203,13 +203,14 @@ impl crate::plugins::Plugins {
         }
     }
 
-    /// Marks a plugin's panels to be drawn again: one of its jobs ended.
+    /// Marks a plugin's panels and layers to be drawn again: one of its jobs ended.
     pub(crate) fn stale_panels(&mut self, plugin: &str) {
         for ((p, _), state) in self.panels.iter_mut() {
             if p == plugin {
                 state.stale = true;
             }
         }
+        self.layers.stale(plugin);
     }
 }
 

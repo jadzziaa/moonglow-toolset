@@ -283,13 +283,22 @@ fn index_of(view: &AreaView, (x, y): (u32, u32)) -> Option<usize> {
     (model.tiles.iter()).position(|t| (t.column, t.row) == (x, y))
 }
 
-/// The bar over the view while the area has other tiles, shown or hidden;
-/// and the window that chooses one.
+/// The bar over the view while the area has other tiles, shown or hidden,
+/// or plugins' layers add to it; and the window that chooses a tile.
 pub(crate) fn bar(app: &mut Moonglow, ui: &mut egui::Ui, view: &mut AreaView) {
     pick_window(app, ui.ctx(), view);
-    if view.swaps.is_empty() {
+    if view.swaps.is_empty() && !crate::layers::has_lines(view) {
         return;
     }
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        if !view.swaps.is_empty() {
+            swaps_row(app, ui, view);
+        }
+        crate::layers::rows(ui, view);
+    });
+}
+
+fn swaps_row(app: &Moonglow, ui: &mut egui::Ui, view: &mut AreaView) {
     let n = view.swaps.len();
     let mut on = view.swaps.showing();
     let tiles = if n == 1 { "1 other tile".into() } else { format!("{n} other tiles") };
@@ -297,27 +306,25 @@ pub(crate) fn bar(app: &mut Moonglow, ui: &mut egui::Ui, view: &mut AreaView) {
         true => format!("Showing {tiles}: not saved"),
         false => format!("{tiles} hidden: not saved"),
     };
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            let warn = ui.visuals().warn_fg_color;
-            ui.colored_label(warn, text);
-            let r = ui.add(mg_uikit::Checkbox::new(&mut on, "Show them"));
-            if r.on_hover_text("Off, the view has the area's own tiles").changed() {
-                view.swaps.show(on);
-            }
-            let copy = if n == 1 { "Copy as SetTile" } else { "Copy as SetTileJson" };
-            let tip = "Copy the script lines that set these tiles in the game";
-            if ui.button(copy).on_hover_text(tip).clicked()
-                && let Some(text) = script_of(app, view)
-            {
-                ui.ctx().copy_text(text);
-            }
-            let tip = "Show the area's own tiles again and forget the others";
-            if ui.button("Clear").on_hover_text(tip).clicked() {
-                view.swaps.clear();
-                view.swapped.pick = None;
-            }
-        });
+    ui.horizontal_wrapped(|ui| {
+        let warn = ui.visuals().warn_fg_color;
+        ui.colored_label(warn, text);
+        let r = ui.add(mg_uikit::Checkbox::new(&mut on, "Show them"));
+        if r.on_hover_text("Off, the view has the area's own tiles").changed() {
+            view.swaps.show(on);
+        }
+        let copy = if n == 1 { "Copy as SetTile" } else { "Copy as SetTileJson" };
+        let tip = "Copy the script lines that set these tiles in the game";
+        if ui.button(copy).on_hover_text(tip).clicked()
+            && let Some(text) = script_of(app, view)
+        {
+            ui.ctx().copy_text(text);
+        }
+        let tip = "Show the area's own tiles again and forget the others";
+        if ui.button("Clear").on_hover_text(tip).clicked() {
+            view.swaps.clear();
+            view.swapped.pick = None;
+        }
     });
 }
 

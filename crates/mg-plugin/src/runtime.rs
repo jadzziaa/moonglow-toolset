@@ -25,7 +25,8 @@ use mlua::{Function, Lua, LuaSerdeExt, Table, Value as LuaValue, Variadic, VmSta
 
 use crate::{
     Answer, CheckDecl, CommandDecl, FieldKind, FormField, HakWrite, Host, Input, Level,
-    MEMORY_LIMIT, Manifest, Outcome, Plugin, PluginError, Question, Selected, Selection,
+    MEMORY_LIMIT, Manifest, OUT_OF_TIME, Outcome, Plugin, PluginError, Question, Selected,
+    Selection,
 };
 
 /// The codepage of a module's text where its game is not known.
@@ -1832,7 +1833,7 @@ pub(crate) fn failed(plugin: &Plugin, sh: &Shared, e: mlua::Error) -> PluginErro
         return PluginError::Script {
             plugin: plugin.manifest.name.clone(),
             message: format!(
-                "it ran out of time: it may take {} seconds here, and was stopped",
+                "{OUT_OF_TIME} it may take {} seconds here, and was stopped",
                 budget.as_secs_f32()
             ),
         };
