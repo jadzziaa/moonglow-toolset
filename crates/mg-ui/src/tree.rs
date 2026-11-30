@@ -2427,7 +2427,8 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     };
     // (Or as high as the builder made it, or opened out: [`well_handle`].)
     let areas_height = match app.settings.areas_height {
-        AreasHeight::Rows(_) if alone => AreasHeight::Fit,
+        // (The setting stays: shown again, the areas are as they were.)
+        _ if alone => AreasHeight::Fit,
         height => height,
     };
     for (group, ((name, types), (all, names))) in GROUPS.iter().zip(lists.iter()).enumerate() {

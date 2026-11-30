@@ -18976,7 +18976,7 @@ fn areas_opened_out() {
                     [(areas[0], "_top"), (areas[count / 2], "_middle"), (end, "_end")]
                 {
                     h.state_mut().tree_reveal =
-                        Some((mg_core::ResKey::new(to, mg_core::ResType::ARE), false));
+                        Some((mg_resman::ResKey::new(to, mg_core::ResType::ARE), false));
                     h.run_steps(20);
                     h.hover_at(egui::pos2(900.0, 500.0));
                     h.run_steps(10);
@@ -19016,7 +19016,7 @@ fn areas_opened_out() {
     // row, held and let go; what its tip says then, and its menu.
     h.state_mut().settings.areas_height = AreasHeight::Open;
     h.run_steps(10);
-    let last = mg_core::ResKey::new(areas[count - 1], mg_core::ResType::ARE);
+    let last = mg_resman::ResKey::new(areas[count - 1], mg_core::ResType::ARE);
     h.state_mut().tree_reveal = Some((last, false));
     h.run_steps(20);
     let over = h.get_by_label("Module Tree Rows").rect().center();

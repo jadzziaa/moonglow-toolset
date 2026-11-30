@@ -517,7 +517,7 @@ the groups under the areas**, for when you want only the areas and the
 Outliner: the areas take the room down to the panel's foot, and the
 line stays there as a bar (not dragged then), with one scroll bar, the
 areas'. A double click on the bar shows the groups again, the areas
-as high as before. While the Filter has something typed the groups are
+as high as before, or opened out as before. While the Filter has something typed the groups are
 shown, for what it finds in them. The choice is kept from run to run;
 the Areas group's right-click menu has it too (**Hide Other Groups**),
 and **View › Reset Layout** shows the groups again. Opened out

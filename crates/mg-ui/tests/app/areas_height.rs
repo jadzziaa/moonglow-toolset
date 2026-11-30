@@ -352,6 +352,32 @@ fn the_handle_s_menu_has_the_heights_and_hide_other_groups() {
     assert!(!h.state().settings.areas_alone, "from the bar at the foot");
 }
 
+/// With the groups hidden, the areas opened out are fitted, the bar at
+/// the panel's foot and the tree not scrolling; shown again, they are
+/// opened out (the setting stays).
+#[test]
+fn hidden_groups_fit_the_areas_opened_out_and_bring_them_back() {
+    let mut h = many("ui-areas-alone-open", 300, (1000.0, 800.0), None);
+    h.state_mut().settings.areas_height = AreasHeight::Open;
+    h.state_mut().settings.areas_alone = true;
+    settle(&mut h);
+    let row = mg_uikit::metrics::ROW_HEIGHT;
+    let bar = handle(&h).expect("the bar in sight");
+    assert!(view_bottom(&h) - bar.center().y < row, "at the foot: {bar:?}");
+    let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
+    let was = top(&h);
+    let over = h.get_by_label(&areas(&h)[3].to_string()).rect().center();
+    wheel(&mut h, over, -200.0, 3);
+    assert_eq!(top(&h), was, "the tree stays");
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Open, "the setting stays");
+    double_click_now(&mut h, bar.center());
+    settle(&mut h);
+    assert!(!h.state().settings.areas_alone);
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
+    let conversations = group(&h, "Conversations").rect();
+    assert!(conversations.top() > view_bottom(&h), "opened out again: {conversations:?}");
+}
+
 /// No handle where there is nothing to give: the areas fitting as they
 /// are (three areas), the Areas group closed.
 #[test]
