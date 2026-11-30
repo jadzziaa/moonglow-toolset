@@ -688,20 +688,19 @@ Nothing open.
   stopped at each discard: seen and mended on the CI's Mac, a virtual
   one; no real Mac was looked at. (S)
 - **Static water and a static card** (`batch10_static_against_soft`,
-  pairs 16 and 17, "static alpha before static water" and "behind"): with
-  the Shaders off Moonglow's own water is a solid dark card (as its
-  picture shows), so the card before it is blended over it, where the
-  client draws the card first, and the card behind it is hidden, where the
-  client shows it through. Pair 17 was read as differing at b78c80d6,
-  e9f82cbb and develop (e89c9cd0); pair 16 was read as agreeing at all
-  three (no mixed pixels in dark water) and was seen to differ in the
-  replay of develop's renderer on 2026-11-29. With the Shaders on both
-  agree. The client's picture is `client.png` of
-  the reading `batch10_static_s` (retail, not in the repository; sha256
-  7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d). The test holds the two by name and
-  fails when one is gone. Deferred because what it needs goes beyond the
-  audit that found it: a small fix of its own, after Phase 1. (the
-  client pictures' audit, 2026-11-29) (S)
+  pairs 16 and 17, Shaders off): not readable by color; the pictures show
+  the order differs (looked at, crop kept). None of the water's color is
+  in Moonglow's picture, the water being a dark card: the red card before
+  it is seen blended over it, and the one behind it is not seen through
+  it, where the client shows the red drawn first in both. With the
+  Shaders on both agree. Why the card is dark is INFERRED (Moonglow's own
+  water, drawn by its own shader). The client's picture is
+  `client_picture.png` of the reading `batch10_static_s` (retail, not in the
+  repository; `client.png`'s sha256
+  7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d).
+  The tests hold the two by name and fail when one is gone. Deferred
+  because what it needs goes beyond the audit that found it: a small fix
+  of its own, after Phase 1. (the client pictures' audit, 2026-11-29) (S)
 - **Custom creatures from the Vault and CEP** (a builder's report,
   [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
   fixed against the content itself but none of it compared with the

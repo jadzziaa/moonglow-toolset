@@ -1466,9 +1466,9 @@ fn batch9_static_tile_alpha_mean() {
         let label = format!("red {red} ({}), blue {blue} ({})", holder(red_at), holder(blue_at));
         assert_eq!(&format!("{label} nearer {near}"), was, "the record's pair {i}");
         for (side, img) in &pictures {
-            let (mixed, first) = first_drawn_between(img, near, at, far);
+            let (mixed, _) = first_drawn_between(img, near, at, far);
             let each = drawn(img, at, far, colors);
-            let read = reading(first, each);
+            let read = reading(side, mixed, colors, each);
             let verdict = if read == predicted { "as predicted" } else { "NOT as predicted" };
             eprintln!(
                 "{side:22} {label:40} nearer {near}: {mixed:4} mixed, alone {each:?}, {read} first, client's record {recorded} ({verdict}: {predicted})"

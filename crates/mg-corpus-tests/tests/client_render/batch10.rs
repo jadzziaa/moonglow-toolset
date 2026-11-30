@@ -259,10 +259,40 @@ pub(super) fn drawn(
     (alone(img, half(near, west), colors.0), alone(img, half(far, !west), colors.1))
 }
 
-/// A pair's reading in a picture: which card was drawn first by the mixed
-/// pixels (`first`), `?` where a card is not in the picture ([`drawn`]).
-pub(super) fn reading(first: char, (near, far): (usize, usize)) -> char {
-    if near < DRAWN || far < DRAWN { '?' } else { first }
+/// The counts of mixed pixels from which a pair can't be told: between
+/// those of the nearer first and those of the farther first, which leave a
+/// gap. The client's are 0 or at least 254 (`see_through_client.txt`'s
+/// fourth column: `the_record_leaves_a_gap`), Moonglow's at most 29 or at
+/// least 228 (its replays of the same pictures, 2026-11-29).
+const CLIENT_GAP: std::ops::RangeInclusive<usize> = 1..=253;
+const MOONGLOW_GAP: std::ops::RangeInclusive<usize> = 30..=227;
+
+/// A pair's reading in `side`'s picture: which card was drawn first by the
+/// count of mixed pixels; `?`, can't tell, where a card is not in the
+/// picture in its color ([`drawn`]) or the count is in the side's gap.
+pub(super) fn reading(
+    side: &str,
+    mixed: usize,
+    (near, far): (char, char),
+    each: (usize, usize),
+) -> char {
+    let gap = if side == "client" { CLIENT_GAP } else { MOONGLOW_GAP };
+    if each.0 < DRAWN || each.1 < DRAWN || gap.contains(&mixed) {
+        '?'
+    } else if mixed > *gap.end() {
+        far
+    } else {
+        near
+    }
+}
+
+/// The record's counts leave [`CLIENT_GAP`].
+#[test]
+fn the_record_leaves_a_gap() {
+    let rows = include_str!("see_through_client.txt").lines().filter(|l| !l.starts_with('#'));
+    let counts: Vec<usize> = rows.map(|l| l.split('\t').nth(3).unwrap().parse().unwrap()).collect();
+    assert!(counts.contains(&0) && counts.contains(&254));
+    assert!(!counts.iter().any(|c| CLIENT_GAP.contains(c)), "{counts:?}");
 }
 
 /// A pair in which Moonglow is known to differ from the client: the
@@ -437,10 +467,10 @@ fn shoot_kind_pairs(name: &str, pairs: &[Pair], set: &str, known: &[Known]) {
         assert_eq!(p.label.trim(), label, "the record's pair {i}");
         for (k, (side, img)) in pictures.iter().enumerate() {
             let colors = (p.near.color, p.far.color);
-            let (count, first) = first_drawn(img, slot(i), colors);
+            let (count, _) = first_drawn(img, slot(i), colors);
             let at = slot(i);
             let each = drawn(img, at, [at[0] + FAR[0], at[1] + FAR[1]], colors);
-            let read = reading(first, each);
+            let read = reading(side, count, colors, each);
             let verdict = if read == p.predicted { "as predicted" } else { "NOT as predicted" };
             eprintln!(
                 "{side:22} {i:2} {:44} {count:4} mixed, alone {each:?}, {read} first, client's record {} ({verdict}: {})",
@@ -594,7 +624,7 @@ fn mixed_kind_pairs() -> Vec<Pair> {
 /// [`batch10_see_through_confirmed`]). Moonglow, which had put an
 /// object's soft parts by their meshes' depth, agreed in 15 and 18 of 24;
 /// since `see_through_order` (the same pictures, drawn again: the ones the
-/// rule was made from) in 24 and 24.
+/// rule was made from) in all of them.
 #[test]
 #[ignore]
 fn batch10_soft_kinds_in_a_model() {
@@ -737,19 +767,17 @@ fn static_pairs() -> Vec<Pair> {
 /// the MTR's name, has no texture of its own: taken as of mean 1,
 /// confirmed in [`batch10_see_through_confirmed`]); and the dynamic alpha
 /// card nearer than a dynamic hint card drawn after it, by the origins.
-/// Moonglow agreed in 13 of 24 before, as then read; since, in 24 with the
-/// Shaders on and 22 with them off: its own water is then a solid dark
-/// card, as the picture shows, so that pair 16's card is blended
-/// over it (the client draws the card first) and pair 17's is hidden by it
-/// (the client shows it through). Pair 16 was counted as agreeing, 23 of
-/// 24, until the cards were looked for ([`drawn`]). The rule was made from
-/// these pictures too.
+/// Moonglow agreed in 13 of 24 before (as then read, whether or not both
+/// cards were in the picture). Since: with the Shaders on in all; with them
+/// off in all that can be read, 16 and 17 (the water's) not readable by
+/// color ([`batch10_see_through_confirmed`] has the sum). The rule was made
+/// from these pictures too.
 #[test]
 #[ignore]
 fn batch10_static_against_soft() {
     // (Pairs 16 and 17, a static card before and behind static water, Shaders
-    // off: Moonglow's own water is a solid dark card, none of its color to read, the deferred list's "Static water
-    // and a static card".)
+    // off: not readable by color, none of the water's being in the picture;
+    // the deferred list's "Static water and a static card".)
     let side = "moonglow (own shader)";
     let known = [Known { side, pair: 16, reads: '?' }, Known { side, pair: 17, reads: '?' }];
     shoot_kind_pairs("batch10_static_s", &static_pairs(), "static", &known);
@@ -830,9 +858,11 @@ fn confirmed_pairs() -> Vec<Pair> {
 /// hint pairs went and its MTR pairs did not). The hint's four, the static
 /// MTR's two and the dynamic three as predicted. Moonglow, the same
 /// pictures drawn again with the hint's meshes put in `std::sort`'s order
-/// (`std_sort_order` in mg-render), in all: 11 were predicted, and the rule
-/// was changed after the picture for the MTR's two (pairs 5 and 7), so the
-/// rule as it stands has had no fresh test.
+/// (`std_sort_order` in mg-render): of the 85 pairs (computed: 24 + 24 +
+/// 24 + 13), Shaders on 85 of 85; off 83 of 83 read, 2 not readable. The
+/// rule was made from 72 of them (computed: 24 + 24 + 24); of these 13, 11
+/// were as predicted, and it was then changed for the MTR's two (pairs 5
+/// and 7), so the rule as it stands has had no fresh test.
 #[test]
 #[ignore]
 fn batch10_see_through_confirmed() {

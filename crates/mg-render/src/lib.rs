@@ -38,13 +38,13 @@ pub use gpu::{Gpu, OPTIONAL_FEATURES, SAMPLE_COUNTS, headless_adapter};
 pub use model::{GpuModel, rest_pose, rigid_extent};
 pub use pool::{MeshMemory, MeshesTogether};
 pub use reach::{Frustum, box_corners, box_of};
-#[doc(hidden)]
-pub use renderer::ViewKept;
 pub use renderer::{
     DEPTH_FORMAT, Drawn, GAME_WATER, GRID_LEAST_IN_FOG, GameProgram, MAX_LIGHTS, Renderer,
     STALE_TEXTURES_KEPT, STALE_TEXTURES_KEPT_INTEGRATED, Targets, TextureMemory,
     attenuation_params, tint_light,
 };
+#[doc(hidden)]
+pub use renderer::{ViewKept, alpha_in, client_alpha_mean, see_through_order};
 /// Moonglow's own shaders, each as wgpu is given it (a name, and its
 /// WGSL), at each count of samples a pixel the renderer may draw with
 /// ([`SAMPLE_COUNTS`]): what a backend makes of them (Direct3D 12's HLSL) can
