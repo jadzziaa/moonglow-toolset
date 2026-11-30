@@ -659,6 +659,8 @@ mod tests {
         assert_eq!(over(&two, 1.0, Some(&bp)), [None], "a blueprint at rest is as none");
         for bp in [&adjusted, &tilt] {
             assert_eq!(over(&two, 1.0, Some(bp)), [Some(rest.clone())]);
+            let big = given(&tilt, 2.0);
+            assert_eq!(over(&big, 1.0, Some(bp)), [tilt.get("VisTransformList").cloned()]);
             assert_eq!(over(&plain, 1.0, Some(bp)), [Some(rest.clone())]);
             assert_eq!(over(&plain, 2.0, Some(bp)), [adjusted.get("VisTransformList").cloned()]);
         }
