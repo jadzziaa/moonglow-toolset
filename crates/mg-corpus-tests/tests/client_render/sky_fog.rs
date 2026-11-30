@@ -2,14 +2,14 @@
 //! sessions, its `docs/research/area-messages-e10.md`, "The fog after a
 //! later order": the sky band off by tints of 6 to 16 at pitch 65).
 //!
-//! A rural field (ttr01, 8 by 8, the Grass_Clear skybox) lit as The
-//! Domains of Dread's `kz_bridge` is (sun ambient 0x5f5855, diffuse
+//! A rural field (ttr01, 8 by 8, the Grass_Clear skybox) lit as a
+//! builder's area is (sun ambient 0x5f5855, diffuse
 //! 0xb2acaa, the fog clip at 300 m) under a red fog at amounts 0 and 80,
 //! the player at the field's south (invisible), the camera
 //! `SetCameraFacing(90, distance, 65)` given a second after entry, as
 //! Moonglow Client's sessions gave it. `raised` is the same field with
 //! every tile a level up (`Tile_Height` 1, 5 m), as the player stands 5 m
-//! up in `kz_bridge`. With `MG_AREA_MODULE`, `MG_AREA`, `MG_AREA_PC` and
+//! up in that area. With `MG_AREA_MODULE`, `MG_AREA`, `MG_AREA_PC` and
 //! `MG_AREA_HAKS` (as `area_lighting_look` takes them) an area of a
 //! module is pictured instead, with its fog made red.
 //!
@@ -35,9 +35,9 @@ const PITCH: f32 = 65.0;
 /// fitted with the distance and pitch free on the stock field (`a0_d20`,
 /// `a0_d10`), which came out as the script's to a tenth.
 const CLIENT_FOV: f32 = 45.0;
-/// `kz_bridge`'s sun: ambient and diffuse (0x00BBGGRR).
-const KZ_AMBIENT: u32 = 0x005f_5855;
-const KZ_DIFFUSE: u32 = 0x00b2_acaa;
+/// That area's sun: ambient and diffuse (0x00BBGGRR).
+const AREA_AMBIENT: u32 = 0x005f_5855;
+const AREA_DIFFUSE: u32 = 0x00b2_acaa;
 
 /// The largest mean difference allowed in a channel of a region, of 255.
 const TOLERANCE: f32 = 2.0;
@@ -197,10 +197,10 @@ fn source(root: &Path, dir: &Path, raised: bool) -> Source {
     let Some(module) = std::env::var_os("MG_AREA_MODULE") else {
         let (mut are, mut git) = field(&game, "ttr01", 8, 8);
         for (label, v) in [
-            ("SunAmbientColor", KZ_AMBIENT),
-            ("MoonAmbientColor", KZ_AMBIENT),
-            ("SunDiffuseColor", KZ_DIFFUSE),
-            ("MoonDiffuseColor", KZ_DIFFUSE),
+            ("SunAmbientColor", AREA_AMBIENT),
+            ("MoonAmbientColor", AREA_AMBIENT),
+            ("SunDiffuseColor", AREA_DIFFUSE),
+            ("MoonDiffuseColor", AREA_DIFFUSE),
         ] {
             are.root.set(label, Value::Dword(v));
         }

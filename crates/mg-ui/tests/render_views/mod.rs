@@ -32,7 +32,8 @@
 //! - R16: an interior with a flame on every tile (256: as many as are
 //!   simulated).
 //! - R22: The Domains of Dread's tinted placeables, 2,000 in 50
-//!   colorways (`MOONGLOW_HAKS` with its haks; skipped without them).
+//!   colorways (`MOONGLOW_HAKS` with its haks, named by
+//!   `MG_BUILDER_HAKS`; skipped without them).
 //! - R12 and R13: 60 part-based NPCs, each colored its own way, with heads
 //!   whose texture is no PLT where the load order has them (The Domains
 //!   of Dread's, with its haks): the textures kept and their memory, and
@@ -758,26 +759,36 @@ fn flames(gpu: &Gpu, game: &GameData) {
 /// The game with The Domains of Dread's haks (`MOONGLOW_HAKS`), read where
 /// they are: its placeables', its tints' and shaders', and its heads.
 fn tdod_game(root: &std::path::Path) -> Option<GameData> {
-    let dir = mg_testkit::builder_hak_dirs()
-        .into_iter()
-        .find(|d| d.join("tdod_top.hak").is_file() && d.join("tdod_shaders.hak").is_file())?;
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
+    // (`MG_BUILDER_HAKS`: their names, highest first, separated as `PATH`
+    // is; one that ends in `*` is every hak whose name begins so, by name.)
+    let named = std::env::var_os("MG_BUILDER_HAKS")?;
+    let named: Vec<String> = std::env::split_paths(&named)
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    let there = |d: &std::path::Path| {
+        (named.iter().filter(|n| !n.ends_with('*'))).all(|n| d.join(format!("{n}.hak")).is_file())
+    };
+    // (None named whole: no folder is told by it.)
+    if named.iter().all(|n| n.ends_with('*')) {
+        return None;
+    }
+    let dir = mg_testkit::builder_hak_dirs().into_iter().find(|d| there(d))?;
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
         .ok()?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| n.starts_with("tdod_p_") && n.ends_with(".hak"))
+        .filter(|n| n.ends_with(".hak"))
         .collect();
-    // (Lowest first, each added over those before: the module's list,
-    // highest first, has tdod_top, the placeables' haks by name, then
-    // tdod_heads and tdod_shaders last.)
-    names.sort();
+    files.sort();
+    let mut names: Vec<String> = Vec::new();
+    for n in &named {
+        match n.strip_suffix('*') {
+            Some(start) => names.extend(files.iter().filter(|f| f.starts_with(start)).cloned()),
+            None => names.push(format!("{n}.hak")),
+        }
+    }
+    // (Lowest first, each added over those before.)
     names.reverse();
-    let mut names: Vec<String> = ["tdod_shaders.hak", "tdod_heads.hak"]
-        .map(String::from)
-        .into_iter()
-        .chain(names)
-        .chain(["tdod_top.hak".to_string()])
-        .collect();
-    names.retain(|n| dir.join(n).is_file());
     let mut game = GameData::open(&GameInstall::new(root, None, "en")).ok()?;
     for name in &names {
         let Ok(c) = mg_resman::ErfContainer::open(&dir.join(name)) else { continue };
@@ -1016,7 +1027,7 @@ fn renderer_fixes_at_scale() {
     if wanted("R22") {
         match &tdod {
             Some(g) => tints(&gpu, g),
-            None => println!("R22 skipped: no tdod_top.hak in MOONGLOW_HAKS"),
+            None => println!("R22 skipped: MG_BUILDER_HAKS names no haks of MOONGLOW_HAKS"),
         }
     }
     if wanted("R12") {

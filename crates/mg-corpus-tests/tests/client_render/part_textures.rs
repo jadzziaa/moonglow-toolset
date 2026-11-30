@@ -1758,7 +1758,9 @@ pub(super) fn moonglow(
 /// `ad_wrap_browns`), feet 92 (`band_foot02`, a DDS), neck 22 (naming the
 /// material `pmh0_neck028`) and biceps 98 (`qmh0_bicepr056`), and a
 /// halfling man in neck 28 (`1cape`, beside the human's PLT and its own
-/// DDS). Pictures in `target/test-output/part_textures/tdod<set>_*.png`;
+/// DDS). `MG_BUILDER_HAKS`, names of haks separated as `PATH` is, says by
+/// its first which folder of `MOONGLOW_HAKS` is the module's (skipped
+/// without). Pictures in `target/test-output/part_textures/tdod<set>_*.png`;
 /// `MG_SIDE` and `MG_MOONGLOW_ONLY` as [`part_textures_look`]'s. Skips
 /// without the haks.
 ///
@@ -1776,12 +1778,18 @@ pub(super) fn moonglow(
 #[test]
 #[ignore]
 fn part_textures_tdod_look() {
+    let named = std::env::var_os("MG_BUILDER_HAKS").unwrap_or_default();
+    let Some(top) = std::env::split_paths(&named).next().filter(|n| !n.as_os_str().is_empty())
+    else {
+        eprintln!("skipped: no haks named (MG_BUILDER_HAKS)");
+        return;
+    };
+    let top = format!("{}.hak", top.display());
     let Some(project) = mg_testkit::builder_project() else { return };
     let module = project.join("build/tdod.mod");
-    let Some(dir) =
-        mg_testkit::builder_hak_dirs().into_iter().find(|d| d.join("tdod_top.hak").is_file())
+    let Some(dir) = mg_testkit::builder_hak_dirs().into_iter().find(|d| d.join(&top).is_file())
     else {
-        eprintln!("skipped: no tdod_top.hak in MOONGLOW_HAKS");
+        eprintln!("skipped: MG_BUILDER_HAKS' first is not in MOONGLOW_HAKS");
         return;
     };
     if !module.is_file() {
