@@ -1247,8 +1247,8 @@ fn kept(dir: &Path) -> Pictures {
 /// mesh), under 0.6 like both, any two pictures less alike, by 0.1, than
 /// any two of Moonglow's, and 0.6 or more like Moonglow's swung pictures
 /// (ruled before any client picture: without it a man's flail in the
-/// stinger's place read as a swing, 0.077 like them, D:370, where the real
-/// ones are 0.800, D:203, 0.850, D:207, 0.837, D:211, and 0.878, D:235;
+/// stinger's place read as a swing, 0.077 like them, D:373, where the real
+/// ones are 0.800, D:206, 0.850, D:210, 0.837, D:214, and 0.878, D:238;
 /// a swing by another animation than `1hreadyr` is then something else);
 /// something else, under 0.6 like both and steady or like no swung one;
 /// can't tell, under 120 pixels in a picture, under 80 that only
@@ -1261,9 +1261,9 @@ fn kept(dir: &Path) -> Pictures {
 /// a swing, so a swing is looked at before it is believed.
 /// "At rest" is said of the item in its place and not of whose hand holds
 /// it, which is not measured (ruled before any client picture: a dwarf's
-/// flails at rest read as at rest, 0.873, D:335, 0.884, D:339, 0.883,
-/// D:343, which is true of them); the same for the shield and whose arm
-/// (a dwarf's, 0.961, D:347).
+/// flails at rest read as at rest, 0.873, D:338, 0.884, D:342, 0.883,
+/// D:346, which is true of them); the same for the shield and whose arm
+/// (a dwarf's, 0.961, D:350).
 ///
 /// A shield: drawn, 150 green pixels or more in every picture, where by
 /// the picture of Moonglow's it is 0.6 or more like (`rest` the forearm,
@@ -1287,7 +1287,8 @@ fn kept(dir: &Path) -> Pictures {
 /// more; can't tell between, or where a figure's own mean colors in any two
 /// pictures are over 15 apart, whatever the rest. (Ruled before any client
 /// picture: a man and a tanarukk in its place read as not drawn, 164 and 28
-/// apart, D:314, D:378; the true cases are 0, 8 and 11, D:107, D:175, D:243.
+/// apart, D:317, D:381; the true cases are 0.4, 7.6 and 10.6, D:110,
+/// D:178, D:246.
 /// The gap is not wide, and 15 and 25 are chosen.) Can't tell also between, the twin under
 /// 1500 pixels, or the station's longsword not where Moonglow's is.
 ///
@@ -1306,7 +1307,7 @@ fn kept(dir: &Path) -> Pictures {
 /// 1.5, 0.8, 1.2, 15, 25, the quarter, 0.25, 40, 20, 24, 8 pixels) are
 /// chosen, not read. `KNOWN` is what is left of the controls that read as an
 /// answer, the post 0.2 m nearer: it moves a height by 0.045 m at most
-/// (computed: the goblin's feet, -0.009 + 0.054, D:531, D:93), inside every
+/// (computed: the goblin's feet, -0.009 + 0.054, D:534, D:96), inside every
 /// limit of height.
 ///
 /// Where a figure is from (the run's logs, by name): D is `dry16.log` (its
@@ -1315,24 +1316,24 @@ fn kept(dir: &Path) -> Pictures {
 /// `cand_noise.py` and `cand_read3.py`.
 ///
 /// Predicted: every flail its own pose, steady: like its own and like rest,
-/// flailh 0.848, 0.213 (D:67), flaill 0.910, 0.192 (D:71), mstar 0.907,
-/// 0.231 (D:75), stinger 0.950, 0.258 (D:98); at rest they would be 0.219,
-/// 0.888 (D:134), 0.196, 0.882 (D:138), 0.232, 0.881 (D:142), 0.260, 0.939
-/// (D:166); a swing 0.379, 0.203 (D:202), 0.449, 0.180 (D:206), 0.382,
-/// 0.219 (D:210). The light flail and the morningstar inherit the heavy
+/// flailh 0.848, 0.213 (D:70), flaill 0.910, 0.192 (D:74), mstar 0.907,
+/// 0.231 (D:78), stinger 0.950, 0.258 (D:101); at rest they would be 0.219,
+/// 0.888 (D:137), 0.196, 0.882 (D:141), 0.232, 0.881 (D:145), 0.260, 0.939
+/// (D:169); a swing 0.379, 0.203 (D:205), 0.449, 0.180 (D:209), 0.382,
+/// 0.219 (D:213). The light flail and the morningstar inherit the heavy
 /// one's head (R:124, R:125), which has no `pause1` (R:22 to R:88) and a
 /// `default` of 0.5 s (R:75), its keys two and equal (R:89 on).
 ///
-/// The man's shield on foot drawn: 2568 to 2579 green, 0.952 like (D:88,
-/// D:89). The rider's shield, by each place it may be drawn (green pixels,
+/// The man's shield on foot drawn: 2568 to 2579 green, 0.952 like (D:91,
+/// D:92). The rider's shield, by each place it may be drawn (green pixels,
 /// their middle in the picture):
-/// not drawn: 0 (D:56) - predicted, `pmh3` has no `lforearm` (R:8);
-/// on the forearm (`rest`): 351 to 367 around 201, 273 (D:57);
-/// in the hand (`swung`): 1194 to 1228 around 194, 274 (D:58);
+/// not drawn: 0 (D:59) - predicted, `pmh3` has no `lforearm` (R:8);
+/// on the forearm (`rest`): 351 to 367 around 201, 273 (D:60);
+/// in the hand (`swung`): 1194 to 1228 around 194, 274 (D:61);
 /// on the ground at the rider's origin (`ground`): 1346 around 254, 436
-/// (D:59);
+/// (D:62);
 /// on the horse's foreleg bone (`horse`): 2648 to 2655 around 201, 406
-/// (D:60);
+/// (D:63);
 /// elsewhere: 150 or more green, none of these 0.6 like. No name is put on
 /// that place from the numbers: the run's log says UNNAMED PLACE and which
 /// picture to look at.
@@ -1340,8 +1341,8 @@ fn kept(dir: &Path) -> Pictures {
 /// The goblin and the tanarukk at the chain's scale: 0.58, computed as
 /// 1 x 0.58 x 1 (R:16, R:17, R:21), and 0.6798, computed as
 /// 1 x 0.66 x 1.03 x 1 (R:18 to R:21). Feet and top, meters: goblin, chain
-/// -0.05 and 1.17, its own scale 0.44 and 1.68 (D:93); tanarukk, chain
-/// -0.08 and 1.40, its own scale 0.31 and 1.79 (D:95). How near is near,
+/// -0.05 and 1.17, its own scale 0.44 and 1.68 (D:96); tanarukk, chain
+/// -0.08 and 1.40, its own scale 0.31 and 1.79 (D:98). How near is near,
 /// computed, a quarter of the difference: goblin (0.441 + 0.053) / 4 =
 /// 0.12 feet, (1.676 - 1.174) / 4 = 0.13 top; tanarukk (0.309 + 0.079) / 4
 /// = 0.10 feet, (1.791 - 1.403) / 4 = 0.10 top. Moonglow Viewer's report
@@ -1351,8 +1352,8 @@ fn kept(dir: &Path) -> Pictures {
 /// the client's picture alone decides.
 ///
 /// The bodak's tail not drawn (no `tail` node, R:15): 0.93 times its twin's
-/// pixels (D:106), no more than 0.002 of either tail's (D:108, D:109); at
-/// the hip it would be 3.62 times (D:174), at the root 4.00 (D:242).
+/// pixels (D:109), no more than 0.002 of either tail's (D:111, D:112); at
+/// the hip it would be 3.62 times (D:177), at the root 4.00 (D:245).
 ///
 /// The see-through placeables: `plc_x0_vfl`, static and dynamic, today's
 /// order. (Parent and today differ in 341 and 294 pixels by over 24, two
