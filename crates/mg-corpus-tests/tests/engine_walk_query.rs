@@ -997,7 +997,9 @@ void main()
 
 /// A walker sent from `from` to `to` in the middle tile of 3 × 3 of
 /// `tileset`'s tile `model_name`: where it went, and the wall the query's
-/// walk meets. `None`: no game, or no server for this platform.
+/// walk meets. `None`: no game, or no server for this platform. The walker
+/// is followed for 18 s: the longest walk (`tds01_s15_01`'s, 20 m and more) was
+/// just ending at 12 s, or still under way.
 fn stock_walk(
     root: &std::path::Path,
     tileset: &str,
@@ -1042,7 +1044,7 @@ void Track(object o, int n)
 {{
     vector v = GetPosition(o);
     Log("MG_AT " + IntToString(n) + "|" + F(v.x) + "|" + F(v.y) + "|" + F(v.z));
-    if (n < 30) DelayCommand(0.4, Track(o, n + 1));
+    if (n < 45) DelayCommand(0.4, Track(o, n + 1));
 }}
 
 void main()
@@ -1053,7 +1055,7 @@ void main()
     SetAILevel(o, AI_LEVEL_NORMAL);
     AssignCommand(o, ActionMoveToLocation(Location(oArea, Vector({tx:.2}, {ty:.2}, 0.0), 90.0)));
     Track(o, 0);
-    DelayCommand(13.0, Log("MG_DONE"));
+    DelayCommand(19.0, Log("MG_DONE"));
 }}
 "#,
         fx = from.x,
@@ -1094,34 +1096,150 @@ void main()
     Some((path, wall))
 }
 
+/// The T-junction of `a_stock_t_junction_by_the_engine` in its area (the
+/// tile's middle is (15, 15)), by the tile's walkmesh (`tcn01_r02_01.wok`,
+/// whose corners the test holds these to; first read in the sweep's log,
+/// eng-logs/walk-query/sweep2.log:11-14): its line, the slope's west end
+/// on it, and the street's edge, where a walk straight across would pass.
+const T_LINE: f32 = 15.0 - 2.90198;
+const SLOPE_WEST: f32 = 15.0 - 2.15616;
+const STREET_WEST: f32 = 15.0 + 0.33563;
+const STREET_EAST: f32 = 15.0 + 1.9815;
+
+/// No crossing of the T-junction's line may lie east of this, however long
+/// its leg: 1.16 m past the slope's west end, 1.34 m short of the street's
+/// edge.
+const CROSSED_CAP: f32 = 14.0;
+
+/// Where `path` crosses the T-junction's line, each with the most it may
+/// be; `Err` where one lies further east (or is none), or none crosses.
+///
+/// A path is sampled (each 0.4 s, some 0.7 m), and the straight line
+/// between two samples cuts the corner the walker went round, so where it
+/// crosses is not where the walker did: it may lie up to the leg's own
+/// length past the slope's west end. It is never let past
+/// [`CROSSED_CAP`]: a leg as long as you like straight across the street's
+/// edge, which the T-junction blocks, is told apart from one round the
+/// end.
+fn gone_round(path: &[Vec2]) -> Result<Vec<(f32, f32)>, String> {
+    let mut crossed = Vec::new();
+    for s in path.windows(2) {
+        if (s[0].y - T_LINE) * (s[1].y - T_LINE) > 0.0 || s[0].y == s[1].y {
+            continue;
+        }
+        let x = s[0].x + (s[1].x - s[0].x) * (T_LINE - s[0].y) / (s[1].y - s[0].y);
+        let most = (SLOPE_WEST + s[0].distance(s[1])).min(CROSSED_CAP);
+        // (A NaN is none, so no `x > most`.)
+        if x.is_nan() || x > most {
+            return Err(format!("crossed it at x {x}, at most {most}"));
+        }
+        crossed.push((x, most));
+    }
+    if crossed.is_empty() { Err("never crossed it".into()) } else { Ok(crossed) }
+}
+
+/// The paths the engine's walker took in earlier runs of
+/// `a_stock_t_junction_by_the_engine`, whole (the last sample, and how
+/// many times over it was read), each with its log and line in eng-logs.
+/// The first crossed at x 13.000435, by a line rounded to y 12.098, where
+/// the bound was a fixed 13.0.
+#[rustfmt::skip]
+const PATHS_READ: [(&[(f32, f32)], usize); 8] = [
+    // fills-checks/he-test2.log:461
+    (&[(16.0, 11.5), (15.495, 11.07), (14.79, 11.05), (14.078, 11.109), (13.425, 11.364), (12.822, 11.732), (13.037, 12.173), (13.709, 12.36), (14.392, 12.551), (15.076, 12.742), (15.662, 12.906), (16.0, 13.0)], 20),
+    // walk-query/t2.log:6
+    (&[(16.0, 11.5), (15.49, 11.069), (14.791, 11.05), (14.088, 11.108), (13.441, 11.355), (12.835, 11.707), (13.016, 12.167), (13.679, 12.352), (14.357, 12.541), (15.036, 12.731), (15.633, 12.898), (16.0, 13.0)], 20),
+    // walk-query/eng14.log:12
+    (&[(16.0, 11.5), (15.493, 11.069), (14.795, 11.05), (14.092, 11.107), (13.447, 11.352), (12.838, 11.7), (13.007, 12.164), (13.67, 12.349), (14.349, 12.539), (15.03, 12.729), (15.629, 12.896), (16.0, 13.0)], 20),
+    // walk-query/eng15.log:13
+    (&[(16.0, 11.5), (15.49, 11.069), (14.793, 11.05), (14.09, 11.108), (13.444, 11.353), (12.836, 11.704), (13.013, 12.166), (13.676, 12.351), (14.355, 12.541), (15.034, 12.73), (15.632, 12.897), (16.0, 13.0)], 20),
+    // walk-query/nh_suite2.log:441
+    (&[(16.0, 11.5), (15.49, 11.069), (14.788, 11.05), (14.083, 11.108), (13.433, 11.359), (12.83, 11.716), (13.03, 12.171), (13.696, 12.357), (14.38, 12.548), (15.063, 12.738), (15.656, 12.904), (16.0, 13.0)], 20),
+    // fills-checks/he-tjunction-1.log:8
+    (&[(16.0, 11.5), (15.488, 11.068), (14.786, 11.05), (14.08, 11.109), (13.432, 11.36), (12.828, 11.719), (13.028, 12.17), (13.691, 12.355), (14.37, 12.545), (15.047, 12.734), (15.64, 12.899), (16.0, 13.0)], 20),
+    // fills-checks/he-tjunction-2.log:8
+    (&[(16.0, 11.5), (15.491, 11.069), (14.793, 11.05), (14.09, 11.108), (13.444, 11.353), (12.836, 11.705), (13.014, 12.166), (13.676, 12.351), (14.353, 12.54), (15.031, 12.729), (15.629, 12.897), (16.0, 13.0)], 20),
+    // lamp-far/g-corpus.log:481
+    (&[(16.0, 11.5), (15.49, 11.069), (14.79, 11.05), (14.083, 11.108), (13.435, 11.359), (12.829, 11.718), (13.028, 12.17), (13.694, 12.356), (14.375, 12.546), (15.052, 12.735), (15.646, 12.901), (16.0, 13.0)], 20),
+];
+
+#[test]
+fn the_paths_round_the_t_junction_pass_and_those_across_it_fail() {
+    for (k, (path, last)) in PATHS_READ.iter().enumerate() {
+        let mut path: Vec<Vec2> = path.iter().map(|p| Vec2::from(*p)).collect();
+        path.extend(vec![*path.last().unwrap(); last - 1]);
+        assert_eq!(path.len(), 31, "path {k}");
+        let crossed = gone_round(&path).unwrap_or_else(|e| panic!("path {k}: {e}"));
+        assert_eq!(crossed.len(), 1, "path {k}: {crossed:?}");
+        if k == 0 {
+            assert!((crossed[0].0 - 13.000435).abs() < 1e-4, "{crossed:?}");
+        }
+    }
+    let straight = [Vec2::new(16.0, 11.5), Vec2::new(16.0, 13.0)];
+    assert!(gone_round(&straight).is_err());
+    let sampled: Vec<Vec2> =
+        (0..=10).map(|k| straight[0].lerp(straight[1], k as f32 / 10.0)).collect();
+    assert!(gone_round(&sampled).is_err());
+    // Anywhere over the street's edge, by legs short and long, upright and
+    // aslant, either way, and stopping on the line.
+    for k in 0..=20 {
+        let x = STREET_WEST + (STREET_EAST - STREET_WEST) * k as f32 / 20.0;
+        for half in [0.01, 0.35, 0.9, 3.0, 20.0, 500.0] {
+            for slant in [-2.0, -0.5, 0.0, 0.5, 2.0] {
+                let at = Vec2::new(x, T_LINE);
+                let d = Vec2::new(slant, 1.0) * half;
+                assert!(gone_round(&[at - d, at + d]).is_err(), "{x} {half} {slant}");
+                assert!(gone_round(&[at + d, at - d]).is_err(), "{x} {half} {slant} back");
+                assert!(gone_round(&[at - d, at]).is_err(), "{x} {half} {slant} onto it");
+            }
+        }
+        // One good crossing doesn't excuse it.
+        let round: Vec<Vec2> = PATHS_READ[0].0.iter().map(|p| Vec2::from(*p)).collect();
+        let then = [round.as_slice(), &[Vec2::new(x, 13.0), Vec2::new(x, 11.5)]].concat();
+        assert!(gone_round(&then).is_err(), "{x}: back across");
+    }
+    // Short legs may cross little past the west end, long ones no further
+    // than the cap.
+    let leg =
+        |x: f32, half: f32| gone_round(&[Vec2::new(x, T_LINE - half), Vec2::new(x, T_LINE + half)]);
+    assert!(leg(SLOPE_WEST + 0.09, 0.05).is_ok() && leg(SLOPE_WEST + 0.11, 0.05).is_err());
+    assert!(leg(CROSSED_CAP - 0.01, 9.0).is_ok() && leg(CROSSED_CAP + 0.01, 9.0).is_err());
+    assert!(gone_round(&[]).is_err() && gone_round(&straight[..1]).is_err(), "never crossed");
+    assert!(gone_round(&[Vec2::new(16.0, 11.5), Vec2::new(f32::NAN, 13.0)]).is_err());
+}
+
 /// A T-junction of the game's own tiles (City Exterior's `tcn01_r02_01`:
 /// the street's edge, from x 0.34 to 1.98 at y -2.90, against the long
 /// edge of the raised walk's slope, from x -2.16 to 1.98). A walker sent
 /// straight across it, from (1, -3.5) to (1, -2), goes round by the
-/// slope's west end; the query's walk stops at it.
+/// slope's west end (by its sampled path: [`gone_round`]); the query's walk
+/// stops at it.
 #[test]
 fn a_stock_t_junction_by_the_engine() {
     let root = corpus!();
     let _ = oracle_tool!("nwn_script_comp");
     let (from, to) = (Vec2::new(16.0, 11.5), Vec2::new(16.0, 13.0));
     let Some((path, wall)) = stock_walk(&root, "tcn01", "tcn01_r02_01", from, to) else { return };
-    // (The T-junction's line, area y 12.098, crossed only west of x 13.)
-    let line = 10.0 + 5.0 - 2.902;
     assert!(path.last().unwrap().distance(to) < 0.05, "{path:?}");
-    for s in path.windows(2) {
-        if (s[0].y - line) * (s[1].y - line) <= 0.0 && s[0].y != s[1].y {
-            let x = s[0].x + (s[1].x - s[0].x) * (line - s[0].y) / (s[1].y - s[0].y);
-            assert!(x < 13.0, "crossed it at x {x}: {path:?}");
-        }
+    let crossed = gone_round(&path).unwrap_or_else(|e| panic!("{e}: {path:?}"));
+    eprintln!("crossed the T-junction's line at (x, the most it may be) {crossed:?}");
+    // The line, the slope's west end and the street's edge, as the checks
+    // above have them, are the walkmesh's own.
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let faces = mg_area::walk::Walkmesh::of_tile(&game, "tcn01_r02_01").unwrap().faces;
+    for x in [SLOPE_WEST, STREET_WEST, STREET_EAST] {
+        let at = glam::Vec3::new(x - 15.0, T_LINE - 15.0, 0.0);
+        let there = faces.iter().flat_map(|f| f.corners).any(|c| c.distance(at) < 1e-3);
+        assert!(there, "no corner at {at}");
     }
     assert_eq!(wall.by, Blocker::Edge);
-    assert!((wall.at.y - line).abs() < 1e-3 && wall.normal.y < -0.99, "{wall:?}");
+    assert!((wall.at.y - T_LINE).abs() < 1e-3 && wall.normal.y < -0.99, "{wall:?}");
 }
 
 /// A hair between two faces of the game's own tiles: `tds01_s15_01`'s
 /// floor has an edge from (0, -0.539131) to (5, 2.5), and the face across
 /// it from (0, -0.53913), 1 µm off. A walker sent straight across its
-/// middle goes all round the block, some 25 m; the query's walk stops at
+/// middle goes all round the block, some 20 m; the query's walk stops at
 /// it.
 #[test]
 fn a_stock_hair_by_the_engine() {

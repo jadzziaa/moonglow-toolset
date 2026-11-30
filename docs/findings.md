@@ -1040,7 +1040,7 @@ walkable faces (60 tiles) lie level along another's at a T-junction, and
 103 (34 tiles) have ends within 1 cm of another's that aren't one, 43 of
 them within 0.1 mm. Walkers sent straight across went round, or stopped:
 at City Exterior's `tcn01_r02_01` (a T-junction), `tds01_s15_01` (1 µm: a
-walk of some 25 m round), `tts01_s15_01` (20 µm) and `tdm01_j01_03`
+walk of some 20 m round), `tts01_s15_01` (20 µm) and `tdm01_j01_03`
 (1 µm); `tdc01_c01_01` told nothing (the walker was put past its edge).
 
 Not settled: a creature made (`CreateObject`) in a corridor 1.1 m wide
