@@ -2514,11 +2514,13 @@ vision light casts none ("The player's own light in a dim area").
   darkened past the fall's end. `batch6_lamp_shadow_levels` holds 0.02,
   and `a_light_s_shadow_ends_sooner_between_the_fan_s_corners` and
   `a_lamp_s_shadow_ends_between_the_fan_s_corners` hold the far end
-  without the client, in each of the fall's two copies. What is left
-  beside a shadow's outline is the pictures' camera: fitted, it draws the
-  ground itself up to 4 pixels off (0.1 m by the 9 m commoner, as
-  `batch10_plane_world`'s own distances say), the same shift as the
-  outline's.
+  without the client, in each of the fall's two copies. Beside a
+  shadow's outline the two still differ (95th percentiles up to 0.7).
+  Read at one commoner alone (`gray30`'s first, 9 m out): the fitted
+  camera draws the ground itself about 3 pixels off there, and taking
+  that shift out leaves 125 of 251 pixels darkened where the client's
+  are not, mostly a rim one pixel wide (inferred: the edges'
+  anti-aliasing, and a little idle pose).
 - **Wiki:** says `shadowradius` defaults to the radius and that the
   "shadow fades to transparent at 50%"; the fall along the ground, and
   that it is the same in every light, is missing.
