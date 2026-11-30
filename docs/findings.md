@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T22:32:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T00:08:26Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2377,7 +2377,7 @@ height of the place it casts from over the floor (the light's
 and 3) and `d` the floor's distance from the light. It reaches
 nothing where the source is `r` away, where the shadow volumes end: a
 lamp post's shadow is 0.69 dark 3 m out, 0.52 at 5, 0.26 at 9 and
-gone past about 13. The client's alpha, read with `fs_shadowplane`
+gone past 13.3 toward a corner of the client's plane, 12.5 between two. The client's alpha, read with `fs_shadowplane`
 patched to paint its vertex alpha, is the darkness the picture shows
 (1 less Best over Off, within 0.01), so a light's shadow is as dark
 in a bright area as in a dim one. The lamp's share of the light, which
@@ -2502,7 +2502,25 @@ vision light casts none ("The player's own light in a dim area").
   the client is within 0.03 of the rule at the feet's height and
   Moonglow within 0.0045 (Fast) and 0.0039 (High) of the client; the
   replays' place was 5.9 m off on that lower ground, and every other
-  shadow of the ring is within 0.001 of the rule.
+  shadow of the ring is within 0.001 of the rule. The figures above by
+  the straight distance and the earlier per-shadow ones are medians of
+  the pixels Moonglow darkens by over 0.03; over every pixel of the
+  client's plane (the client's kept pictures, drawn again 2026-11-29) a
+  lamp post's shadow 12 m out to the west, between two corners of the
+  fan, ends with the client's: plane 0.008, Moonglow 0.000 (0.065 by the
+  straight distance), and the median of Moonglow's darkness less the
+  plane's, pixel by pixel, is within 0.012 for each of the 157 shadows of
+  the twenty cases that have 40 pixels, at Fast and at High, with none
+  darkened past the fall's end. `batch6_lamp_shadow_levels` holds 0.02,
+  and `a_light_s_shadow_ends_sooner_between_the_fan_s_corners` and
+  `a_lamp_s_shadow_ends_between_the_fan_s_corners` hold the far end
+  without the client, in each of the fall's two copies. Beside a
+  shadow's outline the two still differ (95th percentiles up to 0.7).
+  Read at one commoner alone (`gray30`'s first, 9 m out): the fitted
+  camera draws the ground itself about 3 pixels off there, and taking
+  that shift out leaves 125 of 251 pixels darkened where the client's
+  are not, mostly a rim one pixel wide (inferred: the edges'
+  anti-aliasing, and a little idle pose).
 - **Wiki:** says `shadowradius` defaults to the radius and that the
   "shadow fades to transparent at 50%"; the fall along the ground, and
   that it is the same in every light, is missing.

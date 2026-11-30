@@ -1957,11 +1957,19 @@ pub(super) const LAMP_RING: [(f32, f32); 8] = [
 /// `shadowradius` away (the findings, "A light's shadow fades with the
 /// distance along the ground"; the `fresh_` cases were predicted by it
 /// before they were run, within 0.04). Moonglow, by the lamp's share, gave
-/// 0.86 to 1.0 in the black field and under 0.2 from 0x909090; since the
-/// fall, within 0.035 of the client's in every case made with the game's
-/// own lamp light, at Fast and at High alike. (The cases that override
-/// `fx_placeable01` change nothing in Moonglow, which takes the lamp's
-/// light as the game ships it.)
+/// 0.86 to 1.0 in the black field and under 0.2 from 0x909090. The cases
+/// that override `fx_placeable01` or the lamp's row change Moonglow's as
+/// they do the client's: it reads the loaded light
+/// (`mg_preview::placeable_light`).
+///
+/// Held: over every plane pixel 2.5 m or more out, where a commoner has 40,
+/// the median of Moonglow's darkness less the plane's alpha is within 0.02,
+/// and no more than 5 pixels 0.1 m or more past the fall's end are darkened
+/// where the client's are not, at Fast and at High. (Seen 2026-11-29: within
+/// 0.012 in the 20 cases, and none past the end; by the straight distance
+/// the 12 m commoner's gave 0.05 and more there. A shadow whose alpha is
+/// under 0.02 all over, as that commoner's, could be drawn nowhere and pass:
+/// the others hold it.)
 #[test]
 #[ignore]
 fn batch6_lamp_shadow_levels() {
@@ -1990,7 +1998,7 @@ fn batch6_lamp_shadow_levels() {
         .iter()
         .map(|&(a, d)| lamp + Vec3::new(a.to_radians().cos(), a.to_radians().sin(), 0.0) * d)
         .collect();
-    let mut table = Vec::new();
+    let (mut table, mut failed) = (Vec::new(), Vec::new());
     for case in LAMP_CASES {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|x| x == case.name)) {
             continue;
@@ -2131,6 +2139,12 @@ fn batch6_lamp_shadow_levels() {
         let sectors: Vec<f32> = stood.iter().map(|&p| bearing(on_screen(p))).collect();
         let mut csv = String::from("case,caster,x,y,d,alpha,client,fast,high\n");
         let mut per: Vec<[Vec<f32>; 4]> = vec![Default::default(); stood.len()];
+        // Moonglow's darkness less the plane's alpha, pixel by pixel, at
+        // Fast and at High, and how many pixels beyond the fall's end it
+        // darkens where the client does not.
+        let mut less: Vec<[Vec<f32>; 2]> = vec![Default::default(); stood.len()];
+        let mut beyond = vec![[0usize; 2]; stood.len()];
+        let mut plane_px = vec![0usize; stood.len()];
         let plane_img = shots.get("plane").map(|s| &s.1);
         let pair = shots.get("best").zip(shots.get("off")).map(|(b, o)| (&b.1, &o.1));
         let lum =
@@ -2190,17 +2204,30 @@ fn batch6_lamp_shadow_levels() {
                     if let Some(c) = client.filter(|&c| plane_img.is_some() || c > 0.05) {
                         per[k][1].push(c);
                     }
+                    if plane_img.is_some() || client.is_some_and(|c| c > 0.05) {
+                        per[k][2].extend(fast);
+                        per[k][3].extend(high);
+                    }
                 }
-                if let Some(v) = fast.filter(|&v| v > 0.03) {
-                    per[k][2].push(v);
+                if let Some(a) = alpha.filter(|_| d > 2.5) {
+                    plane_px[k] += 1;
+                    for (into, mine) in less[k].iter_mut().zip([fast, high]) {
+                        into.extend(mine.map(|v| v - a));
+                    }
                 }
-                if let Some(v) = high.filter(|&v| v > 0.03) {
-                    per[k][3].push(v);
+                // (The commoner to the southwest's shadow lies on lower
+                // ground, where `g` is not the place.)
+                let past = lamp_fan_distance(g - lamp) > lamp_fall_end(&case) + 0.1;
+                if plane_img.is_some() && k != 5 && past && client.or(alpha).unwrap_or(0.0) < 0.01 {
+                    for (n, mine) in beyond[k].iter_mut().zip([fast, high]) {
+                        *n += usize::from(mine.is_some_and(|v| v > 0.03));
+                    }
                 }
             }
         }
         std::fs::write(mg_testkit::test_output().join(format!("lamp_dark_{}.csv", case.name)), csv)
             .unwrap();
+        let mut held = 0;
         for (k, (&at, &(bearing, d))) in stood.iter().zip(&LAMP_RING).enumerate() {
             let m = |v: &mut Vec<f32>| {
                 if v.len() < 4 { "-".to_string() } else { format!("{:.3}", median(v)) }
@@ -2208,7 +2235,9 @@ fn batch6_lamp_shadow_levels() {
             let [a, c, f, hh] = &mut per[k];
             let line = format!(
                 "{} commoner {k} (bearing {bearing}, {d} m; stood {:.2} m): plane alpha {} \
-                 ({} px), client darker {}, Moonglow Fast {} High {}",
+                 ({} px), client darker {}, Moonglow Fast {} High {}; past 2.5 m {} px, \
+                 Moonglow less the plane (median, 95th percentile either way) Fast {} High {}, \
+                 past the fall's end Fast {} px High {} px",
                 case.name,
                 (at - lamp).truncate().length(),
                 m(a),
@@ -2216,34 +2245,87 @@ fn batch6_lamp_shadow_levels() {
                 m(c),
                 m(f),
                 m(hh),
+                plane_px[k],
+                spread(&less[k][0]),
+                spread(&less[k][1]),
+                beyond[k][0],
+                beyond[k][1],
             );
             eprintln!("{line}");
-            // (Seen: the plane's alpha is the picture's darkness, and
-            // Moonglow's the client's where it draws the same lamp; but by
-            // the commoner 2 m out, whose body lies over its short shadow.)
+            // (Seen: the plane's alpha is the picture's darkness; but by the
+            // commoner 2 m out, whose body lies over its short shadow.)
             let (alpha, client) = (median_of(a), median_of(c));
-            let clear = d > 2.5 && a.len() >= 100;
-            if let (Some(alpha), Some(client), true) = (alpha, client, clear) {
-                assert!((alpha - client).abs() < 0.05, "{line}: the plane's alpha");
+            if let (Some(alpha), Some(client), true) = (alpha, client, d > 2.5 && a.len() >= 100)
+                && (alpha - client).abs() >= 0.05
+            {
+                failed.push(format!("{line}: the plane's alpha"));
             }
-            let stock = (case.radius, case.shadow_radius, case.vertical) == (10.0, 15.0, 3.0);
-            // (Where the shadow is faint, Moonglow's median is of the pixels
-            // darker by 0.03 or more alone.)
-            let seen = client.or(alpha).filter(|&c| c >= 0.1);
-            if let (true, Some(client), true) = (stock, seen, clear) {
-                for mine in [median_of(f), median_of(hh)].into_iter().flatten() {
-                    assert!((mine - client).abs() < 0.05, "{line}: Moonglow's");
+            for ((quality, less), beyond) in
+                ["Fast", "High"].into_iter().zip(&mut less[k]).zip(beyond[k])
+            {
+                // (A shadow drawn nowhere reads 0 at every pixel; no sample
+                // at all is no GPU, or a picture too dark to read.)
+                let n = plane_px[k];
+                if n > 0 && less.len() < n.min(40) {
+                    failed.push(format!(
+                        "{line}: {n} plane px, {} of Moonglow's {quality}",
+                        less.len()
+                    ));
+                } else if n >= 40 {
+                    let off = median(less);
+                    if off.abs() > 0.02 {
+                        failed.push(format!("{line}: Moonglow's {quality} off by {off:+.3}"));
+                    }
+                }
+                if beyond > 5 {
+                    failed.push(format!("{line}: Moonglow's {quality} past the fall's end"));
+                }
+            }
+            if shots.contains_key("plane") {
+                match plane_px[k] {
+                    40.. => held += 1,
+                    n => eprintln!("{} commoner {k}: not held, {n} plane px", case.name),
                 }
             }
             table.push(line);
         }
-        eprintln!("{}: {}", case.name, dir.display());
+        if shots.contains_key("plane") && held < 6 {
+            failed.push(format!("{}: {held} commoners held", case.name));
+        }
+        eprintln!("{}: {held} commoners held: {}", case.name, dir.display());
     }
     let out = mg_testkit::test_output().join("lamp_dark_table.txt");
     use std::io::Write as _;
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&out).unwrap();
     file.write_all((table.join("\n") + "\n").as_bytes()).unwrap();
     eprintln!("the readings: {}", out.display());
+    assert!(failed.is_empty(), "{} failed:\n{}", failed.len(), failed.join("\n"));
+}
+
+/// Where a case's shadows end along the ground, metres from the lamp toward
+/// a corner of the client's fan. (This and [`lamp_fan_distance`] are the
+/// reading's own arithmetic, so that a fault of `mg_render`'s shows.)
+fn lamp_fall_end(case: &LampCase) -> f32 {
+    let h = case.height + case.vertical;
+    (case.shadow_radius.powi(2) - h * h).max(0.0).sqrt()
+}
+
+/// The distance along the ground of `v` from the lamp over the client's
+/// fan: nine triangles, the middles of their far sides 20 degrees from the
+/// corners, 40 apart.
+fn lamp_fan_distance(v: Vec3) -> f32 {
+    let off = (v.y.atan2(v.x).to_degrees().rem_euclid(40.0) - 20.0).to_radians();
+    v.truncate().length() * off.cos() / 20f32.to_radians().cos()
+}
+
+/// The median of `v` and the 95th percentile of its sizes, "-" for none.
+fn spread(v: &[f32]) -> String {
+    if v.is_empty() {
+        return "-".into();
+    }
+    let mut sizes: Vec<f32> = v.iter().map(|x| x.abs()).collect();
+    sizes.sort_by(f32::total_cmp);
+    format!("{:+.3} ({:.3})", median(&mut v.to_vec()), sizes[(v.len() - 1) * 95 / 100])
 }
 
 /// `fx_placeable01` (the light the game gives a placeable with a

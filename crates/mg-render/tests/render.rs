@@ -8844,6 +8844,85 @@ fn a_skinned_mesh_casts_as_its_bones_pose_it() {
     assert!((grey(cast.pixel(bound.0, bound.1)) - grey(none.pixel(bound.0, bound.1))).abs() <= 1.0);
 }
 
+/// A lamp's shadow between two corners of the client's fan (bearing 180 from
+/// the lamp) ends 12.53 m out for the placeable light (shadow radius 15,
+/// cast from 6.87 m up), in the shader's own copy of the fall: a plate 1 m
+/// up throws its shadow over 10.9 to 13.3 m, nothing at 12.6 m, under 0.02
+/// at 12.3 m and 0.073 at 11.5 m, where the straight distance gives 0.049,
+/// 0.069 and 0.122. (Numbers of the client's plane, not of
+/// `mg_render::light_shadow_fall`, whose own test is
+/// `a_light_s_shadow_ends_sooner_between_the_fan_s_corners`.)
+#[test]
+fn a_lamp_s_shadow_ends_between_the_fan_s_corners() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no adapter");
+        return;
+    };
+    let adapter = mg_render::headless_adapter().expect("the device's adapter").get_info();
+    eprintln!("adapter: {} ({:?}, {:?})", adapter.name, adapter.backend, adapter.device_type);
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    // (The lamp 12 m east of the middle, its shadow's far end about it.)
+    let scene = |shadows: bool| Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground.clone(), Mat4::from_scale(Vec3::splat(6.0)))
+            },
+            Instance {
+                casts_light_shadows: true,
+                ..Instance::new(plate.clone(), Mat4::from_translation(Vec3::new(1.66, 0.0, 1.0)))
+            },
+        ],
+        lights: vec![
+            mg_render::PointLight::new(Vec3::new(12.0, 0.0, 3.87), Vec3::ONE, 10.0, false, 4)
+                .casting(true, 10.0, 3.0, 15.0),
+        ],
+        area: AreaLight { ambient: Vec3::ONE, diffuse: Vec3::ZERO, direction: Vec3::Z },
+        light_shadows: shadows.then_some(mg_render::SunShadows { opacity: 1.0, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(-0.3, -0.01, 8.0),
+        target: Vec3::new(-0.3, 0.0, 0.0),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let size = 256;
+    let to_screen = camera.projection(1.0) * camera.view();
+    let pixel = |d: f32| {
+        let c = to_screen * Vec3::new(12.0 - d, 0.0, 0.0).extend(1.0);
+        let at = |v: f32| ((v + 1.0) * 0.5 * size as f32) as u32;
+        (at(c.x / c.w), at(-c.y / c.w))
+    };
+    let grey = |p: [u8; 4]| (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+    let mut failed = Vec::new();
+    for volumes in [false, true] {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
+        r.shadow_volumes = volumes;
+        let mut draw = |s: &Scene| r.render_image(&gpu, &NoAssets, s, &camera, size, size);
+        let (cast, off) = (draw(&scene(true)), draw(&scene(false)));
+        let name = format!("shadows_light_far_end{}.png", if volumes { "_high" } else { "" });
+        save(&cast, &mg_testkit::output_dir("render").join(name));
+        let dark = |d: f32| {
+            let (x, y) = pixel(d);
+            let lit = grey(off.pixel(x, y));
+            assert!(lit > 180.0, "{d} m: {lit}, too dark to read by");
+            1.0 - grey(cast.pixel(x, y)) / lit
+        };
+        let [near, last, past] = [11.5, 12.3, 12.6].map(dark);
+        let context = format!(
+            "volumes {volumes}: {near:.4} at 11.5 m, {last:.4} at 12.3 m, {past:.4} at 12.6 m"
+        );
+        eprintln!("{context}");
+        if (near - 0.073).abs() >= 0.015 || last >= 0.02 || past != 0.0 {
+            failed.push(context);
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("; "));
+}
+
 /// Light shadows: a plate that casts (as a creature does) a metre over a
 /// ground that receives, a lamp that casts shadows 3 m to its west and 2 m
 /// up (lifted 2 m more, shadow radius 10): the plate's shadow falls east
