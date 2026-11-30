@@ -878,22 +878,24 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
 /// Properties opened after.
 fn start_wizard(app: &mut Moonglow, kind: Kind, row: i64) {
     use mg_module::palette::BlueprintKind;
+    let name = (app.game.as_deref())
+        .and_then(|g| g.choices(kind.table().0, kind.table().1).ok())
+        .and_then(|all| all.into_iter().find(|c| c.row as i64 == row).map(|c| c.text))
+        .unwrap_or_default();
     if kind == Kind::Creature {
         let appearance = row as u16;
         let given_appearance = Some(appearance);
         let w = crate::creature_wizard::CreatureWizard {
             appearance,
             given_appearance,
+            first_name: name.trim().to_string(),
+            name_given: !name.trim().is_empty(),
             launch: true,
             ..Default::default()
         };
         app.creature_wizard = Some(w);
         return;
     }
-    let name = (app.game.as_deref())
-        .and_then(|g| g.choices(kind.table().0, kind.table().1).ok())
-        .and_then(|all| all.into_iter().find(|c| c.row as i64 == row).map(|c| c.text))
-        .unwrap_or_default();
     let of = if kind == Kind::Door { BlueprintKind::Door } else { BlueprintKind::Placeable };
     let w = crate::blueprint_wizard::BlueprintWizard::new(of).given(kind.fields(row), &name);
     app.blueprint_wizard = Some(w);

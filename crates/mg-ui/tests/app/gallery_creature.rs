@@ -166,13 +166,17 @@ fn opened(h: &Harness<'_, Moonglow>) -> Vec<ResKey> {
 
 /// The appearance of `of` named by `row`, double clicked and clicked
 /// through to Finish: the name of the row, and the blueprint made.
-fn clicked_through(of: Kind, row: usize) -> Option<(String, ResKey, mg_gff::Struct, Vec<ResKey>)> {
+fn clicked_through(
+    test: &str,
+    of: Kind,
+    row: usize,
+) -> Option<(String, ResKey, mg_gff::Struct, Vec<ResKey>)> {
     let (table, column, t) = match of {
         Kind::Placeable => ("placeables", "StrRef", ResType::UTP),
         Kind::Creature => ("appearance", "STRING_REF", ResType::UTC),
         Kind::Door => ("genericdoors", "Name", ResType::UTD),
     };
-    let mut h = window(&format!("through-{}", t.extension().unwrap_or("x")))?;
+    let mut h = window(&format!("through-{test}-{}", t.extension().unwrap_or("x")))?;
     let name = look_name(&h, table, column, row);
     double_click_picture(&mut h, of, &name);
     if of == Kind::Creature {
@@ -195,7 +199,7 @@ fn clicked_through(of: Kind, row: usize) -> Option<(String, ResKey, mg_gff::Stru
 #[test]
 fn a_double_click_s_blueprint_opens_of_every_kind() {
     for (of, row) in [(Kind::Placeable, 1), (Kind::Door, 1), (Kind::Creature, GALLERY)] {
-        let Some((_, key, _, opened)) = clicked_through(of, row) else { return };
+        let Some((_, key, _, opened)) = clicked_through("opens", of, row) else { return };
         assert_eq!(opened, [key], "{of:?}");
     }
 }
@@ -271,4 +275,181 @@ fn a_wizard_opened_from_the_menu_takes_the_changed_race_s_default() {
     choose_race(&mut h, &elf.1);
     let c = finish(&mut h, None).1;
     assert_eq!(appearance(&c), Some(elf.0));
+}
+
+fn text(s: &mg_gff::Struct, label: &str) -> String {
+    let l = s.locstring(label).cloned().unwrap_or_default();
+    l.strings.first().map(|(_, b)| String::from_utf8_lossy(b).into_owned()).unwrap_or_default()
+}
+
+/// On to the Name page.
+fn to_names(h: &mut Harness<'_, Moonglow>) {
+    while wizard(h).page < 5 {
+        next(h);
+    }
+}
+
+/// From the Name page to Finish: the first and last names and the
+/// appearance of the creature made.
+fn named(h: &mut Harness<'_, Moonglow>) -> (String, String, Option<i64>) {
+    next(h);
+    h.get_by_label("Tutorial").click();
+    settle(h);
+    next(h);
+    next(h);
+    press_finish(h);
+    let c = made(h, ResType::UTC).1;
+    (text(&c, "FirstName"), text(&c, "LastName"), appearance(&c))
+}
+
+/// The first name's field (focused as the page opens) typed over, or
+/// cleared.
+fn type_name(h: &mut Harness<'_, Moonglow>, name: &str) {
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    h.key_press(egui::Key::Backspace);
+    h.run();
+    if !name.is_empty() {
+        h.event(egui::Event::Text(name.into()));
+    }
+    settle(h);
+    assert_eq!(wizard(h).first_name, name, "typed");
+}
+
+/// What is done between naming the creature and Finish: clicked through,
+/// another appearance picked, and the race changed after that, or the
+/// race changed alone.
+const WAYS: [&str; 4] = ["through", "picked", "picked-race", "race"];
+
+/// From the gallery to the Name page, `there` done on it, then `way`, and
+/// the Name page again. The appearance it ends with.
+fn at_names(
+    test: &str,
+    way: &str,
+    there: impl Fn(&mut Harness<'_, Moonglow>),
+) -> Option<(Harness<'static, Moonglow>, i64)> {
+    let mut h = from_gallery(&format!("name-{test}-{way}"))?;
+    let (human, elf) = looks(&h);
+    choose_race(&mut h, &human.1);
+    to_names(&mut h);
+    there(&mut h);
+    let mut look = GALLERY as i64;
+    if way.starts_with("picked") {
+        while wizard(&h).page > 3 {
+            h.get_by_label("< Back").click();
+            settle(&mut h);
+        }
+        pick_appearance(&mut h, PICKED);
+        look = PICKED as i64;
+    }
+    if way.ends_with("race") {
+        back_to_race(&mut h);
+        choose_race(&mut h, &elf.1);
+        assert_eq!(wizard(&h).race, Some(1), "an elf");
+        look = if way == "race" { look } else { elf.0 };
+    }
+    to_names(&mut h);
+    Some((h, look))
+}
+
+fn badger(test: &str) -> Option<String> {
+    let h = window(&format!("name-of-{test}"))?;
+    Some(look_name(&h, "appearance", "STRING_REF", GALLERY))
+}
+
+/// The gallery's name, as a placeable's, stays whatever else is chosen,
+/// and no random last name comes beside it.
+#[test]
+fn the_gallery_s_name_stays() {
+    let Some(name) = badger("given") else { return };
+    for way in WAYS {
+        let (mut h, look) = at_names("given", way, |_| {}).unwrap();
+        assert_eq!(named(&mut h), (name.clone(), String::new(), Some(look)), "{way}");
+    }
+}
+
+#[test]
+fn a_name_typed_over_the_gallery_s_stays() {
+    for way in WAYS {
+        let Some((mut h, look)) = at_names("typed", way, |h| type_name(h, "Own")) else { return };
+        assert_eq!(named(&mut h), ("Own".into(), String::new(), Some(look)), "{way}");
+    }
+}
+
+/// Cleared, it stays cleared (and Next off); a name typed then is the
+/// creature's.
+#[test]
+fn a_name_cleared_after_the_gallery_s_stays_cleared() {
+    for way in WAYS {
+        let Some((mut h, look)) = at_names("cleared", way, |h| type_name(h, "")) else { return };
+        let w = wizard(&h);
+        assert_eq!((w.first_name.as_str(), w.last_name.as_str()), ("", ""), "{way}");
+        assert!(h.get_by_label("Next >").accesskit_node().is_disabled(), "{way}");
+        type_name(&mut h, "Own");
+        assert_eq!(named(&mut h), ("Own".into(), String::new(), Some(look)), "{way}");
+    }
+}
+
+/// Random after the gallery's name: the builder asked for it, so it is the
+/// creature's, with the last name as it was.
+#[test]
+fn random_replaces_the_gallery_s_name() {
+    let Some(name) = badger("random") else { return };
+    for way in WAYS {
+        let random = std::cell::RefCell::new(String::new());
+        let press = |h: &mut Harness<'_, Moonglow>| {
+            assert_eq!(wizard(h).first_name, name, "the gallery's to begin with");
+            h.get_all_by_label("Random").next().unwrap().click();
+            settle(h);
+            *random.borrow_mut() = wizard(h).first_name.clone();
+        };
+        let (mut h, look) = at_names("random", way, press).unwrap();
+        let random = random.into_inner();
+        assert!(!random.is_empty() && random != name, "{random}");
+        assert_eq!(named(&mut h), (random, String::new(), Some(look)), "{way}");
+    }
+}
+
+/// The last name's own Random gives one beside the gallery's name.
+#[test]
+fn a_last_name_comes_of_its_own_random() {
+    let Some(name) = badger("last") else { return };
+    let last = std::cell::RefCell::new(String::new());
+    let press = |h: &mut Harness<'_, Moonglow>| {
+        h.get_all_by_label("Random").nth(1).unwrap().click();
+        settle(h);
+        *last.borrow_mut() = wizard(h).last_name.clone();
+    };
+    let (mut h, look) = at_names("last", "through", press).unwrap();
+    let last = last.into_inner();
+    assert!(!last.is_empty());
+    assert_eq!(named(&mut h), (name, last, Some(look)));
+}
+
+/// Clicked through, the blueprint is named for the appearance, of
+/// whichever kind.
+#[test]
+fn a_double_click_s_blueprint_is_named_of_every_kind() {
+    for (of, row, label) in [
+        (Kind::Placeable, 1, "LocName"),
+        (Kind::Door, 1, "LocName"),
+        (Kind::Creature, GALLERY, "FirstName"),
+    ] {
+        let Some((name, _, made, _)) = clicked_through("named", of, row) else { return };
+        assert_eq!(text(&made, label), name, "{of:?}");
+    }
+}
+
+/// A wizard opened from the menu seeds its random name, as it did.
+#[test]
+fn a_wizard_opened_from_the_menu_has_its_random_name() {
+    let Some(mut h) = from_menu("name-menu") else { return };
+    let (human, _) = looks(&h);
+    choose_race(&mut h, &human.1);
+    to_names(&mut h);
+    let w = wizard(&h);
+    let random = (w.first_name.clone(), w.last_name.clone());
+    assert!(!random.0.is_empty());
+    let is = named(&mut h);
+    assert_eq!((is.0, is.1), random);
 }

@@ -64,6 +64,9 @@ pub struct CreatureWizard {
     pub tag: String,
     /// Whether the default random name for the chosen race was already seeded.
     pub name_seeded: bool,
+    /// The wizard was opened with a name (the Appearance Gallery's double
+    /// click): no random name is seeded, whichever race is chosen.
+    pub name_given: bool,
 }
 
 impl Default for CreatureWizard {
@@ -88,6 +91,7 @@ impl Default for CreatureWizard {
             resref: String::new(),
             tag: String::new(),
             name_seeded: false,
+            name_given: false,
         }
     }
 }
@@ -187,7 +191,7 @@ impl CreatureWizard {
     /// Seeds a default random name once per chosen race when both name
     /// fields are empty, without refilling after the user clears First Name.
     fn seed_name_once(&mut self, game: &GameData, race: u32, rng: &mut fastrand::Rng) {
-        if self.name_seeded {
+        if self.name_seeded || self.name_given {
             return;
         }
         self.name_seeded = true;
