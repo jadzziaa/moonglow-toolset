@@ -1883,6 +1883,39 @@ fn welcome_recent_modules() {
     eprintln!("{}", dir.join("welcome-recent.png").display());
 }
 
+/// Remove from List: a Welcome row's menu, and File › Recent Modules'
+/// last row, its submenu open (GitHub issue 56).
+#[test]
+#[ignore]
+fn recent_modules_remove() {
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::scratch_dir("screens-recent-remove");
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    for name in ["tdm/", "Keep.mod", "castle.mod"] {
+        app.settings.remember(&std::path::Path::new("/srv/nwn/modules").join(name));
+    }
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(900.0, 600.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    h.run_steps(5);
+    h.get_by_label_contains("Keep.mod in ").click_secondary();
+    h.run_steps(5);
+    shoot(&mut h, &dir, "recent-remove-welcome");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    for name in ["File", "Recent Modules", "Remove from List"] {
+        // (The menu's entry before the page's heading of its name. Where the
+        // entry is not there, the menu as it is.)
+        if let Some(n) = h.query_all_by_label(name).next() {
+            n.click();
+        }
+        h.run_steps(5);
+    }
+    shoot(&mut h, &dir, "recent-remove-menu");
+    eprintln!("{}", dir.display());
+}
+
 /// Export's question about an archive that is there: Append and
 /// Overwrite, each said, and Always do this (Carcerian's ask, 2026-11-06).
 #[test]

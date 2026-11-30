@@ -3,7 +3,7 @@ type: Checklist
 title: Parity checklists
 description: Aurora's dialogs against Moonglow, control by control - done and tested, partly, not yet, or deliberately different with the reason - naming the test that covers each.
 tags: [aurora, parity, checklist, ui]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T22:18:53Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T01:28:43Z }
 sources:
   - id: inventory
     resource: aurora-ui-inventory.md
@@ -395,7 +395,7 @@ Wizard.
 
 | Aurora | Moonglow | |
 |---|---|---|
-| File › New (Ctrl+N), Open (Ctrl+O), Close, Save (Ctrl+S), Save As | File › New Module…, Open Module…, Close, Save, Save As…, with Aurora's keys; also Open Folder…, Recent Modules, Save As nasher Project… | ✅ |
+| File › New (Ctrl+N), Open (Ctrl+O), Close, Save (Ctrl+S), Save As | File › New Module…, Open Module…, Close, Save, Save As…, with Aurora's keys; also Open Folder…, Recent Modules (Remove from List takes one off) [the_menu_removes_all_but_the_module_open], Save As nasher Project… | ✅ |
 | File › Save To Savegame (hidden, disabled) | none | — Aurora hides it |
 | File › Import…, Export… | File › Import…, Export… (and Import Files…, Import Folder…, Export Changed Resources…, Import Conversation…) | ✅ |
 | File › Exit (Alt+X) | File › Exit (Alt+X) | ✅ [closing_the_window_asks_first] |
