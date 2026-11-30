@@ -1054,7 +1054,9 @@ name and none drawn where missing, fired effects at a location. Its
 **The ruling (owner, 2026-11-28): "Viewer M5 dangly: b, Engine adds
 swing to Composed".** Dangly meshes (hair, robes' panels, tails, beards)
 swing in `Composed` by the rule read on test strips in the game client
-(no cape, hair, robe or tail was compared with it), so the model and
+(no cape, hair, robe or tail was measured: they were looked at in one
+run of the game's own creatures, where no swing could be told at that
+distance), so the model and
 blueprint previews get them from one place, `Live` offers them to a
 game client, and the viewer's M5 drops its own. The area view swings
 none: it draws without `Live` (corrected 2026-11-29; this read as if
@@ -1102,8 +1104,8 @@ its node carries it, in the **model's** space. Its values:
 - **Damping**: `DAMPING` (2.4) × `period` per second.
 
 Constraints of 0, of 255 and above, and of no number are fixed, and are
-not simulated. These values are fitted to the client at 60 frames a
-second:
+not simulated. These values are our fit to the client's strips at
+60 frames a second:
 
 | Reading at 60 frames a second | Client | Moonglow (`a_step_swings_as_the_client_s_does`) |
 | --- | --- | --- |
@@ -1129,8 +1131,8 @@ Other parts of the rule:
 
 **Where it diverges from the client, and why:**
 
-- **Time, not frames.** Moonglow steps by the time passed, as the client
-  does at 60 frames a second. A view at 144 frames a second would swing
+- **Time, not frames.** Moonglow steps by the time passed, as at 60 frames
+  a second, which fits the strips read. A view at 144 frames a second would swing
   2.4 times as fast if it stepped by frames.
 - **Wind is not read.** The client's area wind (`WindPower`) was not
   read. `step_seen` passes none; `Composed::swing` takes one for a

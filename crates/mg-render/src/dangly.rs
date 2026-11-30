@@ -1,8 +1,9 @@
 //! Dangly meshes: vertices that lag behind their mesh when it moves and
 //! spring back (hair, cloaks, pennants). The game simulates them on the
 //! CPU; this is its rule as the client's pictures of test strips show it,
-//! no cape, hair, robe or tail compared
-//! (`docs/animated-objects-proposal.md`, "Dangly meshes: the client's
+//! no cape, hair, robe or tail measured (looked at in one run of the
+//! game's own creatures, where no swing could be told at that distance;
+//! `docs/animated-objects-proposal.md`, "Dangly meshes: the client's
 //! rule"; `client_render/dangly.rs` in mg-corpus-tests):
 //!
 //! - each vertex is a damped spring anchored at its place on its node,
@@ -18,7 +19,7 @@
 //!
 //! The client steps its springs once a frame, not by the time passed: at
 //! 30 frames a second they swing half as fast as at 60. This steps by the
-//! time passed, as the client does at 60 frames a second.
+//! time passed, as at 60 frames a second, which fits the strips read.
 
 use std::sync::Arc;
 
@@ -48,8 +49,8 @@ const ON: f32 = 1e-4;
 pub const SHOWN: f32 = 2e-4;
 
 /// A spring's stiffness (s⁻²) per unit of tightness at a constraint of
-/// 127.5: the client's at 60 frames a second (its angular frequency 19
-/// rad/s at tightness 2).
+/// 127.5: our fit to the strips read at 60 frames a second (the angular
+/// frequency 19 rad/s at tightness 2).
 pub const STIFFNESS: f32 = 180.0;
 /// A spring's damping (s⁻¹) per unit of period: the client's at 60
 /// frames a second.
