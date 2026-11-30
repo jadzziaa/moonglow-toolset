@@ -74,6 +74,7 @@ mod projects;
 mod properties_panel;
 mod quick_open;
 mod read_only;
+mod recent_modules;
 mod renderer_check;
 mod resources;
 mod resources_panel;
