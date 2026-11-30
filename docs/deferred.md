@@ -444,31 +444,63 @@ Nothing open.
   rules above that are not yet compared (a client run). The Mindwitness's
   pose is dropped (the owner's word, 2026-11-29). (S)
 
-- **With the game's shaders, pictures of some areas differ from renderer
-  to renderer:** unexplained, no cause claimed. Measured on one machine
-  (Radeon RX 9070 XT, RADV, Mesa 26.3.1, 2026-11-30), Prelude's and
-  Chapter 1's 118 areas, two cameras, day and night, fog off and on, 1, 4
-  and 8 samples, 640 by 400, in the unchanged build and also under
-  `RADV_DEBUG=nohiz`: one scene drawn by four renderers of one process
-  gives pictures that differ between them in 22 areas of that run
-  (`estate`, `hodge_estate`, `map_m1q4a`, `b`, `c`, `e`, `g`, `h`, `i`,
+- **With the game's shaders, pictures of some areas differ from renderer to
+  renderer:** unexplained when filed; a cause since shown for what was drawn,
+  below. Measured on one machine (Radeon RX 9070 XT, RADV, Mesa 26.3.1,
+  2026-11-30), Prelude's and Chapter 1's 118 areas, two cameras, day and
+  night, fog off and on, 1, 4 and 8 samples, 640 by 400, in the unchanged
+  build and also under `RADV_DEBUG=nohiz`: one scene drawn by four renderers
+  of one process gives pictures that differ between them in 22 areas of that
+  run (`estate`, `hodge_estate`, `map_m1q4a`, `b`, `c`, `e`, `g`, `h`, `i`,
   `j`, `l` and `o`, `mapm1q2h2`, `prisonfourthflr`, `prisonmainfloor`,
   `prisonsecondflr`, `prisonthirdfloor`, `thepeninsula`, `thoms`,
-  `townhouse1`, `warehouse`, `zoo`), more at 4 and 8 samples than at 1;
-  other areas (`map_m1q4d`, `f`, `m` and `n`, `siril`) did between
-  processes in a first run and not in this one, so an area can vary
-  unseen. It is seen with a sky and without one. Between two
-  processes of the unchanged build, 308 of 5,448 settings differ, by at
-  most 37 pixels and a step of 42. One scene and several renderers are
-  enough to see it; whether building the scene adds to it is not
-  measured. With Shaders off and `nohiz` none of 11,769 differed. After the
-  sky's fix (the [log](log.md), 2026-11-30), in the normal mode, the
+  `townhouse1`, `warehouse`, `zoo`), more at 4 and 8 samples than at 1; other
+  areas (`map_m1q4d`, `f`, `m` and `n`, `siril`) did between processes in a
+  first run and not in this one, so an area can vary unseen. It is seen with a
+  sky and without one. Between two processes of the unchanged build, 308 of
+  5,448 settings differ, by at most 37 pixels and a step of 42. One scene and
+  several renderers are enough to see it; whether building the scene adds to
+  it is not measured. With Shaders off and `nohiz` none of 11,769 differed.
+  After the sky's fix (the [log](log.md), 2026-11-30), in the normal mode, the
   pictures that are off the one of `nohiz` in settings where that is one
-  picture are 54 and 8 of the two draws of each setting (241 to 271
-  before); those outside the 22 areas, 12 and 0, are in `map_m1q4m` and
-  `map_m1q4f`. Deferred because the fix it was seen beside is another
-  fault, and finding its cause is work of its own. (M, the sky's fix,
-  November 2026)
+  picture are 54 and 8 of the two draws of each setting (241 to 271 before);
+  those outside the 22 areas, 12 and 0, are in `map_m1q4m` and `map_m1q4f`.
+  **After the order of draws** (the [log](log.md), 2026-11-30): the game's
+  solid draws were sorted by pipeline ids and materials' places, which differ
+  from renderer to renderer, so of two surfaces in one place the winner did.
+  Sorted by content, six renderers of each of three processes draw one picture
+  in all 1,848 settings of 40 areas under `nohiz` (the old order: 430 differ,
+  in 27 areas). What stays: the 39 pictures after an area of many lights ("The
+  lights' shadow maps stay small", in this list); the 78 other areas,
+  Moonglow's other draws and the normal mode without `nohiz` were not drawn
+  anew. Open for those. Deferred because the fix it was seen beside is another
+  fault, and finding its cause is work of its own. (M, the sky's fix, November
+  2026)
+- **The lights' shadow maps stay small after an area of many:** their atlas
+  (`LightMaps::hold`, shadow.rs) is made larger where a frame needs more maps
+  and never smaller, whatever is drawn after; past 64 maps its tiles are 256
+  texels, not 512. So a renderer that drew an area of many maps (`m0q1b`, 106)
+  draws a small area's light shadows coarser than a fresh one does. Measured
+  on one machine (Radeon RX 9070 XT, RADV, 2026-11-30, `RADV_DEBUG=nohiz`, the
+  game's shaders, 40 areas of Prelude and Chapter 1, 1,848 settings): 39
+  pictures of `prisonmainfloor`, `prisonsecondflr` and `prisonthirdfloor`
+  differ between a renderer that drew the Prelude first and one made new at
+  Chapter 1, by 4 to 79 pixels and a step of 7 at most; with the atlas laid
+  out for exactly the maps asked (a scratch program) none does. Changing the
+  atlas between frames that differ in their maps (day and night) would make
+  it, and draw every tile, again, so a fix needs slack, and it changes
+  pictures. *Design, not built* (S, about 30 lines in `hold` and a test): the
+  layout grows at once as now, and shrinks to `atlas_layout` of the most maps
+  asked in the last 120 frames of that renderer, where that is a smaller one
+  for all of them. A view that goes between day and night within that time
+  keeps the larger. It costs one new atlas and every tile drawn again in the
+  frame it shrinks, and for those 120 frames the pictures are the coarser ones
+  still (a screenshot taken at once differs from a fresh renderer's, as now);
+  a frame's picture drawn after it must be asked for, or a still view keeps
+  the coarse one. Less memory is held after: 2,048 texels square for 4,096.
+  Deferred because it goes beyond what was asked (the order of draws) and
+  changes pictures, which is the owner's to decide. (S, the draw order,
+  November 2026; meant for 5.11.0)
 
 - **The client tests' reference camera is fitted with too wide a view.**
   `client_render.rs`'s `FIT_*` are `Camera::GAME_FOV` (48 degrees) and

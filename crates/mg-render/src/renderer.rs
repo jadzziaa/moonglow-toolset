@@ -273,6 +273,17 @@ const EFFECT_SHADERS: [&str; 2] = ["vertexalpha", "mzlm"];
 /// clamping.
 type MaterialKey = ([Option<String>; SLOTS], String, (bool, bool));
 
+/// A material's content, for the order its draws are drawn in: its slots'
+/// names (a number 0 for a slot of none, else 1 and the name), its
+/// environment map and its clamping.
+pub(crate) fn material_content(key: &MaterialKey) -> u64 {
+    let names = key.0.iter().fold(crate::game::Content::new(), |c, name| match name {
+        None => c.number(0),
+        Some(n) => c.number(1).text(n),
+    });
+    names.text(&key.1).number(key.2.0.into()).number(key.2.1.into()).value()
+}
+
 /// What a mesh's textures and MTR resolve to.
 #[derive(Debug, Clone, Default)]
 struct Slots {
@@ -792,6 +803,9 @@ pub struct Renderer {
     game_keys_pending: crate::game::Fast<GamePipelinesKey, crate::game::PipelineKey>,
     /// Each material's key, by its place among [`Renderer::groups`] (`None`: freed slot).
     material_keys: Vec<Option<MaterialKey>>,
+    /// Each one's content ([`material_content`]): the order its draws are
+    /// drawn in.
+    material_contents: Vec<u64>,
     /// Draws of one mesh are drawn as instances of one draw (on; off,
     /// each is drawn by itself, in the order they came in: to compare).
     pub instancing: bool,
@@ -2263,6 +2277,7 @@ impl Renderer {
             game_pipelines: Default::default(),
             game_keys_pending: Default::default(),
             material_keys: Vec::new(),
+            material_contents: Vec::new(),
             instancing: true,
             color_format,
             sample_count,
@@ -2356,6 +2371,7 @@ impl Renderer {
         self.kept.materials.clear();
         self.groups.clear();
         self.material_keys.clear();
+        self.material_contents.clear();
         self.free_materials.clear();
         self.game.clear();
         self.game_pipelines.clear();
@@ -2739,11 +2755,13 @@ impl Renderer {
         let at = if let Some(slot) = self.free_materials.pop() {
             self.groups[slot as usize] = Some(group);
             self.material_keys[slot as usize] = Some(key.clone());
+            self.material_contents[slot as usize] = material_content(key);
             slot
         } else {
             let at = self.groups.len() as u32;
             self.groups.push(Some(group));
             self.material_keys.push(Some(key.clone()));
+            self.material_contents.push(material_content(key));
             at
         };
         self.cache.materials.insert(key.clone(), at);
@@ -4226,6 +4244,7 @@ impl Renderer {
         let mut starts = std::mem::take(&mut self.starts);
         let mut order = std::mem::take(&mut self.order);
         std::thread::scope(|threads| {
+            let contents = &self.material_contents;
             // The game's solid draws by pipeline and material, each set once
             // for its draws (those after the framebuffer's copy last, those
             // the shadows fall on first): sorted beside, on a thread of their
@@ -4233,9 +4252,9 @@ impl Renderer {
             let solid = &mut game_draws;
             let rank = |d: &crate::game::GameDraw<'_>| (d.late, !d.receives);
             let sorting = if solid.len() >= SORT_APART {
-                Some(threads.spawn(move || crate::game::sort(solid, rank)))
+                Some(threads.spawn(move || crate::game::sort(solid, contents, rank)))
             } else {
-                crate::game::sort(solid, rank);
+                crate::game::sort(solid, contents, rank);
                 None
             };
             batcher.begin();
