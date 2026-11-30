@@ -1280,19 +1280,60 @@ fn kept(dir: &Path) -> Pictures {
 /// order; -0.25 or less: the parent's; between, under 40 such pixels, or
 /// the shared pixels off by more than 20 a channel: can't tell.
 ///
-/// Predicted: every flail its own pose, steady (no flail has an animation
-/// of the idle's name, and `default`'s keys are equal); the rider's shield
-/// not drawn and the man's on foot drawn (`pmh3` has no `lforearm`); the
-/// goblin and the tanarukk at the chain's scale (0.58 and 0.68); the
-/// bodak's tail not drawn (`c_bodak` has no `tail`).
-/// The heights, as Moonglow's pictures have them (feet, top, meters):
-/// goblin, chain -0.05 and 1.17, its own scale 0.44 and 1.68 (within
-/// 0.12 m); tanarukk, chain -0.08 and 1.40, its own scale 0.31 and 1.79
-/// (within 0.09 m). Moonglow Viewer's 124 shifted blueprints that match the
-/// chain rule within 0.0001 m, and the 890 and 567 predicted not to shift
-/// that do not, show that our code follows that rule and nothing about the
-/// game: the client's picture alone decides. The see-through placeables:
-/// today's order, all three.
+/// The limits in all of these (0.6, 0.1, 120, 80, 150, 10, 1500, 0.5, 0.2,
+/// 1.5, 0.8, 1.2, the quarter, 0.25, 40, 20, 24, 8 pixels) are chosen, not
+/// read. `KNOWN` are the controls that read as an answer all the same.
+///
+/// Where a figure is from: D is `eng-logs/held-run/dry15.log` (this code,
+/// 8e097136, over develop 85c0faae), R `eng-logs/held-run/ref5.log` (the
+/// game's files), N `cand_noise.log`, S `cand_self3.log`, the last two by
+/// `cand_noise.py` and `cand_read3.py` there.
+///
+/// Predicted: every flail its own pose, steady: like its own and like rest,
+/// flailh 0.848, 0.213 (D:67), flaill 0.910, 0.192 (D:71), mstar 0.907,
+/// 0.231 (D:75), stinger 0.950, 0.258 (D:98); at rest they would be 0.219,
+/// 0.888 (D:134), 0.196, 0.882 (D:138), 0.232, 0.881 (D:142), 0.260, 0.939
+/// (D:166); a swing 0.379, 0.203 (D:202), 0.449, 0.180 (D:206), 0.382,
+/// 0.219 (D:210). The light flail and the morningstar inherit the heavy
+/// one's head (R:124, R:125), which has no `pause1` (R:22 to R:88) and a
+/// `default` of 0.5 s (R:75), its keys two and equal (R:89 on).
+///
+/// The man's shield on foot drawn: 2568 to 2579 green, 0.952 like (D:88,
+/// D:89). The rider's shield, by each place it may be drawn (green pixels,
+/// their middle in the picture):
+/// not drawn: 0 (D:56) - predicted, `pmh3` has no `lforearm` (R:8);
+/// on the forearm (`rest`): 351 to 367 around 201, 273 (D:57);
+/// in the hand (`swung`): 1194 to 1228 around 194, 274 (D:58);
+/// on the ground at the rider's origin (`ground`): 1346 around 254, 436
+/// (D:59);
+/// on the horse's foreleg bone (`horse`): 2648 to 2655 around 201, 406
+/// (D:60);
+/// elsewhere: 150 or more green, none of these 0.6 like. No name is put on
+/// that place from the numbers: the run's log says UNNAMED PLACE and which
+/// picture to look at.
+///
+/// The goblin and the tanarukk at the chain's scale: 0.58, computed as
+/// 1 x 0.58 x 1 (R:16, R:17, R:21), and 0.6798, computed as
+/// 1 x 0.66 x 1.03 x 1 (R:18 to R:21). Feet and top, meters: goblin, chain
+/// -0.05 and 1.17, its own scale 0.44 and 1.68 (D:93); tanarukk, chain
+/// -0.08 and 1.40, its own scale 0.31 and 1.79 (D:95). How near is near,
+/// computed, a quarter of the difference: goblin (0.441 + 0.053) / 4 =
+/// 0.12 feet, (1.676 - 1.174) / 4 = 0.13 top; tanarukk (0.309 + 0.079) / 4
+/// = 0.10 feet, (1.791 - 1.403) / 4 = 0.10 top. Moonglow Viewer's report
+/// (not a file read here) of 124 shifted blueprints that match the chain
+/// rule within 0.0001 m, and 890 and 567 predicted not to shift that do
+/// not, shows that our code follows that rule and nothing about the game:
+/// the client's picture alone decides.
+///
+/// The bodak's tail not drawn (no `tail` node, R:15): 0.93 times its twin's
+/// pixels (D:106), no more than 0.002 of either tail's (D:108, D:109); at
+/// the hip it would be 3.62 times (D:174), at the root 4.00 (D:242).
+///
+/// The see-through placeables: `plc_x0_vfl`, static and dynamic, today's
+/// order. (Parent and today differ in 341 and 294 pixels by over 24, two
+/// draws of one code in 0: N:1 to N:6.) `plc_j08` dynamic: can't tell: 95
+/// such pixels (N:4), and the reader gave the parent's own picture from a
+/// camera a little off -0.28 (S:11), next to the limit.
 #[test]
 #[ignore]
 fn held_items() {
