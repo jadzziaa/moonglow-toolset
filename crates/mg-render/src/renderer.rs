@@ -324,8 +324,7 @@ fn texture_turn(inst: &Instance, mat: &crate::model::Material) -> Mat4 {
 /// Whether a texture's alpha means something ([`TextureEntry::alpha`]): an
 /// alpha channel, with texels below opaque where they can be read (RGBA8
 /// pictures: TGA, PLT; a BioWare DDS by its alpha mean).
-#[doc(hidden)]
-pub fn alpha_in(t: &mg_image::Texture) -> bool {
+fn alpha_in(t: &mg_image::Texture) -> bool {
     if !t.has_alpha {
         return false;
     }
@@ -350,8 +349,7 @@ pub fn alpha_in(t: &mg_image::Texture) -> bool {
 /// `f32` sum of each over 255, in order, by their count; 1 without an
 /// alpha channel); of a compressed one, 0.5 with an alpha channel (DXT3,
 /// DXT5), else 1.
-#[doc(hidden)]
-pub fn client_alpha_mean(t: &mg_image::Texture, txi: &mg_image::txi::Txi, plt: bool) -> f32 {
+fn client_alpha_mean(t: &mg_image::Texture, txi: &mg_image::txi::Txi, plt: bool) -> f32 {
     if plt {
         return 0.5;
     }
@@ -550,8 +548,7 @@ const UNORDERED: u16 = u16::MAX;
 /// dynamic objects', by where each object stands, the farthest first,
 /// and an object's own meshes in its model's order, those with
 /// `transparencyhint` after the others (and grass's by its own depth).
-#[doc(hidden)]
-pub fn see_through_order(sorted: bool, static_mean: Option<f32>) -> u16 {
+fn see_through_order(sorted: bool, static_mean: Option<f32>) -> u16 {
     match (sorted, static_mean) {
         (false, _) => UNORDERED,
         // (Means of 0 to 2 in 15 bits, the highest the smallest.)

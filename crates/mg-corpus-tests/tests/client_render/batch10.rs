@@ -262,8 +262,9 @@ pub(super) fn drawn(
 /// The counts of mixed pixels from which a pair can't be told: between
 /// those of the nearer first and those of the farther first, which leave a
 /// gap. The client's are 0 or at least 254 (`see_through_client.txt`'s
-/// fourth column: `the_record_leaves_a_gap`), Moonglow's at most 29 or at
-/// least 228 (its replays of the same pictures, 2026-11-29).
+/// fourth column, its line `tiles 7`: `the_record_leaves_a_gap`),
+/// Moonglow's at most 29 (`mixed` 11) or at least 228 (`tiles` 0), by both
+/// shader paths (its replays of the same pictures, 2026-11-29).
 const CLIENT_GAP: std::ops::RangeInclusive<usize> = 1..=253;
 const MOONGLOW_GAP: std::ops::RangeInclusive<usize> = 30..=227;
 
@@ -770,8 +771,7 @@ fn static_pairs() -> Vec<Pair> {
 /// Moonglow agreed in 13 of 24 before (as then read, whether or not both
 /// cards were in the picture). Since: with the Shaders on in all; with them
 /// off in all that can be read, 16 and 17 (the water's) not readable by
-/// color ([`batch10_see_through_confirmed`] has the sum). The rule was made
-/// from these pictures too.
+/// color. The rule was made from these pictures too.
 #[test]
 #[ignore]
 fn batch10_static_against_soft() {
@@ -858,11 +858,10 @@ fn confirmed_pairs() -> Vec<Pair> {
 /// hint pairs went and its MTR pairs did not). The hint's four, the static
 /// MTR's two and the dynamic three as predicted. Moonglow, the same
 /// pictures drawn again with the hint's meshes put in `std::sort`'s order
-/// (`std_sort_order` in mg-render): of the 85 pairs (computed: 24 + 24 +
-/// 24 + 13), Shaders on 85 of 85; off 83 of 83 read, 2 not readable. The
-/// rule was made from 72 of them (computed: 24 + 24 + 24); of these 13, 11
-/// were as predicted, and it was then changed for the MTR's two (pairs 5
-/// and 7), so the rule as it stands has had no fresh test.
+/// (`std_sort_order` in mg-render), is as the client's record. The rule
+/// was made from the 72 pairs before these (computed: 24 + 24 + 24); of
+/// these 13, 11 were as predicted, and it was then changed for the MTR's
+/// two (pairs 5 and 7), so the rule as it stands has had no fresh test.
 #[test]
 #[ignore]
 fn batch10_see_through_confirmed() {
