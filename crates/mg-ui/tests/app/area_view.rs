@@ -10583,5 +10583,5 @@ fn a_creature_s_blueprint_says_it_has_no_scale() {
     h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Appearance");
     settle(&mut h);
     assert!(h.query_by_label("Scale").is_none());
-    assert!(h.query_by_label_contains("A blueprint has no scale").is_some());
+    assert!(h.query_by_label_contains("A creature's blueprint has no Scale").is_some());
 }
