@@ -493,8 +493,7 @@ fn the_engine_keeps_part_scopes_animation_speed_and_lerps() {
 }
 
 /// Logs the scale (and the Z rotation, a control) of the badgers: those
-/// placed, those it creates from each blueprint, and each the first of its
-/// encounter's that a walker sent through it brings (within 30 s).
+/// placed and those it creates from each blueprint.
 const BLUEPRINTS: &str = r#"
 void Log(string s) { WriteTimestampedLogEntry(s); }
 
@@ -507,48 +506,14 @@ void Seen(string sWhat, object o)
         + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z)));
 }
 
-void Watch(int n, int nLeft)
-{
-    string sName = GetLocalString(GetModule(), "name" + IntToString(n));
-    int i = 0;
-    object o = GetObjectByTag("E_" + sName, i);
-    while (GetIsObjectValid(o))
-    {
-        if (GetIsEncounterCreature(o))
-        {
-            Seen("E_" + sName, o);
-            SetLocalInt(GetModule(), "done", GetLocalInt(GetModule(), "done") + 1);
-            return;
-        }
-        o = GetObjectByTag("E_" + sName, ++i);
-    }
-    if (nLeft > 0) { DelayCommand(0.5, Watch(n, nLeft - 1)); return; }
-    Log("MG_BP E_" + sName + "|no spawn");
-    SetLocalInt(GetModule(), "done", GetLocalInt(GetModule(), "done") + 1);
-}
-
-void Finish(int nCount)
-{
-    if (GetLocalInt(GetModule(), "done") < nCount) { DelayCommand(0.5, Finish(nCount)); return; }
-    Log("MG_DONE");
-}
-
 void Blueprint(int n, string sName)
 {
     object oArea = GetArea(GetObjectByTag("P_git"));
-    SetLocalString(GetModule(), "name" + IntToString(n), sName);
     float x = 6.0 + 9.0 * IntToFloat(n);
     Seen("P_" + sName, GetObjectByTag("P_" + sName));
     location l = Location(oArea, Vector(x, 36.0, 0.0), 0.0);
     object o = CreateObject(OBJECT_TYPE_CREATURE, "mgs_" + sName, l, FALSE, "C_" + sName);
     Seen("C_" + sName, o);
-    location lFrom = Location(oArea, Vector(x, 6.0, 0.0), 90.0);
-    object w = CreateObject(OBJECT_TYPE_CREATURE, "mgs_walker", lFrom);
-    Log("MG_WALKER " + IntToString(GetIsObjectValid(w)));
-    SetPlotFlag(w, TRUE);
-    SetAILevel(w, AI_LEVEL_HIGH);
-    AssignCommand(w, ActionMoveToLocation(Location(oArea, Vector(x, 22.0, 0.0), 90.0)));
-    DelayCommand(0.5, Watch(n, 60));
 }
 
 void main()
@@ -559,7 +524,7 @@ void main()
 "#;
 
 /// A module of badger blueprints, `made` each (a name and its fields), one
-/// of each placed and in an encounter of its own, and a placed badger of
+/// of each placed, and a placed badger of
 /// none of them whose GIT entry has `git_list`.
 fn blueprints_module(
     game: &GameData,
@@ -586,11 +551,6 @@ fn blueprints_module(
     };
     let text = |s: String| Value::String(s.into_bytes());
     let mut calls = String::new();
-    let mut walker = get("nw_commale", ResType::UTC);
-    walker.root.set("TemplateResRef", Value::resref(r("mgs_walker")));
-    // (The standard factions: Commoner, whose enemy Hostile is.)
-    walker.root.set("FactionID", Value::Word(2));
-    m.set_gff(ResKey::new(r("mgs_walker"), ResType::UTC), &walker).unwrap();
     for (n, (name, fields)) in made.iter().enumerate() {
         let resref = r(&format!("mgs_{name}"));
         let mut utc = get("nw_badger", ResType::UTC);
@@ -604,30 +564,10 @@ fn blueprints_module(
         let mut placed = instance(&placing, ResType::UTC, &utc.root, at, &[]).unwrap();
         placed.set("Tag", text(format!("P_{name}")));
         add(ResType::UTC, placed);
-        let mut ute = get("nw_verminbeet", ResType::UTE).root;
-        let mut creature = Struct::new(0);
-        creature.set("Appearance", Value::Int(8));
-        creature.set("CR", Value::Float(0.25));
-        creature.set("ResRef", Value::resref(resref));
-        creature.set("SingleSpawn", Value::Byte(0));
-        for (label, v) in [
-            ("Active", Value::Byte(1)),
-            ("PlayerOnly", Value::Byte(0)),
-            ("MaxCreatures", Value::Int(1)),
-            ("RecCreatures", Value::Int(1)),
-            ("SpawnOption", Value::Int(1)),
-            ("Faction", Value::Dword(1)),
-            ("CreatureList", Value::List(vec![creature])),
-        ] {
-            ute.set(label, v);
-        }
-        let at = Placement { position: [x, 18.0, 0.0], rotation: 0.0 };
-        let square = [[-3.0, -3.0, 0.0], [3.0, -3.0, 0.0], [3.0, 3.0, 0.0], [-3.0, 3.0, 0.0]];
-        add(ResType::UTE, instance(&placing, ResType::UTE, &ute, at, &square).unwrap());
         m.set_gff(ResKey::new(resref, ResType::UTC), &utc).unwrap();
         calls += &format!("Blueprint({n}, \"{name}\");\n    ");
     }
-    calls += &format!("Finish({});", made.len());
+    calls += "Log(\"MG_DONE\");";
     let mut control = get("nw_badger", ResType::UTC).root;
     control.set("Tag", text("P_git".into()));
     let at = Placement { position: [36.0, 38.0, 0.0], rotation: 0.0 };
@@ -649,10 +589,9 @@ fn blueprints_module(
 
 /// A visual transform in a creature's blueprint (a UTC), which the
 /// engine's readers of placed objects say nothing of: on a creature a
-/// script creates, one an encounter brings and one placed as Moonglow
+/// script creates and one placed as Moonglow
 /// places it (the blueprint's fields copied), with EE's list and with the
-/// older struct; and what a save has of it. (The encounters brought
-/// nothing: what they do with it isn't settled.)
+/// older struct; and what a save has of it.
 #[test]
 fn the_engine_and_a_blueprint_s_visual_transform() {
     let root = corpus!();
@@ -679,7 +618,7 @@ fn the_engine_and_a_blueprint_s_visual_transform() {
         let run = run_server(&root, &user, "mg_bps", "MG_DONE", Duration::from_secs(180)).unwrap();
         assert!(run.finished, "the server did not finish:\n{}", run.log);
         let seen = run.values("MG_BP");
-        eprintln!("{name}: {seen:#?} walkers {:?}", run.values("MG_WALKER"));
+        eprintln!("{name}: {seen:#?}");
         (user, seen)
     };
     let made = [("none", vec![]), ("new", vec![scaled(2.0)]), ("old", vec![older(2.0)])];

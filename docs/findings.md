@@ -3957,8 +3957,9 @@ visual transform for the whole model (scope 0, scale 2), as
 `VisTransformList` or as the older `VisualTransform` struct, has none:
 `GetObjectVisualTransform` returns 1, and a save has none of it. The same
 fields copied onto a placed creature (the GIT) are read, both of them, and
-a save keeps the 2. What an encounter brings is not settled (none came
-in the run), nor are a blueprint's entries for its parts (scopes other
+a save keeps the 2. What an encounter brings is not settled (its area
+entered by a creature, with no player on the server, it brought nothing,
+in two runs), nor are a blueprint's entries for its parts (scopes other
 than 0) and the other kinds of blueprint.
 
 - **Checked:** engine, `engine_visual_transforms.rs`
