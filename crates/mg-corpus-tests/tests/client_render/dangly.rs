@@ -12,7 +12,9 @@
 //! picture carries the client's clock and each strip's rows their place
 //! in the world, beside a rigid marker that its node carries under the
 //! foot; a probe whose node runs east at a steady speed tells the time
-//! since the last step to ±36 ms at best ([`Motion::Ramp`]). What is read
+//! since the last step ([`Motion::Ramp`]): the reader's pixel is 72 ms
+//! (±36) and its times read late by about 10 to 35 ms in the runs limited
+//! to 30; at 60 the lateness isn't known (-6 to +56). What is read
 //! is each row's offset from where the node has it.
 //!
 //! The rule the readings settled (2026-11-28, 89.8193.37; Moonglow's
@@ -22,8 +24,8 @@
 //! higher its constraint and the tightness, damped by the period; the
 //! node's moving in its model swings it (by the object's walking none
 //! could be told: [`reading_dangly_on_a_walker`]);
-//! in a run limited to 60 frames a second they swing twice as fast as in
-//! one at 30 (the runs' own frame counts are unread). `mg_render::dangly`
+//! with the limiter at 30 the searched rates are 1.6 to 2.0 times lower
+//! than at 60 (the runs' own frame counts are unread). `mg_render::dangly`
 //! steps by the time passed (in steps of at most 1/120 s), at a speed
 //! chosen against the client's strips under its frame limiter at 60; the
 //! client's own step isn't known. The figures, and whose: the proposal,
@@ -455,15 +457,15 @@ fn run_probes(set: &str, probes: &[Probe]) {
 /// and swung back within a few tenths of a second: not the prediction's
 /// sense, which [`reading_dangly_limits`] settled. In the second (these
 /// probes, 255 at the top), the middle row (128), metres behind a step by
-/// milliseconds after it, the limiter at 60: `a` 0.19 at 69, past
-/// its anchor by 134, 0.11 ahead at 212, 0.04 behind at 356 to 422, at
-/// rest from 500; `p2` swings on longer (0.18 ahead, 0.10 behind, 0.09
-/// ahead), `p8` barely passes its anchor (0.05), `t05` creeps back with
-/// no swing; `t8` against `a` is a ratio of two searched optima on one
-/// row (the proposal); every time is ±36 ms at best; `d025` is held
-/// within 0.10 to 0.12; `still` never moves and `stock` stays within
-/// 0.02. With the limiter at 30 every swing takes twice as long, the
-/// runs' own frame counts unread. `mg_render::dangly`'s
+/// milliseconds after it, the limiter at 60: `a` 0.11 to 0.19 at
+/// 69, past its anchor between 69 and 212, 0.11 ahead at 212, 0.04 behind at 356 to 422, at
+/// rest from 500; `p2` swings on longer (0.20 ahead, 0.10 behind, 0.09
+/// ahead), `p8` barely passes its anchor (0.05), `t05` goes
+/// one or two pixels past and back; `t8` against `a` is a ratio of two searched optima on one
+/// row (the proposal); every time is as late as [`Motion::Ramp`]'s; `d025` is held
+/// within 0.14; `still` never moves and `stock` stays within
+/// 0.055. With the limiter at 30 the searched rates are 1.6 to 2.0 times
+/// lower, the runs' own frame counts unread. `mg_render::dangly`'s
 /// stiffness, 180 × tightness × c / 127.5 s⁻², and damping, 2.4 × period
 /// s⁻¹, come from per-probe searches on one row of the
 /// strips, two of them at their grid's edge, then two constants chosen by
@@ -485,10 +487,10 @@ fn reading_dangly_strips() {
 ///
 /// Seen (89.8193.37, 30 frames a second): `u0` and `u255` never moved;
 /// `u64` lagged 0.35 m behind the 0.6 m step, `u127` and `u128` 0.22,
-/// `u192` 0.13 at most (0.5 × (1 − c / 255): 0.37, 0.25, 0.25, 0.12), the
+/// `u192` 0.06 to 0.09 (0.5 × (1 − c / 255): 0.37, 0.25, 0.25, 0.12), the
 /// higher the constraint the sooner past the anchor (`u64` at about 275
-/// ms, `u127` 140, `u192` 90) and the further past it (0.13, 0.19,
-/// 0.13: `u192` to its limit); `g` and `gb` (0 at the foot fixed,
+/// ms, `u127` 140, `u192` 90) and the further past it (0.13, 0.16
+/// to 0.21, 0.13: `u192` to its limit; times as late as there); `g` and `gb` (0 at the foot fixed,
 /// 255 at the top fixed, `gb` compiled by nwnmdlcomp): the proposal's
 /// "ASCII or compiled"; `ab` and the first run's `a` not compared.
 #[test]

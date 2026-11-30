@@ -479,19 +479,20 @@ Nothing open.
 
 - **The client's own dangly step rate under a steady 60:** whether its
   springs step once a frame isn't known. The client's pictures changed
-  about 15 and 31 times a second under the limiter at 30 and 60, and the
-  runs' own frame counts are unread. A factor of two hangs on it: the
-  speed of `mg_render::dangly` was chosen against the strips under the
-  limiter at 60, and if the springs stepped at about 31 a second there,
-  a client at a steady 60 would swing about twice as fast (inferred). (S, waits on a
-  client run) (from [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
-- **Dangly meshes under-swing where a vertex meets its limit:** 2 to 5
-  pixels in `limits30` (at constraint 127, 0.21 m past the anchor seen
-  and 0.11 drawn; at 192, 0.13 and 0.07; the agent's, unchecked). A
-  defect of ours with a kept oracle, after Phase 1: "see whether a limit
-  treatment from the kept tables removes it without worsening the clean
-  rows, shown before code". Deferred because changing the rule during
-  Phase 1 would change its pictures. (S) (from
+  about 15 times a second under the limiter at 30, and about 31 at 60,
+  inferred from its clock's steps there of 65, 97, 162 and 227 ms (2, 3,
+  5 and 7 times 32.4); the runs' own frame counts are unread. A factor of
+  about two hangs on it: the speed of `mg_render::dangly` was chosen
+  against the strips under the limiter at 60, and if the springs stepped
+  at about 31 a second there, a client at a steady 60 would swing up to
+  1.95 times as fast (inferred). (S, waits on a client run) (from
+  [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
+- **Whether dangly meshes under-swing where a vertex meets its limit
+  isn't settled:** `limits30`, constraint 127: 0.208 m past the anchor
+  seen west (one reading), 0.157 east; Moonglow's update draws 0.169 at
+  60 updates a second, 0.195 at 30. 192: 0.129 west, 0.106 east against
+  0.124 (recomputed by the pipeline). The reader's pixel is 72 ms (±36) and its times read late by about 10 to 35 ms in the runs limited to 30; at 60 the lateness isn't known (-6 to +56).
+  (S, waits on the trace's second part) (from
   [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
 
 ## Models and textures

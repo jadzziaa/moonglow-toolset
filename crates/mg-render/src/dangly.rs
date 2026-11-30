@@ -18,8 +18,9 @@
 //! - `period` damps it: [`DAMPING`] × `period` per second. From 60 up
 //!   the game locks the mesh, and so does this.
 //!
-//! The client's strips swung half as fast in a run limited to 30 frames a
-//! second as in one at 60; the runs' own frame counts are unread. It steps
+//! With the limiter at 30 the searched rates of the client's strips are
+//! 1.6 to 2.0 times lower than in a run limited to 60; the runs' own frame
+//! counts are unread. It steps
 //! by the time passed (in steps of at most 1/120 s), at a speed chosen
 //! against the client's strips under its frame limiter at 60; the client's
 //! own step isn't known (the proposal, "Moonglow's rule").
@@ -448,9 +449,9 @@ mod tests {
     /// tightness 2, period 4) after its node steps 0.3 m in 34 ms,
     /// beside what the constants were chosen against, the client's middle
     /// row under its limiter at 60 (`reading_dangly_strips`'s `a`,
-    /// 2026-11-28; its times ±36 ms at best): 0.19 m behind at
-    /// 69 ms, past its anchor by 134, 0.11 m ahead at 212, 0.04 m behind
-    /// at 356 to 422, at rest from 500.
+    /// 2026-11-28; its times ±36 ms, and late: the proposal): 0.11 to 0.19 m
+    /// behind at 69 ms, past its anchor between 69 and 212, 0.11 m ahead
+    /// at 212, 0.04 m behind at 356 to 422, at rest from 500.
     #[test]
     fn a_step_swings_as_the_client_s_does() {
         let d = mg_mdl::Dangly {
