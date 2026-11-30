@@ -177,27 +177,35 @@ fn part_table(models: &[&str]) -> String {
 /// copied to the end of the game's appearance.2da (the table and its
 /// row returned).
 fn scaled_appearance(game: &GameData) -> (String, u32) {
+    appearance_with(game, &[(6, &[("WING_TAIL_SCALE", "3")])])
+}
+
+/// The game's appearance.2da with rows after its own, each a copy of one
+/// of its rows with some cells changed: the table and the first new row's
+/// number. (Labels with spaces are quoted: the rows copied have none.)
+pub(super) fn appearance_with(game: &GameData, new: &[(u32, &[(&str, &str)])]) -> (String, u32) {
     let table = game.resman.get_named("appearance", ResType::TWODA).unwrap();
     let mut table = String::from_utf8_lossy(&table).into_owned();
     let header: Vec<String> =
         table.lines().nth(2).unwrap().split_whitespace().map(str::to_owned).collect();
-    let column = header.iter().position(|c| c == "WING_TAIL_SCALE").unwrap() + 1;
-    let rows = table.lines().skip(3).filter(|l| !l.trim().is_empty()).count();
-    let human = table
-        .lines()
-        .skip(3)
-        .find(|l| l.split_whitespace().next() == Some("6"))
-        .unwrap()
-        .to_string();
-    // (Labels with spaces are quoted: the human's has none.)
-    let mut row: Vec<String> = human.split_whitespace().map(str::to_owned).collect();
-    row[0] = rows.to_string();
-    row[column] = "3".into();
+    let column = |name: &str| header.iter().position(|c| c == name).unwrap() + 1;
+    let own: Vec<String> =
+        table.lines().skip(3).filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
     if !table.ends_with('\n') {
         table.push('\n');
     }
-    table += &(row.join(" ") + "\n");
-    (table, rows as u32)
+    for (i, (from, changes)) in new.iter().enumerate() {
+        let number = from.to_string();
+        let copied = own.iter().find(|l| l.split_whitespace().next() == Some(&*number)).unwrap();
+        assert!(!copied.contains('"'), "a quoted label in row {from}");
+        let mut row: Vec<String> = copied.split_whitespace().map(str::to_owned).collect();
+        row[0] = (own.len() + i).to_string();
+        for (c, v) in *changes {
+            row[column(c)] = (*v).into();
+        }
+        table += &(row.join(" ") + "\n");
+    }
+    (table, own.len() as u32)
 }
 
 /// What a creature of a group is.
