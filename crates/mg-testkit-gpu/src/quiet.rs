@@ -540,7 +540,7 @@ mod tests {
     /// `hold quiet` in there takes nothing, and neither does its own.
     #[test]
     fn a_holder_alone_tells_what_it_starts_so() {
-        let state = scratch("alone");
+        let state = scratch("told");
         let run = |held: Option<&str>| {
             let mut c = Command::new(std::env::current_exe().unwrap());
             c.args(["--exact", "quiet::tests::the_child_holds_alone_and_says_so", "--nocapture"])
