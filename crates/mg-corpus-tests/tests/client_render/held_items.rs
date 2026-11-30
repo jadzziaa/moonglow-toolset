@@ -77,6 +77,10 @@ enum Who {
     /// A nude human man holding this, or nothing.
     Man(Option<(&'static str, u32)>),
     Stinger,
+    /// The controls' own: a nude dwarf holding this; the stinger holding
+    /// this in place of its flail.
+    Dwarf(Option<(&'static str, u32)>),
+    StingerWith(&'static str),
     /// `x3_hummount001`, with its shield or without.
     Mounted(bool),
     /// The same man on foot (phenotype 0, appearance 6, no tail).
@@ -246,6 +250,90 @@ fn with_node(game: &GameData, name: &str, node: &str, at: &str) -> (String, Vec<
     (format!("{name}.mdl"), text.into_bytes())
 }
 
+/// A model of the game's with a node of it under another parent.
+fn reparented(game: &GameData, name: &str, node: &str, parent: &str) -> (String, Vec<u8>) {
+    let m = Model::read(&game.resman.get_named(name, ResType::MDL).unwrap()).unwrap();
+    let mut out = String::new();
+    let mut inside = 0;
+    for line in ascii_write::to_ascii(&m, &Default::default()).lines() {
+        let words: Vec<String> = line.split_whitespace().map(str::to_ascii_lowercase).collect();
+        if words.len() == 3 && words[0] == "node" {
+            inside = if words[2] == node { inside + 1 } else { 0 };
+        }
+        if inside == 1 && words.first().is_some_and(|w| w == "parent") {
+            out += &format!("  parent {parent}\n");
+            inside = 2;
+        } else {
+            out += line;
+            out.push('\n');
+        }
+    }
+    assert!(inside > 0 || out.contains(&format!("  parent {parent}\n")));
+    (format!("{name}.mdl"), out.into_bytes())
+}
+
+/// The area with these creatures and see-through placeables, and the same
+/// emptied (`base` has the post alone).
+fn scene(
+    r: &mut Reading,
+    base: &Gff,
+    who: &dyn Fn(&Cast) -> Who,
+    places: &[(u32, f32, f32, f32, u8)],
+) -> (Gff, Gff) {
+    r.git = base.clone();
+    let list = creatures(&r.game, true, who);
+    r.git.root.set("Creature List", Value::List(list));
+    let bare = r.git.clone();
+    let list = creatures(&r.game, false, who);
+    r.git.root.set("Creature List", Value::List(list));
+    for &(row, x, y, facing, fixed) in places {
+        let fields = [("Static", Value::Byte(fixed)), ("Useable", Value::Byte(0))];
+        r.place(row, [x, y, 0.0], facing, &fields);
+    }
+    (r.git.clone(), bare)
+}
+
+/// What stands in each place in the controls: something else than what is
+/// read there. First a wrong item, the shield on the head (by its models)
+/// and a man for each creature; then another creature, its flail at rest
+/// (by its models), the shield on a figure that is not the one.
+fn wrong_item(c: &Cast) -> Who {
+    match c.tag {
+        "h_flailh" | "h_flaill" | "h_mstar" => Who::Man(Some(("nw_wblml001", RIGHT))),
+        "h_stinger" => Who::StingerWith("nw_wswls001"),
+        "h_goblin" | "h_tanarukk" | "h_bodak" => Who::Man(None),
+        _ => c.who,
+    }
+}
+
+fn wrong_creature(c: &Cast) -> Who {
+    match (c.tag, c.who) {
+        ("h_flailh" | "h_flaill" | "h_mstar" | "h_shield", Who::Man(held)) => Who::Dwarf(held),
+        ("h_stinger", _) => Who::Man(Some(("nw_wblfh001", RIGHT))),
+        ("h_mount", _) => Who::Foot(true),
+        ("h_foot", _) => Who::Mounted(true),
+        ("h_goblin", _) => Who::Tanarukk,
+        ("h_tanarukk", _) => Who::Goblin,
+        ("h_bodak", _) => Who::Tanarukk,
+        _ => c.who,
+    }
+}
+
+/// The controls that read as one of the answers, as they are: what the
+/// measure does not tell apart (it knows an item's shape and place and a
+/// figure's outline; not whose body it is).
+const KNOWN: [(&str, &str); 9] = [
+    ("wrong item", "h_bodak"),
+    ("wrong creature", "h_flailh"),
+    ("wrong creature", "h_flaill"),
+    ("wrong creature", "h_mstar"),
+    ("wrong creature", "h_shield"),
+    ("wrong creature", "h_stinger"),
+    ("wrong creature", "h_bodak"),
+    ("post 0.2 m nearer", "h_goblin"),
+    ("post 0.2 m nearer", "h_tanarukk"),
+];
+
 /// Where a rider's shield may hang, for Moonglow's other pictures (the
 /// first as `pmh0`'s `lforearm` hangs), and a bodak's tail (as `pmh0`'s
 /// `tail`, or on the ground).
@@ -374,7 +462,9 @@ fn enter_script() -> String {
 
 /// The creatures, their hands empty where `bare` (their scripts off and
 /// all of one peaceful faction: nobody takes a fighting stance).
-fn creatures(game: &GameData, bare: bool) -> Vec<mg_gff::Struct> {
+///
+/// `who`: what stands in each place (the controls put something else there).
+fn creatures(game: &GameData, bare: bool, who: &dyn Fn(&Cast) -> Who) -> Vec<mg_gff::Struct> {
     let read = |name: &str, t| Gff::read(&game.resman.get_named(name, t).unwrap()).unwrap();
     let item = |r: ResRef| Some(read(r.as_str()?, ResType::UTI).root);
     let placing = Placing { game, item: &item };
@@ -386,21 +476,23 @@ fn creatures(game: &GameData, bare: bool) -> Vec<mg_gff::Struct> {
     (CAST.iter())
         .filter(|c| !(bare && goes(c)))
         .map(|cast| {
-            let mut c = match cast.who {
-                Who::Man(_) => read("nw_commale", ResType::UTC).root,
-                Who::Stinger => read("x0_stinger", ResType::UTC).root,
+            let who = who(cast);
+            let mut c = match who {
+                Who::Man(_) | Who::Dwarf(_) => read("nw_commale", ResType::UTC).root,
+                Who::Stinger | Who::StingerWith(_) => read("x0_stinger", ResType::UTC).root,
                 Who::Mounted(_) | Who::Foot(_) => read("x3_hummount001", ResType::UTC).root,
                 Who::Goblin => read("nw_goblinb", ResType::UTC).root,
                 Who::Tanarukk => read("db_tanarukk", ResType::UTC).root,
                 Who::Bodak(_) => read("nw_bodak", ResType::UTC).root,
             };
             let mut worn = c.list("Equip_ItemList").unwrap_or(&[]).to_vec();
-            match cast.who {
-                Who::Man(held) => {
-                    for f in mg_preview::CreatureLook::new(6).to_utc().fields {
+            match who {
+                Who::Man(held) | Who::Dwarf(held) => {
+                    let race = if matches!(who, Who::Dwarf(_)) { 0u8 } else { 6 };
+                    for f in mg_preview::CreatureLook::new(race.into()).to_utc().fields {
                         c.set(&f.label.to_string_lossy(), f.value);
                     }
-                    c.set("Race", Value::Byte(6));
+                    c.set("Race", Value::Byte(race));
                     worn = held.iter().map(|(r, slot)| equipped(*slot, r)).collect();
                     // (The tower shield's proficiency and the three of
                     // weapons, or the game takes the item off.)
@@ -415,7 +507,7 @@ fn creatures(game: &GameData, bare: bool) -> Vec<mg_gff::Struct> {
                     if !shield {
                         worn.retain(|e| e.id != LEFT);
                     }
-                    if matches!(cast.who, Who::Foot(_)) {
+                    if matches!(who, Who::Foot(_)) {
                         c.set("Phenotype", Value::Int(0));
                         c.set("Appearance_Type", Value::Word(6));
                         c.set("Tail", Value::Byte(0));
@@ -430,6 +522,10 @@ fn creatures(game: &GameData, bare: bool) -> Vec<mg_gff::Struct> {
                     c.set("Tail_New", Value::Dword(0));
                 }
                 Who::Stinger => {}
+                Who::StingerWith(item) => {
+                    worn.retain(|e| e.id != RIGHT);
+                    worn.push(equipped(RIGHT, item));
+                }
             }
             for e in &worn {
                 let resref = e.resref("EquippedRes").unwrap();
@@ -591,6 +687,33 @@ fn best(a: &Mask, b: &Mask) -> f32 {
         .fold(0.0, f32::max)
 }
 const SHIFT: i32 = 8;
+
+/// The shift [`best`] finds, and [`best`] held to 2 pixels about a shift.
+fn best_at(a: &Mask, b: &Mask) -> (i32, i32) {
+    (-SHIFT..=SHIFT)
+        .flat_map(|dy| (-SHIFT..=SHIFT).map(move |dx| (dx, dy)))
+        .max_by(|d, e| overlap(a, b, *d).total_cmp(&overlap(a, b, *e)))
+        .unwrap()
+}
+
+fn best_about(a: &Mask, b: &Mask, (x, y): (i32, i32)) -> f32 {
+    (-2..=2)
+        .flat_map(|dy| (-2..=2).map(move |dx| (x + dx, y + dy)))
+        .map(|d| overlap(a, b, d))
+        .fold(0.0, f32::max)
+}
+
+/// A mask's mean color in a picture.
+fn mean_color(img: &Rgba, m: &Mask) -> [f32; 3] {
+    let mut sum = [0.0; 3];
+    for (x, y) in m {
+        let i = (*y as usize * img.width as usize + *x as usize) * 4;
+        for k in 0..3 {
+            sum[k] += f32::from(img.data[i + k]);
+        }
+    }
+    sum.map(|v| v / m.len().max(1) as f32)
+}
 
 /// The pixels below which nothing is said: an item's in a picture, and
 /// those that only one of the two poses has.
@@ -800,6 +923,29 @@ fn read(
                     n.apart,
                     n.steady
                 );
+                // (Not the verdict's: what it would be held to the still
+                // item's shift, and a swing to Moonglow's swung pictures.)
+                let still = who(if c.station == 0 { "h_sword" } else { "h_sword3" });
+                let pin = best_at(
+                    &seen.masks(still, camera, false)[0],
+                    &own.masks(still, camera, false)[0],
+                );
+                let swung = by("swung").masks(c, camera, false);
+                let med = |f: &dyn Fn(&Mask) -> f32| median(masks.iter().map(f).collect());
+                let about = |set: &[Mask]| {
+                    med(&|m| set.iter().map(|o| best_about(m, o, pin)).fold(0.0, f32::max))
+                };
+                let swing = med(&|m| swung.iter().map(|o| best(m, o)).fold(0.0, f32::max));
+                let held = Numbers { own: about(&ours.own), rest: about(&ours.rest), ..n };
+                let mut w = verdict(&held, frames[c.station] && kept.len() >= 4, floor);
+                if w == "a swing" && swing < 0.6 {
+                    w = "something else";
+                }
+                eprintln!(
+                    "PROPOSAL ({what}) {}: about {pin:?}: own {:.3}, rest {:.3}; like the swung \
+                     {swing:.3}: {v} -> {w}",
+                    c.tag, held.own, held.rest
+                );
                 v.to_string()
             }
             Ask::Shield => {
@@ -885,6 +1031,13 @@ fn read(
                     );
                 }
                 eprintln!("{what}: {}: {ratio:.2} times its twin's {twin} pixels", c.tag);
+                // (Not the verdict's: is it the creature its twin is?)
+                let off = who("h_bodak_off");
+                let colors =
+                    [c, off].map(|f| mean_color(&seen.with[f.station][0], &figures(seen, f)[0]));
+                let apart: f32 =
+                    colors[0].iter().zip(colors[1]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+                eprintln!("PROPOSAL ({what}) {}: colors {colors:.0?}, {apart:.0} apart", c.tag);
                 // The tail's own pixels, where it hangs at the hip and at the
                 // root: those of Moonglow's figure with it and not without.
                 let body = &figures(own, c)[0];
@@ -953,7 +1106,16 @@ fn run_client(dir: &Path) -> Option<Pictures> {
     );
     let log = dir.join("user/logs/nwclientLog1.txt");
     let display = std::env::var("DISPLAY").unwrap_or_default();
-    let mut child = common::client_script()
+    // (The runner's own test puts a harmless stand-in for the launcher.)
+    let mut launcher = match std::env::var_os("MG_HELD_STUB") {
+        Some(stub) => {
+            let mut c = Command::new(stub);
+            mg_testkit::display::held_by_us(&mut c);
+            c
+        }
+        None => common::client_script(),
+    };
+    let mut child = launcher
         .arg(dir)
         .args(["+TestNewModule", "MgScene"])
         .stdout(Stdio::null())
@@ -1136,7 +1298,10 @@ fn held_items() {
     }
     let replay = std::env::var_os("MG_HELD_REPLAY").map(PathBuf::from);
     assert!(!run || replay.is_none());
+    let stub = std::env::var_os("MG_HELD_STUB").is_some();
+    assert!(run || !stub);
     let name = match (run, &replay) {
+        (true, _) if stub => "held_items_stub",
         (true, _) => "held_items_client",
         (_, Some(_)) => "held_items_replay",
         _ => "held_items_dry",
@@ -1156,13 +1321,23 @@ fn held_items() {
         t.set("Tile_Orientation", Value::Int(0));
     }
     r.place(post, POST_AT.at(0.0).to_array(), 0.0, &[]);
-    r.git.root.set("Creature List", Value::List(creatures(&r.game, false)));
-    let mut bare = r.git.clone();
-    for (row, x, y, facing, fixed) in SEE_THROUGH {
-        let fields = [("Static", Value::Byte(fixed)), ("Useable", Value::Byte(0))];
-        r.place(row, [x, y, 0.0], facing, &fields);
-    }
-    bare.root.set("Creature List", Value::List(creatures(&r.game, true)));
+    let base = r.git.clone();
+    // The controls' areas (the client's is made last).
+    let swapped =
+        SEE_THROUGH.map(|(row, x, y, f, s)| (if row == 70 { 232 } else { 70 }, x, y, f, s));
+    let turned = SEE_THROUGH.map(|(row, x, y, f, s)| (row, x, y, f + 90.0, s));
+    let item_gits = scene(&mut r, &base, &wrong_item, &swapped);
+    let creature_gits = scene(&mut r, &base, &wrong_creature, &turned);
+    let posts = [("up", Vec3::Z), ("aside", Vec3::X), ("nearer", Vec3::Y)].map(|(name, way)| {
+        let mut moved = base.clone();
+        moved.root.set("Placeable List", Value::List(Vec::new()));
+        r.git = moved;
+        r.place(post, (POST_AT.at(0.0) + way * 0.2).to_array(), 0.0, &[]);
+        let moved = r.git.clone();
+        (name, scene(&mut r, &moved, &|c| c.who, &SEE_THROUGH))
+    });
+    let (git, bare) = scene(&mut r, &base, &|c| c.who, &SEE_THROUGH);
+    r.git = git;
     let settings = format!(
         "{SETTINGS}\t\t[graphics.video.vsync]\n\t\t\tmode = \"off\"\n\t[graphics.framelimiter]\n\
          \t\tenabled = true\n\t\t[graphics.framelimiter.background]\n\t\t\ttarget-fps = 30\n\
@@ -1188,7 +1363,7 @@ fn held_items() {
     // (Each changes one thing of each subject, so one drawing serves them
     // all; every one of these lives in a folder of its own, never the
     // client's.)
-    let games: [(&str, Files); 5] = [
+    let games: [(&str, Files); 6] = [
         ("own", Vec::new()),
         (
             "rest",
@@ -1204,6 +1379,7 @@ fn held_items() {
         ("swung", vec![flail(Some("1hreadyr")), shield(IN_HAND), tail(TAIL_ROOT)]),
         ("ground", vec![shield(ON_GROUND)]),
         ("horse", vec![shield(ON_HORSE)]),
+        ("head", vec![shield("  parent head_g\n"), reparented(g, "pmh0", "lforearm", "head_g")]),
     ];
     let draw_all =
         |games: &[(&'static str, GameData)], cameras: &[Camera], times: &[f32], to: &str| {
@@ -1228,7 +1404,8 @@ fn held_items() {
             (name, game_with(&dir, name, &files))
         })
         .collect();
-    let ours = draw_all(&games, &cameras, &PHASES, "at");
+    // (The last is a control's.)
+    let ours = draw_all(&games[..5], &cameras, &PHASES, "at");
     if let Some(from) = &replay {
         for (tag, answer) in read("client", &kept(from), &ours, &cameras) {
             eprintln!("ANSWER {tag}: {answer}");
@@ -1250,7 +1427,8 @@ fn held_items() {
     // The measure on pictures whose answer is known: Moonglow's, at other
     // times, from a camera a little off (what a fit leaves), standing in
     // for the client's.
-    let seen = draw_all(&games[..3], &camera(5.1, 84.4, 1.27), &STAND_IN, "off");
+    let off = camera(5.1, 84.4, 1.27);
+    let seen = draw_all(&games[..3], &off, &STAND_IN, "off");
     // (Kept as a run keeps its own, and read again from there.)
     let layout = dir.join("as_client");
     std::fs::create_dir_all(&layout).unwrap();
@@ -1285,6 +1463,51 @@ fn held_items() {
             };
             if answer != want[k] {
                 wrong.push(format!("{tag} {name}: {answer}, not {}", want[k]));
+            }
+        }
+    }
+    // The controls: what is not there must not read as any of the poses.
+    let shots = |game: &GameData, git: &Gff, name: String| -> Vec<Vec<Rgba>> {
+        (0..STATIONS.len())
+            .map(|s| {
+                let to = (dir.as_path(), format!("{name}_{s}"));
+                draw(&gpu, game, &r.are, git, &off[s], &STAND_IN, Some(to))
+            })
+            .collect()
+    };
+    let mut controls: Vec<(String, Pictures)> = Vec::new();
+    for (name, game, (with, bare)) in
+        [("wrong item", &games[5].1, &item_gits), ("wrong creature", &games[1].1, &creature_gits)]
+    {
+        let file = name.replace(' ', "_");
+        let pictures = Pictures {
+            with: shots(game, with, format!("{file}_off")),
+            bare: shots(game, bare, format!("{file}_off_bare")),
+        };
+        controls.push((name.into(), pictures));
+    }
+    for (name, (git, _)) in &posts {
+        let mut pictures = Pictures { with: seen[0].1.with.clone(), bare: seen[0].1.bare.clone() };
+        let s = POST_AT.station;
+        let to = (dir.as_path(), format!("post_{name}_off_{s}"));
+        pictures.with[s] = draw(&gpu, &games[0].1, &r.are, git, &off[s], &STAND_IN, Some(to));
+        controls.push((format!("post 0.2 m {name}"), pictures));
+    }
+    for (name, pictures) in &controls {
+        for (tag, answer) in read(name, pictures, &ours, &cameras) {
+            let c = who(tag);
+            let asked = match c.ask {
+                Ask::Figure => true,
+                Ask::Flail | Ask::Shield | Ask::Tail => name.starts_with("wrong"),
+                _ => false,
+            };
+            if !asked {
+                continue;
+            }
+            let pose = !["something else", "can't tell", "drawn elsewhere"].contains(&&*answer);
+            eprintln!("CONTROL ({name}) {tag}: {answer}{}", if pose { ", A POSE" } else { "" });
+            if pose && !KNOWN.contains(&(name.as_str(), tag)) {
+                wrong.push(format!("control {name}: {tag}: {answer}"));
             }
         }
     }
@@ -1323,6 +1546,7 @@ fn server(r: &mut Reading) {
                 .map(|(item, slot)| format!("{}={item}", if *slot == RIGHT { 4 } else { 5 }))
                 .collect(),
             Who::Stinger => vec!["4=nw_wblfh001".into()],
+            Who::Dwarf(_) | Who::StingerWith(_) => unreachable!("the controls' own"),
             Who::Goblin | Who::Tanarukk | Who::Bodak(_) => Vec::new(),
             Who::Mounted(true) | Who::Foot(true) => {
                 vec!["4=nw_wblml001".into(), "5=nw_ashto001".into()]
