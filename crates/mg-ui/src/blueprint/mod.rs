@@ -33,6 +33,7 @@ mod item;
 pub(crate) mod picker;
 mod placeable;
 mod replacements;
+mod scale;
 pub(crate) mod situated;
 mod sound;
 pub(crate) mod store;

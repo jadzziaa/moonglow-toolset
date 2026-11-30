@@ -64,13 +64,9 @@ pub fn held_by_ancestor() -> bool {
 /// and `quiet`, which a display holder shares first
 /// (`mg_testkit::quiet`).
 pub fn held_by_us(command: &mut Command) -> &mut Command {
-    let mut held: Vec<String> = std::env::var("MOONGLOW_LOCKS_HELD")
-        .map(|v| v.split(',').map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
-        .unwrap_or_default();
-    for lock in ["quiet", "display"] {
-        if !held.iter().any(|l| l == lock) {
-            held.push(lock.into());
-        }
+    let mut held = mg_testkit_gpu::quiet::held_list();
+    if !held.iter().any(|l| l == "display") {
+        held.push("display".into());
     }
     command.env("MOONGLOW_LOCKS_HELD", held.join(","))
 }
@@ -441,6 +437,10 @@ mod tests {
         let _ = holder.wait();
         let seen = run("5", None, &["bash", "-c", "echo $MOONGLOW_LOCKS_HELD"]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&seen.stdout).trim(), "display,quiet");
+        // (Under a run that holds the machine alone, that too.)
+        let held = Some("quiet,quiet-alone");
+        let seen = run("5", held, &["bash", "-c", "echo $MOONGLOW_LOCKS_HELD"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&seen.stdout).trim(), "display,quiet,quiet-alone");
         // The module held it: the script is refused.
         let lock =
             take_in(&oracle.join("locks"), Duration::ZERO, Duration::from_secs(1), &mut |_| {})

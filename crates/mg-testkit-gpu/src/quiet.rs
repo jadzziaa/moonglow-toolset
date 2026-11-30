@@ -25,7 +25,8 @@
 //! anything else is taken.
 //!
 //! A holder of either kind tells what it starts (`MOONGLOW_LOCKS_HELD` with
-//! `quiet` in it, [`held_by_us`]): a child that shared the lock again would
+//! `quiet` in it, and `quiet-alone` where it is held alone, [`held_by_us`]):
+//! a child that shared the lock again would
 //! wait at the gate behind a quiet run that waits for the child's parent.
 
 use std::fs::{File, OpenOptions, TryLockError};
@@ -64,16 +65,41 @@ pub fn held_by_ancestor() -> bool {
     std::env::var("MOONGLOW_LOCKS_HELD").is_ok_and(|v| v.split(',').any(|l| l.trim() == "quiet"))
 }
 
-/// Tells a program about to be started that the quiet lock is held (by
-/// this process or its ancestor): `MOONGLOW_LOCKS_HELD` with `quiet` in it.
-pub fn held_by_us(command: &mut Command) -> &mut Command {
+/// Whether an ancestor holds the quiet lock alone: `MOONGLOW_LOCKS_HELD`
+/// names `quiet-alone` too.
+fn held_alone_by_ancestor() -> bool {
+    std::env::var("MOONGLOW_LOCKS_HELD")
+        .is_ok_and(|v| v.split(',').any(|l| l.trim() == "quiet-alone"))
+}
+
+/// What [`hold`] and `tools/locks.sh hold quiet` say, refusing, where an
+/// ancestor holds the quiet lock and not alone.
+pub const NOT_ALONE: &str = "an ancestor shares the quiet lock (MOONGLOW_LOCKS_HELD has quiet, \
+     not quiet-alone), and nobody upgrades a lock: put `hold quiet` outside it; nothing was run";
+
+/// The locks a program about to be started is told are held (by this
+/// process or its ancestor): `MOONGLOW_LOCKS_HELD`'s with `quiet`, and with
+/// `quiet-alone` where this process holds it alone ([`hold`]).
+pub fn held_list() -> Vec<String> {
     let mut held: Vec<String> = std::env::var("MOONGLOW_LOCKS_HELD")
         .map(|v| v.split(',').map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
         .unwrap_or_default();
-    if !held.iter().any(|l| l == "quiet") {
-        held.push("quiet".into());
+    let alone = matches!(
+        HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref(),
+        Some(Held::Alone(_))
+    );
+    for lock in ["quiet", "quiet-alone"] {
+        if (lock == "quiet" || alone) && !held.iter().any(|l| l == lock) {
+            held.push(lock.into());
+        }
     }
-    command.env("MOONGLOW_LOCKS_HELD", held.join(","))
+    held
+}
+
+/// Tells a program about to be started that the quiet lock is held
+/// ([`held_list`]).
+pub fn held_by_us(command: &mut Command) -> &mut Command {
+    command.env("MOONGLOW_LOCKS_HELD", held_list().join(","))
 }
 
 fn minutes(d: Duration) -> String {
@@ -337,8 +363,9 @@ pub fn share() {
 /// waits for. Its own GPU and display holds then share nothing. Taken once.
 ///
 /// Panics where this process already shares the quiet lock (nobody
-/// upgrades: two processes doing so would wait for each other), and with
-/// the refusal when the wait runs out.
+/// upgrades: two processes doing so would wait for each other), where an
+/// ancestor does ([`NOT_ALONE`]; under one that holds it alone, nothing is
+/// taken), and with the refusal when the wait runs out.
 pub fn hold() {
     let mut held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match held.as_ref() {
@@ -354,6 +381,10 @@ pub fn hold() {
         Some(Held::Nothing | Held::Refused(_)) | None => {}
     }
     if held_by_ancestor() {
+        if !held_alone_by_ancestor() {
+            drop(held);
+            panic!("{NOT_ALONE}");
+        }
         *held = Some(Held::Nothing);
         return;
     }
@@ -494,6 +525,40 @@ mod tests {
         super::hold();
     }
 
+    /// The child's side of the test after the next: holds it alone, and
+    /// prints what it would tell a program it starts.
+    #[test]
+    fn the_child_holds_alone_and_says_so() {
+        if std::env::var_os(CHILD).is_none() {
+            return;
+        }
+        super::hold();
+        println!("held: {}", super::held_list().join(","));
+    }
+
+    /// A process that holds it alone tells what it starts so; the shell's
+    /// `hold quiet` in there takes nothing, and neither does its own.
+    #[test]
+    fn a_holder_alone_tells_what_it_starts_so() {
+        let state = scratch("told");
+        let run = |held: Option<&str>| {
+            let mut c = Command::new(std::env::current_exe().unwrap());
+            c.args(["--exact", "quiet::tests::the_child_holds_alone_and_says_so", "--nocapture"])
+                .env(CHILD, "1")
+                .env("XDG_STATE_HOME", &state)
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .env_remove("MOONGLOW_LOCKS_HELD");
+            if let Some(h) = held {
+                c.env("MOONGLOW_LOCKS_HELD", h);
+            }
+            String::from_utf8_lossy(&c.output().unwrap().stdout).to_string()
+        };
+        assert!(run(None).contains("held: quiet,quiet-alone"), "{}", run(None));
+        let under = run(Some("quiet,quiet-alone,display"));
+        assert!(under.contains("held: quiet,quiet-alone,display"), "{under}");
+        assert!(!run(Some("quiet,display")).contains("held: "));
+    }
+
     /// Nobody upgrades: a process that shares the lock and asks to hold it
     /// alone panics, naming the rule. An ancestor's hold is not taken again.
     #[test]
@@ -516,8 +581,9 @@ mod tests {
         let text = String::from_utf8_lossy(&out.stdout).to_string()
             + &String::from_utf8_lossy(&out.stderr);
         assert!(text.contains("nobody upgrades a lock"), "{text}");
-        // Under an ancestor's hold (shared or alone), both take nothing,
-        // even with a quiet run holding the lock.
+        // Under an ancestor that holds it alone, both take nothing, even
+        // with a quiet run holding the lock. Under one that shares it (or
+        // says no more than `quiet`), the hold is refused.
         let q = hold_in(
             &state.join("moonglow/locks"),
             Duration::ZERO,
@@ -525,8 +591,17 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
-        let out = run(Some("display,quiet"));
-        assert!(out.status.success(), "{out:?}");
+        for alone in ["quiet,quiet-alone", "display,quiet,quiet-alone"] {
+            let out = run(Some(alone));
+            assert!(out.status.success(), "{out:?}");
+        }
+        for shared in ["quiet", "display,quiet", "quiet,display"] {
+            let out = run(Some(shared));
+            assert!(!out.status.success(), "{out:?}");
+            let text = String::from_utf8_lossy(&out.stdout).to_string()
+                + &String::from_utf8_lossy(&out.stderr);
+            assert!(text.contains(super::NOT_ALONE), "{shared}: {text}");
+        }
         drop(q);
     }
 

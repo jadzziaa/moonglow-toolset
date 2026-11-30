@@ -659,3 +659,490 @@ fn the_engine_and_a_blueprint_s_visual_transform() {
         assert_eq!(scale(tag), saved.then_some(Vec3::splat(2.0)), "{tag} as saved");
     }
 }
+
+/// The kinds a visual transform is for: a letter, the script's object type
+/// and resource type, the blueprint's type and the blueprint made from.
+const KINDS: [(&str, &str, &str, ResType, &str); 4] = [
+    ("c", "OBJECT_TYPE_CREATURE", "RESTYPE_UTC", ResType::UTC, "nw_badger"),
+    ("p", "OBJECT_TYPE_PLACEABLE", "RESTYPE_UTP", ResType::UTP, "plc_barrel"),
+    ("d", "OBJECT_TYPE_DOOR", "RESTYPE_UTD", ResType::UTD, "nw_door_ttr_01"),
+    ("i", "OBJECT_TYPE_ITEM", "RESTYPE_UTI", ResType::UTI, "nw_wswss001"),
+];
+
+/// What both probes below log with: an object's scale with its Z rotation and lift,
+/// and a text in pieces (the log's lines are short).
+const CARRY_LOG: &str = r#"
+void Log(string s) { WriteTimestampedLogEntry(s); }
+
+string F(float f) { return FloatToString(f, 0, 2); }
+
+void Seen(string sWhat, object o)
+{
+    Log("MG_BP " + sWhat + "|" + IntToString(GetIsObjectValid(o)) + "|"
+        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_SCALE)) + "|"
+        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z)) + "|"
+        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_TRANSLATE_Z)));
+}
+
+// Read at once, and again a while after.
+void SeenTwice(string sWhat, object o)
+{
+    Seen(sWhat, o);
+    DelayCommand(2.0, Seen(sWhat + "_later", o));
+}
+
+void Text(string sWhat, string s)
+{
+    int n;
+    for (n = 0; n * 200 < GetStringLength(s); n++)
+        Log("MG_JS " + sWhat + "|" + IntToString(n) + "|[" + GetSubString(s, n * 200, 200) + "]");
+}
+"#;
+
+/// Gives one of two objects alike (A_, the other B_) a scale of 2 and a
+/// turn of 30 degrees and a lift of 0.5 m, and logs it as JSON before and after, with its state and without.
+const CARRY_WRITE: &str = r#"
+void Kind(string k)
+{
+    object o = GetObjectByTag("A_" + k);
+    Seen("A_" + k + "_before", o);
+    Text(k + "_before", JsonDump(ObjectToJson(o, TRUE)));
+    Text(k + "_before_stateless", JsonDump(ObjectToJson(o, FALSE)));
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_SCALE, 2.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z, 30.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_TRANSLATE_Z, 0.5);
+    Text(k + "_after", JsonDump(ObjectToJson(o, TRUE)));
+    Text(k + "_after_stateless", JsonDump(ObjectToJson(o, FALSE)));
+    SeenTwice("A_" + k, o);
+    SeenTwice("B_" + k, GetObjectByTag("B_" + k));
+}
+
+void main()
+{
+    DelayCommand(0.5, Kind("c"));
+    DelayCommand(1.0, Kind("p"));
+    DelayCommand(1.5, Kind("d"));
+    DelayCommand(2.0, Kind("i"));
+    DelayCommand(6.0, Log("MG_DONE"));
+}
+"#;
+
+/// What carries it: the blueprints made (`CreateObject`, and their JSON
+/// made objects of), and for a placed object that has it and for one a
+/// script scaled (and for one with none) its JSON, a campaign's database
+/// and `CopyObject`.
+const CARRY_READ: &str = r#"
+location At(int n)
+{
+    object oArea = GetArea(GetObjectByTag("P_c_none"));
+    return Location(oArea, Vector(4.0 + IntToFloat(n % 8) * 4.0, 30.0, 0.0), 0.0);
+}
+
+string TF(int b) { return b ? "T" : "F"; }
+
+void Blueprint(string k, int nType, int nRes, string sName)
+{
+    string s = k + "_" + sName;
+    SeenTwice("P_" + s, GetObjectByTag("P_" + s));
+    SeenTwice("C_" + s, CreateObject(nType, "mgs_" + s, At(0)));
+    json j = TemplateToJson("mgs_" + s, nRes);
+    Log("MG_HAS T_" + s + "|" + IntToString(JsonGetType(j)) + "|"
+        + IntToString(JsonGetType(JsonObjectGet(j, "VisTransformList"))));
+    SeenTwice("TF_" + s, JsonToObject(j, At(1), OBJECT_INVALID, FALSE));
+    SeenTwice("TT_" + s, JsonToObject(j, At(2), OBJECT_INVALID, TRUE));
+}
+
+void Carry(string k, string sName, object o)
+{
+    string s = k + "_" + sName;
+    SeenTwice("O_" + s, o);
+    int bSave;
+    int bLoad;
+    for (bSave = 0; bSave < 2; bSave++)
+    {
+        SeenTwice("Y" + TF(bSave) + "_" + s,
+            CopyObject(o, At(3), OBJECT_INVALID, "Y" + TF(bSave) + "_" + s, bSave));
+        json j = ObjectToJson(o, bSave);
+        string sDb = "V" + TF(bSave) + "_" + s;
+        int bStored = StoreCampaignObject("mgvt", sDb, o, OBJECT_INVALID, bSave);
+        Log("MG_HAS " + sDb + "|" + IntToString(JsonGetType(j)) + "|"
+            + IntToString(JsonGetType(JsonObjectGet(j, "VisTransformList"))) + "|stored "
+            + IntToString(bStored));
+        for (bLoad = 0; bLoad < 2; bLoad++)
+        {
+            string sBoth = TF(bSave) + TF(bLoad) + "_" + s;
+            SeenTwice("J" + sBoth, JsonToObject(j, At(4), OBJECT_INVALID, bLoad));
+            SeenTwice("D" + sBoth,
+                RetrieveCampaignObject("mgvt", sDb, At(5), OBJECT_INVALID, OBJECT_INVALID, bLoad));
+        }
+    }
+}
+
+void Scaled(string k)
+{
+    object o = GetObjectByTag("S_" + k);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_SCALE, 2.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z, 30.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_TRANSLATE_Z, 0.5);
+    Carry(k, "script", o);
+}
+
+void main()
+{
+    CARRY_CALLS
+}
+"#;
+
+/// A module `name` of one area, with `placed` objects (a tag, its type and
+/// its struct) and `made` blueprints, whose load runs `script`.
+fn carry_module(
+    game: &GameData,
+    dir: &std::path::Path,
+    name: &str,
+    placed: &[(String, ResType, Struct)],
+    made: &[(String, ResType, Struct)],
+    script: &str,
+) -> std::path::PathBuf {
+    let mut rng = fastrand::Rng::with_seed(9);
+    let mut m = new_module(game, "Visual Carry", &mut rng).unwrap();
+    let spec = AreaSpec { name: "Carry".into(), tileset: r("ttr01"), width: 4, height: 4 };
+    let area = add_area(&mut m, game, &spec, &mut rng).unwrap();
+    let items = |_: ResRef| -> Option<Struct> { None };
+    let placing = Placing { game, item: &items };
+    let git_key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    for (n, (tag, t, s)) in placed.iter().enumerate() {
+        let x = 3.0 + (n % 12) as f32 * 3.0;
+        let at = Placement { position: [x, 8.0 + (n / 12) as f32 * 4.0, 0.0], rotation: 0.0 };
+        let mut s = instance(&placing, *t, s, at, &[]).unwrap();
+        s.set("Tag", Value::String(tag.clone().into_bytes()));
+        let (list, _) = git_list(*t).unwrap();
+        let mut objects = git.root.list(list).unwrap_or(&[]).to_vec();
+        objects.push(s);
+        git.root.set(list, Value::List(objects));
+    }
+    m.set_gff(git_key, &git).unwrap();
+    for (resref, t, s) in made {
+        let kind = t.extension().unwrap().to_ascii_uppercase();
+        let mut gff = Gff::new(format!("{kind} ").as_bytes().try_into().unwrap());
+        gff.root.fields = s.fields.clone();
+        gff.root.set("TemplateResRef", Value::resref(r(resref)));
+        m.set_gff(ResKey::new(r(resref), *t), &gff).unwrap();
+    }
+    let probe = compile(dir, name, script);
+    let mut info = m.info().unwrap();
+    info.root.write(&ifo::MOD_ON_MOD_LOAD, r(name));
+    m.set_info(&info).unwrap();
+    m.set(ResKey::new(r(name), ResType::NCS), probe);
+    let user = dir.join("user");
+    m.save_as(&ModuleLocation::Archive(user.join(format!("modules/{name}.mod")))).unwrap();
+    user
+}
+
+/// The JSON object a run logged in pieces as `what`, as a struct.
+fn logged_struct(run: &mg_testkit::engine::ServerRun, what: &str) -> Struct {
+    let start = format!("{what}|");
+    let mut pieces: Vec<(usize, String)> = run
+        .values("MG_JS ")
+        .into_iter()
+        .filter_map(|l| {
+            let (n, piece) = l.strip_prefix(&start)?.split_once('|')?;
+            let piece = piece.strip_prefix('[')?.strip_suffix(']')?;
+            Some((n.parse().ok()?, piece.to_string()))
+        })
+        .collect();
+    pieces.sort();
+    assert!(pieces.iter().enumerate().all(|(i, (n, _))| i == *n), "{what}: pieces missing");
+    let text: String = pieces.into_iter().map(|(_, p)| p).collect();
+    let json: serde_json::Value =
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{what}: {e}\n{text}"));
+    mg_gff::struct_from_json(&json, mg_core::Codepage::WINDOWS_1252)
+        .unwrap_or_else(|e| panic!("{what}: {e:?}"))
+}
+
+/// Every field that is in one of two structs or differs between them: its
+/// label, and its values.
+fn differing<'a>(
+    a: &'a Struct,
+    b: &'a Struct,
+) -> Vec<(String, Option<&'a Value>, Option<&'a Value>)> {
+    let mut labels: Vec<String> =
+        a.fields.iter().chain(&b.fields).map(|f| f.label.to_string_lossy()).collect();
+    labels.sort();
+    labels.dedup();
+    let pairs = labels.into_iter().map(|l| {
+        let (x, y) = (a.get(&l), b.get(&l));
+        (l, x, y)
+    });
+    pairs.filter(|(_, x, y)| x != y).collect()
+}
+
+/// What a script's scale is written as by the engine itself (in a saved
+/// game and in `ObjectToJson`), and what reads it: a blueprint with that
+/// field (and with ours, the older struct, and the whole of the object's
+/// JSON as its blueprint), its JSON made an object of, the object's own
+/// JSON, a campaign's database and a copy.
+#[test]
+fn the_engine_s_own_visual_transform_and_what_carries_it() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let base = |name: &str, t: ResType| -> Struct {
+        let mut s = Gff::read(&game.resman.get(&ResKey::new(r(name), t)).unwrap()).unwrap().root;
+        if t == ResType::UTP {
+            s.set("Static", Value::Byte(0));
+        }
+        s
+    };
+    let wait = Duration::from_secs(180);
+
+    // 1. What the engine writes.
+    let mut placed = Vec::new();
+    for (k, _, _, t, name) in KINDS {
+        for which in ["A", "B"] {
+            placed.push((format!("{which}_{k}"), t, base(name, t)));
+        }
+    }
+    let dir = scratch_dir("engine_visual_written");
+    let script = format!("{CARRY_LOG}{CARRY_WRITE}");
+    let user = carry_module(&game, &dir, "mg_vtw", &placed, &[], &script);
+    let wrote = run_server(&root, &user, "mg_vtw", "MG_DONE", wait).unwrap();
+    assert!(wrote.finished, "the server did not finish:\n{}", wrote.log);
+    eprintln!("written: {:#?}", wrote.values("MG_BP"));
+    let sav = save_game(&root, &user, "mg_vtw", "MG_DONE", wait)
+        .unwrap_or_else(|e| panic!("the server did not save the game: {e}"));
+    let data = std::fs::read(&sav).unwrap();
+    let erf = mg_erf::Erf::read(&data).unwrap();
+    let area = erf.entries.iter().find(|e| e.restype == ResType::GIT).map(|e| e.resref).unwrap();
+    let git = Gff::read(&erf.data(erf.find(&area, ResType::GIT).unwrap()).unwrap()).unwrap().root;
+    let saved = |tag: &str, t: ResType| -> Struct {
+        let objects = git.list(git_list(t).unwrap().0).unwrap_or(&[]);
+        let found = objects.iter().find(|o| o.string("Tag") == Some(tag.as_bytes()));
+        found.unwrap_or_else(|| panic!("{tag} isn't saved")).clone()
+    };
+    // By kind: the field as the save has it, and the object's whole JSON.
+    let mut engine = Vec::new();
+    for (k, _, _, t, _) in KINDS {
+        let (a, b) = (saved(&format!("A_{k}"), t), saved(&format!("B_{k}"), t));
+        eprintln!("{k}: the save, scaled against not: {:#?}", differing(&a, &b));
+        for state in ["", "_stateless"] {
+            let before = logged_struct(&wrote, &format!("{k}_before{state}"));
+            let after = logged_struct(&wrote, &format!("{k}_after{state}"));
+            let differ: Vec<String> =
+                differing(&after, &before).iter().map(|d| d.0.to_string()).collect();
+            assert_eq!(differ, ["VisTransformList"], "{k}{state}");
+        }
+        let place = a.fields.iter().position(|f| f.label.as_bytes() == b"VisTransformList");
+        eprintln!("{k}: its place among {} fields of the save: {place:?}", a.fields.len());
+        let whole = logged_struct(&wrote, &format!("{k}_after"));
+        engine.push((a.get("VisTransformList").cloned(), whole));
+    }
+
+    // 2 to 5. What reads it.
+    let turned =
+        VisualTransform { rotate: Vec3::Z * 30.0, translate: Vec3::Z * 0.5, ..Default::default() };
+    let mut turned_one = Struct::new(4);
+    turned_one.set("VisTransformList", mg_area::edit::visual_transform_list(turned));
+    let ours = mg_area::edit::scale_fields(&turned_one, 2.0).remove(0).1.unwrap();
+    let mut older = Struct::new(6);
+    for a in ["X", "Y", "Z"] {
+        older.set(&format!("Scale{a}"), Value::Float(2.0));
+    }
+    older.set("RotateZ", Value::Float(30.0));
+    older.set("TranslateZ", Value::Float(0.5));
+    let (mut placed, mut made, mut calls) = (Vec::new(), Vec::new(), String::new());
+    let mut at = 0.5;
+    for ((k, object, res, t, name), (list, whole)) in KINDS.into_iter().zip(&engine) {
+        let mut variants = vec![("none", base(name, t))];
+        for (variant, label, value) in [
+            ("ours", "VisTransformList", Some(ours.clone())),
+            ("old", "VisualTransform", Some(Value::Struct(older.clone()))),
+            ("eng", "VisTransformList", list.clone()),
+        ] {
+            let mut s = base(name, t);
+            s.set(label, value.unwrap_or_else(|| panic!("{k}: the engine saved no list")));
+            variants.push((variant, s));
+        }
+        variants.push(("full", whole.clone()));
+        for (variant, s) in variants {
+            placed.push((format!("P_{k}_{variant}"), t, s.clone()));
+            made.push((format!("mgs_{k}_{variant}"), t, s));
+            calls += &format!(
+                "DelayCommand({at:.2}, Blueprint(\"{k}\", {object}, {res}, \"{variant}\"));\n    "
+            );
+            at += 0.25;
+        }
+        placed.push((format!("S_{k}"), t, base(name, t)));
+        for variant in ["none", "eng"] {
+            let o = format!("GetObjectByTag(\"P_{k}_{variant}\")");
+            calls += &format!("DelayCommand({at:.2}, Carry(\"{k}\", \"{variant}\", {o}));\n    ");
+            at += 0.25;
+        }
+        calls += &format!("DelayCommand({at:.2}, Scaled(\"{k}\"));\n    ");
+        at += 0.25;
+    }
+    calls += &format!("DelayCommand({:.1}, Log(\"MG_DONE\"));", at + 4.0);
+    let script = format!("{CARRY_LOG}{}", CARRY_READ.replace("CARRY_CALLS", &calls));
+    let dir = scratch_dir("engine_visual_carried");
+    let user = carry_module(&game, &dir, "mg_vtr", &placed, &made, &script);
+    let run = run_server(&root, &user, "mg_vtr", "MG_DONE", wait).unwrap();
+    assert!(run.finished, "the server did not finish:\n{}", run.log);
+    let seen = run.values("MG_BP");
+    eprintln!("read: {seen:#?}\n{:#?}", run.values("MG_HAS"));
+
+    let read = |what: &str| -> String {
+        let line = seen.iter().find_map(|l| l.strip_prefix(&format!("{what}|")));
+        line.unwrap_or_else(|| panic!("no {what}: {seen:#?}")).to_string()
+    };
+    let (none, has) = ("1|1.00|0.00|0.00", "1|2.00|30.00|0.50");
+    for (k, ..) in KINDS {
+        // The controls: without them nothing is concluded.
+        for what in ["P", "TF", "TT"] {
+            assert_eq!(read(&format!("{what}_{k}_none")), none, "{what} {k}");
+        }
+        assert_eq!(read(&format!("O_{k}_script")), has, "{k}");
+        for variant in ["ours", "old", "eng", "full"] {
+            assert_eq!(read(&format!("P_{k}_{variant}")), has, "{k} {variant} placed");
+            // JsonToObject reads it of every kind's blueprint. CreateObject
+            // does of a placeable's and an item's, not of a creature's, and
+            // makes no door at all.
+            for what in ["TF", "TT"] {
+                assert_eq!(read(&format!("{what}_{k}_{variant}")), has, "{what} {k} {variant}");
+            }
+            let created = match k {
+                "c" => none,
+                "d" => "0|0.00|0.00|0.00",
+                _ => has,
+            };
+            assert_eq!(read(&format!("C_{k}_{variant}")), created, "{k} {variant} created");
+        }
+        assert_eq!(read(&format!("C_{k}_none")), if k == "d" { "0|0.00|0.00|0.00" } else { none });
+        // What carries an object's: every way, with its state or without.
+        for what in ["YF", "YT", "JFF", "JFT", "JTF", "JTT", "DFF", "DFT", "DTF", "DTT"] {
+            for (from, want) in [("none", none), ("eng", has), ("script", has)] {
+                assert_eq!(read(&format!("{what}_{k}_{from}")), want, "{what} {k} {from}");
+            }
+        }
+    }
+    for line in &seen {
+        let (what, value) = line.split_once('|').unwrap();
+        if !what.ends_with("_later") {
+            assert_eq!(read(&format!("{what}_later")), value, "{what}");
+        }
+    }
+}
+
+/// What the test below logs: each placed object, and its copies.
+const REST: &str = r#"
+void Object(string k, string sName)
+{
+    string s = k + "_" + sName;
+    object o = GetObjectByTag(s);
+    SeenTwice(s, o);
+    SeenTwice("Y_" + s, CopyObject(o, GetLocation(o)));
+    SeenTwice("J_" + s, JsonToObject(ObjectToJson(o, TRUE), GetLocation(o)));
+}
+
+void main()
+{
+    REST_CALLS
+}
+"#;
+
+/// An entry at rest (every axis at 1 or 0) on a placed object, as Scale at
+/// 1 leaves it where its blueprint has a scale, is read as 1 and carried
+/// as 1, and Update Instances keeps it; and which of the list and the older
+/// struct is read of an object that has both.
+#[test]
+fn the_engine_reads_an_entry_at_rest_as_1() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let items = |_: ResRef| -> Option<Struct> { None };
+    let placing = Placing { game: &game, item: &items };
+    let at = Placement { position: [0.0; 3], rotation: 0.0 };
+    let list = |by: f32| {
+        let v = VisualTransform { scale: Vec3::splat(by), ..Default::default() };
+        mg_area::edit::visual_transform_list(v)
+    };
+    let older = |by: f32| {
+        let mut v = Struct::new(6);
+        for a in ["X", "Y", "Z"] {
+            v.set(&format!("Scale{a}"), Value::Float(by));
+        }
+        Value::Struct(v)
+    };
+    let (mut placed, mut calls, mut at_s) = (Vec::new(), String::new(), 0.5);
+    for (k, _, _, t, name) in KINDS {
+        let mut base = Gff::read(&game.resman.get(&ResKey::new(r(name), t)).unwrap()).unwrap().root;
+        if t == ResType::UTP {
+            base.set("Static", Value::Byte(0));
+        }
+        let mut two = base.clone();
+        two.set("VisTransformList", list(2.0));
+        let with = |set: &[(&str, Value)]| {
+            let mut s = base.clone();
+            for (label, v) in set {
+                s.set(label, v.clone());
+            }
+            instance(&placing, t, &s, at, &[]).unwrap()
+        };
+        let updated =
+            |old: &Struct| mg_module::instances::remade(&placing, t, old, &two).expect("remade");
+        let rest = with(&[("VisTransformList", list(1.0))]);
+        assert!(rest.list("VisTransformList").is_some_and(|l| l.len() == 1), "the entry stays");
+        for (what, s) in [
+            ("none", with(&[])),
+            ("rest", rest.clone()),
+            ("uprest", updated(&rest)),
+            ("upnone", updated(&with(&[]))),
+            ("upthree", updated(&with(&[("VisTransformList", list(3.0))]))),
+            ("both", with(&[("VisTransformList", list(2.0)), ("VisualTransform", older(3.0))])),
+            ("rboth", with(&[("VisualTransform", older(3.0)), ("VisTransformList", list(2.0))])),
+            ("restold", with(&[("VisTransformList", list(1.0)), ("VisualTransform", older(3.0))])),
+        ] {
+            placed.push((format!("{k}_{what}"), t, s));
+            calls += &format!("DelayCommand({at_s:.2}, Object(\"{k}\", \"{what}\"));\n    ");
+            at_s += 0.2;
+        }
+    }
+    calls += &format!("DelayCommand({:.1}, Log(\"MG_DONE\"));", at_s + 4.0);
+    let script = format!("{CARRY_LOG}{}", REST.replace("REST_CALLS", &calls));
+    let dir = scratch_dir("engine_visual_rest");
+    let user = carry_module(&game, &dir, "mg_vtn", &placed, &[], &script);
+    let run = run_server(&root, &user, "mg_vtn", "MG_DONE", Duration::from_secs(180)).unwrap();
+    assert!(run.finished, "the server did not finish:\n{}", run.log);
+    let seen = run.values("MG_BP");
+    eprintln!("rest: {seen:#?}");
+    let read = |what: &str| -> String {
+        let line = seen.iter().find_map(|l| l.strip_prefix(&format!("{what}|")));
+        line.unwrap_or_else(|| panic!("no {what}: {seen:#?}")).to_string()
+    };
+    for (k, ..) in KINDS {
+        for (what, scale) in [
+            ("none", 1),
+            ("rest", 1),
+            ("uprest", 1),
+            ("upnone", 2),
+            ("upthree", 3),
+            ("both", 2),
+            ("rboth", 2),
+            ("restold", 1),
+        ] {
+            for how in ["", "Y_", "J_"] {
+                for later in ["", "_later"] {
+                    let name = format!("{how}{k}_{what}{later}");
+                    assert_eq!(read(&name), format!("1|{scale}.00|0.00|0.00"), "{name}");
+                }
+            }
+        }
+    }
+}

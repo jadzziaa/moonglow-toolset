@@ -653,8 +653,8 @@ fn object(template: &AreaObject, p: &Painted) -> AreaObject {
     o.position = p.position;
     o.rotation = template.rotation + p.turn;
     if p.scale != 1.0 {
-        let visual = mg_area::VisualTransform { scale: Vec3::splat(p.scale), ..Default::default() };
-        o.visual = Some(visual);
+        let own = template.visual.unwrap_or_default();
+        o.visual = Some(mg_area::VisualTransform { scale: own.scale * p.scale, ..own });
     }
     o
 }
@@ -717,7 +717,10 @@ pub(crate) fn ghosts(
         if !view.paint.templates.contains_key(key) {
             let template = crate::area_view::template(app, *key);
             if let Some(bounds) = template.as_ref().and_then(|t| view.bounds_of(app, t)) {
-                view.paint.bounds.insert(*key, bounds);
+                // (At its blueprint's own scale.)
+                let own = template.as_ref().filter(|t| t.takes_visual_transform());
+                let own = own.and_then(|t| t.visual).map_or(1.0, |v| v.scale.x);
+                view.paint.bounds.insert(*key, (bounds.0 * own, bounds.1 * own));
             }
             view.paint.templates.insert(*key, template);
             view.paint.templates_gen = view.paint.templates_gen.wrapping_add(1);
@@ -993,6 +996,22 @@ pub(crate) fn input(
     true
 }
 
+/// Scales `item`, made of `blueprint`, by `by`, its blueprint's own scale
+/// times it and the rest of its transform kept. (A static placeable takes
+/// none: the game gives it none.)
+fn scale(item: &mut mg_gff::Struct, blueprint: &mg_gff::Struct, by: f32) {
+    if by == 1.0 || item.integer("Static").unwrap_or(0) != 0 {
+        return;
+    }
+    let x = mg_area::edit::scale_of(item) * by;
+    for (label, value) in mg_area::edit::scale_fields_over(item, x, Some(blueprint)) {
+        match value {
+            Some(v) => item.set(label, v),
+            None => _ = item.remove(label),
+        }
+    }
+}
+
 /// Puts the stroke's placeables into the area, as one command: each
 /// locked, with Lock.
 fn commit(app: &mut Moonglow, view: &mut AreaView) {
@@ -1021,12 +1040,7 @@ fn commit(app: &mut Moonglow, view: &mut AreaView) {
             let Some(mut item) = instance(placing, ResType::UTP, blueprint, placement, &[]) else {
                 continue;
             };
-            // (A static placeable takes no scale: the game gives it none.)
-            if p.scale != 1.0 && item.integer("Static").unwrap_or(0) == 0 {
-                let visual =
-                    mg_area::VisualTransform { scale: Vec3::splat(p.scale), ..Default::default() };
-                item.set("VisTransformList", mg_area::edit::visual_transform_list(visual));
-            }
+            scale(&mut item, blueprint, p.scale);
             if lock {
                 item.set(mg_area::LOCKED, mg_gff::Value::Byte(1));
             }
@@ -1901,6 +1915,45 @@ mod tests {
         let (north, _) = row(end, end + Vec3::Y * 4.0, &pieces, 0.0, None, (0.5, 0.0), 1, &flat);
         assert!((north[0].position - Vec3::new(15.0, 11.0, 2.0)).length() < 1e-4);
         assert!((north[0].turn - std::f32::consts::FRAC_PI_2).abs() < 1e-4, "facing along it");
+    }
+
+    /// A brush's scale multiplies the blueprint's own, the blueprint's tilt
+    /// stays, and a product of 1 leaves an entry at rest; one drawn while
+    /// painting shows the same.
+    #[test]
+    fn a_brush_s_scale_multiplies_its_blueprint_s() {
+        let v = mg_area::VisualTransform {
+            scale: Vec3::splat(2.0),
+            rotate: Vec3::new(0.0, 15.0, 0.0),
+            ..Default::default()
+        };
+        let mut bp = mg_gff::Struct::new(9);
+        bp.set("VisTransformList", mg_area::edit::visual_transform_list(v));
+        for by in [0.9, 1.0, 1.1, 0.5] {
+            let mut item = bp.clone();
+            scale(&mut item, &bp, by);
+            let got = mg_area::VisualTransform::read(&item).expect("its entry");
+            assert_eq!((got.scale.x, got.rotate), (2.0 * by, v.rotate), "{by}");
+            let o = AreaObject::placed(mg_area::ObjectKind::Placeable, 0, &bp);
+            let key = ResKey::parse("mg_two", ResType::UTP).unwrap();
+            let p = Painted { key, position: Vec3::ZERO, turn: 0.0, scale: by };
+            assert_eq!(object(&o, &p).visual, Some(got), "{by}, as it shows");
+        }
+        let mut plain = bp.clone();
+        plain.remove("VisTransformList");
+        let mut item = plain.clone();
+        scale(&mut item, &plain, 0.9);
+        assert_eq!(mg_area::edit::scale_of(&item), 0.9);
+        let even = mg_area::VisualTransform { rotate: Vec3::ZERO, ..v };
+        bp.set("VisTransformList", mg_area::edit::visual_transform_list(even));
+        let mut item = bp.clone();
+        scale(&mut item, &bp, 0.5);
+        assert!(item.list("VisTransformList").is_some(), "at rest, not gone");
+        let mut fixed = bp.clone();
+        fixed.set("Static", mg_gff::Value::Byte(1));
+        let mut item = fixed.clone();
+        scale(&mut item, &fixed, 0.9);
+        assert_eq!(item, fixed, "static");
     }
 
     #[test]

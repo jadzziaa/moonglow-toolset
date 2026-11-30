@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:20:34Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T13:06:36Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3935,9 +3935,10 @@ or not and Useable or not, and the older single `VisualTransform` struct
 (floats `ScaleX`… `RotateX`… directly) too: `GetObjectVisualTransform`
 returns what the file says for each. Its own save writes a transform a
 script set the same way, with `ScaleX` holding the script's one scale and
-`ScaleY` and `ScaleZ` left 1. The client draws it on every one of them
-but a static placeable, which it draws upright and at full size; what
-the rotations turn is in "What a visual transform's rotations turn".
+`ScaleY` and `ScaleZ` left 1. The client draws it on a placed placeable,
+Useable or not, but not on a static one, which it draws upright and at
+full size (an item's whole transform was not looked at there); what the
+rotations turn is in "What a visual transform's rotations turn".
 Saved as a `.mod`, as a folder or through a nasher project (Moonglow's
 JSON, packed by neverwinter.nim's `nwn_gff`), the fields are the same.
 
@@ -3960,10 +3961,53 @@ fields copied onto a placed creature (the GIT) are read, both of them, and
 a save keeps the 2. What an encounter brings is not settled (its area
 entered by a creature, with no player on the server, it brought nothing,
 in two runs), nor are a blueprint's entries for its parts (scopes other
-than 0) and the other kinds of blueprint.
+than 0). Placeables' and items' blueprints are read (the next finding).
 
 - **Checked:** engine, `engine_visual_transforms.rs`
-  (`the_engine_and_a_blueprint_s_visual_transform`).
+  (`the_engine_and_a_blueprint_s_visual_transform`, and the next
+  finding's test with the list as the engine writes it).
+- **Wiki:** missing.
+
+### Which blueprints' visual transforms are read, and what carries one
+
+Set by script (`SetObjectVisualTransform`: Scale 2, Z rotation 30°, Z
+translation 0.5 m), an object's transform is one field, `VisTransformList`,
+in its `ObjectToJson` (with its state or without: no other field differs
+from before) and in a save's GIT. Its one struct (id 6) has `Scope` and,
+for each axis, a struct of `TimerType`, `ValueTo` and `LerpType`. The
+scale is `ScaleX` alone: `ScaleY` and `ScaleZ` stay 1.
+
+A blueprint with the three values, in any of four forms (the list as
+Moonglow writes it, the older `VisualTransform` struct, the list as the
+engine saved it, the engine's whole JSON of a scaled object), gives an
+object made from it:
+
+| | Creature | Placeable | Item | Door |
+|---|---|---|---|---|
+| Its fields placed in the GIT | all three | all three | all three | all three |
+| `CreateObject` | none | all three | all three | makes no door |
+| `JsonToObject` of `TemplateToJson` | all three | all three | all three | all three |
+
+From a placed object that has the transform, or one a script gave it to,
+all four kinds keep all three values in each of: `CopyObject`,
+`JsonToObject` of `ObjectToJson`, and `RetrieveCampaignObject` of
+`StoreCampaignObject`, saved and loaded with the object's state or
+without. A transform read is the same two seconds later. So a
+creature made by a script comes scaled by `JsonToObject` of its
+blueprint's JSON, or by a call in its spawn script.
+
+An entry at rest (every axis at 1 or 0) is read as 1, and carried as 1 by
+`CopyObject` and `JsonToObject`. Of an object with both the list and the
+older struct, the list is read, an entry at rest too.
+
+The server's readings alone: no client was run, and scopes other than 0
+were not tried. The placeables tried are not static.
+
+- **Checked:** engine, `engine_visual_transforms.rs`
+  (`the_engine_s_own_visual_transform_and_what_carries_it`,
+  `the_engine_reads_an_entry_at_rest_as_1`).
+- **Moonglow:** `crates/mg-area/src/edit.rs` (`scale_fields_over`),
+  `crates/mg-module/src/instances.rs` (`remade`).
 - **Wiki:** missing.
 
 ### A visual transform doesn't move a walkmesh

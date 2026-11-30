@@ -79,6 +79,8 @@ fn basic(f: &mut Form<'_>, ui: &mut Ui) {
         });
         ui.end_row();
         f.model_warning(ui, mg_rules::ObjectKind::Placeable);
+        super::scale::row(f, ui);
+        ui.end_row();
         crate::widgets::field_label(ui, "Category");
         f.category(ui, BlueprintKind::Placeable);
         ui.end_row();
@@ -116,6 +118,7 @@ fn basic(f: &mut Form<'_>, ui: &mut Ui) {
         situated::preview_button(f, ui);
         ui.end_row();
     });
+    super::scale::note(f, ui);
 }
 
 /// The Advanced page's own rows: Treasure Model (the body bag left when

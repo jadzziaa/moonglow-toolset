@@ -155,12 +155,12 @@ fn placement_fields(t: ResType) -> Vec<&'static str> {
     let Some(kind) = ObjectKind::from_restype(t) else { return Vec::new() };
     let mut out = crate::placement::fields_of(kind);
     out.extend([mg_rules::placement::LOCKED, mg_rules::placement::OUTLINE_COLOR]);
-    out.push(match kind {
-        ObjectKind::Sound => "GeneratedType",
-        ObjectKind::Encounter => "SpawnPointList",
-        ObjectKind::Trigger => return out,
-        _ => "VisTransformList",
-    });
+    match kind {
+        ObjectKind::Sound => out.push("GeneratedType"),
+        ObjectKind::Encounter => out.push("SpawnPointList"),
+        ObjectKind::Trigger => {}
+        _ => out.extend(crate::placement::VISUAL_TRANSFORM_FIELDS),
+    }
     out
 }
 
@@ -419,6 +419,29 @@ mod tests {
         assert!(hand.get("Pickpocketable").is_none(), "only what it had");
         let held = &bp.list("ItemList").unwrap()[0];
         assert_eq!(held.get("Pickpocketable"), Some(&Value::Byte(1)));
+    }
+
+    /// A placed object's visual transform, as EE's list or as the older
+    /// struct, stays on the object: its new blueprint has neither.
+    #[test]
+    fn a_blueprint_made_of_an_object_leaves_both_visual_transforms_out() {
+        let game =
+            GameData::new(mg_resman::ResMan::new(), mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+        let naming = Naming::new("ab", crate::project_file::DEFAULT_PATTERN);
+        for t in [ResType::UTC, ResType::UTP, ResType::UTD, ResType::UTI] {
+            let mut s = Struct::new(9);
+            s.set("TemplateResRef", Value::resref(ResRef::from_str("thing").unwrap()));
+            s.set("Tag", Value::String(b"THING".to_vec()));
+            s.set("VisTransformList", Value::List(vec![Struct::new(6)]));
+            s.set("VisualTransform", Value::Struct(Struct::new(6)));
+            let added = add_to_palette(&game, t, &s, &|_| None, &|_| false, &naming).unwrap();
+            let bp = &added.blueprints[0].1.root;
+            assert_eq!(bp.string("Tag"), Some(&b"THING"[..]), "{t:?}");
+            for label in ["VisTransformList", "VisualTransform"] {
+                assert!(!bp.contains(label), "{t:?}: {label}");
+                assert!(added.instance.contains(label), "{t:?}: the object keeps {label}");
+            }
+        }
     }
 
     /// Moonglow's own marks of a placed object (an encounter's outline

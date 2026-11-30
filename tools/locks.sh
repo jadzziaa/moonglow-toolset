@@ -38,7 +38,8 @@
 # Environment:
 #   MOONGLOW_LOCK_WAIT=SECONDS  how long to wait (default 1800; 0 refuses at once)
 #   MOONGLOW_LOCKS_HELD         comma list of the locks an ancestor holds
-#                               (`display`, `quiet`): a lock named there is not taken
+#                               (`display`, `quiet`, and `quiet-alone` beside
+#                               `quiet` where it is held alone): a lock named there is not taken
 #                               again, since a lock belongs to the open file
 #                               and a child would wait for its own parent.
 #
@@ -144,14 +145,23 @@ mg_lock_quiet_shared() {
   export MOONGLOW_LOCKS_HELD="quiet${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"
 }
 
+# What `hold quiet` says, refusing, where an ancestor holds the quiet lock
+# and not alone (the words of mg_testkit::quiet::NOT_ALONE).
+MG_QUIET_NOT_ALONE="an ancestor shares the quiet lock (MOONGLOW_LOCKS_HELD has quiet, not quiet-alone), and nobody upgrades a lock: put \`hold quiet\` outside it; nothing was run"
+
 # Takes the machine alone for this shell and what it starts (a timing run, a
-# soak), unless an ancestor holds the quiet lock: the gate, then the lock,
+# soak), unless an ancestor holds the quiet lock alone (`quiet-alone`; one
+# that only shares it is refused, status 2): the gate, then the lock,
 # both exclusive; waits for another quiet run and for the ordinary runs to
 # end, and past MOONGLOW_LOCK_WAIT refuses with "the machine is still busy
 # after N min: nothing was run", status 2. $1 describes the run, for the
 # holder's line in quiet.lock.
 mg_lock_quiet() {
-  mg_lock_held_by_ancestor quiet && return 0
+  if mg_lock_held_by_ancestor quiet; then
+    mg_lock_held_by_ancestor quiet-alone && return 0
+    echo "$MG_QUIET_NOT_ALONE" >&2
+    exit 2
+  fi
   local dir wait mins deadline what
   dir="$(mg_state_locks_dir)"
   what=${1:-"$0"}
@@ -170,7 +180,7 @@ mg_lock_quiet() {
     exit 2
   fi
   printf 'PID %s, started %s, %s, in %s\n' "$$" "$(date +%T)" "$what" "$PWD" > "$dir/quiet.lock"
-  export MOONGLOW_LOCKS_HELD="quiet${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"
+  export MOONGLOW_LOCKS_HELD="quiet,quiet-alone${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"
 }
 
 # Takes the display lock for this shell and what it starts (the descriptor

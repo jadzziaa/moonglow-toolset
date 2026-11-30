@@ -679,11 +679,19 @@ fn the_preview_button_and_pop_out() {
         assert_eq!(h.state().right_dock_shows(), None, "{how}: folded");
         match how {
             "button" => {
-                let button = h.get_all_by_label("Preview").find(|n| {
-                    n.accesskit_node().role() == egui::accesskit::Role::Button
-                        && in_group(n, mg_ui::blueprint::WINDOW_GROUP)
-                });
-                button.expect("Basic's Preview button").click();
+                // (Below the window's end at first.)
+                for scroll in [true, false] {
+                    let button = h.get_all_by_label("Preview").find(|n| {
+                        n.accesskit_node().role() == egui::accesskit::Role::Button
+                            && in_group(n, mg_ui::blueprint::WINDOW_GROUP)
+                    });
+                    let button = button.expect("Basic's Preview button");
+                    match scroll {
+                        true => button.scroll_to_me(),
+                        false => button.click(),
+                    }
+                    h.run_steps(20);
+                }
             }
             _ => h.state_mut().actions.push(mg_ui::Action::ShowPanel(Panel::Preview)),
         }
