@@ -328,22 +328,6 @@ Nothing open.
     under the cut. What is left of the gap: 2.9 ms seen whole (15.9
     against 12.95, the calmest pair) and 6.5 turned (23.85 against 17.3).
     Kept open (the owner's word, 2026-11-29). (M)
-- **The engine's choice of program (M4 of [the shaders
-  proposal](shaders-proposal.md)):** what M4 left to read in the
-  client. (from M4, 2026-10-21) (Static geometry's buckets are drawn as
-  the client's since 2026-11-02: a tile's or a static placeable's meshes
-  naming the same textures take the first one's alpha and `NO_DISCARD`,
-  [the findings](findings.md), "Static geometry is drawn in buckets";
-  two static placeables of one texture keep each model's apart in the
-  client too, as Moonglow does: `batch8d_bucket_models`, 2026-11-25.)
-  - Moonglow's own shader in the builders' areas (TDoD's 690 DXT1
-    textures with transparent texels black, its 21 materials naming maps
-    without a render hint): to be answered by cards of ours in a client
-    run, the builders' areas left out (the owner's word, 2026-11-29;
-    `tdod.mod` here holds three staging areas). (A DDS with the rippling
-    procedure is drawn flat gray as the client draws it since 2026-11-02:
-    [findings](findings.md), "A DDS with a rippling procedure loses its
-    picture".) (S)
 - **See-through meshes** are drawn in two parts: what is nearly opaque
   of them (alpha from 0.95) with the depth written, then the rest over
   everything solid, back to front, writing none. (A builder's report:
@@ -417,25 +401,28 @@ Nothing open.
   audit, 2026-11-29) (S)
 - **Custom creatures from the Vault and CEP** (a builder's report,
   [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
-  fixed against the content itself but none of it compared with the
-  client: a supermodel's position keys scaled by `setanimationscale`
-  (taken as the size against the model whose animation is played); a
-  body part drawn only where the base has its node; a bitmap name over 16 characters
-  cut to 16; a blank line among ASCII skin weights read as a vertex
+  fixed against the content itself. Two of its four rules are settled in
+  the client: a supermodel's animation scaled by `setanimationscale`
+  plays at the product of each link's scale but the owner's (since
+  2026-11-02; `batch6_supermodel_chain`, [the findings](findings.md),
+  "An animation played through a chain of supermodels is scaled by each
+  link"), and a bitmap name over 16 characters is cut to 16 for its
+  TGA (`placeables_look`: a `bitmap` of 20 characters drawn with the TGA
+  of its first 16; [the log](log.md), the entry "Compile Models and
+  `mg pack --compile-models` compile a mesh of more than 21,845
+  faces..."). Two are not yet compared with the client: a body part
+  drawn only where the base has its node (`mg_preview`'s `Composed`,
+  `hangs`), and a blank line among ASCII skin weights read as a vertex
   without any (its faces not drawn since 2026-10-29, as the game draws
   none of a vertex no bone weighs), and since 2026-10-30 as spacing only
   in a list that has all its rows without it. The reporter's "stopped
   animating" (Mindwitness) wasn't seen as such: here it animated, with
-  its skin torn by the shifted weights. An animation through a chain
-  of scaled supermodels plays at each link's scale but the owner's, as
-  the client's (since 2026-11-02; [the findings](findings.md), "An
-  animation played through a chain of supermodels is scaled by each
-  link"). A mesh with `bitmap NULL` drawn in the part's own PLT is the
-  client's (2026-11-10, `part_textures_look`, row F). Waiting: the model
-  viewer's own check of names over 16 characters (the Moonglow Viewer
-  session's); and the three rules above never compared with the client
-  (a client run). The Mindwitness's pose is dropped (the owner's word,
-  2026-11-29). (S)
+  its skin torn by the shifted weights. A mesh with `bitmap NULL` drawn
+  in the part's own PLT is the client's (2026-11-10,
+  `part_textures_look`, row F). Waiting: the model viewer's own check of
+  names over 16 characters (the Moonglow Viewer session's); and the two
+  rules above that are not yet compared (a client run). The Mindwitness's
+  pose is dropped (the owner's word, 2026-11-29). (S)
 
 - **With the game's shaders, pictures of some areas differ from renderer
   to renderer:** unexplained, no cause claimed. Measured on one machine
@@ -465,7 +452,22 @@ Nothing open.
 
 ## Models and textures
 
-Nothing open.
+- **How the game draws `c_quiver`'s malformed lines:** the game's own
+  `c_quiver` has `node pos=[...]` lines with no `parent` line, which
+  Moonglow leaves out with the nodes under them, as the model-format
+  notes give the spec's rule MDL-ASCII-031
+  ([the notes](research/notes_mdl_spec.md), "A node with no `parent`
+  line"); how the client draws the model with those lines hasn't been looked at. Waiting
+  on a client run: a card of ours with such lines, drawn by the client
+  beside Moonglow's, needs the game client. (S)
+- **A material's parameters without a render hint:** Moonglow keeps an
+  MTR's parameters (Specularity, Roughness, Metallicness and the rest)
+  when it clears the maps of a mesh with no render hint: `Renderer::slots`
+  in `mg-render`'s `renderer.rs` reads them at lines 2621 to 2627 at this
+  tip and clears the map names after, about lines 2676 to 2682. Whether
+  the client's `fslit` takes them is not compared. Waiting on a client
+  run: cards of ours with a material of parameters alone and no hint,
+  beside Moonglow's, need the game client. (S)
 
 ## The main window and its panes
 

@@ -1100,6 +1100,85 @@ fn material_maps_shade() {
     assert!(tilted > plain_again + 10.0);
 }
 
+/// A mesh that names material maps without a render hint is drawn as the
+/// same mesh with none (the client draws it with `fslit`, which reads no
+/// map): the maps the mesh names and those its material names alike. With
+/// the hint they are read and the picture differs. A material's parameters
+/// (Roughness and the like) are not this test's subject: the material here
+/// names maps only.
+#[test]
+fn a_mesh_without_a_render_hint_draws_without_its_maps() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = TestAssets::default();
+    assets.solid("white", [200, 200, 200, 255]);
+    assets.solid("plus_u_n", [191, 128, 255, 255]);
+    assets.solid("shiny_s", [255, 255, 255, 255]);
+    let mut mtr = mg_image::mtr::Mtr::default();
+    mtr.textures[1] = Some("plus_u_n".into());
+    mtr.textures[2] = Some("shiny_s".into());
+    assets.materials.insert("maps".into(), mtr);
+
+    // (maps on the mesh, material naming maps, render hint)
+    let card = |on_mesh: bool, material: bool, hint: bool| {
+        let mut m = quad();
+        let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
+        mesh.uvs[0] = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        mesh.source_uv = vec![0, 1, 2, 3];
+        mesh.textures[0] = Some("white".into());
+        if on_mesh {
+            mesh.textures[1] = Some("plus_u_n".into());
+            mesh.textures[2] = Some("shiny_s".into());
+        }
+        if material {
+            mesh.material = Some("maps".into());
+        }
+        if hint {
+            mesh.renderhint = Some("NormalAndSpecMapped".into());
+        }
+        Arc::new(GpuModel::new(&gpu, Arc::new(m)))
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.5, 4.0),
+        target: Vec3::ZERO,
+        fov_y: 0.6,
+        near: 0.1,
+        far: 100.0,
+    };
+    let lit = AreaLight {
+        ambient: Vec3::splat(0.02),
+        diffuse: Vec3::splat(0.8),
+        direction: Vec3::new(1.0, 0.0, 1.0).normalize(),
+    };
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut shot = |m: Arc<GpuModel>| {
+        let scene = Scene {
+            instances: vec![Instance::new(m, Mat4::IDENTITY)],
+            area: lit,
+            ..Default::default()
+        };
+        r.render_image(&gpu, &assets, &scene, &camera, 64, 64)
+    };
+    let plain = shot(card(false, false, false));
+    let differing = |a: &mg_image::Rgba, b: &mg_image::Rgba| {
+        a.data.iter().zip(&b.data).filter(|(x, y)| x != y).count()
+    };
+    for (name, on_mesh, material) in [
+        ("the mesh's maps", true, false),
+        ("the material's maps", false, true),
+        ("both", true, true),
+    ] {
+        let no_hint = shot(card(on_mesh, material, false));
+        let hinted = shot(card(on_mesh, material, true));
+        eprintln!(
+            "{name}: bytes differing from the plain card: no hint {}, hint {}",
+            differing(&plain, &no_hint),
+            differing(&plain, &hinted)
+        );
+        assert_eq!(plain.data, no_hint.data, "{name}, no hint: not read");
+        assert!(differing(&plain, &hinted) > 100, "{name}, with the hint: read");
+    }
+}
+
 /// Environment maps: a cube map (TXI `cube 1`, faces `name0`…`name5`)
 /// reflects its up face on a mirror-like floor; a texture that names no
 /// environment map reflects the object's (its alpha the reflectivity)
