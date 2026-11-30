@@ -10489,7 +10489,7 @@ fn a_placed_creature_s_scale_is_set_in_its_properties() {
     let before = h.render().expect("render");
     press(&h, slider.center(), true, egui::Modifiers::NONE);
     h.run_steps(2);
-    h.hover_at(slider.center() + egui::vec2(slider.width() * 0.12, 0.0));
+    h.hover_at(slider.center() + egui::vec2(slider.width() * 0.3, 0.0));
     h.run_steps(10);
     assert_eq!(list(&mut h), was, "held: nothing written");
     let held = h.render().expect("render");
@@ -10509,17 +10509,48 @@ fn a_placed_creature_s_scale_is_set_in_its_properties() {
     assert!(differ > 300, "shown larger as it is dragged: {differ} pixels");
     press(
         &h,
-        slider.center() + egui::vec2(slider.width() * 0.12, 0.0),
+        slider.center() + egui::vec2(slider.width() * 0.3, 0.0),
         false,
         egui::Modifiers::NONE,
     );
     settle(&mut h);
     let now = scales(&mut h);
-    assert!(now[0] > 1.5 && now[1] == 1.0, "{now:?}");
+    assert!(now[0] > 1.1 && now[1] == 1.0, "{now:?}");
     assert_eq!(list(&mut h)[1], was[1]);
     h.state_mut().actions.push(mg_ui::Action::Undo);
     settle(&mut h);
     assert_eq!(list(&mut h), was, "one step");
+
+    // Past the slider's ends (0.25 and 4): shown there, changed by neither
+    // looking nor the pointer over it.
+    for x in [10.0, 0.1] {
+        let (label, value) = mg_area::edit::scale_fields(&was[0], x).remove(0);
+        let path = mg_edit::GffPath::root().item("Creature List", 0);
+        let edit = mg_edit::Edit::SetField { key: git_key, path, label: label.into(), value };
+        h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("x", vec![edit])));
+        settle(&mut h);
+        let set = list(&mut h);
+        assert_eq!(scales(&mut h)[0], x);
+        h.hover_at(field(&h).rect().center());
+        h.run_steps(20);
+        assert_eq!(list(&mut h), set, "{x}: looked at");
+        let shown = format!("{x:.2}");
+        assert!(h.get_all_by_value(&shown).next().is_some(), "{shown}");
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+    }
+    assert_eq!(list(&mut h), was);
+    // Dragged to its end, the slider goes no further.
+    let end = slider.right_center() - egui::vec2(1.0, 0.0);
+    press(&h, slider.center(), true, egui::Modifiers::NONE);
+    h.run_steps(2);
+    h.hover_at(end + egui::vec2(30.0, 0.0));
+    h.run_steps(4);
+    press(&h, end + egui::vec2(30.0, 0.0), false, egui::Modifiers::NONE);
+    settle(&mut h);
+    assert_eq!(scales(&mut h)[0], 4.0);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
 
     // The number, on both, each its own transform.
     select(&mut h, &[0, 1]);

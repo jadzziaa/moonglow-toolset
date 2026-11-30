@@ -677,8 +677,9 @@ fn scale(f: &mut Form<'_>, ui: &mut Ui) {
         let number = 72.0 + ui.spacing().item_spacing.x;
         let rail = ui.spacing().slider_width.min(ui.available_width() - number).max(80.0);
         ui.spacing_mut().slider_width = rail;
-        // (Logarithmic: 1 in its middle.)
-        let slider = egui::Slider::new(&mut v, range.clone())
+        // (Short to tall, logarithmic: 1 in its middle. Another value the
+        // number has shows at its end, and stays.)
+        let slider = egui::Slider::new(&mut v, 0.25..=4.0)
             .logarithmic(true)
             .show_value(false)
             .clamping(egui::SliderClamping::Edits);
