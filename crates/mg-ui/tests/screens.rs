@@ -19023,7 +19023,8 @@ fn areas_opened_out() {
     h.key_press(egui::Key::Escape);
     h.run_steps(5);
     // A drag from opened out: the handle under the last area, taken up a
-    // row, held and let go; what its tip says then, and its menu.
+    // row, held and let go (nothing is dragged there); what its tip says
+    // then, and its menu.
     h.state_mut().settings.areas_height = AreasHeight::Open;
     h.run_steps(10);
     let last = mg_resman::ResKey::new(areas[count - 1], mg_core::ResType::ARE);

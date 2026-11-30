@@ -532,9 +532,10 @@ choices under **Areas Group Height**: **Fit** (the well as high as
 leaves every group in sight), **As Dragged (N Rows)** (shown while the
 well has a height you dragged it to) and **Open Out** (the default). A
 right click on the line has them too, with **Hide Other Groups**.
-Opened out, the line is under the last area, where you can drag it back
-up; to go back to the well from anywhere in the list, choose **Fit** on
-the Areas group's menu. The choice is kept from run to run, for every module, and
+Opened out, the line is under the last area and is not dragged (its
+double click and right click work as ever): to go back to the well,
+choose **Fit** on the line's menu or, from anywhere in the list, on the
+Areas group's. With Fit or a height dragged to, it is dragged. The choice is kept from run to run, for every module, and
 **View › Reset Layout** opens the areas out again. (Before 5.11, Fit was
 the default: a Moonglow updated from then, where Fit was not kept as a
 choice, opens the areas out, and a height you had dragged the line to

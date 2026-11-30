@@ -1539,8 +1539,7 @@ pub(crate) const WELL_HANDLE: &str = "Resize the Areas Group";
 const WELL_HANDLE_TIP: &str =
     "Drag to resize, double-click to hide the groups below, or right-click for Open Out.";
 /// Its tip while the areas are opened out.
-const WELL_HANDLE_OPEN_TIP: &str =
-    "Drag to resize, double-click to hide the groups below, or right-click for Fit.";
+const WELL_HANDLE_OPEN_TIP: &str = "Double-click to hide the groups below, or right-click for Fit.";
 /// The handle's tip while the groups under the areas are hidden.
 const WELL_HANDLE_ALONE_TIP: &str = "Double-click to show the groups under the areas again.";
 /// The Areas group's menu's switch that hides the groups under it.
@@ -1551,7 +1550,8 @@ pub(crate) const AREAS_ALONE: &str = "Hide Other Groups";
 /// the builder drags (3 points either side of it, the resize cursor, lit
 /// in the kit's accent, as the docks' seams are) to make the well taller
 /// or shorter in whole rows ([`AreasHeight::Rows`], at least
-/// [`WELL_LEAST_ROWS`]), no taller than the fitted well. A double click
+/// [`WELL_LEAST_ROWS`]), no taller than the fitted well. Opened out it
+/// is not dragged: no resize cursor, not lit. A double click
 /// hides the groups under the areas (`alone`: [`Settings::areas_alone`]),
 /// the handle then a bar at the tree's foot, not dragged, whose double
 /// click shows them again. Its right click has the Areas group's heights and
@@ -1583,14 +1583,16 @@ fn well_handle(app: &mut Moonglow, ui: &mut Ui, foot: WellFoot, view: egui::Rect
     // seams'.)
     // (With the groups hidden, a bar at the panel's foot: a double click
     // alone, nothing to drag.)
-    let sense = match alone {
+    // (Nor opened out, the owner's ruling: there is no well to size.)
+    let fixed = alone || height == AreasHeight::Open;
+    let sense = match fixed {
         true => egui::Sense::CLICK,
         false => egui::Sense::CLICK | egui::Sense::DRAG,
     };
     let r = ui.interact(grip, id, sense);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, WELL_HANDLE));
-    let lit = r.hovered() || r.dragged();
-    if lit && !alone {
+    let lit = (r.hovered() || r.dragged()) && (alone || !fixed);
+    if lit && !fixed {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
     let t = mg_uikit::tokens(ui.ctx());
@@ -1621,7 +1623,7 @@ fn well_handle(app: &mut Moonglow, ui: &mut Ui, foot: WellFoot, view: egui::Rect
         ui.ctx().request_repaint();
         return;
     }
-    if alone {
+    if fixed {
         return;
     }
     // (At most all its rows and the fitted well's: the groups under it

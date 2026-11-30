@@ -329,15 +329,7 @@ fn the_handle_s_menu_has_the_heights_and_hide_other_groups() {
     assert!(tip.as_deref().is_some_and(|t| t.ends_with("right-click for Fit.")), "{tip:?}");
     menu(&mut h, "Fit");
     assert_eq!(h.state().settings.areas_height, AreasHeight::Fit, "back from Open Out");
-    // A drag from Open Out ends in a height dragged to, no taller than
-    // fitted: the tip and the menu there lead back.
-    menu(&mut h, "Open Out");
-    let over = group(&h, "Areas").rect().center();
-    h.hover_at(over);
-    h.run_steps(2);
-    h.key_press(egui::Key::End);
-    h.run_steps(2);
-    settle(&mut h);
+    // A height dragged to: the tip and the menu there lead back.
     drag_handle(&mut h, -1.0);
     assert!(matches!(h.state().settings.areas_height, AreasHeight::Rows(_)), "dragged");
     let grip = handle(&h).expect("the handle in sight");
@@ -350,6 +342,61 @@ fn the_handle_s_menu_has_the_heights_and_hide_other_groups() {
     assert!(h.state().settings.areas_alone);
     menu(&mut h, "Hide Other Groups");
     assert!(!h.state().settings.areas_alone, "from the bar at the foot");
+}
+
+/// Opened out, a drag on the handle does nothing (the owner's ruling): the
+/// setting and the list stay as they are, and nothing says it can be
+/// dragged (no resize cursor, no word of it in the tip, not lit); its
+/// double click and its right click work as ever. Fitted, it is dragged.
+#[test]
+fn the_handle_is_not_dragged_while_the_areas_are_opened_out() {
+    let mut h = many("ui-areas-height-open-drag", 200, (1000.0, 800.0), None);
+    let cursor = |h: &mut Harness<'_, Moonglow>| {
+        let at = handle(h).expect("the handle in sight").center();
+        h.hover_at(at);
+        h.run_steps(2);
+        h.output().platform_output.cursor_icon
+    };
+    assert_eq!(cursor(&mut h), egui::CursorIcon::ResizeVertical, "fitted");
+    let tip = |h: &mut Harness<'_, Moonglow>| {
+        let at = handle(h).expect("the handle in sight");
+        tip_at(h, at).expect("a tip")
+    };
+    assert!(tip(&mut h).contains("Drag to resize"), "fitted");
+    choose(&mut h, "Open Out");
+    let over = group(&h, "Areas").rect().center();
+    h.hover_at(over);
+    h.run_steps(2);
+    h.key_press(egui::Key::End);
+    h.run_steps(2);
+    settle(&mut h);
+    assert_eq!(cursor(&mut h), egui::CursorIcon::Default, "opened out");
+    let said = tip(&mut h);
+    assert!(!said.contains("Drag") && said.starts_with("Double-click to hide"), "{said}");
+    let rows = |h: &Harness<'_, Moonglow>| {
+        let last = areas(h).last().unwrap().to_string();
+        (h.get_by_label(&last).rect(), group(h, "Conversations").rect(), handle(h))
+    };
+    let before = rows(&h);
+    for by in [-1.0, -12.0, 3.0] {
+        drag_handle(&mut h, by);
+        assert_eq!(h.state().settings.areas_height, AreasHeight::Open, "dragged by {by}");
+        assert_eq!(rows(&h), before, "dragged by {by}");
+    }
+    // Its double click hides the groups, and shows them again.
+    let at = handle(&h).unwrap().center();
+    double_click_now(&mut h, at);
+    settle(&mut h);
+    assert!(h.state().settings.areas_alone);
+    let at = handle(&h).expect("the bar").center();
+    double_click_now(&mut h, at);
+    settle(&mut h);
+    assert!(!h.state().settings.areas_alone);
+    // Fitted again, a drag makes the well shorter.
+    choose(&mut h, "Fit");
+    let fit = well_rows(&h);
+    drag_handle(&mut h, -2.0);
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(fit as u16 - 2));
 }
 
 /// With the groups hidden, the areas opened out are fitted, the bar at
