@@ -273,6 +273,17 @@ const EFFECT_SHADERS: [&str; 2] = ["vertexalpha", "mzlm"];
 /// clamping.
 type MaterialKey = ([Option<String>; SLOTS], String, (bool, bool));
 
+/// A material's content, for the order its draws are drawn in: its slots'
+/// names (a number 0 for a slot of none, else 1 and the name), its
+/// environment map and its clamping.
+pub(crate) fn material_content(key: &MaterialKey) -> u64 {
+    let names = key.0.iter().fold(crate::game::Content::new(), |c, name| match name {
+        None => c.number(0),
+        Some(n) => c.number(1).text(n),
+    });
+    names.text(&key.1).number(key.2.0.into()).number(key.2.1.into()).value()
+}
+
 /// What a mesh's textures and MTR resolve to.
 #[derive(Debug, Clone, Default)]
 struct Slots {
@@ -792,8 +803,8 @@ pub struct Renderer {
     game_keys_pending: crate::game::Fast<GamePipelinesKey, crate::game::PipelineKey>,
     /// Each material's key, by its place among [`Renderer::groups`] (`None`: freed slot).
     material_keys: Vec<Option<MaterialKey>>,
-    /// Each one's content, hashed ([`crate::game::content`]): the order
-    /// its draws are drawn in.
+    /// Each one's content ([`material_content`]): the order its draws are
+    /// drawn in.
     material_contents: Vec<u64>,
     /// Draws of one mesh are drawn as instances of one draw (on; off,
     /// each is drawn by itself, in the order they came in: to compare).
@@ -2744,13 +2755,13 @@ impl Renderer {
         let at = if let Some(slot) = self.free_materials.pop() {
             self.groups[slot as usize] = Some(group);
             self.material_keys[slot as usize] = Some(key.clone());
-            self.material_contents[slot as usize] = crate::game::content(key);
+            self.material_contents[slot as usize] = material_content(key);
             slot
         } else {
             let at = self.groups.len() as u32;
             self.groups.push(Some(group));
             self.material_keys.push(Some(key.clone()));
-            self.material_contents.push(crate::game::content(key));
+            self.material_contents.push(material_content(key));
             at
         };
         self.cache.materials.insert(key.clone(), at);

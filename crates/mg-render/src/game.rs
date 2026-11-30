@@ -1255,6 +1255,14 @@ fn text_hash(a: &Result<mg_shader::Assembled, String>) -> u64 {
 }
 
 impl PipelineKey {
+    /// What the pipeline is, for the order of its draws ([`Content`]): the
+    /// key's line. Not its programs' texts, which the line names: they hold
+    /// the preamble, so a game's patch would swap which of two touching
+    /// meshes wins.
+    pub(crate) fn content(&self) -> u64 {
+        Content::new().text(&self.line()).value()
+    }
+
     /// The key as a line of text (`vs fs pass` and its four switches as
     /// 0 or 1: `NO_DISCARD`, skinned, tangents, two-sided), as a module's
     /// pipelines are kept between sessions ([`PipelineKey::from_line`]).
@@ -1329,8 +1337,8 @@ impl PipelineKey {
 #[derive(Debug)]
 pub(crate) struct GamePipeline {
     id: u32,
-    /// What it is made of ([`Made`]), hashed ([`content`]): the order its
-    /// draws are drawn in.
+    /// Its key's content ([`PipelineKey::content`]): the order its draws
+    /// are drawn in.
     content: u64,
     /// Its values' number: the same for every pipeline of the same
     /// programs (a see-through mesh's two parts share their values).
@@ -1489,7 +1497,7 @@ impl GameDraw<'_> {
 pub(crate) trait Sorted {
     /// What it draws, as a number of its own among the frame's.
     fn geometry(&self) -> usize;
-    /// Its pipeline's and its material's content, hashed ([`content`]);
+    /// Its pipeline's and its material's content ([`Content`]);
     /// `materials` by the material's place.
     fn content(&self, materials: &[u64]) -> (u64, u64);
 }
@@ -1504,18 +1512,45 @@ impl Sorted for GameDraw<'_> {
     }
 }
 
-/// What `key` says, hashed the same in each renderer, process and run
-/// (the std's hasher, which without a random state starts at zeros): for
-/// the order of draws alone, nothing is found by it.
-pub(crate) fn content(key: &impl std::hash::Hash) -> u64 {
-    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-    BuildHasherDefault::<DefaultHasher>::default().hash_one(key)
+/// The hash of what is drawn that the order of draws goes by ([`sort`]):
+/// 64-bit FNV-1a over bytes written out here, so that its values are the
+/// same in each renderer, process and run, on every platform and with
+/// every compiler (the std's hashers promise no algorithm: a new one would
+/// swap which of two touching meshes wins). Nothing is found by it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Content(u64);
+
+impl Content {
+    pub(crate) fn new() -> Content {
+        Content(0xcbf2_9ce4_8422_2325)
+    }
+
+    fn bytes(mut self, bytes: &[u8]) -> Content {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        self
+    }
+
+    /// A number, as eight bytes, the lowest first.
+    pub(crate) fn number(self, n: u64) -> Content {
+        self.bytes(&n.to_le_bytes())
+    }
+
+    /// A text: its length, then its bytes as they are.
+    pub(crate) fn text(self, s: &str) -> Content {
+        self.number(s.len() as u64).bytes(s.as_bytes())
+    }
+
+    pub(crate) fn value(self) -> u64 {
+        self.0
+    }
 }
 
 /// `draws` in the order they are drawn: by `rank` (which comes first),
 /// then what they are best kept together by: the pipeline, the material
 /// and the mesh (one bound for all its draws in a row, as instances of
-/// one draw). Pipelines and materials by what they are ([`content`]), not
+/// one draw). Pipelines and materials by what they are ([`Content`]), not
 /// by their numbers, which are what was made before in this renderer, and
 /// when: where two meshes of different materials lie in one plane, the
 /// same one won only in a renderer with the same history. Draws of one
@@ -1525,7 +1560,8 @@ pub(crate) fn content(key: &impl std::hash::Hash) -> u64 {
 /// plane (a decal on the ground) the same one wins each run (it didn't, by
 /// a few scattered pixels in 8 of Tyrants of the Moonsea's 140 areas). (Two
 /// contents with one hash are drawn mixed, by the mesh's first draw: right,
-/// bound more often.)
+/// bound more often. So would two pipelines of one line be, but none are in
+/// a frame: a frame draws one source, which has one pipeline a key.)
 pub(crate) fn sort<D: Sorted, K: Ord>(draws: &mut [D], materials: &[u64], rank: impl Fn(&D) -> K) {
     let mut first: Fast<usize, u32> = Fast::default();
     for (i, d) in draws.iter().enumerate() {
@@ -2759,7 +2795,7 @@ impl GameShaders {
                     });
                 Some(Arc::new(GamePipeline {
                     id: self.next_id,
-                    content: content(&key),
+                    content: key.key.content(),
                     values,
                     pipeline: b.pipeline,
                     layouts: b.layouts,
@@ -3638,6 +3674,33 @@ mod tests {
         fn content(&self, materials: &[u64]) -> (u64, u64) {
             (self.0, materials[self.1])
         }
+    }
+
+    /// The content's hash is FNV-1a's, and what is written to it, by values
+    /// known: another release or platform draws in the same order.
+    #[test]
+    fn contents_hash_to_known_values() {
+        let new = super::Content::new;
+        // (FNV-1a's own.)
+        assert_eq!(new().bytes(b"foobar").value(), 0x8594_4171_f739_67e8);
+        assert_eq!(new().text("tnr_wall").number(7).text("").value(), 0x5049_6c87_ed78_a05b);
+        // A material's key, as the renderer writes it.
+        let mut names: [Option<String>; 11] = Default::default();
+        names[0] = Some("tno01_wall01".into());
+        names[1] = Some("Tno01_wall01_n".into());
+        let key = (names, "chrome1".to_string(), (true, false));
+        assert_eq!(crate::renderer::material_content(&key), 0x8331_1d09_5a61_3d33);
+        // A pipeline's: its line.
+        let key = super::PipelineKey {
+            vs: "vslit".into(),
+            fs: "fslit".into(),
+            no_discard: false,
+            skinned: false,
+            tangents: true,
+            twosided: false,
+            pass: super::GamePass::Opaque,
+        };
+        assert_eq!(key.content(), 0xb90d_89ce_e3a4_c5a2);
     }
 
     /// Where the materials' places are does not decide the order of the
