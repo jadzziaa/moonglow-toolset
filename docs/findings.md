@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T00:08:26Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T04:11:13Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -753,14 +753,14 @@ around the eye: a rural field raised whole by a level (every tile's
 `Tile_Height` 1, the player 5 m up) gives the client the same picture as
 the field at 0 to the pixel (0.006 to 0.3 of 255), its sky and fade
 included. Moonglow's sky stood at height 0 whatever the ground, so over
-the raised field (and in The Domains of Dread's `kz_bridge`, where the
+the raised field (and in a builder's area, where the
 player stands at 5 m) the fade's band showed 5 m too low: Moonglow
 Client's "sky under fog" tint of 6 to 16 at pitch 65. With the sky on
 the ground where the camera looks, every region of the picture is
 within 1 of 255 of the client's under a red fog at amounts 0 and 80,
 cameras at 10 and 20 m, raised or not. The fog itself needed nothing:
 the fog's start and the sky's fade color were right. Against Moonglow
-Client's retail pictures of `kz_bridge` (session e10fog2, read locally),
+Client's retail pictures of that area (session e10fog2, read locally),
 the sky's rows came within 3 of retail's once it stood on the player's
 ground (green and blue of the `sky` region 6.4 off before, 2.0 after);
 what is left (red 7 to 9 low) is the ground's far edge, which lies

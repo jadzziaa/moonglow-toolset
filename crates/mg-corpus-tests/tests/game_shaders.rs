@@ -429,23 +429,29 @@ fn a_backlit_cut_out_s_edge_is_lit_through_by_the_game_s_programs() {
     }
 }
 
-/// The fountain (`dd_tap_stron1030`) as a blueprint about to be placed (a
-/// ghost, drawn at 0.8 opacity) draws its basin as the placed fountain
-/// does, see-through: its water and the floor under it over the ground
-/// at the ghost's opacity, with the game's shaders and their water, with
-/// Moonglow's water, and with Moonglow's own shaders. (With the game's
-/// water the ghost's basin showed the ground through, no water and no
-/// floor: the water's depth, laid before the floor was drawn, hid it from
-/// the copy `fswater` reads. 0.06 of the placed fountain's colour over the
-/// basin then.) Pictures `ghost_dd_tap_stron1030_*.png`, the placed
-/// fountain on the left, its ghost on the right.
+/// The fountain (the model `MG_GHOST_FOUNTAIN` names, of two water
+/// meshes; skipped without, before anything is opened) as a blueprint
+/// about to be placed (a ghost, drawn at 0.8 opacity) draws its basin
+/// as the placed fountain does, see-through: its water and the floor
+/// under it over the ground at the ghost's opacity, with the game's
+/// shaders and their water, with Moonglow's water, and with Moonglow's
+/// own shaders. (With the game's water the ghost's basin showed the
+/// ground through, no water and no floor: the water's depth, laid
+/// before the floor was drawn, hid it from the copy `fswater` reads.
+/// 0.06 of the placed fountain's colour over the basin then.) Pictures
+/// `ghost_<model>_*.png`, the placed fountain on the left, its ghost on
+/// the right.
 #[test]
 fn tdod_fountain_ghost_draws_its_basin_as_placed() {
+    let Some(model) = std::env::var("MG_GHOST_FOUNTAIN").ok().filter(|m| !m.is_empty()) else {
+        eprintln!("skipped: no fountain named (MG_GHOST_FOUNTAIN)");
+        return;
+    };
     let root = corpus!();
     let Some(dir) = tdod_haks() else { return };
     let Some(gpu) = gpu() else { return };
     let rm = tdod(&root, &dir);
-    ghost_draws_its_water_as_placed(&gpu, &rm, "dd_tap_stron1030", 2, 2000);
+    ghost_draws_its_water_as_placed(&gpu, &rm, &model, 2, 2000);
 }
 
 /// The game's Shrine of Umberlee (`plc_shrine`, its pool of `ttr01`'s

@@ -18,7 +18,7 @@ author: augustaugur
 ---
 ## Cause 1: the ghost's depth pre-pass
 - Instances drawn see-through (opacity < 1: GHOST_OPACITY 0.8 blueprints and pastes, PREVIEW_OPACITY 0.85 tile-brush tiles) put every mesh in Pass::Blend; a mesh solid of its own (ghost_solid) first lays its depth with Moonglow's shader, so the instance's nearer surfaces hide its farther ones.
-- Shiny water drawn by fswater is late (reads_fb): after the framebuffer copy. Its depth, laid in the pre-pass, hid the basin floor (TDoD's dd_tap_stron1030) from the copy: no water, no floor, faint spouts. Fix: ghost_solid &= !reads_fb.
+- Shiny water drawn by fswater is late (reads_fb): after the framebuffer copy. Its depth, laid in the pre-pass, hid the basin floor (of a custom fountain) from the copy: no water, no floor, faint spouts. Fix: ghost_solid &= !reads_fb.
 ## Cause 3: the pre-pass depth by another shader (CI 31, Windows WARP)
 - The pre-pass depth is Moonglow's WGSL; the colour after it is the game's program, its OpenGL clip space taken to wgpu's (gl_depth_to_wgpu), its Solid part (kept alpha >= 0.95) unbiased, LessEqual. On some back ends the game's depth comes out a hair farther: the colour is rejected by its own mesh's depth. a_ghost_s_shiny_water_shows_its_own_floor's floor black at 1x on D3D12 WARP; reproduced here with WGPU_BACKEND=gl (radeonsi), not Vulkan or llvmpipe; passed with the pre-pass off (proof).
 - Shows only where the program's output alpha ignores the opacity (the test's authored fslit writes 1); stock fslit multiplies by it, landing in the biased Fringe.

@@ -19,11 +19,11 @@ author: augustaugur
 ## Decided (2026-11-28, client_render/sky_fog.rs, 89.8193.37)
 - The client stands the skybox and skyfade1 on the ground where its camera looks (the player's feet), around the eye. Proof: a ttr01 field raised whole (every Tile_Height 1, player at z 5) gives the client's picture of the field at 0 to the pixel (0.006-0.3 of 255), sky included. The earlier rule "z 0 for every game camera, over any tile" (superseded note) was only ever checked with the player at z 0.
 - Moonglow: `mg_area::View::ground` (default 0; mg-ui passes the orbit target's z; a client passes the player's feet z). mg-area gives the scene's sky and fade instances a translation to it; `mg_render::renderer::sky_place` still puts them about the eye and raises them for cameras past GAME_CAMERA_REACH (now relative to that ground).
-- Result: every Moonglow Client region (sky, far, near) within 1 of 255 of the client under red fog, amounts 0 and 80, cameras 10 and 20 m at pitch 65, raised or not. Moonglow Client's "sky under fog" tint (6-16 in kz_bridge, player at z 5) was this, plus its own camera framing; the fog itself was right.
+- Result: every Moonglow Client region (sky, far, near) within 1 of 255 of the client under red fog, amounts 0 and 80, cameras 10 and 20 m at pitch 65, raised or not. Moonglow Client's "sky under fog" tint (6-16 in a builder's area, player at z 5) was this, plus its own camera framing; the fog itself was right.
 ## The camera
 - A script's SetCameraFacing(90, D, 65), given a second after entry, is drawn from exactly D and 65 with a 45 degree vertical fov, focus 1.25: fitted with all free, ground error 0.2-0.3 of 255. Camera::GAME_FOV 48 and the fitted GAME_ENTRY/GAME_SCRIPTED_12_45 are the same pictures fitted with too wide a view; the constants were left (readings fitted with them). Fit the fov too, or the ground fit lands on a wrong distance (18.75 m for 20).
 ## Still true from the superseded note
 - Cameras beyond the game's reach (25 m): the sky raised by (distance - REACH) * sin(elevation) so the eye stands as high over the sky's ground as the farthest game camera; wide top-down views then show the fade's lower band at the sides as the client does.
 ## Watch out
-- In kz_bridge (all 165 TDoD haks via MG_AREA_MODULE) the client kept its own camera, not the delayed SetCameraFacing: compare kz pictures only after checking the client's camera took the order.
+- In a builder's area (all its module's haks via MG_AREA_MODULE) the client kept its own camera, not the delayed SetCameraFacing: compare such pictures only after checking the client's camera took the order.
 - The client's ground past the area's edge in these pictures is not the tile border (off in the tests' settings).
