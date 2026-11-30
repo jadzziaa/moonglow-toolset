@@ -18,12 +18,20 @@
 //! - `period` damps it: [`DAMPING`] × `period` per second. From 60 up
 //!   the game locks the mesh, and so does this.
 //!
-//! With the limiter at 30 the searched rates of the client's strips are
-//! 1.6 to 2.0 times lower than in a run limited to 60; the runs' own frame
-//! counts are unread. It steps
-//! by the time passed (in steps of at most 1/120 s), at a speed chosen
-//! against the client's strips under its frame limiter at 60; the client's
-//! own step isn't known (the proposal, "Moonglow's rule").
+//! Strips swung slower by the clock in a run limited to 30 frames a
+//! second than in one at 60; the runs' own frame counts are unread. The
+//! search depends on an assumed ramp and time shift (`a` at 60: w 16 to
+//! 21 over ramps 0 to 67 ms); no ramp can be told best; the ratio
+//! between the two runs is about 2, between 1.6 and 2.4 by what is
+//! assumed; at 30 the fits improve when the read times are moved later,
+//! the opposite of correcting the measured lateness (run); that the
+//! pictures run ahead of the model is inferred, and the cause is
+//! unknown. The reach and the exponent of c come from `limits30`, a run
+//! limited to 30. This steps by the time passed (in steps of at most
+//! 1/120 s), at a speed near what the client's strips give under its
+//! frame limiter at 60 (the constants lie within the searches' spread,
+//! a check after the fact; how 180 and 2.4 were chosen isn't recorded);
+//! the client's own step isn't known (the proposal, "Moonglow's rule").
 
 use std::sync::Arc;
 
@@ -53,12 +61,12 @@ const ON: f32 = 1e-4;
 pub const SHOWN: f32 = 2e-4;
 
 /// A spring's stiffness (s⁻²) per unit of tightness at a constraint of
-/// 127.5 (the angular frequency 19 rad/s at tightness 2): from per-probe
-/// searches on one row of the strips, two of them at their grid's edge,
-/// then two constants chosen by hand (the proposal, "Moonglow's rule").
+/// 127.5 (the angular frequency 19 rad/s at tightness 2): near what
+/// per-probe searches on one row of the strips give (how 180 was chosen
+/// isn't recorded; the proposal, "Moonglow's rule").
 pub const STIFFNESS: f32 = 180.0;
-/// A spring's damping (s⁻¹) per unit of period: chosen as [`STIFFNESS`]
-/// was.
+/// A spring's damping (s⁻¹) per unit of period (as [`STIFFNESS`]: how 2.4
+/// was chosen isn't recorded).
 pub const DAMPING: f32 = 2.4;
 /// The stiffest spring simulated (its angular frequency, rad/s): the
 /// steps keep stable to it.
@@ -447,7 +455,7 @@ mod tests {
 
     /// The swing of a strip's middle (constraint 128, displacement 1,
     /// tightness 2, period 4) after its node steps 0.3 m in 34 ms,
-    /// beside what the constants were chosen against, the client's middle
+    /// beside the client's middle
     /// row under its limiter at 60 (`reading_dangly_strips`'s `a`,
     /// 2026-11-28; its times ±36 ms, and late: the proposal): 0.11 to 0.19 m
     /// behind at 69 ms, past its anchor between 69 and 212, 0.11 m ahead

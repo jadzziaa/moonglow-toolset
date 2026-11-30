@@ -24,12 +24,15 @@
 //! higher its constraint and the tightness, damped by the period; the
 //! node's moving in its model swings it (by the object's walking none
 //! could be told: [`reading_dangly_on_a_walker`]);
-//! with the limiter at 30 the searched rates are 1.6 to 2.0 times lower
-//! than at 60 (the runs' own frame counts are unread). `mg_render::dangly`
-//! steps by the time passed (in steps of at most 1/120 s), at a speed
-//! chosen against the client's strips under its frame limiter at 60; the
-//! client's own step isn't known. The figures, and whose: the proposal,
-//! "Moonglow's rule" (docs/animated-objects-proposal.md).
+//! the ratio between the runs limited to 60 and to 30 is about 2,
+//! between 1.6 and 2.4 by what is assumed (their own frame counts are
+//! unread). `mg_render::dangly` steps by the time passed (in steps of
+//! at most 1/120 s), at a speed near what the client's strips give
+//! under its frame limiter at 60 (the constants lie within the
+//! searches' spread, a check after the fact; how 180 and 2.4 were
+//! chosen isn't recorded); the client's own step isn't known. The
+//! figures, and whose: the proposal, "Moonglow's rule"
+//! (docs/animated-objects-proposal.md).
 //!
 //! Needs the game and the off-screen display; run by hand:
 //! `DISPLAY=$D cargo test -p mg-corpus-tests --release --test client_render reading_dangly -- --ignored --nocapture`.
@@ -464,12 +467,11 @@ fn run_probes(set: &str, probes: &[Probe]) {
 /// one or two pixels past and back; `t8` against `a` is a ratio of two searched optima on one
 /// row (the proposal); every time is as late as [`Motion::Ramp`]'s; `d025` is held
 /// within 0.14; `still` never moves and `stock` stays within
-/// 0.055. With the limiter at 30 the searched rates are 1.6 to 2.0 times
-/// lower, the runs' own frame counts unread. `mg_render::dangly`'s
+/// 0.055. The ratio between the two runs is about 2 (1.6 to 2.4 by what is
+/// assumed), their own frame counts unread. `mg_render::dangly`'s
 /// stiffness, 180 × tightness × c / 127.5 s⁻², and damping, 2.4 × period
-/// s⁻¹, come from per-probe searches on one row of the
-/// strips, two of them at their grid's edge, then two constants chosen by
-/// hand (the proposal, "Moonglow's rule", has the searches' numbers).
+/// s⁻¹, lie within the searches' spread, a check after the fact (the
+/// proposal, "Moonglow's rule").
 #[test]
 #[ignore]
 fn reading_dangly_strips() {
@@ -490,7 +492,8 @@ fn reading_dangly_strips() {
 /// `u192` 0.06 to 0.09 (0.5 × (1 − c / 255): 0.37, 0.25, 0.25, 0.12), the
 /// higher the constraint the sooner past the anchor (`u64` at about 275
 /// ms, `u127` 140, `u192` 90) and the further past it (0.13, 0.16
-/// to 0.21, 0.13: `u192` to its limit; times as late as there); `g` and `gb` (0 at the foot fixed,
+/// to 0.21 (the west one the same single picture for 127 and 128),
+/// 0.13: `u192` to its limit; times as late as there); `g` and `gb` (0 at the foot fixed,
 /// 255 at the top fixed, `gb` compiled by nwnmdlcomp): the proposal's
 /// "ASCII or compiled"; `ab` and the first run's `a` not compared.
 #[test]

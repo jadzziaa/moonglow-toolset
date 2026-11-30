@@ -482,17 +482,20 @@ Nothing open.
   about 15 times a second under the limiter at 30, and about 31 at 60,
   inferred from its clock's steps there of 65, 97, 162 and 227 ms (2, 3,
   5 and 7 times 32.4); the runs' own frame counts are unread. A factor of
-  about two hangs on it: the speed of `mg_render::dangly` was chosen
-  against the strips under the limiter at 60, and if the springs stepped
+  about two hangs on it: the speed of `mg_render::dangly` is near what
+  the strips give under the limiter at 60 (how it was chosen isn't
+  recorded), and if the springs stepped
   at about 31 a second there, a client at a steady 60 would swing up to
   1.95 times as fast (inferred). (S, waits on a client run) (from
   [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
 - **Whether dangly meshes under-swing where a vertex meets its limit
-  isn't settled:** `limits30`, constraint 127: 0.208 m past the anchor
-  seen west (one reading), 0.157 east; Moonglow's update draws 0.169 at
-  60 updates a second, 0.195 at 30. 192: 0.129 west, 0.106 east against
-  0.124 (recomputed by the pipeline). The reader's pixel is 72 ms (±36) and its times read late by about 10 to 35 ms in the runs limited to 30; at 60 the lateness isn't known (-6 to +56).
-  (S, waits on the trace's second part) (from
+  isn't settled:** one west picture decides it (four east ones don't).
+  `limits30`, constraint 127: 0.208 m past the anchor seen west in one
+  picture (the same picture as 128's reading), 0.157 east in four;
+  Moonglow draws 0.174 averaged over phase at 60 updates a second. 192:
+  0.129 west, 0.106 east, 0.123 (recomputed by the pipeline). A run of
+  the limits with the limiter at 60 would be needed, and none has been
+  run. (S, waits on a client run) (from
   [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
 
 ## Models and textures
