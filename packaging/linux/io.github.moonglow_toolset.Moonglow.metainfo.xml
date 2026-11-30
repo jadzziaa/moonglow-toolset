@@ -49,8 +49,8 @@
       <description>
         <p>Find in Palette on a placed object's menu; an option that opens a
         new blueprint's Properties; Remove from List on Recent Modules; fixes
-        to the Appearance Gallery's creatures and to a talk table's long
-        file name.</p>
+        to the Appearance Gallery's creatures, to a talk table's long file
+        name and to body parts whose skin is weighted to the body's bones.</p>
       </description>
     </release>
     <release version="5.8.0" date="2026-11-29">
