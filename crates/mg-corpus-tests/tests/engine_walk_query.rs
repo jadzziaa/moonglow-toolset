@@ -1239,7 +1239,7 @@ fn a_stock_t_junction_by_the_engine() {
 /// A hair between two faces of the game's own tiles: `tds01_s15_01`'s
 /// floor has an edge from (0, -0.539131) to (5, 2.5), and the face across
 /// it from (0, -0.53913), 1 µm off. A walker sent straight across its
-/// middle goes all round the block, some 25 m; the query's walk stops at
+/// middle goes all round the block, some 20 m; the query's walk stops at
 /// it.
 #[test]
 fn a_stock_hair_by_the_engine() {
