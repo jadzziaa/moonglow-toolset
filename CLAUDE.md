@@ -145,9 +145,7 @@ installed game; `crates/mg-corpus-tests/examples/observed_schema.rs`).
   machine are part of the work, not entries. What can't be done or
   checked here (a builder's files, a Windows machine, an answer) is
   said in the report and filed as waiting on it. An entry says which
-  reason it was deferred for. A piece of work closes at least as many
-  entries as it adds while the [deferred sprint](docs/deferred-sprint.md)
-  runs.
+  reason it was deferred for.
 - **Never write to the real NWN user folder** (`~/.local/share/Neverwinter
   Nights`) or the game install. Engine tests use scratch user directories under
   `target/test-output/` (`mg_testkit::engine`); the Aurora oracle runs in its

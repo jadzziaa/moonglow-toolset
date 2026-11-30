@@ -3,10 +3,12 @@ type: Plan
 title: 'The deferred sprint: a quarter of the list addressed'
 description: The sprint of late October 2026 that triages the whole deferred list and addresses at least a quarter of its open entries (110 of 440, at least 50 by code) - what counts, the rule that the list may not grow, the triage pass and its verdicts, the waves in their order, and the count after each.
 tags: [plan, deferred, backlog, sprint]
-status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-02T11:04:23Z }
-stale_after: 2026-11-30T00:00:00Z
+status: stable
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T03:36:55Z }
 sources:
+  - id: owner-2026-11-29
+    resource: conversation with the owner, 2026-11-29
+    title: 'The owner''s word: the sprint ends'
   - id: owner
     resource: conversation with the owner, 2026-10-28
     title: 'The owner''s scope: a quarter or more of the entries addressed, at least 50 by code; the triage pass approved'
@@ -22,6 +24,12 @@ sources:
 ---
 
 # The deferred sprint: a quarter of the list addressed
+
+**Ended on 2026-11-29**, by the owner's word,[^owner-2026-11-29] with 52
+open entries (70 items) on the list by `tools/deferred/count.py`. The
+rule below that the list may not grow no longer holds; that work is
+finished rather than deferred stays the first of `CLAUDE.md`'s Rules.
+What follows is the record.
 
 The [deferred list](deferred.md) had grown past what the work can address:
 440 open entries (597 counting an entry's items one by one) on
@@ -153,3 +161,4 @@ the [deferred list](deferred.md) says its place):
     what doesn't move (Frames; the owner's word, 2026-11-01).
 
 [^owner]: The owner's scope, 2026-10-28: a quarter or more of the entries addressed, at least 50 by code; the triage pass approved.
+[^owner-2026-11-29]: conversation with the owner, 2026-11-29.
