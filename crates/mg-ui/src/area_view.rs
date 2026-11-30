@@ -7943,7 +7943,6 @@ fn commit_key_turn(app: &mut Moonglow, view: &mut AreaView, now: bool) {
             pose(&mut model.objects[i], p, r);
         }
     }
-    view.model_gen += 1;
     view.posed = None;
     view.lifts.borrow_mut().clear();
 }
