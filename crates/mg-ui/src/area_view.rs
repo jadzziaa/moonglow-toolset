@@ -1630,6 +1630,12 @@ impl AreaView {
         self.projector()?.at(p)
     }
 
+    /// Whether a point is within the picture last drawn (one behind
+    /// something counts as seen); none is before the first.
+    fn in_sight(&self, p: Vec3) -> bool {
+        self.screen_pos(p).is_some_and(|at| self.rect.contains(at))
+    }
+
     /// What puts points on screen as [`AreaView::screen_pos`] does, for
     /// many points: the camera worked out once.
     fn projector(&self) -> Option<Projector> {
@@ -3734,7 +3740,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
     );
     view.turn_together = app.settings.turn_together;
     view.onto_objects = app.settings.place_onto_objects;
-    // An object to go to (from Find Instance or double-click in Tree/Outliner).
+    // An object to go to (from Find Instance or double-click in Tree/Outliner;
+    // their Adjust Location… leaves the camera where it shows already).
     if let Some((a, kind, index)) = app.area_focus
         && a == area
         && let Some(model) = &view.model
@@ -3743,7 +3750,10 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
             let (min, max) = object_bounds_for_focus(view.scene.as_ref(), model, i);
             view.selection = vec![(kind, index)];
             view.start_selected = false;
-            if let Some(orbit) = &mut view.orbit {
+            let adjusting = app.area_adjust == Some(area);
+            if !(adjusting && view.in_sight((min + max) * 0.5))
+                && let Some(orbit) = &mut view.orbit
+            {
                 focus_bounds(orbit, min, max);
             }
         }
@@ -9924,6 +9934,24 @@ mod tests {
         assert_eq!(o.target.z, TARGET_HEIGHTS.0);
         raise(&mut o, 1e6);
         assert_eq!(o.target.z, TARGET_HEIGHTS.1);
+    }
+
+    /// What Adjust Location… from the module tree leaves the camera for:
+    /// a point in the picture, not one beside it or behind the eye, and
+    /// none before the first picture.
+    #[test]
+    fn a_point_is_in_sight_in_the_picture_alone() {
+        let mut view = AreaView::new(ResRef::EMPTY);
+        let target = Vec3::new(50.0, 50.0, 0.0);
+        assert!(!view.in_sight(target), "no camera yet");
+        view.orbit = Some(Orbit { target, yaw: -FRAC_PI_2, pitch: 0.2, distance: 12.0 });
+        assert!(!view.in_sight(target), "nothing drawn yet");
+        view.rect = Rect::from_min_size(egui::pos2(30.0, 40.0), egui::vec2(800.0, 500.0));
+        assert!(view.in_sight(target));
+        assert!(view.in_sight(target + Vec3::new(2.0, 1.0, 0.0)));
+        // (It looks north from 12 m south of the target.)
+        assert!(!view.in_sight(target - Vec3::new(0.0, 40.0, 0.0)), "behind the eye");
+        assert!(!view.in_sight(target + Vec3::new(40.0, 0.0, 0.0)), "beside the picture");
     }
 
     /// The walkmesh's faces on screen are where

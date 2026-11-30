@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T01:28:43Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T07:53:14Z }
 ---
 
 # The main window
@@ -604,7 +604,8 @@ camera on the selection (letters go to the rows, so **F** focuses only
 from the area's view); right-click for **Go To**, for
 **Adjust Location…** (the object, or those chosen, selected in the
 area's view and [Adjust Location](04-areas.md) opened for them, as the
-view's own menu has it), for **Preview** (creatures, doors, items and placeables, as placed),
+view's own menu has it; the camera goes there only where the middle of the
+one you clicked is out of the picture), for **Preview** (creatures, doors, items and placeables, as placed),
 **Find in Palette** (the blueprint it was made from, shown in the
 Palette, as [the view's menu](04-areas.md) has it; one object at a time),
 **Copy** (pasted in any area with Ctrl+V, as high above the ground as it

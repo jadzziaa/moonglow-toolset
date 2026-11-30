@@ -2010,6 +2010,103 @@ fn adjust_location_from_a_placed_object_s_row() {
     assert!(h.query_by_label("Adjust Location").is_some(), "its window");
 }
 
+/// Adjust Location… from the module tree and from the Outliner leaves the
+/// camera where the object's middle is in the picture already, and goes to
+/// one behind the eye, or of an area not open yet; of several, the one
+/// clicked decides. Go To goes there either way (RulesOfOverwatch's ask).
+#[test]
+fn adjust_location_moves_the_camera_only_to_what_is_not_in_sight() {
+    use glam::Vec3;
+    use mg_area::ObjectKind::Waypoint;
+    use mg_ui::area_view::Orbit;
+    let Some((mut h, area)) = area_harness("tree-adjust-camera") else { return };
+    unfold_left_dock(&mut h);
+    tall_tree(&mut h);
+    h.get_by_label_contains("Placed Objects in ").click();
+    h.run_steps(3);
+    h.get_by_label("Waypoints (2)").click();
+    settle(&mut h);
+    let camera = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].orbit.unwrap();
+    let look = |h: &mut Harness<'_, Moonglow>, target: Vec3| {
+        let o = Orbit { target, yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.5, distance: 15.0 };
+        h.state_mut().adjust = None;
+        h.state_mut().area_views.get_mut(&area).unwrap().orbit = Some(o);
+        settle(h);
+        camera(h)
+    };
+    // The second waypoint's row (at 30, 20), in the module tree or in the
+    // Outliner, and an item of its menu.
+    let second = |h: &Harness<'_, Moonglow>, place: &str| {
+        let rows = h.get_by_label(place).query_all_by_label_contains("NW_WAYPOINT001");
+        rows.map(|n| n.rect().center()).nth(1).expect("its row")
+    };
+    let choose = |h: &mut Harness<'_, Moonglow>, place: &str, item: &str| {
+        let at = second(h, place);
+        h.hover_at(at);
+        for pressed in [true, false] {
+            let (button, modifiers) = (egui::PointerButton::Secondary, egui::Modifiers::NONE);
+            h.event(egui::Event::PointerButton { pos: at, button, pressed, modifiers });
+            h.step();
+        }
+        settle(h);
+        h.get_by_label(item).click();
+        settle(h);
+    };
+    const THERE: Vec3 = Vec3::new(30.0, 20.0, 0.0);
+    let gone = |o: Orbit| (o.target - THERE).truncate().length() < 0.6;
+    for place in ["Module Tree Rows", mg_ui::OUTLINER] {
+        // In the picture, off its middle.
+        let was = look(&mut h, Vec3::new(28.0, 21.0, 0.0));
+        choose(&mut h, place, "Adjust Location…");
+        assert_eq!(camera(&h), was, "{place}: in sight, the camera stays");
+        assert_eq!(h.state().adjust.as_ref().expect("open").objects, [(Waypoint, 1)]);
+        assert_eq!(h.state().area_views[&area].selection, [(Waypoint, 1)]);
+        // Behind the eye (it looks north, from south of the target).
+        look(&mut h, Vec3::new(30.0, 60.0, 0.0));
+        choose(&mut h, place, "Adjust Location…");
+        assert!(gone(camera(&h)), "{place}: behind, gone to: {:?}", camera(&h));
+        // Go To goes, in sight or not.
+        look(&mut h, Vec3::new(28.0, 21.0, 0.0));
+        choose(&mut h, place, "Go To");
+        assert!(gone(camera(&h)), "{place}: Go To: {:?}", camera(&h));
+    }
+    // Several: both chosen, and the menu of the second's row.
+    let both = |h: &mut Harness<'_, Moonglow>| {
+        let rows = h.get_by_label(mg_ui::OUTLINER);
+        let at = rows.query_all_by_label_contains("NW_WAYPOINT001");
+        let at: Vec<_> = at.map(|n| n.rect().center()).collect();
+        for (at, modifiers) in [(at[0], egui::Modifiers::NONE), (at[1], egui::Modifiers::COMMAND)] {
+            h.hover_at(at);
+            press(h, at, true, modifiers);
+            press(h, at, false, modifiers);
+            // (Apart: no double click.)
+            h.run_steps(40);
+        }
+    };
+    both(&mut h);
+    let was = look(&mut h, Vec3::new(28.0, 21.0, 0.0));
+    choose(&mut h, mg_ui::OUTLINER, "Adjust Location…");
+    assert_eq!(camera(&h), was, "several, the clicked one in sight");
+    assert_eq!(h.state().adjust.as_ref().expect("open").objects.len(), 2);
+    look(&mut h, Vec3::new(30.0, 60.0, 0.0));
+    choose(&mut h, mg_ui::OUTLINER, "Adjust Location…");
+    assert!(gone(camera(&h)), "several, the clicked one behind: {:?}", camera(&h));
+    // The area closed: opened as it was left, the object in sight there.
+    let was = look(&mut h, Vec3::new(28.0, 21.0, 0.0));
+    h.state_mut().actions.push(mg_ui::Action::CloseTab(mg_ui::Tab::Area(area)));
+    settle(&mut h);
+    choose(&mut h, "Module Tree Rows", "Adjust Location…");
+    assert_eq!(camera(&h), was, "opened again, in sight");
+    // Not open yet: opened, and the camera there.
+    h.state_mut().adjust = None;
+    h.state_mut().actions.push(mg_ui::Action::CloseTab(mg_ui::Tab::Area(area)));
+    settle(&mut h);
+    h.state_mut().area_views.remove(&area);
+    choose(&mut h, "Module Tree Rows", "Adjust Location…");
+    assert!(gone(camera(&h)), "not open yet: {:?}", camera(&h));
+    assert!(h.state().adjust.is_some());
+}
+
 /// Export as Blueprint… on a placed object (the module tree's menu, and
 /// the area view's): written into an archive as a blueprint of its own,
 /// named as Add to Palette names one, without where it stood, and not
