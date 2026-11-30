@@ -1017,11 +1017,10 @@ fn shoot_pairs(mut r: Reading, pairs: &[Placed]) {
 /// b w B (the DDS header's 0.7 over its TXI's 0.95, which would put `b`
 /// first), m h B, t d B.
 ///
-/// Seen (2026-11-26, 89.8193.37): all 24 as predicted. (The first run
-/// wrote `d` 24-bit, of mean 1 as `q`'s: its two pairs with `q` went as
-/// predicted by the tie's order; run again 32-bit, all held.) Moonglow
-/// before differed in 12 (by the origins, the farther first), and since
-/// (`client_alpha_mean`, `see_through_order`) is as the client in all.
+/// Seen (2026-11-26, 89.8193.37): READ in the findings, no table kept, no
+/// picture or log left. (The first run wrote `d` 24-bit, of mean 1 as
+/// `q`'s; it was run again 32-bit.) Moonglow had gone by the origins, the
+/// farther first; since, by `client_alpha_mean` and `see_through_order`.
 #[test]
 #[ignore]
 fn batch9_static_alpha_mean() {
@@ -1080,10 +1079,8 @@ fn batch9_static_alpha_mean() {
 /// static card first in all four static-against-dynamic pairs, whichever
 /// is nearer and whichever color is static.
 ///
-/// Seen (2026-11-26, 89.8193.37): all ten as predicted (the mixed pixels
-/// 270 to 496 where the farther was drawn first, 0 where not). Moonglow
-/// before differed in the two pairs with the static card farther; since,
-/// as the client in all.
+/// Seen (2026-11-26, 89.8193.37): READ in the findings, no table kept, no
+/// picture or log left.
 #[test]
 #[ignore]
 fn batch9_static_alpha_mean_checks() {
@@ -1161,8 +1158,8 @@ fn batch9_static_alpha_mean_checks() {
 /// (the blue in the first two, against the model's order; the red in the
 /// last two, against it as well).
 ///
-/// Seen (2026-11-26, 89.8193.37): all four as predicted, and Moonglow
-/// (`in_client_order`) as the client.
+/// Seen (2026-11-26, 89.8193.37): READ in the findings, no table kept, no
+/// picture or log left.
 #[test]
 #[ignore]
 fn batch9_static_alpha_mean_in_a_model() {
@@ -1321,7 +1318,7 @@ fn tile_mean_predicted(pair: &TileMeanPair) -> char {
 /// area's own tile's, so that the player stands as before), cards of
 /// [`RUNGS`]' textures (`alpha 0.5`, 1 m) in pairs ([`TILE_MEAN_PAIRS`]):
 /// six pairs in one tile's model (listed in the model the higher mean
-/// first and second), seven a tile's card against a static placeable's,
+/// first and second), eight a tile's card against a static placeable's,
 /// four against a dynamic one's, three across two tiles (the nearer card
 /// on the earlier tile and on the later).
 ///

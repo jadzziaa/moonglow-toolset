@@ -663,10 +663,9 @@ Nothing open.
   held): by their textures' alpha
   means, the highest first, before the dynamic ones', whichever is
   nearer (read from the client's code with the owner's leave, after
-  three batches had found no rule, and confirmed by running it:
-  `batch9_static_alpha_mean`, 34 pairs predicted before the run, all
-  held, and 4 in one static model; READ only, these 38 (computed: 34 +
-  4) having no picture or log left to replay; [the findings](findings.md), "Static placeables' see-through
+  three batches had found no rule; the placeables' runs of it
+  (`batch9_static_alpha_mean`) are READ in the findings, no table kept,
+  no picture or log left; [the findings](findings.md), "Static placeables' see-through
   meshes go by their textures' alpha means"). Since 2026-11-28 every
   kind of see-through mesh is in that list, as the client's
   (`batch10_soft_kinds_in_a_model`, `batch10_static_against_soft` and

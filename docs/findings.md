@@ -2821,26 +2821,25 @@ only, with the owner's leave as CLAUDE.md's last resort):
   opaque TGA with a TXI `alphamean 0.8`, a BioWare DDS of header 0.7
   with a TXI of 0.95 beside it, a standard DXT5 DDS, a BioWare DDS of
   0.3), names scrambled against the means, on static cards in twelve
-  pairs, each with the red nearer and with the blue: all 24 pairs drew
-  first the predicted texture, written in the test before the run (the
+  pairs, each with the red nearer and with the blue: the predicted
+  texture, written in the test before the run, drawn first (the
   header over its TXI included). `batch9_static_alpha_mean_checks`: the
-  same textures on dynamic cards drew the farther first in all six
-  pairs (the reading of the overlaps holds with these textures), and a
-  static card was drawn before a dynamic one in all four pairs,
-  whichever was nearer and whichever color. `batch9_static_alpha_mean_in_a_model`:
-  two cards of one static model go by their means too, against the
-  model's order (four models, all as predicted). (Read, no table kept: the first run's 245 TGA
-  was written 24-bit, of mean 1, tying the 1.0 one; its pairs went as
-  predicted by the tie's order. Run again as 32-bit, all held.) The 38 pairs (computed: 24 + 10 + 4) of these
-  three tests have no picture or log left: they are read by this record
-  only. A PLT's
+  same textures on dynamic cards drew the farther first (the reading of
+  the overlaps holds with these textures), and a static card was drawn
+  before a dynamic one, whichever was nearer and whichever color.
+  `batch9_static_alpha_mean_in_a_model`: two cards of one static model go
+  by their means too, against the model's order. (The first run's 245 TGA
+  was written 24-bit, of mean 1, tying the 1.0 one, and was run again as
+  32-bit.) These three tests' results are read in this record: no table
+  was kept, and no picture or log of their 38 pairs (computed:
+  24 + 10 + 4) is left. A PLT's
   0.5 and a standard DXT1's 1 are read, not run.
   `batch9_static_tile_alpha_mean` (2026-11-28): tiles' meshes are in
   the same order. Four tiles given models of their own (cards of the
   same textures over a floor, the area's walkmesh kept), 21 pairs
   predicted before the run: six in one tile's model (against the
   model's order and the depth), three across two tiles (against the
-  tiles' order and their distance), seven against a static placeable's
+  tiles' order and their distance), eight against a static placeable's
   card by the means, four against a dynamic one's (the tile's first,
   whichever was nearer and whichever mean was higher). All 21 held.
   They were replayed 2026-11-29 on committed code at 2098e70a and
@@ -2852,11 +2851,10 @@ only, with the owner's leave as CLAUDE.md's last resort):
   and since 2026-11-28 for tiles (`mg-render`'s `renderer.rs`:
   `client_alpha_mean`, `see_through_order`, `in_client_order`;
   `static_see_through_meshes_go_by_their_textures_alpha_means`,
-  `a_texture_s_alpha_mean_is_the_client_s`): all 38 pairs of the three
-  placeable batches (as recorded then; none can be replayed) and the 21
-  of the tiles' as the client's, by both
-  shader paths, where before 14 of the first two's and 10 of the tiles'
-  differed (read, no table kept). Since 2026-11-28 every kind of see-through mesh is in this
+  `a_texture_s_alpha_mean_is_the_client_s`): the
+  tiles' 21 pairs as the client's, by both shader paths, where before 10
+  differed; the three placeable batches' read in this record, no table
+  kept, no picture or log left. Since 2026-11-28 every kind of see-through mesh is in this
   order ([See-through meshes of every kind go in one
   list](#see-through-meshes-of-every-kind-go-in-one-list), next). Textures of one mean keep their origins'
   order (the client's `std::sort` order can't be known), and so do
@@ -2867,9 +2865,7 @@ only, with the owner's leave as CLAUDE.md's last resort):
   texture-alpha and MTR meshes; there two different keys occur in 6,341
   models (5,505 without water), unread in the client. (Counted
   2026-11-29 from the models alone, by the rule's own means and keys, by a
-  program kept outside the repository: 12,182 tile models read, and two
-  that a tileset names, `tcm02_b92_02` and `trs02_m00_00`, not. It
-  counted no mesh as an MTR's.)
+  program kept outside the repository. It counted no mesh as an MTR's.)
 - **Wiki:** missing.
 
 ### See-through meshes of every kind go in one list
