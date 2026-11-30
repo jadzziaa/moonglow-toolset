@@ -20,7 +20,7 @@
 //!
 //! The client steps its springs once a frame, not by the time passed: at
 //! 30 frames a second they swing half as fast as at 60. This steps by the
-//! time passed, as at 60 frames a second, which fits the strips read.
+//! time passed, as at 60 frames a second.
 
 use std::sync::Arc;
 
@@ -50,11 +50,12 @@ const ON: f32 = 1e-4;
 pub const SHOWN: f32 = 2e-4;
 
 /// A spring's stiffness (s⁻²) per unit of tightness at a constraint of
-/// 127.5: our fit to the strips read at 60 frames a second (the angular
-/// frequency 19 rad/s at tightness 2).
+/// 127.5 (the angular frequency 19 rad/s at tightness 2): from per-probe
+/// searches on one row of the strips, two of them at their grid's edge,
+/// then two constants chosen by hand (the proposal, "Moonglow's rule").
 pub const STIFFNESS: f32 = 180.0;
-/// A spring's damping (s⁻¹) per unit of period: the client's at 60
-/// frames a second.
+/// A spring's damping (s⁻¹) per unit of period: chosen as [`STIFFNESS`]
+/// was.
 pub const DAMPING: f32 = 2.4;
 /// The stiffest spring simulated (its angular frequency, rad/s): the
 /// steps keep stable to it.
@@ -442,8 +443,9 @@ mod tests {
     }
 
     /// The swing of a strip's middle (constraint 128, displacement 1,
-    /// tightness 2, period 4) after its node steps 0.3 m in 34 ms, against
-    /// the client's at 60 frames a second (`reading_dangly_strips`'s `a`,
+    /// tightness 2, period 4) after its node steps 0.3 m in 34 ms,
+    /// beside what the constants were chosen against, the client's middle
+    /// row at 60 frames a second (`reading_dangly_strips`'s `a`,
     /// 2026-11-28; its pictures' times to about 60 ms): 0.19 m behind at
     /// 69 ms, past its anchor by 134, 0.11 m ahead at 212, 0.04 m behind
     /// at 356 to 422, at rest from 500.

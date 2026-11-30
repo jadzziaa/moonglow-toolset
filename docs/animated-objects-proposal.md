@@ -1077,11 +1077,11 @@ speed paints the time since the last step.
 | A constraint's sense | 0 fixed, 255 free | 0 **and** 255 fixed. Between them, the higher the constraint the less a vertex strays and the stiffer its spring. |
 | How far a vertex strays | `displacement` × 0.5 m × c / 255 | `displacement` × (1 − c / 255) m. Steps of 0.6 m at displacement 0.5: c 64 lagged 0.35 m, c 127/128 0.22, c 192 0.13 (predicted by the rule: 0.37, 0.25, 0.12). |
 | `period` | the spring's angular frequency | **Damping**. `p2` swings on, `p4` overshoots once, `p8` barely passes its anchor. |
-| `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` swings twice as fast as `t2`. `t05` creeps back with no swing. |
+| `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` beside `t2`: at 30 frames a second the searched optima were 19.5 and 9.5 on one row, a ratio of two searched optima at one frame rate; at 60 not determined. `t05` creeps back with no swing. |
 | Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192. Stiffness ∝ c. |
 | World motion | swings it (simulated in the world) | **None could be told:** in none of 150 pictures (131 clocks) could a swing be told, and one of up to 0.041 m could hide. One strip worn as an effect's root, one walking speed, 30 frames a second, one stop and one turn (which falls between two pictures). That a creature's own dangly parts don't swing by walking is inferred. The strip, worn by a walking bandit, was up to 0.078 m from its marker in the table, the whole strip read apart from it alike at all rows (cause inferred: the reader's). Moonglow swings a mesh by its node's moving in the model alone. |
 | Frame rate | none | The client steps its springs **once a frame**. At 30 frames a second every swing takes twice as long as at 60. |
-| ASCII or compiled | the same | The same: nwnmdlcomp's binary strips swung row for row as the ASCII ones did. |
+| ASCII or compiled | the same | Not compared row for row, being recomputed. |
 
 The first batch read the old sense backwards. Its strips (0 at the top,
 255 at the foot) swung in the middle with both ends still. The limits
@@ -1104,8 +1104,20 @@ its node carries it, in the **model's** space. Its values:
 - **Damping**: `DAMPING` (2.4) × `period` per second.
 
 Constraints of 0, of 255 and above, and of no number are fixed, and are
-not simulated. These values are our fit to the client's strips at
-60 frames a second:
+not simulated. These values come from per-probe
+searches on one row of the strips, two of them at their grid's edge, then
+two constants chosen by hand:
+
+- **The exponent of c** (stiffness proportional to c): a grid of four
+  (0.5, 1, 1.5, 2) on `limits30`, 1 best. Read by an agent,
+  not rechecked.
+- **The reach**, `displacement` × (1 − c / 255): settled by eye against
+  the peaks. The searches took it as given.
+- **`p8` (damping) and `t8` (stiffness)** ended at the edge of their grid
+  (w to 26.5, d to 14.5), so their optima are not known.
+- The three search scripts are kept outside the repository.
+
+They were chosen against:
 
 | Reading at 60 frames a second | Client | Moonglow (`a_step_swings_as_the_client_s_does`) |
 | --- | --- | --- |
@@ -1132,7 +1144,7 @@ Other parts of the rule:
 **Where it diverges from the client, and why:**
 
 - **Time, not frames.** Moonglow steps by the time passed, as at 60 frames
-  a second, which fits the strips read. A view at 144 frames a second would swing
+  a second. A view at 144 frames a second would swing
   2.4 times as fast if it stepped by frames.
 - **Wind is not read.** The client's area wind (`WindPower`) was not
   read. `step_seen` passes none; `Composed::swing` takes one for a

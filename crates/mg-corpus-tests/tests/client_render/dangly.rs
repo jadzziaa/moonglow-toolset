@@ -455,13 +455,17 @@ fn run_probes(set: &str, probes: &[Probe]) {
 /// its anchor by 134, 0.11 ahead at 212, 0.04 behind at 356 to 422, at
 /// rest from 500; `p2` swings on longer (0.18 ahead, 0.10 behind, 0.09
 /// ahead), `p8` barely passes its anchor (0.05), `t05` creeps back with
-/// no swing, `t8` swings about twice as fast as `a`; `d025` is held
+/// no swing; `t8` beside `t2`: at 30 frames a second the searched optima
+/// were 19.5 and 9.5 on one row, a ratio of two searched optima at one
+/// frame rate, at 60 not determined; `d025` is held
 /// within 0.10 to 0.12; `still` never moves and `stock` stays within
 /// 0.02. At 30 frames a second every swing takes twice as long: a spring
-/// stepped a frame at a time. Fitted as a spring of stiffness 180 ×
-/// tightness × c / 127.5 s⁻² and damping 2.4 × period s⁻¹ at 60 frames a
-/// second (`mg_render::dangly`; at 30 the client's took 9.5² and 4.5 for
-/// `a`'s 18.5² and 10.5).
+/// stepped a frame at a time. `mg_render::dangly`'s
+/// stiffness, 180 × tightness × c / 127.5 s⁻², and damping, 2.4 × period
+/// s⁻¹, at 60 frames a second (at 30 the searches took 9.5² and 4.5 for
+/// `a`'s 18.5² and 10.5), come from per-probe searches on one row of the
+/// strips, two of them at their grid's edge, then two constants chosen by
+/// hand (the proposal, "Moonglow's rule").
 #[test]
 #[ignore]
 fn reading_dangly_strips() {
@@ -482,9 +486,9 @@ fn reading_dangly_strips() {
 /// `u192` 0.13 at most (0.5 × (1 − c / 255): 0.37, 0.25, 0.25, 0.12), the
 /// higher the constraint the sooner past the anchor (`u64` at about 275
 /// ms, `u127` 140, `u192` 90) and the further past it (0.13, 0.19,
-/// 0.13: `u192` to its limit); `g` and `gb` the same row for row (0 at
-/// the foot fixed, 255 at the top fixed), and `ab` as the first run's
-/// `a`: nwnmdlcomp's compiled models swing as the ASCII ones do.
+/// 0.13: `u192` to its limit); `g` and `gb` (0 at the foot fixed,
+/// 255 at the top fixed), and `ab` and the first run's `a`, compiled by
+/// nwnmdlcomp and ASCII: not compared row for row, being recomputed.
 #[test]
 #[ignore]
 fn reading_dangly_limits() {
