@@ -541,11 +541,12 @@ struct Draw<'a> {
     /// made after the other see-through meshes, their soft parts too.
     late: bool,
     /// Moonglow's own shiny water (the Shaders switch off, or the game's
-    /// water off): solid, but drawn after the see-through meshes' soft
-    /// parts and the shadows, as the client draws its water, so that a soft
-    /// part in front of it hides it and it takes no shadow
-    /// (`soft::reading_soft_depth`, `shadows_on_see_through` in
-    /// `client_render`).
+    /// water off): solid, or with `transparencyhint` (most stock tiles'),
+    /// but drawn after the see-through meshes' soft parts and the shadows,
+    /// as the client draws its water, so that a soft part in front of it
+    /// hides it and it takes no shadow (`soft::reading_soft_depth`,
+    /// `shadows_on_see_through`, `batch10_static_against_soft`'s pair 16 in
+    /// `client_render`). Both its parts, of an instance drawn whole.
     after_soft: bool,
     /// The depth alone of a mesh solid of its own in an instance drawn
     /// see-through, laid before the rest is drawn, by its own pipeline
@@ -4044,8 +4045,12 @@ impl Renderer {
                         ],
                         light_index,
                     };
-                    // (Moonglow's own shiny water: after the soft parts.)
-                    let own_water = pass == Pass::Opaque && surface.water;
+                    // (Moonglow's own shiny water: after the soft parts. Not
+                    // a ghost's, which is see-through among the others and
+                    // lays its depth first, nor that of mesh `alpha` under 1.)
+                    let own_water = surface.water
+                        && (pass == Pass::Opaque
+                            || (pass == Pass::Blend && !ordered && inst.opacity >= 1.0));
                     let draw = Draw {
                         pass,
                         twosided: slots.twosided,
@@ -4100,7 +4105,7 @@ impl Renderer {
                             .push(DrawUniform { water: [far, fast, water, shaded], ..part(2.0) });
                         draws.push(Draw {
                             pass: Pass::Fringe,
-                            order,
+                            order: if own_water { UNORDERED } else { order },
                             uniform: draw.uniform + 1,
                             receives: false,
                             ..draw
@@ -4194,10 +4199,12 @@ impl Renderer {
             } else if d.after_soft {
                 // (Moonglow's own water: after every soft part of the
                 // rank, a dynamic one's too, whose keys keep under bit 56,
-                // then the farthest first.)
+                // its solid parts, then its soft ones, each the farthest
+                // first.)
                 let bits = d.depth.to_bits();
                 let ascending = if bits >> 31 == 1 { !bits } else { bits | 1 << 31 };
-                4 << 61 | 1 << 60 | 1 << 59 | u64::from(!ascending)
+                let soft = u64::from(d.pass == Pass::Fringe);
+                4 << 61 | 1 << 60 | 1 << 59 | soft << 32 | u64::from(!ascending)
             } else {
                 // (The depth's bits in `total_cmp`'s order, the farthest
                 // first.)

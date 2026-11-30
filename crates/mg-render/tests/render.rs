@@ -7428,6 +7428,152 @@ fn moonglow_s_own_water_is_hidden_behind_a_soft_card() {
     }
 }
 
+/// A card ([`cards`]) of `card` (its texture, its mesh's alpha) and one of
+/// shiny water (its texture, its `alpha` and `transparencyhint`), the card
+/// 1 m before the water or behind it and 0.6 m beside it, held by static
+/// placeables or dynamic ones, drawn by Moonglow's own water (the Shaders
+/// switch off, or on with the game's water off): the colors where the two
+/// overlap, with both, with the card alone and with the water alone.
+struct OwnWaterPair {
+    card: (&'static str, f32),
+    water: (&'static str, f32, u32),
+    card_near: bool,
+    statics: bool,
+    shaders: bool,
+    /// The water's instance's.
+    opacity: f32,
+    samples: u32,
+}
+
+impl OwnWaterPair {
+    fn overlap(&self, gpu: &Gpu) -> [[u8; 4]; 3] {
+        let mut assets = clip_space_assets();
+        let water = "bumpmaptexture shinywater\n";
+        let txi = |text: &str| mg_image::txi::Txi::parse(text.as_bytes());
+        assets.solid("soft", [255, 0, 0, 128]);
+        assets.solid("plain", [255, 0, 0, 255]);
+        assets.opaque("pool", [0, 255, 0]);
+        assets.txis.insert("pool".into(), txi(water));
+        // (A DDS with the rippling procedure: Moonglow's water draws it gray.)
+        let blue = mg_image::Rgba { width: 8, height: 8, data: [0, 0, 255, 200].repeat(64) };
+        let dds = mg_image::encode::compress(&blue, mg_image::Format::Bc3, true, false);
+        assets.textures.insert("rippled".into(), dds);
+        assets
+            .txis
+            .insert("rippled".into(), txi(&format!("{water}proceduretype arturo\ndistort 1\n")));
+        let (near, far) = (Vec3::new(-0.3, -0.5, 0.0), Vec3::new(0.3, 0.5, 0.0));
+        let instance = |bitmap, alpha, hint, nearer: bool, opacity| {
+            let mut m = cards(&[Card { bitmap, alpha, at: Vec3::ZERO, turn: 0.0 }]);
+            let NodeKind::Mesh(mesh) = &mut m.nodes[1].kind else { unreachable!() };
+            mesh.transparency_hint = hint;
+            let at = Mat4::from_translation(if nearer { near } else { far });
+            let model = Arc::new(GpuModel::new(gpu, Arc::new(m)));
+            Instance { receives_shadows: self.statics, opacity, ..Instance::new(model, at) }
+        };
+        let card = instance(self.card.0, self.card.1, 0, self.card_near, 1.0);
+        let (bitmap, alpha, hint) = self.water;
+        let water = instance(bitmap, alpha, hint, !self.card_near, self.opacity);
+        let behind = Mat4::from_translation(Vec3::new(0.0, 3.0, 0.8))
+            * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
+            * Mat4::from_scale(Vec3::splat(8.0));
+        let wall = Instance::new(colored_quad(gpu, [0.5, 0.5, 0.5]), behind);
+        let camera = Camera {
+            eye: Vec3::new(0.0, -8.0, 0.8),
+            target: Vec3::new(0.0, 0.0, 0.8),
+            fov_y: 0.9,
+            near: 0.1,
+            far: 100.0,
+        };
+        let of = |with: &[&Instance]| {
+            let scene = Scene {
+                instances: std::iter::once(&wall).chain(with.iter().copied()).cloned().collect(),
+                area: AreaLight { ambient: Vec3::splat(1.0), ..Default::default() },
+                ..Default::default()
+            };
+            let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, self.samples);
+            (r.game_shaders, r.game_water) = (self.shaders, false);
+            let img = r.render_image(gpu, &assets, &scene, &camera, 96, 96);
+            assert_eq!(r.game_shader_failures(), &[]);
+            let c =
+                (camera.projection(1.0) * camera.view()).project_point3(Vec3::new(0.0, -0.5, 1.0));
+            img.pixel(((c.x + 1.0) * 48.0) as u32, ((1.0 - c.y) * 48.0) as u32)
+        };
+        // (The near one placed first, as a module's might be.)
+        let both = if self.card_near { [&card, &water] } else { [&water, &card] };
+        [of(&both), of(&[&card]), of(&[&water])]
+    }
+
+    /// What it is, for a message.
+    fn context(&self) -> String {
+        format!(
+            "{}x, shaders {}, static {}: card {:?} {} water {:?}",
+            self.samples,
+            self.shaders,
+            self.statics,
+            self.card,
+            if self.card_near { "before" } else { "behind" },
+            self.water
+        )
+    }
+}
+
+/// Whether two colors are the same, as near as two paths draw them.
+fn same_color(a: [u8; 4], b: [u8; 4]) -> bool {
+    (0..3).all(|k| a[k].abs_diff(b[k]) <= 6)
+}
+
+/// Moonglow's own shiny water with `transparencyhint` (most of the stock
+/// tiles' water) is drawn after the see-through meshes, as its water
+/// without the hint: a card before it hides it, and one behind it is not
+/// drawn over it. (It was drawn with the see-through meshes' solid parts,
+/// before every card, which was laid over it: `batch10_static_against_soft`,
+/// pair 16.) A blueprint about to be placed, drawn see-through, keeps its
+/// water among the others.
+#[test]
+fn moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card() {
+    let Some(gpu) = gpu() else { return };
+    for samples in sample_counts(&gpu) {
+        for shaders in [false, true] {
+            for card in [("plain", 0.5), ("soft", 1.0)] {
+                for bitmap in ["pool", "rippled"] {
+                    for statics in [true, false] {
+                        for card_near in [true, false] {
+                            let p = OwnWaterPair {
+                                card,
+                                water: (bitmap, 1.0, 1),
+                                card_near,
+                                statics,
+                                shaders,
+                                opacity: 1.0,
+                                samples,
+                            };
+                            let [both, card, water] = p.overlap(&gpu);
+                            assert!(!same_color(card, water), "{}", p.context());
+                            let expected = if card_near { card } else { water };
+                            assert!(
+                                same_color(both, expected),
+                                "{}: {both:?}, the card alone {card:?}, the water alone {water:?}",
+                                p.context()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let p = OwnWaterPair {
+            card: ("soft", 1.0),
+            water: ("pool", 1.0, 1),
+            card_near: true,
+            statics: false,
+            shaders: false,
+            opacity: 0.5,
+            samples,
+        };
+        let [both, card, _] = p.overlap(&gpu);
+        assert!(!same_color(both, card), "a ghost's water is under the card: {}", p.context());
+    }
+}
+
 /// Moonglow's own shiny water on a tile that receives the sun's shadows
 /// takes none, as the client's deep water takes none (`shadows_on_see_through`
 /// in `client_render`: 0.002 where its ground darkens by 0.37), drawn
