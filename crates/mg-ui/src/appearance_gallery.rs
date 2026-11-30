@@ -1227,3 +1227,23 @@ pub(crate) fn shown(app: &Moonglow, ctx: &egui::Context) -> crate::shell::Shown 
     hints.push(Hint::keys(["Double Click"], format!("{} with it", g.kind.wizard())));
     Shown { hints, counts, note: None }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row without a name (no game here, so none has one) gives the
+    /// wizard its appearance and none: it seeds its own.
+    #[test]
+    fn a_row_without_a_name_gives_the_wizard_none() {
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        start_wizard(&mut app, Kind::Creature, 8);
+        let expected = crate::creature_wizard::CreatureWizard {
+            appearance: 8,
+            given_appearance: Some(8),
+            launch: true,
+            ..Default::default()
+        };
+        assert_eq!(app.creature_wizard, Some(expected));
+    }
+}

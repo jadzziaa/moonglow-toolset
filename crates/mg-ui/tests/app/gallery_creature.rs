@@ -1,7 +1,7 @@
 //! The Appearance Gallery's double click through to Finish: the blueprint
 //! its wizard makes.
 
-use crate::appearance_tab::{cells_of, kind, open_gallery};
+use crate::appearance_tab::{cells_of, grid_of, kind, open_gallery};
 use crate::common::*;
 use mg_ui::appearance_gallery::Kind;
 
@@ -164,12 +164,21 @@ fn opened(h: &Harness<'_, Moonglow>) -> Vec<ResKey> {
         .collect()
 }
 
-/// The appearance of `of` named by `row`, double clicked and clicked
-/// through to Finish: the name of the row, and the blueprint made.
 fn clicked_through(
     test: &str,
     of: Kind,
     row: usize,
+) -> Option<(String, ResKey, mg_gff::Struct, Vec<ResKey>)> {
+    clicked_through_with(test, of, row, |_| {})
+}
+
+/// The appearance of `of` named by `row`, double clicked and clicked
+/// through to Finish: the name of the row, and the blueprint made.
+fn clicked_through_with(
+    test: &str,
+    of: Kind,
+    row: usize,
+    set: impl Fn(&mut Harness<'_, Moonglow>),
 ) -> Option<(String, ResKey, mg_gff::Struct, Vec<ResKey>)> {
     let (table, column, t) = match of {
         Kind::Placeable => ("placeables", "StrRef", ResType::UTP),
@@ -177,6 +186,7 @@ fn clicked_through(
         Kind::Door => ("genericdoors", "Name", ResType::UTD),
     };
     let mut h = window(&format!("through-{test}-{}", t.extension().unwrap_or("x")))?;
+    set(&mut h);
     let name = look_name(&h, table, column, row);
     double_click_picture(&mut h, of, &name);
     if of == Kind::Creature {
@@ -452,4 +462,107 @@ fn a_wizard_opened_from_the_menu_has_its_random_name() {
     assert!(!random.0.is_empty());
     let is = named(&mut h);
     assert_eq!((is.0, is.1), random);
+}
+
+/// Launch Creature Properties is checked in the gallery's wizard with
+/// Options' Open a new blueprint's Properties on and off, and the creature
+/// opens; a placeable's and a door's too.
+#[test]
+fn the_gallery_s_wizards_launch_with_the_setting_on_and_off() {
+    for on in [false, true] {
+        for (of, row) in [(Kind::Placeable, 1), (Kind::Door, 1), (Kind::Creature, GALLERY)] {
+            let set =
+                |h: &mut Harness<'_, Moonglow>| h.state_mut().settings.open_new_blueprints = on;
+            let Some((_, key, _, opened)) =
+                clicked_through_with(&format!("setting-{on}"), of, row, set)
+            else {
+                return;
+            };
+            assert_eq!(opened, [key], "{of:?}, the setting {on}");
+        }
+    }
+}
+
+/// The game with a copy of its appearance.2da in which the gallery's row
+/// has no StrRef and `label` for a label.
+fn relabeled(name: &str, label: Option<&str>) -> Option<Harness<'static, Moonglow>> {
+    let root = mg_testkit::nwn_root()?;
+    let dir = mg_testkit::scratch_dir(&format!("ui-gallery-creature-{name}"));
+    let user = user_folder(&dir, &["override"]);
+    let game = game_app(&root, None);
+    let mut t = (*game.game.as_deref().unwrap().table("appearance").unwrap()).clone();
+    for (column, value) in [("STRING_REF", None), ("LABEL", label)] {
+        let column = t.column(column).unwrap();
+        t.set(GALLERY, column, value.map(str::to_string)).unwrap();
+    }
+    std::fs::write(user.join("override/appearance.2da"), t.to_bytes(Default::default()).unwrap())
+        .unwrap();
+    let path = sample_module(&dir);
+    let mut app = game_app(&root, Some(user));
+    app.open_module(&path);
+    let mut h = harness(app, 1100.0, 900.0);
+    settle(&mut h);
+    Some(h)
+}
+
+/// A row with no StrRef is named by its label, as the gallery lists it.
+#[test]
+fn a_row_with_a_label_alone_gives_it() {
+    let Some(mut h) = relabeled("label", Some("mg_labeled")) else { return };
+    double_click_picture(&mut h, Kind::Creature, "mg_labeled");
+    let w = wizard(&h);
+    assert_eq!((w.first_name.as_str(), usize::from(w.appearance)), ("mg_labeled", GALLERY));
+}
+
+/// A row with neither is not among the gallery's pictures, so no double
+/// click gives a wizard no name.
+#[test]
+fn a_row_with_no_name_is_no_picture() {
+    let Some(mut h) = relabeled("unnamed", None) else { return };
+    let listed = |h: &Harness<'_, Moonglow>| -> Vec<usize> {
+        let game = h.state().game.as_deref().unwrap();
+        let cols = mg_rules::ChoiceColumns { name: Some("STRING_REF"), label: Some("LABEL") };
+        game.choices("appearance", cols).unwrap().into_iter().map(|c| c.row).collect()
+    };
+    let rows = listed(&h);
+    assert!(!rows.contains(&GALLERY) && rows.contains(&PICKED));
+    open_gallery(&mut h);
+    kind(&mut h, Kind::Creature);
+    settle(&mut h);
+    assert_eq!(grid_of(&h, "Creatures").1, rows.len(), "its row left out");
+}
+
+/// The wizard as it opens for a row with no name
+/// (`a_row_without_a_name_gives_the_wizard_none`, the unit test, holds
+/// that it is this one): its random name is seeded, a cleared one stays
+/// cleared till the race is changed and is seeded again then, as in the
+/// menu's wizard, and the appearance given stays.
+#[test]
+fn a_wizard_given_no_name_seeds_one_and_again_for_another_race() {
+    let Some(mut h) = window("no-name") else { return };
+    let (human, elf) = looks(&h);
+    h.state_mut().creature_wizard = Some(mg_ui::creature_wizard::CreatureWizard {
+        appearance: GALLERY as u16,
+        given_appearance: Some(GALLERY as u16),
+        launch: true,
+        ..Default::default()
+    });
+    settle(&mut h);
+    next(&mut h);
+    choose_race(&mut h, &human.1);
+    to_names(&mut h);
+    assert!(!wizard(&h).first_name.is_empty(), "seeded");
+    type_name(&mut h, "");
+    h.state_mut().creature_wizard.as_mut().unwrap().last_name.clear();
+    settle(&mut h);
+    assert!(wizard(&h).first_name.is_empty(), "stays cleared");
+    back_to_race(&mut h);
+    choose_race(&mut h, &elf.1);
+    to_names(&mut h);
+    let w = wizard(&h);
+    let seeded = (w.first_name.clone(), w.last_name.clone());
+    assert!(!seeded.0.is_empty(), "seeded again");
+    let is = named(&mut h);
+    assert_eq!(is, (seeded.0, seeded.1, Some(GALLERY as i64)));
+    assert_eq!(opened(&h).len(), 1, "and it opens");
 }

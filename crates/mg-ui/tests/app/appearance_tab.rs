@@ -437,7 +437,7 @@ fn chest_and_bandit(m: &mut Module, game: &mg_rules::GameData, area: ResRef) {
 
 /// The kit grid named `name` (a list to a screen reader): its rect and
 /// how many cells it has.
-fn grid_of(h: &Harness<'_, Moonglow>, name: &str) -> (egui::Rect, usize) {
+pub(crate) fn grid_of(h: &Harness<'_, Moonglow>, name: &str) -> (egui::Rect, usize) {
     let g = h
         .query_all_by(|n| {
             n.role() == egui::accesskit::Role::List && n.label().as_deref() == Some(name)
