@@ -86,6 +86,8 @@ enum Who {
     Foot(bool),
     Goblin,
     Tanarukk,
+    /// The controls' own: a bigger creature in the bodak's place.
+    Ogre,
     /// `nw_bodak` with its tail (68, a horse) or with none.
     Bodak(bool),
 }
@@ -335,11 +337,22 @@ const TRUE: [(&str, &str); 4] = [
     ("wrong creature", "h_shield"),
 ];
 
-/// The controls that read as an answer and should not, and why. One that
-/// no longer does fails the test.
-const KNOWN: [(&str, &str, &str); 2] = [
-    ("post 0.2 m nearer", "h_goblin", "a post 0.2 m nearer moves a height by 0.045 m at most"),
-    ("post 0.2 m nearer", "h_tanarukk", "a post 0.2 m nearer moves a height by 0.045 m at most"),
+/// The controls that read as an answer and should not, that answer, and
+/// why. One that reads otherwise, or that no control asks for, fails the
+/// test.
+const KNOWN: [(&str, &str, &str, &str); 2] = [
+    (
+        "post 0.2 m nearer",
+        "h_goblin",
+        "the chain's scale",
+        "a post 0.2 m nearer moves a height by 0.046 m at most",
+    ),
+    (
+        "post 0.2 m nearer",
+        "h_tanarukk",
+        "the chain's scale",
+        "a post 0.2 m nearer moves a height by 0.046 m at most",
+    ),
 ];
 
 /// Where a rider's shield may hang, for Moonglow's other pictures (the
@@ -491,6 +504,7 @@ fn creatures(game: &GameData, bare: bool, who: &dyn Fn(&Cast) -> Who) -> Vec<mg_
                 Who::Mounted(_) | Who::Foot(_) => read("x3_hummount001", ResType::UTC).root,
                 Who::Goblin => read("nw_goblinb", ResType::UTC).root,
                 Who::Tanarukk => read("db_tanarukk", ResType::UTC).root,
+                Who::Ogre => read("nw_ogre01", ResType::UTC).root,
                 Who::Bodak(_) => read("nw_bodak", ResType::UTC).root,
             };
             let mut worn = c.list("Equip_ItemList").unwrap_or(&[]).to_vec();
@@ -523,7 +537,7 @@ fn creatures(game: &GameData, bare: bool, who: &dyn Fn(&Cast) -> Who) -> Vec<mg_
                     }
                 }
                 // (What they hold hides them, and is not what is read.)
-                Who::Goblin | Who::Tanarukk | Who::Bodak(true) => worn.clear(),
+                Who::Goblin | Who::Tanarukk | Who::Ogre | Who::Bodak(true) => worn.clear(),
                 Who::Bodak(false) => {
                     worn.clear();
                     c.set("Tail", Value::Byte(0));
@@ -696,6 +710,52 @@ fn best(a: &Mask, b: &Mask) -> f32 {
 }
 const SHIFT: i32 = 8;
 
+/// How far `b` is moved to fit `a` best, looked for well past [`SHIFT`], and
+/// how well it fits there.
+fn shift(a: &Mask, b: &Mask) -> (f32, (i32, i32)) {
+    let mut best = (0.0, (0, 0));
+    for dy in -3 * SHIFT..=3 * SHIFT {
+        for dx in -3 * SHIFT..=3 * SHIFT {
+            let o = overlap(a, b, (dx, dy));
+            if o > best.0 {
+                best = (o, (dx, dy));
+            }
+        }
+    }
+    best
+}
+
+/// A body's own pixels against the empty sky: in `rows` down to `to`, unlike
+/// the sky's color (the corner's) by over 40 and not painted.
+fn body_pixels(img: &Rgba, [x0, x1, y0, _]: [i32; 4], to: i32) -> Mask {
+    let at = |x: i32, y: i32| {
+        let i = (y as usize * img.width as usize + x as usize) * 4;
+        &img.data[i..i + 3]
+    };
+    let sky = at(x0, y0).to_vec();
+    (y0..to)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let p = at(x, y);
+            (0..3).any(|k| p[k].abs_diff(sky[k]) > 40) && !painted(p, false) && !painted(p, true)
+        })
+        .collect()
+}
+
+/// A station's pictures moved by `(dx, dy)` (its edges carried on).
+fn moved_by(img: &Rgba, (dx, dy): (i32, i32)) -> Rgba {
+    let mut out = img.clone();
+    let (w, h) = (img.width as i32, img.height as i32);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = ((x - dx).clamp(0, w - 1), (y - dy).clamp(0, h - 1));
+            let (to, from) = ((y * w + x) as usize * 4, (fy * w + fx) as usize * 4);
+            out.data[to..to + 4].copy_from_slice(&img.data[from..from + 4]);
+        }
+    }
+    out
+}
+
 /// A mask's mean color in a picture.
 fn mean_color(img: &Rgba, m: &Mask) -> [f32; 3] {
     let mut sum = [0.0; 3];
@@ -783,7 +843,7 @@ fn verdict(n: &Numbers, frame: bool, floor: f32) -> &'static str {
     }
 }
 
-/// The idle's phases Moonglow draws (`pause1` of `a_ba` is 2 s long): the
+/// The idle's phases Moonglow draws (`pause1` of `a_ba` is 2 s long, X:1): the
 /// masks', and others for what stands in for the client's.
 const PHASES: [f32; 8] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75];
 const STAND_IN: [f32; 8] = [0.1, 0.47, 0.84, 1.21, 1.58, 1.95, 2.32, 2.69];
@@ -819,10 +879,76 @@ fn draw(
         .collect()
 }
 
-/// The pictures of the stations, with the items and with the hands empty.
+/// What each held (the right hand, the left) at a stage, by the station,
+/// whether it is the emptied one, and the tag: the client's own log.
+type Hands = HashMap<(usize, bool, String), (String, String)>;
+
+fn hands_of(who: Who) -> (String, String) {
+    let (right, left) = match who {
+        Who::Man(held) | Who::Dwarf(held) => match held {
+            Some((item, RIGHT)) => (item, ""),
+            Some((item, _)) => ("", item),
+            None => ("", ""),
+        },
+        Who::Stinger => ("nw_wblfh001", ""),
+        Who::StingerWith(item) => (item, ""),
+        Who::Mounted(true) | Who::Foot(true) => ("nw_wblml001", "nw_ashto001"),
+        Who::Mounted(false) | Who::Foot(false) => ("nw_wblml001", ""),
+        Who::Goblin | Who::Tanarukk | Who::Ogre | Who::Bodak(_) => ("", ""),
+    };
+    (right.into(), left.into())
+}
+
+/// The log's lines of the stages ([`FUNCTIONS`]' `Holds`).
+fn hands_in(log: &str) -> Hands {
+    let mut out = Hands::new();
+    for line in log.lines() {
+        let Some((_, line)) = line.split_once("MG_HOLDS stage") else { continue };
+        let mut words = line.split_whitespace();
+        let stage = words.next().and_then(|w| w.parse::<usize>().ok());
+        let Some(&(station, bare)) = stage.and_then(|k| STAGES.get(k.wrapping_sub(1))) else {
+            continue;
+        };
+        let Some(tag) = words.next() else { continue };
+        let (mut right, mut left) = (String::new(), String::new());
+        for w in words {
+            if let Some(item) = w.strip_prefix("4=") {
+                right = item.into();
+            } else if let Some(item) = w.strip_prefix("5=") {
+                left = item.into();
+            }
+        }
+        out.insert((station, bare, tag.to_string()), (right, left));
+    }
+    out
+}
+
+/// What a client's log says of a run in which each holds what `who` has.
+fn log_of(who: &dyn Fn(&Cast) -> Who) -> String {
+    let mut out = String::new();
+    for (k, (_, bare)) in STAGES.iter().enumerate() {
+        for c in CAST.iter().filter(|c| !(*bare && goes(c))) {
+            let (right, left) = if *bare { Default::default() } else { hands_of(who(c)) };
+            out +=
+                &format!("[Sun] MG_HOLDS stage{} {} phenotype=0 combat=0 action=0:", k + 1, c.tag);
+            for (slot, item) in [(4, right), (5, left)] {
+                if !item.is_empty() {
+                    out += &format!(" {slot}={item}");
+                }
+            }
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The pictures of the stations, with the items and with the hands empty,
+/// and what was in the hands.
+#[derive(Clone)]
 struct Pictures {
     with: Vec<Vec<Rgba>>,
     bare: Vec<Vec<Rgba>>,
+    hands: Hands,
 }
 
 impl Pictures {
@@ -841,6 +967,27 @@ fn middle(m: &Mask) -> (i32, i32) {
     (m.iter().map(|p| p.0).sum::<i32>() / n, m.iter().map(|p| p.1).sum::<i32>() / n)
 }
 
+/// How far a still item's pictures are moved from Moonglow's (the median
+/// each way; none where there is nothing).
+fn view(masks: &[Mask], ours: &[Mask]) -> Option<(i32, i32)> {
+    let mut x = Vec::new();
+    let mut y = Vec::new();
+    for m in masks.iter().filter(|m| !m.is_empty()) {
+        let (_, (dx, dy)) = (ours.iter().map(|o| shift(m, o)))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap_or_default();
+        x.push(dx);
+        y.push(dy);
+    }
+    x.sort_unstable();
+    y.sort_unstable();
+    Some((*x.get(x.len() / 2)?, *y.get(y.len() / 2)?))
+}
+
+fn within(view: Option<(i32, i32)>) -> bool {
+    view.is_some_and(|(x, y)| x.abs() <= SHIFT && y.abs() <= SHIFT)
+}
+
 /// Everything read of a set of pictures (the client's, or what stands in
 /// for them) against Moonglow's, by what it changed ([`held_items`]:
 /// today's `own` first), printed; the answers by tag.
@@ -849,6 +996,7 @@ fn read(
     seen: &Pictures,
     ours: &[(&'static str, Pictures)],
     cameras: &[Camera],
+    sky: &[i32],
 ) -> Vec<(&'static str, String)> {
     let by = |name: &str| &ours.iter().find(|o| o.0 == name).unwrap().1;
     let (own, rest) = (by("own"), by("rest"));
@@ -862,7 +1010,11 @@ fn read(
         let pixels = masks.iter().map(Mask::len).min().unwrap_or(0);
         let like = median(like);
         eprintln!("{what}: {} (still): {pixels} pixels, like Moonglow's {like:.3}", c.tag);
-        pixels >= LEAST / 2 && like >= 0.6
+        // (Where the view is: the item's shift in each picture, by the
+        // phase of Moonglow's it fits best.)
+        let view = view(&masks, &ours);
+        eprintln!("VIEW ({what}) {}: {view:?}", c.tag);
+        pixels >= LEAST / 2 && like >= 0.6 && within(view)
     };
     // (The goblin's station by its post.)
     let post = {
@@ -874,7 +1026,11 @@ fn read(
                 .collect(),
         );
         eprintln!("{what}: the post: {} pixels, like Moonglow's {like:.3}", ours.len());
-        like >= 0.6
+        let masks: Vec<Mask> =
+            seen.with[POST_AT.station].iter().map(|p| post_pixels(p, camera)).collect();
+        let view = view(&masks, &[ours]);
+        eprintln!("VIEW ({what}) post: {view:?}");
+        like >= 0.6 && within(view)
     };
     let frames = [frame(who("h_sword")), frame(who("h_mount_off")), post, frame(who("h_sword3"))];
     let figures = |p: &Pictures, c: &Cast| -> Vec<Mask> {
@@ -928,12 +1084,39 @@ fn read(
             Ask::Shield => {
                 let green = seen.masks(c, camera, true);
                 let place = green.first().map(middle);
-                // (Not drawn only where the same measure finds the man's on
-                // foot beside him, and the rider himself is seen by his
-                // mace.)
-                let proven =
-                    least(&seen.masks(who("h_foot"), &cameras[1], true)) >= SHIELD && frames[1];
-                let v = if least(&green) >= SHIELD {
+                // (Nothing is said unless the station's own still item is
+                // where Moonglow has it, and the log has the right things
+                // in this one's hands at the one stage and nothing at the
+                // other; and not drawn only where he is seen in the same
+                // pictures, by his body against the sky and, the rider, by
+                // his own mace.)
+                let foot = who("h_foot");
+                let hands = |bare| seen.hands.get(&(c.station, bare, c.tag.to_string())).cloned();
+                let right = hands(false) == Some(hands_of(c.who))
+                    && hands(true) == Some(hands_of(Who::Man(None)));
+                let box_ = around(c, camera);
+                let body = |p: &Pictures| -> Vec<Mask> {
+                    p.with[c.station].iter().map(|i| body_pixels(i, box_, sky[c.station])).collect()
+                };
+                let (theirs, mine) = (body(seen), body(own));
+                let like: Vec<f32> = (theirs.iter())
+                    .map(|m| mine.iter().map(|o| best(m, o)).fold(0.0, f32::max))
+                    .collect();
+                // (The least: he must be in every picture.)
+                let like = like.into_iter().fold(1.0f32, f32::min);
+                let rider = matches!(c.who, Who::Mounted(_));
+                let there = least(&theirs) >= LEAST && like >= 0.6 && (!rider || frame(c));
+                eprintln!(
+                    "BODY ({what}) {}: {} pixels against the sky (Moonglow's {}), like {like:.3}; \
+                     hands {right}; there {there}",
+                    c.tag,
+                    least(&theirs),
+                    least(&mine)
+                );
+                let proven = there && least(&seen.masks(foot, &cameras[1], true)) >= SHIELD;
+                let v = if !frames[c.station] || !right {
+                    "can't tell".into()
+                } else if least(&green) >= SHIELD {
                     let mut like: Vec<(f32, &str)> = (ours.iter())
                         .map(|(name, p)| {
                             let masks = p.masks(c, camera, true);
@@ -1061,7 +1244,11 @@ fn read(
                     })
                     .to_vec();
                 at.sort_by(|a, b| b.0.total_cmp(&a.0));
-                if twin < FIGURE || !frames[3] {
+                if twin < FIGURE || !frames[3] || spread > SAME {
+                    "can't tell".into()
+                } else if apart >= OTHER && ratio >= 0.8 {
+                    "something else".into()
+                } else if apart > SAME {
                     "can't tell".into()
                 } else if ratio >= 1.5 {
                     match (at[0], at[1]) {
@@ -1071,15 +1258,7 @@ fn read(
                         _ => "drawn elsewhere".into(),
                     }
                 } else if (0.8..=1.2).contains(&ratio) && at[0].0 <= 0.1 {
-                    if spread > SAME {
-                        "can't tell".into()
-                    } else if apart <= SAME {
-                        "not drawn".into()
-                    } else if apart >= OTHER {
-                        "something else".into()
-                    } else {
-                        "can't tell".into()
-                    }
+                    "not drawn".into()
                 } else {
                     "can't tell".into()
                 }
@@ -1102,7 +1281,7 @@ const OTHER: f32 = 25.0;
 /// `client_s<stage>_<i>.png`, each with its time in `client_times.txt`. A
 /// `nwmain-linux` with no scratch `-userdirectory` before the start: not
 /// run (the runner watches for one after it). Gaps of 0.37 s: with the
-/// items' loops of 0.5 and 1 s and the idle's of 2 s, eight pictures fall
+/// items' loops of 0.5 s, 1 s (the swung one's) and the idle's of 2 s, eight pictures fall
 /// at phases apart; the times are measured.
 fn run_client(dir: &Path) -> Option<Pictures> {
     use std::process::{Command, Stdio};
@@ -1155,7 +1334,8 @@ fn run_client(dir: &Path) -> Option<Pictures> {
         if k == 0 {
             eprintln!("MG_RUN ps at the first stage:\n{}", ps());
         }
-        // (The window's picture lags seconds behind the client.)
+        // (The window's picture lags seconds behind the client: 7 is chosen,
+        // read nowhere.)
         std::thread::sleep(Duration::from_secs(7));
         for i in 0..STAND_IN.len() {
             let began = std::time::Instant::now();
@@ -1188,17 +1368,18 @@ fn run_client(dir: &Path) -> Option<Pictures> {
     if out[..NEEDED].iter().any(|s| s.len() != STAND_IN.len()) {
         return None;
     }
-    Some(arranged(&out))
+    Some(arranged(&out, &std::fs::read_to_string(&log).unwrap_or_default()))
 }
 
 /// The stages' pictures by station.
-fn arranged(out: &[Vec<Rgba>]) -> Pictures {
+fn arranged(out: &[Vec<Rgba>], log: &str) -> Pictures {
     let take = |station: usize, bare: bool| {
         out[STAGES.iter().position(|s| *s == (station, bare)).unwrap()].clone()
     };
     Pictures {
         with: (0..STATIONS.len()).map(|s| take(s, false)).collect(),
         bare: (0..STATIONS.len() - 1).map(|s| take(s, true)).collect(),
+        hands: hands_in(log),
     }
 }
 
@@ -1213,7 +1394,8 @@ fn kept(dir: &Path) -> Pictures {
                 .collect()
         })
         .collect();
-    arranged(&all)
+    let log = std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap_or_default();
+    arranged(&all, &log)
 }
 
 /// What the client draws of sixteen creatures, against Moonglow's pictures
@@ -1247,10 +1429,18 @@ fn kept(dir: &Path) -> Pictures {
 /// mesh), under 0.6 like both, any two pictures less alike, by 0.1, than
 /// any two of Moonglow's, and 0.6 or more like Moonglow's swung pictures
 /// (ruled before any client picture: without it a man's flail in the
-/// stinger's place read as a swing, 0.077 like them, D:373, where the real
-/// ones are 0.800, D:206, 0.850, D:210, 0.837, D:214, and 0.878, D:238;
+/// stinger's place read as a swing, 0.077 like them, D:418, where the real
+/// ones are 0.800, D:230, 0.850, D:234, 0.837, D:238, and 0.878, D:267;
 /// a swing by another animation than `1hreadyr` is then something else);
-/// something else, under 0.6 like both and steady or like no swung one;
+/// something else, under 0.6 like both and steady or like no swung one.
+/// That 0.6 does not tell an own pose from a swing: own pictures are 0.488
+/// to 0.633 like the swung ones (D:85, D:77, D:113, D:81). Steadiness does:
+/// the least alike two pictures of an own pose are 0.595 to 0.832 (D:76,
+/// D:80, D:84, D:112), a swing's 0.212 to 0.280 (D:229, D:233, D:237,
+/// D:266), and a swing must be under Moonglow's 0.422, 0.396, 0.397, 0.694
+/// (same lines) less 0.1: by 0.091, 0.084, 0.029 and 0.314 (computed), the
+/// morningstar's 0.029 being little, and one set of pictures says nothing
+/// of how it varies. Such a miss reads as something else;
 /// can't tell, under 120 pixels in a picture, under 80 that only
 /// one pose has, the station's longsword under 60 pixels or 0.6 like
 /// Moonglow's, or none of these. A swing too small to leave 0.6 reads as
@@ -1261,36 +1451,76 @@ fn kept(dir: &Path) -> Pictures {
 /// a swing, so a swing is looked at before it is believed.
 /// "At rest" is said of the item in its place and not of whose hand holds
 /// it, which is not measured (ruled before any client picture: a dwarf's
-/// flails at rest read as at rest, 0.873, D:338, 0.884, D:342, 0.883,
-/// D:346, which is true of them); the same for the shield and whose arm
-/// (a dwarf's, 0.961, D:350).
+/// flails at rest read as at rest, 0.873, D:380, 0.884, D:384, 0.883,
+/// D:388, which is true of them); the same for the shield and whose arm
+/// (a dwarf's, 0.961, D:393).
 ///
-/// A shield: drawn, 150 green pixels or more in every picture, where by
-/// the picture of Moonglow's it is 0.6 or more like (`rest` the forearm,
-/// `swung` the hand, `ground` the origin, `horse` the horse's foreleg
-/// bone), else elsewhere; not drawn, 10 or fewer in every picture, the
-/// man's on foot beside it 150 or more and the other rider's mace 60
-/// pixels and 0.6 like; else can't tell. The creatures without one: 10
-/// green pixels at most.
+/// A station's view: how far its still item (the longswords, the other
+/// rider's mace; the post) is moved from where Moonglow has it, looked for
+/// up to 24 pixels each way, the median of the pictures'; over 8 either way,
+/// every answer of that station is can't tell, and so it is where that item
+/// is under 60 pixels or 0.6 like. (The true cases' are 0 to 3 aside and 3
+/// to 6 down, D:67, D:69, D:71, D:73: 6 was seen before 8 was made a rule;
+/// 8 is the likeness's own reach, from before any of them. The controls: 9
+/// aside, 9 down, can't tell for all; 8 aside, every answer as without.)
+///
+/// A shield: can't tell unless its station's view is right and the log has
+/// its own two things in this one's hands at the stage and nothing in them
+/// at the emptied one (`MG_HOLDS`). Drawn, 150 green pixels or more in every
+/// picture, where by the picture of Moonglow's it is 0.6 or more like
+/// (`rest` the forearm, `swung` the hand, `ground` the origin, `horse` the
+/// horse's foreleg bone), else elsewhere; not drawn, 10 or fewer in every
+/// picture, the man's on foot 150 or more, and he himself in every one of
+/// the same pictures: his body against the empty sky (120 pixels or more,
+/// 0.6 or more like Moonglow's) and, the rider, his own mace (60 pixels,
+/// 0.6 like, in its place within 8); else can't tell. The creatures
+/// without one: 10 green pixels at most.
+/// `own` of the man and of the man on foot is "as Moonglow draws it" and no
+/// more: their five pictures of Moonglow's are one (D:89, D:102), and the
+/// first of five equals is named. The man on foot is never "not drawn": his
+/// own green is what proves the color.
+/// A body is what is unlike the sky (its corner's color) by over 40 and
+/// unpainted, above the row 12 over where the empty picture's ground begins
+/// (row 360, D:61 to D:64). The true rider's is 0.790 (D:96), 0.766 and
+/// 0.758 with the shield in front (D:172, D:249), one a meter aside 0.193
+/// (D:714), none 0 (D:655); the man's 0.923 (D:88), none 0 (D:767).
 ///
 /// A goblin, a tanarukk: feet and top above the post's foot, by the post's
 /// 1.5 m in the same picture; a rule's where both are within a quarter of
 /// the two rules' difference of its own; neither, something else; under
-/// 1500 pixels, or the post under 0.6 like Moonglow's (the camera looks
-/// elsewhere), can't tell.
+/// 1500 pixels, or the post under 0.6 like Moonglow's or over 8 pixels off
+/// (the camera looks elsewhere), can't tell. Who it is is not asked: a
+/// creature of the right height by chance reads as a rule.
 ///
-/// A bodak's tail: drawn, 1.5 times its tailless twin's pixels or more, at
-/// the hip or the root by which of Moonglow's tails has 0.5 of its pixels
-/// there and 0.2 over the other, else elsewhere; at 0.8 to 1.2 times and
-/// under 0.1 of either tail, by the distance of its mean color from its
-/// twin's in one picture: not drawn, 15 or less; something else, 25 or
-/// more; can't tell between, or where a figure's own mean colors in any two
-/// pictures are over 15 apart, whatever the rest. (Ruled before any client
-/// picture: a man and a tanarukk in its place read as not drawn, 164 and 28
-/// apart, D:317, D:381; the true cases are 0.4, 7.6 and 10.6, D:110,
-/// D:178, D:246.
-/// The gap is not wide, and 15 and 25 are chosen.) Can't tell also between, the twin under
-/// 1500 pixels, or the station's longsword not where Moonglow's is.
+/// A bodak's tail, in this order. Can't tell: the twin under 1500 pixels,
+/// the station's longsword not where Moonglow's is, or a figure's own mean
+/// colors in any two pictures over 15 apart. By how far apart its mean
+/// color and its twin's are in one picture: something else, 25 or more, at
+/// 0.8 times the twin's pixels or over; can't tell, over 15 otherwise. The
+/// color right: drawn, 1.5 times its twin's pixels or more, at the hip or
+/// the root by which of Moonglow's tails has 0.5 of its pixels there and 0.2
+/// over the other, else elsewhere; not drawn, 0.8 to 1.2 times and 0.1 or
+/// less of either tail; else can't tell.
+/// The colors: a man and a tanarukk in its place read as not drawn without
+/// them, 164 and 27.6 apart (D:355, D:426); the true cases are 0.4, 7.6 and
+/// 10.6 (D:121, D:198, D:275, the last two with the tail's own color in
+/// them), so 15 is 4.4 over the farthest. 25 is set just under what was
+/// seen, 2.6 under the tanarukk's 27.6, where a figure's own spread is 1.3
+/// (D:426): two spreads. The client's light on either, its tone or another
+/// pose could move that under 25, and then it is can't tell, not an answer,
+/// as long as it is over 15; a creature under 15 from a bodak is not told
+/// apart. The controls: a figure changing from picture to picture,
+/// can't tell with its tail not drawn and drawn at the hip alike;
+/// a bigger creature (an ogre, 3.97 times, D:1678, 140.5 apart, D:1679),
+/// something else by its color, "elsewhere" without it.
+/// 0.5 and 0.2 were 0.8 and 0.1 until a dry run failed both true cases (the
+/// hip's share 0.616; V:251, V:252, V:169): chosen to pass Moonglow's own
+/// true cases. They are now 0.708 and 0.800, the other place's 0.079 and
+/// 0.095 (D:199, D:200, D:277, D:276). Between 0.2 and 0.5 lies no wrong case
+/// of a real figure: the nearest is the ogre's, 0.163 at the root and 0.083
+/// at the hip (D:1681, D:1680), then the tanarukk's 0.048 (D:428) and the
+/// man's 0.008 (D:357), so that nothing seen says where in 0.2 to 0.7 the
+/// limit belongs.
 ///
 /// The see-through placeables: not read here but by a script over the
 /// kept pictures (stage 9's) and Moonglow's of station 4, drawn by this
@@ -1300,40 +1530,66 @@ fn kept(dir: &Path) -> Pictures {
 /// where they differ by over 24 the client's are nearer today's or the
 /// parent's: the difference of the two mean distances, of the mean distance
 /// between the two. Median of the eight pictures 0.25 or more: today's
-/// order; -0.25 or less: the parent's; between, under 40 such pixels, or
-/// the shared pixels off by more than 20 a channel: can't tell.
+/// order; -0.25 or less: the parent's; between, under 40 such pixels in a
+/// picture, or the shared pixels off by more than 20 a channel (the median):
+/// can't tell. (Tried: scale 0.97 to 1.03 and each way -8 to 8 in steps of
+/// 2, then finer about the best, 0.00875 and 1.75 past those at most. The
+/// pixels are those in a band 9 about the differences: those left after the
+/// laying are fewer than N's counts.) A wrong creature scored 0.29 and was
+/// stopped by 25.5 over 20 alone (C:12).
 ///
-/// The limits in all of these (0.6, 0.1, 120, 80, 150, 10, 1500, 0.5, 0.2,
-/// 1.5, 0.8, 1.2, 15, 25, the quarter, 0.25, 40, 20, 24, 8 pixels) are
-/// chosen, not read. `KNOWN` is what is left of the controls that read as an
-/// answer, the post 0.2 m nearer: it moves a height by 0.045 m at most
-/// (computed: the goblin's feet, -0.009 + 0.054, D:534, D:96), inside every
-/// limit of height.
+/// Every limit is chosen, not read. When each was set:
+/// before Moonglow's numbers, or with no record of which came first: 0.6,
+/// 0.1, 120 and its half, 60, 80, 150, 10, 24, 8, 1500, 1.5, 0.8, 1.2, the
+/// quarter, three pixels a row, the paint's 40; no reason is given for any
+/// but 8 (what the camera's fit and the sway leave).
+/// After numbers of Moonglow's own were seen: 0.5 and 0.2 of a tail (above;
+/// to pass its own true cases); the fidget's third and 100 pixels, the four
+/// pictures left and the post's 0.6 (after dry runs 6 and 7; a fidget
+/// must go and a black view must not answer, no reason for the figures); 0.6
+/// like the swung pictures, 15 and 25 (after dry runs 13 to 15, reasons
+/// above); the placeables' 0.25, 40, 20, the 3%, the 10 pixels (9.75), the
+/// 24 and 8 of what differs and the band 9 (no record that any was first;
+/// no reason); "median of eight" was first tried on two pictures of
+/// Moonglow's, all eight since (Y). After the reader's check, before their
+/// own numbers: a body's 120, 0.6 and 40, the row 12 (8 and 4 more: the reach
+/// and a margin, no reason for 4), a view's 8, the hands' exact match. 24
+/// pixels of search is three times 8, chosen only to see past it.
+/// The 7 s before a stage's pictures are for the window's lag and have no
+/// source; nor have 26 and 8 s of a stage, which follow from it.
 ///
-/// Where a figure is from (the run's logs, by name): D is `dry16.log` (its
-/// first line names its commit), R `ref5.log` (the game's files), N
-/// `cand_noise.log`, S `cand_self3.log`, the last two by
-/// `cand_noise.py` and `cand_read3.py`.
+/// `KNOWN` is what is left of the controls that read as an answer, the post
+/// 0.2 m nearer: it moves a height by 0.046 m at most (computed: the
+/// goblin's feet -0.0087 + 0.0536 = 0.0449, D:606, D:107; the tanarukk's
+/// -0.0349 + 0.0804 = 0.0455, D:608, D:109), inside every limit of height
+/// (0.10 to 0.13, below).
+///
+/// Where a figure is from (the run's logs, by name): D is `dry18.log` (its
+/// first line names its commit), R `ref5.log` (the game's files), X
+/// `ref6.log` (the same, one length), N `cand_noise.log`, S
+/// `cand_self3.log`, C `cand_controls.log`, Y `cand_self4.log`, the last
+/// three by `cand_noise.py`, `cand_read3.py` and `cand_read4.py`, V
+/// `dry3.log`.
 ///
 /// Predicted: every flail its own pose, steady: like its own and like rest,
-/// flailh 0.848, 0.213 (D:70), flaill 0.910, 0.192 (D:74), mstar 0.907,
-/// 0.231 (D:78), stinger 0.950, 0.258 (D:101); at rest they would be 0.219,
-/// 0.888 (D:137), 0.196, 0.882 (D:141), 0.232, 0.881 (D:145), 0.260, 0.939
-/// (D:169); a swing 0.379, 0.203 (D:205), 0.449, 0.180 (D:209), 0.382,
-/// 0.219 (D:213). The light flail and the morningstar inherit the heavy
+/// flailh 0.848, 0.213 (D:76), flaill 0.910, 0.192 (D:80), mstar 0.907,
+/// 0.231 (D:84), stinger 0.950, 0.258 (D:112); at rest they would be 0.219,
+/// 0.888 (D:152), 0.196, 0.882 (D:156), 0.232, 0.881 (D:160), 0.260, 0.939
+/// (D:189); a swing 0.379, 0.203 (D:229), 0.449, 0.180 (D:233), 0.382,
+/// 0.219 (D:237). The light flail and the morningstar inherit the heavy
 /// one's head (R:124, R:125), which has no `pause1` (R:22 to R:88) and a
 /// `default` of 0.5 s (R:75), its keys two and equal (R:89 on).
 ///
-/// The man's shield on foot drawn: 2568 to 2579 green, 0.952 like (D:91,
-/// D:92). The rider's shield, by each place it may be drawn (green pixels,
+/// The man's shield on foot drawn: 2568 to 2579 green, 0.952 like (D:102,
+/// D:103). The rider's shield, by each place it may be drawn (green pixels,
 /// their middle in the picture):
-/// not drawn: 0 (D:59) - predicted, `pmh3` has no `lforearm` (R:8);
-/// on the forearm (`rest`): 351 to 367 around 201, 273 (D:60);
-/// in the hand (`swung`): 1194 to 1228 around 194, 274 (D:61);
+/// not drawn: 0 (D:56) - predicted, `pmh3` has no `lforearm` (R:8);
+/// on the forearm (`rest`): 351 to 367 around 201, 273 (D:57);
+/// in the hand (`swung`): 1194 to 1228 around 194, 274 (D:58);
 /// on the ground at the rider's origin (`ground`): 1346 around 254, 436
-/// (D:62);
+/// (D:59);
 /// on the horse's foreleg bone (`horse`): 2648 to 2655 around 201, 406
-/// (D:63);
+/// (D:60);
 /// elsewhere: 150 or more green, none of these 0.6 like. No name is put on
 /// that place from the numbers: the run's log says UNNAMED PLACE and which
 /// picture to look at.
@@ -1341,8 +1597,8 @@ fn kept(dir: &Path) -> Pictures {
 /// The goblin and the tanarukk at the chain's scale: 0.58, computed as
 /// 1 x 0.58 x 1 (R:16, R:17, R:21), and 0.6798, computed as
 /// 1 x 0.66 x 1.03 x 1 (R:18 to R:21). Feet and top, meters: goblin, chain
-/// -0.05 and 1.17, its own scale 0.44 and 1.68 (D:96); tanarukk, chain
-/// -0.08 and 1.40, its own scale 0.31 and 1.79 (D:98). How near is near,
+/// -0.05 and 1.17, its own scale 0.44 and 1.68 (D:107); tanarukk, chain
+/// -0.08 and 1.40, its own scale 0.31 and 1.79 (D:109). How near is near,
 /// computed, a quarter of the difference: goblin (0.441 + 0.053) / 4 =
 /// 0.12 feet, (1.676 - 1.174) / 4 = 0.13 top; tanarukk (0.309 + 0.079) / 4
 /// = 0.10 feet, (1.791 - 1.403) / 4 = 0.10 top. Moonglow Viewer's report
@@ -1352,14 +1608,17 @@ fn kept(dir: &Path) -> Pictures {
 /// the client's picture alone decides.
 ///
 /// The bodak's tail not drawn (no `tail` node, R:15): 0.93 times its twin's
-/// pixels (D:109), no more than 0.002 of either tail's (D:111, D:112); at
-/// the hip it would be 3.62 times (D:177), at the root 4.00 (D:245).
+/// pixels (D:120), no more than 0.002 of either tail's (D:122, D:123); at
+/// the hip it would be 3.62 times (D:197), at the root 4.00 (D:274).
 ///
 /// The see-through placeables: `plc_x0_vfl`, static and dynamic, today's
 /// order. (Parent and today differ in 341 and 294 pixels by over 24, two
-/// draws of one code in 0: N:1 to N:6.) `plc_j08` dynamic: can't tell: 95
-/// such pixels (N:4), and the reader gave the parent's own picture from a
-/// camera a little off -0.28 (S:11), next to the limit.
+/// draws of one code in 0: N:1 to N:6.) `plc_j08` dynamic:
+/// today's order too, as the rule gives it: today's own pictures from a
+/// camera a little off print today's order, median +0.83 at 56 such pixels
+/// (S:8; 95 in the whole object, N:4; all eight: Y:8), the parent's print
+/// the parent's order, -0.28 (S:11; Y:11), 0.03 over the limit, so that a
+/// client that draws it the parent's way may as well read can't tell.
 #[test]
 #[ignore]
 fn held_items() {
@@ -1396,6 +1655,29 @@ fn held_items() {
     }
     r.place(post, POST_AT.at(0.0).to_array(), 0.0, &[]);
     let base = r.git.clone();
+    let mut empty = base.clone();
+    empty.root.set("Placeable List", Value::List(Vec::new()));
+    let ogre = |c: &Cast| if c.tag == "h_bodak" { Who::Ogre } else { c.who };
+    let ogre_gits = scene(&mut r, &base, &ogre, &SEE_THROUGH);
+    // (A figure gone, or a meter away: its place in the list by its tag.)
+    let mut without = |tag: &str, off: f32| {
+        let (mut git, mut bare) = scene(&mut r, &base, &|c| c.who, &SEE_THROUGH);
+        for g in [&mut git, &mut bare] {
+            let mut list = g.root.list("Creature List").unwrap().to_vec();
+            if off == 0.0 {
+                list.retain(|c| c.string("Tag") != Some(tag.as_bytes()));
+            }
+            for c in list.iter_mut().filter(|c| c.string("Tag") == Some(tag.as_bytes())) {
+                let x = c.float("XPosition").unwrap();
+                c.set("XPosition", Value::Float(x + off));
+            }
+            g.root.set("Creature List", Value::List(list));
+        }
+        (git, bare)
+    };
+    let rider_gone = without("h_mount", 0.0);
+    let rider_off = without("h_mount", -1.0);
+    let man_gone = without("h_shield", 0.0);
     // The controls' areas (the client's is made last).
     let swapped =
         SEE_THROUGH.map(|(row, x, y, f, s)| (if row == 70 { 232 } else { 70 }, x, y, f, s));
@@ -1411,6 +1693,20 @@ fn held_items() {
         (name, scene(&mut r, &moved, &|c| c.who, &SEE_THROUGH))
     });
     let (git, bare) = scene(&mut r, &base, &|c| c.who, &SEE_THROUGH);
+    // (The emptied area, the rider's shield still on.)
+    let shield_kept = {
+        let mut g = bare.clone();
+        let full = git.root.list("Creature List").unwrap().to_vec();
+        let mut list = g.root.list("Creature List").unwrap().to_vec();
+        for c in list.iter_mut().filter(|c| c.string("Tag") == Some(b"h_mount")) {
+            let was = full.iter().find(|f| f.string("Tag") == Some(b"h_mount")).unwrap();
+            let mut worn = was.list("Equip_ItemList").unwrap().to_vec();
+            worn.retain(|e| e.id != RIGHT);
+            c.set("Equip_ItemList", Value::List(worn));
+        }
+        g.root.set("Creature List", Value::List(list));
+        g
+    };
     r.git = git;
     let settings = format!(
         "{SETTINGS}\t\t[graphics.video.vsync]\n\t\t\tmode = \"off\"\n\t[graphics.framelimiter]\n\
@@ -1467,7 +1763,8 @@ fn held_items() {
                             })
                             .collect()
                     };
-                    (*name, Pictures { with: one(&r.git, ""), bare: one(&bare, "_bare") })
+                    let hands = hands_in(&log_of(&|c| c.who));
+                    (*name, Pictures { with: one(&r.git, ""), bare: one(&bare, "_bare"), hands })
                 })
                 .collect::<Vec<_>>()
         };
@@ -1491,8 +1788,25 @@ fn held_items() {
             middle(&green[0])
         );
     }
+    // Where the ground begins in each station's empty picture, and a bit up:
+    // above it there is only sky behind a body.
+    let sky: Vec<i32> = (0..STATIONS.len())
+        .map(|s| {
+            let to = (dir.as_path(), format!("empty_at_{s}"));
+            let img = &draw(&gpu, &games[0].1, &r.are, &empty, &cameras[s], &[0.0], Some(to))[0];
+            let lit = |y: i32| {
+                (0..img.width as usize).any(|x| {
+                    let i = (y as usize * img.width as usize + x) * 4;
+                    img.data[i..i + 3].iter().any(|v| *v > 40)
+                })
+            };
+            let top = (0..img.height as i32).find(|y| lit(*y)).unwrap();
+            eprintln!("SKY station {s}: the ground from row {top}");
+            top - SHIFT - 4
+        })
+        .collect();
     if let Some(from) = &replay {
-        for (tag, answer) in read("client", &kept(from), &ours, &cameras) {
+        for (tag, answer) in read("client", &kept(from), &ours, &cameras, &sky) {
             eprintln!("ANSWER {tag}: {answer}");
         }
         return;
@@ -1503,7 +1817,7 @@ fn held_items() {
         for line in log.lines().filter(|l| l.contains("MG_")) {
             eprintln!("{line}");
         }
-        for (tag, answer) in read("client", &client, &ours, &cameras) {
+        for (tag, answer) in read("client", &client, &ours, &cameras, &sky) {
             eprintln!("ANSWER {tag}: {answer}");
         }
         eprintln!("{}", dir.display());
@@ -1524,7 +1838,10 @@ fn held_items() {
             save_png(shot, &layout.join(format!("client_s{}_{i}.png", k + 1)));
         }
     }
+    std::fs::create_dir_all(layout.join("user/logs")).unwrap();
+    std::fs::write(layout.join("user/logs/nwclientLog1.txt"), log_of(&|c| c.who)).unwrap();
     let again = kept(&layout);
+    assert_eq!(again.hands, seen[0].1.hands);
     for (a, b) in
         again.with.iter().chain(&again.bare).zip(seen[0].1.with.iter().chain(&seen[0].1.bare))
     {
@@ -1532,7 +1849,7 @@ fn held_items() {
     }
     let mut wrong = Vec::new();
     for (k, (name, pictures)) in seen.iter().enumerate() {
-        for (tag, answer) in read(name, pictures, &ours, &cameras) {
+        for (tag, answer) in read(name, pictures, &ours, &cameras, &sky) {
             eprintln!("ANSWER ({name}) {tag}: {answer}");
             let c = who(tag);
             let on = [drawn_as("own"), drawn_as("rest"), drawn_as("swung")];
@@ -1559,54 +1876,172 @@ fn held_items() {
             })
             .collect()
     };
-    let mut controls: Vec<(String, Pictures)> = Vec::new();
+    // (A control: its name, its pictures, and what is asked of whom: `None`
+    // where nothing is right but to say no answer.)
+    type Asked = Vec<(&'static str, Option<&'static str>)>;
+    let mut controls: Vec<(String, Pictures, Asked)> = Vec::new();
+    let of = |asks: &[Ask]| -> Asked {
+        CAST.iter().filter(|c| asks.contains(&c.ask)).map(|c| (c.tag, None)).collect()
+    };
+    let every = of(&[Ask::Flail, Ask::Shield, Ask::Figure, Ask::Tail]);
     for (name, game, (with, bare)) in
         [("wrong item", &games[5].1, &item_gits), ("wrong creature", &games[1].1, &creature_gits)]
     {
         let file = name.replace(' ', "_");
+        // (The log says what the design does: the pictures alone are wrong.)
         let pictures = Pictures {
             with: shots(game, with, format!("{file}_off")),
             bare: shots(game, bare, format!("{file}_off_bare")),
+            hands: seen[0].1.hands.clone(),
         };
-        controls.push((name.into(), pictures));
+        controls.push((name.to_string(), pictures, every.clone()));
     }
     for (name, (git, _)) in &posts {
-        let mut pictures = Pictures { with: seen[0].1.with.clone(), bare: seen[0].1.bare.clone() };
+        let mut pictures = seen[0].1.clone();
         let s = POST_AT.station;
         let to = (dir.as_path(), format!("post_{name}_off_{s}"));
         pictures.with[s] = draw(&gpu, &games[0].1, &r.are, git, &off[s], &STAND_IN, Some(to));
-        controls.push((format!("post 0.2 m {name}"), pictures));
+        controls.push((format!("post 0.2 m {name}"), pictures, of(&[Ask::Figure])));
     }
-    for (name, pictures) in &controls {
-        for (tag, answer) in read(name, pictures, &ours, &cameras) {
-            let c = who(tag);
-            let asked = match c.ask {
-                Ask::Figure => true,
-                Ask::Flail | Ask::Shield | Ask::Tail => name.starts_with("wrong"),
-                _ => false,
-            };
-            if !asked {
-                continue;
+    // What must be can't tell: the pictures changed and the log right, or
+    // the log wrong and the pictures right.
+    let cannot = Some("can't tell");
+    let one = |git: &Gff, s: usize, name: &str, game: &GameData| {
+        let to = (dir.as_path(), format!("{name}_off_{s}"));
+        draw(&gpu, game, &r.are, git, &off[s], &STAND_IN, Some(to))
+    };
+    for (name, (git, bare), s, tag) in [
+        ("rider absent", &rider_gone, 1, "h_mount"),
+        ("rider elsewhere", &rider_off, 1, "h_mount"),
+        ("man absent", &man_gone, 0, "h_shield"),
+    ] {
+        let file = name.replace(' ', "_");
+        let mut p = seen[0].1.clone();
+        p.with[s] = one(git, s, &file, &games[0].1);
+        p.bare[s] = one(bare, s, &format!("{file}_bare"), &games[0].1);
+        controls.push((name.into(), p, vec![(tag, cannot)]));
+    }
+    // The shield never taken off: it is in both pictures (as drawn on the
+    // forearm) or in neither (as today), and only the log says so; nothing
+    // in his left hand to begin with; no lines of the log at all.
+    for (name, k) in [("shield not taken off, drawn", 1), ("shield not taken off", 0)] {
+        let mut p = seen[0].1.clone();
+        if k == 1 {
+            p.with[1] = seen[1].1.with[1].clone();
+            p.bare[1] = one(&shield_kept, 1, "shield_kept_bare", &games[1].1);
+        }
+        let key = (1, true, "h_mount".to_string());
+        p.hands.insert(key, (String::new(), "nw_ashto001".into()));
+        controls.push((name.into(), p, vec![("h_mount", cannot)]));
+    }
+    let mut p = seen[0].1.clone();
+    p.hands.insert((1, false, "h_mount".into()), ("nw_wblml001".into(), String::new()));
+    controls.push(("no shield in his hand".into(), p, vec![("h_mount", cannot)]));
+    let mut p = seen[0].1.clone();
+    p.hands.clear();
+    let shields: Asked = vec![("h_mount", cannot), ("h_foot", cannot), ("h_shield", cannot)];
+    controls.push(("no log".into(), p, shields.clone()));
+    let black = |p: &mut Pictures, s: usize| {
+        for img in p.with[s].iter_mut().chain(&mut p.bare[s]) {
+            img.data.fill(0);
+        }
+    };
+    for (name, s, asked) in [
+        ("station 0 black", 0, vec!["h_flailh", "h_flaill", "h_mstar", "h_shield"]),
+        ("station 1 black", 1, vec!["h_mount", "h_foot"]),
+        ("station 2 black", 2, vec!["h_goblin", "h_tanarukk"]),
+        ("station 3 black", 3, vec!["h_stinger", "h_bodak"]),
+    ] {
+        let mut p = seen[0].1.clone();
+        black(&mut p, s);
+        controls.push((name.into(), p, asked.into_iter().map(|t| (t, cannot)).collect()));
+    }
+    // The view 9 pixels off, each way (Moonglow's own pictures moved, as
+    // the fitted camera has them).
+    for (name, d) in [("view 9 px aside", (9, 0)), ("view 9 px down", (0, 9))] {
+        let mut p = ours[0].1.clone();
+        for shots in p.with.iter_mut().take(4).chain(p.bare.iter_mut().take(4)) {
+            for img in shots {
+                *img = moved_by(img, d);
             }
+        }
+        let asked = every.iter().map(|(t, _)| (*t, cannot)).collect();
+        controls.push((name.into(), p, asked));
+    }
+    // The same 8 pixels off: every answer as it is.
+    let mut p = ours[0].1.clone();
+    for shots in p.with.iter_mut().take(4).chain(p.bare.iter_mut().take(4)) {
+        for img in shots {
+            *img = moved_by(img, (8, 0));
+        }
+    }
+    let shield_own: &'static str = Box::leak(drawn_as("own").into_boxed_str());
+    let asked = vec![
+        ("h_flailh", Some("its own pose")),
+        ("h_flaill", Some("its own pose")),
+        ("h_mstar", Some("its own pose")),
+        ("h_stinger", Some("its own pose")),
+        ("h_shield", Some(shield_own)),
+        ("h_foot", Some(shield_own)),
+        ("h_mount", Some("not drawn")),
+        ("h_goblin", Some("the chain's scale")),
+        ("h_tanarukk", Some("the chain's scale")),
+        ("h_bodak", Some("not drawn")),
+    ];
+    controls.push(("view 8 px aside".into(), p, asked));
+    // The bodak's own pictures unlike each other (four of eight lighter by
+    // 40, not the first, so that its color is its twin's and the spread
+    // alone can stop an answer), with its tail not drawn and drawn at the
+    // hip.
+    for (name, k) in [("bodak changing", 0), ("bodak changing, tailed", 1)] {
+        let mut p = seen[k].1.clone();
+        let area = around(who("h_bodak"), &off[3]);
+        for img in p.with[3].iter_mut().skip(1).step_by(2) {
+            for y in area[2]..area[3] {
+                for x in area[0]..area[1] {
+                    let i = (y as usize * img.width as usize + x as usize) * 4;
+                    for v in &mut img.data[i..i + 3] {
+                        *v = v.saturating_add(if *v > 8 { 40 } else { 0 });
+                    }
+                }
+            }
+        }
+        controls.push((name.into(), p, vec![("h_bodak", cannot)]));
+    }
+    let mut p = seen[0].1.clone();
+    p.with[3] = one(&ogre_gits.0, 3, "ogre", &games[0].1);
+    p.bare[3] = one(&ogre_gits.1, 3, "ogre_bare", &games[0].1);
+    controls.push(("ogre".into(), p, vec![("h_bodak", None)]));
+    let mut unasked: Vec<(&str, &str)> = KNOWN.iter().map(|k| (k.0, k.1)).collect();
+    for (name, pictures, asked) in &controls {
+        for (tag, answer) in read(name, pictures, &ours, &cameras, &sky) {
+            let c = who(tag);
+            let Some((_, exact)) = asked.iter().find(|a| a.0 == tag) else { continue };
             let pose = !["something else", "can't tell", "drawn elsewhere"].contains(&&*answer);
             let known = KNOWN.iter().find(|k| k.0 == name && k.1 == tag);
+            unasked.retain(|u| !(u.0 == name && u.1 == tag));
             let truth = TRUE.contains(&(name.as_str(), tag)).then(|| match c.ask {
                 Ask::Shield => drawn_as("own"),
                 _ => AT_REST.to_string(),
             });
-            let note = match (&truth, known, pose) {
-                (Some(t), _, _) if *t == answer => ", TRUE".to_string(),
-                (Some(t), _, _) => format!(", NOT {t}"),
-                (None, Some(k), true) => format!(", KNOWN: {}", k.2),
-                (None, Some(_), false) => ", NO LONGER KNOWN: take it out".to_string(),
-                (None, None, true) => ", A POSE".to_string(),
-                (None, None, false) => String::new(),
+            let (note, bad) = match (&truth, known, exact) {
+                (Some(t), _, _) if *t == answer => (", TRUE".to_string(), false),
+                (Some(t), _, _) => (format!(", NOT {t}"), true),
+                (None, Some(k), _) if k.2 == answer => (format!(", KNOWN: {}", k.3), false),
+                (None, Some(k), _) => (format!(", NOT THE KNOWN ({})", k.2), true),
+                (None, None, Some(e)) if *e == answer => (", AS ASKED".to_string(), false),
+                (None, None, Some(e)) => (format!(", NOT {e}"), true),
+                (None, None, None) if pose => (", A POSE".to_string(), true),
+                (None, None, None) => (String::new(), false),
             };
             eprintln!("CONTROL ({name}) {tag}: {answer}{note}");
-            if !(note.is_empty() || note == ", TRUE" || note.starts_with(", KNOWN")) {
+            if bad {
                 wrong.push(format!("control {name}: {tag}: {answer}{note}"));
             }
         }
+    }
+    for (name, tag) in unasked {
+        wrong.push(format!("known, and no control asks it: {name}: {tag}"));
     }
     eprintln!("{}", dir.display());
     assert!(wrong.is_empty(), "{wrong:#?}");
@@ -1638,18 +2073,12 @@ fn server(r: &mut Reading) {
         eprintln!("MG_HOLDS {line}");
     }
     for c in &CAST {
-        let held: Vec<String> = match c.who {
-            Who::Man(held) => (held.iter())
-                .map(|(item, slot)| format!("{}={item}", if *slot == RIGHT { 4 } else { 5 }))
-                .collect(),
-            Who::Stinger => vec!["4=nw_wblfh001".into()],
-            Who::Dwarf(_) | Who::StingerWith(_) => unreachable!("the controls' own"),
-            Who::Goblin | Who::Tanarukk | Who::Bodak(_) => Vec::new(),
-            Who::Mounted(true) | Who::Foot(true) => {
-                vec!["4=nw_wblml001".into(), "5=nw_ashto001".into()]
-            }
-            Who::Mounted(false) | Who::Foot(false) => vec!["4=nw_wblml001".into()],
-        };
+        let (right, left) = hands_of(c.who);
+        let held: Vec<String> = [(4, right), (5, left)]
+            .into_iter()
+            .filter(|(_, item)| !item.is_empty())
+            .map(|(slot, item)| format!("{slot}={item}"))
+            .collect();
         for when in ["load", "later", "emptied"] {
             let start = format!("{when} {} ", c.tag);
             if when == "emptied" && goes(c) {

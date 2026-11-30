@@ -1,6 +1,6 @@
 ---
 type: Fact
-title: "A mounted skeleton (pmh3, pmh5...) has no lforearm; where Composed put a rider's shield by version"
+title: "A mounted skeleton (pmh3) has no lforearm, so Composed draws no shield on a rider"
 description: "Why Moonglow draws no shield on a rider, and how held_items measures held items, scale chains and tails without a client."
 tags: []
 status: stable
@@ -14,4 +14,4 @@ fingerprint: v2-aa2bbabd010893f4
 created: 2026-11-30
 author: augustaugur
 ---
-Stock p?{h,e,d,o,a,g}3 and p?h5 skeletons have lforearm_g and lforearm_h but no lforearm; jousting pmh6/pmh8 have it. Composed (97faa6b9, v1.9.0) draws no part whose node the base lacks; up to v1.8.0 such a part stood at the model's origin (on the ground), never on the arm. held_items.rs paints the items flat magenta/green by override textures and takes pixels painted with the item and not with it destroyed: the body's motion adds none. MG_HELD_CLIENT=1 runs the client; MG_HELD_REPLAY reads a run's pictures again.
+Stock pmh3 (a mounted human man's skeleton) has lforearm_g and lforearm_h but no lforearm; pmh0 has lforearm. Composed (97faa6b9, first in v1.9.0) draws no part whose node the base lacks. held_items.rs paints the items flat magenta/green by override textures and takes pixels painted with the item and not with it destroyed: the body's motion adds none. MG_HELD_CLIENT=1 runs the client; MG_HELD_REPLAY reads a run's pictures again.
