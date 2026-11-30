@@ -170,7 +170,7 @@ fn post_mdl() -> String {
         [0.06, 0.06, POST],
     );
     format!(
-        "newmodel mg_post\nsetsupermodel mg_post NULL\nclassification item\n\
+        "newmodel mg_post\nsetsupermodel mg_post NULL\nclassification character\n\
          setanimationscale 1\nbeginmodelgeom mg_post\nnode dummy mg_post\n  parent NULL\n\
          endnode\n{node}endmodelgeom mg_post\ndonemodel mg_post\n"
     )
@@ -322,7 +322,7 @@ fn enter_script() -> String {
              DelayCommand({:.1}, Stage(pc, {}));\n",
             at.x,
             at.y,
-            90.0 * way,
+            if way > 0.0 { 90.0 } else { 270.0 },
             t + SETTLE,
             k + 1
         );
@@ -332,17 +332,19 @@ fn enter_script() -> String {
     }
     format!(
         "{FUNCTIONS}\nvoid EmptyAll()\n{{\n{}}}\n\
+         void Lock(object pc, int n)\n{{\n    LockCameraDirection(pc, n);\n    \
+         LockCameraPitch(pc, n);\n    LockCameraDistance(pc, n);\n}}\n\
          void Go(object pc, vector v, float f)\n{{\n    AssignCommand(pc, ClearAllActions());\n    \
          AssignCommand(pc, JumpToLocation(Location(GetArea(pc), v, 90.0)));\n    \
+         DelayCommand(1.5, Lock(pc, FALSE));\n    \
          DelayCommand(2.0, AssignCommand(pc, SetCameraFacing(f, {d:.1}, {p:.1}, \
-         CAMERA_TRANSITION_TYPE_SNAP)));\n}}\n\
+         CAMERA_TRANSITION_TYPE_SNAP)));\n    DelayCommand(3.0, Lock(pc, TRUE));\n}}\n\
          void Stage(object pc, int n)\n{{\n    vector v = GetPosition(pc);\n    \
          Holds(\"stage\" + IntToString(n));\n    \
          Log(\"MG_PC \" + FloatToString(v.x, 0, 3) + \" \" + FloatToString(v.y, 0, 3) + \" \" + \
          FloatToString(v.z, 0, 3));\n    Log(\"MG_STAGE \" + IntToString(n));\n}}\n\
          void main()\n{{\n    object pc = GetEnteringObject();\n    if (!GetIsPC(pc)) return;\n    \
-         {INVISIBLE}\n    LockCameraDirection(pc, TRUE);\n    LockCameraPitch(pc, TRUE);\n    \
-         LockCameraDistance(pc, TRUE);\n{steps}}}\n",
+         {INVISIBLE}\n{steps}}}\n",
         empty_all(),
     )
 }
@@ -492,6 +494,39 @@ fn rows(m: &Mask) -> Option<(f32, f32)> {
     Some((*y.iter().min()? as f32, *y.iter().max()? as f32 + 1.0))
 }
 
+/// The post's pixels.
+fn post_pixels(img: &Rgba, camera: &Camera) -> Mask {
+    let [x0, x1, y0, y1] = around(&POST_AT, camera);
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let i = (y as usize * img.width as usize + x as usize) * 4;
+            painted(&img.data[i..i + 3], false)
+        })
+        .collect()
+}
+
+/// How far a body moves: the most unpainted pixels of it that differ
+/// between any of Moonglow's pictures through the idle; and the pictures
+/// of `seen` in which it moved no further (by a third and 100 pixels: the
+/// rest show a fidget, another animation than the idle `pause1`).
+fn still_enough(seen: &Pictures, own: &Pictures, c: &Cast, camera: &Camera) -> Vec<usize> {
+    let moved = |a: &Rgba, b: &Rgba| {
+        let unpainted = |img: &Rgba, (x, y): (i32, i32)| {
+            let i = (y as usize * img.width as usize + x as usize) * 4;
+            !painted(&img.data[i..i + 3], false) && !painted(&img.data[i..i + 3], true)
+        };
+        let d = plain_difference(a, b, around(c, camera));
+        d.into_iter().filter(|p| unpainted(a, *p) && unpainted(b, *p)).count()
+    };
+    let (with, bare) = (&own.with[c.station], &own.bare[c.station]);
+    let most = with.iter().flat_map(|a| bare.iter().map(move |b| moved(a, b))).max().unwrap_or(0);
+    let counts: Vec<usize> =
+        seen.with[c.station].iter().map(|a| moved(a, &seen.bare[c.station][0])).collect();
+    eprintln!("{}: the body's motion {counts:?} (Moonglow's idle at most {most})", c.tag);
+    (0..counts.len()).filter(|&i| counts[i] <= most * 4 / 3 + 100).collect()
+}
+
 /// A figure's feet and top, meters above the post's foot by the post's own
 /// height in the same picture: medians of the pictures'; and the least
 /// pixels it has.
@@ -502,14 +537,7 @@ fn heights(p: &Pictures, c: &Cast, cameras: &[Camera]) -> Option<(f32, f32, usiz
     let mut tops = Vec::new();
     let mut least = usize::MAX;
     for img in &p.with[c.station] {
-        let [x0, x1, y0, y1] = around(&POST_AT, camera);
-        let post: Mask = (y0..y1)
-            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-            .filter(|&(x, y)| {
-                let i = (y as usize * img.width as usize + x as usize) * 4;
-                painted(&img.data[i..i + 3], false)
-            })
-            .collect();
+        let post = post_pixels(img, camera);
         let (top, foot) = rows(&post)?;
         let figure = plain_difference(img, bare, around(c, camera));
         least = least.min(figure.len());
@@ -697,7 +725,19 @@ fn read(
         eprintln!("{what}: {} (still): {pixels} pixels, like Moonglow's {like:.3}", c.tag);
         pixels >= LEAST / 2 && like >= 0.6
     };
-    let frames = [frame(who("h_sword")), frame(who("h_mount_off")), true, frame(who("h_sword3"))];
+    // (The goblin's station by its post.)
+    let post = {
+        let camera = &cameras[POST_AT.station];
+        let ours = post_pixels(&own.with[POST_AT.station][0], camera);
+        let like = median(
+            (seen.with[POST_AT.station].iter())
+                .map(|p| best(&post_pixels(p, camera), &ours))
+                .collect(),
+        );
+        eprintln!("{what}: the post: {} pixels, like Moonglow's {like:.3}", ours.len());
+        like >= 0.6
+    };
+    let frames = [frame(who("h_sword")), frame(who("h_mount_off")), post, frame(who("h_sword3"))];
     let figures = |p: &Pictures, c: &Cast| -> Vec<Mask> {
         (p.with[c.station].iter())
             .map(|i| plain_difference(i, &p.bare[c.station][0], around(c, &cameras[c.station])))
@@ -719,10 +759,12 @@ fn read(
             Ask::Flail => {
                 let ours =
                     Ours { own: own.masks(c, camera, false), rest: rest.masks(c, camera, false) };
-                let masks = seen.masks(c, camera, false);
+                let all = seen.masks(c, camera, false);
+                let kept = still_enough(seen, own, c, camera);
+                let masks: Vec<Mask> = kept.iter().map(|&i| all[i].clone()).collect();
                 let n = numbers(&masks, &ours);
                 let floor = numbers(&ours.own, &ours).steady.min(numbers(&ours.rest, &ours).steady);
-                let v = verdict(&n, frames[c.station], floor);
+                let v = verdict(&n, frames[c.station] && kept.len() >= 4, floor);
                 eprintln!(
                     "{what}: {}: {} item pixels ({:?}), {} telling; like its own pose {:.3}, rest \
                      {:.3} (the two {:.3}); its pictures like each other {:.3} (Moonglow's {floor:.3}): {v}",
@@ -743,7 +785,8 @@ fn read(
                 // (Not drawn only where the same measure finds the man's on
                 // foot beside him, and the rider himself is seen by his
                 // mace.)
-                let proven = least(&seen.masks(who("h_foot"), camera, true)) >= SHIELD && frames[1];
+                let proven =
+                    least(&seen.masks(who("h_foot"), &cameras[1], true)) >= SHIELD && frames[1];
                 let v = if least(&green) >= SHIELD {
                     let mut like: Vec<(f32, &str)> = (ours.iter())
                         .map(|(name, p)| {
@@ -784,7 +827,7 @@ fn read(
                 let h = [seen, own, rest].map(|p| heights(p, c, cameras));
                 eprintln!("{what}: {}: feet, top, pixels: {h:?} (seen, chain, own scale)", c.tag);
                 match h {
-                    [Some(s), Some(chain), Some(one)] if s.2 >= FIGURE => {
+                    [Some(s), Some(chain), Some(one)] if s.2 >= FIGURE && frames[2] => {
                         // (Feet and top both within a quarter of the two
                         // rules' difference.)
                         let near = |to: (f32, f32, usize)| {
@@ -930,7 +973,12 @@ fn run_client(dir: &Path) -> Option<Pictures> {
                 break 'stages;
             }
             let at = start.elapsed() - began.elapsed() / 2;
-            times += &format!("s{} {i} {:.3}\n", k + 1, at.as_secs_f64());
+            times += &format!(
+                "s{} {i} at {:.3} s, took {:.3} s\n",
+                k + 1,
+                at.as_secs_f64(),
+                began.elapsed().as_secs_f64()
+            );
             shots.push(common::read_png(&shot));
             std::thread::sleep(Duration::from_millis(370).saturating_sub(began.elapsed()));
         }
@@ -942,13 +990,30 @@ fn run_client(dir: &Path) -> Option<Pictures> {
     if out.iter().any(|s| s.len() != STAND_IN.len()) {
         return None;
     }
+    Some(arranged(&out))
+}
+
+/// The stages' pictures by station.
+fn arranged(out: &[Vec<Rgba>]) -> Pictures {
     let take = |station: usize, bare: bool| {
         out[STAGES.iter().position(|s| *s == (station, bare)).unwrap()].clone()
     };
-    Some(Pictures {
+    Pictures {
         with: (0..STATIONS.len()).map(|s| take(s, false)).collect(),
         bare: (0..STATIONS.len()).map(|s| take(s, true)).collect(),
-    })
+    }
+}
+
+/// A run's pictures, read again from its folder.
+fn kept(dir: &Path) -> Pictures {
+    let all: Vec<Vec<Rgba>> = (1..=STAGES.len())
+        .map(|k| {
+            (0..STAND_IN.len())
+                .map(|i| common::read_png(&dir.join(format!("client_s{k}_{i}.png"))))
+                .collect()
+        })
+        .collect();
+    arranged(&all)
 }
 
 /// What the client draws of sixteen creatures, against Moonglow's pictures
@@ -957,6 +1022,12 @@ fn run_client(dir: &Path) -> Option<Pictures> {
 /// Moonglow's own user folders, the client's has none of them). A station
 /// at a time ([`STAGES`]), first as they are, then emptied: what they hold
 /// destroyed, or, where the creature itself is read, the creature.
+///
+/// A run takes the window's picture 7 s after a stage's mark, eight times,
+/// and the next stage's jump comes 18 s after the mark: the window may lag
+/// up to 7 s, plus the 8 s from the jump to the mark, and a picture may
+/// take up to 1.3 s; each one's time is logged. `MG_HELD_REPLAY=<folder>`
+/// reads a run's pictures again, with no client.
 ///
 /// Not as shipped: scripts off and the commoners' faction, so that none
 /// fights (a fighting stance has animations of the flails' own); the
@@ -979,6 +1050,10 @@ fn run_client(dir: &Path) -> Option<Pictures> {
 /// one pose has, the station's longsword under 60 pixels or 0.6 like
 /// Moonglow's, or none of these. A swing too small to leave 0.6 reads as
 /// the pose it is about: the log's "like each other" beside Moonglow's.
+/// Pictures in which the body moved past Moonglow's idle (a fidget:
+/// [`still_enough`]) are left out, and under four left is can't tell; a
+/// fidget that moves the body little and the hand much still could read as
+/// a swing, so a swing is looked at before it is believed.
 ///
 /// A shield: drawn, 150 green pixels or more in every picture, where by
 /// the picture of Moonglow's it is 0.6 or more like (`rest` the forearm,
@@ -991,7 +1066,8 @@ fn run_client(dir: &Path) -> Option<Pictures> {
 /// A goblin, a tanarukk: feet and top above the post's foot, by the post's
 /// 1.5 m in the same picture; a rule's where both are within a quarter of
 /// the two rules' difference of its own; neither, something else; under
-/// 1500 pixels or no post, can't tell.
+/// 1500 pixels, or the post under 0.6 like Moonglow's (the camera looks
+/// elsewhere), can't tell.
 ///
 /// A bodak's tail: drawn, 1.5 times its tailless twin's pixels or more, at
 /// the hip or the root by which of Moonglow's tails has 0.5 of its pixels
@@ -1018,7 +1094,13 @@ fn held_items() {
     } else {
         mg_testkit::gpu::hold();
     }
-    let name = if run { "held_items_client" } else { "held_items_dry" };
+    let replay = std::env::var_os("MG_HELD_REPLAY").map(PathBuf::from);
+    assert!(!run || replay.is_none());
+    let name = match (run, &replay) {
+        (true, _) => "held_items_client",
+        (_, Some(_)) => "held_items_replay",
+        _ => "held_items_dry",
+    };
     let light = Lighting { ambient: 0xFFFFFF, diffuse: 0xFFFFFF, main_light: 0, only_tile: None };
     let base = super::batch5::base_game();
     let (table, post) = super::readings::placeables_with(&base, &[("mg_post", 0)]);
@@ -1051,7 +1133,7 @@ fn held_items() {
     };
     let cameras = camera(FITTED.0, FITTED.1, FITTED.2);
     let dir = r.dir.clone();
-    if !run {
+    if !run && replay.is_none() {
         server(&mut r);
     }
     let Some(gpu) = Gpu::headless() else { panic!("no GPU") };
@@ -1103,6 +1185,12 @@ fn held_items() {
         })
         .collect();
     let ours = draw_all(&games, &cameras, &PHASES, "at");
+    if let Some(from) = &replay {
+        for (tag, answer) in read("client", &kept(from), &ours, &cameras) {
+            eprintln!("ANSWER {tag}: {answer}");
+        }
+        return;
+    }
     if run {
         let client = run_client(&dir).expect("the client's pictures");
         let log = std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap();
@@ -1119,6 +1207,22 @@ fn held_items() {
     // times, from a camera a little off (what a fit leaves), standing in
     // for the client's.
     let seen = draw_all(&games[..3], &camera(5.1, 84.4, 1.27), &STAND_IN, "off");
+    // (Kept as a run keeps its own, and read again from there.)
+    let layout = dir.join("as_client");
+    std::fs::create_dir_all(&layout).unwrap();
+    for (k, (station, bare)) in STAGES.iter().enumerate() {
+        let p = &seen[0].1;
+        let shots = if *bare { &p.bare[*station] } else { &p.with[*station] };
+        for (i, shot) in shots.iter().enumerate() {
+            save_png(shot, &layout.join(format!("client_s{}_{i}.png", k + 1)));
+        }
+    }
+    let again = kept(&layout);
+    for (a, b) in
+        again.with.iter().chain(&again.bare).zip(seen[0].1.with.iter().chain(&seen[0].1.bare))
+    {
+        assert!(a.iter().zip(b).all(|(a, b)| a.data == b.data));
+    }
     let mut wrong = Vec::new();
     for (k, (name, pictures)) in seen.iter().enumerate() {
         for (tag, answer) in read(name, pictures, &ours, &cameras) {
