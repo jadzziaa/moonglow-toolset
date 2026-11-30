@@ -148,6 +148,36 @@ enum Pass {
     Additive,
 }
 
+impl Pass {
+    const ALL: [Pass; 6] =
+        [Pass::Sky, Pass::SkyFade, Pass::Opaque, Pass::Blend, Pass::Fringe, Pass::Additive];
+
+    fn sky(self) -> bool {
+        matches!(self, Pass::Sky | Pass::SkyFade)
+    }
+
+    /// Whether the pass writes its depth. (A see-through mesh's soft part
+    /// lays its depth too, as the client's does: what is drawn after it
+    /// behind it, shiny water, particles, the same mesh's farther faces, is
+    /// hidden: `soft::reading_soft_depth`.)
+    fn depth_write(self) -> bool {
+        !self.sky() && self != Pass::Additive
+    }
+
+    /// The pass's depth test ([`depth_compare`]).
+    fn depth_compare(self) -> wgpu::CompareFunction {
+        depth_compare(self.sky())
+    }
+}
+
+/// How a scene's draw tests the depth. The sky and its fade are the first
+/// draws on a cleared depth, so nothing is in front of them, and test none
+/// (they write none either): with LessEqual there, a farther mesh now and
+/// then showed through a nearer one on RADV (`docs/log.md`, 2026-11-30).
+pub(crate) fn depth_compare(sky: bool) -> wgpu::CompareFunction {
+    if sky { wgpu::CompareFunction::Always } else { wgpu::CompareFunction::LessEqual }
+}
+
 mod kept;
 pub use kept::{STALE_TEXTURES_KEPT, STALE_TEXTURES_KEPT_INTEGRATED, TextureMemory};
 mod values;
@@ -1862,9 +1892,7 @@ impl Renderer {
             immediate_size: 0,
         });
         let mut pipelines = HashMap::new();
-        let passes =
-            [Pass::Sky, Pass::SkyFade, Pass::Opaque, Pass::Blend, Pass::Fringe, Pass::Additive];
-        for (pass, skinned, twosided, depth_first) in passes
+        for (pass, skinned, twosided, depth_first) in Pass::ALL
             .into_iter()
             .flat_map(|p| [(p, false), (p, true)])
             .flat_map(|(p, s)| [(p, s, false), (p, s, true)])
@@ -1875,7 +1903,6 @@ impl Renderer {
                 std::iter::once((p, s, t, false)).chain(first)
             })
         {
-            let sky = matches!(pass, Pass::Sky | Pass::SkyFade);
             let blend = match pass {
                 Pass::Sky | Pass::Opaque => None,
                 Pass::SkyFade | Pass::Blend | Pass::Fringe => {
@@ -1907,17 +1934,13 @@ impl Renderer {
                 },
                 primitive: wgpu::PrimitiveState {
                     front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: if sky || twosided { None } else { Some(wgpu::Face::Back) },
+                    cull_mode: if pass.sky() || twosided { None } else { Some(wgpu::Face::Back) },
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    // (A see-through mesh's soft part lays its depth too, as
-                    // the client's does: what is drawn after it behind it,
-                    // shiny water, particles, the same mesh's farther
-                    // faces, is hidden: `soft::reading_soft_depth`.)
-                    depth_write_enabled: Some(!sky && pass != Pass::Additive),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    depth_write_enabled: Some(pass.depth_write()),
+                    depth_compare: Some(pass.depth_compare()),
                     stencil: Default::default(),
                     bias: if depth_first {
                         DEPTH_FIRST_BIAS
@@ -5655,6 +5678,20 @@ fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u3
 mod tests {
     use super::{LOST_RIPPLE_GRAY, procedure_picture, ripple_of};
     use glam::{Mat4, Vec3};
+
+    /// The sky and its fade test no depth and write none, and no other pass
+    /// is so (what a farther mesh that shows through a nearer one on RADV
+    /// came from; a picture can't hold it, needing that driver).
+    #[test]
+    fn the_sky_and_its_fade_alone_test_no_depth() {
+        use super::Pass;
+        for pass in Pass::ALL {
+            let sky = matches!(pass, Pass::Sky | Pass::SkyFade);
+            assert_eq!(pass.depth_compare() == wgpu::CompareFunction::Always, sky, "{pass:?}");
+            assert!(!(sky && pass.depth_write()), "{pass:?}");
+        }
+        assert_eq!(Pass::Opaque.depth_compare(), wgpu::CompareFunction::LessEqual);
+    }
 
     /// libstdc++'s `std::sort`'s order: of one key, 16 or fewer kept in
     /// their order, more moved by its partitions (as a simulation of its
