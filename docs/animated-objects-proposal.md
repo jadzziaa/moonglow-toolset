@@ -1,7 +1,7 @@
 ---
 type: Proposal
 title: 'Animated objects in the area scene: a proposal'
-description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0; and dangly meshes swung in Composed by the client's rule, as read in the client.
+description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0; and dangly meshes swung in Composed by the rule read on the client's test strips (in the toolset, the model and blueprint previews only; the area view swings none).
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
 generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:23:12Z }
@@ -1053,9 +1053,13 @@ name and none drawn where missing, fired effects at a location. Its
 
 **The ruling (owner, 2026-11-28): "Viewer M5 dangly: b, Engine adds
 swing to Composed".** Dangly meshes (hair, robes' panels, tails, beards)
-swing in `Composed` as the game client swings them, so the area view,
-the previews, the model view and Moonglow Client all get them from one
-place, and the viewer's M5 drops its own.
+swing in `Composed` by the rule read on test strips in the game client
+(no cape, hair, robe or tail was compared with it), so the model and
+blueprint previews get them from one place, `Live` offers them to a
+game client, and the viewer's M5 drops its own. The area view swings
+none: it draws without `Live` (corrected 2026-11-29; this read as if
+it did). Whether it should is ruled "no for now" ([deferred](deferred.md),
+"Settled").
 
 ### The client's rule
 
@@ -1503,7 +1507,7 @@ moving and removing objects held with 184 objects live.
 | **M3 Cost** (done 2026-11-28) | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling (of `step`'s posing as well as the scene's: M2 poses in `step`), `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it (it did not). | M |
 | **M4 Effects** (done 2026-11-28) | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass by their meshes' `shadow` flag (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
 | **M5 Viewer** (waits on a toolset tag) | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
-| **Dangly** (done 2026-11-28) | Dangly meshes swing in `Composed` by the client's rule (`Swing`, `Composed::swing` and `instances_swung`), held per object in `Live` and per effect model; the client's rule read in three batches. | M |
+| **Dangly** (done 2026-11-28) | Dangly meshes swing in `Composed` by the rule read on the client's test strips (`Swing`, `Composed::swing` and `instances_swung`), held per object in `Live` and per effect model; in the toolset, in the model and blueprint previews only (the area view draws without `Live`); the client's rule read in three batches. | M |
 | Later | Blends of two loops by weight, once the client has measured the need (`Pose` takes it). Beams, projectiles and `progfx`, if asked. | — |
 
 M1 to M4 each land in a toolset release. The client can move objects and

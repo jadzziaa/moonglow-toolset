@@ -990,6 +990,13 @@ own entry ("The graphics backend").
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
 
+- **The area view swings no dangly mesh** (the owner's ruling of
+  2026-11-29, "no for now"): hair, capes, robes' panels and tails swing
+  in the model and blueprint previews alone, the area view drawing
+  without `mg_area::Live`. Deferred for that ruling, to be taken up if
+  the game is read swinging a garment ([the
+  proposal](animated-objects-proposal.md#dangly-meshes-in-composed-2026-11-28)).
+
 - **Alt + drag in Paint, Select Tiles and with a tile brush: moves the
   view, always** (the owner's word, 2026-11-29): there Alt + drag always
   moves the view, whatever is selected (the review's A14; elsewhere,

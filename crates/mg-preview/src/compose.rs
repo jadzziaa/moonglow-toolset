@@ -945,11 +945,11 @@ impl Composed {
     /// `pose` (what [`Composed::instances_swung`] draws next), in a wind
     /// of `wind` (m/s², in the model's space): each dangly mesh's
     /// vertices lag behind where its node carries them in the model, and
-    /// swing back ([`mg_render::dangly`]). As in the client, the object's
-    /// moving through the world swings nothing: only what moves the
-    /// nodes in the model (its animations) does. A swing of another look
-    /// starts anew, on its meshes. A look with no dangly mesh leaves it as
-    /// it is.
+    /// swing back ([`mg_render::dangly`]). As of the test strips read in
+    /// the client, the object's moving through the world swings nothing:
+    /// only what moves the nodes in the model (its animations) does. A
+    /// swing of another look starts anew, on its meshes. A look with no
+    /// dangly mesh leaves it as it is.
     pub fn swing(&self, swing: &mut Swing, pose: &Pose, dt: f32, wind: Vec3) {
         if !self.swings() {
             return;

@@ -2462,9 +2462,10 @@ client's to 0.0016 to 0.0020 (by the straight distance, 0.016 to
 0.019), and each shadow within 0.003. In the replays of
 `batch6_lamp_shadow_levels`, a `shadowradius` of 25 or 30 leaves one
 shadow darker in the client than the fan gives, the commoner 10.5 m
-south-west (0.56 against 0.51), not read. Every creature
-in a lamp's reach casts at once (eight ogres in a row, each its
-shadow), and a light the player is given (`VFX_DUR_LIGHT_WHITE_20`)
+south-west (0.56 against 0.51), not read. How many
+creatures in a lamp's reach cast at once is not settled (of eight ogres
+in a row, eight shadows by eye, six runs of darker columns counted; the
+picture was not kept), and a light the player is given (`VFX_DUR_LIGHT_WHITE_20`)
 casts the shadows of the creatures about the player; the player's
 vision light casts none ("The player's own light in a dim area").
 

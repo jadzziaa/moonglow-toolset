@@ -1,21 +1,21 @@
 ---
 type: Fact
 title: "The client's dangly rule: 0 and 255 fixed, model space, stepped per frame"
-description: "How the NWN:EE client swings danglymesh vertices (read 2026-11-28) and how mg_render::dangly models it"
+description: "How the NWN:EE client swings danglymesh vertices (read 2026-11-28 on test strips alone), how mg_render::dangly models it, and which of the toolset's views swing them (previews, not the area view)"
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-11-29T01:44:57Z }
+generated: { by: agdb/0.2.0, at: 2026-11-30T00:07:33Z }
 touches: [crates/mg-render/src/dangly.rs, "crates/mg-preview/src/compose.rs:swing", crates/mg-corpus-tests/tests/client_render/dangly.rs]
 asks:
   - which constraint value is fixed in a danglymesh
   - does walking swing a cape or hair in the client
   - what do period and tightness do to a dangly mesh
-  - why does a dangly test strip bend in the middle with both ends still
+  - "does the area view swing dangly meshes, and why does a test strip bend in the middle with both ends still"
 fingerprint: v2-f45ad8f4495b2722
 created: 2026-11-29
 author: augustaugur
 ---
-Read in the client (client_render/dangly.rs, three batches, 89.8193.37):
+Read in the client on test strips of our own (client_render/dangly.rs, three batches, 89.8193.37); no cape, hair, robe or tail was compared (the one stock run showed no swing):
 - Constraint 0 AND 255 are fixed. Between them a vertex strays at most displacement x (1 - c/255) m; its spring is stiffer the higher c (stiffness ~ c). The wiki's 'constraint multiplies displacement, 0 fixed' and the old 0.5 m x c/255 were wrong; a 0-to-255 gradient strip swings in the middle with both ends still (the first batch's puzzle).
 - tightness is stiffness (t8 twice as fast as t2), period is damping (p2 rings, p8 barely overshoots). Not frequency/damping-ratio as the wiki implies.
 - Simulated in the model's space: a strip worn by a walking creature never swings; only the node moving in an animation does. Composed::swing takes no transform; Dangly::update gets Mat4::IDENTITY.
@@ -23,3 +23,5 @@ Read in the client (client_render/dangly.rs, three batches, 89.8193.37):
 - nwnmdlcomp-compiled and ASCII models swing alike.
 - Reading technique that worked: patched inc_standard paints fract(world x/z) and v per row; a 'time' probe whose node ramps east at 0.3 m/s tells time since the step (the world clock is too coarse); read rows by painted v near a solid marker patch, not by column clustering (GUI/ground pixels chain columns).
 - Cost (quiet hold, 300 idling bodies of parts): +1.8 ms frame (springs +0.38, scene +0.25, upload +1.2), within 6.94. Fixed vertices are not simulated; meshes within SHOWN 0.2 mm are not drawn swung (breathing).
+
+- Where it swings in the toolset: the model and blueprint previews (model_view, while they play), not the area view, which draws with scene_hiding, without mg_area::Live (owner's ruling 2026-11-29: no for now, until the game is read swinging a garment).

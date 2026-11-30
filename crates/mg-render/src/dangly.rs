@@ -1,6 +1,7 @@
 //! Dangly meshes: vertices that lag behind their mesh when it moves and
 //! spring back (hair, cloaks, pennants). The game simulates them on the
-//! CPU; this is its rule as the client's pictures show it
+//! CPU; this is its rule as the client's pictures of test strips show it,
+//! no cape, hair, robe or tail compared
 //! (`docs/animated-objects-proposal.md`, "Dangly meshes: the client's
 //! rule"; `client_render/dangly.rs` in mg-corpus-tests):
 //!
