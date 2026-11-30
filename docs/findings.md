@@ -2860,10 +2860,16 @@ only, with the owner's leave as CLAUDE.md's last resort):
   order ([See-through meshes of every kind go in one
   list](#see-through-meshes-of-every-kind-go-in-one-list), next). Textures of one mean keep their origins'
   order (the client's `std::sort` order can't be known), and so do
-  means closer than about 6e-5 (Moonglow's key holds 15 bits). In the
-  base game few tiles have such meshes drawn (of `alpha` above 0: 117
-  in 113 of 12,182 tile models, 80 of them `ttu01`'s water, all of one
-  texture), and no tile two of different textures.
+  means closer than about 6e-5 (Moonglow's key holds 15 bits). As for
+  the base game, no stock tile holds two textures of different means among
+  meshes of mesh `alpha` under 1 (117 meshes in 113 models; `alpha` above
+  0, 80 of them `ttu01`'s water). But the rule also orders hint,
+  texture-alpha and MTR meshes; there two different keys occur in 6,341
+  models (5,505 without water), unread in the client. (Counted
+  2026-11-29 from the models alone, by the rule's own means and keys, by a
+  program kept outside the repository: 12,182 tile models read, and two
+  that a tileset names, `tcm02_b92_02` and `trs02_m00_00`, not. It
+  counted no mesh as an MTR's.)
 - **Wiki:** missing.
 
 ### See-through meshes of every kind go in one list

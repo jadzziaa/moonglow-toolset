@@ -17,7 +17,7 @@ author: augustaugur
 ---
 Client order readings (client_render batch9, batch10) hold Moonglow AND the client picture to see_through_client.txt, never to the old predictions.
 - The table is generated: tools/nwclient/see_through_table.py with the five client runs' logs (not in the repository); it names each log and its sha256 and refuses a replay log. Do not type entries.
-- The mixed-pixel count cannot tell "nearer first" from "a card not drawn" (both 0; it passed pair 16, Shaders off, whose water is a dark card,): batch10::drawn counts each card alone in the half the other does not cover; reading() gives ? under DRAWN.
+- The mixed-pixel count cannot tell "nearer first" from "a card not drawn" (both 0; it passed pair 16, Shaders off, whose water is a dark card): batch10::drawn counts each card alone in the half the other does not cover; reading() gives ? under DRAWN.
 - A known Moonglow difference is a Known entry by side and pair; it fails when Moonglow becomes as the client, so a fix has to remove it.
 - A replay needs the client log beside client.png (client_screenshot copies it and gives up without it). A log rebuilt by hand must carry [rebuilt in its MG_PC line; the test then says so and never "the client log".
 - Keep the log with every client picture: batch9 has 38 pairs (computed 24+10+4) with neither left, unreplayable.

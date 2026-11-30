@@ -693,10 +693,12 @@ Nothing open.
   in Moonglow's picture, the water being a dark card: the red card before
   it is seen blended over it, and the one behind it is not seen through
   it, where the client shows the red drawn first in both. With the
-  Shaders on both agree. Why the card is dark is INFERRED (Moonglow's own
+  Shaders on both agree. It differs at b78c80d6, e9f82cbb and develop's
+  e89c9cd0, whose Shaders-off picture of the set is the same file (byte
+  for byte in the six runs, two a commit). Why the card is dark is INFERRED (Moonglow's own
   water, drawn by its own shader). The client's picture is
   `client_picture.png` of the reading `batch10_static_s` (retail, not in the
-  repository; `client.png`'s sha256
+  repository, like the crop; `client.png`'s sha256
   7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d).
   The tests hold the two by name and fail when one is gone. Deferred
   because what it needs goes beyond the audit that found it: a small fix
