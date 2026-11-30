@@ -10582,7 +10582,7 @@ fn a_creature_s_blueprint_says_it_has_no_scale() {
     };
     h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Appearance");
     settle(&mut h);
-    assert!(h.query_by_label("Scale").is_none());
+    assert!(h.query_by_label("Scale: One More").is_none());
     assert!(h.query_by_label_contains("A creature's blueprint has no Scale").is_some());
     if let Some(dir) = shot_dir("scale_bp_utc") {
         h.get_by_label_contains("A creature's blueprint has no Scale").scroll_to_me();
@@ -10648,6 +10648,8 @@ fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
         h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("x", vec![edit])));
         settle(&mut h);
         assert!(h.query_by_label_contains("Uncheck Static to set one.").is_some());
+        let off = h.get_by_label("Scale: One More").accesskit_node().is_disabled();
+        assert!(off, "off for a static one");
         step(&mut h, "Scale: One More");
         assert_eq!(mg_area::edit::scale_of(&root(&mut h)), 1.0, "off for a static one");
         if let Some(dir) = shot_dir("scale_bp_static") {
@@ -10816,15 +10818,24 @@ fn a_placed_placeable_s_scale_is_set_in_its_properties() {
     assert!(arrow.right() <= dock.right() - 8.0, "{arrow:?} of {dock:?}");
     right_dock_width(&mut h, 470.0);
     settle(&mut h);
+    let step = |h: &mut Harness<'_, Moonglow>, label: &str| {
+        h.get_by_label(label).scroll_to_me();
+        h.run_steps(10);
+        let at = h.get_by_label(label).rect().center();
+        press(h, at, true, egui::Modifiers::NONE);
+        press(h, at, false, egui::Modifiers::NONE);
+        h.run_steps(60);
+        settle(h);
+    };
+    step(&mut h, "Scale: One More");
+    let more = list(&mut h);
+    assert!(more[..3].iter().all(|s| mg_area::edit::scale_of(s) > 2.0), "set on the rest");
+    assert_eq!(more[3], was[3], "the static one untouched");
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
     // (Ten steps of 0.1 down, from 2 to 1.)
     for _ in 0..10 {
-        h.get_by_label("Scale: One Less").scroll_to_me();
-        h.run_steps(10);
-        let at = h.get_by_label("Scale: One Less").rect().center();
-        press(&h, at, true, egui::Modifiers::NONE);
-        press(&h, at, false, egui::Modifiers::NONE);
-        h.run_steps(60);
-        settle(&mut h);
+        step(&mut h, "Scale: One Less");
     }
     let now = list(&mut h);
     let has: Vec<bool> = now.iter().map(|s| s.contains("VisTransformList")).collect();
