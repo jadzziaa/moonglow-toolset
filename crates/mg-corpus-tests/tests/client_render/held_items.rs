@@ -318,19 +318,28 @@ fn wrong_creature(c: &Cast) -> Who {
     }
 }
 
-/// The controls that read as one of the answers, as they are: what the
-/// measure does not tell apart (it knows an item's shape and place and a
-/// figure's outline; not whose body it is).
-const KNOWN: [(&str, &str); 9] = [
-    ("wrong item", "h_bodak"),
+/// The answers that say what the measure knows: an item's shape and place,
+/// not whose hand or arm it is in.
+const AT_REST: &str = "the item is at rest in its place (whose hand holds it is not measured)";
+
+fn drawn_as(place: &str) -> String {
+    format!("the shield is drawn as {place} (whose arm holds it is not measured)")
+}
+
+/// The controls whose answer is true: the dwarf's flails are at rest, and
+/// his shield is on his arm.
+const TRUE: [(&str, &str); 4] = [
     ("wrong creature", "h_flailh"),
     ("wrong creature", "h_flaill"),
     ("wrong creature", "h_mstar"),
     ("wrong creature", "h_shield"),
-    ("wrong creature", "h_stinger"),
-    ("wrong creature", "h_bodak"),
-    ("post 0.2 m nearer", "h_goblin"),
-    ("post 0.2 m nearer", "h_tanarukk"),
+];
+
+/// The controls that read as an answer and should not, and why. One that
+/// no longer does fails the test.
+const KNOWN: [(&str, &str, &str); 2] = [
+    ("post 0.2 m nearer", "h_goblin", "a post 0.2 m nearer moves a height by 0.045 m at most"),
+    ("post 0.2 m nearer", "h_tanarukk", "a post 0.2 m nearer moves a height by 0.045 m at most"),
 ];
 
 /// Where a rider's shield may hang, for Moonglow's other pictures (the
@@ -687,21 +696,6 @@ fn best(a: &Mask, b: &Mask) -> f32 {
 }
 const SHIFT: i32 = 8;
 
-/// The shift [`best`] finds, and [`best`] held to 2 pixels about a shift.
-fn best_at(a: &Mask, b: &Mask) -> (i32, i32) {
-    (-SHIFT..=SHIFT)
-        .flat_map(|dy| (-SHIFT..=SHIFT).map(move |dx| (dx, dy)))
-        .max_by(|d, e| overlap(a, b, *d).total_cmp(&overlap(a, b, *e)))
-        .unwrap()
-}
-
-fn best_about(a: &Mask, b: &Mask, (x, y): (i32, i32)) -> f32 {
-    (-2..=2)
-        .flat_map(|dy| (-2..=2).map(move |dx| (x + dx, y + dy)))
-        .map(|d| overlap(a, b, d))
-        .fold(0.0, f32::max)
-}
-
 /// A mask's mean color in a picture.
 fn mean_color(img: &Rgba, m: &Mask) -> [f32; 3] {
     let mut sum = [0.0; 3];
@@ -922,30 +916,14 @@ fn read(
                     n.apart,
                     n.steady
                 );
-                // (Not the verdict's: what it would be held to the still
-                // item's shift, and a swing to Moonglow's swung pictures.)
-                let still = who(if c.station == 0 { "h_sword" } else { "h_sword3" });
-                let pin = best_at(
-                    &seen.masks(still, camera, false)[0],
-                    &own.masks(still, camera, false)[0],
-                );
+                // (A swing is like Moonglow's swung pictures, or it is
+                // something else.)
                 let swung = by("swung").masks(c, camera, false);
-                let med = |f: &dyn Fn(&Mask) -> f32| median(masks.iter().map(f).collect());
-                let about = |set: &[Mask]| {
-                    med(&|m| set.iter().map(|o| best_about(m, o, pin)).fold(0.0, f32::max))
-                };
-                let swing = med(&|m| swung.iter().map(|o| best(m, o)).fold(0.0, f32::max));
-                let held = Numbers { own: about(&ours.own), rest: about(&ours.rest), ..n };
-                let mut w = verdict(&held, frames[c.station] && kept.len() >= 4, floor);
-                if w == "a swing" && swing < 0.6 {
-                    w = "something else";
-                }
-                eprintln!(
-                    "PROPOSAL ({what}) {}: about {pin:?}: own {:.3}, rest {:.3}; like the swung \
-                     {swing:.3}: {v} -> {w}",
-                    c.tag, held.own, held.rest
-                );
-                v.to_string()
+                let like = |m: &Mask| swung.iter().map(|o| best(m, o)).fold(0.0, f32::max);
+                let swing = median(masks.iter().map(like).collect());
+                let w = if v == "a swing" && swing < 0.6 { "something else" } else { v };
+                eprintln!("SWING ({what}) {}: like the swung {swing:.3}: {v} -> {w}", c.tag);
+                (if w == "at rest" { AT_REST } else { w }).to_string()
             }
             Ask::Shield => {
                 let green = seen.masks(c, camera, true);
@@ -990,7 +968,7 @@ fn read(
                     least(&green),
                     most(&green)
                 );
-                v
+                v.strip_prefix("drawn as ").map_or(v.clone(), drawn_as)
             }
             Ask::Still => String::new(),
             Ask::Nothing => {
@@ -1038,13 +1016,28 @@ fn read(
                     );
                 }
                 eprintln!("{what}: {}: {ratio:.2} times its twin's {twin} pixels", c.tag);
-                // (Not the verdict's: is it the creature its twin is?)
+                // (Is it the creature its twin is? By the two figures' mean
+                // colors in one picture; and how far a figure's own differ
+                // from picture to picture.)
                 let off = who("h_bodak_off");
-                let colors =
-                    [c, off].map(|f| mean_color(&seen.with[f.station][0], &figures(seen, f)[0]));
-                let apart: f32 =
-                    colors[0].iter().zip(colors[1]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
-                eprintln!("PROPOSAL ({what}) {}: colors {colors:.0?}, {apart:.0} apart", c.tag);
+                let per = [c, off].map(|f| -> Vec<[f32; 3]> {
+                    (seen.with[f.station].iter().zip(figures(seen, f)))
+                        .map(|(p, m)| mean_color(p, &m))
+                        .collect()
+                });
+                let far = |a: [f32; 3], b: [f32; 3]| {
+                    a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+                };
+                let colors = [per[0][0], per[1][0]];
+                let apart: f32 = far(colors[0], colors[1]);
+                let spread = (per.iter())
+                    .flat_map(|p| p.iter().flat_map(|a| p.iter().map(|b| far(*a, *b))))
+                    .fold(0.0, f32::max);
+                eprintln!(
+                    "COLORS ({what}) {}: {colors:.0?}, {apart:.1} apart; from picture to picture \
+                     {spread:.1}",
+                    c.tag
+                );
                 // The tail's own pixels, where it hangs at the hip and at the
                 // root: those of Moonglow's figure with it and not without.
                 let body = &figures(own, c)[0];
@@ -1078,7 +1071,15 @@ fn read(
                         _ => "drawn elsewhere".into(),
                     }
                 } else if (0.8..=1.2).contains(&ratio) && at[0].0 <= 0.1 {
-                    "not drawn".into()
+                    if spread > SAME {
+                        "can't tell".into()
+                    } else if apart <= SAME {
+                        "not drawn".into()
+                    } else if apart >= OTHER {
+                        "something else".into()
+                    } else {
+                        "can't tell".into()
+                    }
                 } else {
                     "can't tell".into()
                 }
@@ -1091,6 +1092,11 @@ fn read(
 }
 /// The pixels below which a whole figure says nothing.
 const FIGURE: usize = 1500;
+/// How far apart (of 255, the channel's that is farthest) the mean colors of
+/// a figure and its twin are when they are one creature, at most, and when
+/// they are two, at least.
+const SAME: f32 = 15.0;
+const OTHER: f32 = 25.0;
 
 /// Runs the client once and takes eight pictures of each of [`STAGES`], kept as
 /// `client_s<stage>_<i>.png`, each with its time in `client_times.txt`. A
@@ -1238,9 +1244,14 @@ fn kept(dir: &Path) -> Pictures {
 /// A flail: its own pose, 0.6 or more like Moonglow's own pose, and over
 /// rest by half of what tells Moonglow's two apart; at rest, the same the
 /// other way around; a swing (another of its animations: it has no dangly
-/// mesh), under 0.6 like both and any two pictures less alike, by 0.1,
-/// than any two of Moonglow's; something else, under 0.6 like both and
-/// steady; can't tell, under 120 pixels in a picture, under 80 that only
+/// mesh), under 0.6 like both, any two pictures less alike, by 0.1, than
+/// any two of Moonglow's, and 0.6 or more like Moonglow's swung pictures
+/// (ruled before any client picture: without it a man's flail in the
+/// stinger's place read as a swing, 0.077 like them, D:370, where the real
+/// ones are 0.800, D:203, 0.850, D:207, 0.837, D:211, and 0.878, D:235;
+/// a swing by another animation than `1hreadyr` is then something else);
+/// something else, under 0.6 like both and steady or like no swung one;
+/// can't tell, under 120 pixels in a picture, under 80 that only
 /// one pose has, the station's longsword under 60 pixels or 0.6 like
 /// Moonglow's, or none of these. A swing too small to leave 0.6 reads as
 /// the pose it is about: the log's "like each other" beside Moonglow's.
@@ -1248,6 +1259,11 @@ fn kept(dir: &Path) -> Pictures {
 /// [`still_enough`]) are left out, and under four left is can't tell; a
 /// fidget that moves the body little and the hand much still could read as
 /// a swing, so a swing is looked at before it is believed.
+/// "At rest" is said of the item in its place and not of whose hand holds
+/// it, which is not measured (ruled before any client picture: a dwarf's
+/// flails at rest read as at rest, 0.873, D:335, 0.884, D:339, 0.883,
+/// D:343, which is true of them); the same for the shield and whose arm
+/// (a dwarf's, 0.961, D:347).
 ///
 /// A shield: drawn, 150 green pixels or more in every picture, where by
 /// the picture of Moonglow's it is 0.6 or more like (`rest` the forearm,
@@ -1265,8 +1281,14 @@ fn kept(dir: &Path) -> Pictures {
 ///
 /// A bodak's tail: drawn, 1.5 times its tailless twin's pixels or more, at
 /// the hip or the root by which of Moonglow's tails has 0.5 of its pixels
-/// there and 0.2 over the other, else elsewhere; not drawn, 0.8 to 1.2
-/// times and under 0.1 of either tail; can't tell between, the twin under
+/// there and 0.2 over the other, else elsewhere; at 0.8 to 1.2 times and
+/// under 0.1 of either tail, by the distance of its mean color from its
+/// twin's in one picture: not drawn, 15 or less; something else, 25 or
+/// more; can't tell between, or where a figure's own mean colors in any two
+/// pictures are over 15 apart, whatever the rest. (Ruled before any client
+/// picture: a man and a tanarukk in its place read as not drawn, 164 and 28
+/// apart, D:314, D:378; the true cases are 0, 8 and 11, D:107, D:175, D:243.
+/// The gap is not wide, and 15 and 25 are chosen.) Can't tell also between, the twin under
 /// 1500 pixels, or the station's longsword not where Moonglow's is.
 ///
 /// The see-through placeables: not read here but by a script over the
@@ -1281,13 +1303,16 @@ fn kept(dir: &Path) -> Pictures {
 /// the shared pixels off by more than 20 a channel: can't tell.
 ///
 /// The limits in all of these (0.6, 0.1, 120, 80, 150, 10, 1500, 0.5, 0.2,
-/// 1.5, 0.8, 1.2, the quarter, 0.25, 40, 20, 24, 8 pixels) are chosen, not
-/// read. `KNOWN` are the controls that read as an answer all the same.
+/// 1.5, 0.8, 1.2, 15, 25, the quarter, 0.25, 40, 20, 24, 8 pixels) are
+/// chosen, not read. `KNOWN` is what is left of the controls that read as an
+/// answer, the post 0.2 m nearer: it moves a height by 0.045 m at most
+/// (computed: the goblin's feet, -0.009 + 0.054, D:531, D:93), inside every
+/// limit of height.
 ///
-/// Where a figure is from: D is `eng-logs/held-run/dry15.log` (this code,
-/// 8e097136, over develop 85c0faae), R `eng-logs/held-run/ref5.log` (the
-/// game's files), N `cand_noise.log`, S `cand_self3.log`, the last two by
-/// `cand_noise.py` and `cand_read3.py` there.
+/// Where a figure is from (the run's logs, by name): D is `dry16.log` (its
+/// first line names its commit), R `ref5.log` (the game's files), N
+/// `cand_noise.log`, S `cand_self3.log`, the last two by
+/// `cand_noise.py` and `cand_read3.py`.
 ///
 /// Predicted: every flail its own pose, steady: like its own and like rest,
 /// flailh 0.848, 0.213 (D:67), flaill 0.910, 0.192 (D:71), mstar 0.907,
@@ -1509,12 +1534,11 @@ fn held_items() {
         for (tag, answer) in read(name, pictures, &ours, &cameras) {
             eprintln!("ANSWER ({name}) {tag}: {answer}");
             let c = who(tag);
+            let on = [drawn_as("own"), drawn_as("rest"), drawn_as("swung")];
             let want: &[&str] = match c.ask {
-                Ask::Flail => &["its own pose", "at rest", "a swing"],
-                Ask::Shield if tag == "h_mount" => {
-                    &["not drawn", "drawn as rest", "drawn as swung"]
-                }
-                Ask::Shield => &["drawn as own"; 3],
+                Ask::Flail => &["its own pose", AT_REST, "a swing"],
+                Ask::Shield if tag == "h_mount" => &["not drawn", &on[1], &on[2]],
+                Ask::Shield => &[&on[0], &on[0], &on[0]],
                 Ask::Nothing => &["nothing"; 3],
                 Ask::Figure => &["the chain's scale", "its own scale", "the chain's scale"],
                 Ask::Tail => &["not drawn", "drawn at the hip", "drawn at the root"],
@@ -1564,9 +1588,22 @@ fn held_items() {
                 continue;
             }
             let pose = !["something else", "can't tell", "drawn elsewhere"].contains(&&*answer);
-            eprintln!("CONTROL ({name}) {tag}: {answer}{}", if pose { ", A POSE" } else { "" });
-            if pose && !KNOWN.contains(&(name.as_str(), tag)) {
-                wrong.push(format!("control {name}: {tag}: {answer}"));
+            let known = KNOWN.iter().find(|k| k.0 == name && k.1 == tag);
+            let truth = TRUE.contains(&(name.as_str(), tag)).then(|| match c.ask {
+                Ask::Shield => drawn_as("own"),
+                _ => AT_REST.to_string(),
+            });
+            let note = match (&truth, known, pose) {
+                (Some(t), _, _) if *t == answer => ", TRUE".to_string(),
+                (Some(t), _, _) => format!(", NOT {t}"),
+                (None, Some(k), true) => format!(", KNOWN: {}", k.2),
+                (None, Some(_), false) => ", NO LONGER KNOWN: take it out".to_string(),
+                (None, None, true) => ", A POSE".to_string(),
+                (None, None, false) => String::new(),
+            };
+            eprintln!("CONTROL ({name}) {tag}: {answer}{note}");
+            if !(note.is_empty() || note == ", TRUE" || note.starts_with(", KNOWN")) {
+                wrong.push(format!("control {name}: {tag}: {answer}{note}"));
             }
         }
     }
