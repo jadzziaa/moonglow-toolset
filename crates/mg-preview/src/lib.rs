@@ -60,6 +60,9 @@ pub enum PreviewError {
     NoRow { table: &'static str, row: i64 },
     #[error("no model {0}")]
     NoModel(String),
+    /// What is worn has no model made for the body it is shown on.
+    #[error("No model made for this body: {0}")]
+    NoneForBody(String),
     /// The object's appearance names no usable model
     /// ([`mg_rules::appearance`], as Verify and the Properties judge it).
     #[error("{0}")]

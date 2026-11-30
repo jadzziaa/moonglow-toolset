@@ -371,7 +371,7 @@ pub(crate) fn item_parts(
                 p.env_map = env_map(cell(&cloaks, r, "ENVMAP"));
                 vec![p]
             } else if *wearer != Wearer::human(wearer.female) {
-                return Err(PreviewError::NoModel(format!("cloak {number} for this body")));
+                return Err(PreviewError::NoneForBody(format!("cloak {number}")));
             } else {
                 Vec::new()
             }

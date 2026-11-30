@@ -2565,7 +2565,8 @@ fn the_models_missing_for_a_body_are_named() {
     let models: Vec<&str> = drawn.parts.iter().map(|p| p.model.as_str()).collect();
     assert!(models.contains(&"pmd0_legl007"), "{models:?}");
     assert!(!models.iter().any(|m| m.contains("chest")), "{models:?}");
-    assert!(item_worn(&game, &cloak(1), &dwarf).is_err());
+    let none = item_worn(&game, &cloak(1), &dwarf).unwrap_err().to_string();
+    assert!(none.starts_with("No model made for this body: cloak "), "{none}");
     assert_eq!(
         item_worn(&game, &cloak(1), &Wearer::human(true)).unwrap().base.model,
         "pmh0_cloak_002"
