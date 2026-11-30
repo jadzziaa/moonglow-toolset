@@ -81,14 +81,14 @@ static CARDS: [Card; 25] = [
     card("WE", 2, Whole("mgc_k4"), [21.0, 31.0]),
     card("LS", 2, Whole("mgc_k5"), [23.0, 31.0]),
     card("LE", 2, Whole("mgc_k6"), [25.0, 31.0]),
-    card("MX", 2, Whole("mgc_k7"), [27.0, 31.0]),
+    card("MX", 2, Whole("mgc_k7"), [11.0, 31.0]),
     card("S1", 2, Placeable("mgc_mag"), [13.0, 27.0]),
     card("PM", 3, Parts("W", [true; 3]), [19.0, 27.0]),
     card("S2", 3, Placeable("mgc_mag"), [17.0, 27.0]),
-    card("PH", 4, Parts("Y", [true; 3]), [23.0, 27.0]),
+    card("PH", 4, Parts("Y", [true; 3]), [17.5, 19.0]),
     card("S3", 4, Placeable("mgc_mag"), [21.0, 27.0]),
-    card("QE", 5, Placeable("c_quiver_empty"), [25.0, 27.0]),
-    card("QF", 5, Placeable("c_quiver"), [27.0, 27.0]),
+    card("QE", 5, Placeable("c_quiver_empty"), [13.0, 19.0]),
+    card("QF", 5, Placeable("c_quiver"), [15.0, 19.0]),
     card("S4", 5, Placeable("mgc_mag"), [20.0, 19.0]),
 ];
 
@@ -627,6 +627,7 @@ fn ground(at: [f32; 2], east: f32) -> Rect {
     let top = match at[1] as i32 {
         23 => 2.2,
         27 => 2.05,
+        _ if at == find("PH").at => 2.05,
         _ => 1.4,
     };
     let [l, _, r, _] = rect(at, [-1.0, east], [0.0, 0.0]);
@@ -875,6 +876,12 @@ fn skin(img: &Rgba, at: [f32; 2]) -> Said {
     (state.join(" "), numbers.join(", "))
 }
 
+/// Vertex 1 drawn after all: kept at rest, or at the model's origin, which
+/// leaves too little red out of the square to be told from it (one verdict
+/// for both, made after the figures were seen, before any client picture).
+/// The numbers tell them apart to a reader: about 570 and 456 px inside.
+const NOT_M: &str = "not M: rest place or origin";
+
 /// Rule 4c's card: how much red is in its square and out of it.
 fn mixed(img: &Rgba, at: [f32; 2]) -> Said {
     let r = rect(at, [-0.4, 0.4], [0.2, 1.0]);
@@ -883,7 +890,7 @@ fn mixed(img: &Rgba, at: [f32; 2]) -> Said {
     let verdict = match inside {
         _ if outside >= 40 => "out of its square",
         180..=300 => "M",
-        420.. => "rest place kept",
+        420.. => NOT_M,
         0..=25 => "whole mesh gone",
         _ => "?",
     };
@@ -977,6 +984,9 @@ fn bounds(m: &Mask) -> Rect {
     [x().min().unwrap(), y().min().unwrap(), x().max().unwrap() + 1, y().max().unwrap() + 1]
 }
 
+/// How far QF's body is from QE's on screen (figures-5.out).
+const MOVED: [f32; 2] = [93.29, 0.05];
+
 /// What is green at `(x, y)` (100 levels over both others) and was not the
 /// same in the picture `before`.
 fn new_green(img: &Rgba, before: &Rgba, x: u32, y: u32) -> bool {
@@ -1027,7 +1037,7 @@ fn quivers(img: &Rgba, before: &Rgba, q: &Quiver) -> [Said; 2] {
         ),
     );
     let (body, arrows) = (at(&eroded(&q.body[1])), at(&q.arrows[1]));
-    let moved = [card[0] - control[0] - 70.0, card[1] - control[1]];
+    let moved = [card[0] - control[0] - MOVED[0], card[1] - control[1] - MOVED[1]];
     let near = moved[0].hypot(moved[1]) <= 1.5;
     let verdict = match (presence(body), presence(arrows)) {
         _ if !held => "VOID: the control is not in place",
@@ -1156,7 +1166,7 @@ fn as_none(img: &Rgba, at: [f32; 2]) -> bool {
 /// Whether two pictures are alike, byte for byte, in a stage's rectangles.
 fn alike(a: &Rgba, b: &Rgba, stage: usize) -> bool {
     CARDS.iter().filter(|c| c.stage == stage).all(|c| {
-        let r = if c.at[1] == 19.0 { card_rect(c.at) } else { ground(c.at, 1.0) };
+        let r = if c.name == "S4" { card_rect(c.at) } else { ground(c.at, 1.0) };
         pixels(r).all(|(x, y)| a.pixel(x, y) == b.pixel(x, y))
     })
 }
@@ -1507,9 +1517,9 @@ fn shapes(c: &Card) -> Vec<Rect> {
         Placeable("mgc_p2") => {
             vec![rect(c.at, [-0.25, -0.05], [0.0, 0.3]), rect(c.at, [0.0, 0.3], [0.0, 2.1])]
         }
-        // (The stock quivers: figures-3.out's boxes.)
-        Placeable("c_quiver_empty") => vec![[670, 225, 712, 265]],
-        Placeable("c_quiver") => vec![[740, 224, 783, 265]],
+        // (The stock quivers: figures-5.out's boxes.)
+        Placeable("c_quiver_empty") => vec![[169, 415, 210, 462]],
+        Placeable("c_quiver") => vec![[261, 416, 305, 462]],
         Placeable(_) => vec![card_rect(c.at)],
         Whole("mgc_s0") => vec![base_rect(c.at), foot_rect(c.at, [0.25, 0.6])],
         Whole("mgc_s2") => FEET.iter().map(|(_, f)| foot_rect(c.at, *f)).collect(),
@@ -1525,7 +1535,7 @@ fn shapes(c: &Card) -> Vec<Rect> {
 }
 
 /// The module builds with the install's tables, its script compiles, and the
-/// stock quiver's shape is as the design has it (figures-3.out).
+/// stock quiver's shape is as the design has it (figures-5.out).
 #[test]
 fn custom_creature_module() {
     let _ = corpus!();
@@ -1538,10 +1548,10 @@ fn custom_creature_module() {
     assert_eq!(lists.map(|l| kept(&all, l)), [14, 11]);
     let q = Quiver::of(&r.game);
     let near = |m: &Mask, n: usize| assert!(m.len().abs_diff(n) <= 4, "{} px, not {n}", m.len());
-    near(&q.body[0], 423);
-    near(&q.body[1], 421);
-    near(&q.arrows[0], 84);
-    near(&q.arrows[1], 86);
+    near(&q.body[0], 686);
+    near(&q.body[1], 685);
+    near(&q.arrows[0], 112);
+    near(&q.arrows[1], 113);
 }
 
 /// A picture that nothing is drawn on.
@@ -1585,8 +1595,8 @@ fn paint_skin(img: &mut Rgba, at: [f32; 2], triple: &str) {
 /// Quivers' shapes made up: boxes where the design has the stock one's.
 fn made_up() -> Quiver {
     let fill = |r: Rect| pixels(r).map(|(x, y)| (x as i32, y as i32)).collect::<Mask>();
-    let of = |x: i32| (fill([x, 230, x + 29, 265]), fill([x + 29, 224, x + 42, 236]));
-    let ((b0, a0), (b1, a1)) = (of(670), of(740));
+    let of = |x: i32| (fill([x, 422, x + 29, 462]), fill([x + 29, 416, x + 42, 428]));
+    let ((b0, a0), (b1, a1)) = (of(169), of(262));
     Quiver { body: [b0, b1], arrows: [a0, a1] }
 }
 
@@ -1617,9 +1627,9 @@ fn painted_moonglow(q: &Quiver) -> Rgba {
     for (name, triples) in SKINS {
         paint_skin(&mut img, find(name).at, triples[0]);
     }
-    // (Half of MX's square.)
-    let [l, t, r, b] = rect(find("MX").at, [-0.4, 0.4], [0.2, 1.0]);
-    paint(&mut img, [l, t, (l + r) / 2, b], 'R');
+    // (As much of MX's square as half of it, slanted, covers.)
+    let [l, t, _, b] = rect(find("MX").at, [-0.4, 0.4], [0.2, 1.0]);
+    paint(&mut img, [l, t, l + 12, b], 'R');
     for s in ["S1", "S2", "S3", "S4"] {
         paint(&mut img, card_rect(find(s).at), 'M');
     }
@@ -1673,11 +1683,11 @@ fn custom_creature_judge() {
             assert_eq!(parts(&img, at, others).0, format!("red at {place}"), "{name}");
         }
         let mut few = img.clone();
-        let x = screen(at[0], 27.0, 0.0)[0] as i32;
-        paint(&mut few, [x, 250, x + 5, 254], 'R');
+        let [x, y] = screen(at[0], at[1], 0.0).map(|v| v as i32);
+        paint(&mut few, [x, y - 12, x + 5, y - 8], 'R');
         assert_eq!(parts(&few, at, others).0, FEW_RED);
         // (60 and more, none of them by a root.)
-        paint(&mut few, [x + 20, 240, x + 30, 254], 'R');
+        paint(&mut few, [x + 20, y - 22, x + 30, y - 8], 'R');
         paint(&mut few, rect(at, [0.83, 1.0], [0.3, 1.7]), 'R');
         let apart = parts(&few, at, others).0;
         assert_eq!(apart, "?");
@@ -1713,7 +1723,14 @@ fn custom_creature_judge() {
     let whole = rect(at, [-0.4, 0.4], [0.2, 1.0]);
     let mut mx = img.clone();
     paint(&mut mx, whole, 'R');
-    assert_eq!(mixed(&mx, at).0, "rest place kept");
+    assert_eq!(mixed(&mx, at).0, NOT_M);
+    // (The columns of 23 px: the origin's 456, then between the limits.)
+    for (columns, verdict) in [(20, NOT_M), (15, "?")] {
+        let [l, t, _, b] = whole;
+        paint(&mut mx, whole, ' ');
+        paint(&mut mx, [l, t, l + columns, b], 'R');
+        assert_eq!(mixed(&mx, at).0, verdict);
+    }
     paint(&mut mx, whole, ' ');
     assert_eq!(mixed(&mx, at).0, "whole mesh gone");
     let [l, t, _, b] = whole;
