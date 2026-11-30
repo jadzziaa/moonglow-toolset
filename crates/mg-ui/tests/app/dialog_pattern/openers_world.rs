@@ -168,6 +168,14 @@ pub(crate) fn openers() -> Vec<Opener> {
             |h| mg_ui::tileset_view::hold_minimap_for_tests(h.state_mut()),
         )
         .job(),
+        Opener::new("swaps.rs:pick_window#1", "Show Another Tile", area, |h| {
+            let area = area_of(h);
+            let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
+            right_click(h, at);
+            popup_item(h, "Show Another Tile…").click();
+            settle(h);
+        })
+        .bare(),
         Opener::new("tile_select.rs:panel#1", "Select a Color", wide, |h| {
             let area = area_of(h);
             area_click(h, "Select Tiles");

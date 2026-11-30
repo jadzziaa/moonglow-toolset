@@ -71,6 +71,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("table_view.rs:column_window#1", &["Add", "Cancel"], None),
     ("table_view.rs:open_table_ui#1", &["Open", "Browse…", "Cancel"], None),
     ("table_view.rs:taking_window#1", &["Take 0 Rows", "Cancel"], None),
+    ("swaps.rs:pick_window#1", &[], None),
     ("tag_clash.rs:window#1", &["Retag", "Keep Tags"], None),
     ("talk_typed.rs:window#1", &["Use Line 0", "Add a Line", "Keep in the File"], None),
     ("tile_select.rs:panel#1", &[], None),

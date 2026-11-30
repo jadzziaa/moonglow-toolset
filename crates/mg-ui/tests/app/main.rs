@@ -98,6 +98,7 @@ mod talk_panels;
 mod test_module_local;
 mod tile_edges;
 mod tile_properties;
+mod tile_swaps;
 mod tiles;
 mod tileset_panels;
 mod tool_section_keys;

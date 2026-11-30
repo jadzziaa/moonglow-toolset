@@ -506,6 +506,9 @@ fn shift_window(app: &mut Moonglow, ctx: &egui::Context) {
 /// tile would go past the heights Moonglow reads, or a group's tile is
 /// among the selected without the rest of its group.
 fn shift(app: &mut Moonglow, d: &ShiftDraft) -> Result<(), String> {
+    if app.area_views.get(&d.area).is_some_and(|v| v.swaps.showing()) {
+        return Err(crate::swaps::HELD.into());
+    }
     let (are_key, git_key) = (ResKey::new(d.area, ResType::ARE), ResKey::new(d.area, ResType::GIT));
     let free = app.settings.edit_group_tiles;
     let Some(Ok(are)) = app.ws.as_mut().map(|ws| ws.doc(&are_key).map(|g| g.root.clone())) else {
