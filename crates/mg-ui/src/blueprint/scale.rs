@@ -51,7 +51,7 @@ fn field(f: &mut Form<'_>, ui: &mut Ui) {
     ui.horizontal(|ui| {
         let mut v = current;
         let number = 72.0 + ui.spacing().item_spacing.x;
-        let rail = ui.spacing().slider_width.min(ui.available_width() - number).max(80.0);
+        let rail = ui.spacing().slider_width.min(ui.available_width() - number).max(32.0);
         ui.spacing_mut().slider_width = rail;
         // (Short to tall, logarithmic: 1 in its middle. Another value the
         // number has shows at its end, and stays.)

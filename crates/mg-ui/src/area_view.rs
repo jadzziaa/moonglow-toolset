@@ -773,6 +773,9 @@ pub struct AreaView {
     pub paste_turn: f32,
     /// How many of them were drawn, see-through, last frame.
     pub pasted_shown: usize,
+    /// The box outlined around what would be placed, last frame: its
+    /// model's transform and the model's own box.
+    pub ghost_box: Option<(glam::Mat4, (Vec3, Vec3))>,
     /// The placed objects' particles, from frame to frame
     /// (`AreaScene::particles`).
     particles: std::collections::HashMap<mg_area::SimKey, mg_render::particles::Particles>,
@@ -1495,6 +1498,7 @@ impl AreaView {
             pasting: false,
             paste_turn: 0.0,
             pasted_shown: 0,
+            ghost_box: None,
             particles: std::collections::HashMap::new(),
             particles_shown: 0,
             ghost: None,
@@ -4079,7 +4083,7 @@ fn viewport(
                 let (instances, bounds) =
                     scene.ghost(&vp.gpu, game, o, clock_of(view.time), GHOST_OPACITY);
                 // Outlined too, to stand out from what is around it.
-                (instances, Some((o.transform(), bounds)))
+                (instances, Some((o.model_transform(), bounds)))
             }
             _ => (Vec::new(), None),
         };
@@ -4117,6 +4121,7 @@ fn viewport(
         }
     }
     view.pasted_shown = pasted.len();
+    view.ghost_box = ghost_box;
     // What the placeable brush has painted in the stroke going on, and the
     // dab it would lay next.
     let (painted, paint_stamp) = if view.read_only.is_none() {

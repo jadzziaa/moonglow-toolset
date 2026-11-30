@@ -1934,6 +1934,10 @@ mod tests {
             scale(&mut item, &bp, by);
             let got = mg_area::VisualTransform::read(&item).expect("its entry");
             assert_eq!((got.scale.x, got.rotate), (2.0 * by, v.rotate), "{by}");
+            let o = AreaObject::placed(mg_area::ObjectKind::Placeable, 0, &bp);
+            let key = ResKey::parse("mg_two", ResType::UTP).unwrap();
+            let p = Painted { key, position: Vec3::ZERO, turn: 0.0, scale: by };
+            assert_eq!(object(&o, &p).visual, Some(got), "{by}, as it shows");
         }
         let mut plain = bp.clone();
         plain.remove("VisTransformList");
