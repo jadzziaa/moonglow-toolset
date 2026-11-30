@@ -351,6 +351,29 @@ pub fn scale_fields(s: &Struct, x: f32) -> Vec<FieldSet> {
     fields
 }
 
+/// [`scale_fields`] of a placed object whose blueprint is `blueprint`
+/// (`None` where it can't be found). Where the blueprint has a visual
+/// transform, 1 leaves an entry at rest, which the game reads as 1: without
+/// one, Update Instances would give the object its blueprint's back.
+pub fn scale_fields_over(s: &Struct, x: f32, blueprint: Option<&Struct>) -> Vec<FieldSet> {
+    let transformed =
+        blueprint.and_then(crate::VisualTransform::read).is_some_and(|v| !v.is_identity());
+    if x != 1.0 || !transformed {
+        return scale_fields(s, x);
+    }
+    let was = crate::VisualTransform::read(s);
+    if was.is_none() {
+        let mut list = s.list("VisTransformList").unwrap_or(&[]).to_vec();
+        list.insert(0, visual_transform_entry(crate::VisualTransform::default()));
+        return vec![("VisTransformList", Some(Value::List(list)))];
+    }
+    if scale_of(s) == x {
+        return Vec::new();
+    }
+    let v = crate::VisualTransform { scale: Vec3::ONE, ..was.unwrap_or_default() };
+    visual_transform_fields(s, v, None).unwrap_or_default()
+}
+
 /// Whether an entry of `VisTransformList` is as Adjust Location writes one
 /// that changes nothing: every axis at rest, no lerp, nothing else in it.
 fn says_nothing(entry: &Struct) -> bool {
@@ -619,6 +642,29 @@ mod tests {
         assert_eq!((scale_of(&plain), scale_of(&two)), (1.0, 2.0));
         assert_eq!(scale_fields(&two, 2.0), [], "it has it");
         assert_eq!(given(&two, 1.0), plain, "taken away");
+
+        // Over a blueprint that has one, 1 leaves an entry at rest, on an
+        // object that has none too; else nothing is left.
+        let mut bp = plain.clone();
+        let rest = visual_transform_list(crate::VisualTransform::default());
+        let over = |s: &Struct, x: f32, bp: Option<&Struct>| {
+            scale_fields_over(s, x, bp).into_iter().map(|(_, v)| v).collect::<Vec<_>>()
+        };
+        let mut tilt = plain.clone();
+        let leaning = crate::VisualTransform { rotate: Vec3::X, ..Default::default() };
+        tilt.set("VisTransformList", visual_transform_list(leaning));
+        assert_eq!(over(&two, 1.0, Some(&bp)), [None]);
+        assert_eq!(over(&two, 1.0, None), [None], "no blueprint found");
+        bp.set("VisTransformList", rest.clone());
+        assert_eq!(over(&two, 1.0, Some(&bp)), [None], "a blueprint at rest is as none");
+        for bp in [&adjusted, &tilt] {
+            assert_eq!(over(&two, 1.0, Some(bp)), [Some(rest.clone())]);
+            let big = given(&tilt, 2.0);
+            assert_eq!(over(&big, 1.0, Some(bp)), [tilt.get("VisTransformList").cloned()]);
+            assert_eq!(over(&plain, 1.0, Some(bp)), [Some(rest.clone())]);
+            assert_eq!(over(&plain, 2.0, Some(bp)), [adjusted.get("VisTransformList").cloned()]);
+        }
+        assert_eq!(over(&bp, 1.0, Some(&two)), [], "it has the entry");
 
         // A part's own transform stays, before and after.
         let mut head = Struct::new(6);

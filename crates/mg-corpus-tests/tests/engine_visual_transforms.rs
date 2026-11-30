@@ -1035,3 +1035,114 @@ fn the_engine_s_own_visual_transform_and_what_carries_it() {
         }
     }
 }
+
+/// What the test below logs: each placed object, and its copies.
+const REST: &str = r#"
+void Object(string k, string sName)
+{
+    string s = k + "_" + sName;
+    object o = GetObjectByTag(s);
+    SeenTwice(s, o);
+    SeenTwice("Y_" + s, CopyObject(o, GetLocation(o)));
+    SeenTwice("J_" + s, JsonToObject(ObjectToJson(o, TRUE), GetLocation(o)));
+}
+
+void main()
+{
+    REST_CALLS
+}
+"#;
+
+/// An entry at rest (every axis at 1 or 0) on a placed object, as Scale at
+/// 1 leaves it where its blueprint has a scale, is read as 1 and carried
+/// as 1, and Update Instances keeps it; and which of the list and the older
+/// struct is read of an object that has both.
+#[test]
+fn the_engine_reads_an_entry_at_rest_as_1() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let items = |_: ResRef| -> Option<Struct> { None };
+    let placing = Placing { game: &game, item: &items };
+    let at = Placement { position: [0.0; 3], rotation: 0.0 };
+    let list = |by: f32| {
+        let v = VisualTransform { scale: Vec3::splat(by), ..Default::default() };
+        mg_area::edit::visual_transform_list(v)
+    };
+    let older = |by: f32| {
+        let mut v = Struct::new(6);
+        for a in ["X", "Y", "Z"] {
+            v.set(&format!("Scale{a}"), Value::Float(by));
+        }
+        Value::Struct(v)
+    };
+    let (mut placed, mut calls, mut at_s) = (Vec::new(), String::new(), 0.5);
+    for (k, _, _, t, name) in KINDS {
+        let mut base = Gff::read(&game.resman.get(&ResKey::new(r(name), t)).unwrap()).unwrap().root;
+        if t == ResType::UTP {
+            base.set("Static", Value::Byte(0));
+        }
+        let mut two = base.clone();
+        two.set("VisTransformList", list(2.0));
+        let with = |set: &[(&str, Value)]| {
+            let mut s = base.clone();
+            for (label, v) in set {
+                s.set(label, v.clone());
+            }
+            instance(&placing, t, &s, at, &[]).unwrap()
+        };
+        let updated =
+            |old: &Struct| mg_module::instances::remade(&placing, t, old, &two).expect("remade");
+        let rest = with(&[("VisTransformList", list(1.0))]);
+        assert!(rest.list("VisTransformList").is_some_and(|l| l.len() == 1), "the entry stays");
+        for (what, s) in [
+            ("none", with(&[])),
+            ("rest", rest.clone()),
+            ("uprest", updated(&rest)),
+            ("upnone", updated(&with(&[]))),
+            ("upthree", updated(&with(&[("VisTransformList", list(3.0))]))),
+            ("both", with(&[("VisTransformList", list(2.0)), ("VisualTransform", older(3.0))])),
+            ("rboth", with(&[("VisualTransform", older(3.0)), ("VisTransformList", list(2.0))])),
+            ("restold", with(&[("VisTransformList", list(1.0)), ("VisualTransform", older(3.0))])),
+        ] {
+            placed.push((format!("{k}_{what}"), t, s));
+            calls += &format!("DelayCommand({at_s:.2}, Object(\"{k}\", \"{what}\"));\n    ");
+            at_s += 0.2;
+        }
+    }
+    calls += &format!("DelayCommand({:.1}, Log(\"MG_DONE\"));", at_s + 4.0);
+    let script = format!("{CARRY_LOG}{}", REST.replace("REST_CALLS", &calls));
+    let dir = scratch_dir("engine_visual_rest");
+    let user = carry_module(&game, &dir, "mg_vtn", &placed, &[], &script);
+    let run = run_server(&root, &user, "mg_vtn", "MG_DONE", Duration::from_secs(180)).unwrap();
+    assert!(run.finished, "the server did not finish:\n{}", run.log);
+    let seen = run.values("MG_BP");
+    eprintln!("rest: {seen:#?}");
+    let read = |what: &str| -> String {
+        let line = seen.iter().find_map(|l| l.strip_prefix(&format!("{what}|")));
+        line.unwrap_or_else(|| panic!("no {what}: {seen:#?}")).to_string()
+    };
+    for (k, ..) in KINDS {
+        for (what, scale) in [
+            ("none", 1),
+            ("rest", 1),
+            ("uprest", 1),
+            ("upnone", 2),
+            ("upthree", 3),
+            ("both", 2),
+            ("rboth", 2),
+            ("restold", 1),
+        ] {
+            for how in ["", "Y_", "J_"] {
+                for later in ["", "_later"] {
+                    let name = format!("{how}{k}_{what}{later}");
+                    assert_eq!(read(&name), format!("1|{scale}.00|0.00|0.00"), "{name}");
+                }
+            }
+        }
+    }
+}

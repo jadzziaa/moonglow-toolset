@@ -1198,6 +1198,15 @@ pub fn update(
 pub fn remade(p: &Placing<'_>, restype: ResType, old: &Struct, bp: &Struct) -> Option<Struct> {
     let (at, outline) = placement_of(restype, old);
     let mut made = instance(p, restype, bp, at, &outline)?;
+    // (Its visual transform is one thing in two forms: with either, the
+    // blueprint's goes whole, or the game read the blueprint's list over the
+    // object's older struct.)
+    let transforms = crate::placement::VISUAL_TRANSFORM_FIELDS;
+    if transforms.iter().any(|l| old.contains(l)) {
+        for label in transforms {
+            made.remove(label);
+        }
+    }
     for label in KEPT {
         if let Some(v) = old.get(label) {
             made.set(label, v.clone());
@@ -1781,6 +1790,30 @@ mod tests {
         assert_eq!((new.float("X"), new.float("Bearing")), (Some(5.0), Some(0.7)));
         assert_eq!(new.get("VisTransformList"), chest.get("VisTransformList"));
         assert_eq!(new.resref("OnUsed").map(|r| r.to_string()).as_deref(), Some("new_script"));
+        // Its own transform, in either form, over a blueprint's in either:
+        // one form is left, the object's. With none it takes the blueprint's.
+        let forms = ["VisTransformList", "VisualTransform"];
+        let value = |label: &str, n: i32| {
+            let mut s = Struct::new(6);
+            s.set("Scope", Value::Int(0));
+            s.set("N", Value::Int(n));
+            if label == forms[0] { Value::List(vec![s]) } else { Value::Struct(s) }
+        };
+        for of_bp in forms {
+            let mut bp = dynamic.clone();
+            bp.set(of_bp, value(of_bp, 2));
+            for own in forms {
+                let mut old = chest.clone();
+                old.remove(forms[0]);
+                let new = remade(&p, ResType::UTP, &old, &bp).unwrap();
+                assert_eq!(new.get(of_bp), bp.get(of_bp), "none of its own");
+                old.set(own, value(own, 3));
+                let new = remade(&p, ResType::UTP, &old, &bp).unwrap();
+                for label in forms {
+                    assert_eq!(new.get(label), old.get(label), "{own} over {of_bp}");
+                }
+            }
+        }
         let mut fixed = blueprint("ROCK");
         fixed.set("Static", Value::Byte(1));
         let new = replaced(&p, ResType::UTP, &chest, &fixed).unwrap();
