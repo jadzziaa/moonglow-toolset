@@ -650,6 +650,38 @@ pub fn scale_note(a: &AdjustLocation) -> Option<String> {
     ))
 }
 
+/// A scale being given to placed creatures (Properties' slider, held):
+/// the area's GIT, which of its objects, and the scale. Its frame, so one
+/// whose window is gone is not shown on.
+#[derive(Debug, Clone)]
+pub(crate) struct Scaling {
+    pub git: mg_resman::ResKey,
+    pub paths: Vec<mg_edit::GffPath>,
+    pub scale: f32,
+    pub frame: u64,
+}
+
+impl Scaling {
+    /// The creatures of an area (of its model's `objects`) and the visual
+    /// transform each shows with.
+    pub(crate) fn previewed(
+        &self,
+        objects: &[mg_area::AreaObject],
+    ) -> Vec<(usize, mg_area::VisualTransform)> {
+        let held = |o: &mg_area::AreaObject| {
+            o.kind == ObjectKind::Creature
+                && self.paths.contains(&mg_edit::GffPath::root().item(o.kind.list(), o.index))
+        };
+        (objects.iter().enumerate())
+            .filter(|(_, o)| held(o))
+            .map(|(i, o)| {
+                let scale = Vec3::splat(self.scale);
+                (i, mg_area::VisualTransform { scale, ..o.visual.unwrap_or_default() })
+            })
+            .collect()
+    }
+}
+
 /// Objects moved or turned (by their places in the area's model, where
 /// they would stand and how they would turn), and visual transforms given.
 pub(crate) type Previewed = (Vec<(usize, Vec3, f32)>, Vec<(usize, mg_area::VisualTransform)>);

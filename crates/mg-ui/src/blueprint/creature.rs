@@ -615,7 +615,13 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
             f.palette_color(ui, game, text, label, palette);
             ui.end_row();
         }
+        if f.is_instance() {
+            crate::widgets::field_label(ui, "Scale");
+            scale(f, ui);
+            ui.end_row();
+        }
     });
+    scale_note(f, ui);
     let Some(prefix) = prefix else { return };
     ui.add_space(crate::widgets::SECTION_GAP);
     crate::widgets::section_heading(ui, "Body Parts");
@@ -655,6 +661,79 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
             ui.end_row();
         }
     });
+}
+
+/// A placed creature's scale, as Adjust Location's: a slider (the area's
+/// view shows it as it is dragged) and the number, set on each of the
+/// creatures edited together, the rest of its own transform left.
+fn scale(f: &mut Form<'_>, ui: &mut Ui) {
+    let targets = f.list_targets();
+    let current = mg_area::edit::scale_of(&f.root);
+    f.mark_if(ui, "Scale", targets.iter().any(|t| mg_area::edit::scale_of(&t.at) != current));
+    let range = 0.01..=100.0f32;
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        let mut v = current;
+        let number = 72.0 + ui.spacing().item_spacing.x;
+        let rail = ui.spacing().slider_width.min(ui.available_width() - number).max(80.0);
+        ui.spacing_mut().slider_width = rail;
+        // (Logarithmic: 1 in its middle.)
+        let slider = egui::Slider::new(&mut v, range.clone())
+            .logarithmic(true)
+            .show_value(false)
+            .clamping(egui::SliderClamping::Edits);
+        let r = mg_uikit::slider(ui, slider);
+        v = (v * 100.0).round() / 100.0;
+        if r.dragged() {
+            f.app.scaling = Some(crate::area_tools::Scaling {
+                git: f.key,
+                paths: f.targets().filter(|(k, _)| *k == f.key).map(|(_, p)| p.clone()).collect(),
+                scale: v,
+                frame: ui.ctx().cumulative_frame_nr(),
+            });
+            ui.ctx().request_repaint();
+        }
+        // (Its held value beside it: the number is the one to be set.)
+        let shown = if r.dragged() { v } else { current };
+        if r.drag_stopped() || (r.changed() && !r.dragged()) {
+            asked = Some(v);
+        }
+        let spun =
+            crate::widgets::spin_with(ui, shown, range, 0.1, |d| d.speed(0.01).max_decimals(2));
+        asked = asked.or(spun);
+    });
+    let Some(x) = asked else { return };
+    let mut out = mg_edit::lists::Outcome::default();
+    for t in targets.iter() {
+        let fields = mg_area::edit::scale_fields(&t.at, x);
+        out.changed += usize::from(!fields.is_empty());
+        out.edits.extend(fields.into_iter().map(|(label, value)| Edit::SetField {
+            key: t.key,
+            path: t.path.clone(),
+            label: label.into(),
+            value,
+        }));
+    }
+    f.apply_each("Scale", out, "Set on");
+}
+
+/// What the page says of the scale: a blueprint has none, and a placed
+/// creature's file may have axes the game doesn't scale by.
+fn scale_note(f: &Form<'_>, ui: &mut Ui) {
+    if !f.is_instance() {
+        ui.weak(
+            "A blueprint has no scale: the game reads one only on placed creatures. A spawn \
+             script can set one (SetObjectVisualTransform).",
+        );
+        return;
+    }
+    let Some(v) = mg_area::VisualTransform::read(&f.root) else { return };
+    if v.scale.y != v.scale.x || v.scale.z != v.scale.x {
+        ui.weak(
+            "Its file's ScaleY or ScaleZ differs from its ScaleX, which the game scales by. \
+             They are kept until Scale is changed, which writes the three alike.",
+        );
+    }
 }
 
 /// Alignment presets: (name, `GoodEvil`, `LawfulChaotic`).

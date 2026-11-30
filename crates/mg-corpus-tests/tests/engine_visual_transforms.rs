@@ -622,7 +622,9 @@ fn the_engine_and_a_blueprint_s_visual_transform() {
         (user, seen)
     };
     let made = [("none", vec![]), ("new", vec![scaled(2.0)]), ("old", vec![older(2.0)])];
-    let (user, seen) = run("engine_visual_blueprints", &made, Some(scaled(2.0).1));
+    // (The placed one's as a creature's Properties write it.)
+    let set = mg_area::edit::scale_fields(&Struct::new(4), 2.0).remove(0).1;
+    let (user, seen) = run("engine_visual_blueprints", &made, set);
     let at = |seen: &[String], what: &str| -> String {
         let line = seen.iter().find(|l| l.starts_with(&format!("{what}|")));
         line.unwrap_or_else(|| panic!("no {what}: {seen:#?}")).clone()

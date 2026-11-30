@@ -4094,6 +4094,69 @@ fn inventory_pages_narrow() {
     }
 }
 
+/// A creature's Appearance page with its Scale, placed, its axes uneven
+/// (`scale-placed-*.png`), and what its blueprint's says in its place
+/// (`scale-blueprint-*.png`): narrow and wide, at two interface sizes.
+#[test]
+#[ignore]
+fn creature_scale() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let install = GameInstall::new(&root, None, "en");
+    let game = mg_rules::GameData::open(&install).unwrap();
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut m = mg_module::new::new_module(&game, "Scale", &mut rng).unwrap();
+    let spec = mg_module::new::AreaSpec {
+        name: "Camp".into(),
+        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+        width: 2,
+        height: 2,
+    };
+    let area = mg_module::new::add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let key = ResKey::parse("nw_bandit001", ResType::UTC).unwrap();
+    let data = game.resman.get(&key).unwrap().into_owned();
+    let mut bandit = mg_gff::Gff::read(&data).unwrap().root;
+    m.set(key, data);
+    let visual =
+        mg_area::VisualTransform { scale: glam::Vec3::new(1.5, 1.5, 2.0), ..Default::default() };
+    bandit.set("VisTransformList", mg_area::edit::visual_transform_list(visual));
+    let git = ResKey::new(area, ResType::GIT);
+    let mut g = m.gff(&git).unwrap().unwrap();
+    g.root.set("Creature List", mg_gff::Value::List(vec![bandit]));
+    m.set_gff(git, &g).unwrap();
+    let file = mg_testkit::scratch_dir("screens-creature-scale").join("scale.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(file.clone())).unwrap();
+    let path = GffPath::root().item("Creature List", 0);
+    for (name, tab, at) in [
+        ("placed", mg_ui::Tab::Instance { area, path: path.clone() }, (git, path)),
+        ("blueprint", mg_ui::Tab::Blueprint(key), (key, GffPath::root())),
+    ] {
+        for (zoom, shape, size) in [
+            (100, "narrow", 480.0),
+            (100, "wide", 1000.0),
+            (200, "narrow", 480.0),
+            (200, "wide", 1000.0),
+        ] {
+            let mut app = Moonglow::new(Some(install.clone()), Box::new(NoDialogs::default()));
+            app.open_module(&file);
+            app.palette_dock = false;
+            app.blueprint_pages.insert(at.clone(), "Appearance");
+            app.actions.push(mg_ui::Action::OpenTab(tab.clone()));
+            let scale = f32::from(zoom) / 100.0;
+            let mut h = Harness::builder()
+                .with_size(egui::vec2(1100.0, 800.0) * scale)
+                .wgpu()
+                .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+            h.state_mut().settings.ui_scale = Some(zoom);
+            h.run_steps(20);
+            place(&mut h, &tab, (20.0, 60.0), (size, 672.0));
+            h.run_steps(20);
+            shoot(&mut h, &dir, &format!("scale-{name}-{shape}-{zoom}"));
+        }
+    }
+}
+
 /// A cleric's Classes page in windows narrow and wide: its two domain
 /// pickers in reach, not at (or past) the window's edge.
 #[test]

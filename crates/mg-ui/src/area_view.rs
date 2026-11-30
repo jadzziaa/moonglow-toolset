@@ -4094,7 +4094,7 @@ fn viewport(
         (std::sync::Arc::from([]), 0)
     };
     // Adjust Location's values, shown as they are changed.
-    let adjusting = (app.adjust.as_ref().filter(|a| a.area == view.area))
+    let mut adjusting = (app.adjust.as_ref().filter(|a| a.area == view.area))
         .zip(view.model.as_ref())
         .map(|(a, model)| {
             let at = (view.revision, view.overlay_generation);
@@ -4108,6 +4108,16 @@ fn viewport(
             }
         })
         .unwrap_or_default();
+    // And the scale a creature's Properties are giving it.
+    let now = ui.ctx().cumulative_frame_nr();
+    if let (Some(s), Some(model), None) = (&app.scaling, &view.model, &view.read_only)
+        && s.git == ResKey::new(view.area, ResType::GIT)
+        && s.frame + 1 >= now
+    {
+        let scaled = s.previewed(&model.objects);
+        adjusting.1.retain(|(i, _)| scaled.iter().all(|(j, _)| j != i));
+        adjusting.1.extend(scaled);
+    }
     // What follows the pointer is drawn every frame it is there (and once
     // more when it is gone). (Adjust Location's values are the picture's
     // key instead: drawn again as they change, kept while they rest. Its

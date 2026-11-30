@@ -1229,6 +1229,9 @@ pub struct Moonglow {
     pub area_views: HashMap<mg_core::ResRef, area_view::AreaView>,
     /// The Adjust Location window.
     pub adjust: Option<area_tools::AdjustLocation>,
+    /// The scale a creature's Properties are being given by their slider,
+    /// shown in the area's view before it is let go.
+    pub(crate) scaling: Option<area_tools::Scaling>,
     /// Custom Light… (`light_maker`), while it is open.
     pub light_draft: Option<light_maker::LightDraft>,
     /// The area editor's tool sections' own state (M4's U29: a tool opened
@@ -2134,6 +2137,7 @@ impl Moonglow {
             tree_seen_selection: None,
             area_select: None,
             area_adjust: None,
+            scaling: None,
             tree_cursor: None,
             tree_cursor_moved: false,
             tree_fold: None,

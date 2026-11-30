@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T01:25:22Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T09:46:40Z }
 ---
 
 # Areas
@@ -662,7 +662,8 @@ beside it; with **Snap** on it goes in steps of 0.05. The model grows
 from its feet, so it stays on the ground, and every way alike, as the
 game draws it: the game scales a model by one number (`ScaleX`), the
 same every way, whatever its file's `ScaleY` and `ScaleZ` say, and
-Adjust Location's Scale is that number. Like the
+Adjust Location's Scale is that number (a placed creature's
+Properties have it too, on their Appearance page). Like the
 tilt, it is the model that changes, not what it blocks, for the objects
 a tilt works on;
 several selected objects each scale about their own feet. Escape drops
