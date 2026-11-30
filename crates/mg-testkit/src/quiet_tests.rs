@@ -96,6 +96,54 @@ fn the_script_and_the_module_share_one_quiet_lock() {
     assert!(line.starts_with("PID ") && line.contains(", true, in /"), "{line:?}");
 }
 
+/// `tools/locks.sh A... -- tools/locks.sh B... -- true`: what the inner one
+/// says is held is the outer's, so a hold inside a share would time a
+/// machine that is shared: refused, status 2, saying where to put it. Under
+/// a hold alone everything goes on, and what each starts is told `quiet-alone`.
+#[test]
+fn a_hold_inside_a_share_is_refused_and_inside_a_hold_alone_is_not() {
+    let state = scratch("nest");
+    let nest = |outer: &[&str], inner: &[&str]| {
+        let script = root().join("tools/locks.sh");
+        Command::new(&script)
+            .args(outer)
+            .arg("--")
+            .arg(&script)
+            .args(inner)
+            .args(["--", "bash", "-c", "echo $MOONGLOW_LOCKS_HELD"])
+            .env("XDG_STATE_HOME", &state)
+            .env("MOONGLOW_ORACLE", state.join("oracle"))
+            .env("MOONGLOW_LOCK_WAIT", "0")
+            .env_remove("MOONGLOW_LOCKS_HELD")
+            .output()
+            .unwrap()
+    };
+    let hold = &["hold", "quiet"][..];
+    for outer in [&["share", "quiet"][..], &["hold", "display"]] {
+        let out = nest(outer, hold);
+        assert_eq!(out.status.code(), Some(2), "{outer:?}: {out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert_eq!(stderr(&out).trim(), crate::quiet::NOT_ALONE, "{outer:?}");
+    }
+    let held = |out: Output| {
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    for inner in [hold, &["share", "quiet"]] {
+        assert_eq!(held(nest(hold, inner)), "quiet,quiet-alone", "{inner:?}");
+    }
+    assert_eq!(held(nest(hold, &["hold", "display"])), "display,quiet,quiet-alone");
+    // A share is as it was under a share, and says no more than `quiet`.
+    assert_eq!(held(nest(&["share", "quiet"], &["share", "quiet"])), "quiet");
+    // What an outside program exports as plain `quiet` is refused too
+    // (its own list is the rule: alone is said, not supposed).
+    for (list, alone) in [("quiet", false), ("quiet,quiet-alone", true), ("display,quiet", false)] {
+        let out = sh(&state, hold, "0", Some(list));
+        assert_eq!(out.status.code(), Some(if alone { 0 } else { 2 }), "{list}: {out:?}");
+        assert!(sh(&state, &["share", "quiet"], "0", Some(list)).status.success(), "{list}");
+    }
+}
+
 /// The shell example of `docs/locks.md` named `name` (the ```sh block after
 /// `<!-- example: NAME -->`), written to a file in `dir`.
 fn example(dir: &Path, name: &str) -> PathBuf {
@@ -168,4 +216,18 @@ fn the_docs_shell_examples_honor_the_quiet_lock() {
     drop(q);
     let out = run_example(&shared, &state, "0", "0").wait_with_output().unwrap();
     assert!(out.status.success(), "{out:?}");
+    // The example of a quiet run, where the lock is held: goes on under a
+    // hold alone, refuses with status 2 under a share.
+    let under = |held: &str| {
+        Command::new("bash")
+            .arg(&alone)
+            .arg("true")
+            .env("XDG_STATE_HOME", &state)
+            .env("MOONGLOW_LOCKS_HELD", held)
+            .status()
+            .unwrap()
+            .code()
+    };
+    assert_eq!(under("quiet,quiet-alone"), Some(0));
+    assert_eq!(under("display,quiet"), Some(2));
 }

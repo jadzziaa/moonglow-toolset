@@ -2,6 +2,7 @@
 
 ## 2026-11-30
 
+* **Fix**: **A timing run inside a shared hold is refused** (mg-testkit, mg-testkit-gpu, tools; [The machine's locks](locks.md#held-by-an-ancestor)). `hold display` shares the quiet lock and exports `quiet`; a `hold quiet` inside it took that for its own and timed a shared machine, with nobody told. A holder alone now exports `quiet-alone` beside `quiet`, and a hold that finds `quiet` without it refuses (status 2; a panic in Rust), saying to put it outside. Tests: `a_hold_inside_a_share_is_refused_and_inside_a_hold_alone_is_not`, `a_holder_alone_tells_what_it_starts_so`.
 * **Creation**: **[Which blueprints' visual transforms are read, and what carries one](findings.md#which-blueprints-visual-transforms-are-read-and-what-carries-one)** (mg-corpus-tests), the owner's ask. `CreateObject` reads a placeable's and an item's, not a creature's; `JsonToObject`, `CopyObject` and a campaign database carry it for all four kinds.
 * **Fix**: **Add to Palette leaves the older `VisualTransform` struct out too** (mg-module; [Blueprints](manual/05-blueprints.md)): its new blueprint kept it. The manual and the Scale page's note say which blueprints' transforms the game reads, and what Update Instances does with an object that has none.
 * **Fix**: **A turn refused is not drawn** (mg-ui). Q and E's turning under way when the area became another builder's, kept read-only, was refused and the objects were drawn turned all the same, until the area was read again.
