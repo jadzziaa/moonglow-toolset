@@ -214,12 +214,14 @@ fn first_drawn(img: &Rgba, near: [f32; 2], colors: (char, char)) -> (usize, char
 }
 
 /// How many pixels of a card's own color, at least, show it drawn: the
-/// part of it the other card does not reach. (Of every pair's cards, the
-/// fewest seen was 42, one partly hidden by the scene; a card not there, 0.)
+/// part of it the other card does not reach. (Chosen, not read: between
+/// the 0 of the cards not seen in their color, Moonglow's water with the
+/// Shaders off in `static` 16 and 17, and the fewest of all the others, 42,
+/// the client's `mixed` 23.)
 const DRAWN: usize = 20;
 
 /// How many pixels of `color` alone (over both other channels by more than
-/// 25) there are in `rect`.
+/// 25, a margin chosen, not read) there are in `rect`.
 fn alone(img: &Rgba, rect: [f32; 4], color: char) -> usize {
     let i = match color {
         'R' => 0,
@@ -264,7 +266,9 @@ pub(super) fn drawn(
 /// gap. The client's are 0 or at least 254 (`see_through_client.txt`'s
 /// fourth column, its line `tiles 7`: `the_record_leaves_a_gap`),
 /// Moonglow's at most 29 (`mixed` 11) or at least 228 (`tiles` 0), by both
-/// shader paths (its replays of the same pictures, 2026-11-29).
+/// shader paths (its replays of the same pictures, 2026-11-29). Before the
+/// rule, Moonglow's `tiles` 12 had 30 mixed pixels (run1.log, line 261),
+/// just inside its gap: such a picture would read "can't tell" now.
 const CLIENT_GAP: std::ops::RangeInclusive<usize> = 1..=253;
 const MOONGLOW_GAP: std::ops::RangeInclusive<usize> = 30..=227;
 
@@ -368,7 +372,10 @@ pub(super) fn recorded(set: &str) -> Vec<(char, String)> {
     let rows = include_str!("see_through_client.txt").lines().filter(|l| !l.starts_with('#'));
     rows.map(|l| l.split('\t').collect::<Vec<_>>())
         .filter(|c| c[0] == set)
-        .map(|c| (c[2].parse().unwrap(), c[4].to_string()))
+        .map(|c| {
+            assert!(["R", "B", "G"].contains(&c[2]), "a record that can't tell: {c:?}");
+            (c[2].parse().unwrap(), c[4].to_string())
+        })
         .collect()
 }
 
@@ -383,8 +390,9 @@ pub(super) fn recorded(set: &str) -> Vec<(char, String)> {
 ///
 /// A card not drawn would read as the other's "drawn first" (no mixed
 /// pixels): [`drawn`] tells them apart by each card's own color where the
-/// other does not stand. The controls (two dynamic cards, `same` 22 and 23;
-/// `static` 20 to 23) are read the same way, of known order.
+/// other does not stand. The controls are read the same way, of known order:
+/// two dynamic cards (`same` 22 and 23, `static` 22 and 23) and two static
+/// cards of mesh alpha (`static` 20 and 21).
 fn shoot_kind_pairs(name: &str, pairs: &[Pair], set: &str, known: &[Known]) {
     let recorded = recorded(set);
     assert_eq!(recorded.len(), pairs.len(), "a recorded order a pair");
@@ -768,8 +776,9 @@ fn static_pairs() -> Vec<Pair> {
 /// the MTR's name, has no texture of its own: taken as of mean 1,
 /// confirmed in [`batch10_see_through_confirmed`]); and the dynamic alpha
 /// card nearer than a dynamic hint card drawn after it, by the origins.
-/// Moonglow agreed in 13 of 24 before (as then read, whether or not both
-/// cards were in the picture). Since: with the Shaders on in all; with them
+/// Moonglow agreed before in 13 of 24 (Shaders off) and 14 (on) (as then
+/// read, whether or not both cards were in the picture; run1-static.log,
+/// line 82). Since: with the Shaders on in all; with them
 /// off in all that can be read, 16 and 17 (the water's) not readable by
 /// color. The rule was made from these pictures too.
 #[test]

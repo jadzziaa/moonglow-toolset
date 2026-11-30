@@ -696,8 +696,8 @@ Nothing open.
   e89c9cd0, whose Shaders-off picture of the set is the same file (byte
   for byte in the six runs, two a commit). Why the card is dark is INFERRED (Moonglow's own
   water, drawn by its own shader). The client's picture is
-  `client_picture.png` of the reading `batch10_static_s` (retail, not in the
-  repository, like the crop; `client.png`'s sha256
+  `client.png` of the reading `batch10_static_s` (retail, not in the
+  repository, like the crop; its sha256
   7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d).
   The tests hold the two by name and fail when one is gone. Deferred
   because what it needs goes beyond the audit that found it: a small fix
