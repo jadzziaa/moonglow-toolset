@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T09:46:40Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T11:08:00Z }
 ---
 
 # Areas
@@ -1758,7 +1758,8 @@ they give up their words, then move into More, as its other controls
 do. The tiles palette's tools stay there too, as brushes for clicking
 tiles without selecting them.
 
-A right click on a tile opens the **tile menu**: **Next Tile
+A right click on a tile opens the **tile menu**: **Show Another Tile…**
+([below](#another-tile-shown-as-settile-shows-it)), **Next Tile
 Appearance**, **Previous Tile Appearance** and **Rotate Tile**, as the
 Tiles palette's tools of those names do (each one step to undo), then
 **Delete** (in Select Tiles), the plugins' commands for tiles, and last
@@ -1934,6 +1935,39 @@ group of one tile (a staircase of Fort Interior) is changed or turned
 as any tile is. A piece
 of a group put in alone is taken, after, for what is left of a group
 (see above: only the Eraser or the option changes it).
+
+### Another tile shown, as SetTile shows it
+
+To see what a script's `SetTile` would make of a tile (a building that
+goes up, a wall that falls), right-click the tile › **Show Another
+Tile…**: every tile of the area's tileset, as Tile Properties' All tiles
+shows them. Click one and the view shows it there at once, with its
+lights, its grass and the area's edge; **Turn** and **Height** lay it as
+you set them. The area does not change: nothing of it is in the area's
+files, in Undo or in what Test Module runs, and it is gone when Moonglow
+closes, when the area is closed or read again (Reload Resources), and
+when it is resized, rotated or given another tileset (the Log says so).
+A read-only area can show other tiles too. They are all of the area's
+own tileset.
+
+While an area has some, a bar over the view says how many: **Show them**
+hides them and shows them again, **Clear** forgets them all, and the
+tile menu's **Stop Showing** forgets one. While they show, nothing is
+painted: the tile brushes, paste, the tile steps, Shift Height and Tile
+Properties wait until you hide them. Objects can be placed and moved as
+ever. They stand on the area's own ground, and those under another tile
+stay where they are, so some may be inside it or in the air. The grid,
+the start location's marker and what the Status Bar says of the tile
+under the pointer are the area's own too.
+
+**Copy as SetTile** (with several tiles, **Copy as SetTileJson**) puts
+the script lines that set them on the clipboard, with the lighting
+worked out again, and the grass and the border where the tiles have
+them. The lines change `GetArea(OBJECT_SELF)`, the area of the object
+that runs the script: put another area there if it is not the one to
+change. The animation loops and lights are left as each tile has them:
+the copied lines set none, so `SetTileAnimationLoops` and the others are
+yours to add.
 
 ### A tile's textures
 
