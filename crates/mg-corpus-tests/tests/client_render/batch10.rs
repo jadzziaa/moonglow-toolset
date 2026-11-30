@@ -266,8 +266,8 @@ pub(super) fn drawn(
 /// never runs the patched `fswater`): by the red. Where the red was drawn
 /// first its depth hides the water, and the overlap is the red over the
 /// ground, as in the red's other half; where the water was, the overlap is
-/// the red over the water's dark gray, darker (102 of 255 against 115, the
-/// replay of 2026-11-29). `?` where the red or the water is not in the
+/// the red over the water's dark gray, darker (103 of 255 against 117, the
+/// replay of 2026-11-30 with the fix taken out). `?` where the red or the water is not in the
 /// picture ([`alone`]; the water's pixels gray and as one, 41 of 255 there),
 /// or the difference tells neither.
 fn over_the_water(img: &Rgba, near: [f32; 2]) -> char {

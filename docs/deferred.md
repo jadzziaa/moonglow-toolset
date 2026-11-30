@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:03:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T12:52:52Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -399,22 +399,19 @@ Nothing open.
   plant's edge hid the ground again) until the shader stopped at each
   discard: seen and mended on the CI's Mac, a virtual one. (S)
 - **Static water and a static card** (`batch10_static_against_soft`,
-  pairs 16 and 17, Shaders off): not readable by color; the pictures show
-  the order differs (looked at, crop kept). None of the water's color is
-  in Moonglow's picture, the water being a dark card: the red card before
-  it is seen blended over it, and the one behind it is not seen through
-  it, where the client shows the red drawn first in both. With the
-  Shaders on both agree. It differs at b78c80d6, e9f82cbb and develop's
-  e89c9cd0, whose Shaders-off picture of the set is the same file (byte
-  for byte in the six runs, two a commit). Why the card is dark is INFERRED (Moonglow's own
-  water, drawn by its own shader). The client's picture is
-  `client.png` of the reading `batch10_static_s` (retail, not in the
-  repository, like the crop; its sha256
+  pair 17, Shaders off): the red card behind the water is not seen through
+  it, where the client shows it: Moonglow's own water is opaque, whatever
+  the order (drawn before it or after, the pixels are the same). To be
+  fixed by the owner's word (2026-11-30), separately: still open. The test
+  holds the pair by name and fails when it reads as the client's, which
+  it can't while the water is neither green nor see-through (the patched
+  `fswater` is the Shaders on's). Pair 16, the card before the water, is
+  fixed (2026-11-30): water with the hint goes after the see-through
+  meshes ([the findings](findings.md), "See-through meshes of every kind
+  go in one list"). The client's picture is `client.png` of the reading
+  `batch10_static_s` (retail, not in the repository; its sha256
   7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d).
-  The tests hold the two by name and fail when one is gone. Deferred
-  because what it needs goes beyond the audit that found it: to be fixed
-  after Phase 1 (the owner's word, 2026-11-29). (the client pictures'
-  audit, 2026-11-29) (S)
+  (the client pictures' audit, 2026-11-29) (S)
 - **Custom creatures from the Vault and CEP** (a builder's report,
   [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
   fixed against the content itself but none of it compared with the
