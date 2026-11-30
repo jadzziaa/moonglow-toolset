@@ -14985,6 +14985,34 @@ fn board_talk() {
     shoot(&mut h, &board_dir(), "board_talk");
 }
 
+/// The talk table's File at the Right Dock's least width, its file at a
+/// builder's long paths: folders of everyday names, one folder's name wider
+/// than the panel, and a file's. `talk-path-<n>`.
+#[test]
+#[ignore]
+fn talk_long_path() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let mut h = board_window(&root, egui::vec2(1600.0, 900.0));
+    board_own_talk(&mut h);
+    board_front(&mut h, &mg_ui::Tab::TalkTable);
+    right_dock_width(&mut h, 280.0);
+    h.state_mut().talk_view.go_to_line(7);
+    let paths = [
+        "/home/builder/Documents/Neverwinter Nights/tlk/mg_mine.tlk",
+        "/home/builder/Projects/persistent-world-development-2026-winter-branch/tlk/mg_mine.tlk",
+        "/home/builder/tlk/the_grand_persistent_world_custom_talk_table.tlk",
+    ];
+    for (n, path) in paths.iter().enumerate() {
+        let source = mg_module::talk::Source::File(path.into());
+        h.state_mut().talk.as_mut().unwrap().source = source;
+        h.run_steps(8);
+        h.get_all_by_label("File").last().unwrap().scroll_to_me();
+        h.run_steps(8);
+        shoot(&mut h, &board_dir(), &format!("talk-path-{n}"));
+    }
+}
+
 /// The game's `dialog.tlk` shown in the Talk Table tab, as the Resources
 /// panel's row shows it, the tab in front.
 fn board_game_talk(h: &mut Harness<'_, Moonglow>) {

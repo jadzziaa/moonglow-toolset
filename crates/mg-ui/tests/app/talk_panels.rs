@@ -592,11 +592,26 @@ fn fits(h: &Harness<'_, Moonglow>, dock: egui::Rect, what: &str) {
     fits_dock(h, dock, what, egui::FontId::monospace(mg_uikit::metrics::BODY_SIZE), false);
 }
 
+/// A talk table's paths, and what of each is in sight at any width.
+const PATHS: [(&str, &str); 3] = [
+    ("/t/mg_mine.tlk", "/t/mg_mine.tlk"),
+    (
+        "/home/builder/Projects/a-persistent-world-s-development-of-2026-in-a-winter-branch-of-its-own/tlk/mg_mine.tlk",
+        "tlk/mg_mine.tlk",
+    ),
+    (
+        "/home/builder/tlk/the_grand_persistent_world_s_custom_talk_table_of_2026_and_after_mg_mine.tlk",
+        "mg_mine.tlk",
+    ),
+];
+
 /// Every panel of a talk table fits the Right Dock from its least width
 /// (280, 340, 440, 600): the module's line with a sound, and the game's
 /// table (its read-only note, Module's Table for a module that names none),
 /// each section scrolled to its foot; nothing past the dock's edge, every
-/// field as wide as its text.
+/// field as wide as its text. Each at a short path and at long ones, the
+/// test's own (not where its output goes): a folder's name and a file's
+/// wider than the panel.
 #[test]
 fn every_talk_panel_fits_the_right_dock() {
     let mut h = talk_window(Mode::Tabs, "ui-talk-fit", 1600.0);
@@ -613,9 +628,22 @@ fn every_talk_panel_fits_the_right_dock() {
         string_field(&h, "Sound").scroll_to_me();
         settle(&mut h);
         fits(&h, dock, &format!("{what} at String's foot"));
-        h.get_all_by_label_contains("mg_mine.tlk").last().unwrap().scroll_to_me();
-        settle(&mut h);
-        fits(&h, dock, &format!("{what} at Talk Table's foot"));
+        for (path, shown) in PATHS {
+            let source = mg_module::talk::Source::File(path.into());
+            h.state_mut().talk.as_mut().unwrap().source = source;
+            settle(&mut h);
+            let at = format!("{what} at Talk Table's foot, {path}");
+            let file = h.get_all_by_label_contains(shown).last().expect(&at);
+            file.scroll_to_me();
+            settle(&mut h);
+            fits(&h, dock, &at);
+            // Cut or not, its tip has the whole.
+            h.get_all_by_label_contains(shown).last().unwrap().hover();
+            h.run_steps(60);
+            assert!(h.query_all_by_label(path).next().is_some(), "{at}: its tip");
+            h.event(egui::Event::PointerGone);
+            settle(&mut h);
+        }
     }
     // The game's, the module naming none: Module's Table (a user folder of
     // the test's own, where it would make one).
@@ -629,12 +657,15 @@ fn every_talk_panel_fits_the_right_dock() {
     ws.module.set_info(&info).unwrap();
     h.state_mut().actions.push(mg_ui::Action::ShowGameTalk);
     settle(&mut h);
-    for width in [280.0, 340.0, 440.0, 600.0] {
+    for (width, (path, _)) in
+        [280.0, 340.0, 440.0, 600.0].into_iter().flat_map(|w| PATHS.map(|p| (w, p)))
+    {
         right_dock_width(&mut h, width);
+        h.state_mut().game_talk.as_mut().unwrap().path = Some(path.into());
         settle(&mut h);
         choose(&mut h, Which::Game, 7);
         let dock = right_dock_rect(&h);
-        let what = format!("{width} game");
+        let what = format!("{width} game, {path}");
         fits(&h, dock, &what);
         h.get_by_label("Create").scroll_to_me();
         settle(&mut h);
