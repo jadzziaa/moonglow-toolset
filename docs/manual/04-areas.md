@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T10:30:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T11:08:00Z }
 ---
 
 # Areas
@@ -1952,11 +1952,12 @@ own tileset.
 While an area has some, a bar over the view says how many: **Show them**
 hides them and shows them again, **Clear** forgets them all, and the
 tile menu's **Stop Showing** forgets one. While they show, nothing is
-painted: the tile brushes, paste, the tile steps and Tile Properties
-wait until you hide them. Objects can be placed and moved as ever. They
-stand on the area's own ground, and those under another tile stay where
-they are, so some may be inside it or in the air. The grid, and what the
-Status Bar says of the tile under the pointer, are the area's own too.
+painted: the tile brushes, paste, the tile steps, Shift Height and Tile
+Properties wait until you hide them. Objects can be placed and moved as
+ever. They stand on the area's own ground, and those under another tile
+stay where they are, so some may be inside it or in the air. The grid,
+the start location's marker and what the Status Bar says of the tile
+under the pointer are the area's own too.
 
 **Copy as SetTile** (with several tiles, **Copy as SetTileJson**) puts
 the script lines that set them on the clipboard, with the lighting

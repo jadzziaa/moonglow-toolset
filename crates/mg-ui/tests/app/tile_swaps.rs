@@ -333,7 +333,9 @@ fn a_read_only_area_shows_other_tiles() {
 fn the_bar_fits_a_narrow_view() {
     let Some((mut h, area)) = area_harness("swaps-bar") else { return };
     swap(&mut h, area, 9, 100);
-    for (name, scale, w) in [("narrow-1", 1u16, 700.0), ("narrow-2", 2, 1400.0)] {
+    for (name, scale, w) in
+        [("narrow-1", 1u16, 700.0), ("narrow-2", 2, 1400.0), ("wide-2", 2, 2800.0)]
+    {
         h.state_mut().settings.ui_scale = Some(100 * scale);
         h.set_size(egui::vec2(w, 800.0 * f32::from(scale)));
         settle(&mut h);
@@ -344,6 +346,27 @@ fn the_bar_fits_a_narrow_view() {
         }
         if let Some(dir) = shot_dir(&format!("ui-swaps-{name}")) {
             h.render().expect("render").save(dir.join("bar.png")).unwrap();
+        }
+        // (Its chooser, in the wide view at twice the size.)
+        if name == "wide-2" {
+            let at = screen(&h, area, glam::Vec3::new(15.0, 15.0, 0.0));
+            h.hover_at(at);
+            for pressed in [true, false] {
+                h.event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            h.run_steps(3);
+            h.get_by_label("Show Another Tile…").click();
+            settle(&mut h);
+            h.run_steps(20);
+            h.get_by_label("↺90°");
+            if let Some(dir) = shot_dir("ui-swaps-chooser-2") {
+                h.render().expect("render").save(dir.join("chooser.png")).unwrap();
+            }
         }
     }
 }
@@ -376,4 +399,59 @@ fn a_brush_waits_while_other_tiles_show() {
     h.state_mut().area_views.get_mut(&area).unwrap().swaps.show(false);
     assert!(click(&mut h), "previewed once hidden");
     assert_ne!(files(&mut h, area), was, "and painted");
+}
+
+/// Edit › Shift Height is refused in the same words while they show.
+#[test]
+fn shift_height_is_refused_while_other_tiles_show() {
+    let Some((mut h, area)) = area_harness("swaps-shift") else { return };
+    swap(&mut h, area, 9, 100);
+    let was = files(&mut h, area);
+    mg_ui::area_reshape::open_shift(h.state_mut(), area, Vec::new());
+    settle(&mut h);
+    let ok = |h: &mut Harness<'_, Moonglow>| {
+        h.get_by_label("OK").click();
+        settle(h);
+    };
+    ok(&mut h);
+    assert_eq!(files(&mut h, area), was);
+    let refused = h.state().shift_height.as_ref().and_then(|d| d.refused.clone());
+    assert_eq!(refused.as_deref(), Some(mg_ui::swaps::HELD));
+    h.state_mut().area_views.get_mut(&area).unwrap().swaps.show(false);
+    ok(&mut h);
+    assert_ne!(files(&mut h, area), was, "shifted once hidden");
+}
+
+/// An object turned by E is drawn turned in every frame, the one after
+/// its turn is made a command too.
+#[test]
+fn a_turn_made_a_command_shows_no_frame_of_the_old_facing() {
+    let Some((mut h, area)) = area_harness("swaps-turn") else { return };
+    h.state_mut().settings.no_grass = true;
+    h.state_mut().settings.still_objects = true;
+    h.state_mut().settings.no_turn_ring = true;
+    swap(&mut h, area, 0, 100);
+    let view = h.state_mut().area_views.get_mut(&area).unwrap();
+    (view.grid, view.show_start) = (false, false);
+    view.selection = vec![(mg_area::ObjectKind::Waypoint, 0)];
+    let at = screen(&h, area, glam::Vec3::new(14.0, 14.0, 0.0));
+    h.hover_at(at);
+    settle(&mut h);
+    let before = h.render().expect("render");
+    h.key_press(egui::Key::E);
+    h.step();
+    h.step();
+    assert!(h.state().area_views[&area].key_turning());
+    let turning = h.render().expect("render");
+    assert!(differ(&before, &turning) > 5, "{}", differ(&before, &turning));
+    let mut frames = 0;
+    while h.state().area_views[&area].key_turning() {
+        h.step();
+        frames += 1;
+        assert!(frames < 600, "made a command as the keys rest");
+    }
+    for n in 0..4 {
+        assert_eq!(differ(&turning, &h.render().expect("render")), 0, "frame {n} after it");
+        h.step();
+    }
 }
