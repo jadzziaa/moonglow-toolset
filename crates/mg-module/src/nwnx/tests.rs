@@ -34,6 +34,36 @@ fn a_cores_home_is_above_its_binaries() {
     assert_eq!(home_of_core(Path::new("NWNX_Core.so")), None);
 }
 
+/// An include's plugin is named up to the closing quote, whatever follows
+/// on the line (NWNX's own have a Doxygen mark there).
+#[test]
+fn a_plugin_s_name_ends_at_its_closing_quote() {
+    let named = |line: &str| {
+        let mut m = Module::new();
+        let key = ResKey::new(ResRef::from_bytes(b"nwnx_area").unwrap(), ResType::NSS);
+        m.set(key, format!("/// @file\n{line}\nvoid f();\n").into_bytes());
+        plugin_of("nwnx_area", &m, None)
+    };
+    for line in [
+        r#"const string NWNX_Area = "NWNX_Area"; ///< @private"#,
+        r#"const string NWNX_Area = "NWNX_Area";"#,
+        r#"  const  string NWNX_Area="NWNX_Area" ;  "#,
+        r#"const string NWNX_Area = "NWNX_Area"; // the "area" plugin;"#,
+    ] {
+        assert_eq!(named(line).as_deref(), Some("Area"), "{line}");
+    }
+    for line in [
+        r#"const string NWNX_Area = "NWNX_Area; ///< @private"#,
+        r#"const string NWNX_Area = NWNX_Area;"#,
+        r#"const string NWNX_Area = "NWNX_";"#,
+        r#"const string NWNX_Area = """#,
+        r#"const string NWNX_Area"#,
+        r#"// const string NWNX_Area = "NWNX_Area";"#,
+    ] {
+        assert_eq!(named(line), None, "{line}");
+    }
+}
+
 /// A project folder with these files (`moonglow.toml`, `.moonglow/user.toml`,
 /// an env file), read.
 fn project(dir: &Path, team: &str, own: Option<&str>, env: Option<&str>) -> ProjectFile {

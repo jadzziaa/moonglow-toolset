@@ -889,7 +889,7 @@ impl<'a> Walk<'a> {
     /// `TYPE` 0).
     pub(crate) fn players_choose(&mut self) {
         let Some(races) = self.table("racialtypes") else { return };
-        let player = |r: usize| cell(&races, r as i64, "PlayerRace").as_deref() == Some("1");
+        let player = |r: usize| mg_rules::bodies::player_race(&races, r);
         let rows: Vec<usize> = (0..races.len()).filter(|r| player(*r)).collect();
         self.root = ResKey::new(ResRef::from_str("racialtypes").expect("a name"), ResType::TWODA);
         let mut letters = Vec::new();
