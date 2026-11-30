@@ -10585,3 +10585,153 @@ fn a_creature_s_blueprint_says_it_has_no_scale() {
     assert!(h.query_by_label("Scale").is_none());
     assert!(h.query_by_label_contains("A creature's blueprint has no Scale").is_some());
 }
+
+/// A placeable's and an item's blueprint have Scale, as one step each way
+/// and with nothing left at 1; a static placeable's is off and says why; a
+/// door's has none.
+#[test]
+fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
+    for (name, t, page) in [
+        ("plc_chest1", ResType::UTP, "Basic"),
+        ("nw_wswss001", ResType::UTI, "Appearance"),
+        ("nw_door_ttr_01", ResType::UTD, "Basic"),
+    ] {
+        let copy = format!("scale_bp_{}", t.extension().unwrap());
+        let Some((mut h, key)) = blueprint_harness(name, &copy, t) else { return };
+        h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
+        settle(&mut h);
+        if t == ResType::UTD {
+            assert!(h.query_by_label("Scale: One More").is_none(), "a door has none");
+            continue;
+        }
+        let root = |h: &mut Harness<'_, Moonglow>| {
+            h.state_mut().ws.as_mut().unwrap().doc(&key).unwrap().root.clone()
+        };
+        let was = root(&mut h);
+        let step = |h: &mut Harness<'_, Moonglow>, label: &str| {
+            h.get_by_label(label).scroll_to_me();
+            h.run_steps(20);
+            let at = h.get_by_label(label).rect().center();
+            press(h, at, true, egui::Modifiers::NONE);
+            press(h, at, false, egui::Modifiers::NONE);
+            h.run_steps(60);
+            settle(h);
+        };
+        step(&mut h, "Scale: One More");
+        // (The harness's frames are long: a press there repeats, alike each
+        // way.)
+        assert!(mg_area::edit::scale_of(&root(&mut h)) > 1.0, "{name}");
+        if let Some(dir) = shot_dir(&copy) {
+            h.render().expect("render").save(dir.join("page.png")).unwrap();
+        }
+        step(&mut h, "Scale: One Less");
+        assert!(!root(&mut h).contains("VisTransformList"), "{name}: nothing left at 1");
+        if t == ResType::UTI {
+            continue;
+        }
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+        assert_eq!(root(&mut h), was, "each one step");
+        let edit = mg_edit::Edit::SetField {
+            key,
+            path: mg_edit::GffPath::root(),
+            label: "Static".into(),
+            value: Some(mg_gff::Value::Byte(1)),
+        };
+        h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("x", vec![edit])));
+        settle(&mut h);
+        assert!(h.query_by_label_contains("Uncheck Static to set one.").is_some());
+        step(&mut h, "Scale: One More");
+        assert_eq!(mg_area::edit::scale_of(&root(&mut h)), 1.0, "off for a static one");
+        if let Some(dir) = shot_dir("scale_bp_static") {
+            h.render().expect("render").save(dir.join("page.png")).unwrap();
+        }
+    }
+}
+
+/// Placed placeables: set on those that aren't static, the rest said;
+/// brought to 1, one of a blueprint with a transform keeps an entry at rest
+/// and one of a blueprint without it, or of none there is, keeps nothing.
+#[test]
+fn a_placed_placeable_s_scale_is_set_in_its_properties() {
+    use mg_area::ObjectKind::Placeable;
+    use mg_module::instances::{Placement, Placing, instance};
+    let prepare = |m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef| {
+        let none = |_: ResRef| None;
+        let placing = Placing { game, item: &none };
+        let chest = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
+        let mut plain = Gff::read(&game.resman.get(&chest).unwrap()).unwrap();
+        plain.root.set("Static", mg_gff::Value::Byte(0));
+        let two = mg_area::VisualTransform { scale: glam::Vec3::splat(2.0), ..Default::default() };
+        let list = mg_area::edit::visual_transform_list(two);
+        let mut scaled = plain.clone();
+        let of = |n: &str| ResKey::parse(n, ResType::UTP).unwrap();
+        for (gff, name) in [(&mut plain, "mg_sc_one"), (&mut scaled, "mg_sc_two")] {
+            gff.root.set("TemplateResRef", mg_gff::Value::resref(of(name).resref));
+        }
+        scaled.root.set("VisTransformList", list.clone());
+        m.set_gff(of("mg_sc_one"), &plain).unwrap();
+        m.set_gff(of("mg_sc_two"), &scaled).unwrap();
+        let mut gone = plain.clone();
+        gone.root.set("TemplateResRef", mg_gff::Value::resref(of("mg_sc_gone").resref));
+        let mut fixed = plain.clone();
+        fixed.root.set("Static", mg_gff::Value::Byte(1));
+        let mut items = Vec::new();
+        for (i, bp) in [&plain, &scaled, &gone, &fixed].into_iter().enumerate() {
+            let at = Placement { position: [10.0 + 3.0 * i as f32, 20.0, 0.0], rotation: 0.0 };
+            let mut s = instance(&placing, ResType::UTP, &bp.root, at, &[]).unwrap();
+            if i < 3 {
+                s.set("VisTransformList", list.clone());
+            }
+            items.push(s);
+        }
+        let key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&key).unwrap().unwrap();
+        git.root.set("Placeable List", mg_gff::Value::List(items));
+        m.set_gff(key, &git).unwrap();
+    };
+    let Some((mut h, area)) =
+        area_ui_harness_with("scale-placeables", "ttr01", None, 4, None, &prepare)
+    else {
+        return;
+    };
+    h.set_size(egui::vec2(1500.0, 1200.0));
+    unfold_right_dock(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Properties));
+    settle(&mut h);
+    let git = ResKey::new(area, ResType::GIT);
+    let list = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        ws.doc(&git).unwrap().root.list("Placeable List").unwrap().to_vec()
+    };
+    let was = list(&mut h);
+    let path = mg_edit::GffPath::root().item("Placeable List", 0);
+    h.state_mut().blueprint_pages.insert((git, path), "Basic");
+    h.state_mut().area_views.get_mut(&area).unwrap().selection =
+        (0..4).map(|i| (Placeable, i)).collect();
+    settle(&mut h);
+    h.run_steps(20);
+    assert!(h.query_by_label_contains("1 of these placeables is static").is_some());
+    // (Ten steps of 0.1 down, from 2 to 1.)
+    for _ in 0..10 {
+        h.get_by_label("Scale: One Less").scroll_to_me();
+        h.run_steps(10);
+        let at = h.get_by_label("Scale: One Less").rect().center();
+        press(&h, at, true, egui::Modifiers::NONE);
+        press(&h, at, false, egui::Modifiers::NONE);
+        h.run_steps(60);
+        settle(&mut h);
+    }
+    let now = list(&mut h);
+    let has: Vec<bool> = now.iter().map(|s| s.contains("VisTransformList")).collect();
+    assert_eq!(has, [false, true, false, false], "at rest only over a blueprint that has one");
+    assert_eq!(now.iter().map(mg_area::edit::scale_of).collect::<Vec<_>>(), [1.0; 4]);
+    assert_eq!(now[3], was[3], "the static one untouched");
+    for _ in 0..10 {
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+    }
+    assert_eq!(list(&mut h), was, "one step each");
+}

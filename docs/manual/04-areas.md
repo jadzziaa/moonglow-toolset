@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T11:08:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T13:06:36Z }
 ---
 
 # Areas
@@ -1434,8 +1434,9 @@ they go into More with the rest. They are kept for the next time.
 - **Turn**: each placeable faces the way **Q** and **E** turned the brush,
   give or take half this (360°, the default, is any way at all; 0° all
   alike). With the snapping angle on, facings snap to it.
-- **Scale**: each placeable's scale is picked between the two. Static
-  placeables take none: the game draws them at their own size.
+- **Scale**: each placeable's scale is picked between the two, times its
+  blueprint's own (the rest of the blueprint's transform, a tilt or an
+  offset, stays). Static placeables take none: the game draws them at their own size.
 - **Height** raises them above the ground (or sinks them, below 0): roots
   into a slope, rocks half buried.
 - Placeables go only on **walkable ground** (the walkmesh's walkable

@@ -996,6 +996,10 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             ui.add(egui::Label::new(egui::RichText::new(said).weak()).wrap());
         }
     }
+    if super::scale::offered(f) {
+        super::row(ui, |ui| super::scale::row(f, ui));
+        super::scale::note(f, ui);
+    }
     let load_order = f.app.load_order;
     match kind {
         // Composite: bottom, middle, top, each a shape and a colour (the
