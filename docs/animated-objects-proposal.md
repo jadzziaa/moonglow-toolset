@@ -1079,7 +1079,7 @@ speed paints the time since the last step.
 | `period` | the spring's angular frequency | **Damping**. `p2` swings on, `p4` overshoots once, `p8` barely passes its anchor. |
 | `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` swings twice as fast as `t2`. `t05` creeps back with no swing. |
 | Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192. Stiffness ∝ c. |
-| World motion | swings it (simulated in the world) | **None.** A strip worn as an effect by a walking bandit stayed within 0.02 m of its marker through walking, stopping and turning. Only the node's moving in the model swings it. |
+| World motion | swings it (simulated in the world) | **None could be told:** in none of 150 pictures (131 clocks) could a swing be told, and one of up to 0.041 m could hide. One strip worn as an effect's root, one walking speed, 30 frames a second, one stop and one turn (which falls between two pictures). That a creature's own dangly parts don't swing by walking is inferred. The strip, worn by a walking bandit, was up to 0.078 m from its marker in the table, the whole strip read apart from it alike at all rows (cause inferred: the reader's). Moonglow swings a mesh by its node's moving in the model alone. |
 | Frame rate | none | The client steps its springs **once a frame**. At 30 frames a second every swing takes twice as long as at 60. |
 | ASCII or compiled | the same | The same: nwnmdlcomp's binary strips swung row for row as the ASCII ones did. |
 

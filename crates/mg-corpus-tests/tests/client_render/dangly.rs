@@ -20,7 +20,8 @@
 //! constraint 0 or 255 is fixed; between them it strays at most
 //! `displacement` × (1 − c / 255) m and springs back the faster the
 //! higher its constraint and the tightness, damped by the period; the
-//! node's moving in its model swings it, the object's walking does not;
+//! node's moving in its model swings it (by the object's walking none
+//! could be told: [`reading_dangly_on_a_walker`]);
 //! the client steps its springs a frame at a time (at 60 frames a second
 //! they swing twice as fast as at 30).
 //!
@@ -540,10 +541,13 @@ fn report(dir: &Path, pictures: &[(f64, Rgba)], names: &[&str]) {
 /// stands."
 ///
 /// Seen (89.8193.37): in the first run the strip hung in the bandit's
-/// head, unread. In the second, its middle row (128, reach 0.5 m) stayed
-/// within 0.02 m of its marker as the bandit walked, stopped and turned:
-/// the object's moving through the world swings nothing; only its node's
-/// moving in the model does.
+/// head, unread. In the second, in none of 150 pictures (131 clocks) could
+/// a swing be told, and one of up to 0.041 m could hide. One strip worn as
+/// an effect's root, one walking speed, 30 frames a second, one stop and
+/// one turn (which falls between two pictures). The strip was up to
+/// 0.078 m from its marker in the table, the whole strip read apart from
+/// it alike at all rows (cause inferred: the reader's). That a creature's
+/// own dangly parts don't swing by walking is inferred.
 #[test]
 #[ignore]
 fn reading_dangly_on_a_walker() {
@@ -619,8 +623,9 @@ void Walk(object area, object w)
 /// Seen (89.8193.37): no swing could be told at this distance, walking
 /// or standing: the game's own reaches are a few centimetres (0.02 to
 /// 0.1 m of displacement, less by their constraints), and by
-/// [`reading_dangly_on_a_walker`] walking swings nothing; what swings
-/// them is their own animations' moving their nodes.
+/// [`reading_dangly_on_a_walker`] none could be told by walking; that
+/// what swings them is their own animations' moving their nodes is
+/// inferred.
 #[test]
 #[ignore]
 fn reading_dangly_stock_walkers() {

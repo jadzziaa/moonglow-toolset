@@ -9,7 +9,8 @@
 //! - each vertex is a damped spring anchored at its place on its node,
 //!   simulated in the model's own space: what moves the node in the
 //!   model (an animation) swings it, the object moving through the world
-//!   does not (the caller gives the model's transform, not the world's);
+//!   does not, as the test strips showed, where none could be told (the
+//!   caller gives the model's transform, not the world's);
 //! - a vertex's constraint `c` both holds it and stiffens it: it strays at
 //!   most `displacement` × (1 − c / 255) metres from its anchor, and its
 //!   spring's stiffness is [`STIFFNESS`] × `tightness` × c / 127.5; a

@@ -677,7 +677,8 @@ fn a_time_kept_for_days_stays_fine() {
 
 /// A keyed creature's dangly mesh swings as its animation moves the
 /// node it hangs from (`Composed::swing`, stepped by `step`), not as the
-/// creature moves through the world (the client's rule): moved a metre
+/// creature moves through the world (as the test strips showed in the
+/// client, where none could be told): moved a metre
 /// east, it is drawn as its model has it; its `step` putting the node a
 /// metre east, the strip's foot is drawn left behind, its top on the
 /// node; held still, it comes to rest and is drawn as an empty `Live`
