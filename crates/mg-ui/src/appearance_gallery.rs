@@ -884,6 +884,7 @@ fn start_wizard(app: &mut Moonglow, kind: Kind, row: i64) {
         let w = crate::creature_wizard::CreatureWizard {
             appearance,
             given_appearance,
+            launch: true,
             ..Default::default()
         };
         app.creature_wizard = Some(w);

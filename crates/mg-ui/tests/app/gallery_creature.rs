@@ -154,6 +154,52 @@ fn from_menu(name: &str) -> Option<Harness<'static, Moonglow>> {
     Some(h)
 }
 
+/// The blueprints whose Properties are open, a tab each.
+fn opened(h: &Harness<'_, Moonglow>) -> Vec<ResKey> {
+    (h.state().dock.iter_all_tabs())
+        .filter_map(|(_, t)| match t {
+            Tab::Blueprint(k) => Some(*k),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The appearance of `of` named by `row`, double clicked and clicked
+/// through to Finish: the name of the row, and the blueprint made.
+fn clicked_through(of: Kind, row: usize) -> Option<(String, ResKey, mg_gff::Struct, Vec<ResKey>)> {
+    let (table, column, t) = match of {
+        Kind::Placeable => ("placeables", "StrRef", ResType::UTP),
+        Kind::Creature => ("appearance", "STRING_REF", ResType::UTC),
+        Kind::Door => ("genericdoors", "Name", ResType::UTD),
+    };
+    let mut h = window(&format!("through-{}", t.extension().unwrap_or("x")))?;
+    let name = look_name(&h, table, column, row);
+    double_click_picture(&mut h, of, &name);
+    if of == Kind::Creature {
+        next(&mut h);
+        let human = race(&h, 6).1;
+        choose_race(&mut h, &human);
+        finish(&mut h, None);
+    } else {
+        h.state_mut().blueprint_wizard.as_mut().expect("its wizard").category = Some(1);
+        settle(&mut h);
+        next(&mut h);
+        press_finish(&mut h);
+    }
+    let (key, made) = made(&mut h, t);
+    Some((name, key, made, opened(&h)))
+}
+
+/// A double click's blueprint opens in its Properties, one window, of
+/// whichever kind.
+#[test]
+fn a_double_click_s_blueprint_opens_of_every_kind() {
+    for (of, row) in [(Kind::Placeable, 1), (Kind::Door, 1), (Kind::Creature, GALLERY)] {
+        let Some((_, key, _, opened)) = clicked_through(of, row) else { return };
+        assert_eq!(opened, [key], "{of:?}");
+    }
+}
+
 fn appearance(s: &mg_gff::Struct) -> Option<i64> {
     s.integer("Appearance_Type")
 }
