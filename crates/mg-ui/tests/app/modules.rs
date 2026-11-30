@@ -1229,7 +1229,7 @@ impl egui::DroppedFile for DroppedFile {
     }
 }
 
-fn drop_files(h: &mut Harness<'_, Moonglow>, paths: &[std::path::PathBuf]) {
+pub(crate) fn drop_files(h: &mut Harness<'_, Moonglow>, paths: &[std::path::PathBuf]) {
     let input = h.input_mut();
     input.hovered_files.clear();
     for p in paths {

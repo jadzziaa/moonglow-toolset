@@ -4,6 +4,7 @@
 //! a plugin and Copy and Paste open none.
 
 use crate::common::*;
+use crate::modules::drop_files;
 use mg_module::palette::BlueprintKind;
 
 /// The palette's New… (the Right Dock's, rightmost of those so named).
@@ -352,4 +353,204 @@ fn copy_and_paste_with_a_palette_blueprint_make_none() {
         assert_eq!((keys(&h), opened(&h)), (before.clone(), Vec::new()), "over {at:?}");
         assert!(h.state().copy_as.is_none() && h.state().blueprint_wizard.is_none());
     }
+}
+
+/// `guard.utc`, a new blueprint, in a folder of its own.
+fn guard_folder(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let folder = dir.join("guards");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("guard.utc");
+    std::fs::write(&file, Gff::new(*b"UTC ").to_bytes().unwrap()).unwrap();
+    (folder, file)
+}
+
+/// An archive holding `guard.utc`.
+fn guard_archive(dir: &std::path::Path) -> std::path::PathBuf {
+    let mut w = mg_erf::ErfWriter::new(*b"ERF ");
+    let data = Gff::new(*b"UTC ").to_bytes().unwrap();
+    w.add(ResRef::from_str("guard").unwrap(), ResType::UTC, data).unwrap();
+    let erf = dir.join("guard.erf");
+    std::fs::write(&erf, w.to_bytes().unwrap()).unwrap();
+    erf
+}
+
+/// The sample module open with the setting on, dialogs answered by
+/// `dialogs`.
+fn with_setting(module: &std::path::Path, dialogs: NoDialogs) -> Harness<'static, Moonglow> {
+    let mut app = Moonglow::new(None, Box::new(dialogs));
+    app.settings.open_new_blueprints = true;
+    app.open_module(module);
+    let mut h = harness(app, 1000.0, 800.0);
+    settle(&mut h);
+    h
+}
+
+/// The Import Resources window's Import: `guard.utc` in, and nothing open.
+fn imported_opens_nothing(h: &mut Harness<'_, Moonglow>, route: &str) {
+    assert!(h.state().import.is_some(), "{route}: Import Resources");
+    h.get_by_label("Import").click();
+    settle(h);
+    let key = ResKey::parse("guard", ResType::UTC).unwrap();
+    assert!(h.state().ws.as_ref().unwrap().module.contains(&key), "{route}: imported");
+    assert_eq!(opened(h), [], "{route}");
+    assert!(h.state().blueprint_wizard.is_none() && h.state().creature_wizard.is_none());
+}
+
+#[test]
+fn every_import_command_opens_nothing() {
+    for item in ["Import…", "Import Folder…"] {
+        let dir = mg_testkit::scratch_dir(&format!(
+            "ui-new-bp-import-{}",
+            if item == "Import…" { "archive" } else { "folder" }
+        ));
+        let path = sample_module(&dir);
+        let dialogs = NoDialogs {
+            open: vec![guard_archive(&dir)],
+            folders: vec![guard_folder(&dir).0],
+            ..Default::default()
+        };
+        let mut h = with_setting(&path, dialogs);
+        menu_command(&mut h, "File", item);
+        settle(&mut h);
+        imported_opens_nothing(&mut h, item);
+    }
+}
+
+/// Dropped onto the window: a file, a folder, a file and a folder, an
+/// archive alone, and a module's folder.
+#[test]
+fn a_dropped_import_opens_nothing() {
+    for route in ["file", "folder", "both", "archive", "module"] {
+        let dir = mg_testkit::scratch_dir(&format!("ui-new-bp-drop-{route}"));
+        let path = sample_module(&dir);
+        let (folder, file) = guard_folder(&dir);
+        let paths = match route {
+            "file" => vec![file],
+            "folder" => vec![folder],
+            "both" => {
+                let other = dir.join("other.utp");
+                std::fs::write(&other, Gff::new(*b"UTP ").to_bytes().unwrap()).unwrap();
+                vec![folder, other]
+            }
+            "archive" => vec![guard_archive(&dir)],
+            _ => {
+                let mut other = Module::open(&path).unwrap();
+                let key = ResKey::parse("guard", ResType::UTC).unwrap();
+                other.set(key, std::fs::read(&file).unwrap());
+                let module = dir.join("module");
+                other.save_as(&ModuleLocation::Folder(module.clone())).unwrap();
+                vec![module]
+            }
+        };
+        let mut h = with_setting(&path, NoDialogs::default());
+        drop_files(&mut h, &paths);
+        imported_opens_nothing(&mut h, route);
+    }
+}
+
+/// The sample as a project whose area `start` is protected.
+fn protected_project(name: &str) -> std::path::PathBuf {
+    project_folder(name, &[("moonglow.toml", "[claims]\nprotected = [\"start\"]\n")])
+}
+
+/// An import held for the Protected Area window and confirmed: its new
+/// blueprint comes with the area, and opens nothing.
+#[test]
+fn an_import_confirmed_for_a_protected_area_opens_nothing() {
+    let dir = protected_project("ui-new-bp-import-protected");
+    let files = mg_testkit::scratch_dir("ui-new-bp-import-protected-in");
+    let file = guard_folder(&files).1;
+    let area = files.join("start.are");
+    let mut are = Gff::new(*b"ARE ");
+    are.root.set("Tag", mg_gff::Value::String(b"NEW_TAG".to_vec()));
+    std::fs::write(&area, are.to_bytes().unwrap()).unwrap();
+    let dialogs = NoDialogs { open_many: vec![vec![file, area]], ..Default::default() };
+    let mut h = with_setting(&dir, dialogs);
+    menu_command(&mut h, "File", "Import Files…");
+    settle(&mut h);
+    for (_, on) in &mut h.state_mut().import.as_mut().unwrap().overwrites {
+        *on = true;
+    }
+    settle(&mut h);
+    h.get_by_label("Import").click();
+    settle(&mut h);
+    let key = ResKey::parse("guard", ResType::UTC).unwrap();
+    assert!(!h.state().ws.as_ref().unwrap().module.contains(&key), "held for the window");
+    h.get_by_label("Change It Anyway").click();
+    settle(&mut h);
+    assert!(h.state().ws.as_ref().unwrap().module.contains(&key), "imported");
+    assert_eq!(opened(&h), []);
+}
+
+/// A plugin's run held for the Protected Area window and confirmed
+/// (`finish_plugin_apply`): its new blueprint opens nothing.
+#[test]
+fn a_plugin_s_run_confirmed_for_a_protected_area_opens_nothing() {
+    let dir = protected_project("ui-new-bp-plugin-protected");
+    let mut guard = Module::open(&dir).unwrap();
+    let data = Gff::new(*b"UTC ").to_bytes().unwrap();
+    guard.set(ResKey::parse("guard", ResType::UTC).unwrap(), data);
+    guard.save().unwrap();
+    let mut h = with_setting(&dir, NoDialogs::default());
+    h.state_mut().plugins.console = concat!(
+        "ctx.edit:set(\"start.are\", \"Tag\", \"BY_PLUGIN\")\n",
+        "ctx.edit:write_bytes(\"made.utc\", ctx.module:bytes(\"guard.utc\"))\n",
+    )
+    .into();
+    h.state_mut().run_console();
+    settle(&mut h);
+    let key = ResKey::parse("made", ResType::UTC).unwrap();
+    assert!(!h.state().ws.as_ref().unwrap().module.contains(&key), "held for the window");
+    h.get_by_label("Change It Anyway").click();
+    settle(&mut h);
+    assert!(h.state().ws.as_ref().unwrap().module.contains(&key), "written");
+    assert_eq!(opened(&h), []);
+}
+
+/// File › Import › a plugin's importer that writes a new blueprint opens
+/// nothing.
+#[test]
+fn a_plugin_s_importer_opens_nothing() {
+    let dir = mg_testkit::scratch_dir("ui-new-bp-importer");
+    let plugin = dir.join("plugins/guards");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.cfg"),
+        concat!(
+            "[plugin]\nid = \"test.guards\"\nname = \"Guards\"\nversion = \"1.0.0\"\n",
+            "api = \"0.6\"\nlicense = \"GPL-3.0-or-later\"\ndescription = \"A guard.\"\n",
+            "author = \"Test\"\n\n[importer]\nid = \"guard\"\ntitle = \"Guard from File…\"\n",
+            "hint = \"The file as a creature\"\nextensions = \"gff\"\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("main.luau"),
+        concat!(
+            "local mg = require(\"@moonglow\")\n",
+            "mg.importer(\"guard\", function(ctx, file)\n",
+            "    ctx.edit:write_bytes(\"made.utc\", file.bytes)\n",
+            "end)\n",
+        ),
+    )
+    .unwrap();
+    let file = dir.join("made.gff");
+    std::fs::write(&file, Gff::new(*b"UTC ").to_bytes().unwrap()).unwrap();
+    let path = sample_module(&dir);
+    let mut h = with_setting(&path, NoDialogs { open: vec![file], ..Default::default() });
+    let app = h.state_mut();
+    app.plugin_dir = Some(dir.join("plugins"));
+    app.load_plugins();
+    app.enable_plugin("test.guards", true);
+    settle(&mut h);
+    h.get_by_label("File").click();
+    h.run();
+    h.get_by_label("Import").click();
+    h.run();
+    h.get_by_label("Guard from File…").click();
+    settle(&mut h);
+    let key = ResKey::parse("made", ResType::UTC).unwrap();
+    let app = h.state();
+    assert!(app.ws.as_ref().unwrap().module.contains(&key), "{:?}", app.log.entries);
+    assert_eq!(opened(&h), []);
 }
