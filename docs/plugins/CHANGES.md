@@ -14,6 +14,28 @@ each version may change what the one before had. This file lists each
 version's changes and what a plugin written for the version before has
 to change.
 
+## 0.12
+
+In Moonglow 5.11.0. Only additions: a plugin written for 0.11 or
+before runs as it is, and has nothing to change. A plugin that uses
+what is new says `api = "0.12"`.
+
+- **Layers**: `[layer]` in the manifest and `mg.layer(id, handler)`.
+  The handler gets an area's resref and returns models (or rows of
+  `visualeffects.2da`), each at a point or on a placed object, which
+  Moonglow draws in the area's view while the plugin is enabled.
+  Nothing of it is saved, checked or picked. A plugin's tests hold what
+  it returns (`layer`, `area` and `shows`).
+
+  ```lua
+  mg.layer("marks", function(ctx, area)
+    return { { model = "plc_a01", at = { 15, 25, 0 }, turn = 90 } }
+  end)
+  ```
+
+- **`ctx.ui:copy(text)`** puts text on the clipboard, in a command the
+  user ran.
+
 ## 0.11
 
 In Moonglow 5.5.0. Only an addition: a plugin written for 0.10 or

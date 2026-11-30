@@ -1,5 +1,5 @@
 --!strict
--- The types of Moonglow's plugin API, version 0.11, for editors that check
+-- The types of Moonglow's plugin API, version 0.12, for editors that check
 -- Luau (luau-lsp): point the alias "moonglow" at this file in a `.luaurc`
 -- in or above your plugin's folder, and `require("@moonglow")` is typed
 -- and completed:
@@ -149,6 +149,8 @@ export type Ui = {
     form: (self: Ui, form: Form) -> { [string]: any }?,
     open_file: (self: Ui, options: { title: string?, extensions: { string }? }?) -> File?,
     open_folder: (self: Ui, options: { title: string? }?) -> Folder?,
+    -- Text to the clipboard, at most 1 MB, in a command (API 0.12).
+    copy: (self: Ui, text: string) -> (),
 }
 
 -- Resources for a hak of the user's hak folder (they are asked once for
@@ -373,9 +375,21 @@ export type Element = string | {
     variable: string?,
 }
 
+-- What a layer adds to an area's view (API 0.12): a model or a row of
+-- visualeffects.2da, at a point or on a placed object.
+export type LayerEntry = {
+    model: string?,
+    vfx: number?,
+    at: { number }?,
+    on: Entry?,
+    turn: number?,
+    scale: number?,
+    offset: { number }?,
+}
+
 local mg = {}
 
-mg.api = "0.11"
+mg.api = "0.12"
 
 -- A command's handler may return what Undo calls the change:
 -- { label = "..." }, or the text alone.
@@ -399,6 +413,9 @@ function mg.importer(id: string, handler: (ctx: Context, source: File | Folder) 
 function mg.wizard(id: string, wizard: Wizard) end
 -- A panel (API 0.6): what it shows, drawn by Moonglow; it only reads.
 function mg.panel(id: string, handler: (ctx: Context) -> { Element }?) end
+-- A layer (API 0.12): what it adds to the view of the area, by its resref;
+-- it only reads.
+function mg.layer(id: string, handler: (ctx: Context, area: string) -> { LayerEntry }?) end
 
 local function typed(type: string, value: any): Value
     return { type = type, value = value }

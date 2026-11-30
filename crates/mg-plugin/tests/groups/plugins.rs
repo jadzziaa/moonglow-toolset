@@ -6,6 +6,8 @@ mod events;
 mod examples;
 #[path = "../kinds.rs"]
 mod kinds;
+#[path = "../layer.rs"]
+mod layer;
 #[path = "../nwsync.rs"]
 mod nwsync;
 #[path = "../outside.rs"]

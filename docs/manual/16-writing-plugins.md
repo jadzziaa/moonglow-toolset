@@ -17,7 +17,7 @@ plugin can call. What plugins are to the people who use them is in
 
 You need a text editor and Moonglow. Nothing is compiled or built.
 
-The plugin API is **experimental** (version 0.11): it may change in a
+The plugin API is **experimental** (version 0.12): it may change in a
 later release, and Versions, below, says what that means for a plugin.
 
 ## A first plugin
@@ -235,7 +235,7 @@ running the plugin, to list what it adds.
 | `id` | Needed. The plugin's name for programs, the same wherever it is installed: `author.plugin-name`, in lower-case letters, digits, `.`, `-` and `_`. Settings and keys are kept under it, so don't change it between versions. |
 | `name` | Needed. Its name for people. |
 | `version` | Needed. The plugin's own version, as you number it. |
-| `api` | Needed. The plugin API it was written for: `"0.11"`, or an earlier one (`"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`) for a plugin that uses nothing added since (it then runs in older versions of Moonglow too). |
+| `api` | Needed. The plugin API it was written for: `"0.12"`, or an earlier one (`"0.11"`, `"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`) for a plugin that uses nothing added since (it then runs in older versions of Moonglow too). |
 | `license` | Needed. Its license, as an [SPDX](https://spdx.org/licenses/) name. Moonglow is GPL-3.0, and a plugin runs inside it: choose a license compatible with the GPL (`GPL-3.0-or-later`, `MIT`, `Apache-2.0`…). |
 | `description` | One or two sentences on what it does, shown on the Plugins tab. |
 | `author` | Who wrote it. Repeat the line for each author. |
@@ -323,6 +323,15 @@ importers](#exporters-and-importers)):
 | `title` | Needed. Its name in Plugins › Panels and its tab's (or window's) title. |
 | `hint` | What its tip says. |
 | `refresh` | When it is drawn again besides when it opens, by its Refresh and after a job of the plugin's: `"edits"` (each change of the module), `"selection"` (what is selected changes), both (`"edits, selection"`) or, left out, neither. |
+
+`[layer]`, once for each layer (since API 0.12; [Layers](#layers)):
+
+| Key | |
+| --- | --- |
+| `id` | Needed. The id the code registers it under (`mg.layer`). |
+| `title` | Needed. What the bar over the area's view calls it. |
+| `hint` | What its tip says. |
+| `refresh` | When it runs again besides when the area opens and after a job of the plugin's: `"edits"` (each change of the module) or, left out, at no other time. |
 
 A key or a section Moonglow doesn't know is an error (a misspelled one,
 most likely), and so is a command declared but not registered, or
@@ -1324,6 +1333,7 @@ A test (`[[test]]`) has a `name` and runs one thing:
 | Key | |
 | --- | --- |
 | `check`, `command` or `event` | The id of what is run, as the manifest declares it. |
+| `layer`, `area` | A layer's id, and the area it runs for, by its resref (since API 0.12). |
 | `export`, `import`, `wizard` or `panel` | An exporter's, an importer's, a wizard's or a panel's id (since API 0.6). An import reads the first of `files`; a wizard's pages are answered from `answers` by field id, each going on to the next (a page's check that objects fails it, with what it said, for `error`). |
 | `to` | For an export: the name of the file or the folder it writes to (`out.name`), from the test file's folder; nothing is written. |
 | `builtin` | One of Moonglow's own checks, by its id (`tag-unique`), in place of the plugin's (since Moonglow 2.3.0); several, in a list, or `"all"` (since Moonglow 2.13.0). |
@@ -1351,7 +1361,7 @@ and says what is to come of it (each key may be left out):
 | `haks` | What the job puts into haks, by hak, every resource in any order (since Moonglow 3.3.0): `haks = { tiles = ["tiles.set", "grass.tga"] }`. Nothing is written. |
 | `written` | The files the job writes into folders the user chose (`folder:write`, or an export's `out:write`), by their names, every one in any order (since 3.3.0). Nothing is written. |
 | `content` | For an export: what the files it writes have, by name, each text part of the file (`content = { "creatures.csv" = ["guard,gate_guard"] }`; since API 0.6). |
-| `shows` | For a panel: texts it shows, each part of one of its texts (a value's as `Areas: 1`, a button's, a list item's; since API 0.6; a field's as its label and the value it is given, `Tint: #2a4d8f`, since API 0.9). |
+| `shows` | For a panel: texts it shows, each part of one of its texts (a value's as `Areas: 1`, a button's, a list item's; since API 0.6; a field's as its label and the value it is given, `Tint: #2a4d8f`, since API 0.9). For a layer: each part of one of its entries (`model plc_a01 at 15 25 0 turn 90 scale 1`, `vfx 347 on /Placeable List[1] turn 0 scale 1`) or of what it left out (`left out: entry 3: …`; since API 0.12). |
 | `log` | Lines the log must have: each is part of one. |
 | `error` | The job fails, saying this (part of what it says). |
 | `set` | The settings the command or event sets (`ctx.settings:set`), each with the value it ends with: `set = { code = "cd" }`. |
