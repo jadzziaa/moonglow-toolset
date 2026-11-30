@@ -529,7 +529,7 @@ pub struct AreaView {
     /// it was made for and the near plane: [`AreaView::screen_pos`] is
     /// asked thousands of times a frame (an overlay's every face).
     projection: std::cell::Cell<Option<(Orbit, f32, glam::Mat4, f32)>>,
-    scene: Option<AreaScene>,
+    pub(crate) scene: Option<AreaScene>,
     /// Where each object is in `model.objects`, by kind and place in its
     /// GIT list: made as the model is shown ([`show`]). The selection is
     /// looked up in it, each object of thousands every frame of a drag.
@@ -585,11 +585,17 @@ pub struct AreaView {
     /// ([`Moonglow::var_preview`]), and the workspace's revision they were
     /// read at.
     var_previewed: (Vec<(mg_edit::GffPath, Vec<mg_gff::Struct>)>, Option<u64>),
+    /// Other tiles shown in place of the area's own, and what the view
+    /// draws for them.
+    pub swaps: crate::swaps::Swaps,
+    pub(crate) swapped: crate::swaps::Swapped,
+    /// Moved on whenever `model` is another or changed.
+    pub(crate) model_gen: u64,
     /// How many times the ARE's lists had been rewritten then
     /// ([`mg_edit::Workspace::rewrites`]).
     rewrites: Option<u64>,
     /// The tileset read, or why it could not be.
-    tileset: Option<(ResRef, Result<Tileset, String>)>,
+    pub(crate) tileset: Option<(ResRef, Result<Tileset, String>)>,
     /// The tileset's tile index and rules, for painting.
     pub(crate) terrain: Option<crate::terrain_mode::Tools>,
     /// Where the pointer is, for the tileset brushes.
@@ -1378,6 +1384,13 @@ impl AreaView {
         self.paint.drop_stroke();
     }
 
+    /// The picture and what is drawn over it made again.
+    pub(crate) fn redraw_all(&mut self) {
+        self.posed = None;
+        self.drawn = None;
+        self.overlay_generation += 1;
+    }
+
     fn ground_changed(&mut self) {
         self.spot = None;
         self.terrain_drag = None;
@@ -1413,6 +1426,9 @@ impl AreaView {
             read_since: Default::default(),
             whole_reads: 0,
             var_previewed: (Vec::new(), None),
+            swaps: Default::default(),
+            swapped: Default::default(),
+            model_gen: 0,
             rewrites: None,
             tileset: None,
             terrain: None,
@@ -3054,6 +3070,7 @@ fn preview_variables(app: &mut Moonglow, view: &mut AreaView) {
     // (Their models changed with no edit: the overlays kept are made
     // again, and the picture drawn with their boxes.)
     view.overlay_generation += 1;
+    view.model_gen += 1;
     view.var_previewed = (wanted, revision);
 }
 
@@ -3276,6 +3293,10 @@ fn refresh(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context) {
         None => view.ground = Some(Ground::new(&game, &model)),
     }
     step("ground (walkmeshes) made");
+    // (Read again after Reload Resources.)
+    if view.scene.is_none() && view.model.is_some() {
+        crate::swaps::drop_all(app, view);
+    }
     if let Some(vp) = &app.viewport {
         match &mut view.scene {
             Some(s) => s.update(&vp.gpu, &game, &model),
@@ -3352,6 +3373,7 @@ fn show(
     let size = |m: &AreaModel| (m.width, m.height);
     if rewritten || other_tileset || view.model.as_ref().is_some_and(|m| size(m) != size(&model)) {
         view.ground_changed();
+        crate::swaps::drop_all(app, view);
     }
     view.error = None;
     view.drawn = None;
@@ -3359,6 +3381,7 @@ fn show(
     view.lifts.borrow_mut().clear();
     view.outlines.borrow_mut().clear();
     view.posed = None;
+    view.model_gen += 1;
     view.model = Some(model);
 }
 
@@ -3790,6 +3813,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
     header::header(app, ui, &mut view);
     // Whose the area is, where it isn't the builder's (the claims table).
     crate::claims::banner(app, ui, area);
+    crate::swaps::bar(app, ui, &mut view);
     // The tool shelf at the left of what is under them (the view, or what
     // says why there is none), the whole height left.
     let body = ui.available_rect_before_wrap();
@@ -3974,9 +3998,13 @@ fn viewport(
     // What a tile brush's click would make, under the pointer: the tiles in
     // place of those they replace.
     // The grass: as Area Properties › Grass tries it out, else the area's.
-    if let (Some(scene), Some(model), Some(vp), Some(game)) =
-        (view.scene.as_mut(), &view.model, app.viewport.as_ref(), app.game.as_deref())
-    {
+    crate::swaps::follow(app, view);
+    if let (Some(scene), Some(model), Some(vp), Some(game)) = (
+        view.scene.as_mut(),
+        view.swapped.over(&view.model),
+        app.viewport.as_ref(),
+        app.game.as_deref(),
+    ) {
         let tried = crate::area_grass::tried(ui.ctx(), view.area);
         let growing = tried.as_deref().unwrap_or(&model.grass);
         if scene.grass_grown() != growing {
@@ -4019,9 +4047,12 @@ fn viewport(
     // The grass far off, put together by chunks on a thread of its own
     // (drawn tile by tile until it is, the same tufts: the picture stays as
     // it is); the view is drawn again until they are taken up.
-    if let (Some(sight), Some(scene), Some(model), Some(vp)) =
-        (&settings.grass, view.scene.as_mut(), &view.model, app.viewport.as_ref())
-        && scene.grow_grass(&vp.gpu, model, sight)
+    if let (Some(sight), Some(scene), Some(model), Some(vp)) = (
+        &settings.grass,
+        view.scene.as_mut(),
+        view.swapped.over(&view.model),
+        app.viewport.as_ref(),
+    ) && scene.grow_grass(&vp.gpu, model, sight)
     {
         ui.ctx().request_repaint();
     }
@@ -4181,7 +4212,8 @@ fn viewport(
     visuals.extend(scaled);
     // (A copy of the model kept from frame to frame, the objects posed
     // set back and posed again: not the whole model copied every frame.)
-    let Some(model) = &view.model else { return };
+    // (With other tiles shown, the model that has them.)
+    let Some(model) = view.swapped.over(&view.model) else { return };
     let mut copy = view.posed.take();
     if poses.is_empty() && visuals.is_empty() && spawn.is_none() {
         copy = None;
@@ -7911,6 +7943,7 @@ fn commit_key_turn(app: &mut Moonglow, view: &mut AreaView, now: bool) {
             pose(&mut model.objects[i], p, r);
         }
     }
+    view.model_gen += 1;
     view.posed = None;
     view.lifts.borrow_mut().clear();
 }
@@ -8192,6 +8225,9 @@ fn context_menu(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
             mg_uikit::menu_note(ui, format!("{why}: read-only here"));
             preview_item(app, view, ui, single);
             find_item(app, view, ui, single);
+            if let Some(t) = view.menu_tile {
+                crate::swaps::menu_items(view, ui, t);
+            }
         }
         None => editing_items(app, view, ui, single),
     }

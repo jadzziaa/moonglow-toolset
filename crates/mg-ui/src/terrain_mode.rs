@@ -892,6 +892,10 @@ fn click(
 /// tiles, as the area's with their new tile, and their indices. Nothing
 /// for a stroke that changes nothing.
 pub(crate) fn preview(app: &mut Moonglow, view: &mut AreaView, shift: bool) -> Option<Preview> {
+    // (Nothing is painted while other tiles show.)
+    if view.swaps.showing() {
+        return None;
+    }
     // Worked out anew only when what it depends on changes, not every frame.
     let key = preview_key(app, view, shift);
     if let Some((k, p)) = &view.preview_cache
@@ -1079,6 +1083,10 @@ pub(crate) fn tile_command_made(
     kept: &[((u32, u32), mg_gff::Struct)],
     extra: Vec<mg_edit::Edit>,
 ) -> Option<Command> {
+    if view.swaps.showing() {
+        view.notice = Some(crate::swaps::HELD.into());
+        return None;
+    }
     let broken = view.terrain.as_ref().map_or(0, |t| before.groups_broken(&t.index, changes).len());
     if broken > 0 {
         view.notice = Some(broken_warning(label, broken));

@@ -524,6 +524,11 @@ pub(crate) fn context_menu(
         ui.close();
         return;
     }
+    crate::swaps::menu_items(view, ui, t);
+    if view.swaps.showing() {
+        mg_uikit::menu_note(ui, crate::swaps::HELD);
+        return;
+    }
     tile_items(app, view, ui, &cells);
     if view.tile_mode
         && ui
@@ -625,6 +630,12 @@ pub(crate) fn ground_items(
     t: (u32, u32),
 ) {
     mg_uikit::menu_heading(ui, format!("Tile ({}, {})", t.0, t.1));
+    crate::swaps::menu_items(view, ui, t);
+    if view.swaps.showing() {
+        mg_uikit::menu_note(ui, crate::swaps::HELD);
+        mg_uikit::menu_separator(ui);
+        return;
+    }
     tile_items(app, view, ui, &[t]);
     // (Offered only in an area that may be changed: `editing_items`.)
     if ui.button(PROPERTIES_ITEM).on_hover_text(PROPERTIES_TIP).clicked() {
@@ -1126,6 +1137,11 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
         ui.weak(if none { NO_TILES } else { "These tiles can't be read." });
         return;
     };
+    if app.area_views.get(&area).is_some_and(|v| v.swaps.showing()) {
+        ui.add(egui::Label::new(egui::RichText::new(crate::swaps::HELD).weak()).wrap());
+        ui.disable();
+        (props.picking, props.live) = (None, None);
+    }
     let ctx = &ui.ctx().clone();
     let mut picked = None;
     let mut pick = None;
@@ -1753,7 +1769,7 @@ fn pick_command(
 /// under that where it is turned, the one there now selected; under the
 /// pointer, at its largest beside the panel. The one clicked (or taken by
 /// Enter), if one is.
-fn variant_pictures(
+pub(crate) fn variant_pictures(
     app: &mut Moonglow,
     ui: &mut egui::Ui,
     id: egui::Id,

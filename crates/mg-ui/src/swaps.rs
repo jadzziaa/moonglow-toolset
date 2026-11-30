@@ -13,6 +13,42 @@ use mg_area::{AreaModel, AreaTile, values};
 use mg_rules::GameData;
 use mg_set::Tileset;
 
+use crate::Moonglow;
+use crate::area_view::AreaView;
+
+/// Why the tile tools change nothing while other tiles show.
+pub const HELD: &str = "Other tiles are shown here. Hide them to paint.";
+
+/// What the view draws for its [`Swaps`]: the area's model with them in,
+/// and what it was made for.
+#[derive(Debug, Default)]
+pub(crate) struct Swapped {
+    model: Option<AreaModel>,
+    made_for: Option<(u64, Swaps)>,
+    /// The tiles the scene has otherwise than the area.
+    tiles: Vec<usize>,
+    pick: Option<Pick>,
+}
+
+impl Swapped {
+    /// What the view draws of an area `model`.
+    pub(crate) fn over<'a>(&'a self, model: &'a Option<AreaModel>) -> Option<&'a AreaModel> {
+        self.model.as_ref().or(model.as_ref())
+    }
+}
+
+/// The tile being chosen for a cell (Show Another Tile).
+#[derive(Debug)]
+struct Pick {
+    index: usize,
+    cell: (u32, u32),
+    find: String,
+    /// The tiles found, for the search, the turn and the tileset they were
+    /// found by.
+    list: Vec<(mg_tiles::Placement, String)>,
+    found_by: Option<(String, u8, mg_core::ResRef)>,
+}
+
 /// The tile shown in place of one of the grid's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Swap {
@@ -175,6 +211,213 @@ fn with(game: &GameData, t: &AreaTile, s: Swap) -> values::Tile {
         anim_loops: t.anim_loops,
         replace_texture,
         ..values::Tile::new(s.id)
+    }
+}
+
+/// Puts the tiles `view` shows into its scene, where they or the area
+/// changed since: the area's own model stays as it is.
+pub(crate) fn follow(app: &mut Moonglow, view: &mut AreaView) {
+    if view.swaps.is_empty() && view.swapped.made_for.is_none() {
+        return;
+    }
+    let same = |(at, swaps): &(u64, Swaps)| *at == view.model_gen && *swaps == view.swaps;
+    if view.swapped.made_for.as_ref().is_some_and(same) {
+        return;
+    }
+    let (Some(model), Some(scene), Some(vp), Some(game)) =
+        (&view.model, view.scene.as_mut(), app.viewport.as_ref(), app.game.as_deref())
+    else {
+        return;
+    };
+    let tileset = view.tileset.as_ref().and_then(|(_, t)| t.as_ref().ok());
+    let (shown, tiles) = view.swaps.shown(model, game, tileset).unzip();
+    let tiles = tiles.unwrap_or_default();
+    let mut at = std::mem::replace(&mut view.swapped.tiles, tiles);
+    at.extend(&view.swapped.tiles);
+    at.sort_unstable();
+    at.dedup();
+    scene.update_tiles(&vp.gpu, game, shown.as_ref().unwrap_or(model), &at);
+    view.swapped.model = shown;
+    let now = (view.model_gen, view.swaps.clone());
+    view.swapped.made_for = (!view.swaps.is_empty()).then_some(now);
+    view.redraw_all();
+}
+
+/// The area's tiles laid out anew, or read again: none is shown any more,
+/// and the log says so.
+pub(crate) fn drop_all(app: &mut Moonglow, view: &mut AreaView) {
+    view.swapped.pick = None;
+    if view.swaps.is_empty() {
+        return;
+    }
+    view.swaps.clear();
+    app.log.info(format!(
+        "Area {}: its tiles were read again, so the other tiles shown in it were cleared",
+        view.area
+    ));
+}
+
+/// The tile menu's items: another tile shown at `cell`, and no longer.
+pub(crate) fn menu_items(view: &mut AreaView, ui: &mut egui::Ui, cell: (u32, u32)) {
+    let Some(index) = index_of(view, cell).filter(|_| view.terrain.is_some()) else { return };
+    let tip = "See another tile here, as a script's SetTile shows it. The area doesn't change.";
+    if ui.button(SHOW_ITEM).on_hover_text(tip).clicked() {
+        view.swapped.pick =
+            Some(Pick { index, cell, find: String::new(), list: Vec::new(), found_by: None });
+        ui.close();
+    }
+    if view.swaps.get(index).is_some()
+        && ui.button(STOP_ITEM).on_hover_text("Show the area's own tile here again").clicked()
+    {
+        view.swaps.remove(index);
+        ui.close();
+    }
+    mg_uikit::menu_separator(ui);
+}
+
+pub(crate) const SHOW_ITEM: &str = "Show Another Tile…";
+pub(crate) const STOP_ITEM: &str = "Stop Showing";
+
+fn index_of(view: &AreaView, (x, y): (u32, u32)) -> Option<usize> {
+    let model = view.model.as_ref()?;
+    (model.tiles.iter()).position(|t| (t.column, t.row) == (x, y))
+}
+
+/// The bar over the view while the area has other tiles, shown or hidden;
+/// and the window that chooses one.
+pub(crate) fn bar(app: &mut Moonglow, ui: &mut egui::Ui, view: &mut AreaView) {
+    pick_window(app, ui.ctx(), view);
+    if view.swaps.is_empty() {
+        return;
+    }
+    let n = view.swaps.len();
+    let mut on = view.swaps.showing();
+    let tiles = if n == 1 { "1 other tile".into() } else { format!("{n} other tiles") };
+    let text = match on {
+        true => format!("Showing {tiles}: not saved"),
+        false => format!("{tiles} hidden: not saved"),
+    };
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let warn = ui.visuals().warn_fg_color;
+            ui.colored_label(warn, text);
+            let r = ui.add(mg_uikit::Checkbox::new(&mut on, "Show them"));
+            if r.on_hover_text("Off, the view has the area's own tiles").changed() {
+                view.swaps.show(on);
+            }
+            let copy = if n == 1 { "Copy as SetTile" } else { "Copy as SetTileJson" };
+            let tip = "Copy the script lines that set these tiles in the game";
+            if ui.button(copy).on_hover_text(tip).clicked()
+                && let Some(text) = script_of(app, view)
+            {
+                ui.ctx().copy_text(text);
+            }
+            let tip = "Show the area's own tiles again and forget the others";
+            if ui.button("Clear").on_hover_text(tip).clicked() {
+                view.swaps.clear();
+                view.swapped.pick = None;
+            }
+        });
+    });
+}
+
+/// The script lines that set `view`'s other tiles, shown or not.
+fn script_of(app: &Moonglow, view: &AreaView) -> Option<String> {
+    let (model, game) = (view.model.as_ref()?, app.game.as_deref()?);
+    let tileset = view.tileset.as_ref().and_then(|(_, t)| t.as_ref().ok());
+    let mut all = view.swaps.clone();
+    all.show(true);
+    let (shown, _) = all.shown(model, game, tileset)?;
+    let grows = |t: &AreaTile| {
+        let walk = t.model.as_deref().and_then(|m| mg_area::walk::Walkmesh::of_tile(game, m));
+        walk.is_some_and(|w| {
+            w.faces.iter().any(|f| model.grass.iter().any(|(m, _)| *m == f.material))
+        })
+    };
+    Some(all.script(model, &shown, &grows))
+}
+
+/// Show Another Tile: every tile of the area's tileset, one clicked shown
+/// in the cell at once, with its turn and height.
+fn pick_window(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView) {
+    let Some(mut pick) = view.swapped.pick.take() else { return };
+    let real = view.model.as_ref().and_then(|m| m.tiles.get(pick.index)).map(Swap::of);
+    let set = view.terrain.as_ref().map(|t| (t.tileset, t.set.clone()));
+    let (Some(real), Some((resref, set))) = (real, set) else { return };
+    let mut now = view.swaps.get(pick.index).unwrap_or(real);
+    let was = now;
+    let mut open = true;
+    let mut stop = false;
+    let (x, y) = pick.cell;
+    crate::widgets::dialog(ctx, "Show Another Tile", &mut open)
+        .default_size([420.0, 480.0])
+        .show_bare(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("Tile ({x}, {y})"));
+                crate::widgets::field_label(ui, "Turn");
+                for (k, name) in ["0°", "↺90°", "↺180°", "↺270°"].iter().enumerate() {
+                    ui.selectable_value(&mut now.turn, k as u8, *name)
+                        .on_hover_text("Quarter turns counter-clockwise");
+                }
+                crate::widgets::field_label(ui, "Height");
+                let range = -crate::tile_select::HEIGHT_RANGE..=crate::tile_select::HEIGHT_RANGE;
+                ui.add(egui::DragValue::new(&mut now.height).range(range).speed(0.1))
+                    .on_hover_text("In the tileset's height steps");
+                let shown = view.swaps.get(pick.index).is_some();
+                stop = ui
+                    .add_enabled(shown, egui::Button::new(STOP_ITEM))
+                    .on_hover_text("Show the area's own tile here again")
+                    .clicked();
+            });
+            let id = egui::Id::unique(("swap-search", view.area));
+            let room = ui.available_width() - 30.0;
+            crate::widgets::SearchField::new(id, &mut pick.find)
+                .hint("Search name, number")
+                .clear_tip("Show every tile")
+                .find_over()
+                .width(room)
+                .show(ui);
+            let by = (pick.find.clone(), now.turn, resref);
+            if pick.found_by.as_ref() != Some(&by) {
+                let needle = mg_core::text::Needle::new(&pick.find);
+                pick.list = (set.tiles.iter().enumerate())
+                    .map(|(i, t)| (i as u32, t.model.to_string()))
+                    .filter(|(i, m)| needle.finds_in(&[m, &i.to_string()]))
+                    .map(|(tile, m)| {
+                        (mg_tiles::Placement { tile, orientation: now.turn, height: 0 }, m)
+                    })
+                    .collect();
+                pick.found_by = Some(by);
+            }
+            if pick.list.is_empty() {
+                ui.weak("No tile's model or number has that in it.");
+            }
+            let current = u32::try_from(now.id).ok().map(|tile| mg_tiles::Placement {
+                tile,
+                orientation: now.turn,
+                height: 0,
+            });
+            let side = crate::tile_select::variant_side(app);
+            let id = egui::Id::unique(("swap-pictures", view.area));
+            egui::ScrollArea::vertical().id_salt("swap-tiles").auto_shrink([false, false]).show(
+                ui,
+                |ui| {
+                    let list = &pick.list;
+                    if let Some(p) =
+                        crate::tile_select::variant_pictures(app, ui, id, list, current, side)
+                    {
+                        now.id = p.tile.into();
+                    }
+                },
+            );
+        });
+    if stop {
+        view.swaps.remove(pick.index);
+    } else if now != was {
+        view.swaps.set(pick.index, real, now);
+    }
+    if open {
+        view.swapped.pick = Some(pick);
     }
 }
 
