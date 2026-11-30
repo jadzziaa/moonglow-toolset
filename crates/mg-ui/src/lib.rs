@@ -119,6 +119,7 @@ mod shown_path;
 mod side_doc;
 mod sky_picker;
 pub mod store_wizard;
+pub mod swaps;
 pub mod table_view;
 mod tabs;
 pub mod tag_clash;
