@@ -3,7 +3,7 @@ type: Guide
 title: 'Plugins: for authors'
 description: Starting point for plugin authors - the example plugins, the editor type file, the API changes, where the manual covers plugins, and the mg plugin commands for checking, testing, running and packing one.
 tags: [plugins, authors, examples]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-09T00:38:51Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
 ---
 
 # Plugins: for authors
@@ -47,6 +47,9 @@ What a plugin author needs besides the manual:
     placed placeable's right-click command that asks for its tint
     (The Domains of Dread's `tdod_tint`), drawn on the placeables while
     it is picked, and sets it.
+  - [`tile-magic`](examples/tile-magic): a layer (API 0.12). Other
+    tiles over an area as visual effects, drawn in its view on invisible
+    placeables and put there in the game by a script it writes or copies.
   - [`tint-panel`](examples/tint-panel): a panel's fields (API 0.9).
     The same tint picked in a pane that stays open and follows the
     selection: a color field showing the selected placeable's

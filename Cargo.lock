@@ -2788,6 +2788,7 @@ dependencies = [
  "mg-module",
  "mg-nui",
  "mg-nwsync",
+ "mg-plugin",
  "mg-preview",
  "mg-render",
  "mg-resman",

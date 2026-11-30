@@ -1,0 +1,39 @@
+{
+  "__data_type": "ARE ",
+  "Tileset": {
+    "type": "resref",
+    "value": "tmt01"
+  },
+  "Width": {
+    "type": "int",
+    "value": 1
+  },
+  "Height": {
+    "type": "int",
+    "value": 1
+  },
+  "OnEnter": {
+    "type": "resref",
+    "value": ""
+  },
+  "Tile_List": {
+    "type": "list",
+    "value": [
+      {
+        "__struct_id": 1,
+        "Tile_ID": {
+          "type": "int",
+          "value": 0
+        },
+        "Tile_Orientation": {
+          "type": "int",
+          "value": 0
+        },
+        "Tile_Height": {
+          "type": "int",
+          "value": 0
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+# An area with an OnEnter already: nothing is written.
+module = "taken"
+root = false
+
+[[test]]
+name = "an OnEnter set already: said, and nothing written"
+command = "write-script"
+edits = 0
+log = ["glade has an OnEnter already (old_enter): nothing is written"]

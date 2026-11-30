@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels, checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-25T08:44:45Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
 ---
 
 # Plugins
@@ -336,6 +336,25 @@ commands, and, if its plugin says so, after each change of the module
 Its plugin's code runs beside the window, so a panel never slows it down:
 while it draws, the panel shows what it showed before. A panel goes when
 its plugin is disabled.
+
+## Layers
+
+A plugin's layer adds models to the areas' 3D views (since plugin API
+0.12): the `tile-magic` example draws other tiles over an area. They are
+there while the plugin is enabled, and a bar over the view says whose
+they are and how many: **Tile Magic shows 14 models: not saved**. Clear
+its **Show** to hide them in that view.
+
+They are only seen. Nothing of them is in the area or your module: they
+are not saved, undone, selected, checked, walked on or on the minimap,
+and their lights, animation, particles and grass are not drawn. A
+layer's code runs beside the window, once edits have stopped, and has
+250 milliseconds. If it takes longer the view keeps the models of its
+last run, and the bar says so. If it fails its models go, and the log
+says why. At most 2,000 entries of a layer and 4,000 of an area are
+drawn, and 2 million triangles of a layer: the bar says how many of how
+many (**1200 of 2500 models**), and the log says what is left out.
+These limits are guesses that may change.
 
 ## Checks
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels, checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T10:12:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
 ---
 
 # Writing plugins
@@ -986,6 +986,74 @@ may carry a color, a swatch drawn before each (`{ text = "Crimson",
 color = "#a01010" }`; a form's too); its value is still the text. A
 command's test gives it the panel's values with `values = { tint =
 "#ff8000" }`.
+
+## Layers
+
+A layer adds models to an area's view (since API 0.12): what a script
+would put there in the game, seen where the area is built. The example
+`tile-magic` draws other tiles over an area, each on an invisible
+placeable whose variables say which. Its manifest has
+
+```ini
+[layer]
+id = "tiles"
+title = "Tile Magic"
+hint = "The tiles on the tile_magic placeables: no lights, animation, particles or grass"
+refresh = "edits"
+```
+
+and its code returns one entry a placeable:
+
+```lua
+mg.layer("tiles", function(ctx, area)
+    local git = area .. ".git"
+    local shown = {}
+    for i, object in ctx.module:gff(git)["Placeable List"] or {} do
+        if object.Tag == TAG then
+            local vars = variables(object)
+            if vars.tm_model then
+                table.insert(shown, {
+                    model = vars.tm_model,
+                    on = { resource = git, path = `/Placeable List[{i - 1}]` },
+                    scale = vars.tm_scale or 1,
+                    offset = { vars.tm_x or 0, vars.tm_y or 0, vars.tm_z or 0 },
+                })
+            end
+        end
+    end
+    return shown
+end)
+```
+
+The models are drawn while the plugin is enabled, and a bar over the
+view says how many, with a **Show** that hides them there. A layer only
+reads and runs beside the window, as a panel does: in 250 milliseconds,
+once edits have stopped. Nothing of it is in the area: it is not saved,
+undone, picked, checked, walked on or on the minimap. The view draws its
+models' meshes alone: no lights, animation, particles or grass. How the
+game lights the same models is not promised. What an entry may be, and
+how many are drawn, is in [the reference](17-plugin-api.md#layers).
+
+What the game shows comes from what the plugin's commands write. **Add
+Tile Magic…**, in the tile menu, asks for a tileset, a tile, a scale and
+a height, and puts a carrier in the middle of each tile selected: the
+game's `plc_invisobj`, tagged `tile_magic`, with the variables
+`tm_model`, `tm_row`, `tm_scale`, `tm_x`, `tm_y` and `tm_z`. Its panel
+changes the carriers selected. `tm_row` is the lowest row of
+`visualeffects.2da` that has the tile's model on a medium object's root
+for as long as the effect lasts. A tile with no such row is drawn in the
+view, and the log says that the game needs a row for it in a hak: the
+plugin makes none.
+
+**Write Tile Magic's Spawn Script** writes `tm_spawn`, for the area's
+**OnEnter**. On the first entry it puts each carrier's effect on it. The
+plugin never sets an area's OnEnter. If an area with carriers has
+another script there, the command says so and writes nothing, and it
+overwrites no `tm_spawn` of yours. **Copy Tile Magic's Spawn Script**
+puts the script on the clipboard (`ctx.ui:copy`). In the headless server
+the effects are there after the first entry. How a client draws a tile
+as an effect, and whether it is there after a save or for a player who
+joins later, has not been tested.
 
 ## Checks
 

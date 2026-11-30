@@ -80,6 +80,7 @@ fn every_example_registers_what_it_declares() {
             "example.store-markup",
             "example.store-wizard",
             "example.tag-conventions",
+            "example.tile-magic",
             "example.tileset-import",
             "example.tint-panel"
         ]
@@ -1052,4 +1053,22 @@ fn the_type_file_has_the_whole_api() {
         }
     }
     assert!(missing.is_empty(), "not in {}: {missing:?}", file.display());
+}
+
+/// A layer (API 0.12), the example `tile-magic`: its own tests pass (the
+/// carriers it adds and changes, the entries of its layer, the script it
+/// writes or refuses to), and the manual has the layer's lines.
+#[test]
+fn tile_magic_passes_its_own_tests() {
+    let plugin = example("tile-magic");
+    assert_eq!(plugin.manifest.api, "0.12");
+    let results = mg_plugin::run_tests(&plugin, None, &|_, _| Ok(None));
+    assert_eq!(results.len(), 14, "{results:#?}");
+    assert!(results.iter().all(|r| r.passed()), "{results:#?}");
+    assert!(mg_plugin::test_faults(&plugin).is_empty());
+    let guide = std::fs::read_to_string(docs().join("manual/16-writing-plugins.md")).unwrap();
+    let code = std::fs::read_to_string(plugin.dir.join("main.luau")).unwrap();
+    let code = code.replace("\r\n", "\n");
+    let layer = code.split("mg.layer(").nth(1).unwrap().split("\nend)").next().unwrap();
+    assert!(guide.replace("\r\n", "\n").contains(layer), "the manual lacks the layer");
 }

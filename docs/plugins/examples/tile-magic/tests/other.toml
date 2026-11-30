@@ -1,0 +1,9 @@
+# A tm_spawn that is not the plugin's: not overwritten.
+module = "other"
+root = false
+
+[[test]]
+name = "another script of the name: said, and not overwritten"
+command = "write-script"
+edits = 0
+log = ["tm_spawn.nss is another script"]
