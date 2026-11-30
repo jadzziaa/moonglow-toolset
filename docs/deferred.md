@@ -60,6 +60,26 @@ Size: S (an hour or two), M (a day or so), L (several days).
   on a copy of nwnsc: none is on the development machine) (from
   builders' reports after 1.14.1)
 
+- **`steps_by_the_engine`'s walker `miss` answered otherwise once**
+  (`engine_walk_query.rs`): seen once in 117 runs, cause not shown. On
+  2026-11-30, in a whole suite on 3de409fa at a load of about 15, it
+  ended at (57.600, 24.900), where the other 116 ended at (57.400,
+  26.000) and the test's bound is 26; by its log it went there from its
+  first half second and stood there to the end, the other walkers as
+  always. Run again with the same test binary: 10 alone, 24 with 48 busy
+  loops (load about 60), 80 as 16 servers at once, and the whole engine
+  group twice; none failed. Found alike in the failed run: the module
+  byte for byte, the compiled script and the walkmesh; its ticks were
+  normal. So load and many servers at once did not bring it out, and what
+  the server was given did not differ. A walker's failure now prints its
+  path with x and y, and the server's log is kept beside the scratch
+  folder, its path printed. **At the next failure**, before any run of the
+  test empties the folder: copy `engine_walk_query_steps` whole (the
+  module, the probe, the `.wok`, `user/`) and the kept log, and note the
+  commit, the load and what else ran. No limit or assertion was changed.
+  Deferred: waiting on a second failure, as there is nothing left to tell
+  its causes apart by.
+
 ## nasher projects
 
 - **`mg merge-gff`: a conversation's lines deleted, moved or renumbered

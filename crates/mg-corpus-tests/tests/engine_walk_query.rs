@@ -872,6 +872,27 @@ const WELD_WALKERS: [Walker; 6] = [
     ("y_off_-1", 5, 21.0, 28.0, Some(24.0005)),
 ];
 
+/// A server's log, written where a failing test ends, beside the test's
+/// scratch folder, which the next run empties.
+struct LogOnFailure<'a> {
+    name: &'a str,
+    log: &'a str,
+}
+
+impl Drop for LogOnFailure<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let file = format!("engine_walk_query_{}_failed_{}.log", self.name, std::process::id());
+        let path = mg_testkit::test_output().join(file);
+        match std::fs::write(&path, self.log) {
+            Ok(()) => eprintln!("the server's log is kept: {}", path.display()),
+            Err(e) => eprintln!("the server's log is not kept ({}): {e}", path.display()),
+        }
+    }
+}
+
 /// Every tile of an area's open ground made of `corridors` (6 at most),
 /// `walkers` sent along them, and where each stopped against where the
 /// query's walk ends.
@@ -954,6 +975,7 @@ void main()
     let user = dir.join("user");
     m.save_as(&ModuleLocation::Archive(user.join("modules/mg_steps.mod"))).unwrap();
     let run = run_server(&root, &user, "mg_steps", "MG_DONE", Duration::from_secs(180)).unwrap();
+    let _kept = LogOnFailure { name, log: &run.log };
     assert!(run.finished, "the server did not finish:\n{}", run.log);
 
     // The query's walks along the same corridors.
@@ -970,10 +992,10 @@ void main()
         let path: Vec<(f32, f32)> = (run.values("MG_AT").iter())
             .filter_map(|v| {
                 let f: Vec<&str> = v.split('|').collect();
-                (f[0] == name).then(|| (f[3].parse().unwrap(), f[4].parse().unwrap()))
+                (f[0] == name).then(|| (f[2].parse().unwrap(), f[3].parse().unwrap()))
             })
             .collect();
-        let last = path.last().unwrap_or_else(|| panic!("{name}: not walked\n{}", run.log)).0;
+        let last = path.last().unwrap_or_else(|| panic!("{name}: not walked\n{}", run.log)).1;
         let from = Vec2::new(x(k), y0);
         let at = walk.point(&ground, from, 0.0).unwrap();
         let ours = walk.segment(&ground, from.extend(at.height), Vec2::new(x(k), y1));
