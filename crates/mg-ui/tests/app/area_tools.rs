@@ -563,3 +563,54 @@ fn paint_blocks_non_placeable_fallthrough_and_select_tiles_exits_on_escape() {
     settle(&mut h);
     assert!(!h.state().area_views[&area].tile_mode, "second Esc exits tile mode");
 }
+
+/// Q and E's turning under way when the area becomes another builder's,
+/// kept read-only: it is refused, and the chest is drawn as the file has
+/// it, not turned.
+#[test]
+fn a_turn_refused_is_not_drawn() {
+    let Some((mut h, area)) = read_only_area_harness("turn-refused") else { return };
+    let project = match h.state().ws.as_ref().unwrap().module.location.clone() {
+        Some(mg_module::ModuleLocation::Folder(p)) => p,
+        other => panic!("not a folder: {other:?}"),
+    };
+    let whose = |h: &mut Harness<'_, Moonglow>, who: &str| {
+        let table = format!(
+            "2DA V2.0\n\n    Area             Builder  Status   Date        Tag\n\
+             0   {:<16} {who}       claimed  2026-10-20  ****\n",
+            area.to_string()
+        );
+        std::fs::write(project.join("claims.2da"), table).unwrap();
+        h.state_mut().reload_project_files();
+    };
+    let shown = |h: &Harness<'_, Moonglow>| {
+        let model = h.state().area_views[&area].model.as_ref().unwrap();
+        let chest = model.objects.iter().find(|o| o.kind == mg_area::ObjectKind::Placeable);
+        chest.unwrap().rotation
+    };
+    for (name, others) in [("mine", false), ("another's", true)] {
+        whose(&mut h, "ab");
+        h.run_steps(3);
+        settle(&mut h);
+        let before = shown(&h);
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection = vec![(mg_area::ObjectKind::Placeable, 0)];
+        let at = screen(&h, area, glam::Vec3::new(20.0, 20.0, 0.02));
+        h.hover_at(at);
+        h.run_steps(1);
+        h.key_press(egui::Key::Q);
+        h.run_steps(2);
+        assert!(h.state().area_views[&area].key_turning(), "{name}: turning");
+        if others {
+            whose(&mut h, "cd");
+        }
+        rest_turn_keys(&mut h, area);
+        settle(&mut h);
+        let turned = (shown(&h) - before).abs();
+        if others {
+            assert!(turned < 1e-4, "refused, and drawn turned by {turned}");
+        } else {
+            assert!((turned - 15f32.to_radians()).abs() < 1e-4, "its own: turned by {turned}");
+        }
+    }
+}
