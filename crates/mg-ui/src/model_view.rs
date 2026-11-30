@@ -3490,6 +3490,25 @@ fn advanced(time: f32, dt: f32) -> f32 {
 mod tests {
     use super::*;
 
+    /// An item's picture is kept by the body that wears it: an item
+    /// blueprint's by the frame's, an item as it would be by the one asked
+    /// for; all else by none.
+    #[test]
+    fn an_item_s_picture_is_kept_by_the_body_that_wears_it() {
+        let mut t = Thumbnails::default();
+        let dwarf = Wearer::new(0, false, 0);
+        t.begin_frame(None, dwarf);
+        let of = |name: &str, r| Pictured::Resource(ResKey::parse(name, r).unwrap());
+        let (armor, chest) = (of("armor", ResType::UTI), of("chest", ResType::UTP));
+        assert_eq!(t.kept_as(armor), (armor, dwarf));
+        assert_eq!(t.kept_as(chest), (chest, Wearer::default()));
+        let item = Struct::new(0);
+        let large = Wearer::new(6, false, 2);
+        let a = t.item(&item, dwarf);
+        assert!(a == t.item(&item, dwarf));
+        assert!(a != t.item(&item, large) && a != t.item(&item, Wearer::default()));
+    }
+
     /// The model view's clock is its seconds within the first hour (its
     /// pictures as before), then taken back by an hour: kept open for
     /// days, a frame's step still moves it a frame on.

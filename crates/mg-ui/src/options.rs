@@ -2434,9 +2434,12 @@ fn general_section(
                     "Show armor and cloak models and icons on a woman's body. Off, a man's.",
                 );
             if let Some(game) = game {
-                labelled(ui, LABEL_W, "Show armor on race", |ui| {
+                labelled(ui, LABEL_W, "Show armor on", |ui| {
                     let kept = (&mut draft.armor_race, &mut draft.armor_phenotype);
-                    crate::worn::body_lists(ui, game, draft.armor_on_woman, kept);
+                    // (One under the other: the columns are narrow.)
+                    ui.vertical(|ui| {
+                        crate::worn::body_lists(ui, game, draft.armor_on_woman, kept);
+                    });
                 });
             }
             ui.check_box(

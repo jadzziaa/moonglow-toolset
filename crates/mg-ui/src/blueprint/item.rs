@@ -1482,6 +1482,71 @@ fn description(f: &mut Form<'_>, ui: &mut Ui) {
 mod tests {
     use super::*;
 
+    /// What the Appearance page says of a body's missing models, from
+    /// tables and names of our own: a part's right and left of one number
+    /// once, a cloak, the human woman's shown as a man's; and which items
+    /// are on a body at all.
+    #[test]
+    fn a_body_s_missing_models_are_said() {
+        use mg_preview::Wearer;
+        let mut c = mg_resman::MemContainer::new();
+        let mut put = |name: &str, t: ResType, text: &str| {
+            c.insert(mg_resman::ResKey::parse(name, t).unwrap(), text.as_bytes().to_vec());
+        };
+        for (name, rows) in [
+            (
+                "baseitems",
+                "  label ItemClass ModelType DefaultModel\n0 cloak Cloak 1 ****\n\
+                 1 armor AArCl 3 ****\n2 helm helm 1 ****\n",
+            ),
+            (
+                "appearance",
+                "  LABEL RACE MODELTYPE\n0 Dwarf D P\n1 a A S\n2 a A S\n3 a A S\n4 a A S\n\
+                 5 a A S\n6 Human H P\n",
+            ),
+            ("gender", "  NAME GENDER\n0 Male M\n1 Female F\n"),
+            ("phenotype", "  Label DefaultPhenoType\n0 Normal 0\n"),
+            ("cloakmodel", "  LABEL MODEL TEXTURE\n0 a 1 1\n1 b 2 1\n"),
+            (
+                "capart",
+                "  NAME MDLNAME NODENAME\n0 Torso chest torso_g\n1 RFoot footr rfoot_g\n\
+                 2 LFoot footl lfoot_g\n",
+            ),
+        ] {
+            put(name, ResType::TWODA, &format!("2DA V2.0\n\n{rows}"));
+        }
+        for model in ["pmh0", "pmd0", "pfh0", "pmh0_chest005", "pmh0_cloak_002"] {
+            put(model, ResType::MDL, "");
+        }
+        let mut rm = mg_resman::ResMan::new();
+        rm.add(mg_resman::priority::KEY, "mem", mg_resman::LayerClass::Key, c);
+        let game = GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+        let item = |base: i32, fields: &[(&str, u8)]| {
+            let mut s = Struct::new(0);
+            s.set("BaseItem", Value::Int(base));
+            for (label, n) in fields {
+                s.set(label, Value::Byte(*n));
+            }
+            s
+        };
+        let (man, woman, dwarf) =
+            (Wearer::human(false), Wearer::human(true), Wearer::new(0, false, 0));
+        let chest = item(1, &[("ArmorPart_Torso", 5)]);
+        assert_eq!(missing_said(&game, &chest, &man), None);
+        let said = missing_said(&game, &chest, &dwarf).unwrap();
+        assert_eq!(said, "No model made for this body: torso 5");
+        let feet = item(1, &[("ArmorPart_RFoot", 7), ("ArmorPart_LFoot", 7)]);
+        let said = missing_said(&game, &feet, &dwarf).unwrap();
+        assert_eq!(said.matches('7').count(), 1, "right and left once: {said}");
+        let cloak = item(0, &[("ModelPart1", 1)]);
+        assert_eq!(missing_said(&game, &cloak, &man), None);
+        let said = missing_said(&game, &cloak, &dwarf).unwrap();
+        assert_eq!(said, "No model made for this body: cloak 2");
+        let said = missing_said(&game, &cloak, &woman).unwrap();
+        assert_eq!(said, "No model of cloak 2 made for a woman: a man's shown");
+        assert_eq!([0, 1, 2].map(|row| worn_on_a_body(&game, row)), [true, true, false]);
+    }
+
     /// The numbers a part has models and icons of were listed once a
     /// session (the review's B13): a part added to a hak or the override
     /// was not offered until Moonglow was started again. They are listed

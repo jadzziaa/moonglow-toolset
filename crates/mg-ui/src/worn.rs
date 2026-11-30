@@ -38,8 +38,8 @@ fn chosen(game: Option<&GameData>, race: Option<u16>, phenotype: u8, female: boo
     Wearer::new(race, female, if has { phenotype } else { 0 })
 }
 
-/// The lists of the races and of the phenotypes the race chosen has, side
-/// by side; the phenotypes only where there is one to choose. Both show
+/// The lists of the races and of the phenotypes the race chosen has, as
+/// `ui` lays them out; the phenotypes only where there is one to choose. Both show
 /// the body drawn, where the one kept is not there.
 pub(crate) fn body_lists(
     ui: &mut Ui,

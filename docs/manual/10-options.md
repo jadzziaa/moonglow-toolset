@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T07:40:58Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:30:17Z }
 ---
 
 # Options
@@ -424,7 +424,7 @@ window is one in As Tabs too, for a kind you moved to a window):
   Preview and the item's Properties, whose Appearance page's **Shown
   on** changes it too. Off by default: a man's. A creature's own
   Inventory page shows the icons of its Gender, as the game does.
-- **Show armor on race**, and beside it the phenotype: whose body armor
+- **Show armor on**, a race and under it a phenotype: whose body armor
   and cloaks are shown on, a human's of phenotype 0 unless chosen. The
   races are those players choose (racialtypes.2da's `PlayerRace`, a
   hak's own too), each by its appearance: two races of one appearance

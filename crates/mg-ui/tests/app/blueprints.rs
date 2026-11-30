@@ -4811,6 +4811,31 @@ fn the_body_armor_is_shown_on_is_chosen_beside_shown_on() {
     // Options open with it, and set it back.
     let draft = mg_ui::OptionsDraft::from_settings(&h.state().settings);
     assert_eq!((draft.armor_race, draft.armor_phenotype), (Some(0), 2));
+    // A part a human of phenotype 0 has and this body has not is said to be
+    // missing.
+    let game = h.state().game.clone().unwrap();
+    let body = h.state().wearer();
+    let lacking = ["Torso", "Robe", "Belt", "Pelvis", "Neck", "LShoul", "LBicep", "LThigh"]
+        .into_iter()
+        .flat_map(|part| (1..=255u8).map(move |n| (format!("ArmorPart_{part}"), n)))
+        .find(|(label, n)| {
+            let mut tried = item.clone();
+            tried.set(label, mg_gff::Value::Byte(*n));
+            let missing = |w: &Wearer| !mg_preview::missing_models(&game, &tried, w).is_empty();
+            missing(&body) && !missing(&Wearer::default())
+        });
+    let (label, n) = lacking.expect("a part the body lacks");
+    let edit = |value: Option<mg_gff::Value>| {
+        let (path, label) = (mg_edit::GffPath::root(), label.clone());
+        let edit = mg_edit::Edit::SetField { key, path, label, value };
+        mg_ui::Action::Apply(mg_edit::Command::new("part", vec![edit]))
+    };
+    h.state_mut().actions.push(edit(Some(mg_gff::Value::Byte(n))));
+    h.run_steps(4);
+    let line = "No model made for this body";
+    assert!(h.query_by_label_contains(line).is_some(), "{label} {n}");
+    h.state_mut().actions.push(edit(item.get(&label).cloned()));
+    h.run_steps(4);
     // A human again is none kept.
     choose(&mut h, "Race", &named(6));
     assert_eq!(h.state().settings.armor_race, None);
