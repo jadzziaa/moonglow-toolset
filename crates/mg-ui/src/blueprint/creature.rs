@@ -723,8 +723,8 @@ fn scale(f: &mut Form<'_>, ui: &mut Ui) {
 fn scale_note(f: &Form<'_>, ui: &mut Ui) {
     if !f.is_instance() {
         ui.weak(
-            "A blueprint has no scale: the game reads one only on placed creatures. A spawn \
-             script can set one (SetObjectVisualTransform).",
+            "A creature's blueprint has no Scale: one created from it ignores it. A spawn \
+             script can set it (SetObjectVisualTransform).",
         );
         return;
     }

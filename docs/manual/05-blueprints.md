@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T10:03:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T12:18:22Z }
 ---
 
 # Blueprints
@@ -469,17 +469,19 @@ The creature's **Preview** frames the model to its window, so the scale
 does not show there: look at the area. Update Instances and Replace
 Selected keep a placed creature's scale, and Add to Palette leaves it out.
 
-A blueprint has no Scale: a creature the game creates from a blueprint
-has none of the visual transform the file may hold. To scale one a script
-creates or a spawn brings, call `SetObjectVisualTransform` in its spawn
-script. What an encounter brings could not be tested.
+A creature's blueprint has no Scale: `CreateObject` ignores the visual
+transform the file may hold. (`JsonToObject` of its JSON reads it, and
+`CreateObject` does read a placeable's or an item's.) To scale a creature
+a script creates or a spawn brings, call `SetObjectVisualTransform` in its
+spawn script. What an encounter brings could not be tested.
 
 ### Update Instances
 
 Update Instances remakes each object placed from a blueprint, as Aurora's
 does. It keeps where the object stands, which way it faces, a trigger's
-or encounter's outline (and an encounter's own outline color) and a
-visual transform. Everything else comes from
+or encounter's outline (and an encounter's own outline color) and its
+visual transform (a scale, a tilt); one that has none takes its
+blueprint's. Everything else comes from
 the blueprint, including the object's tag, name, scripts, local variables
 and a door's transition. A window lists the objects it would change:
 - **Every area**, or **Only** the area shown (named).

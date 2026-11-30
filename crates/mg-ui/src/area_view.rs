@@ -7948,7 +7948,11 @@ fn commit_key_turn(app: &mut Moonglow, view: &mut AreaView, now: bool) {
             app.log.error(e.to_string());
         }
     }
-    if let Some(model) = view.model.as_mut() {
+    // (Refused where the area is another builder's by now, kept read-only:
+    // then they are drawn as the file has them.)
+    if crate::claims::read_only(app, view.area).is_none()
+        && let Some(model) = view.model.as_mut()
+    {
         for (i, p, r) in moved {
             pose(&mut model.objects[i], p, r);
         }
