@@ -460,6 +460,14 @@ Nothing open.
   line"); how the client draws the model with those lines hasn't been looked at. Waiting
   on a client run: a card of ours with such lines, drawn by the client
   beside Moonglow's, needs the game client. (S)
+- **A material's parameters without a render hint:** Moonglow keeps an
+  MTR's parameters (Specularity, Roughness, Metallicness and the rest)
+  when it clears the maps of a mesh with no render hint: `Renderer::slots`
+  in `mg-render`'s `renderer.rs` reads them at lines 2621 to 2627 at this
+  tip and clears the map names after, about lines 2676 to 2682. Whether
+  the client's `fslit` takes them is not compared. Waiting on a client
+  run: cards of ours with a material of parameters alone and no hint,
+  beside Moonglow's, need the game client. (S)
 
 ## The main window and its panes
 
