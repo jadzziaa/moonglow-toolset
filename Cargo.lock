@@ -2747,6 +2747,7 @@ dependencies = [
  "mg-tiles",
  "mg-tlk",
  "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]
