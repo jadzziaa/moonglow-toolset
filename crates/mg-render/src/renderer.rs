@@ -792,6 +792,9 @@ pub struct Renderer {
     game_keys_pending: crate::game::Fast<GamePipelinesKey, crate::game::PipelineKey>,
     /// Each material's key, by its place among [`Renderer::groups`] (`None`: freed slot).
     material_keys: Vec<Option<MaterialKey>>,
+    /// Each one's content, hashed ([`crate::game::content`]): the order
+    /// its draws are drawn in.
+    material_contents: Vec<u64>,
     /// Draws of one mesh are drawn as instances of one draw (on; off,
     /// each is drawn by itself, in the order they came in: to compare).
     pub instancing: bool,
@@ -2263,6 +2266,7 @@ impl Renderer {
             game_pipelines: Default::default(),
             game_keys_pending: Default::default(),
             material_keys: Vec::new(),
+            material_contents: Vec::new(),
             instancing: true,
             color_format,
             sample_count,
@@ -2356,6 +2360,7 @@ impl Renderer {
         self.kept.materials.clear();
         self.groups.clear();
         self.material_keys.clear();
+        self.material_contents.clear();
         self.free_materials.clear();
         self.game.clear();
         self.game_pipelines.clear();
@@ -2739,11 +2744,13 @@ impl Renderer {
         let at = if let Some(slot) = self.free_materials.pop() {
             self.groups[slot as usize] = Some(group);
             self.material_keys[slot as usize] = Some(key.clone());
+            self.material_contents[slot as usize] = crate::game::content(key);
             slot
         } else {
             let at = self.groups.len() as u32;
             self.groups.push(Some(group));
             self.material_keys.push(Some(key.clone()));
+            self.material_contents.push(crate::game::content(key));
             at
         };
         self.cache.materials.insert(key.clone(), at);
@@ -4226,6 +4233,7 @@ impl Renderer {
         let mut starts = std::mem::take(&mut self.starts);
         let mut order = std::mem::take(&mut self.order);
         std::thread::scope(|threads| {
+            let contents = &self.material_contents;
             // The game's solid draws by pipeline and material, each set once
             // for its draws (those after the framebuffer's copy last, those
             // the shadows fall on first): sorted beside, on a thread of their
@@ -4233,9 +4241,9 @@ impl Renderer {
             let solid = &mut game_draws;
             let rank = |d: &crate::game::GameDraw<'_>| (d.late, !d.receives);
             let sorting = if solid.len() >= SORT_APART {
-                Some(threads.spawn(move || crate::game::sort(solid, rank)))
+                Some(threads.spawn(move || crate::game::sort(solid, contents, rank)))
             } else {
-                crate::game::sort(solid, rank);
+                crate::game::sort(solid, contents, rank);
                 None
             };
             batcher.begin();

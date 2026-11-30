@@ -4642,6 +4642,144 @@ fn coplanar_meshes_of_one_material_keep_the_scene_s_order() {
     );
 }
 
+/// What a renderer drew before, and so in which places it keeps its materials
+/// and pipelines, does not decide which of two coplanar meshes of different
+/// materials wins: two renderers that made them in opposite orders draw the
+/// same picture, whichever comes first in the scene, and bind the same
+/// number of times.
+#[test]
+fn coplanar_meshes_of_two_materials_are_drawn_alike_by_every_renderer() {
+    let Some(gpu) = gpu() else { return };
+    let assets = clip_space_assets();
+    let (_, camera) = clip_space_scene(&gpu);
+    let mesh = |t: &str| standing_quad(&gpu, t, Vec3::new(0.0, 0.0, 1.0), 0.75);
+    let (red, blue, green) = (mesh("red"), mesh("blue"), mesh("green"));
+    let all = [&red, &blue, &green];
+    let shot = |r: &mut Renderer, instances: Vec<&Instance>| {
+        let instances: Vec<Instance> = instances.into_iter().cloned().collect();
+        let n = instances.len();
+        let scene = Scene { instances, background: [0.0, 0.0, 0.0], ..Default::default() };
+        let img = r.render_image(&gpu, &assets, &scene, &camera, 64, 64);
+        assert_eq!(r.game_shader_failures(), &[]);
+        assert_eq!(r.drawn.game, n, "{:?}", r.drawn);
+        (img.data, r.drawn.materials, r.drawn.pipelines)
+    };
+    // Each pair, and all three, in both orders of the scene; by renderers
+    // that made the materials in each order.
+    let pictures = |made: [&Instance; 3]| {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = true;
+        for m in made {
+            shot(&mut r, vec![m]);
+        }
+        let mut out = Vec::new();
+        for i in 0..3 {
+            let (a, b) = (all[i], all[(i + 1) % 3]);
+            out.push(shot(&mut r, vec![a, b]));
+            out.push(shot(&mut r, vec![b, a]));
+        }
+        out.push(shot(&mut r, vec![&red, &blue, &green]));
+        out.push(shot(&mut r, vec![&green, &blue, &red]));
+        out
+    };
+    let first = pictures([&red, &blue, &green]);
+    for (what, made) in [
+        ("made the other way round", [&green, &blue, &red]),
+        ("made with blue first", [&blue, &red, &green]),
+    ] {
+        for (i, (a, b)) in first.iter().zip(pictures(made)).enumerate() {
+            assert!(a.0 == b.0, "picture {i}: {what}");
+            assert_eq!((a.1, a.2), (b.1, b.2), "picture {i}: what is bound, {what}");
+        }
+    }
+}
+
+/// The same for two coplanar meshes of two program pairs, the pipelines
+/// made in opposite orders.
+#[test]
+fn coplanar_meshes_of_two_programs_are_drawn_alike_by_every_renderer() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    assets.opaque("white", [255, 255, 255]);
+    for (name, rgb) in [("wall", "1.0, 0.0, 0.0"), ("rug", "0.0, 0.0, 1.0")] {
+        let program = format!(
+            "#define SHADER_TYPE 2\nvarying vec2 vUv;\nvoid main ()\n{{\n    \
+             gl_FragColor = vec4({rgb}, 1.0);\n}}\n"
+        );
+        assets.shaders.insert(format!("fs{name}"), program);
+        let mtr = format!("customshaderVS vslit\ncustomshaderFS fs{name}\ntexture0 white\n");
+        assets.materials.insert(name.into(), mg_image::mtr::Mtr::parse(mtr.as_bytes()));
+    }
+    let (_, camera) = clip_space_scene(&gpu);
+    let mesh = |t: &str| standing_quad(&gpu, t, Vec3::new(0.0, 0.0, 1.0), 0.75);
+    let (wall, rug) = (mesh("wall"), mesh("rug"));
+    let shot = |r: &mut Renderer, instances: Vec<Instance>| {
+        let n = instances.len();
+        let scene = Scene { instances, background: [0.0, 0.0, 0.0], ..Default::default() };
+        let img = r.render_image(&gpu, &assets, &scene, &camera, 64, 64);
+        assert_eq!(r.game_shader_failures(), &[]);
+        assert_eq!(r.drawn.game, n, "{:?}", r.drawn);
+        img.pixel(32, 32)
+    };
+    let pictures = |made: [&Instance; 2]| {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = true;
+        for m in made {
+            shot(&mut r, vec![m.clone()]);
+        }
+        [
+            shot(&mut r, vec![wall.clone(), rug.clone()]),
+            shot(&mut r, vec![rug.clone(), wall.clone()]),
+        ]
+    };
+    assert_eq!(pictures([&wall, &rug]), pictures([&rug, &wall]));
+}
+
+/// A source let go of frees its materials' places, in no order of their
+/// own: the ones made in them later draw as a renderer that had none drawn
+/// before does. (Eight renderers: each frees the places in an order of its
+/// own.)
+#[test]
+fn coplanar_meshes_are_drawn_alike_after_a_source_is_let_go() {
+    let Some(gpu) = gpu() else { return };
+    let source = || {
+        let mut a = clip_space_assets();
+        a.identity = Some(mg_resman::Identity::new());
+        a
+    };
+    let (_, camera) = clip_space_scene(&gpu);
+    let names = ["red", "blue", "green"];
+    let scene = || Scene {
+        instances: (names.iter())
+            .map(|t| standing_quad(&gpu, t, Vec3::new(0.0, 0.0, 1.0), 0.75))
+            .collect(),
+        background: [0.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    let after = source();
+    let scene = scene();
+    let picture = |r: &mut Renderer, a: &TestAssets| {
+        let img = r.render_image(&gpu, a, &scene, &camera, 64, 64);
+        assert_eq!(r.game_shader_failures(), &[]);
+        assert_eq!(r.drawn.game, 3, "{:?}", r.drawn);
+        img.data
+    };
+    let renderer = || {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = true;
+        r
+    };
+    let fresh = picture(&mut renderer(), &after);
+    for i in 0..8 {
+        let mut r = renderer();
+        let before = source();
+        picture(&mut r, &before);
+        drop(before);
+        r.age_textures(std::time::Duration::from_secs(2));
+        assert!(picture(&mut r, &after) == fresh, "renderer {i}");
+    }
+}
+
 /// The authored include and pair of
 /// [`an_authored_glsl_pair_draws_on_this_platform_s_gpu`], written as the
 /// engine's shaders are.

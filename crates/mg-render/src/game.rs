@@ -1329,6 +1329,9 @@ impl PipelineKey {
 #[derive(Debug)]
 pub(crate) struct GamePipeline {
     id: u32,
+    /// What it is made of ([`Made`]), hashed ([`content`]): the order its
+    /// draws are drawn in.
+    content: u64,
     /// Its values' number: the same for every pipeline of the same
     /// programs (a see-through mesh's two parts share their values).
     values: u32,
@@ -1480,29 +1483,55 @@ impl GameDraw<'_> {
     pub(crate) fn pipeline_id(&self) -> u32 {
         self.pipeline.id
     }
+}
 
-    /// What its draws are best kept together by: the pipeline, the
-    /// material, then the mesh (one bound for all its draws in a row, as
-    /// instances of one draw), a mesh by `first`, the place of its first
-    /// draw among the frame's ([`sort`]).
-    pub(crate) fn order(&self, first: u32) -> (u32, u32, u32) {
-        (self.pipeline.id, self.material, first)
+/// What [`sort`] orders.
+pub(crate) trait Sorted {
+    /// What it draws, as a number of its own among the frame's.
+    fn geometry(&self) -> usize;
+    /// Its pipeline's and its material's content, hashed ([`content`]);
+    /// `materials` by the material's place.
+    fn content(&self, materials: &[u64]) -> (u64, u64);
+}
+
+impl Sorted for GameDraw<'_> {
+    fn geometry(&self) -> usize {
+        self.geometry.id()
+    }
+
+    fn content(&self, materials: &[u64]) -> (u64, u64) {
+        (self.pipeline.content, materials[self.material as usize])
     }
 }
 
+/// What `key` says, hashed the same in each renderer, process and run
+/// (the std's hasher, which without a random state starts at zeros): for
+/// the order of draws alone, nothing is found by it.
+pub(crate) fn content(key: &impl std::hash::Hash) -> u64 {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(key)
+}
+
 /// `draws` in the order they are drawn: by `rank` (which comes first),
-/// then [`GameDraw::order`]. Draws of one pipeline and material keep the
-/// order of their meshes' first draws, as they were pushed: not their
-/// meshes' addresses, which change from run to run, so that where two
-/// meshes of a pipeline and material lie in one plane (a decal on the
-/// ground) the same one wins each run (it didn't, by a few scattered
-/// pixels in 8 of Tyrants of the Moonsea's 140 areas).
-pub(crate) fn sort<K: Ord>(draws: &mut [GameDraw<'_>], rank: impl Fn(&GameDraw<'_>) -> K) {
+/// then what they are best kept together by: the pipeline, the material
+/// and the mesh (one bound for all its draws in a row, as instances of
+/// one draw). Pipelines and materials by what they are ([`content`]), not
+/// by their numbers, which are what was made before in this renderer, and
+/// when: where two meshes of different materials lie in one plane, the
+/// same one won only in a renderer with the same history. Draws of one
+/// pipeline and material keep the order of their meshes' first draws, as
+/// they were pushed: not their meshes' addresses, which change from run to
+/// run, so that where two meshes of a pipeline and material lie in one
+/// plane (a decal on the ground) the same one wins each run (it didn't, by
+/// a few scattered pixels in 8 of Tyrants of the Moonsea's 140 areas). (Two
+/// contents with one hash are drawn mixed, by the mesh's first draw: right,
+/// bound more often.)
+pub(crate) fn sort<D: Sorted, K: Ord>(draws: &mut [D], materials: &[u64], rank: impl Fn(&D) -> K) {
     let mut first: Fast<usize, u32> = Fast::default();
     for (i, d) in draws.iter().enumerate() {
-        first.entry(d.geometry.id()).or_insert(i as u32);
+        first.entry(d.geometry()).or_insert(i as u32);
     }
-    draws.sort_by_cached_key(|d| (rank(d), d.order(first[&d.geometry.id()])));
+    draws.sort_by_cached_key(|d| (rank(d), d.content(materials), first[&d.geometry()]));
 }
 
 impl GameDraw<'_> {
@@ -2730,6 +2759,7 @@ impl GameShaders {
                     });
                 Some(Arc::new(GamePipeline {
                     id: self.next_id,
+                    content: content(&key),
                     values,
                     pipeline: b.pipeline,
                     layouts: b.layouts,
@@ -3593,6 +3623,61 @@ mod tests {
             };
             assert_eq!(super::part(&m), mg_shader::Part::Frame, "{name}");
         }
+    }
+
+    /// A draw as [`sort`](super::sort) sees it: its pipeline's content,
+    /// its material's place and its mesh.
+    #[derive(Debug, Clone, PartialEq)]
+    struct Stub(u64, usize, usize);
+
+    impl super::Sorted for Stub {
+        fn geometry(&self) -> usize {
+            self.2
+        }
+
+        fn content(&self, materials: &[u64]) -> (u64, u64) {
+            (self.0, materials[self.1])
+        }
+    }
+
+    /// Where the materials' places are does not decide the order of the
+    /// draws, what they are does; draws of one pipeline and material stay
+    /// together, in the order of their meshes' first draws, and two
+    /// contents of one hash are in that order too.
+    #[test]
+    fn draws_are_sorted_by_content_and_not_by_place() {
+        // (The draws of a frame, by the materials' names 0 to 5.)
+        let frame: Vec<(u64, usize, usize)> =
+            (0..60).map(|i| ((i * 7 % 3) as u64, i * 5 % 6, 100 + i * 11 % 20)).collect();
+        let contents = [40u64, 10, 70, 20, 70, 5];
+        let drawn = |place: [usize; 6]| {
+            let mut materials = [0; 6];
+            for (name, &p) in place.iter().enumerate() {
+                materials[p] = contents[name];
+            }
+            let mut draws: Vec<Stub> =
+                frame.iter().map(|&(p, m, g)| Stub(p, place[m], g)).collect();
+            super::sort(&mut draws, &materials, |_| ());
+            let back = |p: usize| place.iter().position(|&q| q == p).unwrap();
+            draws.iter().map(|d| (d.0, back(d.1), d.2)).collect::<Vec<_>>()
+        };
+        let one = drawn([0, 1, 2, 3, 4, 5]);
+        for place in [[5, 4, 3, 2, 1, 0], [3, 0, 5, 1, 4, 2], [1, 2, 3, 4, 5, 0]] {
+            assert_eq!(drawn(place), one, "{place:?}");
+        }
+        let keys: Vec<(u64, u64)> = one.iter().map(|d| (d.0, contents[d.1])).collect();
+        assert!(keys.is_sorted(), "by pipeline, then material: {keys:?}");
+        // One pipeline and content's draws, by their meshes' first draws.
+        let first = |g: usize| frame.iter().position(|d| d.2 == g).unwrap();
+        for w in one.windows(2) {
+            if (w[0].0, contents[w[0].1]) == (w[1].0, contents[w[1].1]) {
+                assert!(first(w[0].2) <= first(w[1].2), "{w:?}");
+            }
+        }
+        // Ranks before all.
+        let mut draws = vec![Stub(1, 0, 1), Stub(0, 0, 2), Stub(0, 0, 3)];
+        super::sort(&mut draws, &[0], |d| d.2 != 3);
+        assert_eq!(draws, [Stub(0, 0, 3), Stub(0, 0, 2), Stub(1, 0, 1)]);
     }
 
     /// The quick hasher spreads keys that differ in their high bits alone
