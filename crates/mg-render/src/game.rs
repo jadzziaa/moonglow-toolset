@@ -1198,6 +1198,11 @@ impl GamePass {
         )
     }
 
+    /// The pass's depth test ([`crate::renderer::depth_compare`]).
+    fn depth_compare(self) -> wgpu::CompareFunction {
+        crate::renderer::depth_compare(self == GamePass::Sky)
+    }
+
     /// Whether its faces are drawn from behind whatever the material says.
     fn both_sides(self) -> bool {
         matches!(self, GamePass::Sky | GamePass::Particles(_))
@@ -2304,7 +2309,7 @@ impl Worker {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: crate::DEPTH_FORMAT,
                     depth_write_enabled: Some(key.pass.depth_write()),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    depth_compare: Some(key.pass.depth_compare()),
                     stencil: Default::default(),
                     bias: key.pass.depth_bias(),
                 }),
@@ -3673,6 +3678,29 @@ mod tests {
             "a b opaque 1000 x",
         ] {
             assert_eq!(PipelineKey::from_line(bad), None, "{bad}");
+        }
+    }
+
+    /// The sky tests no depth and writes none, and no other pass is so
+    /// ([`crate::renderer::depth_compare`]).
+    #[test]
+    fn the_sky_alone_tests_no_depth() {
+        use crate::particles::ParticleBlend as B;
+        let passes = [
+            GamePass::Opaque,
+            GamePass::Solid,
+            GamePass::Fringe,
+            GamePass::Ordered,
+            GamePass::Additive,
+            GamePass::Sky,
+            GamePass::Particles(B::Normal),
+            GamePass::Particles(B::Lighten),
+            GamePass::Particles(B::PunchThrough),
+        ];
+        for pass in passes {
+            let sky = pass == GamePass::Sky;
+            assert_eq!(pass.depth_compare() == wgpu::CompareFunction::Always, sky, "{pass:?}");
+            assert!(!(sky && pass.depth_write()), "{pass:?}");
         }
     }
 
