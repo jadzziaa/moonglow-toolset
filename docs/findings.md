@@ -3037,12 +3037,20 @@ meshes are each their own.
   order, in two static placeables and a tile's model; `MG_UNMARKED=1`
   for the opacity); `programs.rs`'s `program_choice_in_the_client` with
   and without `MG_STATIC=1` (2026-10-29), which first showed it.
+  Across models: `batch8d.rs`'s `batch8d_bucket_across_models`
+  (2026-11-25, 89.8193.37: four sets of two static placeables, one card
+  each, both naming the set's texture, one opaque and one `alpha 0.5`,
+  the models and the area's order varied; a card's `NO_DISCARD` marked
+  in one run, the cards as drawn in another): every card kept its own
+  `NO_DISCARD` and opacity (opaque 1, `alpha 0.5` 0) in all four sets,
+  whichever model or area order. Two static placeables of one texture
+  do not share a bucket: the client keeps each model's meshes apart.
 - **Moonglow:** as the client since 2026-11-02, in a tile and a static
   placeable: a mesh takes the alpha of the first of its model's meshes
   naming the same textures, case not counted (`mg-render`'s
   `GpuMesh::bucket`; `static_geometry_s_meshes_of_one_texture_take_the_first_one_s_alpha`).
-  A bucket of several models' meshes isn't read: each model's are kept
-  apart.
+  Each model's meshes are kept apart from another model's, as the
+  client keeps them.
 - **Wiki:** missing.
 
 ### A face casts the sun's shadow from its front only

@@ -421,8 +421,8 @@ Nothing open.
   in the part's own PLT is the client's (2026-11-10,
   `part_textures_look`, row F). Waiting: the model viewer's own check of
   names over 16 characters (the Moonglow Viewer session's); and the two
-  rules above that are not yet compared (a client run). The Mindwitness's pose is dropped (the
-  owner's word, 2026-11-29). (S)
+  rules above that are not yet compared (a client run). The Mindwitness's
+  pose is dropped (the owner's word, 2026-11-29). (S)
 
 - **With the game's shaders, pictures of some areas differ from renderer
   to renderer:** unexplained, no cause claimed. Measured on one machine
@@ -454,9 +454,10 @@ Nothing open.
 
 - **How the game draws `c_quiver`'s malformed lines:** the game's own
   `c_quiver` has `node pos=[...]` lines with no `parent` line, which
-  Moonglow leaves out with the nodes under them as the game's compiler
-  does ([the model-format notes](research/notes_mdl_spec.md)); how the
-  client draws the model with those lines hasn't been looked at. Waiting
+  Moonglow leaves out with the nodes under them, as the model-format
+  notes give the spec's rule MDL-ASCII-031
+  ([the notes](research/notes_mdl_spec.md), "A node with no `parent`
+  line"); how the client draws the model with those lines hasn't been looked at. Waiting
   on a client run: a card of ours with such lines, drawn by the client
   beside Moonglow's, needs the game client. (S)
 
