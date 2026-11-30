@@ -18984,6 +18984,16 @@ fn areas_opened_out() {
                 }
             }
             h.state_mut().settings.areas_alone = false;
+            let pane = if outliner { "_outliner" } else { "" };
+            for (typed, found) in [("2", "_filter_many"), ("district17", "_filter_few")] {
+                h.get_by_label("Filter Module Tree").click();
+                h.run_steps(3);
+                h.event(egui::Event::Text(typed.into()));
+                h.run_steps(20);
+                dock_shot(&mut h, &format!("{what}{pane}{found}"));
+                h.get_by_label("Clear Filter").click();
+                h.run_steps(20);
+            }
             if outliner {
                 let fold = h.get_by_label(mg_ui::OUTLINER).get_by_label(mg_ui::FOLD_OUTLINER);
                 fold.click();
