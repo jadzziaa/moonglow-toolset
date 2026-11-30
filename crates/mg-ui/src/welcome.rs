@@ -226,8 +226,16 @@ pub(crate) const LEARN: [&str; 16] = [
 enum Click {
     Command(Id),
     Recent(PathBuf),
+    /// Take a module off the recent list.
+    Forget(PathBuf),
     Chapter(usize),
     Offer(Offer),
+}
+
+/// What was asked of a recent module's row.
+enum RowAsked {
+    Open,
+    Remove,
 }
 
 /// A link's kind: a chapter (an index of `manual::CHAPTERS`) or a command.
@@ -779,8 +787,29 @@ pub(crate) fn welcome(app: &mut Moonglow, ui: &mut Ui) {
                 // a module twice.)
                 let id = ui.scope_id().with(("welcome-recent", i));
                 let opened = app.settings.recent_opened.get(path).copied();
-                if recent_row(ui, id, path, opened, r) {
-                    click = Some(Click::Recent(path.clone()));
+                let is_open = app.module_path().as_ref() == Some(path);
+                // (Delete on the row with the keys, in sight or not.)
+                let focused = ui.memory(|m| m.has_focus(id));
+                let delete = focused
+                    && !blocked
+                    && !is_open
+                    && ui.input_mut(|i| {
+                        i.modifiers.is_none()
+                            && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                    });
+                match recent_row(ui, id, path, opened, is_open, r) {
+                    _ if delete => {
+                        // (The next row takes this one's place, and its id
+                        // with the keys; after the last, the one before.)
+                        if i > 0 && i + 1 == app.settings.recent.len() {
+                            let before = ui.scope_id().with(("welcome-recent", i - 1));
+                            ui.memory_mut(|m| m.request_focus(before));
+                        }
+                        click = Some(Click::Forget(path.clone()));
+                    }
+                    Some(RowAsked::Open) => click = Some(Click::Recent(path.clone())),
+                    Some(RowAsked::Remove) => click = Some(Click::Forget(path.clone())),
+                    None => {}
                 }
             }
             Part::Link(link, r) => {
@@ -858,12 +887,16 @@ pub(crate) fn welcome(app: &mut Moonglow, ui: &mut Ui) {
     }
     // (The keys only: a click of the pointer on the page beside a dialog
     // is the page's, as anywhere else in the window.)
-    if blocked && !ctx.input(|i| i.pointer.any_click()) {
+    // (A row's own menu is one that has them, and Remove from List in it
+    // is chosen by Enter too; Delete has looked already.)
+    let from_menu = matches!(click, Some(Click::Forget(_)));
+    if blocked && !from_menu && !ctx.input(|i| i.pointer.any_click()) {
         click = None;
     }
     match click {
         Some(Click::Command(id)) => id.run(app, &ctx),
         Some(Click::Recent(path)) => app.actions.push(crate::Action::OpenModule(path)),
+        Some(Click::Forget(path)) => app.settings.forget(&path),
         Some(Click::Chapter(i)) => crate::manual::open_chapter(app, i),
         Some(Click::Offer(offer)) => {
             if let Some(line) = &line {
@@ -912,12 +945,21 @@ fn out_of_sight(ui: &mut Ui, id: egui::Id, r: Rect) -> Option<bool> {
 }
 
 /// A recent module's row at `r`: its kind's icon, its name in the accent,
-/// the folder it is in under it; the whole path its tooltip. Whether it
-/// was clicked (or Enter or Space pressed on it). Out of sight, only taken
-/// for the keyboard (the rows in sight alone are laid out).
-fn recent_row(ui: &mut Ui, id: egui::Id, path: &Path, opened: Option<u64>, r: Rect) -> bool {
+/// the folder it is in under it; the whole path its tooltip. What was
+/// asked of it: opened by a click (or Enter or Space pressed on it), or
+/// taken off the list by its menu (not the module open, `is_open`). Out
+/// of sight, only taken for the keyboard (the rows in sight alone are laid
+/// out).
+fn recent_row(
+    ui: &mut Ui,
+    id: egui::Id,
+    path: &Path,
+    opened: Option<u64>,
+    is_open: bool,
+    r: Rect,
+) -> Option<RowAsked> {
     if let Some(pressed) = out_of_sight(ui, id, r) {
-        return pressed;
+        return pressed.then_some(RowAsked::Open);
     }
     let t = ui.tokens();
     let response = ui.interact(r, id, Sense::click());
@@ -961,7 +1003,17 @@ fn recent_row(ui: &mut Ui, id: egui::Id, path: &Path, opened: Option<u64>, r: Re
         let at = pos2(r.right() - ROW_OUT - g.size().x, r.center().y - g.size().y / 2.0);
         painter.galley(at, g, t.text_3);
     }
-    response.on_hover_text(path.to_string_lossy().into_owned()).clicked()
+    let mut asked = None;
+    mg_uikit::context_menu(&response, |ui| {
+        let entry = egui::Button::new(crate::commands::REMOVE_RECENT);
+        let entry = ui.add_enabled(!is_open, entry);
+        if entry.on_disabled_hover_text(crate::commands::RECENT_IS_OPEN).clicked() {
+            asked = Some(RowAsked::Remove);
+            ui.close();
+        }
+    });
+    let clicked = response.on_hover_text(path.to_string_lossy().into_owned()).clicked();
+    asked.or(clicked.then_some(RowAsked::Open))
 }
 
 /// A link's row at `r`: its icon in `text-2`, its words in the accent.

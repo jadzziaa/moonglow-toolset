@@ -1792,6 +1792,16 @@ impl Settings {
         self.last_areas.truncate(LAST_AREAS_MAX);
     }
 
+    /// Takes a module off the recent list, with what was kept beside it:
+    /// when it was opened and its areas opened lately. Its files stay, and
+    /// opening or saving it again puts it back.
+    pub fn forget(&mut self, module: &Path) {
+        self.recent.retain(|p| p != module);
+        self.recent_opened.remove(module);
+        self.recent_areas.retain(|(m, _)| m != module);
+        self.last_areas.retain(|(m, _)| m != module);
+    }
+
     /// Notes `folder` as what the hak at `hak` was built from.
     pub fn remember_hak_folder(&mut self, hak: &Path, folder: &Path) {
         self.hak_folders.retain(|(h, _)| h != hak);
@@ -2912,6 +2922,57 @@ mod tests {
         }
         let seen: Older = ron::from_str(&ron::to_string(&new).unwrap()).unwrap();
         assert_eq!(seen.recent, new.recent);
+    }
+
+    /// A module taken off the list goes with its time and its areas, the
+    /// others' stay, the settings saved and read say so, and opening it
+    /// again puts it back on top.
+    #[test]
+    fn a_forgotten_module_leaves_nothing_until_it_is_opened_again() {
+        let (a, b) = (Path::new("a.mod"), Path::new("b.mod"));
+        let mut s = Settings::default();
+        for m in [a, b] {
+            s.remember(m);
+            s.remember_area(m, "town");
+            s.remember_area(m, "inn");
+        }
+        s.forget(a);
+        s.forget(Path::new("never-there.mod"));
+        let mut s: Settings = ron::from_str(&s.saved_text()).unwrap();
+        assert_eq!(s.recent, [b]);
+        assert_eq!(s.recent_opened.keys().collect::<Vec<_>>(), [b]);
+        assert_eq!((s.last_area(a), s.recent_areas(a).len()), (None, 0));
+        assert_eq!((s.last_area(b), s.recent_areas(b).len()), (Some("inn"), 2));
+        s.remember(a);
+        assert_eq!(s.recent, [a, b]);
+        assert_eq!(s.last_area(a), None);
+    }
+
+    /// Two windows: a module taken off the list in one stays off as the
+    /// other saves its settings, and returns only when the other itself
+    /// opens or saves a module (its own list then goes over).
+    #[test]
+    fn a_forgotten_module_returns_only_by_another_window_s_open_or_save() {
+        let paths = ["a.mod", "b.mod"].map(PathBuf::from);
+        let started = Settings { recent: paths.to_vec(), ..Default::default() };
+        let mut mine = started.clone();
+        mine.forget(&paths[0]);
+        let saved = mine.saved_over(&started, &started.saved_text());
+        // The other window, saving another setting.
+        let mut theirs = started.clone();
+        theirs.no_grass = true;
+        let after: Settings = ron::from_str(&theirs.saved_over(&started, &saved)).unwrap();
+        assert!(after.no_grass);
+        assert_eq!(after.recent, paths[1..]);
+        // And opening, or saving, a module.
+        let theirs_do: [fn(&mut Settings, &Path); 2] =
+            [Settings::remember, Settings::remember_saved];
+        for act in theirs_do {
+            let mut theirs = started.clone();
+            act(&mut theirs, &paths[1]);
+            let after: Settings = ron::from_str(&theirs.saved_over(&started, &saved)).unwrap();
+            assert_eq!(after.recent, [paths[1].clone(), paths[0].clone()]);
+        }
     }
 
     #[test]
