@@ -13,6 +13,8 @@ mod area_values;
 mod areas;
 #[path = "../effects_sweep.rs"]
 mod effects_sweep;
+#[path = "../fills_game_shaders.rs"]
+mod fills_game_shaders;
 #[path = "../hlsl.rs"]
 mod hlsl;
 #[path = "../live_scenes.rs"]

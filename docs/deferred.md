@@ -704,6 +704,26 @@ Nothing open.
   session's); and the Mindwitness's pose, other than in Aurora and the
   game (the builder's model). (S)
 
+- **Pictures of one build differ from run to run, unexplained:** two runs
+  of one build, drawing the same stock areas at the same settings, give
+  pictures that differ in a few pixels to a few thousand, by up to 235
+  of 255. Found drawing all 1,416 pictures of Prelude's and Chapter 1's
+  118 areas (640 by 400, `fills_pictures`, a scratch example kept in the
+  session's logs) twice on each of two builds: 9 and 8 pictures of 1,416
+  differ between two runs of one build, 8 and 6 between the builds, and
+  six more runs of each build on the affected areas vary as much within a
+  build as between them. The areas: `graveyard`, `m1q3a`, `map_m1q3i`,
+  `map_m1q3p001` and `map_m1s5b`. The settings: ten of the eleven
+  pictures that varied were at one sample (shaders off and on, day and
+  night, fog off), one at four samples with fog (32 pixels). Cause
+  unknown, not chased. INFERRED from reading: the particles' random
+  numbers are seeded (`Particles::new_seeded`) and `AreaScene`'s
+  simulations are only looked up by key, never walked in map order, so
+  neither is the cause; what is left untested is a texture read late and
+  the order of see-through draws at equal depth. Deferred because it was
+  not asked for and found late. A fix would not be an hour's: it needs the
+  cause first. (M, the Scene::fills checks, November 2026)
+
 ## Models and textures
 
 - **Heed's previews after 1.33.0** (not reproduced): the Drow shields of

@@ -587,8 +587,11 @@ pub struct LineCopy {
 #[derive(Debug, Clone)]
 pub struct Fill {
     pub triangles: Arc<[[Vec3; 3]]>,
-    /// Gamma-space colour and alpha, blended over the picture's own
-    /// (retail's transition floor: about (4, 7, 230) at 0.28, in 0..255).
+    /// Color and alpha in the target's own space: gamma on a Unorm
+    /// target, which is what the app uses; linear light on an sRGB one
+    /// (the hardware decodes, blends and encodes). Blended over the
+    /// picture's own (retail's transition floor: about (4, 7, 230) at
+    /// 0.28, in 0..255).
     pub color: [f32; 4],
 }
 
