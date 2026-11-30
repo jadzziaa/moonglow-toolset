@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T12:52:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T12:54:26Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -411,7 +411,11 @@ Nothing open.
   go in one list"). The client's picture is `client.png` of the reading
   `batch10_static_s` (retail, not in the repository; its sha256
   7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d).
-  (the client pictures' audit, 2026-11-29) (S)
+  No game picture holds water of mesh `alpha` under 1: a client
+  run's card for it would be a soft card behind and before static water
+  of mesh `alpha` 0.7 (no design for client runs on see-through meshes is
+  in the repository to name it in). (the client pictures' audit,
+  2026-11-29) (S)
 - **Custom creatures from the Vault and CEP** (a builder's report,
   [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
   fixed against the content itself but none of it compared with the

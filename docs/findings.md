@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T12:52:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T12:54:26Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2965,6 +2965,13 @@ on tcn01: no stock model or tile was compared.
   `Reflection` is overridden were not checked), so its soft parts are
   only custom content's. Nothing with the Shaders on changed: the
   replay's picture and three views' are the same files.
+  Moonglow's own water of mesh `alpha` under 1 (ttu01's 80 water meshes,
+  2 other tiles' of the stock ones) goes after them too since 2026-11-30,
+  keeping its blending: no game picture, code read only (with the Shaders
+  on such water is drawn after the copy, `late`, its comment naming the
+  Shrine of Umberlee's). It went among them by its mean, so that a soft
+  card under it was hidden where it wrote its depth first. Test
+  `moonglow_s_own_water_of_alpha_under_1_is_drawn_after_the_see_through_meshes`.
   Test `moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card`. The record of what the client drew first is
   `client_render/see_through_client.txt`, made by
   `tools/nwclient/see_through_table.py` from the client runs' logs,

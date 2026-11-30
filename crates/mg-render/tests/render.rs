@@ -7446,7 +7446,18 @@ struct OwnWaterPair {
 }
 
 impl OwnWaterPair {
+    /// [`OwnWaterPair::drawn`]'s with both, the card and the water alone.
     fn overlap(&self, gpu: &Gpu) -> [[u8; 4]; 3] {
+        let [both, card, water, _] = self.drawn(gpu);
+        [both, card, water]
+    }
+
+    /// The wall behind them alone.
+    fn wall(&self, gpu: &Gpu) -> [u8; 4] {
+        self.drawn(gpu)[3]
+    }
+
+    fn drawn(&self, gpu: &Gpu) -> [[u8; 4]; 4] {
         let mut assets = clip_space_assets();
         let water = "bumpmaptexture shinywater\n";
         let txi = |text: &str| mg_image::txi::Txi::parse(text.as_bytes());
@@ -7500,7 +7511,7 @@ impl OwnWaterPair {
         };
         // (The near one placed first, as a module's might be.)
         let both = if self.card_near { [&card, &water] } else { [&water, &card] };
-        [of(&both), of(&[&card]), of(&[&water])]
+        [of(&both), of(&[&card]), of(&[&water]), of(&[])]
     }
 
     /// What it is, for a message.
@@ -7571,6 +7582,60 @@ fn moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card() {
         };
         let [both, card, _] = p.overlap(&gpu);
         assert!(!same_color(both, card), "a ghost's water is under the card: {}", p.context());
+    }
+}
+
+/// Moonglow's own shiny water of mesh `alpha` under 1 (ttu01's) is drawn
+/// after the see-through meshes as that of alpha 1, keeping its blending:
+/// a soft card before it hides it, and one behind it is seen through it.
+/// (Static, it went among them by its texture's mean, before a soft card's
+/// lower one: the card was laid over it, and one under it was hidden.) No
+/// game picture is behind this: the code of the Shaders on was read alone
+/// (`late`, and its comment on the Shrine of Umberlee's water).
+#[test]
+fn moonglow_s_own_water_of_alpha_under_1_is_drawn_after_the_see_through_meshes() {
+    let Some(gpu) = gpu() else { return };
+    for samples in sample_counts(&gpu) {
+        for shaders in [false, true] {
+            for bitmap in ["pool", "rippled"] {
+                for statics in [true, false] {
+                    let pair = |card_near| OwnWaterPair {
+                        card: ("soft", 1.0),
+                        water: (bitmap, 0.7, 0),
+                        card_near,
+                        statics,
+                        shaders,
+                        opacity: 1.0,
+                        samples,
+                    };
+                    let p = pair(true);
+                    let [both, card, water] = p.overlap(&gpu);
+                    assert!(!same_color(card, water), "{}", p.context());
+                    assert!(
+                        same_color(both, card),
+                        "{}: {both:?}, the card alone {card:?}, the water alone {water:?}",
+                        p.context()
+                    );
+                    let p = pair(false);
+                    let [both, card, water] = p.overlap(&gpu);
+                    // (The water blended over the card: the water over the
+                    // wall, and what the card changes of the wall by what
+                    // the water leaves of it.)
+                    let wall = p.wall(&gpu);
+                    let over: [u8; 4] = std::array::from_fn(|k| {
+                        let changed = f32::from(card[k]) - f32::from(wall[k]);
+                        (f32::from(water[k]) + 0.3 * changed).round().clamp(0.0, 255.0) as u8
+                    });
+                    assert!(!same_color(over, water), "{}: {over:?}", p.context());
+                    assert!(
+                        same_color(both, over),
+                        "{}: {both:?}, expected {over:?} (the card alone {card:?}, the water alone \
+                         {water:?})",
+                        p.context()
+                    );
+                }
+            }
+        }
     }
 }
 

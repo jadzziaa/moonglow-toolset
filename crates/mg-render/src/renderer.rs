@@ -541,7 +541,8 @@ struct Draw<'a> {
     /// made after the other see-through meshes, their soft parts too.
     late: bool,
     /// Moonglow's own shiny water (the Shaders switch off, or the game's
-    /// water off): solid, or with `transparencyhint` (most stock tiles'),
+    /// water off): solid, or with `transparencyhint` (most stock tiles')
+    /// or of mesh `alpha` under 1 (ttu01's: read of code alone),
     /// but drawn after the see-through meshes' soft parts and the shadows,
     /// as the client draws its water, so that a soft part in front of it
     /// hides it and it takes no shadow (`soft::reading_soft_depth`,
@@ -4045,18 +4046,21 @@ impl Renderer {
                         ],
                         light_index,
                     };
-                    // (Moonglow's own shiny water: after the soft parts. Not
-                    // a ghost's, which is see-through among the others and
-                    // lays its depth first, nor that of mesh `alpha` under 1.)
+                    // (Moonglow's own shiny water: after the soft parts, that
+                    // of mesh `alpha` under 1 too. Not a ghost's, which is
+                    // see-through among the others and lays its depth first.)
                     let own_water = surface.water
-                        && (pass == Pass::Opaque
-                            || (pass == Pass::Blend && !ordered && inst.opacity >= 1.0));
+                        && (pass == Pass::Opaque || (pass == Pass::Blend && inst.opacity >= 1.0));
                     let draw = Draw {
                         pass,
                         twosided: slots.twosided,
                         depth: sort_depth,
                         hint: mat.transparency_hint,
-                        order: if pass == Pass::Blend && !ordered { UNORDERED } else { order },
+                        order: if own_water || (pass == Pass::Blend && !ordered) {
+                            UNORDERED
+                        } else {
+                            order
+                        },
                         nth: j as u16,
                         uniform: uniforms.len() as u32,
                         material: surface.material,

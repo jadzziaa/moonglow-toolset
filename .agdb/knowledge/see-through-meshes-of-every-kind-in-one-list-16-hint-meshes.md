@@ -5,6 +5,8 @@ description: "How the client orders see-through meshes of different kinds (hint,
 tags: []
 status: stable
 generated: { by: agdb/0.2.0, at: 2026-11-28T19:21:47Z }
+verified:
+  - { by: claude-code/claude-opus-5-5, at: 2026-11-30T12:54:27Z }
 touches: ["crates/mg-render/src/renderer.rs:in_client_hint_order", "crates/mg-render/src/renderer.rs:std_sort_order"]
 asks:
   - In what order does the client draw see-through meshes of different kinds in one model?
