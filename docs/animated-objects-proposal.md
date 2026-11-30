@@ -1161,6 +1161,12 @@ frame at a time). Read in a table kept outside the repository; the points and ra
 | 30 | `t8` | 19.5, 5.5 | 19.0–20.5; 4.5–7.0 | 0.0454 | 0.0465 |
 | 30 | `d025` | 9.0, 2.5 | 9.0; 2.0–3.0 | 0.0303 | 0.0372 |
 
+The searches took as given: only west strips (`fit3` skips the east ones),
+row 5, the reach `displacement` × (1 − c / 255), the anchor's step ramped
+over a fixed 34 ms at both limiters (min(t / 0.034, 1)), a hard stop at
+the limit that zeroes the outward velocity, 1/600 s integration and, in
+`fit3`, a stiffness proportional to c.
+
 The ratio of the searched optima of `t8` and `a` on row 5 is 2.05 at 30
 (19.5 / 9.5) and 2.03 at 60 (37.5 / 18.5) (recomputed by the pipeline).
 
