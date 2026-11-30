@@ -1891,6 +1891,12 @@ impl FillRig {
         img.pixel(x, y)
     }
 
+    /// Of 1, 4 and 8 samples, those the device has (a Mac's has no 8).
+    fn samples(&self) -> Vec<u32> {
+        let counts = sample_counts(&self.gpu);
+        [1, 4, 8].into_iter().filter(|n| counts.contains(n)).collect()
+    }
+
     fn shot(&self, samples: u32, scene: &Scene) -> mg_image::Rgba {
         let mut r = Renderer::new(&self.gpu, wgpu::TextureFormat::Rgba8Unorm, samples);
         r.render_image(&self.gpu, &NoAssets, scene, &self.camera, FILL_SIZE.0, FILL_SIZE.1)
@@ -1911,7 +1917,7 @@ fn square_at(x: f32, y: f32, z: f32, half: f32) -> Arc<[[Vec3; 3]]> {
 const RETAIL_FILL: [f32; 4] = [4.0 / 255.0, 7.0 / 255.0, 230.0 / 255.0, 0.28];
 
 /// A fill over a plain floor reads the floor blended with the fill's
-/// color at its alpha, at 1, 4 and 8 samples; the picture of it before and
+/// color at its alpha, at 1, 4 and 8 samples (those the device has); the picture of it before and
 /// after goes to the test output.
 #[test]
 fn a_fill_over_the_floor_reads_the_blended_color() {
@@ -1919,7 +1925,7 @@ fn a_fill_over_the_floor_reads_the_blended_color() {
     let base = rig.scene(false);
     let triangles = square_at(0.0, 0.0, 0.0, 1.5);
     let filled = Scene { fills: vec![Fill { triangles, color: RETAIL_FILL }], ..base.clone() };
-    for samples in [1, 4, 8] {
+    for samples in rig.samples() {
         let bare = rig.shot(samples, &base);
         let img = rig.shot(samples, &filled);
         let (before, after) = (
@@ -1954,7 +1960,7 @@ fn a_fill_is_hidden_behind_a_nearer_mesh() {
         fills: vec![Fill { triangles: square_at(0.0, 0.0, 0.0, 2.5), color: RETAIL_FILL }],
         ..base.clone()
     };
-    for samples in [1, 4, 8] {
+    for samples in rig.samples() {
         let (bare, img) = (rig.shot(samples, &base), rig.shot(samples, &filled));
         let under = Vec3::new(0.0, 0.0, 0.0);
         assert_eq!(rig.pixel_of(&bare, under), rig.pixel_of(&img, under), "{samples}x hidden");
@@ -1978,7 +1984,7 @@ fn a_fill_does_not_hide_what_is_drawn_behind_it_later() {
     };
     let filled = Scene { fills: fills.clone(), ..base.clone() };
     let both = Scene { fills, lines: vec![line], ..base };
-    for samples in [1, 4, 8] {
+    for samples in rig.samples() {
         let (a, b) = (rig.shot(samples, &filled), rig.shot(samples, &both));
         let ndc = (rig.camera.projection(1.0) * rig.camera.view()).project_point3(Vec3::ZERO);
         let x = ((ndc.x + 1.0) / 2.0 * b.width as f32) as i32;

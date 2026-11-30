@@ -254,6 +254,7 @@ fn png(img: &Rgba, path: &std::path::Path) {
 fn a_fill_over_the_stock_areas_is_the_blend_with_the_game_shaders_on_and_off() {
     let root = corpus!();
     let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+    let adapter = mg_render::headless_adapter().expect("the device's adapter");
     let info = gpu.device.adapter_info();
     eprintln!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
     let loaded: Vec<Loaded> = CASES.iter().filter_map(|case| load(&gpu, &root, case)).collect();
@@ -275,7 +276,8 @@ fn a_fill_over_the_stock_areas_is_the_blend_with_the_game_shaders_on_and_off() {
             wgpu::TextureFormat::Rgba8Unorm
         };
         for shaders in [false, true] {
-            for samples in [1u32, 4, 8] {
+            let offered = gpu.sample_counts(&adapter, format);
+            for samples in [1u32, 4, 8].into_iter().filter(|n| offered.contains(n)) {
                 let mut r = Renderer::new(&gpu, format, samples);
                 r.game_shaders = shaders;
                 let shoot = |r: &mut Renderer, scene: &Scene, camera: &Camera| {
