@@ -1080,7 +1080,7 @@ speed paints the time since the last step.
 | `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` beside `a` (tightness 2): a ratio of two searched optima on one row, 2.05 at 30 and 2.03 at 60 (recomputed by the pipeline). `t05` creeps back with no swing. |
 | Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192 (each ±36 ms at best; the agent's, unchecked). Stiffness ∝ c. |
 | World motion | swings it (simulated in the world) | **None could be told:** in none of 150 pictures (131 clocks) could a swing be told, and one of up to 0.041 m could hide. One strip worn as an effect's root, one walking speed, 30 frames a second, one stop and one turn (which falls between two pictures). That a creature's own dangly parts don't swing by walking is inferred. The strip, worn by a walking bandit, was up to 0.078 m from its marker in the table, the whole strip read apart from it alike at all rows (cause inferred: the reader's). Moonglow swings a mesh by its node's moving in the model alone. |
-| Frame rate | none | **A 2 to 1 ratio between two runs**, the frame limiter at 60 and at 30, whose own frame counts are unread (the rates of the searched optima in the table below: recomputed by the pipeline). Whether the springs step once a frame isn't known. |
+| Frame rate | none | **A 2 to 1 ratio between two runs** (1.95, of searched rates: recomputed by the pipeline), the frame limiter at 60 and at 30, whose own frame counts are unread. Whether the springs step once a frame isn't known. |
 | ASCII or compiled | the same | `g` against `gb` at 30 only, rows 0–2 and 5–10: median 0.008, largest 0.0275 m (the agent's, unchecked). `ab` and `a` not compared. |
 
 The first batch read the old sense backwards. Its strips (0 at the top,
@@ -1137,6 +1137,8 @@ steps, 66 ms and multiples of 32.4; recomputed by the pipeline). In the
 60 run's strips all 163 of 163 neighboring pictures of equal clock are
 identical (recomputed by the pipeline). Whether the springs stepped so
 isn't known, and a factor of two hangs on it.
+
+In the run limited to 30 the strip swung slower by the clock than in the one at 60 (probe `a`, row 5: first crossing about 212 against 134 ms, second about 565 to 644 against 278 to 356, each ±36 ms; the searched rates' ratio is 1.95). RUN, tables, one run each (recomputed by the pipeline). That the game's swing depends on its frame rate, and not on the time passed, is inferred.
 
 **The wider search** (w the angular frequency, d the damping, both s⁻¹, on
 row 5, constraint 128; rates as found at each run's
