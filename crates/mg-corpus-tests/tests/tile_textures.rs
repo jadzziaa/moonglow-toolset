@@ -172,6 +172,7 @@ fn the_textures_of_a_builder_s_tiles_are_listed_as_the_renderer_finds_them() {
         eprintln!("skipped: no MOONGLOW_HAKS");
         return;
     }
+    let mut swept = 0;
     for dir in dirs {
         let mut rm = ResMan::for_game(&install).unwrap();
         let mut sets = Vec::new();
@@ -192,6 +193,7 @@ fn the_textures_of_a_builder_s_tiles_are_listed_as_the_renderer_finds_them() {
         }
         sets.sort();
         sets.dedup();
+        swept += 1;
         let game = game_data(rm);
         let t = sweep_tiles(&game, &sets);
         eprintln!(
@@ -208,5 +210,8 @@ fn the_textures_of_a_builder_s_tiles_are_listed_as_the_renderer_finds_them() {
         );
         assert!(t.problems.is_empty(), "{}:\n{}", t.problems.len(), t.problems.join("\n"));
         assert!(t.models > 0, "{}: no tile models", dir.display());
+    }
+    if swept == 0 {
+        eprintln!("skipped: no tileset in any hak of MOONGLOW_HAKS (0 tilesets checked)");
     }
 }
