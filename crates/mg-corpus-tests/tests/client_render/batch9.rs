@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 
 use super::batch8d::{as_refs, project, reference_camera, solid, window};
+use super::batch10::{against_record, drawn, reading, recorded};
 use super::programs::{Quad, model};
 use super::readings::{INVISIBLE, Reading, placeables_with};
 use super::*;
@@ -1016,11 +1017,10 @@ fn shoot_pairs(mut r: Reading, pairs: &[Placed]) {
 /// b w B (the DDS header's 0.7 over its TXI's 0.95, which would put `b`
 /// first), m h B, t d B.
 ///
-/// Seen (2026-11-26, 89.8193.37): all 24 as predicted. (The first run
-/// wrote `d` 24-bit, of mean 1 as `q`'s: its two pairs with `q` went as
-/// predicted by the tie's order; run again 32-bit, all held.) Moonglow
-/// before differed in 12 (by the origins, the farther first), and since
-/// (`client_alpha_mean`, `see_through_order`) is as the client in all.
+/// Seen (2026-11-26, 89.8193.37): READ in the findings, no table kept, no
+/// picture or log left. (The first run wrote `d` 24-bit, of mean 1 as
+/// `q`'s; it was run again 32-bit.) Moonglow had gone by the origins, the
+/// farther first; since, by `client_alpha_mean` and `see_through_order`.
 #[test]
 #[ignore]
 fn batch9_static_alpha_mean() {
@@ -1079,10 +1079,8 @@ fn batch9_static_alpha_mean() {
 /// static card first in all four static-against-dynamic pairs, whichever
 /// is nearer and whichever color is static.
 ///
-/// Seen (2026-11-26, 89.8193.37): all ten as predicted (the mixed pixels
-/// 270 to 496 where the farther was drawn first, 0 where not). Moonglow
-/// before differed in the two pairs with the static card farther; since,
-/// as the client in all.
+/// Seen (2026-11-26, 89.8193.37): READ in the findings, no table kept, no
+/// picture or log left.
 #[test]
 #[ignore]
 fn batch9_static_alpha_mean_checks() {
@@ -1160,8 +1158,8 @@ fn batch9_static_alpha_mean_checks() {
 /// (the blue in the first two, against the model's order; the red in the
 /// last two, against it as well).
 ///
-/// Seen (2026-11-26, 89.8193.37): all four as predicted, and Moonglow
-/// (`in_client_order`) as the client.
+/// Seen (2026-11-26, 89.8193.37): READ in the findings, no table kept, no
+/// picture or log left.
 #[test]
 #[ignore]
 fn batch9_static_alpha_mean_in_a_model() {
@@ -1320,7 +1318,7 @@ fn tile_mean_predicted(pair: &TileMeanPair) -> char {
 /// area's own tile's, so that the player stands as before), cards of
 /// [`RUNGS`]' textures (`alpha 0.5`, 1 m) in pairs ([`TILE_MEAN_PAIRS`]):
 /// six pairs in one tile's model (listed in the model the higher mean
-/// first and second), seven a tile's card against a static placeable's,
+/// first and second), eight a tile's card against a static placeable's,
 /// four against a dynamic one's, three across two tiles (the nearer card
 /// on the earlier tile and on the later).
 ///
@@ -1446,27 +1444,35 @@ fn batch9_static_tile_alpha_mean() {
     let dir = r.dir.clone();
     let (_, client) = r.shoot_beside(INVISIBLE, SETTINGS, &|_| {});
     let pictures = pictures(&dir, &client);
+    // (The 38 pairs of the 2026-11-26 readings have no picture or log left:
+    // they are read by their findings only, and their tests still hold the
+    // client to its prediction when run again.)
+    let recorded = recorded("tiles");
+    assert_eq!(recorded.len(), TILE_MEAN_PAIRS.len(), "a recorded order a pair");
     let mut failed = Vec::new();
-    for pair in &TILE_MEAN_PAIRS {
+    for (i, pair) in TILE_MEAN_PAIRS.iter().enumerate() {
         let ((red, red_at), (blue, blue_at), near, at, far, _) = *pair;
         let predicted = tile_mean_predicted(pair);
+        let (recorded, was) = (recorded[i].0, &recorded[i].1);
+        let colors = if near == 'R' { ('R', 'B') } else { ('B', 'R') };
         let holder = |h: Holder| match h {
             Holder::Tile(i) => format!("tile {i}"),
             Holder::Static => "static".into(),
             Holder::Dynamic => "dynamic".into(),
         };
         let label = format!("red {red} ({}), blue {blue} ({})", holder(red_at), holder(blue_at));
+        assert_eq!(&format!("{label} nearer {near}"), was, "the record's pair {i}");
         for (side, img) in &pictures {
-            let (mixed, first) = first_drawn_between(img, near, at, far);
-            let verdict = if first == predicted { "as predicted" } else { "NOT as predicted" };
+            let (mixed, _) = first_drawn_between(img, near, at, far);
+            let each = drawn(img, at, far, colors);
+            let read = reading(side, mixed, colors, each);
+            let verdict = if read == predicted { "as predicted" } else { "NOT as predicted" };
             eprintln!(
-                "{side:22} {label:40} nearer {near}: {mixed:4} mixed, {first} first ({verdict})"
+                "{side:22} {label:40} nearer {near}: {mixed:4} mixed, alone {each:?}, {read} first, client's record {recorded} ({verdict}: {predicted})"
             );
-            if *side == "client" && first != predicted {
-                failed.push(format!("{label} nearer {near}"));
-            }
+            failed.extend(against_record(side, i, read, recorded, &[]));
         }
     }
     eprintln!("{}", dir.display());
-    assert!(failed.is_empty(), "the client differs from the prediction: {failed:?}");
+    assert!(failed.is_empty(), "differs from the client's recorded order: {failed:?}");
 }

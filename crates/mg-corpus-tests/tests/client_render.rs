@@ -3382,7 +3382,16 @@ fn player_stood(dir: &Path, game: &GameData, model: &mg_area::AreaModel, pc: gla
     let pc = stood.unwrap_or_else(|| {
         pc.extend(mg_area::walk::Ground::new(game, model).height(pc, 100.0).unwrap_or(0.0))
     });
-    eprintln!("the player stands at {pc:?} (from the client's log: {})", stood.is_some());
+    // (A log made by hand for a replay whose own was not kept says so in its
+    // line: `[rebuilt ...`.)
+    let source = match stood {
+        None => "the area's ground: no place in the log",
+        Some(_) if log.lines().any(|l| l.contains("MG_PC ") && l.contains("[rebuilt")) => {
+            "a rebuilt log, not the client's"
+        }
+        Some(_) => "the client's log",
+    };
+    eprintln!("the player stands at {pc:?} (from {source})");
     pc
 }
 

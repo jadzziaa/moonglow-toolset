@@ -15,7 +15,7 @@ fingerprint: v2-f948f376dd5828b0
 created: 2026-11-28
 author: augustaugur
 ---
-Read 2026-11-28 (client_render batch10: batch10_soft_kinds_in_a_model, batch10_static_against_soft, batch10_see_through_confirmed; 61 pairs).
+Read 2026-11-28 (client_render batch10: batch10_soft_kinds_in_a_model, batch10_static_against_soft, batch10_see_through_confirmed). The rule was made from 72 pairs (computed 24+24+24); of 13 pairs predicted from it 11 were right, then it was changed for the MTR's two, so the final rule has had no fresh test; only test cards of ours. Pairs 16 and 17 of batch10_static_against_soft, Shaders off: not readable by color; the pictures show the order differs (deferred, 'Static water and a static card'); the cause of the dark card is INFERRED. Totals: docs/findings.md only.
 - All see-through kinds (mesh alpha<1, DXT5 with/without transparencyhint, MTR transparency 1, soft texels) share ONE list: static geometry first by texture alpha mean (bitmap naming an MTR = mean 1), then dynamic objects by origin, farthest first, whatever the kind.
 - Within an object: model order, transparencyhint meshes AFTER the others. More than 16 hint meshes go in libstdc++ std::sort order of equal keys (introsort median-of-3 at 1/mid/last + unguarded partition, then insertion sort): 20 equal keys -> [10,19..11,0,9..1]. MTR meshes are never sorted (keep model order).
 - The old soft.rs "hint pairs reverse of MTR pairs" reading was a model of >16 hint meshes (simulating n=21/22 gives both pairs reversed). My first prediction (hint/DXT5 reversed) was wrong.

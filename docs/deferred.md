@@ -663,14 +663,17 @@ Nothing open.
   held): by their textures' alpha
   means, the highest first, before the dynamic ones', whichever is
   nearer (read from the client's code with the owner's leave, after
-  three batches had found no rule, and confirmed by running it:
-  `batch9_static_alpha_mean`, 34 pairs predicted before the run, all
-  held; [the findings](findings.md), "Static placeables' see-through
+  three batches had found no rule; the placeables' runs of it
+  (`batch9_static_alpha_mean`) are READ in the findings, no table kept,
+  no picture or log left; [the findings](findings.md), "Static placeables' see-through
   meshes go by their textures' alpha means"). Since 2026-11-28 every
   kind of see-through mesh is in that list, as the client's
   (`batch10_soft_kinds_in_a_model`, `batch10_static_against_soft` and
-  `batch10_see_through_confirmed`, 61 pairs; [the findings](findings.md),
-  "See-through meshes of every kind go in one list"): a soft texture's
+  `batch10_see_through_confirmed`; [the findings](findings.md),
+  "See-through meshes of every kind go in one list"; made from 72 pairs,
+  computed 24 + 24 + 24; of 13 predicted from it 11 were right and it was
+  changed for the two others, so the final rule has had no fresh test;
+  only test cards of ours were read): a soft texture's
   soft part and a mesh of `alpha` under 1 alike, static ones by their
   means (a bitmap naming an MTR of mean 1), then the dynamic objects by
   their origins, an object's meshes in its model's order with those of
@@ -683,6 +686,22 @@ Nothing open.
   their depth (the plant's edge hid the ground again) until the shader
   stopped at each discard: seen and mended on the CI's Mac, a virtual
   one; no real Mac was looked at. (S)
+- **Static water and a static card** (`batch10_static_against_soft`,
+  pairs 16 and 17, Shaders off): not readable by color; the pictures show
+  the order differs (looked at, crop kept). None of the water's color is
+  in Moonglow's picture, the water being a dark card: the red card before
+  it is seen blended over it, and the one behind it is not seen through
+  it, where the client shows the red drawn first in both. With the
+  Shaders on both agree. It differs at b78c80d6, e9f82cbb and develop's
+  e89c9cd0, whose Shaders-off picture of the set is the same file (byte
+  for byte in the six runs, two a commit). Why the card is dark is INFERRED (Moonglow's own
+  water, drawn by its own shader). The client's picture is
+  `client.png` of the reading `batch10_static_s` (retail, not in the
+  repository, like the crop; its sha256
+  7f42c56163b92d8ac80aacd433c969c3eea318a0c38998b0d20bfaaa3b669f1d).
+  The tests hold the two by name and fail when one is gone. Deferred
+  because what it needs goes beyond the audit that found it: a small fix
+  of its own, after Phase 1. (the client pictures' audit, 2026-11-29) (S)
 - **Custom creatures from the Vault and CEP** (a builder's report,
   [issue 3](https://github.com/jadzziaa/moonglow-toolset/issues/3)),
   fixed against the content itself but none of it compared with the

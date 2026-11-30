@@ -528,8 +528,10 @@ struct Draw<'a> {
 const UNORDERED: u16 = u16::MAX;
 
 /// The order among themselves of the see-through meshes, as the client
-/// draws them (`batch10_soft_kinds_in_a_model` and
-/// `batch10_static_against_soft` in `client_render.rs`): the meshes of
+/// draws them in the pictures the rule was made from
+/// (`batch10_soft_kinds_in_a_model` and `batch10_static_against_soft` in
+/// `client_render.rs`, test cards only; no fresh test since, the findings'
+/// "See-through meshes of every kind go in one list"): the meshes of
 /// mesh `alpha` under 1 (drawn in one part) and the soft parts of those of
 /// a see-through texture, in one list. A tile's or a static placeable's
 /// first (`Some`, its texture's alpha mean, 1 where its bitmap names an
