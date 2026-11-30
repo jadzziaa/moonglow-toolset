@@ -324,6 +324,9 @@ void main()
 /// (`+connect 127.0.0.1:PORT +password …`). Read: NWNX started in the
 /// server and its build is the server's; the client connected; and the
 /// character list it is shown (`joined_nwnx_list.png`, looked at).
+/// `MG_NWNX_LOCK`: the lock file of that NWNX's plugin builds (a path, or
+/// a name in its home), held shared while the test runs; without it the
+/// test is skipped.
 /// `MG_NWNX_CLICK`: Play clicked on the list's first character (the
 /// vault's one), and a picture of what follows (`joined_nwnx_in_game.png`).
 /// Seen 2026-11-27 (89.8193.37-17, NWNX 8193.37-17 [2d8465a]): NWNX
@@ -334,6 +337,10 @@ void main()
 #[test]
 #[ignore]
 fn joined_nwnx_quick_start() {
+    let Some(lock) = std::env::var_os("MG_NWNX_LOCK").filter(|name| !name.is_empty()) else {
+        eprintln!("skipped: no lock named for the NWNX home's plugins (MG_NWNX_LOCK)");
+        return;
+    };
     let Some(key_file) = joined::cd_key() else {
         eprintln!("skipped: the sandboxed client has no CD key (MG_CLIENT_CDKEY)");
         return;
@@ -345,12 +352,11 @@ fn joined_nwnx_quick_start() {
         eprintln!("skipped: no NWNX in {}", home.display());
         return;
     }
-    // (TDoD's builds write its plugin into this NWNX's Binaries holding
-    // the lock exclusive: held shared meanwhile, as its servers do.)
-    let lock = std::fs::File::open(home.join("tdod-plugin.lock")).ok();
-    if let Some(l) = &lock {
-        l.lock_shared().unwrap();
-    }
+    // (A build that writes a plugin into this NWNX's Binaries holds the
+    // lock exclusive: held shared meanwhile. One that can't be opened
+    // stops the test.)
+    let lock = std::fs::File::open(home.join(lock)).expect("the lock (MG_NWNX_LOCK)");
+    lock.lock_shared().unwrap();
     let root = mg_testkit::nwn_root().expect("the game (NWN_ROOT)");
     let mut m = mg_module::Module::open(&root.join("data/mod/Neverwinter Chess.mod")).unwrap();
     let dir = scratch_with("nwnx", &mut m);

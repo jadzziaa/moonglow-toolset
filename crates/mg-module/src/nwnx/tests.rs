@@ -149,9 +149,10 @@ fn a_missing_home_core_or_env_file_is_an_error() {
 #[test]
 fn the_server_environment_is_moonglow_s_and_the_file_s() {
     let dir = mg_testkit::scratch_dir("nwnx-env");
-    let home = fake_home(&dir, &["Util", "Tdod"]);
+    let home = fake_home(&dir, &["Util", "Lantern"]);
     let root = dir.join("project");
-    let env = "NWNX_CORE_SKIP_ALL=y\nNWNX_UTIL_SKIP=n\nNWNX_TDOD_SKIP=n\nNWNX_CORE_LOG_LEVEL=6\n";
+    let env =
+        "NWNX_CORE_SKIP_ALL=y\nNWNX_UTIL_SKIP=n\nNWNX_LANTERN_SKIP=n\nNWNX_CORE_LOG_LEVEL=6\n";
     let team = format!("[nwnx]\nuse = true\nhome = \"{}\"\nenv = \"nwnx.env\"\n", toml_path(&home));
     let r = resolve(&project(&root, &team, None, Some(env)), &linux());
     let n = r.nwnx.unwrap();
@@ -164,13 +165,13 @@ fn the_server_environment_is_moonglow_s_and_the_file_s() {
         ("NWNX_CORE_LOAD_PATH", bin.display().to_string()),
         ("NWNX_CORE_SKIP_ALL", "y".into()),
         ("NWNX_UTIL_SKIP", "n".into()),
-        ("NWNX_TDOD_SKIP", "n".into()),
+        ("NWNX_LANTERN_SKIP", "n".into()),
         ("NWNX_CORE_LOG_LEVEL", "6".into()),
     ];
     let want: Vec<(String, String)> =
         want.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
     assert_eq!(text, want);
-    assert_eq!(n.plugins.iter().cloned().collect::<Vec<_>>(), ["Core", "Tdod", "Util"]);
+    assert_eq!(n.plugins.iter().cloned().collect::<Vec<_>>(), ["Core", "Lantern", "Util"]);
     assert_eq!(n.env_file, Some(root.join("nwnx.env")));
     // NWNX_CORE_LOAD_PATH of the file's: whole, from the project.
     let env = "NWNX_CORE_LOAD_PATH=plugins\n";
@@ -210,22 +211,22 @@ fn a_plugin_switched_on_and_missing_is_an_error() {
     let home = fake_home(&dir, &["Util"]);
     let root = dir.join("project");
     let team = format!("[nwnx]\nuse = true\nhome = \"{}\"\nenv = \"nwnx.env\"\n", toml_path(&home));
-    let env = "NWNX_CORE_SKIP_ALL=y\nNWNX_UTIL_SKIP=n\nNWNX_TDOD_SKIP=n\nNWNX_STORE_SKIP=y\n";
+    let env = "NWNX_CORE_SKIP_ALL=y\nNWNX_UTIL_SKIP=n\nNWNX_LANTERN_SKIP=n\nNWNX_STORE_SKIP=y\n";
     let r = resolve(&project(&root, &team, None, Some(env)), &linux());
     assert!(r.nwnx.is_none());
     assert_eq!(r.errors().len(), 1, "{:?}", r.notes);
     // (NWNX reads a plugin's switch from its file's name, upper-cased:
     // the file a key is for can't be told by its case, so none is named.)
     let e = r.errors()[0];
-    assert!(e.contains("NWNX_TDOD_SKIP=n switches a plugin on"), "{e}");
+    assert!(e.contains("NWNX_LANTERN_SKIP=n switches a plugin on"), "{e}");
     assert!(
         e.contains(&format!(
-            "no NWNX plugin library for TDOD in {}",
+            "no NWNX plugin library for LANTERN in {}",
             home.join("Binaries").display()
         )),
         "{e}"
     );
-    assert!(!e.contains("NWNX_TDOD.so"), "{e}");
+    assert!(!e.contains("NWNX_LANTERN.so"), "{e}");
 }
 
 /// On Windows and macOS a project that uses NWNX runs without it, and
@@ -335,7 +336,7 @@ fn the_server_s_lines_tell_the_builds_and_failures() {
     assert_eq!(line(preload), Some(Level::Error));
     assert_eq!(console_note(preload, false).map(|n| n.level), Some(Level::Error));
     let failed =
-        "E [08:44:36] [NWNX_Core] [Plugin.cpp:44] Unable to load plugin '/x/NWNX_Tdod.so': bad";
+        "E [08:44:36] [NWNX_Core] [Plugin.cpp:44] Unable to load plugin '/x/NWNX_Lantern.so': bad";
     assert_eq!(line(failed), Some(Level::Warning));
     assert!(console_note(failed, true).unwrap().text.contains("Unable to load plugin"));
     let skip = "I [08:44:36] [NWNX_Core] [NWNXCore.cpp:356] Skipping plugin NWNX_Store due to configuration.";
