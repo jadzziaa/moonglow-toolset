@@ -41,8 +41,7 @@ const STATIONS: [(Vec3, f32); 5] = [
 /// The placeables of the last station: the row (232 `plc_x0_vfl`, 70
 /// `plc_j08`), east, north, facing, static. Each is one whose two
 /// see-through meshes Moonglow draws in another order now than before
-/// b78c80d6, from this camera at this facing (`plc_j08` static is in one
-/// order at every facing, so it is not here).
+/// b78c80d6, from this camera at this facing.
 const SEE_THROUGH: [(u32, f32, f32, f32, u8); 3] =
     [(232, 18.4, 20.0, 60.0, 1), (70, 20.0, 20.0, 45.0, 0), (232, 21.6, 20.0, 15.0, 0)];
 
@@ -970,7 +969,15 @@ fn read(
                     eprintln!("{what}: {}: the shield like {like:?}", c.tag);
                     match like[0] {
                         (l, name) if l >= 0.6 => format!("drawn as {name}"),
-                        _ => "drawn elsewhere".into(),
+                        _ => {
+                            let stage = STAGES.iter().position(|s| *s == (c.station, false));
+                            eprintln!(
+                                "{what}: {}: UNNAMED PLACE: look at client_s{}_0.png first",
+                                c.tag,
+                                stage.unwrap() + 1
+                            );
+                            "drawn elsewhere".into()
+                        }
                     }
                 } else if most(&green) <= NO_SHIELD && proven {
                     "not drawn".into()
@@ -1406,6 +1413,17 @@ fn held_items() {
         .collect();
     // (The last is a control's.)
     let ours = draw_all(&games[..5], &cameras, &PHASES, "at");
+    // The rider's shield by place, as it would be drawn there.
+    for (name, p) in &ours {
+        let c = who("h_mount");
+        let green = p.masks(c, &cameras[c.station], true);
+        eprintln!(
+            "PLACE ({name}) h_mount: green {} to {} around {:?}",
+            green.iter().map(Mask::len).min().unwrap(),
+            green.iter().map(Mask::len).max().unwrap(),
+            middle(&green[0])
+        );
+    }
     if let Some(from) = &replay {
         for (tag, answer) in read("client", &kept(from), &ours, &cameras) {
             eprintln!("ANSWER {tag}: {answer}");
