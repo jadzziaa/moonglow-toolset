@@ -2,6 +2,7 @@
 
 ## 2026-11-30
 
+* **Creation**: **[A creature blueprint's visual transform is not read](findings.md#a-creature-blueprints-visual-transform-is-not-read)** (mg-corpus-tests), RulesOfOverwatch's ask for a creature's scale. A creature created from a blueprint with a visual transform reads scale 1; the fields copied to a placed one are read. Test: `the_engine_and_a_blueprint_s_visual_transform`.
 * **Fix**: **The fills' tests draw at the sample counts the device has** (mg-render, mg-corpus-tests; tests only). `a_fill_over_the_floor_reads_the_blended_color`, `a_fill_is_hidden_behind_a_nearer_mesh` and `a_fill_does_not_hide_what_is_drawn_behind_it_later` asked for 8 samples outright, which the Mac of GitHub's CI has not (1, 2 and 4): they take 1, 4 and 8 of `Gpu::sample_counts` now, and `fills_game_shaders` does the same. The renderer and the views ask `Gpu::sample_counts` already.
 * **Fix**: **A creature whose body is a part on an invisible base runs and walks as asked** (mg-preview, mg-area). `Composed::play_name` looked for a creature model's `c` name (`crun` for `run`) in the base alone, where the animation is looked up in the animated parts too: such a creature (`invis_cr_030` carrying one) was asked `run` and played nothing, and `AreaScene::animation_length` gave no length. Found by the whole install's sweep (`live_scenes::shipped_areas_draw_through_live_as_the_area_view`, Tyrants of the Moonsea's `area052`). Test: `a_time_kept_for_days_stays_fine`.
 

@@ -491,3 +491,230 @@ fn the_engine_keeps_part_scopes_animation_speed_and_lerps() {
     assert_eq!(parts[2], "3.00", "its goal: {lerping}");
     assert_eq!(parts[8], "1.00", "and now where it stood, about to go on: {lerping}");
 }
+
+/// Logs the scale (and the Z rotation, a control) of the badgers: those
+/// placed, those it creates from each blueprint, and each the first of its
+/// encounter's that a walker sent through it brings (within 30 s).
+const BLUEPRINTS: &str = r#"
+void Log(string s) { WriteTimestampedLogEntry(s); }
+
+string F(float f) { return FloatToString(f, 0, 2); }
+
+void Seen(string sWhat, object o)
+{
+    Log("MG_BP " + sWhat + "|" + IntToString(GetIsObjectValid(o)) + "|"
+        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_SCALE)) + "|"
+        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z)));
+}
+
+void Watch(int n, int nLeft)
+{
+    string sName = GetLocalString(GetModule(), "name" + IntToString(n));
+    int i = 0;
+    object o = GetObjectByTag("E_" + sName, i);
+    while (GetIsObjectValid(o))
+    {
+        if (GetIsEncounterCreature(o))
+        {
+            Seen("E_" + sName, o);
+            SetLocalInt(GetModule(), "done", GetLocalInt(GetModule(), "done") + 1);
+            return;
+        }
+        o = GetObjectByTag("E_" + sName, ++i);
+    }
+    if (nLeft > 0) { DelayCommand(0.5, Watch(n, nLeft - 1)); return; }
+    Log("MG_BP E_" + sName + "|no spawn");
+    SetLocalInt(GetModule(), "done", GetLocalInt(GetModule(), "done") + 1);
+}
+
+void Finish(int nCount)
+{
+    if (GetLocalInt(GetModule(), "done") < nCount) { DelayCommand(0.5, Finish(nCount)); return; }
+    Log("MG_DONE");
+}
+
+void Blueprint(int n, string sName)
+{
+    object oArea = GetArea(GetObjectByTag("P_git"));
+    SetLocalString(GetModule(), "name" + IntToString(n), sName);
+    float x = 6.0 + 9.0 * IntToFloat(n);
+    Seen("P_" + sName, GetObjectByTag("P_" + sName));
+    location l = Location(oArea, Vector(x, 36.0, 0.0), 0.0);
+    object o = CreateObject(OBJECT_TYPE_CREATURE, "mgs_" + sName, l, FALSE, "C_" + sName);
+    Seen("C_" + sName, o);
+    location lFrom = Location(oArea, Vector(x, 6.0, 0.0), 90.0);
+    object w = CreateObject(OBJECT_TYPE_CREATURE, "mgs_walker", lFrom);
+    Log("MG_WALKER " + IntToString(GetIsObjectValid(w)));
+    SetPlotFlag(w, TRUE);
+    SetAILevel(w, AI_LEVEL_HIGH);
+    AssignCommand(w, ActionMoveToLocation(Location(oArea, Vector(x, 22.0, 0.0), 90.0)));
+    DelayCommand(0.5, Watch(n, 60));
+}
+
+void main()
+{
+    Seen("P_git", GetObjectByTag("P_git"));
+    BLUEPRINT_CALLS
+}
+"#;
+
+/// A module of badger blueprints, `made` each (a name and its fields), one
+/// of each placed and in an encounter of its own, and a placed badger of
+/// none of them whose GIT entry has `git_list`.
+fn blueprints_module(
+    game: &GameData,
+    dir: &std::path::Path,
+    made: &[(&str, Vec<(&str, Value)>)],
+    git_list: Option<Value>,
+) -> std::path::PathBuf {
+    let mut rng = fastrand::Rng::with_seed(9);
+    let mut m = new_module(game, "Visual Blueprints", &mut rng).unwrap();
+    let spec = AreaSpec { name: "Blueprints".into(), tileset: r("ttr01"), width: 4, height: 4 };
+    let area = add_area(&mut m, game, &spec, &mut rng).unwrap();
+    let get = |name: &str, t: ResType| {
+        Gff::read(&game.resman.get(&ResKey::new(r(name), t)).unwrap()).unwrap()
+    };
+    let items = |_: ResRef| -> Option<Struct> { None };
+    let placing = Placing { game, item: &items };
+    let git_key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let mut add = |t: ResType, s: Struct| {
+        let (list, _) = mg_module::instances::git_list(t).unwrap();
+        let mut objects = git.root.list(list).unwrap_or(&[]).to_vec();
+        objects.push(s);
+        git.root.set(list, Value::List(objects));
+    };
+    let text = |s: String| Value::String(s.into_bytes());
+    let mut calls = String::new();
+    let mut walker = get("nw_commale", ResType::UTC);
+    walker.root.set("TemplateResRef", Value::resref(r("mgs_walker")));
+    // (The standard factions: Commoner, whose enemy Hostile is.)
+    walker.root.set("FactionID", Value::Word(2));
+    m.set_gff(ResKey::new(r("mgs_walker"), ResType::UTC), &walker).unwrap();
+    for (n, (name, fields)) in made.iter().enumerate() {
+        let resref = r(&format!("mgs_{name}"));
+        let mut utc = get("nw_badger", ResType::UTC);
+        utc.root.set("TemplateResRef", Value::resref(resref));
+        utc.root.set("Tag", text(format!("E_{name}")));
+        for (label, v) in fields {
+            utc.root.set(label, v.clone());
+        }
+        let x = 6.0 + 9.0 * n as f32;
+        let at = Placement { position: [x, 32.0, 0.0], rotation: 0.0 };
+        let mut placed = instance(&placing, ResType::UTC, &utc.root, at, &[]).unwrap();
+        placed.set("Tag", text(format!("P_{name}")));
+        add(ResType::UTC, placed);
+        let mut ute = get("nw_verminbeet", ResType::UTE).root;
+        let mut creature = Struct::new(0);
+        creature.set("Appearance", Value::Int(8));
+        creature.set("CR", Value::Float(0.25));
+        creature.set("ResRef", Value::resref(resref));
+        creature.set("SingleSpawn", Value::Byte(0));
+        for (label, v) in [
+            ("Active", Value::Byte(1)),
+            ("PlayerOnly", Value::Byte(0)),
+            ("MaxCreatures", Value::Int(1)),
+            ("RecCreatures", Value::Int(1)),
+            ("SpawnOption", Value::Int(1)),
+            ("Faction", Value::Dword(1)),
+            ("CreatureList", Value::List(vec![creature])),
+        ] {
+            ute.set(label, v);
+        }
+        let at = Placement { position: [x, 18.0, 0.0], rotation: 0.0 };
+        let square = [[-3.0, -3.0, 0.0], [3.0, -3.0, 0.0], [3.0, 3.0, 0.0], [-3.0, 3.0, 0.0]];
+        add(ResType::UTE, instance(&placing, ResType::UTE, &ute, at, &square).unwrap());
+        m.set_gff(ResKey::new(resref, ResType::UTC), &utc).unwrap();
+        calls += &format!("Blueprint({n}, \"{name}\");\n    ");
+    }
+    calls += &format!("Finish({});", made.len());
+    let mut control = get("nw_badger", ResType::UTC).root;
+    control.set("Tag", text("P_git".into()));
+    let at = Placement { position: [36.0, 38.0, 0.0], rotation: 0.0 };
+    let mut placed = instance(&placing, ResType::UTC, &control, at, &[]).unwrap();
+    if let Some(list) = git_list {
+        placed.set("VisTransformList", list);
+    }
+    add(ResType::UTC, placed);
+    m.set_gff(git_key, &git).unwrap();
+    let probe = compile(dir, "mg_bps", &BLUEPRINTS.replace("BLUEPRINT_CALLS", &calls));
+    let mut info = m.info().unwrap();
+    info.root.write(&ifo::MOD_ON_MOD_LOAD, r("mg_bps"));
+    m.set_info(&info).unwrap();
+    m.set(ResKey::new(r("mg_bps"), ResType::NCS), probe);
+    let user = dir.join("user");
+    m.save_as(&ModuleLocation::Archive(user.join("modules/mg_bps.mod"))).unwrap();
+    user
+}
+
+/// A visual transform in a creature's blueprint (a UTC), which the
+/// engine's readers of placed objects say nothing of: on a creature a
+/// script creates, one an encounter brings and one placed as Moonglow
+/// places it (the blueprint's fields copied), with EE's list and with the
+/// older struct; and what a save has of it. (The encounters brought
+/// nothing: what they do with it isn't settled.)
+#[test]
+fn the_engine_and_a_blueprint_s_visual_transform() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let scaled = |by: f32| {
+        let v = VisualTransform { scale: Vec3::splat(by), ..Default::default() };
+        ("VisTransformList", mg_area::edit::visual_transform_list(v))
+    };
+    let older = |by: f32| {
+        let mut v = Struct::new(6);
+        for a in ["X", "Y", "Z"] {
+            v.set(&format!("Scale{a}"), Value::Float(by));
+        }
+        ("VisualTransform", Value::Struct(v))
+    };
+    let run = |name: &str, made: &[(&str, Vec<(&str, Value)>)], list: Option<Value>| {
+        let dir = scratch_dir(name);
+        let user = blueprints_module(&game, &dir, made, list);
+        let run = run_server(&root, &user, "mg_bps", "MG_DONE", Duration::from_secs(180)).unwrap();
+        assert!(run.finished, "the server did not finish:\n{}", run.log);
+        let seen = run.values("MG_BP");
+        eprintln!("{name}: {seen:#?} walkers {:?}", run.values("MG_WALKER"));
+        (user, seen)
+    };
+    let made = [("none", vec![]), ("new", vec![scaled(2.0)]), ("old", vec![older(2.0)])];
+    let (user, seen) = run("engine_visual_blueprints", &made, Some(scaled(2.0).1));
+    let at = |seen: &[String], what: &str| -> String {
+        let line = seen.iter().find(|l| l.starts_with(&format!("{what}|")));
+        line.unwrap_or_else(|| panic!("no {what}: {seen:#?}")).clone()
+    };
+    // The controls: without them nothing is concluded.
+    assert_eq!(at(&seen, "P_git"), "P_git|1|2.00|0.00");
+    for what in ["P_none", "C_none"] {
+        assert_eq!(at(&seen, what), format!("{what}|1|1.00|0.00"));
+    }
+    // Placed, the fields copied are read, the older struct too; created from
+    // the blueprint, neither is.
+    for what in ["P_new", "P_old"] {
+        assert_eq!(at(&seen, what), format!("{what}|1|2.00|0.00"));
+    }
+    for what in ["C_new", "C_old"] {
+        assert_eq!(at(&seen, what), format!("{what}|1|1.00|0.00"));
+    }
+
+    // What a save has of it, and what is read of that again.
+    let sav = save_game(&root, &user, "mg_bps", "MG_DONE", Duration::from_secs(180))
+        .unwrap_or_else(|e| panic!("the server did not save the game: {e}"));
+    let data = std::fs::read(&sav).unwrap();
+    let erf = mg_erf::Erf::read(&data).unwrap();
+    let area = erf.entries.iter().find(|e| e.restype == ResType::GIT).map(|e| e.resref).unwrap();
+    let saved = Gff::read(&erf.data(erf.find(&area, ResType::GIT).unwrap()).unwrap()).unwrap().root;
+    let creatures = saved.list("Creature List").unwrap();
+    let scale = |tag: &str| {
+        let c = creatures.iter().find(|c| c.string("Tag") == Some(tag.as_bytes()));
+        VisualTransform::read(c.unwrap_or_else(|| panic!("{tag} isn't saved"))).map(|v| v.scale)
+    };
+    for (tag, saved) in [("P_git", true), ("P_new", true), ("P_old", true), ("C_new", false)] {
+        assert_eq!(scale(tag), saved.then_some(Vec3::splat(2.0)), "{tag} as saved");
+    }
+}

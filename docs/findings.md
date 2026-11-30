@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T04:39:14Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:20:34Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3948,6 +3948,21 @@ JSON, packed by neverwinter.nim's `nwn_gff`), the fields are the same.
 - **Wiki:** "Placeables and the Toolset" says transforms are for "a
   usable placeable or a creature"; the engine applies them to placeables
   that aren't Useable as well, and to doors and items.
+- **Wiki:** missing.
+
+### A creature blueprint's visual transform is not read
+
+A creature made with `CreateObject` from a blueprint (UTC) that has a
+visual transform for the whole model (scope 0, scale 2), as
+`VisTransformList` or as the older `VisualTransform` struct, has none:
+`GetObjectVisualTransform` returns 1, and a save has none of it. The same
+fields copied onto a placed creature (the GIT) are read, both of them, and
+a save keeps the 2. What an encounter brings is not settled (none came
+in the run), nor are a blueprint's entries for its parts (scopes other
+than 0) and the other kinds of blueprint.
+
+- **Checked:** engine, `engine_visual_transforms.rs`
+  (`the_engine_and_a_blueprint_s_visual_transform`).
 - **Wiki:** missing.
 
 ### A visual transform doesn't move a walkmesh
