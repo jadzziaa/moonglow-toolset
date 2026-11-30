@@ -397,13 +397,27 @@ const COPY_STRREF_TIP: &str = "Copy the StrRef of the line chosen";
 
 /// `path` broken into lines at its separators (each line as many of its
 /// parts, a separator ending each, as fit in `width`; a part longer than
-/// the width a line of its own, cut by the panel's edge).
+/// the width a line of its own, cut in its middle to it).
 fn at_separators(ui: &Ui, path: &str, font: &egui::FontId, width: f32) -> String {
     let wide = |s: &str| {
         let g = ui.painter().layout_no_wrap(s.to_string(), font.clone(), egui::Color32::WHITE);
         g.size().x
     };
-    crate::shown_path::lines_at_separators(path, crate::shown_path::WINDOWS, |s| wide(s) <= width)
+    let fits = |s: &str| wide(s) <= width;
+    let cut = |line: &str| {
+        let n = line.chars().count();
+        let middle = |keep| crate::browser::middle_cut(line, keep);
+        // (An extension too long for the line: cut at its end.)
+        let end = |keep| line.chars().take(keep).chain(['…']).collect();
+        let kept = (0..n).rev().find_map(|keep| Some(middle(keep)?).filter(|s| fits(s)));
+        kept.or_else(|| (0..n).rev().map(end).find(|s: &String| fits(s)))
+            .unwrap_or_else(|| "…".into())
+    };
+    crate::shown_path::lines_at_separators(path, crate::shown_path::WINDOWS, fits)
+        .lines()
+        .map(|line| if fits(line) { line.to_string() } else { cut(line) })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A place that names a line, as the Talk board's References row says it:
@@ -709,8 +723,8 @@ pub(crate) fn file(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
                 };
                 form_row(ui, "File", true, |ui| {
                     let mono = egui::FontId::monospace(12.0);
-                    // (Broken at its separators, never inside a folder's
-                    // name: "…/Neverwinter Nights/lang/en/data/" over
+                    // (Broken at its separators, a folder's name cut only
+                    // where it is wider than the panel: "…/Neverwinter Nights/lang/en/data/" over
                     // "dialog.tlk", as the board draws it.)
                     let shown = at_separators(ui, &place, &mono, ui.available_width());
                     let label =
@@ -718,7 +732,7 @@ pub(crate) fn file(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
                     let r = ui.add(label.extend());
                     match &whole {
                         Some(p) => r.on_hover_text(p.display().to_string()),
-                        None => r,
+                        None => r.on_hover_text(&place),
                     }
                 });
             } else if !(none || missing) {

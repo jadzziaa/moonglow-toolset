@@ -387,7 +387,7 @@ fn share(room: f32, name: f32, layer: f32, stub: f32) -> (f32, Option<f32>) {
 /// as at their starts. `None` where it has no more than `keep`
 /// characters, or where `keep` leaves no room for the extension and a
 /// character before it (then it is cut at its end).
-fn middle_cut(text: &str, keep: usize) -> Option<String> {
+pub(crate) fn middle_cut(text: &str, keep: usize) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= keep {
         return None;
