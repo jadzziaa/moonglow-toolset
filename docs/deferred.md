@@ -463,6 +463,24 @@ Nothing open.
   fault, and finding its cause is work of its own. (M, the sky's fix,
   November 2026)
 
+- **The lights' shadow maps stay small after an area of many:** their
+  atlas (`LightMaps::hold`, shadow.rs) is made larger where a frame needs
+  more maps and never smaller, whatever is drawn after; past 64 maps its
+  tiles are 256 texels, not 512. So a renderer that drew an area of many
+  maps (`m0q1b`, 106) draws a small area's light shadows coarser than a
+  fresh one does. Measured on one machine (Radeon RX 9070 XT, RADV,
+  2026-11-30, `RADV_DEBUG=nohiz`, the game's shaders, 40 areas of Prelude
+  and Chapter 1, 1,848 settings): 39 pictures of `prisonmainfloor`,
+  `prisonsecondflr` and `prisonthirdfloor` differ between a renderer that
+  drew the Prelude first and one made new at Chapter 1, by 4 to 79 pixels
+  and a step of 7 at most; with the atlas laid out for exactly the maps
+  asked (a scratch program) none does. Changing the atlas between frames
+  that differ in their maps (day and night) would make it, and draw every
+  tile, again, so a fix needs slack, and it changes pictures. Deferred
+  because it goes beyond what was asked (the order of draws) and changes
+  pictures, which is the owner's to decide. (S, the draw order, November
+  2026; meant for 5.11.0)
+
 ## Models and textures
 
 Nothing open.
