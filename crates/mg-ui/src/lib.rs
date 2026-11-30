@@ -176,6 +176,7 @@ pub mod var_sets;
 mod welcome;
 pub mod widgets;
 pub mod wizards;
+mod worn;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -2364,8 +2365,8 @@ impl Moonglow {
         }
         // (A color being picked, as the windows asked in the frame before.)
         self.var_preview = std::mem::take(&mut self.var_preview_next);
-        let female = self.settings.armor_on_woman;
-        self.thumbnails.begin_frame(self.ws.as_ref(), female);
+        let wearer = self.wearer();
+        self.thumbnails.begin_frame(self.ws.as_ref(), wearer);
         images::forget_changed(
             &mut self.pictures,
             &self.palettes,

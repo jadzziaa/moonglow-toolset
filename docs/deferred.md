@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T04:32:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:03:55Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -437,45 +437,31 @@ Nothing open.
   (a client run). The Mindwitness's pose is dropped (the owner's word,
   2026-11-29). (S)
 
-- **At one sample, on RADV, a farther mesh now and then shows through a
-  nearer one under the sky:** pictures of one build differ from draw to
-  draw (first seen as pictures that differ from run to run). Measured on
-  one machine (Radeon RX 9070 XT, RADV, Mesa 26.3.1, 2026-11-29), five
-  stock areas at 640 by 400: of 22 settings 10 vary, all at one sample
-  (`map_m1q3p001`, `map_m1q3i`, `m1q3a`, `map_m1s5b`, `graveyard`), where
-  one renderer draws one scene again, with the frame's commands and data
-  the same (hashed through a copy of wgpu; what is below wgpu's calls was
-  not seen). The cause is found to this level, in `map_m1q3p001`, Shaders
-  off, by day: the smallest scene is the sky (one of its two meshes is
-  enough) and its fade, then a roof and the black plane under it, drawn
-  after the roof and 20,000 to 44,000 steps of the depth's float farther
-  (no tie). The plane shows through the roof in blocks of 8 by 8 pixels.
-  The sky and the fade are drawn first, test the depth (LessEqual) and
-  write none; what comes after writes it with the same test. It ends, in
-  three processes of 200 draws each, with the sky's and the fade's depth
-  write on, with their compare Always, and with both not drawn; it ended
-  too with the fade alone not drawn, with the plane drawn before the
-  roof, and under `RADV_DEBUG=nohiz`. It does not end without the
-  discards, with Less for LessEqual, without bias, without the soft
-  particles' depth copy, without shadows or instancing, or under
-  `nodcc`. INFERRED: the draws that test the depth and write none leave
-  the GPU's or the driver's compressed depth stale; nothing we ask for is
-  against Vulkan as far as was read, and that the driver is at fault was
-  not shown. Who sees it: the default four samples showed none, in the
-  432 pictures drawn of one setting (`map_m1q3p001`, fog, by day, Shaders
-  off and on; the first finding had one picture differ there, by 32
-  pixels, not seen again); 2, 8 and 16 samples were not drawn. One sample
-  is Options › Area › Anti-aliasing at Off, or a machine offered no more
-  (wgpu's OpenGL back end). Open: the whole scene still varies without
-  the sky's meshes while its fade is drawn, so other draws can take the
-  sky's place, not named; the game's shaders were not looked at (of the
-  varying settings, four are with them on), nor the red pixels of
-  `graveyard` and `map_m1s5b`. The fix planned, after Phase 1's merge:
-  compare Always for the sky and its fade (the first draws on a cleared
-  depth, so the same picture, to be shown by comparing pictures at 1 and
-  4 samples with both shader settings); it may not end all ten settings,
-  for the open point. Deferred because the files are Phase 1's. (M, the
-  Scene::fills checks, November 2026)
+- **With the game's shaders, pictures of some areas differ from renderer
+  to renderer:** unexplained, no cause claimed. Measured on one machine
+  (Radeon RX 9070 XT, RADV, Mesa 26.3.1, 2026-11-30), Prelude's and
+  Chapter 1's 118 areas, two cameras, day and night, fog off and on, 1, 4
+  and 8 samples, 640 by 400, in the unchanged build and also under
+  `RADV_DEBUG=nohiz`: one scene drawn by four renderers of one process
+  gives pictures that differ between them in 22 areas of that run
+  (`estate`, `hodge_estate`, `map_m1q4a`, `b`, `c`, `e`, `g`, `h`, `i`,
+  `j`, `l` and `o`, `mapm1q2h2`, `prisonfourthflr`, `prisonmainfloor`,
+  `prisonsecondflr`, `prisonthirdfloor`, `thepeninsula`, `thoms`,
+  `townhouse1`, `warehouse`, `zoo`), more at 4 and 8 samples than at 1;
+  other areas (`map_m1q4d`, `f`, `m` and `n`, `siril`) did between
+  processes in a first run and not in this one, so an area can vary
+  unseen. It is seen with a sky and without one. Between two
+  processes of the unchanged build, 308 of 5,448 settings differ, by at
+  most 37 pixels and a step of 42. One scene and several renderers are
+  enough to see it; whether building the scene adds to it is not
+  measured. With Shaders off and `nohiz` none of 11,769 differed. After the
+  sky's fix (the [log](log.md), 2026-11-30), in the normal mode, the
+  pictures that are off the one of `nohiz` in settings where that is one
+  picture are 54 and 8 of the two draws of each setting (241 to 271
+  before); those outside the 22 areas, 12 and 0, are in `map_m1q4m` and
+  `map_m1q4f`. Deferred because the fix it was seen beside is another
+  fault, and finding its cause is work of its own. (M, the sky's fix,
+  November 2026)
 
 ## Models and textures
 

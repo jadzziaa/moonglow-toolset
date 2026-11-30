@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T00:50:19Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T07:40:58Z }
 ---
 
 # Blueprints
@@ -1212,7 +1212,14 @@ editor and follows each change; an armor or a cloak is shown on a man or, with *
 woman's inventory shows (the game has no woman's icon of a cloak). Shown
 on is Tools › Options › General's **Show armor and cloaks on a woman**, kept
 when Moonglow closes: inventories, a store's pages, the palette's
-pictures and its Preview show armor and cloaks so too), **Properties** (the item
+pictures and its Preview show armor and cloaks so too; under it, **Race**
+and the phenotype choose the body in the same way, a player race's, its
+models drawn and the icons as they are; an armor's part or a cloak the
+game has no model of for that body is named, "No model made for this
+body", and is not drawn. That is what the files have, not a promise of
+what the game draws in its place. A human woman's cloak with no model of
+hers is shown as a man's, and the line says so. A helmet shown alone has
+one model for everyone and does not change), **Properties** (the item
 properties its base item allows, with their parameters; **Search** over the list finds a property or one of its choices, a spell of Cast Spell, by every word typed), Variables, Visuals,
 Description, Comments. Moonglow recomputes the item's cost with every
 change, as the game computes it. A stack can exceed its base item's

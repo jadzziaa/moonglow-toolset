@@ -3457,6 +3457,85 @@ fn creature_appearance_pictures() {
     shoot(&mut h, &dir, "appearance-gallery-creature");
 }
 
+/// An armor and a cloak on the bodies of a human, a dwarf, a half-orc and
+/// a large human, the item's Appearance page with its Race and Phenotype
+/// and its Preview, with a part no body has too
+/// (`worn-{armor,cloak}-{body}.png`, the models `-3d`, `worn-missing.png`),
+/// and, narrow and wide at two interface sizes, the lists
+/// (`worn-layout-*.png`) and Options › General (`worn-options-*.png`).
+#[test]
+#[ignore]
+fn armor_and_cloaks_worn_by_races() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let size = egui::vec2(1400.0, 900.0);
+    let bodies =
+        [("human", None, 0), ("dwarf", Some(0), 0), ("halforc", Some(5), 0), ("large", None, 2)];
+    for (what, name) in [("armor", "nw_aarcl001"), ("cloak", "nw_maarcl055")] {
+        let mut h = pictured_blueprint(&root, &dir, (name, ResType::UTI), "Appearance", size);
+        for (body, race, phenotype) in bodies {
+            let s = &mut h.state_mut().settings;
+            (s.armor_race, s.armor_phenotype) = (race, phenotype);
+            h.run_steps(60);
+            shoot(&mut h, &dir, &format!("worn-{what}-{body}"));
+        }
+        // The models on those bodies, in the item's Preview.
+        let key = ResKey::parse(name, ResType::UTI).unwrap();
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Model(key)));
+        for (body, race, phenotype) in bodies {
+            let s = &mut h.state_mut().settings;
+            (s.armor_race, s.armor_phenotype) = (race, phenotype);
+            h.run_steps(60);
+            shoot(&mut h, &dir, &format!("worn-{what}-{body}-3d"));
+        }
+        // (A part no body has: its line beside the lists, the model without it.)
+        if what == "armor" {
+            let key = ResKey::parse(name, ResType::UTI).unwrap();
+            let edit = mg_edit::Edit::SetField {
+                key,
+                path: mg_edit::GffPath::root(),
+                label: "ArmorPart_Torso".into(),
+                value: Some(mg_gff::Value::Byte(255)),
+            };
+            let command = mg_edit::Command::new("torso", vec![edit]);
+            h.state_mut().actions.push(mg_ui::Action::Apply(command));
+            h.run_steps(60);
+            shoot(&mut h, &dir, "worn-missing");
+        }
+    }
+    // The lists in a narrow and a wide window, at two interface sizes.
+    for (size, zoom, name) in [
+        (egui::vec2(520.0, 900.0), 100, "narrow-100"),
+        (egui::vec2(1400.0, 900.0), 100, "wide-100"),
+        (egui::vec2(1040.0, 1300.0), 200, "narrow-200"),
+        (egui::vec2(2400.0, 1300.0), 200, "wide-200"),
+    ] {
+        let item = ("nw_aarcl001", ResType::UTI);
+        let mut h = pictured_blueprint(&root, &dir, item, "Appearance", size);
+        let s = &mut h.state_mut().settings;
+        (s.ui_scale, s.armor_race, s.armor_phenotype) = (Some(zoom), Some(5), 2);
+        (s.right_dock_width, s.armor_on_woman) = (Some(280), true);
+        let edit = mg_edit::Edit::SetField {
+            key: ResKey::parse(item.0, item.1).unwrap(),
+            path: mg_edit::GffPath::root(),
+            label: "ArmorPart_Torso".into(),
+            value: Some(mg_gff::Value::Byte(255)),
+        };
+        let command = mg_edit::Command::new("torso", vec![edit]);
+        h.state_mut().actions.push(mg_ui::Action::Apply(command));
+        h.run_steps(60);
+        shoot(&mut h, &dir, &format!("worn-layout-{name}"));
+        h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
+        h.run_steps(20);
+        h.state_mut().options.as_mut().unwrap().page = mg_ui::OptionsPage::General;
+        h.run_steps(20);
+        h.get_by_label("Show armor and cloaks on a woman").scroll_to_me();
+        h.run_steps(20);
+        shoot(&mut h, &dir, &format!("worn-options-{name}"));
+    }
+}
+
 /// Armor's icons in an inventory and its pictures in the palette, on a
 /// man and with Options' Show armor and cloaks on a woman
 /// (`shown-on-{man,woman}-{inventory,palette}.png`).

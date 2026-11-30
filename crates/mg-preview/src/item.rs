@@ -9,6 +9,126 @@ use mg_rules::models;
 use crate::look::{DressedLook, ItemLook};
 use crate::{Lookup, Part, Preview, PreviewError, cell, cell_int, env_map, item_colors};
 
+/// Whose body an armor or a cloak is shown on: a human man of phenotype 0
+/// ([`Wearer::default`]), unless chosen otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Wearer {
+    /// An appearance.2da row, one of a body of parts.
+    pub appearance: u16,
+    pub female: bool,
+    /// A phenotype.2da row.
+    pub phenotype: u8,
+}
+
+impl Wearer {
+    pub fn new(appearance: u16, female: bool, phenotype: u8) -> Wearer {
+        Wearer { appearance, female, phenotype }
+    }
+
+    /// A human of phenotype 0.
+    pub fn human(female: bool) -> Wearer {
+        Wearer::new(mg_rules::bodies::HUMAN, female, 0)
+    }
+
+    /// The skeletons its parts are looked for on, in order
+    /// ([`models::skeletons`]); none for an appearance that is no body of
+    /// parts.
+    fn skeletons(&self, game: &GameData) -> Option<[String; 2]> {
+        let appearance = game.table("appearance").ok()?;
+        let (genders, phenotypes) = (game.table("gender").ok(), game.table("phenotype").ok());
+        let look = DressedLook::from(self.look()).rules_fields();
+        models::skeletons(&look, &appearance, genders.as_deref(), phenotypes.as_deref())
+    }
+
+    /// The bare body.
+    fn look(&self) -> crate::CreatureLook {
+        crate::CreatureLook {
+            gender: u8::from(self.female),
+            phenotype: self.phenotype,
+            ..crate::CreatureLook::new(self.appearance)
+        }
+    }
+
+    /// The model cloak `number` (cloakmodel.2da's `MODEL`) is worn as: a
+    /// human's of phenotype 0, the woman's where she has one, else the
+    /// man's; another body's on its own skeleton, else its phenotype's
+    /// default's. None where there is none.
+    fn cloak(&self, game: &GameData, number: i64) -> Option<String> {
+        let lk = Lookup::of(game);
+        let names: Vec<String> = if *self == Wearer::human(self.female) {
+            let hers = self.female.then(|| models::cloak_model(true, number));
+            hers.into_iter().chain([models::cloak_model(false, number)]).collect()
+        } else {
+            let on = self.skeletons(game)?;
+            on.iter().map(|s| models::body_cloak_model(s, number)).collect()
+        };
+        names.into_iter().find(|m| lk.has_model(m))
+    }
+}
+
+impl Default for Wearer {
+    fn default() -> Wearer {
+        Wearer::human(false)
+    }
+}
+
+/// A model an item names that is not there for the body it is shown on
+/// ([`missing_models`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MissingModel {
+    /// The part's name in its models' (`chest`, `legl`, `robe`; `cloak`).
+    pub piece: &'static str,
+    pub number: i64,
+    /// A human woman's cloak, shown as the man's is.
+    pub as_a_man_s: bool,
+}
+
+/// The models `uti`, an armor or a cloak, names that the game has not for
+/// `wearer`'s body: a fact of the files alone (what the game draws in
+/// their place is not said). An armor's parts 0 and 1 are the wearer's own
+/// and are none of them, nor are those its robe hides.
+pub fn missing_models(game: &GameData, uti: &Struct, wearer: &Wearer) -> Vec<MissingModel> {
+    let lk = Lookup::of(game);
+    let it = ItemLook::from_uti(uti);
+    let Ok(baseitems) = game.table("baseitems") else { return Vec::new() };
+    let row = it.base_item as usize;
+    let cloak = cell(&baseitems, row, "ItemClass").is_some_and(|c| c.eq_ignore_ascii_case("cloak"));
+    let mut out = Vec::new();
+    if cell_int(&baseitems, row, "ModelType") == Some(3) {
+        let Some(skeletons) = wearer.skeletons(game) else { return out };
+        let mut missing = |piece: &'static str, n: i64| {
+            let there =
+                skeletons.iter().any(|s| lk.has_model(&models::body_part_model(s, piece, n)));
+            if !there {
+                out.push(MissingModel { piece, number: n, as_a_man_s: false });
+            }
+        };
+        let robe = i64::from(it.armor_parts[crate::creature::ROBE]);
+        let robes = game.table("parts_robe").ok();
+        for (piece, _, field) in models::BODY_PARTS {
+            let n = i64::from(it.armor_part(field));
+            let hidden =
+                (robes.as_ref()).is_some_and(|t| crate::creature::robe_hides(t, robe, piece));
+            if n > 1 && !hidden {
+                missing(piece, n);
+            }
+        }
+        if robe > 0 {
+            missing("robe", robe);
+        }
+    } else if cloak && let Ok(cloaks) = game.table("cloakmodel") {
+        let number = cell_int(&cloaks, it.model_parts[0] as usize, "MODEL").unwrap_or(1);
+        let worn = wearer.cloak(game, number);
+        let hers = Wearer::human(true);
+        let as_a_man_s = *wearer == hers && worn == Some(models::cloak_model(false, number));
+        if worn.is_none() || as_a_man_s {
+            out.push(MissingModel { piece: "cloak", number, as_a_man_s });
+        }
+    }
+    out
+}
+
 /// An item blueprint (UTI fields); armour as a man wears it.
 pub fn item(game: &GameData, uti: &Struct) -> Result<Preview, PreviewError> {
     item_on(game, uti, false)
@@ -17,6 +137,13 @@ pub fn item(game: &GameData, uti: &Struct) -> Result<Preview, PreviewError> {
 /// [`item`], armour and cloaks as a woman wears them where `female` (the
 /// game has a model of each armour part and cloak for either).
 pub fn item_on(game: &GameData, uti: &Struct, female: bool) -> Result<Preview, PreviewError> {
+    item_worn(game, uti, &Wearer::human(female))
+}
+
+/// [`item`], armor and cloaks as `wearer` wears them: a part or a cloak
+/// the game has no model of for that body is left out
+/// ([`missing_models`] names them).
+pub fn item_worn(game: &GameData, uti: &Struct, wearer: &Wearer) -> Result<Preview, PreviewError> {
     if uti.get("BaseItem").is_some() {
         crate::appearance(game, mg_rules::ObjectKind::Item, uti)?;
     }
@@ -25,9 +152,9 @@ pub fn item_on(game: &GameData, uti: &Struct, female: bool) -> Result<Preview, P
     let row =
         usize::try_from(base).map_err(|_| PreviewError::NoRow { table: "baseitems", row: base })?;
     if cell_int(&baseitems, row, "ModelType") == Some(3) {
-        return armor(game, uti, female);
+        return armor(game, uti, wearer);
     }
-    let mut parts = item_parts(game, &ItemLook::from_uti(uti), [0; 10], female)?.into_iter();
+    let mut parts = item_parts(game, &ItemLook::from_uti(uti), [0; 10], wearer)?.into_iter();
     let first = parts.next().ok_or_else(|| PreviewError::NoModel(format!("item {base}")))?;
     Ok(Preview {
         base: first,
@@ -53,7 +180,17 @@ pub fn armor_part(
     female: bool,
     pieces: &[&str],
 ) -> Result<Preview, PreviewError> {
-    let mut p = item_on(game, uti, female)?;
+    armor_part_worn(game, uti, &Wearer::human(female), pieces)
+}
+
+/// [`armor_part`], as `wearer` wears it.
+pub fn armor_part_worn(
+    game: &GameData,
+    uti: &Struct,
+    wearer: &Wearer,
+    pieces: &[&str],
+) -> Result<Preview, PreviewError> {
+    let mut p = item_worn(game, uti, wearer)?;
     let of = |model: &str| {
         let after = model.split_once('_').map_or("", |(_, rest)| rest);
         after.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
@@ -171,12 +308,12 @@ const CLOAK_BASE: i64 = 80;
 
 /// The models of an item, at its origin (held items hang all of them from
 /// the hand). Colours for layered items start from `colors` (the wearer's
-/// skin and hair); a cloak is a woman's where `female`.
+/// skin and hair); a cloak is as `wearer` wears it.
 pub(crate) fn item_parts(
     game: &GameData,
     it: &ItemLook,
     colors: [u8; 10],
-    female: bool,
+    wearer: &Wearer,
 ) -> Result<Vec<Part>, PreviewError> {
     let lk = Lookup::of(game);
     let baseitems = game.table("baseitems")?;
@@ -220,24 +357,21 @@ pub(crate) fn item_parts(
                 p
             })
             .collect(),
-        // Layered: helmets; cloaks shown as worn by a human (a man, or a
-        // woman where `female` and the cloak has her model).
+        // Layered: helmets; cloaks shown as worn. A body with no model of
+        // it is shown none (a human, the base item's default one, as
+        // before there was a choice of bodies).
         1 if class == "cloak" => {
             let cloaks = game.table("cloakmodel")?;
             let r = n(0) as usize;
             let number = cell_int(&cloaks, r, "MODEL").unwrap_or(1);
-            let hers = models::cloak_model(true, number);
-            let model = if female && lk.has_model(&hers) {
-                hers
-            } else {
-                models::cloak_model(false, number)
-            };
-            if lk.has_model(&model) {
+            if let Some(model) = wearer.cloak(game, number) {
                 let mut p = part(model);
                 p.textures = crate::creature::cloak_textures(&lk, &cloaks, r, &p.model);
                 p.colors = Some(it.colors_over(colors));
                 p.env_map = env_map(cell(&cloaks, r, "ENVMAP"));
                 vec![p]
+            } else if *wearer != Wearer::human(wearer.female) {
+                return Err(PreviewError::NoneForBody(format!("cloak {number}")));
             } else {
                 Vec::new()
             }
@@ -268,12 +402,11 @@ pub(crate) fn item_parts(
     Ok(vec![part(default)])
 }
 
-/// Armour, worn by a human (a man, or a woman where `female`) of
-/// phenotype 0 with head 1 and bare body parts where the armour has none.
-fn armor(game: &GameData, uti: &Struct, female: bool) -> Result<Preview, PreviewError> {
-    // (Appearance 6: a human. Bare skin where the armour has no part;
-    // no bare shoulders or belt.)
-    let look = crate::CreatureLook { gender: u8::from(female), ..crate::CreatureLook::new(6) };
-    let look = DressedLook { armor: Some(ItemLook::from_uti(uti)), ..DressedLook::from(look) };
+/// Armour, worn by `wearer` with head 1 and bare body parts where the
+/// armour has none.
+fn armor(game: &GameData, uti: &Struct, wearer: &Wearer) -> Result<Preview, PreviewError> {
+    // (Bare skin where the armour has no part; no bare shoulders or belt.)
+    let armor = Some(ItemLook::from_uti(uti));
+    let look = DressedLook { armor, ..DressedLook::from(wearer.look()) };
     crate::creature::dressed_with(game, &look, None)
 }

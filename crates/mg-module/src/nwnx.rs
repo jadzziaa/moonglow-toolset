@@ -522,10 +522,14 @@ fn plugin_of(include: &str, module: &crate::Module, home: Option<&Path>) -> Opti
         own.or_else(|| std::fs::read(home?.join("NWScript").join(format!("{include}.nss"))).ok())?;
     let text = String::from_utf8_lossy(&src);
     text.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix("const string NWNX_")?;
-        let (_, value) = rest.split_once('=')?;
-        let value = value.trim().trim_end_matches(';').trim().trim_matches('"');
-        value.strip_prefix("NWNX_").filter(|p| !p.is_empty()).map(str::to_string)
+        let (declared, value) = line.split_once('=')?;
+        let mut words = declared.split_whitespace();
+        let named = words.next() == Some("const")
+            && words.next() == Some("string")
+            && words.next().is_some_and(|w| w.starts_with("NWNX_"));
+        // (To the closing quote: NWNX's own have a mark after it.)
+        let (plugin, _) = value.trim_start().strip_prefix("\"NWNX_")?.split_once('"')?;
+        (named && !plugin.is_empty()).then(|| plugin.to_string())
     })
 }
 

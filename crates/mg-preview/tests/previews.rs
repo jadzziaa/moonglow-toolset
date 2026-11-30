@@ -2400,3 +2400,175 @@ fn a_bow_is_held_in_the_left_hand_and_a_crossbow_raised() {
     let (sling, over) = holding(61);
     assert_eq!((sling, over), (vec!["rhand".to_string()], None), "a sling");
 }
+
+/// Armor and a cloak on each player race's body, man and woman, are drawn
+/// with that body's own models (a half-elf's are the human's); on a human
+/// of phenotype 0 they are what they were before there was a choice; and
+/// phenotype 2 takes its own models.
+#[test]
+fn armor_and_cloaks_are_worn_by_the_body_chosen() {
+    use mg_preview::{Wearer, item_on, item_worn};
+    let Some(game) = game() else {
+        eprintln!("skipped: no game install");
+        return;
+    };
+    let armor = blueprint(&game, "nw_aarcl001", ResType::UTI).root;
+    let cloak = blueprint(&game, "nw_maarcl055", ResType::UTI).root;
+    let bodies = game.player_bodies();
+    let mut appearances: Vec<usize> = bodies.iter().map(|b| b.row).collect();
+    appearances.sort();
+    assert_eq!(appearances, [0, 1, 2, 3, 4, 5, 6], "{bodies:?}");
+    let letters = ["d", "e", "g", "a", "h", "o", "h"];
+    for (appearance, letter) in appearances.into_iter().zip(letters) {
+        for female in [false, true] {
+            let g = if female { "f" } else { "m" };
+            let phenotypes = game.body_phenotypes(appearance as u16, female);
+            for ph in phenotypes.iter().map(|c| c.row).filter(|ph| [0, 2].contains(ph)) {
+                let wearer = Wearer::new(appearance as u16, female, ph as u8);
+                let p = item_worn(&game, &armor, &wearer).unwrap();
+                let skeleton = format!("p{g}{letter}{ph}");
+                assert_eq!(p.base.model, skeleton, "{wearer:?}");
+                let race = format!("p{g}{letter}");
+                assert!(p.parts.len() > 10, "{wearer:?}");
+                assert!(p.parts.iter().all(|part| part.model.starts_with(&race)), "{wearer:?}");
+                let chest = format!("{skeleton}_chest");
+                assert!(p.parts.iter().any(|part| part.model.starts_with(&chest)), "{wearer:?}");
+                let p = item_worn(&game, &cloak, &wearer).unwrap();
+                assert!(p.base.model.starts_with(&race), "{}", p.base.model);
+                assert!(p.base.model.contains("_cloak_"), "{}", p.base.model);
+            }
+        }
+    }
+    for female in [false, true] {
+        for item in [&armor, &cloak] {
+            let human = item_worn(&game, item, &Wearer::human(female)).unwrap();
+            assert_eq!(human, item_on(&game, item, female).unwrap());
+        }
+    }
+    // Phenotype 2 of a human has its own skeleton.
+    let large = item_worn(&game, &armor, &Wearer::new(6, false, 2)).unwrap();
+    assert_eq!(large.base.model, "pmh2");
+}
+
+/// One of an armor's parts alone is on the body chosen too.
+#[test]
+fn a_part_alone_is_worn_by_the_body_chosen() {
+    use mg_preview::{Wearer, armor_part, armor_part_worn};
+    let Some(game) = game() else {
+        eprintln!("skipped: no game install");
+        return;
+    };
+    let armor = blueprint(&game, "nw_aarcl001", ResType::UTI).root;
+    let dwarf = armor_part_worn(&game, &armor, &Wearer::new(0, false, 0), &["chest"]).unwrap();
+    assert_eq!(dwarf.parts.len(), 1);
+    assert!(dwarf.parts[0].model.starts_with("pmd0_chest"), "{}", dwarf.parts[0].model);
+    let human = armor_part_worn(&game, &armor, &Wearer::human(true), &["chest"]).unwrap();
+    assert_eq!(human, armor_part(&game, &armor, true, &["chest"]).unwrap());
+}
+
+/// The models missing for a body, from tables and names of our own: an
+/// armor's parts and robe, what the robe hides and the bare parts left
+/// out, a phenotype's default taken; a cloak, and the human woman's shown
+/// as the man's. What is missing is not drawn.
+#[test]
+fn the_models_missing_for_a_body_are_named() {
+    use mg_gff::{Struct, Value};
+    use mg_preview::{Wearer, item_worn, missing_models};
+    let mut mem = mg_resman::MemContainer::new();
+    let mut put = |name: &str, t: ResType, text: &str| {
+        mem.insert(mg_resman::ResKey::parse(name, t).unwrap(), text.as_bytes().to_vec());
+    };
+    let table = |rows: &str| format!("2DA V2.0\n\n{rows}");
+    let tables = [
+        (
+            "baseitems",
+            "  label ItemClass ModelType DefaultModel\n0 cloak cloak 1 ****\n1 armor AArCl 3 ****\n",
+        ),
+        (
+            "appearance",
+            "  LABEL RACE MODELTYPE\n0 Dwarf D P\n1 a A S\n2 a A S\n3 a A S\n\
+          4 a A S\n5 a A S\n6 Human H P\n",
+        ),
+        ("gender", "  NAME GENDER\n0 Male M\n1 Female F\n"),
+        ("phenotype", "  Label DefaultPhenoType\n0 Normal 0\n1 Own 0\n2 Alone 2\n"),
+        ("parts_robe", "  COSTMODIFIER HIDECHEST\n0 0 0\n1 0 0\n2 0 1\n3 0 0\n"),
+        ("parts_chest", "  COSTMODIFIER ACBONUS\n0 0 0\n1 0 0\n"),
+        ("cloakmodel", "  LABEL MODEL TEXTURE\n0 a 1 1\n1 b 2 1\n2 c 3 1\n"),
+        ("capart", "  NAME MDLNAME NODENAME\n0 Torso chest torso_g\n1 Legl legl lthigh_g\n"),
+    ];
+    for (name, rows) in tables {
+        put(name, ResType::TWODA, &table(rows));
+    }
+    for model in [
+        "pmh0",
+        "pmd0",
+        "pmd1",
+        "pmd2",
+        "pfh0",
+        "pmh0_chest005",
+        "pmd0_legl007",
+        "pmh0_legl007",
+        "pmd2_chest005",
+        "pmh0_cloak_001",
+        "pmd0_cloak_001",
+        "pfh0_cloak_001",
+        "pmh0_cloak_002",
+    ] {
+        put(model, ResType::MDL, "");
+    }
+    let mut rm = mg_resman::ResMan::new();
+    rm.add(mg_resman::priority::KEY, "mem", mg_resman::LayerClass::Key, mem);
+    let game = GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+    let armor = |chest: u8, thigh: u8, robe: u8| {
+        let mut s = Struct::new(0);
+        s.set("BaseItem", Value::Int(1));
+        s.set("ArmorPart_Torso", Value::Byte(chest));
+        s.set("ArmorPart_LThigh", Value::Byte(thigh));
+        s.set("ArmorPart_Robe", Value::Byte(robe));
+        s
+    };
+    let cloak = |row: u8| {
+        let mut s = Struct::new(0);
+        s.set("BaseItem", Value::Int(0));
+        s.set("ModelPart1", Value::Byte(row));
+        s
+    };
+    let (human, dwarf) = (Wearer::human(false), Wearer::new(0, false, 0));
+    let named = |item: &Struct, w: &Wearer| -> Vec<(&'static str, i64, bool)> {
+        missing_models(&game, item, w)
+            .into_iter()
+            .map(|m| (m.piece, m.number, m.as_a_man_s))
+            .collect()
+    };
+    assert_eq!(named(&armor(5, 7, 0), &human), []);
+    assert_eq!(named(&armor(5, 7, 0), &dwarf), [("chest", 5, false)]);
+    assert_eq!(named(&armor(1, 0, 0), &dwarf), [], "bare skin and nothing");
+    // Phenotype 1 has no parts of its own: its default's are its parts.
+    let own = Wearer::new(0, false, 1);
+    assert_eq!(named(&armor(5, 7, 0), &own), [("chest", 5, false)]);
+    let alone = Wearer::new(0, false, 2);
+    assert_eq!(named(&armor(5, 7, 0), &alone), [("legl", 7, false)]);
+    // A robe no body has, and one that hides the chest with it.
+    assert_eq!(named(&armor(5, 0, 1), &dwarf), [("chest", 5, false), ("robe", 1, false)]);
+    assert_eq!(named(&armor(5, 0, 2), &dwarf), [("robe", 2, false)]);
+    // An appearance that is no body of parts: nothing to say.
+    assert_eq!(named(&armor(5, 7, 0), &Wearer::new(3, false, 0)), []);
+    // Cloaks.
+    assert_eq!(named(&cloak(0), &dwarf), []);
+    assert_eq!(named(&cloak(1), &human), []);
+    assert_eq!(named(&cloak(1), &dwarf), [("cloak", 2, false)]);
+    assert_eq!(named(&cloak(1), &Wearer::human(true)), [("cloak", 2, true)]);
+    assert_eq!(named(&cloak(2), &human), [("cloak", 3, false)]);
+    assert_eq!(named(&cloak(0), &Wearer::human(true)), []);
+    // Drawn so: a dwarf's armor without its chest, no cloak at all.
+    let drawn = item_worn(&game, &armor(5, 7, 0), &dwarf).unwrap();
+    let models: Vec<&str> = drawn.parts.iter().map(|p| p.model.as_str()).collect();
+    assert!(models.contains(&"pmd0_legl007"), "{models:?}");
+    assert!(!models.iter().any(|m| m.contains("chest")), "{models:?}");
+    let none = item_worn(&game, &cloak(1), &dwarf).unwrap_err().to_string();
+    assert!(none.starts_with("No model made for this body: cloak "), "{none}");
+    assert_eq!(
+        item_worn(&game, &cloak(1), &Wearer::human(true)).unwrap().base.model,
+        "pmh0_cloak_002"
+    );
+}

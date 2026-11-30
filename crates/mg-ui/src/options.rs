@@ -92,6 +92,8 @@ pub struct OptionsDraft {
     pub appearance_portrait: bool,
     pub palette_cr: bool,
     pub armor_on_woman: bool,
+    pub armor_race: Option<u16>,
+    pub armor_phenotype: u8,
     pub light_theme: bool,
     pub graphics_backend: crate::settings::GraphicsBackend,
     /// The backends recorded as drawing wrong ([`Settings::graphics_failures`]),
@@ -410,6 +412,8 @@ impl OptionsDraft {
             appearance_portrait: s.appearance_portrait,
             palette_cr: !s.palette_no_cr,
             armor_on_woman: s.armor_on_woman,
+            armor_race: s.armor_race,
+            armor_phenotype: s.armor_phenotype,
             light_theme: s.light_theme,
             graphics_backend: s.graphics_backend,
             graphics_failures: s.graphics_failures.clone(),
@@ -551,6 +555,8 @@ impl OptionsDraft {
             appearance_portrait,
             palette_no_cr,
             armor_on_woman,
+            armor_race,
+            armor_phenotype,
             light_theme,
             graphics_backend,
             graphics_failures,
@@ -670,6 +676,8 @@ impl OptionsDraft {
             appearance_portrait: self.appearance_portrait,
             palette_no_cr: !self.palette_cr,
             armor_on_woman: self.armor_on_woman,
+            armor_race: self.armor_race,
+            armor_phenotype: self.armor_phenotype,
             light_theme: self.light_theme,
             graphics_backend: self.graphics_backend,
             // (Those recorded meanwhile kept, unless forgotten.)
@@ -931,6 +939,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
     });
     let this_run = app.settings.user_dir_this_run.clone();
     let drawing_with = app.drawing_with.clone();
+    let game = app.game.clone();
     let passes_over = app.renderer_check.passes_over.clone();
     // (What Anti-aliasing offers: the counts this GPU takes.)
     let sample_counts = app.viewport.as_ref().map_or(vec![1, 4], |vp| vp.sample_counts().to_vec());
@@ -1139,7 +1148,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 );
             }
             OptionsPage::General => {
-                general(ui, draft, width, drawing_with.as_deref(), &passes_over);
+                general(ui, draft, width, game.as_deref(), drawing_with.as_deref(), &passes_over);
             }
             OptionsPage::Area => {
                 crate::widgets::section_heading(ui, "View");
@@ -2278,6 +2287,7 @@ fn general(
     ui: &mut Ui,
     draft: &mut OptionsDraft,
     width: f32,
+    game: Option<&mg_rules::GameData>,
     drawing_with: Option<&str>,
     passes_over: &[wgpu::Backend],
 ) {
@@ -2312,7 +2322,7 @@ fn general(
             // (Each section in a scope of its own name: its widgets keep
             // their ids when the columns fold.)
             column.push_id(GENERAL_SECTIONS[s], |ui| {
-                general_section(ui, draft, s, drawing_with, passes_over);
+                general_section(ui, draft, s, game, drawing_with, passes_over);
             });
         }
         bottom = bottom.max(column.min_rect().bottom());
@@ -2327,6 +2337,7 @@ fn general_section(
     ui: &mut Ui,
     draft: &mut OptionsDraft,
     s: usize,
+    game: Option<&mg_rules::GameData>,
     drawing_with: Option<&str>,
     passes_over: &[wgpu::Backend],
 ) {
@@ -2422,6 +2433,15 @@ fn general_section(
                 .on_hover_text(
                     "Show armor and cloak models and icons on a woman's body. Off, a man's.",
                 );
+            if let Some(game) = game {
+                labelled(ui, LABEL_W, "Show armor on", |ui| {
+                    let kept = (&mut draft.armor_race, &mut draft.armor_phenotype);
+                    // (One under the other: the columns are narrow.)
+                    ui.vertical(|ui| {
+                        crate::worn::body_lists(ui, game, draft.armor_on_woman, kept);
+                    });
+                });
+            }
             ui.check_box(
                 &mut draft.appearance_portrait,
                 "Set a creature's portrait with its appearance",
@@ -2824,6 +2844,7 @@ mod tests {
         (d.name_resrefs, d.palette_cr, d.light_theme) = (true, false, true);
         (d.tree_tags, d.appearance_portrait, d.tree_extensions) = (true, true, true);
         d.armor_on_woman = true;
+        (d.armor_race, d.armor_phenotype) = (Some(1), 2);
         d.script_templates = " /tmp/templates ".into();
         d.scratch_dir = "/tmp/scratch".into();
         d.nwsync_upload = " rsync -a {part} h:/srv/ ".into();
@@ -2847,6 +2868,9 @@ mod tests {
         assert!(t.appearance_portrait && !s.appearance_portrait, "the portrait kept unless asked");
         assert!(t.armor_on_woman && !s.armor_on_woman, "on a man unless asked");
         assert!(OptionsDraft::from_settings(&t).armor_on_woman, "and kept");
+        assert_eq!((t.armor_race, t.armor_phenotype), (Some(1), 2));
+        assert_eq!((s.armor_race, s.armor_phenotype), (None, 0), "a human unless asked");
+        assert_eq!(OptionsDraft::from_settings(&t).armor_race, Some(1));
         use crate::settings::GraphicsBackend;
         assert_eq!(s.graphics_backend, GraphicsBackend::Automatic, "Automatic unless asked");
         d.graphics_backend = GraphicsBackend::Direct3d12;

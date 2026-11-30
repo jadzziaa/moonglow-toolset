@@ -2548,3 +2548,28 @@ fn an_idle_model_view_is_drawn_again_at_another_texture_size_in() {
     h.run_steps(3);
     assert!(renders(&h) > before, "drawn again at the new size: {before} -> {}", renders(&h));
 }
+
+/// An armor's Preview already open is read again for the body armor is
+/// shown on.
+#[test]
+fn an_open_preview_follows_the_body_armor_is_shown_on() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app = game_app(&root, None);
+    app.set_render_state(rs.clone());
+    let key = ResKey::parse("nw_aarcl001", ResType::UTI).unwrap();
+    app.actions.push(mg_ui::Action::OpenTab(Tab::Model(key)));
+    let mut h = gpu_harness(app, rs, 900.0, 700.0);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("pmh0: ").is_some(), "a human's");
+    h.state_mut().settings.armor_race = Some(0);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("pmd0: ").is_some(), "a dwarf's");
+    h.state_mut().settings.armor_on_woman = true;
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("pfd0: ").is_some(), "a dwarven woman's");
+}
