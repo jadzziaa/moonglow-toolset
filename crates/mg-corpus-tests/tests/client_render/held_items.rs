@@ -27,19 +27,42 @@ const SIZE: (u32, u32) = (1024, 768);
 
 /// Where the player stands for each station's pictures and which way the
 /// camera looks (1 north, -1 south): the men; the riders; the goblin and
-/// the tanarukk; the stinger and the bodaks. Back to back, so that no
-/// station is in another's pictures.
-const STATIONS: [(Vec3, f32); 4] = [
+/// the tanarukk; the stinger and the bodaks; the see-through placeables
+/// ([`SEE_THROUGH`]). Back to back, so that no station is in another's
+/// pictures.
+const STATIONS: [(Vec3, f32); 5] = [
     (Vec3::new(10.0, 22.0, 0.0), 1.0),
     (Vec3::new(30.0, 22.0, 0.0), 1.0),
     (Vec3::new(10.0, 18.0, 0.0), -1.0),
     (Vec3::new(30.0, 18.0, 0.0), -1.0),
+    (Vec3::new(20.0, 18.5, 0.0), 1.0),
 ];
 
+/// The placeables of the last station: the row (232 `plc_x0_vfl`, 70
+/// `plc_j08`), east, north, facing, static. Each is one whose two
+/// see-through meshes Moonglow draws in another order now than before
+/// b78c80d6, from this camera at this facing (`plc_j08` static is in one
+/// order at every facing, so it is not here).
+const SEE_THROUGH: [(u32, f32, f32, f32, u8); 3] =
+    [(232, 18.4, 20.0, 60.0, 1), (70, 20.0, 20.0, 45.0, 0), (232, 21.6, 20.0, 15.0, 0)];
+
 /// The client's stages: the station, and whether the hands are emptied
-/// (and the figures gone) by then. The goblin and the riders come first.
-const STAGES: [(usize, bool); 8] =
-    [(2, false), (1, false), (0, false), (3, false), (2, true), (1, true), (0, true), (3, true)];
+/// (and the figures gone) by then. The goblin and the riders come first,
+/// the see-through placeables last: a run that ends before them keeps the
+/// rest.
+const STAGES: [(usize, bool); 9] = [
+    (2, false),
+    (1, false),
+    (0, false),
+    (3, false),
+    (2, true),
+    (1, true),
+    (0, true),
+    (3, true),
+    (4, false),
+];
+/// The stages a run must have.
+const NEEDED: usize = 8;
 /// Seconds from one stage to the next, and from a stage's start (the jump)
 /// to its mark.
 const EVERY: f32 = 26.0;
@@ -987,7 +1010,7 @@ fn run_client(dir: &Path) -> Option<Pictures> {
     eprintln!("MG_RUN run-client.sh ended {:?}; ps after:\n{}", child.try_wait(), ps());
     std::fs::write(dir.join("client_times.txt"), &times).unwrap();
     eprintln!("{times}");
-    if out.iter().any(|s| s.len() != STAND_IN.len()) {
+    if out[..NEEDED].iter().any(|s| s.len() != STAND_IN.len()) {
         return None;
     }
     Some(arranged(&out))
@@ -1000,7 +1023,7 @@ fn arranged(out: &[Vec<Rgba>]) -> Pictures {
     };
     Pictures {
         with: (0..STATIONS.len()).map(|s| take(s, false)).collect(),
-        bare: (0..STATIONS.len()).map(|s| take(s, true)).collect(),
+        bare: (0..STATIONS.len() - 1).map(|s| take(s, true)).collect(),
     }
 }
 
@@ -1009,7 +1032,9 @@ fn kept(dir: &Path) -> Pictures {
     let all: Vec<Vec<Rgba>> = (1..=STAGES.len())
         .map(|k| {
             (0..STAND_IN.len())
-                .map(|i| common::read_png(&dir.join(format!("client_s{k}_{i}.png"))))
+                .map(|i| dir.join(format!("client_s{k}_{i}.png")))
+                .filter(|p| k <= NEEDED || p.exists())
+                .map(|p| common::read_png(&p))
                 .collect()
         })
         .collect();
@@ -1075,6 +1100,17 @@ fn kept(dir: &Path) -> Pictures {
 /// times and under 0.1 of either tail; can't tell between, the twin under
 /// 1500 pixels, or the station's longsword not where Moonglow's is.
 ///
+/// The see-through placeables: not read here but by a script over the
+/// kept pictures (stage 9's) and Moonglow's of station 4, drawn by this
+/// code and by b78c80d6's parent (this test, run there); the rules: the
+/// parent's and today's pictures are laid on the client's by the pixels
+/// they share (scale within 3%, 10 pixels each way), and at the pixels
+/// where they differ by over 24 the client's are nearer today's or the
+/// parent's: the difference of the two mean distances, of the mean distance
+/// between the two. Median of the eight pictures 0.25 or more: today's
+/// order; -0.25 or less: the parent's; between, under 40 such pixels, or
+/// the shared pixels off by more than 20 a channel: can't tell.
+///
 /// Predicted: every flail its own pose, steady (no flail has an animation
 /// of the idle's name, and `default`'s keys are equal); the rider's shield
 /// not drawn and the man's on foot drawn (`pmh3` has no `lforearm`); the
@@ -1083,7 +1119,11 @@ fn kept(dir: &Path) -> Pictures {
 /// The heights, as Moonglow's pictures have them (feet, top, meters):
 /// goblin, chain -0.05 and 1.17, its own scale 0.44 and 1.68 (within
 /// 0.12 m); tanarukk, chain -0.08 and 1.40, its own scale 0.31 and 1.79
-/// (within 0.09 m).
+/// (within 0.09 m). Moonglow Viewer's 124 shifted blueprints that match the
+/// chain rule within 0.0001 m, and the 890 and 567 predicted not to shift
+/// that do not, show that our code follows that rule and nothing about the
+/// game: the client's picture alone decides. The see-through placeables:
+/// today's order, all three.
 #[test]
 #[ignore]
 fn held_items() {
@@ -1118,6 +1158,10 @@ fn held_items() {
     r.place(post, POST_AT.at(0.0).to_array(), 0.0, &[]);
     r.git.root.set("Creature List", Value::List(creatures(&r.game, false)));
     let mut bare = r.git.clone();
+    for (row, x, y, facing, fixed) in SEE_THROUGH {
+        let fields = [("Static", Value::Byte(fixed)), ("Useable", Value::Byte(0))];
+        r.place(row, [x, y, 0.0], facing, &fields);
+    }
     bare.root.set("Creature List", Value::List(creatures(&r.game, true)));
     let settings = format!(
         "{SETTINGS}\t\t[graphics.video.vsync]\n\t\t\tmode = \"off\"\n\t[graphics.framelimiter]\n\
