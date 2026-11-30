@@ -669,7 +669,7 @@ const KINDS: [(&str, &str, &str, ResType, &str); 4] = [
     ("i", "OBJECT_TYPE_ITEM", "RESTYPE_UTI", ResType::UTI, "nw_wswss001"),
 ];
 
-/// What both probes below log with: an object's scale with its Z rotation,
+/// What both probes below log with: an object's scale with its Z rotation and lift,
 /// and a text in pieces (the log's lines are short).
 const CARRY_LOG: &str = r#"
 void Log(string s) { WriteTimestampedLogEntry(s); }
@@ -680,7 +680,8 @@ void Seen(string sWhat, object o)
 {
     Log("MG_BP " + sWhat + "|" + IntToString(GetIsObjectValid(o)) + "|"
         + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_SCALE)) + "|"
-        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z)));
+        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z)) + "|"
+        + F(GetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_TRANSLATE_Z)));
 }
 
 // Read at once, and again a while after.
@@ -698,8 +699,8 @@ void Text(string sWhat, string s)
 }
 "#;
 
-/// Gives one of two objects alike (A_, the other B_) a scale of 2, and logs
-/// it as JSON before and after, with its state and without.
+/// Gives one of two objects alike (A_, the other B_) a scale of 2 and a
+/// turn of 30 degrees and a lift of 0.5 m, and logs it as JSON before and after, with its state and without.
 const CARRY_WRITE: &str = r#"
 void Kind(string k)
 {
@@ -708,6 +709,8 @@ void Kind(string k)
     Text(k + "_before", JsonDump(ObjectToJson(o, TRUE)));
     Text(k + "_before_stateless", JsonDump(ObjectToJson(o, FALSE)));
     SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_SCALE, 2.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z, 30.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_TRANSLATE_Z, 0.5);
     Text(k + "_after", JsonDump(ObjectToJson(o, TRUE)));
     Text(k + "_after_stateless", JsonDump(ObjectToJson(o, FALSE)));
     SeenTwice("A_" + k, o);
@@ -779,6 +782,8 @@ void Scaled(string k)
 {
     object o = GetObjectByTag("S_" + k);
     SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_SCALE, 2.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_ROTATE_Z, 30.0);
+    SetObjectVisualTransform(o, OBJECT_VISUAL_TRANSFORM_TRANSLATE_Z, 0.5);
     Carry(k, "script", o);
 }
 
@@ -927,7 +932,9 @@ fn the_engine_s_own_visual_transform_and_what_carries_it() {
         for state in ["", "_stateless"] {
             let before = logged_struct(&wrote, &format!("{k}_before{state}"));
             let after = logged_struct(&wrote, &format!("{k}_after{state}"));
-            eprintln!("{k}: JSON{state}, after and before: {:#?}", differing(&after, &before));
+            let differ: Vec<String> =
+                differing(&after, &before).iter().map(|d| d.0.to_string()).collect();
+            assert_eq!(differ, ["VisTransformList"], "{k}{state}");
         }
         let place = a.fields.iter().position(|f| f.label.as_bytes() == b"VisTransformList");
         eprintln!("{k}: its place among {} fields of the save: {place:?}", a.fields.len());
@@ -936,11 +943,17 @@ fn the_engine_s_own_visual_transform_and_what_carries_it() {
     }
 
     // 2 to 5. What reads it.
-    let ours = mg_area::edit::scale_fields(&Struct::new(4), 2.0).remove(0).1.unwrap();
+    let turned =
+        VisualTransform { rotate: Vec3::Z * 30.0, translate: Vec3::Z * 0.5, ..Default::default() };
+    let mut turned_one = Struct::new(4);
+    turned_one.set("VisTransformList", mg_area::edit::visual_transform_list(turned));
+    let ours = mg_area::edit::scale_fields(&turned_one, 2.0).remove(0).1.unwrap();
     let mut older = Struct::new(6);
     for a in ["X", "Y", "Z"] {
         older.set(&format!("Scale{a}"), Value::Float(2.0));
     }
+    older.set("RotateZ", Value::Float(30.0));
+    older.set("TranslateZ", Value::Float(0.5));
     let (mut placed, mut made, mut calls) = (Vec::new(), Vec::new(), String::new());
     let mut at = 0.5;
     for ((k, object, res, t, name), (list, whole)) in KINDS.into_iter().zip(&engine) {
@@ -981,14 +994,44 @@ fn the_engine_s_own_visual_transform_and_what_carries_it() {
     let seen = run.values("MG_BP");
     eprintln!("read: {seen:#?}\n{:#?}", run.values("MG_HAS"));
 
-    // The controls: without them nothing is concluded.
     let read = |what: &str| -> String {
         let line = seen.iter().find_map(|l| l.strip_prefix(&format!("{what}|")));
         line.unwrap_or_else(|| panic!("no {what}: {seen:#?}")).to_string()
     };
+    let (none, has) = ("1|1.00|0.00|0.00", "1|2.00|30.00|0.50");
     for (k, ..) in KINDS {
-        assert_eq!(read(&format!("P_{k}_none")), "1|1.00|0.00", "{k}");
-        assert_eq!(read(&format!("P_{k}_ours")), "1|2.00|0.00", "{k}");
-        assert_eq!(read(&format!("O_{k}_script")), "1|2.00|0.00", "{k}");
+        // The controls: without them nothing is concluded.
+        for what in ["P", "TF", "TT"] {
+            assert_eq!(read(&format!("{what}_{k}_none")), none, "{what} {k}");
+        }
+        assert_eq!(read(&format!("O_{k}_script")), has, "{k}");
+        for variant in ["ours", "old", "eng", "full"] {
+            assert_eq!(read(&format!("P_{k}_{variant}")), has, "{k} {variant} placed");
+            // JsonToObject reads it of every kind's blueprint. CreateObject
+            // does of a placeable's and an item's, not of a creature's, and
+            // makes no door at all.
+            for what in ["TF", "TT"] {
+                assert_eq!(read(&format!("{what}_{k}_{variant}")), has, "{what} {k} {variant}");
+            }
+            let created = match k {
+                "c" => none,
+                "d" => "0|0.00|0.00|0.00",
+                _ => has,
+            };
+            assert_eq!(read(&format!("C_{k}_{variant}")), created, "{k} {variant} created");
+        }
+        assert_eq!(read(&format!("C_{k}_none")), if k == "d" { "0|0.00|0.00|0.00" } else { none });
+        // What carries an object's: every way, with its state or without.
+        for what in ["YF", "YT", "JFF", "JFT", "JTF", "JTT", "DFF", "DFT", "DTF", "DTT"] {
+            for (from, want) in [("none", none), ("eng", has), ("script", has)] {
+                assert_eq!(read(&format!("{what}_{k}_{from}")), want, "{what} {k} {from}");
+            }
+        }
+    }
+    for line in &seen {
+        let (what, value) = line.split_once('|').unwrap();
+        if !what.ends_with("_later") {
+            assert_eq!(read(&format!("{what}_later")), value, "{what}");
+        }
     }
 }
