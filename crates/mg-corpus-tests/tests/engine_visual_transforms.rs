@@ -818,7 +818,7 @@ fn carry_module(
     }
     m.set_gff(git_key, &git).unwrap();
     for (resref, t, s) in made {
-        let kind = t.extension().to_ascii_uppercase();
+        let kind = t.extension().unwrap().to_ascii_uppercase();
         let mut gff = Gff::new(format!("{kind} ").as_bytes().try_into().unwrap());
         gff.root.fields = s.fields.clone();
         gff.root.set("TemplateResRef", Value::resref(r(resref)));
@@ -851,7 +851,7 @@ fn logged_struct(run: &mg_testkit::engine::ServerRun, what: &str) -> Struct {
     let text: String = pieces.into_iter().map(|(_, p)| p).collect();
     let json: serde_json::Value =
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{what}: {e}\n{text}"));
-    mg_gff::json::struct_from_json(&json, mg_core::Codepage::WINDOWS_1252)
+    mg_gff::struct_from_json(&json, mg_core::Codepage::WINDOWS_1252)
         .unwrap_or_else(|e| panic!("{what}: {e:?}"))
 }
 
@@ -959,7 +959,7 @@ fn the_engine_s_own_visual_transform_and_what_carries_it() {
             placed.push((format!("P_{k}_{variant}"), t, s.clone()));
             made.push((format!("mgs_{k}_{variant}"), t, s));
             calls += &format!(
-                "DelayCommand({at:.1}, Blueprint(\"{k}\", {object}, {res}, \"{variant}\"));\n    "
+                "DelayCommand({at:.2}, Blueprint(\"{k}\", {object}, {res}, \"{variant}\"));\n    "
             );
             at += 0.25;
         }
