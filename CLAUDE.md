@@ -51,7 +51,9 @@ and Pillow (`python3`) for textures.
 `MOONGLOW_REQUIRE_CORPUS=1` turns skips into failures. `MOONGLOW_HAKS`
 (folders, separated as `PATH` is) adds a builder's haks to those the
 tests take as installed: the shader test's baseline is 102 of 102 with
-`~/Projects/tdod-module/build/hak`.
+`~/Projects/tdod-module/build/hak`. `MG_TDOD` names that project for the
+tests of it (`mg_testkit::builder_project`, the one way to its folder): no default, skipped unset.
+`MOONGLOW_USER_HAKS=1` has the shader test read the runner's own `hak/` too, which it leaves alone otherwise.
 
 ## Layout
 

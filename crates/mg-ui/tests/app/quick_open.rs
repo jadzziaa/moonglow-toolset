@@ -738,7 +738,8 @@ fn assert_kept_in(window: egui::Rect, pop: egui::Rect, at: &str) {
 
 /// What Quick Open's index and a keystroke cost, on the largest load
 /// order here: the game's, with a builder's haks where `MOONGLOW_HAKS`
-/// or `~/Projects/tdod-module/build/hak` has them. Run by hand, in
+/// or `~/Projects/tdod-module/build/hak` has them (where `MG_TDOD` names
+/// that project). Run by hand, in
 /// release: `cargo test -p mg-ui --release --test app quick_open_costs --
 /// --ignored --nocapture`.
 #[test]
@@ -752,9 +753,8 @@ fn quick_open_costs() {
     let mut game = mg_rules::GameData::open(&install).unwrap();
     let mut dirs = mg_testkit::builder_hak_dirs();
     if dirs.is_empty() {
-        let tdod = std::env::var_os("HOME")
-            .map(|h| std::path::PathBuf::from(h).join("Projects/tdod-module/build/hak"));
-        dirs.extend(tdod.filter(|d| d.is_dir()));
+        let haks = mg_testkit::builder_project().map(|p| p.join("build/hak"));
+        dirs.extend(haks.filter(|d| d.is_dir()));
     }
     let mut haks = 0;
     for dir in &dirs {

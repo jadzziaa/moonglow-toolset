@@ -10930,14 +10930,15 @@ fn setup_store_project_blueprint_far_down() {
 /// Hak Pak Conflict Analysis on The Domains of Dread's module and haks
 /// (`~/Projects/tdod-module/build`, where it is on this machine), the
 /// Bottom Dock's tab (a window before M4's U28), then What the Module
-/// Uses: each hak's resources by what the module reaches.
+/// Uses: each hak's resources by what the module reaches. Skipped where
+/// `MG_TDOD` does not name that project.
 #[test]
 #[ignore]
 fn hak_conflicts_and_what_the_module_uses() {
-    let Some(home) = std::env::var_os("HOME") else { return };
-    let build = std::path::Path::new(&home).join("Projects/tdod-module/build");
+    let Some(project) = mg_testkit::builder_project() else { return };
+    let build = project.join("build");
     if !build.join("tdod.mod").is_file() {
-        eprintln!("skipped: no TDoD build on this machine");
+        eprintln!("skipped: MG_TDOD has no build/tdod.mod");
         return;
     }
     mg_testkit::gpu::hold();
@@ -18077,6 +18078,7 @@ fn w8_wide_previews() {
 fn w8_tdod_previews() {
     use mg_module::ModuleLocation;
     use mg_module::new::{AreaSpec, add_area, new_module};
+    let Some(project) = mg_testkit::builder_project() else { return };
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let Some(haks_dir) = (mg_testkit::builder_hak_dirs().into_iter())
@@ -18085,9 +18087,8 @@ fn w8_tdod_previews() {
         eprintln!("skipped: no tdod_blueprints.hak in MOONGLOW_HAKS");
         return;
     };
-    let ifo = haks_dir.join("../../src/module.ifo.json");
-    let Ok(ifo) = std::fs::read(&ifo) else {
-        eprintln!("skipped: no TDoD module.ifo.json beside its haks");
+    let Ok(ifo) = std::fs::read(project.join("src/module.ifo.json")) else {
+        eprintln!("skipped: MG_TDOD has no src/module.ifo.json");
         return;
     };
     let ifo: serde_json::Value = serde_json::from_slice(&ifo).unwrap();

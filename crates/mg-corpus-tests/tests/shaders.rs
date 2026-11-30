@@ -7,8 +7,9 @@
 //! a module that lists them would have them: The Domains of Dread's
 //! `tdod_shaders` replaces the stock `inc_lighting`, which its other haks'
 //! shaders include. Where a hak replaces a stock file, the stock programs
-//! are compiled again with it. Haks beyond the user's `hak/` and the
-//! game's: `MOONGLOW_HAKS` (the development machine's baseline, 2026-10-21:
+//! are compiled again with it. The user's `hak/` is read only where
+//! `MOONGLOW_USER_HAKS=1` asks for it. Haks beyond that and the game's:
+//! `MOONGLOW_HAKS` (the development machine's baseline, 2026-10-21:
 //! 65 stock programs, and 37 in `~/Projects/tdod-module/build/hak`).
 
 use std::collections::BTreeSet;
@@ -186,7 +187,11 @@ fn every_stock_program_compiles() {
 #[test]
 fn every_program_in_the_installed_haks_compiles() {
     let root = corpus!();
-    let user = GameInstall::detect().and_then(|g| g.user_dir);
+    let asked = std::env::var_os("MOONGLOW_USER_HAKS").is_some_and(|v| v == "1");
+    let user = asked.then(GameInstall::detect).flatten().and_then(|g| g.user_dir);
+    if !asked {
+        eprintln!("not read: MOONGLOW_USER_HAKS is not set (the user folder's haks)");
+    }
     let gi = GameInstall::new(&root, user, "en");
     let mut dirs = gi.hak_dirs();
     dirs.extend(builder_hak_dirs());
