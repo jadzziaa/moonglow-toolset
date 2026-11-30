@@ -1128,6 +1128,21 @@ fn add_to_palette_create_waypoint_and_set() {
     h.run_steps(3);
     assert!(h.state().ws.as_ref().unwrap().module.contains(&key), "Undo brings it back");
     assert_eq!(git(&mut h).list("Placeable List").unwrap()[0], chest, "and names it");
+    // Options › General › Open a new blueprint's Properties changes
+    // nothing here: its Properties open either way, as Aurora's do.
+    h.state_mut().settings.open_new_blueprints = true;
+    right_click(&mut h, Vec3::new(12.0, 30.0, 0.3));
+    open_submenu(&mut h, "Reuse");
+    h.get_by_label("Add to Palette").click();
+    h.run_steps(3);
+    let again = git(&mut h).list("Placeable List").unwrap()[0].resref("TemplateResRef").unwrap();
+    let again = ResKey::new(again, ResType::UTP);
+    assert_ne!(again, key, "a second blueprint");
+    let open = crate::new_blueprint_properties::opened(&h);
+    assert_eq!(open, [again], "its editor opens too, once");
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    h.state_mut().settings.open_new_blueprints = false;
 
     // Create Waypoint on the bandit, where the menu was opened.
     close_windows(&mut h);

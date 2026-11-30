@@ -1112,13 +1112,15 @@ impl Id {
                 return;
             }
             Id::CreatureWizard => {
-                app.creature_wizard = Some(Default::default());
+                let w = crate::creature_wizard::CreatureWizard::opened(&app.settings);
+                app.creature_wizard = Some(w);
                 return;
             }
             Id::BuilderCode => return crate::builder_code::open(app),
             Id::ClaimsTable => return crate::claims::open_table(app),
             Id::Wizard(kind) => {
-                app.blueprint_wizard = Some(crate::blueprint_wizard::BlueprintWizard::new(kind));
+                let w = crate::blueprint_wizard::BlueprintWizard::opened(kind, &app.settings);
+                app.blueprint_wizard = Some(w);
                 return;
             }
             // (Their names start with the builder's code.)

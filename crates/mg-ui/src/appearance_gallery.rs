@@ -878,16 +878,24 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
 /// Properties opened after.
 fn start_wizard(app: &mut Moonglow, kind: Kind, row: i64) {
     use mg_module::palette::BlueprintKind;
-    if kind == Kind::Creature {
-        let appearance = row as u16;
-        let w = crate::creature_wizard::CreatureWizard { appearance, ..Default::default() };
-        app.creature_wizard = Some(w);
-        return;
-    }
     let name = (app.game.as_deref())
         .and_then(|g| g.choices(kind.table().0, kind.table().1).ok())
         .and_then(|all| all.into_iter().find(|c| c.row as i64 == row).map(|c| c.text))
         .unwrap_or_default();
+    if kind == Kind::Creature {
+        let appearance = row as u16;
+        let given_appearance = Some(appearance);
+        let w = crate::creature_wizard::CreatureWizard {
+            appearance,
+            given_appearance,
+            first_name: name.trim().to_string(),
+            name_given: !name.trim().is_empty(),
+            launch: true,
+            ..Default::default()
+        };
+        app.creature_wizard = Some(w);
+        return;
+    }
     let of = if kind == Kind::Door { BlueprintKind::Door } else { BlueprintKind::Placeable };
     let w = crate::blueprint_wizard::BlueprintWizard::new(of).given(kind.fields(row), &name);
     app.blueprint_wizard = Some(w);
@@ -1218,4 +1226,24 @@ pub(crate) fn shown(app: &Moonglow, ctx: &egui::Context) -> crate::shell::Shown 
     }
     hints.push(Hint::keys(["Double Click"], format!("{} with it", g.kind.wizard())));
     Shown { hints, counts, note: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row without a name (no game here, so none has one) gives the
+    /// wizard its appearance and none: it seeds its own.
+    #[test]
+    fn a_row_without_a_name_gives_the_wizard_none() {
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        start_wizard(&mut app, Kind::Creature, 8);
+        let expected = crate::creature_wizard::CreatureWizard {
+            appearance: 8,
+            given_appearance: Some(8),
+            launch: true,
+            ..Default::default()
+        };
+        assert_eq!(app.creature_wizard, Some(expected));
+    }
 }

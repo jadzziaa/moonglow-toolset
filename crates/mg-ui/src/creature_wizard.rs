@@ -40,6 +40,10 @@ pub struct CreatureWizard {
     pub chosen_class: Option<u32>,
     pub gender: u8,
     pub appearance: u16,
+    /// The appearance the wizard was opened with (the Appearance Gallery's
+    /// double click): kept as a race is chosen, until another is picked on
+    /// the Appearance page.
+    pub given_appearance: Option<u16>,
     pub portrait: Option<u16>,
     /// The racial type and gender chosen have no portraits to choose from
     /// (a custom race without any): the wizard goes on without one.
@@ -60,6 +64,9 @@ pub struct CreatureWizard {
     pub tag: String,
     /// Whether the default random name for the chosen race was already seeded.
     pub name_seeded: bool,
+    /// The wizard was opened with a name (the Appearance Gallery's double
+    /// click): no random name is seeded, whichever race is chosen.
+    pub name_given: bool,
 }
 
 impl Default for CreatureWizard {
@@ -71,6 +78,7 @@ impl Default for CreatureWizard {
             chosen_class: None,
             gender: 0,
             appearance: 0,
+            given_appearance: None,
             portrait: None,
             no_portraits: false,
             faction: 1,
@@ -83,6 +91,7 @@ impl Default for CreatureWizard {
             resref: String::new(),
             tag: String::new(),
             name_seeded: false,
+            name_given: false,
         }
     }
 }
@@ -154,7 +163,15 @@ fn races(game: &GameData) -> std::sync::Arc<Vec<Choice>> {
 }
 
 impl CreatureWizard {
-    /// Choosing a racial type: its appearance and default class (level 1),
+    /// The wizard as the Wizards menu and the creature palette's New…
+    /// open it: Launch Creature Properties checked where Options ›
+    /// General › Open a new blueprint's Properties is on. The box decides for its run.
+    pub fn opened(settings: &crate::Settings) -> CreatureWizard {
+        CreatureWizard { launch: settings.open_new_blueprints, ..Default::default() }
+    }
+
+    /// Choosing a racial type: its appearance (but one the wizard was
+    /// given stays) and default class (level 1),
     /// a male's portrait to choose again.
     fn choose_race(&mut self, game: &GameData, race: u32) {
         if self.race == Some(race) {
@@ -163,7 +180,8 @@ impl CreatureWizard {
         let t = game.table("racialtypes").ok();
         let int = |c: &str| t.as_ref().and_then(|t| t.get_int(race as usize, c));
         self.race = Some(race);
-        self.appearance = int("Appearance").unwrap_or(0).max(0) as u16;
+        let default = int("Appearance").unwrap_or(0).max(0) as u16;
+        self.appearance = self.given_appearance.unwrap_or(default);
         let class = int("ToolsetDefaultClass").unwrap_or(4).max(0) as u32;
         self.classes = vec![(class, 1)];
         self.portrait = None;
@@ -173,7 +191,7 @@ impl CreatureWizard {
     /// Seeds a default random name once per chosen race when both name
     /// fields are empty, without refilling after the user clears First Name.
     fn seed_name_once(&mut self, game: &GameData, race: u32, rng: &mut fastrand::Rng) {
-        if self.name_seeded {
+        if self.name_seeded || self.name_given {
             return;
         }
         self.name_seeded = true;
@@ -675,6 +693,10 @@ fn look_page(
             looks.shown.extend(out.ahead.clone().map(|i| look_of(&appearances[found[i]])));
             out
         });
+    // (Another than the one given was picked: the race gives its own again.)
+    if w.given_appearance.is_some_and(|given| given != w.appearance) {
+        w.given_appearance = None;
+    }
     // (The well's room taken: the page's rows go on under it.)
     // (Opened at the appearance chosen, once each time the page is
     // shown: a pass missed is the page left.)

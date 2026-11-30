@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T02:40:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T00:50:19Z }
 ---
 
 # Options
@@ -269,6 +269,15 @@ header opens the same list. Moonglow's own (see
   Tabs and windows). A model's view and Tile Properties open in a window
   of their own in both. With the keyboard on the switch, Left and Right (or Home
   and End) choose; Tab goes on past it.
+
+**Open a new blueprint's Properties**: off by default (its tip: "Check the wizards' Launch Properties box to begin with.").
+On, every wizard's **Launch Properties Dialog** box (the Creature Wizard's
+**Launch Creature Properties**) starts checked, so the blueprint you
+finish opens in its Properties; uncheck the box and it does not, that
+time. Off, the boxes start unchecked, but the Sound Wizard's and that of a
+wizard the Appearance Gallery's double click opens (checked either way). Edit Copy
+and Add to Palette open the new blueprint on or off; an import and a
+plugin's command open none. See [Blueprints](05-blueprints.md#wizards).
 
 Under **Floating windows**, the three settings of editors' windows (a
 window is one in As Tabs too, for a kind you moved to a window):

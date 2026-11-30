@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-11-28T20:45:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T00:50:19Z }
 ---
 
 # Blueprints
@@ -487,7 +487,11 @@ blueprint's stack: uncheck it to keep it).
 New blueprints come from the **Wizards** menu (or the palette's **New…**). Each
 type's wizard asks what Aurora's asks (the base item for an item, the
 appearance for a placeable, the classes for a creature…), a palette
-category and a name, then opens the new blueprint's properties. The Name
+category and a name, then makes the blueprint, and opens its Properties
+where the last page's **Launch Properties Dialog** box is checked
+(unchecked at first but in the Sound Wizard and in one the Appearance
+Gallery's double click opens; checked in every wizard with Tools › Options › General › [**Open a new blueprint's
+Properties**](10-options.md) on). The Name
 page shows the ResRef and Tag the blueprint gets, made from the name as
 Aurora makes them (after [your builder code](03-modules.md#your-builder-code),
 in a project where you have one): type others there to choose your own.
