@@ -31,6 +31,7 @@ mod look;
 mod object;
 pub mod play;
 pub mod replaceable;
+#[cfg(feature = "render")]
 mod text_skin;
 #[cfg(feature = "usage")]
 pub mod usage;

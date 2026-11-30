@@ -635,6 +635,10 @@ fn a_time_kept_for_days_stays_fine() {
         ],
     );
     let scene = AreaScene::new(&gpu, &game, &area);
+    // (Asked to run, it plays its part's `crun`, for its length.)
+    let crun = scene.animation_length(&area, 0, "crun");
+    assert!(crun.is_some());
+    assert_eq!(scene.animation_length(&area, 0, "run"), crun);
     let mut live = Live::default();
     live.add(ObjectKey(1));
     live.play(ObjectKey(2), Play::new("opening1", Mode::Loop));
