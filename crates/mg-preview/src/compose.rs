@@ -1044,15 +1044,15 @@ impl Composed {
 
     /// The animation this look plays when `asked` is asked of it by a
     /// playback: the object's replacement of it
-    /// ([`Preview::replaced_name`]), and where the look has none of that
-    /// name but has a creature model's (`crun` for `run`: the models of
+    /// ([`Preview::replaced_name`]), and where the look (its base, or an
+    /// animated part) has none of that name but has a creature model's (`crun` for `run`: the models of
     /// creature type name theirs with a `c`), that. [`Composed::idle`] is
     /// already replaced, and is not to be given again.
     pub fn play_name<'a>(&'a self, asked: &'a str) -> std::borrow::Cow<'a, str> {
         let name = crate::replaced_name(&self.animation_replace, asked);
-        if self.animation(Some(name)).is_none() {
+        if self.timed_by(Some(name)).is_none() {
             let creature = format!("c{name}");
-            if self.animation(Some(&creature)).is_some() {
+            if self.timed_by(Some(&creature)).is_some() {
                 return creature.into();
             }
         }
