@@ -3,7 +3,7 @@ type: Reference
 title: 'Moonglow Toolset: Architecture and Record of the Phases'
 description: What Moonglow Toolset reproduces of Aurora, the landscape, its principles, crate architecture and key designs, a record of the phases it was built in with the tests that hold each, the testing strategy and licensing. The plan it began as, kept as the description of what was built.
 tags: [architecture, testing, parity, phases, plan]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T07:35:22Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T02:38:30Z }
 ---
 
 # Moonglow Toolset: Architecture and Record of the Phases
@@ -436,7 +436,9 @@ whole game get some slack on a sample. Sweeps that take a second or two
 are not sampled. Where several tests need the same costly thing they share
 it: one decompile of each model feeds three tests, one compile of each
 script two, and the engine tests that compare a changed module with the
-original run the original once (`common::original_world`). The corpus
+original run the original once (`common::original_world`). The few tests of a
+builder's own project read it only where `MG_TDOD` names its folder
+(`mg_testkit::builder_project`), and say they skip elsewhere. The corpus
 tests are six binaries (`tests/groups/`), so that tests of different
 files run side by side; at most eight servers run at once
 (`mg_testkit::engine`), and GPU tests four at a time (`mg_testkit::gpu`;
