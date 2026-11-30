@@ -7040,6 +7040,7 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     assert_eq!(
         items,
         [
+            "Show Another Tile…",
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",

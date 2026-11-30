@@ -150,6 +150,9 @@ pub struct TileProps {
     pub live: Option<u64>,
 }
 
+/// A turn's choices, by quarter turns counter-clockwise.
+pub(crate) const TURN_NAMES: [&str; 4] = ["0°", "↺90°", "↺180°", "↺270°"];
+
 /// The most height steps up or down Tile Properties' Height sets (the
 /// engine stands a tile from -3 to 1000 steps where `Tile_Height` puts it:
 /// `engine_terrain.rs`; Moonglow reads the field within ±1024).
@@ -1248,7 +1251,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
             if props.all_tiles && free {
                 ui.horizontal_wrapped(|ui| {
                     crate::widgets::field_label(ui, "Turn");
-                    for (k, name) in ["0°", "↺90°", "↺180°", "↺270°"].iter().enumerate() {
+                    for (k, name) in TURN_NAMES.iter().enumerate() {
                         let r = ui.selectable_value(&mut props.turn, k as u8, *name).on_hover_text(
                             "Quarter turns counter-clockwise, for the tiles chosen and a tile \
                              clicked below",

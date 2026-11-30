@@ -355,7 +355,7 @@ fn pick_window(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView) {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("Tile ({x}, {y})"));
                 crate::widgets::field_label(ui, "Turn");
-                for (k, name) in ["0°", "↺90°", "↺180°", "↺270°"].iter().enumerate() {
+                for (k, name) in crate::tile_select::TURN_NAMES.iter().enumerate() {
                     ui.selectable_value(&mut now.turn, k as u8, *name)
                         .on_hover_text("Quarter turns counter-clockwise");
                 }

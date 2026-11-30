@@ -2150,8 +2150,9 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
         h.render().unwrap().save(dir.join("ground.png")).unwrap();
     }
     assert_eq!(
-        items[..5],
+        items[..6],
         [
+            "Show Another Tile…",
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",
@@ -2189,6 +2190,7 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
         items,
         [
             "Put Down Grass",
+            "Show Another Tile…",
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",
