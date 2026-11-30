@@ -40,6 +40,10 @@ pub struct CreatureWizard {
     pub chosen_class: Option<u32>,
     pub gender: u8,
     pub appearance: u16,
+    /// The appearance the wizard was opened with (the Appearance Gallery's
+    /// double click): kept as a race is chosen, until another is picked on
+    /// the Appearance page.
+    pub given_appearance: Option<u16>,
     pub portrait: Option<u16>,
     /// The racial type and gender chosen have no portraits to choose from
     /// (a custom race without any): the wizard goes on without one.
@@ -71,6 +75,7 @@ impl Default for CreatureWizard {
             chosen_class: None,
             gender: 0,
             appearance: 0,
+            given_appearance: None,
             portrait: None,
             no_portraits: false,
             faction: 1,
@@ -161,7 +166,8 @@ impl CreatureWizard {
         CreatureWizard { launch: settings.open_new_blueprints, ..Default::default() }
     }
 
-    /// Choosing a racial type: its appearance and default class (level 1),
+    /// Choosing a racial type: its appearance (but one the wizard was
+    /// given stays) and default class (level 1),
     /// a male's portrait to choose again.
     fn choose_race(&mut self, game: &GameData, race: u32) {
         if self.race == Some(race) {
@@ -170,7 +176,8 @@ impl CreatureWizard {
         let t = game.table("racialtypes").ok();
         let int = |c: &str| t.as_ref().and_then(|t| t.get_int(race as usize, c));
         self.race = Some(race);
-        self.appearance = int("Appearance").unwrap_or(0).max(0) as u16;
+        let default = int("Appearance").unwrap_or(0).max(0) as u16;
+        self.appearance = self.given_appearance.unwrap_or(default);
         let class = int("ToolsetDefaultClass").unwrap_or(4).max(0) as u32;
         self.classes = vec![(class, 1)];
         self.portrait = None;
@@ -682,6 +689,10 @@ fn look_page(
             looks.shown.extend(out.ahead.clone().map(|i| look_of(&appearances[found[i]])));
             out
         });
+    // (Another than the one given was picked: the race gives its own again.)
+    if w.given_appearance.is_some_and(|given| given != w.appearance) {
+        w.given_appearance = None;
+    }
     // (The well's room taken: the page's rows go on under it.)
     // (Opened at the appearance chosen, once each time the page is
     // shown: a pass missed is the page left.)

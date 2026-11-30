@@ -880,7 +880,12 @@ fn start_wizard(app: &mut Moonglow, kind: Kind, row: i64) {
     use mg_module::palette::BlueprintKind;
     if kind == Kind::Creature {
         let appearance = row as u16;
-        let w = crate::creature_wizard::CreatureWizard { appearance, ..Default::default() };
+        let given_appearance = Some(appearance);
+        let w = crate::creature_wizard::CreatureWizard {
+            appearance,
+            given_appearance,
+            ..Default::default()
+        };
         app.creature_wizard = Some(w);
         return;
     }

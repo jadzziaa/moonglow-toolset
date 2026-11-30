@@ -41,6 +41,7 @@ mod form_columns;
 mod form_pages;
 mod free_doors;
 mod galleries;
+mod gallery_creature;
 mod gallery_keys;
 mod game_data_holders;
 mod gpu_memory;
