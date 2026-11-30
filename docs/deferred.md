@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:03:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T23:05:09Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -449,6 +449,53 @@ Nothing open.
   `map_m1q4f`. Deferred because the fix it was seen beside is another
   fault, and finding its cause is work of its own. (M, the sky's fix,
   November 2026)
+
+- **The client tests' reference camera is fitted with too wide a view.**
+  `client_render.rs`'s `FIT_*` are `Camera::GAME_FOV` (48 degrees) and
+  `GAME_ENTRY` (19 m, 50 degrees from straight down, 1.25 m up), and
+  `TURNED_*` is `GAME_SCRIPTED_12_45` (11 m, 44 degrees). A script's camera is
+  drawn at 45 degrees ([findings](findings.md#the-skyboxs-height-and-a-scripts-camera));
+  the entry view of 2026-11-30's client run agrees with 20 m and 45 degrees,
+  pitch and focus as they are (18 places within 0.8 px, mean 0.2; the fitted
+  camera: mean 6.4, at most 11.6 px, at 1024 x 768). The error is near 0 at
+  the middle and grows to the edges and the far rows. Moonglow's picture and
+  the judge take the same camera, so they can't show it. Seen before and put
+  down to the fitted camera: `batch8d_soft_foot_depths` (the client's
+  particle 23.10 m from the eye, Moonglow's 22.10), `batch9_soft_edge_levels`
+  (a shift measured by hand).
+  - What rests on it, by reading the uses (5 places read again by a second
+    reader; the tests' other parts not read whole): 138 tests in 28 files of
+    `client_render`, all run by hand. 18 files name the fitted field of view,
+    distance or pitch themselves (`sky_fog.rs`, the nineteenth that names a
+    `FIT_*`, takes the focus height alone and 45 degrees); 10 reach it through
+    a helper. 48 tests in 16 files judge by position (points projected,
+    places chosen by it, or fitted), 25 of them with an assert on it, 90
+    compare a picture (about 76 only print a difference). 31 assert. 108
+    take the fitted distance or pitch, 30 the field of view alone with a
+    distance and pitch of their own (`close_camera`: 0.92 of the script's
+    distance). Cameras of their own at 48, in `heads.rs`, `upright.rs`,
+    `batch8d.rs` (`batch8d_phenotype_15_parts`), `batch10.rs`
+    (`batch10_held_skin`) and `part_textures.rs`, are beside this.
+  - What each needs: the constants fitted again at 45 (the entry view 20 m,
+    50 degrees; `SetCameraFacing(f, 12, 45)` as asked), then every test above
+    run on pictures kept before (`MG_CLIENT_PICTURES`, `MG_CLIENT_CAPTURED`),
+    redrawn and judged anew, no client, against what it said before; a test
+    whose verdict or figure changes is told by itself (a bound made for the
+    old camera isn't moved to fit). Some 22 need the client
+    (`animated_objects.rs` 10, `transition_outlines.rs` 10 (the pointer's
+    places), `batch7_fountain_phase`, and some of `batch4.rs`'s shots), and
+    `moonglow_light_shadows` needs none. Of the kept folders, which are
+    still there was not looked at.
+  - Size: the constants a line each; the judging anew is a piece for itself
+    (28 files; days of looking, estimated). A test or two at a time is possible,
+    the judge and Moonglow's picture of a test changing together.
+  - Until then a client design compares its camera with
+    [findings](findings.md#the-skyboxs-height-and-a-scripts-camera) before it
+    is hashed, and shows its judge failing on a picture taken by another
+    camera.
+
+  Deferred as going beyond what was asked (a custom creature's card test,
+  whose run the camera made void; no card was read from it). (November 2026)
 
 ## Models and textures
 
