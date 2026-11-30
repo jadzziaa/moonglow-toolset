@@ -16,9 +16,9 @@ use mg_core::ResType;
 use mg_edit::{GffPath, Workspace};
 use mg_gff::{Gff, Struct};
 use mg_mdl::Model;
-use mg_preview::Preview;
 use mg_preview::compose::Composed;
 use mg_preview::compose::Swing;
+use mg_preview::{Preview, Wearer};
 use mg_render::anim;
 use mg_render::dangly::Dangly;
 use mg_render::particles::Particles;
@@ -433,9 +433,9 @@ pub struct ModelView {
     /// it was read at: an edit in its editor rebuilds the view.
     preview: Option<Preview>,
     revision: Option<u64>,
-    /// Whether armor was shown on a woman when it was read (Options ›
+    /// Whose body armor was shown on when it was read (Options ›
     /// General): another choice reads it again.
-    female: bool,
+    wearer: Wearer,
     /// What a model's view was read for.
     read: ModelRead,
     /// The module's own `.mdl` bytes for `preview`'s base and parts when composed.
@@ -659,9 +659,9 @@ fn own_resources(app: &Moonglow, source: &Source) -> Option<Arc<mg_resman::ResMa
 
 /// What a source looks like: a model, a blueprint's preview, or a placed
 /// object's (its GIT entry has the blueprint's fields, as edited there).
-/// Armor and cloaks on a woman where Options say so.
+/// Armor and cloaks on the body Options say.
 fn preview_of(app: &Moonglow, source: &Source) -> Result<Preview, String> {
-    preview_on(app, source, app.settings.armor_on_woman)
+    preview_on(app, source, &app.wearer())
 }
 
 /// A resource as the module has it (its editors' copies as last written
@@ -697,8 +697,8 @@ fn source_object(app: &Moonglow, source: &Source) -> Result<Option<(ResType, Str
     }))
 }
 
-/// [`preview_of`], armor and cloaks on a woman where `female`.
-fn preview_on(app: &Moonglow, source: &Source, female: bool) -> Result<Preview, String> {
+/// [`preview_of`], armor and cloaks on `wearer`'s body.
+fn preview_on(app: &Moonglow, source: &Source, wearer: &Wearer) -> Result<Preview, String> {
     let game = app.game.as_deref().ok_or("No game data.")?;
     let Some((restype, object)) = source_object(app, source)? else {
         let key = source.key().expect("a model is a resource");
@@ -710,8 +710,7 @@ fn preview_on(app: &Moonglow, source: &Source, female: bool) -> Result<Preview, 
     // picture to tell them by; a waypoint is the flag the area view draws.)
     let kind = mg_rules::ObjectKind::from_restype(restype)
         .filter(|k| !matches!(k, mg_rules::ObjectKind::Store | mg_rules::ObjectKind::Sound));
-    let shown = mg_preview::Shown::Alone { female };
-    match kind.and_then(|k| mg_preview::of_object(game, k, &object, &items, shown)) {
+    match kind.and_then(|k| mg_preview::of_object_worn(game, k, &object, &items, wearer)) {
         Some(preview) => preview.map_err(|e| format!("{source}: {e}")),
         None => Err(format!("{source}: no preview for {restype:?}")),
     }
@@ -1048,7 +1047,7 @@ impl ModelView {
     fn refresh(&mut self, app: &mut Moonglow, source: &Source) {
         let revision = app.ws.as_ref().map(Workspace::revision);
         let model = source.is_model();
-        let female = app.settings.armor_on_woman;
+        let wearer = app.wearer();
         // (A model is shown as it is: read again when its bytes are
         // others, exported again from Blender into the module's folder or
         // the override. It never looked at them again.)
@@ -1056,12 +1055,12 @@ impl ModelView {
         let load_changed = read.0 != self.read.0 || read.2 != self.read.2;
         let unchanged = match model {
             true => same_read(&read, &self.read),
-            false => revision == self.revision && female == self.female && !load_changed,
+            false => revision == self.revision && wearer == self.wearer && !load_changed,
         };
         if unchanged {
             return;
         }
-        (self.revision, self.female, self.read) = (revision, female, read);
+        (self.revision, self.wearer, self.read) = (revision, wearer, read);
         // The editors' working copies, which the preview reads.
         if let Some(ws) = app.ws.as_mut() {
             let _ = ws.flush();
@@ -1179,7 +1178,7 @@ impl ModelView {
             composed,
             preview: preview.ok(),
             revision: app.ws.as_ref().map(Workspace::revision),
-            female: app.settings.armor_on_woman,
+            wearer: app.wearer(),
             read: model_read(app, source),
             composed_own,
             content_gen: 1,
@@ -2180,13 +2179,13 @@ pub struct Thumbnails {
     revision: Option<u64>,
     /// The module's revision in the frame before.
     seen: Option<u64>,
-    /// Armor is shown on a woman in this frame (Options › General): an
-    /// item blueprint's picture is hers.
-    female: bool,
-    /// The items pictured by their looks ([`Pictured::Item`]), whether on
-    /// a woman, and for one of an armor's parts alone, its models' names
+    /// Whose body armor is shown on in this frame (Options › General): an
+    /// item blueprint's picture is on it.
+    wearer: Wearer,
+    /// The items pictured by their looks ([`Pictured::Item`]), on whose
+    /// body, and for one of an armor's parts alone, its models' names
     /// ([`mg_preview::armor_part`]): those asked for and kept.
-    items: HashMap<u64, (Struct, bool, Option<&'static [&'static str]>)>,
+    items: HashMap<u64, (Struct, Wearer, Option<&'static [&'static str]>)>,
     /// The creatures pictured as they are in other appearances
     /// ([`Pictured::Creature`]): those asked for and kept.
     creatures: HashMap<u64, Struct>,
@@ -2227,11 +2226,10 @@ pub struct Thumbnails {
     module_models: Option<(Option<u64>, Arc<HashMap<ResKey, Arc<[u8]>>>)>,
 }
 
-/// What a picture is kept by: what it is of, and whether as a woman wears
-/// it (an item blueprint's, while armor is shown on a woman): a man's
-/// picture and a woman's are kept apart, so choosing again shows those
-/// made before at once.
-type Kept = (Pictured, bool);
+/// What a picture is kept by: what it is of, and whose body wears it (an
+/// item blueprint's; the default's for all else): each body's pictures are
+/// kept apart, so choosing one again shows those made before at once.
+type Kept = (Pictured, Wearer);
 
 /// A picture made.
 struct Made {
@@ -2286,11 +2284,11 @@ impl Pictured {
 }
 
 impl Thumbnails {
-    /// What `key`'s picture is kept by in this frame: a woman's of an item
-    /// blueprint while armor is shown on one.
+    /// What `key`'s picture is kept by in this frame: of an item blueprint,
+    /// the body armor is shown on.
     fn kept_as(&self, key: Pictured) -> Kept {
         let item = matches!(key, Pictured::Resource(k) if k.restype == ResType::UTI);
-        (key, self.female && item)
+        (key, if item { self.wearer } else { Wearer::default() })
     }
 
     /// `key`'s picture, as this frame shows it (of an item blueprint, the
@@ -2301,13 +2299,13 @@ impl Thumbnails {
         self.pictures.get(&self.kept_as(key)).map(Made::id)
     }
 
-    /// A new frame, the module as `ws` has it, armor shown on a woman where
-    /// `female`. A change to the module that touched only what no picture
+    /// A new frame, the module as `ws` has it, armor shown on `wearer`'s
+    /// body. A change to the module that touched only what no picture
     /// is made from (an area's objects, its properties, scripts and
     /// conversations) leaves the pictures as they are: each shown was
     /// looked at again after every change (a gallery in sight with an area
     /// edited each frame, 2.5 ms a frame).
-    pub(crate) fn begin_frame(&mut self, ws: Option<&mg_edit::Workspace>, female: bool) {
+    pub(crate) fn begin_frame(&mut self, ws: Option<&mg_edit::Workspace>, wearer: Wearer) {
         self.pictures.begin_frame();
         let now = ws.map(mg_edit::Workspace::revision);
         if now != self.seen {
@@ -2335,32 +2333,32 @@ impl Thumbnails {
             }
             self.seen = now;
         }
-        self.female = female;
+        self.wearer = wearer;
     }
 
     /// What pictures `item` (an item's fields: as it would be with another
-    /// model or part), on a woman where `female` (armor and cloaks).
-    pub(crate) fn item(&mut self, item: &Struct, female: bool) -> Pictured {
-        self.item_part(item, female, None)
+    /// model or part), on `wearer`'s body (armor and cloaks).
+    pub(crate) fn item(&mut self, item: &Struct, wearer: Wearer) -> Pictured {
+        self.item_part(item, wearer, None)
     }
 
     /// What pictures one of armor `item`'s parts alone (`pieces`, its
-    /// models' names: [`mg_preview::armor_part`]), on a woman where
-    /// `female`; with no `pieces`, the whole item ([`Thumbnails::item`]).
+    /// models' names: [`mg_preview::armor_part`]), on `wearer`'s body;
+    /// with no `pieces`, the whole item ([`Thumbnails::item`]).
     pub(crate) fn item_part(
         &mut self,
         item: &Struct,
-        female: bool,
+        wearer: Wearer,
         pieces: Option<&'static [&'static str]>,
     ) -> Pictured {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         // (Its fields as written out: a struct has no hash of its own.)
         format!("{item:?}").hash(&mut h);
-        female.hash(&mut h);
+        wearer.hash(&mut h);
         pieces.hash(&mut h);
         let id = h.finish();
-        self.items.entry(id).or_insert_with(|| (item.clone(), female, pieces));
+        self.items.entry(id).or_insert_with(|| (item.clone(), wearer, pieces));
         Pictured::Item(id)
     }
 
@@ -2623,7 +2621,7 @@ pub(crate) fn make_thumbnails(app: &mut Moonglow, ctx: &egui::Context) {
     if !thumbnails.items.is_empty() {
         let pictures = &thumbnails.pictures;
         thumbnails.items.retain(|id, _| {
-            let key = (Pictured::Item(*id), false);
+            let key = (Pictured::Item(*id), Wearer::default());
             pictures.get(&key).is_some() || pictures.wanted().contains(&key)
         });
     }
@@ -2968,7 +2966,7 @@ impl Thumbnails {
 }
 
 /// What a picture is drawn from: `None` for what has no picture.
-fn pictured_look(app: &Moonglow, (key, female): Kept) -> Option<(Source, Preview)> {
+fn pictured_look(app: &Moonglow, (key, wearer): Kept) -> Option<(Source, Preview)> {
     match key {
         Pictured::Resource(key)
         | Pictured::Tile(key, _)
@@ -2987,15 +2985,15 @@ fn pictured_look(app: &Moonglow, (key, female): Kept) -> Option<(Source, Preview
                 return None;
             }
             let source = Source::Resource(key);
-            let preview = preview_on(app, &source, female).ok()?;
+            let preview = preview_on(app, &source, &wearer).ok()?;
             Some((source, preview))
         }
         Pictured::Item(id) => {
-            let (item, female, pieces) = app.thumbnails.items.get(&id)?;
+            let (item, wearer, pieces) = app.thumbnails.items.get(&id)?;
             let game = app.game.as_deref()?;
             let preview = match pieces {
-                Some(pieces) => mg_preview::armor_part(game, item, *female, pieces).ok()?,
-                None => mg_preview::item_on(game, item, *female).ok()?,
+                Some(pieces) => mg_preview::armor_part_worn(game, item, wearer, pieces).ok()?,
+                None => mg_preview::item_worn(game, item, wearer).ok()?,
             };
             // (Named as an item's, which tells a shield's from the others'.)
             let source = Source::Resource(ResKey::parse("item", ResType::UTI)?);
@@ -3492,6 +3490,25 @@ fn advanced(time: f32, dt: f32) -> f32 {
 mod tests {
     use super::*;
 
+    /// An item's picture is kept by the body that wears it: an item
+    /// blueprint's by the frame's, an item as it would be by the one asked
+    /// for; all else by none.
+    #[test]
+    fn an_item_s_picture_is_kept_by_the_body_that_wears_it() {
+        let mut t = Thumbnails::default();
+        let dwarf = Wearer::new(0, false, 0);
+        t.begin_frame(None, dwarf);
+        let of = |name: &str, r| Pictured::Resource(ResKey::parse(name, r).unwrap());
+        let (armor, chest) = (of("armor", ResType::UTI), of("chest", ResType::UTP));
+        assert_eq!(t.kept_as(armor), (armor, dwarf));
+        assert_eq!(t.kept_as(chest), (chest, Wearer::default()));
+        let item = Struct::new(0);
+        let large = Wearer::new(6, false, 2);
+        let a = t.item(&item, dwarf);
+        assert!(a == t.item(&item, dwarf));
+        assert!(a != t.item(&item, large) && a != t.item(&item, Wearer::default()));
+    }
+
     /// The model view's clock is its seconds within the first hour (its
     /// pictures as before), then taken back by an hour: kept open for
     /// days, a frame's step still moves it a frame on.
@@ -3527,19 +3544,19 @@ mod tests {
             Command::new("Set", vec![edit])
         };
         let mut t = Thumbnails::default();
-        t.begin_frame(Some(&ws), false);
+        t.begin_frame(Some(&ws), Wearer::default());
         let first = t.revision;
         assert_eq!(first, Some(ws.revision()));
         ws.apply(set(area)).unwrap();
-        t.begin_frame(Some(&ws), false);
+        t.begin_frame(Some(&ws), Wearer::default());
         assert_eq!(t.revision, first, "an area's edit");
         ws.apply(set(chest)).unwrap();
-        t.begin_frame(Some(&ws), false);
+        t.begin_frame(Some(&ws), Wearer::default());
         assert_eq!(t.revision, Some(ws.revision()), "a blueprint's edit");
         let other = Workspace::new(mg_module::Module::new());
-        t.begin_frame(Some(&other), false);
+        t.begin_frame(Some(&other), Wearer::default());
         assert_eq!(t.revision, Some(other.revision()), "another module");
-        t.begin_frame(None, false);
+        t.begin_frame(None, Wearer::default());
         assert_eq!(t.revision, None, "none");
     }
 
@@ -3554,7 +3571,7 @@ mod tests {
             mg_tlk::Tlk::new(mg_core::Language::ENGLISH),
         ));
         let job = |i: u64| PictureJob {
-            kept: (Pictured::Item(i), false),
+            kept: (Pictured::Item(i), Wearer::default()),
             era: 0,
             parts: Vec::new(),
             module: Arc::default(),
@@ -3563,8 +3580,11 @@ mod tests {
         let mut queue = PictureQueue::default();
         queue.jobs.extend((0..1000).map(job));
         // The next frame asks for ten others, and two of the thousand.
-        let next: Vec<Kept> =
-            [998, 999].into_iter().chain(1000..1010).map(|i| (Pictured::Item(i), false)).collect();
+        let next: Vec<Kept> = [998, 999]
+            .into_iter()
+            .chain(1000..1010)
+            .map(|i| (Pictured::Item(i), Wearer::default()))
+            .collect();
         let asked: std::collections::HashSet<Kept> = next.iter().copied().collect();
         let gone = queue.keep(&asked);
         assert_eq!(gone.len(), 998);
@@ -3591,12 +3611,16 @@ mod tests {
         let bandit = Gff::read(&data).unwrap().root;
         let id = app.thumbnails.creature(&bandit);
         // (appearance.2da row 4: a half-elf, a body of parts.)
-        let (_, dressed) = pictured_look(&app, (Pictured::Creature(id, 4), false)).unwrap();
+        let (_, dressed) =
+            pictured_look(&app, (Pictured::Creature(id, 4), Wearer::default())).unwrap();
         let models: Vec<&str> = dressed.parts.iter().map(|p| p.model.as_str()).collect();
         assert!(models.iter().any(|m| m.ends_with("_chest028")), "the armor's torso: {models:?}");
         assert!(models.iter().any(|m| m.starts_with("wswls_")), "the sword: {models:?}");
-        let (_, bare) =
-            pictured_look(&app, (Pictured::Look(mg_preview::CreatureLook::new(4)), false)).unwrap();
+        let (_, bare) = pictured_look(
+            &app,
+            (Pictured::Look(mg_preview::CreatureLook::new(4)), Wearer::default()),
+        )
+        .unwrap();
         assert!(bare.parts.iter().any(|p| p.model.ends_with("_chest001")), "a plain body's own");
         assert_ne!(dressed, bare);
     }
@@ -3732,7 +3756,7 @@ mod tests {
                 // As the window makes it: read apart, drawn once all is read.
                 app.background_jobs = true;
                 app.thumbnails.forget(app.viewport.as_ref());
-                let kept = (Pictured::Sky(key), false);
+                let kept = (Pictured::Sky(key), Wearer::default());
                 let started = std::time::Instant::now();
                 while app.thumbnails.get(Pictured::Sky(key)).is_none() {
                     assert!(started.elapsed().as_secs() < 60, "{model}: made apart in time");

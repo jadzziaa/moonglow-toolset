@@ -87,6 +87,44 @@ fn worn_by_either(game: &GameData, row: usize) -> bool {
         || t.get_int(row, "GenderSpecific") == Some(1)
 }
 
+/// Whether an item of base item `row` is drawn on a body: armor and
+/// cloaks, which the race and the phenotype change too.
+fn worn_on_a_body(game: &GameData, row: usize) -> bool {
+    game.table("baseitems").is_ok_and(|t| {
+        t.get_int(row, "ModelType") == Some(3)
+            || t.get(row, "ItemClass").is_some_and(|c| c.eq_ignore_ascii_case("cloak"))
+    })
+}
+
+/// Whose body the item is shown on: armor and cloaks on the one chosen,
+/// another item on a human's, a woman's where it looks different on one.
+fn wearer(f: &Form<'_>) -> mg_preview::Wearer {
+    match f.app.game.as_deref().is_some_and(|g| worn_on_a_body(g, base_row(f))) {
+        true => f.app.wearer(),
+        false => mg_preview::Wearer::human(on_woman(f)),
+    }
+}
+
+/// What the Appearance page says under Shown on where the item names
+/// models the game has not for the body shown: which, and nothing of what
+/// the game draws in their place.
+fn missing_said(game: &GameData, item: &Struct, wearer: &mg_preview::Wearer) -> Option<String> {
+    let mut named: Vec<String> = Vec::new();
+    for m in mg_preview::missing_models(game, item, wearer) {
+        if m.as_a_man_s {
+            return Some(format!("No model of cloak {} made for a woman: a man's shown", m.number));
+        }
+        let part = PART_PIECES.iter().position(|pieces| pieces.contains(&m.piece));
+        // (A part's right and left of one list are said once.)
+        let name = part.map_or("cloak".into(), |i| ARMOR_TITLES[i].to_lowercase());
+        let name = format!("{name} {}", m.number);
+        if !named.contains(&name) {
+            named.push(name);
+        }
+    }
+    (!named.is_empty()).then(|| format!("No model made for this body: {}", named.join(", ")))
+}
+
 /// Whether the item is shown on a woman (Options › General, or the
 /// Appearance page's Shown on): where it looks different on one.
 fn on_woman(f: &Form<'_>) -> bool {
@@ -373,7 +411,7 @@ fn pictured(
     (labels, part): (&[&str], &dyn Fn(i64) -> i64),
     wheel: bool,
 ) -> Option<i64> {
-    let female = on_woman(f);
+    let wearer = wearer(f);
     let picks = f.picks();
     let (app, root) = (&mut *f.app, &f.root);
     // (An armor's part: that part alone too.)
@@ -383,7 +421,7 @@ fn pictured(
     let mut shown = move |ui: &mut Ui, row: usize| {
         let n = part(row as i64).clamp(0, i64::from(u16::MAX)) as u16;
         let item = labels.iter().fold(root.clone(), |item, label| with_model(&item, label, n));
-        super::item_part_picture(app, ui, &item, female, pieces);
+        super::item_part_picture(app, ui, &item, wearer, pieces);
     };
     let list = super::situated::pick_list(picks, name, choices, current, PART_WIDTH).ordered();
     let list = if wheel { list.wheel() } else { list };
@@ -820,7 +858,7 @@ fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
     let &(text, labels, table) = all[at];
     let choices = armor_part_choices(ui.ctx(), f.app.load_order, game, table);
     let current = part_number(&f.root, labels[0]).unwrap_or(0);
-    let (female, pieces) = (on_woman(f), PART_PIECES[at]);
+    let (wearer, pieces) = (wearer(f), PART_PIECES[at]);
     // (Its number as the name, a torso's armor class the detail under it:
     // the board's "23" over "AC 8".)
     let detailed = table == "parts_chest";
@@ -882,7 +920,7 @@ fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             for (j, l) in labels.iter().enumerate() {
                 set_model_in_place(&mut slim, l, n, had_wide[j]);
             }
-            f.app.thumbnails.item_part(&slim, female, Some(pieces))
+            f.app.thumbnails.item_part(&slim, wearer, Some(pieces))
         };
         let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
             let c = &choices[i];
@@ -946,6 +984,17 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
         })
         .response
         .on_hover_text("The body the item is shown on, here, in inventories and in the palette");
+    }
+    if worn_on_a_body(game, row) {
+        super::row(ui, |ui| {
+            crate::widgets::field_label(ui, "Race");
+            let s = &mut f.app.settings;
+            let kept = (&mut s.armor_race, &mut s.armor_phenotype);
+            crate::worn::body_lists(ui, game, s.armor_on_woman, kept);
+        });
+        if let Some(said) = missing_said(game, &f.root, &wearer(f)) {
+            ui.add(egui::Label::new(egui::RichText::new(said).weak()).wrap());
+        }
     }
     let load_order = f.app.load_order;
     match kind {
@@ -1432,6 +1481,71 @@ fn description(f: &mut Form<'_>, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the Appearance page says of a body's missing models, from
+    /// tables and names of our own: a part's right and left of one number
+    /// once, a cloak, the human woman's shown as a man's; and which items
+    /// are on a body at all.
+    #[test]
+    fn a_body_s_missing_models_are_said() {
+        use mg_preview::Wearer;
+        let mut c = mg_resman::MemContainer::new();
+        let mut put = |name: &str, t: ResType, text: &str| {
+            c.insert(mg_resman::ResKey::parse(name, t).unwrap(), text.as_bytes().to_vec());
+        };
+        for (name, rows) in [
+            (
+                "baseitems",
+                "  label ItemClass ModelType DefaultModel\n0 cloak Cloak 1 ****\n\
+                 1 armor AArCl 3 ****\n2 helm helm 1 ****\n",
+            ),
+            (
+                "appearance",
+                "  LABEL RACE MODELTYPE\n0 Dwarf D P\n1 a A S\n2 a A S\n3 a A S\n4 a A S\n\
+                 5 a A S\n6 Human H P\n",
+            ),
+            ("gender", "  NAME GENDER\n0 Male M\n1 Female F\n"),
+            ("phenotype", "  Label DefaultPhenoType\n0 Normal 0\n"),
+            ("cloakmodel", "  LABEL MODEL TEXTURE\n0 a 1 1\n1 b 2 1\n"),
+            (
+                "capart",
+                "  NAME MDLNAME NODENAME\n0 Torso chest torso_g\n1 RFoot footr rfoot_g\n\
+                 2 LFoot footl lfoot_g\n",
+            ),
+        ] {
+            put(name, ResType::TWODA, &format!("2DA V2.0\n\n{rows}"));
+        }
+        for model in ["pmh0", "pmd0", "pfh0", "pmh0_chest005", "pmh0_cloak_002"] {
+            put(model, ResType::MDL, "");
+        }
+        let mut rm = mg_resman::ResMan::new();
+        rm.add(mg_resman::priority::KEY, "mem", mg_resman::LayerClass::Key, c);
+        let game = GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+        let item = |base: i32, fields: &[(&str, u8)]| {
+            let mut s = Struct::new(0);
+            s.set("BaseItem", Value::Int(base));
+            for (label, n) in fields {
+                s.set(label, Value::Byte(*n));
+            }
+            s
+        };
+        let (man, woman, dwarf) =
+            (Wearer::human(false), Wearer::human(true), Wearer::new(0, false, 0));
+        let chest = item(1, &[("ArmorPart_Torso", 5)]);
+        assert_eq!(missing_said(&game, &chest, &man), None);
+        let said = missing_said(&game, &chest, &dwarf).unwrap();
+        assert_eq!(said, "No model made for this body: torso 5");
+        let feet = item(1, &[("ArmorPart_RFoot", 7), ("ArmorPart_LFoot", 7)]);
+        let said = missing_said(&game, &feet, &dwarf).unwrap();
+        assert_eq!(said.matches('7').count(), 1, "right and left once: {said}");
+        let cloak = item(0, &[("ModelPart1", 1)]);
+        assert_eq!(missing_said(&game, &cloak, &man), None);
+        let said = missing_said(&game, &cloak, &dwarf).unwrap();
+        assert_eq!(said, "No model made for this body: cloak 2");
+        let said = missing_said(&game, &cloak, &woman).unwrap();
+        assert_eq!(said, "No model of cloak 2 made for a woman: a man's shown");
+        assert_eq!([0, 1, 2].map(|row| worn_on_a_body(&game, row)), [true, true, false]);
+    }
 
     /// The numbers a part has models and icons of were listed once a
     /// session (the review's B13): a part added to a hak or the override

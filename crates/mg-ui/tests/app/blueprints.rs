@@ -4767,6 +4767,98 @@ fn shown_on_a_woman_is_kept_and_the_icons_follow_it() {
     assert!(names(&mut h, &armor).iter().all(|n| n.starts_with("ipm_")));
 }
 
+/// The Race and Phenotype beside Shown on: the races players choose and
+/// the phenotypes each has, kept in the settings by the race's appearance;
+/// the icons stay (they are by gender alone), a body the game lacks shows
+/// a human and stays kept, and an armor's parts with no model for the body
+/// are named.
+#[test]
+fn the_body_armor_is_shown_on_is_chosen_beside_shown_on() {
+    use mg_preview::Wearer;
+    let Some((mut h, key)) = blueprint_harness("nw_aarcl001", "shown_on_race", ResType::UTI) else {
+        return;
+    };
+    h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Appearance");
+    h.run_steps(4);
+    let bodies = h.state().game.clone().unwrap().player_bodies();
+    assert_eq!(bodies.len(), 7, "{bodies:?}");
+    let named = |row: usize| bodies.iter().find(|b| b.row == row).unwrap().text.clone();
+    let item = h.state().ws.as_ref().unwrap().module.gff(&key).unwrap().unwrap().root;
+    let icon = |h: &mut Harness<'_, Moonglow>| {
+        let ctx = h.ctx.clone();
+        let layers = h.state_mut().item_icon(&ctx, &item);
+        layers.iter().map(|p| p.texture.name()).collect::<Vec<_>>()
+    };
+    let before = icon(&mut h);
+    assert_eq!(h.state().wearer(), Wearer::default());
+    let choose = |h: &mut Harness<'_, Moonglow>, list: &str, value: &str| {
+        let combo = |n: &egui_kittest::Node<'_>| {
+            n.accesskit_node().role() == egui::accesskit::Role::ComboBox
+        };
+        h.get_all_by_label(list).find(combo).unwrap().click();
+        h.run_steps(4);
+        h.get_all_by_label(value).last().unwrap().click();
+        h.run_steps(4);
+    };
+    choose(&mut h, "Race", &named(0));
+    assert_eq!(h.state().settings.armor_race, Some(0));
+    assert_eq!(h.state().wearer(), Wearer::new(0, false, 0));
+    assert_eq!(icon(&mut h), before, "icons are by gender alone");
+    let phenotypes = h.state().game.clone().unwrap().body_phenotypes(0, false);
+    let large = phenotypes.iter().find(|p| p.row == 2).unwrap().text.clone();
+    choose(&mut h, "Phenotype", &large);
+    assert_eq!(h.state().wearer(), Wearer::new(0, false, 2));
+    // Options open with it, and set it back.
+    let draft = mg_ui::OptionsDraft::from_settings(&h.state().settings);
+    assert_eq!((draft.armor_race, draft.armor_phenotype), (Some(0), 2));
+    // A part a human of phenotype 0 has and this body has not is said to be
+    // missing.
+    let game = h.state().game.clone().unwrap();
+    let body = h.state().wearer();
+    let lacking = ["Torso", "Robe", "Belt", "Pelvis", "Neck", "LShoul", "LBicep", "LThigh"]
+        .into_iter()
+        .flat_map(|part| (1..=255u8).map(move |n| (format!("ArmorPart_{part}"), n)))
+        .find(|(label, n)| {
+            let mut tried = item.clone();
+            tried.set(label, mg_gff::Value::Byte(*n));
+            let missing = |w: &Wearer| !mg_preview::missing_models(&game, &tried, w).is_empty();
+            missing(&body) && !missing(&Wearer::default())
+        });
+    let (label, n) = lacking.expect("a part the body lacks");
+    let edit = |value: Option<mg_gff::Value>| {
+        let (path, label) = (mg_edit::GffPath::root(), label.clone());
+        let edit = mg_edit::Edit::SetField { key, path, label, value };
+        mg_ui::Action::Apply(mg_edit::Command::new("part", vec![edit]))
+    };
+    h.state_mut().actions.push(edit(Some(mg_gff::Value::Byte(n))));
+    h.run_steps(4);
+    let line = "No model made for this body";
+    assert!(h.query_by_label_contains(line).is_some(), "{label} {n}");
+    h.state_mut().actions.push(edit(item.get(&label).cloned()));
+    h.run_steps(4);
+    // A human again is none kept.
+    choose(&mut h, "Race", &named(6));
+    assert_eq!(h.state().settings.armor_race, None);
+    // A body the game lacks: a human shown, the choice kept.
+    h.state_mut().settings.armor_race = Some(9999);
+    h.run_steps(4);
+    assert_eq!(h.state().wearer().appearance, 6);
+    assert_eq!(h.state().settings.armor_race, Some(9999));
+    // A torso no body has: named, with nothing of what the game draws.
+    let (none, said) = ("No model made for this body", "torso 255");
+    assert!(h.query_by_label_contains(none).is_none());
+    let edit = mg_edit::Edit::SetField {
+        key,
+        path: mg_edit::GffPath::root(),
+        label: "ArmorPart_Torso".into(),
+        value: Some(mg_gff::Value::Byte(255)),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("torso", vec![edit])));
+    h.run_steps(4);
+    let line = format!("{none}: {said}");
+    assert!(h.query_by_label_contains(&line).is_some(), "{line}");
+}
+
 /// An armor's part is chosen by its picture too: under the Appearance
 /// page's lists, a part's models, each alone, opened at the one the armor
 /// has; a click gives the armor that one (both legs together).

@@ -41,7 +41,10 @@ pub use creature::{
     CREATURE_LIGHT_NODE, CREATURE_LIGHT_OFFSET, CROSSBOW_OVERLAY, CreatureLook, TORCH_OVERLAY,
     creature, creature_look, dressed_look, item_light,
 };
-pub use item::{armor_part, ground_turn, item, item_on, item_placed};
+pub use item::{
+    MissingModel, Wearer, armor_part, armor_part_worn, ground_turn, item, item_on, item_placed,
+    item_worn, missing_models,
+};
 pub use look::{DressedLook, ITEM_SCOPES, ItemLook, LightProperty, VisualTransform, slot};
 pub use object::{
     PLACEABLE_DEFAULT_ENV_MAP, PLACEABLE_LIGHT_MODEL, door, placeable, placeable_light,
@@ -57,6 +60,9 @@ pub enum PreviewError {
     NoRow { table: &'static str, row: i64 },
     #[error("no model {0}")]
     NoModel(String),
+    /// What is worn has no model made for the body it is shown on.
+    #[error("No model made for this body: {0}")]
+    NoneForBody(String),
     /// The object's appearance names no usable model
     /// ([`mg_rules::appearance`], as Verify and the Properties judge it).
     #[error("{0}")]
@@ -441,6 +447,21 @@ pub fn of_object_remembered(
     of_object_with(game, kind, object, items, shown, Some(remembered))
 }
 
+/// [`of_object`] of an object on its own ([`Shown::Alone`]), an item's
+/// armor or cloak on `wearer`'s body ([`item_worn`]).
+pub fn of_object_worn(
+    game: &GameData,
+    kind: mg_rules::ObjectKind,
+    object: &Struct,
+    items: &dyn Fn(ResRef) -> Option<mg_gff::Gff>,
+    wearer: &Wearer,
+) -> Option<Result<Preview, PreviewError>> {
+    if kind != mg_rules::ObjectKind::Item {
+        return of_object(game, kind, object, items, Shown::default());
+    }
+    Some(item_worn(game, object, wearer).map(|p| finished(game, kind, p, object)))
+}
+
 /// [`of_object`], with what a walk over many objects remembers of the
 /// models it has read ([`Remembered`]).
 pub(crate) fn of_object_with(
@@ -465,17 +486,27 @@ pub(crate) fn of_object_with(
         K::Sound => sound(game, object),
         K::Encounter | K::Trigger => return None,
     };
-    Some(preview.map(|p| {
-        let p = replaced(game, p, object);
-        // (A static placeable is baked into the tiles as made: nothing set
-        // on it shows in the client, The Domains of Dread's trial of
-        // 2026-11-06.)
-        if kind == K::Placeable && !mg_rules::tint::takes_tint(object) {
-            return p;
-        }
-        let p = shader_params(p, object);
-        if kind == K::Placeable { tinted(p, object) } else { p }
-    }))
+    Some(preview.map(|p| finished(game, kind, p, object)))
+}
+
+/// An object's preview with what is set on the object itself: its
+/// replacements, its shader parameters, a placeable's tint.
+fn finished(
+    game: &GameData,
+    kind: mg_rules::ObjectKind,
+    preview: Preview,
+    object: &Struct,
+) -> Preview {
+    let placeable = kind == mg_rules::ObjectKind::Placeable;
+    let p = replaced(game, preview, object);
+    // (A static placeable is baked into the tiles as made: nothing set
+    // on it shows in the client, The Domains of Dread's trial of
+    // 2026-11-06.)
+    if placeable && !mg_rules::tint::takes_tint(object) {
+        return p;
+    }
+    let p = shader_params(p, object);
+    if placeable { tinted(p, object) } else { p }
 }
 
 /// The preview with the shader parameters saved on the object

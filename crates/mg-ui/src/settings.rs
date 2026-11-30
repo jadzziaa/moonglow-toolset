@@ -628,6 +628,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
 /// One of the three Area Right Dock panes (`Palette`, `Preview`,
 /// `Properties`), used in [`AreaRightLayout`] to keep a builder-arranged
 /// layout in settings.
@@ -1125,6 +1129,15 @@ pub struct Settings {
     /// inventory icons of armor in inventories, the palette and the item's
     /// page, are a woman's rather than a man's.
     pub armor_on_woman: bool,
+    /// Options > General: the body armor and cloaks are shown on (the
+    /// item's Appearance page's Shown on chooses it too), an appearance.2da
+    /// row; none: a human's. Kept as chosen where the module open has no
+    /// such body, which then shows a human ([`Settings::wearer`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub armor_race: Option<u16>,
+    /// That body's phenotype (a phenotype.2da row), kept as the race is.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub armor_phenotype: u8,
     /// Options > General: Light theme (the default: dark).
     pub light_theme: bool,
     /// Options > General: Graphics backend (from the next start).
@@ -3159,6 +3172,22 @@ mod tests {
         let merged: Settings =
             ron::from_str(&mine.saved_over(&started, &theirs.saved_text())).unwrap();
         assert_eq!(merged.areas_height, AreasHeight::Open);
+    }
+
+    /// The body armor is shown on: not written while a human's (files stay
+    /// as they were, and a file without it reads), written and read back.
+    #[test]
+    fn the_body_armor_is_shown_on_is_written_only_where_chosen() {
+        let usual = Settings::default().saved_text();
+        assert!(!usual.contains("armor_race") && !usual.contains("armor_phenotype"), "{usual}");
+        let (read, unread) = Settings::read_fields("(armor_on_woman:true)").unwrap();
+        assert!(unread.is_empty() && read.armor_on_woman);
+        assert_eq!((read.armor_race, read.armor_phenotype), (None, 0));
+        let chosen = Settings { armor_race: Some(0), armor_phenotype: 2, ..Settings::default() };
+        let text = chosen.saved_text();
+        assert_eq!(Settings::read_fields(&text).unwrap(), (chosen.clone(), Vec::new()));
+        let json = serde_json::to_string(&chosen).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), chosen);
     }
 
     /// The Outliner's fold: not written while unfolded (files stay as they

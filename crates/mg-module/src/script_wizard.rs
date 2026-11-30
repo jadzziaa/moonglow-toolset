@@ -310,13 +310,9 @@ impl Lists {
             && let Some(name_col) = t.column("Name")
         {
             let const_col = t.column("Constant");
-            let flag_col = t.column("PlayerRace");
             for row in 0..t.len() {
                 if let Some(entry) = entry_of(&t, row, name_col, const_col, "RACIAL_TYPE_") {
-                    let is_player = flag_col
-                        .and_then(|c| t.cell(row, c).and_then(mg_2da::parse_int))
-                        == Some(1);
-                    if is_player {
+                    if mg_rules::bodies::player_race(&t, row) {
                         player_races.push(entry);
                     } else {
                         other_races.push(entry);
