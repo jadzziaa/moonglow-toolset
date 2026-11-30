@@ -741,7 +741,7 @@ fn model_picture(
 }
 
 /// An item's inventory icon and picture as `item` (its fields) makes them
-/// look, on a woman where `female` (armor and cloaks). (The icon tells
+/// look, on `wearer`'s body (armor and cloaks). (The icon tells
 /// apart what the model may not: the game's rings and amulets have none of
 /// their own, and lie as a bag.)
 ///
@@ -752,16 +752,17 @@ pub(super) fn item_part_picture(
     app: &mut Moonglow,
     ui: &mut Ui,
     item: &mg_gff::Struct,
-    female: bool,
+    wearer: mg_preview::Wearer,
     pieces: Option<&'static [&'static str]>,
 ) {
-    let key = app.thumbnails.item(item, female);
+    let key = app.thumbnails.item(item, wearer);
     let made = app.thumbnails.get(key);
     let alone = pieces.map(|p| {
-        let key = app.thumbnails.item_part(item, female, Some(p));
+        let key = app.thumbnails.item_part(item, wearer, Some(p));
         app.thumbnails.get(key)
     });
-    let icon = app.loader().map(|mut l| l.item_icon_on(ui.ctx(), item, female)).unwrap_or_default();
+    let icon =
+        app.loader().map(|mut l| l.item_icon_on(ui.ctx(), item, wearer.female)).unwrap_or_default();
     ui.horizontal_top(|ui| {
         if !icon.is_empty() {
             crate::images::stacked_drawn(ui, &icon, (1.5, PICTURE_SIDE), "Icon");

@@ -3457,6 +3457,47 @@ fn creature_appearance_pictures() {
     shoot(&mut h, &dir, "appearance-gallery-creature");
 }
 
+/// An armor and a cloak on the bodies of a human, a dwarf, a half-orc and
+/// a large human, the item's Appearance page with its Race and Phenotype
+/// and its Preview, with a part no body has too
+/// (`worn-{armor,cloak}-{body}.png`, `worn-missing.png`), and Options ›
+/// General (`worn-options.png`).
+#[test]
+#[ignore]
+fn armor_and_cloaks_worn_by_races() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let size = egui::vec2(1400.0, 900.0);
+    for (what, name) in [("armor", "nw_aarcl001"), ("cloak", "nw_maarcl055")] {
+        let mut h = pictured_blueprint(&root, &dir, (name, ResType::UTI), "Appearance", size);
+        for (body, race, phenotype) in
+            [("human", None, 0), ("dwarf", Some(0), 0), ("halforc", Some(5), 0), ("large", None, 2)]
+        {
+            let s = &mut h.state_mut().settings;
+            (s.armor_race, s.armor_phenotype) = (race, phenotype);
+            h.run_steps(60);
+            shoot(&mut h, &dir, &format!("worn-{what}-{body}"));
+        }
+        if what == "armor" {
+            let key = ResKey::parse(name, ResType::UTI).unwrap();
+            let edit = mg_edit::Edit::SetField {
+                key,
+                path: mg_edit::GffPath::root(),
+                label: "ArmorPart_Torso".into(),
+                value: Some(mg_gff::Value::Byte(255)),
+            };
+            let command = mg_edit::Command::new("torso", vec![edit]);
+            h.state_mut().actions.push(mg_ui::Action::Apply(command));
+            h.run_steps(60);
+            shoot(&mut h, &dir, "worn-missing");
+        }
+        h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
+        h.run_steps(20);
+        shoot(&mut h, &dir, "worn-options");
+    }
+}
+
 /// Armor's icons in an inventory and its pictures in the palette, on a
 /// man and with Options' Show armor and cloaks on a woman
 /// (`shown-on-{man,woman}-{inventory,palette}.png`).

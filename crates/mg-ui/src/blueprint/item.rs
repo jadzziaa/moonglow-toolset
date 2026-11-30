@@ -87,6 +87,44 @@ fn worn_by_either(game: &GameData, row: usize) -> bool {
         || t.get_int(row, "GenderSpecific") == Some(1)
 }
 
+/// Whether an item of base item `row` is drawn on a body: armor and
+/// cloaks, which the race and the phenotype change too.
+fn worn_on_a_body(game: &GameData, row: usize) -> bool {
+    game.table("baseitems").is_ok_and(|t| {
+        t.get_int(row, "ModelType") == Some(3)
+            || t.get(row, "ItemClass").is_some_and(|c| c.eq_ignore_ascii_case("cloak"))
+    })
+}
+
+/// Whose body the item is shown on: armor and cloaks on the one chosen,
+/// another item on a human's, a woman's where it looks different on one.
+fn wearer(f: &Form<'_>) -> mg_preview::Wearer {
+    match f.app.game.as_deref().is_some_and(|g| worn_on_a_body(g, base_row(f))) {
+        true => f.app.wearer(),
+        false => mg_preview::Wearer::human(on_woman(f)),
+    }
+}
+
+/// What the Appearance page says under Shown on where the item names
+/// models the game has not for the body shown: which, and nothing of what
+/// the game draws in their place.
+fn missing_said(game: &GameData, item: &Struct, wearer: &mg_preview::Wearer) -> Option<String> {
+    let mut named: Vec<String> = Vec::new();
+    for m in mg_preview::missing_models(game, item, wearer) {
+        if m.as_a_man_s {
+            return Some(format!("No model of cloak {} made for a woman: a man's shown", m.number));
+        }
+        let part = PART_PIECES.iter().position(|pieces| pieces.contains(&m.piece));
+        // (A part's right and left of one list are said once.)
+        let name = part.map_or("cloak".into(), |i| ARMOR_TITLES[i].to_lowercase());
+        let name = format!("{name} {}", m.number);
+        if !named.contains(&name) {
+            named.push(name);
+        }
+    }
+    (!named.is_empty()).then(|| format!("No model made for this body: {}", named.join(", ")))
+}
+
 /// Whether the item is shown on a woman (Options › General, or the
 /// Appearance page's Shown on): where it looks different on one.
 fn on_woman(f: &Form<'_>) -> bool {
@@ -373,7 +411,7 @@ fn pictured(
     (labels, part): (&[&str], &dyn Fn(i64) -> i64),
     wheel: bool,
 ) -> Option<i64> {
-    let female = on_woman(f);
+    let wearer = wearer(f);
     let picks = f.picks();
     let (app, root) = (&mut *f.app, &f.root);
     // (An armor's part: that part alone too.)
@@ -383,7 +421,7 @@ fn pictured(
     let mut shown = move |ui: &mut Ui, row: usize| {
         let n = part(row as i64).clamp(0, i64::from(u16::MAX)) as u16;
         let item = labels.iter().fold(root.clone(), |item, label| with_model(&item, label, n));
-        super::item_part_picture(app, ui, &item, female, pieces);
+        super::item_part_picture(app, ui, &item, wearer, pieces);
     };
     let list = super::situated::pick_list(picks, name, choices, current, PART_WIDTH).ordered();
     let list = if wheel { list.wheel() } else { list };
@@ -820,7 +858,7 @@ fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
     let &(text, labels, table) = all[at];
     let choices = armor_part_choices(ui.ctx(), f.app.load_order, game, table);
     let current = part_number(&f.root, labels[0]).unwrap_or(0);
-    let (female, pieces) = (on_woman(f), PART_PIECES[at]);
+    let (wearer, pieces) = (wearer(f), PART_PIECES[at]);
     // (Its number as the name, a torso's armor class the detail under it:
     // the board's "23" over "AC 8".)
     let detailed = table == "parts_chest";
@@ -882,7 +920,7 @@ fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             for (j, l) in labels.iter().enumerate() {
                 set_model_in_place(&mut slim, l, n, had_wide[j]);
             }
-            f.app.thumbnails.item_part(&slim, female, Some(pieces))
+            f.app.thumbnails.item_part(&slim, wearer, Some(pieces))
         };
         let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
             let c = &choices[i];
@@ -946,6 +984,17 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
         })
         .response
         .on_hover_text("The body the item is shown on, here, in inventories and in the palette");
+    }
+    if worn_on_a_body(game, row) {
+        super::row(ui, |ui| {
+            crate::widgets::field_label(ui, "Race");
+            let s = &mut f.app.settings;
+            let kept = (&mut s.armor_race, &mut s.armor_phenotype);
+            crate::worn::body_lists(ui, game, s.armor_on_woman, kept);
+        });
+        if let Some(said) = missing_said(game, &f.root, &wearer(f)) {
+            ui.add(egui::Label::new(egui::RichText::new(said).weak()).wrap());
+        }
     }
     let load_order = f.app.load_order;
     match kind {
