@@ -1,6 +1,7 @@
 //! The GPU: a wgpu device and queue, either shared with the window (egui's)
 //! or made headless for offscreen rendering and tests.
 
+use crate::backend::AdapterChoice;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -99,11 +100,19 @@ impl Gpu {
     /// A headless device (BC textures when available), or `None` without
     /// a usable adapter: on [`headless_adapter`].
     pub fn headless() -> Option<Gpu> {
-        let adapter = headless_adapter()?;
+        Gpu::headless_on(&AdapterChoice::default()).ok()
+    }
+
+    /// [`Gpu::headless`] on the adapter `choice` asks for. The error says
+    /// what adapters there are, where none is that one.
+    pub fn headless_on(choice: &AdapterChoice) -> Result<Gpu, String> {
+        let (adapter, pick) = headless_pick(choice)?;
         let limits = wgpu::Limits::default().using_resolution(adapter.limits());
         let descriptor = crate::backend::device_descriptor("moonglow", adapter.features(), limits);
-        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor)).ok()?;
-        Some(Gpu::new(device, queue))
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&descriptor)).map_err(|e| e.to_string())?;
+        crate::backend::log_taken(&adapter.get_info(), &pick, choice);
+        Ok(Gpu::new(device, queue))
     }
 
     /// The samples a pixel a target asked for with `wanted` gets on this
@@ -229,6 +238,16 @@ impl Gpu {
 /// names if it is set; `None` without one. Direct3D 12 compiles with the
 /// compiler [`crate::dx12`] chose.
 pub fn headless_adapter() -> Option<wgpu::Adapter> {
+    headless_adapter_on(&AdapterChoice::default()).ok()
+}
+
+/// The adapter [`Gpu::headless_on`] takes for `choice`. The error says
+/// what adapters there are, where none is that one.
+pub fn headless_adapter_on(choice: &AdapterChoice) -> Result<wgpu::Adapter, String> {
+    headless_pick(choice).map(|(adapter, _)| adapter)
+}
+
+fn headless_pick(choice: &AdapterChoice) -> Result<(wgpu::Adapter, crate::backend::Pick), String> {
     // (Set but naming no backend: as not set, and said.)
     let (from_environment, unknown) = crate::backend::backends_from_env();
     if let Some(said) = crate::backend::unknown_backends_said(&unknown, from_environment.is_some())
@@ -243,13 +262,9 @@ pub fn headless_adapter() -> Option<wgpu::Adapter> {
     });
     let adapters = pollster::block_on(instance.enumerate_adapters(backends));
     let infos: Vec<wgpu::AdapterInfo> = adapters.iter().map(|a| a.get_info()).collect();
-    let pick = crate::backend::pick_adapter(
-        &infos,
-        None,
-        from_environment.is_some(),
-        wgpu::PowerPreference::HighPerformance,
-        crate::backend::Platform::current(),
-        &[],
-    )?;
-    adapters.into_iter().nth(pick.index)
+    let platform = crate::backend::Platform::current();
+    let pick = crate::backend::pick_chosen(&infos, choice, from_environment.is_some(), platform)
+        .map_err(|e| format!("no graphics adapter to draw with: {e}"))?;
+    let adapter = adapters.into_iter().nth(pick.index).expect("picked among them");
+    Ok((adapter, pick))
 }

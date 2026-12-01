@@ -304,6 +304,16 @@ pub fn open(
     instance: &wgpu::Instance,
     surface: &wgpu::Surface<'_>,
 ) -> Result<(Gpu, wgpu::Adapter), ScreenError> {
+    open_on(instance, surface, &crate::backend::AdapterChoice::default())
+}
+
+/// [`open`] on the adapter `choice` asks for, of those that can present to
+/// `surface`: [`ScreenError::NoAdapter`] lists them where none is that one.
+pub fn open_on(
+    instance: &wgpu::Instance,
+    surface: &wgpu::Surface<'_>,
+    choice: &crate::backend::AdapterChoice,
+) -> Result<(Gpu, wgpu::Adapter), ScreenError> {
     let (from_environment, _) = crate::backend::backends_from_env();
     let adapters: Vec<wgpu::Adapter> =
         pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
@@ -311,20 +321,15 @@ pub fn open(
             .filter(|a| a.is_surface_supported(surface))
             .collect();
     let infos: Vec<wgpu::AdapterInfo> = adapters.iter().map(|a| a.get_info()).collect();
-    let pick = crate::backend::pick_adapter(
-        &infos,
-        None,
-        from_environment.is_some(),
-        wgpu::PowerPreference::HighPerformance,
-        crate::backend::Platform::current(),
-        &[],
-    )
-    .ok_or_else(|| ScreenError::NoAdapter(crate::backend::describe_adapters(&infos)))?;
+    let platform = crate::backend::Platform::current();
+    let pick = crate::backend::pick_chosen(&infos, choice, from_environment.is_some(), platform)
+        .map_err(ScreenError::NoAdapter)?;
     let adapter = adapters.into_iter().nth(pick.index).expect("picked among them");
     let limits = wgpu::Limits::default().using_resolution(adapter.limits());
     let descriptor = crate::backend::device_descriptor("moonglow", adapter.features(), limits);
     let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
         .map_err(|e| ScreenError::NoAdapter(e.to_string()))?;
+    crate::backend::log_taken(&adapter.get_info(), &pick, choice);
     Ok((Gpu::new(device, queue), adapter))
 }
 

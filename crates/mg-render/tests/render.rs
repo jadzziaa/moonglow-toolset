@@ -25,6 +25,29 @@ fn gpu() -> Option<Gpu> {
     base.as_ref().map(|(d, q)| Gpu::new(d.clone(), q.clone()))
 }
 
+/// A device on the adapter asked for by name: the default choice is
+/// [`mg_render::headless_adapter`]'s, the whole name of it names it, and a
+/// name of none is an error that opens no device and says what there is.
+#[test]
+fn a_device_is_made_on_the_adapter_named() {
+    use mg_render::backend::AdapterChoice;
+    mg_testkit::gpu::hold();
+    let Some(adapter) = mg_render::headless_adapter() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let info = adapter.get_info();
+    let default = mg_render::headless_adapter_on(&AdapterChoice::default()).unwrap().get_info();
+    assert_eq!(default, info);
+    let named = AdapterChoice::named(info.name.to_uppercase());
+    let on = mg_render::headless_adapter_on(&named).unwrap().get_info();
+    assert_eq!(on, info);
+    Gpu::headless_on(&named).expect("a device on it");
+    let none = AdapterChoice::named("no adapter is called this");
+    let e = Gpu::headless_on(&none).expect_err("no device");
+    assert!(e.contains("no adapter is called this") && e.contains(&info.name), "{e}");
+}
+
 /// The samples a pixel the 3D views can be drawn with on the test's
 /// device (Options › Area › Anti-aliasing): one, two and four where the
 /// adapter takes them for every target.
