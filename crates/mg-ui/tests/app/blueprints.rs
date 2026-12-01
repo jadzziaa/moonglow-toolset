@@ -4306,8 +4306,9 @@ fn the_keys_leave_a_color_past_the_list_or_show_the_one_they_go_to() {
         assert_eq!(field(&mut h, &key), before, "Default {i}");
     }
     // Up gives one the list's last, from the armor's own number.
-    let lists = h.get_all_by_value("Default");
-    lists.filter(|n| n.accesskit_node().role() == combo).nth(0).unwrap().focus();
+    let mut lists = h.get_all_by_value("Default");
+    lists.find(|n| n.accesskit_node().role() == combo).unwrap().focus();
+    drop(lists);
     h.run();
     h.key_press(Key::ArrowUp);
     settle(&mut h);
