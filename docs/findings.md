@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T16:42:22Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T20:04:56Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2056,6 +2056,59 @@ of alpha 52/255, and the one of 50/255 is cut.
   `a_cut_out_with_a_transparency_hint_is_solid`; the reading asserts
   Moonglow's cards against the client's.
 - **Wiki:** missing.
+
+### Texture filtering by TXI
+
+A texture's own TXI says how it is sampled. `filter 0`: the nearest texel,
+near and far, and far of the nearest level alone (its levels are kept).
+`mipmap 0` (with `filter 1` or no `filter`): linear near, and far the
+nearest texel of the first level. Both: nearest near and far, of the first
+level. A DDS's stored levels follow the same rules as a TGA's made ones.
+On a mesh and on an emitter's particle alike. Where a bitmap names an MTR
+the image's TXI (the MTR's first texture) gives it, not the TXI of the
+MTR's name, unlike a cut-out ([Which TXI makes a mesh a
+cut-out](#which-txi-makes-a-mesh-a-cut-out)). An alpha of 51 of 255 is
+cut, 52 kept, on a lit mesh and with `decal 1`, of a TGA and of a DXT5 DDS.
+
+- **Checked:** game client, `client_render/filter_run.rs` (2026-12-01,
+  89.8193.37): sixteen cards facing the camera, read by a script written
+  before the run, three pictures alike. Predicted wrong: that `mipmap 0`
+  without `filter 0` samples its level linearly far. Not shown: a tile,
+  another machine (an oblique angle: the next point). A card of
+  `filter 0` alone, far (a gray of any level), says nothing of the levels;
+  the DDS of one, whose levels are told apart, reads one level alone.
+- **At a slant:** game client, one run (the scene:
+  `client_render/slant_run.rs`, 2026-12-01, 89.8193.37; three pictures,
+  alike on the quads below), read by a script written before the run. Of
+  a texture with `filter 0` and `mipmap 0`, with `filter 1` and
+  `mipmap 0`, or with `mipmap 0` alone, the client takes one nearest
+  texel at 60 and at 75 degrees, and at 75 degrees also where a pixel is
+  under a texel across and over one along. Anisotropic filtering is on
+  in it: a texture without a TXI is averaged from a smaller footprint
+  than its level's, and a DDS of colored levels shows level 1 where the
+  long side asks for a farther one. So no anisotropy with nearest
+  (below) is as the client draws. Predicted wrong: that `mipmap 0` would
+  be linear near at the slant. *Same class, not the same pixels:* 3,254
+  of these quads' 84,420 pixels (3.9%; 6.6% of one quad at most) take
+  another texel than Moonglow's. Mapped after the reading, and no part of
+  it: each lies within 0.110 texel (0.066 pixel) of a texel border, and
+  of the 45,743 pixels 0.12 texel or more from one, none differs.
+  Moonglow's own picture is the calculated nearest texel at every pixel.
+  That it is the two renderers' rounding of where a pixel lies is
+  inferred. Not shown: another card or driver, the client's 1x, 4x and
+  16x settings, a tile, a moving camera.
+- **Moonglow:** since 2026-12-01 (`mg_render::renderer::Filtering`), both
+  paths; before, every texture was linear, and one of `mipmap 0` linear
+  far too. The sampler is the first texture's for all of a mesh's slots,
+  as clamping is, and has no anisotropy with nearest (wgpu refuses it).
+  Tests `a_texture_is_sampled_by_its_image_s_txi` and
+  `filter_run_as_the_client_drew_it`, which holds the pictures to the
+  client's but in six parts. The three near ones are texels' edges on
+  pixels' middles (measured: each differing pixel lies on an edge, and a
+  shift of a fiftieth of a pixel clears it). That the far ones of cards
+  C, D and E (160 of 380 pixels each) are the same is inferred: there no
+  shift clears them.
+- **Wiki:** the keys, not what each does far.
 
 ### A compiled mesh's index list is drawn, and tiles fade about the player
 

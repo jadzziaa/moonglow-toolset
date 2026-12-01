@@ -84,6 +84,8 @@ mod custom_creature;
 mod dangly;
 #[path = "client_render/ee_visuals.rs"]
 mod ee_visuals;
+#[path = "client_render/filter_run.rs"]
+mod filter_run;
 #[path = "client_render/heads.rs"]
 mod heads;
 #[path = "client_render/heed.rs"]
@@ -118,6 +120,8 @@ mod shadows;
 mod shift_height;
 #[path = "client_render/sky_fog.rs"]
 mod sky_fog;
+#[path = "client_render/slant_run.rs"]
+mod slant_run;
 #[path = "client_render/soft.rs"]
 mod soft;
 #[path = "client_render/soft_particles.rs"]

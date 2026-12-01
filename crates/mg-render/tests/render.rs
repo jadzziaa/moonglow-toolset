@@ -12226,3 +12226,165 @@ fn a_far_soft_edge_shows_its_transparent_texels_colors() {
         assert!(green > 15, "the edge, Shaders {shaders}: its green beside it {green}");
     }
 }
+
+/// A texture is sampled by its image's TXI, as the game client samples it
+/// (`client_render`'s `filter_run`, 2026-12-01), by both paths, a mesh's
+/// and a particle's alike: `filter 0` the nearest texel near and far (far
+/// of one level, its levels kept), `mipmap 0` alone linear near and the
+/// nearest texel far, of the first level; with both, nearest in both and
+/// the first level. An MTR's own TXI says nothing of it, its image's does.
+#[test]
+fn a_texture_is_sampled_by_its_image_s_txi() {
+    let Some(gpu) = gpu() else { return };
+    // Near: 16 texels, dark left and light right. Far: a checker, with
+    // smaller levels of a color each (DXT1, as a DDS stores them).
+    let half = mg_image::Rgba {
+        width: 16,
+        height: 16,
+        data: (0..256).flat_map(|i| if i % 16 < 8 { [0, 0, 0, 255] } else { [255; 4] }).collect(),
+    };
+    let block = |c: u16| [c.to_le_bytes(), c.to_le_bytes(), [0; 2], [0; 2]].concat();
+    let (red, green, blue, black, white) = (0xF800, 0x07E0, 0x001F, 0, 0xFFFF);
+    let levels = mg_image::Texture {
+        width: 16,
+        height: 16,
+        format: mg_image::Format::Bc1,
+        mips: vec![
+            (0..16).flat_map(|b| block(if (b + b / 4) % 2 == 0 { black } else { white })).collect(),
+            block(red).repeat(4),
+            block(green),
+            block(blue),
+            block(blue),
+        ],
+        has_alpha: false,
+        alpha_mean: None,
+    };
+    let mut assets = TestAssets::default();
+    authored_lit_pair(&mut assets);
+    authored_particle_pair(&mut assets);
+    let kinds = ["", "filter 0\n", "filter 0\nmipmap 0\n", "filter 1\nmipmap 0\n", "mipmap 0\n"];
+    let txi = |t: &str| mg_image::txi::Txi::parse(t.as_bytes());
+    for (k, t) in kinds.iter().enumerate() {
+        assets.textures.insert(format!("near{k}"), half.clone().into_texture(false));
+        assets.txis.insert(format!("near{k}"), txi(t));
+        assets.textures.insert(format!("far{k}"), levels.clone());
+        assets.txis.insert(format!("far{k}"), txi(t));
+    }
+    // (5: an image with `filter 0` behind an MTR; 6: the MTR's TXI alone.)
+    for (k, of_image) in [(5, true), (6, false)] {
+        let image = format!("image{k}");
+        assets.textures.insert(image.clone(), half.clone().into_texture(false));
+        let name = if of_image { image.clone() } else { format!("near{k}") };
+        assets.txis.insert(name, txi("filter 0\n"));
+        let mtr = mg_image::mtr::Mtr::parse(format!("texture0 {image}\n").as_bytes());
+        assets.materials.insert(format!("near{k}"), mtr);
+    }
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 0.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let scene = |instances, particles| Scene {
+        instances,
+        particles,
+        area: mg_render::AreaLight {
+            ambient: Vec3::splat(0.5),
+            diffuse: Vec3::ZERO,
+            direction: Vec3::Z,
+        },
+        background: [0.3, 0.3, 0.3],
+        ..Default::default()
+    };
+    // How many pixels of the middle row lie between dark and light.
+    let (side, gray) = (256, |p: [u8; 4]| p[..3].iter().copied().max().unwrap());
+    let between = |img: &mg_image::Rgba| {
+        let row: Vec<u8> = (72..184).map(|x| gray(img.pixel(x, 128))).collect();
+        let (dark, light) = (row[0], row[row.len() - 1]);
+        assert!(light.abs_diff(dark) > 100, "{row:?}");
+        row.iter().filter(|v| v.abs_diff(dark) > 16 && v.abs_diff(light) > 16).count()
+    };
+    let shot = |shaders: bool, s: &Scene| {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = shaders;
+        let img = r.render_image(&gpu, &assets, s, &camera, side, side);
+        assert_eq!(r.game_shader_failures(), &[]);
+        img
+    };
+    // One renderer for pictures of either: each keeps its own sampler.
+    let mut one = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    for (k, nearest) in [(0, false), (1, true), (0, false), (3, false), (2, true)] {
+        let quad = textured_quad(&gpu, &format!("near{k}"), Vec3::ZERO, 2.0);
+        let img =
+            one.render_image(&gpu, &assets, &scene(vec![quad], Vec::new()), &camera, side, side);
+        assert_eq!(between(&img) <= 1, nearest, "near{k} in turn");
+    }
+    for shaders in [false, true] {
+        for (k, nearest) in [false, true, true, false, false, true, false].into_iter().enumerate() {
+            let quad = textured_quad(&gpu, &format!("near{k}"), Vec3::ZERO, 2.0);
+            let n = between(&shot(shaders, &scene(vec![quad], Vec::new())));
+            assert_eq!(n <= 1, nearest, "near{k}, Shaders {shaders}: {n}");
+            assert!(n <= 1 || n >= 4, "near{k}, Shaders {shaders}: {n}");
+        }
+        for (k, _) in kinds.iter().enumerate() {
+            // (As many texels a pixel as lie between two levels.)
+            let mut model = quad();
+            if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
+                m.textures[0] = Some(format!("far{k}"));
+                m.uvs[0] = vec![[0.0, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0]];
+            }
+            let model = Arc::new(GpuModel::new(&gpu, Arc::new(model)));
+            let t = Mat4::from_rotation_x(90f32.to_radians()) * Mat4::from_scale(Vec3::splat(0.38));
+            let img = shot(shaders, &scene(vec![Instance::new(model, t)], Vec::new()));
+            let seen: Vec<[u8; 4]> = (0..49).map(|i| img.pixel(125 + i % 7, 125 + i / 7)).collect();
+            let what = format!("far{k}, Shaders {shaders}: {:?}", &seen[..3]);
+            match k {
+                // Two levels at once.
+                0 => assert!(seen.iter().all(|p| p[1] > p[0] + 24 && p[2] > p[0] + 24), "{what}"),
+                // One level alone.
+                1 => assert!(
+                    seen.iter().all(|p| p[1] > p[0] + 100 && p[2].abs_diff(p[0]) <= 8),
+                    "{what}"
+                ),
+                // The first level's texels, black or white and nothing between.
+                _ => {
+                    let (lo, hi) =
+                        (seen.iter().map(|p| gray(*p)).min(), seen.iter().map(|p| gray(*p)).max());
+                    let (lo, hi) = (lo.unwrap(), hi.unwrap());
+                    assert!(hi - lo > 100, "{what}");
+                    assert!(
+                        seen.iter().all(|p| gray(*p) - lo <= 8 || hi - gray(*p) <= 8),
+                        "{what}"
+                    );
+                }
+            }
+        }
+        for (k, nearest) in [(0, false), (1, true), (2, true), (4, false)] {
+            let text = format!(
+                "newmodel fx\nsetsupermodel fx NULL\nclassification Effect\n\
+                 setanimationscale 1\nbeginmodelgeom fx\nnode dummy fx\n  parent NULL\nendnode\n\
+                 node emitter e\n  parent fx\n  position 0 0 0\n  update Fountain\n  render Normal\n  \
+                 blend Normal\n  texture near{k}\n  loop 1\n  xgrid 1\n  ygrid 1\n  spawntype 0\n  \
+                 birthrate 1\n  lifeExp 100\n  velocity 0\n  randvel 0\n  spread 0\n  mass 0\n  \
+                 particleRot 0\n  sizeStart 4\n  sizeEnd 4\n  xsize 0\n  ysize 0\n  alphaStart 1\n  \
+                 alphaEnd 1\n  colorStart 1 1 1\n  colorEnd 1 1 1\nendnode\nendmodelgeom fx\n\
+                 donemodel fx\n"
+            );
+            let model = Arc::new(Model::read(text.as_bytes()).unwrap());
+            let gm = Arc::new(GpuModel::new(&gpu, model.clone()));
+            let mut p = mg_render::particles::Particles::new(&model);
+            let mut particles = Vec::new();
+            for _ in 0..200 {
+                p.update(&model, None, 0.0, 0.02, &gm.rest, Mat4::IDENTITY);
+                particles = p.batches(&model, None, 0.0, &gm.rest, Mat4::IDENTITY, camera.view());
+                if particles.iter().any(|b| !b.vertices.is_empty()) {
+                    break;
+                }
+            }
+            let n = between(&shot(shaders, &scene(Vec::new(), particles)));
+            assert_eq!(n <= 1, nearest, "particle {k}, Shaders {shaders}: {n}");
+            assert!(n <= 1 || n >= 4, "particle {k}, Shaders {shaders}: {n}");
+        }
+    }
+}

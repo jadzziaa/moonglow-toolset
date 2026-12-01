@@ -208,6 +208,7 @@ struct TextureEntry {
     env: Option<String>,
     decal: bool,
     clamp: (bool, bool),
+    filtering: Filtering,
     /// A cube map (six faces).
     cube: bool,
     /// It ripples (the game's water): how far, and how fast.
@@ -272,19 +273,56 @@ struct Effect {
 /// names.
 const EFFECT_SHADERS: [&str; 2] = ["vertexalpha", "mzlm"];
 
+/// How a texture is sampled, by its image's TXI (read from the client,
+/// `client_render`'s `filter_run`, 2026-12-01: an MTR's own TXI says
+/// nothing of it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(crate) enum Filtering {
+    /// Linear, between levels too, with anisotropy.
+    #[default]
+    Linear,
+    /// `filter 0`: the nearest texel, near and far, of the nearest level
+    /// (its levels are kept unless `mipmap 0` is there too).
+    Nearest,
+    /// `mipmap 0` alone: linear near, the nearest texel far (of the one
+    /// level it has).
+    NearestFar,
+}
+
+impl Filtering {
+    fn of(txi: &mg_image::txi::Txi) -> Filtering {
+        match (txi.filter(), txi.mipmap()) {
+            (false, _) => Filtering::Nearest,
+            (true, false) => Filtering::NearestFar,
+            (true, true) => Filtering::Linear,
+        }
+    }
+}
+
+/// A material's sampler: clamping, and how it filters.
+type Sampling = ((bool, bool), Filtering);
+
 /// A material bind group's key: the slots' textures, the environment map,
-/// clamping.
-type MaterialKey = ([Option<String>; SLOTS], String, (bool, bool));
+/// its sampler (the first texture's).
+type MaterialKey = ([Option<String>; SLOTS], String, Sampling);
 
 /// A material's content, for the order its draws are drawn in: its slots'
 /// names (a number 0 for a slot of none, else 1 and the name), its
-/// environment map and its clamping.
+/// environment map and its sampler.
 pub(crate) fn material_content(key: &MaterialKey) -> u64 {
     let names = key.0.iter().fold(crate::game::Content::new(), |c, name| match name {
         None => c.number(0),
         Some(n) => c.number(1).text(n),
     });
-    names.text(&key.1).number(key.2.0.into()).number(key.2.1.into()).value()
+    let ((u, v), filtering) = key.2;
+    let content = names.text(&key.1).number(u.into()).number(v.into());
+    // (A linear one's is what it was before there were others: the order
+    // its draws are in stays.)
+    match filtering {
+        Filtering::Linear => content,
+        other => content.number(other as u64),
+    }
+    .value()
 }
 
 /// What a mesh's textures and MTR resolve to.
@@ -894,7 +932,7 @@ pub struct Renderer {
     renames_made: u32,
     /// Instances' material values, numbered from 1 (0: none).
     value_sets: values::ValueSets,
-    samplers: HashMap<(bool, bool), wgpu::Sampler>,
+    samplers: HashMap<Sampling, wgpu::Sampler>,
     env_sampler: wgpu::Sampler,
     /// A frame's uniforms, bones, replaced vertices, particles, lights,
     /// batching and line scratch buffers: kept from frame to frame, for
@@ -1385,6 +1423,7 @@ fn load_texture(
                 env: None,
                 decal: false,
                 clamp: (true, true),
+                filtering: Filtering::Linear,
                 cube: true,
                 ripple: None,
                 water: false,
@@ -1495,6 +1534,7 @@ fn texture_entry(
             .map(str::to_ascii_lowercase),
         decal: t.txi.decal(),
         clamp: t.txi.clamp(),
+        filtering: Filtering::of(&t.txi),
         ripple,
         water: t.txi.water(),
         lost,
@@ -2989,9 +3029,9 @@ impl Renderer {
         }
         let tex = read[0].clone();
         let bound: [bool; SLOTS] = std::array::from_fn(|i| read[i].is_some());
-        let (blending, env, decal, clamp, has_alpha, cut) = match &tex {
-            Some(t) => (t.blending, t.env.clone(), t.decal, t.clamp, t.alpha, t.cut),
-            None => (Blending::Default, None, false, (false, false), false, false),
+        let (blending, env, decal, sampling, has_alpha, cut) = match &tex {
+            Some(t) => (t.blending, t.env.clone(), t.decal, (t.clamp, t.filtering), t.alpha, t.cut),
+            None => (Blending::Default, None, false, Sampling::default(), false, false),
         };
         // A cut-out by the TXI of the name the mesh binds: where its bitmap
         // names an MTR, the MTR's TXI (`name.txi` beside `name.mtr`), not
@@ -3056,8 +3096,11 @@ impl Renderer {
         let env = env.unwrap_or_else(area).to_ascii_lowercase();
         let env_cube =
             self.texture_read(gpu, assets, &env, Role::Picture).ok()?.is_some_and(|t| t.cube);
-        let key: MaterialKey =
-            (std::array::from_fn(|i| if bound[i] { names[i].clone() } else { None }), env, clamp);
+        let key: MaterialKey = (
+            std::array::from_fn(|i| if bound[i] { names[i].clone() } else { None }),
+            env,
+            sampling,
+        );
         let hint = slots.normal_variant;
         let water = tex.as_ref().is_some_and(|t| t.water);
         let water_env = water.then(|| area().to_ascii_lowercase());
@@ -3287,20 +3330,34 @@ impl Renderer {
         }
     }
 
-    fn sampler(&mut self, gpu: &Gpu, clamp: (bool, bool)) -> wgpu::Sampler {
+    fn sampler(&mut self, gpu: &Gpu, sampling: Sampling) -> wgpu::Sampler {
         self.samplers
-            .entry(clamp)
+            .entry(sampling)
             .or_insert_with(|| {
+                let (clamp, filtering) = sampling;
+                use wgpu::{FilterMode, MipmapFilterMode};
+                // (Anisotropy is refused unless all three are linear.)
+                let (mag_filter, min_filter, mipmap_filter, anisotropy_clamp) = match filtering {
+                    Filtering::Linear => {
+                        (FilterMode::Linear, FilterMode::Linear, MipmapFilterMode::Linear, 8)
+                    }
+                    Filtering::Nearest => {
+                        (FilterMode::Nearest, FilterMode::Nearest, MipmapFilterMode::Nearest, 1)
+                    }
+                    Filtering::NearestFar => {
+                        (FilterMode::Linear, FilterMode::Nearest, MipmapFilterMode::Nearest, 1)
+                    }
+                };
                 let mode =
                     |c| if c { wgpu::AddressMode::ClampToEdge } else { wgpu::AddressMode::Repeat };
                 gpu.device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("texture"),
                     address_mode_u: mode(clamp.0),
                     address_mode_v: mode(clamp.1),
-                    mag_filter: wgpu::FilterMode::Linear,
-                    min_filter: wgpu::FilterMode::Linear,
-                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                    anisotropy_clamp: 8,
+                    mag_filter,
+                    min_filter,
+                    mipmap_filter,
+                    anisotropy_clamp,
                     ..Default::default()
                 })
             })
@@ -4541,12 +4598,13 @@ impl Renderer {
                 None => {
                     // (Its picture read as a particle's first, so that
                     // the material finds it kept as stored.)
-                    if let Some(t) = b.texture.as_deref() {
-                        self.texture(gpu, assets, t, Role::Particle);
-                    }
+                    let picture = b.texture.as_deref();
+                    let picture =
+                        picture.and_then(|t| self.texture(gpu, assets, t, Role::Particle));
+                    let filtering = picture.map_or(Filtering::Linear, |t| t.filtering);
                     let mut names: [Option<String>; SLOTS] = Default::default();
                     names[0] = b.texture.clone();
-                    let key: MaterialKey = (names, "chrome1".into(), (false, false));
+                    let key: MaterialKey = (names, "chrome1".into(), ((false, false), filtering));
                     let group = self.material_group(gpu, assets, &key);
                     self.cache.particle_materials.insert(b.texture.clone(), group);
                     group
