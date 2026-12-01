@@ -78,6 +78,8 @@ mod chrome_reflection;
 mod copies;
 #[path = "client_render/custom_body.rs"]
 mod custom_body;
+#[path = "client_render/custom_creature.rs"]
+mod custom_creature;
 #[path = "client_render/dangly.rs"]
 mod dangly;
 #[path = "client_render/ee_visuals.rs"]

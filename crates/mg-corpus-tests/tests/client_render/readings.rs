@@ -196,6 +196,30 @@ pub(super) fn moonglow_beside_as(
     name: &str,
 ) -> Option<(Rgba, Rgba)> {
     crate::common::gpu_after_display();
+    let pc =
+        |model: &mg_area::AreaModel| player_stood(dir, game, model, glam::Vec2::new(20.0, 20.0));
+    let size = (client.width, client.height);
+    let camera = |model: &mg_area::AreaModel| {
+        fitted_camera(pc(model), FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH)
+    };
+    moonglow_at(dir, game, are, git, &camera, size, Some(client), view, name)
+}
+
+/// [`moonglow_beside_as`] with the camera and the pictures' size given,
+/// the client's picture only where there is one. The caller holds the GPU
+/// (and the display, where it runs the client).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn moonglow_at(
+    dir: &Path,
+    game: &GameData,
+    are: &Gff,
+    git: &Gff,
+    camera: &dyn Fn(&mg_area::AreaModel) -> Camera,
+    size: (u32, u32),
+    client: Option<&Rgba>,
+    view: &dyn Fn(&mut mg_area::View),
+    name: &str,
+) -> Option<(Rgba, Rgba)> {
     let Some(gpu) = Gpu::headless() else {
         eprintln!("Moonglow's side skipped: no GPU");
         return None;
@@ -203,9 +227,7 @@ pub(super) fn moonglow_beside_as(
     let tileset = mg_area::tileset(game, are.root.resref("Tileset").unwrap()).ok();
     let model = mg_area::AreaModel::read(game, &are.root, &git.root, tileset.as_ref());
     let area_scene = mg_area::AreaScene::new(&gpu, game, &model);
-    let pc = player_stood(dir, game, &model, glam::Vec2::new(20.0, 20.0));
-    let camera = fitted_camera(pc, FIT_FOV, FIT_FOCUS, FIT_DISTANCE, FIT_PITCH);
-    let size = (client.width, client.height);
+    let camera = camera(&model);
     let sight = mg_area::Sight::of(&camera, size.0 as f32 / size.1 as f32);
     let mut v = mg_area::View { fog: false, grass: Some(sight), ..mg_area::View::of(&model) };
     view(&mut v);
@@ -223,7 +245,7 @@ pub(super) fn moonglow_beside_as(
     if std::env::var_os("MG_MAGENTA").is_some() {
         scene.background = [1.0, 0.0, 1.0];
     }
-    Some(off_and_on(&gpu, game, &scene, &camera, size, Some(client), dir, name))
+    Some(off_and_on(&gpu, game, &scene, &camera, size, client, dir, name))
 }
 
 /// The light the readings' player carries in a dim area, which the client
