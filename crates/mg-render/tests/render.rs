@@ -3158,6 +3158,139 @@ fn two_models_see_through_meshes_go_by_their_instances_origins() {
     }
 }
 
+/// [`TestAssets`] as the game's assets read a name: an MTR's `texture0`
+/// over a texture of the MTR's own name, and [`mg_render::plain_name`]'s
+/// without the MTR.
+struct ByMtr(TestAssets);
+
+impl mg_render::Assets for ByMtr {
+    fn texture(&self, name: &str) -> Option<mg_render::LoadedTexture> {
+        let (name, plain) = mg_image::plt::split_plain(name);
+        let skin = self.0.materials.get(name).and_then(|m| m.textures[0].as_deref());
+        let name = skin.filter(|_| !plain).unwrap_or(name);
+        Some(mg_render::LoadedTexture {
+            texture: self.0.textures.get(name)?.clone(),
+            txi: self.0.txis.get(name).cloned().unwrap_or_default(),
+        })
+    }
+
+    fn material(&self, name: &str) -> Option<mg_image::mtr::Mtr> {
+        self.0.material(name)
+    }
+}
+
+/// A static mesh whose bitmap names an MTR goes by the mean of the image
+/// of the bitmap's own name, where there is one: not by its `texture0`'s,
+/// where that is another's (`see_through_fresh` in `client_render`), and
+/// also where the MTR names its own image or none, with the MTR's
+/// `transparency` or the mesh's hint (`see_through_mtr`, 2026-12-01). It
+/// goes by 1 where there is no such image (`batch10_static_against_soft`).
+/// (The client's images were DDS with the header's mean, on static cards;
+/// here the means are TXIs', and tiles' and dynamic cards are ours.) The
+/// red card's bitmap is the MTR `m`, the blue's a plain texture.
+#[test]
+fn a_static_mesh_whose_bitmap_names_an_mtr_goes_by_that_name_s_image() {
+    let Some(gpu) = gpu() else { return };
+    let card = |bitmap, hint: bool| {
+        let alpha = if hint { 1.0 } else { 0.5 };
+        let mut model = cards(&[Card { bitmap, alpha, at: Vec3::ZERO, turn: 0.0 }]);
+        if let NodeKind::Mesh(mesh) = &mut model.nodes[1].kind {
+            mesh.transparency_hint = u32::from(hint);
+        }
+        Arc::new(GpuModel::new(&gpu, Arc::new(model)))
+    };
+    let (red, hinted, blue) = (card("m", false), card("m", true), card("blue", false));
+    let wall = colored_quad(&gpu, [0.5, 0.5, 0.5]);
+    let behind = Mat4::from_translation(Vec3::new(0.0, 3.0, 0.8))
+        * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
+        * Mat4::from_scale(Vec3::splat(8.0));
+    let camera = Camera {
+        eye: Vec3::new(0.0, -8.0, 0.8),
+        target: Vec3::new(0.0, 0.0, 0.8),
+        fov_y: 0.9,
+        near: 0.1,
+        far: 100.0,
+    };
+    // (The MTR, its own name's image's mean, `skin`'s, the blue's, and
+    // which is drawn first: no such image where `None`, and in the
+    // last none at all: the card is white.)
+    let (other, itself, none) = ("texture0 skin\n", "texture0 m\n", "");
+    let (itself_soft, none_soft) = ("texture0 m\ntransparency 1\n", "transparency 1\n");
+    let cases = [
+        (other, Some(0.3), Some(0.9), 0.6, 'B'),
+        (other, Some(0.3), Some(0.9), 0.95, 'B'),
+        (other, Some(0.9), Some(0.3), 0.6, 'R'),
+        (itself, Some(0.7), None, 0.6, 'R'),
+        (itself, Some(0.7), None, 0.8, 'B'),
+        (itself_soft, Some(0.7), None, 0.6, 'R'),
+        (itself_soft, Some(0.7), None, 0.8, 'B'),
+        (none, Some(0.3), None, 0.6, 'B'),
+        (none, Some(0.9), None, 0.6, 'R'),
+        (none_soft, Some(0.7), None, 0.6, 'R'),
+        (none_soft, Some(0.7), None, 0.8, 'B'),
+        (other, None, Some(0.3), 0.6, 'R'),
+        (other, None, Some(0.3), 0.99, 'R'),
+        (other, None, None, 0.6, 'R'),
+    ];
+    let holders = [("placeable", true), ("tile", true), ("dynamic", false)];
+    for ((holder, static_), hint) in
+        holders.into_iter().flat_map(|holder| [(holder, false), (holder, true)])
+    {
+        let (red, texels) = if hint { (&hinted, 128) } else { (&red, 255) };
+        for (i, (text, own, skin, blue_mean, first)) in cases.into_iter().enumerate() {
+            if hint && own.is_none() && skin.is_none() {
+                // (Without a texture and of `alpha` 1, it is not see-through.)
+                continue;
+            }
+            for red_near in [true, false] {
+                let mut assets = TestAssets::default();
+                let mean = |m: f32| mg_image::txi::Txi::parse(format!("alphamean {m}").as_bytes());
+                assets.solid("blue", [0, 0, 255, 255]);
+                assets.txis.insert("blue".into(), mean(blue_mean));
+                for (name, m) in [("m", own), ("skin", skin)] {
+                    if let Some(m) = m {
+                        assets.solid(name, [255, 0, 0, texels]);
+                        assets.txis.insert(name.into(), mean(m));
+                    }
+                }
+                assets.materials.insert("m".into(), mg_image::mtr::Mtr::parse(text.as_bytes()));
+                let place = |model: &Arc<GpuModel>, nearer: bool| {
+                    let (x, y) = if nearer { (-0.3, -0.5) } else { (0.3, 0.5) };
+                    Instance {
+                        receives_shadows: static_,
+                        tile: holder == "tile",
+                        ..Instance::new(model.clone(), Mat4::from_translation(Vec3::new(x, y, 0.0)))
+                    }
+                };
+                let scene = Scene {
+                    instances: vec![
+                        Instance::new(wall.clone(), behind),
+                        place(red, red_near),
+                        place(&blue, !red_near),
+                    ],
+                    area: AreaLight { ambient: Vec3::splat(1.0), ..Default::default() },
+                    ..Default::default()
+                };
+                let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+                let img = r.render_image(&gpu, &ByMtr(assets), &scene, &camera, 96, 96);
+                let at = |p: Vec3| {
+                    let c = (camera.projection(1.0) * camera.view()).project_point3(p);
+                    img.pixel(((c.x + 1.0) * 48.0) as u32, ((1.0 - c.y) * 48.0) as u32)
+                };
+                let overlap = at(Vec3::new(0.0, -0.5, 1.0));
+                let alone = at(Vec3::new(-0.9, -0.5, 1.0));
+                let nearer_first = (0..3).all(|k| overlap[k].abs_diff(alone[k]) <= 6);
+                // (Dynamic: the farther first, whatever the means.)
+                let want = static_ && (first == 'R') == red_near;
+                let case = format!("{holder} {i}, hint {hint}, red near {red_near}");
+                // (Red alone, blue alone: both cards are drawn.)
+                assert!(alone[if red_near { 0 } else { 2 }] > 140, "{case}: {alone:?}");
+                assert_eq!(nearer_first, want, "{case}: {overlap:?} over {alone:?}");
+            }
+        }
+    }
+}
+
 /// Static placeables' and tiles' see-through meshes (mesh `alpha` under 1)
 /// go by their textures' alpha means, the highest first, before the
 /// dynamic ones', whichever is nearer, as the client draws them

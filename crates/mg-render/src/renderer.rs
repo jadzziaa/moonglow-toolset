@@ -201,6 +201,9 @@ struct TextureEntry {
     /// Its alpha mean as the client takes it ([`client_alpha_mean`]):
     /// tiles' and static placeables' see-through meshes are drawn by it.
     alpha_mean: f32,
+    /// The alpha mean of the image of its own name, where an MTR has that
+    /// name too ([`own_image_mean`]); 1 without such an image or MTR.
+    own_mean: f32,
     blending: Blending,
     env: Option<String>,
     decal: bool,
@@ -577,8 +580,8 @@ const UNORDERED: u16 = u16::MAX;
 /// "See-through meshes of every kind go in one list"): the meshes of
 /// mesh `alpha` under 1 (drawn in one part) and the soft parts of those of
 /// a see-through texture, in one list. A tile's or a static placeable's
-/// first (`Some`, its texture's alpha mean, 1 where its bitmap names an
-/// MTR: the client takes the bitmap's own texture, which has no picture),
+/// first (`Some`, its texture's alpha mean; where its bitmap names an
+/// MTR, the mean of the image of the bitmap's own name, 1 without one),
 /// by the mean, the highest first, whichever tile or placeable holds it
 /// and whatever kind of see-through it is; the client draws its static
 /// geometry's meshes by texture (`Scene::AddPartsToDrawBuckets` walks
@@ -1377,6 +1380,7 @@ fn load_texture(
                 alpha: false,
                 cut: false,
                 alpha_mean: 1.0,
+                own_mean: 1.0,
                 blending: txi.blending(),
                 env: None,
                 decal: false,
@@ -1398,7 +1402,34 @@ fn load_texture(
             texture_entry(gpu, name, gray, role, None).map(Arc::new)
         })
         .flatten();
-    texture_entry(gpu, name, t, role, lost)
+    let own_mean = own_image_mean(assets, name, palettes, &t);
+    Some(TextureEntry { own_mean, ..texture_entry(gpu, name, t, role, lost)? })
+}
+
+/// The alpha mean of the image of `name`'s own name where an MTR has that
+/// name too, 1 where there is none of either: what the client's static
+/// buckets put a mesh by whose bitmap names an MTR, in `client_render` on
+/// static cards with DDS images, the mean in the header, 2026-12-01
+/// (`see_through_fresh`: an image of 0.3 beside an MTR whose `texture0` has
+/// 0.9; `see_through_mtr`: an image of 0.7 whose MTR names it as its
+/// `texture0`, or none). `read` is what the name reads, its MTR followed:
+/// the image itself where the MTR names no other, else read apart.
+fn own_image_mean(
+    assets: &dyn Assets,
+    name: &str,
+    palettes: &crate::Palettes,
+    read: &crate::LoadedTexture,
+) -> f32 {
+    let (base, colors) = crate::assets::split_colors(name);
+    let mean = |t: &crate::LoadedTexture| client_alpha_mean(&t.texture, &t.txi, colors.is_some());
+    let Some(mtr) = assets.material(base) else { return 1.0 };
+    match &mtr.textures[0] {
+        Some(t) if !t.eq_ignore_ascii_case(base) => {
+            let own = assets.texture_kept(&crate::assets::plain_name(base), palettes);
+            own.as_ref().map_or(1.0, mean)
+        }
+        _ => mean(read),
+    }
 }
 
 /// The flat gray of a picture the rippling procedure loses
@@ -1452,6 +1483,7 @@ fn texture_entry(
         alpha,
         cut,
         alpha_mean,
+        own_mean: 1.0,
         gpu,
         blending: t.txi.blending(),
         // (Water reflects its `bumpyshinytexture`, as the game's shiny
@@ -3055,15 +3087,12 @@ impl Renderer {
             water: tex.as_ref().is_some_and(|t| t.water),
             has_alpha,
             // (Where its bitmap names an MTR, the client's static buckets
-            // take the bitmap's own texture, which has no picture: 1,
-            // `batch10_static_against_soft`. Where an image of its name
-            // stands beside the MTR it is that image's mean, not followed:
-            // `see_through_fresh`.)
-            alpha_mean: if bitmap_names_mtr {
-                1.0
-            } else {
-                tex.as_ref().map_or(1.0, |t| t.alpha_mean)
-            },
+            // take the image of the bitmap's own name, and 1 where there is
+            // none: `see_through_fresh`, `see_through_mtr` (2026-12-01),
+            // `batch10_static_against_soft`.)
+            alpha_mean: tex
+                .as_ref()
+                .map_or(1.0, |t| if bitmap_names_mtr { t.own_mean } else { t.alpha_mean }),
             reflects,
             // (An environment-mapped texture's alpha is its reflectivity.)
             cut: cut && !env_mapped,
@@ -5793,6 +5822,52 @@ mod tests {
             .to_vec();
         assert!(order.is_sorted_by(|a, b| a < b), "{order:?}");
         assert_eq!(see_through_order(false, Some(1.0)), super::UNORDERED);
+    }
+
+    /// The mean of the image of a name an MTR has too: that image's, read
+    /// without the MTR (a BioWare DDS's header, else a TXI's `alphamean`);
+    /// 1 without one, or without an MTR of the name; what the name reads
+    /// where the MTR names no other image.
+    #[test]
+    fn a_bitmap_s_own_image_s_mean_beside_its_mtr() {
+        use super::own_image_mean;
+        use crate::{Assets, LoadedTexture};
+        use mg_image::{mtr::Mtr, txi::Txi};
+        struct A(Option<&'static str>, bool);
+        fn loaded(mean: f32, header: Option<f32>) -> LoadedTexture {
+            let data = vec![9, 9, 9, 255];
+            let t = mg_image::Rgba { width: 1, height: 1, data }.into_texture(true);
+            LoadedTexture {
+                texture: mg_image::Texture { alpha_mean: header, ..t },
+                txi: Txi::parse(format!("alphamean {mean}").as_bytes()),
+            }
+        }
+        impl Assets for A {
+            fn texture(&self, name: &str) -> Option<LoadedTexture> {
+                // (The image: its header's mean, over its TXI's.)
+                (name == "m!" && self.1).then(|| loaded(0.2, Some(0.6)))
+            }
+            fn material(&self, name: &str) -> Option<Mtr> {
+                name.eq_ignore_ascii_case("m")
+                    .then(|| Mtr::parse(self.0?.as_bytes()).into())
+                    .flatten()
+            }
+        }
+        let read = loaded(0.9, None);
+        let mean = |a: A| own_image_mean(&a, "m", &crate::Palettes::default(), &read);
+        assert_eq!(mean(A(Some("texture0 skin\n"), true)), 0.6);
+        assert_eq!(mean(A(Some("texture0 skin\n"), false)), 1.0);
+        assert_eq!(mean(A(Some(""), true)), 0.9, "what it reads is its image");
+        assert_eq!(mean(A(Some("texture0 M\n"), true)), 0.9, "itself named");
+        let a = A(Some("texture0 m\n"), true);
+        let capital = own_image_mean(&a, "M", &crate::Palettes::default(), &read);
+        assert_eq!(capital, 0.9, "itself named, in capitals");
+        assert_eq!(mean(A(None, true)), 1.0, "no MTR");
+        // (In PLT colors, as our own rule takes it: the client was not seen.)
+        let colored = mg_image::plt::colored_name("m", [1; 10]);
+        let a = A(Some("texture0 skin\n"), true);
+        let mean = own_image_mean(&a, &colored, &crate::Palettes::default(), &read);
+        assert_eq!(mean, 0.5, "in colors");
     }
 
     /// The sky is around the camera at the ground's level (0 here: the
