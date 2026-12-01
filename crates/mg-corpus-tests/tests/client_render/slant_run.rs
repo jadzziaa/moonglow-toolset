@@ -105,7 +105,9 @@ fn bioware(w: u32, h: u32, channels: u32, top: usize, mean: f32, data: Vec<u8>) 
 
 /// Whether a texel (or F's block) of the noise is of the card's color.
 fn noise(card: usize, x: u32, y: u32) -> bool {
-    let mut h = (card as u32 + 1) * 0x9e37_79b1 ^ x * 0x85eb_ca77 ^ y * 0xc2b2_ae3d;
+    let mut h = ((card as u32 + 1).wrapping_mul(0x9e37_79b1))
+        ^ x.wrapping_mul(0x85eb_ca77)
+        ^ y.wrapping_mul(0xc2b2_ae3d);
     for _ in 0..2 {
         h = (h ^ h >> 15).wrapping_mul(0x2c1b_3c6d);
         h = (h ^ h >> 12).wrapping_mul(0x297a_2d39);
