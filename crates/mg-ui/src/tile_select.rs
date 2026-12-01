@@ -1158,6 +1158,8 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
         ui,
         |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
+            // (The panel's own height, however far it is scrolled.)
+            let panel = ui.clip_rect().height();
             mg_uikit::section_heading(ui, "Lights and Loops");
             egui::Grid::new("tile_props").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
                 for row in 0..4 {
@@ -1219,7 +1221,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                     .then(|| format!("The first of the {} tiles chosen.", props.tiles.len()));
                 let place = crate::model_textures::Place {
                     area_env: env.as_deref(),
-                    max_height: Some(320.0),
+                    max_height: Some(within_panel(320.0, panel)),
                     open: false,
                     note: None,
                 };
@@ -1238,6 +1240,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
             // All tiles (ignore fit): an explicit switch, the fit-only
             // variants as ever with it off (#29).
             let free = !props.grouped && !props.cells.is_empty();
+            let top = ui.cursor().top();
             let all = ui
                 .add_enabled(free, mg_uikit::Checkbox::new(&mut props.all_tiles, ALL_TILES))
                 .on_hover_text(
@@ -1286,7 +1289,12 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                 if found_list.is_empty() {
                     ui.weak("No tile's model or number has that in it.");
                 }
-                if let Some(p) = all_tiles_pictures(app, ui, &props, &found_list, side) {
+                // (As tall as the panel less the rows over it, from the
+                // switch: scrolled to its end, the panel shows these and
+                // the list alone.)
+                let rows = ui.cursor().top() - top;
+                let shown = (panel - rows).max(within_panel(240.0, panel));
+                if let Some(p) = all_tiles_pictures(app, ui, &props, &found_list, side, shown) {
                     pick = Some(Pick::Any(p));
                 }
             } else if let Some((cells, variants)) = props
@@ -1586,6 +1594,13 @@ fn cached_all_tiles(
     cached
 }
 
+/// `height` for a scroll inside the panel's own, `panel` tall: less where
+/// the panel is short, so that some of it stays beside the list for the
+/// wheel to scroll it by.
+fn within_panel(height: f32, panel: f32) -> f32 {
+    height.min(panel - 48.0).max(64.0)
+}
+
 /// Every tile of the tileset as thumbnails, each turned as All tiles'
 /// Turn says, as many across as the tab is wide; only the rows in sight
 /// are drawn (and their pictures made), however many the tileset has.
@@ -1596,14 +1611,16 @@ fn all_tiles_pictures(
     props: &TileProps,
     list: &[(mg_tiles::Placement, String)],
     side: f32,
+    shown: f32,
 ) -> Option<mg_tiles::Placement> {
-    // (A scroll of its own inside the panel's, as tall as the panel shows
-    // under its top: only the rows in sight drawn, however many.)
-    let shown = (ui.clip_rect().bottom() - ui.cursor().top()).max(240.0);
+    // (A scroll of its own inside the panel's, `shown` tall: only the rows
+    // in sight drawn, however many. Its least height too: inside another,
+    // a scroll takes the room left under it, down to egui's least of 64.)
     egui::ScrollArea::vertical()
         .id_salt("tile-all")
         .auto_shrink([false, false])
         .max_height(shown)
+        .min_scrolled_height(shown)
         .show(ui, |ui| {
             let id = egui::Id::unique(("tile-all-pictures", props.area));
             variant_pictures(app, ui, id, list, props.variant, side)
@@ -2045,5 +2062,18 @@ pub(crate) fn overlay(ui: &egui::Ui, view: &AreaView, clip: Option<&TileClip>) {
             egui::Stroke::new(1.0, blue),
             egui::StrokeKind::Inside,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::within_panel;
+
+    #[test]
+    fn a_list_leaves_some_of_a_short_panel() {
+        assert_eq!(within_panel(320.0, 600.0), 320.0);
+        assert_eq!(within_panel(320.0, 300.0), 252.0);
+        // (egui's least for a scroll in another.)
+        assert_eq!(within_panel(240.0, 50.0), 64.0);
     }
 }

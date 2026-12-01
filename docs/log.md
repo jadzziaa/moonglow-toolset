@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-01
+
+* **Fix**: **All Tiles' list and the Textures of Tile Properties keep their height in a short panel** (mg-ui; [Areas](manual/04-areas.md)), RulesOfOverwatch's report. With Textures open one row of two pictures showed, cut off, and no scroll brought more: the list, 64 points tall, asked for 240 by its greatest height alone, and egui gives a scroll inside another the room left under it, down to 64. The list is as tall as the panel less the rows over it (the switch, Turn, Size and the search), 240 at least, so that the panel scrolled to its end shows those and the list: 8 whole pictures in a window of 1280 by 720 points, where there were none. Textures keep their 320 (133 tall with their margins before, at 1707 by 960). Both are less in a panel too short for them. Tests: `tile_properties_lists_keep_their_height_in_a_short_panel` at both sizes (with the old code it fails at both), and `a_list_leaves_some_of_a_short_panel`.
+
 ## 2026-11-30
 
 * **Update**: **A corridor walker's failure says where it went** (mg-corpus-tests, tests only; [deferred](deferred.md)). `steps_by_the_engine` and `welds_by_the_engine` print the failing walker's path with x and y (y and z before) and keep the server's log beside the scratch folder, its path printed. No limit or assertion changed. The one failure of the walker `miss`, once in 117 runs with its cause not shown, is filed with what is ruled out and what to copy at the next.
