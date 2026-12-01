@@ -106,6 +106,8 @@ mod programs;
 mod readings;
 #[path = "client_render/script_uniforms.rs"]
 mod script_uniforms;
+#[path = "client_render/see_through_fresh.rs"]
+mod see_through_fresh;
 #[path = "client_render/shadows.rs"]
 mod shadows;
 #[path = "client_render/shift_height.rs"]

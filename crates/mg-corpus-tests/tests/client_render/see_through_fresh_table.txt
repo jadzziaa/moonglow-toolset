@@ -1,0 +1,79 @@
+# What each rule draws first in the pairs of see_through_fresh.rs. WRITTEN BY HAND from the design's
+# rules, before any client run and not by the code that draws. One line a test and rule, four pairs:
+#   A near and red | A far and red | A near and blue (11: green) | A far and blue (11: green)
+# each the color of the card drawn first, and the mixed pixels: 0 (the nearer first) or 254+ (the farther first).
+# R0: the rule of mg-render's renderer.rs (see_through_order, in_client_hint_order, std_sort_order).
+# `= R0` ends a line of a rival that says the same as R0 there by the design (told apart by another test).
+# WHAT WAS TRIED BEFORE (working runs, logs and pictures in the pipeline's LOGS folder for see-through-fresh). No rule's
+# column was changed by any of it: what changed is the place, size and offset of the cards, the area, and the settings.
+# - A (moonglow1.log; cpu1 to cpu3 its builds and layout tests; first-layout-40-pairs.png): 40 pairs at batch10's slots
+#   in tcn01's mixed tiles, the farther card 0.5 m off, 4 samples a pixel. VOID: buildings hide the row at y 39, a tree
+#   x 27, and the references. No pair was read. The camera (16 m, 52) was the same in every layout.
+# - A2 (cpu4.log, moonglow2.log; layout-A2-two-modules.rs): two modules of 20. Never built.
+# - cpu5.log: B's first build, failed; cpu6.log: its CPU tests.
+# - B (moonglow3.log; layout-B): tcn01's plain tile 44 everywhere, references moved. 4 samples, 0.5 m. The order R0's in
+#   every pair that could be told, but 5 pairs (both paths) and 2 more (the game's shaders) in Moonglow's gap 30 to 227:
+#   4=33 6=42 19=35 21=32 23=34, 36=34 38=36. The rest near: 0=17 2=25 9=4 11=1 13=9 15=11 17=18 24=16 26=22 28=25 30=26
+#   32=17 33=18 34=18 35=14 C3=13 C4=15. Far: 1=464 3=618 5=794 7=955 8=363 10=487 12=592 14=715 16=345 18=437 20=512
+#   22=602 25=349 27=415 29=474 31=529 37=404 39=451 C1=289 C2=307 C4's twin=261. References 0.06 0.06 0.34 0.33 px.
+# - C (moonglow4.log; layout-C-4x): B with the farther card 0.3 m off (C3's 0.5). 4 samples, the game's shaders: near 0=31
+#   2=38 4=46 6=52 9=5 11=1 13=12 15=13 17=27 19=43 21=39 23=41 24=25 26=30 28=32 30=31 32=25 33=24 34=24 35=20 36=40
+#   38=41 C3=13 C4=24. Far: 1=984 3=1095 5=1229 7=1347 8=765 10=856 12=924 14=1013 16=667 18=734 20=778 22=842 25=613
+#   27=634 29=695 31=706 37=578 39=610 C1=850 C2=726 C4's twin=481. References 0.06 0.06 0.34 0.33 px.
+# - C with 1 sample a pixel (moonglow5-1x.log; layout-C-1x): every near reading 0. Far: 1=982 3=1103 5=1229 7=1350 8=798
+#   10=881 12=965 14=1044 16=675 18=733 20=793 22=842 25=611 27=660 29=697 31=737 37=580 39=609 C1=863 C2=760
+#   C4's twin=488. References 0.05 0.05 0.34 0.34 px.
+# - D1 (moonglow6.log; layout-D1): C, the references 0.4 m up on black backing cards (for the antialiasing's check),
+#   1 sample. Every pair's and control's count as C's with 1 sample. Failed on the layout alone: green's window reached
+#   under the interface (its x 33.0).
+# - D2, what is committed (moonglow7.log; layout-D2): D1, green at x 32.6. Passed; every count as D1's. References 0.12
+#   0.12 0.26 0.24 px.
+# ANTIALIASING. Moonglow's pictures were changed from 4 samples to 1 after moonglow3.log's and moonglow4.log's figures
+# (the near readings above: edge pixels of both colors). The shared settings the client's tests write say nothing of it
+# (crates/mg-corpus-tests/tests/common/mod.rs:215-256: no [graphics.video.anti-aliasing]), so this test's own settings
+# carry, added for this, `[graphics.video.anti-aliasing]` / `mode = 0` (see_through_fresh.rs, fn settings, pinned by
+# see_through_fresh_settings). The 106 recorded pairs were drawn at the client's default, which the settings did not
+# state; that the default is mode 0 is INFERRED (batch8d.rs, batch8d_soft_foot: the foot's row with the default as with
+# mode 0). The judge requires of a picture that every pixel along the references' edges is one of two colors, within 12
+# of 255, a limit chosen before the counting run.
+# C1's recorded counterpart (`same 22`, 419 mixed, at the default, another camera, 0.5 m off) is a note, never judged.
+# THE CAMERA (16 m, pitch 52, 45 degrees, HEIGHT - 0.5) IS INFERRED until the client's references pass; else VOID.
+# WITH THE SHADERS OFF nothing is claimed of test 11: Moonglow's own water is gray and opaque (READ, shown in the run)
+# and moves; the pairs with A far can't be read at all. Its column below is the game's shaders', and the client's.
+#
+# test rule : pair | pair | pair | pair
+#
+# 1: a static MTR A named x, an x.dds (mean 0.3) beside it, its texture0 of mean 0.9; B static, mesh alpha, mean 0.6.
+1 R0 : R 0 | R 254+ | B 0 | B 254+
+1 M1 : B 254+ | B 0 | R 254+ | R 0
+1 M2 : R 0 | R 254+ | B 0 | B 254+ = R0
+# 2: as 1, B of mean 0.95.
+2 R0 : R 0 | R 254+ | B 0 | B 254+
+2 M1 : B 254+ | B 0 | R 254+ | R 0
+2 M2 : B 254+ | B 0 | R 254+ | R 0
+# 3: a dynamic model of 20 meshes, MTR and transparencyhint 1; A the 2nd, B the 3rd.
+3 R0 : B 254+ | B 0 | R 254+ | R 0
+3 S1 : R 0 | R 254+ | B 0 | B 254+
+# 4: a dynamic model, A of hint 2 listed first, B of hint 1.
+4 R0 : B 254+ | B 0 | R 254+ | R 0
+4 H1 : R 0 | R 254+ | B 0 | B 254+
+4 H2 : R 0 | R 254+ | B 0 | B 254+
+# 5: as 4, B listed first.
+5 R0 : B 254+ | B 0 | R 254+ | R 0
+5 H1 : B 254+ | B 0 | R 254+ | R 0 = R0
+5 H2 : R 0 | R 254+ | B 0 | B 254+
+# 6: a dynamic model of 17 hint meshes; A the 2nd, B the 3rd.
+6 R0 : B 254+ | B 0 | R 254+ | R 0
+6 T1 : R 0 | R 254+ | B 0 | B 254+
+# 7: 16 hint meshes; A the 2nd, B the 3rd.
+7 R0 : R 0 | R 254+ | B 0 | B 254+
+7 T2 : B 254+ | B 0 | R 254+ | R 0
+# 8: 33 hint meshes; A the 19th, B the 20th.
+8 R0 : R 0 | R 254+ | B 0 | B 254+
+8 P1 : B 254+ | B 0 | R 254+ | R 0
+# 10: two dynamic placeables, hint A and alpha B, the nearer mesh 2 m before its model's origin.
+10 R0 : R 0 | B 0 | B 0 | R 0
+10 O1 : B 254+ | B 0 | R 254+ | R 0
+# 11: a dynamic mesh alpha A and static water B (patched fswater).
+11 R0 : R 0 | R 254+ | G 0 | G 254+
+11 W1 : G 254+ | G 0 | R 254+ | R 0
