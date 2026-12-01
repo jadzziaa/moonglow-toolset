@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ctrl::{self, flags};
-use crate::keywords::{LISTS, NAMED_LISTS, is_number};
+use crate::keywords::{LISTS, NAMED_LISTS, is_number, stray_node};
 use crate::{
     AabbEntry, AnimMesh, AnimMeshSets, AnimNode, Animation, Classification, Controller, Dangly,
     EMITTER_FLAGS, Emitter, Face, Light, MdlError, Mesh, MeshExtra, Model, Node, NodeKind,
@@ -217,6 +217,11 @@ fn node_block<'a>(
             "endnode" => {
                 closed = true;
                 break;
+            }
+            "node" if stray_node(&l.words) => {
+                let name = &n.name;
+                let said = format!("a node line inside node {name}: skipped, as the game does");
+                note(notes, l.number, said);
             }
             "node" | "newanim" | "doneanim" | "donemodel" | "endmodelgeom" => {
                 i -= 1;

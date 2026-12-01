@@ -55,6 +55,14 @@ pub(crate) fn is_number(w: &str) -> bool {
     matches!(b.first(), Some(b'0'..=b'9' | b'-' | b'+' | b'.')) && w.parse::<f32>().is_ok()
 }
 
+/// Whether a `node` line inside a node is no node's: its second word is not
+/// letters alone, as in the `node pos=[…]` an exporter left in the game's
+/// `c_quiver`. The game skips it; any other `node` line there is read as
+/// the next node, after one that lacks its `endnode`.
+pub(crate) fn stray_node(words: &[&str]) -> bool {
+    words.get(1).is_some_and(|w| !w.bytes().all(|b| b.is_ascii_alphabetic()))
+}
+
 /// Keywords followed by a count and that many rows: the reader's lists
 /// and the linter's.
 pub const LISTS: &[&str] = &[

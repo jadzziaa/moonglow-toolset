@@ -152,6 +152,8 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
     let mut nodes: Vec<Node> = Vec::new();
     let mut anim_names: HashSet<String> = HashSet::new();
     let mut duplicates: Vec<(usize, usize, String)> = Vec::new();
+    // Lines of `node` inside a node that are no node's.
+    let mut stray: HashSet<usize> = HashSet::new();
     let mut i = 0;
     while i < lines.len() {
         let w = lines.line(i);
@@ -160,6 +162,12 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
         let Some(first) = w.first() else { continue };
         let key = first.to_ascii_lowercase();
         match key.as_str() {
+            "node" if node.is_some() && keywords::stray_node(w) => {
+                let name = node.as_ref().map_or("", |n| &n.name);
+                let said = format!("a node line inside node {name}: the game skips it");
+                l.push(at, Severity::Warning, said);
+                stray.insert(at);
+            }
             "node" => {
                 if let Some(n) = node.take() {
                     l.push(n.line, Severity::Warning, format!("node {} has no endnode", n.name));
@@ -298,7 +306,10 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
         } else if first.eq_ignore_ascii_case("doneanim") {
             in_anim = false;
         } else if first.eq_ignore_ascii_case("node") {
-            if !in_anim && let Some(n) = w.get(2) {
+            if !in_anim
+                && !stray.contains(&at)
+                && let Some(n) = w.get(2)
+            {
                 seen.insert(n.to_ascii_lowercase());
             }
         } else if first.eq_ignore_ascii_case("parent")

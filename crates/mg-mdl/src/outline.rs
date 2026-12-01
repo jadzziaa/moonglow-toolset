@@ -5,6 +5,8 @@
 
 use std::ops::Range;
 
+use crate::keywords::stray_node;
+
 /// A node block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeSpan {
@@ -94,6 +96,7 @@ pub fn outline(text: &str) -> Outline {
                     w.get(2).filter(|s| !s.eq_ignore_ascii_case("null")).map(|s| s.to_string());
             }
             "classification" => o.classification = w.get(1).map(|s| s.to_ascii_lowercase()),
+            "node" if open_node.is_some() && stray_node(&w) => {}
             "node" => {
                 // A missing endnode ends the previous block here.
                 close_node(&mut o, open_node.take(), i);
