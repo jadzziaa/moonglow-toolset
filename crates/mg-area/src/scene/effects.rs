@@ -35,6 +35,38 @@ pub enum EffectError {
     NoObject(ObjectKey),
 }
 
+/// What an effect on an object of `kind` hangs on.
+fn target(kind: ObjectKind) -> Target {
+    match kind {
+        ObjectKind::Creature => Target::Creature,
+        ObjectKind::Door => Target::Door,
+        _ => Target::Placeable,
+    }
+}
+
+/// Where a model hangs at `hook` of an object at `transform`: turned with
+/// the hook (`follow`), else where the hook is, turned as the object is.
+fn hung(transform: Mat4, hook: Mat4, follow: bool) -> Mat4 {
+    if follow {
+        return hook;
+    }
+    let (_, turn, _) = transform.to_scale_rotation_translation();
+    Mat4::from_rotation_translation(turn, hook.w_axis.truncate())
+}
+
+/// The instances of `models` at rest where each is put, as `view` shows an
+/// effect's: models added to the area's, with no light, animation or
+/// particles ([`AreaScene::placed_model`]).
+pub fn placed_models(view: &View, models: &[(Arc<Composed>, Mat4)]) -> Vec<Instance> {
+    let rest = models.iter().flat_map(|(c, at)| c.instances(None, 0.0, *at));
+    rest.map(|i| Instance {
+        casts_shadows: view.creature_shadows && i.casts_shadows,
+        casts_light_shadows: false,
+        ..i
+    })
+    .collect()
+}
+
 impl AreaScene {
     /// Applies `visualeffects.2da` row `row` to the object of key
     /// `object` as effect `effect` (in place of one of the same key on
@@ -78,11 +110,7 @@ impl AreaScene {
         let size = size.unwrap_or(vfx::OBJECT_SIZE);
         let (made, missing) = self.effect_models(gpu, &models, fx.models(size));
         let base = &host.composed.base().model;
-        let target = match o.kind {
-            ObjectKind::Creature => Target::Creature,
-            ObjectKind::Door => Target::Door,
-            _ => Target::Placeable,
-        };
+        let target = target(o.kind);
         // (A model whose hook the object lacks is not drawn.)
         let made = made
             .into_iter()
@@ -158,6 +186,47 @@ impl AreaScene {
             }
         }
         (made, missing)
+    }
+
+    /// The model `name` (not the area's: one a plugin's layer puts down),
+    /// loaded as an effect's is and shared with them; kept while the
+    /// caller keeps it, read anew (and looked for anew) otherwise. `None`
+    /// where it isn't found, can't be read or breaks what builds it.
+    pub fn placed_model(
+        &mut self,
+        gpu: &Gpu,
+        game: &GameData,
+        name: &str,
+    ) -> Option<Arc<Composed>> {
+        let name = name.to_ascii_lowercase();
+        let had = self.parsed.contains_key(&name);
+        let models = self.models(game);
+        let made = mg_render::guard::guarded(&name, || {
+            self.effect_models(gpu, &models, vec![(Hook::Root, &name)]).0.pop()
+        });
+        self.keep(models);
+        if !had {
+            self.parsed.remove(&name);
+        }
+        made.flatten().map(|(_, c)| c)
+    }
+
+    /// Where a model of `effect` on `hook` hangs on the area's object `i`,
+    /// as it stands at rest: [`AreaScene::apply_effect`]'s place. `None`
+    /// where the object is drawn as no model or lacks the hook.
+    pub fn placed_hook(
+        &self,
+        area: &AreaModel,
+        i: usize,
+        effect: &vfx::VisualEffect,
+        hook: Hook,
+    ) -> Option<Mat4> {
+        let (o, shown) = (area.objects.get(i)?, self.objects.get(i)?.as_ref()?);
+        let base = shown.composed.base();
+        let transform = o.model_transform();
+        let node = vfx::hook_node(&base.model, target(o.kind), hook)?;
+        let node = node.and_then(|n| base.rest.get(n).copied()).unwrap_or(Mat4::IDENTITY);
+        Some(hung(transform, transform * node, effect.follows(hook)))
     }
 
     /// Moves the effects in `live` on by `dt` (their own players: each
@@ -247,13 +316,7 @@ impl AreaScene {
                             None => rest.get(n).copied(),
                         });
                         let hook = *transform * node.unwrap_or(Mat4::IDENTITY);
-                        Some(if m.follow {
-                            hook
-                        } else {
-                            // (Where the hook is, turned as the object is.)
-                            let (_, turn, _) = transform.to_scale_rotation_translation();
-                            Mat4::from_rotation_translation(turn, hook.w_axis.truncate())
-                        })
+                        Some(hung(*transform, hook, m.follow))
                     }
                     (None, None) => None,
                 };

@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels, checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T10:12:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:07:56Z }
 ---
 
 # Writing plugins
@@ -17,7 +17,7 @@ plugin can call. What plugins are to the people who use them is in
 
 You need a text editor and Moonglow. Nothing is compiled or built.
 
-The plugin API is **experimental** (version 0.11): it may change in a
+The plugin API is **experimental** (version 0.12): it may change in a
 later release, and Versions, below, says what that means for a plugin.
 
 ## A first plugin
@@ -235,7 +235,7 @@ running the plugin, to list what it adds.
 | `id` | Needed. The plugin's name for programs, the same wherever it is installed: `author.plugin-name`, in lower-case letters, digits, `.`, `-` and `_`. Settings and keys are kept under it, so don't change it between versions. |
 | `name` | Needed. Its name for people. |
 | `version` | Needed. The plugin's own version, as you number it. |
-| `api` | Needed. The plugin API it was written for: `"0.11"`, or an earlier one (`"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`) for a plugin that uses nothing added since (it then runs in older versions of Moonglow too). |
+| `api` | Needed. The plugin API it was written for: `"0.12"`, or an earlier one (`"0.11"`, `"0.10"`, `"0.9"`, `"0.8"`, `"0.7"`, `"0.6"`, `"0.5"`, `"0.4"`, `"0.3"`, `"0.2"`, `"0.1"`) for a plugin that uses nothing added since (it then runs in older versions of Moonglow too). |
 | `license` | Needed. Its license, as an [SPDX](https://spdx.org/licenses/) name. Moonglow is GPL-3.0, and a plugin runs inside it: choose a license compatible with the GPL (`GPL-3.0-or-later`, `MIT`, `Apache-2.0`…). |
 | `description` | One or two sentences on what it does, shown on the Plugins tab. |
 | `author` | Who wrote it. Repeat the line for each author. |
@@ -323,6 +323,15 @@ importers](#exporters-and-importers)):
 | `title` | Needed. Its name in Plugins › Panels and its tab's (or window's) title. |
 | `hint` | What its tip says. |
 | `refresh` | When it is drawn again besides when it opens, by its Refresh and after a job of the plugin's: `"edits"` (each change of the module), `"selection"` (what is selected changes), both (`"edits, selection"`) or, left out, neither. |
+
+`[layer]`, once for each layer (since API 0.12; [Layers](#layers)):
+
+| Key | |
+| --- | --- |
+| `id` | Needed. The id the code registers it under (`mg.layer`). |
+| `title` | Needed. What the bar over the area's view calls it. |
+| `hint` | What its tip says. |
+| `refresh` | When it runs again besides when the area opens and after a job of the plugin's: `"edits"` (each change of the module) or, left out, at no other time. |
 
 A key or a section Moonglow doesn't know is an error (a misspelled one,
 most likely), and so is a command declared but not registered, or
@@ -978,6 +987,78 @@ color = "#a01010" }`; a form's too); its value is still the text. A
 command's test gives it the panel's values with `values = { tint =
 "#ff8000" }`.
 
+## Layers
+
+A layer adds models to an area's view (since API 0.12): what a script
+would put there in the game, seen where the area is built. The example
+`tile-magic` draws other tiles over an area, each on an invisible
+placeable whose variables say which. Its manifest has
+
+```ini
+[layer]
+id = "tiles"
+title = "Tile Magic"
+hint = "The tiles on the tile_magic placeables, 250 at most: no lights, animation, particles or grass"
+refresh = "edits"
+```
+
+and its code returns one entry a placeable:
+
+```lua
+mg.layer("tiles", function(ctx, area)
+    local git = area .. ".git"
+    local shown = {}
+    for i, object in ctx.module:gff(git)["Placeable List"] or {} do
+        if object.Tag == TAG then
+            local vars = variables(object)
+            if vars.tm_model then
+                table.insert(shown, {
+                    model = vars.tm_model,
+                    on = { resource = git, path = `/Placeable List[{i - 1}]` },
+                    scale = vars.tm_scale or 1,
+                    offset = { vars.tm_x or 0, vars.tm_y or 0, vars.tm_z or 0 },
+                })
+            end
+        end
+    end
+    return shown
+end)
+```
+
+The models are drawn while the plugin is enabled, and a bar over the
+view says how many, with a **Show** that hides them there. A layer only
+reads and runs beside the window, as a panel does: in 250 milliseconds,
+once edits have stopped. Nothing of it is in the area: it is not saved,
+undone, picked, checked, walked on or on the minimap. The view draws its
+models' meshes alone: no lights, animation, particles or grass. How the
+game lights the same models is not promised. Past 250 entries (and 500
+models or 250,000 triangles in all the area's layers) the rest are left
+out of the view, and the bar and the log name the limit and the count.
+The game's script still puts every tile there. What an entry may be, and
+why the limits are what they are, is in
+[the reference](17-plugin-api.md#layers).
+
+What the game shows comes from what the plugin's commands write. **Add
+Tile Magic…**, in the tile menu, asks for a tileset, a tile, a scale and
+a height, and puts a carrier in the middle of each tile selected: the
+game's `plc_invisobj`, tagged `tile_magic`, with the variables
+`tm_model`, `tm_row`, `tm_scale`, `tm_x`, `tm_y` and `tm_z`. Its panel
+changes the carriers selected. `tm_row` is the lowest row of
+`visualeffects.2da` that has the tile's model on a medium object's root
+for as long as the effect lasts. A tile with no such row is drawn in the
+view, and the log says that the game needs a row for it in a hak: the
+plugin makes none.
+
+**Write Tile Magic's Spawn Script** writes `tm_spawn`, for the area's
+**OnEnter**. On the first entry it puts each carrier's effect on it. The
+plugin never sets an area's OnEnter. If an area with carriers has
+another script there, the command says so and writes nothing, and it
+overwrites no `tm_spawn` of yours. **Copy Tile Magic's Spawn Script**
+puts the script on the clipboard (`ctx.ui:copy`). In the headless server
+the effects are there after the first entry. How a client draws a tile
+as an effect, and whether it is there after a save or for a player who
+joins later, has not been tested.
+
 ## Checks
 
 A check returns its findings, each naming a resource:
@@ -1324,6 +1405,7 @@ A test (`[[test]]`) has a `name` and runs one thing:
 | Key | |
 | --- | --- |
 | `check`, `command` or `event` | The id of what is run, as the manifest declares it. |
+| `layer`, `area` | A layer's id, and the area it runs for, by its resref (since API 0.12). |
 | `export`, `import`, `wizard` or `panel` | An exporter's, an importer's, a wizard's or a panel's id (since API 0.6). An import reads the first of `files`; a wizard's pages are answered from `answers` by field id, each going on to the next (a page's check that objects fails it, with what it said, for `error`). |
 | `to` | For an export: the name of the file or the folder it writes to (`out.name`), from the test file's folder; nothing is written. |
 | `builtin` | One of Moonglow's own checks, by its id (`tag-unique`), in place of the plugin's (since Moonglow 2.3.0); several, in a list, or `"all"` (since Moonglow 2.13.0). |
@@ -1351,7 +1433,7 @@ and says what is to come of it (each key may be left out):
 | `haks` | What the job puts into haks, by hak, every resource in any order (since Moonglow 3.3.0): `haks = { tiles = ["tiles.set", "grass.tga"] }`. Nothing is written. |
 | `written` | The files the job writes into folders the user chose (`folder:write`, or an export's `out:write`), by their names, every one in any order (since 3.3.0). Nothing is written. |
 | `content` | For an export: what the files it writes have, by name, each text part of the file (`content = { "creatures.csv" = ["guard,gate_guard"] }`; since API 0.6). |
-| `shows` | For a panel: texts it shows, each part of one of its texts (a value's as `Areas: 1`, a button's, a list item's; since API 0.6; a field's as its label and the value it is given, `Tint: #2a4d8f`, since API 0.9). |
+| `shows` | For a panel: texts it shows, each part of one of its texts (a value's as `Areas: 1`, a button's, a list item's; since API 0.6; a field's as its label and the value it is given, `Tint: #2a4d8f`, since API 0.9). For a layer: each part of one of its entries (`model plc_a01 at 15 25 0 turn 90 scale 1`, `vfx 347 on /Placeable List[1] turn 0 scale 1`) or of what it left out (`left out: entry 3: …`; since API 0.12). |
 | `log` | Lines the log must have: each is part of one. |
 | `error` | The job fails, saying this (part of what it says). |
 | `set` | The settings the command or event sets (`ctx.settings:set`), each with the value it ends with: `set = { code = "cd" }`. |

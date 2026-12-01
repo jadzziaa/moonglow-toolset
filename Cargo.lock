@@ -2747,6 +2747,7 @@ dependencies = [
  "mg-tiles",
  "mg-tlk",
  "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]
@@ -2787,6 +2788,7 @@ dependencies = [
  "mg-module",
  "mg-nui",
  "mg-nwsync",
+ "mg-plugin",
  "mg-preview",
  "mg-render",
  "mg-resman",

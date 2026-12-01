@@ -825,3 +825,53 @@ fn an_effect_s_dangly_mesh_swings_as_its_animation_moves_it() {
     }
     assert!(!swung(&scene, &live), "at rest");
 }
+
+/// A model put into the view by a layer, not the area's: drawn to the
+/// pixel as the same model placed, turned and scaled too; on a hook where
+/// an effect's hangs; one there is none of not drawn, nor one on an object
+/// that isn't there; and let go with its last holder.
+#[test]
+fn a_model_put_down_by_a_layer_is_drawn_as_a_placed_one() {
+    let Some(gpu) = gpu() else { return };
+    let game = game();
+    let mut object = placeable(12.0, 1);
+    object.rotation = 0.6;
+    object.visual =
+        Some(mg_area::VisualTransform { scale: Vec3::splat(2.0), ..Default::default() });
+    let with = area(&game, vec![object.clone()]);
+    let without = area(&game, Vec::new());
+    let v = View { lit: false, ..view(&with) };
+    let placed = AreaScene::new(&gpu, &game, &with).scene(&with, &v);
+    let mut scene = AreaScene::new(&gpu, &game, &without);
+    let bare = scene.scene(&without, &v);
+    let c = scene.placed_model(&gpu, &game, "TST_BOX").expect("the model");
+    let again = scene.placed_model(&gpu, &game, "tst_box").expect("the model");
+    assert!(std::sync::Arc::ptr_eq(&c, &again), "loaded once");
+    drop(again);
+    assert!(scene.placed_model(&gpu, &game, "tst_nothere").is_none());
+    let at = Mat4::from_translation(Vec3::new(12.0, 5.0, 0.0))
+        * Mat4::from_rotation_z(0.6)
+        * Mat4::from_scale(Vec3::splat(2.0));
+    let draw = |scene: &Scene| {
+        let mut r = mg_render::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, 4);
+        let camera = mg_area::overview(&without);
+        r.render_image(&gpu, &game.resman, scene, &camera, 256, 192).data
+    };
+    let mut added = scene.scene(&without, &v);
+    added.instances.extend(mg_area::placed_models(&v, &[(c.clone(), at)]));
+    assert!(draw(&added) == draw(&placed), "as a placed one");
+    assert!(draw(&added) != draw(&bare), "drawn at all");
+    let moved = mg_area::placed_models(&v, &[(c, at * Mat4::from_rotation_z(0.5))]);
+    let mut other = scene.scene(&without, &v);
+    other.instances.extend(moved);
+    assert!(draw(&other) != draw(&placed), "its turn shows");
+
+    let scene = AreaScene::new(&gpu, &game, &with);
+    let fx = mg_preview::vfx::row(&game, 7).unwrap();
+    let hook = scene.placed_hook(&with, 0, &fx, mg_preview::vfx::Hook::Root).expect("its ground");
+    let (_, turn, at) = hook.to_scale_rotation_translation();
+    assert!(at.distance(Vec3::new(12.0, 5.0, 0.5)) < 1e-5, "box_ground, scaled: {at}");
+    assert!(turn.angle_between(glam::Quat::from_rotation_z(0.6)) < 1e-3);
+    assert!(scene.placed_hook(&with, 0, &fx, mg_preview::vfx::Hook::Head).is_none());
+    assert!(scene.placed_hook(&with, 9, &fx, mg_preview::vfx::Hook::Root).is_none());
+}

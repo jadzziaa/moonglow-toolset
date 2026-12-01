@@ -74,6 +74,7 @@ mg-mdl.workspace = true
 mg-module.workspace = true
 mg-nui.workspace = true
 mg-nwsync = { workspace = true, features = ["fixtures"] }
+mg-plugin.workspace = true
 mg-preview.workspace = true
 mg-render.workspace = true
 mg-resman.workspace = true

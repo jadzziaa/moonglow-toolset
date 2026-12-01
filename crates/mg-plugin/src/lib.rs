@@ -20,6 +20,7 @@
 mod files;
 mod kept;
 mod kinds;
+mod layer;
 mod manifest;
 mod package;
 pub mod project;
@@ -35,9 +36,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 pub use manifest::{
-    API, APIS, CheckDecl, CommandDecl, EventDecl, EventKind, ExporterDecl, ImporterDecl, Manifest,
-    PanelDecl, RESOURCE_TARGETS, Scope, SettingDecl, SettingKind, SettingValue, Target, WizardDecl,
-    is_color, path_title,
+    API, APIS, CheckDecl, CommandDecl, EventDecl, EventKind, ExporterDecl, ImporterDecl, LayerDecl,
+    Manifest, PanelDecl, RESOURCE_TARGETS, Scope, SettingDecl, SettingKind, SettingValue, Target,
+    WizardDecl, is_color, path_title,
 };
 use mg_core::{ResRef, ResType};
 pub use mg_edit::fix::{Fix, Found};
@@ -73,6 +74,16 @@ pub enum PluginError {
     #[error("{0}")]
     Package(String),
 }
+
+impl PluginError {
+    /// Whether it was stopped for its time.
+    pub fn ran_out(&self) -> bool {
+        matches!(self, PluginError::Script { message, .. } if message.starts_with(OUT_OF_TIME))
+    }
+}
+
+/// How the message of a job stopped for its time begins.
+pub(crate) const OUT_OF_TIME: &str = "it ran out of time:";
 
 /// A plugin as installed: its folder and what its manifest says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -392,6 +403,12 @@ pub trait Host {
     /// Asks the user; `None` when there is nobody to ask, or they closed
     /// the question unanswered.
     fn ask(&self, question: &Question) -> Option<Answer>;
+
+    /// Puts `text` on the clipboard (`ctx.ui:copy`, a command's; API
+    /// 0.12). Without one, the log has it.
+    fn copy(&self, text: &str) {
+        self.log(Level::Info, &format!("copied:\n{text}"));
+    }
 
     /// A resource the plugin read from the game's data (`ctx.game`) that
     /// is not there (`parts_chest.2da`), or there is no game data at all:
@@ -946,6 +963,28 @@ pub fn run_panel(
     })?;
     kinds::run_panel(plugin, decl, input, host)
 }
+
+/// Runs a layer's handler on `area`: the models it adds to the area's
+/// view. It only reads; past [`PANEL_BUDGET`] (unless the input says
+/// another) it is stopped.
+pub fn run_layer(
+    plugin: &Plugin,
+    layer: &str,
+    area: mg_core::ResRef,
+    input: Input,
+    host: Rc<dyn Host>,
+) -> Result<Layer, PluginError> {
+    let decl = plugin.manifest.layers.iter().find(|c| c.id == layer).ok_or_else(|| {
+        PluginError::Unknown {
+            plugin: plugin.manifest.id.clone(),
+            kind: "layer",
+            id: layer.to_string(),
+        }
+    })?;
+    layer::run(plugin, decl, area, input, host)
+}
+
+pub use layer::{Added, Layer, LayerEntry, MAX_LAYER, MAX_LAYERS, Spot};
 
 pub use kinds::{
     Element, Item, MAX_CHOICES, MAX_ELEMENTS, MAX_TEXT, PANEL_BUDGET, Shown, Tone, value_text,

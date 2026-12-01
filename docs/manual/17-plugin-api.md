@@ -1,14 +1,14 @@
 ---
 type: Manual Page
 title: Plugin API reference
-description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards and panels (their fields), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module, ctx.game, ctx.edit, ctx.hak, ctx.terrain, logging, progress and UI (files and folders the user chooses), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
+description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module, ctx.game, ctx.edit, ctx.hak, ctx.terrain, logging, progress and UI (files and folders the user chooses), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T19:54:10Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:07:56Z }
 ---
 
 # Plugin API reference
 
-Everything a plugin's code can use, for plugin API 0.11. The API is
+Everything a plugin's code can use, for plugin API 0.12. The API is
 experimental: a later release may change it, and each change is listed
 in the API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins).
 How plugins work and how to write one is in
@@ -29,7 +29,7 @@ nothing, and a check is reported as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The plugin API of the Moonglow running, as text: `"0.11"`. |
+| `mg.api` | The plugin API of the Moonglow running, as text: `"0.12"`. |
 | `mg.command(id, handler)` | Registers the function for the command the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or the text alone; else that is the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for none. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event the manifest declares as `id` (`[event]`, its `on` one of the events of [`ctx.event`](#ctxevent)). `handler(ctx)` is called when it happens, as a command's is, with what happened as `ctx.event`: `ctx.event.name`, and what the event is of. It may return what Undo calls its change. |
@@ -37,6 +37,7 @@ nothing, and a check is reported as failed.
 | `mg.importer(id, handler)` | Registers the importer the manifest declares as `id` (`[importer]`; since API 0.6). `handler(ctx, source)` reads `source`, the `file` or the `folder` the user chose (as `ctx.ui:open_file` and `ctx.ui:open_folder` give them), and edits with `ctx.edit`. It may return what Undo calls the change; else that is "Import" and its title. |
 | `mg.wizard(id, wizard)` | Registers the wizard the manifest declares as `id` (`[wizard]`; since API 0.6): `wizard` is `{ pages = { … }, finish = function(ctx, answers) … end }` (below). `finish` makes the edits, and may return what Undo calls them; else that is the wizard's title. |
 | `mg.panel(id, handler)` | Registers the panel the manifest declares as `id` (`[panel]`; since API 0.6). `handler(ctx)` returns what the panel shows, a list of elements (below), and only reads. |
+| `mg.layer(id, handler)` | Registers the layer the manifest declares as `id` (`[layer]`; since API 0.12). `handler(ctx, area)` gets an area's resref, returns what the area's view draws besides, a list of entries ([below](#layers)), and only reads. |
 | `mg.image(bytes, kind?)` | A picture decoded, as an `image` (below): a PNG, a TGA or a DDS, told apart by how the bytes start, or by `kind` (`"png"`, `"tga"`, `"dds"`). |
 | `mg.twoda` | 2DAs made, read and written: `parse(bytes)`, `new(columns)` and `kinds(name)` (below). |
 | `mg.tlk` | Talk tables made, read and written: `parse(bytes)` and `new()` (below). |
@@ -323,6 +324,51 @@ and the value it is given, `Tint: #2a4d8f`), and give a command the
 values a panel would (`values`). The example `tint-panel` (in
 `docs/plugins/examples`) is a panel whose color field follows the
 placeable selected and sets its tint.
+
+### Layers
+
+A **layer** (since API 0.12) adds models to an area's view. Its handler
+returns a list of entries, each a table:
+
+| Field | |
+| --- | --- |
+| `model` | A model, by its resref. |
+| `vfx` | In place of `model`: a row of `visualeffects.2da`. On an object, its models hang where the game's effect hangs them; at a point, the row has to have one model. |
+| `at` | Where: `{ x, y, z }` in the area, in meters (`z` 0 if left out). |
+| `on` | In place of `at`: a placed object of the area, as a `ctx.selection` entry or its text (`"tavern.git/Placeable List[0]"`). It stands there, turned as the object is. |
+| `turn` | Degrees, counter-clockwise, over the object's facing (0 if left out). |
+| `scale` | Over 0, to 20 (1 if left out). |
+| `offset` | `{ x, y, z }` in meters, along the object's own sides (none if left out). |
+
+The handler runs when the area opens, after a job of its plugin's ends
+and, with `refresh = "edits"`, after each change of the module, once
+edits have stopped for 200 milliseconds: beside the window, once an area
+however many views show it. The view draws what it returned last until
+the next is done. It has 250 milliseconds, past which it is stopped, the
+last list stays, and the bar over the view says so.
+
+A layer is drawn while its plugin is enabled, and the bar over the
+view says what is drawn, with a **Show** that hides it. A layer only
+reads, as a panel does. Nothing of it is the module's: it is not picked,
+listed in the Outliner, walked on, on the minimap, checked, saved or
+undone. Of its models the view draws the meshes, standing still: no
+lights, animation, particles or grass. How the game lights the same
+model is not promised.
+
+An entry that can't be used (a point farther than 10 km, a scale out of
+range, a name no resource can have, an object that isn't there) is left
+out and named in the log.
+
+A layer has at most 250 entries, and an area's layers together draw at
+most 500 models (each of a row's counts) and 250,000 triangles, in the
+order of the plugins and of the entries. The rest are left out, an entry
+whole, and the bar and the log name the limit and the count: `50 of 300
+left out: a layer has at most 250 entries`. From the area's first entry
+that does not fit, nothing after it is drawn. A layer hidden by **Show**
+still counts, and a list returned again takes the place of the one
+before. The numbers are for the 144 frames a second a view is held to,
+measured on one machine (a Radeon RX 9070 XT): what costs is the entries,
+the work for each model drawn, not the triangles.
 
 ## `ctx.selection`, `ctx.open`
 
@@ -712,6 +758,7 @@ their tiles have.
 | `ctx.ui:message(text)` | Shows text, and waits until it is read. |
 | `ctx.ui:confirm(text)` | Asks yes or no: true for yes. |
 | `ctx.ui:form(form)` | Asks for values. `form` is `{ title = "…", fields = { … } }`; returns a table of the values by field id, or nil if it was closed without OK. |
+| `ctx.ui:copy(text)` | Puts text on the clipboard (since API 0.12): at most 1 MB, and only in a command the user ran. Anywhere else it is an error. `mg plugin run` logs the text. |
 
 A form's **field** is a table:
 
@@ -856,7 +903,7 @@ reached only through what the user chooses (`ctx.ui:open_file`,
 Plugins can't react to the selection changed (but a panel's
 `refresh`), an area opened or a field typed into (but a panel's field's
 `command`), warn of a paste or refuse one, add their own editors, draw
-in the area view or a panel, be offered to open a file by its type,
+in the area view (but a [layer](#layers)'s models) or a panel, be offered to open a file by its type,
 change what is selected, write files other than haks and those of a folder the user
 chose, or read a file a setting's path names. What
 you'd use them for is welcome on the

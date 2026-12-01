@@ -1,0 +1,8 @@
+2DA V2.0
+
+  Label     Type_FD Imp_Root_M_Node
+0 NONE      D       ****
+1 FIRED     F       tmt01_b01_01
+2 LASTING   D       TMT01_B01_01
+3 LATER     D       tmt01_b01_01
+4 OTHER     D       tmt01_c01_01

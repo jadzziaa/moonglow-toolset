@@ -80,6 +80,7 @@ pub mod nui_render {
         Area, Element, Error, Layout, Look, Options, Picture, Window, layout, render,
     };
 }
+pub mod layers;
 pub mod nwsync_content_view;
 pub mod nwsync_view;
 mod options;
@@ -1804,6 +1805,10 @@ pub struct Moonglow {
     /// Jobs run while the window keeps drawing (the application turns
     /// this on); off, starting a job waits for it, as tests want.
     pub background_jobs: bool,
+    /// How long the window waits for what reads the game data on a thread
+    /// to let go of it ([`RELEASE_WAIT`]; the tests' own).
+    #[doc(hidden)]
+    pub release_wait: std::time::Duration,
     /// How many times a module was opened or closed: a job on the module
     /// knows the one it began on (`jobs`; M4's U28 review).
     pub(crate) modules_opened: u64,
@@ -2210,6 +2215,7 @@ impl Moonglow {
             quick_open: Default::default(),
             job: None,
             background_jobs: false,
+            release_wait: RELEASE_WAIT,
             modules_opened: 0,
         }
     }
@@ -2587,6 +2593,7 @@ impl Moonglow {
         updates::frame(self, ui.ctx());
         self.next_plugin_event();
         self.panels_frame(ui.ctx());
+        self.layers_frame(ui.ctx());
         // (Before the Top Bar's menus and buttons, which are drawn before
         // the editor: they see the keys it had.)
         script_view::undo_target(self, ui.ctx());
@@ -8798,6 +8805,7 @@ impl Moonglow {
         }
         // (The panels' renders hold it: stopped, to be drawn again.)
         self.plugins.stop_panels();
+        self.plugins.layers.stop();
         let Some(game) = &self.game else { return };
         if let Some(vp) = &mut self.viewport {
             vp.release_game_data();
@@ -8813,7 +8821,13 @@ impl Moonglow {
             return;
         }
         let started = std::time::Instant::now();
-        while Arc::strong_count(game) > 1 && started.elapsed() < RELEASE_WAIT {
+        // (A layer's run told to stop ends at once, or else is not waited
+        // for: the window never stands still for it.)
+        let wait = match self.plugins.layers.holding() {
+            true => std::time::Duration::from_millis(50),
+            false => self.release_wait,
+        };
+        while Arc::strong_count(game) > 1 && started.elapsed() < wait {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         // (Said where it was waited for: the views let go at every edit.)

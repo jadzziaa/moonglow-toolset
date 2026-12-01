@@ -1,0 +1,146 @@
+# The plugin's own tests: `mg plugin test docs/plugins/examples/tile-magic`.
+# The game folder has a tileset of three tiles and a visualeffects.2da with
+# rows for two of them. A layer's test says what it returns (`shows`).
+module = "module"
+game = "game"
+root = false
+
+[[test]]
+name = "each carrier's tile is drawn on it, and nothing else"
+layer = "tiles"
+area = "glade"
+shows = ["model tmt01_b01_01 on /Placeable List[1] turn 0 scale 0.5 offset 0 0 1"]
+
+[[test]]
+name = "a tile with a row: a carrier in the middle of each cell, on its ground"
+command = "add"
+select = ["glade.are/Tile_List[0]", "glade.are/Tile_List[1]"]
+answers = { tileset = "tmt01", tile = 1, scale = 2, height = 0.5 }
+edits = 2
+resources = ["glade.git"]
+log = ["tmt01_b01_01 is row 2 of visualeffects.2da"]
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[3]/X"
+value = 15
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[3]/Z"
+value = 3
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[2]/Appearance"
+value = 157
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[2]/Useable"
+value = 0
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[2]/VarTable[1]/Value"
+value = 2
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[2]/VarTable[5]/Value"
+value = 0.5
+
+[[test]]
+name = "a tile with no row: drawn all the same, and said"
+command = "add"
+select = ["glade.are/Tile_List[0]"]
+answers = { tileset = "tmt01", tile = 0 }
+log = ["tmt01_a01_01 has no row in visualeffects.2da"]
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[2]/VarTable[0]/Value"
+value = "tmt01_a01_01"
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[2]/VarTable[1]/Name"
+value = "tm_scale"
+
+[[test]]
+name = "a tile the tileset lacks: nothing"
+command = "add"
+select = ["glade.are/Tile_List[0]"]
+answers = { tileset = "tmt01", tile = 9 }
+edits = 0
+log = ["tmt01 has no tile 9"]
+
+[[test]]
+name = "the panel shows the selected carrier's tile and row"
+panel = "carrier"
+select = ["glade.git/Placeable List[1]"]
+shows = ["Placeables: 1", "Model: tmt01_b01_01", "Row: 2", "Tileset: tmt01", "Tile number: 1", "Scale: 0.5", "Offset Z: 1"]
+
+[[test]]
+name = "the panel says what to select"
+panel = "carrier"
+select = ["glade.git/Placeable List[0]"]
+shows = ["Select tile magic placeables"]
+
+[[test]]
+name = "another tile: its variables replaced, the others kept"
+command = "set-tile"
+select = ["glade.git/Placeable List[1]"]
+values = { tileset = "tmt01", tile = 2 }
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[1]/VarTable[0]/Value"
+value = "kept"
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[1]/VarTable[4]/Value"
+value = 4
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[1]/VarTable[5]"
+absent = true
+
+[[test]]
+name = "a tile with no row takes the row away"
+command = "set-tile"
+select = ["glade.git/Placeable List[1]"]
+values = { tileset = "tmt01", tile = 0 }
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[1]/VarTable[3]/Value"
+value = "tmt01_a01_01"
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[1]/VarTable[4]"
+absent = true
+
+[[test]]
+name = "its scale and offset"
+command = "set-place"
+select = ["glade.git/Placeable List[1]"]
+values = { scale = 3, x = 1, y = 2, z = -1 }
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[1]/VarTable[3]/Value"
+value = 3
+[[test.field]]
+resource = "glade.git"
+field = "/Placeable List[1]/VarTable[6]/Value"
+value = -1
+
+[[test]]
+name = "with no panel's values: nothing"
+command = "set-tile"
+select = ["glade.git/Placeable List[1]"]
+edits = 0
+log = ["Set it in its panel"]
+
+[[test]]
+name = "the script is written, and no area's OnEnter"
+command = "write-script"
+edits = 1
+resources = ["tm_spawn.nss"]
+log = ["Set glade's OnEnter to tm_spawn"]
+
+[[test]]
+name = "the script is copied"
+command = "copy-script"
+edits = 0
+log = ["copied:", "EffectVisualEffect(row, FALSE"]

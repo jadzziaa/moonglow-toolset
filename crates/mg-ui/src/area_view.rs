@@ -589,6 +589,8 @@ pub struct AreaView {
     /// draws for them.
     pub swaps: crate::swaps::Swaps,
     pub(crate) swapped: crate::swaps::Swapped,
+    /// What plugins' layers add to the view.
+    pub layers: crate::layers::Drawn,
     /// Moved on whenever `model` is another or changed.
     pub(crate) model_gen: u64,
     /// How many times the ARE's lists had been rewritten then
@@ -917,6 +919,8 @@ struct Drawn {
     adjusted: crate::area_tools::Previewed,
     /// Opaque stamp of the current Paint brush ghosts (`0` when none).
     paint_stamp: u64,
+    /// What the layers draw ([`crate::layers::Drawn`]).
+    layers: u64,
     /// The Shaders switch.
     shaders: bool,
     /// Options › Area › Shadows quality is High: stencil shadow volumes.
@@ -1431,6 +1435,7 @@ impl AreaView {
             var_previewed: (Vec::new(), None),
             swaps: Default::default(),
             swapped: Default::default(),
+            layers: Default::default(),
             model_gen: 0,
             rewrites: None,
             tileset: None,
@@ -3817,6 +3822,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
     header::header(app, ui, &mut view);
     // Whose the area is, where it isn't the builder's (the claims table).
     crate::claims::banner(app, ui, area);
+    crate::layers::frame(app, ui.ctx(), &mut view);
     crate::swaps::bar(app, ui, &mut view);
     // The tool shelf at the left of what is under them (the view, or what
     // says why there is none), the whole height left.
@@ -4200,6 +4206,7 @@ fn viewport(
         follows,
         adjusted: adjusting.clone(),
         paint_stamp,
+        layers: view.layers.stamp,
         shaders,
         high_shadows,
         sound_ranges: sound_ranges.clone(),
@@ -4346,6 +4353,8 @@ fn viewport(
         }
         view.particles_shown = frame.particles.iter().map(|b| b.vertices.len() / 4).sum();
         frame.fog = frame.fog.map(|f| view_fog(f, orbit.distance));
+        let added = view.layers.placed(scene, shown);
+        frame.instances.extend(mg_area::placed_models(&settings, &added));
         frame.instances.extend(ghost_instances);
         frame.instances.extend(paint_instances);
         frame.instances.extend(preview_instances);

@@ -148,6 +148,9 @@ struct Test {
     import: Option<String>,
     wizard: Option<String>,
     panel: Option<String>,
+    /// A layer (API 0.12), by its id, on `area`.
+    layer: Option<String>,
+    area: Option<String>,
     /// The file or folder an exporter writes to: its name, which the
     /// plugin sees as `out.name` (nothing is written).
     to: Option<String>,
@@ -386,15 +389,17 @@ pub fn test_faults(plugin: &Plugin) -> Vec<String> {
         }
         for t in &f.tests {
             let at = format!("tests/{file}: {:?}", t.name);
-            let ran = [&t.check, &t.command, &t.event, &t.export, &t.import, &t.wizard, &t.panel]
-                .iter()
-                .filter(|x| x.is_some())
-                .count()
+            let ran = [
+                &t.check, &t.command, &t.event, &t.export, &t.import, &t.wizard, &t.panel, &t.layer,
+            ]
+            .iter()
+            .filter(|x| x.is_some())
+            .count()
                 + usize::from(t.builtin.is_some());
             if ran != 1 {
                 out.push(format!(
-                    "{at}: it runs one of check, command, event, export, import, wizard, panel \
-                     or builtin"
+                    "{at}: it runs one of check, command, event, export, import, wizard, panel, \
+                     layer or builtin"
                 ));
             }
             for (kind, id) in [
@@ -405,6 +410,7 @@ pub fn test_faults(plugin: &Plugin) -> Vec<String> {
                 ("importer", &t.import),
                 ("wizard", &t.wizard),
                 ("panel", &t.panel),
+                ("layer", &t.layer),
             ] {
                 if let Some(id) = id.as_ref().filter(|id| !m.ids(kind).contains(&id.as_str())) {
                     out.push(format!("{at}: the manifest declares no {kind} {id:?}"));
@@ -772,6 +778,7 @@ enum Run<'a> {
     Import(&'a str),
     Wizard(&'a str),
     Panel(&'a str),
+    Layer(&'a str),
 }
 
 /// Runs a test: what was not as it wants, and what it is told all the
@@ -873,13 +880,14 @@ fn held(
     {
         return vec!["was, by, warned and refused are for an event".into()];
     }
-    let given = [&t.check, &t.command, &t.event, &t.export, &t.import, &t.wizard, &t.panel];
+    let given =
+        [&t.check, &t.command, &t.event, &t.export, &t.import, &t.wizard, &t.panel, &t.layer];
     let ran = given.iter().filter(|x| x.is_some()).count() + usize::from(t.builtin.is_some());
     let run = match (&t.check, &t.command, &t.event, &t.builtin) {
         _ if ran != 1 => {
             return vec![
                 "a test runs one thing: a check, a command, an event, an export, an import, a \
-                 wizard, a panel or a builtin check"
+                 wizard, a panel, a layer or a builtin check"
                     .into(),
             ];
         }
@@ -890,23 +898,26 @@ fn held(
             Ok(c) => Run::Builtin(c),
             Err(e) => return vec![e],
         },
-        _ => match (&t.export, &t.import, &t.wizard, &t.panel) {
+        _ => match (&t.export, &t.import, &t.wizard, &t.panel, &t.layer) {
             (Some(e), ..) => Run::Export(e),
             (_, Some(i), ..) => Run::Import(i),
-            (_, _, Some(w), _) => Run::Wizard(w),
-            (.., Some(p)) => Run::Panel(p),
+            (_, _, Some(w), ..) => Run::Wizard(w),
+            (_, _, _, Some(p), _) => Run::Panel(p),
+            (.., Some(l)) => Run::Layer(l),
             _ => unreachable!("one of them is given"),
         },
     };
     let theirs = [
         ("to", t.to.is_some() && !matches!(run, Run::Export(_))),
         ("content", !t.content.is_empty() && !matches!(run, Run::Export(_))),
-        ("shows", !t.shows.is_empty() && !matches!(run, Run::Panel(_))),
+        ("shows", !t.shows.is_empty() && !matches!(run, Run::Panel(_) | Run::Layer(_))),
+        ("area", t.area.is_some() && !matches!(run, Run::Layer(_))),
         ("values", !t.values.is_empty() && !matches!(run, Run::Command(_))),
     ];
     if let Some((key, _)) = theirs.iter().find(|(_, wrong)| *wrong) {
         let what = match *key {
-            "shows" => "a panel",
+            "shows" => "a panel or a layer",
+            "area" => "a layer",
             "values" => "a command (ctx.values, a panel's fields' values)",
             _ => "an export",
         };
@@ -977,8 +988,18 @@ fn held(
         }
     }
     // A panel: what it shows.
-    if let Run::Panel(id) = &run {
-        let shown = crate::run_panel(plugin, id, input, host.clone());
+    if let Run::Panel(id) | Run::Layer(id) = &run {
+        let shown = match (&run, &t.area) {
+            (Run::Layer(_), None) => return vec!["a layer's test names its area".into()],
+            (Run::Layer(_), Some(area)) => match mg_core::ResRef::from_str(area) {
+                Err(e) => return vec![format!("area: {e}")],
+                Ok(a) => crate::run_layer(plugin, id, a, input, host.clone()).map(|l| {
+                    let left = l.faults.iter().map(|f| format!("left out: {f}"));
+                    l.lines().into_iter().chain(left).collect()
+                }),
+            },
+            _ => crate::run_panel(plugin, id, input, host.clone()).map(|s| s.texts()),
+        };
         let log = host.log.borrow().clone();
         for wanted in &t.log {
             if !log.iter().any(|l| l.contains(wanted.as_str())) {
@@ -994,8 +1015,7 @@ fn held(
             (Ok(_), Some(wanted)) => {
                 problems.push(format!("it was to fail, saying {wanted:?}, and did not"))
             }
-            (Ok(shown), None) => {
-                let texts = shown.texts();
+            (Ok(texts), None) => {
                 for wanted in &t.shows {
                     if !texts.iter().any(|s| s.contains(wanted.as_str())) {
                         problems.push(format!("it shows no {wanted:?} (it shows {texts:?})"));
@@ -1017,7 +1037,7 @@ fn held(
     };
     // What it made: findings, or edits.
     let made: Result<Result<Vec<Found>, Outcome>, PluginError> = match &run {
-        Run::Panel(_) => unreachable!("run above"),
+        Run::Panel(_) | Run::Layer(_) => unreachable!("run above"),
         Run::Export(id) => {
             crate::run_export(plugin, id, &dir.join(&to), input, host.clone()).map(Err)
         }

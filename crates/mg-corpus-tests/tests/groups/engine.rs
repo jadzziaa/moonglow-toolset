@@ -99,6 +99,8 @@ mod engine_static_placeables;
 mod engine_terrain;
 #[path = "../engine_test_start.rs"]
 mod engine_test_start;
+#[path = "../engine_tile_magic.rs"]
+mod engine_tile_magic;
 #[path = "../engine_tileset_holes.rs"]
 mod engine_tileset_holes;
 #[path = "../engine_tlk.rs"]

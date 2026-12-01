@@ -61,7 +61,7 @@ fn plain(title: &str) -> &str {
 
 /// Whether the job wrote or edited anything: what one that only reads may
 /// not do.
-fn changed(sh: &Shared) -> bool {
+pub(crate) fn changed(sh: &Shared) -> bool {
     !sh.edits.borrow().is_empty() || !sh.haks.borrow().is_empty() || !sh.folders.borrow().is_empty()
 }
 
@@ -509,7 +509,7 @@ pub fn value_text(v: &serde_json::Value) -> String {
 /// An entry as a panel names one (`on`, `open`): `{ resource, path }` as
 /// `ctx.selection`'s, or its text (`"tavern.are"`, `"tavern.git/Creature
 /// List[0]"`).
-fn entry(v: &LuaValue) -> mlua::Result<Selected> {
+pub(crate) fn entry(v: &LuaValue) -> mlua::Result<Selected> {
     let text = match v {
         LuaValue::String(s) => s.to_str()?.to_string(),
         LuaValue::Table(t) => {
