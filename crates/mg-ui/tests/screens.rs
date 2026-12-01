@@ -19337,7 +19337,7 @@ fn areas_line_as_reported() {
         let line = |h: &Harness<'_, Moonglow>| {
             h.query_by_label("Resize the Areas Group").map(|n| n.rect().center())
         };
-        let mut shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
             h.hover_at(egui::pos2(1000.0, 500.0));
             h.run_steps(10);
             let dock = h.state().left_dock_rect().expect("the Left Dock");
