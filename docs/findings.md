@@ -2454,14 +2454,14 @@ answers nothing.
   one rule on all six cards, which nwn-mdl-spec gives as its E28: an empty
   line is spacing, skipped; a line of spaces is a vertex that no bone
   weighs (its faces not drawn), wherever it stands and whatever the count
-  of the rows. Moonglow takes both alike: as a vertex, but as spacing
-  before the first row and in a list that has all its rows without them.
-  It draws three of the six cards otherwise. The cards are ASCII models;
+  of the rows. Until 2026-12-01 Moonglow took both alike: as a vertex, but
+  as spacing before the first row and in a list that has all its rows
+  without them. It drew three of the six cards otherwise. The cards are ASCII models;
   compiled ones have no such lines. Each card is four quads of four vertices, its list's lines
   by quad: A (bone a), B (bone b), S (four spaces), E (empty). The
   results are the first three quads (low is a's place, high b's):
 
-| Card | Lines | The client | Moonglow |
+| Card | Lines | The client | Moonglow then |
 |---|---|---|---|
 | SP | A S B A (12 rows) | low, gone, high | the same |
 | EM | A E B A (12 rows) | low, high, low | low, gone, high |
@@ -2537,7 +2537,7 @@ short list takes the lines after it as its last rows. A compiled model has
 no such lines.
 
 - **Checked:** game client 8193.37-17, `client_render.rs`'s
-  `custom_creature_rules` (2026-12-01, on the branch `custom-creature-run`):
+  `custom_creature_rules` (2026-12-01):
   six cards, with empty lines and lines of four spaces. Tabs, CRLF and
   comments are nwn-mdl-spec's (MDL-ASCII-050, -003), not seen in the
   client. Lines after the last row are not read, and a list that takes

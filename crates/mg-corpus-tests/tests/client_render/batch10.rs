@@ -946,7 +946,8 @@ fn confirmed_pairs() -> Vec<Pair> {
 /// (`std_sort_order` in mg-render), is as the client's record. The rule
 /// was made from the 72 pairs before these (computed: 24 + 24 + 24); of
 /// these 13, 11 were as predicted, and it was then changed for the MTR's
-/// two (pairs 5 and 7), so the rule as it stands has had no fresh test.
+/// two (pairs 5 and 7), so the rule as it stood had no fresh test
+/// (`see_through_fresh` since).
 #[test]
 #[ignore]
 fn batch10_see_through_confirmed() {
