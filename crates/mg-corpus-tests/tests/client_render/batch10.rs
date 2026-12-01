@@ -216,7 +216,7 @@ fn first_drawn(img: &Rgba, near: [f32; 2], colors: (char, char)) -> (usize, char
 /// How many pixels of a card's own color, at least, show it drawn: the
 /// part of it the other card does not reach. (Chosen, not read: between
 /// the 0 of the cards not seen in their color, Moonglow's water with the
-/// Shaders off in `static` 16 and 17, and the fewest of all the others, 42,
+/// Shaders off in `static` 16 (read by the red) and 17, and the fewest of all the others, 42,
 /// the client's `mixed` 23.)
 const DRAWN: usize = 20;
 
@@ -259,6 +259,51 @@ pub(super) fn drawn(
         [pts[0].0, pts[1].1, pts[1].0, pts[0].1]
     };
     (alone(img, half(near, west), colors.0), alone(img, half(far, !west), colors.1))
+}
+
+/// Which of a red card of mesh alpha and the water behind it (0.5 m east and
+/// north) was drawn first in `img`, Moonglow's own water not being green (it
+/// never runs the patched `fswater`): by the red. Where the red was drawn
+/// first its depth hides the water, and the overlap is the red over the
+/// ground, as in the red's other half; where the water was, the overlap is
+/// the red over the water's dark gray, darker (103 of 255 against 117, the
+/// replay of 2026-11-30 with the fix taken out). `?` where the red or the water is not in the
+/// picture ([`alone`]; the water's pixels gray and as one, 41 of 255 there),
+/// or the difference tells neither.
+fn over_the_water(img: &Rgba, near: [f32; 2]) -> char {
+    let camera = reference_camera();
+    let at = |dx: f32, dy: f32, z: f32| {
+        project(&camera, Vec3::new(near[0] + dx, near[1] + dy, z), img.width, img.height)
+    };
+    let mean = |x: (f32, f32), y: (f32, f32)| {
+        let pixels: Vec<[i32; 3]> = (y.0 as u32..y.1 as u32)
+            .flat_map(|py| (x.0 as u32..x.1 as u32).map(move |px| (px, py)))
+            .map(|(px, py)| {
+                let p = img.pixel(px, py).map(i32::from);
+                [p[0], p[1], p[2]]
+            })
+            .collect();
+        let n = pixels.len().max(1) as f32;
+        let mean = [0, 1, 2].map(|k| pixels.iter().map(|p| p[k] as f32).sum::<f32>() / n);
+        let apart = pixels.iter().map(|p| (p[0] - mean[0] as i32).abs()).max().unwrap_or(99);
+        (pixels.len(), mean, apart)
+    };
+    // (The rows the farther card reaches down to on the nearer, inside both.)
+    let rows = (at(0.0, 0.0, 1.0).1 + 2.0, at(0.0, FAR[1], 0.0).1 - 2.0);
+    let columns = |a: f32, b: f32| (at(a, 0.0, 0.5).0 + 1.0, at(b, 0.0, 0.5).0 - 1.0);
+    let (n, red, _) = mean(columns(-0.45, -0.05), rows);
+    let (m, overlap, _) = mean(columns(0.1, 0.4), rows);
+    let (k, water, apart) = mean((at(0.6, FAR[1], 0.5).0, at(0.9, FAR[1], 0.5).0), rows);
+    let gray = (0..3).all(|i| (water[i] - water[0]).abs() <= 3.0) && apart <= 4;
+    let seen = n >= DRAWN && m >= DRAWN && k >= DRAWN && gray;
+    let darker = red[0] - overlap[0];
+    eprintln!("    the red {red:.0?}, over the water {overlap:.0?}, the water {water:.0?}");
+    match () {
+        () if !seen || red[0] - red[1] < 25.0 => '?',
+        () if darker.abs() <= 5.0 => 'R',
+        () if darker >= 10.0 => 'G',
+        () => '?',
+    }
 }
 
 /// The counts of mixed pixels from which a pair can't be told: between
@@ -479,7 +524,11 @@ fn shoot_kind_pairs(name: &str, pairs: &[Pair], set: &str, known: &[Known]) {
             let (count, _) = first_drawn(img, slot(i), colors);
             let at = slot(i);
             let each = drawn(img, at, [at[0] + FAR[0], at[1] + FAR[1]], colors);
-            let read = reading(side, count, colors, each);
+            let read = if *side == "moonglow (own shader)" && by_the_red(p) {
+                over_the_water(img, at)
+            } else {
+                reading(side, count, colors, each)
+            };
             let verdict = if read == p.predicted { "as predicted" } else { "NOT as predicted" };
             eprintln!(
                 "{side:22} {i:2} {:44} {count:4} mixed, alone {each:?}, {read} first, client's record {} ({verdict}: {})",
@@ -497,6 +546,12 @@ fn shoot_kind_pairs(name: &str, pairs: &[Pair], set: &str, known: &[Known]) {
         pairs.len()
     );
     assert!(failed.is_empty(), "differs from the client's recorded order: {failed:?}");
+}
+
+/// Whether a pair is the red card before the water, which Moonglow's own
+/// water is read by ([`over_the_water`]).
+fn by_the_red(p: &Pair) -> bool {
+    p.near.kind == Kind::Alpha && p.near.color == 'R' && p.far.kind == Kind::Water
 }
 
 /// A card of `kind`, `color`, mean `mean`, its own texture.
@@ -779,16 +834,18 @@ fn static_pairs() -> Vec<Pair> {
 /// Moonglow agreed before in 13 of 24 (Shaders off) and 14 (on) (as then
 /// read, whether or not both cards were in the picture; run1-static.log,
 /// line 82). Since: with the Shaders on in all; with them
-/// off in all that can be read, 16 and 17 (the water's) not readable by
-/// color. The rule was made from these pictures too.
+/// off in all that can be read: 16 by the red (drawn first since the water
+/// with the hint goes after, 2026-11-30), 17 not readable, the water being
+/// opaque. The rule was made from these pictures too.
 #[test]
 #[ignore]
 fn batch10_static_against_soft() {
-    // (Pairs 16 and 17, a static card before and behind static water, Shaders
-    // off: not readable by color, none of the water's being in the picture;
-    // the deferred list's "Static water and a static card".)
+    // (Pair 17, a static card behind static water, Shaders off: not readable,
+    // Moonglow's own water being opaque and not green; the deferred list's
+    // "Static water and a static card". Pair 16, the card before it, is read
+    // by the red.)
     let side = "moonglow (own shader)";
-    let known = [Known { side, pair: 16, reads: '?' }, Known { side, pair: 17, reads: '?' }];
+    let known = [Known { side, pair: 17, reads: '?' }];
     shoot_kind_pairs("batch10_static_s", &static_pairs(), "static", &known);
 }
 
