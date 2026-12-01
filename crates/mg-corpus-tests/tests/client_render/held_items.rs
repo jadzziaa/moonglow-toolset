@@ -19,10 +19,37 @@ use super::batch8d::{as_refs, project};
 use super::readings::{INVISIBLE, Reading};
 use super::*;
 
-/// The client's camera and Moonglow's for it (distance, pitch, focus), as
-/// `night_fog.rs` fitted it to two pictures.
-const SCRIPTED: (f32, f32, f32) = (90.0, 5.5, 84.0);
-const FITTED: (f32, f32, f32) = (5.0, 84.0, 1.25);
+/// The camera the script asks for, distance and pitch: Moonglow's is that
+/// one, at the client's field of view ([`FOV`]) about the point
+/// [`FOCUS_UNDER`] under the player's height (`docs/findings.md`, "A
+/// script's `SetCameraFacing`": drawn from exactly the distance and pitch
+/// given, about a point 1.25 m over the feet, read at pitch 65 and 10 and
+/// 20 m, a second after entry).
+const SCRIPTED: (f32, f32) = (5.5, 84.0);
+const FOV: f32 = 45.0;
+const FOCUS_UNDER: f32 = 0.5;
+/// The player's row of appearance.2da: the client's default character, an
+/// elf (`custom_body.rs`). The script logs the row it has (`MG_LOOK`), and
+/// with another nothing is answered.
+const PLAYER: usize = 1;
+
+/// The height over the player's feet the camera looks at.
+fn focus(game: &GameData) -> f32 {
+    let height = game.table("appearance").unwrap().get_float(PLAYER, "HEIGHT").unwrap();
+    height - FOCUS_UNDER
+}
+
+/// The camera as night_fog.rs fitted it at [`FIT_FOV`] (48): distance and
+/// pitch. Not the client's (findings, as above): a control.
+const FITTED: (f32, f32) = (5.0, 84.0);
+
+/// Moonglow's camera of each station.
+fn cameras_of(turn: f32, fov: f32, focus: f32, distance: f32, pitch: f32) -> Vec<Camera> {
+    (STATIONS.iter())
+        .map(|(at, way)| camera_facing(*at, 90.0 * way + turn, fov, focus, distance, pitch))
+        .collect()
+}
+
 const SIZE: (u32, u32) = (1024, 768);
 
 /// Where the player stands for each station's pictures and which way the
@@ -66,6 +93,8 @@ const NEEDED: usize = 8;
 /// to its mark.
 const EVERY: f32 = 26.0;
 const SETTLE: f32 = 8.0;
+/// Seconds from a stage's mark to its first picture.
+const LAG: u64 = 7;
 
 /// The hands' slots: the equipped item's struct id, and NWScript's number.
 const RIGHT: u32 = 0x10;
@@ -204,6 +233,144 @@ fn post_mdl() -> String {
     )
 }
 
+/// The references: flat cyan cards facing the camera, [`CARD`] m wide and
+/// high, six at each station, known by where they stand: over the figures'
+/// heads, near and far, and on the ground before their feet. Each station
+/// has its own pattern, so that a picture of another station (the window's
+/// picture lags) is none of this one's.
+const CARD: f32 = 0.24;
+const CARD_COLOR: [u8; 3] = [0, 255, 255];
+/// How far from its place a card is looked for, how far off it may be
+/// (pixels), and how many must be seen in a picture.
+const REACH: f32 = 24.0;
+const CARD_OFF: f32 = 2.0;
+const CARDS_SEEN: usize = 4;
+
+/// A station's cards: meters to the right and ahead of the player, and up.
+fn cards(station: usize) -> [Vec3; 6] {
+    let k = station as f32;
+    let high = (2.3 + 0.15 * k, 3.0, 3.2 - 0.07 * k);
+    let far = (1.0 + 0.1 * k, 8.0, 4.3 - 0.1 * k);
+    let low = (2.2 + 0.13 * k, 1.3, 0.14);
+    [high, far, low]
+        .map(|(x, y, z)| [Vec3::new(-x, y, z), Vec3::new(x, y, z)])
+        .concat()
+        .try_into()
+        .unwrap()
+}
+
+/// A card's place in the world.
+fn card_at(station: usize, card: Vec3) -> Vec3 {
+    let (pc, way) = STATIONS[station];
+    Vec3::new(pc.x + card.x * way, pc.y + card.y * way, card.z)
+}
+
+/// A card's corners in a station's picture.
+fn card_corners(camera: &Camera, at: Vec3) -> [(f32, f32); 4] {
+    let h = CARD / 2.0;
+    [(-h, -h), (h, -h), (h, h), (-h, h)]
+        .map(|(x, z)| project(camera, at + Vec3::new(x, 0.0, z), SIZE.0, SIZE.1))
+}
+
+/// The middle and the area of a polygon.
+fn centroid(p: &[(f32, f32)]) -> ((f32, f32), f32) {
+    let (mut x, mut y, mut a) = (0.0, 0.0, 0.0);
+    let o = p[0];
+    for i in 0..p.len() {
+        let (p, q) = (p[i], p[(i + 1) % p.len()]);
+        let (p, q) = ((p.0 - o.0, p.1 - o.1), (q.0 - o.0, q.1 - o.1));
+        let c = p.0 * q.1 - q.0 * p.1;
+        a += c / 2.0;
+        x += (p.0 + q.0) * c / 6.0;
+        y += (p.1 + q.1) * c / 6.0;
+    }
+    ((o.0 + x / a, o.1 + y / a), a.abs())
+}
+
+/// Whether a pixel is a card's.
+fn cyan(p: &[u8]) -> bool {
+    let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
+    g - r >= 40 && b - r >= 40
+}
+
+/// How far a station's cards are in a picture from where the camera has
+/// them, each: `None` where one isn't seen (under half its pixels, or over
+/// half as many again, within [`REACH`]).
+fn cards_off(img: &Rgba, camera: &Camera, station: usize) -> [Option<f32>; 6] {
+    cards(station).map(|card| {
+        let corners = card_corners(camera, card_at(station, card));
+        let ((x, y), area) = centroid(&corners);
+        let edge = |v: fn(&(f32, f32)) -> f32, sign: f32| {
+            corners.iter().map(|c| v(c) * sign).fold(f32::MIN, f32::max) * sign + REACH * sign
+        };
+        let (w, h) = (img.width as f32, img.height as f32);
+        let x0 = edge(|c| c.0, -1.0).clamp(0.0, w) as usize;
+        let x1 = edge(|c| c.0, 1.0).clamp(0.0, w) as usize;
+        let y0 = edge(|c| c.1, -1.0).clamp(0.0, h) as usize;
+        let y1 = edge(|c| c.1, 1.0).clamp(0.0, h) as usize;
+        let (mut sx, mut sy, mut n) = (0.0, 0.0, 0.0f32);
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let i = (py * img.width as usize + px) * 4;
+                if cyan(&img.data[i..i + 3]) {
+                    (sx, sy, n) = (sx + px as f32 + 0.5, sy + py as f32 + 0.5, n + 1.0);
+                }
+            }
+        }
+        (n >= area / 2.0 && n <= area * 1.5).then(|| (sx / n - x).hypot(sy / n - y))
+    })
+}
+
+/// Why a station's pictures are not from the camera asked, if they are not:
+/// in every one of them four cards or more are seen, and each that is seen
+/// is within two pixels of its place.
+fn not_the_camera(what: &str, p: &Pictures, cameras: &[Camera], station: usize) -> Option<String> {
+    if p.row != Some(PLAYER) {
+        return Some(format!("the player's appearance is {:?}, not row {PLAYER}", p.row));
+    }
+    let mut why = None;
+    let none = Vec::new();
+    let bare = p.bare.get(station).unwrap_or(&none);
+    let shots = p.with[station].iter().map(|i| (i, "with")).chain(bare.iter().map(|i| (i, "bare")));
+    let (mut worst, mut fewest, mut pictures) = ([0.0f32; 6], 6, 0);
+    for (k, (img, set)) in shots.enumerate() {
+        let off = cards_off(img, &cameras[station], station);
+        let seen: Vec<f32> = off.iter().flatten().copied().collect();
+        let most = seen.iter().copied().fold(0.0, f32::max);
+        (fewest, pictures) = (fewest.min(seen.len()), pictures + 1);
+        for (w, o) in worst.iter_mut().zip(off) {
+            *w = w.max(o.unwrap_or(f32::INFINITY));
+        }
+        if why.is_none() && seen.len() < CARDS_SEEN {
+            why = Some(format!("{set} picture {k}: {} of 6 cards seen", seen.len()));
+        } else if why.is_none() && most > CARD_OFF {
+            why = Some(format!("{set} picture {k}: a card is {most:.1} px off"));
+        }
+    }
+    eprintln!(
+        "CARDS ({what}) station {station}: {pictures} pictures, {fewest} cards seen at least, off \
+         by {worst:.2?} px at most: {}",
+        why.as_deref().unwrap_or("the camera asked")
+    );
+    if pictures == 0 { Some("no pictures".into()) } else { why }
+}
+
+/// The answer of a station whose pictures are from another camera.
+const NOT_ASKED: &str = "can't tell: not the camera asked";
+
+fn card_mdl() -> String {
+    let h = CARD / 2.0;
+    format!(
+        "newmodel mg_card\nsetsupermodel mg_card NULL\nclassification character\n\
+         setanimationscale 1\nbeginmodelgeom mg_card\nnode dummy mg_card\n  parent NULL\n\
+         endnode\nnode trimesh mg_card_flat\n  parent mg_card\n  ambient 1 1 1\n  diffuse 1 1 1\n  \
+         specular 0 0 0\n  shininess 1\n  bitmap mg_card_tex\n  render 1\n  shadow 0\n  verts 4\n    \
+         -{h} 0 -{h}\n    {h} 0 -{h}\n    {h} 0 {h}\n    -{h} 0 {h}\n  tverts 1\n    0.5 0.5 0\n  \
+         faces 4\n    0 1 2 1 0 0 0 0\n    0 2 3 1 0 0 0 0\n    0 2 1 1 0 0 0 0\n    \
+         0 3 2 1 0 0 0 0\nendnode\nendmodelgeom mg_card\ndonemodel mg_card\n"
+    )
+}
+
 /// The painted textures: every metal part is magenta, the tower shield's
 /// face green (unlike a man, a horse, a stinger or the room).
 fn paint() -> Files {
@@ -213,6 +380,7 @@ fn paint() -> Files {
         // (The game's has an environment map.)
         ("w_metal_tex.txi".into(), b"\n".to_vec()),
         ("ashto_011.tga".into(), flat(8, 8, [0, 255, 0])),
+        ("mg_card_tex.tga".into(), flat(8, 8, CARD_COLOR)),
     ]
 }
 
@@ -372,7 +540,10 @@ const TAIL_ROOT: &str = "  parent c_Bodak\n  position 0 0 0\n  orientation 0 0 0
 fn game_with(dir: &Path, name: &str, extra: &[(String, Vec<u8>)]) -> GameData {
     let user = dir.join(format!("moonglow_{name}"));
     std::fs::create_dir_all(user.join("override")).unwrap();
-    let post = [("mg_post.mdl".to_string(), post_mdl().into_bytes())];
+    let post = [
+        ("mg_post.mdl".to_string(), post_mdl().into_bytes()),
+        ("mg_card.mdl".to_string(), card_mdl().into_bytes()),
+    ];
     for (file, data) in paint().iter().chain(&post).chain(extra) {
         std::fs::write(user.join("override").join(file), data).unwrap();
     }
@@ -444,7 +615,7 @@ fn load_script() -> String {
 /// The client's script: [`STAGES`], `MG_STAGE` in the log as each can be
 /// pictured; the hands emptied halfway.
 fn enter_script() -> String {
-    let (_, d, p) = SCRIPTED;
+    let (d, p) = SCRIPTED;
     let mut steps = String::new();
     for (k, (s, _)) in STAGES.iter().enumerate() {
         let (at, way) = STATIONS[*s];
@@ -474,7 +645,8 @@ fn enter_script() -> String {
          void Stage(object pc, int n)\n{{\n    vector v = GetPosition(pc);\n    \
          Holds(\"stage\" + IntToString(n));\n    \
          Log(\"MG_PC \" + FloatToString(v.x, 0, 3) + \" \" + FloatToString(v.y, 0, 3) + \" \" + \
-         FloatToString(v.z, 0, 3));\n    Log(\"MG_STAGE \" + IntToString(n));\n}}\n\
+         FloatToString(v.z, 0, 3));\n    Log(\"MG_LOOK \" + \
+         IntToString(GetAppearanceType(pc)));\n    Log(\"MG_STAGE \" + IntToString(n));\n}}\n\
          void main()\n{{\n    object pc = GetEnteringObject();\n    if (!GetIsPC(pc)) return;\n    \
          {INVISIBLE}\n{steps}}}\n",
         empty_all(),
@@ -737,7 +909,10 @@ fn body_pixels(img: &Rgba, [x0, x1, y0, _]: [i32; 4], to: i32) -> Mask {
         .flat_map(|y| (x0..x1).map(move |x| (x, y)))
         .filter(|&(x, y)| {
             let p = at(x, y);
-            (0..3).any(|k| p[k].abs_diff(sky[k]) > 40) && !painted(p, false) && !painted(p, true)
+            (0..3).any(|k| p[k].abs_diff(sky[k]) > 40)
+                && !painted(p, false)
+                && !painted(p, true)
+                && !cyan(p)
         })
         .collect()
 }
@@ -933,7 +1108,7 @@ fn hands_in(log: &str) -> Hands {
 
 /// What a client's log says of a run in which each holds what `who` has.
 fn log_of(who: &dyn Fn(&Cast) -> Who) -> String {
-    let mut out = String::new();
+    let mut out = format!("[Sun] MG_LOOK {PLAYER}\n");
     for (k, (_, bare)) in STAGES.iter().enumerate() {
         for c in CAST.iter().filter(|c| !(*bare && goes(c))) {
             let (right, left) = if *bare { Default::default() } else { hands_of(who(c)) };
@@ -950,6 +1125,13 @@ fn log_of(who: &dyn Fn(&Cast) -> Who) -> String {
     out
 }
 
+/// The player's row by a client's log (none where its stages disagree).
+fn row_in(log: &str) -> Option<usize> {
+    let mut rows = log.lines().filter_map(|l| l.split_once("MG_LOOK ")?.1.trim().parse().ok());
+    let first = rows.next()?;
+    rows.all(|r: usize| r == first).then_some(first)
+}
+
 /// The pictures of the stations, with the items and with the hands empty,
 /// and what was in the hands.
 #[derive(Clone)]
@@ -957,6 +1139,8 @@ struct Pictures {
     with: Vec<Vec<Rgba>>,
     bare: Vec<Vec<Rgba>>,
     hands: Hands,
+    /// The player's row of appearance.2da.
+    row: Option<usize>,
 }
 
 impl Pictures {
@@ -998,8 +1182,31 @@ fn within(view: Option<(i32, i32)>) -> bool {
 
 /// Everything read of a set of pictures (the client's, or what stands in
 /// for them) against Moonglow's, by what it changed ([`held_items`]:
-/// today's `own` first), printed; the answers by tag.
+/// today's `own` first), printed; the answers by tag, none of a station
+/// whose cards are not where the camera asked has them
+/// ([`not_the_camera`]).
 fn read(
+    what: &str,
+    seen: &Pictures,
+    ours: &[(&'static str, Pictures)],
+    cameras: &[Camera],
+    sky: &[i32],
+) -> Vec<(&'static str, String)> {
+    let off: Vec<Option<String>> =
+        (0..STATIONS.len()).map(|s| not_the_camera(what, seen, cameras, s)).collect();
+    let mut answers = read_without_cards(what, seen, ours, cameras, sky);
+    for (tag, answer) in answers.iter_mut().filter(|a| !a.1.is_empty()) {
+        if let Some(why) = &off[who(tag).station] {
+            eprintln!("VOID ({what}) {tag}: {why} (without the cards: {answer})");
+            *answer = NOT_ASKED.into();
+        }
+    }
+    answers
+}
+
+/// [`read`] as it was before there were cards, for the controls whose
+/// pictures are from another camera than the one asked or changed.
+fn read_without_cards(
     what: &str,
     seen: &Pictures,
     ours: &[(&'static str, Pictures)],
@@ -1285,34 +1492,113 @@ const FIGURE: usize = 1500;
 const SAME: f32 = 15.0;
 const OTHER: f32 = 25.0;
 
+const TITLE: &str = "Neverwinter Nights: Enhanced Edition";
+
+/// What else runs, where the runner's own test puts a stand-in
+/// (`MG_HELD_STUB`: a program that takes `windows`, `shot PATH` or
+/// run-client.sh's arguments, its client's name in `MG_HELD_STUB_CLIENT`)
+/// and where it does not.
+struct Others {
+    stub: Option<std::ffi::OsString>,
+    /// This run's own client's argument.
+    own: String,
+}
+
+impl Others {
+    fn of(dir: &Path) -> Others {
+        let own = format!("-userdirectory {}/user", dir.display());
+        Others { stub: std::env::var_os("MG_HELD_STUB"), own }
+    }
+
+    fn name(&self) -> String {
+        let real = || "nwmain-linux".to_string();
+        match self.stub {
+            Some(_) => std::env::var("MG_HELD_STUB_CLIENT").unwrap_or_else(|_| real()),
+            None => real(),
+        }
+    }
+
+    fn tool(&self) -> std::process::Command {
+        match &self.stub {
+            Some(stub) => std::process::Command::new(stub),
+            None => {
+                let mut c = std::process::Command::new("python3");
+                c.arg(common::repo().join("tools/aurora/xdrive.py"));
+                c
+            }
+        }
+    }
+
+    fn ps(&self) -> String {
+        let out = std::process::Command::new("ps")
+            .args(["-ww", "-o", "pid,lstart,args", "-C", &self.name()])
+            .output();
+        String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
+    }
+
+    /// A client that is not this run's own.
+    fn client(&self) -> Result<(), String> {
+        let ps = self.ps();
+        let mine = |l: &str| l.split_once(&self.own).is_some_and(|(_, r)| !r.starts_with('/'));
+        match ps.lines().skip(1).find(|l| !mine(l)) {
+            Some(l) => Err(format!("another client: {l}")),
+            None => Ok(()),
+        }
+    }
+
+    /// The client's windows, by their title.
+    fn windows(&self) -> Result<usize, String> {
+        // (A window gone as they are listed fails the listing.)
+        for _ in 0..3 {
+            let out = self.tool().arg("windows").output().map_err(|e| e.to_string())?;
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                return Ok(text.lines().filter(|l| l.contains(TITLE)).count());
+            }
+        }
+        Err("the windows can't be listed".into())
+    }
+
+    /// Nobody else's client and `n` windows of the title, or why not.
+    fn alone(&self, n: &[usize], when: &str) -> Result<(), String> {
+        self.client().map_err(|e| format!("{e} ({when})"))?;
+        match self.windows().map_err(|e| format!("{e} ({when})"))? {
+            w if n.contains(&w) => Ok(()),
+            w => Err(format!("{w} windows of the title ({when})")),
+        }
+    }
+}
+
 /// Runs the client once and takes eight pictures of each of [`STAGES`], kept as
-/// `client_s<stage>_<i>.png`, each with its time in `client_times.txt`. A
-/// `nwmain-linux` with no scratch `-userdirectory` before the start: not
-/// run (the runner watches for one after it). Gaps of 0.37 s: with the
+/// `client_s<stage>_<i>.png`, each with its time in `client_times.txt`.
+/// Another client, or a window of the title too many or too few, before the
+/// start: not run; as it loads, at a stage's start, before or after any
+/// picture: the run is void (`VOID.txt` says why, the picture is kept as
+/// `client_void.png`, and nothing is read of any). Between two looks nothing
+/// is seen: a window that comes and goes within a picture's taking is not.
+/// A picture later than a second before the next stage's jump is void too.
+/// Gaps of 0.37 s or what a picture and its looks take: with the
 /// items' loops of 0.5 s, 1 s (the swung one's) and the idle's of 2 s, eight pictures fall
 /// at phases apart; the times are measured.
 fn run_client(dir: &Path) -> Option<Pictures> {
-    use std::process::{Command, Stdio};
-    let _only = common::client_lock();
-    let ps = || {
-        let out = Command::new("ps").args(["-o", "pid,lstart,args", "-C", "nwmain-linux"]).output();
-        String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
-    };
+    use std::process::Stdio;
+    let others = Others::of(dir);
+    let _only = others.stub.is_none().then(common::client_lock);
+    let ps = || others.ps();
     let before = ps();
     eprintln!("MG_RUN ps before:\n{before}");
     assert!(
         before.lines().nth(1).is_none(),
         "a client runs already: not started (the display lock is held)"
     );
+    if let Err(why) = others.alone(&[0], "before the start") {
+        panic!("{why}: not started");
+    }
     let log = dir.join("user/logs/nwclientLog1.txt");
     let display = std::env::var("DISPLAY").unwrap_or_default();
     // (The runner's own test puts a harmless stand-in for the launcher.)
-    let mut launcher = match std::env::var_os("MG_HELD_STUB") {
-        Some(stub) => {
-            let mut c = Command::new(stub);
-            mg_testkit::display::held_by_us(&mut c);
-            c
-        }
+    let mut launcher = match &others.stub {
+        Some(stub) => std::process::Command::new(stub),
         None => common::client_script(),
     };
     let mut child = launcher
@@ -1326,11 +1612,16 @@ fn run_client(dir: &Path) -> Option<Pictures> {
     let start = std::time::Instant::now();
     let mut times = String::new();
     let mut out = vec![Vec::new(); STAGES.len()];
+    let mut void = None;
     'stages: for (k, shots) in out.iter_mut().enumerate() {
         let mark = format!("MG_STAGE {}", k + 1);
         loop {
             if std::fs::read_to_string(&log).is_ok_and(|l| l.contains(&mark)) {
                 break;
+            }
+            void = others.client().err().map(|e| format!("{e} (before stage {})", k + 1));
+            if void.is_some() {
+                break 'stages;
             }
             let ended = child.try_wait().is_ok_and(|s| s.is_some());
             if ended || start.elapsed() > Duration::from_secs(600) {
@@ -1339,41 +1630,66 @@ fn run_client(dir: &Path) -> Option<Pictures> {
             }
             std::thread::sleep(Duration::from_millis(200));
         }
+        let marked = std::time::Instant::now();
         if k == 0 {
             eprintln!("MG_RUN ps at the first stage:\n{}", ps());
+            void = others.alone(&[1], "once it has loaded").err();
+            if void.is_some() {
+                break 'stages;
+            }
         }
-        // (The window's picture lags seconds behind the client: 7 is chosen,
-        // read nowhere.)
-        std::thread::sleep(Duration::from_secs(7));
+        // (The window's picture lags: see the test's comment.)
+        std::thread::sleep(Duration::from_secs(LAG));
         for i in 0..STAND_IN.len() {
             let began = std::time::Instant::now();
             let shot = dir.join(format!("client_s{}_{i}.png", k + 1));
-            let ok = Command::new("python3")
-                .arg(common::repo().join("tools/aurora/xdrive.py"))
-                .args(["winshot", "Neverwinter Nights: Enhanced Edition"])
-                .arg(&shot)
-                .status()
-                .is_ok_and(|s| s.success());
+            let when = format!("picture {i} of stage {}", k + 1);
+            // (A picture's look after it is the next one's before it.)
+            if i == 0 {
+                void = others.alone(&[1], &format!("before {when}")).err();
+            }
+            if void.is_some() {
+                break 'stages;
+            }
+            let mut tool = others.tool();
+            match others.stub {
+                Some(_) => tool.arg("shot"),
+                None => tool.args(["winshot", TITLE]),
+            };
+            let ok = tool.arg(&shot).status().is_ok_and(|s| s.success());
+            let took = began.elapsed();
+            void = others.alone(&[1], &format!("after {when}")).err();
+            if void.is_none() && marked.elapsed().as_secs_f32() > EVERY - SETTLE - 1.0 {
+                void = Some(format!("{when} too late for its stage"));
+            }
+            if void.is_some() {
+                let _ = std::fs::rename(&shot, dir.join("client_void.png"));
+                break 'stages;
+            }
             if !ok {
                 eprintln!("MG_RUN no picture {i} of stage {}", k + 1);
                 break 'stages;
             }
-            let at = start.elapsed() - began.elapsed() / 2;
+            let at = began.duration_since(start) + took / 2;
             times += &format!(
                 "s{} {i} at {:.3} s, took {:.3} s\n",
                 k + 1,
                 at.as_secs_f64(),
-                began.elapsed().as_secs_f64()
+                took.as_secs_f64()
             );
             shots.push(common::read_png(&shot));
             std::thread::sleep(Duration::from_millis(370).saturating_sub(began.elapsed()));
         }
     }
     common::stop_client(&mut child);
+    if let Some(why) = &void {
+        eprintln!("MG_RUN VOID: {why}");
+        std::fs::write(dir.join("VOID.txt"), why).unwrap();
+    }
     eprintln!("MG_RUN run-client.sh ended {:?}; ps after:\n{}", child.try_wait(), ps());
     std::fs::write(dir.join("client_times.txt"), &times).unwrap();
     eprintln!("{times}");
-    if out[..NEEDED].iter().any(|s| s.len() != STAND_IN.len()) {
+    if void.is_some() || out[..NEEDED].iter().any(|s| s.len() != STAND_IN.len()) {
         return None;
     }
     Some(arranged(&out, &std::fs::read_to_string(&log).unwrap_or_default()))
@@ -1388,11 +1704,13 @@ fn arranged(out: &[Vec<Rgba>], log: &str) -> Pictures {
         with: (0..STATIONS.len()).map(|s| take(s, false)).collect(),
         bare: (0..STATIONS.len() - 1).map(|s| take(s, true)).collect(),
         hands: hands_in(log),
+        row: row_in(log),
     }
 }
 
 /// A run's pictures, read again from its folder.
 fn kept(dir: &Path) -> Pictures {
+    assert!(!dir.join("VOID.txt").exists(), "a void run: {}", dir.display());
     let all: Vec<Vec<Rgba>> = (1..=STAGES.len())
         .map(|k| {
             (0..STAND_IN.len())
@@ -1632,16 +1950,17 @@ fn kept(dir: &Path) -> Pictures {
 fn held_items() {
     let _ = oracle_tool!("nwn_script_comp");
     let run = std::env::var_os("MG_HELD_CLIENT").is_some();
-    if run {
+    // (The runner's own test takes neither the display nor the GPU.)
+    let stub = std::env::var_os("MG_HELD_STUB").is_some();
+    assert!(run || !stub);
+    if run && !stub {
         crate::common::gpu_after_display();
-    } else {
+    } else if !stub {
         mg_testkit::gpu::hold();
     }
     let replay = std::env::var_os("MG_HELD_REPLAY").map(PathBuf::from);
     assert!(!run || replay.is_none());
     assert!(!own_shaders() || (!run && replay.is_none()));
-    let stub = std::env::var_os("MG_HELD_STUB").is_some();
-    assert!(run || !stub);
     let name = match (run, &replay) {
         (true, _) if stub => "held_items_stub",
         (true, _) => "held_items_client",
@@ -1650,9 +1969,10 @@ fn held_items() {
     };
     let light = Lighting { ambient: 0xFFFFFF, diffuse: 0xFFFFFF, main_light: 0, only_tile: None };
     let base = super::batch5::base_game();
-    let (table, post) = super::readings::placeables_with(&base, &[("mg_post", 0)]);
+    let (table, post) = super::readings::placeables_with(&base, &[("mg_post", 0), ("mg_card", 0)]);
     let mut files = paint();
     files.push(("mg_post.mdl".into(), post_mdl().into_bytes()));
+    files.push(("mg_card.mdl".into(), card_mdl().into_bytes()));
     files.push(("placeables.2da".into(), table.clone().into_bytes()));
     let mut r = Reading::new(name, "ttr01", light, &as_refs(&files));
     // (The men's plain grass everywhere: no rocks or trees.)
@@ -1662,6 +1982,12 @@ fn held_items() {
         t.set("Tile_ID", Value::Int(plain));
         t.set("Tile_Orientation", Value::Int(0));
     }
+    for s in 0..STATIONS.len() {
+        for card in cards(s) {
+            r.place(post + 1, card_at(s, card).to_array(), 0.0, &[]);
+        }
+    }
+    let no_post = r.git.clone();
     r.place(post, POST_AT.at(0.0).to_array(), 0.0, &[]);
     let base = r.git.clone();
     let mut empty = base.clone();
@@ -1694,9 +2020,7 @@ fn held_items() {
     let item_gits = scene(&mut r, &base, &wrong_item, &swapped);
     let creature_gits = scene(&mut r, &base, &wrong_creature, &turned);
     let posts = [("up", Vec3::Z), ("aside", Vec3::X), ("nearer", Vec3::Y)].map(|(name, way)| {
-        let mut moved = base.clone();
-        moved.root.set("Placeable List", Value::List(Vec::new()));
-        r.git = moved;
+        r.git = no_post.clone();
         r.place(post, (POST_AT.at(0.0) + way * 0.2).to_array(), 0.0, &[]);
         let moved = r.git.clone();
         (name, scene(&mut r, &moved, &|c| c.who, &SEE_THROUGH))
@@ -1724,15 +2048,30 @@ fn held_items() {
          \t\t[graphics.framelimiter.non-interactive]\n\t\t\ttarget-fps = 30\n"
     );
     r.save(&enter_script(), &settings);
-    let camera = |distance: f32, pitch: f32, focus: f32| -> Vec<Camera> {
-        (STATIONS.iter())
-            .map(|(at, way)| camera_facing(*at, 90.0 * way, FIT_FOV, focus, distance, pitch))
-            .collect()
-    };
-    let cameras = camera(FITTED.0, FITTED.1, FITTED.2);
+    let focus = focus(&r.game);
+    let (distance, pitch) = SCRIPTED;
+    eprintln!(
+        "CAMERA the script's {distance} m at {pitch}, field of view {FOV}, about {focus} m over the \
+         feet (appearance.2da row {PLAYER}, HEIGHT {}, less {FOCUS_UNDER})",
+        focus + FOCUS_UNDER
+    );
+    let cameras = cameras_of(0.0, FOV, focus, distance, pitch);
+    for s in 0..STATIONS.len() {
+        for card in cards(s) {
+            let at = card_at(s, card);
+            let ((x, y), area) = centroid(&card_corners(&cameras[s], at));
+            eprintln!("CARD station {s} at {at}: {x:.2}, {y:.2}, {area:.0} px");
+        }
+    }
     let dir = r.dir.clone();
     if !run && replay.is_none() {
         server(&mut r);
+    }
+    if stub {
+        let client = run_client(&dir).expect("the client's pictures");
+        let shots: usize = client.with.iter().chain(&client.bare).map(Vec::len).sum();
+        eprintln!("STAND-IN {shots} pictures, the player's row {:?}", client.row);
+        return;
     }
     let Some(gpu) = Gpu::headless() else { panic!("no GPU") };
     let g = &r.game;
@@ -1773,7 +2112,8 @@ fn held_items() {
                             .collect()
                     };
                     let hands = hands_in(&log_of(&|c| c.who));
-                    (*name, Pictures { with: one(&r.git, ""), bare: one(&bare, "_bare"), hands })
+                    let (with, bare) = (one(&r.git, ""), one(&bare, "_bare"));
+                    (*name, Pictures { with, bare, hands, row: Some(PLAYER) })
                 })
                 .collect::<Vec<_>>()
         };
@@ -1835,7 +2175,9 @@ fn held_items() {
     // The measure on pictures whose answer is known: Moonglow's, at other
     // times, from a camera a little off (what a fit leaves), standing in
     // for the client's.
-    let off = camera(5.1, 84.4, 1.27);
+    // (Farther off than the cards let by: read without them, as all of
+    // these were before there were any.)
+    let off = cameras_of(0.0, FOV, focus + 0.02, distance + 0.1, pitch + 0.4);
     let seen = draw_all(&games[..3], &off, &STAND_IN, "off");
     // (Kept as a run keeps its own, and read again from there.)
     let layout = dir.join("as_client");
@@ -1858,7 +2200,7 @@ fn held_items() {
     }
     let mut wrong = Vec::new();
     for (k, (name, pictures)) in seen.iter().enumerate() {
-        for (tag, answer) in read(name, pictures, &ours, &cameras, &sky) {
+        for (tag, answer) in read_without_cards(name, pictures, &ours, &cameras, &sky) {
             eprintln!("ANSWER ({name}) {tag}: {answer}");
             let c = who(tag);
             let on = [drawn_as("own"), drawn_as("rest"), drawn_as("swung")];
@@ -1873,6 +2215,65 @@ fn held_items() {
             };
             if answer != want[k] {
                 wrong.push(format!("{tag} {name}: {answer}, not {}", want[k]));
+            }
+        }
+    }
+    // The cards: pictures from the camera asked, and from one as little off
+    // as they let by, are answered as they are without them; from any other
+    // camera nothing is, and for that reason.
+    let one_camera = |name: &str, cameras: &[Camera]| {
+        draw_all(&games[..1], cameras, &STAND_IN, name).pop().unwrap().1
+    };
+    for (name, cams) in [
+        ("camera_asked", cameras.clone()),
+        ("camera_near", cameras_of(0.0, FOV, focus + 0.005, distance + 0.02, pitch + 0.05)),
+    ] {
+        let pictures = one_camera(name, &cams);
+        let want = read_without_cards(name, &pictures, &ours, &cameras, &sky);
+        let got = read(name, &pictures, &ours, &cameras, &sky);
+        for ((tag, got), (_, want)) in got.iter().zip(&want) {
+            eprintln!("JUDGE ({name}) {tag}: {got}");
+            if got != want || got == NOT_ASKED {
+                wrong.push(format!("{name}: {tag}: {got}, not {want}"));
+            }
+        }
+        let mut other = pictures.clone();
+        other.row = Some(PLAYER + 1);
+        if name == "camera_asked" {
+            for (tag, got) in read("another player", &other, &ours, &cameras, &sky) {
+                if !got.is_empty() && got != NOT_ASKED {
+                    wrong.push(format!("another player: {tag}: {got}"));
+                }
+            }
+            // (The right camera's pictures of another station.)
+            let mut other = pictures.clone();
+            other.with.swap(0, 1);
+            other.bare.swap(0, 1);
+            other.with.swap(2, 3);
+            other.bare.swap(2, 3);
+            for (tag, got) in read("another station", &other, &ours, &cameras, &sky) {
+                eprintln!("JUDGE (another station) {tag}: {got}");
+                if !got.is_empty() && got != NOT_ASKED {
+                    wrong.push(format!("another station: {tag}: {got}"));
+                }
+            }
+        }
+    }
+    for (name, cams) in [
+        ("fov_48_fitted", cameras_of(0.0, FIT_FOV, focus, FITTED.0, FITTED.1)),
+        ("focus_0.25_up", cameras_of(0.0, FOV, focus + 0.25, distance, pitch)),
+        ("yaw_3_off", cameras_of(3.0, FOV, focus, distance, pitch)),
+    ] {
+        let pictures = one_camera(name, &cams);
+        for s in 0..STATIONS.len() {
+            if not_the_camera(name, &pictures, &cameras, s).is_none() {
+                wrong.push(format!("{name}: station {s}: taken for the camera asked"));
+            }
+        }
+        for (tag, got) in read(name, &pictures, &ours, &cameras, &sky) {
+            eprintln!("JUDGE ({name}) {tag}: {got}");
+            if !got.is_empty() && got != NOT_ASKED {
+                wrong.push(format!("{name}: {tag}: {got}, not {NOT_ASKED}"));
             }
         }
     }
@@ -1902,6 +2303,7 @@ fn held_items() {
             with: shots(game, with, format!("{file}_off")),
             bare: shots(game, bare, format!("{file}_off_bare")),
             hands: seen[0].1.hands.clone(),
+            row: Some(PLAYER),
         };
         controls.push((name.to_string(), pictures, every.clone()));
     }
@@ -2023,7 +2425,7 @@ fn held_items() {
     controls.push(("ogre".into(), p, vec![("h_bodak", None)]));
     let mut unasked: Vec<(&str, &str)> = KNOWN.iter().map(|k| (k.0, k.1)).collect();
     for (name, pictures, asked) in &controls {
-        for (tag, answer) in read(name, pictures, &ours, &cameras, &sky) {
+        for (tag, answer) in read_without_cards(name, pictures, &ours, &cameras, &sky) {
             let c = who(tag);
             let Some((_, exact)) = asked.iter().find(|a| a.0 == tag) else { continue };
             let pose = !["something else", "can't tell", "drawn elsewhere"].contains(&&*answer);
@@ -2101,6 +2503,144 @@ fn server(r: &mut Reading) {
             let want = if when == "emptied" { Vec::new() } else { held.clone() };
             assert_eq!(hands, want, "{line}");
             assert!(line.contains(" combat=0 "), "{line}");
+        }
+    }
+}
+
+/// A picture with a station's cards alone, as a camera has them.
+fn cards_alone(camera: &Camera, station: usize) -> Rgba {
+    let (w, h) = SIZE;
+    let mut data = [0, 0, 0, 255].repeat((w * h) as usize);
+    for card in cards(station) {
+        let c = card_corners(camera, card_at(station, card));
+        for y in 0..h {
+            for x in 0..w {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let side = |i: usize| {
+                    let (a, b) = (c[i], c[(i + 1) % 4]);
+                    (b.0 - a.0) * (py - a.1) - (b.1 - a.1) * (px - a.0)
+                };
+                let sides = [0, 1, 2, 3].map(side);
+                if sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0) {
+                    let i = (y * w + x) as usize * 4;
+                    data[i..i + 3].copy_from_slice(&CARD_COLOR);
+                }
+            }
+        }
+    }
+    Rgba { width: w, height: h, data }
+}
+
+/// The cards, with neither the client nor the GPU: the camera asked is
+/// taken; the fitted one of 48 degrees, one 0.25 m higher, one turned 3
+/// degrees, another player, another station's and a black picture are not;
+/// two cards hidden are let by, three are not. They stand clear of the
+/// game's GUI, of the figures and of each other's stations' cards.
+#[test]
+#[ignore]
+fn held_cards() {
+    let root = mg_testkit::corpus!();
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let focus = focus(&game);
+    let (distance, pitch) = SCRIPTED;
+    let asked = cameras_of(0.0, FOV, focus, distance, pitch);
+    let pictures = |cams: &[Camera]| {
+        let with: Vec<Vec<Rgba>> =
+            (0..STATIONS.len()).map(|s| vec![cards_alone(&cams[s], s)]).collect();
+        let bare = with[..4].to_vec();
+        Pictures { with, bare, hands: Hands::new(), row: Some(PLAYER) }
+    };
+    let right = pictures(&asked);
+    for s in 0..STATIONS.len() {
+        assert_eq!(not_the_camera("asked", &right, &asked, s), None);
+    }
+    let cameras = |t, f, o, d, p| cameras_of(t, f, focus + o, distance + d, pitch + p);
+    for (name, cams) in [
+        ("fov 48, fitted", cameras_of(0.0, FIT_FOV, focus, FITTED.0, FITTED.1)),
+        ("focus 0.25 m up", cameras(0.0, FOV, 0.25, 0.0, 0.0)),
+        ("yaw 3", cameras(3.0, FOV, 0.0, 0.0, 0.0)),
+        ("yaw 0.3", cameras(0.3, FOV, 0.0, 0.0, 0.0)),
+        ("fov 46", cameras(0.0, 46.0, 0.0, 0.0, 0.0)),
+        ("distance 0.1 m more", cameras(0.0, FOV, 0.0, 0.1, 0.0)),
+        ("pitch 0.4 more", cameras(0.0, FOV, 0.0, 0.0, 0.4)),
+        ("focus 0.05 m up", cameras(0.0, FOV, 0.05, 0.0, 0.0)),
+    ] {
+        let other = pictures(&cams);
+        for s in 0..STATIONS.len() {
+            let why =
+                not_the_camera(name, &other, &asked, s).unwrap_or_else(|| panic!("{name} {s}"));
+            eprintln!("REFUSED ({name}) station {s}: {why}");
+        }
+    }
+    let mut p = right.clone();
+    p.row = Some(6);
+    assert!(not_the_camera("another player", &p, &asked, 0).is_some());
+    p.row = None;
+    assert!(not_the_camera("no player", &p, &asked, 0).is_some());
+    for s in 0..STATIONS.len() {
+        for t in (0..STATIONS.len()).filter(|t| *t != s) {
+            let mut p = right.clone();
+            p.with[s] = right.with[t].clone();
+            assert!(not_the_camera("another station", &p, &asked, s).is_some(), "{t} as {s}");
+        }
+        let mut p = right.clone();
+        for hidden in 1..=3 {
+            let c = card_corners(&asked[s], card_at(s, cards(s)[hidden - 1]));
+            let ((x, y), _) = centroid(&c);
+            for py in y as usize - 24..y as usize + 24 {
+                for px in x as usize - 24..x as usize + 24 {
+                    let i = (py * SIZE.0 as usize + px) * 4;
+                    p.with[s][0].data[i..i + 3].fill(0);
+                }
+            }
+            assert_eq!(not_the_camera("hidden", &p, &asked, s).is_some(), hidden == 3);
+        }
+        // Where they stand.
+        let frame =
+            [SIZE.0 as f32 * 0.1, SIZE.0 as f32 * 0.9, SIZE.1 as f32 * 0.1, SIZE.1 as f32 * 0.7];
+        let rect = |c: [(f32, f32); 4]| {
+            let x = c.map(|p| p.0);
+            let y = c.map(|p| p.1);
+            let of = |v: [f32; 4], f: fn(f32, f32) -> f32| v.into_iter().reduce(f).unwrap();
+            [of(x, f32::min), of(x, f32::max), of(y, f32::min), of(y, f32::max)]
+        };
+        let apart = |a: [f32; 4], b: [f32; 4], by: f32| {
+            a[1] + by < b[0] || b[1] + by < a[0] || a[3] + by < b[2] || b[3] + by < a[2]
+        };
+        for card in cards(s) {
+            let r = rect(card_corners(&asked[s], card_at(s, card)));
+            assert!(
+                r[0] > frame[0] && r[1] < frame[1] && r[2] > frame[2] && r[3] < frame[3],
+                "{s} {r:?}"
+            );
+            for c in CAST.iter().filter(|c| c.station == s) {
+                let tall = if matches!(c.who, Who::Mounted(_)) { 2.8 } else { 2.4 };
+                let at = |x, z| project(&asked[s], c.at(x) + Vec3::Z * z, SIZE.0, SIZE.1);
+                let figure = rect([
+                    at(c.span.0, 0.0),
+                    at(c.span.1, 0.0),
+                    at(c.span.0, tall),
+                    at(c.span.1, tall),
+                ]);
+                assert!(
+                    apart(r, figure, 8.0),
+                    "station {s}: {card} at {r:?}, {} {figure:?}",
+                    c.tag
+                );
+            }
+            for t in (0..STATIONS.len()).filter(|t| *t != s) {
+                for other in cards(t) {
+                    let at = card_at(t, other);
+                    if asked[s].view().transform_point3(at).z > -0.1 {
+                        continue;
+                    }
+                    let o = rect(card_corners(&asked[s], at));
+                    assert!(
+                        apart(r, o, REACH),
+                        "station {s}: {card}, station {t}'s {other}: {r:?} {o:?}"
+                    );
+                }
+            }
         }
     }
 }
