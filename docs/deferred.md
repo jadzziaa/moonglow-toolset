@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:28:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T19:25:58Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -552,14 +552,6 @@ Nothing open.
 
 ## Models and textures
 
-- **How the game draws `c_quiver`'s malformed lines:** the game's own
-  `c_quiver` has `node pos=[...]` lines with no `parent` line, which
-  Moonglow leaves out with the nodes under them, as the model-format
-  notes give the spec's rule MDL-ASCII-031
-  ([the notes](research/notes_mdl_spec.md), "A node with no `parent`
-  line"); how the client draws the model with those lines hasn't been looked at. Waiting
-  on a client run: a card of ours with such lines, drawn by the client
-  beside Moonglow's, needs the game client. (S)
 - **A material's parameters without a render hint:** Moonglow keeps an
   MTR's parameters (Specularity, Roughness, Metallicness and the rest)
   when it clears the maps of a mesh with no render hint: `Renderer::slots`
