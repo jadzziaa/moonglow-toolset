@@ -7253,8 +7253,10 @@ pub fn tones(palette: &mg_image::Rgba, index: u8) -> [egui::Color32; 4] {
     let rows = palette.height.max(1);
     let y = (rows - 1).checked_sub(u32::from(index));
     [64u32, 128, 192, 250].map(|x| {
-        let Some(y) = y else { return egui::Color32::from_gray(x as u8) };
-        let [r, g, b, _] = palette.pixel(x.min(palette.width.saturating_sub(1)), y);
+        let [r, g, b, _] = match y {
+            Some(y) => palette.pixel(x.min(palette.width.saturating_sub(1)), y),
+            None => [x as u8; 4],
+        };
         egui::Color32::from_rgb(r, g, b)
     })
 }
@@ -7395,9 +7397,9 @@ mod tests {
         }
         // Drawn gray, as a texture is, and not as the last color.
         let pal = mg_image::Rgba { width: 256, height: 2, data: [9, 9, 9, 255].repeat(512) };
-        assert_eq!(tones(&pal, 1)[0], egui::Color32::from_gray(9));
-        assert_eq!(tones(&pal, 2)[0], egui::Color32::from_gray(64));
-        assert_eq!(tones(&pal, 200)[3], egui::Color32::from_gray(250));
+        assert_eq!(tones(&pal, 1)[0].to_array(), [9, 9, 9, 255]);
+        assert_eq!(tones(&pal, 2)[0].to_array(), [64, 64, 64, 255]);
+        assert_eq!(tones(&pal, 200)[3].to_array(), [250, 250, 250, 255]);
     }
 
     /// A long column's parts out of sight are given the room they took and
