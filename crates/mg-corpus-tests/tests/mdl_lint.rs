@@ -25,6 +25,37 @@ fn decompiled_models_are_clean() {
     assert!(noisy.is_empty(), "{} decompiled models draw diagnostics", noisy.len());
 }
 
+/// The game's `c_quiver` has an exporter's `node pos=[…]` inside each of its
+/// 15 meshes: it is read and compiled with all the faces its text counts, and
+/// each such line has the linter's one warning for it.
+#[test]
+fn the_games_quiver_has_its_meshes() {
+    let _ = mg_testkit::corpus!();
+    let rm = game().unwrap();
+    let data = rm.get(&ResKey::new("c_quiver".parse().unwrap(), ResType::MDL)).unwrap();
+    let text = String::from_utf8_lossy(&data);
+    let words = || text.lines().map(|l| l.split_whitespace().collect::<Vec<_>>());
+    let counted: usize = words()
+        .filter(|w| w.len() == 2 && w[0].eq_ignore_ascii_case("faces"))
+        .map(|w| w[1].parse::<usize>().unwrap())
+        .sum();
+    let compiled = mg_mdl::compile::compile(&data, &Default::default()).unwrap();
+    for model in
+        [mg_mdl::Model::read(&data).unwrap(), mg_mdl::Model::read(&compiled.binary).unwrap()]
+    {
+        let faces: Vec<usize> =
+            model.nodes.iter().filter_map(|n| n.mesh()).map(|m| m.triangles().count()).collect();
+        println!("{} nodes, faces {faces:?}, text counts {counted}", model.nodes.len());
+        assert_eq!((model.nodes.len(), faces.len()), (16, 15));
+        assert!(faces.iter().all(|&f| f > 0));
+        assert_eq!(faces.iter().sum::<usize>(), counted);
+    }
+    let found = mg_mdl::lint::lint(&text);
+    let of = |what: &str| found.iter().filter(|d| d.message.contains(what)).count();
+    assert_eq!(of("a node line inside node"), 15);
+    assert_eq!(of("has no endnode") + of("a node needs") + of("unknown node type"), 0);
+}
+
 /// A census of what the game's own ASCII models draw (printed; it asserts
 /// nothing).
 #[test]

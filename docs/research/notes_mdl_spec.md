@@ -3,7 +3,7 @@ type: Research Note
 title: nwn-mdl-spec against Moonglow's model code and notes
 description: Where the shared NWN:EE model specification (nwn-mdl-spec, read on engine build 89.8193.37-17) and its conformance suite disagreed with mg-mdl's reader, compiler and decompiler, with the preview's skin binding and with notes_models.md - each finding, the part of Moonglow it touched, what was changed (the suite from 27 to 46 of 46 compiles, then every probe in Moonglow's own tests) and what is left.
 tags: [models, mdl, conformance, compiler, skins]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-29T21:54:29Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T19:26:00Z }
 stale_after: 2027-01-19T00:00:00Z
 sources:
   - id: spec
@@ -129,10 +129,16 @@ one the test skips.
 - **A node with no `parent` line** (or `PARENT`, which is not read) is
   left out of the model with the nodes under it, as the game leaves it
   out (MDL-ASCII-031), and still takes its part number (MDL-NODE-010): the
-  reader notes it, the compiler numbers past it. In the game's models only
-  `c_quiver`'s malformed `node pos=[…]` lines look like such nodes; how
-  the game draws them is not settled in the client (the deferred list's
-  `c_quiver` entry).
+  reader notes it, the compiler numbers past it. None of the
+  game's own ASCII models has one.
+- **A `node` line inside a node** is an unknown line in the game, and only
+  `endnode` ends the node (MDL-ASCII-011, -002). Moonglow skips it, with a
+  note and a lint warning, only where its second word is not letters alone:
+  `c_quiver`'s `node pos=[…]` (15 lines, the only ones in the game's 7,235
+  ASCII models), whose 15 meshes the client draws
+  (`custom_creature_rules`, 2026-12-01). Any other `node` line there (and
+  `node` alone) still ends a block that lacks its `endnode`; what the
+  client does with those was not run.
 - **Face records and bounds** of a mesh compiled from text are the game
   compiler's (MDL-MESH-021, -022, -050): each record's plane is the source
   face's of its number (a degenerate one's normal +X), neighbours are
