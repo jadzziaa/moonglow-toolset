@@ -186,7 +186,7 @@ const MOONGLOW: [(&str, &str); 26] = [
 /// rulings for 5.12.0, after the client's run). The table above stays as it
 /// was written before it was drawn.
 const MOONGLOW_SINCE_2026_12_01: [(&str, &str); 4] =
-    [("EM", "low HIGH low"), ("WS", "low gone HIGH"), ("LS", "gone HIGH low"), ("QF", "in place")];
+    [("EM", "low HIGH low"), ("WS", "low gone HIGH"), ("LS", "gone HIGH low"), ("QF", "E")];
 
 /// What Moonglow is to draw of a line now: [`MOONGLOW_SINCE_2026_12_01`]'s,
 /// [`MOONGLOW`]'s where that has none.
