@@ -413,8 +413,9 @@ Nothing open.
   (16 pictures), no other's. Tileset tti01's, whose ice is the base game's
   only case (161 see-through meshes, `tti01_iceclear` and
   `tti01_icetrim`, the mean 1 today, then 0.606 and 0.583), are the same:
-  `tti01_iceclear`'s TXI names an environment map, and Moonglow draws such
-  a mesh opaque, whatever its order. A static MTR mesh whose `texture0`
+  `tti01_iceclear`'s TXI names an environment map, and a mesh that reflects
+  one keeps its own alpha, 1 (read in Moonglow's own shader; not in the
+  game's shaders' path), whatever its order. A static MTR mesh whose `texture0`
   is another than its own name, as the test's, is in no shipped tile or
   hak. (S)
 - **A dynamic see-through mesh and static water, unsettled**
