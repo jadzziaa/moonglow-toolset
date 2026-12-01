@@ -3688,8 +3688,16 @@ mod tests {
         let mut names: [Option<String>; 11] = Default::default();
         names[0] = Some("tno01_wall01".into());
         names[1] = Some("Tno01_wall01_n".into());
-        let key = (names, "chrome1".to_string(), (true, false));
-        assert_eq!(crate::renderer::material_content(&key), 0x8331_1d09_5a61_3d33);
+        use crate::renderer::Filtering;
+        let mut key = (names, "chrome1".to_string(), ((true, false), Filtering::Linear));
+        let linear = crate::renderer::material_content(&key);
+        assert_eq!(linear, 0x8331_1d09_5a61_3d33);
+        // (Another sampler is another material.)
+        key.2.1 = Filtering::Nearest;
+        let nearest = crate::renderer::material_content(&key);
+        key.2.1 = Filtering::NearestFar;
+        let far = crate::renderer::material_content(&key);
+        assert!(linear != nearest && nearest != far && far != linear);
         // A pipeline's: its line.
         let key = super::PipelineKey {
             vs: "vslit".into(),
