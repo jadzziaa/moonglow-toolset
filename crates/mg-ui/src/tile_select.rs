@@ -1168,7 +1168,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
             let expanded = app.settings.all_tiles_expanded && props.all_tiles && free;
             if !expanded {
                 mg_uikit::section_heading(ui, "Lights and Loops");
-                egui::Grid::new("tile_props").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+                egui::Grid::new("tile_props").num_columns(3).spacing([8.0, 6.0]).show(ui, |ui| {
                     for row in 0..4 {
                         // Main lights 1 and 2, then source lights 1 and 2; the
                         // loops beside the first three.
@@ -1290,7 +1290,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                     ui.label(count).on_hover_text(
                         "Every tile of the tileset, turned as chosen. Click one to put it here.",
                     );
-                    size_slider(app, ui, side);
+                    size_slider(app, ui, side, right);
                 });
                 let room = ui.available_width() - 30.0;
                 let id = egui::Id::unique(("tile-all-search", props.area));
@@ -1333,7 +1333,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                 };
                 ui.horizontal(|ui| {
                     ui.label(label).on_hover_text(tip);
-                    size_slider(app, ui, side);
+                    size_slider(app, ui, side, right);
                 });
                 // (The kit's small cells, as many across as the panel is
                 // wide, 6 apart.)
@@ -1436,8 +1436,17 @@ pub const ALL_TILES_SEARCH: &str = "Search model, number";
 /// Tile Properties' All tiles switch's name.
 pub const ALL_TILES: &str = "All Tiles (Ignore Fit)";
 
-/// The pictures' Size slider, beside their heading.
-fn size_slider(app: &mut Moonglow, ui: &mut egui::Ui, side: f32) {
+/// The pictures' Size slider, beside their heading (its track narrower where it and its word would go past `right`).
+fn size_slider(app: &mut Moonglow, ui: &mut egui::Ui, side: f32, right: f32) {
+    let word = egui::WidgetText::from("Size").into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let room = right - ui.cursor().left() - word.size().x - ui.spacing().item_spacing.x;
+    let track = &mut ui.spacing_mut().slider_width;
+    *track = track.min(room.max(40.0));
     // (Tiles much alike are told apart larger.)
     let range = VARIANT_MIN..=VARIANT_MAX;
     if let Some(side) = crate::widgets::picture_size_slider(ui, side, range, Some("Size")) {
