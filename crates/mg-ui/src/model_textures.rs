@@ -233,7 +233,8 @@ fn file_line(f: &TextureFile) -> String {
 pub(crate) struct Place<'a> {
     /// The tileset's `EnvMap`, what a TXI's `default` draws.
     pub area_env: Option<&'a str>,
-    /// The rows kept to a scrolled height (a window with more below them).
+    /// The rows kept to a scrolled height (a window with more below them),
+    /// whatever room is left under them where the window is scrolled.
     pub max_height: Option<f32>,
     /// Open until the builder folds it (else folded until opened).
     pub open: bool,
@@ -292,6 +293,9 @@ pub(crate) fn section(
                 egui::ScrollArea::vertical()
                     .id_salt((id, "rows"))
                     .max_height(h)
+                    // (Inside the panel's scroll too, where egui would give
+                    // it the room left under it alone.)
+                    .min_scrolled_height(h)
                     .auto_shrink([false, true])
                     .show(ui, rows);
             }

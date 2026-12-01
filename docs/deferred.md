@@ -1002,10 +1002,6 @@ File › Project. What is left:
 
 ## Release and packaging
 
-- **When 5.11.0 is cut: redraw `docs/images/area.jpg`** (the README's; the
-  owner's word of 2026-11-30), with Moonglow's own picture as the other
-  images are. It shows the Areas list fitted, as it was by default before.
-  (S, waits on the release)
 - **Run only here: the macOS app, and an update installed from the app
   on macOS** (GitHub issue 28's install, built 2026-11-02:
   [the design](update-install-proposal.md)):

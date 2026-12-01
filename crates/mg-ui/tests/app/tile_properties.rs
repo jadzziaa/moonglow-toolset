@@ -413,6 +413,9 @@ fn the_panel_s_controls_fit_the_dock() {
         for name in names {
             let r = h.get_by_label(name).rect();
             assert!(dock.contains_rect(r), "{width}: {name} {r:?} in {dock:?}");
+            // (The panel's margins and scroll bar, where what goes past is
+            // cut off.)
+            assert!(r.right() <= dock.right() - 16.0, "{width}: {name} {r:?} in {dock:?}");
         }
         // The rows under them: the variants' heading and its slider (one
         // tile chosen), then All tiles' Turn, count and slider (its search
@@ -420,7 +423,9 @@ fn the_panel_s_controls_fit_the_dock() {
         let inside = |h: &Harness<'_, Moonglow>, name: &str| {
             // (Across: under the section's foot they are scrolled to.)
             let r = h.get_by_label_contains(name).rect();
-            let across = r.left() >= dock.left() && r.right() <= dock.right();
+            // (The slider's rectangle is its track's: its word is beside it.)
+            let word = if name == "Size" { 24.0 } else { 0.0 };
+            let across = r.left() >= dock.left() && r.right() <= dock.right() - 16.0 - word;
             assert!(across, "{width}: {name} {r:?} in {dock:?}");
         };
         inside(&h, "fit here)");

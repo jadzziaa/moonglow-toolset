@@ -1158,96 +1158,113 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
         ui,
         |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            mg_uikit::section_heading(ui, "Lights and Loops");
-            egui::Grid::new("tile_props").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
-                for row in 0..4 {
-                    // Main lights 1 and 2, then source lights 1 and 2; the
-                    // loops beside the first three.
-                    let (source, k) = (row >= 2, row % 2);
-                    let has = if source { props.has_source[k] } else { props.has_main[k] };
-                    let words = match source {
-                        true => format!("Source light {}", k + 1),
-                        false => format!("Main light {}", k + 1),
-                    };
-                    label_cell(ui, &words, has);
-                    // A source light's value v shows as lightcolor row 2v.
-                    let shown = match source {
-                        true => color(2 * usize::from(props.source[k])),
-                        false => color(usize::from(props.main[k])),
-                    };
-                    let r = swatch(ui, shown, has, false);
-                    named(&r, &format!("{words} color"), has);
-                    if has {
+            // (The panel's own height, however far it is scrolled.)
+            let panel = ui.clip_rect().height();
+            // (Its right edge: the rows over All Tiles may be wider, cut off.)
+            let right = ui.max_rect().right();
+            // (All Tiles alone, its Expand pressed: not for a group's tiles,
+            // where the switch is grayed.)
+            let free = !props.grouped && !props.cells.is_empty();
+            let expanded = app.settings.all_tiles_expanded && props.all_tiles && free;
+            if !expanded {
+                mg_uikit::section_heading(ui, "Lights and Loops");
+                egui::Grid::new("tile_props").num_columns(3).spacing([8.0, 6.0]).show(ui, |ui| {
+                    for row in 0..4 {
+                        // Main lights 1 and 2, then source lights 1 and 2; the
+                        // loops beside the first three.
+                        let (source, k) = (row >= 2, row % 2);
+                        let has = if source { props.has_source[k] } else { props.has_main[k] };
+                        let words = match source {
+                            true => format!("Source light {}", k + 1),
+                            false => format!("Main light {}", k + 1),
+                        };
+                        label_cell(ui, &words, has);
+                        // A source light's value v shows as lightcolor row 2v.
+                        let shown = match source {
+                            true => color(2 * usize::from(props.source[k])),
+                            false => color(usize::from(props.main[k])),
+                        };
+                        let r = swatch(ui, shown, has, false);
+                        named(&r, &format!("{words} color"), has);
+                        if has {
+                            first.get_or_insert(r.id);
+                        }
+                        if r.on_hover_text("Click here to select a color").clicked() {
+                            props.picking = Some(row);
+                        }
+                        if row < 3 {
+                            // (One the tiles don't have shows unchecked, as
+                            // Aurora's.)
+                            let mut none = false;
+                            let on = if props.has_loops[row] {
+                                &mut props.loops[row]
+                            } else {
+                                &mut none
+                            };
+                            let r = ui
+                                .add_enabled(
+                                    props.has_loops[row],
+                                    mg_uikit::Checkbox::new(
+                                        on,
+                                        format!("Animation loop {}", row + 1),
+                                    ),
+                                )
+                                .on_hover_text("Check to play this tile animation");
+                            props.touched[4 + row] |= r.changed();
+                        }
+                        ui.end_row();
+                    }
+                });
+                egui::Grid::new("tile_props_form").num_columns(2).spacing([10.0, 6.0]).show(
+                    ui,
+                    |ui| {
+                        dragging = height_row(ui, &mut props);
+                        replacement_row(app, ui, &mut props);
+                        ui.label("");
+                        let tip = "The lighting scheme's first colors, and the loops";
+                        let r = ui.button("Defaults");
                         first.get_or_insert(r.id);
+                        if r.on_hover_text(tip).clicked() {
+                            defaults_asked = true;
+                        }
+                        ui.end_row();
+                    },
+                );
+                // The textures of the tile's model (of the first, of several),
+                // as the area has it now (a variant put in shows its own).
+                if let Some((model, env)) = tile_model(app, &props) {
+                    let note = (props.tiles.len() > 1)
+                        .then(|| format!("The first of the {} tiles chosen.", props.tiles.len()));
+                    let place = crate::model_textures::Place {
+                        area_env: env.as_deref(),
+                        max_height: Some(within_panel(320.0, panel)),
+                        open: false,
+                        note: None,
+                    };
+                    crate::model_textures::section(
+                        app,
+                        ui,
+                        ("tile-props", props.area),
+                        &model,
+                        place,
+                    );
+                    if let Some(note) = note {
+                        ui.weak(note);
                     }
-                    if r.on_hover_text("Click here to select a color").clicked() {
-                        props.picking = Some(row);
-                    }
-                    if row < 3 {
-                        // (One the tiles don't have shows unchecked, as
-                        // Aurora's.)
-                        let mut none = false;
-                        let on =
-                            if props.has_loops[row] { &mut props.loops[row] } else { &mut none };
-                        let r = ui
-                            .add_enabled(
-                                props.has_loops[row],
-                                mg_uikit::Checkbox::new(on, format!("Animation loop {}", row + 1)),
-                            )
-                            .on_hover_text("Check to play this tile animation");
-                        props.touched[4 + row] |= r.changed();
-                    }
-                    ui.end_row();
                 }
-            });
-            egui::Grid::new("tile_props_form").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                dragging = height_row(ui, &mut props);
-                replacement_row(app, ui, &mut props);
-                ui.label("");
-                let tip = "The lighting scheme's first colors, and the loops";
-                let r = ui.button("Defaults");
-                first.get_or_insert(r.id);
-                if r.on_hover_text(tip).clicked() {
-                    defaults_asked = true;
-                }
-                ui.end_row();
-            });
-            // The textures of the tile's model (of the first, of several),
-            // as the area has it now (a variant put in shows its own).
-            if let Some((model, env)) = tile_model(app, &props) {
-                let note = (props.tiles.len() > 1)
-                    .then(|| format!("The first of the {} tiles chosen.", props.tiles.len()));
-                let place = crate::model_textures::Place {
-                    area_env: env.as_deref(),
-                    max_height: Some(320.0),
-                    open: false,
-                    note: None,
-                };
-                crate::model_textures::section(app, ui, ("tile-props", props.area), &model, place);
-                if let Some(note) = note {
-                    ui.weak(note);
-                }
-            }
-            if props.grouped {
-                ui.weak(
-                    "A tile of a group or a feature: it changes only with its group, so other \
+                if props.grouped {
+                    ui.weak(
+                        "A tile of a group or a feature: it changes only with its group, so other \
                      tiles aren't offered here (Options › Area › Allow editing tiles of groups \
                      and features offers them).",
-                );
+                    );
+                }
             }
             // All tiles (ignore fit): an explicit switch, the fit-only
             // variants as ever with it off (#29).
-            let free = !props.grouped && !props.cells.is_empty();
-            let all = ui
-                .add_enabled(free, mg_uikit::Checkbox::new(&mut props.all_tiles, ALL_TILES))
-                .on_hover_text(
-                    "Offer every tile of the tileset, whether it fits its neighbors or not",
-                );
-            if !free {
-                all.on_disabled_hover_text(
-                    "A tile of a group or a feature changes only with its group",
-                );
-            }
+            let top = ui.cursor().top();
+            let switch = all_tiles_row(app, ui, &mut props, free, expanded, right);
+            first.get_or_insert(switch);
             if props.all_tiles && free {
                 ui.horizontal_wrapped(|ui| {
                     crate::widgets::field_label(ui, "Turn");
@@ -1273,7 +1290,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                     ui.label(count).on_hover_text(
                         "Every tile of the tileset, turned as chosen. Click one to put it here.",
                     );
-                    size_slider(app, ui, side);
+                    size_slider(app, ui, side, right);
                 });
                 let room = ui.available_width() - 30.0;
                 let id = egui::Id::unique(("tile-all-search", props.area));
@@ -1286,7 +1303,12 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                 if found_list.is_empty() {
                     ui.weak("No tile's model or number has that in it.");
                 }
-                if let Some(p) = all_tiles_pictures(app, ui, &props, &found_list, side) {
+                // (As tall as the panel less the rows over it, from the
+                // switch: scrolled to its end, the panel shows these and
+                // the list alone.)
+                let rows = ui.cursor().top() - top;
+                let shown = (panel - rows).max(within_panel(240.0, panel));
+                if let Some(p) = all_tiles_pictures(app, ui, &props, &found_list, side, shown) {
                     pick = Some(Pick::Any(p));
                 }
             } else if let Some((cells, variants)) = props
@@ -1311,7 +1333,7 @@ pub(crate) fn panel(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                 };
                 ui.horizontal(|ui| {
                     ui.label(label).on_hover_text(tip);
-                    size_slider(app, ui, side);
+                    size_slider(app, ui, side, right);
                 });
                 // (The kit's small cells, as many across as the panel is
                 // wide, 6 apart.)
@@ -1414,8 +1436,17 @@ pub const ALL_TILES_SEARCH: &str = "Search model, number";
 /// Tile Properties' All tiles switch's name.
 pub const ALL_TILES: &str = "All Tiles (Ignore Fit)";
 
-/// The pictures' Size slider, beside their heading.
-fn size_slider(app: &mut Moonglow, ui: &mut egui::Ui, side: f32) {
+/// The pictures' Size slider, beside their heading (its track narrower where it and its word would go past `right`).
+fn size_slider(app: &mut Moonglow, ui: &mut egui::Ui, side: f32, right: f32) {
+    let word = egui::WidgetText::from("Size").into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let room = right - ui.cursor().left() - word.size().x - ui.spacing().item_spacing.x;
+    let track = &mut ui.spacing_mut().slider_width;
+    *track = track.min(room.max(40.0));
     // (Tiles much alike are told apart larger.)
     let range = VARIANT_MIN..=VARIANT_MAX;
     if let Some(side) = crate::widgets::picture_size_slider(ui, side, range, Some("Size")) {
@@ -1586,6 +1617,77 @@ fn cached_all_tiles(
     cached
 }
 
+/// Tile Properties' All Tiles row: the switch (grayed where the tiles are
+/// not `free`, a group's) and, with it on, Expand at the panel's edge,
+/// which shows All Tiles alone ([`Settings::all_tiles_expanded`]) or the
+/// panel whole again. The switch's id.
+///
+/// [`Settings::all_tiles_expanded`]: crate::settings::Settings::all_tiles_expanded
+fn all_tiles_row(
+    app: &mut Moonglow,
+    ui: &mut egui::Ui,
+    props: &mut TileProps,
+    free: bool,
+    expanded: bool,
+    right: f32,
+) -> egui::Id {
+    // (An id of its own: the keyboard stays on Expand as what is over the
+    // row comes and goes.)
+    let id = egui::Id::unique(("tile-all-row", props.area));
+    let row = ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+        ui.horizontal(|ui| {
+            ui.set_max_width(right - ui.cursor().left());
+            let all = ui
+                .add_enabled(free, mg_uikit::Checkbox::new(&mut props.all_tiles, ALL_TILES))
+                .on_hover_text(
+                    "Offer every tile of the tileset, whether it fits its neighbors or not",
+                );
+            let switch = all.id;
+            if !free {
+                all.on_disabled_hover_text(
+                    "A tile of a group or a feature changes only with its group",
+                );
+            }
+            if props.all_tiles && free {
+                let on = &mut app.settings.all_tiles_expanded;
+                let (words, name, tip) = match *on {
+                    true => ("Collapse", COLLAPSE_ALL_TILES, "Show the whole panel again"),
+                    false => ("Expand", EXPAND_ALL_TILES, "Show All Tiles alone in the panel"),
+                };
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let button = mg_uikit::KitButton::new(None, words).name(name).tip(tip);
+                    if ui.add(button.open_state(*on)).clicked() {
+                        *on = !*on;
+                        // (Whole again, the panel stays at the row.)
+                        if expanded {
+                            ui.data_mut(|d| d.insert_temp(id, true));
+                        }
+                        ui.ctx().request_repaint();
+                    }
+                });
+            }
+            switch
+        })
+        .inner
+    });
+    // (Not in the frame of the click, drawn expanded yet.)
+    if !expanded && ui.data_mut(|d| d.remove_temp::<bool>(id)).unwrap_or(false) {
+        row.response.scroll_to_me(Some(egui::Align::TOP));
+    }
+    row.inner
+}
+
+/// All Tiles' Expand and Collapse, as a screen reader says them.
+pub const EXPAND_ALL_TILES: &str = "Expand All Tiles";
+pub const COLLAPSE_ALL_TILES: &str = "Collapse All Tiles";
+
+/// `height` for a scroll inside the panel's own, `panel` tall: less where
+/// the panel is short, so that some of it stays beside the list for the
+/// wheel to scroll it by.
+fn within_panel(height: f32, panel: f32) -> f32 {
+    height.min(panel - 48.0).max(64.0)
+}
+
 /// Every tile of the tileset as thumbnails, each turned as All tiles'
 /// Turn says, as many across as the tab is wide; only the rows in sight
 /// are drawn (and their pictures made), however many the tileset has.
@@ -1596,14 +1698,16 @@ fn all_tiles_pictures(
     props: &TileProps,
     list: &[(mg_tiles::Placement, String)],
     side: f32,
+    shown: f32,
 ) -> Option<mg_tiles::Placement> {
-    // (A scroll of its own inside the panel's, as tall as the panel shows
-    // under its top: only the rows in sight drawn, however many.)
-    let shown = (ui.clip_rect().bottom() - ui.cursor().top()).max(240.0);
+    // (A scroll of its own inside the panel's, `shown` tall: only the rows
+    // in sight drawn, however many. Its least height too: inside another,
+    // a scroll takes the room left under it, down to egui's least of 64.)
     egui::ScrollArea::vertical()
         .id_salt("tile-all")
         .auto_shrink([false, false])
         .max_height(shown)
+        .min_scrolled_height(shown)
         .show(ui, |ui| {
             let id = egui::Id::unique(("tile-all-pictures", props.area));
             variant_pictures(app, ui, id, list, props.variant, side)
@@ -2045,5 +2149,18 @@ pub(crate) fn overlay(ui: &egui::Ui, view: &AreaView, clip: Option<&TileClip>) {
             egui::Stroke::new(1.0, blue),
             egui::StrokeKind::Inside,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::within_panel;
+
+    #[test]
+    fn a_list_leaves_some_of_a_short_panel() {
+        assert_eq!(within_panel(320.0, 600.0), 320.0);
+        assert_eq!(within_panel(320.0, 300.0), 252.0);
+        // (egui's least for a scroll in another.)
+        assert_eq!(within_panel(240.0, 50.0), 64.0);
     }
 }

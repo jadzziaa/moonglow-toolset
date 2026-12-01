@@ -1104,6 +1104,12 @@ pub struct Settings {
     /// How large Tile Properties' variants' pictures are, points (their
     /// slider's; `None`: the usual size).
     pub tile_variant_side: Option<u16>,
+    /// Tile Properties with All Tiles on shows All Tiles alone, its Expand
+    /// pressed: the switch and what is under it, the lights, the height
+    /// and the textures hidden. Kept while All Tiles is off; View › Reset
+    /// Layout ends it. Written only when true, so files stay as they were.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub all_tiles_expanded: bool,
     /// Options > General: Show ResRefs beside names: `Name (resref)` in
     /// the palettes, and in the module tree (where it lists by name) the
     /// ResRef dimmed after the name (`tree::RowWords`).

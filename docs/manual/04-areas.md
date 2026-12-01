@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T13:06:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T10:46:40Z }
 ---
 
 # Areas
@@ -1919,7 +1919,13 @@ tileset's order, groups' pieces too, with **Turn** (0°, ↺90°, ↺180°,
 however many tiles the tileset has (a hak's of 1,872 tiles as readily as
 the game's). Its **search** narrows the pictures to the tiles whose
 model's name or number in the tileset has what you type (`a04`, `117`),
-the count saying how many of all; Escape in it clears it. Choosing a Turn turns the tiles
+the count saying how many of all; Escape in it clears it. Scrolled to
+its end (the wheel over the rows above the pictures), the panel shows
+the switch, these rows and the pictures alone. **Expand**, beside the
+switch, shows just these from then on, the lights, the height and the
+textures hidden, and **Collapse** shows the whole panel again; with the
+switch off, or a group's tile selected, the panel is whole, and Moonglow
+remembers the choice until **View › Reset Layout**. Choosing a Turn turns the tiles
 chosen at once: each keeps its own tile and its lights and loops, and
 lies as the Turn says, put in as it is, whether it fits its neighbors
 or not (none of them changes); each Turn chosen is one step to undo.
