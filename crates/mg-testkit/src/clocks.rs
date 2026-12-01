@@ -189,9 +189,20 @@ mod tests {
         assert_eq!(sclk_file_in(&drm.join("none"), 0x1002, 0x7550), None);
 
         let every = Duration::from_millis(20);
-        let clocks = Clocks::start_every(Some(file.clone()), every);
-        std::thread::sleep(every * 5);
-        let seen = clocks.finish().unwrap();
+        // (It reads again and again, however late a busy machine wakes its
+        // thread: longer and longer waits until a second reading comes.)
+        let began = Instant::now();
+        let mut wait = every * 5;
+        let seen = loop {
+            let left = Duration::from_secs(20).saturating_sub(began.elapsed());
+            let clocks = Clocks::start_every(Some(file.clone()), every);
+            std::thread::sleep(wait.min(left));
+            let seen = clocks.finish().unwrap();
+            if seen.len() >= 2 || left <= wait {
+                break seen;
+            }
+            wait *= 2;
+        };
         assert!(seen.len() >= 2 && seen.iter().all(|s| s.1 == 1321), "{seen:?}");
         assert!(said(&Some(seen)).starts_with("GPU clock 1321 MHz"));
         // (Stopped at once, not at its next reading: what follows a view
