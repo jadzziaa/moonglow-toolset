@@ -967,6 +967,9 @@ enum Side {
     Moonglow,
 }
 
+/// A picture's words: why it is void, its readings, its tests.
+type Words<'a> = (Option<&'a str>, Vec<Option<Order>>, &'a [(u32, String)]);
+
 /// What a picture says: why it is void, its lines, and each pair's reading
 /// (the controls after the pairs; `Err` why it can't be told).
 struct Judged {
@@ -979,8 +982,8 @@ struct Judged {
 
 impl Judged {
     /// All that is said but the counts, for comparing two pictures.
-    fn words(&self) -> (Option<&str>, Vec<Result<Order, ()>>, &[(u32, String)]) {
-        let reads = self.pairs.iter().map(|p| p.as_ref().map(|o| *o).map_err(|_| ())).collect();
+    fn words(&self) -> Words<'_> {
+        let reads = self.pairs.iter().map(|p| p.as_ref().ok().copied()).collect();
         (self.void.as_deref(), reads, &self.tests)
     }
 
@@ -1479,9 +1482,8 @@ fn see_through_fresh_moonglow() {
         }
         for (n, &test) in TESTS.iter().enumerate() {
             let r0 = t[&test].iter().find(|l| l.rule == "R0").unwrap();
-            for k in 0..4 {
+            for (k, &(_, want)) in r0.cells.iter().enumerate() {
                 let i = 4 * n + k;
-                let want = r0.cells[k].1;
                 if no_claim(p, i) {
                     eprintln!("{} pair {i}: no claim", PATHS[p]);
                 } else if j.pairs[i] != Ok(want) {
