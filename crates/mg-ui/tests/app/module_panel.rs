@@ -20,6 +20,8 @@ fn chapter1(width: f32, height: f32) -> Option<Harness<'static, Moonglow>> {
     };
     let mut app = game_app(&root, None);
     app.settings.no_last_area = true;
+    // (These tests are of the well: opened out is the default.)
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     let m = CH1.get(&root, || Module::open(&root.join("data/nwm/Chapter1.nwm")).unwrap());
     app.use_module(m);
     app.log.info("Opened Chapter1.nwm");
@@ -320,6 +322,8 @@ fn the_tree_follows_an_area_tab_into_the_well() {
     let mut app = game_app(&root, None);
     app.set_render_state(rs.clone());
     app.settings.no_last_area = true;
+    // (The well's test: opened out is the default.)
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     app.open_module(&root.join("data/nwm/Chapter1.nwm"));
     let all = areas_of(&app);
     let (deep, other) = (all[90], all[40]);
@@ -593,6 +597,7 @@ pub(crate) fn n_areas(name: &str, n: usize) -> std::path::PathBuf {
 fn small(name: &str, n: usize, width: f32, height: f32) -> Harness<'static, Moonglow> {
     let mut app = app_with(Vec::new());
     app.settings.no_last_area = true;
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     app.open_module(&n_areas(name, n));
     let mut h = harness(app, width, height);
     settle(&mut h);

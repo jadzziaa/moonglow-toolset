@@ -316,6 +316,9 @@ fn the_outliner_comes_and_goes_with_the_active_editor() {
         let Some((mut h, area)) = outliner_app(&mode.dir("outliner-comes"), 0, mode) else {
             return;
         };
+        // (In the well: opened out is the default.)
+        h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
+        settle(&mut h);
         let here = |h: &Harness<'_, Moonglow>| h.query_by_label(mg_ui::OUTLINER).is_some();
         // The module tree's area opened out to its kinds, in the Areas
         // group's well: over the Outliner the well has room for some and

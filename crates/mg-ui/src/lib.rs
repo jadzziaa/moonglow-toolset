@@ -3833,8 +3833,8 @@ impl Moonglow {
         self.settings.bookmarks_panel_height = None;
         self.settings.columns_panel_height = None;
         self.settings.layers_panel_height = None;
-        // (The Areas group's well fitted again.)
-        self.settings.areas_height = settings::AreasHeight::Fit;
+        // (The Areas group opened out again.)
+        self.settings.areas_height = settings::AreasHeight::default();
         // (The Outliner unfolded again.)
         self.settings.outliner_folded = false;
         // (The groups under the areas shown again.)

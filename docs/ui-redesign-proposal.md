@@ -691,7 +691,7 @@ Everything marked NEW in the sources, as one list. Nothing else is added without
 7. Ubuntu Light stays; judge it in the running app.
 8. Rows and controls 22 px: fine.
 9. One shared crate for theme, icons, shell and common widgets: yes.
-10. The Areas list scrolls inside its own group: fine. (Amended 2026-11-24: the well is resized by its foot or opened out, builders' request. A handle along its foot drags it taller or shorter in whole rows, a double click fits it again, and the Areas group's menu's Areas Group Height chooses Fit, the height dragged to or Open Out, where the areas open out in the tree as before 5.1. Fit stays the default; the choice is kept per installation.)
+10. The Areas list scrolls inside its own group: fine. (Amended 2026-11-24: the well is resized by its foot or opened out, builders' request. A handle along its foot drags it taller or shorter in whole rows, a double click fits it again, and the Areas group's menu's Areas Group Height chooses Fit, the height dragged to or Open Out, where the areas open out in the tree as before 5.1. Fit stays the default; the choice is kept per installation. Amended again 2026-11-30, the owner's ruling on a builder's report: Open Out is the default and Fit the choice, and the handle's right click has the heights and Hide Other Groups; opened out, the handle is not dragged.)
 
 ### 15.2 2026-11-10, the second ten ("use your picks")
 
