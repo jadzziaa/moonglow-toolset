@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:28:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T13:25:21Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -431,18 +431,20 @@ Nothing open.
   TGA (`placeables_look`: a `bitmap` of 20 characters drawn with the TGA
   of its first 16; [the log](log.md), the entry "Compile Models and
   `mg pack --compile-models` compile a mesh of more than 21,845
-  faces..."). Two are not yet compared with the client: a body part
-  drawn only where the base has its node (`mg_preview`'s `Composed`,
-  `hangs`), and a blank line among ASCII skin weights read as a vertex
-  without any (its faces not drawn since 2026-10-29, as the game draws
-  none of a vertex no bone weighs), and since 2026-10-30 as spacing only
-  in a list that has all its rows without it. The reporter's "stopped
+  faces..."). A body part drawn only where the base has its node (`mg_preview`'s
+  `Composed`, `hangs`) is the client's too (2026-12-01,
+  [the findings](findings.md#custom-creatures-rules-read-in-the-client-2026-12-01)).
+  A blank line among ASCII skin weights, read as a vertex without any (its
+  faces not drawn since 2026-10-29, as the game draws none of a vertex no
+  bone weighs), and since 2026-10-30 as spacing only in a list that has all
+  its rows without it, is **not the client's on three of the six cards
+  compared** (same finding). Changing it waits for the owner's word. The reporter's "stopped
   animating" (Mindwitness) wasn't seen as such: here it animated, with
   its skin torn by the shifted weights. A mesh with `bitmap NULL` drawn
   in the part's own PLT is the client's (2026-11-10,
   `part_textures_look`, row F). Waiting: the model viewer's own check of
-  names over 16 characters (the Moonglow Viewer session's); and the two
-  rules above that are not yet compared (a client run). The Mindwitness's
+  names over 16 characters (the Moonglow Viewer session's); and the owner's
+  word on the skins' lines. The Mindwitness's
   pose is dropped (the owner's word, 2026-11-29). (S)
 
 - **With the game's shaders, pictures of some areas differ from renderer to
@@ -550,16 +552,39 @@ Nothing open.
   Deferred as going beyond what was asked (a custom creature's card test,
   whose run the camera made void; no card was read from it). (November 2026)
 
+- **The player's race sets the height its camera looks at.** Moonglow's views
+  and the client tests take 1.25 m over the feet (`Camera::GAME_FOCUS`), the
+  first pregenerated character's, an elf's; a human's is about 0.25 higher, a
+  dwarf's 0.25 lower ([findings](findings.md#the-skyboxs-height-and-a-scripts-camera)).
+  Deferred as going beyond what was asked: no view of Moonglow's has a player,
+  and it stands with the fitted camera's own entry above. (December 2026)
+
+- **The scene is resolved twice in a frame that copies the framebuffer.** The
+  pass is ended, the copy made and the pass begun again, and both ends pass
+  the resolve target (`renderer.rs`'s `scene_pass`, `copy_framebuffer`). Read
+  in the code; nothing seen reads the resolved picture between. To be checked
+  first (every user of the target), then timed. Deferred as going beyond what
+  was asked (the cost of Moonglow's own shiny water). (December 2026)
+
 ## Models and textures
+
+- **A skin's vertex that no bone weighs, in a face.** Moonglow draws the face
+  without the vertex's weight (a custom creature's rule). A card of it was
+  drawn in the client on 2026-12-01 and not judged: by calculation its
+  triangle is 302 px there, outside the limits set before (180 to 300), and
+  no limit was made anew. The reading stands unproved and unrefuted. Waiting
+  on a client run: limits for that camera, fixed before any picture, or a
+  card with more room between the three readings. (December 2026)
 
 - **How the game draws `c_quiver`'s malformed lines:** the game's own
   `c_quiver` has `node pos=[...]` lines with no `parent` line, which
   Moonglow leaves out with the nodes under them, as the model-format
   notes give the spec's rule MDL-ASCII-031
   ([the notes](research/notes_mdl_spec.md), "A node with no `parent`
-  line"); how the client draws the model with those lines hasn't been looked at. Waiting
-  on a client run: a card of ours with such lines, drawn by the client
-  beside Moonglow's, needs the game client. (S)
+  line"). The client draws them: the stock model's 15 arrows' meshes
+  (2026-12-01, [the findings](findings.md#custom-creatures-rules-read-in-the-client-2026-12-01)),
+  so the rule read there does not hold for these lines. Changing the
+  reader waits for the owner's word. (S)
 - **A material's parameters without a render hint:** Moonglow keeps an
   MTR's parameters (Specularity, Roughness, Metallicness and the rest)
   when it clears the maps of a mesh with no render hint: `Renderer::slots`
