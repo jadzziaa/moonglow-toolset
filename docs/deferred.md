@@ -414,7 +414,9 @@ Nothing open.
   placeable model names any of the seven MTRs. (S)
 - **A dynamic see-through mesh and static water, unsettled**
   (`see_through_fresh`, test 11): neither rule came out by the test's own
-  measure. Waits on a run of the same scene with the area's fog off. (S)
+  measure, which the area's fog breaks in Moonglow's picture too
+  (`see_through_fresh_fog`). A run of the same scene with the fog off would
+  read it by the measure; it waits on a word. (S)
 - **Static water and a static card** (`batch10_static_against_soft`,
   pair 17, Shaders off): the red card behind the water is not seen through
   it, where the client shows it: Moonglow's own water is opaque, whatever

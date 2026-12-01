@@ -2951,9 +2951,13 @@ it. Those overlaps, read after the run, are within 2 of 255 of the water
 laid over a copy in which the card is already drawn, and 14 or more off
 in one color from the card drawn after the water or not seen: what that rule predicts, but a
 reading made afterwards. The client's picture has the area's fog and
-Moonglow's, from which the measure was tried, has none: that the fog
-brought the overlaps under the measure is calculated from the two
-pictures' colors, not shown by a run. Still untested is the order of
+Moonglow's, from which the measure was tried, has none. Drawn again with
+it (`see_through_fresh_fog`, no client run, the limits as they were),
+Moonglow's picture gives 0 mixed pixels for the two pairs that give 580
+and 609 without it: the measure fails under fog whatever the order, in
+Moonglow's order too, so it can't be read there. In that picture the
+four pairs' colors (both cards alone, the overlap) are the client's
+within 1 of 255. Still untested is the order of
 static textures of one mean: Moonglow takes the depth's (the client's is
 its `std::sort`'s over its whole texture list).
 

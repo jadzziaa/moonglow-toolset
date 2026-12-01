@@ -1682,6 +1682,41 @@ fn see_through_fresh_moonglow() {
 
 /// The client's pictures (or the stand-ins', `MG_SF_SIDE=moonglow`), read
 /// with the sheet's camera. Fails where the run is void.
+/// Moonglow's pictures with the area's fog as the client has it (the rule's
+/// limits were set from pictures without it), for what row 11's overlaps
+/// come to: printed, nothing asserted but that the fog is drawn.
+#[test]
+#[ignore]
+fn see_through_fresh_fog() {
+    let _ = corpus!();
+    let _ = oracle_tool!("nwn_script_comp");
+    mg_testkit::gpu::hold();
+    let gpu = &Gpu::headless().expect("a GPU");
+    let r = built("see_through_fresh_fog", Change::No);
+    let camera = camera(focus_of(player_height(&r.game).1));
+    let tileset = mg_area::tileset(&r.game, r.are.root.resref("Tileset").unwrap()).ok();
+    let model = mg_area::AreaModel::read(&r.game, &r.are.root, &r.git.root, tileset.as_ref());
+    let area = mg_area::AreaScene::new(gpu, &r.game, &model);
+    let pictures = [false, true].map(|fog| {
+        // (The fog's start goes by the distance the client is told.)
+        let view = mg_area::View { fog, camera: ORDER.1, ..mg_area::View::of(&model) };
+        let scene = area.scene(&model, &view);
+        eprintln!("fog {fog}: {:?}", scene.fog);
+        [false, true].map(|on| {
+            let mut r2 = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, SAMPLES);
+            r2.game_shaders = on;
+            let img = r2.render_image(gpu, &r.game.resman, &scene, &camera, SIZE.0, SIZE.1);
+            save_png(&img, &r.dir.join(format!("fog_{fog}_{on}.png")));
+            for side in [Side::Moonglow, Side::Client] {
+                let j = judge(side, &img, &camera);
+                eprintln!("== fog {fog}, the game's shaders {on}\n{}", j.said());
+            }
+            img
+        })
+    });
+    assert!((0..2).all(|p| pictures[0][p].data != pictures[1][p].data));
+}
+
 #[test]
 #[ignore]
 fn see_through_fresh_judge() {
