@@ -3325,6 +3325,152 @@ fn tile_properties_lists_keep_their_height_in_a_short_panel() {
     }
 }
 
+/// All Tiles' Expand (the owner's ruling on a builder's report): the panel
+/// shows the switch and what is under it alone, a tile clicked goes in and
+/// it stays so, the keyboard too; Collapse shows it whole again at the
+/// row. The switch off shows it whole and keeps the choice, which a
+/// group's tile doesn't show and Reset Layout ends; kept in the settings.
+#[test]
+fn all_tiles_expand_and_collapse() {
+    use glam::Vec3;
+    use mg_ui::tile_select::{ALL_TILES, ALL_TILES_SEARCH, COLLAPSE_ALL_TILES, EXPAND_ALL_TILES};
+    let Some((mut h, area)) = area_harness_on("tile-all-expand", "tcn01", Some(4)) else { return };
+    h.set_size(egui::vec2(1280.0, 720.0));
+    h.run_steps(3);
+    let list = tile_list(&mut h, area);
+    tile_properties_of(&mut h, area, &[Vec3::new(15.0, 15.0, 0.0)]);
+    let whole = |h: &Harness<'_, Moonglow>| {
+        let lights = h.query_by_label("Lights and Loops").is_some();
+        assert_eq!(lights, h.query_by_label("Main light 1").is_some());
+        assert_eq!(lights, h.query_by_label_contains("Textures of").is_some());
+        lights
+    };
+    assert!(whole(&h));
+    assert!(h.query_by_label(EXPAND_ALL_TILES).is_none(), "in All Tiles alone");
+    h.get_by_label(ALL_TILES).click();
+    h.run_steps(3);
+    assert!(whole(&h) && !h.state().settings.all_tiles_expanded);
+    // (Textures open: the row further down than the panel shows.)
+    h.get_by_label_contains("Textures of").click();
+    h.run_steps(30);
+    // (Whole in sight, though the loops' names over it are cut off.)
+    let (r, dock) = (h.get_by_label(EXPAND_ALL_TILES).rect(), right_dock_rect(&h));
+    assert!(r.right() <= dock.right() - 16.0, "{r:?} in {dock:?}");
+    h.get_by_label(EXPAND_ALL_TILES).scroll_to_me();
+    h.run_steps(30);
+    h.get_by_label(EXPAND_ALL_TILES).click();
+    h.run_steps(5);
+    assert!(h.state().settings.all_tiles_expanded && !whole(&h));
+    assert!(h.query_by_label(EXPAND_ALL_TILES).is_none());
+    let dock = right_dock_rect(&h);
+    for words in [ALL_TILES, COLLAPSE_ALL_TILES, "↺90°"] {
+        let r = h.get_by_label(words).rect();
+        assert!(dock.contains_rect(r) && r.top() < dock.top() + 120.0, "{words} at {r:?}");
+    }
+    h.get_by_label_contains("in the tileset)");
+    // A tile clicked goes in, and it stays expanded.
+    let props = h.state().tile_props.clone().unwrap();
+    let now = list[5].integer("Tile_ID").unwrap();
+    let (id, model) = props
+        .every
+        .iter()
+        .find(|(id, m)| i64::from(*id) != now && h.query_by_label(m).is_some())
+        .cloned()
+        .expect("a tile in sight");
+    let at = h.get_by_label(&model).rect().center();
+    h.hover_at(at);
+    press(&h, at, true, egui::Modifiers::NONE);
+    press(&h, at, false, egui::Modifiers::NONE);
+    h.run_steps(4);
+    assert_eq!(tile_list(&mut h, area)[5].integer("Tile_ID"), Some(i64::from(id)));
+    only_changed(&list, &tile_list(&mut h, area), &[5]);
+    assert!(!whole(&h), "still expanded");
+    h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+    h.run_steps(3);
+    assert_eq!(tile_list(&mut h, area), list);
+    assert!(!whole(&h));
+    // Escape is the search's: cleared, still expanded.
+    type_into_hint(&mut h, ALL_TILES_SEARCH, "a04");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().tile_props.as_ref().unwrap().find.is_empty() && !whole(&h));
+    // The keyboard: the button reached with Tab from the switch, pressed,
+    // and the focus still on it.
+    // (F6 gives the panel's first control the focus: the switch.)
+    for _ in 0..12 {
+        h.key_press(egui::Key::F6);
+        h.run_steps(3);
+        if h.get_by_label(ALL_TILES).is_focused() {
+            break;
+        }
+    }
+    assert!(h.get_by_label(ALL_TILES).is_focused(), "F6");
+    h.key_press(egui::Key::Tab);
+    h.run_steps(2);
+    assert!(h.get_by_label(COLLAPSE_ALL_TILES).is_focused());
+    h.key_press(egui::Key::Space);
+    h.run_steps(30);
+    assert!(whole(&h) && !h.state().settings.all_tiles_expanded);
+    assert!(h.get_by_label(EXPAND_ALL_TILES).is_focused(), "the focus kept");
+    let r = h.get_by_label(ALL_TILES).rect();
+    assert!(dock.contains_rect(r), "the row in sight: {r:?}");
+    h.key_press(egui::Key::Space);
+    h.run_steps(5);
+    assert!(!whole(&h) && h.get_by_label(COLLAPSE_ALL_TILES).is_focused());
+    // The switch off: whole, the choice kept for the next time.
+    h.get_by_label(ALL_TILES).click();
+    h.run_steps(5);
+    assert!(whole(&h) && h.state().settings.all_tiles_expanded);
+    assert!(h.query_by_label(COLLAPSE_ALL_TILES).is_none());
+    h.get_by_label(ALL_TILES).scroll_to_me();
+    h.run_steps(3);
+    h.get_by_label(ALL_TILES).click();
+    h.run_steps(5);
+    assert!(!whole(&h));
+    // A group's tiles, the switch grayed: whole.
+    h.state_mut().tile_props.as_mut().unwrap().grouped = true;
+    h.run_steps(3);
+    assert!(whole(&h) && h.query_by_label(COLLAPSE_ALL_TILES).is_none());
+    h.state_mut().tile_props.as_mut().unwrap().grouped = false;
+    h.run_steps(3);
+    assert!(!whole(&h));
+    // Kept in the settings, written only where on; Reset Layout ends it.
+    let text = h.state().settings.saved_text();
+    let (read, unread) = mg_ui::settings::Settings::read_fields(&text).unwrap();
+    assert!(unread.is_empty() && read.all_tiles_expanded, "{unread:?}");
+    menu_command(&mut h, "View", "Reset Layout");
+    h.run_steps(5);
+    assert!(!h.state().settings.all_tiles_expanded);
+    assert!(!h.state().settings.saved_text().contains("all_tiles_expanded"));
+}
+
+/// Pictures of All Tiles expanded: `cargo test -p mg-ui --test app
+/// all_tiles_expanded_pictures -- --ignored`, with `MG_SHOT` set.
+#[test]
+#[ignore = "pictures, looked at by hand"]
+fn all_tiles_expanded_pictures() {
+    use glam::Vec3;
+    let Some(shots) = shot_dir("ui-tile-all-expanded") else { return };
+    for (size, light) in [(1280, false), (1280, true), (1707, false), (1707, true)] {
+        let name = format!("tile-all-expanded-{size}-{light}");
+        let Some((mut h, area)) = area_harness_on(&name, "tcn01", Some(4)) else { return };
+        h.state_mut().settings.light_theme = light;
+        h.set_size(egui::vec2(size as f32, (size * 9 / 16) as f32));
+        h.run_steps(3);
+        tile_properties_of(&mut h, area, &[Vec3::new(15.0, 15.0, 0.0)]);
+        h.get_by_label(mg_ui::tile_select::ALL_TILES).click_accesskit();
+        h.run_steps(5);
+        h.get_by_label_contains("Textures of").scroll_to_me();
+        h.hover_at(egui::pos2(400.0, 300.0));
+        h.run_steps(40);
+        let theme = if light { "light" } else { "dark" };
+        h.render().unwrap().save(shots.join(format!("{size}-{theme}-expand.png"))).unwrap();
+        h.state_mut().settings.all_tiles_expanded = true;
+        h.run_steps(40);
+        h.render().unwrap().save(shots.join(format!("{size}-{theme}-collapse.png"))).unwrap();
+    }
+}
+
 /// All tiles' search (issue #29: 283 to 408 pictures in the game's sets,
 /// in the tileset's order): what is typed narrows the pictures to the
 /// tiles whose model's name or number has it, the count says how many;

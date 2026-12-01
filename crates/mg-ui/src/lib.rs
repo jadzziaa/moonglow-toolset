@@ -3839,6 +3839,8 @@ impl Moonglow {
         self.settings.outliner_folded = false;
         // (The groups under the areas shown again.)
         self.settings.areas_alone = false;
+        // (Tile Properties whole with All Tiles on.)
+        self.settings.all_tiles_expanded = false;
         self.settings.parts_panel_height = None;
         self.settings.types_panel_height = None;
         self.settings.factions_panel_height = None;
