@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T19:25:58Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T21:41:31Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -596,6 +596,11 @@ Nothing open.
   the client's `fslit` takes them is not compared. Waiting on a client
   run: cards of ours with a material of parameters alone and no hint,
   beside Moonglow's, need the game client. (S)
+
+- **The own image of a texture whose MTR names another image is decoded
+  beside it** (`own_image_mean` in `mg-render`'s `renderer.rs`, for the
+  mean a static mesh goes by; READ, not measured): load, not frame;
+  measured when something says it costs. (S, December 2026)
 
 ## The main window and its panes
 
