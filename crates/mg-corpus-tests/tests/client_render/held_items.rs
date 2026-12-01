@@ -68,7 +68,8 @@ const STATIONS: [(Vec3, f32); 5] = [
 /// The placeables of the last station: the row (232 `plc_x0_vfl`, 70
 /// `plc_j08`), east, north, facing, static. Each is one whose two
 /// see-through meshes Moonglow draws in another order now than before
-/// b78c80d6, from this camera at this facing.
+/// b78c80d6 at this facing, from the old camera (from this one: not looked
+/// at yet).
 const SEE_THROUGH: [(u32, f32, f32, f32, u8); 3] =
     [(232, 18.4, 20.0, 60.0, 1), (70, 20.0, 20.0, 45.0, 0), (232, 21.6, 20.0, 15.0, 0)];
 
@@ -1763,235 +1764,246 @@ fn kept(dir: &Path) -> Pictures {
     arranged(&all, &log)
 }
 
-/// What the client draws of sixteen creatures, against Moonglow's pictures
-/// of the same scene from the same camera as it draws them today (`own`)
-/// and otherwise (`rest`, `swung`, `ground`, `horse`: scratch models in
-/// Moonglow's own user folders, the client's has none of them). A station
-/// at a time ([`STAGES`]), first as they are, then emptied: what they hold
+/// What the client draws of sixteen creatures, against Moonglow's pictures of
+/// the same scene from the same camera as it draws them today (`own`) and
+/// otherwise (`rest`, `swung`, `ground`, `horse`: scratch models in
+/// Moonglow's own user folders, the client's has none of them). A station at
+/// a time ([`STAGES`]), first as they are, then emptied: what they hold
 /// destroyed, or, where the creature itself is read, the creature.
 ///
 /// A run takes the window's picture 7 s after a stage's mark, eight times,
-/// and the next stage's jump comes 18 s after the mark: the window may lag
-/// up to 7 s, plus the 8 s from the jump to the mark, and a picture may
-/// take up to 1.3 s; each one's time is logged. `MG_HELD_REPLAY=<folder>`
-/// reads a run's pictures again, with no client.
+/// and the next stage's jump comes 18 s after the mark: the window may lag up
+/// to 7 s, plus the 8 s from the jump to the mark, and a picture may take up
+/// to 1.3 s; each one's time is logged. `MG_HELD_REPLAY=<folder>` reads a
+/// run's pictures again, with no client.
 ///
 /// Not as shipped: scripts off and the commoners' faction, so that none
-/// fights (a fighting stance has animations of the flails' own); the
-/// metal, the shield's face and the post painted; the goblin, the tanarukk
-/// and the bodaks hold nothing.
+/// fights (a fighting stance has animations of the flails' own); the metal,
+/// the shield's face and the post painted; the goblin, the tanarukk and the
+/// bodaks hold nothing.
 ///
-/// The rules, written before the run (pictures: eight of each stage;
-/// "like": the pixels both have, of those either has, at the best of the
-/// idle's eight phases and up to 8 pixels each way; medians).
-/// An item's pixels are those painted with it and not with it destroyed,
-/// same creature and place (a body's motion paints nothing); a figure's are
-/// those that differ by more than 24 from the picture without it.
+/// The rules, written before the run (pictures: eight of each stage; "like":
+/// the pixels both have, of those either has, at the best of the idle's eight
+/// phases and up to 8 pixels each way; medians). An item's pixels are those
+/// painted with it and not with it destroyed, same creature and place (a
+/// body's motion paints nothing); a figure's are those that differ by more
+/// than 24 from the picture without it.
 ///
-/// A flail: its own pose, 0.6 or more like Moonglow's own pose, and over
-/// rest by half of what tells Moonglow's two apart; at rest, the same the
-/// other way around; a swing (another of its animations: it has no dangly
-/// mesh), under 0.6 like both, any two pictures less alike, by 0.1, than
-/// any two of Moonglow's, and 0.6 or more like Moonglow's swung pictures
-/// (ruled before any client picture: without it a man's flail in the
-/// stinger's place read as a swing, 0.077 like them, D:418, where the real
-/// ones are 0.800, D:230, 0.850, D:234, 0.837, D:238, and 0.878, D:267;
-/// a swing by another animation than `1hreadyr` is then something else);
-/// something else, under 0.6 like both and steady or like no swung one.
-/// That 0.6 does not tell an own pose from a swing: own pictures are 0.488
-/// to 0.633 like the swung ones (D:85, D:77, D:113, D:81). Steadiness does:
-/// the least alike two pictures of an own pose are 0.595 to 0.832 (D:76,
-/// D:80, D:84, D:112), a swing's 0.212 to 0.280 (D:229, D:233, D:237,
-/// D:266), and a swing must be under Moonglow's 0.422, 0.396, 0.397, 0.694
-/// (same lines) less 0.1: by 0.091, 0.084, 0.029 and 0.314 (computed), the
-/// morningstar's 0.029 being little, and one set of pictures says nothing
-/// of how it varies. Such a miss reads as something else;
-/// can't tell, under 120 pixels in a picture, under 80 that only
-/// one pose has, the station's longsword under 60 pixels or 0.6 like
-/// Moonglow's, or none of these. A swing too small to leave 0.6 reads as
-/// the pose it is about: the log's "like each other" beside Moonglow's.
-/// Pictures in which the body moved past Moonglow's idle (a fidget:
-/// [`still_enough`]) are left out, and under four left is can't tell; a
-/// fidget that moves the body little and the hand much still could read as
-/// a swing, so a swing is looked at before it is believed.
-/// "At rest" is said of the item in its place and not of whose hand holds
-/// it, which is not measured (ruled before any client picture: a dwarf's
-/// flails at rest read as at rest, 0.873, D:380, 0.884, D:384, 0.883,
-/// D:388, which is true of them); the same for the shield and whose arm
-/// (a dwarf's, 0.961, D:393).
+/// A flail: its own pose, 0.6 or more like Moonglow's own pose, and over rest
+/// by half of what tells Moonglow's two apart; at rest, the same the other
+/// way around; a swing (another of its animations: it has no dangly mesh),
+/// under 0.6 like both, any two pictures less alike, by 0.1, than any two of
+/// Moonglow's, and 0.6 or more like Moonglow's swung pictures (ruled before
+/// any client picture: without it a man's flail in the stinger's place read
+/// as a swing, 0.075 like them, D:1805, where the real ones are 0.806, D:256,
+/// 0.856, D:260, 0.832, D:264, and 0.873, D:293; a swing by another animation
+/// than `1hreadyr` is then something else); something else, under 0.6 like
+/// both and steady or like no swung one. That 0.6 does not tell an own pose
+/// from a swing: own pictures are 0.499 to 0.622 like the swung ones (D:111,
+/// D:103, D:139, D:107). Steadiness does: the least alike two pictures of an
+/// own pose are 0.610 to 0.825 (D:102, D:106, D:110, D:138), a swing's 0.207
+/// to 0.281 (D:255, D:259, D:263, D:292), and a swing must be under
+/// Moonglow's 0.417, 0.410, 0.393, 0.701 (same lines) less 0.1: by 0.089,
+/// 0.103, 0.020 and 0.320 (computed), the morningstar's 0.020 being little
+/// (0.029 at the old camera; the same 0.020 by Moonglow's own shaders), and
+/// one set of pictures says nothing of how it varies. Such a miss reads as
+/// something else; can't tell, under 120 pixels in a picture, under 80 that
+/// only one pose has, the station's longsword under 60 pixels or 0.6 like
+/// Moonglow's, or none of these. A swing too small to leave 0.6 reads as the
+/// pose it is about: the log's "like each other" beside Moonglow's. Pictures
+/// in which the body moved past Moonglow's idle (a fidget: [`still_enough`])
+/// are left out, and under four left is can't tell; a fidget that moves the
+/// body little and the hand much still could read as a swing, so a swing is
+/// looked at before it is believed. "At rest" is said of the item in its
+/// place and not of whose hand holds it, which is not measured (ruled before
+/// any client picture: a dwarf's flails at rest read as at rest, 0.875,
+/// D:1767, 0.893, D:1771, 0.888, D:1775, which is true of them); the same for
+/// the shield and whose arm (a dwarf's, 0.960, D:1780).
+///
+/// The camera asked: every picture of a station, with everything and emptied,
+/// has four of its six cards or more, and every card seen within two pixels
+/// of its place ([`not_the_camera`]; a card seen has half to one and a half
+/// of its pixels within 24 of its place), or every answer of that station is
+/// can't tell, "not the camera asked". The two pixels and the four were ruled
+/// before any drawing; 24, the half and the half again and the 40 of cyan
+/// were written before any was drawn, no reason given. Moonglow's own are
+/// 0.42 off at most (D:382 to D:386), one 0.02 m, 0.05 degrees and 0.005 m
+/// off 1.64 (D:1313 to D:1317); the fitted one of 48 degrees, one 0.25 m up
+/// and one turned 3 degrees are refused at every station. That the client
+/// follows the order where it is given here is not shown: it was read a
+/// second after entry (`docs/findings.md`), and here it is given 2 s after a
+/// jump, the camera's locks let go half a second before and put back a second
+/// after; the cards say whether it was.
 ///
 /// A station's view: how far its still item (the longswords, the other
-/// rider's mace; the post) is moved from where Moonglow has it, looked for
-/// up to 24 pixels each way, the median of the pictures'; over 8 either way,
+/// rider's mace; the post) is moved from where Moonglow has it, looked for up
+/// to 24 pixels each way, the median of the pictures'; over 8 either way,
 /// every answer of that station is can't tell, and so it is where that item
-/// is under 60 pixels or 0.6 like. (The true cases' are 0 to 3 aside and 3
-/// to 6 down, D:67, D:69, D:71, D:73: 6 was seen before 8 was made a rule;
-/// 8 is the likeness's own reach, from before any of them. The controls: 9
-/// aside, 9 down, can't tell for all; 8 aside, every answer as without.)
+/// is under 60 pixels or 0.6 like. (The true cases' are 0 to 3 aside and 3 to
+/// 6 down, D:93, D:95, D:97, D:99: 6 was seen before 8 was made a rule; 8 is
+/// the likeness's own reach, from before any of them. The controls: 9 aside,
+/// 9 down, can't tell for all; 8 aside, every answer as without.)
 ///
 /// A shield: can't tell unless its station's view is right and the log has
-/// its own two things in this one's hands at the stage and nothing in them
-/// at the emptied one (`MG_HOLDS`). Drawn, 150 green pixels or more in every
-/// picture, where by the picture of Moonglow's it is 0.6 or more like
-/// (`rest` the forearm, `swung` the hand, `ground` the origin, `horse` the
-/// horse's foreleg bone), else elsewhere; not drawn, 10 or fewer in every
-/// picture, the man's on foot 150 or more, and he himself in every one of
-/// the same pictures: his body against the empty sky (120 pixels or more,
-/// 0.6 or more like Moonglow's) and, the rider, his own mace (60 pixels,
-/// 0.6 like, in its place within 8); else can't tell. The creatures
-/// without one: 10 green pixels at most.
-/// `own` of the man and of the man on foot is "as Moonglow draws it" and no
-/// more: their five pictures of Moonglow's are one (D:89, D:102), and the
-/// first of five equals is named. The man on foot is never "not drawn": his
-/// own green is what proves the color.
-/// A body is what is unlike the sky (its corner's color) by over 40 and
-/// unpainted, above the row 12 over where the empty picture's ground begins
-/// (row 360, D:61 to D:64). The true rider's is 0.790 (D:96), 0.766 and
-/// 0.758 with the shield in front (D:172, D:249), one a meter aside 0.193
-/// (D:714), none 0 (D:655); the man's 0.923 (D:88), none 0 (D:767).
+/// its own two things in this one's hands at the stage and nothing in them at
+/// the emptied one (`MG_HOLDS`). Drawn, 150 green pixels or more in every
+/// picture, where by the picture of Moonglow's it is 0.6 or more like (`rest`
+/// the forearm, `swung` the hand, `ground` the origin, `horse` the horse's
+/// foreleg bone), else elsewhere; not drawn, 10 or fewer in every picture,
+/// the man's on foot 150 or more, and he himself in every one of the same
+/// pictures: his body against the empty sky (120 pixels or more, 0.6 or more
+/// like Moonglow's) and, the rider, his own mace (60 pixels, 0.6 like, in its
+/// place within 8); else can't tell. The creatures without one: 10 green
+/// pixels at most. `own` of the man and of the man on foot is "as Moonglow
+/// draws it" and no more: their five pictures of Moonglow's are one (D:115,
+/// D:128), and the first of five equals is named. The man on foot is never
+/// "not drawn": his own green is what proves the color. A body is what is
+/// unlike the sky (its corner's color) by over 40 and unpainted, above the
+/// row 12 over where the empty picture's ground begins (row 359, D:87 to
+/// D:90). The true rider's is 0.799 (D:122), 0.774 and 0.765 with the shield
+/// in front (D:198, D:275), one a meter aside 0.192 (D:2101), none 0
+/// (D:2042); the man's 0.921 (D:114), none 0 (D:2154).
 ///
 /// A goblin, a tanarukk: feet and top above the post's foot, by the post's
-/// 1.5 m in the same picture; a rule's where both are within a quarter of
-/// the two rules' difference of its own; neither, something else; under
-/// 1500 pixels, or the post under 0.6 like Moonglow's or over 8 pixels off
-/// (the camera looks elsewhere), can't tell. Who it is is not asked: a
-/// creature of the right height by chance reads as a rule.
+/// 1.5 m in the same picture; a rule's where both are within a quarter of the
+/// two rules' difference of its own; neither, something else; under 1500
+/// pixels, or the post under 0.6 like Moonglow's or over 8 pixels off (the
+/// camera looks elsewhere), can't tell. Who it is is not asked: a creature of
+/// the right height by chance reads as a rule.
 ///
-/// A bodak's tail, in this order. Can't tell: the twin under 1500 pixels,
-/// the station's longsword not where Moonglow's is, or a figure's own mean
-/// colors in any two pictures over 15 apart. By how far apart its mean
-/// color and its twin's are in one picture: something else, 25 or more, at
-/// 0.8 times the twin's pixels or over; can't tell, over 15 otherwise. The
-/// color right: drawn, 1.5 times its twin's pixels or more, at the hip or
-/// the root by which of Moonglow's tails has 0.5 of its pixels there and 0.2
-/// over the other, else elsewhere; not drawn, 0.8 to 1.2 times and 0.1 or
-/// less of either tail; else can't tell.
-/// The colors: a man and a tanarukk in its place read as not drawn without
-/// them, 164 and 27.6 apart (D:355, D:426); the true cases are 0.4, 7.6 and
-/// 10.6 (D:121, D:198, D:275, the last two with the tail's own color in
-/// them), so 15 is 4.4 over the farthest. 25 is set just under what was
-/// seen, 2.6 under the tanarukk's 27.6, where a figure's own spread is 1.3
-/// (D:426): two spreads. The client's light on either, its tone or another
-/// pose could move that under 25, and then it is can't tell, not an answer,
-/// as long as it is over 15; a creature under 15 from a bodak is not told
-/// apart. The controls: a figure changing from picture to picture,
-/// can't tell with its tail not drawn and drawn at the hip alike;
-/// a bigger creature (an ogre, 3.97 times, D:1678, 140.5 apart, D:1679),
-/// something else by its color, "elsewhere" without it.
-/// 0.5 and 0.2 were 0.8 and 0.1 until a dry run failed both true cases (the
-/// hip's share 0.616; V:251, V:252, V:169): chosen to pass Moonglow's own
-/// true cases. They are now 0.708 and 0.800, the other place's 0.079 and
-/// 0.095 (D:199, D:200, D:277, D:276). Between 0.2 and 0.5 lies no wrong case
-/// of a real figure: the nearest is the ogre's, 0.163 at the root and 0.083
-/// at the hip (D:1681, D:1680), then the tanarukk's 0.048 (D:428) and the
-/// man's 0.008 (D:357), so that nothing seen says where in 0.2 to 0.7 the
-/// limit belongs.
+/// A bodak's tail, in this order. Can't tell: the twin under 1500 pixels, the
+/// station's longsword not where Moonglow's is, or a figure's own mean colors
+/// in any two pictures over 15 apart. By how far apart its mean color and its
+/// twin's are in one picture: something else, 25 or more, at 0.8 times the
+/// twin's pixels or over; can't tell, over 15 otherwise. The color right:
+/// drawn, 1.5 times its twin's pixels or more, at the hip or the root by
+/// which of Moonglow's tails has 0.5 of its pixels there and 0.2 over the
+/// other, else elsewhere; not drawn, 0.8 to 1.2 times and 0.1 or less of
+/// either tail; else can't tell. The colors: a man and a tanarukk in its
+/// place read as not drawn without them, 164 and 28.0 apart (D:1742, D:1813);
+/// the true cases are 0.4, 7.6 and 10.7 (D:147, D:224, D:301, the last two
+/// with the tail's own color in them), so 15 is 4.3 over the farthest. 25 was
+/// set just under what was seen at the old camera, 2.6 under the tanarukk's
+/// 27.6, where a figure's own spread was 1.3, two spreads; it is 3.0 under
+/// now, the spread 1.2 (D:1813). The client's light on either, its tone or
+/// another pose could move that under 25, and then it is can't tell, not an
+/// answer, as long as it is over 15; a creature under 15 from a bodak is not
+/// told apart. The controls: a figure changing from picture to picture, can't
+/// tell with its tail not drawn and drawn at the hip alike; a bigger creature
+/// (an ogre, 3.97 times, D:3065, 141.0 apart, D:3066), something else by its
+/// color, "elsewhere" without it. 0.5 and 0.2 were 0.8 and 0.1 until a dry
+/// run failed both true cases (the hip's share 0.616; V:251, V:252, V:169):
+/// chosen to pass Moonglow's own true cases. They are now 0.708 and 0.803,
+/// the other place's 0.079 and 0.094 (D:225, D:303, D:226, D:302). Between
+/// 0.2 and 0.5 lies no wrong case of a real figure: the nearest is the
+/// ogre's, 0.166 at the root and 0.084 at the hip (D:3068, D:3067), then the
+/// tanarukk's 0.048 (D:1815) and the man's 0.008 (D:1744), so that nothing
+/// seen says where in 0.2 to 0.7 the limit belongs.
 ///
-/// The see-through placeables: not read here but by a script over the
-/// kept pictures (stage 9's) and Moonglow's of station 4, drawn by this
-/// code and by b78c80d6's parent (this test, run there); the rules: the
-/// parent's and today's pictures are laid on the client's by the pixels
-/// they share (scale within 3%, 10 pixels each way), and at the pixels
-/// where they differ by over 24 the client's are nearer today's or the
-/// parent's: the difference of the two mean distances, of the mean distance
-/// between the two. Median of the eight pictures 0.25 or more: today's
-/// order; -0.25 or less: the parent's; between, under 40 such pixels in a
-/// picture, or the shared pixels off by more than 20 a channel (the median):
-/// can't tell. (Tried: scale 0.97 to 1.03 and each way -8 to 8 in steps of
-/// 2, then finer about the best, 0.00875 and 1.75 past those at most. The
-/// pixels are those in a band 9 about the differences: those left after the
-/// laying are fewer than N's counts.) A wrong creature scored 0.29 and was
-/// stopped by 25.5 over 20 alone (C:12).
+/// The see-through placeables: not read here but by a script over the kept
+/// pictures (stage 9's) and Moonglow's of station 4, drawn by this code and
+/// by b78c80d6's parent (this test, run there); the rules: the parent's and
+/// today's pictures are laid on the client's by the pixels they share (scale
+/// within 3%, 10 pixels each way), and at the pixels where they differ by
+/// over 24 the client's are nearer today's or the parent's: the difference of
+/// the two mean distances, of the mean distance between the two. Median of
+/// the eight pictures 0.25 or more: today's order; -0.25 or less: the
+/// parent's; between, under 40 such pixels in a picture, or the shared pixels
+/// off by more than 20 a channel (the median): can't tell. (Tried: scale 0.97
+/// to 1.03 and each way -8 to 8 in steps of 2, then finer about the best,
+/// 0.00875 and 1.75 past those at most. The pixels are those in a band 9
+/// about the differences: those left after the laying are fewer than N's
+/// counts.) A wrong creature scored 0.29 and was stopped by 25.5 over 20
+/// alone (C:12).
 ///
-/// Every limit is chosen, not read. When each was set:
-/// before Moonglow's numbers, or with no record of which came first: 0.6,
-/// 0.1, 120 and its half, 60, 80, 150, 10, 24, 8, 1500, 1.5, 0.8, 1.2, the
-/// quarter, three pixels a row, the paint's 40; no reason is given for any
-/// but 8 (what the camera's fit and the sway leave).
-/// After numbers of Moonglow's own were seen: 0.5 and 0.2 of a tail (above;
-/// to pass its own true cases); the fidget's third and 100 pixels, the four
-/// pictures left and the post's 0.6 (after dry runs 6 and 7; a fidget
-/// must go and a black view must not answer, no reason for the figures); 0.6
-/// like the swung pictures, 15 and 25 (after dry runs 13 to 15, reasons
-/// above); the placeables' 0.25, 40, 20, the 3%, the 10 pixels (9.75), the
-/// 24 and 8 of what differs and the band 9 (no record that any was first;
-/// no reason). After the reader's check, before their
-/// own numbers: a body's 120, 0.6 and 40, the row 12 (8 and 4 more: the reach
-/// and a margin, no reason for 4), a view's 8, the hands' exact match. 24
-/// pixels of search is three times 8, chosen only to see past it.
-/// The 7 s before a stage's pictures are for the window's lag and are
-/// chosen, as are 26 and 8 s of a stage, which follow from it: the one
-/// figure kept is one to four seconds without the steady frames this run
-/// has (`client_nui.rs`, `FRAMES`); with them the pictures still run
-/// seconds behind, and further over a long run (the note "Client readings:
-/// picture lag"), no figure given. What a longer lag costs is no more than
-/// can't tell: a stage's neighbors are other stations, whose cards stand
-/// elsewhere ([`lagged`], every stage and neighbor, one picture and all of
-/// them); and four stages late, where the cards are the same ones, nothing
-/// is found. Not shown: a picture of the right station while the client
-/// still fades out what was destroyed (a lag over 12 s).
+/// Every limit is chosen, not read. When each was set: before Moonglow's
+/// numbers, or with no record of which came first: 0.6, 0.1, 120 and its
+/// half, 60, 80, 150, 10, 24, 8, 1500, 1.5, 0.8, 1.2, the quarter, three
+/// pixels a row, the paint's 40; no reason is given for any but 8 (what the
+/// camera's fit and the sway leave). After numbers of Moonglow's own were
+/// seen: 0.5 and 0.2 of a tail (above; to pass its own true cases); the
+/// fidget's third and 100 pixels, the four pictures left and the post's 0.6
+/// (after dry runs 6 and 7; a fidget must go and a black view must not
+/// answer, no reason for the figures); 0.6 like the swung pictures, 15 and 25
+/// (after dry runs 13 to 15, reasons above); the placeables' 0.25, 40, 20,
+/// the 3%, the 10 pixels (9.75), the 24 and 8 of what differs and the band 9
+/// (no record that any was first; no reason). After the reader's check,
+/// before their own numbers: a body's 120, 0.6 and 40, the row 12 (8 and 4
+/// more: the reach and a margin, no reason for 4), a view's 8, the hands'
+/// exact match. 24 pixels of search is three times 8, chosen only to see past
+/// it. The 7 s before a stage's pictures are for the window's lag and are
+/// chosen, as are 26 and 8 s of a stage, which follow from it: the one figure
+/// kept is one to four seconds without the steady frames this run has
+/// (`client_nui.rs`, `FRAMES`); with them the pictures still run seconds
+/// behind, and further over a long run (the note "Client readings: picture
+/// lag"), no figure given. What a longer lag costs is no more than can't
+/// tell: a stage's neighbors are other stations, whose cards stand elsewhere
+/// ([`lagged`], every stage and neighbor, one picture and all of them); and
+/// four stages late, where the cards are the same ones, nothing is found. Not
+/// shown: a picture of the right station while the client still fades out
+/// what was destroyed (a lag over 12 s).
 ///
 /// `KNOWN` is what is left of the controls that read as an answer, the post
-/// 0.2 m nearer: it moves a height by 0.046 m at most (computed: the
-/// goblin's feet -0.0087 + 0.0536 = 0.0449, D:606, D:107; the tanarukk's
-/// -0.0349 + 0.0804 = 0.0455, D:608, D:109), inside every limit of height
-/// (0.10 to 0.13, below).
+/// 0.2 m nearer: it moves a height by 0.046 m at most (computed: the goblin's
+/// feet -0.0086 + 0.0533 = 0.0447, D:1993, D:133; the tanarukk's -0.0259 +
+/// 0.0710 = 0.0451, D:1995, D:135), inside every limit of height (0.10 to
+/// 0.13, below).
 ///
-/// Where a figure is from (the run's logs, by name): D is `dry18a.log`, the
+/// Where a figure is from (the run's logs, by name): D is `dry-cam3.log`, the
+/// game's shaders, the camera asked, commit 31421834 (`dry-own1.log`,
+/// Moonglow's own shaders, has the same answers, and the same margins under
+/// 0.05). Before the camera's change the figures were `dry18a.log`'s, the
 /// same run INFERRED (`dry18.log`, as this said, is not kept; every line
-/// cited agrees), R `ref5.log` (the game's files), X
-/// `ref6.log` (the same, one length), N `cand_noise.log`, S
-/// `cand_self3.log`, C `cand_controls.log`, the last three by
-/// `cand_noise.py` and `cand_read3.py`, V `dry3.log`.
+/// cited agreed): no answer and no control's changed, every bound is as it
+/// was. R `ref5.log` (the game's files), X `ref6.log` (the same, one length),
+/// N `cand_noise.log`, S `cand_self3.log`, C `cand_controls.log`, the last
+/// three by `cand_noise.py` and `cand_read3.py`, V `dry3.log`.
 ///
 /// Predicted: every flail its own pose, steady: like its own and like rest,
-/// flailh 0.848, 0.213 (D:76), flaill 0.910, 0.192 (D:80), mstar 0.907,
-/// 0.231 (D:84), stinger 0.950, 0.258 (D:112); at rest they would be 0.219,
-/// 0.888 (D:152), 0.196, 0.882 (D:156), 0.232, 0.881 (D:160), 0.260, 0.939
-/// (D:189); a swing 0.379, 0.203 (D:229), 0.449, 0.180 (D:233), 0.382,
-/// 0.219 (D:237). The light flail and the morningstar inherit the heavy
-/// one's head (R:124, R:125), which has no `pause1` (R:22 to R:88) and a
-/// `default` of 0.5 s (R:75), its keys two and equal (R:89 on).
+/// flailh 0.867, 0.215 (D:102), flaill 0.909, 0.196 (D:106), mstar 0.915,
+/// 0.233 (D:110), stinger 0.963, 0.257 (D:138); at rest they would be 0.220,
+/// 0.891 (D:178), 0.196, 0.886 (D:182), 0.232, 0.890 (D:186), 0.262, 0.940
+/// (D:215); a swing 0.377, 0.208 (D:255), 0.444, 0.182 (D:259), 0.384, 0.222
+/// (D:263), 0.408, 0.252 (D:292). The light flail and the morningstar inherit
+/// the heavy one's head (R:124, R:125), which has no `pause1` (R:22 to R:88)
+/// and a `default` of 0.5 s (R:75), its keys two and equal (R:89 on).
 ///
-/// The man's shield on foot drawn: 2568 to 2579 green, 0.952 like (D:102,
-/// D:103). The rider's shield, by each place it may be drawn (green pixels,
-/// their middle in the picture):
-/// not drawn: 0 (D:56) - predicted, `pmh3` has no `lforearm` (R:8);
-/// on the forearm (`rest`): 351 to 367 around 201, 273 (D:57);
-/// in the hand (`swung`): 1194 to 1228 around 194, 274 (D:58);
-/// on the ground at the rider's origin (`ground`): 1346 around 254, 436
-/// (D:59);
-/// on the horse's foreleg bone (`horse`): 2648 to 2655 around 201, 406
-/// (D:60);
+/// The man's shield on foot drawn: 2688 to 2705 green, 0.957 like (D:128,
+/// D:129). The rider's shield, by each place it may be drawn (green pixels,
+/// their middle in the picture): not drawn: 0 (D:82) - predicted, `pmh3` has
+/// no `lforearm` (R:8); on the forearm (`rest`): 404 to 417 around 194, 271
+/// (D:83); in the hand (`swung`): 1272 to 1307 around 188, 272 (D:84); on the
+/// ground at the rider's origin (`ground`): 1383 around 248, 437 (D:85); on
+/// the horse's foreleg bone (`horse`): 2769 to 2783 around 194, 407 (D:86);
 /// elsewhere: 150 or more green, none of these 0.6 like. No name is put on
 /// that place from the numbers: the run's log says UNNAMED PLACE and which
 /// picture to look at.
 ///
-/// The goblin and the tanarukk at the chain's scale: 0.58, computed as
-/// 1 x 0.58 x 1 (R:16, R:17, R:21), and 0.6798, computed as
-/// 1 x 0.66 x 1.03 x 1 (R:18 to R:21). Feet and top, meters: goblin, chain
-/// -0.05 and 1.17, its own scale 0.44 and 1.68 (D:107); tanarukk, chain
-/// -0.08 and 1.40, its own scale 0.31 and 1.79 (D:109). How near is near,
-/// computed, a quarter of the difference: goblin (0.441 + 0.053) / 4 =
-/// 0.12 feet, (1.676 - 1.174) / 4 = 0.13 top; tanarukk (0.309 + 0.079) / 4
-/// = 0.10 feet, (1.791 - 1.403) / 4 = 0.10 top. Moonglow Viewer's report
-/// (not a file read here) of 124 shifted blueprints that match the chain
-/// rule within 0.0001 m, and 890 and 567 predicted not to shift that do
-/// not, shows that our code follows that rule and nothing about the game:
-/// the client's picture alone decides.
+/// The goblin and the tanarukk at the chain's scale: 0.58, computed as 1 x
+/// 0.58 x 1 (R:16, R:17, R:21), and 0.6798, computed as 1 x 0.66 x 1.03 x 1
+/// (R:18 to R:21). Feet and top, meters: goblin, chain -0.05 and 1.17, its
+/// own scale 0.44 and 1.67 (D:133); tanarukk, chain -0.08 and 1.40, its own
+/// scale 0.31 and 1.79 (D:135). How near is near, computed, a quarter of the
+/// difference: goblin (0.445 + 0.052) / 4 = 0.12 feet, (1.674 - 1.169) / 4 =
+/// 0.13 top; tanarukk (0.305 + 0.078) / 4 = 0.10 feet, (1.788 - 1.404) / 4 =
+/// 0.10 top. Moonglow Viewer's report (not a file read here) of 124 shifted
+/// blueprints that match the chain rule within 0.0001 m, and 890 and 567
+/// predicted not to shift that do not, shows that our code follows that rule
+/// and nothing about the game: the client's picture alone decides.
 ///
 /// The bodak's tail not drawn (no `tail` node, R:15): 0.93 times its twin's
-/// pixels (D:120), no more than 0.002 of either tail's (D:122, D:123); at
-/// the hip it would be 3.62 times (D:197), at the root 4.00 (D:274).
+/// pixels (D:146), no more than 0.002 of either tail's (D:148, D:149); at the
+/// hip it would be 3.64 times (D:223), at the root 4.02 (D:300).
 ///
-/// The see-through placeables: `plc_x0_vfl`, static and dynamic, today's
-/// order. (Parent and today differ in 341 and 294 pixels by over 24, two
-/// draws of one code in 0: N:1 to N:6.) `plc_j08` dynamic:
-/// today's order too, as the rule gives it: today's own pictures from a
-/// camera a little off print today's order, median +0.83 at 56 such pixels
-/// (S:8; 95 in the whole object, N:4), the parent's print
-/// the parent's order, -0.28 (S:11), 0.03 over the limit, so that a
-/// client that draws it the parent's way may as well read can't tell.
+/// The see-through placeables: NOT PREDICTED at this camera until the rival's
+/// pictures (b78c80d6's parent's) are drawn at it; what follows (N, S, C) is
+/// the old camera's. `plc_x0_vfl`, static and dynamic, today's order. (Parent
+/// and today differ in 341 and 294 pixels by over 24, two draws of one code
+/// in 0: N:1 to N:6.) `plc_j08` dynamic: today's order too, as the rule gives
+/// it: today's own pictures from a camera a little off print today's order,
+/// median +0.83 at 56 such pixels (S:8; 95 in the whole object, N:4), the
+/// parent's print the parent's order, -0.28 (S:11), 0.03 over the limit, so
+/// that a client that draws it the parent's way may as well read can't tell.
 #[test]
 #[ignore]
 fn held_items() {
