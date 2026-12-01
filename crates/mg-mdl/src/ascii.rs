@@ -96,7 +96,7 @@ struct Line<'a> {
     /// The white lines since the line before it ([`is_white_row`]: in a list
     /// of skin weights, each is a vertex no bone moves).
     blank_before: usize,
-    /// The first of them (0: none).
+    /// The first of them, where there are any.
     first_blank: usize,
 }
 
@@ -122,8 +122,7 @@ fn lines(text: &str) -> Vec<Line<'_>> {
                 return None;
             }
             let blank_before = std::mem::take(&mut blank);
-            let first_blank = std::mem::take(&mut first);
-            Some(Line { number: i + 1, words, blank_before, first_blank })
+            Some(Line { number: i + 1, words, blank_before, first_blank: first })
         })
         .collect()
 }
@@ -272,7 +271,7 @@ fn node_block<'a>(
                         let room = count - rows.len();
                         let taken = ls[i].blank_before.min(room);
                         rows.extend(std::iter::repeat_n(Vec::new(), taken));
-                        if taken > 0 && white == 0 {
+                        if white == 0 {
                             white_line = ls[i].first_blank;
                         }
                         white += taken;
