@@ -1034,11 +1034,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "is_false")]
     pub outliner_folded: bool,
     /// The Module panel's groups under the Areas group hidden by a double
-    /// click on the grip at the areas' foot (the owner's ruling on 5.7.0's
-    /// fixes, for a builder who wants the areas and the Outliner alone):
-    /// the areas take the room down to the panel's foot, and a double
-    /// click there brings the groups back. Shown while the Filter has
-    /// something typed. Per installation; View › Reset Layout shows them.
+    /// click on the grip at the areas' foot or its drag to the panel's (the
+    /// owner's rulings on 5.7.0's fixes and of 2026-12-01, for a builder
+    /// who wants the areas and the Outliner alone): the areas take the room
+    /// down to the panel's foot, and a double click or a drag up there
+    /// brings the groups back. Per installation; View › Reset Layout shows them.
     /// Written only when true, so files stay as they were.
     #[serde(default, skip_serializing_if = "is_false")]
     pub areas_alone: bool,

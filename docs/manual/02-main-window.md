@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T07:53:14Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T22:56:00Z }
 ---
 
 # The main window
@@ -509,16 +509,21 @@ in the well, and the well into the tree's view.
 **The Areas group's height is yours to choose.** A line with a grip in
 its middle runs along the well's foot, over the next group's row: drag
 it up to make the well shorter, in whole rows, down to five rows, or
-down again to make it taller, as far as leaves every group under it in
-sight and no farther (the grip stops there however far you drag, and
-the well's is the one scroll bar). A height dragged to in a taller
-window is held so in a shorter one. **A double click on the line hides
-the groups under the areas**, for when you want only the areas and the
-Outliner: the areas take the room down to the panel's foot, and the
-line stays there as a bar (not dragged then), with one scroll bar, the
-areas'. A double click on the bar shows the groups again, the areas
-as high as before, or opened out as before. While the Filter has something typed the groups are
-shown, for what it finds in them. The choice is kept from run to run;
+down again to make it taller, as far down as you like: the groups
+under it are pushed down, and where they no longer all fit, they scroll
+by themselves under the line (the wheel over them, Home and End, the
+keys). A height dragged to in a taller window is held to the window in a
+shorter one, and where every area fits, the line stops under the last.
+**Dragged to the panel's foot** (its last row), or **with a double
+click**, the line **hides the groups under the areas**, for when you
+want only the areas and the Outliner: the areas take the room down to
+the panel's foot, and the line stays there as a bar, with one scroll
+bar, the areas'. Drag the bar up to bring the groups back, the areas as
+high as where you leave it; a double click on the bar shows them with
+the areas as high as before, or opened out as before. Only you undo it: the groups
+stay hidden while the Filter has something typed (what it finds in them
+is listed when you show them again), and the bar stays at the panel's
+foot while the Areas group is closed. The choice is kept from run to run;
 the Areas group's right-click menu has it too (**Hide Other Groups**),
 and **View › Reset Layout** shows the groups again. Opened out
 (**Open Out**, the default), the areas are rows of the tree, as they
@@ -539,10 +544,12 @@ Areas group's. With Fit or a height dragged to, it is dragged. The choice is kep
 **View › Reset Layout** opens the areas out again. (Before 5.11, Fit was
 the default: a Moonglow updated from then, where Fit was not kept as a
 choice, opens the areas out, and a height you had dragged the line to
-stays.) It is not drawn while the
+stays.) With the groups shown, the line is not drawn while the
 areas fit as they are or the group is closed (its row's arrow folds the
 whole group, and **Collapse All** every group). While the Filter has
-something typed, the well keeps its height.
+something typed, the well keeps its height, and where what it finds
+fits, the line under it is for its double click alone (a well so tall
+that the groups under it scroll keeps its line, dragged as ever).
 
 A row too long for the
 pane is cut short with an ellipsis at its edge (its name, and what is

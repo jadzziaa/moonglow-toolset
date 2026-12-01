@@ -19297,3 +19297,226 @@ fn item_color_lists_by_the_palettes_rows() {
         }
     }
 }
+
+/// El Grillo's three reports on the Areas group's line (5.11.0), as he
+/// did them, with 300 areas, fitted and opened out: the line dragged
+/// down as far as it goes, the groups hidden and something typed in the
+/// Filter, the line then dragged and double-clicked, and the Areas group
+/// closed while they are hidden (and the Filter finding nothing). The
+/// Left Dock cropped in `screens/areas-grillo/`.
+#[test]
+#[ignore]
+fn areas_line_as_reported() {
+    use mg_module::ModuleLocation;
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    use mg_ui::AreasHeight;
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("areas-grillo");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let game = mg_rules::GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(&game, "Many Areas", &mut rng).unwrap();
+    for i in 0..300 {
+        let spec = AreaSpec {
+            name: format!("House {i:03}"),
+            tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+            width: 2,
+            height: 2,
+        };
+        add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    }
+    let path = mg_testkit::scratch_dir("areas-grillo-module").join("many.mod");
+    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let size = egui::vec2(1600.0, 900.0);
+    for (height, what) in [(AreasHeight::Fit, "fit"), (AreasHeight::Open, "open")] {
+        let mut h = shell_window(&root, size);
+        h.state_mut().settings.areas_height = height;
+        h.state_mut().open_module(&path);
+        h.run_steps(10);
+        let line = |h: &Harness<'_, Moonglow>| {
+            h.query_by_label("Resize the Areas Group").map(|n| n.rect().center())
+        };
+        let mut shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            h.hover_at(egui::pos2(1000.0, 500.0));
+            h.run_steps(10);
+            let dock = h.state().left_dock_rect().expect("the Left Dock");
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / size.x;
+            let [x, y, w, t] =
+                [dock.left(), dock.top(), dock.width(), dock.height()].map(|v| (v * ppp) as u32);
+            let crop = image::imageops::crop_imm(&image, x, y, w, t).to_image();
+            crop.save(picture_dir(&dir).join(format!("{what}_{name}.png"))).unwrap();
+            let s = &h.state().settings;
+            println!(
+                "{what}_{name}: line {:?}, hidden {}, {:?}",
+                line(h),
+                s.areas_alone,
+                s.areas_height
+            );
+        };
+        let drag = |h: &mut Harness<'_, Moonglow>, by: f32| {
+            let Some(at) = line(h) else { return };
+            let to = egui::pos2(at.x, (at.y + by).min(size.y - 30.0));
+            h.hover_at(at);
+            h.run_steps(1);
+            h.drag_at(at);
+            for i in 1..=8 {
+                h.hover_at(at.lerp(to, i as f32 / 8.0));
+                h.run_steps(1);
+            }
+            h.drop_at(to);
+            h.run_steps(10);
+        };
+        let double_click = |h: &mut Harness<'_, Moonglow>| {
+            let Some(at) = line(h) else { return };
+            h.hover_at(at);
+            h.run_steps(1);
+            let now = h.ctx.input(|i| i.time);
+            h.input_mut().time = Some(now + 1.0);
+            h.run_steps(1);
+            h.input_mut().time = None;
+            for pressed in [true, false, true, false] {
+                h.input_mut().events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            h.run_steps(10);
+        };
+        let filter = |h: &mut Harness<'_, Moonglow>, typed: &str| {
+            h.get_by_label("Filter Module Tree").click();
+            h.run_steps(3);
+            h.event(egui::Event::Text(typed.into()));
+            h.run_steps(20);
+        };
+        shot(&mut h, "1a_first");
+        drag(&mut h, 400.0);
+        shot(&mut h, "1b_dragged_down");
+        // (As he had it: put away before.)
+        h.state_mut().settings.areas_alone = true;
+        h.run_steps(10);
+        shot(&mut h, "2a_hidden");
+        filter(&mut h, "house");
+        shot(&mut h, "2b_typed");
+        drag(&mut h, 400.0);
+        shot(&mut h, "2c_typed_dragged");
+        double_click(&mut h);
+        shot(&mut h, "2d_typed_double_click");
+        h.get_by_label("Clear Filter").click();
+        h.run_steps(20);
+        shot(&mut h, "2e_cleared");
+        h.state_mut().settings.areas_alone = true;
+        filter(&mut h, "house01");
+        shot(&mut h, "2f_typed_few");
+        h.get_by_label("Clear Filter").click();
+        h.run_steps(20);
+        filter(&mut h, "zqxw");
+        shot(&mut h, "2g_typed_none");
+        h.get_by_label("Clear Filter").click();
+        h.run_steps(20);
+        let group = h.get_by_label("Module Tree Rows").get_by_label_contains("Areas (");
+        group.click();
+        h.run_steps(30);
+        shot(&mut h, "3a_closed");
+        double_click(&mut h);
+        shot(&mut h, "3b_closed_double_click");
+    }
+    // The line dragged (the owner's ruling of 2026-12-01): at its middle,
+    // at the foot and back up, the pointer down; with a filter; closed; the
+    // groups wheeled to their end. In a tall, a short and the least window
+    // and over a narrow dock.
+    for (what, size) in [
+        ("tall", egui::vec2(1600.0, 1300.0)),
+        ("window", egui::vec2(1600.0, 900.0)),
+        ("short", egui::vec2(1600.0, 560.0)),
+        ("least", egui::vec2(800.0, 500.0)),
+    ] {
+        let mut h = shell_window(&root, size);
+        h.state_mut().settings.areas_height = AreasHeight::Fit;
+        h.state_mut().open_module(&path);
+        h.run_steps(10);
+        if h.state().left_dock_rect().is_none_or(|r| r.width() < 100.0) {
+            unfold_left_dock(&mut h);
+            h.run_steps(10);
+        }
+        let grip = |h: &Harness<'_, Moonglow>| {
+            h.query_by_label("Resize the Areas Group").map(|n| n.rect().center())
+        };
+        let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            h.run_steps(10);
+            let dock = h.state().left_dock_rect().expect("the Left Dock");
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / size.x;
+            let [x, y, w, t] =
+                [dock.left(), dock.top(), dock.width(), dock.height()].map(|v| (v * ppp) as u32);
+            let crop = image::imageops::crop_imm(&image, x, y, w, t).to_image();
+            crop.save(picture_dir(&dir).join(format!("drag_{what}_{name}.png"))).unwrap();
+            let s = &h.state().settings;
+            let at = grip(h).map(|p| p.y);
+            println!("drag_{what}_{name}: line {at:?}, {}, {:?}", s.areas_alone, s.areas_height);
+        };
+        shot(&mut h, "0_start");
+        // (The bar's place, for the foot; then back as it was.)
+        h.state_mut().settings.areas_alone = true;
+        h.run_steps(10);
+        let foot = grip(&h).expect("the bar").y;
+        h.state_mut().settings.areas_alone = false;
+        h.run_steps(10);
+        let Some(at) = grip(&h) else {
+            println!("drag_{what}: no line");
+            continue;
+        };
+        let mid = (at.y + foot) / 2.0;
+        h.hover_at(at);
+        h.run_steps(2);
+        h.drag_at(at);
+        h.run_steps(2);
+        for (name, y) in [
+            ("1_middle", mid),
+            ("2_over_the_snap", foot - mg_uikit::metrics::ROW_HEIGHT),
+            ("3_at_the_foot", foot),
+            ("4_back_up", mid),
+        ] {
+            h.hover_at(egui::pos2(at.x, y - 8.0));
+            h.run_steps(2);
+            h.hover_at(egui::pos2(at.x, y));
+            shot(&mut h, name);
+        }
+        h.drop_at(egui::pos2(at.x, mid));
+        h.hover_at(egui::pos2(size.x - 100.0, size.y / 2.0));
+        shot(&mut h, "5_let_go");
+        for (name, typed) in [("6_filter_much", "house"), ("7_filter_few", "house01")] {
+            h.get_by_label("Filter Module Tree").click();
+            h.run_steps(3);
+            h.event(egui::Event::Text(typed.into()));
+            h.run_steps(20);
+            shot(&mut h, name);
+            h.get_by_label("Clear Filter").click();
+            h.run_steps(20);
+        }
+        let wheel = |h: &mut Harness<'_, Moonglow>, y: f32| {
+            h.hover_at(egui::pos2(at.x, y));
+            for _ in 0..20 {
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -200.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                h.run_steps(2);
+            }
+        };
+        if let Some(line) = grip(&h) {
+            wheel(&mut h, line.y + 14.0);
+            h.hover_at(egui::pos2(size.x - 100.0, size.y / 2.0));
+            shot(&mut h, "8_groups_wheeled_to_their_end");
+        }
+        h.get_by_label("Module Tree Rows").get_by_label_contains("Areas (").click();
+        h.run_steps(30);
+        shot(&mut h, "9_closed");
+    }
+}
