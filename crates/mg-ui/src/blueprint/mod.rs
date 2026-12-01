@@ -2220,8 +2220,9 @@ impl Form<'_> {
         }
     }
 
-    /// A PLT colour (0–175) picked from a palette's swatches (Aurora's
-    /// colour chooser; `palette` as `pal_cloth01`); the game is given, as
+    /// A PLT colour picked from a palette's swatches (Aurora's colour
+    /// chooser; `palette` as `pal_cloth01`), one the list lacks (past 175)
+    /// shown as its number and kept; the game is given, as
     /// the pages that show one have lent it out.
     pub(crate) fn palette_color(
         &mut self,
@@ -2232,7 +2233,7 @@ impl Form<'_> {
         palette: &'static str,
     ) {
         self.mark_mixed(ui, label);
-        let current = self.int(label).clamp(0, 175) as u8;
+        let current = self.int(label).clamp(0, 255) as u8;
         let pick = self.palette_pick(ui, game, what, label, palette, current, None);
         if let Some(v) = pick.filter(|&v| v != current) {
             self.set_int(what, label, i64::from(v), FieldType::Byte);
