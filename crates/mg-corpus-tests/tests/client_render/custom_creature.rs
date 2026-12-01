@@ -181,6 +181,20 @@ const MOONGLOW: [(&str, &str); 26] = [
     ("QF", "gone"),
 ];
 
+/// What Moonglow draws since 2026-12-01, where it is not [`MOONGLOW`]'s:
+/// rule E among a skin's weights and the quiver's meshes (the owner's
+/// rulings for 5.12.0, after the client's run). The table above stays as it
+/// was written before it was drawn.
+const MOONGLOW_SINCE_2026_12_01: [(&str, &str); 4] =
+    [("EM", "low HIGH low"), ("WS", "low gone HIGH"), ("LS", "gone HIGH low"), ("QF", "in place")];
+
+/// What Moonglow is to draw of a line now: [`MOONGLOW_SINCE_2026_12_01`]'s,
+/// [`MOONGLOW`]'s where that has none.
+fn expected_now(line: &str, then: &'static str) -> &'static str {
+    let since = MOONGLOW_SINCE_2026_12_01.iter().find(|(l, _)| *l == line);
+    since.map_or(then, |(_, v)| v)
+}
+
 /// The skins' cards, and what each rule draws of them (red, green and blue
 /// quads): Moonglow's, the specification's E28, every blank line spacing,
 /// every blank line a vertex.
@@ -1939,7 +1953,8 @@ fn custom_creature_rules_moonglow() {
         differ.extend(faults.into_iter().map(|f| format!("{path}: {f}")));
         let mut verdicts = judge(&passed, pictures.each_ref().map(Some), Some(&pictures[3]), &q);
         dependents(&mut verdicts);
-        for ((line, (verdict, numbers)), (_, expected)) in verdicts.iter().zip(MOONGLOW) {
+        for ((line, (verdict, numbers)), (_, then)) in verdicts.iter().zip(MOONGLOW) {
+            let expected = expected_now(line, then);
             let agrees = *verdict == expected;
             out += &format!(
                 "{path}\t{line}\texpected {expected}\tdrawn {verdict}\t{numbers}\t{}\n",

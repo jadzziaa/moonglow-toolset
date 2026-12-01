@@ -2413,8 +2413,9 @@ answers nothing.
 | LE | E B A A (12 rows) | high, low, low | the same |
 
 - **`c_quiver`'s malformed `node pos=[...]` lines** (no `parent` line):
-  the client draws the body and the 15 arrows' meshes (body 100%, arrows
-  99% of their place), which Moonglow leaves out.
+  the client draws the body and the 14 arrows' meshes (body 100%, arrows
+  99% of their place). Moonglow left all 15 out and has drawn them since
+  2026-12-01.
 
 Not judged: a vertex that no bone weighs in one of a face's two triangles
 (card MX). Not blind: the places of the first rule's cards, of the name's card
@@ -2426,10 +2427,13 @@ that doesn't enter the module; tabs, comments, and blank lines after the
 last row; what a compiled model does.
 
 - **Checked:** game client, `client_render.rs`'s `custom_creature_rules`
-  (2026-12-01, the test and its judge on the branch
-  `custom-creature-run`, not in this tree).
-- **Moonglow:** not changed. The skins' lines and the quiver's nodes are
-  filed ([deferred](deferred.md)).
+  (2026-12-01).
+- **Moonglow:** changed for both since 2026-12-01. The skins' lines are
+  read as rule E has them ([below](#blank-lines-among-a-text-skins-weights)).
+  The quiver's: a line inside a node that begins with `node` and whose
+  second word is not letters alone is skipped (mg-mdl
+  `keywords::stray_node`). Any other `node` line there still ends a block
+  that lacks its `endnode`: the client was not asked about those.
 - **Wiki:** missing.
 
 ### A DDS with a rippling procedure loses its picture
