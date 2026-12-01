@@ -7240,7 +7240,10 @@ pub(crate) fn palette_color_to(
                     // (A list of few rows whole: egui first lays a popup out
                     // with its rows as low as they get, and keeps that height.)
                     let pitch = ui.spacing().interact_size.y + 2.0;
-                    ui.set_min_height(f32::from(last / 16 + 1).min(7.0) * pitch - 2.0);
+                    let rows = last / 16 + 1;
+                    if rows < 9 {
+                        ui.set_min_height(f32::from(rows) * pitch - 2.0);
+                    }
                     let tones = |i| tones(p, i);
                     if let Some(i) =
                         mg_uikit::palette_swatches_to(ui, last, tones, what, current, outline)

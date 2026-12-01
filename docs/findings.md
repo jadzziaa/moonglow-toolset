@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T15:50:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T16:42:22Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3611,7 +3611,7 @@ versions of the game.
   Looked at afterwards: the 14 boards are in place and none is covered. The
   picture at 15 seconds differs from the first only in the compass and, by
   at most 11 levels, in the ground. The server: `engine_palette_rows.rs`,
-  which holds a blueprint's 200 and a part's 255 and prints the rest.
+  which holds all of it, with the game's own palettes.
 - **Moonglow:** `mg_image::plt::Plt::colorize` and the color lists
   (`widgets::palette_color`), which have the palette's rows.
 - **Wiki:** wrong ([the edit](wiki-corrections/14618045-plt-palette-rows.md)):

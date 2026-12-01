@@ -110,9 +110,8 @@ void main()
 }
 "#;
 
-/// Two things are held, each known before: a part's color of 255 reads as
-/// none (`engine_armor_colors`), and Moonglow's file is what the engine
-/// reads, a color of 200 in it. The rest is written out to be read.
+/// With the game's own palettes, of 176 rows: a game update that changes
+/// what a script's colors go to shows here.
 #[test]
 fn colors_past_175_in_the_engine() {
     let root = corpus!();
@@ -149,19 +148,54 @@ fn colors_past_175_in_the_engine() {
         "server did not finish; log tail:\n{}",
         &run.log[run.log.len().saturating_sub(3000)..]
     );
-    let tags = ["MG_ITEM", "MG_ITEMBACK", "MG_BODY", "MG_BODYBACK", "MG_MODIFY", "MG_SET"];
-    for tag in tags {
-        for v in run.values(&format!("{tag} ")) {
-            println!("{tag} {v}");
+    // The game's own palettes.
+    for name in mg_image::plt::PALETTES {
+        let data = gd.resman.get(&ResKey::parse(name, ResType::TGA).unwrap()).unwrap();
+        let rows = mg_image::read(ResType::TGA, &data).unwrap().to_rgba().height;
+        assert_eq!(rows, 176, "the game's {name} has another number of rows");
+    }
+    let stock = "with the game's own palettes (176 rows)";
+    let all = |n: u8| vec![n.to_string(); 6].join(" ");
+    let body = |n: u8| vec![n.to_string(); 4].join(" ");
+    // Blueprints: read, written and read back as they are, but that a
+    // part's 255 is none and written as no field.
+    for (n, v) in VALUES.into_iter().enumerate() {
+        let part = if v == 255 { "null".into() } else { v.to_string() };
+        for (tag, want) in [
+            ("MG_ITEM", format!("1 {} {v} | {} {part}", all(v), all(v))),
+            ("MG_ITEMBACK", format!("1 {} {v}", all(v))),
+            ("MG_BODY", format!("1 {} | {}", body(v), body(v))),
+            ("MG_BODYBACK", format!("1 {}", body(v))),
+        ] {
+            assert_eq!(run.values(&format!("{tag} {n}: ")), [want], "{tag} of {v} {stock}");
         }
     }
-    let read = |tag: &str, n: usize| -> String {
-        let all = run.values(&format!("{tag} {n}: "));
-        assert_eq!(all.len(), 1, "{tag} {n}: {all:?}");
-        all[0].split(" | ").next().unwrap().to_string()
-    };
-    // (VALUES[3] is 200, VALUES[5] 255.)
-    assert_eq!(read("MG_ITEM", 3), "1 200 200 200 200 200 200 200");
-    assert_eq!(read("MG_BODY", 3), "1 200 200 200 200");
-    assert_eq!(read("MG_ITEM", 5).split(' ').next_back(), Some("255"));
+    // Scripts, on an armor of 0: the colors to 175 are taken, 176 and up
+    // leave the copy as it was; 255 and -1 take a part's away, and -1 is 255
+    // for the armor's.
+    for (n, armor, part) in [
+        (0, "0", "0"),
+        (175, "175", "175"),
+        (176, "0", "0"),
+        (200, "0", "0"),
+        (254, "0", "0"),
+        (255, "0", "255"),
+        (-1, "255", "255"),
+        (256, "0", "0"),
+    ] {
+        let field = if part == "255" { "null" } else { part };
+        for (what, want) in [
+            ("armor", format!("1 {armor} 0 0 0 0 0 0 | {armor} 0 0 0 0 0 0")),
+            ("part", format!("1 0 0 0 0 0 0 {part} | 0 0 0 0 0 0 {field}")),
+        ] {
+            let got = run.values(&format!("MG_MODIFY {what} {n}: "));
+            assert_eq!(got, [want], "CopyItemAndModify, {what}, {n} {stock}");
+        }
+        // A creature's, one after another: 176 and up and -1 leave it.
+        let set = if (0..=175).contains(&n) { n } else { 175 };
+        for channel in 0..4 {
+            let got = run.values(&format!("MG_SET {channel} {n}: "));
+            assert_eq!(got, [set.to_string()], "SetColor, {channel}, {n} {stock}");
+        }
+    }
 }

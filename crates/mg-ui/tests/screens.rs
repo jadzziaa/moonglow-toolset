@@ -19232,14 +19232,14 @@ fn palette_lower_half_selection() {
 
 /// The lists of an armor's colors opened, the armor's and a part's own,
 /// with the game's palettes (176 rows) and with a `pal_cloth01` of 256,
-/// of 40 and of 1 in the user folder's override; at 1 and 2 scales.
+/// of 128, of 40 and of 1 in the user folder's override; at 1 and 2 scales.
 #[test]
 #[ignore]
 fn item_color_lists_by_the_palettes_rows() {
     let Some(root) = mg_testkit::nwn_root() else { return };
     mg_testkit::gpu::hold();
     let dir = mg_testkit::scratch_dir("screens-color-lists");
-    for rows in [176u32, 256, 40, 1] {
+    for rows in [176u32, 256, 128, 40, 1] {
         let user = mg_testkit::scratch_dir(&format!("screens-color-lists-{rows}"));
         std::fs::create_dir_all(user.join("override")).unwrap();
         if rows != 176 {
