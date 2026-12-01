@@ -2918,8 +2918,8 @@ with `transparency 1`), its soft texels too, from one list in one
 order: the static geometry's meshes first, by their textures' alpha
 means whatever their kind ([Static placeables' see-through meshes go by
 their textures' alpha means](#static-placeables-see-through-meshes-go-by-their-textures-alpha-means);
-a bitmap that names an MTR and has no texture of its own counts as of
-mean 1; one that has, below), then the dynamic objects by their origins, farthest first,
+a bitmap that names an MTR counts as of the mean of the image of its own
+name, where one stands beside the MTR, else of mean 1: below), then the dynamic objects by their origins, farthest first,
 whatever their meshes' kinds. Within one object the meshes go in its
 model's order, those with `transparencyhint` after the others; and
 where an object has more than 16 of those, they go in libstdc++'s
@@ -2947,7 +2947,16 @@ bitmap's own name stands beside the MTR. It was put by that image's mean
 of mean 0.6, which `texture0`'s mean would have put after it, and after
 one of 0.95. Only the first of the two pairs of tests tells the
 image's mean from `texture0`'s. Where no such image stands, nothing new is
-said. Neither this rule nor its rival: a dynamic mesh of `alpha` under 1
+said. A second run the same day (`see_through_mtr`, predictions committed
+before it) asked the three cases the first left, with an own image of mean
+0.7 between plain cards of mean 0.6 and 0.8: the MTR names its own image
+as `texture0`, names no `texture0`, or has no `transparency` (the mesh
+`transparencyhint 1`). In all three the client drew the card before the
+one of 0.6 and after the one of 0.8, as the own image's mean has it; 1 would have
+put it first in both, 0 or 0.5 last in both. The run does not cover: a mean
+of a texture's TXI (`alphamean`), an image of TGA, PLT or DXT1, shiny
+water (a static mesh of its own kind), a renamed bitmap, `materialname`
+and a dynamic holder. Neither this rule nor its rival: a dynamic mesh of `alpha` under 1
 and static water (patched `fswater`): two of the four pairs' overlaps
 failed the test's own measure of a mixed color, so no rule is taken from
 it. Those overlaps, read after the run, are within 2 of 255 of the water
@@ -2981,9 +2990,19 @@ its `std::sort`'s over its whole texture list).
   the `std::sort` simulation gives both. `see_through_fresh` (2026-12-01,
   10 tests of 4 pairs each, 5 controls, 4 references and their edges): one
   run, three pictures alike, the judge and its predictions frozen before.
-- **Moonglow:** (the fresh test's static MTR isn't followed: Moonglow takes
-  mean 1 for a bitmap that names an MTR; [the deferred
-  list](deferred.md)'s "A static MTR mesh's mean") since 2026-11-28 (`mg-render`'s `renderer.rs`: the
+  `see_through_mtr` (2026-12-01, eight tests of 4 pairs, two of them
+  controls known from the first run, 4 references and their edges, 5
+  other cards): one run, three pictures read alike, the prediction table,
+  scene and judge committed before it; the judge's middle margin was
+  written after Moonglow's pictures of an earlier scene of it, before any
+  of the client's.
+- **Moonglow:** (a static mesh whose bitmap names an MTR goes by its own
+  image's mean since 2026-12-01, `own_image_mean` in `renderer.rs`; by 1
+  before: of the shipped modules' 1,462 areas, 9,162 pictures, 16 differ
+  by it, in iwd01's di_malador and area013, 1 to 6 pixels each at
+  1280x800; tileset tti01's 161 ice meshes, the base game's only case,
+  draw the same: `tti01_iceclear` reflects an environment map and keeps its
+  own alpha, read in Moonglow's shader only) since 2026-11-28 (`mg-render`'s `renderer.rs`: the
   see-through key, `in_client_hint_order`, `std_sort_order`): of the
   same pictures drawn again, Shaders on 85 of 85 (computed: 24 + 24 + 24
   + 13); off 84 of 84 read, 1 not readable: the rule was made from 72 of

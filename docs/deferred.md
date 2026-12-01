@@ -392,7 +392,8 @@ Nothing open.
   was changed for the two others, so the final rule has had no fresh
   test until 2026-12-01's, the findings; only test cards of ours were read): a soft texture's soft part
   and a mesh of `alpha` under 1 alike, static ones by their means (a
-  bitmap naming an MTR of mean 1), then the dynamic objects by their
+  bitmap naming an MTR by the mean of its own name's image, 1 without
+  one), then the dynamic objects by their
   origins, an object's meshes in its model's order with those of
   `transparencyhint` after the others, more than 16 of those in
   libstdc++'s `std::sort` order (textures of one mean among the static
@@ -402,22 +403,14 @@ Nothing open.
   On macOS the solid part's discarded fragments wrote their depth (the
   plant's edge hid the ground again) until the shader stopped at each
   discard: seen and mended on the CI's Mac, a virtual one. (S)
-- **A static MTR mesh's mean** (`see_through_fresh`, 2026-12-01; [the
-  findings](findings.md), "See-through meshes of every kind go in one
-  list"): the client puts a static mesh whose bitmap names an MTR by the
-  mean of the image of the bitmap's own name, where one stands beside the
-  MTR; Moonglow takes 1 (`renderer.rs`, `bitmap_names_mtr`). Deferred: no
-  rule changes without a ruling. Drawn before and after over every area of
-  the shipped modules (1,462, 9,162 pictures, 2026-12-01, the change not
-  in): the pictures of two areas of Doom of Icewind Dale's iwd01 differ
-  (16 pictures), no other's. Tileset tti01's, whose ice is the base game's
-  only case (161 see-through meshes, `tti01_iceclear` and
-  `tti01_icetrim`, the mean 1 today, then 0.606 and 0.583), are the same:
-  `tti01_iceclear`'s TXI names an environment map, and a mesh that reflects
-  one keeps its own alpha, 1 (read in Moonglow's own shader; not in the
-  game's shaders' path), whatever its order. A static MTR mesh whose `texture0`
-  is another than its own name, as the test's, is in no shipped tile or
-  hak. (S)
+- **A static MTR mesh's mean, the cases no run covers** (`see_through_fresh`
+  and `see_through_mtr`, 2026-12-01; [the findings](findings.md),
+  "See-through meshes of every kind go in one list"): the mesh goes by the
+  mean of the image of its bitmap's own name, as the client's. Not seen in
+  the client: a TXI's `alphamean`, an own image of TGA, PLT or DXT1,
+  shiny water (`iwd01_water01`, of its own kind), a renamed bitmap,
+  `materialname` and a dynamic holder.
+  Waiting on a client run. (S)
 - **A dynamic see-through mesh and static water, unsettled**
   (`see_through_fresh`, test 11): neither rule came out by the test's own
   measure, which the area's fog breaks in Moonglow's picture too
