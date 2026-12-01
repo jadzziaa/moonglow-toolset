@@ -1609,6 +1609,51 @@ impl Others {
     }
 }
 
+/// Every file under `dir`, by its path from there, with its bytes (none of
+/// what is neither file nor folder).
+fn files_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(folder) = open.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap_or_else(|e| panic!("{folder:?}: {e}")) {
+            let (path, kind) = entry.and_then(|e| Ok((e.path(), e.file_type()?))).unwrap();
+            if kind.is_dir() {
+                open.push(path);
+                continue;
+            }
+            let bytes = kind.is_file().then(|| std::fs::read(&path).unwrap());
+            out.insert(path.strip_prefix(dir).unwrap().to_path_buf(), bytes);
+        }
+    }
+    out
+}
+
+/// Whether the client may be started: the files it reads of the scratch
+/// folder are those frozen before (`MG_HELD_FROZEN`, a folder with their
+/// `user`), the same and no other, byte for byte, and the runner has written
+/// no void (`MG_HELD_VOID`, a file that isn't there).
+fn as_frozen(dir: &Path) -> Result<(), String> {
+    let set = |name| std::env::var_os(name).map(PathBuf::from).ok_or(format!("no {name}"));
+    let (frozen, void) = (set("MG_HELD_FROZEN")?.join("user"), set("MG_HELD_VOID")?);
+    if !frozen.is_dir() {
+        return Err(format!("no frozen scratch at {}", frozen.display()));
+    }
+    let (made, frozen) = (files_under(&dir.join("user")), files_under(&frozen));
+    for path in frozen.keys().chain(made.keys()) {
+        let same =
+            matches!((made.get(path), frozen.get(path)), (Some(Some(a)), Some(Some(b))) if a == b);
+        if !same {
+            return Err(format!("THE SCRATCH IS NOT THE FROZEN FILES ({})", path.display()));
+        }
+    }
+    eprintln!("MG_RUN the scratch is the {} frozen files", frozen.len());
+    match void.try_exists() {
+        Ok(false) => Ok(()),
+        Ok(true) => Err("THE RUNNER HAS CALLED THE RUN VOID".into()),
+        Err(e) => Err(format!("{}: {e}", void.display())),
+    }
+}
+
 /// Runs the client once and takes eight pictures of each of [`STAGES`], kept as
 /// `client_s<stage>_<i>.png`, each with its time in `client_times.txt`.
 /// Another client, or a window of the title too many or too few, before the
@@ -1624,6 +1669,12 @@ fn run_client(dir: &Path) -> Option<Pictures> {
     use std::process::Stdio;
     let others = Others::of(dir);
     let _only = others.stub.is_none().then(common::client_lock);
+    // (The runner's own test holds the start up.)
+    if others.stub.is_some()
+        && let Ok(wait) = std::env::var("MG_HELD_STUB_WAIT")
+    {
+        std::thread::sleep(Duration::from_secs(wait.parse().unwrap()));
+    }
     let ps = || others.ps();
     let before = ps();
     eprintln!("MG_RUN ps before:\n{before}");
@@ -1633,6 +1684,9 @@ fn run_client(dir: &Path) -> Option<Pictures> {
     );
     if let Err(why) = others.alone(&[0], "before the start") {
         panic!("{why}: not started");
+    }
+    if let Err(why) = as_frozen(dir) {
+        panic!("{why}: nothing started");
     }
     let log = dir.join("user/logs/nwclientLog1.txt");
     let display = std::env::var("DISPLAY").unwrap_or_default();
@@ -2115,10 +2169,10 @@ fn held_items() {
         focus + FOCUS_UNDER
     );
     let cameras = cameras_of(0.0, FOV, focus, distance, pitch);
-    for s in 0..STATIONS.len() {
+    for (s, camera) in cameras.iter().enumerate().take(STATIONS.len()) {
         for card in cards(s) {
             let at = card_at(s, card);
-            let ((x, y), area) = centroid(&card_corners(&cameras[s], at));
+            let ((x, y), area) = centroid(&card_corners(camera, at));
             eprintln!("CARD station {s} at {at}: {x:.2}, {y:.2}, {area:.0} px");
         }
     }
