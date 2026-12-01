@@ -563,6 +563,75 @@ pub fn describe_adapters(adapters: &[AdapterInfo]) -> String {
     if each.is_empty() { "none".into() } else { each.join("; ") }
 }
 
+/// Which adapter a device is made on ([`crate::Gpu::headless_on`],
+/// [`crate::present::open_on`]), for a machine with several GPUs. The
+/// default is Moonglow's own choice ([`pick_adapter`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AdapterChoice {
+    /// The adapter's name or a part of it, in capitals or not (blank: as
+    /// none). It says the GPU, which is listed once for each backend:
+    /// which of those is taken stays Moonglow's choice (`WGPU_BACKEND`
+    /// where it is set). An adapter named so whole is taken before those
+    /// the name is a part of ("Radeon RX 9070" beside "Radeon RX 9070
+    /// XT"). A name of no adapter is an error, never another adapter.
+    pub name: Option<String>,
+}
+
+impl AdapterChoice {
+    /// The adapter named `name` ([`AdapterChoice::name`]).
+    pub fn named(name: impl Into<String>) -> AdapterChoice {
+        AdapterChoice { name: Some(name.into()) }
+    }
+}
+
+/// The adapter `choice` asks for of `adapters`, as [`pick_adapter`] on
+/// Automatic takes it of those so named. The error lists what there is.
+/// (wgpu's own reading of a name, `util::initialize_adapter_from_env`,
+/// panics where none has it, and takes the first of the name, an OpenGL
+/// one or a Vulkan one on an AMD GPU on Windows included.)
+pub(crate) fn pick_chosen(
+    adapters: &[AdapterInfo],
+    choice: &AdapterChoice,
+    from_environment: bool,
+    platform: Platform,
+) -> Result<Pick, String> {
+    let name = choice.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    let wanted = name.map(str::to_lowercase);
+    let has = |of: &dyn Fn(&str, &str) -> bool| -> Vec<usize> {
+        let named = |a: &AdapterInfo| {
+            wanted.as_deref().is_none_or(|w| of(a.name.trim().to_lowercase().as_str(), w))
+        };
+        (0..adapters.len()).filter(|&i| named(&adapters[i])).collect()
+    };
+    let mut among = has(&|a, w| a == w);
+    if among.is_empty() {
+        among = has(&|a, w| a.contains(w));
+    }
+    let infos: Vec<AdapterInfo> = among.iter().map(|&i| adapters[i].clone()).collect();
+    let high = PowerPreference::HighPerformance;
+    match pick_adapter(&infos, None, from_environment, high, platform, &[]) {
+        Some(pick) => Ok(Pick { index: among[pick.index], ..pick }),
+        None => {
+            let of = describe_adapters(adapters);
+            Err(match name {
+                Some(name) => format!("none is named \"{name}\" (there is: {of})"),
+                None => of,
+            })
+        }
+    }
+}
+
+/// The log's line of the adapter a device was made on.
+pub(crate) fn log_taken(info: &AdapterInfo, pick: &Pick, choice: &AdapterChoice) {
+    let named = match &choice.name {
+        Some(name) if !name.trim().is_empty() => format!(", asked for as \"{}\"", name.trim()),
+        _ => String::new(),
+    };
+    let on = describe_adapters(std::slice::from_ref(info));
+    log::info!("the renderer draws through {on}: {pick}{named}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -958,6 +1027,99 @@ mod tests {
         assert_eq!(unknown_backends_said(&[], true), None);
         let said = unknown_backends_said(&["d3d".into()], false).unwrap();
         assert!(said.contains("\"d3d\"") && said.ends_with("it is passed over"), "{said}");
+    }
+
+    fn named(list: &[AdapterInfo], name: &str, platform: Platform) -> Result<usize, String> {
+        pick_chosen(list, &AdapterChoice::named(name), false, platform).map(|p| p.index)
+    }
+
+    /// `list`'s adapters, all of the name `name`.
+    fn called(name: &str, mut list: Vec<AdapterInfo>) -> Vec<AdapterInfo> {
+        list.iter_mut().for_each(|a| a.name = name.into());
+        list
+    }
+
+    /// With no name, or a blank one, the choice is Automatic's.
+    #[test]
+    fn no_name_is_moonglows_own_choice() {
+        let laptop = vec![
+            adapter(Backend::Vulkan, INTEL, 0x9a49, DeviceType::IntegratedGpu),
+            adapter(Backend::Vulkan, NVIDIA, 0x2520, DeviceType::DiscreteGpu),
+            adapter(Backend::Vulkan, 0x10005, 0, DeviceType::Cpu),
+            adapter(Backend::Gl, NVIDIA, 0, DeviceType::Other),
+        ];
+        let lists = [
+            windows(AMD, 0x1638, DeviceType::IntegratedGpu),
+            windows(NVIDIA, 0x2204, DeviceType::DiscreteGpu),
+            laptop[2..].to_vec(),
+            laptop[3..].to_vec(),
+            laptop,
+            Vec::new(),
+        ];
+        for list in &lists {
+            for platform in [Platform::Windows, Platform::Linux, Platform::MacOs] {
+                for environment in [false, true] {
+                    let today = pick_adapter(list, None, environment, HIGH, platform, &[]);
+                    for choice in [AdapterChoice::default(), AdapterChoice::named("  ")] {
+                        let p = pick_chosen(list, &choice, environment, platform);
+                        assert_eq!(p.ok(), today, "{list:?} {platform:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A part of a name, in capitals or not, names the second GPU; a name
+    /// of none is an error that lists those there are.
+    #[test]
+    fn a_part_of_a_name_names_an_adapter_and_a_name_of_none_is_an_error() {
+        let gpu = |name: &str, kind| AdapterInfo {
+            name: name.into(),
+            ..adapter(Backend::Vulkan, AMD, 0, kind)
+        };
+        let list = vec![
+            gpu("AMD Radeon RX 9070 XT (RADV GFX1201)", DeviceType::DiscreteGpu),
+            gpu("AMD Ryzen 7 (RADV RAPHAEL)", DeviceType::IntegratedGpu),
+            gpu("llvmpipe (LLVM 21)", DeviceType::Cpu),
+        ];
+        assert_eq!(named(&list, "ryzen", Platform::Linux), Ok(1));
+        assert_eq!(named(&list, " RAPHAEL ", Platform::Linux), Ok(1));
+        assert_eq!(named(&list, "radv", Platform::Linux), Ok(0), "several: Automatic's of them");
+        // (A software one only where it alone is named, and said.)
+        let p = pick_chosen(&list, &AdapterChoice::named("llvm"), false, Platform::Linux).unwrap();
+        assert_eq!((p.index, p.fallback), (2, Some(Fallback::Software)));
+        let e = named(&list, "GeForce", Platform::Linux).unwrap_err();
+        assert!(e.contains("\"GeForce\""), "{e}");
+        assert!(list.iter().all(|a| e.contains(&a.name)), "{e}");
+        assert!(named(&[], "ryzen", Platform::Linux).is_err());
+    }
+
+    /// The name that is an adapter's whole is that one, though another's
+    /// begins with it and comes first.
+    #[test]
+    fn a_whole_name_is_taken_before_one_it_is_a_part_of() {
+        let gpu = |name: &str| AdapterInfo {
+            name: name.into(),
+            ..adapter(Backend::Vulkan, NVIDIA, 0, DeviceType::DiscreteGpu)
+        };
+        let list = vec![gpu("Radeon RX 9070 XT"), gpu("Radeon RX 9070")];
+        assert_eq!(named(&list, "radeon rx 9070", Platform::Linux), Ok(1));
+        assert_eq!(named(&list, "Radeon RX 9070 XT", Platform::Linux), Ok(0));
+        assert_eq!(named(&list, "Radeon RX", Platform::Linux), Ok(0));
+    }
+
+    /// The name is the GPU's: of its backends Automatic's is taken, AMD on
+    /// Windows through Direct3D 12 and OpenGL only where there is no other.
+    #[test]
+    fn a_named_gpu_is_taken_through_automatics_backend() {
+        let mut list = called("GeForce", windows(NVIDIA, 0x2204, DeviceType::DiscreteGpu));
+        list.extend(called("Radeon", windows(AMD, 0x1638, DeviceType::IntegratedGpu)));
+        assert_eq!(named(&list, "radeon", Platform::Windows), Ok(5));
+        assert_eq!(named(&list, "geforce", Platform::Windows), Ok(0));
+        let gl_first: Vec<AdapterInfo> = list[..4].iter().rev().cloned().collect();
+        let backend = |i: usize| gl_first[i].backend;
+        assert_eq!(named(&gl_first, "geforce", Platform::Windows).map(backend), Ok(Backend::Dx12));
+        assert_eq!(named(&list[3..4], "geforce", Platform::Windows), Ok(0), "OpenGL alone");
     }
 
     /// The other backend is the same GPU's: not the software adapter, nor
