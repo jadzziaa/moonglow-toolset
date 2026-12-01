@@ -2071,7 +2071,11 @@ cut, 52 kept, on a lit mesh and with `decal 1`, of a TGA and of a DXT5 DDS.
   as clamping is, and has no anisotropy with nearest (wgpu refuses it).
   Tests `a_texture_is_sampled_by_its_image_s_txi` and
   `filter_run_as_the_client_drew_it`, which holds the pictures to the
-  client's but for texel edges on pixels' middles.
+  client's but in six parts. The three near ones are texels' edges on
+  pixels' middles (measured: each differing pixel lies on an edge, and a
+  shift of a fiftieth of a pixel clears it). That the far ones of cards
+  C, D and E (160 of 380 pixels each) are the same is inferred: there no
+  shift clears them.
 - **Wiki:** the keys, not what each does far.
 
 ### A compiled mesh's index list is drawn, and tiles fade about the player

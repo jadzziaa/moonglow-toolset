@@ -396,9 +396,10 @@ fn filter_run_in_the_client() {
 
 /// Moonglow's picture of the scene is the client's, by both paths: near,
 /// far, the particles and the cut. (Texel edges that fall on pixels'
-/// middles may fall either way: one column of a card's hundred, and a far
-/// quad of the first level, whose texels are smaller than a pixel, is held
-/// to having its two colors alone.)
+/// middles may fall either way: one column of a card's hundred. A far quad
+/// of the first level, whose texels are smaller than a pixel, is held to
+/// having its two colors alone: that its 160 differing pixels are edges too
+/// is inferred.)
 #[test]
 fn filter_run_as_the_client_drew_it() {
     mg_testkit::corpus!();
