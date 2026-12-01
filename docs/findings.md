@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T20:04:56Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T20:05:09Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -1712,6 +1712,64 @@ another texture, is drawn the other way: without its material, its PLT
   `Lookup::renames_to_a_picture`); a part's own name marked
   `mg_image::plt::plain_name` in `creature.rs` (`every_mesh_in`), which
   the renderer's `image_of` draws without its MTR.
+- **Wiki:** missing.
+
+### Flails, a rider's shield, the chain's scale and a bodak's tail, read in one run
+
+One client run (2026-12-01; a generated area, the camera the script asks
+for), judged by rules fixed and hashed before the run. Every prediction it
+was asked came out; one camera, one run, stock models only.
+
+- **A heavy flail, a light flail and a morningstar** held by a man, and the
+  stinger's flail, are drawn in the pose of the item's own `default`
+  animation, not at rest.
+- **A rider's tower shield** (`pmh3`, a skeleton without `lforearm`) is not
+  drawn; the same man's on foot is, as Moonglow draws it.
+- **A goblin and a tanarukk** play a supermodel's supermodel's animation at
+  the chain's scale, not at their own (creatures, as "An animation played
+  through a chain of supermodels is scaled by each link" has it for
+  placeables).
+- **A bodak's tail** (a skeleton without a `tail` node) is not drawn.
+- **Three stock placeables with two see-through meshes** (two `plc_x0_vfl`,
+  static and dynamic, a dynamic `plc_j08`) have those meshes in the order
+  Moonglow draws them in and not in the order it did before 2026-11-28
+  (b78c80d6's parent, drawn at the same camera). That the two codes differ
+  there through that commit is inferred: every change between them was not
+  read.
+
+What it doesn't show:
+
+- A swing, a tail's place, a wrong creature in the bodak's place, whose arm
+  or hand holds an item, and any other camera.
+- The flails' and the stinger's answers rest on pictures of the body's idle
+  alone. One of the stinger's eight pictures was left out of its figures.
+- The bodak's answer rests partly, and the placeables' wholly, on bounds
+  set after Moonglow's figures were seen, or of no record. The eight
+  pictures of the placeables show no variation. Of the pixels that tell the
+  two orders apart below the ground's line, 99% of the first vase's, 95% of
+  the last's and all of the gravestone's are nearer Moonglow's; the last's
+  5% is not explained. Above that line the test's sky (below) is in the
+  way, and the judge counts it.
+- The placeables' judge had one correction, made after its first attempt
+  had been tried on the pictures of both codes and before any client
+  picture: it asks for the cards first, and so only refuses more.
+- **The rider's body** was 0.688 like Moonglow's where 0.6 was asked. The
+  judge takes pixels 40 or more from the sky's color, and the test's own
+  view has the fog off, where the sky is black, as in Aurora; the client's
+  is the area's fog color, (104, 126, 145), as Moonglow's is with the fog
+  on. The horse's dark hide was lost against black. Counted against
+  anything not black it is 0.969; what is left is the edges and the neck's
+  turn in the idle. Read after the run.
+- The runner had a fault: it looked for the client's launcher by another
+  path than the test writes, so its log says that no client was started,
+  and its stops for a deadline or a void run could not have acted. The
+  looks for other clients held, and no stop was needed.
+
+- **Checked:** game client, `client_render.rs`'s `held_items` (b9b8ebd4,
+  2026-12-01).
+- **Moonglow:** as the client (`mg_preview`'s `Composed`: `held_pose`, and
+  a part is drawn only where the base has its node; `animations_scaled`;
+  `mg-render`'s see-through list). Not changed by this run.
 - **Wiki:** missing.
 
 ### A creature's worn and held items reflect the area's map

@@ -90,6 +90,8 @@ mod filter_run;
 mod heads;
 #[path = "client_render/heed.rs"]
 mod heed;
+#[path = "client_render/held_items.rs"]
+mod held_items;
 #[path = "client_render/icons.rs"]
 mod icons;
 #[path = "client_render/joined.rs"]
