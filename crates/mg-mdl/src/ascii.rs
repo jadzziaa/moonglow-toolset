@@ -1463,6 +1463,19 @@ donemodel s
         let spaced =
             weights_card(3, "ba 1\nbb 1\nba 1\n").replace("    1 0 0\n", "  \n    1 0 0\n");
         assert_eq!(weighed_by(&spaced), "ABA");
+        // (The vertices are their own rows', and a list white lines fill
+        // leaves the line after them to the node.)
+        for (text, texture) in [
+            (spaced, "x"),
+            (weights_card(3, "ba 1\n  \n  \n  bitmap y\n"), "y"),
+            (weights_card(3, "ba 1\n  \n  \n  \n  \n  bitmap y\n"), "y"),
+        ] {
+            let m = read(text.as_bytes()).unwrap();
+            let mesh = m.nodes.iter().find(|n| n.name == "hide").unwrap().mesh().unwrap();
+            let last = mesh.source.iter().position(|&s| s == 2).unwrap();
+            assert_eq!(mesh.vertices[last], [2.0, 0.0, 0.0]);
+            assert_eq!(mesh.textures[0].as_deref(), Some(texture), "{text}");
+        }
     }
 
     /// Cut at every byte, a card reads or is an error, and the linter has

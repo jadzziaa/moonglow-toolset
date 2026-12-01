@@ -1047,8 +1047,11 @@ donemodel box\n";
                 assert_eq!(note.map(|n| n.message.clone()), expected, "{rows:?}");
             }
         }
-        // Another list's white lines are nothing, and the weights of an
-        // ordinary model draw no such word.
+        // Another list's white lines are nothing, and a list with no count
+        // has no rows to the reader.
+        let bare = messages(&model("  weights\ns 1\n  \ns 1\n  endlist\n"));
+        assert!(bare.iter().any(|(_, _, m)| m == "weights needs a count"), "{bare:?}");
+        assert!(!bare.iter().any(|(_, _, m)| m.contains("no bone weighs")), "{bare:?}");
         let verts = messages(&model("  verts 3\n0 0 0\n  \n1 0 0\n"));
         assert!(verts.iter().any(|(_, _, m)| m == "verts says 3, 2 follow"), "{verts:?}");
         assert!(!verts.iter().any(|(_, _, m)| m.contains("no bone weighs")), "{verts:?}");
