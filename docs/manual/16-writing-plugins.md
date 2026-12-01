@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels, checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:07:56Z }
 ---
 
 # Writing plugins
@@ -998,7 +998,7 @@ placeable whose variables say which. Its manifest has
 [layer]
 id = "tiles"
 title = "Tile Magic"
-hint = "The tiles on the tile_magic placeables: no lights, animation, particles or grass"
+hint = "The tiles on the tile_magic placeables, 250 at most: no lights, animation, particles or grass"
 refresh = "edits"
 ```
 
@@ -1031,8 +1031,12 @@ reads and runs beside the window, as a panel does: in 250 milliseconds,
 once edits have stopped. Nothing of it is in the area: it is not saved,
 undone, picked, checked, walked on or on the minimap. The view draws its
 models' meshes alone: no lights, animation, particles or grass. How the
-game lights the same models is not promised. What an entry may be, and
-how many are drawn, is in [the reference](17-plugin-api.md#layers).
+game lights the same models is not promised. Past 250 entries (and 500
+models or 250,000 triangles in all the area's layers) the rest are left
+out of the view, and the bar and the log name the limit and the count.
+The game's script still puts every tile there. What an entry may be, and
+why the limits are what they are, is in
+[the reference](17-plugin-api.md#layers).
 
 What the game shows comes from what the plugin's commands write. **Add
 Tile Magic…**, in the tile menu, asks for a tileset, a tile, a scale and

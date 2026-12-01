@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:03:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:07:56Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -685,6 +685,29 @@ contribution itself states as not done or not checked.
   CSV export begin with one, so that Excel reads its accents (other
   readers then see the mark)? Asked. (S) (the review of November 2026,
   V5)
+- **A cap of a layer's meshes** (plugin API 0.12): what the caps count
+  (entries, models, triangles) is not what costs. RUN, 2026-11-30 (one
+  machine, 3440 by 1400, a view turned each frame): 250 tiles add 1.32
+  ms of the CPU's frame with 82,250 triangles, 116 dragons 2.77 ms with
+  249,748: 5 to 6 microseconds a tile, 24 to 27 a dragon; the GPU passed
+  every step (+1.45 ms at 1,997,984 triangles). INFERRED from the code:
+  the cost is of each mesh, and more of a skinned one, which is not
+  instanced. At the caps area026 and area092 keep the 144 frames a second
+  (INFERRED sums: at most 4.5 and 5.6 ms of 6.94); the densest area with
+  the Shaders on is at or over it, turning over at 7.5 ms and up (6.2 to
+  6.7 without a layer). A cap in meshes needs a run of its own for its
+  number, and cheaper meshes the renderer's draw list: beyond what was
+  asked. (M)
+- **A layer's instances kept between frames** (plugin API 0.12): made
+  anew each frame drawn (READ): `Drawn::placed`, then
+  `AreaScene::placed_models`, which copies the node matrices for every
+  entry of a model with an idle. INFERRED, not profiled: 0.5 to 1.5 of a
+  tile's 5.3 to 6.4 microseconds, 1 to 2 of a dragon's 24 to 27; keeping
+  them would gain 10 to 25 % for the tile and under 10 % for the dragon,
+  no step of the caps. They change with the lists and Show, the load
+  order, the area's model, an object as dragged and whether creatures
+  cast shadows; not with the time, the selection or the lights. Beyond
+  what was asked. (S)
 - **Twine and the `moonglow` object:** a conversation through Twine
   keeps its end scripts, delays and zoom in a `moonglow` object of the
   story's `StoryData` (the review's V7); whether Twine itself keeps that

@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module, ctx.game, ctx.edit, ctx.hak, ctx.terrain, logging, progress and UI (files and folders the user chooses), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:07:56Z }
 ---
 
 # Plugin API reference
@@ -357,9 +357,18 @@ model is not promised.
 
 An entry that can't be used (a point farther than 10 km, a scale out of
 range, a name no resource can have, an object that isn't there) is left
-out and named in the log. Moonglow draws at most 2,000 entries a layer,
-4,000 an area and 2 million triangles a layer. These three are guesses
-that may change.
+out and named in the log.
+
+A layer has at most 250 entries, and an area's layers together draw at
+most 500 models (each of a row's counts) and 250,000 triangles, in the
+order of the plugins and of the entries. The rest are left out, an entry
+whole, and the bar and the log name the limit and the count: `50 of 300
+left out: a layer has at most 250 entries`. From the area's first entry
+that does not fit, nothing after it is drawn. A layer hidden by **Show**
+still counts, and a list returned again takes the place of the one
+before. The numbers are for the 144 frames a second a view is held to,
+measured on one machine (a Radeon RX 9070 XT): what costs is the entries,
+the work for each model drawn, not the triangles.
 
 ## `ctx.selection`, `ctx.open`
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels, checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T18:36:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:07:56Z }
 ---
 
 # Plugins
@@ -351,10 +351,17 @@ and their lights, animation, particles and grass are not drawn. A
 layer's code runs beside the window, once edits have stopped, and has
 250 milliseconds. If it takes longer the view keeps the models of its
 last run, and the bar says so. If it fails its models go, and the log
-says why. At most 2,000 entries of a layer and 4,000 of an area are
-drawn, and 2 million triangles of a layer: the bar says how many of how
-many (**1200 of 2500 models**), and the log says what is left out.
-These limits are guesses that may change.
+says why.
+
+A layer has at most 250 entries, and an area's layers together draw at
+most 500 models and 250,000 triangles. Entries past a limit are left
+out, never without a word: the bar says how many are drawn (**250 of 300
+models**), and the bar and the log say how many are left out and by which
+limit (**50 of 300 left out: a layer has at most 250 entries**). A
+hidden layer still counts. The limits keep a view turned within the
+time of a frame at 144 a second, as measured on one machine (a Radeon
+RX 9070 XT). There the cost was the entries, the processor's work for
+each model drawn, not the triangles.
 
 ## Checks
 

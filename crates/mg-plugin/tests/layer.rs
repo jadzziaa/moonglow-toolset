@@ -160,7 +160,10 @@ fn a_layer_s_faulty_entries_are_left_out() {
 /// only reads, and asks and copies nothing.
 #[test]
 fn a_layer_is_held_to_its_limits() {
-    let ids = ["many", "bad", "slow", "slowread", "edits", "set", "copy", "text", "fails"];
+    let ids = [
+        "many", "under", "at", "over", "bad", "slow", "slowread", "edits", "set", "copy", "text",
+        "fails",
+    ];
     let sections: String =
         ids.map(|i| format!("[layer]\nid = \"{i}\"\ntitle = \"T\"\n\n")).concat();
     let p = written(
@@ -171,7 +174,11 @@ fn a_layer_is_held_to_its_limits() {
     for i = 1, n do table.insert(t, e) end
     return t
 end
-mg.layer("many", function() return some(2500, { model = "a", at = { 1, 1 } }) end)
+local one = { model = "a", at = { 1, 1 } }
+mg.layer("many", function() return some(2500, one) end)
+mg.layer("under", function() return some(249, one) end)
+mg.layer("at", function() return some(250, one) end)
+mg.layer("over", function() return some(251, one) end)
 mg.layer("bad", function() return some(50, { model = "a" }) end)
 -- (Not for ever: without its time budget the test fails, and ends.)
 local function spin()
@@ -196,7 +203,11 @@ mg.layer("fails", function(ctx) error("broken") end)
 "#,
     );
     let many = run(&p, "many").unwrap();
-    assert_eq!((many.entries.len(), many.cut), (MAX_LAYER, 500));
+    assert_eq!((many.entries.len(), many.cut), (250, 2250));
+    for (id, cut) in [("under", 0), ("at", 0), ("over", 1)] {
+        let l = run(&p, id).unwrap();
+        assert_eq!((l.entries.len(), l.cut), (if id == "under" { 249 } else { 250 }, cut), "{id}");
+    }
     let bad = run(&p, "bad").unwrap();
     assert_eq!((bad.faults.len(), bad.faults[20].as_str()), (21, "and 30 more"));
     for (id, why) in [

@@ -161,6 +161,7 @@ local function set_vars(ctx, carrier, names: { string }, vars)
     end
 end
 
+-- All of them: Moonglow cuts what is past the limits, and says so.
 mg.layer("tiles", function(ctx, area)
     local git = area .. ".git"
     local shown = {}

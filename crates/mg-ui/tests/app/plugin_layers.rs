@@ -421,6 +421,22 @@ fn a_layer_s_bar_pictures() {
     }
 }
 
+/// The bar with what the caps left out, of one layer and of another.
+#[test]
+fn a_layer_s_cap_pictures() {
+    let Some(dir) = shot_dir("ui-layer-cap-looks") else { return };
+    let some = many(300, "ttr01_a01_01");
+    let of = [("a", some.as_str()), ("b", some.as_str()), ("c", some.as_str())];
+    let Some((mut h, _)) = layers("ui-layer-cap-looks-module", &of) else { return };
+    for (scale, width) in [(1.0, 1160.0), (1.0, 760.0), (2.0, 1160.0), (2.0, 760.0)] {
+        h.set_pixels_per_point(scale);
+        h.step();
+        h.set_size(egui::vec2(width, 700.0));
+        settle(&mut h);
+        h.render().expect("render").save(dir.join(format!("{scale}-{width}.png"))).unwrap();
+    }
+}
+
 /// `ctx.ui:copy` puts its text on the clipboard once its command is done;
 /// a command that fails copies nothing.
 #[test]
@@ -478,35 +494,100 @@ fn many(n: usize, model: &str) -> String {
     )
 }
 
-/// The most a layer and an area draw; the rest is counted in the bar and
-/// said once in the log.
-#[test]
-fn layers_are_held_to_their_caps() {
-    let some = many(2500, "ttr01_a01_01");
-    let of = [("a", some.as_str()), ("b", some.as_str()), ("c", some.as_str())];
-    let Some((mut h, area)) = layers("ui-layer-caps", &of) else { return };
-    assert_eq!(models(&h, area), 4000);
-    assert!(label(&h, "a shows 2000 of 2500 models: not saved"));
-    assert!(label(&h, "c shows 0 of 2500 models: not saved"));
-    assert_eq!(logged(&h, "500 more are left out"), 3, "{:?}", h.state().log.entries);
-    assert_eq!(logged(&h, "2500 more are left out"), 1);
-    // A layer hidden still counts: what it has is not given to the next.
-    h.get_all_by_role_and_label(egui::accesskit::Role::CheckBox, "Show").next().unwrap().click();
-    settle(&mut h);
-    assert_eq!(models(&h, area), 2000);
+/// Whether the bar has this line (the log's has the layer before it).
+fn bar(h: &Harness<'_, Moonglow>, text: &str) -> bool {
+    h.query_all_by_label(text).count() > 0
 }
 
+/// The most a layer draws: under, at and one over, said with the cap and
+/// the count in the bar and once in the log.
 #[test]
-fn a_layer_draws_so_many_triangles() {
-    // (A dragon's: some thousands of triangles.)
-    let Some((h, area)) = layers("ui-layer-triangles", &[("a", &many(2000, "c_drgred"))]) else {
-        return;
+fn a_layer_is_held_to_its_cap() {
+    for n in [249, 250, 251] {
+        let some = many(n, "ttr01_a01_01");
+        let Some((h, area)) = layers("ui-layer-cap", &[("a", &some)]) else { return };
+        assert_eq!(models(&h, area), n.min(250));
+        let said = "1 of 251 left out: a layer has at most 250 entries";
+        assert_eq!(bar(&h, said), n == 251, "{n}");
+        assert_eq!(logged(&h, said), usize::from(n == 251));
+        assert_eq!(logged(&h, "left out"), usize::from(n == 251));
+    }
+}
+
+/// The most an area draws, over all its layers: under, at and one over.
+#[test]
+fn an_area_s_layers_are_held_to_its_cap() {
+    let full = many(250, "ttr01_a01_01");
+    for (b, c, drawn) in [(249, 0, 499), (250, 0, 500), (250, 1, 500)] {
+        let (b, c) = (many(b, "ttr01_a01_01"), many(c, "ttr01_a01_01"));
+        let of = [("a", full.as_str()), ("b", b.as_str()), ("c", c.as_str())];
+        let Some((mut h, area)) = layers("ui-layer-area-cap", &of) else { return };
+        assert_eq!(models(&h, area), drawn);
+        let said = "1 of 1 left out: an area's layers draw at most 500 models";
+        let over = c.contains("i = 1, 1 do");
+        assert_eq!(bar(&h, said), over);
+        assert_eq!(logged(&h, "left out"), usize::from(over), "{:?}", h.state().log.entries);
+        if over {
+            assert!(label(&h, "c shows 0 of 1 models: not saved"));
+            // A layer hidden still counts: its room is not given to the next.
+            let role = egui::accesskit::Role::CheckBox;
+            h.get_all_by_role_and_label(role, "Show").next().unwrap().click();
+            settle(&mut h);
+            assert_eq!(models(&h, area), 250);
+            assert!(bar(&h, said));
+        }
+    }
+}
+
+/// The triangles are the area's, not a layer's: 88 dragons of 2,153 and
+/// 184 tiles of 329 are 250,000.
+#[test]
+fn an_area_s_layers_are_held_to_its_triangles() {
+    let a = many(88, "c_drgred");
+    for n in [183, 184, 185] {
+        let b = many(n, "ttr01_a01_01");
+        let of = [("a", a.as_str()), ("b", b.as_str())];
+        let Some((h, area)) = layers("ui-layer-triangles", &of) else { return };
+        assert_eq!(models(&h, area), 88 + n.min(184));
+        let triangles = h.state().area_views[&area].layers.triangles();
+        assert_eq!(triangles, 250_000 - if n == 183 { 329 } else { 0 });
+        let said = "1 of 185 left out: an area's layers draw at most 250,000 triangles";
+        assert_eq!(bar(&h, said), n == 185, "{n}");
+        assert_eq!(logged(&h, "left out"), usize::from(n == 185));
+    }
+}
+
+/// A layer's list replaced: what it had before does not count.
+#[test]
+fn a_layer_s_old_entries_do_not_count() {
+    let body = |model: &str| {
+        format!(
+            "local n = #(ctx.module:gff(area .. \".git\")[\"WaypointList\"] or {{}})\n\
+             local t = {{}}\nfor i = 1, 250 do\n t[i] = {{ model = \"{model}\", \
+             at = {{ 5000, 5000 + n }} }}\nend\nreturn t"
+        )
     };
-    let view = &h.state().area_views[&area];
-    let each = view.layers.triangles() / view.layers.models();
-    assert!(each > 1000, "{each}");
-    assert_eq!(view.layers.models(), mg_ui::layers::MAX_TRIANGLES / each);
-    assert!(label(&h, "of 2000 models: not saved"));
+    let body = body("ttr01_a01_01");
+    let of = [("a", body.as_str()), ("b", body.as_str())];
+    let Some((mut h, area)) = layers("ui-layer-replaced", &of) else { return };
+    assert_eq!(models(&h, area), 500);
+    let at = |h: &Harness<'_, Moonglow>| {
+        let view = &h.state().area_views[&area];
+        view.layers.placed_for_tests(view)[0].w_axis.y
+    };
+    let was = at(&h);
+    let edit = mg_edit::Edit::RemoveItem {
+        key: ResKey::new(area, ResType::GIT),
+        path: mg_edit::GffPath::root(),
+        list: "WaypointList".to_string(),
+        index: 0,
+    };
+    let command = mg_edit::Command::new("Edit", vec![edit]);
+    h.state_mut().actions.push(mg_ui::Action::Apply(command));
+    settle(&mut h);
+    assert_eq!(at(&h), was - 1.0, "both run again");
+    assert_eq!(models(&h, area), 500);
+    assert_eq!(logged(&h, "left out"), 0, "{:?}", h.state().log.entries);
 }
 
 /// A row of `visualeffects.2da`: its one model at a point, its models on
@@ -651,15 +732,15 @@ fn layer_timing() {
     };
     let (light, heavy) = ("ttr01_a01_01", "c_drgred");
     let Some((base, ..)) = time(light, &[0]) else { return };
-    for n in [250, 500, 1000, 2000] {
+    for n in [125, 250] {
         step("a layer's entries", light, &[n], [0.25, 0.5], &base);
     }
-    for n in [250, 500, 1000, 2000] {
+    for n in [125, 250] {
         step("an area's entries", light, &[n, n], [0.5, 1.0], &base);
     }
     let Some((_, _, one)) = time(heavy, &[1]) else { return };
-    for most in [250_000, 500_000, 1_000_000, 2_000_000] {
-        step("a layer's triangles", heavy, &[most / one], [0.5, 1.0], &base);
+    for most in [125_000, 250_000] {
+        step("an area's triangles", heavy, &[most / one], [0.5, 1.0], &base);
     }
     // (The machine alone, and as it was: otherwise none of it counts.)
     let Some((again, ..)) = time(light, &[0]) else { return };
@@ -674,6 +755,7 @@ fn layer_timing() {
     let plugin = mg_plugin::Plugin::load(&dir.join("../../docs/plugins/examples/tile-magic"));
     let plugin = plugin.unwrap();
     for n in [250, 1000, 2000] {
+        // (It reads them all, and is cut to the cap.)
         let mut m = mg_module::Module::new();
         m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
         let text = |s: &str| mg_gff::Value::String(s.as_bytes().to_vec());
@@ -695,7 +777,7 @@ fn layer_timing() {
         let took = began.elapsed().as_secs_f64() * 1e3;
         let entries = made.map(|l| l.entries.len()).unwrap();
         // (Half the 250 ms it is stopped at.)
-        let ok = took <= 125.0 && entries == n;
+        let ok = took <= 125.0 && entries == n.min(mg_plugin::MAX_LAYER);
         eprintln!("{} run of {n}: {took:.1} ms", if ok { "PASS" } else { "FAIL" });
     }
 }

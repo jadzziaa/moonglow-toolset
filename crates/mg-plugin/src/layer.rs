@@ -16,11 +16,12 @@ use crate::runtime::{about, context, fail, failed, handler, shared, start};
 use crate::{Host, Input, LayerDecl, PANEL_BUDGET, Plugin, PluginError, Selected};
 
 /// The most entries of one layer; the rest are left out, and the view
-/// says so. (A guess until it is measured, as the next.)
-pub const MAX_LAYER: usize = 2000;
+/// says so. Like the next, for 144 frames a second, as measured on one
+/// machine (a Radeon RX 9070 XT): what costs is each model drawn.
+pub const MAX_LAYER: usize = 250;
 
-/// The most entries an area's view draws, over all the layers.
-pub const MAX_LAYERS: usize = 4000;
+/// The most models an area's view draws, over all its layers.
+pub const MAX_LAYERS: usize = 500;
 
 /// How many of a layer's faulty entries are named in the log; the rest
 /// are counted.

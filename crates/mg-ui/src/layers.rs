@@ -13,7 +13,7 @@ use std::time::Instant;
 use glam::{Mat4, Vec3};
 use mg_area::{AreaModel, AreaObject, AreaScene};
 use mg_core::ResRef;
-use mg_plugin::{Added, Input, Layer, LayerDecl, LayerEntry, MAX_LAYERS, Plugin, Spot};
+use mg_plugin::{Added, Input, Layer, LayerDecl, LayerEntry, MAX_LAYER, MAX_LAYERS, Plugin, Spot};
 use mg_preview::compose::Composed;
 use mg_preview::vfx::{self, Hook, VisualEffect};
 use mg_rules::ObjectKind;
@@ -25,8 +25,71 @@ use crate::plugin_kinds::{PANEL_QUIET, PanelHost};
 /// How many models a view loads a frame for its layers.
 const LOAD_A_FRAME: usize = 4;
 
-/// The most triangles a layer draws; the rest of its entries are left out.
-pub const MAX_TRIANGLES: usize = 2_000_000;
+/// The most triangles an area's layers draw together; the entries past it
+/// are left out.
+pub const MAX_TRIANGLES: usize = 250_000;
+
+/// Which of an area's caps was reached.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cap {
+    Models,
+    Triangles,
+}
+
+/// What an area's layers may still draw, over all of them: counted anew
+/// each time, so a layer's list before is not in it.
+#[derive(Debug)]
+struct Room {
+    models: usize,
+    triangles: usize,
+    full: Option<Cap>,
+}
+
+impl Default for Room {
+    fn default() -> Room {
+        Room { models: MAX_LAYERS, triangles: MAX_TRIANGLES, full: None }
+    }
+}
+
+impl Room {
+    /// The cap reached: nothing more is drawn.
+    fn full(&self) -> Option<Cap> {
+        self.full.or((self.models == 0).then_some(Cap::Models))
+    }
+
+    /// Takes an entry's models in, all or none.
+    fn take(&mut self, models: usize, triangles: usize) -> Result<(), Cap> {
+        if let Some(cap) = self.full() {
+            return Err(cap);
+        }
+        let over = match (models > self.models, triangles > self.triangles) {
+            (true, _) => Cap::Models,
+            (_, true) => Cap::Triangles,
+            _ => {
+                self.models -= models;
+                self.triangles -= triangles;
+                return Ok(());
+            }
+        };
+        self.full = Some(over);
+        Err(over)
+    }
+}
+
+/// What the bar and the log say of the entries past the caps: past the
+/// layer's, and past the area's.
+fn left_out(of: usize, cut: usize, over: [usize; 2]) -> Vec<String> {
+    let says = |n: usize, why: String| (n > 0).then(|| format!("{n} of {of} left out: {why}"));
+    let all = [
+        says(cut, format!("a layer has at most {MAX_LAYER} entries")),
+        says(over[0], format!("an area's layers draw at most {MAX_LAYERS} models")),
+        says(
+            over[1],
+            format!("an area's layers draw at most {},000 triangles", MAX_TRIANGLES / 1000),
+        ),
+    ];
+    all.into_iter().flatten().collect()
+}
 
 /// A layer's list, and its number.
 type List = (u64, Arc<Layer>);
@@ -351,6 +414,8 @@ struct Line {
     on: bool,
     late: bool,
     failed: bool,
+    /// What the caps left out of it.
+    left_out: Vec<String>,
 }
 
 impl Drawn {
@@ -460,6 +525,7 @@ pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView
             on,
             late: s.late,
             failed: s.failed.is_some(),
+            left_out: Vec::new(),
         };
         lists.push((line, s.list.clone()));
     }
@@ -481,7 +547,8 @@ pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView
     );
     if d.made_for.as_ref() == Some(&made_for) && !d.loading && d.lines.len() == lists.len() {
         for (line, (now, _)) in d.lines.iter_mut().zip(lists) {
-            *line = Line { drawn: line.drawn, of: line.of, ..now };
+            let left_out = std::mem::take(&mut line.left_out);
+            *line = Line { drawn: line.drawn, of: line.of, left_out, ..now };
         }
         return;
     }
@@ -489,7 +556,7 @@ pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView
     let entries = || lists.iter().filter_map(|(_, l)| l.as_ref()).flat_map(|(_, l)| &l.entries);
     let at = places(model, entries());
     let (mut pieces, mut wanted) = (Vec::new(), BTreeSet::new());
-    let (mut loaded, mut room) = (0, MAX_LAYERS);
+    let (mut loaded, mut room) = (0, Room::default());
     d.loading = false;
     let mut lines = Vec::new();
     for (mut line, list) in lists {
@@ -499,8 +566,7 @@ pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView
         };
         let mut said = list.faults.clone();
         let mut missing = BTreeSet::new();
-        let (mut sum, mut full) = (0, false);
-        let mut over = list.cut;
+        let mut over = [0; 2];
         line.of = list.entries.len() + list.cut;
         for entry in &list.entries {
             if let Spot::On(kind, index) = entry.spot
@@ -509,8 +575,8 @@ pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView
                 line.of -= 1;
                 continue;
             }
-            if room == 0 || full {
-                over += 1;
+            if let Some(cap) = room.full() {
+                over[cap as usize] += 1;
                 continue;
             }
             // Its models: its own, or its row's.
@@ -541,44 +607,43 @@ pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView
             {
                 missing.insert(format!("row {row} of visualeffects.2da has no model here"));
             }
-            let mut drawn = false;
+            let (mut made, mut waits) = (Vec::new(), false);
             for (hook, name) in named {
                 wanted.insert(name.clone());
-                let made = match d.models.get(&name) {
-                    Some(made) => made.clone(),
+                let found = match d.models.get(&name) {
+                    Some(found) => found.clone(),
                     None if loaded == LOAD_A_FRAME => {
-                        d.loading = true;
+                        (d.loading, waits) = (true, true);
                         continue;
                     }
                     None => {
                         loaded += 1;
-                        let made = scene.placed_model(&vp.gpu, game, &name);
-                        d.models.insert(name.clone(), made.clone());
-                        made
+                        let found = scene.placed_model(&vp.gpu, game, &name);
+                        d.models.insert(name.clone(), found.clone());
+                        found
                     }
                 };
-                let Some(model) = made else {
-                    missing.insert(format!("no model {name}"));
-                    continue;
-                };
-                let more = triangles(&model);
-                if sum + more > MAX_TRIANGLES {
-                    full = true;
-                    break;
+                match found {
+                    Some(model) => made.push(Piece { model, entry: entry.clone(), hook }),
+                    None => drop(missing.insert(format!("no model {name}"))),
                 }
-                sum += more;
-                drawn = true;
-                if line.on {
-                    pieces.push(Piece { model, entry: entry.clone(), hook });
-                }
-                room = room.saturating_sub(1);
             }
-            line.drawn += usize::from(drawn);
-            over += usize::from(full);
+            // (An entry is drawn whole or not at all.)
+            if waits || made.is_empty() {
+                continue;
+            }
+            match room.take(made.len(), made.iter().map(|p| triangles(&p.model)).sum()) {
+                Ok(()) => {
+                    line.drawn += 1;
+                    if line.on {
+                        pieces.append(&mut made);
+                    }
+                }
+                Err(cap) => over[cap as usize] += 1,
+            }
         }
-        if over > 0 {
-            said.push(format!("{over} more are left out: there are too many"));
-        }
+        line.left_out = left_out(line.of, list.cut, over);
+        said.extend(line.left_out.iter().cloned());
         said.extend(missing);
         let key = (line.key.0.clone(), line.key.1.clone(), area);
         if let Some(s) = app.plugins.layers.of.get_mut(&key)
@@ -653,5 +718,49 @@ pub(crate) fn rows(ui: &mut egui::Ui, view: &mut AreaView) {
                 ui.label("It took too long, so these are from its last run");
             }
         });
+        for text in &line.left_out {
+            ui.label(text);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_area_s_room_is_for_all_its_layers() {
+        // Under, at and one over.
+        for (n, fits) in [(499, true), (500, true), (501, false)] {
+            let mut room = Room::default();
+            let taken = (0..n).filter(|_| room.take(1, 1).is_ok()).count();
+            assert_eq!((taken, taken == n), (n.min(500), fits));
+            assert_eq!(room.full(), (n >= 500).then_some(Cap::Models));
+        }
+        for (more, fits) in [(99_999, true), (100_000, true), (100_001, false)] {
+            let mut room = Room::default();
+            room.take(1, 150_000).unwrap();
+            assert_eq!(room.take(1, more), if fits { Ok(()) } else { Err(Cap::Triangles) });
+            assert_eq!(room.full(), (!fits).then_some(Cap::Triangles));
+        }
+        // An entry whole or not at all, and nothing after it.
+        let mut room = Room::default();
+        room.take(499, 1).unwrap();
+        assert_eq!(room.take(2, 1), Err(Cap::Models));
+        assert_eq!(room.models, 1);
+        assert_eq!(room.take(1, 1), Err(Cap::Models));
+    }
+
+    #[test]
+    fn what_is_left_out_names_its_cap_and_its_count() {
+        assert!(left_out(250, 0, [0, 0]).is_empty());
+        assert_eq!(
+            left_out(300, 50, [7, 8]),
+            [
+                "50 of 300 left out: a layer has at most 250 entries",
+                "7 of 300 left out: an area's layers draw at most 500 models",
+                "8 of 300 left out: an area's layers draw at most 250,000 triangles",
+            ]
+        );
     }
 }
