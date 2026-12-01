@@ -2899,7 +2899,12 @@ only, with the owner's leave as CLAUDE.md's last resort):
   texture-alpha and MTR meshes; there two different keys occur in 6,341
   models (5,505 without water), unread in the client. (Counted
   2026-11-29 from the models alone, by the rule's own means and keys, by a
-  program kept outside the repository. It counted no mesh as an MTR's.)
+  program kept outside the repository. It counted no mesh as an MTR's, and
+  put the 161 of tileset tti01 whose bitmap names one at mean 1: of the
+  seven MTRs of the base game six have an image of their name,
+  `tti01_iceclear`, `tti01_iceclear2d`, `tti01_icefloor`, `tti01_icetrim`,
+  `oldf_head` and `oldm_head`; none of the seven names a `texture0` or
+  `transparency`. Counted 2026-12-01.)
 - **Wiki:** missing.
 
 ### See-through meshes of every kind go in one list
@@ -2910,8 +2915,8 @@ with `transparency 1`), its soft texels too, from one list in one
 order: the static geometry's meshes first, by their textures' alpha
 means whatever their kind ([Static placeables' see-through meshes go by
 their textures' alpha means](#static-placeables-see-through-meshes-go-by-their-textures-alpha-means);
-a bitmap that names an MTR, which has no texture of its own, counts as
-of mean 1), then the dynamic objects by their origins, farthest first,
+a bitmap that names an MTR and has no texture of its own counts as of
+mean 1; one that has, below), then the dynamic objects by their origins, farthest first,
 whatever their meshes' kinds. Within one object the meshes go in its
 model's order, those with `transparencyhint` after the others; and
 where an object has more than 16 of those, they go in libstdc++'s
@@ -2923,8 +2928,34 @@ pictures'. It was made from 72 pairs (computed: 24 + 24 + 24, the sets
 `same`, `mixed` and `static`), three pictures. 13 pairs more were then
 predicted from it, and 11 came out as predicted; for the other two (an
 MTR's 2nd and 3rd of 20 meshes, its 19th and 20th) the rule was changed,
-so that the final rule has had no fresh test. Every card is one of ours,
-on tcn01: no stock model or tile was compared.
+so that the rule had no fresh test until 2026-12-01's (below), on pairs it
+was not made from. Every card is one of ours, on tcn01: no stock model or
+tile was compared.
+
+A fresh test (2026-12-01, the predictions committed before the run) came
+out as follows. As the rule predicted: two MTR meshes of a 20-mesh model;
+a hint of 2 and one of 1, whichever is listed first; 17, 16 and 33 hint
+meshes (the 2nd and 3rd, the 2nd and 3rd, the 19th and 20th); a hint mesh
+and a mesh of `alpha` under 1 of two dynamic placeables, whose nearer
+mesh is 2 m before its model's origin. Not as the rule: a static mesh
+whose bitmap names an MTR with a `texture0`, where an image of the
+bitmap's own name stands beside the MTR. It was put by that image's mean
+(0.3), neither by 1 nor by `texture0`'s (0.9): drawn after a static card
+of mean 0.6, which `texture0`'s mean would have put after it, and after
+one of 0.95. Only the first of the two pairs of tests tells the
+image's mean from `texture0`'s. Where no such image stands, nothing new is
+said. Neither this rule nor its rival: a dynamic mesh of `alpha` under 1
+and static water (patched `fswater`): two of the four pairs' overlaps
+failed the test's own measure of a mixed color, so no rule is taken from
+it. Those overlaps, read after the run, are within 2 of 255 of the water
+laid over a copy in which the card is already drawn, and 14 or more off
+in one color from the card drawn after the water or not seen: what that rule predicts, but a
+reading made afterwards. The client's picture has the area's fog and
+Moonglow's, from which the measure was tried, has none: that the fog
+brought the overlaps under the measure is calculated from the two
+pictures' colors, not shown by a run. Still untested is the order of
+static textures of one mean: Moonglow takes the depth's (the client's is
+its `std::sort`'s over its whole texture list).
 
 - **Checked:** game client 89.8193.37, `client_render`'s batch10
   (2026-11-28), cards 1 m square on placeables in tcn01, each pair read
@@ -2939,8 +2970,12 @@ on tcn01: no stock model or tile was compared.
   The predictions made before the first two sets and `static` were wrong
   in 12, 14 and 2 of 24. `soft::reading_soft_depth`'s two pairs that looked the
   reverse of each other were of a model of more than 16 hint meshes, as
-  the `std::sort` simulation gives both.
-- **Moonglow:** since 2026-11-28 (`mg-render`'s `renderer.rs`: the
+  the `std::sort` simulation gives both. `see_through_fresh` (2026-12-01,
+  10 tests of 4 pairs each, 5 controls, 4 references and their edges): one
+  run, three pictures alike, the judge and its predictions frozen before.
+- **Moonglow:** (the fresh test's static MTR isn't followed: Moonglow takes
+  mean 1 for a bitmap that names an MTR; [the deferred
+  list](deferred.md)'s "A static MTR mesh's mean") since 2026-11-28 (`mg-render`'s `renderer.rs`: the
   see-through key, `in_client_hint_order`, `std_sort_order`): of the
   same pictures drawn again, Shaders on 85 of 85 (computed: 24 + 24 + 24
   + 13); off 84 of 84 read, 1 not readable: the rule was made from 72 of

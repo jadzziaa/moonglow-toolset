@@ -390,7 +390,7 @@ Nothing open.
   "See-through meshes of every kind go in one list"; made from 72 pairs,
   computed 24 + 24 + 24; of 13 predicted from it 11 were right and it
   was changed for the two others, so the final rule has had no fresh
-  test; only test cards of ours were read): a soft texture's soft part
+  test until 2026-12-01's, the findings; only test cards of ours were read): a soft texture's soft part
   and a mesh of `alpha` under 1 alike, static ones by their means (a
   bitmap naming an MTR of mean 1), then the dynamic objects by their
   origins, an object's meshes in its model's order with those of
@@ -402,6 +402,19 @@ Nothing open.
   On macOS the solid part's discarded fragments wrote their depth (the
   plant's edge hid the ground again) until the shader stopped at each
   discard: seen and mended on the CI's Mac, a virtual one. (S)
+- **A static MTR mesh's mean** (`see_through_fresh`, 2026-12-01; [the
+  findings](findings.md), "See-through meshes of every kind go in one
+  list"): the client puts a static mesh whose bitmap names an MTR by the
+  mean of the image of the bitmap's own name, where one stands beside the
+  MTR; Moonglow takes 1 (`renderer.rs`, `bitmap_names_mtr`). Deferred: no
+  rule changes without a ruling, and the base game shows it only in
+  tileset tti01's ice, whose MTRs name no `texture0` (the test's did):
+  19 of its models hold `tti01_iceclear` and `tti01_icetrim` meshes both,
+  today of one mean, 1, then 0.606 and 0.583 (counted, not seen). No stock
+  placeable model names any of the seven MTRs. (S)
+- **A dynamic see-through mesh and static water, unsettled**
+  (`see_through_fresh`, test 11): neither rule came out by the test's own
+  measure. Waits on a run of the same scene with the area's fog off. (S)
 - **Static water and a static card** (`batch10_static_against_soft`,
   pair 17, Shaders off): the red card behind the water is not seen through
   it, where the client shows it: Moonglow's own water is opaque, whatever

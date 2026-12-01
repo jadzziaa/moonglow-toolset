@@ -573,7 +573,7 @@ const UNORDERED: u16 = u16::MAX;
 /// The order among themselves of the see-through meshes, as the client
 /// draws them in the pictures the rule was made from
 /// (`batch10_soft_kinds_in_a_model` and `batch10_static_against_soft` in
-/// `client_render.rs`, test cards only; no fresh test since, the findings'
+/// `client_render.rs`, test cards only; `see_through_fresh` since, the findings'
 /// "See-through meshes of every kind go in one list"): the meshes of
 /// mesh `alpha` under 1 (drawn in one part) and the soft parts of those of
 /// a see-through texture, in one list. A tile's or a static placeable's
@@ -3056,7 +3056,9 @@ impl Renderer {
             has_alpha,
             // (Where its bitmap names an MTR, the client's static buckets
             // take the bitmap's own texture, which has no picture: 1,
-            // `batch10_static_against_soft`.)
+            // `batch10_static_against_soft`. Where an image of its name
+            // stands beside the MTR it is that image's mean, not followed:
+            // `see_through_fresh`.)
             alpha_mean: if bitmap_names_mtr {
                 1.0
             } else {
