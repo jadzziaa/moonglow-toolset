@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T01:08:11Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T15:50:37Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -3572,6 +3572,50 @@ and for how long:
 - **Wiki:** differs. visualeffects.2da asks whether `Imp_Root_S_Node`
   works at all: it does not. Model Special Nodes says a missing node
   "should default to the root node": a missing hook draws nothing.
+
+### Palettes of more than 176 rows
+
+A `pal_*` texture of 256 rows in the user folder's `override` is drawn in
+all of them: a color is the row of its number counted from the top (color
+0 is the top row), 176, 200, 254 and 255 among them. So it is for the ten
+layers of a PLT (four of the body's, six of the armor's), each in a flat
+palette of its own, and for a part's own color to 254. A part's 255 is
+none, and drawn in the armor's, as one with no field.
+
+The server reads such colors from a blueprint as they are and keeps them
+through `ObjectToJson` and `JsonToObject`. A script's go to 175:
+`CopyItemAndModify` with 176 to 254 or 256 gives a valid copy with the
+color unchanged, and `SetColor` with 176 to 256 or -1 does nothing. 255 is
+refused for an armor's color. For a part's it takes the color away. -1 is
+255 to `CopyItemAndModify`: it takes a part's away, and an armor's is
+written as 255. So a script reaches the rows past 175 only through a
+blueprint or JSON. (The server had the game's own palettes. Whether a
+larger one there would let a script past 175 was not tried.)
+
+Not shown by the run: palettes that are not flat, 24-bit ones (it was 32-bit
+TGA), one with fewer rows than the color, a hak's, the inventory's icons,
+the game's own color choosers, cloaks, robes, wings and tails, and other
+versions of the game.
+
+- **Checked:** game client 89.8193.37, one start on 2026-12-01 with the
+  palettes, a skeleton and flat boards of our own, three pictures judged by
+  a program and a specification frozen before it (judge's output sha256
+  `35fd2335f6028cbdced6a2b310fa5d693a1fe3ed8eca2ee415bf16e6ed85f1ed`, the
+  run's log `249146bdf89c3cb2a99cb7b6b80fbec7175c7235a6ed8a9537bbb28642f9eefb`,
+  the client's `cda1eb4b14d70ca6cfe4a4713311aef613c1001492f46f037643097e80a498a4`,
+  the pictures at 3 and 8 seconds
+  `6e4b77c1332a7211e45aeaec248bc795dc25d4975267928fbe968dc2e16c0671`, at 15
+  `947d47386664d90b92d67a67f43527a22dbfa5de33f1a221ff8c8eb57fabccd0`, the
+  frozen files' list
+  `1e17c47ffc48c194170ef8788c92cee8bc63fbef9171606936cfdb101b2e7325`).
+  Looked at afterwards: the 14 boards are in place and none is covered. The
+  picture at 15 seconds differs from the first only in the compass and, by
+  at most 11 levels, in the ground. The server: `engine_palette_rows.rs`,
+  which holds a blueprint's 200 and a part's 255 and prints the rest.
+- **Moonglow:** `mg_image::plt::Plt::colorize` and the color lists
+  (`widgets::palette_color`), which have the palette's rows.
+- **Wiki:** wrong ([the edit](wiki-corrections/14618045-plt-palette-rows.md)):
+  "always 176 (0 - 175)", "no more than 176 entries".
 
 ## Talk tables and 2DAs
 

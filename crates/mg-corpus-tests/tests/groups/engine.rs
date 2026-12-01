@@ -73,6 +73,8 @@ mod engine_nwnx;
 mod engine_nwsync_haks;
 #[path = "../engine_object_by_tag.rs"]
 mod engine_object_by_tag;
+#[path = "../engine_palette_rows.rs"]
+mod engine_palette_rows;
 #[path = "../engine_placeable_walkmesh.rs"]
 mod engine_placeable_walkmesh;
 #[path = "../engine_rename.rs"]
