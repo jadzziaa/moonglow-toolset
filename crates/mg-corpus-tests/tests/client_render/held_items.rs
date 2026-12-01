@@ -848,7 +848,15 @@ fn verdict(n: &Numbers, frame: bool, floor: f32) -> &'static str {
 const PHASES: [f32; 8] = [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75];
 const STAND_IN: [f32; 8] = [0.1, 0.47, 0.84, 1.21, 1.58, 1.95, 2.32, 2.69];
 
-/// Moonglow's pictures of a station at `times`, the game's shaders on.
+/// `MG_HELD_SHADERS=own`: Moonglow's own shaders in place of the game's
+/// (the Shaders switch off), to see that no answer is the shaders'. The
+/// client's pictures are read against the game's alone.
+fn own_shaders() -> bool {
+    std::env::var("MG_HELD_SHADERS").is_ok_and(|s| s == "own")
+}
+
+/// Moonglow's pictures of a station at `times`, the game's shaders on
+/// (but for [`own_shaders`]).
 fn draw(
     gpu: &Gpu,
     game: &GameData,
@@ -865,7 +873,7 @@ fn draw(
     }
     let area = mg_area::AreaScene::new(gpu, game, &model);
     let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 4);
-    r.game_shaders = true;
+    r.game_shaders = !own_shaders();
     (times.iter().enumerate())
         .map(|(i, &time)| {
             let view = mg_area::View { fog: false, time, ..mg_area::View::of(&model) };
@@ -1631,6 +1639,7 @@ fn held_items() {
     }
     let replay = std::env::var_os("MG_HELD_REPLAY").map(PathBuf::from);
     assert!(!run || replay.is_none());
+    assert!(!own_shaders() || (!run && replay.is_none()));
     let stub = std::env::var_os("MG_HELD_STUB").is_some();
     assert!(run || !stub);
     let name = match (run, &replay) {
