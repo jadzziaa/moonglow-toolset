@@ -3383,24 +3383,28 @@ impl Tree<'_> {
         }
     }
 
-    /// Where Add Category… puts a new one from `node`'s row, at `path`
-    /// (none at a project's grouping, which is no group of the palette).
-    fn place(&self, node: &PaletteNode, path: &[usize]) -> Option<Place> {
+    /// Where Add Category… puts a new one from `node`'s row, at `path`.
+    fn place(&self, node: &PaletteNode, path: &[usize]) -> Place {
+        fn ids(nodes: &[PaletteNode], out: &mut Vec<u8>) {
+            for n in nodes {
+                out.extend(n.id);
+                ids(&n.children, out);
+            }
+        }
         if let Some(id) = node.id {
-            return Some(Place::Beside(id));
+            return Place::Beside(id);
         }
-        if self.grouping.is_some() {
-            return None;
-        }
-        let mut names = Vec::new();
+        let (mut names, mut under) = (Vec::new(), Vec::new());
         let mut list = self.top;
-        for &i in path {
+        for n in path.iter().map_while(|&i| {
             let n = list.get(i)?;
-            names.push(n.name.text(self.game));
             list = &n.children;
+            Some(n)
+        }) {
+            names.push(n.name.text(self.game));
         }
-        let ids = mg_module::palette::Palette { nodes: node.children.clone() }.ids();
-        Some(Place::In(names, ids))
+        ids(&node.children, &mut under);
+        Place::In(names, under)
     }
 
     /// A category drawn open or closed: kept so for the next start, but
@@ -3653,8 +3657,9 @@ impl Tree<'_> {
         }
         // A custom category: Update Instances of everything in it.
         let new = self.new;
-        let place = self.add.then(|| self.place(node, path)).flatten();
-        let mut made = false;
+        // (Not a project's grouping, which is no group of the palette.)
+        let add = self.add && (node.id.is_some() || self.grouping.is_none());
+        let (mut made, mut added) = (false, false);
         mg_uikit::context_menu(&shown.header_response, |ui| {
             if let Some(label) = new {
                 if ui.button(label).clicked() {
@@ -3663,10 +3668,8 @@ impl Tree<'_> {
                 }
                 mg_uikit::menu_separator(ui);
             }
-            if let Some(at) = &place
-                && add_category(ui)
-            {
-                self.picks.push(Pick::AddCategory(at.clone()));
+            if add {
+                added = add_category(ui);
             }
             let mut keys = Vec::new();
             all_under(node, kind, &mut keys);
@@ -3684,6 +3687,10 @@ impl Tree<'_> {
         });
         if made {
             self.picks.push(Pick::New);
+        }
+        if added {
+            let at = self.place(node, path);
+            self.picks.push(Pick::AddCategory(at));
         }
     }
 

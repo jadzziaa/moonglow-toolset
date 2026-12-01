@@ -112,7 +112,8 @@ pub(crate) fn open(app: &mut Moonglow, kind: BlueprintKind) {
 
 /// Opens the window for `kind` with the keyboard in Name, for a new
 /// category at `place` (at the top where the skeleton has no such place).
-/// The window up on that kind keeps its changes, and one with changes to
+/// The window up on that kind keeps its changes (a name typed and not
+/// added goes: it would be the new one's), and one with changes to
 /// another kind stays.
 pub(crate) fn add_at(app: &mut Moonglow, kind: BlueprintKind, place: &Place) {
     let up = app.palette_categories.as_ref().filter(|w| w.kind == kind || w.changed);
@@ -126,10 +127,19 @@ pub(crate) fn add_at(app: &mut Moonglow, kind: BlueprintKind, place: &Place) {
         None => open(app, kind),
     }
     let Some(game) = app.game.clone() else { return };
-    let Some(w) = app.palette_categories.as_mut() else { return };
+    // (Another kind's, where this one's could not be opened.)
+    let Some(w) = app.palette_categories.as_mut().filter(|w| w.kind == kind) else { return };
     w.selected = find(&w.skeleton, &|n| palette::node_name(n).text(&game), place);
     w.name.clear();
     w.here = true;
+}
+
+/// Whether a category of one of `ids` is in `nodes` or under them.
+fn has_any(nodes: &[Struct], ids: &[u8]) -> bool {
+    nodes.iter().any(|n| {
+        n.integer("ID").is_some_and(|id| ids.iter().any(|&i| i64::from(i) == id))
+            || n.list("LIST").is_some_and(|under| has_any(under, ids))
+    })
 }
 
 /// The node of `skeleton` chosen so that a new one goes to `place`.
@@ -167,9 +177,7 @@ fn find(skeleton: &Gff, name: &dyn Fn(&Struct) -> String, place: &Place) -> Opti
         // (Groups of one name: the one with these categories.)
         found.retain(|path| {
             let nodes = node(skeleton, path).and_then(|n| n.list("LIST")).unwrap_or(&[]);
-            nodes
-                .iter()
-                .any(|n| n.integer("ID").is_some_and(|id| ids.iter().any(|i| i64::from(*i) == id)))
+            has_any(nodes, ids)
         });
     }
     (found.len() == 1).then(|| found.swap_remove(0))
@@ -738,6 +746,7 @@ mod tests {
         assert_eq!(at(of(&["Camps", "Old"], &[4])), Some(vec![1, 1]));
         assert_eq!(at(of(&["Camps"], &[6])), Some(vec![3]));
         assert_eq!(at(of(&["Camps"], &[3, 4])), Some(vec![1]));
+        assert_eq!(at(of(&["Camps"], &[4])), Some(vec![1]), "by one under a group in it");
         assert_eq!(at(of(&["Camps"], &[])), None, "not told apart");
         assert_eq!(at(of(&["Bare"], &[])), Some(vec![4]), "nothing in it");
         assert_eq!(at(of(&["Gone"], &[3])), None);

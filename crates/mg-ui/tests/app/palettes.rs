@@ -1156,6 +1156,40 @@ fn add_category_opens_the_window_at_its_place() {
         }
         h.run();
     };
+    // Another kind's that can't be opened (its skeleton is no GFF): the
+    // window up stays as it is.
+    menu(&mut h, "Special");
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    type_into_hint(&mut h, name_hint, "Typed");
+    let was = h.state().palette_categories.as_ref().unwrap().selected.clone();
+    h.state_mut().palette.kind = BlueprintKind::Store;
+    settle(&mut h);
+    expand(&mut h);
+    let broken = BlueprintKind::Store.skeleton_key();
+    let set = |h: &mut Harness<'_, Moonglow>, data| {
+        let edit = mg_edit::Edit::SetResource { key: broken, data };
+        h.state_mut()
+            .ws
+            .as_mut()
+            .unwrap()
+            .apply(mg_edit::Command::new("broken", vec![edit]))
+            .unwrap();
+        settle(h);
+    };
+    set(&mut h, Some(b"no GFF".to_vec()));
+    // (From the room: without a skeleton the palette has no rows.)
+    secondary(&mut h);
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    let w = h.state().palette_categories.as_ref().unwrap();
+    assert_eq!((w.kind, &w.name[..], &w.selected), (BlueprintKind::Waypoint, "Typed", &was));
+    set(&mut h, None);
+    h.state_mut().palette.kind = BlueprintKind::Waypoint;
+    settle(&mut h);
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+
     secondary(&mut h);
     h.get_by_label(ADD).click();
     settle(&mut h);
