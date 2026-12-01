@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T13:06:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T01:08:11Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2943,17 +2943,40 @@ on tcn01: no stock model or tile was compared.
 - **Moonglow:** since 2026-11-28 (`mg-render`'s `renderer.rs`: the
   see-through key, `in_client_hint_order`, `std_sort_order`): of the
   same pictures drawn again, Shaders on 85 of 85 (computed: 24 + 24 + 24
-  + 13); off 83 of 83 read, 2 not readable: the rule was made from 72 of
+  + 13); off 84 of 84 read, 1 not readable: the rule was made from 72 of
   them and altered after the 13 others, so agreement with them is no test
-  of it. The two are `static`'s pairs 16 and 17, a static card before and
-  behind static water, the [deferred list](deferred.md)'s "Static water
-  and a static card". Replayed 2026-11-29 at b78c80d6, e9f82cbb and
-  e89c9cd0, whose picture of `static` with the Shaders off is the same
-  byte for byte. The record of what the client drew first is
+  of it. The one is `static`'s pair 17, a static card behind static
+  water, the [deferred list](deferred.md)'s "Static water and a static
+  card". Replayed 2026-11-29 at b78c80d6, e9f82cbb and e89c9cd0, whose
+  picture of `static` with the Shaders off is the same byte for byte; and
+  at 797a8fcd, the same file still. Pair 16, the card before the water,
+  is the client's since 2026-11-30, read off by the red: Moonglow's own
+  water with `transparencyhint` was drawn with the see-through meshes'
+  solid parts, before every one of them, and the red was laid over it
+  (103 of 255 where it is 117 over the ground; 118 since). It is drawn
+  after them now, its solid parts first, as its water without the hint
+  (`Draw::after_soft`), of an instance drawn whole: the ordinary water
+  (all 83 of ttr01's water meshes have the hint, and 2,013 of the 2,915
+  of the stock tiles, counted 2026-11-30). A soft edge before it now lies
+  over what is under the water, darker where that is darker, as with the
+  Shaders on. No stock water mesh of alpha 1 has a soft part (with the
+  Shaders off and the default reflection: its texture names a
+  `bumpyshinytexture`, so its alpha is the reflection's; placeables whose
+  `Reflection` is overridden were not checked), so its soft parts are
+  only custom content's. Nothing with the Shaders on changed: the
+  replay's picture and three views' are the same files.
+  Moonglow's own water of mesh `alpha` under 1 (ttu01's 80 water meshes,
+  2 other tiles' of the stock ones) goes after them too since 2026-11-30,
+  keeping its blending: no game picture, code read only (with the Shaders
+  on such water is drawn after the copy, `late`, its comment naming the
+  Shrine of Umberlee's). It went among them by its mean, so that a soft
+  card under it was hidden where it wrote its depth first. Test
+  `moonglow_s_own_water_of_alpha_under_1_is_drawn_after_the_see_through_meshes`.
+  Test `moonglow_s_own_water_with_the_hint_is_hidden_behind_a_see_through_card`. The record of what the client drew first is
   `client_render/see_through_client.txt`, made by
   `tools/nwclient/see_through_table.py` from the client runs' logs,
-  and the tests hold Moonglow (and a client's picture) to it, pairs 16
-  and 17 as known. A card that was not drawn would give no mixed
+  and the tests hold Moonglow (and a client's picture) to it, pair 17
+  as known. A card that was not drawn would give no mixed
   pixels either, which reads as the nearer one first: the tests look for
   each card's own color where the other does not stand. Tests
   `see_through_kinds_are_drawn_in_one_list`,
@@ -3037,12 +3060,20 @@ meshes are each their own.
   order, in two static placeables and a tile's model; `MG_UNMARKED=1`
   for the opacity); `programs.rs`'s `program_choice_in_the_client` with
   and without `MG_STATIC=1` (2026-10-29), which first showed it.
+  Across models: `batch8d.rs`'s `batch8d_bucket_across_models`
+  (2026-11-25, 89.8193.37: four sets of two static placeables, one card
+  each, both naming the set's texture, one opaque and one `alpha 0.5`,
+  the models and the area's order varied; a card's `NO_DISCARD` marked
+  in one run, the cards as drawn in another): every card kept its own
+  `NO_DISCARD` and opacity (opaque 1, `alpha 0.5` 0) in all four sets,
+  whichever model or area order. Two static placeables of one texture
+  do not share a bucket: the client keeps each model's meshes apart.
 - **Moonglow:** as the client since 2026-11-02, in a tile and a static
   placeable: a mesh takes the alpha of the first of its model's meshes
   naming the same textures, case not counted (`mg-render`'s
   `GpuMesh::bucket`; `static_geometry_s_meshes_of_one_texture_take_the_first_one_s_alpha`).
-  A bucket of several models' meshes isn't read: each model's are kept
-  apart.
+  Each model's meshes are kept apart from another model's, as the
+  client keeps them.
 - **Wiki:** missing.
 
 ### A face casts the sun's shadow from its front only
@@ -3205,7 +3236,8 @@ cut-out](#which-txi-makes-a-mesh-a-cut-out)).
   texels"): two meshes of one model go in the client's order ("See-through
   meshes of every kind go in one list"). Moonglow's own water (the
   Shaders switch off, or the game's water off) is drawn after the soft
-  parts and the shadows since 2026-11-28 (`Draw::after_soft`): hidden
+  parts and the shadows since 2026-11-28 (`Draw::after_soft`; read with a
+  pool without the hint, water with it only since 2026-11-30): hidden
   behind a card's soft texels as the client's (`reading_soft_depth`'s
   cards over ttr01's pool, its Shaders-off picture looked at before and
   after: the pool's gray no longer under the cards), and taking no

@@ -508,6 +508,9 @@ fn chapter1_harness() -> Option<Harness<'static, Moonglow>> {
     let root = mg_testkit::nwn_root()?;
     let mut app = game_app(&root, None);
     app.settings.no_last_area = true;
+    // (Fitted, the groups under the areas in sight: opened out is the
+    // default.)
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     app.open_module(&root.join("data/nwm/Chapter1.nwm"));
     let mut h = harness(app, 1280.0, 800.0);
     settle(&mut h);

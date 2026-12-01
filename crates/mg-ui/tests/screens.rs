@@ -18914,6 +18914,163 @@ fn areas_alone_by_double_click() {
     dock_shot(&mut h, "03-shown-again");
 }
 
+/// The Areas group opened out (the default) beside fitted, with a module
+/// of 300 areas made here (`MG_AREAS`): the tree at its top and its end, the other
+/// groups hidden, filtered, an area far down brought into view, with the
+/// Outliner under the panel (an area open) and folded, the handle's tip
+/// and its menu. The Left Dock cropped in `screens/areas-open/`.
+#[test]
+#[ignore]
+fn areas_opened_out() {
+    use mg_module::ModuleLocation;
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    use mg_ui::AreasHeight;
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("areas-open");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let game = mg_rules::GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(&game, "Many Areas", &mut rng).unwrap();
+    let mut areas = Vec::new();
+    // (`MG_AREAS=2000`: so many instead.)
+    let count = std::env::var("MG_AREAS").ok().and_then(|n| n.parse().ok()).unwrap_or(300);
+    for i in 0..count {
+        let spec = AreaSpec {
+            name: format!("District {i:03}"),
+            tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+            width: 2,
+            height: 2,
+        };
+        areas.push(add_area(&mut m, &game, &spec, &mut rng).unwrap());
+    }
+    areas.sort();
+    let path = mg_testkit::scratch_dir("areas-open-module").join("many.mod");
+    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let size = egui::vec2(1600.0, 900.0);
+    let mut h = shell_window(&root, size);
+    h.state_mut().open_module(&path);
+    h.run_steps(10);
+    let dock_shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        let dock = h.state().left_dock_rect().expect("the Left Dock");
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / size.x;
+        let (x, y) = ((dock.left() * ppp) as u32, (dock.top() * ppp) as u32);
+        // (As wide again beside the dock: a menu or a tip.)
+        let (w, hh) = ((dock.width() * 2.0 * ppp) as u32, (dock.height() * ppp) as u32);
+        let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        crop.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    let tab = mg_ui::Tab::Area(areas[0]);
+    for (height, what) in [(AreasHeight::Fit, "fit"), (AreasHeight::Open, "open")] {
+        for outliner in [false, true] {
+            if outliner {
+                h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
+            }
+            for (alone, with) in [(false, ""), (true, "_alone")] {
+                h.state_mut().settings.areas_height = height;
+                h.state_mut().settings.areas_alone = alone;
+                let pane = if outliner { "_outliner" } else { "" };
+                let end = if height == AreasHeight::Fit { areas[0] } else { areas[count - 1] };
+                for (to, place) in
+                    [(areas[0], "_top"), (areas[count / 2], "_middle"), (end, "_end")]
+                {
+                    h.state_mut().tree_reveal =
+                        Some((mg_resman::ResKey::new(to, mg_core::ResType::ARE), false));
+                    h.run_steps(20);
+                    h.hover_at(egui::pos2(900.0, 500.0));
+                    h.run_steps(10);
+                    dock_shot(&mut h, &format!("{what}{pane}{with}{place}"));
+                }
+            }
+            h.state_mut().settings.areas_alone = false;
+            let pane = if outliner { "_outliner" } else { "" };
+            for (typed, found) in [("2", "_filter_many"), ("district17", "_filter_few")] {
+                h.get_by_label("Filter Module Tree").click();
+                h.run_steps(3);
+                h.event(egui::Event::Text(typed.into()));
+                h.run_steps(20);
+                dock_shot(&mut h, &format!("{what}{pane}{found}"));
+                h.get_by_label("Clear Filter").click();
+                h.run_steps(20);
+            }
+            if outliner {
+                let fold = h.get_by_label(mg_ui::OUTLINER).get_by_label(mg_ui::FOLD_OUTLINER);
+                fold.click();
+                h.run_steps(10);
+                dock_shot(&mut h, &format!("{what}_outliner_folded"));
+                let fold = h.get_by_label(mg_ui::UNFOLD_OUTLINER);
+                fold.click();
+                h.run_steps(10);
+                h.state_mut().actions.push(mg_ui::Action::CloseTab(tab.clone()));
+                h.run_steps(10);
+            }
+        }
+    }
+    // The handle's tip and its menu, fitted.
+    h.state_mut().settings.areas_height = AreasHeight::Fit;
+    h.run_steps(10);
+    let at = h.get_by_label("Resize the Areas Group").rect().center();
+    h.hover_at(at);
+    for _ in 0..30 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    dock_shot(&mut h, "handle_tip");
+    h.get_by_label("Resize the Areas Group").click_secondary();
+    h.run_steps(10);
+    dock_shot(&mut h, "handle_menu");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(5);
+    // A drag from opened out: the handle under the last area, taken up a
+    // row, held and let go (nothing is dragged there); what its tip says
+    // then, and its menu.
+    h.state_mut().settings.areas_height = AreasHeight::Open;
+    h.run_steps(10);
+    let last = mg_resman::ResKey::new(areas[count - 1], mg_core::ResType::ARE);
+    h.state_mut().tree_reveal = Some((last, false));
+    h.run_steps(20);
+    let over = h.get_by_label("Module Tree Rows").rect().center();
+    h.hover_at(over);
+    h.run_steps(2);
+    h.key_press(egui::Key::End);
+    h.run_steps(20);
+    dock_shot(&mut h, "drag_1_before");
+    let at = h.get_by_label("Resize the Areas Group").rect().center();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.hover_at(at);
+    h.run_steps(2);
+    h.event(button(at, true));
+    h.run_steps(2);
+    let to = at - egui::vec2(0.0, 22.0);
+    for y in [8.0, 15.0, 22.0] {
+        h.hover_at(at - egui::vec2(0.0, y));
+        h.run_steps(2);
+    }
+    dock_shot(&mut h, "drag_2_held");
+    h.event(button(to, false));
+    h.run_steps(10);
+    eprintln!("after the drag from Open Out: {:?}", h.state().settings.areas_height);
+    h.hover_at(egui::pos2(900.0, 500.0));
+    h.run_steps(5);
+    dock_shot(&mut h, "drag_3_let_go");
+    let grip = h.get_by_label("Resize the Areas Group").rect().center();
+    h.hover_at(grip);
+    for _ in 0..30 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    dock_shot(&mut h, "drag_4_tip");
+    h.get_by_label("Resize the Areas Group").click_secondary();
+    h.run_steps(10);
+    dock_shot(&mut h, "drag_5_menu");
+}
+
 /// The owner's report on 5.7.0: the Areas group's grip in the Module
 /// panel over the Outliner (Chapter1's 113 areas) dragged far down, held
 /// and let go; the Outliner folded with that height kept and the tree

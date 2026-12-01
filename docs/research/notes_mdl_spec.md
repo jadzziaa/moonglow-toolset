@@ -130,7 +130,9 @@ one the test skips.
   left out of the model with the nodes under it, as the game leaves it
   out (MDL-ASCII-031), and still takes its part number (MDL-NODE-010): the
   reader notes it, the compiler numbers past it. In the game's models only
-  `c_quiver`'s malformed `node pos=[…]` lines are such nodes.
+  `c_quiver`'s malformed `node pos=[…]` lines look like such nodes; how
+  the game draws them is not settled in the client (the deferred list's
+  `c_quiver` entry).
 - **Face records and bounds** of a mesh compiled from text are the game
   compiler's (MDL-MESH-021, -022, -050): each record's plane is the source
   face's of its number (a degenerate one's normal +X), neighbours are
