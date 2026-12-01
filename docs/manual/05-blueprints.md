@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T13:06:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T13:00:00Z }
 ---
 
 # Blueprints
@@ -150,6 +150,11 @@ it back); the blueprint stays where it is.
 
 A right click on a blueprint, on a category or in the room under the
 list offers **New Creature…** (or the kind shown): the wizard New… opens.
+In the Custom palette, a category, a group and the room also offer
+**Add Category…**: the Categories window (below) opens with the
+keyboard in Name, for a new one beside that category, in that group or
+at the top. Type its name, then **Add Category** and OK. A project's
+own groups (Group by) don't offer it.
 
 **Categories…** (under **More**) edits the categories blueprints of the type
 shown go in: **Add Category**, **Add Group** (a branch that holds

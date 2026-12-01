@@ -18,6 +18,7 @@ use mg_module::palette::{
 use mg_module::palette_groups::{Grouped, Grouping};
 use mg_resman::ResKey;
 
+use crate::palette_categories::Place;
 use crate::{Action, Moonglow, Tab};
 
 /// A collapsing header's words (`text`), cut short with an ellipsis
@@ -1798,7 +1799,20 @@ fn tags_read(
     (tags, read)
 }
 
+/// The menus' Add Category…: whether it was clicked.
+fn add_category(ui: &mut egui::Ui) -> bool {
+    let clicked = (ui.button("Add Category…"))
+        .on_hover_text("Name a new category of this module's, here")
+        .clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
 enum Pick {
+    /// Palette Categories, for a new one there.
+    AddCategory(Place),
     Edit(ResKey),
     /// One of the game's, opened to look at.
     View(ResKey),
@@ -2819,6 +2833,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         open: &mut view.open_set,
         open_changed: false,
         new: app.ws.is_some().then_some(new_label.as_str()),
+        add: app.ws.is_some() && custom && !brush,
+        top: &palette.nodes,
         found: found.as_deref(),
         arrived: std::mem::take(&mut view.arrived),
         tags: &tags,
@@ -2903,6 +2919,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                 if ui.button(label).clicked() {
                     tree.picks.push(Pick::New);
                     ui.close();
+                }
+                if tree.add && add_category(ui) {
+                    tree.picks.push(Pick::AddCategory(Place::Top));
                 }
             });
         }
@@ -3109,6 +3128,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             }
             Pick::RemoveEntry(key) => remove_entry(app, kind, key.resref),
             Pick::New => crate::commands::Id::new_blueprint(kind).run(app, ui.ctx()),
+            Pick::AddCategory(at) => crate::palette_categories::add_at(app, kind, &at),
             Pick::Preview(key) => app.actions.push(Action::OpenTab(Tab::Model(key))),
             Pick::Replace(key, own) => match app.palette.area {
                 Some(area) => {
@@ -3252,6 +3272,11 @@ struct Tree<'a> {
     /// What a right click offers to make a new blueprint of the kind
     /// ("New Creature…"), where a module is open.
     new: Option<&'a str>,
+    /// Whether it offers Add Category…: the custom palette of an open
+    /// module, not the brush's.
+    add: bool,
+    /// The nodes at the top, which the paths lead from.
+    top: &'a [PaletteNode],
     /// The blueprints the search finds (`None`: no search).
     found: Option<&'a std::collections::HashSet<ResRef>>,
     /// Those the search finds since the module changed: their categories
@@ -3356,6 +3381,26 @@ impl Tree<'_> {
             }
             _ => format!("{ext}/{source}/{}", dotted(path)),
         }
+    }
+
+    /// Where Add Category… puts a new one from `node`'s row, at `path`
+    /// (none at a project's grouping, which is no group of the palette).
+    fn place(&self, node: &PaletteNode, path: &[usize]) -> Option<Place> {
+        if let Some(id) = node.id {
+            return Some(Place::Beside(id));
+        }
+        if self.grouping.is_some() {
+            return None;
+        }
+        let mut names = Vec::new();
+        let mut list = self.top;
+        for &i in path {
+            let n = list.get(i)?;
+            names.push(n.name.text(self.game));
+            list = &n.children;
+        }
+        let ids = mg_module::palette::Palette { nodes: node.children.clone() }.ids();
+        Some(Place::In(names, ids))
     }
 
     /// A category drawn open or closed: kept so for the next start, but
@@ -3608,6 +3653,7 @@ impl Tree<'_> {
         }
         // A custom category: Update Instances of everything in it.
         let new = self.new;
+        let place = self.add.then(|| self.place(node, path)).flatten();
         let mut made = false;
         mg_uikit::context_menu(&shown.header_response, |ui| {
             if let Some(label) = new {
@@ -3616,6 +3662,11 @@ impl Tree<'_> {
                     ui.close();
                 }
                 mg_uikit::menu_separator(ui);
+            }
+            if let Some(at) = &place
+                && add_category(ui)
+            {
+                self.picks.push(Pick::AddCategory(at.clone()));
             }
             let mut keys = Vec::new();
             all_under(node, kind, &mut keys);
