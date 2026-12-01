@@ -407,11 +407,16 @@ Nothing open.
   list"): the client puts a static mesh whose bitmap names an MTR by the
   mean of the image of the bitmap's own name, where one stands beside the
   MTR; Moonglow takes 1 (`renderer.rs`, `bitmap_names_mtr`). Deferred: no
-  rule changes without a ruling, and the base game shows it only in
-  tileset tti01's ice, whose MTRs name no `texture0` (the test's did):
-  19 of its models hold `tti01_iceclear` and `tti01_icetrim` meshes both,
-  today of one mean, 1, then 0.606 and 0.583 (counted, not seen). No stock
-  placeable model names any of the seven MTRs. (S)
+  rule changes without a ruling. Drawn before and after over every area of
+  the shipped modules (1,462, 9,162 pictures, 2026-12-01, the change not
+  in): the pictures of two areas of Doom of Icewind Dale's iwd01 differ
+  (16 pictures), no other's. Tileset tti01's, whose ice is the base game's
+  only case (161 see-through meshes, `tti01_iceclear` and
+  `tti01_icetrim`, the mean 1 today, then 0.606 and 0.583), are the same:
+  `tti01_iceclear`'s TXI names an environment map, and Moonglow draws such
+  a mesh opaque, whatever its order. A static MTR mesh whose `texture0`
+  is another than its own name, as the test's, is in no shipped tile or
+  hak. (S)
 - **A dynamic see-through mesh and static water, unsettled**
   (`see_through_fresh`, test 11): neither rule came out by the test's own
   measure, which the area's fog breaks in Moonglow's picture too

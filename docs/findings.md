@@ -2904,7 +2904,10 @@ only, with the owner's leave as CLAUDE.md's last resort):
   seven MTRs of the base game six have an image of their name,
   `tti01_iceclear`, `tti01_iceclear2d`, `tti01_icefloor`, `tti01_icetrim`,
   `oldf_head` and `oldm_head`; none of the seven names a `texture0` or
-  `transparency`. Counted 2026-12-01.)
+  `transparency`. The shipped modules and their haks, which that count left
+  out, hold MTRs in one: `doiwd.hak`, 68, of which 58 have an image of
+  their name: 56 of these name that image as `texture0`, 2 no `texture0`,
+  and none another. Counted 2026-12-01.)
 - **Wiki:** missing.
 
 ### See-through meshes of every kind go in one list
@@ -2957,7 +2960,8 @@ Moonglow's picture gives 0 mixed pixels for the two pairs that give 580
 and 609 without it: the measure fails under fog whatever the order, in
 Moonglow's order too, so it can't be read there. In that picture the
 four pairs' colors (both cards alone, the overlap) are the client's
-within 1 of 255. Still untested is the order of
+within 1 of 255, read after the run: the rule isn't contradicted, and
+nothing is changed by it; the test's verdict stays neither. Still untested is the order of
 static textures of one mean: Moonglow takes the depth's (the client's is
 its `std::sort`'s over its whole texture list).
 
