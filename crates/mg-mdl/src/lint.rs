@@ -1042,7 +1042,8 @@ donemodel box\n";
                 assert_eq!(count.map(|c| c.2.clone()), expected, "{rows:?}");
                 assert!(!found.iter().any(|(_, _, m)| m.contains("is not a node")), "{found:?}");
                 let (_, map) = crate::ascii::read_mapped(text.as_bytes()).unwrap();
-                let note = map.notes.iter().find(|n| n.message.starts_with("weights:"));
+                let count = |n: &&crate::ascii::Note| n.message.ends_with("of 3 rows");
+                let note = map.notes.iter().find(count);
                 let expected = said.map(|n| format!("weights: {n} of 3 rows"));
                 assert_eq!(note.map(|n| n.message.clone()), expected, "{rows:?}");
             }

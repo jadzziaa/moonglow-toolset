@@ -2359,8 +2359,9 @@ no such lines.
   `endnode` as a row is not read either.
 - **Moonglow:** as the client since 2026-12-01 (`mg_mdl`'s `ascii.rs`,
   `rule_e_reads_the_clients_cards`), with `endnode` and `endlist` ending a
-  list as before and comment lines skipped. The linter, and so Verify,
-  warns of a white line there. None of the game's 7,235 text models has one.
+  list as before and comment lines skipped. The linter (so Verify) and the
+  reader's notes (so compiling) name a white line there. None of the game's
+  7,235 text models has one.
 - **Wiki:** missing.
 
 ### A DXT1's one-bit texels are opaque black

@@ -96,6 +96,8 @@ struct Line<'a> {
     /// The white lines since the line before it ([`is_white_row`]: in a list
     /// of skin weights, each is a vertex no bone moves).
     blank_before: usize,
+    /// The first of them (0: none).
+    first_blank: usize,
 }
 
 /// Whether a line holds white space and nothing else: among a skin's
@@ -106,17 +108,22 @@ pub(crate) fn is_white_row(line: &str) -> bool {
 }
 
 fn lines(text: &str) -> Vec<Line<'_>> {
-    let mut blank = 0;
+    let (mut blank, mut first) = (0, 0);
     text.lines()
         .enumerate()
         .filter_map(|(i, l)| {
-            blank += usize::from(is_white_row(l));
+            if is_white_row(l) {
+                blank += 1;
+                first = if blank == 1 { i + 1 } else { first };
+            }
             let l = l.split('#').next().unwrap_or_default();
             let words: Vec<&str> = l.split_whitespace().collect();
             if words.is_empty() {
                 return None;
             }
-            Some(Line { number: i + 1, words, blank_before: std::mem::take(&mut blank) })
+            let blank_before = std::mem::take(&mut blank);
+            let first_blank = std::mem::take(&mut first);
+            Some(Line { number: i + 1, words, blank_before, first_blank })
         })
         .collect()
 }
@@ -259,10 +266,16 @@ fn node_block<'a>(
                 // (it stays where the mesh has it), before the first row
                 // too and whether or not the list is short; an empty line
                 // is nothing. (Rule E, as the client draws the six cards.)
+                let (mut white, mut white_line) = (0, 0);
                 while rows.len() < count && i < ls.len() {
                     if k == "weights" {
                         let room = count - rows.len();
-                        rows.extend(std::iter::repeat_n(Vec::new(), ls[i].blank_before.min(room)));
+                        let taken = ls[i].blank_before.min(room);
+                        rows.extend(std::iter::repeat_n(Vec::new(), taken));
+                        if taken > 0 && white == 0 {
+                            white_line = ls[i].first_blank;
+                        }
+                        white += taken;
                         if rows.len() == count {
                             break;
                         }
@@ -277,6 +290,14 @@ fn node_block<'a>(
                     rows.push(ls[i].words.clone());
                     n.span.end = ls[i].number;
                     i += 1;
+                }
+                if white > 0 {
+                    let what = if white == 1 {
+                        "1 line of white space is a vertex".to_string()
+                    } else {
+                        format!("{white} lines of white space are vertices")
+                    };
+                    note(notes, white_line, format!("{k}: {what} no bone weighs"));
                 }
                 if rows.len() < count {
                     note(notes, l.number, format!("{k}: {} of {count} rows", rows.len()));
@@ -1476,6 +1497,50 @@ donemodel s
             assert_eq!(mesh.vertices[last], [2.0, 0.0, 0.0]);
             assert_eq!(mesh.textures[0].as_deref(), Some(texture), "{text}");
         }
+    }
+
+    /// The reader says once a list, at the first such line, that white
+    /// lines were taken as vertices, and nothing of empty lines, of those
+    /// past the list's count or in another list.
+    #[test]
+    fn rule_e_is_said_once_a_list_at_its_first_white_line() {
+        let one = "weights: 1 line of white space is a vertex no bone weighs";
+        let of =
+            |n: usize| format!("weights: {n} lines of white space are vertices no bone weighs");
+        for (rows, at, said) in [
+            ("ba 1\n  \nbb 1\n", 2, Some(one.to_string())),
+            ("\t\nba 1\nbb 1\n", 1, Some(one.to_string())),
+            ("\n  \n\nba 1\n# a\n\t\n", 2, Some(of(2))),
+            ("ba 1\n# a\n  \n# b\nbb 1\n", 3, Some(one.to_string())),
+            ("\n# a\n  \n\n  \nbb 1\n", 3, Some(of(2))),
+            ("  \n  \n  \n  \n", 1, Some(of(3))),
+            ("ba 1\n\nbb 1\n\nba 1\n", 0, None),
+            ("ba 1\nbb 1\nba 1\n  \n  \n", 0, None),
+        ] {
+            for text in [weights_card(3, rows), weights_card(3, rows).replace('\n', "\r\n")] {
+                let list = text.lines().position(|l| l.starts_with("  weights")).unwrap() + 1;
+                let notes = read_mapped(text.as_bytes()).unwrap().1.notes;
+                let found: Vec<_> = (notes.into_iter())
+                    .filter(|n| n.message.contains("white space"))
+                    .map(|n| (n.line - list, n.message))
+                    .collect();
+                let expected: Vec<_> = said.iter().map(|s| (at, s.clone())).collect();
+                assert_eq!(found, expected, "{rows:?}");
+            }
+        }
+        // Two skins: each list's own lines.
+        let card = weights_card(3, "ba 1\n  \nbb 1\n");
+        let second = card.find("node skin").unwrap()..card.find("endmodelgeom").unwrap();
+        let skin = card[second.clone()].replace("skin hide", "skin hide2");
+        let text = format!("{}{skin}{}", &card[..second.end], &card[second.end..]);
+        let notes = read_mapped(text.as_bytes()).unwrap().1.notes;
+        let said: Vec<_> = notes.iter().filter(|n| n.message == one).map(|n| n.line).collect();
+        let lists = text.lines().enumerate().filter(|(_, l)| l.starts_with("  weights"));
+        assert_eq!(said, lists.map(|(i, _)| i + 3).collect::<Vec<_>>(), "{notes:?}");
+        // Another list's are nothing.
+        let spaced = card.replace("    1 0 0\n", "  \n    1 0 0\n").replace("  \nbb 1", "bb 1");
+        let notes = read_mapped(spaced.as_bytes()).unwrap().1.notes;
+        assert!(!notes.iter().any(|n| n.message.contains("white space")), "{notes:?}");
     }
 
     /// Cut at every byte, a card reads or is an error, and the linter has

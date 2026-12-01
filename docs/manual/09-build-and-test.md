@@ -755,7 +755,8 @@ point-to-point emitter without its reference node, a node without a
 type or a name), what it would misread a warning (a node without its `endnode`,
 a second node of a name whose children hang from the first, more than
 four bones on a vertex, a line of white space among a skin's weights,
-which is a vertex no bone weighs; the first five of a model). Keywords the game
+which is a vertex no bone weighs and is named on compiling too; the first
+five of a model). Keywords the game
 skips are not named: old content is full of them.
 Each names the line. Compiled models are not read so.
 
