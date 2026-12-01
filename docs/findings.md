@@ -2956,7 +2956,8 @@ one of 0.6 and after the one of 0.8, as the own image's mean has it; 1 would hav
 put it first in both, 0 or 0.5 last in both. The run does not cover: a mean
 of a texture's TXI (`alphamean`), an image of TGA, PLT or DXT1, shiny
 water (a static mesh of its own kind), a renamed bitmap, `materialname`
-and a dynamic holder. Neither this rule nor its rival: a dynamic mesh of `alpha` under 1
+and a dynamic holder. (Of an own image that is a PLT Moonglow takes 0.5,
+as of any PLT: our own rule here, not seen in the client.) Neither this rule nor its rival: a dynamic mesh of `alpha` under 1
 and static water (patched `fswater`): two of the four pairs' overlaps
 failed the test's own measure of a mixed color, so no rule is taken from
 it. Those overlaps, read after the run, are within 2 of 255 of the water
