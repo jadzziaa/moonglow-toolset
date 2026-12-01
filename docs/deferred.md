@@ -445,20 +445,18 @@ Nothing open.
   TGA (`placeables_look`: a `bitmap` of 20 characters drawn with the TGA
   of its first 16; [the log](log.md), the entry "Compile Models and
   `mg pack --compile-models` compile a mesh of more than 21,845
-  faces..."). A body part drawn only where the base has its node (`mg_preview`'s
+  faces..."). A third, the blank lines among ASCII skin weights, is
+  settled by the client and read as it reads them
+  ([the findings](findings.md#blank-lines-among-a-text-skins-weights)).
+  A body part drawn only where the base has its node (`mg_preview`'s
   `Composed`, `hangs`) is the client's too (2026-12-01,
   [the findings](findings.md#custom-creatures-rules-read-in-the-client-2026-12-01)).
-  A blank line among ASCII skin weights, read as a vertex without any (its
-  faces not drawn since 2026-10-29, as the game draws none of a vertex no
-  bone weighs), and since 2026-10-30 as spacing only in a list that has all
-  its rows without it, is **not the client's on three of the six cards
-  compared** (same finding). Changing it waits for the owner's word. The reporter's "stopped
+  The reporter's "stopped
   animating" (Mindwitness) wasn't seen as such: here it animated, with
   its skin torn by the shifted weights. A mesh with `bitmap NULL` drawn
   in the part's own PLT is the client's (2026-11-10,
   `part_textures_look`, row F). Waiting: the model viewer's own check of
-  names over 16 characters (the Moonglow Viewer session's); and the owner's
-  word on the skins' lines. The Mindwitness's
+  names over 16 characters (the Moonglow Viewer session's). The Mindwitness's
   pose is dropped (the owner's word, 2026-11-29). (S)
 
 - **With the game's shaders, pictures of some areas differ from renderer to

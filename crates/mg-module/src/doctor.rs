@@ -7461,6 +7461,26 @@ endmodelgeom fx\ndonemodel fx\n";
         assert_eq!(warned, 1, "the second twin, not the keyword the game skips: {found:?}");
     }
 
+    /// A line of white space among a text skin's weights is warned of, and
+    /// an empty one is nothing (rule E).
+    #[test]
+    fn a_white_line_among_a_skins_weights_is_warned_of() {
+        let text = "newmodel s\nbeginmodelgeom s\nnode dummy s\n  parent NULL\nendnode\n\
+                    node skin hide\n  parent s\n  weights 2\n    s 1\n    \nendnode\n\
+                    endmodelgeom s\ndonemodel s\n";
+        let found = |text: &str| {
+            let rm = resman(&[("s", ResType::MDL, text.as_bytes())]);
+            let f = examine(&Module::new(), &rm, TalkTables::default());
+            (f.into_iter().filter(|f| f.check == "mdl-text"))
+                .map(|f| (f.severity, f.at, f.message))
+                .collect::<Vec<_>>()
+        };
+        let white = found(text);
+        let [(Severity::Warning, at, message)] = &white[..] else { panic!("{white:?}") };
+        assert!(at == "line 10" && message.contains("no bone weighs"), "{white:?}");
+        assert_eq!(found(&text.replace("    \nendnode", "\n    s 1\nendnode")), []);
+    }
+
     #[test]
     fn materials_and_objects() {
         // (`ok` is there, so that `mtr-texture` has nothing to say.)

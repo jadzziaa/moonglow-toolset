@@ -93,24 +93,36 @@ pub struct Note {
 struct Line<'a> {
     number: usize,
     words: Vec<&'a str>,
-    /// The blank lines just before it (in a list of skin weights, each is
-    /// a vertex no bone moves).
+    /// The white lines since the line before it ([`is_white_row`]: in a list
+    /// of skin weights, each is a vertex no bone moves).
     blank_before: usize,
+    /// The first of them, where there are any.
+    first_blank: usize,
+}
+
+/// Whether a line holds white space and nothing else: among a skin's
+/// weights the game takes it for a row, and skips only a line whose first
+/// byte ends it (nwn-mdl-spec MDL-ASCII-050; seen in the client for spaces).
+pub(crate) fn is_white_row(line: &str) -> bool {
+    !line.is_empty() && !line.starts_with('\r') && line.trim().is_empty()
 }
 
 fn lines(text: &str) -> Vec<Line<'_>> {
-    let mut blank = 0;
+    let (mut blank, mut first) = (0, 0);
     text.lines()
         .enumerate()
         .filter_map(|(i, l)| {
-            if l.trim().is_empty() {
+            if is_white_row(l) {
                 blank += 1;
+                first = if blank == 1 { i + 1 } else { first };
+            }
+            let l = l.split('#').next().unwrap_or_default();
+            let words: Vec<&str> = l.split_whitespace().collect();
+            if words.is_empty() {
                 return None;
             }
             let blank_before = std::mem::take(&mut blank);
-            let l = l.split('#').next().unwrap_or_default();
-            let words: Vec<&str> = l.split_whitespace().collect();
-            (!words.is_empty()).then_some(Line { number: i + 1, words, blank_before })
+            Some(Line { number: i + 1, words, blank_before, first_blank: first })
         })
         .collect()
 }
@@ -254,23 +266,20 @@ fn node_block<'a>(
                         rows.push(vec![*w]);
                     }
                 }
-                // A blank line among skin weights is a vertex without any
-                // (it stays where the mesh has it): the rows after it are
-                // still the vertices after it. Unless the list has all of
-                // its rows without them: then they are only spacing.
-                let whole = k == "weights" && {
-                    let row = |l: &Line<'_>| {
-                        let first = l.words[0].to_ascii_lowercase();
-                        first != "endlist"
-                            && !crate::keywords::TOP_LEVEL.contains(&first.as_str())
-                            && !crate::keywords::known_anywhere(&first)
-                    };
-                    ls[i..].iter().take(count).take_while(|l| row(l)).count() == count
-                };
+                // A white line among skin weights is a vertex without any
+                // (it stays where the mesh has it), before the first row
+                // too and whether or not the list is short; an empty line
+                // is nothing. (Rule E, as the client draws the six cards.)
+                let (mut white, mut white_line) = (0, 0);
                 while rows.len() < count && i < ls.len() {
-                    if k == "weights" && !whole && !rows.is_empty() {
+                    if k == "weights" {
                         let room = count - rows.len();
-                        rows.extend(std::iter::repeat_n(Vec::new(), ls[i].blank_before.min(room)));
+                        let taken = ls[i].blank_before.min(room);
+                        rows.extend(std::iter::repeat_n(Vec::new(), taken));
+                        if white == 0 {
+                            white_line = ls[i].first_blank;
+                        }
+                        white += taken;
                         if rows.len() == count {
                             break;
                         }
@@ -285,6 +294,14 @@ fn node_block<'a>(
                     rows.push(ls[i].words.clone());
                     n.span.end = ls[i].number;
                     i += 1;
+                }
+                if white > 0 {
+                    let what = if white == 1 {
+                        "1 line of white space is a vertex".to_string()
+                    } else {
+                        format!("{white} lines of white space are vertices")
+                    };
+                    note(notes, white_line, format!("{k}: {what} no bone weighs"));
                 }
                 if rows.len() < count {
                     note(notes, l.number, format!("{k}: {} of {count} rows", rows.len()));
@@ -1306,19 +1323,25 @@ donemodel s
         assert_eq!(of(0), ["bone_a"]);
         assert!(of(1).is_empty(), "the blank line's vertex has no bone");
         assert_eq!(of(2), ["bone_b"], "the last keeps its own");
-        // A list with all of its rows: a blank line among them is only
-        // spacing, and each row is its vertex's, the last too; so with one
-        // short of them, ended by a keyword, the blank line is still the
-        // vertex without any.
+        // An empty line counts for nothing, and each row is its vertex's:
+        // the last too in a list with all of its rows. In one short of them
+        // the next line is taken as the last row (rule E, the client's card
+        // EM: before it, the empty line was the vertex without any).
         let spaced =
             text.replace("    \n    bone_b 1.0\n", "\n    bone_b 1.0\n    bone_a 0.5 bone_b 0.5\n");
         let short = text.replace("    \n    bone_b 1.0\n", "\n    bone_b 1.0\n  shininess 0\n");
         for (text, middle, last) in
-            [(spaced, vec!["bone_b"], vec!["bone_a", "bone_b"]), (short, vec![], vec!["bone_b"])]
+            [(spaced, vec!["bone_b"], vec!["bone_a", "bone_b"]), (short, vec!["bone_b"], vec![])]
         {
             let (m, map) = read_mapped(text.as_bytes()).unwrap();
             let notes = &map.notes;
-            assert!(notes.iter().all(|n| !n.message.contains("weights")), "{notes:?}");
+            // (Rule E: the short list's `shininess 0` is its row, whose bone
+            // the reader does not find.)
+            let no_bone = "weights: no node shininess";
+            assert!(
+                notes.iter().all(|n| !n.message.contains("weights") || n.message == no_bone),
+                "{notes:?}"
+            );
             let hide = m.nodes.iter().find(|n| n.name == "hide").unwrap();
             let NodeKind::Mesh(mesh) = &hide.kind else { panic!("a mesh") };
             let MeshExtra::Skin(skin) = &mesh.extra else { panic!("a skin") };
@@ -1328,6 +1351,212 @@ donemodel s
                 w.map(|w| m.nodes[skin.bones[w.0 as usize]].name.as_str()).collect::<Vec<_>>()
             };
             assert_eq!((of(0), of(1), of(2)), (vec!["bone_a"], middle, last));
+        }
+    }
+
+    /// A skin of `count` vertices whose weights are `rows`, with four
+    /// keyword lines after them, as the client's cards of rule E have.
+    fn weights_card(count: usize, rows: &str) -> String {
+        let verts: String = (0..count).map(|i| format!("    {i} 0 0\n")).collect();
+        let faces: String = (2..count)
+            .map(|i| format!("    {} {} {i} 1 {} {} {i} 0\n", i - 2, i - 1, i - 2, i - 1))
+            .collect();
+        format!(
+            "newmodel s\nsetsupermodel s NULL\nbeginmodelgeom s\nnode dummy s\n  parent NULL\n\
+             endnode\nnode dummy ba\n  parent s\nendnode\nnode dummy bb\n  parent s\nendnode\n\
+             node skin hide\n  parent s\n  bitmap x\n  verts {count}\n{verts}  tverts {count}\n\
+             {verts}  faces {}\n{faces}  weights {count}\n{rows}{}endnode\nendmodelgeom s\n\
+             donemodel s\n",
+            count - 2,
+            "  shininess 1\n".repeat(4),
+        )
+    }
+
+    /// A letter a vertex, in the text's order: the bone that weighs it
+    /// (`A`, `B`), `-` where none does.
+    fn weighed_by(text: &str) -> String {
+        let m = read(text.as_bytes()).unwrap();
+        let hide = m.nodes.iter().find(|n| n.name == "hide").unwrap();
+        let NodeKind::Mesh(mesh) = &hide.kind else { panic!("a mesh") };
+        let MeshExtra::Skin(skin) = &mesh.extra else { panic!("a skin") };
+        (0..mesh.source.len() as u32)
+            .map(|s| {
+                let v = mesh.source.iter().position(|&x| x == s).unwrap();
+                match skin.weights[v].iter().find(|w| w.1 > 0.0) {
+                    Some(w) if m.nodes[skin.bones[w.0 as usize]].name == "ba" => 'A',
+                    Some(_) => 'B',
+                    None => '-',
+                }
+            })
+            .collect()
+    }
+
+    /// The lines of a card, four a letter: `A` and `B` the bones' rows,
+    /// `S` a line of four spaces, `E` an empty line.
+    fn card_rows(letters: &str) -> String {
+        let row = |c| match c {
+            'A' => "    ba 1\n",
+            'B' => "    bb 1\n",
+            'S' => "    \n",
+            _ => "\n",
+        };
+        letters.chars().map(|c| row(c).repeat(4)).collect()
+    }
+
+    /// Rule E by the client's six cards and their control (client
+    /// 8193.37-17): an empty line among the weights counts for nothing, a
+    /// line of spaces is a vertex no bone weighs, and neither the list's
+    /// being short nor the line's being before the first row tells.
+    #[test]
+    fn rule_e_reads_the_clients_cards() {
+        let cards = [
+            ("BC", "ABAA", "ABAA"),
+            ("SP", "ASBA", "A-BA"),
+            ("EM", "AEBA", "ABA-"),
+            ("WS", "ASBAA", "A-BA"),
+            ("WE", "AEBAA", "ABAA"),
+            ("LS", "SBAA", "-BAA"),
+            ("LE", "EBAA", "BAA-"),
+        ];
+        let read: Vec<_> = (cards.iter())
+            .map(|(card, rows, _)| (*card, weighed_by(&weights_card(16, &card_rows(rows)))))
+            .collect();
+        let expected: Vec<_> = (cards.iter())
+            .map(|(card, _, e)| (*card, e.chars().map(|c| c.to_string().repeat(4)).collect()))
+            .collect::<Vec<(_, String)>>();
+        assert_eq!(read, expected);
+    }
+
+    /// The spec's, not seen in the client: a line whose first byte is CR
+    /// (an empty line of a CRLF text, or with a second CR) counts for
+    /// nothing, and a CRLF line of spaces is a vertex.
+    #[test]
+    fn rule_e_by_the_spec_an_empty_crlf_line_counts_for_nothing() {
+        for (rows, expected) in [
+            ("ba 1\n\nbb 1\nba 1\n", "AB"),
+            ("\nba 1\nbb 1\n", "AB"),
+            ("ba 1\n\r\nbb 1\n", "AB"),
+            ("ba 1\n    \nbb 1\n", "A-"),
+        ] {
+            let text = weights_card(3, rows).replace('\n', "\r\n");
+            assert_eq!(weighed_by(&text)[..2], *expected, "{rows:?}");
+        }
+    }
+
+    /// The spec's, not seen in the client: a line of tabs, or of tabs and
+    /// spaces, is a vertex as a line of spaces is.
+    #[test]
+    fn rule_e_by_the_spec_a_tab_line_is_a_vertex() {
+        for white in ["\t", "\t  ", "  \t"] {
+            for (rows, expected) in [
+                (format!("{white}\nba 1\nbb 1\n"), "-AB"),
+                (format!("ba 1\n{white}\nbb 1\nba 1\n"), "A-B"),
+            ] {
+                assert_eq!(weighed_by(&weights_card(3, &rows)), expected, "{rows:?}");
+            }
+        }
+    }
+
+    /// The spec's, not seen in the client: a line of spaces is a vertex
+    /// with a comment line after it or before it too. (That the comment
+    /// itself is a row, MDL-ASCII-003, Moonglow does not follow: it skips
+    /// the line, as before rule E.)
+    #[test]
+    fn rule_e_by_the_spec_a_comment_takes_no_line_of_spaces_away() {
+        for (rows, expected) in [
+            ("ba 1\n    \n# a\nbb 1\n", "A-B"),
+            ("ba 1\n# a\n    \nbb 1\n", "A-B"),
+            ("  \n  # a\n  \nbb 1\n", "--B"),
+            ("ba 1\n\n# a\nbb 1\nba 1\n", "ABA"),
+            ("ba 1\n# a\nbb 1\nba 1\n", "ABA"),
+        ] {
+            assert_eq!(weighed_by(&weights_card(3, rows)), expected, "{rows:?}");
+        }
+    }
+
+    /// Lines of spaces past the list's count, or in another list, are
+    /// nothing, and a vertex's line before a list's end counts.
+    #[test]
+    fn rule_e_stops_at_the_lists_count_and_its_end() {
+        for (rows, expected) in [
+            ("ba 1\n  \n  \n  \n  \n", "A--"),
+            ("ba 1\nbb 1\n  \nendlist\n", "AB-"),
+            ("ba 1\nbb 1\nba 1\n  \n  \nendlist\n", "ABA"),
+        ] {
+            assert_eq!(weighed_by(&weights_card(3, rows)), expected, "{rows:?}");
+        }
+        let spaced =
+            weights_card(3, "ba 1\nbb 1\nba 1\n").replace("    1 0 0\n", "  \n    1 0 0\n");
+        assert_eq!(weighed_by(&spaced), "ABA");
+        // (The vertices are their own rows', and a list white lines fill
+        // leaves the line after them to the node.)
+        for (text, texture) in [
+            (spaced, "x"),
+            (weights_card(3, "ba 1\n  \n  \n  bitmap y\n"), "y"),
+            (weights_card(3, "ba 1\n  \n  \n  \n  \n  bitmap y\n"), "y"),
+        ] {
+            let m = read(text.as_bytes()).unwrap();
+            let mesh = m.nodes.iter().find(|n| n.name == "hide").unwrap().mesh().unwrap();
+            let last = mesh.source.iter().position(|&s| s == 2).unwrap();
+            assert_eq!(mesh.vertices[last], [2.0, 0.0, 0.0]);
+            assert_eq!(mesh.textures[0].as_deref(), Some(texture), "{text}");
+        }
+    }
+
+    /// The reader says once a list, at the first such line, that white
+    /// lines were taken as vertices, and nothing of empty lines, of those
+    /// past the list's count or in another list.
+    #[test]
+    fn rule_e_is_said_once_a_list_at_its_first_white_line() {
+        let one = "weights: 1 line of white space is a vertex no bone weighs";
+        let of =
+            |n: usize| format!("weights: {n} lines of white space are vertices no bone weighs");
+        for (rows, at, said) in [
+            ("ba 1\n  \nbb 1\n", 2, Some(one.to_string())),
+            ("\t\nba 1\nbb 1\n", 1, Some(one.to_string())),
+            ("\n  \n\nba 1\n# a\n\t\n", 2, Some(of(2))),
+            ("ba 1\n# a\n  \n# b\nbb 1\n", 3, Some(one.to_string())),
+            ("\n# a\n  \n\n  \nbb 1\n", 3, Some(of(2))),
+            ("  \n  \n  \n  \n", 1, Some(of(3))),
+            ("ba 1\n\nbb 1\n\nba 1\n", 0, None),
+            ("ba 1\nbb 1\nba 1\n  \n  \n", 0, None),
+        ] {
+            for text in [weights_card(3, rows), weights_card(3, rows).replace('\n', "\r\n")] {
+                let list = text.lines().position(|l| l.starts_with("  weights")).unwrap() + 1;
+                let notes = read_mapped(text.as_bytes()).unwrap().1.notes;
+                let found: Vec<_> = (notes.into_iter())
+                    .filter(|n| n.message.contains("white space"))
+                    .map(|n| (n.line - list, n.message))
+                    .collect();
+                let expected: Vec<_> = said.iter().map(|s| (at, s.clone())).collect();
+                assert_eq!(found, expected, "{rows:?}");
+            }
+        }
+        // Two skins: each list's own lines.
+        let card = weights_card(3, "ba 1\n  \nbb 1\n");
+        let second = card.find("node skin").unwrap()..card.find("endmodelgeom").unwrap();
+        let skin = card[second.clone()].replace("skin hide", "skin hide2");
+        let text = format!("{}{skin}{}", &card[..second.end], &card[second.end..]);
+        let notes = read_mapped(text.as_bytes()).unwrap().1.notes;
+        let said: Vec<_> = notes.iter().filter(|n| n.message == one).map(|n| n.line).collect();
+        let lists = text.lines().enumerate().filter(|(_, l)| l.starts_with("  weights"));
+        assert_eq!(said, lists.map(|(i, _)| i + 3).collect::<Vec<_>>(), "{notes:?}");
+        // Another list's are nothing.
+        let spaced = card.replace("    1 0 0\n", "  \n    1 0 0\n").replace("  \nbb 1", "bb 1");
+        let notes = read_mapped(spaced.as_bytes()).unwrap().1.notes;
+        assert!(!notes.iter().any(|n| n.message.contains("white space")), "{notes:?}");
+    }
+
+    /// Cut at every byte, a card reads or is an error, and the linter has
+    /// its say: neither panics.
+    #[test]
+    fn rule_e_survives_a_cut_at_every_byte() {
+        for rows in ["  \nba 1\n\t\n\n# a\nbb 1\n", "\r\nba 1\r\n  \r\nbb 1\r\n"] {
+            let text = weights_card(4, rows);
+            for end in 0..=text.len() {
+                let _ = read_mapped(&text.as_bytes()[..end]);
+                crate::lint::check(&text[..end]);
+            }
         }
     }
 

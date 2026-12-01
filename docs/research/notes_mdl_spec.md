@@ -153,6 +153,14 @@ one the test skips.
   named them, wrongly. No HD part was on this machine to try; the rule is
   held by a test (`a_bound_body_part_s_bones_are_named_from_its_skeleton`).
 
+### 2026-12-01
+
+- **Blank lines among a skin's weights** (MDL-ASCII-050, MDL-SKIN-001, E28)
+  are read as the client reads them: an empty line is nothing, a line of
+  white space is a vertex no bone weighs
+  ([the finding](../findings.md#blank-lines-among-a-text-skins-weights)). A
+  comment line there is skipped still; by MDL-ASCII-003 it is a row.
+
 ## What is left
 
 | Finding | Rule | Moonglow |

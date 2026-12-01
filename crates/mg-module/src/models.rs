@@ -231,6 +231,28 @@ doneanim wave base\ndonemodel base\n";
         assert_eq!(linter_notes(&text).len(), 1);
     }
 
+    /// White lines among a skin's weights are said on compiling, once a
+    /// list and by its first such line (rule E), and empty ones are not.
+    #[test]
+    fn white_lines_among_a_skins_weights_are_said_on_compiling() {
+        let skin = "node skin hide\n  parent base\n  bitmap x\n  verts 3\n    0 0 0\n    \
+                    1 0 0\n    0 1 0\n  faces 1\n    0 1 2 1 0 0 0 0\n  weights 3\n    arm 1\n    \
+                    \n    \nendnode\n";
+        let said = |skin: &str| {
+            let text = BASE.replacen("endmodelgeom", &format!("{skin}endmodelgeom"), 1);
+            let out = compile_models(&[(key("base", ResType::MDL), text.as_bytes())], &|_, _| None);
+            let notes = out[0].result.clone().unwrap().1;
+            let white = notes.into_iter().filter(|(_, n)| n.contains("white space"));
+            let first = text.lines().position(|l| l.trim() == "arm 1").unwrap() + 2;
+            (white.collect::<Vec<_>>(), first)
+        };
+        let (white, first) = said(skin);
+        let note = "weights: 2 lines of white space are vertices no bone weighs".to_string();
+        assert_eq!(white, [(first, note)]);
+        let (white, _) = said(&skin.replace("    \n    \n", "\n    arm 1\n    arm 1\n"));
+        assert_eq!(white, []);
+    }
+
     /// A mesh with no render hint takes its material's (nwn-mdl-spec
     /// MDL-MESH-041): a normal-mapped one, found among the files, gives it
     /// tangents, as the game's compiler makes them.
