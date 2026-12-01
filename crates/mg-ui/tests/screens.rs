@@ -19244,7 +19244,7 @@ fn item_color_lists_by_the_palettes_rows() {
         std::fs::create_dir_all(user.join("override")).unwrap();
         if rows != 176 {
             let mut pal = mg_image::Rgba::new(256, rows);
-            for (i, p) in pal.data.chunks_exact_mut(4).enumerate() {
+            for (i, p) in pal.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let (x, y) = (i as u32 % 256, i as u32 / 256);
                 let [r, g, b] =
                     [y * 7, y * 13 + 80, y * 3 + 160].map(|c| (c % 256) * (x + 64) / 320);
@@ -19289,8 +19289,7 @@ fn item_color_lists_by_the_palettes_rows() {
             let of = format!("{what} ");
             h.query_all_by(|n| n.label().is_some_and(|l| l.starts_with(&of)))
                 .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
-                .filter(|n| n.accesskit_node().label().unwrap()[of.len()..].parse::<u8>().is_ok())
-                .last()
+                .rfind(|n| n.accesskit_node().label().unwrap()[of.len()..].parse::<u8>().is_ok())
                 .unwrap()
                 .scroll_to_me();
             settle(&mut h);
