@@ -11,8 +11,12 @@
 # R0: always 1, Moonglow's today.
 # Z: none or 0.
 # D: 0.5, the default without a header's mean.
-# Z and D are not told apart. 7 to 10 are controls, their answers known: a run in which 7, 8 or 9 is not "B first" or
-# 10 not "A first" is void (under R0 that is 7 and 8: Moonglow's picture of today is such a one).
+# Z and D are not told apart. 7 and 8 are controls, their answers known: a run in which either is not "B first" is void
+# (under R0 both are not: Moonglow's picture of today is such a one).
+# The design's tests 9 and 10 (the plain card P against B of 0.8 and 0.6, at y 39) are LEFT OUT: in Moonglow's first
+# fogged pictures (moonglow2.log, at adc71c82) their pairs 34 and 37, near blue over far red, count 0 mixed pixels where
+# they are drawn mixed (the fog's green puts the red under the counter's limit), so the last row under fog can't be read.
+# That a plain card goes by its own mean (P's) rests on batch9. No cell of 1 to 8 was changed by it.
 #
 # test rule : pair | pair | pair | pair
 #
@@ -57,13 +61,3 @@
 8 R0 : R 0 | R 254+ | B 0 | B 254+
 8 Z : B 254+ | B 0 | R 254+ | R 0
 8 D : B 254+ | B 0 | R 254+ | R 0
-# 9: control, P: the plain texture x, no MTR, hint 0. B 0.8. B first under every rule.
-9 M1 : B 254+ | B 0 | R 254+ | R 0
-9 R0 : B 254+ | B 0 | R 254+ | R 0
-9 Z : B 254+ | B 0 | R 254+ | R 0
-9 D : B 254+ | B 0 | R 254+ | R 0
-# 10: control, P, B 0.6. A first under every rule.
-10 M1 : R 0 | R 254+ | B 0 | B 254+
-10 R0 : R 0 | R 254+ | B 0 | B 254+
-10 Z : R 0 | R 254+ | B 0 | B 254+
-10 D : R 0 | R 254+ | B 0 | B 254+

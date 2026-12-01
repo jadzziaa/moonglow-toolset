@@ -1,7 +1,7 @@
 //! What a static mesh whose bitmap names an MTR is put by in the client's
 //! static buckets, in the cases `see_through_fresh`'s tests 1 and 2 left:
 //! the MTR names its own image (S), names none (N), or has no `transparency`
-//! (H). 40 pairs in ten tests of four, tests 7 to 10 controls of known
+//! (H). 32 pairs in eight tests of four, tests 7 and 8 controls of known
 //! answers (`see_through_mtr_table.txt`, written by hand from the design
 //! before any picture was drawn).
 //!
@@ -12,7 +12,16 @@
 //! controls that void a run, no water, and Moonglow's pictures drawn with
 //! the area's fog, as the client has it.
 //!
-//! - `see_through_mtr_table`, `_scene`, `_files`, `_layout`, `_words`,
+//! The middle margin ([`told`]) was WRITTEN AFTER the pictures of the first
+//! scene (adc71c82, the log moonglow2: the two tests of a farthest row now
+//! left out, whose mixed pixels the fog put under the counter's limit, a
+//! false "nearer first") were seen, and before any picture of this code. Its
+//! [`NEAR_THE_LIMIT`] of 5 is the orchestrator's number. A pair that counts
+//! none, whose overlap's middle pixel is that near the counter's limit, is
+//! not told, where any rival has it mixed. (A middle pixel over the limit
+//! counts itself: with a count of 0 only the side under it occurs.)
+//!
+//! - `see_through_mtr_table`, `_scene`, `_files`, `_layout`, `_words`, `_middle`,
 //!   `_settings`, `_log` run with no game, `_tile` with one.
 //! - `see_through_mtr_moonglow` (by hand, the game and a GPU, no display and
 //!   no client) writes the module, draws it by both shader paths and puts
@@ -51,8 +60,9 @@ const NEARER_FAR: [f32; 2] = [0.3, 0.3];
 /// The mixed pixels of a farther card drawn first, at least, in Moonglow's
 /// pictures: well over the client's 254.
 const MARGIN: usize = 350;
-/// The pairs of the farthest row: tests 9 and 10.
-const LAST_ROW: std::ops::Range<usize> = 32..40;
+/// How near the limit [`mixed_from`] counts by a middle pixel makes a pair
+/// that counts 0 one that can't be told (the orchestrator's number).
+const NEAR_THE_LIMIT: i32 = 5;
 /// How far inside the picture each card is, at least.
 const INSIDE: f32 = 8.0;
 /// How far a reference may be from its place, pixels.
@@ -69,15 +79,15 @@ const INTERFACE: [[f32; 4]; 4] = [
 
 const TABLE: &str = include_str!("see_through_mtr_table.txt");
 /// The tests, in their slots' order.
-const TESTS: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const TESTS: [u32; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
 /// The tests of known answers: the run is void unless each reads as M1's.
-const KNOWN: std::ops::RangeInclusive<u32> = 7..=10;
+const KNOWN: std::ops::RangeInclusive<u32> = 7..=8;
 /// The rivals, in the table's order: the mean of the image of the bitmap's
 /// name, always 1, none or 0, 0.5.
 const RULES: [&str; 4] = ["M1", "R0", "Z", "D"];
 /// The cards asked about, and their tests.
 const KINDS: [(&str, [u32; 2]); 3] = [("S", [1, 2]), ("N", [3, 4]), ("H", [5, 6])];
-const PAIRS: usize = 40;
+const PAIRS: usize = 32;
 /// The controls, after the pairs: C1 and C2, two dynamic placeables, the
 /// nearer placed first and last (the farther drawn first); C3, opaque (the
 /// nearer alone seen where both are); C4 and its twin, one mesh's faces
@@ -214,8 +224,8 @@ fn a_near(k: usize) -> bool {
 /// each color agrees with its number (the nearer's 0, the farther's 254+);
 /// the color twins read the same place with the colors exchanged, the near
 /// and far twins the same card and the other number; the even tests of 1 to
-/// 6 tell M1 from R0 and the odd from Z and D, 7 and 8 tell R0 from the rest
-/// with M1 "B first", and 9 and 10 tell nothing, B first and A first.
+/// 6 tell M1 from R0 and the odd from Z and D, 7 and 8 R0 from the rest, M1
+/// "B first".
 fn table_faults(t: &Table) -> Vec<String> {
     let mut out = Vec::new();
     if t.keys().copied().collect::<Vec<_>>() != TESTS {
@@ -251,8 +261,6 @@ fn table_faults(t: &Table) -> Vec<String> {
         let a: Vec<bool> = lines.iter().map(|l| l.cells[0].1 == Order::Near).collect();
         let want = match test {
             1 | 3 | 5 => [true, true, false, false],
-            9 => [false; 4],
-            10 => [true; 4],
             _ => [false, true, false, false],
         };
         if a != want {
@@ -276,9 +284,7 @@ fn see_through_mtr_table() {
     broken("3 Z : B 254+", "3 Z : B 0", "is not 0");
     broken("6 M1 : B 254+ | B 0 ", "6 M1 : B 254+ | R 254+ ", "near and far twins");
     broken("8 R0 : R 0 | R 254+ | B 0 ", "8 R0 : R 0 | R 254+ | R 254+ ", "color twins");
-    for (line, was, now) in
-        [("2 M1", b, a), ("1 Z", b, a), ("7 M1", b, a), ("9 R0", b, a), ("10 D", a, b)]
-    {
+    for (line, was, now) in [("2 M1", b, a), ("1 Z", b, a), ("7 M1", b, a), ("8 R0", a, b)] {
         broken(&format!("\n{line} : {was}"), &format!("\n{line} : {now}"), "the design");
     }
     broken("\n4 D :", "\n4 R0 :", "four rivals");
@@ -568,23 +574,21 @@ fn scene(change: Change) -> Scene_ {
 
 /// A test's cards, of colors `a` and `b`.
 fn cards(test: u32, a: char, b: char, change: &Change) -> [Card; 2] {
-    let named = [Named::Itself, Named::NoTexture, Named::Hint, Named::Other, Named::Plain]
-        [(test as usize - 1) / 2];
+    let named =
+        [Named::Itself, Named::NoTexture, Named::Hint, Named::Other][(test as usize - 1) / 2];
     let mean_b = match test {
-        1 | 3 | 5 | 7 | 10 => 0.6,
+        1 | 3 | 5 | 7 => 0.6,
         8 => 0.95,
         _ => 0.8,
     };
     let mean = if named == Named::Other { 0.9 } else { 0.7 };
     let mut card_a = Card { named, ..card(a, 128, mean, 1.0, u32::from(named == Named::Hint)) };
-    if let Some(rules) = change.rules
-        && test <= 8
-    {
+    if let Some(rules) = change.rules {
         let kind = (test as usize - 1) / 2;
         card_a = card(a, 128, STANDS[rules[kind]][usize::from(test > 6)], 1.0, 0);
     }
     if change.upset == Some(test) {
-        card_a = card(a, 128, if test == 10 { 0.5 } else { 1.0 }, 1.0, 0);
+        card_a = card(a, 128, 1.0, 1.0, 0);
     }
     [card_a, alpha_card(b, mean_b)]
 }
@@ -614,7 +618,7 @@ fn file_faults(s: &Scene_) -> Vec<String> {
     // MTR of `x` (the bitmap less an `m`), the image of the bitmap's name,
     // texture0's where it is another's, the hint, B's mean.
     type Want = (Option<&'static str>, f32, Option<f32>, u32, f32);
-    let want: [Want; 10] = [
+    let want: [Want; 8] = [
         (Some("texture0 {x}\ntransparency 1\n"), 0.7, None, 0, 0.6),
         (Some("texture0 {x}\ntransparency 1\n"), 0.7, None, 0, 0.8),
         (Some("transparency 1\n"), 0.7, None, 0, 0.6),
@@ -623,8 +627,6 @@ fn file_faults(s: &Scene_) -> Vec<String> {
         (Some("texture0 {x}\n"), 0.7, None, 1, 0.8),
         (Some("texture0 {x}\ntransparency 1\n"), 0.3, Some(0.9), 0, 0.6),
         (Some("texture0 {x}\ntransparency 1\n"), 0.3, Some(0.9), 0, 0.95),
-        (None, 0.7, None, 0, 0.8),
-        (None, 0.7, None, 0, 0.6),
     ];
     let mut out = Vec::new();
     let file = |name: &str| s.files.iter().find(|(f, _)| f == name).map(|(_, d)| &d[..]);
@@ -691,9 +693,8 @@ fn see_through_mtr_files() {
     assert_eq!(text("mgf08a"), "transparency 1\n");
     assert_eq!(text("mgf16a"), "texture0 mgf16a\n");
     assert_eq!(text("mgf24am"), "texture0 mgf24a\ntransparency 1\n");
-    assert!(!s.files.iter().any(|(f, _)| f.starts_with("mgf32") && f.ends_with(".mtr")));
     // The readers take them as meant: the header's mean, the MTR's texture.
-    for (name, mean) in [("mgf00a", 0.7), ("mgf24a", 0.9), ("mgf24am", 0.3), ("mgf32b", 0.8)] {
+    for (name, mean) in [("mgf00a", 0.7), ("mgf24a", 0.9), ("mgf24am", 0.3), ("mgf28b", 0.95)] {
         let (_, d) = s.files.iter().find(|(f, _)| f == &format!("{name}.dds")).unwrap();
         let t = mg_image::dds::read(d).unwrap();
         assert_eq!(t.alpha_mean, Some(mean), "{name}");
@@ -732,8 +733,8 @@ fn see_through_mtr_files() {
     refused("S with a hint", "mgf00a:", &|s| {
         edit(s, "mgf00a", "  render 1\n", "  transparencyhint 1\n  render 1\n");
     });
-    refused("P with an MTR", "mgf32a:", &|s| {
-        s.files.push(("mgf32a.mtr".into(), b"texture0 mgf32a\n".to_vec()));
+    refused("B with an MTR", "mgf09b:", &|s| {
+        s.files.push(("mgf09b.mtr".into(), b"texture0 mgf09b\n".to_vec()));
     });
     refused("A's mean", "mgf09a:", &|s| put(s, "mgf09a.dds", &dds(|_| 'R', 128, 0.6)));
     refused("A's texels", "mgf09a:", &|s| put(s, "mgf09a.dds", &dds(|_| 'R', 255, 0.7)));
@@ -1135,7 +1136,134 @@ fn read_pair(
         c if c == colors.0 => Ok(Order::Near),
         _ => Ok(Order::Far),
     };
-    (read, mixed, each)
+    (told(read, mixed, middle(img, camera, i).1, may_be_mixed(i)), mixed, each)
+}
+
+/// Whether any rival (a control: its own order) has pair `i` mixed.
+fn may_be_mixed(i: usize) -> bool {
+    match i.checked_sub(PAIRS) {
+        Some(n) => CONTROLS[n].1 == Order::Far,
+        None => table(TABLE)[&TESTS[i / 4]].iter().any(|l| l.cells[i % 4].1 == Order::Far),
+    }
+}
+
+/// How far a pixel is over the limit of what `batch10`'s `mixed` counts of
+/// two colors (under it below 0): the least of each color over the third by
+/// more than 25, and their difference under what keeps them apart.
+fn over_the_limit(p: [u8; 4], colors: (char, char)) -> i32 {
+    let channel = |c: char| match c {
+        'R' => 0,
+        'B' => 2,
+        _ => 1,
+    };
+    let (i, j) = (channel(colors.0), channel(colors.1));
+    let k = 3 - i - j;
+    let apart = if colors.0 == 'G' || colors.1 == 'G' { 100 } else { 45 };
+    let p = p.map(i32::from);
+    (p[i] - p[k] - 25).min(p[j] - p[k] - 25).min(apart - (p[i] - p[j]).abs())
+}
+
+/// Where pair `i`'s cards overlap on the screen.
+fn overlap(camera: &Camera, i: usize) -> [f32; 4] {
+    let (n, f) = (bounds(&corners(camera, place(i))), bounds(&corners(camera, far_place(i))));
+    [n[0].max(f[0]), n[1].max(f[1]), n[2].min(f[2]), n[3].min(f[3])]
+}
+
+/// The middle pixel of a pair's overlap, and its margin.
+fn middle(img: &Rgba, camera: &Camera, i: usize) -> ([u8; 4], i32) {
+    let b = overlap(camera, i);
+    let p = img.pixel(((b[0] + b[2]) / 2.0) as u32, ((b[1] + b[3]) / 2.0) as u32);
+    (p, over_the_limit(p, pair_colors(i)))
+}
+
+/// A reading by the count, given the middle's margin: none counted there
+/// where the pair may be mixed is not told within [`NEAR_THE_LIMIT`] of the
+/// limit on either side.
+fn told(
+    read: Result<Order, String>,
+    mixed: usize,
+    margin: i32,
+    may_be_mixed: bool,
+) -> Result<Order, String> {
+    if mixed == 0 && may_be_mixed && margin.abs() <= NEAR_THE_LIMIT && read.is_ok() {
+        return Err(format!("can't tell (none mixed, the middle's margin {margin})"));
+    }
+    read
+}
+
+/// The middle margin's rule at -6, -5, 0, 5 and 6, for both color twins, at
+/// a count of 0 and at 254 and more, and where no rival has the pair mixed;
+/// and in pictures, with the test and the control it makes not told.
+#[test]
+fn see_through_mtr_middle() {
+    // A pixel of a margin, the weaker color the pair's first or second.
+    let pixel = |m: i32, (strong, weak): (char, char)| {
+        let mut p = [0u8, 60, 0, 255];
+        p[if weak == 'R' { 0 } else { 2 }] = (85 + m) as u8;
+        p[if strong == 'R' { 0 } else { 2 }] = (105 + m) as u8;
+        p
+    };
+    for colors in [('R', 'B'), ('B', 'R')] {
+        for (m, near) in [(-6, false), (-5, true), (0, true), (5, true), (6, false)] {
+            for twin in [colors, (colors.1, colors.0)] {
+                let found = over_the_limit(pixel(m, twin), colors);
+                assert_eq!(found, m, "{twin:?} as {colors:?}");
+                let none = told(Ok(Order::Near), 0, found, true);
+                assert_eq!(none.is_err(), near, "{m}: {none:?}");
+                assert_eq!(told(Ok(Order::Near), 0, found, false), Ok(Order::Near));
+                for n in [254, 611] {
+                    assert_eq!(told(Ok(Order::Far), n, found, true), Ok(Order::Far));
+                }
+            }
+        }
+    }
+    // (The three bounds: the colors apart too, and what the first scene's
+    // pair 34 and 25 were.)
+    assert_eq!(over_the_limit([140, 60, 98, 255], ('R', 'B')), 3);
+    assert_eq!(over_the_limit([82, 64, 120, 255], ('B', 'R')), -7);
+    assert_eq!(over_the_limit([80, 51, 115, 255], ('B', 'R')), 4);
+    // Every rival's cells: each pair of the tests may be mixed.
+    assert!((0..PAIRS).all(may_be_mixed));
+    let controls: Vec<bool> = (PAIRS..PAIRS + CONTROLS.len()).map(may_be_mixed).collect();
+    assert_eq!(controls, [true, true, false, false, true]);
+    // In pictures: a pair's two cards, and its overlap of a margin.
+    let camera = camera(1.25);
+    let painted = |i: usize, p: [u8; 4]| {
+        let data = [90u8, 90, 90, 255].repeat((SIZE.0 * SIZE.1) as usize);
+        let img = Rgba { width: SIZE.0, height: SIZE.1, data };
+        let full = |c: char| rgb(c).map(|v| v / 5 * 4);
+        let (near, far) = pair_colors(i);
+        let img = doctored(&img, bounds(&corners(&camera, far_place(i))), |_, _, q| {
+            q[..3].copy_from_slice(&full(far));
+        });
+        let img = doctored(&img, bounds(&corners(&camera, place(i))), |_, _, q| {
+            q[..3].copy_from_slice(&full(near));
+        });
+        doctored(&img, overlap(&camera, i), |_, _, q| q.copy_from_slice(&p))
+    };
+    // (The far twins of test 7, and C1.)
+    for i in [25, 27, PAIRS] {
+        let (near, far) = pair_colors(i);
+        for twin in [(near, far), (far, near)] {
+            for side in [Side::Client, Side::Moonglow] {
+                for (m, want) in [
+                    (-6, Ok(Order::Near)),
+                    (-5, Err(())),
+                    (0, Err(())),
+                    (5, Ok(Order::Far)),
+                    (6, Ok(Order::Far)),
+                ] {
+                    let (read, n, each) = read_pair(side, &painted(i, pixel(m, twin)), &camera, i);
+                    let what = format!("{side:?} {i} {m}: {read:?}, {n} mixed, {each:?}");
+                    assert_eq!(read.map_err(|_| ()), want, "{what}");
+                }
+            }
+        }
+    }
+    // C4 (no rival has it mixed) is not touched.
+    let i = PAIRS + 3;
+    let (read, ..) = read_pair(Side::Client, &painted(i, pixel(0, ('R', 'B'))), &camera, i);
+    assert_eq!(read, Ok(Order::Near));
 }
 
 /// Whether a control's reading holds against an order.
@@ -1212,7 +1340,11 @@ fn judge(side: Side, img: &Rgba, camera: &Camera) -> Judged {
             Ok(Order::Far) => "the farther first".to_string(),
             Err(e) => e.clone(),
         };
-        j.lines.push(format!("{what}: {mixed} mixed, alone {each:?}: {said}"));
+        let (p, margin) = middle(img, camera, i);
+        j.lines.push(format!(
+            "{what}: {mixed} mixed, alone {each:?}, middle {:?} margin {margin}: {said}",
+            &p[..3]
+        ));
         j.pairs.push(read);
     }
     // 3. The controls.
@@ -1245,7 +1377,9 @@ fn judge(side: Side, img: &Rgba, camera: &Camera) -> Judged {
             .filter_map(|k| four[k].as_ref().err().map(|e| format!("pair {}: {e}", 4 * n + k)))
             .collect();
         let word = if !bad.is_empty() {
-            format!("void ({})", bad.join(", "))
+            let how =
+                if bad.iter().any(|b| b.contains("not drawn")) { "void" } else { "can't tell" };
+            format!("{how} ({})", bad.join(", "))
         } else {
             let reads: Vec<Order> = four.iter().map(|r| *r.as_ref().unwrap()).collect();
             let as_: Vec<&str> = t[&test]
@@ -1259,9 +1393,6 @@ fn judge(side: Side, img: &Rgba, camera: &Camera) -> Judged {
                 "neither: the color twins differ".into()
             } else if reads[0] == reads[1] {
                 "neither: not by kind".into()
-            } else if KNOWN.contains(&test) {
-                // (A known test's other answer, under no rule: 9 and 10's.)
-                "not the known answer".into()
             } else {
                 "no rule of the table".into()
             };
@@ -1286,8 +1417,7 @@ fn judge(side: Side, img: &Rgba, camera: &Camera) -> Judged {
     for test in KNOWN {
         if !as_rules.get(&test).is_some_and(|r| r.contains(&"M1")) {
             let word = &j.tests[test as usize - 1].1;
-            let first = if test == 10 { "A" } else { "B" };
-            wrong.push(format!("test {test} {word}, not {first} first as is known"));
+            wrong.push(format!("test {test} {word}, not B first as is known"));
         }
     }
     if !wrong.is_empty() {
@@ -1649,8 +1779,7 @@ fn see_through_mtr_moonglow() {
                 // (None near the client's 1 to 253.)
                 let enough = if want == Order::Near { n == 0 } else { n >= MARGIN };
                 if !enough {
-                    let row = if LAST_ROW.contains(&i) { "LAST ROW, " } else { "" };
-                    short.push(format!("{row}{path} margin of {i}: {n} mixed, {read:?}"));
+                    short.push(format!("{path} margin of {i}: {n} mixed, {read:?}"));
                 }
             }
         }
@@ -1683,7 +1812,7 @@ fn see_through_mtr_moonglow() {
                     failed.push(format!("{what}: {}", j.said()));
                 }
                 for (k, &(test, ref word)) in j.tests.iter().enumerate() {
-                    let rule = if test <= 8 { RULES[rules[k / 2]] } else { "M1" };
+                    let rule = RULES[rules[k / 2]];
                     if *word != word_of(&t, test, rule) {
                         failed.push(format!("{what}: {test} {word}"));
                     }
@@ -1697,10 +1826,8 @@ fn see_through_mtr_moonglow() {
         let e = built(&label(&format!("_{name}")), Change { upset: Some(test), ..GOOD });
         for (p, img) in draw(gpu, &e, &camera, 0.0, &name).iter().enumerate() {
             let j = judge(Side::Moonglow, img, &camera);
-            let word = if test <= 8 { "as R0" } else { "not the known answer" };
-            let first = if test == 10 { "A" } else { "B" };
             let what = format!("{}, test {test} the wrong way round", PATHS[p]);
-            let words = format!("VOID: test {test} {word}, not {first} first as is known");
+            let words = format!("VOID: test {test} as R0, not B first as is known");
             out.proof(&what, &j, &words);
             if j.void.as_ref().is_none_or(|v| v.matches("test ").count() != 1) {
                 failed.push(format!("{what}: not by that test alone"));
@@ -1774,8 +1901,8 @@ fn see_through_mtr_moonglow() {
         out.proof(&what, &j, "C4's twin holds against the other order");
     }
     // A card removed: H's and N's A (which our renderer draws, by this), by
-    // the MTR cards themselves, and of the last row's.
-    for (n, change) in [(9, Change::default()), (17, Change::default()), (34, GOOD), (37, GOOD)] {
+    // the MTR cards themselves, and of 7's and 8's.
+    for (n, change) in [(9, Change::default()), (17, Change::default()), (26, GOOD), (29, GOOD)] {
         let name = format!("without_{n}");
         let change = Change { without: Some(n), ..change };
         let e = built(&label(&format!("_{name}")), change);
@@ -1808,14 +1935,15 @@ fn see_through_mtr_moonglow() {
             failed.push(format!("pair {i}'s farther card painted out: {read:?}"));
         }
     }
-    out.text += "each of the 45 pairs with its farther card painted out: ?, a card is not drawn\n";
+    out.text += "each of the 37 pairs with its farther card painted out: ?, a card is not drawn\n";
     // Mixed pixels in the gap: in a pair of 0, some painted, and by a control.
     for (side, n) in
         [(Side::Client, 1), (Side::Client, 100), (Side::Client, 253), (Side::Moonglow, 100)]
     {
-        for (what, i, words) in
-            [("pair 0", 0, "void (pair 0: can't tell"), ("C3", PAIRS + 2, "control C3: can't tell")]
-        {
+        for (what, i, words) in [
+            ("pair 0", 0, "can't tell (pair 0: can't tell"),
+            ("C3", PAIRS + 2, "control C3: can't tell"),
+        ] {
             let (_, was, _) = read_pair(side, img, &camera, i);
             let mut left = n - was.min(n);
             let b = pair_box(&camera, i);
