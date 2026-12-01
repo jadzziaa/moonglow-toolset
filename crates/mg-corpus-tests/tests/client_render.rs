@@ -82,6 +82,8 @@ mod custom_body;
 mod dangly;
 #[path = "client_render/ee_visuals.rs"]
 mod ee_visuals;
+#[path = "client_render/filter_run.rs"]
+mod filter_run;
 #[path = "client_render/heads.rs"]
 mod heads;
 #[path = "client_render/heed.rs"]

@@ -2045,6 +2045,35 @@ of alpha 52/255, and the one of 50/255 is cut.
   Moonglow's cards against the client's.
 - **Wiki:** missing.
 
+### Texture filtering by TXI
+
+A texture's own TXI says how it is sampled. `filter 0`: the nearest texel,
+near and far, and far of the nearest level alone (its levels are kept).
+`mipmap 0` (with `filter 1` or no `filter`): linear near, and far the
+nearest texel of the first level. Both: nearest near and far, of the first
+level. A DDS's stored levels follow the same rules as a TGA's made ones.
+On a mesh and on an emitter's particle alike. Where a bitmap names an MTR
+the image's TXI (the MTR's first texture) gives it, not the TXI of the
+MTR's name, unlike a cut-out ([Which TXI makes a mesh a
+cut-out](#which-txi-makes-a-mesh-a-cut-out)). An alpha of 51 of 255 is
+cut, 52 kept, on a lit mesh and with `decal 1`, of a TGA and of a DXT5 DDS.
+
+- **Checked:** game client, `client_render/filter_run.rs` (2026-12-01,
+  89.8193.37): sixteen cards facing the camera, read by a script written
+  before the run, three pictures alike. Predicted wrong: that `mipmap 0`
+  without `filter 0` samples its level linearly far. Not shown: an oblique
+  angle with anisotropic filtering, a tile, another machine. A card of
+  `filter 0` alone, far (a gray of any level), says nothing of the levels;
+  the DDS of one, whose levels are told apart, reads one level alone.
+- **Moonglow:** since 2026-12-01 (`mg_render::renderer::Filtering`), both
+  paths; before, every texture was linear, and one of `mipmap 0` linear
+  far too. The sampler is the first texture's for all of a mesh's slots,
+  as clamping is, and has no anisotropy with nearest (wgpu refuses it).
+  Tests `a_texture_is_sampled_by_its_image_s_txi` and
+  `filter_run_as_the_client_drew_it`, which holds the pictures to the
+  client's but for texel edges on pixels' middles.
+- **Wiki:** the keys, not what each does far.
+
 ### A compiled mesh's index list is drawn, and tiles fade about the player
 
 Where a compiled mesh's index list has more triangles than its face
