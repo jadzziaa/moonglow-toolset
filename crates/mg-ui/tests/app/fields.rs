@@ -2868,9 +2868,31 @@ fn the_form_widgets_and_the_color_chooser_are_exported() {
     let combo = egui::accesskit::Role::ComboBox;
     (h.get_all_by_value("3").find(|n| n.accesskit_node().role() == combo)).unwrap().click();
     h.run();
+    h.get_by_label("Cloth 1 175");
     h.get_by_label("Cloth 1 42").click();
     h.run();
     assert_eq!(*h.state(), 42);
+}
+
+/// The swatches alone, as Moonglow Viewer's own list draws them: the
+/// game's 176, the one clicked handed back.
+#[test]
+fn the_palette_swatches_are_the_games_176() {
+    let mut h = Harness::new_ui_state(
+        |ui, picked: &mut Option<u8>| {
+            let tones = |i: u8| [egui::Color32::from_gray(i); 4];
+            *picked = mg_uikit::palette_swatches(ui, tones, "Cloth 1", 3, true).or(*picked);
+        },
+        None,
+    );
+    h.run();
+    let listed: Vec<String> = (h.query_all_by(|n| n.role() == egui::accesskit::Role::Button))
+        .filter_map(|n| n.accesskit_node().label())
+        .collect();
+    assert_eq!(listed, (0..176).map(|i| format!("Cloth 1 {i}")).collect::<Vec<_>>());
+    h.get_by_label("Cloth 1 42").click();
+    h.run();
+    assert_eq!(*h.state(), Some(42));
 }
 
 /// A journal from a tool that leaves out fields at zero: a category's XP

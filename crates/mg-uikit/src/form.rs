@@ -151,7 +151,7 @@ pub fn paint_swatch_button(
     inner
 }
 
-/// How many colors a PLT palette has (`pal_*`: a row each).
+/// How many colors the game's PLT palettes have (`pal_*`: a row each).
 pub const PALETTE_COLORS: u8 = 176;
 
 /// A PLT palette's 176 colors as swatches, sixteen to a row, each named
@@ -166,15 +166,29 @@ pub fn palette_swatches(
     current: u8,
     outline: bool,
 ) -> Option<u8> {
+    palette_swatches_to(ui, PALETTE_COLORS - 1, tones, what, current, outline)
+}
+
+/// [`palette_swatches`] of the colors 0 to `last`: a palette of a
+/// builder's own has fewer, or up to 256. The last row is as short as
+/// they leave it.
+pub fn palette_swatches_to(
+    ui: &mut Ui,
+    last: u8,
+    tones: impl Fn(u8) -> [Color32; 4],
+    what: &str,
+    current: u8,
+    outline: bool,
+) -> Option<u8> {
     let mut clicked = None;
     ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
     let stroke = match theme::applied(ui.ctx()) {
         Some(t) => egui::Stroke::new(1.0, t.tokens().accent),
         None => ui.visuals().selection.stroke,
     };
-    for row in 0..PALETTE_COLORS / 16 {
+    for row in 0..=last / 16 {
         ui.horizontal(|ui| {
-            for i in row * 16..row * 16 + 16 {
+            for i in row * 16..=last.min(row * 16 + 15) {
                 let size = egui::vec2(16.0, 14.0);
                 let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
                 swatch(ui, rect, &tones(i));

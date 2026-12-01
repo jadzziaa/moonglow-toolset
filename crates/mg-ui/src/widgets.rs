@@ -7186,14 +7186,28 @@ pub(crate) fn cell_picture(made: Option<Option<egui::TextureId>>) -> mg_uikit::g
     }
 }
 
-/// A PLT color (0 to 175) chosen among a palette's swatches (a TGA of
-/// `pal_*`, its rows the colours): its swatch, then a list showing
-/// `current` (or `text` in place of its number) that opens on all 176,
-/// sixteen to a row, each named "`what` N". `None` for the palette (no
-/// game data) leaves the list without swatches. The colour chosen.
+/// A PLT color chosen among a palette's swatches (a TGA of `pal_*`, its
+/// rows the colours, 176 in the game's and up to 256 in a builder's own):
+/// its swatch, then a list showing `current` (or `text` in place of its
+/// number) that opens on all of them, sixteen to a row, each named
+/// "`what` N". `None` for the palette (no game data) leaves the list
+/// without swatches. The colour chosen.
 pub fn palette_color(
     ui: &mut egui::Ui,
     id_salt: impl egui::AsIdSalt,
+    palette: Option<&mg_image::Rgba>,
+    what: &str,
+    current: u8,
+    text: Option<&str>,
+) -> Option<u8> {
+    palette_color_to(ui, id_salt, u8::MAX, palette, what, current, text)
+}
+
+/// [`palette_color`] of no color past `last`, whatever the palette has.
+pub(crate) fn palette_color_to(
+    ui: &mut egui::Ui,
+    id_salt: impl egui::AsIdSalt,
+    last: u8,
     palette: Option<&mg_image::Rgba>,
     what: &str,
     current: u8,
@@ -7215,15 +7229,21 @@ pub fn palette_color(
             .show_with(
                 ui,
                 &mut chosen,
-                || palette_steps(palette.map(|p| p.height), current),
+                || palette_steps(palette.map(|p| p.height), last, current),
                 |ui, chosen| {
                     let Some(p) = palette else {
                         ui.weak("No palette");
                         return;
                     };
                     let outline = text.is_none();
+                    let last = last_color(p.height).min(last);
+                    // (A list of few rows whole: egui first lays a popup out
+                    // with its rows as low as they get, and keeps that height.)
+                    let pitch = ui.spacing().interact_size.y + 2.0;
+                    ui.set_min_height(f32::from(last / 16 + 1).min(7.0) * pitch - 2.0);
+                    let tones = |i| tones(p, i);
                     if let Some(i) =
-                        mg_uikit::palette_swatches(ui, |i| tones(p, i), what, current, outline)
+                        mg_uikit::palette_swatches_to(ui, last, tones, what, current, outline)
                     {
                         *chosen = i;
                         pick = Some(i);
@@ -7238,12 +7258,19 @@ pub fn palette_color(
     pick
 }
 
+/// The last color of a palette of `rows` rows: its last row, as far as a
+/// color, a byte, goes.
+fn last_color(rows: u32) -> u8 {
+    (rows.max(1) - 1).min(255) as u8
+}
+
 /// The colors the keys step through in a palette of `rows` rows (none: no
-/// palette): those it lists and has, then `current` where it is none of
-/// them. So such a color stays, but for a key that goes to one that shows.
-fn palette_steps(rows: Option<u32>, current: u8) -> Vec<u8> {
-    let has = rows.map_or(176, |r| r.clamp(1, 176)) as u8;
-    (0..has).chain((current >= has).then_some(current)).collect()
+/// palette, the game's 176) listed to `last`: those, then `current` where
+/// it is none of them. So such a color stays, but for a key that goes to
+/// one that shows.
+fn palette_steps(rows: Option<u32>, last: u8, current: u8) -> Vec<u8> {
+    let last = rows.map_or(175, last_color).min(last);
+    (0..=last).chain((current > last).then_some(current)).collect()
 }
 
 /// A palette colour's tones (its row, `index` counted from the top, at four
@@ -7377,23 +7404,30 @@ mod tests {
     }
     use super::*;
 
-    /// A color past the palette's last is a step of its own after it, so a
-    /// key leaves it or goes to one that shows.
+    /// The keys step through a palette's rows, as far as the list goes, and
+    /// a color past its last is a step of its own after it, so a key leaves
+    /// it or goes to one that shows.
     #[test]
     fn the_keys_step_from_a_color_past_the_palette() {
-        for (rows, current, has, own) in [
-            (Some(176), 175, 176, None),
-            (Some(176), 176, 176, Some(176)),
-            (Some(176), 200, 176, Some(200)),
-            (Some(40), 39, 40, None),
-            (Some(40), 60, 40, Some(60)),
-            (Some(256), 200, 176, Some(200)),
-            (Some(0), 200, 1, Some(200)),
-            (None, 255, 176, Some(255)),
+        for (rows, last, current, to, own) in [
+            (Some(176), 255, 175, 175, None),
+            (Some(176), 255, 176, 175, Some(176)),
+            (Some(176), 254, 200, 175, Some(200)),
+            (Some(40), 255, 39, 39, None),
+            (Some(40), 254, 60, 39, Some(60)),
+            (Some(255), 255, 255, 254, Some(255)),
+            (Some(256), 255, 200, 255, None),
+            (Some(256), 255, 255, 255, None),
+            (Some(256), 254, 254, 254, None),
+            (Some(256), 254, 255, 254, Some(255)),
+            (Some(257), 255, 0, 255, None),
+            (Some(512), 255, 0, 255, None),
+            (Some(0), 255, 200, 0, Some(200)),
+            (None, 255, 255, 175, Some(255)),
         ] {
-            let mut all: Vec<u8> = (0..has).collect();
+            let mut all: Vec<u8> = (0..=to).collect();
             all.extend(own);
-            assert_eq!(palette_steps(rows, current), all, "{rows:?} {current}");
+            assert_eq!(palette_steps(rows, last, current), all, "{rows:?} {last} {current}");
         }
         // Drawn gray, as a texture is, and not as the last color.
         let pal = mg_image::Rgba { width: 256, height: 2, data: [9, 9, 9, 255].repeat(512) };

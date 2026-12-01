@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T12:36:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T15:50:44Z }
 ---
 
 # Blueprints
@@ -1276,13 +1276,15 @@ inventory icon (a part's piece of it, as the game's inventory shows it)
 show them. Aurora has no page for these (the game added them for scripts) and
 Moonglow keeps the ones an armor already has.
 
-The lists of colors, a creature's and an item's, go to 175. A color past
-that, set by a script or another program, is shown as its own number and
-kept until you pick another. With the list focused, the down arrow, Page
-Down and End leave it as it is. The up arrow and Page Up step back from
-it into the list, and Home goes to the first color. A palette texture with fewer
-rows has the keys stop at its last, and a color past its last row is
-drawn gray. A part's color of 255 is none, and shows as Default.
+The lists of colors, a creature's and an item's, have a color for each
+row of the palette texture (`pal_cloth01` and the others): 176 in the
+game's, 0 to 175, and up to 256 in one of your own, which the game draws
+too (a script's `SetColor` and `CopyItemAndModify` stop at 175). A color
+past the palette's last row, set by another program, is drawn gray, and the list shows its number and keeps it until
+you pick another. With the list focused, the down arrow, Page Down and
+End leave it as it is. The up arrow and Page Up step back from it into
+the list, and Home goes to the first color. A part's list ends at 254,
+as a part's color of 255 is none and shows as Default.
 
 ### Placeables and doors
 
