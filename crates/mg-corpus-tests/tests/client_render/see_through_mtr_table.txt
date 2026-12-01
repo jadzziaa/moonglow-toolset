@@ -1,0 +1,63 @@
+# What each rival draws first in the pairs of see_through_mtr.rs. WRITTEN BY HAND from the design (paper-mtr-run.md,
+# e1bd41d8, and its addendum, d3cc1ada), before any picture of the scene, ours or the client's, and not by the code
+# that draws. One line a test and rule, four pairs:
+#   A near and red | A far and red | A near and blue | A far and blue
+# each the color of the card drawn first, and the mixed pixels: 0 (the nearer first) or 254+ (the farther first).
+# "A first" is   R 0 | R 254+ | B 0 | B 254+    and "B first"   B 254+ | B 0 | R 254+ | R 0.
+# A is a static card of texels of alpha 128, its DDS header's mean 0.7; B a static card of mesh alpha 0.5, its plain
+# texture's mean as below. What a static MTR's mesh is put by, the greater first:
+# M1: the mean of the image of the bitmap's name (0.7 in 1 to 6, 0.3 in 7 and 8). PREDICTED in 1 to 6 (expected from
+#     the first run, not known).
+# R0: always 1, Moonglow's today.
+# Z: none or 0.
+# D: 0.5, the default without a header's mean.
+# Z and D are not told apart. 7 and 8 are controls, their answers known: a run in which either is not "B first" is void
+# (under R0 both are not: Moonglow's picture of today is such a one).
+# The design's tests 9 and 10 (the plain card P against B of 0.8 and 0.6, at y 39) are LEFT OUT: in Moonglow's first
+# fogged pictures (moonglow2.log, at adc71c82) their pairs 34 and 37, near blue over far red, count 0 mixed pixels where
+# they are drawn mixed (the fog's green puts the red under the counter's limit), so the last row under fog can't be read.
+# That a plain card goes by its own mean (P's) rests on batch9. No cell of 1 to 8 was changed by it.
+#
+# test rule : pair | pair | pair | pair
+#
+# 1: S, x.mtr "texture0 x" and "transparency 1": the MTR names its own image. B's mean 0.6.
+1 M1 : R 0 | R 254+ | B 0 | B 254+
+1 R0 : R 0 | R 254+ | B 0 | B 254+
+1 Z : B 254+ | B 0 | R 254+ | R 0
+1 D : B 254+ | B 0 | R 254+ | R 0
+# 2: S, B 0.8.
+2 M1 : B 254+ | B 0 | R 254+ | R 0
+2 R0 : R 0 | R 254+ | B 0 | B 254+
+2 Z : B 254+ | B 0 | R 254+ | R 0
+2 D : B 254+ | B 0 | R 254+ | R 0
+# 3: N, x.mtr "transparency 1" alone, no texture0. B 0.6.
+3 M1 : R 0 | R 254+ | B 0 | B 254+
+3 R0 : R 0 | R 254+ | B 0 | B 254+
+3 Z : B 254+ | B 0 | R 254+ | R 0
+3 D : B 254+ | B 0 | R 254+ | R 0
+# 4: N, B 0.8.
+4 M1 : B 254+ | B 0 | R 254+ | R 0
+4 R0 : R 0 | R 254+ | B 0 | B 254+
+4 Z : B 254+ | B 0 | R 254+ | R 0
+4 D : B 254+ | B 0 | R 254+ | R 0
+# 5: H, x.mtr "texture0 x" without `transparency`, the mesh's transparencyhint 1. B 0.6.
+5 M1 : R 0 | R 254+ | B 0 | B 254+
+5 R0 : R 0 | R 254+ | B 0 | B 254+
+5 Z : B 254+ | B 0 | R 254+ | R 0
+5 D : B 254+ | B 0 | R 254+ | R 0
+# 6: H, B 0.8.
+6 M1 : B 254+ | B 0 | R 254+ | R 0
+6 R0 : R 0 | R 254+ | B 0 | B 254+
+6 Z : B 254+ | B 0 | R 254+ | R 0
+6 D : B 254+ | B 0 | R 254+ | R 0
+# 7: control, the first run's row 1: texture0 of another name, mean 0.9, an image of the MTR's name, 0.3. B 0.6.
+#    Known: B first.
+7 M1 : B 254+ | B 0 | R 254+ | R 0
+7 R0 : R 0 | R 254+ | B 0 | B 254+
+7 Z : B 254+ | B 0 | R 254+ | R 0
+7 D : B 254+ | B 0 | R 254+ | R 0
+# 8: control, the first run's row 2: as 7, B 0.95. Known: B first.
+8 M1 : B 254+ | B 0 | R 254+ | R 0
+8 R0 : R 0 | R 254+ | B 0 | B 254+
+8 Z : B 254+ | B 0 | R 254+ | R 0
+8 D : B 254+ | B 0 | R 254+ | R 0
