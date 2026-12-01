@@ -112,6 +112,8 @@ mod shadows;
 mod shift_height;
 #[path = "client_render/sky_fog.rs"]
 mod sky_fog;
+#[path = "client_render/slant_run.rs"]
+mod slant_run;
 #[path = "client_render/soft.rs"]
 mod soft;
 #[path = "client_render/soft_particles.rs"]
