@@ -19229,3 +19229,71 @@ fn palette_lower_half_selection() {
         }
     }
 }
+
+/// The lists of an armor's colors opened, the armor's and a part's own,
+/// with the game's palettes (176 rows) and with a `pal_cloth01` of 256,
+/// of 128, of 40 and of 1 in the user folder's override; at 1 and 2 scales.
+#[test]
+#[ignore]
+fn item_color_lists_by_the_palettes_rows() {
+    let Some(root) = mg_testkit::nwn_root() else { return };
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::scratch_dir("screens-color-lists");
+    for rows in [176u32, 256, 128, 40, 1] {
+        let user = mg_testkit::scratch_dir(&format!("screens-color-lists-{rows}"));
+        std::fs::create_dir_all(user.join("override")).unwrap();
+        if rows != 176 {
+            let mut pal = mg_image::Rgba::new(256, rows);
+            for (i, p) in pal.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let (x, y) = (i as u32 % 256, i as u32 / 256);
+                let [r, g, b] =
+                    [y * 7, y * 13 + 80, y * 3 + 160].map(|c| (c % 256) * (x + 64) / 320);
+                p.copy_from_slice(&[r as u8, g as u8, b as u8, 255]);
+            }
+            std::fs::write(user.join("override/pal_cloth01.tga"), mg_image::write_tga(&pal))
+                .unwrap();
+        }
+        for (shown, what, scale) in
+            [("200", "Cloth 1", 1.0), ("210", "Torso Cloth 1", 1.0), ("200", "Cloth 1", 2.0)]
+        {
+            let mut app = Moonglow::new(
+                Some(GameInstall::new(&root, Some(user.clone()), "en")),
+                Box::new(NoDialogs::default()),
+            );
+            let key = ResKey::parse("nw_aarcl001", ResType::UTI).unwrap();
+            let data = app.game.as_deref().unwrap().resman.get(&key).unwrap();
+            let mut gff = mg_gff::Gff::read(&data).unwrap();
+            gff.root.set("Cloth1Color", mg_gff::Value::Byte(200));
+            gff.root.set("APart_7_Col_2", mg_gff::Value::Byte(210));
+            let mut m = mg_module::Module::new();
+            m.set(key, gff.to_bytes().unwrap());
+            let path = dir.join(format!("colors{rows}{what}{scale}.mod"));
+            m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+            app.open_module(&path);
+            app.blueprint_pages.insert((key, GffPath::root()), "Appearance");
+            app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
+            let mut h = Harness::builder()
+                .with_size(egui::vec2(1000.0, 860.0))
+                .with_pixels_per_point(scale)
+                .wgpu()
+                .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+            settle(&mut h);
+            let combo = egui::accesskit::Role::ComboBox;
+            (h.get_all_by_value(shown).find(|n| n.accesskit_node().role() == combo))
+                .unwrap()
+                .click();
+            settle(&mut h);
+            let name = format!("{rows}-{what}-{scale}x");
+            shoot(&mut h, &dir, &name);
+            // The list's end.
+            let of = format!("{what} ");
+            h.query_all_by(|n| n.label().is_some_and(|l| l.starts_with(&of)))
+                .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+                .rfind(|n| n.accesskit_node().label().unwrap()[of.len()..].parse::<u8>().is_ok())
+                .unwrap()
+                .scroll_to_me();
+            settle(&mut h);
+            shoot(&mut h, &dir, &format!("{name}-end"));
+        }
+    }
+}

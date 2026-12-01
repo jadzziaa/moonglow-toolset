@@ -2,7 +2,7 @@
 //! helmets, cloaks). Each pixel is a grey level and a layer (skin, hair,
 //! metal 1–2, cloth 1–2, leather 1–2, tattoo 1–2); its colour is the
 //! layer's palette at column = grey and row = the chosen colour index,
-//! counted from the palette's top (stored row 175 − index), alpha included.
+//! counted from the palette's top (stored row height − 1 − index), alpha included.
 
 use mg_core::bin::Reader;
 

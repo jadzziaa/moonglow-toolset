@@ -74,7 +74,7 @@ pub use controls::{
 pub use fonts::install_fonts;
 pub use form::{
     SWATCH_PADDING, SwatchLook, field_label, paint_swatch_button, palette_swatches,
-    section_heading, swatch, table_heading,
+    palette_swatches_to, section_heading, swatch, table_heading,
 };
 pub use icons::{
     Icon, IconButton, Join, Label, form_menu_button, front_lines_drawn, icon, icon_button,

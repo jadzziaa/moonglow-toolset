@@ -3956,6 +3956,104 @@ fn colours_are_chosen_from_palette_swatches() {
     assert_eq!(field(&mut h, &key).integer("Cloth1Color"), Some(pick));
 }
 
+/// A list of colors has a color for each row of its palette, up to 256,
+/// the first to the last: 176 of the game's. A part's ends at 254 (255 is
+/// none of its own), by the swatches and by the keys.
+#[test]
+fn color_lists_have_the_palettes_rows() {
+    use egui::Key;
+    let user = mg_testkit::scratch_dir("ui-color-rows");
+    std::fs::create_dir_all(user.join("override")).unwrap();
+    let pals = [
+        ("pal_cloth01", 256),
+        ("pal_leath01", 40),
+        ("pal_skin01", 256),
+        ("pal_hair01", 1),
+        ("pal_tattoo01", 128),
+    ];
+    for (name, rows) in pals {
+        let pal = mg_image::Rgba::new(256, rows);
+        let file = user.join(format!("override/{name}.tga"));
+        std::fs::write(file, mg_image::write_tga(&pal)).unwrap();
+    }
+    for (bp, name, kind, lists) in [
+        (
+            "nw_aarcl001",
+            "color_rows",
+            ResType::UTI,
+            &[
+                ("Cloth1Color", 100, "Cloth 1", 255),
+                ("APart_7_Col_2", 101, "Torso Cloth 1", 254),
+                ("Leather1Color", 12, "Leather 1", 39),
+                ("APart_7_Col_0", 13, "Torso Leather 1", 39),
+                ("Metal1Color", 102, "Metal 1", 175),
+                ("APart_7_Col_4", 103, "Torso Metal 1", 175),
+            ][..],
+        ),
+        (
+            "nw_bandit001",
+            "color_rows_body",
+            ResType::UTC,
+            &[
+                ("Color_Skin", 100, "Skin color", 255),
+                // (Of one row: 101 is past it.)
+                ("Color_Hair", 101, "Hair color", 0),
+                // (Eight rows of swatches, the most that fit.)
+                ("Color_Tattoo1", 102, "Tattoo 1 color", 127),
+            ][..],
+        ),
+    ] {
+        let Some((mut h, key)) = blueprint_harness_with(bp, name, kind, Some(user.clone())) else {
+            return;
+        };
+        let set = |h: &mut Harness<'_, Moonglow>, label: &str, v: u8| {
+            let edit = mg_edit::Edit::SetField {
+                key,
+                path: mg_edit::GffPath::root(),
+                label: label.into(),
+                value: Some(mg_gff::Value::Byte(v)),
+            };
+            let command = mg_edit::Command::new("color", vec![edit]);
+            h.state_mut().actions.push(mg_ui::Action::Apply(command));
+            settle(h);
+        };
+        for &(label, v, ..) in lists {
+            set(&mut h, label, v);
+        }
+        page(&mut h, "Appearance");
+        for &(label, v, what, last) in lists {
+            color_list(&h, &v.to_string()).click();
+            settle(&mut h);
+            // Its colors, each once and in order.
+            let of = format!("{what} ");
+            let listed: Vec<u16> = (h.query_all_by(|n| n.role() == egui::accesskit::Role::Button))
+                .filter_map(|n| n.accesskit_node().label()?.strip_prefix(&of)?.parse().ok())
+                .collect();
+            assert_eq!(listed, (0..=last).collect::<Vec<u16>>(), "{what}");
+            let at = |h: &Harness<'_, Moonglow>| h.get_by_label(&format!("{what} {last}")).rect();
+            let before = at(&h);
+            h.get_by_label(&format!("{what} {last}")).scroll_to_me();
+            settle(&mut h);
+            // (A list of few rows is whole, with nothing to scroll.)
+            assert!(last > 127 || at(&h) == before, "{what} scrolled: {before:?} {:?}", at(&h));
+            h.get_by_label(&format!("{what} {last}")).click();
+            settle(&mut h);
+            assert_eq!(field(&mut h, &key).integer(label), Some(last.into()), "{what} clicked");
+            // The last by End, and back to the first by Home.
+            set(&mut h, label, v);
+            color_list(&h, &v.to_string()).focus();
+            h.run();
+            h.key_press(Key::End);
+            settle(&mut h);
+            let end = if u16::from(v) > last { v.into() } else { last };
+            assert_eq!(field(&mut h, &key).integer(label), Some(end.into()), "{what} End");
+            h.key_press(Key::Home);
+            settle(&mut h);
+            assert_eq!(field(&mut h, &key).integer(label), Some(0), "{what} Home");
+        }
+    }
+}
+
 /// The mouse wheel over a part's list steps through it without opening it
 /// (a builder's request): down to the next part, up to the one before.
 #[test]
@@ -4165,9 +4263,10 @@ fn color_list<'a>(h: &'a Harness<'_, Moonglow>, shown: &'a str) -> egui_kittest:
         .unwrap_or_else(|| panic!("no list shows {shown}"))
 }
 
-/// Colors past the lists' last (175), as a tool or a script may set, are
-/// shown as their own numbers, and opened, another field edited, OK and
-/// saved, are in the file as they were; a part's 255 is none, kept.
+/// Colors past the lists' last (175, and 39 in palettes of 40 rows), as
+/// another program may set, are shown as their own numbers, and opened,
+/// another field edited, OK and saved, are in the file as they were; a
+/// part's 255 is none, kept.
 #[test]
 fn colors_past_the_lists_are_shown_and_kept() {
     use mg_gff::Value;
@@ -4180,15 +4279,26 @@ fn colors_past_the_lists_are_shown_and_kept() {
         "Metal2Color",
     ];
     let skins = ["Color_Skin", "Color_Hair", "Color_Tattoo1", "Color_Tattoo2"];
-    let armor: Vec<(&str, u8)> = (channels.into_iter().zip(200..))
-        .chain([("APart_7_Col_2", 210), ("APart_7_Col_3", 255)])
-        .collect();
-    let body: Vec<(&str, u8)> = skins.into_iter().zip(220..).collect();
-    for (bp, name, kind, set, other) in [
-        ("nw_aarcl001", "colors_kept", ResType::UTI, armor, "Plot"),
-        ("nw_bandit001", "colors_kept_body", ResType::UTC, body, "Plot"),
+    let armor = |from: u8| -> Vec<(&str, u8)> {
+        (channels.into_iter().zip(from..))
+            .chain([("APart_7_Col_2", from + 10), ("APart_7_Col_3", 255)])
+            .collect()
+    };
+    let body = |from: u8| -> Vec<(&str, u8)> { skins.into_iter().zip(from..).collect() };
+    let short = mg_testkit::scratch_dir("ui-colors-kept-short");
+    std::fs::create_dir_all(short.join("override")).unwrap();
+    for name in mg_image::plt::PALETTES {
+        let file = short.join(format!("override/{name}.tga"));
+        std::fs::write(file, mg_image::write_tga(&mg_image::Rgba::new(256, 40))).unwrap();
+    }
+    let other = "Plot";
+    for (bp, name, kind, set, user) in [
+        ("nw_aarcl001", "colors_kept", ResType::UTI, armor(200), None),
+        ("nw_bandit001", "colors_kept_body", ResType::UTC, body(220), None),
+        ("nw_aarcl001", "colors_kept_s", ResType::UTI, armor(60), Some(short.clone())),
+        ("nw_bandit001", "colors_kept_bs", ResType::UTC, body(80), Some(short.clone())),
     ] {
-        let Some((mut h, key)) = blueprint_harness(bp, name, kind) else { return };
+        let Some((mut h, key)) = blueprint_harness_with(bp, name, kind, user) else { return };
         let edits = (set.iter())
             .map(|(label, v)| mg_edit::Edit::SetField {
                 key,
