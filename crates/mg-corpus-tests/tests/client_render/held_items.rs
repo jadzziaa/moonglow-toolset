@@ -355,6 +355,45 @@ fn not_the_camera(what: &str, p: &Pictures, cameras: &[Camera], station: usize) 
     if pictures == 0 { Some("no pictures".into()) } else { why }
 }
 
+/// A stage's pictures.
+fn stage_of(p: &Pictures, k: usize) -> Option<&Vec<Rgba>> {
+    let (station, bare) = *STAGES.get(k)?;
+    if bare { p.bare.get(station) } else { p.with.get(station) }
+}
+
+/// The lag doctored: each one picture of each stage in turn, and all of
+/// them, replaced by the stage before's and by the one's after it. What
+/// the cards let by, by name (nothing should be).
+fn lagged(p: &Pictures, cameras: &[Camera]) -> Vec<String> {
+    let mut let_by = Vec::new();
+    for (k, &(station, bare)) in STAGES.iter().enumerate() {
+        for j in [k.wrapping_sub(1), k + 1] {
+            let Some(stale) = stage_of(p, j) else { continue };
+            let n = stage_of(p, k).unwrap().len();
+            for i in 0..=n {
+                let mut one = Pictures {
+                    with: vec![Vec::new(); STATIONS.len()],
+                    bare: vec![Vec::new(); STATIONS.len()],
+                    hands: Hands::new(),
+                    row: p.row,
+                };
+                one.with[station] = p.with[station].clone();
+                one.bare[station] = p.bare.get(station).cloned().unwrap_or_default();
+                let shots = if bare { &mut one.bare[station] } else { &mut one.with[station] };
+                for (x, shot) in shots.iter_mut().enumerate().filter(|(x, _)| *x == i || i == n) {
+                    *shot = stale[x].clone();
+                }
+                let what = format!("lag: stage {} for {}, {i} of {n}", j + 1, k + 1);
+                match not_the_camera(&what, &one, cameras, station) {
+                    Some(why) => eprintln!("LAG ({what}) station {station}: {why}"),
+                    None => let_by.push(what),
+                }
+            }
+        }
+    }
+    let_by
+}
+
 /// The answer of a station whose pictures are from another camera.
 const NOT_ASKED: &str = "can't tell: not the camera asked";
 
@@ -1876,13 +1915,21 @@ fn kept(dir: &Path) -> Pictures {
 /// like the swung pictures, 15 and 25 (after dry runs 13 to 15, reasons
 /// above); the placeables' 0.25, 40, 20, the 3%, the 10 pixels (9.75), the
 /// 24 and 8 of what differs and the band 9 (no record that any was first;
-/// no reason); "median of eight" was first tried on two pictures of
-/// Moonglow's, all eight since (Y). After the reader's check, before their
+/// no reason). After the reader's check, before their
 /// own numbers: a body's 120, 0.6 and 40, the row 12 (8 and 4 more: the reach
 /// and a margin, no reason for 4), a view's 8, the hands' exact match. 24
 /// pixels of search is three times 8, chosen only to see past it.
-/// The 7 s before a stage's pictures are for the window's lag and have no
-/// source; nor have 26 and 8 s of a stage, which follow from it.
+/// The 7 s before a stage's pictures are for the window's lag and are
+/// chosen, as are 26 and 8 s of a stage, which follow from it: the one
+/// figure kept is one to four seconds without the steady frames this run
+/// has (`client_nui.rs`, `FRAMES`); with them the pictures still run
+/// seconds behind, and further over a long run (the note "Client readings:
+/// picture lag"), no figure given. What a longer lag costs is no more than
+/// can't tell: a stage's neighbors are other stations, whose cards stand
+/// elsewhere ([`lagged`], every stage and neighbor, one picture and all of
+/// them); and four stages late, where the cards are the same ones, nothing
+/// is found. Not shown: a picture of the right station while the client
+/// still fades out what was destroyed (a lag over 12 s).
 ///
 /// `KNOWN` is what is left of the controls that read as an answer, the post
 /// 0.2 m nearer: it moves a height by 0.046 m at most (computed: the
@@ -1890,12 +1937,12 @@ fn kept(dir: &Path) -> Pictures {
 /// -0.0349 + 0.0804 = 0.0455, D:608, D:109), inside every limit of height
 /// (0.10 to 0.13, below).
 ///
-/// Where a figure is from (the run's logs, by name): D is `dry18.log` (its
-/// first line names its commit), R `ref5.log` (the game's files), X
+/// Where a figure is from (the run's logs, by name): D is `dry18a.log`, the
+/// same run INFERRED (`dry18.log`, as this said, is not kept; every line
+/// cited agrees), R `ref5.log` (the game's files), X
 /// `ref6.log` (the same, one length), N `cand_noise.log`, S
-/// `cand_self3.log`, C `cand_controls.log`, Y `cand_self4.log`, the last
-/// three by `cand_noise.py`, `cand_read3.py` and `cand_read4.py`, V
-/// `dry3.log`.
+/// `cand_self3.log`, C `cand_controls.log`, the last three by
+/// `cand_noise.py` and `cand_read3.py`, V `dry3.log`.
 ///
 /// Predicted: every flail its own pose, steady: like its own and like rest,
 /// flailh 0.848, 0.213 (D:76), flaill 0.910, 0.192 (D:80), mstar 0.907,
@@ -1942,8 +1989,8 @@ fn kept(dir: &Path) -> Pictures {
 /// draws of one code in 0: N:1 to N:6.) `plc_j08` dynamic:
 /// today's order too, as the rule gives it: today's own pictures from a
 /// camera a little off print today's order, median +0.83 at 56 such pixels
-/// (S:8; 95 in the whole object, N:4; all eight: Y:8), the parent's print
-/// the parent's order, -0.28 (S:11; Y:11), 0.03 over the limit, so that a
+/// (S:8; 95 in the whole object, N:4), the parent's print
+/// the parent's order, -0.28 (S:11), 0.03 over the limit, so that a
 /// client that draws it the parent's way may as well read can't tell.
 #[test]
 #[ignore]
@@ -2240,6 +2287,53 @@ fn held_items() {
         let mut other = pictures.clone();
         other.row = Some(PLAYER + 1);
         if name == "camera_asked" {
+            wrong.extend(lagged(&pictures, &cameras));
+            // (And read through: the first picture of each stage from the
+            // stage before it, the last from the one after it; then a lag
+            // of four stages, which the cards can't tell: each station's
+            // emptied pictures those with everything there, and the other
+            // way around. No answer may come of it, but that nothing is
+            // found of those who hold nothing.)
+            let at = |s: usize, bare: bool| STAGES.iter().position(|t| *t == (s, bare)).unwrap();
+            for (case, last, by) in [("the stage before", false, 0), ("the stage after", true, 1)] {
+                let mut p = pictures.clone();
+                for s in 0..4 {
+                    for bare in [false, true] {
+                        let k = at(s, bare);
+                        let j = if by == 0 { k.wrapping_sub(1) } else { k + 1 };
+                        let Some(stale) = stage_of(&pictures, j) else { continue };
+                        let shots = if bare { &mut p.bare[s] } else { &mut p.with[s] };
+                        let i = if last { shots.len() - 1 } else { 0 };
+                        shots[i] = stale[i].clone();
+                    }
+                }
+                for (tag, got) in read(case, &p, &ours, &cameras, &sky) {
+                    eprintln!("JUDGE (lag, {case}) {tag}: {got}");
+                    if !got.is_empty() && got != NOT_ASKED {
+                        wrong.push(format!("lag, {case}: {tag}: {got}"));
+                    }
+                }
+            }
+            for (case, both) in [("with for bare", true), ("bare for with", false)] {
+                let mut p = pictures.clone();
+                for s in 0..4 {
+                    if both {
+                        p.bare[s] = p.with[s].clone();
+                    } else {
+                        p.with[s] = p.bare[s].clone();
+                    }
+                }
+                for (tag, got) in read(case, &p, &ours, &cameras, &sky) {
+                    eprintln!("JUDGE (four stages late, {case}) {tag}: {got}");
+                    let fine = match who(tag).ask {
+                        Ask::Nothing => got == "nothing",
+                        _ => got.is_empty() || got.starts_with("can't tell"),
+                    };
+                    if !fine {
+                        wrong.push(format!("four stages late, {case}: {tag}: {got}"));
+                    }
+                }
+            }
             for (tag, got) in read("another player", &other, &ours, &cameras, &sky) {
                 if !got.is_empty() && got != NOT_ASKED {
                     wrong.push(format!("another player: {tag}: {got}"));
@@ -2572,6 +2666,8 @@ fn held_cards() {
             eprintln!("REFUSED ({name}) station {s}: {why}");
         }
     }
+    let late = lagged(&right, &asked);
+    assert!(late.is_empty(), "{late:?}");
     let mut p = right.clone();
     p.row = Some(6);
     assert!(not_the_camera("another player", &p, &asked, 0).is_some());
