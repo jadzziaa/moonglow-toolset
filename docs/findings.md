@@ -777,6 +777,18 @@ scripted cameras (19 m at 50, 11 m at 44 for 12 and 45: the "0.92 of
 the distance") were fitted with that wider field of view and have not
 been fitted again at 45; Moonglow Client's `CAMERA_FOV` is 45.
 
+The 1.25 m is the elf's: the client tests' player is the first of the
+game's own characters (`aluviandarkstar.bic`, an elf woman by its `Race`
+and `Appearance_Type`). It was fitted at 20 m and 50 degrees in camera
+mode 1 (the entry view; 18 places, 1.254, standard deviation 0.003), and
+is taken, not fitted, at other distances, pitches and modes. Moonglow
+Client read other races in the game: human 1.45 to 1.50 m top down and
+1.95 to 2.0 in the chase camera, dwarf 1.00 and 1.50 (within 0.6 px),
+half-orc 1.70 and 2.19 (within 3.8 px). Top down, `appearance.2da`'s
+`HEIGHT` less 0.5 agrees with the four (elf 1.75, human 2, dwarf 1.5,
+half-orc 2.25, the half-orc within 0.05); whether it is the engine's rule
+is not read.
+
 - **Checked:** game client, `client_render.rs`
   `sky_under_fog_matches_the_client` (`client_render/sky_fog.rs`,
   89.8193.37, 2026-11-28).
@@ -2307,6 +2319,64 @@ own animation take its scale.
   gives each animation its chain's scale; the area view, the previews,
   a part worn on them and the model viewer play it so:
   `a_chain_of_scaled_supermodels_plays_at_each_link_s_scale`).
+- **Wiki:** missing.
+
+### Custom creatures' rules read in the client, 2026-12-01
+
+One client run of a scene of cards (retail 89.8193.37-17, a generated
+area, the camera at entry), judged by rules fixed and hashed before the
+run. An earlier run of it was void (its judge's camera was wrong) and
+answers nothing.
+
+- **Position keys through a chain of supermodels**, creatures of type S
+  and of type P: the product of each link's scale but the owner's, on
+  every axis, as "An animation played through a chain of supermodels"
+  has it for placeables.
+- **A body part whose node the base model lacks** (no `pelvis_g`; no
+  `head_g`) is not drawn, the other parts stand in their places. For the
+  head, the last part, "not drawn" and "the rest not drawn after it" look
+  alike.
+- **A bitmap name of 17 characters** is cut to its first 16, as one of 20
+  is. A name that resolves to nothing was drawn in a look of its own, told
+  from the ground.
+- **Blank and whitespace lines in an ASCII skin's `weights` list** follow
+  one rule on all six cards, which nwn-mdl-spec gives as its E28: an empty
+  line is spacing, skipped; a line of spaces is a vertex that no bone
+  weighs (its faces not drawn), wherever it stands and whatever the count
+  of the rows. Moonglow takes both alike: as a vertex, but as spacing
+  before the first row and in a list that has all its rows without them.
+  It draws three of the six cards otherwise. The cards are ASCII models;
+  compiled ones have no such lines. Each card is four quads of four vertices, its list's lines
+  by quad: A (bone a), B (bone b), S (four spaces), E (empty). The
+  results are the first three quads (low is a's place, high b's):
+
+| Card | Lines | The client | Moonglow |
+|---|---|---|---|
+| SP | A S B A (12 rows) | low, gone, high | the same |
+| EM | A E B A (12 rows) | low, high, low | low, gone, high |
+| WS | A S B A A (16) | low, gone, high | low, high, low |
+| WE | A E B A A (16) | low, high, low | the same |
+| LS | S B A A (12 rows) | gone, high, low | high, low, low |
+| LE | E B A A (12 rows) | high, low, low | the same |
+
+- **`c_quiver`'s malformed `node pos=[...]` lines** (no `parent` line):
+  the client draws the body and the 15 arrows' meshes (body 100%, arrows
+  99% of their place), which Moonglow leaves out.
+
+Not judged: a vertex that no bone weighs in one of a face's two triangles
+(card MX). Not blind: the places of the first rule's cards, of the name's card
+and of four quads of the skins' row were seen in the void run's pictures,
+after the predictions were fixed and before this judge was made. So it is a
+verdict by fixed rules on pictures nobody had seen, of rules whose authors
+had looked at others. It is of this build of the client alone. What isn't said: a client
+that doesn't enter the module; tabs, comments, and blank lines after the
+last row; what a compiled model does.
+
+- **Checked:** game client, `client_render.rs`'s `custom_creature_rules`
+  (2026-12-01, the test and its judge on the branch
+  `custom-creature-run`, not in this tree).
+- **Moonglow:** not changed. The skins' lines and the quiver's nodes are
+  filed ([deferred](deferred.md)).
 - **Wiki:** missing.
 
 ### A DDS with a rippling procedure loses its picture
