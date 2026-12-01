@@ -527,7 +527,7 @@ fn part_colors(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             super::row(ui, |ui| {
                 f.mark_mixed(ui, &label);
                 // Without one of its own: the armor's, as it shows.
-                let shown = color.unwrap_or(f.int(channel.field()).clamp(0, 175) as u8);
+                let shown = color.unwrap_or(f.int(channel.field()).clamp(0, 255) as u8);
                 let text = color.is_none().then_some("Default");
                 if let Some(v) = f.palette_pick(ui, game, &what, &label, palette, shown, text)
                     && Some(v) != color

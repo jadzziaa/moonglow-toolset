@@ -7205,7 +7205,8 @@ pub fn palette_color(
             let (rect, _) = ui.allocate_exact_size(egui::vec2(28.0, 16.0), egui::Sense::hover());
             swatch(ui, rect, &tones(p, current));
         }
-        // (The arrow keys step through the colors in their order.)
+        // (The arrow keys step through the colors in their order; one the
+        // list lacks is after its last.)
         let mut chosen = current;
         dropdown(id_salt)
             .selected_text(text.map_or_else(|| current.to_string(), str::to_string))
@@ -7214,7 +7215,7 @@ pub fn palette_color(
             .show_with(
                 ui,
                 &mut chosen,
-                || (0..176).collect(),
+                || palette_steps(palette.map(|p| p.height), current),
                 |ui, chosen| {
                     let Some(p) = palette else {
                         ui.weak("No palette");
@@ -7237,13 +7238,25 @@ pub fn palette_color(
     pick
 }
 
+/// The colors the keys step through in a palette of `rows` rows (none: no
+/// palette): those it lists and has, then `current` where it is none of
+/// them. So such a color stays, but for a key that goes to one that shows.
+fn palette_steps(rows: Option<u32>, current: u8) -> Vec<u8> {
+    let has = rows.map_or(176, |r| r.clamp(1, 176)) as u8;
+    (0..has).chain((current >= has).then_some(current)).collect()
+}
+
 /// A palette colour's tones (its row, `index` counted from the top, at four
-/// grey levels), as the colour chooser shows them.
+/// grey levels), as the colour chooser shows them; grey past its last row,
+/// as a texture is drawn in it (`mg_image::plt::Plt::colorize`).
 pub fn tones(palette: &mg_image::Rgba, index: u8) -> [egui::Color32; 4] {
     let rows = palette.height.max(1);
-    let y = rows - 1 - u32::from(index).min(rows - 1);
+    let y = (rows - 1).checked_sub(u32::from(index));
     [64u32, 128, 192, 250].map(|x| {
-        let [r, g, b, _] = palette.pixel(x.min(palette.width.saturating_sub(1)), y);
+        let [r, g, b, _] = match y {
+            Some(y) => palette.pixel(x.min(palette.width.saturating_sub(1)), y),
+            None => [x as u8; 4],
+        };
         egui::Color32::from_rgb(r, g, b)
     })
 }
@@ -7363,6 +7376,31 @@ mod tests {
         assert_eq!(state.unclamped_offset(), egui::Vec2::ZERO);
     }
     use super::*;
+
+    /// A color past the palette's last is a step of its own after it, so a
+    /// key leaves it or goes to one that shows.
+    #[test]
+    fn the_keys_step_from_a_color_past_the_palette() {
+        for (rows, current, has, own) in [
+            (Some(176), 175, 176, None),
+            (Some(176), 176, 176, Some(176)),
+            (Some(176), 200, 176, Some(200)),
+            (Some(40), 39, 40, None),
+            (Some(40), 60, 40, Some(60)),
+            (Some(256), 200, 176, Some(200)),
+            (Some(0), 200, 1, Some(200)),
+            (None, 255, 176, Some(255)),
+        ] {
+            let mut all: Vec<u8> = (0..has).collect();
+            all.extend(own);
+            assert_eq!(palette_steps(rows, current), all, "{rows:?} {current}");
+        }
+        // Drawn gray, as a texture is, and not as the last color.
+        let pal = mg_image::Rgba { width: 256, height: 2, data: [9, 9, 9, 255].repeat(512) };
+        assert_eq!(tones(&pal, 1)[0].to_array(), [9, 9, 9, 255]);
+        assert_eq!(tones(&pal, 2)[0].to_array(), [64, 64, 64, 255]);
+        assert_eq!(tones(&pal, 200)[3].to_array(), [250, 250, 250, 255]);
+    }
 
     /// A long column's parts out of sight are given the room they took and
     /// not laid out, from the second frame: the column is as long, and the

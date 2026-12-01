@@ -4157,6 +4157,190 @@ fn an_armor_s_parts_take_colors_of_their_own_and_keep_them() {
     assert_eq!(field(&mut h, &key).get("APart_17_Col_5"), Some(&Value::Byte(171)));
 }
 
+/// The list of a color, by the number it shows.
+fn color_list<'a>(h: &'a Harness<'_, Moonglow>, shown: &'a str) -> egui_kittest::Node<'a> {
+    let combo = egui::accesskit::Role::ComboBox;
+    h.get_all_by_value(shown)
+        .find(|n| n.accesskit_node().role() == combo)
+        .unwrap_or_else(|| panic!("no list shows {shown}"))
+}
+
+/// Colors past the lists' last (175), as a tool or a script may set, are
+/// shown as their own numbers, and opened, another field edited, OK and
+/// saved, are in the file as they were; a part's 255 is none, kept.
+#[test]
+fn colors_past_the_lists_are_shown_and_kept() {
+    use mg_gff::Value;
+    let channels = [
+        "Leather1Color",
+        "Leather2Color",
+        "Cloth1Color",
+        "Cloth2Color",
+        "Metal1Color",
+        "Metal2Color",
+    ];
+    let skins = ["Color_Skin", "Color_Hair", "Color_Tattoo1", "Color_Tattoo2"];
+    let armor: Vec<(&str, u8)> = (channels.into_iter().zip(200..))
+        .chain([("APart_7_Col_2", 210), ("APart_7_Col_3", 255)])
+        .collect();
+    let body: Vec<(&str, u8)> = skins.into_iter().zip(220..).collect();
+    for (bp, name, kind, set, other) in [
+        ("nw_aarcl001", "colors_kept", ResType::UTI, armor, "Plot"),
+        ("nw_bandit001", "colors_kept_body", ResType::UTC, body, "Plot"),
+    ] {
+        let Some((mut h, key)) = blueprint_harness(bp, name, kind) else { return };
+        let edits = (set.iter())
+            .map(|(label, v)| mg_edit::Edit::SetField {
+                key,
+                path: mg_edit::GffPath::root(),
+                label: (*label).into(),
+                value: Some(Value::Byte(*v)),
+            })
+            .collect();
+        let command = mg_edit::Command::new("colors", edits);
+        h.state_mut().actions.push(mg_ui::Action::Apply(command));
+        settle(&mut h);
+        page(&mut h, "Appearance");
+        for (label, v) in &set {
+            match v {
+                255 => drop(color_list(&h, "Default")),
+                _ => drop(color_list(&h, &v.to_string())),
+            }
+            assert_eq!(field(&mut h, &key).get(label), Some(&Value::Byte(*v)), "{label}");
+        }
+        let edit = mg_edit::Edit::SetField {
+            key,
+            path: mg_edit::GffPath::root(),
+            label: other.into(),
+            value: Some(Value::Byte(1)),
+        };
+        let command = mg_edit::Command::new("other", vec![edit]);
+        h.state_mut().actions.push(mg_ui::Action::Apply(command));
+        settle(&mut h);
+        h.get_all_by_label("OK").last().unwrap().click();
+        settle(&mut h);
+        h.state_mut().actions.push(mg_ui::Action::Save);
+        settle(&mut h);
+        let path = mg_testkit::test_output().join(format!("ui-bp-{name}/sample.mod"));
+        let saved = mg_module::Module::open(&path).unwrap();
+        let root = saved.gff(&key).unwrap().unwrap().root;
+        assert_eq!(root.integer(other), Some(1));
+        for (label, v) in &set {
+            assert_eq!(root.get(label), Some(&Value::Byte(*v)), "{label}");
+        }
+    }
+}
+
+/// The keys on a color past the list: Down, Page Down and End leave it, Up
+/// and Page Up go back into the list and Home to its first, for the
+/// armor's color and a part's own; a part's Default that shows one stays
+/// Default. 175 can be picked over it.
+#[test]
+fn the_keys_leave_a_color_past_the_list_or_show_the_one_they_go_to() {
+    use egui::Key;
+    use mg_gff::Value;
+    let Some((mut h, key)) = blueprint_harness("nw_aarcl001", "colors_keys", ResType::UTI) else {
+        return;
+    };
+    let set = |h: &mut Harness<'_, Moonglow>, all: &[(&str, u8)]| {
+        let edits = (all.iter())
+            .map(|(label, v)| mg_edit::Edit::SetField {
+                key,
+                path: mg_edit::GffPath::root(),
+                label: (*label).into(),
+                value: Some(Value::Byte(*v)),
+            })
+            .collect();
+        let command = mg_edit::Command::new("colors", edits);
+        h.state_mut().actions.push(mg_ui::Action::Apply(command));
+        settle(h);
+    };
+    set(&mut h, &[("Cloth1Color", 200), ("Cloth2Color", 201), ("APart_7_Col_2", 210)]);
+    page(&mut h, "Appearance");
+    let keyed = |h: &mut Harness<'_, Moonglow>, shown: &str, label: &str, k: Key| {
+        color_list(h, shown).focus();
+        h.run();
+        h.key_press(k);
+        settle(h);
+        field(h, &key).integer(label)
+    };
+    for (label, v) in [("Cloth1Color", 200u8), ("APart_7_Col_2", 210)] {
+        let shown = v.to_string();
+        for (k, to) in [
+            (Key::ArrowDown, v),
+            (Key::PageDown, v),
+            (Key::End, v),
+            (Key::ArrowUp, 175),
+            (Key::PageUp, 166),
+            (Key::Home, 0),
+        ] {
+            assert_eq!(keyed(&mut h, &shown, label, k), Some(i64::from(to)), "{label} {k:?}");
+            set(&mut h, &[(label, v)]);
+        }
+    }
+    // The parts' Defaults, all past the list: no key gives one a color.
+    set(
+        &mut h,
+        &[
+            ("Leather1Color", 203),
+            ("Leather2Color", 204),
+            ("Metal1Color", 205),
+            ("Metal2Color", 206),
+        ],
+    );
+    let combo = egui::accesskit::Role::ComboBox;
+    let default = |h: &Harness<'_, Moonglow>| {
+        h.get_all_by_value("Default").filter(|n| n.accesskit_node().role() == combo).count()
+    };
+    let was = default(&h);
+    assert!(was > 1, "no part shows Default");
+    let before = field(&mut h, &key).clone();
+    for i in 0..was {
+        let lists = h.get_all_by_value("Default");
+        lists.filter(|n| n.accesskit_node().role() == combo).nth(i).unwrap().focus();
+        h.run();
+        for k in [Key::End, Key::ArrowDown] {
+            h.key_press(k);
+            settle(&mut h);
+        }
+        assert_eq!(field(&mut h, &key), before, "Default {i}");
+    }
+    // Up gives one the list's last, from the armor's own number.
+    let mut lists = h.get_all_by_value("Default");
+    lists.find(|n| n.accesskit_node().role() == combo).unwrap().focus();
+    drop(lists);
+    h.run();
+    h.key_press(Key::ArrowUp);
+    settle(&mut h);
+    let given: Vec<_> = (field(&mut h, &key).fields.iter())
+        .filter(|f| before.get(&f.label.to_string()).is_none())
+        .map(|f| f.value.clone())
+        .collect();
+    assert_eq!(given, [Value::Byte(175)], "a Default over a color past the list");
+    // The list's last over it, which was the number shown before.
+    color_list(&h, "200").click();
+    h.run();
+    // (Rendering opens a GPU device.)
+    if let Some(dir) = shot_dir("ui-colors-past") {
+        mg_testkit::gpu::hold();
+        if let Ok(img) = h.render() {
+            let _ = img.save(dir.join("past.png"));
+        }
+        h.set_pixels_per_point(2.0);
+        h.run();
+        if let Ok(img) = h.render() {
+            let _ = img.save(dir.join("past-2x.png"));
+        }
+        h.set_pixels_per_point(1.0);
+        h.run();
+    }
+    h.get_by_label("Cloth 1 175").scroll_to_me();
+    h.run();
+    h.get_by_label("Cloth 1 175").click();
+    settle(&mut h);
+    assert_eq!(field(&mut h, &key).integer("Cloth1Color"), Some(175));
+}
+
 #[test]
 fn sound_play_styles_set_aurora_s_fields_and_priority() {
     let Some((mut h, key)) = blueprint_harness("animalcriesday", "sound_styles", ResType::UTS)
