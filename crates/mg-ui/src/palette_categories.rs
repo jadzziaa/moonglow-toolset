@@ -49,6 +49,20 @@ pub struct PaletteCategories {
     /// OK where a node still names them: added at the click, Cancel left
     /// them in the table, named by nothing.
     pending: Pending,
+    /// The Name field takes the keyboard and the one chosen is scrolled to,
+    /// as the window is drawn next (Add Category…).
+    here: bool,
+}
+
+/// Where Add Category… puts a new one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Place {
+    Top,
+    /// In the group of the category of this ID, beside it.
+    Beside(u8),
+    /// In the group of these names from the top, with these categories
+    /// (which tell it from another of the same names).
+    In(Vec<String>, Vec<u8>),
 }
 
 /// A removal waiting for the category its blueprints go to.
@@ -89,10 +103,84 @@ pub(crate) fn open(app: &mut Moonglow, kind: BlueprintKind) {
                 moves: BTreeMap::new(),
                 removing: None,
                 pending: Pending::default(),
+                here: false,
             });
         }
         Err(e) => app.log.error(format!("Palette categories: {e}")),
     }
+}
+
+/// Opens the window for `kind` with the keyboard in Name, for a new
+/// category at `place` (at the top where the skeleton has no such place).
+/// The window up on that kind keeps its changes (a name typed and not
+/// added goes: it would be the new one's), and one with changes to
+/// another kind stays.
+pub(crate) fn add_at(app: &mut Moonglow, kind: BlueprintKind, place: &Place) {
+    let up = app.palette_categories.as_ref().filter(|w| w.kind == kind || w.changed);
+    match up.map(|w| w.kind) {
+        Some(other) if other != kind => {
+            let label = other.label();
+            app.log.warn(format!("Palette Categories has changes to {label}: OK or Cancel it"));
+            return;
+        }
+        Some(_) => {}
+        None => open(app, kind),
+    }
+    let Some(game) = app.game.clone() else { return };
+    // (Another kind's, where this one's could not be opened.)
+    let Some(w) = app.palette_categories.as_mut().filter(|w| w.kind == kind) else { return };
+    w.selected = find(&w.skeleton, &|n| palette::node_name(n).text(&game), place);
+    w.name.clear();
+    w.here = true;
+}
+
+/// Whether a category of one of `ids` is in `nodes` or under them.
+fn has_any(nodes: &[Struct], ids: &[u8]) -> bool {
+    nodes.iter().any(|n| {
+        n.integer("ID").is_some_and(|id| ids.iter().any(|&i| i64::from(i) == id))
+            || n.list("LIST").is_some_and(|under| has_any(under, ids))
+    })
+}
+
+/// The node of `skeleton` chosen so that a new one goes to `place`.
+fn find(skeleton: &Gff, name: &dyn Fn(&Struct) -> String, place: &Place) -> Option<NodePath> {
+    let mut found = Vec::new();
+    let mut lists = vec![(Vec::new(), skeleton.root.list("MAIN")?)];
+    while let Some((at, list)) = lists.pop() {
+        for (i, n) in list.iter().enumerate() {
+            let path: NodePath = at.iter().copied().chain([i]).collect();
+            let id = n.integer("ID");
+            let this = match place {
+                Place::Top => false,
+                Place::Beside(want) => id == Some(i64::from(*want)),
+                Place::In(names, _) => {
+                    let named = names
+                        .get(at.len())
+                        .is_some_and(|want| !palette::is_placeholder(n) && name(n) == *want);
+                    if !named {
+                        continue;
+                    }
+                    id.is_none() && path.len() == names.len()
+                }
+            };
+            if let Some(children) = n.list("LIST") {
+                lists.push((path.clone(), children));
+            }
+            if this {
+                found.push(path);
+            }
+        }
+    }
+    if let Place::In(_, ids) = place
+        && found.len() > 1
+    {
+        // (Groups of one name: the one with these categories.)
+        found.retain(|path| {
+            let nodes = node(skeleton, path).and_then(|n| n.list("LIST")).unwrap_or(&[]);
+            has_any(nodes, ids)
+        });
+    }
+    (found.len() == 1).then(|| found.swap_remove(0))
 }
 
 /// A node's name as shown (`pending`: the lines on their way to the talk
@@ -201,6 +289,7 @@ fn rows(
     selected: &mut Option<NodePath>,
     name: &mut String,
     drop: &mut Option<Drop>,
+    reveal: bool,
 ) {
     for (i, node) in list.iter().enumerate() {
         if palette::is_placeholder(node) {
@@ -219,6 +308,9 @@ fn rows(
         // the wheel from the list.)
         let r =
             ui.add(egui::Button::selectable(chosen, label).sense(egui::Sense::click_and_drag()));
+        if reveal && chosen {
+            r.scroll_to_me(Some(egui::Align::Center));
+        }
         if r.clicked() {
             *selected = Some(at.clone());
             *name = shown;
@@ -244,7 +336,7 @@ fn rows(
         }
         if let Some(children) = children {
             ui.indent(("palette-category", at.clone()), |ui| {
-                rows(app, pending, ui, children, at, selected, name, drop);
+                rows(app, pending, ui, children, at, selected, name, drop, reveal);
             });
         }
         at.pop();
@@ -315,7 +407,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             let list = w.skeleton.root.list("MAIN").unwrap_or(&[]).to_vec();
             let (mut at, mut drop) = (Vec::new(), None);
             let p = &w.pending;
-            rows(app, p, ui, &list, &mut at, &mut w.selected, &mut w.name, &mut drop);
+            rows(app, p, ui, &list, &mut at, &mut w.selected, &mut w.name, &mut drop, w.here);
             scroll_while_dragging(ui);
             if let Some(d) = drop {
                 match palette::move_category(&mut w.skeleton, &d.from, &d.parent, d.index) {
@@ -344,11 +436,14 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         };
         ui.horizontal(|ui| {
             crate::widgets::field_label(ui, "Name");
-            ui.add(
+            let r = ui.add(
                 mg_uikit::text_field(&mut w.name)
                     .desired_width(220.0)
                     .hint_text("a category's or group's name"),
             );
+            if std::mem::take(&mut w.here) {
+                r.request_focus();
+            }
         });
         let mut result: Option<Result<Option<NodePath>, String>> = None;
         ui.horizontal_wrapped(|ui| {
@@ -605,6 +700,57 @@ fn remove(app: &mut Moonglow, w: &mut PaletteCategories, path: &[usize]) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Add Category…'s place: a category by its ID, a group by its names
+    /// from the top, one of two of the same names by its categories, and
+    /// the top where there is none of it.
+    #[test]
+    fn a_place_is_found_in_the_skeleton() {
+        use mg_gff::Value;
+        let named = |name: &str, id: Option<u8>, list: Vec<Struct>| {
+            let mut s = Struct::new(0);
+            s.set("NAME", Value::String(name.as_bytes().to_vec()));
+            if let Some(id) = id {
+                s.set("ID", Value::Byte(id));
+            }
+            if !list.is_empty() {
+                s.set("LIST", Value::List(list));
+            }
+            s
+        };
+        let group = |name: &str, list| named(name, None, list);
+        let cat = |name: &str, id| named(name, Some(id), Vec::new());
+        let mut g = Gff::new(*b"ITP ");
+        let mut placeholder = group("Camps", Vec::new());
+        placeholder.set("TYPE", Value::Byte(0));
+        let main = vec![
+            placeholder,
+            group("Camps", vec![cat("Ruins", 3), group("Old", vec![cat("Ruins", 4)])]),
+            group("Old", vec![cat("Towns", 5)]),
+            group("Camps", vec![group("Empty", Vec::new()), cat("Ships", 6)]),
+            group("Bare", Vec::new()),
+        ];
+        g.root.set("MAIN", Value::List(main));
+        let name = |n: &Struct| match palette::node_name(n) {
+            palette::PaletteName::Text(t) => String::from_utf8(t).unwrap(),
+            palette::PaletteName::StrRef(_) => String::new(),
+        };
+        let at = |place: Place| find(&g, &name, &place);
+        let of = |names: &[&str], ids: &[u8]| {
+            Place::In(names.iter().map(|n| n.to_string()).collect(), ids.to_vec())
+        };
+        assert_eq!(at(Place::Top), None);
+        assert_eq!(at(Place::Beside(4)), Some(vec![1, 1, 0]));
+        assert_eq!(at(Place::Beside(9)), None);
+        assert_eq!(at(of(&["Old"], &[5])), Some(vec![2]), "not the one in Camps");
+        assert_eq!(at(of(&["Camps", "Old"], &[4])), Some(vec![1, 1]));
+        assert_eq!(at(of(&["Camps"], &[6])), Some(vec![3]));
+        assert_eq!(at(of(&["Camps"], &[3, 4])), Some(vec![1]));
+        assert_eq!(at(of(&["Camps"], &[4])), Some(vec![1]), "by one under a group in it");
+        assert_eq!(at(of(&["Camps"], &[])), None, "not told apart");
+        assert_eq!(at(of(&["Bare"], &[])), Some(vec![4]), "nothing in it");
+        assert_eq!(at(of(&["Gone"], &[3])), None);
+    }
     use mg_gff::Value;
 
     /// The window names a node as every other reader of a palette does

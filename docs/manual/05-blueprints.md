@@ -150,6 +150,11 @@ it back); the blueprint stays where it is.
 
 A right click on a blueprint, on a category or in the room under the
 list offers **New Creature…** (or the kind shown): the wizard New… opens.
+In the Custom palette, a category, a group and the room also offer
+**Add Category…**: the Categories window (below) opens with the
+keyboard in Name, for a new one beside that category, in that group or
+at the top. Type its name, then **Add Category** and OK. A project's
+own groups (Group by) don't offer it.
 
 **Categories…** (under **More**) edits the categories blueprints of the type
 shown go in: **Add Category**, **Add Group** (a branch that holds

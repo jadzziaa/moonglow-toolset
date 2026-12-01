@@ -985,6 +985,280 @@ fn a_module_gets_palette_categories_of_its_own() {
     assert_eq!(category_of(&mut h), Some(i64::from(id)), "and the chest in it");
 }
 
+/// Add Category… on the Custom palette's right-click menus: Palette
+/// Categories opens with the keyboard in an empty Name and the new one's
+/// place chosen, a category's and a group's and, in the room under the
+/// list, the top. Nothing changes until it is added and OK; a window up
+/// keeps its changes. The Standard palette, a blueprint's row and a
+/// project's groupings have none.
+#[test]
+fn add_category_opens_the_window_at_its_place() {
+    use mg_module::palette::BlueprintKind;
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-palette-add-category");
+    let path = sample_module(&dir);
+    std::fs::write(dir.join("sample.moonglow.toml"), GROUPINGS).unwrap();
+    std::fs::write(dir.join("palette_kinds.toml"), "").unwrap();
+    let mut app = game_app(&root, None);
+    app.open_module(&path);
+    let game = app.game.as_deref().unwrap();
+    let mut g = Gff::read(&game.resman.get_named("nw_waypoint001", ResType::UTW).unwrap()).unwrap();
+    let key = ResKey::parse("mg_gate", ResType::UTW).unwrap();
+    g.root.set("TemplateResRef", mg_gff::Value::resref(key.resref));
+    let ls = LocString::from_text(Language::ENGLISH, Gender::Male, "Gate");
+    g.root.set("LocalizedName", mg_gff::Value::LocString(ls));
+    g.root.set("PaletteID", mg_gff::Value::Byte(0));
+    let edit = mg_edit::Edit::SetResource { key, data: Some(g.to_bytes().unwrap()) };
+    app.ws.as_mut().unwrap().apply(mg_edit::Command::new("setup", vec![edit])).unwrap();
+    show_palette(&mut app);
+    app.palette.kind = BlueprintKind::Waypoint;
+    app.palette.tiles = false;
+    app.palette.custom = true;
+    let mut h = harness(app, 1800.0, 900.0);
+    settle(&mut h);
+    let fold = |h: &mut Harness<'_, Moonglow>, button: &str| {
+        let search = search_rect(h, "Search name, tag, resref");
+        let below = |n: &egui_kittest::Node<'_>| (n.rect().top() - search.bottom()).abs();
+        let all = h
+            .get_all_by_label(button)
+            .filter(|n| n.accesskit_node().bounding_box().is_some())
+            .min_by(|a, b| below(a).total_cmp(&below(b)));
+        all.expect(button).click();
+        settle(h);
+    };
+    let expand = |h: &mut Harness<'_, Moonglow>| fold(h, "Expand All");
+    expand(&mut h);
+    const ADD: &str = "Add Category…";
+    let menu = |h: &mut Harness<'_, Moonglow>, row: &str| {
+        // (Not the window's rows, which say what they are.)
+        let mut rows = headers(h, row).into_iter().filter(|r| !r.0.contains("  ("));
+        let label = rows.next().expect("the row").0;
+        palette_row(h, &label).click_secondary();
+        h.run();
+    };
+    let dismiss = |h: &mut Harness<'_, Moonglow>| {
+        h.key_press(egui::Key::Escape);
+        settle(h);
+    };
+    // The window at its place: the node chosen, as named in its list.
+    let chosen = |h: &Harness<'_, Moonglow>| {
+        let w = h.state().palette_categories.as_ref().expect("the window");
+        assert_eq!(w.name, "");
+        let mut list = w.skeleton.root.list("MAIN").unwrap();
+        let mut ids = Vec::new();
+        for &i in w.selected.iter().flatten() {
+            ids.push(list[i].integer("ID"));
+            list = list[i].list("LIST").unwrap_or(&[]);
+        }
+        ids
+    };
+    let typed_in = |h: &Harness<'_, Moonglow>| {
+        let focused = egui_kittest::kittest::by()
+            .predicate(|n: &egui_kittest::kittest::AccessKitNode<'_>| n.is_focused());
+        h.query_all(focused)
+            .next()
+            .and_then(|n| n.accesskit_node().placeholder().map(str::to_owned))
+    };
+    let shot = |h: &mut Harness<'_, Moonglow>, name: &str, scales: &[f32]| {
+        let Some(dir) = shot_dir("ui-add-category") else { return };
+        mg_testkit::gpu::hold();
+        let dir = dir.parent().unwrap().join("ui-add-category-kept");
+        std::fs::create_dir_all(&dir).unwrap();
+        for &ppp in scales {
+            h.set_pixels_per_point(ppp);
+            h.run();
+            let _ = h.render().map(|img| img.save(dir.join(format!("{name}-{ppp}x.png"))));
+        }
+    };
+    let name_hint = "a category's or group's name";
+
+    // (A menu closes as the scale changes: it is opened at each.)
+    if shot_dir("ui-add-category").is_some() {
+        for ppp in [2.0, 1.0] {
+            h.set_pixels_per_point(ppp);
+            settle(&mut h);
+            menu(&mut h, "Custom 1 (");
+            shot(&mut h, "menu", &[ppp]);
+            dismiss(&mut h);
+        }
+    }
+
+    // A category: beside it.
+    menu(&mut h, "Custom 1 (");
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    assert_eq!(chosen(&h).last(), Some(&Some(0)));
+    assert!(chosen(&h).len() > 1, "in its group");
+    assert_eq!(typed_in(&h).as_deref(), Some(name_hint), "the keyboard is in Name");
+    shot(&mut h, "window", &[2.0, 1.0]);
+    // Enter adds nothing, and the keyboard is not held there.
+    let skeleton = h.state().palette_categories.as_ref().unwrap().skeleton.clone();
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(typed_in(&h), None, "taken once");
+    assert!(
+        h.state().palette_categories.as_ref().unwrap().skeleton.to_bytes().unwrap()
+            == skeleton.to_bytes().unwrap()
+    );
+    // Up with a category added: another place, what was added kept.
+    type_into_hint(&mut h, name_hint, "Ruins");
+    h.get_by_label("Add Category").click();
+    settle(&mut h);
+    let ruins = h.state().palette_categories.as_ref().unwrap().selected.clone().unwrap();
+    menu(&mut h, "Special");
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    assert_eq!(chosen(&h), [None], "the group");
+    assert_eq!(
+        ruins[..ruins.len() - 1],
+        h.state().palette_categories.as_ref().unwrap().selected.clone().unwrap()[..]
+    );
+    h.get_by_label_contains("Ruins  (category ");
+    assert_eq!(typed_in(&h).as_deref(), Some(name_hint));
+    // Another kind, with changes here: they stay.
+    h.state_mut().palette.kind = BlueprintKind::Store;
+    settle(&mut h);
+    expand(&mut h);
+    menu(&mut h, "Special");
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    assert_eq!(h.state().palette_categories.as_ref().unwrap().kind, BlueprintKind::Waypoint);
+    // Cancel leaves nothing.
+    h.state_mut().palette.kind = BlueprintKind::Waypoint;
+    settle(&mut h);
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+    assert!(h.state().palette_categories.is_none());
+    let own = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        ws.doc(&BlueprintKind::Waypoint.skeleton_key()).is_ok()
+    };
+    assert!(!own(&mut h), "nothing written");
+
+    // A blueprint's row has none; the room under the list, the top.
+    palette_row(&h, "Gate").click_secondary();
+    h.run();
+    h.get_by_label("New Waypoint…");
+    assert!(h.query_by_label(ADD).is_none(), "a blueprint's row");
+    dismiss(&mut h);
+    let dock = right_dock_rect(&h);
+    // (At the list's end, over the Properties: under its last row.)
+    let room = egui::pos2(dock.center().x, 490.0);
+    let secondary = |h: &mut Harness<'_, Moonglow>| {
+        h.hover_at(room);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: room,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run();
+    };
+    // Another kind's that can't be opened (its skeleton is no GFF): the
+    // window up stays as it is.
+    menu(&mut h, "Special");
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    type_into_hint(&mut h, name_hint, "Typed");
+    let was = h.state().palette_categories.as_ref().unwrap().selected.clone();
+    h.state_mut().palette.kind = BlueprintKind::Store;
+    settle(&mut h);
+    expand(&mut h);
+    let broken = BlueprintKind::Store.skeleton_key();
+    let set = |h: &mut Harness<'_, Moonglow>, data| {
+        let edit = mg_edit::Edit::SetResource { key: broken, data };
+        h.state_mut()
+            .ws
+            .as_mut()
+            .unwrap()
+            .apply(mg_edit::Command::new("broken", vec![edit]))
+            .unwrap();
+        settle(h);
+    };
+    set(&mut h, Some(b"no GFF".to_vec()));
+    // (From the room: without a skeleton the palette has no rows.)
+    secondary(&mut h);
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    let w = h.state().palette_categories.as_ref().unwrap();
+    assert_eq!((w.kind, &w.name[..], &w.selected), (BlueprintKind::Waypoint, "Typed", &was));
+    set(&mut h, None);
+    h.state_mut().palette.kind = BlueprintKind::Waypoint;
+    settle(&mut h);
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+
+    secondary(&mut h);
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    assert!(chosen(&h).is_empty(), "the top");
+    // The whole of it, as a builder does it: a name, Add Category, OK.
+    type_into_hint(&mut h, name_hint, "Camps");
+    h.get_by_label("Add Category").click();
+    settle(&mut h);
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    assert!(own(&mut h));
+    assert!(!headers(&h, "Camps").is_empty(), "shown in the palette");
+
+    // The Standard palette has none.
+    h.state_mut().palette.custom = false;
+    settle(&mut h);
+    expand(&mut h);
+    let row = headers(&h, "Waypoints (").first().expect("the category").0.clone();
+    palette_row(&h, &row).click_secondary();
+    h.run();
+    assert!(h.query_by_label(ADD).is_none(), "the Standard palette's row");
+    dismiss(&mut h);
+    // (Folded, its rows end over the room.)
+    fold(&mut h, "Collapse All");
+    secondary(&mut h);
+    assert!(h.query_by_label("New Waypoint…").is_some(), "the room's menu");
+    assert!(h.query_by_label(ADD).is_none(), "the Standard palette's room");
+    dismiss(&mut h);
+
+    // A project's grouping: none on its groups, the categories in them as
+    // ever.
+    h.state_mut().palette.custom = true;
+    h.state_mut().settings.palette_group_by.insert("utw".into(), "kind".into());
+    settle(&mut h);
+    expand(&mut h);
+    menu(&mut h, "Gates (");
+    h.get_by_label("New Waypoint…");
+    assert!(h.query_by_label(ADD).is_none(), "a project's group");
+    dismiss(&mut h);
+    menu(&mut h, "Custom 1 (");
+    h.get_by_label(ADD).click();
+    settle(&mut h);
+    assert_eq!(chosen(&h).last(), Some(&Some(0)));
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+
+    // The Gallery's rows have it as the List's.
+    h.state_mut().settings.palette_group_by.clear();
+    h.state_mut().settings.palette_gallery = true;
+    settle(&mut h);
+    expand(&mut h);
+    menu(&mut h, "Custom 1 (");
+    h.get_by_label(ADD);
+    dismiss(&mut h);
+
+    // The brush's palette has none.
+    h.state_mut().settings.palette_gallery = false;
+    h.state_mut().palette.kind = BlueprintKind::Placeable;
+    for brush in [false, true] {
+        h.state_mut().paint = brush;
+        settle(&mut h);
+        fold(&mut h, "Collapse All");
+        menu(&mut h, "Battlefield");
+        h.get_by_label("Update Instances");
+        assert_eq!(h.query_by_label(ADD).is_some(), !brush, "the brush {brush}");
+        dismiss(&mut h);
+    }
+}
+
 /// Palette › Categories…: a category named by a talk-table string, shown
 /// in each player's language as the game's own are: by a StrRef typed,
 /// or by the name typed, moved into the module's own talk table.
