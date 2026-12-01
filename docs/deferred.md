@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:28:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T19:22:59Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -431,18 +431,18 @@ Nothing open.
   TGA (`placeables_look`: a `bitmap` of 20 characters drawn with the TGA
   of its first 16; [the log](log.md), the entry "Compile Models and
   `mg pack --compile-models` compile a mesh of more than 21,845
-  faces..."). Two are not yet compared with the client: a body part
+  faces..."). A third, the blank lines among ASCII skin weights, is
+  settled by the client and read as it reads them
+  ([the findings](findings.md#blank-lines-among-a-text-skins-weights)).
+  One is not yet compared with the client: a body part
   drawn only where the base has its node (`mg_preview`'s `Composed`,
-  `hangs`), and a blank line among ASCII skin weights read as a vertex
-  without any (its faces not drawn since 2026-10-29, as the game draws
-  none of a vertex no bone weighs), and since 2026-10-30 as spacing only
-  in a list that has all its rows without it. The reporter's "stopped
+  `hangs`). The reporter's "stopped
   animating" (Mindwitness) wasn't seen as such: here it animated, with
   its skin torn by the shifted weights. A mesh with `bitmap NULL` drawn
   in the part's own PLT is the client's (2026-11-10,
   `part_textures_look`, row F). Waiting: the model viewer's own check of
-  names over 16 characters (the Moonglow Viewer session's); and the two
-  rules above that are not yet compared (a client run). The Mindwitness's
+  names over 16 characters (the Moonglow Viewer session's); and the
+  rule above that is not yet compared (a client run). The Mindwitness's
   pose is dropped (the owner's word, 2026-11-29). (S)
 
 - **With the game's shaders, pictures of some areas differ from renderer to

@@ -19,6 +19,8 @@ struct Lines<'a> {
     words: Vec<&'a str>,
     /// Where each line's words end in `words`.
     ends: Vec<usize>,
+    /// Which lines are white but not empty (rows, among a skin's weights).
+    white: Vec<bool>,
 }
 
 impl<'a> Lines<'a> {
@@ -29,7 +31,9 @@ impl<'a> Lines<'a> {
         // whitespace `split_whitespace` knows there is these six.)
         let ascii = text.is_ascii();
         let space = |c: u8| matches!(c, b'\t' | b'\n' | 0x0B | 0x0C | b'\r' | b' ');
+        let mut white = Vec::with_capacity(text.len() / 32);
         for line in text.lines() {
+            white.push(crate::ascii::is_white_row(line));
             let line = line.split('#').next().unwrap_or_default();
             if ascii {
                 let b = line.as_bytes();
@@ -51,7 +55,7 @@ impl<'a> Lines<'a> {
             }
             ends.push(words.len());
         }
-        Lines { words, ends }
+        Lines { words, ends, white }
     }
 
     fn len(&self) -> usize {
@@ -394,11 +398,15 @@ fn node_line(
         let mut rows: Vec<(usize, &[&str])> = Vec::new();
         while next < lines.len() {
             let rw = lines.line(next);
+            let full = declared.is_some_and(|c| rows.len() >= c);
             let Some(first) = rw.first() else {
+                // (A white line among the weights is a row: a vertex.)
+                if key == "weights" && declared.is_some() && !full && lines.white[next] {
+                    rows.push((next, rw));
+                }
                 next += 1;
                 continue;
             };
-            let full = declared.is_some_and(|c| rows.len() >= c);
             if full
                 || first.eq_ignore_ascii_case("endlist")
                 || first.eq_ignore_ascii_case("endnode")
@@ -475,6 +483,15 @@ fn node_line(
             "constraints" => n.constraints = Some((at, rows.len())),
             "weights" => {
                 for (line, r) in rows {
+                    if r.is_empty() {
+                        l.push(
+                            line,
+                            Severity::Warning,
+                            "a line of white space is a vertex no bone weighs: the game does not \
+                             draw its faces",
+                        );
+                        continue;
+                    }
                     let names: Vec<String> =
                         r.chunks(2).filter_map(|p| p.first().map(|s| s.to_string())).collect();
                     if r.len() % 2 != 0 {
@@ -980,5 +997,60 @@ donemodel box\n";
         let msgs = messages(&with_name(33));
         assert_eq!(msgs.len(), 1);
         assert!(msgs[0].2.contains("32"), "{:?}", msgs);
+    }
+
+    /// Rule E: among a skin's weights an empty line counts for nothing, and
+    /// a line of white space is a row, warned of: the rows counted are the
+    /// ones the reader takes.
+    #[test]
+    fn rule_e_white_lines_among_the_weights_are_counted_and_warned_of() {
+        let model = |list: &str| {
+            format!(
+                "newmodel s\nbeginmodelgeom s\nnode dummy s\n  parent NULL\nendnode\n\
+                 node skin hide\n  parent s\n  bitmap x\n{list}endnode\nendmodelgeom s\n\
+                 donemodel s\n"
+            )
+        };
+        // (The list's keyword is line 8; `said`: the rows that follow, where
+        // they are not three.)
+        for (rows, white, said) in [
+            ("s 1\ns 1\ns 1\n", vec![], None),
+            ("s 1\n    \ns 1\n", vec![10], None),
+            ("  \n\t\ns 1\n", vec![9, 10], None),
+            ("s 1\ns 1\n  \n", vec![11], None),
+            ("s 1\n  \ns 1\ns 1\n", vec![10], None),
+            ("s 1\n  \n# a\ns 1\n", vec![10], None),
+            ("s 1\ns 1\ns 1\n  \n  \n", vec![], None),
+            ("s 1\n\ns 1\ns 1\n", vec![], None),
+            ("s 1\n\ns 1\n", vec![], Some(2)),
+            ("s 1\n# a\ns 1\n", vec![], Some(2)),
+            ("s 1\n  \n", vec![10], Some(2)),
+            ("s 1\n  \nendlist\n", vec![10], Some(2)),
+        ] {
+            for text in [
+                model(&format!("  weights 3\n{rows}")),
+                model(&format!("  weights 3\n{rows}")).replace('\n', "\r\n"),
+            ] {
+                let found = messages(&text);
+                let warned: Vec<usize> = (found.iter())
+                    .filter(|(_, s, m)| *s == Severity::Warning && m.contains("no bone weighs"))
+                    .map(|(l, ..)| *l)
+                    .collect();
+                assert_eq!(warned, white, "{rows:?}: {found:?}");
+                let count = found.iter().find(|(_, _, m)| m.starts_with("weights says"));
+                let expected = said.map(|n| format!("weights says 3, {n} follow"));
+                assert_eq!(count.map(|c| c.2.clone()), expected, "{rows:?}");
+                assert!(!found.iter().any(|(_, _, m)| m.contains("is not a node")), "{found:?}");
+                let (_, map) = crate::ascii::read_mapped(text.as_bytes()).unwrap();
+                let note = map.notes.iter().find(|n| n.message.starts_with("weights:"));
+                let expected = said.map(|n| format!("weights: {n} of 3 rows"));
+                assert_eq!(note.map(|n| n.message.clone()), expected, "{rows:?}");
+            }
+        }
+        // Another list's white lines are nothing, and the weights of an
+        // ordinary model draw no such word.
+        let verts = messages(&model("  verts 3\n0 0 0\n  \n1 0 0\n"));
+        assert!(verts.iter().any(|(_, _, m)| m == "verts says 3, 2 follow"), "{verts:?}");
+        assert!(!verts.iter().any(|(_, _, m)| m.contains("no bone weighs")), "{verts:?}");
     }
 }

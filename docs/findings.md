@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T01:08:11Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T19:22:57Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2340,6 +2340,27 @@ the hak's TGA of it isn't there.
   opaque and sees no floor under it, keeps the gray (`TextureEntry`'s
   `lost`; test `moonglow_s_own_water_draws_a_lost_ripple_in_its_gray`),
   its pictures the same as before pixel for pixel.
+- **Wiki:** missing.
+
+### Blank lines among a text skin's weights
+
+In a model kept as text, a completely empty line among a skin's `weights`
+counts for nothing. A line that holds only white space counts as a row: a
+vertex no bone weighs, whose faces are not drawn. That holds before the first
+row and among the rows, whether or not the list is short without them. A
+short list takes the lines after it as its last rows. A compiled model has
+no such lines.
+
+- **Checked:** game client 8193.37-17, `client_render.rs`'s
+  `custom_creature_rules` (2026-12-01, on the branch `custom-creature-run`):
+  six cards, with empty lines and lines of four spaces. Tabs, CRLF and
+  comments are nwn-mdl-spec's (MDL-ASCII-050, -003), not seen in the
+  client. Lines after the last row are not read, and a list that takes
+  `endnode` as a row is not read either.
+- **Moonglow:** as the client since 2026-12-01 (`mg_mdl`'s `ascii.rs`,
+  `rule_e_reads_the_clients_cards`), with `endnode` and `endlist` ending a
+  list as before and comment lines skipped. The linter, and so Verify,
+  warns of a white line there. None of the game's 7,235 text models has one.
 - **Wiki:** missing.
 
 ### A DXT1's one-bit texels are opaque black

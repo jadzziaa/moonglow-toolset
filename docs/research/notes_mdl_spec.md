@@ -3,7 +3,7 @@ type: Research Note
 title: nwn-mdl-spec against Moonglow's model code and notes
 description: Where the shared NWN:EE model specification (nwn-mdl-spec, read on engine build 89.8193.37-17) and its conformance suite disagreed with mg-mdl's reader, compiler and decompiler, with the preview's skin binding and with notes_models.md - each finding, the part of Moonglow it touched, what was changed (the suite from 27 to 46 of 46 compiles, then every probe in Moonglow's own tests) and what is left.
 tags: [models, mdl, conformance, compiler, skins]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-10-29T21:54:29Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T19:23:00Z }
 stale_after: 2027-01-19T00:00:00Z
 sources:
   - id: spec
@@ -146,6 +146,14 @@ one the test skips.
   --text` and the resource browser's text. Before, the part's own nodes
   named them, wrongly. No HD part was on this machine to try; the rule is
   held by a test (`a_bound_body_part_s_bones_are_named_from_its_skeleton`).
+
+### 2026-12-01
+
+- **Blank lines among a skin's weights** (MDL-ASCII-050, MDL-SKIN-001, E28)
+  are read as the client reads them: an empty line is nothing, a line of
+  white space is a vertex no bone weighs
+  ([the finding](../findings.md#blank-lines-among-a-text-skins-weights)). A
+  comment line there is skipped still; by MDL-ASCII-003 it is a row.
 
 ## What is left
 
