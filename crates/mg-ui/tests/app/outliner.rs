@@ -1051,17 +1051,54 @@ fn the_start_location_row_is_in_the_area_the_module_starts_in() {
     assert!(start_row(&h).is_none(), "none in another area");
 }
 
-/// A click on the Start Location row selects the start location in the
-/// view (nothing else, the camera where it is), and marks the row; an
-/// object selected in the view unmarks it (the keys' row, at it since the
-/// click, goes to the object's); the start location selected in the view
-/// marks it again.
+/// The Start Location row follows the view: the start location selected
+/// there (as a click on its marker selects it) marks the row and brings it
+/// into sight, an object selected unmarks it. A click on the row selects
+/// the start location in the view (nothing else, the camera where it is;
+/// Ctrl or Shift with it leave the selection as it is, as on the marker),
+/// and marks it; an object selected in the view unmarks it (the keys'
+/// row, at it since the click, goes to the object's), the start location
+/// selected again marks it, the object's row not.
 #[test]
 fn a_click_on_the_start_location_row_selects_it_in_the_view() {
-    let Some((mut h, area)) = outliner_harness("outliner-start-click", 2) else { return };
-    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Waypoint, 0)];
-    rest(&mut h);
+    let Some((mut h, area)) = outliner_harness("outliner-start-click", 40) else { return };
+    let top = in_outliner(&h, "Collapse All").rect().bottom();
+    let rows = egui::Rect::from_x_y_ranges(0.0..=300.0, top..=HEIGHT - 24.0);
+    let in_sight =
+        |h: &Harness<'_, Moonglow>| start_row(h).is_some_and(|n| rows.contains_rect(n.rect()));
+    let select_start = |h: &mut Harness<'_, Moonglow>| {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection.clear();
+        view.start_selected = true;
+    };
+    // Selected in the view (no row clicked yet): marked.
     assert!(!selected(&start_row(&h).unwrap()), "not marked at first");
+    select_start(&mut h);
+    until(&mut h, "marked by the view", |h| start_row(h).is_some_and(|n| selected(&n)));
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Waypoint, 0)];
+    until(&mut h, "unmarked by an object", |h| start_row(h).is_some_and(|n| !selected(&n)));
+    // Scrolled out of sight (End over the rows of a kind opened), then
+    // selected in the view: brought into sight.
+    in_outliner(&h, "40 placeables").click();
+    until(&mut h, "its rows", |h| outliner_row(h, "tag CHEST_00").is_some());
+    rest(&mut h);
+    h.hover_at(outliner_row(&h, "tag CHEST_00").unwrap().rect().center());
+    h.key_press(egui::Key::End);
+    until(&mut h, "out of sight", |h| !in_sight(h));
+    rest(&mut h);
+    select_start(&mut h);
+    until(&mut h, "brought into sight", in_sight);
+    // Clicked, after an object selected: the start location alone. (The
+    // first chest: its row in sight under the Start Location row, which
+    // stays where it is.)
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Placeable, 0)];
+    rest(&mut h);
+    assert!(in_sight(&h), "the row in sight");
+    assert!(!selected(&start_row(&h).unwrap()), "an object selected");
+    start_row(&h).unwrap().click_modifiers(egui::Modifiers::COMMAND);
+    start_row(&h).unwrap().click_modifiers(egui::Modifiers::SHIFT);
+    h.run_steps(3);
+    assert_eq!(selection(&h, area), [(ObjectKind::Placeable, 0)], "Ctrl and Shift: as it was");
     let camera = looks_at(&h, area);
     start_row(&h).unwrap().click();
     until(&mut h, "selected in the view", |h| start_is_selected(h, area));
@@ -1073,8 +1110,8 @@ fn a_click_on_the_start_location_row_selects_it_in_the_view() {
         outliner_row(h, "tag CHEST_01").is_some_and(|n| selected(&n))
     });
     until(&mut h, "unmarked", |h| start_row(h).is_some_and(|n| !selected(&n)));
-    // Nothing selected, then the start location (as a click on its
-    // marker): marked, the object's row not.
+    // Nothing selected (the keys' row stays at the object's), then the
+    // start location: marked, the object's row not.
     {
         let view = h.state_mut().area_views.get_mut(&area).unwrap();
         view.selection.clear();
@@ -1082,12 +1119,11 @@ fn a_click_on_the_start_location_row_selects_it_in_the_view() {
     }
     rest(&mut h);
     assert!(!selected(&start_row(&h).unwrap()), "nothing selected");
-    {
-        let view = h.state_mut().area_views.get_mut(&area).unwrap();
-        view.start_selected = true;
-    }
-    until(&mut h, "marked by the view", |h| start_row(h).is_some_and(|n| selected(&n)));
-    assert!(outliner_row(&h, "tag CHEST_01").is_none_or(|n| !selected(&n)), "one row marked");
+    select_start(&mut h);
+    until(&mut h, "marked again", |h| start_row(h).is_some_and(|n| selected(&n)));
+    until(&mut h, "one row marked", |h| {
+        outliner_row(h, "tag CHEST_01").is_none_or(|n| !selected(&n))
+    });
 }
 
 /// A double click on the Start Location row goes to it (selected, the
@@ -1205,10 +1241,12 @@ fn the_start_location_row_s_eye_is_the_area_header_s_show_start() {
 }
 
 /// The module tree lists the start location under its area opened out
-/// too ("Start Location", apart from the Outliner's row): with the area's
-/// tab closed, a click opens it, the start location selected, the row
-/// marked; Adjust Location… from its menu opens Adjust Location for it as
-/// the view opens.
+/// too ("Start Location", apart from the Outliner's row): marked while
+/// the view has it selected; the keys' row at an object's goes to it as
+/// it is selected, and back to an object's as one is; Enter at it goes to
+/// it. With the area's tab closed, a click opens it, the start location
+/// selected, the row marked; Adjust Location… from its menu opens Adjust
+/// Location for it as the view opens.
 #[test]
 fn the_module_tree_lists_the_start_location_under_its_area() {
     let Some((mut h, area)) = area_ui_harness("outliner-start-tree") else { return };
@@ -1216,6 +1254,48 @@ fn the_module_tree_lists_the_start_location_under_its_area() {
     let tree_row = |h: &Harness<'_, Moonglow>| {
         h.get_by_label("Module Tree Rows").query_by_label("Start Location").map(|n| n.rect())
     };
+    let marked = |h: &Harness<'_, Moonglow>| {
+        let rows = h.get_by_label("Module Tree Rows");
+        rows.query_by_label("Start Location").is_some_and(|n| selected(&n))
+    };
+    let select_start = |h: &mut Harness<'_, Moonglow>| {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection.clear();
+        view.start_selected = true;
+    };
+    let start = Some(mg_ui::TreeAt::Start(area));
+    h.get_by_label_contains("Placed Objects in ").click();
+    until(&mut h, "its row", |h| tree_row(h).is_some());
+    assert!(!marked(&h), "not marked at first");
+    // Selected in the view: marked.
+    select_start(&mut h);
+    until(&mut h, "marked by the view", marked);
+    // The keys at an object's row (a waypoint's, clicked), then the start
+    // location selected in the view: the keys at its row; an object
+    // selected: at the object's, the row unmarked.
+    h.get_by_label("Waypoints (2)").click();
+    until(&mut h, "its waypoints", |h| h.query_all_by_label("NW_WAYPOINT001").count() == 2);
+    h.query_all_by_label("NW_WAYPOINT001").next().unwrap().click();
+    until(&mut h, "the keys at an object", |h| {
+        matches!(h.state().tree_cursor, Some(mg_ui::TreeAt::Object(..)))
+    });
+    select_start(&mut h);
+    until(&mut h, "the keys at the row", |h| h.state().tree_cursor == start);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Waypoint, 1)];
+    until(&mut h, "the keys at the object's", |h| {
+        h.state().tree_cursor == Some(mg_ui::TreeAt::Object(area, ObjectKind::Waypoint, 1))
+    });
+    until(&mut h, "unmarked", |h| !marked(h));
+    // Enter at the row: gone to.
+    let keys = |h: &Harness<'_, Moonglow>| mg_ui::palette_view::arrow_keys_are(&h.ctx);
+    until(&mut h, "the keys the tree's", |h| keys(h) == "Tree");
+    h.state_mut().tree_cursor = start;
+    let at = entry_xy(&mut h);
+    camera_away(&mut h, area, at);
+    h.hover_at(egui::pos2(600.0, 20.0));
+    h.key_press(egui::Key::Enter);
+    until(&mut h, "Enter: gone to", |h| looks_at_start(h, area, at) && start_is_selected(h, area));
+    // The area's tab closed, its view let go: a click opens it.
     let closed = |h: &mut Harness<'_, Moonglow>| {
         h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Area(area)));
         h.run_steps(3);
@@ -1223,16 +1303,12 @@ fn the_module_tree_lists_the_start_location_under_its_area() {
         h.run_steps(2);
     };
     closed(&mut h);
-    h.get_by_label_contains("Placed Objects in ").click();
     until(&mut h, "its row", |h| tree_row(h).is_some());
     h.get_by_label("Module Tree Rows").get_by_label("Start Location").click();
     until(&mut h, "the area open, the start location selected", |h| {
         h.state().area_views.contains_key(&area) && start_is_selected(h, area)
     });
-    until(&mut h, "marked", |h| {
-        let rows = h.get_by_label("Module Tree Rows");
-        rows.query_by_label("Start Location").is_some_and(|n| selected(&n))
-    });
+    until(&mut h, "marked", marked);
     // Closed again: Adjust Location… from its menu.
     closed(&mut h);
     until(&mut h, "its row", |h| tree_row(h).is_some());

@@ -17,11 +17,16 @@ fn icon_buttons(h: &Harness<'_, Moonglow>) -> Vec<(String, egui::Rect)> {
     let drawn = mg_uikit::icons_drawn(&h.ctx);
     let side = mg_uikit::metrics::ICON_BUTTON + 4.0;
     let tab = mg_uikit::metrics::ICON + 2.0 * mg_uikit::shell::DOCK_TAB_ICON_PADDING + 2.0;
+    // (A button cut by the Status Bar, a list's last row scrolled under
+    // it, as the Outliner's last eye in a short window, is not in sight:
+    // the pointer over its middle is over the bar.)
+    let bar = h.query_by_label("Status Bar").map(|b| b.rect());
+    let cut = |r: egui::Rect| bar.is_some_and(|b| b.intersects(r) && !b.contains_rect(r));
     let mut out: Vec<(String, egui::Rect)> = Vec::new();
     for n in h.query_all_by(|n| matches!(n.role(), Role::Button | Role::Tab)) {
         let r = n.rect();
         let wide = if n.accesskit_node().role() == Role::Tab { tab } else { side };
-        if r.width() > wide || r.height() > side + 4.0 || !screen.contains_rect(r) {
+        if r.width() > wide || r.height() > side + 4.0 || !screen.contains_rect(r) || cut(r) {
             continue;
         }
         if !drawn.iter().any(|(_, at)| r.expand(1.0).contains_rect(*at)) {

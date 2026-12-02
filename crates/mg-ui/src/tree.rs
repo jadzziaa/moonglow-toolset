@@ -1166,7 +1166,12 @@ fn start_row(
         keys.start_eye = true;
     } else if r.double_clicked() || r.triple_clicked() {
         keys.start_asked = Some(Asked::Go);
-    } else if r.clicked() {
+    } else if r.clicked()
+        && !ui.input(|i| i.modifiers.command || i.modifiers.ctrl || i.modifiers.shift)
+    {
+        // (Not with Ctrl or Shift, which choose objects together: the
+        // start location is selected alone, and a click on its marker
+        // with them leaves the selection as it is.)
         keys.start_asked = Some(Asked::Select);
     }
     if r.clicked() {
@@ -2033,6 +2038,10 @@ fn follow_selection(app: &mut Moonglow) {
         let view = app.area_views.get(&area)?;
         Some((area, view.selection.clone()))
     });
+    // (The area whose start location is what is selected there.)
+    let start = app.palette.area.filter(|a| {
+        app.area_views.get(a).is_some_and(crate::area_view::AreaView::start_is_selected)
+    });
     // Several selected there: chosen in the tree too, each row marked
     // (as the selection changes: those chosen in the tree of an area not
     // shown stay).
@@ -2053,10 +2062,13 @@ fn follow_selection(app: &mut Moonglow) {
         // The keys' cursor on an object's row (a row clicked) goes to the
         // one selected now: one row marked, the one selected last, however
         // it was selected (it stayed marked too, a builder's report). (At
-        // the Start Location row too, when an object is selected.)
+        // the Start Location row too, when an object is selected; at an
+        // object's, to the Start Location row where the start location is
+        // what is selected now.)
         let at_start = matches!(app.tree_cursor, Some(TreeAt::Start(_)));
         if matches!(app.tree_cursor, Some(TreeAt::Object(..))) || at_start && selected.is_some() {
-            app.tree_cursor = selected.map(|(area, kind, index)| TreeAt::Object(area, kind, index));
+            let object = selected.map(|(area, kind, index)| TreeAt::Object(area, kind, index));
+            app.tree_cursor = object.or(start.map(TreeAt::Start));
         }
         if let Some((area, ..)) =
             selected.filter(|_| !app.settings.tree_keeps_areas_closed && !outliner)
@@ -2064,11 +2076,9 @@ fn follow_selection(app: &mut Moonglow) {
             app.tree_reveal = Some((ResKey::new(area, ResType::ARE), true));
         }
     }
-    // The start location selected there: the keys' cursor at an object's
-    // row goes to the Start Location row, as to an object selected.
-    let start = app.palette.area.filter(|a| {
-        app.area_views.get(a).is_some_and(crate::area_view::AreaView::start_is_selected)
-    });
+    // The start location selected there (with no object selected since
+    // it was): the keys' cursor at an object's row goes to the Start
+    // Location row, as to an object selected.
     if start != app.tree_seen_start {
         app.tree_seen_start = start;
         if let Some(area) = start

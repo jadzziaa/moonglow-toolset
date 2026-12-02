@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:37:26Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:56:49Z }
 ---
 
 # The main window
@@ -811,7 +811,8 @@ area view, and a hidden object can't stay selected.
 its own, first, above the kinds, in the area the module starts in (no
 other area has it): it stays in sight however long the kinds opened
 under it are. Click it to select the start location in the view, as a
-click on its marker there does (the camera stays where it is; its
+click on its marker there does (Ctrl or Shift with the click leave the
+selection as it is, as on the marker; the camera stays where it is; its
 Properties and [Adjust Location](04-areas.md#show) follow as they do
 for the marker); double-click it, or press Enter at it, to go to it, as
 **Go to Start Location** does. Its right-click menu has **Go To** and
