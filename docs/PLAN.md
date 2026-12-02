@@ -160,7 +160,7 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 | `mg-update` | the app updating itself: the releases GitHub lists, the package each install takes, its checks against the release's `SHA256SUMS` signed with minisign, the download beside what it replaces, and the install's steps; the requests themselves (ureq) are the feature `http`, the GUI's alone ([the design](update-install-proposal.md)) |
 | `mg-uikit` | the suite's look, on egui alone so that Moonglow Viewer takes it too: the color tokens of the dark and light themes, metrics, the theme applied to egui's style, fonts, the drawn icon set and the generic form helpers ([the UI redesign](ui-redesign-proposal.md)) |
 | `mg-ui` | egui widgets and editors |
-| `apps/mg` | the command line: 44 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-ui, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
+| `apps/mg` | the command line: 45 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-ui, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
 | `apps/moonglow` | the GUI application |
 
 Test support: `mg-testkit` (corpus locator, oracle tools, engine runner),

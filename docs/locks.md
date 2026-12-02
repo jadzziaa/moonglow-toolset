@@ -3,11 +3,14 @@ type: Reference
 title: The machine's locks - quiet, the off-screen display and the GPU
 description: The protocol every program shares to keep the machine quiet for a timing run, to take turns at the off-screen display (the game client, Aurora, the display's restarts) and at the GPU devices that tests open - the lock files, their modes, the order, MOONGLOW_LOCKS_HELD, the holder line, the waits and messages, who takes what and what takes nothing - for an outside program that wants to honor it.
 tags: [locks, flock, quiet, display, gpu, tests, oracle, protocol]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T07:35:46Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:00:00Z }
 sources:
   - id: code
-    resource: "crates/mg-testkit/src/{display,lib,quiet_tests}.rs, crates/mg-testkit-gpu/src/{gpu,slots,quiet}.rs, tools/locks.sh, tools/aurora/{headless,run-aurora}.sh, tools/nwclient/run-{client,server-and-client}.sh"
+    resource: "crates/mg-lock/src/{common,display,file,order,places,quiet,slots}.rs, apps/mg/src/lock.rs, crates/mg-testkit/src/{lib,joined,quiet_tests}.rs, crates/mg-testkit-gpu/src/gpu.rs, tools/locks.sh, tools/aurora/{headless,run-aurora}.sh, tools/nwclient/run-{client,server-and-client}.sh, tools/dx12/{dxc,fxc}.sh"
     title: The implementation
+  - id: owner-order
+    resource: human:august (2026-12-02)
+    title: The order with TDoD's locks (TDoD confirmed), mg lock and its file form, the slot wait
   - id: owner
     resource: human:august (2026-11-25)
     title: The owner's ruling that the two kinds of lock be built
@@ -49,7 +52,8 @@ for the moment it takes the lock.
 
 ### Waiting and refusing
 
-* Both kinds wait up to `MOONGLOW_LOCK_WAIT` seconds (default 1800; `0` refuses at once), saying so on **stderr** at once and every 5 minutes.
+* Both kinds wait up to `MOONGLOW_LOCK_WAIT` seconds (default 1800; `0` refuses at once), saying so on **stderr** at once and every 5 minutes. With `0`, an ordinary run is refused at once at the gate; past the gate it still waits a moment, up to 5 s, for a quiet run that is just ending (it has given back the gate and not yet the lock).
+* The PIDs a line names come from `/proc/locks` on Linux, which names a file by its inode and by the file system's device. `stat` does not always give that device: btrfs gives a subvolume's own (on the development machine's `/home`, `stat` says 0:55 and `/proc/locks` 0:35 for the same file). So the inode picks the candidates, and a PID counts only where it has a descriptor of its own on the file (`/proc/PID/fd`). Only the words come of it, never who gets the lock.
 * An ordinary run: `waiting for a quiet run to end: held by <holder line>; up to 30 min`; past the wait, `the machine is still kept quiet after 30 min: nothing was run`.
 * A quiet run: `waiting for the machine to be quiet (2 runs hold it: PIDs 1234, 5678); up to 30 min` (PIDs from `/proc/locks` on Linux, else `other runs hold it`), or the ordinary run's line while another quiet run holds it; past the wait, `the machine is still busy after 30 min: nothing was run`.
 * A script refuses with exit status 2; a test panics with the refusal.
@@ -141,7 +145,8 @@ kernel panic).
 | N | `MG_TEST_GPUS`, default 4: a process uses slots `0` to `N-1` |
 | Mode | exclusive, one slot per test, held until the test ends (`release()` earlier) |
 | Taking | `try_lock` each slot in turn; while all are held, poll every 50 ms (a lock cannot wait for "any of N") |
-| Waiting line | after 10 s, then once a minute, on stderr: `waiting for a GPU slot (4 held: PIDs 1234, 5678)` (PIDs from `/proc/locks` on Linux, else omitted) |
+| Waiting line | after 10 s, then once a minute, on stderr: `waiting for a GPU slot (4 held: PIDs 1234, 5678)` (PIDs as the quiet lock's lines find them, else omitted) |
+| Wait | up to `MOONGLOW_LOCK_WAIT` seconds (default 1800; `0` refuses at once), then the test panics: `all GPU slots are still held after 30 min (4 held: PIDs 1234): nothing was run`. A process's own tests wait for its places first, so a slot's wait is always for other processes |
 
 The slot is unlocked explicitly before the file is closed: a child spawned
 on another thread can hold a copy of the descriptor until its `exec`. Where
@@ -170,6 +175,57 @@ the rule, when its first call comes from a thread that holds a GPU place.
 The client tests call `common::gpu_after_display()` instead of
 `gpu::hold()`.
 
+With TDoD's own locks (TDoD's order, which it confirmed), the whole order
+is **quiet, display, rules, plugin, library, gpu** (`mg_lock::order`).
+TDoD takes no GPU slot. `mg lock` refuses to take a lock where
+`MOONGLOW_LOCKS_HELD` names a later one ("display comes before library
+... take display outside it"), and refuses a hold where an ancestor only
+shares the lock: nobody upgrades.
+
+## Any lock file, and `mg lock`
+
+`mg lock` runs a command holding a lock, as `tools/locks.sh` does, with
+the same files, waits, words, status 2 on refusal and
+`MOONGLOW_LOCKS_HELD`:
+
+```sh
+mg lock hold quiet -- CMD...      # the machine alone (a timing run)
+mg lock share quiet -- CMD...     # an ordinary heavy run
+mg lock hold display -- CMD...    # the off-screen display (shares quiet first)
+mg lock share --file PATH --name library -- CMD...   # any lock file, by its name
+mg lock hold --file PATH --name NAME --after plugin -- CMD...
+```
+
+* **The file form.** `--name` gives the file's place in the order:
+  `rules`, `plugin` or `library` take their own. A name of its own needs
+  `--after RANK` (it goes just after that one), or `mg lock` refuses. The
+  path never decides the place. A file lock shares the quiet lock first.
+  Its holder exports the name (and `NAME-alone` for a hold), and a
+  command under it that asks for the same lock takes nothing.
+* **Another program's file is its owner's.** It is opened to read (all
+  `flock` needs): nothing is written into it, and it is not made where it
+  is missing. `--holder-line` writes the holder's line into a file of
+  your own (made if missing), with `hold`.
+* **The wait.** `--wait SECONDS` stands for `MOONGLOW_LOCK_WAIT`. A
+  waiting line names the holders, found from `/proc/locks`: `waiting for
+  library (PATH): held by PIDs 1234, 5678; up to 30 min`. Past the wait:
+  `library (PATH) is still held after 30 min: nothing was run`, status 2.
+* **The descriptors.** On Unix, `mg lock` clears the locks' close-on-exec
+  flag and becomes the command (exec), so the locks last as long as the
+  command and what inherits them, as with `locks.sh`'s `exec "$@"`. The
+  command's status is `mg lock`'s (127 where it is not found). On Windows
+  it starts the command and waits for it: the locks end with `mg`.
+* **What a lock is inherited by.** Every lock descriptor is inherited by
+  what the command starts. Anything long-lived started under a hold (a
+  session, a daemon) closes the descriptors above 2 first, as
+  `headless.sh` does for its session (`mg_close_extra_fds`), or it keeps
+  the lock for its own life. Rust holders keep their files close-on-exec
+  and tell children by `MOONGLOW_LOCKS_HELD` alone.
+
+TDoD's tools take their own share of the library beside a parent's share
+and refuse to write under one, so a run under `mg lock share --file ...
+--name library` needs nothing from them.
+
 ## Who takes what
 
 | Taker | Takes |
@@ -179,6 +235,10 @@ The client tests call `common::gpu_after_display()` instead of
 | Test binaries (`mg_testkit`'s first GPU or display hold, `nwn_root`) | the quiet lock shared, for the binary's run |
 | `tools/aurora/headless.sh start` (only when it launches a session), `stop` | the quiet lock shared and the display, for the command |
 | `tools/aurora/run-aurora.sh run` | the quiet lock shared and the display, for Aurora's life (Wine inherits the descriptor; it ends a few seconds after Aurora closes, or at `run-aurora.sh kill`) |
+| `tools/aurora/run-aurora.sh kill` | nothing to wait for: it ends Aurora's Wine under an ancestor's hold, under Aurora's own (the holder line is `run`'s) or a free lock (held for the kill), and refuses at once, status 2, under another run's. It does not wait, because Wine holds the lock `run` took: a kill that waited would wait for the Aurora it is to end |
+| `tools/dx12/dxc.sh`, `fxc.sh` | nothing: they run in their own Wine prefix (`${MOONGLOW_ORACLE}/wineprefix-dx12`), so `run-aurora.sh kill` doesn't end them and they never keep Aurora's locks |
+| `tools/aurora/headless.sh check` | nothing. It refuses `:0` and anything not `:N`, a display not the running session's, a session whose `session.id` (PID, start time, boot id; `session.pid` keeps its one PID) names another process, and a display whose Xwayland does not descend from the session (found after `xdpyinfo` opens it: `check` needs `xdpyinfo`, and says so where it is missing). The desktop's `:1` is told apart by that |
+| `mg lock` | what it is asked for, for its command's life |
 | `tools/nwclient/run-client.sh`, `run-server-and-client.sh` (not with `MG_CLIENT=none`) | the quiet lock shared and the display, for the client's life (a `kill -9` of the sandbox frees it) |
 | Client tests (`mg-corpus-tests`: `common::client_lock`, `mg_testkit::joined::start`) | display, once per test binary, kept to the end of its run (a batch reads `DISPLAY` once); runs replaying an earlier run's pictures (`MG_CLIENT_PICTURES`) take nothing (`MG_CLIENT_CAPTURED` takes it: a picture not kept yet is taken with the client) |
 | `mg_testkit::gpu` users (mg-render, mg-ui, mg-preview, the corpus tests, the viewer's tests) | one GPU slot per test |
@@ -214,8 +274,10 @@ Other programs that restart the display through `headless.sh` (TDoD's
 scripts do) show in it too.
 
 Taking nothing: the engine runner (`run_server`, `save_game`, `timed_turn`:
-`nwserver` is CPU-only), `mg`, `mgv`, and the GUIs (Moonglow, Moonglow
-Viewer): the owner's window never waits.
+`nwserver` is CPU-only), `mg` (but `mg lock`), `mgv`, and the GUIs
+(Moonglow, Moonglow Viewer): the owner's window never waits.
+`run-server-and-client.sh` with `MG_CLIENT=none` (a server alone) neither
+checks a display nor puts one in its sandbox.
 
 ## For an outside program
 
@@ -277,3 +339,7 @@ Moonglow's test binaries needs nothing more: they share it themselves.
 2. Take it before restarting or checking the display, and read the display's number only inside the hold. Keep your existing checks.
 3. Keep the descriptor out of anything that must outlive you.
 4. If you run Moonglow's test suites, nothing else is needed: they take the quiet lock, the display and the slots themselves.
+
+**Or `mg lock`.** A program with Moonglow's `mg` on its `PATH` can run
+under `mg lock hold|share quiet|display -- CMD...` or the file form
+instead of the shell above: the same protocol, the same files.

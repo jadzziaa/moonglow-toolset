@@ -2,6 +2,18 @@
 
 ## 2026-12-02
 
+* **Update**: **The machine's locks in one crate, `mg lock`, and the lock tidy-ups** ([The machine's locks](locks.md), [Command-line tools](manual/11-command-line.md#the-machines-locks-mg-lock), [Troubleshooting](manual/13-troubleshooting.md#mg-lock-waits-or-exits-with-status-2), [PLAN](PLAN.md) §4), by the orchestrator's rulings on the lock paper.
+  * **mg-lock.** A std-only crate, first in the layering, holds the quiet lock, the GPU slots and places, and the display lock. mg-testkit-gpu and mg-testkit re-export them, so callers are unchanged.
+  * **`mg lock`.** `mg lock hold|share quiet|display -- CMD` and the file form `--file PATH --name N [--after R]`. The order is TDoD's: quiet, display, rules, plugin, library, gpu. Nothing is written into a foreign lock file.
+  * **Waiting lines.** `/proc/locks` holders are kept only with a descriptor on the file. On this btrfs `/home`, `stat`'s device (0:55) is not `/proc/locks`'s (0:35), so a (dev, ino) match names nobody.
+  * **GPU slots.** A slot's wait ends at `MOONGLOW_LOCK_WAIT` with a panic.
+  * **`headless.sh`.** `session.id` (PID, start time, boot id) sits beside an unchanged `session.pid`. `stop` waits for the session. `check` refuses `:0` and an Xwayland not under the session, and says where `xdpyinfo` is missing.
+  * **`run-aurora.sh kill`.** It runs only under Aurora's own, an ancestor's or a free lock. Waiting would deadlock on Wine's inherited hold.
+  * **dx12.** dxc and fxc run in their own Wine prefix.
+  * **Server alone.** A server-only run needs no display, and an old server log is removed first.
+  * **`joined.rs`.** It holds the display before reading `DISPLAY` and passes `held_by_us`'s list.
+  * **`locks.sh`.** Its display wait goes through `mg_flock_by`.
+
 * **Update**: **The textures' anisotropic filtering is a renderer setting** (mg-render `Anisotropy`, `Renderer::set_anisotropy` and `Renderer::anisotropy`; for 5.13.0), Moonglow Client's request 12 addendum, by the orchestrator's rulings on the design paper. 1×, 2×, 4×, 8× or 16×, the values of the game's `graphics.video.anisotropic-filtering.mode` (`Anisotropy::from_mode`). Left unset it is 8×, and every picture is drawn as before. A change takes effect at the next frame. The samplers are made again, and so are both shader paths' material bind groups (Moonglow's, in place for every source; the game's programs' as they are drawn). Textures, meshes and pipelines are kept. Textures with a TXI's `filter 0` or `mipmap 0` still take one sample, and the environment maps' sampler stays at one. A library option only: the toolset's Options don't show it. Tests: `unset_anisotropy_makes_today_s_samplers`, `each_anisotropy_reaches_the_linear_sampler_alone`, `an_unset_anisotropy_draws_at_8_and_a_change_reaches_the_next_frame`, `a_slanted_checker_is_sharper_at_16_than_at_1`, `the_first_frame_after_an_anisotropy_change_draws_with_it_by_every_entry`. The 16× cost at 3440x1440 is measured once the machine's hold ends. The comparison with the game client is Moonglow Client's to run.
 
 * **Fix**: **An area's row no longer stays marked in the module tree after its tab closes** (mg-ui; [The main window](manual/02-main-window.md#the-module-tree-follows-the-tab)), GitHub issue 57. The row in hand (`tree_marked`) was set as a tab was chosen and cleared only when a module opened, so a closed area's row stayed marked, and a row chosen after it made two. It now goes when the last tab of what it marks closes, with Show the Tab Chosen in the Module Tree on or off; another tab closed leaves it. Test: `the_tree_mark_goes_with_the_tab_closed`, red at 5.12.0; pictures: `tree_mark_after_the_tab_closes`.

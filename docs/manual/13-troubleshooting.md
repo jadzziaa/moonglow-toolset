@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Troubleshooting
-description: Troubleshooting - the game is not found, no GPU in the area viewer, an area that draws nothing or loses its tiles on AMD under Windows (the graphics backend, its startup check, the lit check and the area view's watch; what to send), Direct3D 12's shader compiler (the DXC shipped beside Moonglow, and FXC where it is missing), Test Module does nothing, no sound, after a crash, text that shows boxes, and where Moonglow keeps its files.
+description: Troubleshooting - the game is not found, no GPU in the area viewer, an area that draws nothing or loses its tiles on AMD under Windows (the graphics backend, its startup check, the lit check and the area view's watch; what to send), Direct3D 12's shader compiler (the DXC shipped beside Moonglow, and FXC where it is missing), Test Module does nothing, no sound, after a crash, text that shows boxes, mg lock waiting or refusing, and where Moonglow keeps its files.
 tags: [manual, troubleshooting]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T02:26:04Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T14:06:17Z }
 ---
 
 # Troubleshooting
@@ -287,6 +287,26 @@ its last line says where it stopped. One that passes 4 MB is set aside
 begun again (send both, then), so the five take 40 MB at most. (Setting the
 `MOONGLOW_DEBUG_LOG` environment variable writes it with the option
 off.)
+
+## `mg lock` waits, or exits with status 2
+
+`mg lock` (and Moonglow's own test runs and scripts) waits while another
+run holds the lock it asks for, and says so on standard error:
+
+- `waiting for the machine to be quiet (2 runs hold it: PIDs 1234, 5678)`:
+  a timing run waits for the heavy runs named to end.
+- `waiting for a quiet run to end: held by PID ...`: a timing run has the
+  machine. The line names it and its folder.
+- `waiting for the off-screen display: held by PID ...`: another run drives
+  the game client or Aurora there.
+- `waiting for library (PATH): held by PIDs ...`: a lock file is held.
+
+Past the wait (`MOONGLOW_LOCK_WAIT` seconds, 30 minutes by default) it
+says `... still held after 30 min: nothing was run` and exits with status
+2, having run nothing. Let the named run end, or end it if it hangs, and
+run again. A refusal that names an ancestor (`an ancestor shares ...`,
+`... comes before ...`) means the locks were asked for in the wrong order:
+take the one it names outside the other, as the message says.
 
 ## Where Moonglow keeps its files
 
