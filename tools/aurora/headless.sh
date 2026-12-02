@@ -189,6 +189,17 @@ EOF
     mg_lock_display "headless.sh stop"
     wait_s=${MG_HEADLESS_STOP_WAIT:-10}
     [[ "$wait_s" =~ ^[0-9]+$ ]] || wait_s=10
+    # (A session that runs with no identity kept, started by an older
+    # headless.sh, can't be told from another process given its PID since:
+    # it is not signaled, and its files stay.)
+    r=0
+    same_process "$H/session.pid" "$H/session.id" || r=$?
+    if ((r == 2)); then
+      session=$(< "$H/session.pid")
+      mg_display_history "headless.sh stop: session PID $session has no session.id: not signaled"
+      echo "headless.sh stop: the session of PID $session was started without an identity ($H/session.id): it was not signaled and its files are kept; end it by hand, then remove $H/session.pid" >&2
+      exit 2
+    fi
     if running; then
       session=$(< "$H/session.pid")
       mg_display_history "headless.sh stop: display $(cat "$H/display" 2>/dev/null), session PID $session"

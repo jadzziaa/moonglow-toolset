@@ -770,6 +770,31 @@ mod tests {
         assert!(kill.status.success(), "{kill:?}");
     }
 
+    /// A session running with no `session.id` (one an older headless.sh
+    /// started) is not signaled by `stop`: it says so, status 2, and the
+    /// files stay.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stop_refuses_to_signal_a_session_with_no_identity() {
+        let Some(fake) = Fake::new("no-identity", ":79") else { return };
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let pid: u32 = fake.state("session.pid").trim().parse().unwrap();
+        let id_file = fake.oracle.join("headless").join("session.id");
+        let id = std::fs::read_to_string(&id_file).unwrap();
+        std::fs::remove_file(&id_file).unwrap();
+        let out = fake.headless(&["stop"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains("was started without an identity"), "{said}");
+        assert!(said.contains("it was not signaled"), "{said}");
+        assert!(alive(pid), "the session runs on");
+        assert_eq!(fake.state("session.pid").trim(), pid.to_string(), "its files stay");
+        assert!(!fake.state("display").is_empty());
+        // (Its identity given back, the fake's drop stops it.)
+        std::fs::write(&id_file, id).unwrap();
+    }
+
     /// An Xwayland serving the display that does not descend from the
     /// session (the desktop's, say) is refused.
     #[cfg(target_os = "linux")]
