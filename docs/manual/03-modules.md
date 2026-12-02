@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:09:34Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:47:58Z }
 ---
 
 # Modules
@@ -2303,9 +2303,9 @@ editor (of the main window, or a floating editor's window), in a dock's
 panel or in a dialog takes them away, and a click on a cell gives them
 back. The cell with the keys is filled in the accent color and ringed;
 cells chosen with it are tinted, and the column's name over it is in the
-accent color. The row of that cell is banded across the grid, as the
-script editor bands the line with the cursor, and its number at the
-left is brighter; while several cells are chosen, the band stays on the
+accent color. The row of that cell is banded across the grid, in a
+shade of its own between hairlines, and its number at the left is
+brighter; while several cells are chosen, the band stays on the
 row of the one with the keys.
 
 - **A click** selects a cell; a double click, Enter or F2 types into it,
@@ -2375,8 +2375,8 @@ row of the one with the keys.
   to** takes a row's number, Enter going there.
 - **Bookmarks** mark rows to come back to. A click on a row's number at
   the left, or **F5** in the grid, bookmarks the row or takes its
-  bookmark off; a bookmarked row has the script editor's bookmark mark
-  before its number. With the keys in the grid, **Ctrl+F2** goes to the
+  bookmark off; a bookmarked row has the bookmark mark, in the accent
+  color as in the script editor's margin, before its number. With the keys in the grid, **Ctrl+F2** goes to the
   next bookmarked row and **Ctrl+Shift+F2** to the one before, round from the last to the first
   (a Find that hides the row is cleared; Tools › Options › Keyboard sets
   other keys, under 2DA Editor). A bookmark stays on its row, not on its

@@ -1463,7 +1463,7 @@ impl LongText {
                     let band = egui::Rangef::new(rect.top(), rect.top() + height);
                     if f.marked == Some(at) {
                         let whole = egui::Rect::from_x_y_ranges(sight, band);
-                        shapes.push(egui::Shape::rect_filled(whole, 0.0, tokens.current_line));
+                        shapes.push(egui::Shape::rect_filled(whole, 0.0, tokens.inset));
                         for edge in crate::script_view::hairlines(band, ctx.pixels_per_point()) {
                             let edge = egui::Rect::from_x_y_ranges(sight, edge);
                             shapes.push(egui::Shape::rect_filled(

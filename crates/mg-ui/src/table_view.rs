@@ -3678,8 +3678,8 @@ pub(crate) mod look {
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), egui::Stroke::new(1.0, t.line));
     }
 
-    /// The current row's band (the script editor's current line,
-    /// `current-line`), under its cells; with `edges` (the pixels per
+    /// The current row's band (`inset`, the grid's own: the script's
+    /// `current-line` was too faint over cells), under its cells; with `edges` (the pixels per
     /// point), its `current-line-edge` hairlines at its top and foot, on
     /// whole pixels, as the script's over its text (not in the gutter).
     pub(crate) fn band(
@@ -3688,7 +3688,7 @@ pub(crate) mod look {
         rect: egui::Rect,
         edges: Option<f32>,
     ) {
-        p.rect_filled(rect, 0.0, t.current_line);
+        p.rect_filled(rect, 0.0, t.inset);
         for edge in edges
             .map(|ppp| crate::script_view::hairlines(rect.y_range(), ppp))
             .into_iter()
@@ -3742,7 +3742,7 @@ pub(crate) mod look {
             let side = (number_left - crate::script_layout::MARK_GAP - left).clamp(6.0, room);
             let at = egui::pos2(left + side / 2.0, rect.center().y);
             let square = egui::Rect::from_center_size(at, egui::Vec2::splat(side));
-            mg_uikit::Icon::Bookmark.paint(ui.painter(), square, t.text_3);
+            mg_uikit::Icon::Bookmark.paint(ui.painter(), square, t.accent);
         }
         let text = egui::RichText::new(row.to_string()).font(font).color(if current {
             t.text
