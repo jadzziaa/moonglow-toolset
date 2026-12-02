@@ -343,6 +343,54 @@ impl Anisotropy {
     }
 }
 
+/// The shader quality the game's programs are assembled with: their
+/// preamble's `SHADER_QUALITY_MODE` ([`Renderer::set_shader_quality`]), as
+/// the game's settings.tml key `graphics.general.shader-quality` sets it
+/// ([`ShaderQuality::from_setting`]). High by default, as Moonglow has
+/// always made them. Moonglow's own shaders are not changed by it: they
+/// draw as High does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ShaderQuality {
+    /// Mode 0: no per-pixel lighting, no specular Fresnel, particles not
+    /// faded where they meet what lies behind them.
+    Minimal,
+    /// Mode 1: the game's default ("Performance"). INFERRED from two
+    /// readings of the client (particles faded, which needs a mode above
+    /// 0; light not softened, which a mode above 1 does), not read
+    /// directly.
+    Performance,
+    /// Mode 2: "High Quality", lights softened past the terminator.
+    #[default]
+    High,
+}
+
+impl ShaderQuality {
+    /// Every value, from the least.
+    pub const ALL: [ShaderQuality; 3] =
+        [ShaderQuality::Minimal, ShaderQuality::Performance, ShaderQuality::High];
+
+    /// The preamble's `SHADER_QUALITY_MODE`: 0, 1 or 2.
+    pub fn mode(self) -> u8 {
+        match self {
+            ShaderQuality::Minimal => 0,
+            ShaderQuality::Performance => 1,
+            ShaderQuality::High => 2,
+        }
+    }
+
+    /// The value of the game's settings.tml string: "High Quality" is
+    /// High, "Performance" is Performance, and any other string is
+    /// Minimal (a quality the client doesn't know, "Medium", drew
+    /// particles as mode 0 draws them).
+    pub fn from_setting(setting: &str) -> ShaderQuality {
+        match setting.trim() {
+            "High Quality" => ShaderQuality::High,
+            "Performance" => ShaderQuality::Performance,
+            _ => ShaderQuality::Minimal,
+        }
+    }
+}
+
 /// A material's sampler: clamping, and how it filters.
 type Sampling = ((bool, bool), Filtering);
 
@@ -1011,6 +1059,13 @@ pub struct Renderer {
     /// with: [`Renderer::anisotropy`]'s, from the start of the frame after
     /// it changed.
     samplers_made_with: Anisotropy,
+    /// The game's programs' quality asked for
+    /// ([`Renderer::set_shader_quality`]).
+    shader_quality: ShaderQuality,
+    /// The quality the game's pipelines in `game_pipelines` were assembled
+    /// with: [`Renderer::shader_quality`]'s, from the start of the frame
+    /// after it changed.
+    programs_made_with: ShaderQuality,
     env_sampler: wgpu::Sampler,
     /// A frame's uniforms, bones, replaced vertices, particles, lights,
     /// batching and line scratch buffers: kept from frame to frame, for
@@ -2497,6 +2552,8 @@ impl Renderer {
             samplers: HashMap::new(),
             anisotropy: Anisotropy::default(),
             samplers_made_with: Anisotropy::default(),
+            shader_quality: ShaderQuality::default(),
+            programs_made_with: ShaderQuality::default(),
             env_sampler,
             uniforms: Vec::new(),
             bones: Vec::new(),
@@ -2561,6 +2618,36 @@ impl Renderer {
     /// The textures' anisotropy ([`Renderer::set_anisotropy`]).
     pub fn anisotropy(&self) -> Anisotropy {
         self.anisotropy
+    }
+
+    /// The quality the game's programs are assembled with from the next
+    /// frame on (High until set: [`ShaderQuality`]). A change assembles
+    /// them again at the start of that frame, and makes the pipelines of
+    /// a quality not drawn before (the programs compiled once, then read
+    /// from the shader cache); the textures, meshes and Moonglow's own
+    /// shaders are kept as they are.
+    pub fn set_shader_quality(&mut self, quality: ShaderQuality) {
+        self.shader_quality = quality;
+    }
+
+    /// The game's programs' quality ([`Renderer::set_shader_quality`]).
+    pub fn shader_quality(&self) -> ShaderQuality {
+        self.shader_quality
+    }
+
+    /// Where the shader quality was changed ([`Renderer::set_shader_quality`]):
+    /// the game's preamble takes it, and the pipelines found for the slots
+    /// (kept without the preamble) are let go of, to be found again with
+    /// it. Called at the start of `draw_scene`, as
+    /// [`Renderer::apply_anisotropy`] is.
+    fn apply_shader_quality(&mut self) {
+        if self.shader_quality == self.programs_made_with {
+            return;
+        }
+        self.programs_made_with = self.shader_quality;
+        self.game.set_quality(self.shader_quality.mode());
+        self.game_pipelines.clear();
+        self.game_keys_pending.clear();
     }
 
     /// Where the anisotropy was changed ([`Renderer::set_anisotropy`]):
@@ -3614,6 +3701,7 @@ impl Renderer {
         self.use_source(assets.source());
         self.let_go_of_stale_textures();
         self.apply_anisotropy(gpu, assets);
+        self.apply_shader_quality();
         if let Some(v) = &mut self.volumes {
             v.meshes.begin(self.kept.now);
         }
@@ -6016,6 +6104,34 @@ mod tests {
         }
         for mode in [0, 3, 5, 10, 12, 32, u16::MAX] {
             assert_eq!(Anisotropy::from_mode(mode), None, "{mode}");
+        }
+    }
+
+    /// The shader quality left unset is the quality the game's programs
+    /// were always assembled with (the preamble's default, 2), so their
+    /// text is today's; each value reaches the preamble's
+    /// `SHADER_QUALITY_MODE`; the game's settings.tml strings name them.
+    #[test]
+    fn each_shader_quality_reaches_the_preamble_and_unset_is_today_s() {
+        use super::ShaderQuality;
+        use mg_shader::{Preamble, Stage};
+        let today = Preamble { keyholing: false, ..Preamble::default() };
+        assert_eq!(ShaderQuality::default(), ShaderQuality::High);
+        assert_eq!(ShaderQuality::default().mode(), today.quality);
+        assert_eq!(ShaderQuality::ALL.map(ShaderQuality::mode), [0, 1, 2]);
+        for q in ShaderQuality::ALL {
+            let preamble = Preamble { quality: q.mode(), ..today.clone() };
+            for stage in [Stage::Vertex, Stage::Fragment] {
+                let text = preamble.text(stage);
+                let line = format!("#define SHADER_QUALITY_MODE {}\n", q.mode());
+                assert!(text.contains(&line), "{q:?} {stage:?}: {text}");
+                assert_eq!(text == today.text(stage), q == ShaderQuality::High, "{q:?}");
+            }
+        }
+        assert_eq!(ShaderQuality::from_setting("High Quality"), ShaderQuality::High);
+        assert_eq!(ShaderQuality::from_setting(" Performance "), ShaderQuality::Performance);
+        for other in ["Medium", "Minimal", "", "high quality"] {
+            assert_eq!(ShaderQuality::from_setting(other), ShaderQuality::Minimal, "{other:?}");
         }
     }
 
