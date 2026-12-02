@@ -682,6 +682,7 @@ impl GameData {
         let cache = &self.property_types;
         if let Some((made, lines)) =
             cache.read().expect("property type cache poisoned").get(&column)
+            && !self.resman.recording()
         {
             crate::note_lines(lines);
             return made.clone();
@@ -713,13 +714,20 @@ impl GameData {
             crate::note_lines(lines);
             Some(list.clone())
         };
-        if let Some(made) = cache.read().expect("named cache poisoned").get(table).and_then(kept) {
+        if !self.resman.recording()
+            && let Some(made) =
+                cache.read().expect("named cache poisoned").get(table).and_then(kept)
+        {
             return made;
         }
         let (made, lines) = crate::reading_lines(|| self.name_rows(table, rows));
         let made = Arc::new(made);
         let mut cache = cache.write().expect("named cache poisoned");
-        cache.entry(table.to_string()).or_default().push((rows, made.clone(), lines));
+        let lists = cache.entry(table.to_string()).or_default();
+        // (Made again under a recording, with the list kept.)
+        if !lists.iter().any(|(r, _, _)| *r == rows) {
+            lists.push((rows, made.clone(), lines));
+        }
         made
     }
 
@@ -982,6 +990,41 @@ mod tests {
     /// rows as before, and made anew once the tables may have changed. A
     /// table of 25,000 subtypes, asked for by name a thousand times (a
     /// thousand frames of the Properties page), is sorted once.
+    /// Under a recording the lists kept are made again: it notes the same
+    /// reads whether they were kept or not.
+    #[test]
+    fn a_recording_notes_the_tables_a_kept_list_was_made_of() {
+        let game = || {
+            crate::test_game(&[
+                ("baseitems", "label PropColumn\n0 sword 0\n"),
+                ("itemprops", "c0\n0 1\n1 1\n"),
+                (
+                    "itempropdef",
+                    "Name Label SubTypeResRef CostTableResRef Param1ResRef\n\
+                     0 **** Zeta iprp_none 0 ****\n1 **** Alpha **** 0 ****\n",
+                ),
+            ])
+        };
+        let names = |game: &GameData| -> Vec<String> {
+            game.available_properties(0).into_iter().map(|t| t.name).collect()
+        };
+        let cold = game();
+        let r = cold.record();
+        assert_eq!(names(&cold), ["Alpha", "Zeta"]);
+        let cold_reads = r.finish();
+        let read = |name: &str| {
+            cold_reads
+                .iter()
+                .any(|r| matches!(r, mg_resman::Read::Hit { key, .. } if key.to_string() == name))
+        };
+        assert!(read("itemprops.2da") && read("itempropdef.2da"), "{cold_reads:?}");
+        let warm = game();
+        names(&warm);
+        let r = warm.record();
+        assert_eq!(names(&warm), ["Alpha", "Zeta"]);
+        assert_eq!(r.finish(), cold_reads);
+    }
+
     #[test]
     fn property_lists_are_made_once_and_kept() {
         let mut feats = String::from("2DA V2.0\n\nName Label\n");

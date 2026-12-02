@@ -2,6 +2,13 @@
 
 ## 2026-12-02
 
+* **Update**: **What a picture was made from can be recorded** (mg-resman `ResMan::record`, `Recording::finish`, `Read`; mg-rules `GameData::record`; [PLAN](PLAN.md) §4), Moonglow Viewer's request, by the orchestrator's rulings on the lock paper's §9.
+  * **Every read, probe and listing** of the stack is noted while a recording is under way, from any thread. With none, a read costs one atomic load more.
+  * **By where it came from, not its bytes.** A folder's file by its own path, size and modification time in nanoseconds (not the folder's), an archive by its file and listing, bytes in memory by a hash of them.
+  * **A miss** carries a number of the whole stack's names, and a hit one of the layers searched before it: a file put later where it would be read first changes what is noted. A texture's probes before the copy found are misses.
+  * **GameData's caches.** A kept table notes its read again, with the encoding table it was read by. The lists made from tables (appearances, item properties, named rows) and the codepage are made again under a recording. Cold or warm, a creature's preview notes the same (`resman_record.rs`, over the install).
+  * **Not noted:** the talk tables and the containers read directly. Both are filed in [deferred](deferred.md).
+
 * **Update**: **The machine's locks in one crate, `mg lock`, and the lock tidy-ups** ([The machine's locks](locks.md), [Command-line tools](manual/11-command-line.md#the-machines-locks-mg-lock), [Troubleshooting](manual/13-troubleshooting.md#mg-lock-waits-or-exits-with-status-2), [PLAN](PLAN.md) §4), by the orchestrator's rulings on the lock paper.
   * **mg-lock.** A std-only crate, first in the layering, holds the quiet lock, the GPU slots and places, and the display lock. mg-testkit-gpu and mg-testkit re-export them, so callers are unchanged.
   * **`mg lock`.** `mg lock hold|share quiet|display -- CMD` and the file form `--file PATH --name N [--after R]`. The order is TDoD's: quiet, display, rules, plugin, library, gpu. Nothing is written into a foreign lock file.

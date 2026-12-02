@@ -19,5 +19,7 @@ mod mdl_lint;
 mod models;
 #[path = "../models_nwnmdlcomp.rs"]
 mod models_nwnmdlcomp;
+#[path = "../resman_record.rs"]
+mod resman_record;
 #[path = "../waterfalls.rs"]
 mod waterfalls;
