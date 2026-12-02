@@ -1,6 +1,7 @@
 //! Choosing blueprints from a palette (the encounter's creatures, a store's
 //! items), and what the editors need to know about the chosen ones.
 
+use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -198,7 +199,7 @@ pub(crate) fn palette_picker(
     let game = app.game.as_deref();
     let list = egui::ScrollArea::vertical().id_salt(state_id.with("tree")).max_height(height);
     let mut shown = false;
-    list.auto_shrink([false, true]).show(ui, |ui| {
+    list.auto_shrink([false, true]).show_nested(ui, |ui| {
         mg_uikit::list_rows(ui);
         if let (Some(p), Some(game)) = (palette, game) {
             let mut at = Tree {

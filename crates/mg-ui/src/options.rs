@@ -5,6 +5,7 @@
 //! release).
 
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 use std::path::{Path, PathBuf};
 
 use egui::Ui;
@@ -2069,7 +2070,7 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
     rows.retain(|(group, _, name)| {
         needle.finds_in(&[&mg_core::text::fold(name), &mg_core::text::fold(group.name())])
     });
-    egui::ScrollArea::vertical().max_height(350.0).show(ui, |ui| {
+    egui::ScrollArea::vertical().max_height(350.0).show_nested(ui, |ui| {
         mg_uikit::list_rows(ui);
         let mut group = None;
         egui::Grid::new("keys").num_columns(3).striped(true).show(ui, |ui| {

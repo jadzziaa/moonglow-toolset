@@ -12,6 +12,7 @@ use mg_module::var_desc::{
 };
 use mg_module::vars::VarType;
 use mg_resman::ResKey;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::text::{decode, encode, to_editor, with_line_ends, with_loc_line_ends};
 use crate::{Action, FileKind, Moonglow};
@@ -1682,9 +1683,10 @@ fn var_body(
         (VAR_NAME_WIDTH * part, VAR_VALUE_WIDTH * part)
     };
     let mut editing = false;
-    egui::ScrollArea::vertical().max_height(tall).auto_shrink([false, in_panel_scroll]).show(
-        ui,
-        |ui| {
+    egui::ScrollArea::vertical()
+        .max_height(tall)
+        .auto_shrink([false, in_panel_scroll])
+        .show_nested(ui, |ui| {
             // (A table of fields: rows 22 apart, a line between.)
             mg_uikit::table_rows(ui);
             let rule = mg_uikit::metrics::TABLE_RULE;
@@ -1840,8 +1842,7 @@ fn var_body(
                     help.names = edit.rows.iter().map(|r| r.name.clone()).collect();
                 }
             });
-        },
-    );
+        });
     let mut add_file = false;
     let mut save_file = false;
     // (Wrapping where the page is narrow: the Properties panel's, or the

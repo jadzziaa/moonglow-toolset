@@ -15,6 +15,7 @@ use mg_gff::Struct;
 use mg_resman::ResKey;
 use mg_rules::Choice;
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::{Action, Moonglow};
 
@@ -341,7 +342,7 @@ pub(crate) fn page(
             let off: Vec<&Choice> =
                 free.iter().copied().filter(|c| !present.contains_key(&(c.row as u32))).collect();
             mg_uikit::menu_rows(ui);
-            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(360.0).show_nested(ui, |ui| {
                 mg_uikit::menu_heading(ui, "On this area's tiles");
                 if on.is_empty() {
                     mg_uikit::menu_note(ui, "(none left)");

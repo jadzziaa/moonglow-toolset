@@ -10,6 +10,7 @@ use mg_edit::{Command, Edit, GffPath};
 use mg_gff::{FieldType, Value};
 use mg_resman::ResKey;
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::blueprint::Form;
 use crate::{Action, Moonglow};
@@ -733,7 +734,7 @@ fn lighting_buttons(f: &mut Form<'_>, ui: &mut Ui) {
                 None => Vec::new(),
             };
             areas.sort_by_cached_key(|(_, name)| name.to_lowercase());
-            egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(400.0).show_nested(ui, |ui| {
                 for (area, name) in &areas {
                     if ui.button(name).clicked() {
                         give_page(f.app, *area, &targets, "Visual", false);
@@ -2419,34 +2420,35 @@ fn checklist(ui: &mut Ui, c: &mut AreaChooser, areas: &Listed, shown: &[usize]) 
     }
     let cursor = c.cursor;
     let mut toggled: Option<ResRef> = None;
-    let out = area.show_rows(ui, pitch - ui.spacing().item_spacing.y, shown.len(), |ui, range| {
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-        let margin = egui::Margin { left: 8, right: 8, top: 0, bottom: 0 };
-        egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-            for &i in &shown[range] {
-                let (a, _, label) = &areas[i];
-                let mut on = c.chosen.contains(a);
-                let r = ui.check_box(&mut on, label.as_str());
-                if r.changed() {
-                    toggled = Some(*a);
+    let out =
+        area.show_rows_nested(ui, pitch - ui.spacing().item_spacing.y, shown.len(), |ui, range| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            let margin = egui::Margin { left: 8, right: 8, top: 0, bottom: 0 };
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                for &i in &shown[range] {
+                    let (a, _, label) = &areas[i];
+                    let mut on = c.chosen.contains(a);
+                    let r = ui.check_box(&mut on, label.as_str());
+                    if r.changed() {
+                        toggled = Some(*a);
+                    }
+                    if r.clicked() || r.changed() {
+                        crate::palette_view::give_keys(ui.ctx(), keys);
+                    }
+                    if cursor == Some(*a) {
+                        let row =
+                            egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), r.rect.y_range());
+                        let t = mg_uikit::tokens(ui.ctx());
+                        ui.painter().rect_stroke(
+                            row.expand(1.0),
+                            2.0,
+                            egui::Stroke::new(1.0, t.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
-                if r.clicked() || r.changed() {
-                    crate::palette_view::give_keys(ui.ctx(), keys);
-                }
-                if cursor == Some(*a) {
-                    let row =
-                        egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), r.rect.y_range());
-                    let t = mg_uikit::tokens(ui.ctx());
-                    ui.painter().rect_stroke(
-                        row.expand(1.0),
-                        2.0,
-                        egui::Stroke::new(1.0, t.accent),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-            }
+            });
         });
-    });
     c.list_seen = (out.state.clamped_offset().y, out.inner_rect.height());
     if let Some(a) = toggled {
         if !c.chosen.remove(&a) {

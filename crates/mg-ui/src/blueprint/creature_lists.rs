@@ -3,6 +3,7 @@
 //! Inventory… dialog: equipment slots and the backpack).
 
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 use std::sync::Arc;
 
 use egui::Ui;
@@ -322,7 +323,7 @@ pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
         } else {
             area
         };
-        mg_uikit::show_rows(area, ui, shown_indices.len(), |ui, rows| {
+        mg_uikit::show_rows_nested(area, ui, shown_indices.len(), |ui, rows| {
             for &idx in &shown_indices[rows] {
                 let c = &all[idx];
                 let n = having(c.row);
@@ -341,7 +342,7 @@ pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
         ui.strong("Assigned");
         let area = egui::ScrollArea::vertical().id_salt(("utc-feat-assigned", key));
         let area = if narrow { area.max_height(240.0) } else { area };
-        area.auto_shrink([false, in_panel_scroll]).show(ui, |ui| {
+        area.auto_shrink([false, in_panel_scroll]).show_nested(ui, |ui| {
             mg_uikit::list_rows(ui);
             // By name, as the list beside it; one the table has no
             // name for by its row.
@@ -775,7 +776,7 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
         let h = mg_uikit::controls::row_height(ui);
-        mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+        mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
             for pos in range {
                 let &(row, ref name, l) = &spells[shown[pos]];
                 let (rect, _) = ui
@@ -851,7 +852,7 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
             .id_salt(("utc-spell-assigned", key, which))
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        area.show(ui, |ui| {
+        area.show_nested(ui, |ui| {
             mg_uikit::list_rows(ui);
             let warn = ui.visuals().warn_fg_color;
             for l in 0..=9 {
@@ -1229,7 +1230,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
         let h = mg_uikit::controls::row_height(ui);
-        mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+        mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
             for pos in range {
                 let &(row, ref name, l) = &spells[shown[pos]];
                 let (rect, _) = ui
@@ -1308,7 +1309,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
             .id_salt(("utc-spell-assigned", key, which))
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        area.show(ui, |ui| {
+        area.show_nested(ui, |ui| {
             mg_uikit::list_rows(ui);
             let warn = ui.visuals().warn_fg_color;
             for l in 0..=9 {
@@ -1580,7 +1581,7 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
             );
             let area =
                 egui::ScrollArea::vertical().id_salt(("utc-special-all", key)).max_height(400.0);
-            mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+            mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
                 for &idx in &shown[range] {
                     let c = &names[idx];
                     let r = ui.selectable_label(false, &c.text).on_hover_text("Add a use of it");

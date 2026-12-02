@@ -12,6 +12,7 @@ use mg_module::palette::BlueprintKind;
 use mg_resman::ResKey;
 use mg_rules::{Choice, GameData};
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::images::Loader;
 use crate::widgets::ResRefText;
@@ -541,7 +542,7 @@ fn class_page(ui: &mut Ui, w: &mut CreatureWizard, names: &[Choice], name: &dyn 
                 .id_salt("cw-slots")
                 .max_height(rows)
                 .auto_shrink([false, true])
-                .show(ui, |ui| {
+                .show_nested(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
                     let n = w.classes.len();
                     for (i, (k, level)) in w.classes.iter_mut().enumerate() {
@@ -873,17 +874,18 @@ fn page(
             if let Some(c) = keys.to().and_then(|p| races.get(p)) {
                 w.choose_race(game, c.row as u32);
             }
-            let out = egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                mg_uikit::list_rows(ui);
-                for c in races.iter() {
-                    let on = w.race == Some(c.row as u32);
-                    let r = ui.selectable_label(on, &c.text);
-                    keys.row(ui, &r, on);
-                    if r.clicked() {
-                        w.choose_race(game, c.row as u32);
+            let out =
+                egui::ScrollArea::vertical().auto_shrink([false, true]).show_nested(ui, |ui| {
+                    mg_uikit::list_rows(ui);
+                    for c in races.iter() {
+                        let on = w.race == Some(c.row as u32);
+                        let r = ui.selectable_label(on, &c.text);
+                        keys.row(ui, &r, on);
+                        if r.clicked() {
+                            w.choose_race(game, c.row as u32);
+                        }
                     }
-                }
-            });
+                });
             keys.end(ui, out.inner_rect);
         }
         2 => {
@@ -905,7 +907,7 @@ fn page(
                     .id_salt("cw-look-page")
                     .max_height(room)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| look_page(ui, loader, w, looks, true));
+                    .show_nested(ui, |ui| look_page(ui, loader, w, looks, true));
             } else {
                 look_page(ui, loader, w, looks, false);
             }
@@ -1026,7 +1028,7 @@ fn page(
                     ))
                 },
             );
-            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, true]).show_nested(ui, |ui| {
                 mg_uikit::list_rows(ui);
                 crate::blueprint_wizard::category_tree(ui, &nodes, game, &mut w.category);
             });
@@ -1035,7 +1037,7 @@ fn page(
             ui.label(
                 "Check that the following statistics are correct. Click Back to make any changes.",
             );
-            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, true]).show_nested(ui, |ui| {
                 ui.label(summary);
             });
         }

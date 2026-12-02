@@ -987,6 +987,20 @@ pub fn show_rows<R>(
     })
 }
 
+/// [`show_rows`] for a list inside another scroll: it keeps the wheel over
+/// it, also at its end, where it has rows out of view
+/// ([`crate::scrolling::NestedScroll`]).
+pub fn show_rows_nested<R>(
+    area: egui::ScrollArea,
+    ui: &mut Ui,
+    total: usize,
+    add: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let out = show_rows(area, ui, total, add);
+    crate::scrolling::keep_wheel(ui, &out);
+    out
+}
+
 /// The tag a [`read_only`] form's `Ui` carries.
 const READ_ONLY: &str = "mg-uikit-read-only";
 

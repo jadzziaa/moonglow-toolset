@@ -7,6 +7,7 @@
 //! Every change also stores the item's recomputed `Cost` (in the same
 //! undoable command), as Aurora does on OK.
 
+use mg_uikit::scrolling::NestedScroll as _;
 use std::sync::Arc;
 
 use egui::Ui;
@@ -635,7 +636,7 @@ fn icon_grid(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, numbers: &[u16]) {
     let mut largest = cell;
     let mut chosen = None;
     let scroll = egui::ScrollArea::vertical().max_height(lines_tall * step.y - gap.y).id_salt(id);
-    scroll.show(ui, |ui| {
+    scroll.show_nested(ui, |ui| {
         let per = (((ui.available_width() + gap.x) / step.x).floor() as usize).max(1);
         let lines = numbers.len().div_ceil(per);
         let size = egui::vec2(ui.available_width(), (lines as f32 * step.y - gap.y).max(0.0));
@@ -728,7 +729,7 @@ fn part_grid(
     type Sizes = std::collections::HashMap<u16, egui::Vec2>;
     let mut sizes: Sizes = ui.data(|d| d.get_temp(sizes_id)).unwrap_or_default();
     let mut learned = false;
-    egui::ScrollArea::vertical().max_height(height).id_salt(id).show(ui, |ui| {
+    egui::ScrollArea::vertical().max_height(height).id_salt(id).show_nested(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             for &n in numbers {
                 if let Some(size) = sizes.get(&n).copied() {
@@ -923,7 +924,7 @@ fn armor_part_gallery(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
         labels.first().is_some_and(|l| slim.get(&wide_label(l)).is_some()),
         labels.get(1).is_some_and(|l| slim.get(&wide_label(l)).is_some()),
     ];
-    let shown = area.show(ui, |ui| {
+    let shown = area.show_nested(ui, |ui| {
         let mut key_of = |f: &mut Form<'_>, n: u16| {
             for (j, l) in labels.iter().enumerate() {
                 set_model_in_place(&mut slim, l, n, had_wide[j]);
@@ -1199,7 +1200,7 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             egui::ScrollArea::vertical()
                 .id_salt(("uti-available", key))
                 .max_height(380.0)
-                .show(ui, |ui| {
+                .show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     let mut found = 0;
                     for t in &*available {
@@ -1263,7 +1264,7 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             egui::ScrollArea::vertical()
                 .id_salt(("uti-assigned", key))
                 .max_height(200.0)
-                .show(ui, |ui| {
+                .show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for (i, a) in assigned.iter().enumerate() {
                         super::row(ui, |ui| {

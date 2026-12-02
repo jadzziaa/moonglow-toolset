@@ -4,6 +4,7 @@
 //! type they are stored with, and fields the editor does not show are kept.
 
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -878,7 +879,7 @@ pub(crate) fn side_panel<R>(ui: &mut Ui, id: egui::Id, add: impl FnOnce(&mut Ui)
     let gutter = egui::Margin { right: 14, ..Default::default() };
     egui::ScrollArea::both()
         .id_salt(id)
-        .show(ui, |ui| {
+        .show_nested(ui, |ui| {
             egui::Frame::NONE.inner_margin(gutter).show(ui, |ui| ui.vertical(add).inner).inner
         })
         .inner

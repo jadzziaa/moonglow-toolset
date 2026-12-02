@@ -211,4 +211,65 @@ mod tests {
         assert!(marked("Statistics") && marked("Classes"), "those in view marked: {marks:?}");
         assert!(!marked("Appearance"), "Appearance between them, out of view, not marked");
     }
+
+    /// Every list's scroll inside a form's pages keeps the wheel
+    /// (`mg_uikit::scrolling::NestedScroll`): no scroll under
+    /// `blueprint/`, in Module or Area Properties, Grass or the Variables
+    /// page ends in a bare `.show(` or `show_rows(`, but the page's own
+    /// scroll in `form_ui`. A new one fails naming its file and line.
+    #[test]
+    fn every_scroll_inside_a_form_s_pages_keeps_the_wheel() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(src.join("blueprint"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+            .collect();
+        for f in ["module_props.rs", "area_props.rs", "area_grass.rs", "widgets.rs"] {
+            files.push(src.join(f));
+        }
+        let mut bare = Vec::new();
+        let mut seen = 0;
+        for path in files {
+            let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+            let name = path.strip_prefix(&src).unwrap().display().to_string();
+            // (widgets.rs: the Variables page alone; its other scrolls are
+            // menus, pickers and dialogs of their own.)
+            let (from, to) = match name.as_str() {
+                "widgets.rs" => {
+                    let at = text.find("fn var_body(").expect("var_body");
+                    (at, at + text[at..].find("\n}\n").unwrap())
+                }
+                _ => (0, text.len()),
+            };
+            let line = |i: usize| text[..i].matches('\n').count() + 1;
+            // (The function a place is in: the last `fn ` before it.)
+            let fn_of = |i: usize| {
+                let head = text[..i].rfind("fn ")?;
+                Some(text[head + 3..].split(['(', '<']).next()?.trim().to_string())
+            };
+            let mut at = from;
+            while let Some(i) = text[at..to].find("ScrollArea::").map(|i| i + at) {
+                at = i + 1;
+                let rest = &text[i..to];
+                let show = ["mg_uikit::show_rows", ".show_rows_nested(", ".show_nested("]
+                    .iter()
+                    .chain(&[".show(", ".show_rows(", ".show_viewport("])
+                    .filter_map(|s| rest.find(s).map(|j| (j, *s)))
+                    .min_by_key(|(j, _)| *j);
+                let Some((j, how)) = show else { continue };
+                seen += 1;
+                let nested = match how {
+                    "mg_uikit::show_rows" => rest[j..].starts_with("mg_uikit::show_rows_nested("),
+                    h => h.contains("nested"),
+                };
+                let own = name == "blueprint/mod.rs" && fn_of(i).as_deref() == Some("form_ui");
+                if !nested && !own {
+                    bare.push(format!("{name}:{} ({how})", line(i + j)));
+                }
+            }
+        }
+        assert!(seen >= 25, "the scrolls found: {seen}");
+        assert!(bare.is_empty(), "scrolls inside a form's pages handing the wheel on: {bare:?}");
+    }
 }

@@ -2,6 +2,7 @@
 //! where a new item goes, and the list with its Remove buttons.
 
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::HashMap;
 
 use egui::Ui;
@@ -743,7 +744,7 @@ pub(super) fn item_list(
         .max_height(height)
         .min_scrolled_height(120.0)
         .auto_shrink([false, true])
-        .show(ui, |ui| {
+        .show_nested(ui, |ui| {
             // (Room to drop on, in an empty list too.)
             ui.set_min_height(48.0);
             // (Rows that meet: each as tall as its icon, at least a row.)

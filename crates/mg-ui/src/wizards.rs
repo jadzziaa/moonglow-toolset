@@ -4,6 +4,7 @@
 use egui::Ui;
 use mg_module::new::{AREA_SIZE_RANGE, AREA_SIZES, AreaSpec, TilesetChoice};
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::{Action, Moonglow};
 
@@ -204,7 +205,7 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
         if let Some(i) = keys.to().and_then(|p| shown.get(p)) {
             w.selected = Some(*i);
         }
-        let out = list.show(ui, |ui| {
+        let out = list.show_nested(ui, |ui| {
             ui.set_width(280.0);
             mg_uikit::list_rows(ui);
             for &i in &shown {

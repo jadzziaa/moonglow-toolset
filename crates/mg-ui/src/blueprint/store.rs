@@ -9,6 +9,7 @@ use mg_gff::{FieldType, Struct, Value};
 use mg_module::palette::BlueprintKind;
 use mg_rules::Choice;
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use super::inventory::{self, Added, Bin, NewPage};
 use super::{Form, situated};
@@ -321,7 +322,7 @@ fn base_items_picker(
             .id_salt(("utm-bases", spec.key))
             .max_height(if spec.in_panel_scroll { 220.0 } else { 360.0 })
             .auto_shrink([false, spec.in_panel_scroll])
-            .show(ui, |ui| {
+            .show_nested(ui, |ui| {
                 mg_uikit::list_rows(ui);
                 for c in spec.items {
                     let row = c.row as i64;
@@ -422,7 +423,7 @@ fn restrictions(f: &mut Form<'_>, ui: &mut Ui) {
                 .id_salt(("utm-restricted", key))
                 .max_height(if in_panel_scroll { 220.0 } else { 390.0 })
                 .auto_shrink([false, in_panel_scroll])
-                .show(ui, |ui| {
+                .show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for row in &current {
                         let r = ui.selectable_label(right == Some(*row), name(*row));
@@ -579,7 +580,7 @@ fn restrictions_together(f: &mut Form<'_>, ui: &mut Ui) {
                 .id_salt(("utm-restricted", key))
                 .max_height(if in_panel_scroll { 220.0 } else { 390.0 })
                 .auto_shrink([false, in_panel_scroll])
-                .show(ui, |ui| {
+                .show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for m in &merged {
                         super::row(ui, |ui| {

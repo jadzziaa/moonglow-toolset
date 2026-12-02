@@ -9,6 +9,7 @@ use mg_gff::{Struct, Value};
 use mg_resman::{GameInstall, ResKey};
 use mg_schema::{ExoString, Field, GffValue, StructExt, ifo};
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::blueprint::Form;
 use crate::{Action, Moonglow};
@@ -388,7 +389,7 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
         ui.set_width(ui.available_width());
         let tall = mg_uikit::row_metrics(ui).1 * 14.0;
         let mut rects = Vec::with_capacity(n);
-        egui::ScrollArea::vertical().id_salt("ifo-haks").max_height(tall).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("ifo-haks").max_height(tall).show_nested(ui, |ui| {
             ui.set_width(ui.available_width());
             mg_uikit::list_rows(ui);
             // (An older module's single hak, `Mod_Hak`, read where it has

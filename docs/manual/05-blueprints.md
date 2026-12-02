@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T20:51:59Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T21:02:12Z }
 ---
 
 # Blueprints
@@ -617,7 +617,11 @@ of icons at the left, the page rail, each named in its tooltip (hold
 the pointer over an icon to read it), at every width of the window:
 the rail takes 32 points, leaving the rest to the pages. They stand one
 after another on one scroll, each under a bar with its name, so the
-wheel goes from one page into the next. Click a page on the rail (or
+wheel goes from one page into the next. The wheel over a list inside a
+page (the inventory's contents, the palette, Skills, Feats, Spells,
+Variables) scrolls the list alone, also at its end; over the rest of the
+page, its bar or a list whose rows all fit, it scrolls the pages. Click a
+page on the rail (or
 press Up and Down there) to bring its bar to the top; the rail fills in
 the page at the top and marks the others in view with a line at its
 left edge. Tab goes from field to field down the pages, each field

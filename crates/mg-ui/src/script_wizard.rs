@@ -370,7 +370,7 @@ fn pick_list(
                 egui::ScrollArea::vertical().id_salt(id).max_height(size[1]).auto_shrink(false);
             // (Each row a selectable label, 22 high: the rows were given
             // the text's height, and drifted from where the list put them.)
-            mg_uikit::show_rows(area, ui, rows.len(), |ui, range| {
+            mg_uikit::show_rows_nested(area, ui, rows.len(), |ui, range| {
                 for &(row, text) in &rows[range] {
                     let r = ui.selectable_label(*selected == Some((list, row)), text);
                     if r.clicked() {

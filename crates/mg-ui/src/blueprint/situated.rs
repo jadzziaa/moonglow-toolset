@@ -9,6 +9,7 @@ use mg_gff::{FieldType, Value};
 use mg_resman::ResKey;
 use mg_rules::Choice;
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use super::Form;
 use crate::text::decode;
@@ -1063,7 +1064,7 @@ fn setup_transition(f: &mut Form<'_>, ui: &mut Ui, pick_id: egui::Id) {
                     .id_salt(pick_id.with("lists"))
                     .max_height(side)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                    .show_nested(ui, |ui| {
                         mg_uikit::list_rows(ui);
                         for (kind, title, ..) in LEADS_TO {
                             if showing.is_some_and(|k| k != kind) {

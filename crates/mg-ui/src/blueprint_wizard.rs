@@ -14,6 +14,7 @@ use mg_resman::ResKey;
 use mg_rules::GameData;
 use mg_rules::item_wizard::{self, Magical};
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::widgets::ResRefText;
 use crate::{Action, Moonglow, Tab};
@@ -483,7 +484,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         .inner_margin(egui::Margin::symmetric(pad.x as i8, pad.y as i8))
                         .show(ui, |ui| {
                             ui.set_min_size(ui.available_size());
-                            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                            egui::ScrollArea::vertical().auto_shrink([false, false]).show_nested(ui, |ui| {
         let key_taken = |app: &Moonglow, r: &ResRef| {
             app.ws.as_ref().is_some_and(|ws| ws.module.contains(&ResKey::new(*r, w.kind.restype())))
         };
@@ -512,7 +513,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 if let Some(&(row, _)) = keys.to().and_then(|p| types.get(p)) {
                     w.base_item = Some(row);
                 }
-                let out = egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                let out = egui::ScrollArea::vertical().max_height(300.0).show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for &(row, ref name) in types.iter() {
                         let r = ui.selectable_label(w.base_item == Some(row), name);
@@ -655,7 +656,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         std::sync::Arc::new(categories(game, module, w.kind))
                     });
                 let before = w.category;
-                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(300.0).show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     category_tree(ui, &nodes, game, &mut w.category);
                 });

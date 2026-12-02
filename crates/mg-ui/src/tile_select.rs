@@ -50,6 +50,7 @@ use mg_edit::{Command, Edit, GffPath};
 use mg_gff::Value;
 use mg_resman::ResKey;
 use mg_tiles::paint::step_fit;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::Moonglow;
 use crate::area_view::AreaView;
@@ -1708,7 +1709,7 @@ fn all_tiles_pictures(
         .auto_shrink([false, false])
         .max_height(shown)
         .min_scrolled_height(shown)
-        .show(ui, |ui| {
+        .show_nested(ui, |ui| {
             let id = egui::Id::unique(("tile-all-pictures", props.area));
             variant_pictures(app, ui, id, list, props.variant, side)
         })
