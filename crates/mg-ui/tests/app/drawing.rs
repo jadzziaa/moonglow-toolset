@@ -2695,7 +2695,9 @@ fn the_area_view_keeps_its_tiles_as_the_camera_and_the_selection_change() {
     settle(&mut h);
     let pictures = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].pictures;
     let counts = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].scene_counts().unwrap();
-    let moving = counts(&h).tiles_animated;
+    // (Posed anew each picture: tiles that play an animation, and those
+    // a source light's flame burns on.)
+    let moving = counts(&h).tiles_moving;
     // The camera turned and drawn back.
     let before = pictures(&h);
     let view = h.state_mut().area_views.get_mut(&area).unwrap();
@@ -2707,6 +2709,7 @@ fn the_area_view_keeps_its_tiles_as_the_camera_and_the_selection_change() {
     let c = counts(&h);
     eprintln!("the camera moved: {c:?}");
     assert_eq!(c.tiles_remade, 0, "the camera moved: {c:?}");
+    assert_eq!(c.tiles_moving, moving, "the same tiles move: {c:?}");
     assert_eq!(c.instances_rebuilt == 0, moving == 0, "made only for what moves: {c:?}");
     // A waypoint selected, then none.
     for selection in [vec![(mg_rules::ObjectKind::Waypoint, 0)], Vec::new()] {

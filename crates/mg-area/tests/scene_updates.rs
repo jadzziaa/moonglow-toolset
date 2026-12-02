@@ -685,6 +685,7 @@ fn a_kept_tile_s_flame_burns_on_as_the_clock_goes() {
         let fresh = AreaScene::new(&gpu, &game, &area).scene(&area, &v);
         assert_eq!(in_full(&now), in_full(&fresh), "step {step}: not as a scene made afresh");
         assert_eq!(counts.tiles_remade, 0, "step {step}: kept");
+        assert_eq!((counts.tiles_animated, counts.tiles_moving), (0, 1), "step {step}");
         assert_eq!(counts.instances_rebuilt, 2, "step {step}: the torch and its flame posed anew");
     }
 }

@@ -697,6 +697,10 @@ pub struct SceneCounts {
     pub tiles: usize,
     pub tiles_drawn: usize,
     pub tiles_animated: usize,
+    /// The tiles posed anew in the last scene (not kept still): those
+    /// playing an animation, and those with a source light's flame
+    /// burning on them.
+    pub tiles_moving: usize,
     /// The tiles' instances made in the last scene (not copied from those
     /// kept: a tile that moves, or every tile where they were made anew),
     /// and whether they were all made anew (1) or kept (0).
@@ -2222,7 +2226,7 @@ impl AreaScene {
                 tiles: vec![KeptTile::Unmade; area.tiles.len()],
             };
         }
-        let mut rebuilt = 0;
+        let (mut rebuilt, mut moving) = (0, 0);
         for (i, (tile, loaded)) in area.tiles.iter().zip(&self.tiles).enumerate() {
             let Some(loaded) = loaded.as_ref().filter(|_| !is_hidden(i)) else { continue };
             let key = Arc::as_ptr(loaded) as usize;
@@ -2250,6 +2254,7 @@ impl AreaScene {
             rebuilt += instances.len() - drawn;
             match posed {
                 Some(moves) => {
+                    moving += usize::from(moves);
                     if let Some(slot) = kept.tiles.get_mut(i) {
                         *slot = if moves {
                             KeptTile::Moves
@@ -2270,6 +2275,7 @@ impl AreaScene {
             tiles: area.tiles.len(),
             tiles_drawn: shared.drawn,
             tiles_animated: shared.animated,
+            tiles_moving: moving,
             instances_rebuilt: rebuilt,
             tiles_remade: usize::from(remade),
             ..self.counts.get()
