@@ -2,12 +2,17 @@
 //! (Windows'): the arrows, Page Up and Page Down, Home and End move the
 //! selection, and letters typed in quick succession go to the first row
 //! whose name begins with them ([`crate::dialog_view::type_ahead`]: the
-//! same letter again goes round the rows that begin with it). The wizards'
-//! lists (the Area Wizard's tilesets, the Creature Wizard's races and
-//! factions, the Blueprint Wizard's item types, the Store Wizard's stores)
-//! share it.
+//! same letter again goes round the rows that begin with it). Every
+//! wizard's and form's list shares it (the forms plan's C): the wizards'
+//! lists, the palettes' trees ([`ListKeys::tree`], [`branch_row`],
+//! [`tree_keys`]), an inventory's contents ([`ListKeys::many`]: Shift and
+//! Ctrl with the arrows), the lists of check boxes ([`CheckKeys`]: Space)
+//! and the lists of one choice ([`choice_list`]).
 //!
-//! The list is one widget to the keyboard (one Tab stop, named `id`), and
+//! The list is one widget to the keyboard (one Tab stop, named `id`): its
+//! rows are no stops ([`mg_uikit::list_row`], [`grid_row`], sensed
+//! `Sense::CLICK`; egui's `Sense::click()` and `Sense::drag()` are
+//! focusable, each row a stop of its own), and
 //! the keys are its own only while it has the focus: a click on a row
 //! gives it, as does [`ListKeys::autofocus`] where the page has no text
 //! field, so typing in a field never moves the list. From a field beside

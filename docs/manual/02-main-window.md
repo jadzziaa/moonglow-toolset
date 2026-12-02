@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:09:34Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T22:27:15Z }
 ---
 
 # The main window
@@ -210,6 +210,9 @@ keys below; the menus show the current keys.
 | Ctrl+Plus (or Ctrl+=), Ctrl+Minus, Ctrl+0 | Zoom In, Zoom Out, Reset Zoom: the whole interface a size larger, a size smaller, or back to 100% (View › Interface Size) |
 | Ctrl+P | Quick Open: go to a resource or a command |
 | Ctrl+Shift+P | Command Palette (Quick Open among the commands) |
+| Delete | With an inventory's contents reached by Tab or a click: remove the items selected, in one step (on a creature's equipment: unequip the slot at the cursor) ([Blueprints](05-blueprints.md#creatures)) |
+| Space | With a store's page of items reached by Tab or a click: turn the selected items' Infinite on or off; in a list of check boxes (feats, spells): tick the row at its cursor |
+| Shift+F10 | The right-click menu of the row or field with the keyboard (an inventory's row: under it) |
 
 **Copy, cut and paste** have two keys each, the usual ones and the
 classic ones Aurora and Windows programs also take:
