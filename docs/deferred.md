@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T10:21:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:29:30Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -295,6 +295,14 @@ Nothing open.
 Nothing open.
 
 ## Editing in the area view
+
+- **Q and E turn an unseen start marker, and Adjust Location still
+  works on it:** with the marker hidden (Show Start off), the start
+  location selected is still turned by Q and E and moved by Adjust
+  Location…. It has been so since 5.12. Deferred as going beyond what
+  was asked (the Outliner's Start Location row left it as it was); what
+  Aurora does with its start marker hidden is unchecked. Size: S.
+  (Interface's review of the Outliner's Start Location row, 2026-12-02.)
 
 ## Rendering: creatures, particles, water and shaders
 

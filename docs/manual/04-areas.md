@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T10:46:40Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:37:26Z }
 ---
 
 # Areas
@@ -109,6 +109,12 @@ while a dialog, a menu or a job's window is in front, which takes them.
   Selected, **Q** and **E** turn it as they turn an object, and its menu
   (a right click on it) has **Adjust Location…** for its exact X, Y, Z
   and bearing (0 faces north, as an object's). **Go to Start Location** brings the view to it; with the start in another area, it opens that area there. **View › Go to Start Location** does the same with no area open: move the start location to where you are working, and it is a bookmark.
+  The Outliner lists it too, as its first row (**Start Location**, in
+  the area the module starts in): a click there selects it as a click
+  on the marker does, a double click goes to it, and its menu has **Go
+  To** and **Adjust Location…** (see [The
+  Outliner](02-main-window.md#the-outliner)). In an area another builder
+  holds it can be selected, not moved.
 
 ### Placing
 
