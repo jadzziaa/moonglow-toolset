@@ -3,7 +3,7 @@ type: Manual Page
 title: Differences from Aurora
 description: Where Moonglow deliberately departs from Aurora.
 tags: [manual, aurora, differences]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-25T08:44:45Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T19:44:52Z }
 ---
 
 # Differences from Aurora
@@ -33,6 +33,11 @@ it differs, it is on purpose:
   there too, and Edit Areas Together, Custom Light and Bake Walkmesh to
   Transform are sections of the Right Dock.
 - **The Welcome tab** is the start page, not a dialog at start.
+- **A script field's drop list** lists the module's and its haks' source
+  scripts (`.nss`) alone and narrows as a name is typed. Aurora's lists
+  every script, the game's too, and completes the name typed without
+  narrowing (the game's are in Select Resource's All resources; see
+  [Scripts](07-scripts.md#script-fields)).
 - **Stores are Stores everywhere**: the area view's filters, the module
   tree, the palettes, Verify, Find Instance, the wizards and the
   options. Aurora says Merchants on some of these (its area filters,

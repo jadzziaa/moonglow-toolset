@@ -612,6 +612,10 @@ always ask.
 
 ### Editing
 
+- **Warn before editing a game script**: on by default. Edit beside a
+  game's or a hak's script warns that, saved, the module's copy takes its
+  place (see [Scripts](07-scripts.md#script-fields)); the warning's
+  **Never warn again** turns this off.
 - **Code Templates Directory**: your own templates, listed with the
   game's.
 - **Indent with** Spaces (the default) or Tabs, and **Indent width**

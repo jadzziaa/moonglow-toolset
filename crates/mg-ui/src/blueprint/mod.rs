@@ -2363,27 +2363,36 @@ impl Form<'_> {
         }
     }
 
-    /// A script field: name, picker and Edit.
+    /// A script field ([`crate::script_field`]): the name with its drop
+    /// list, Select Resource and Edit (with the field empty, an untitled
+    /// script whose Save fills it, on every object edited together).
     pub(crate) fn script(&mut self, ui: &mut Ui, what: &str, label: &str) {
         self.mark_mixed(ui, label);
-        let types = [ResType::NSS, ResType::NCS];
         let what = format!("{what} script");
         let current = self.root.resref(label).unwrap_or(ResRef::EMPTY);
         let yield_to = resref_beside_buttons(ui);
-        ui.horizontal(|ui| {
-            let id = self.id(label);
-            let picked = crate::widgets::with_resref_width(ui, yield_to, |ui| {
-                resref_field(self.app, ui, id, current, &what, &types)
-            });
-            if let Some(v) = picked {
-                self.set(&what, label, Value::resref(v));
+        let id = self.id(label);
+        let field = ui
+            .horizontal(|ui| {
+                let field = crate::widgets::with_resref_width(ui, yield_to, |ui| {
+                    crate::script_field::script_field(self.app, ui, id, current)
+                });
+                if let Some(v) = field.picked {
+                    self.set(&what, label, Value::resref(v));
+                }
+                self.hold_resref(ui, &what, label, current);
+                field
+            })
+            .inner;
+        match field.edit {
+            Some(name) if name.is_empty() => {
+                let targets = self.targets().map(|(k, p)| (k, p.clone())).collect();
+                let fill = crate::script_field::Fill::new(self.app, &what, label, targets);
+                self.app.open_untitled_script(Some(fill), false);
             }
-            self.hold_resref(ui, &what, label, current);
-            let field = self.id(label);
-            if let Some(name) = crate::widgets::edit_script_button(self.app, ui, field, current) {
-                self.app.actions.push(Action::EditScript { name, condition: false });
-            }
-        });
+            Some(name) => self.app.actions.push(Action::EditScript { name, condition: false }),
+            None => {}
+        }
     }
 
     /// Load Script Set and Save Script Set (`.ini`, `mg_module::script_set`)

@@ -19910,3 +19910,154 @@ fn areas_line_as_reported() {
         shot(&mut h, "8_double_click");
     }
 }
+
+/// Script fields as Aurora's (5.13.0), at scale 1 and 2: Module
+/// Properties' Events with a field's drop list open (8 rows: the
+/// module's and its hak's scripts), Select Resource on the module's
+/// scripts, then All resources with the Name Filter open and its Module
+/// chosen, an untitled script's Save asking its name (Save Resource),
+/// and the warning before a game's script is edited. In
+/// `screens/script-field/` (`screens-light/` with `MG_LIGHT`).
+#[test]
+#[ignore]
+fn script_field_pictures() {
+    use mg_schema::{ExoString, StructExt, ifo};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let scratch = mg_testkit::output_dir("screens-script-field");
+    let user = scratch.join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    let mut w = mg_erf::ErfWriter::new(*b"HAK ");
+    for n in ["sf_hak_door", "sf_hak_trap"] {
+        let name = mg_core::ResRef::from_str(n).unwrap();
+        w.add(name, ResType::NSS, b"void main() { }\n".to_vec()).unwrap();
+    }
+    std::fs::write(user.join("hak/sf_hak.hak"), w.to_bytes().unwrap()).unwrap();
+    let mut m = mg_module::Module::new();
+    let mut info = mg_gff::Gff::new(*b"IFO ");
+    info.root.write(&ifo::MOD_TAG, ExoString::from("SCRIPTS"));
+    let mut hak = ifo::MOD_HAK_LIST.new_item();
+    hak.write(&ifo::mod_hak_list::MOD_HAK, ExoString::from("sf_hak"));
+    info.root.items_mut(&ifo::MOD_HAK_LIST).push(hak);
+    m.set_info(&info).unwrap();
+    for n in [
+        "sf_enter",
+        "sf_exit",
+        "sf_heartbeat",
+        "sf_load",
+        "sf_rest",
+        "sf_spawn",
+        "sf_userdef",
+        "sf_death",
+    ] {
+        m.set(ResKey::parse(n, ResType::NSS).unwrap(), b"void main() { }\n".to_vec());
+    }
+    let path = scratch.join("scripts.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    let dir = mg_testkit::output_dir("screens").join("script-field");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let settle = |h: &mut Harness<'_, Moonglow>| {
+        h.run_steps(4);
+        settle(h);
+    };
+    for scale in [1.0, 2.0] {
+        let install = GameInstall::new(&root, Some(user.clone()), "en");
+        let mut app = Moonglow::new(Some(install), Box::new(NoDialogs::default()));
+        app.settings.no_last_area = true;
+        app.open_module(&path);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1000.0, 680.0))
+            .with_pixels_per_point(scale)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::ModuleProperties));
+        settle(&mut h);
+        h.get_by_label(mg_uikit::pages::PAGES).get_by_label("Events").click();
+        settle(&mut h);
+        let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            shoot(h, &dir, &format!("{name}@{scale}x"));
+        };
+        // The row of OnHeartbeat (empty): its arrow, "…" and Edit.
+        let y = h.get_all_by_label("OnHeartbeat").next().unwrap().rect().center().y;
+        let near = |h: &Harness<'_, Moonglow>, name: &str| {
+            let nodes = h.get_all_by_label(name).map(|n| n.rect()).collect::<Vec<_>>();
+            let at = |r: &egui::Rect| (r.center().y - y).abs();
+            nodes.into_iter().min_by(|a, b| at(a).total_cmp(&at(b))).unwrap().center()
+        };
+        let click = |h: &mut Harness<'_, Moonglow>, at: egui::Pos2| {
+            h.hover_at(at);
+            h.step();
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            settle(h);
+        };
+        let arrow = near(&h, mg_ui::script_field::SHOW_LIST);
+        click(&mut h, arrow);
+        shot(&mut h, "1-drop-list");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        let dots = near(&h, "…");
+        click(&mut h, dots);
+        shot(&mut h, "2-select-resource-module");
+        h.get_by_label("All resources").click();
+        settle(&mut h);
+        // The Name filter's list open, then its Module chosen (below the
+        // rows in sight: set as a click on it sets it, the name emptied).
+        h.get_all_by_label("Name filter").last().unwrap().click();
+        settle(&mut h);
+        shot(&mut h, "3-name-filter-list");
+        h.get_all_by_label("Name filter").last().unwrap().click();
+        settle(&mut h);
+        let p = h.state_mut().script_picker.as_mut().unwrap();
+        p.filter = 1 + p.filters.iter().position(|(l, _)| l == "Module").expect("Module");
+        p.name.clear();
+        settle(&mut h);
+        shot(&mut h, "4-select-resource-all-module-filter");
+        h.get_all_by_label("Cancel").last().unwrap().click();
+        settle(&mut h);
+        // Edit with the field empty: an untitled script, typed in, saved.
+        let edit = near(&h, "Edit");
+        click(&mut h, edit);
+        let untitled = ResKey::parse("untitled000", ResType::NSS).unwrap();
+        h.state_mut().scripts_mut_for_test(untitled, "void main()\n{\n    // A new one.\n}\n");
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Script(untitled)));
+        settle(&mut h);
+        h.get_by_label(mg_ui::SCRIPT_HEADER).get_by_label("Save").click();
+        settle(&mut h);
+        h.state_mut().script_picker.as_mut().expect("Save Resource").name = "sf_new_one".into();
+        settle(&mut h);
+        shot(&mut h, "5-save-resource-untitled");
+        h.get_all_by_label("Cancel").last().unwrap().click();
+        settle(&mut h);
+        // The untitled script let go (Don't Save), back on Module
+        // Properties' Events.
+        h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![mg_ui::Tab::Script(untitled)]));
+        settle(&mut h);
+        h.get_by_label("Don't Save").click();
+        settle(&mut h);
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::ModuleProperties));
+        settle(&mut h);
+        // A game script's name typed into OnHeartbeat, then its Edit:
+        // the warning.
+        let arrow = near(&h, mg_ui::script_field::SHOW_LIST);
+        click(&mut h, arrow - egui::vec2(60.0, 0.0));
+        h.event(egui::Event::Text("nw_c2_default1".into()));
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        let edit = near(&h, "Edit");
+        click(&mut h, edit);
+        shot(&mut h, "6-game-script-warning");
+    }
+}

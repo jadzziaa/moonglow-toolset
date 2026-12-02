@@ -184,6 +184,16 @@ pub(crate) fn pressed_ok_cancel(
     let close = match pressed {
         // (Close: as its ×.)
         Pressed::Ok if read_only => app.may_close(tab),
+        // (An untitled script typed in: Save Resource asks its name, and
+        // the tab closes once it is saved.)
+        Pressed::Ok if untitled_unsaved(app, tab) => {
+            if let Tab::Script(untitled) = *tab {
+                let then = crate::script_view::ScriptSave::Save;
+                let purpose = crate::script_field::Purpose::Save { untitled, then, close: true };
+                app.open_script_picker(purpose, "");
+            }
+            false
+        }
         Pressed::Ok => {
             let unsaved = app.asked_about(tab).is_some_and(|(_, unsaved)| unsaved);
             // (A hak is written as a job, which closes its tab once it is
@@ -530,7 +540,13 @@ impl Moonglow {
 
     /// Whether a side editor has unsaved changes.
     pub(crate) fn side_unsaved(&self) -> bool {
-        self.side_docs().any(|d| d.has_unsaved())
+        self.side_docs().any(|d| d.has_unsaved()) || self.untitled_unsaved().next().is_some()
+    }
+
+    /// The untitled scripts typed in (`script_field`): not the module's,
+    /// so asked of as an editor beside it is.
+    pub(crate) fn untitled_unsaved(&self) -> impl Iterator<Item = mg_resman::ResKey> + '_ {
+        (self.scripts.iter()).filter(|(_, b)| b.untitled && b.is_dirty()).map(|(k, _)| *k)
     }
 
     /// The module's Save: every side editor's document with unsaved changes
@@ -801,6 +817,18 @@ pub(crate) fn closing_window(app: &mut Moonglow, ctx: &egui::Context) {
                 hak_view::save_then(app, id, false, hak_view::Then::Close);
             }
         }
+        // (An untitled script's Save asks its name first: Save Resource,
+        // which closes its tab once it is saved. What waited for the
+        // answers is not done.)
+        Some(Answer::Save) if untitled_unsaved(app, &tab) => {
+            if let Tab::Script(untitled) = tab {
+                let then = crate::script_view::ScriptSave::Save;
+                let purpose = crate::script_field::Purpose::Save { untitled, then, close: true };
+                app.open_script_picker(purpose, "");
+            }
+            app.side_closing.clear();
+            app.side_then = None;
+        }
         // (Not saved: it stays, and is asked about again, saying why.)
         Some(Answer::Save) if !app.save_side(&tab) => {}
         Some(Answer::Save | Answer::DontSave) => {
@@ -816,6 +844,12 @@ pub(crate) fn closing_window(app: &mut Moonglow, ctx: &egui::Context) {
             carry_on(app, ctx);
         }
     }
+}
+
+/// Whether `tab` is an untitled script's with text typed in it
+/// (`script_field`): its Save asks its name first.
+fn untitled_unsaved(app: &Moonglow, tab: &Tab) -> bool {
+    matches!(tab, Tab::Script(k) if app.scripts.get(k).is_some_and(|b| b.untitled && b.is_dirty()))
 }
 
 /// What the closing question says beside "Save changes to …?" of the

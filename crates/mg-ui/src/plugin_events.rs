@@ -266,7 +266,7 @@ fn saving(app: &mut Moonglow, kind: EventKind) -> Option<(mg_module::Module, Eve
     let ws = app.ws.as_mut()?;
     ws.flush().ok()?;
     let mut module = ws.module.clone();
-    for (key, buf) in app.scripts.iter().filter(|(_, b)| b.is_dirty()) {
+    for (key, buf) in app.scripts.iter().filter(|(_, b)| b.module_dirty()) {
         module.set(*key, buf.bytes());
     }
     let saved = app.plugins.saved.as_ref();

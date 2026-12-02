@@ -62,6 +62,19 @@ fn script() -> Option<Harness<'static, Moonglow>> {
     Some(h)
 }
 
+/// The sample module's Module Properties on Events: its script fields.
+fn script_fields() -> Option<Harness<'static, Moonglow>> {
+    let dir = mg_testkit::scratch_dir(&super::scratch("u27-editors-script-fields"));
+    let path = sample_module(&dir);
+    let mut app = app_with(Vec::new());
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(Tab::ModuleProperties));
+    let mut h = harness(app, 1280.0, 800.0);
+    settle(&mut h);
+    page(&mut h, "Events");
+    Some(h)
+}
+
 /// Two scripts, `inc_a` declaring `Twice` and `main_a` using it; `main_a` open.
 fn rename_script() -> Option<Harness<'static, Moonglow>> {
     let dir = mg_testkit::scratch_dir(&super::scratch("u27-editors-rename"));
@@ -236,6 +249,18 @@ pub(crate) fn openers() -> Vec<Opener> {
             super::is_shown(h, "Find Text") && said == Some("\"nowhere\" not found in hello.nss")
         })
         .field(0),
+        Opener::new("script_field.rs:picker_window#1", "Select Resource", script_fields, |h| {
+            h.get_all_by_label("…").next().expect("a script field's …").click();
+            h.run();
+            // (Its window closed: the fields behind are not the dialog's.)
+            close_tab(h.state_mut(), &Tab::ModuleProperties);
+            h.state_mut().script_picker.as_mut().expect("Select Resource").name = "hello".into();
+        })
+        .field(0)
+        .off(|h| clear_field(h, "Select Resource", 0)),
+        Opener::new("script_field.rs:warning_window#1", "Game Script", script, |h| {
+            h.state_mut().game_script_ask = Some(nss("nw_c2_default1"));
+        }),
         Opener::new("table_view.rs:column_window#1", "Add Column", table, |h| {
             h.state_mut().tables[0].new_column = Some(String::new());
         })

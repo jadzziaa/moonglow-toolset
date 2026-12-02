@@ -2598,8 +2598,9 @@ pub(crate) fn conversation_panel(
     // (Its height as drawn, for its section's least height from the next
     // frame, `conversation_least`: a frame more where it changed, once.)
     let high = shown.content_size.y.ceil();
-    if titled && (high - app.dialog_conversation_height).abs() > 0.5 {
-        app.dialog_conversation_height = high;
+    let was = app.dialog_conversation_heights.get(&key).copied().unwrap_or(0.0);
+    if titled && (high - was).abs() > 0.5 {
+        app.dialog_conversation_heights.insert(key, high);
         ui.ctx().request_repaint();
     }
     end_panel(app, ui, (key, viewed), view, actions, usual);
@@ -2610,15 +2611,19 @@ pub(crate) fn conversation_panel(
 /// Aborted, Stop camera zoom in) at the editor's text size, with its
 /// margins: nothing of it cut at rest (the coordinator's ruling at U14's
 /// review; `shell::section_least`).
-pub(crate) fn conversation_least(app: &Moonglow) -> f32 {
+pub(crate) fn conversation_least(app: &Moonglow, key: Option<ResKey>) -> f32 {
     let body = mg_uikit::metrics::BODY_SIZE;
     let by = app.settings.dialog_font_size.map_or(1.0, |s| f32::from(s.clamp(6, 48)) / body);
     let row = mg_uikit::metrics::CONTROL_HEIGHT * by.max(1.0) + 6.0;
     let margins = f32::from(PANEL_MARGIN.top + PANEL_MARGIN.bottom);
     let rows = (mg_uikit::metrics::DOCK_TABS + 3.0 * row + margins + 4.0).ceil();
     // (Or as tall as it was drawn last, where its rows stood their labels
-    // over their fields: the narrow dock at the larger text.)
-    let drawn = mg_uikit::metrics::DOCK_TABS + app.dialog_conversation_height + 2.0;
+    // over their fields: the narrow dock at the larger text, or Edit's
+    // room beside an end script. Each conversation's own: two windows of
+    // different widths, one with its labels over, took turns at one
+    // height and never came to rest.)
+    let high = key.and_then(|k| app.dialog_conversation_heights.get(&k).copied());
+    let drawn = mg_uikit::metrics::DOCK_TABS + high.unwrap_or(0.0) + 2.0;
     rows.max(drawn.ceil())
 }
 
@@ -2682,6 +2687,29 @@ fn resref_row<R>(ui: &mut Ui, label: &str, trailing: f32, add: impl FnOnce(&mut 
             }
         }
     })
+}
+
+/// A conversation's script field's Edit (`edit`, the name in it): the
+/// script opened, or with none an untitled one whose Save sets the
+/// field `label` (`what` its Undo line) at `path` of conversation `key`.
+fn edit_from(
+    app: &mut Moonglow,
+    edit: Option<ResRef>,
+    condition: bool,
+    (what, label): (&str, &str),
+    key: ResKey,
+    path: &GffPath,
+    actions: &mut Vec<Action>,
+) {
+    match edit {
+        Some(name) if name.is_empty() => {
+            let targets = vec![(key, path.clone())];
+            let fill = crate::script_field::Fill::new(app, what, label, targets);
+            app.open_untitled_script(Some(fill), condition);
+        }
+        Some(name) => actions.push(Action::EditScript { name, condition }),
+        None => {}
+    }
 }
 
 /// The width of a button reading `words` after the gap before it.
@@ -3584,15 +3612,12 @@ fn script_with_params(
     let edit = button_room(ui, "Edit");
     resref_row(ui, "Script", edit, |ui| {
         let id = egui::Id::unique(("dlg-script", key, salt, path.to_string()));
-        let types = [ResType::NSS, ResType::NCS];
-        let picked = resref_field(app, ui, id, current, "Select a script", &types);
-        if let Some(v) = picked {
+        let field = crate::script_field::script_field(app, ui, id, current);
+        if let Some(v) = field.picked {
             actions.push(set(key, "Script", path.clone(), label, Value::resref(v)));
             script_now = v;
         }
-        if let Some(name) = crate::widgets::edit_script_button(app, ui, id, current) {
-            actions.push(Action::EditScript { name, condition });
-        }
+        edit_from(app, field.edit, condition, ("Script", label), key, &path, actions);
     });
     // (As wide as they are, not as the page: the page stretches what is
     // put in it, which squeezed the parameters' fields to a few letters.)
@@ -4089,17 +4114,18 @@ fn file_tab(
     focus: bool,
 ) {
     for (label, field) in [("Normal end", "EndConversation"), ("Aborted", "EndConverAbort")] {
-        resref_row(ui, label, 0.0, |ui| {
+        let edit = button_room(ui, "Edit");
+        resref_row(ui, label, edit, |ui| {
             let current = g.root.resref(field).unwrap_or(ResRef::EMPTY);
             let id = egui::Id::unique(("dlg-end", key, field));
             if focus && field == "EndConversation" {
                 ui.memory_mut(|m| m.request_focus(id));
             }
-            let types = [ResType::NSS, ResType::NCS];
-            let picked = resref_field(app, ui, id, current, "Select a script", &types);
-            if let Some(v) = picked {
+            let picked = crate::script_field::script_field(app, ui, id, current);
+            if let Some(v) = picked.picked {
                 actions.push(set(key, label, GffPath::root(), field, Value::resref(v)));
             }
+            edit_from(app, picked.edit, false, (label, field), key, &GffPath::root(), actions);
         });
     }
     let mut zoom = g.root.byte("PreventZoomIn").unwrap_or(0) != 0;

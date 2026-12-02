@@ -106,6 +106,7 @@ mod report_table;
 mod ro_gff;
 pub mod row_copy;
 pub mod saved;
+pub mod script_field;
 mod script_layout;
 pub mod script_nav;
 mod script_panels;
@@ -925,10 +926,10 @@ pub struct Moonglow {
     /// F6 came to a conversation's panel: its first field takes the
     /// keyboard's focus as it is drawn (M4's U14).
     pub(crate) dialog_panel_focus: Option<palette_view::Keys>,
-    /// The height a conversation's Conversation panel's rows took as it
-    /// was drawn last in a section of its own: its section's least height
+    /// The heights each conversation's Conversation panel's rows took as
+    /// they were drawn last in a section of their own: its section's least height
     /// (`dialog_view::conversation_least`, M4's U14 review).
-    pub(crate) dialog_conversation_height: f32,
+    pub(crate) dialog_conversation_heights: HashMap<ResKey, f32>,
     /// The New Conversation window's name.
     pub new_dialog: Option<String>,
     /// Where the New Conversation window's conversation goes when made from
@@ -1484,6 +1485,16 @@ pub struct Moonglow {
     pub var_preview: Vec<(ResKey, mg_edit::GffPath, Vec<mg_gff::Struct>)>,
     pub(crate) var_preview_next: Vec<(ResKey, mg_edit::GffPath, Vec<mg_gff::Struct>)>,
     pub picker: Option<widgets::Picker>,
+    /// Select Resource for a script field, or Save Resource for an
+    /// untitled script, while it is open (`script_field`).
+    pub script_picker: Option<script_field::ScriptPicker>,
+    /// The script drop lists' names, and what they were made from.
+    pub(crate) script_names: Option<script_field::NamesKept>,
+    /// The untitled scripts being edited: what each one's Save fills.
+    pub(crate) untitled: HashMap<ResKey, script_field::Untitled>,
+    /// A game's or a hak's script Edit was clicked for, while its
+    /// warning is asked (`script_field`).
+    pub game_script_ask: Option<ResKey>,
     /// Resources chosen in the picker, by the field that asked.
     pub(crate) picked: HashMap<egui::Id, mg_core::ResRef>,
     /// Resources open in read-only viewers, parsed once.
@@ -1927,7 +1938,7 @@ impl Moonglow {
             dialog_clip: None,
             dialog_search_forward: None,
             dialog_panel_focus: None,
-            dialog_conversation_height: 0.0,
+            dialog_conversation_heights: HashMap::new(),
             new_dialog: None,
             new_dialog_for: None,
             script_tools: script_tools::ScriptTools::default(),
@@ -1938,6 +1949,10 @@ impl Moonglow {
             nui_checks_forward: Vec::new(),
             nui_widened: HashMap::new(),
             script_save_as: None,
+            script_picker: None,
+            script_names: None,
+            untitled: HashMap::new(),
+            game_script_ask: None,
             new_script: None,
             script_wizard: None,
             viewport: None,
@@ -5406,7 +5421,7 @@ impl Moonglow {
     /// new module never saved.
     pub fn has_unsaved_work(&self) -> bool {
         self.ws.as_ref().is_some_and(|ws| ws.is_modified() || ws.module.location.is_none())
-            || self.scripts.values().any(|b| b.is_dirty())
+            || self.scripts.values().any(|b| b.module_dirty())
             || self.talk.as_ref().is_some_and(|t| t.is_dirty() && t.editable())
             || self.side_unsaved()
     }
@@ -5416,7 +5431,7 @@ impl Moonglow {
     fn only_side_unsaved(&self) -> bool {
         let module =
             self.ws.as_ref().is_some_and(|ws| ws.is_modified() || ws.module.location.is_none())
-                || self.scripts.values().any(|b| b.is_dirty())
+                || self.scripts.values().any(|b| b.module_dirty())
                 || self.talk.as_ref().is_some_and(|t| t.is_dirty() && t.editable());
         !module && self.side_unsaved()
     }
@@ -5427,8 +5442,11 @@ impl Moonglow {
     /// (`side_doc::closing_window`; Cancel drops it). With none to ask
     /// of, `then` now.
     fn ask_side_docs(&mut self, then: Action) {
-        let tabs: Vec<Tab> =
+        let mut tabs: Vec<Tab> =
             self.side_docs().filter(|d| d.has_unsaved()).map(|d| d.tab()).collect();
+        // (An untitled script typed in: asked of too, as the module's Save
+        // does not save it.)
+        tabs.extend(self.untitled_unsaved().map(Tab::Script));
         for tab in &tabs {
             self.may_close_side(tab);
         }
@@ -6811,7 +6829,7 @@ impl Moonglow {
             return Vec::new();
         }
         let mut edits = Vec::new();
-        for (key, buf) in self.scripts.iter_mut().filter(|(_, b)| b.is_dirty()) {
+        for (key, buf) in self.scripts.iter_mut().filter(|(_, b)| b.module_dirty()) {
             edits.push(mg_edit::Edit::SetResource { key: *key, data: Some(buf.mark_saved()) });
             if let Some(w) = buf.unwritable(*key) {
                 self.log.warn(w);

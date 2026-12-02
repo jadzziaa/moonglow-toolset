@@ -1413,7 +1413,7 @@ fn print_opens_a_highlighted_page_of_the_script() {
 }
 
 /// Edit beside a script's name makes a script that is nowhere (as Aurora
-/// does) and opens it; the module's and the game's open as they are.
+/// does) and opens it; the module's opens as it is.
 #[test]
 fn edit_beside_a_script_s_name_creates_a_missing_script() {
     let Some((mut h, _)) = area_ui_harness("edit-script") else { return };
@@ -1437,13 +1437,14 @@ fn edit_beside_a_script_s_name_creates_a_missing_script() {
     let ws = h.state().ws.as_ref().unwrap();
     let text = ws.module.get(&ResKey::new(name, ResType::NSS)).unwrap();
     assert!(text.starts_with(b"int StartingConditional()"));
-    // The game's own script is shown, not copied into the module.
+    // The game's own script is not copied into the module.
     let name = ResRef::from_str("nw_c2_default1").unwrap();
     h.state_mut().actions.push(mg_ui::Action::EditScript { name, condition: false });
     h.run_steps(3);
     let key = ResKey::new(name, ResType::NSS);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&key));
-    assert!(h.state().dock.find_tab(&Tab::Resource(key)).is_some());
+    // (A game's: warned of first, as Aurora: `script_fields`.)
+    assert_eq!(h.state().game_script_ask, Some(key));
 }
 
 /// Options › Script Editor › Open scripts in the external editor: a
@@ -2358,7 +2359,7 @@ fn open_script_s_arrows_choose_among_those_listed() {
     h.run_steps(4);
     script_click(&mut h, "Open…");
     h.run_steps(3);
-    h.get_by_label("All Resources").click();
+    h.get_by_label("All resources").click();
     h.run_steps(2);
     h.state_mut().script_tools.open_script.as_mut().unwrap().filter = "nw_s0_fire".into();
     h.run_steps(2);
@@ -2442,7 +2443,7 @@ fn a_script_editor_opens_other_scripts() {
     // The module's two, as it opens.
     h.get_by_label("2 scripts");
     // All of them: the game's too, found by name.
-    h.get_by_label("All Resources").click();
+    h.get_by_label("All resources").click();
     h.run_steps(2);
     assert!(h.query_by_label("2 scripts").is_none());
     h.state_mut().script_tools.open_script.as_mut().unwrap().filter = "nw_s0_firebal".into();
@@ -2460,7 +2461,7 @@ fn a_script_editor_opens_other_scripts() {
     h.run_steps(3);
     script_click(&mut h, "Open…");
     h.run_steps(3);
-    h.get_by_label("Module Resources Only").click();
+    h.get_by_label("Module only").click();
     h.run_steps(2);
     let at = h.get_by_label("other_one").rect().center();
     double_click_now(&mut h, at);
@@ -2595,9 +2596,9 @@ fn open_script_opens_the_scripts_selected_together() {
     // more (Open would not open them).
     h.get_by_label("s1").click();
     h.run_steps(2);
-    h.get_by_label("Hak Pak Resources Only").click();
+    h.get_by_label("Haks only").click();
     h.run_steps(2);
-    h.get_by_label("Module Resources Only").click();
+    h.get_by_label("Module only").click();
     h.run_steps(2);
     assert!(selected(&h).is_empty(), "{:?}", selected(&h));
     // A right click on a script: it alone selected, and a menu.

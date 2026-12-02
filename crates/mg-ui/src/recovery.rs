@@ -443,7 +443,7 @@ impl Moonglow {
     fn recovery_job(&mut self) -> Option<Job> {
         let (archive, note, lock) = self.held_archive()?;
         let mut module = self.ws.as_mut()?.snapshot().ok()?;
-        for (key, buf) in self.scripts.iter().filter(|(_, b)| b.is_dirty()) {
+        for (key, buf) in self.scripts.iter().filter(|(_, b)| b.module_dirty()) {
             module.set(*key, buf.bytes());
         }
         Some(Job { module, archive, note, lock })
@@ -582,7 +582,7 @@ impl Moonglow {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.ws.as_ref().map(mg_edit::Workspace::revision).hash(&mut h);
         let mut typed: Vec<_> = (self.scripts.iter())
-            .filter(|(_, b)| b.is_dirty())
+            .filter(|(_, b)| b.module_dirty())
             .map(|(k, b)| (*k, crate::script_tools::hash(&b.text)))
             .collect();
         typed.sort();

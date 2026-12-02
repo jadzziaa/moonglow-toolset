@@ -972,9 +972,17 @@ fn a_conversation_s_section_seam_is_kept_across_a_restart() {
         let normal = at(&h, "Normal end").top();
         let seam_y = |h: &Harness<'_, Moonglow>| at(h, "Normal end").top();
         let x = room.right() - 60.0;
+        // (Where the pane is too narrow for its label beside it, with Edit
+        // after the field, its label stands over the field: a line more.)
+        let field = at(&h, "Normal end");
+        let over = at(&h, "Aborted").top() - field.top() > 1.5 * field.height();
+        let style = h.ctx.global_style();
+        let body = egui::TextStyle::Body.resolve(&style);
+        let line = h.ctx.fonts_mut(|f| f.row_height(&body)) + style.spacing.item_spacing.y;
+        let normal_row = if over { normal - line } else { normal };
         // (The label stands a few points into its row, under the bar's 26
         // and the panel's 8 at its top; the seam is the line over the bar.)
-        let seam = (normal - 3.0 - 8.0 - 26.0 - 1.5).round();
+        let seam = (normal_row - 3.0 - 8.0 - 26.0 - 1.5).round();
         let from = egui::pos2(x, seam);
         h.hover_at(from);
         h.step();
