@@ -128,18 +128,13 @@ pub fn start_with_server_env(
     })?;
     let root = crate::nwn_root()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no game install (NWN_ROOT)"))?;
-    // (The off-screen display, given: none is assumed, as a default once
-    // sent the client to the desktop's.)
-    let display = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty()).ok_or_else(|| {
-        io::Error::other("DISPLAY is not set: give the off-screen display (headless.sh start)")
-    })?;
-    if display == ":0" {
-        return Err(io::Error::other("refusing the desktop display :0"));
-    }
     // The display lock, before the server and the client start (and before
     // anything of theirs is timed): kept to the end of the process, and the
-    // script is told it is held, or it would wait for its own parent.
-    crate::display::try_hold().map_err(io::Error::other)?;
+    // script is told it is held, or it would wait for its own parent. The
+    // display is read inside the hold (the holder before may have restarted
+    // it), and the script checks it is the off-screen session's
+    // (`headless.sh check`, which never takes :0).
+    let display = held_display(crate::display::try_hold, || std::env::var("DISPLAY").ok())?;
     let user = client_dir(scratch);
     std::fs::create_dir_all(&user)?;
     let key = KeyCopy::make(&key, &user)?;
@@ -174,7 +169,7 @@ pub fn start_with_server_env(
         ("MG_CLIENT".into(), if join == Join::Dm { "dm" } else { "player" }.into()),
         ("NWN_ROOT".into(), root.into()),
         ("DISPLAY".into(), display.into()),
-        ("MOONGLOW_LOCKS_HELD".into(), "display".into()),
+        ("MOONGLOW_LOCKS_HELD".into(), locks_held().into()),
     ]);
     // (`<scratch>/client-settings.tml`, if there is one: the client's
     // settings put back before each start.)
@@ -200,6 +195,25 @@ pub fn start_with_server_env(
         ..Default::default()
     })?;
     Ok(Joined { server, scratch: scratch.to_path_buf(), key })
+}
+
+/// The display, read once `hold` has the display lock (the off-screen
+/// display is given: none is assumed, as a default once sent the client to
+/// the desktop's).
+fn held_display(
+    hold: impl FnOnce() -> Result<(), String>,
+    display: impl FnOnce() -> Option<String>,
+) -> io::Result<String> {
+    hold().map_err(io::Error::other)?;
+    display().filter(|d| !d.is_empty()).ok_or_else(|| {
+        io::Error::other("DISPLAY is not set: give the off-screen display (headless.sh start)")
+    })
+}
+
+/// What the sandbox's script is told is held (`display::held_by_us`): the
+/// display and the quiet lock, alone too where this process holds it so.
+fn locks_held() -> String {
+    crate::display::held_list().join(",")
 }
 
 impl Joined {
@@ -271,6 +285,45 @@ mod tests {
         // A key that isn't there: nothing left behind.
         assert!(KeyCopy::make(&dir.join("none.ini"), &user).is_err());
         assert!(!user.join("cdkey.ini").exists());
+    }
+
+    /// The display is read only once the lock is held, and not at all where
+    /// the hold is refused (the refusal is the error); the script is told
+    /// what `display::held_by_us` tells one: the quiet lock and the display.
+    #[test]
+    fn the_display_is_read_inside_the_hold_and_the_script_told_quiet() {
+        let order = std::cell::RefCell::new(Vec::new());
+        let got = held_display(
+            || {
+                order.borrow_mut().push("hold");
+                Ok(())
+            },
+            || {
+                order.borrow_mut().push("read");
+                Some(":5".into())
+            },
+        );
+        assert_eq!(got.unwrap(), ":5");
+        assert_eq!(*order.borrow(), ["hold", "read"]);
+        order.borrow_mut().clear();
+        let refused = held_display(
+            || Err("the off-screen display is still held after 0 min: nothing was run".into()),
+            || {
+                order.borrow_mut().push("read");
+                None
+            },
+        );
+        assert!(refused.unwrap_err().to_string().starts_with("the off-screen display is still"));
+        assert!(order.borrow().is_empty());
+        let unset = held_display(|| Ok(()), || Some(String::new()));
+        assert!(unset.unwrap_err().to_string().starts_with("DISPLAY is not set"));
+        let held = locks_held();
+        let names: Vec<&str> = held.split(',').collect();
+        assert!(names.contains(&"quiet") && names.contains(&"display"), "{held}");
+        let mut c = Command::new("true");
+        crate::display::held_by_us(&mut c);
+        let told = c.get_envs().find(|(k, _)| *k == "MOONGLOW_LOCKS_HELD").and_then(|(_, v)| v);
+        assert_eq!(told.unwrap().to_string_lossy(), held);
     }
 
     /// `run-server-and-client.sh` with `MG_CLIENT=none` runs the server with

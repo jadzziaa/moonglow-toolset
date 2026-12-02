@@ -64,11 +64,17 @@ pub fn held_by_ancestor() -> bool {
 /// and `quiet`, which a display holder shares first
 /// (`mg_testkit::quiet`).
 pub fn held_by_us(command: &mut Command) -> &mut Command {
+    command.env("MOONGLOW_LOCKS_HELD", held_list().join(","))
+}
+
+/// The locks [`held_by_us`] tells a script are held: the quiet lock's
+/// ([`mg_testkit_gpu::quiet::held_list`]) and `display`.
+pub fn held_list() -> Vec<String> {
     let mut held = mg_testkit_gpu::quiet::held_list();
     if !held.iter().any(|l| l == "display") {
         held.push("display".into());
     }
-    command.env("MOONGLOW_LOCKS_HELD", held.join(","))
+    held
 }
 
 /// The holder's line in the file: `PID 1234, started 09:12:05, <command>, in <cwd>`.
