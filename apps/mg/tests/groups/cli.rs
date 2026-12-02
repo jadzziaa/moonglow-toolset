@@ -30,6 +30,8 @@ mod haks;
 mod import_files;
 #[path = "../json.rs"]
 mod json;
+#[path = "../lock.rs"]
+mod lock;
 #[path = "../ls.rs"]
 mod ls;
 #[path = "../lsp.rs"]

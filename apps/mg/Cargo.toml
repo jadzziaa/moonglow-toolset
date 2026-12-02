@@ -25,6 +25,7 @@ mg-erf.workspace = true
 mg-gff.workspace = true
 mg-image.workspace = true
 mg-key.workspace = true
+mg-lock.workspace = true
 mg-mdl.workspace = true
 mg-module.workspace = true
 mg-nui.workspace = true
@@ -44,6 +45,11 @@ mg-ui = { workspace = true, optional = true }
 serde_json.workspace = true
 toml.workspace = true
 zip.workspace = true
+
+# (`mg lock` keeps the locks' descriptors across the exec into its
+# command: their close-on-exec flag cleared, which std can't.)
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 # `mg nui render` and `mg nui layout`: the NUI Creator's preview, drawn
 # on the GPU by the GUI's library (mg-ui, egui and wgpu). On by default,
