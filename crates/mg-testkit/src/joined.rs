@@ -272,4 +272,57 @@ mod tests {
         assert!(KeyCopy::make(&dir.join("none.ini"), &user).is_err());
         assert!(!user.join("cdkey.ini").exists());
     }
+
+    /// `run-server-and-client.sh` with `MG_CLIENT=none` runs the server with
+    /// no display (none checked, none put in the sandbox), and an earlier
+    /// run's server log is gone before the server starts; with a client, the
+    /// display is still asked for. (A stand-in server in a stand-in install.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_alone_needs_no_display_and_no_old_log() {
+        use std::os::unix::fs::PermissionsExt;
+        if !Command::new("bwrap").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            eprintln!("skipped: no bwrap");
+            return;
+        }
+        let dir = crate::scratch_dir("joined-server-alone");
+        let nwn = dir.join("install");
+        let bin = nwn.join("bin/linux-x86");
+        std::fs::create_dir_all(&bin).unwrap();
+        let server = bin.join("nwserver-linux");
+        std::fs::write(
+            &server,
+            "#!/bin/sh\nif [ -e \"$LOGS/nwserverLog1.txt\" ]; then echo old; else echo clean; fi \
+             > \"$SCRATCH/seen.txt\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let user = dir.join("server");
+        std::fs::create_dir_all(user.join("logs.0")).unwrap();
+        let run = |client: &str| {
+            std::fs::write(user.join("logs.0/nwserverLog1.txt"), "Loading Module\n").unwrap();
+            let _ = std::fs::remove_file(dir.join("seen.txt"));
+            Command::new(repo().join("tools/nwclient/run-server-and-client.sh"))
+                .args(["-userdirectory"])
+                .arg(&user)
+                .args(["-module", "none"])
+                .env("MG_SCRATCH", &dir)
+                .env("MG_CLIENT", client)
+                .env("NWN_ROOT", &nwn)
+                .env("MOONGLOW_ORACLE", dir.join("oracle"))
+                .env("XDG_STATE_HOME", dir.join("state"))
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .env_remove("DISPLAY")
+                .env_remove("MOONGLOW_LOCKS_HELD")
+                .output()
+                .unwrap()
+        };
+        let out = run("none");
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(std::fs::read_to_string(dir.join("seen.txt")).unwrap(), "clean\n");
+        let out = run("player");
+        assert!(!out.status.success(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("DISPLAY is not set"), "{out:?}");
+        assert!(!dir.join("seen.txt").exists());
+    }
 }
