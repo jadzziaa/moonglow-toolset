@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:09:34Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T18:49:52Z }
 ---
 
 # Scripts
@@ -559,7 +559,7 @@ arrow, **…** and **Edit**.
   Escape closes it. A name typed that is in no list (a game script's,
   or one compiled in a hak without its source) is kept as typed.
 - **…** opens **Select Resource**: the scripts, with their count, and
-  **Resources to Show** (All Resources, Module Resources Only, Hak Pak
+  **Resources to show** (All Resources, Module Resources Only, Hak Pak
   Resources Only). It opens on the module's scripts every time, with the
   field's name typed in **Resource name**, which narrows the list to the
   names it begins. **Name filter** has the rows of `rrf_nss.2da` (the

@@ -4,7 +4,7 @@ title: "Script fields (Aurora's combo, Select Resource, untitled Edit): where th
 description: "Where Moonglow's script field widget lives, how an untitled script's Save fills its field, and the egui and layout traps met building it."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-02T18:25:02Z }
+generated: { by: agdb/0.2.0, at: 2026-12-02T18:49:43Z }
 touches: [crates/mg-ui/src/script_field.rs, crates/mg-ui/src/script_view.rs, crates/mg-ui/src/side_doc.rs, crates/mg-ui/src/dialog_view.rs, crates/mg-ui/src/shell.rs, crates/mg-ui/tests/app/script_fields.rs]
 asks:
   - where is the script field combo and its drop list drawn
@@ -16,7 +16,7 @@ created: 2026-12-02
 author: augustaugur
 ---
 ## Where
-- One widget for every host: `script_field::script_field` (combo with an 8-row drop list, "…" = Select Resource, Edit). Hosts: `widgets` (module/area events), `blueprint::Form::script` (Scripts pages, traps), `dialog_view` (line scripts, end scripts). Select Resource / Save Resource is `ScriptPicker` (Purpose::Select or Purpose::Save); the game-script warning is `warning_window`, silenced by `Settings::no_game_script_warning` (stored inverted: settings derive Default).
+- One widget for every host: `script_field::script_field` (combo with an 8-row drop list, "…" = Select Resource, Edit). Hosts: `blueprint::Form::script` (module and area events, Scripts pages, traps), `dialog_view` (line scripts, end scripts). Select Resource / Save Resource is `ScriptPicker` (Purpose::Select or Purpose::Save); the game-script warning is `warning_window`, silenced by `Settings::no_game_script_warning` (stored inverted: settings derive Default).
 - The list is `.nss` of the module and its `hak:` layers only (`Moonglow::script_names`, cached by identity, revision and layer count).
 
 ## Untitled scripts
