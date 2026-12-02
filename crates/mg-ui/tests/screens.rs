@@ -8838,6 +8838,7 @@ fn palette_delete_with_instances() {
         git.root.set("List", Value::List(items));
         m.set_gff(key(area, ResType::GIT), &git).unwrap();
     }
+    m.set(key("notes", ResType::NSS), b"void main() { }\n".to_vec());
     let path = scratch.join("palette-delete.mod");
     m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
     for scale in [1.0, 2.0] {
@@ -8858,6 +8859,19 @@ fn palette_delete_with_instances() {
         assert!(h.state().palette_delete.is_some());
         shoot(&mut h, &dir, &format!("palette-delete-item-{scale}"));
         h.state_mut().palette_delete = None;
+        // The module tree's Delete… of the gate's blueprint and a script
+        // chosen together: the same choice, in its window.
+        let chosen = vec![key("mg_gate", ResType::UTW), key("notes", ResType::NSS)];
+        h.state_mut().run(mg_ui::Action::DeleteChosenDialog(chosen));
+        for _ in 0..200 {
+            h.run_steps(2);
+            if h.query_by_label("Reading the module's references…").is_none() {
+                break;
+            }
+        }
+        assert!(h.query_by_label("Delete with 3 Instances").is_some());
+        shoot(&mut h, &dir, &format!("tree-delete-instances-{scale}"));
+        h.state_mut().confirm_delete = None;
     }
 }
 

@@ -3655,7 +3655,7 @@ fn raise_lower_is_offered_where_the_tileset_s_palette_lists_it() {
 /// from them: a module of two areas, Field and Second, with the
 /// waypoint blueprints `mg_del_gate` ("Del Gate": two in Field, one in
 /// Second), `mg_del_post` ("Del Post": one in Second) and `mg_del_lone`
-/// ("Del Lone", placed nowhere), and the item
+/// ("Del Lone", placed nowhere), the script `mg_del_note`, and the item
 /// blueprint `mg_del_torch` ("Del Torch": one lying in Field, one in a
 /// chest and one in a store in Second), beside Field's two of the
 /// game's `nw_waypoint001`. With `read_only`, Second is another
@@ -3693,6 +3693,7 @@ fn delete_world(name: &str, read_only: bool) -> Option<DeleteWorld> {
         let post = named("nw_waypoint001", ResType::UTW, "mg_del_post", "Del Post");
         named("nw_waypoint001", ResType::UTW, "mg_del_lone", "Del Lone");
         let torch = named("nw_it_torch001", ResType::UTI, "mg_del_torch", "Del Torch");
+        m.set(ResKey::parse("mg_del_note", ResType::NSS).unwrap(), b"void main() {}\n".to_vec());
         // (In the module's custom palettes, as Aurora's Save writes them.)
         use mg_module::palette::{BlueprintKind, rebuild_custom_palette};
         for kind in [BlueprintKind::Waypoint, BlueprintKind::Item] {
@@ -3979,4 +3980,105 @@ fn deleting_a_blueprint_leaves_a_read_only_area_s_instances() {
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
     assert_eq!(waypoints_of(&mut h, field), ["nw_waypoint001", "nw_waypoint001"]);
     assert_eq!(both_gits(&mut h, [second, second]).remove(0), second_before, "left as it was");
+}
+
+/// The module tree's Delete… of `keys` (one, or those chosen), its window
+/// open with what names them read.
+fn tree_delete(h: &mut Harness<'static, Moonglow>, keys: &[ResKey]) {
+    let action = match keys {
+        [key] => mg_ui::Action::DeleteDialog(*key),
+        many => mg_ui::Action::DeleteChosenDialog(many.to_vec()),
+    };
+    h.state_mut().actions.push(action);
+    settle(h);
+    assert!(h.state().confirm_delete.is_some(), "Delete from Module");
+}
+
+/// The module tree's Delete of a blueprint placed in two areas offers
+/// what the palette's does: Delete with 3 Instances takes the blueprint
+/// and every one of them as one command, which one Undo puts back.
+#[test]
+fn the_tree_s_delete_takes_a_blueprint_s_instances_in_every_area() {
+    let Some(DeleteWorld { mut h, field, second }) = delete_world("del-tree", false) else {
+        return;
+    };
+    let gate = del_key("mg_del_gate", ResType::UTW);
+    let before = both_gits(&mut h, [field, second]);
+    tree_delete(&mut h, &[gate]);
+    assert!(h.query_by_label("mg_del_gate has 3 instances in 2 areas:").is_some());
+    assert!(h.query_by_label("Delete").is_none(), "the choice instead");
+    // (The objects listed are not said again as places that name it.)
+    assert!(h.query_by_label("Nothing else in the module names it.").is_some());
+    h.get_by_label("Delete with 3 Instances").click();
+    settle(&mut h);
+    assert!(h.state().confirm_delete.is_none(), "closed");
+    assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
+    assert_eq!(waypoints_of(&mut h, field), ["nw_waypoint001", "nw_waypoint001"]);
+    assert_eq!(waypoints_of(&mut h, second), ["mg_del_post"]);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert!(h.state().ws.as_ref().unwrap().module.contains(&gate));
+    assert_eq!(both_gits(&mut h, [field, second]), before, "one step");
+}
+
+/// The tree's Delete Blueprint Only deletes the blueprint alone; Cancel
+/// changes nothing.
+#[test]
+fn the_tree_s_delete_blueprint_only_or_cancel_leaves_the_instances() {
+    let Some(DeleteWorld { mut h, field, second }) = delete_world("del-tree-only", false) else {
+        return;
+    };
+    let gate = del_key("mg_del_gate", ResType::UTW);
+    let before = both_gits(&mut h, [field, second]);
+    let revision = h.state().ws.as_ref().unwrap().revision();
+    tree_delete(&mut h, &[gate]);
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+    assert!(h.state().confirm_delete.is_none());
+    assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision, "nothing changed");
+    tree_delete(&mut h, &[gate]);
+    h.get_by_label("Delete Blueprint Only").click();
+    settle(&mut h);
+    assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
+    assert_eq!(both_gits(&mut h, [field, second]), before, "its objects stay");
+}
+
+/// Resources chosen together in the tree, a blueprint with instances and
+/// a script among them: one window, one command, one Undo.
+#[test]
+fn the_tree_s_delete_of_several_with_a_blueprint_asks_once() {
+    let Some(DeleteWorld { mut h, field, second }) = delete_world("del-tree-mixed", false) else {
+        return;
+    };
+    let (gate, note) = (del_key("mg_del_gate", ResType::UTW), del_key("mg_del_note", ResType::NSS));
+    let before = both_gits(&mut h, [field, second]);
+    tree_delete(&mut h, &[gate, note]);
+    assert!(h.query_by_label_contains("Delete these 2 resources").is_some());
+    assert!(h.query_by_label("mg_del_gate has 3 instances in 2 areas:").is_some());
+    h.get_by_label("Delete with 3 Instances").click();
+    settle(&mut h);
+    let gone =
+        |h: &Harness<'_, Moonglow>, k: &ResKey| !h.state().ws.as_ref().unwrap().module.contains(k);
+    assert!(gone(&h, &gate) && gone(&h, &note));
+    assert!(waypoints_of(&mut h, second) == ["mg_del_post"]);
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert!(!gone(&h, &gate) && !gone(&h, &note), "both back");
+    assert_eq!(both_gits(&mut h, [field, second]), before, "one step");
+}
+
+/// A blueprint placed nowhere: the tree's Delete window as before, its
+/// one Delete.
+#[test]
+fn the_tree_s_delete_of_a_blueprint_placed_nowhere_is_as_before() {
+    let Some(DeleteWorld { mut h, .. }) = delete_world("del-tree-nowhere", false) else { return };
+    let lone = del_key("mg_del_lone", ResType::UTW);
+    tree_delete(&mut h, &[lone]);
+    assert!(h.query_by_label("Delete mg_del_lone.utw?").is_some());
+    assert!(h.query_by_label_contains("Delete with").is_none());
+    assert!(h.query_by_label("Delete Blueprint Only").is_none());
+    assert!(h.query_by_label("Don't ask when nothing else names them").is_some());
+    h.get_by_label("Delete").click();
+    settle(&mut h);
+    assert!(!h.state().ws.as_ref().unwrap().module.contains(&lone));
 }

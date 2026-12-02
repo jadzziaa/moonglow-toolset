@@ -625,6 +625,9 @@ pub enum Action {
     DeleteResource(ResKey),
     /// Deletes resources of the module, as one step.
     DeleteResources(Vec<ResKey>),
+    /// Deletes resources of the module and the objects placed from the
+    /// blueprints among them (but in areas read-only here), as one step.
+    DeleteResourcesAndInstances(Vec<ResKey>),
     /// Renames a blueprint (and points its editor at the new name).
     RenameBlueprint {
         from: ResKey,
@@ -1402,6 +1405,9 @@ pub struct Moonglow {
     /// The palette's Delete Blueprint window (objects are placed from
     /// the blueprints).
     pub palette_delete: Option<palette_delete::DeleteDraft>,
+    /// The objects placed from the blueprints a Delete window asks about,
+    /// for those blueprints and the module as it was (identity, revision).
+    pub(crate) delete_found: Option<(Vec<ResKey>, (u64, u64), palette_delete::Found)>,
     /// The Edit Areas Together window: the areas being chosen.
     pub(crate) area_chooser: Option<area_props::AreaChooser>,
     /// Find and Replace Text's form and the strings it found (Search
@@ -2045,6 +2051,7 @@ impl Moonglow {
             lights_kept: Default::default(),
             update_draft: None,
             palette_delete: None,
+            delete_found: None,
             export_dir: None,
             model_export: None,
             open_models: Vec::new(),
@@ -5657,6 +5664,7 @@ impl Moonglow {
         self.script_save_as = None;
         self.update_draft = None;
         self.palette_delete = None;
+        self.delete_found = None;
         self.area_chooser = None;
         self.publish = None;
         self.attach = None;
@@ -6526,8 +6534,9 @@ impl Moonglow {
             Action::EditScript { name, condition } => self.edit_script(name, condition),
             Action::DeleteDialog(k) => self.confirm_delete = Some(vec![k]),
             Action::DeleteChosenDialog(keys) => self.confirm_delete = Some(keys),
-            Action::DeleteResource(k) => self.delete_resources(&[k]),
-            Action::DeleteResources(keys) => self.delete_resources(&keys),
+            Action::DeleteResource(k) => self.delete_resources(&[k], false),
+            Action::DeleteResources(keys) => self.delete_resources(&keys, false),
+            Action::DeleteResourcesAndInstances(keys) => self.delete_resources(&keys, true),
             Action::CompileScripts => self.compile_scripts(),
             Action::CompileModels => self.compile_models(),
             Action::Verify => self.verify(),

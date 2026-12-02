@@ -60,7 +60,7 @@ pub struct DeleteDraft {
 /// The objects placed from `blueprints` in the module's areas, those in
 /// areas read-only here apart. Items held by placed objects are not
 /// among them.
-fn find(app: &mut Moonglow, blueprints: &[ResKey]) -> Found {
+pub(crate) fn find(app: &mut Moonglow, blueprints: &[ResKey]) -> Found {
     let Some(ws) = app.ws.as_mut() else { return Found::default() };
     let wanted: HashSet<ResKey> = blueprints.iter().copied().collect();
     let of = |t: ResType, r: ResRef| wanted.contains(&ResKey::new(r, t));
@@ -87,6 +87,111 @@ fn find(app: &mut Moonglow, blueprints: &[ResKey]) -> Found {
         }
     }
     found
+}
+
+/// [`find`], kept for `blueprints` while the module is unchanged (the
+/// module tree's Delete window asks for it at every frame).
+pub(crate) fn found_now(app: &mut Moonglow, blueprints: &[ResKey]) -> Found {
+    let counted = now(app);
+    if let Some((keys, at, found)) = &app.delete_found
+        && keys == blueprints
+        && *at == counted
+    {
+        return found.clone();
+    }
+    let found = find(app, blueprints);
+    app.delete_found = Some((blueprints.to_vec(), counted, found.clone()));
+    found
+}
+
+/// The blueprints among `keys`: the types objects are placed from.
+pub(crate) fn blueprints_of(keys: &[ResKey]) -> Vec<ResKey> {
+    keys.iter().copied().filter(|k| ObjectKind::from_restype(k.restype).is_some()).collect()
+}
+
+/// The edits that take `found`'s objects out of their areas' GITs, but
+/// for the areas in `going` (deleted whole).
+pub(crate) fn instance_edits(found: &Found, going: &[ResRef]) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    for (area, objects) in found.placed.iter().filter(|(a, _)| !going.contains(a)) {
+        edits.extend(mg_area::edit::delete_edits(ResKey::new(*area, ResType::GIT), objects));
+    }
+    edits
+}
+
+/// After objects were taken out of `areas`: those after them moved up
+/// their lists, so what is selected and marked there, and the Properties
+/// open, would be others', as the module tree's Delete of objects has it.
+pub(crate) fn after_removed(app: &mut Moonglow, areas: impl IntoIterator<Item = ResRef>) {
+    for area in areas {
+        if let Some(view) = app.area_views.get_mut(&area) {
+            view.selection.clear();
+        }
+        if app.tree_object.is_some_and(|(a, ..)| a == area) {
+            app.tree_object = None;
+            app.tree_object_pending = false;
+        }
+        if app.tree_objects.as_ref().is_some_and(|(a, _)| *a == area) {
+            app.tree_objects = None;
+            app.tree_objects_anchor = None;
+        }
+        crate::tabs::close_tabs(&mut app.dock, |t| !t.edits_in(area));
+    }
+}
+
+/// The main action of a Delete that offers to take the instances too:
+/// the blueprints alone.
+pub(crate) fn only_words(several: bool) -> &'static str {
+    if several { "Delete Blueprints Only" } else { "Delete Blueprint Only" }
+}
+
+/// The button that takes the `n` instances too. (Short enough that the
+/// three buttons fit the least window.)
+pub(crate) fn with_words(n: usize) -> String {
+    match n {
+        1 => "Delete with 1 Instance".to_string(),
+        n => format!("Delete with {n} Instances"),
+    }
+}
+
+/// What a Delete window says of the objects placed from `blueprints`:
+/// how many, in how many areas, each listed as Update Instances lists
+/// it; those of read-only areas, which stay; that items held stay.
+pub(crate) fn instances_ui(ui: &mut egui::Ui, found: &Found, blueprints: &[ResKey]) {
+    let (total, areas) = (found.total(), found.areas());
+    let placed = format!("{} in {}", count(total, "instance"), count(areas, "area"));
+    ui.label(match blueprints {
+        [key] => format!("{} has {placed}:", key.resref),
+        many => format!("These {} blueprints have {placed}:", many.len()),
+    });
+    if blueprints.len() > 1 {
+        let names: Vec<String> = blueprints.iter().map(|k| k.resref.to_string()).collect();
+        ui.weak(crate::text::some_of(&names, 7));
+    }
+    // (The rows in sight alone are laid out, as Update Instances lists
+    // them: a blueprint may be placed thousands of times.)
+    let labels = &found.labels;
+    if !labels.is_empty() {
+        let rows = egui::ScrollArea::vertical()
+            .id_salt("delete-instances-rows")
+            .max_height(200.0)
+            .auto_shrink([false, true]);
+        mg_uikit::show_rows(rows, ui, labels.len(), |ui, range| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            for label in &labels[range] {
+                ui.label(label);
+            }
+        });
+    }
+    for (area, why, k) in &found.kept {
+        ui.weak(format!(
+            "Not removed: {} in {area}, which is read-only here ({why}).",
+            count(*k, "instance")
+        ));
+    }
+    if blueprints.iter().any(|k| k.restype == ResType::UTI) {
+        ui.weak("Items held in inventories and stores are not removed.");
+    }
 }
 
 /// The module's identity and revision.
@@ -138,11 +243,7 @@ impl Moonglow {
         // (Found again here, as the module is now: what the window listed
         // may have moved in its lists since.)
         let found = if with_instances { find(self, &keys) } else { Found::default() };
-        let mut edits: Vec<Edit> = Vec::new();
-        for (area, objects) in &found.placed {
-            let git = ResKey::new(*area, ResType::GIT);
-            edits.extend(mg_area::edit::delete_edits(git, objects));
-        }
+        let mut edits = instance_edits(&found, &[]);
         edits.extend(keys.iter().map(|k| Edit::SetResource { key: *k, data: None }));
         let n = found.removed();
         let label = match (keys.as_slice(), n) {
@@ -159,24 +260,7 @@ impl Moonglow {
                 return false;
             }
         }
-        // (Objects after those deleted move up their lists: what is
-        // selected and marked there, and the Properties open, would be
-        // others', as the module tree's Delete has it.)
-        for (area, _) in &found.placed {
-            let area = *area;
-            if let Some(view) = self.area_views.get_mut(&area) {
-                view.selection.clear();
-            }
-            if self.tree_object.is_some_and(|(a, ..)| a == area) {
-                self.tree_object = None;
-                self.tree_object_pending = false;
-            }
-            if self.tree_objects.as_ref().is_some_and(|(a, _)| *a == area) {
-                self.tree_objects = None;
-                self.tree_objects_anchor = None;
-            }
-            crate::tabs::close_tabs(&mut self.dock, |t| !t.edits_in(area));
-        }
+        after_removed(self, found.placed.iter().map(|(a, _)| *a));
         if n > 0 {
             let what = match keys.as_slice() {
                 [key] => key.to_string(),
@@ -209,49 +293,11 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
     let one = draft.blueprints.len() == 1;
     let title = if one { "Delete Blueprint" } else { "Delete Blueprints" };
     let n = draft.found.removed();
-    let only = if one { "Delete Blueprint Only" } else { "Delete Blueprints Only" };
-    // (Short enough that the three buttons fit the least window.)
-    let with = match n {
-        1 => "Delete with 1 Instance".to_string(),
-        n => format!("Delete with {n} Instances"),
-    };
+    let only = only_words(!one);
+    let with = with_words(n);
     let footed = crate::widgets::modal(ctx, title).show_foot(ctx, |ui| {
         ui.set_max_width(460.0);
-        let (total, areas) = (draft.found.total(), draft.found.areas());
-        let placed = format!("{} in {}", count(total, "instance"), count(areas, "area"));
-        ui.label(match draft.blueprints.as_slice() {
-            [key] => format!("{} has {placed}:", key.resref),
-            many => format!("These {} blueprints have {placed}:", many.len()),
-        });
-        if !one {
-            let names: Vec<String> =
-                draft.blueprints.iter().map(|k| k.resref.to_string()).collect();
-            ui.weak(crate::text::some_of(&names, 7));
-        }
-        // (The rows in sight alone are laid out, as Update Instances lists
-        // them: a blueprint may be placed thousands of times.)
-        let labels = &draft.found.labels;
-        if !labels.is_empty() {
-            let rows = egui::ScrollArea::vertical()
-                .id_salt("palette-delete-rows")
-                .max_height(200.0)
-                .auto_shrink([false, true]);
-            mg_uikit::show_rows(rows, ui, labels.len(), |ui, range| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                for label in &labels[range] {
-                    ui.label(label);
-                }
-            });
-        }
-        for (area, why, k) in &draft.found.kept {
-            ui.weak(format!(
-                "Not removed: {} in {area}, which is read-only here ({why}).",
-                count(*k, "instance")
-            ));
-        }
-        if draft.blueprints.iter().any(|k| k.restype == ResType::UTI) {
-            ui.weak("Items held in inventories and stores are not removed.");
-        }
+        instances_ui(ui, &draft.found, &draft.blueprints);
         ui.weak("Edit › Undo brings back what is deleted.");
         let foot =
             crate::widgets::Foot::new().main(only, true).button(with.clone(), n > 0).cancel();
