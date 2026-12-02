@@ -143,3 +143,55 @@ fn the_contents_keys_select_and_delete_rows() {
     settle(&mut h);
     assert_eq!(tags(&mut h, area), ["ITEM_A"], "Down to the second, Ctrl+Down adds the third");
 }
+
+/// A store's Inventory: Tab from Find goes to the tree and on to the
+/// contents, never to a row, its Remove or its Infinite; Space turns
+/// Infinite on and off for the row chosen, as its check box does.
+#[test]
+fn a_store_s_contents_are_one_stop_and_space_toggles_infinite() {
+    let Some((mut h, key)) = blueprint_harness("nw_storebar01", "c_store_keys", ResType::UTM)
+    else {
+        return;
+    };
+    settle(&mut h);
+    h.get_by_label("Inventory…").click();
+    settle(&mut h);
+    fold_palette(h.state_mut());
+    settle(&mut h);
+    let find = |n: &egui_kittest::kittest::AccessKitNode<'_>| n.placeholder() == Some("Find");
+    h.get(egui_kittest::kittest::by().predicate(find)).click();
+    h.run_steps(2);
+    let mut names = Vec::new();
+    for _ in 0..8 {
+        h.key_press(egui::Key::Tab);
+        h.run_steps(3);
+        names.push(focused(&h).0);
+    }
+    assert_eq!(names[0], "Palette", "the tree first: {names:?}");
+    let items = names.iter().position(|n| n == "Items").expect("the contents a stop");
+    for n in &names[..items] {
+        assert!(!n.contains(" gp") && n != "Remove" && n != "Infinite", "no row: {names:?}");
+    }
+    // (The page shown first: the first with items.)
+    let infinite = |h: &mut Harness<'_, Moonglow>| -> Vec<i64> {
+        let s = field(h, &key);
+        let pages = s.list("StoreList").unwrap();
+        let page = pages.iter().find_map(|p| p.list("ItemList").filter(|l| l.len() >= 2));
+        page.unwrap().iter().map(|i| i.integer("Infinite").unwrap_or(0)).collect()
+    };
+    let before = infinite(&mut h);
+    let mut rows: Vec<egui::Rect> = h
+        .query_all_by_label_contains(" gp")
+        .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+        .map(|n| n.rect())
+        .collect();
+    rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    click(&mut h, rows[0].center());
+    settle(&mut h);
+    assert_eq!(focused(&h).0, "Items");
+    h.key_press(egui::Key::Space);
+    settle(&mut h);
+    let after = infinite(&mut h);
+    assert_eq!(after[0], 1 - before[0].min(1), "Space turned the first row's Infinite: {after:?}");
+    assert_eq!(after[1..], before[1..], "the others as they were");
+}
