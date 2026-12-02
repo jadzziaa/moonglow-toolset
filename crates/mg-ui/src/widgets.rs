@@ -3244,6 +3244,30 @@ struct Dialogs {
     /// this frame's Enter or Escape is the field's, which egui has let go
     /// of before anything is drawn ([`field_had_keyboard`]).
     field: bool,
+    /// The widget with the keyboard as this frame began, for Tab to go
+    /// round the dialog on top ([`dialogs_end`]).
+    focus_before: Option<egui::Id>,
+    /// Shift+Tab was pressed on the first control of the dialog on this
+    /// layer last frame: the keyboard goes round to its last.
+    wrap_back: Option<egui::LayerId>,
+}
+
+/// The controls of `layer` that Tab stops at, in their order, as the
+/// frame before drew them (`this`: this frame's, so far).
+fn tab_stops(ctx: &egui::Context, layer: egui::LayerId, this: bool) -> Vec<egui::Id> {
+    ctx.viewport(|v| {
+        let pass = if this { &v.this_pass } else { &v.prev_pass };
+        (pass.widgets.get_layer(layer))
+            .filter(|w| w.enabled && w.sense.is_focusable())
+            .map(|w| w.id)
+            .collect()
+    })
+}
+
+/// The dialog on top, where it is a window of its own (not a docked
+/// window, which is on the main window's layer).
+fn top_dialog(d: &Dialogs) -> Option<egui::LayerId> {
+    d.open.last().copied().filter(|l| l.order != egui::Order::Background)
 }
 
 fn dialogs_id() -> egui::Id {
@@ -3280,6 +3304,17 @@ pub(crate) fn dialogs_begin(ctx: &egui::Context) {
     d.escape = ctx.input(|i| i.key_pressed(egui::Key::Escape) && i.modifiers.is_none()) && !d.popup;
     d.leaves_search = d.escape && d.searching;
     d.clears_search = d.escape && d.searching_text;
+    // Shift+Tab from the dialog's first control went to the window under
+    // it: round to the dialog's last instead.
+    let focused = ctx.memory(|m| m.focused());
+    if let Some(layer) = d.wrap_back.take()
+        && top_dialog(&d) == Some(layer)
+        && let Some(last) = tab_stops(ctx, layer, false).last().copied()
+        && focused.is_none_or(|f| ctx.read_response(f).is_none_or(|r| r.layer_id != layer))
+    {
+        ctx.memory_mut(|m| m.request_focus(last));
+    }
+    d.focus_before = ctx.memory(|m| m.focused());
     ctx.data_mut(|x| x.insert_temp(dialogs_id(), d));
 }
 
@@ -3309,6 +3344,52 @@ pub(crate) fn dialogs_end(ctx: &egui::Context) {
     });
     let field = focused.is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
     ctx.data_mut(|x| x.get_temp_mut_or_default::<Dialogs>(dialogs_id()).field = field);
+    tab_round_the_dialog(ctx);
+}
+
+/// The keyboard stays in the dialog on top (the owner's ruling, "wizard
+/// focus: stays inside"): Tab on its last control goes round to its
+/// first, Shift+Tab on its first to its last, never to the menu bar or
+/// the window under it. (For Tab, the dialog's layer is held as egui's
+/// modal one for a frame: the control that takes the keyboard next is
+/// then the first of it. For Shift+Tab, egui has already chosen the
+/// control before, out of the dialog: [`dialogs_begin`] takes it back
+/// next frame.)
+fn tab_round_the_dialog(ctx: &egui::Context) {
+    let Some(d) = ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())) else { return };
+    let Some(layer) = top_dialog(&d) else { return };
+    let (tab, back) = ctx.input(|i| {
+        let pressed = |shift: bool| {
+            i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. }
+                    if if shift { modifiers.shift_only() } else { modifiers.is_none() })
+            })
+        };
+        (pressed(false), pressed(true))
+    });
+    if !tab && !back {
+        return;
+    }
+    let stops = tab_stops(ctx, layer, true);
+    // (With nothing focused, egui gives Tab to the first stop of all, the
+    // menu bar's: the dialog's first is given instead, Shift+Tab its last.)
+    let Some(before) = d.focus_before else {
+        let to = if tab { stops.first() } else { stops.last() };
+        if let Some(&to) = to
+            && !ctx.memory(|m| m.focused()).is_some_and(|f| stops.contains(&f))
+        {
+            ctx.memory_mut(|m| m.request_focus(to));
+        }
+        return;
+    };
+    if tab && stops.last() == Some(&before) && stops.len() > 1 {
+        ctx.memory_mut(|m| m.set_modal_layer(layer));
+    }
+    if back && stops.first() == Some(&before) && stops.len() > 1 {
+        ctx.data_mut(|x| {
+            x.get_temp_mut_or_default::<Dialogs>(dialogs_id()).wrap_back = Some(layer)
+        });
+    }
 }
 
 /// Whether a text field had the keyboard as the last frame ended (M4's

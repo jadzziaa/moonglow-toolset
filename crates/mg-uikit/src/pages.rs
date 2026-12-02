@@ -445,10 +445,19 @@ impl PageList {
     }
 }
 
+/// How a page's row or button is sensed: clicked, and a Tab stop only
+/// where it is the page shown, or has the keyboard (the arrows took it
+/// there): the list or rail is one stop, as a segmented control is.
+fn stop_sense(ui: &Ui, id: egui::Id, on: bool) -> Sense {
+    if on || ui.memory(|m| m.has_focus(id)) { Sense::click() } else { Sense::CLICK }
+}
+
 /// A row of a [`PageList`]: the list's width, [`PAGE_ROW`] high.
 fn list_row_ui(ui: &mut Ui, icon: Icon, name: &str, on: bool, marked: bool) -> Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, PAGE_ROW), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, PAGE_ROW), Sense::hover());
+    let id = ui.scope_id().with(("mg-page-row", name));
+    let response = ui.interact(rect, id, stop_sense(ui, id, on));
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
     if ui.is_rect_visible(rect) {
@@ -1402,7 +1411,9 @@ fn keyboard_page(
 
 /// A page's button: 24 px square, painted in its state's tokens.
 fn page_ui(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(PAGE_BUTTON), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(PAGE_BUTTON), Sense::hover());
+    let id = ui.scope_id().with(("mg-page-row", name));
+    let response = ui.interact(rect, id, stop_sense(ui, id, on));
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
     if ui.is_rect_visible(rect) {
@@ -1532,6 +1543,52 @@ mod tests {
         h.run();
         drop(h);
         assert_eq!(page, 1, "Down, Down (held), Up: the second");
+    }
+
+    /// The rail and the list are one Tab stop each, the page shown: Tab
+    /// from before them stops there and goes on past them.
+    #[test]
+    fn the_rail_and_the_list_are_one_tab_stop() {
+        for rail in [true, false] {
+            let mut page = 1;
+            let mut h = Harness::builder()
+                .with_context_setup(crate::FieldLabels::install)
+                .with_size(vec2(300.0, 300.0))
+                .build_ui(|ui| {
+                    crate::apply(ui.ctx(), crate::Theme::Dark);
+                    let _ = ui.button("Before");
+                    let pages = [(Icon::Info, "Basic"), (Icon::Inventory, "Inventory")];
+                    ui.allocate_ui(vec2(200.0, 120.0), |ui| {
+                        if rail {
+                            let mut r = PageRail::new("stops");
+                            for (icon, name) in pages {
+                                r = r.page(icon, name);
+                            }
+                            let _ = r.page(Icon::Lock, "Lock").show(ui, &mut page);
+                        } else {
+                            let mut l = PageList::new("stops");
+                            for (icon, name) in pages {
+                                l = l.page(icon, name);
+                            }
+                            let _ = l.page(Icon::Lock, "Lock").show(ui, &mut page);
+                        }
+                    });
+                    let _ = ui.button("After");
+                });
+            h.run();
+            h.get_by_label("Before").focus();
+            h.run();
+            let mut stops = Vec::new();
+            for _ in 0..2 {
+                h.key_press(egui::Key::Tab);
+                h.run();
+                let at = ["Before", "Basic", "Inventory", "Lock", "After"]
+                    .into_iter()
+                    .find(|n| h.get_by_label(n).accesskit_node().is_focused());
+                stops.push(at.unwrap_or("none"));
+            }
+            assert_eq!(stops, ["Inventory", "After"], "rail {rail}: the page shown, then past");
+        }
     }
 
     /// Six pages on one scroll in a room 300 high beside their list,
@@ -1856,7 +1913,8 @@ mod tests {
         let page = std::rc::Rc::new(std::cell::Cell::new(3));
         let mut h = pages_harness(heights, page.clone());
         h.run();
-        h.get_by_label("Six").focus();
+        // (The page shown is the list's one Tab stop.)
+        h.get_by_label("Four").focus();
         h.run();
         h.key_press(egui::Key::Tab);
         h.run();

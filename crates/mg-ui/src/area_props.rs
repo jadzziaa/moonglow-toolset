@@ -545,6 +545,7 @@ fn visual(f: &mut Form<'_>, ui: &mut Ui) {
     let focus_id = egui::Id::unique(("schemes-focus", f.key));
     let refocus: Option<usize> = ui.data_mut(|d| d.remove_temp(focus_id));
     let mut stepped = None;
+    let chosen_shown = schemes.iter().any(|c| c.row as i64 == current);
     mg_uikit::with_rows(ui, |ui| {
         egui::Grid::new(("schemes", f.key)).spacing([16.0, 0.0]).min_col_width(widest).show(
             ui,
@@ -553,7 +554,12 @@ fn visual(f: &mut Form<'_>, ui: &mut Ui) {
                     for col in 0..columns {
                         let at = col * rows + row;
                         let Some(c) = schemes.get(at) else { continue };
-                        let r = ui.selectable_label(c.row as i64 == current, &c.text);
+                        // (One Tab stop, the scheme chosen, or the first
+                        // with none: the arrows go through the others.)
+                        let on = c.row as i64 == current;
+                        let stop = on || (at == 0 && !chosen_shown) || refocus == Some(at);
+                        let sense = if stop { egui::Sense::click() } else { egui::Sense::CLICK };
+                        let r = ui.add(egui::Button::selectable(on, &c.text).sense(sense));
                         if refocus == Some(at) {
                             r.request_focus();
                         }

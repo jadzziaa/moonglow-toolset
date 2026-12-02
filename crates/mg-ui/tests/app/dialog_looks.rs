@@ -499,3 +499,148 @@ fn a_floating_window_s_bar_is_tabbed_left_to_right() {
         assert_eq!(focused(&h).expect("a stop").0, want, "Shift+Tab back");
     }
 }
+
+/// Whether the control named `name` has the keys.
+fn has_keys(h: &Harness<'_, Moonglow>, name: &str) -> bool {
+    h.query_all_by_label(name).any(|n| n.accesskit_node().is_focused())
+}
+
+/// In the wizard shown, the list named `list` is one stop of Tab: a click
+/// on its first row gives it the keys; Tab goes on past it to a control
+/// out of it, Shift+Tab comes back to the list, Shift+Tab again to the
+/// control before it (out of it too), Tab to the list again. Never a row.
+fn list_is_one_stop(h: &mut Harness<'static, Moonglow>, wizard: &str, list: &str) {
+    let rect = h.get_all_by_label(list).last().unwrap_or_else(|| panic!("{wizard}: {list}")).rect();
+    let at = rect.left_top() + egui::vec2(30.0, 11.0);
+    h.hover_at(at);
+    press(h, at, true, egui::Modifiers::NONE);
+    press(h, at, false, egui::Modifiers::NONE);
+    settle(h);
+    assert!(has_keys(h, list), "{wizard}: a click gives {list} the keys: {:?}", focused(h));
+    let out = |h: &Harness<'_, Moonglow>, what: &str| {
+        let (name, at) = focused(h).unwrap_or_else(|| panic!("{wizard}: {what}: nothing"));
+        // (A row: a button that is chosen or not, in sight or scrolled.)
+        let row = h.query_all(egui_kittest::kittest::by().predicate(|n| n.is_focused())).any(|n| {
+            let a = n.accesskit_node();
+            a.role() == egui::accesskit::Role::Button && a.toggled().is_some()
+        });
+        assert!(
+            name != list && !row && !rect.contains_rect(at),
+            "{wizard}: {what} stays on {list}: {name:?} {at:?} in {rect:?} (a row: {row})"
+        );
+        name
+    };
+    let keys = |h: &mut Harness<'static, Moonglow>, back: bool| {
+        let m = if back { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        h.key_press_modifiers(m, egui::Key::Tab);
+        h.run_steps(2);
+    };
+    keys(h, false);
+    let after = out(h, "Tab");
+    keys(h, true);
+    assert!(has_keys(h, list), "{wizard}: Shift+Tab from {after:?} back to {list}");
+    keys(h, true);
+    let before = out(h, "Shift+Tab");
+    keys(h, false);
+    assert!(has_keys(h, list), "{wizard}: Tab from {before:?} to {list}");
+}
+
+/// The wizards' lists are one stop of Tab each, the arrows inside (the
+/// forms plan's C): the Area Wizard's tilesets, the Creature Wizard's
+/// races, classes, factions and palette categories, the Item Wizard's item
+/// types, and the Script Wizard's lists.
+#[test]
+fn a_wizard_s_list_is_one_stop_of_tab() {
+    let Some(mut h) = game_harness("c-wizard-lists") else { return };
+    h.set_size(egui::vec2(1280.0, 800.0));
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::AreaWizard);
+    settle(&mut h);
+    list_is_one_stop(&mut h, "Area Wizard", "Tilesets");
+    h.state_mut().wizard = None;
+    settle(&mut h);
+    for (page, list) in [(1, "Racial types"), (2, "Classes"), (4, "Factions"), (6, "Categories")] {
+        h.state_mut().creature_wizard = Some(mg_ui::creature_wizard::CreatureWizard {
+            page,
+            race: Some(6),
+            classes: vec![(4, 4)],
+            chosen_class: Some(4),
+            portrait: Some(1),
+            first_name: "Stops".into(),
+            ..Default::default()
+        });
+        settle(&mut h);
+        list_is_one_stop(&mut h, &format!("Creature Wizard page {page}"), list);
+        h.state_mut().creature_wizard = None;
+        settle(&mut h);
+    }
+    h.state_mut().blueprint_wizard = Some(mg_ui::blueprint_wizard::BlueprintWizard::new(
+        mg_module::palette::BlueprintKind::Item,
+    ));
+    settle(&mut h);
+    list_is_one_stop(&mut h, "Item Wizard", "Item types");
+    h.state_mut().blueprint_wizard = None;
+    settle(&mut h);
+    // The Script Wizard's Skills page (a condition's): its list of all.
+    let game = h.state().game.clone().expect("the game");
+    let lists = std::sync::Arc::new(mg_module::script_wizard::Lists::load(&game));
+    let mut w = mg_ui::script_wizard::ScriptWizard::new(
+        ResKey::parse("cstops", ResType::DLG).unwrap(),
+        mg_gff::GffPath::root(),
+        "Appears When",
+        true,
+        lists,
+        "cstops".into(),
+    );
+    w.pages[6] = true;
+    w.step = mg_ui::script_wizard::Step::Page(6);
+    h.state_mut().script_wizard = Some(w);
+    settle(&mut h);
+    list_is_one_stop(&mut h, "Script Wizard", "All Skills");
+}
+
+/// Tab stays in the dialog on top (the owner's ruling): from the Area
+/// Wizard's last control Tab goes round to its first, never to the menu
+/// bar or the toolbar behind it, and Shift+Tab from its first goes round
+/// to its last.
+#[test]
+fn tab_stays_in_the_wizard() {
+    let Some(mut h) = game_harness("c-wizard-wrap") else { return };
+    h.set_size(egui::vec2(1280.0, 800.0));
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::AreaWizard);
+    settle(&mut h);
+    let window = h.get_all_by_label("Area Wizard").last().expect("the wizard").rect();
+    // Round the wizard twice by Tab, then twice back: every stop in it.
+    for back in [false, true] {
+        let m = if back { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        let mut seen = Vec::new();
+        for _ in 0..40 {
+            h.key_press_modifiers(m, egui::Key::Tab);
+            h.run_steps(2);
+            let (name, at) = focused(&h).unwrap_or((String::new(), egui::Rect::NOTHING));
+            assert!(
+                window.contains_rect(at),
+                "back {back}: the keys left the wizard for {name:?} {at:?} (stops {seen:?})"
+            );
+            seen.push(name);
+        }
+        let first = seen[0].clone();
+        assert!(seen.iter().skip(1).any(|n| *n == first), "back {back}: round again: {seen:?}");
+    }
+    // With nothing focused, Tab goes to the wizard's first stop and
+    // Shift+Tab to its last, not to the menu bar behind it.
+    for back in [false, true] {
+        h.ctx.memory_mut(|m| {
+            if let Some(f) = m.focused() {
+                m.surrender_focus(f);
+            }
+        });
+        h.run_steps(2);
+        let m = if back { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        h.key_press_modifiers(m, egui::Key::Tab);
+        h.run_steps(2);
+        let (name, at) = focused(&h).unwrap_or((String::new(), egui::Rect::NOTHING));
+        assert!(window.contains_rect(at), "back {back}: from nothing to {name:?} {at:?}");
+    }
+}

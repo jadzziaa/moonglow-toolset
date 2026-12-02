@@ -217,6 +217,15 @@ fn page_wide(h: &mut Harness<'_, Moonglow>, wide: f32) {
 const SIDE: f32 = mg_ui::blueprint::STACKS_UNDER + 28.0 + 40.0;
 const STACKED: f32 = mg_ui::blueprint::STACKS_UNDER - 40.0;
 
+/// The ruled widths themselves, so a threshold changed by mistake fails
+/// here and not only where it moves a picture.
+#[test]
+fn the_inventory_s_widths_are_the_ruled_ones() {
+    assert_eq!(mg_ui::blueprint::STACKS_UNDER, 596.0);
+    assert_eq!(mg_ui::blueprint::PALETTE_COLUMN, 260.0);
+    assert_eq!(mg_ui::blueprint::CONTENTS_LEAST, 320.0);
+}
+
 /// A: a store's, a chest's and a creature's palette and contents stand
 /// side by side on a page wide enough (the owner's ruling, "inventory
 /// stacks under 596"), and stack, the palette over the contents, on one

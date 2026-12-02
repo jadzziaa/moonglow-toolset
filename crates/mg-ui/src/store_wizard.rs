@@ -348,7 +348,7 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     mg_uikit::list_rows(ui);
                     for (r, label) in &found {
                         let chosen = w.store == Some(*r);
-                        let row = ui.selectable_label(chosen, label);
+                        let row = mg_uikit::list_row(ui, chosen, label);
                         keys.row(ui, &row, chosen);
                         if chosen && !w.scrolled {
                             row.scroll_to_me(Some(egui::Align::Center));

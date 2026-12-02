@@ -673,12 +673,13 @@ pub(crate) fn stacked_drawn(
     layers: &[Picture],
     (scale, tallest): (f32, f32),
     alt: &str,
+    sense: egui::Sense,
 ) -> egui::Response {
     let Some(first) = layers.first() else { return stacked(ui, layers, scale, alt) };
     let uv = icon_drawn(layers);
     let size = first.size * uv.size();
     let size = size * scale.min(tallest / size.y.max(1.0));
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(size, sense);
     for p in layers {
         ui.painter().image(p.texture.id(), rect, uv, egui::Color32::WHITE);
     }
@@ -689,10 +690,16 @@ pub(crate) fn stacked_drawn(
 /// Draws what of a picture is not transparent, at its size where that is
 /// no larger than `most` either way, else as large: a part of an icon as
 /// large as it is in the icon, without the icon's empty room about it.
-pub(crate) fn cropped(ui: &mut egui::Ui, p: &Picture, most: f32, alt: &str) -> egui::Response {
+pub(crate) fn cropped(
+    ui: &mut egui::Ui,
+    p: &Picture,
+    most: f32,
+    alt: &str,
+    sense: egui::Sense,
+) -> egui::Response {
     let size = p.size * p.drawn.size();
     let size = size * (most / size.max_elem().max(1.0)).min(1.0);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(size, sense);
     ui.painter().image(p.texture.id(), rect, p.drawn, egui::Color32::WHITE);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, alt));
     response

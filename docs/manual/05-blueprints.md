@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T22:16:30Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T22:56:45Z }
 ---
 
 # Blueprints
@@ -557,8 +557,13 @@ replaced. The Creature Wizard offers the racial types that have a name,
 and a monster's portraits whatever its gender.
 
 The wizards' lists of one choice (the Area Wizard's tilesets, the Creature Wizard's
-racial types, classes and factions, the Item Wizard's item types and the Store
-Wizard's stores) take the keys of a list box while they have the keyboard: **Up** and
+racial types, classes, factions and palette categories, the Item Wizard's item types,
+the Store Wizard's stores and the Script Wizard's lists) are each one stop of
+**Tab**: Tab goes to the list, ringed while it has the keyboard, and on past it to the
+next control, and the arrows move inside it. A palette category tree's **Right** opens
+the category at the choice and **Left** folds it (or goes up to the category a row is
+in). Tab stays in the wizard, as in every dialog on top: after its last control it goes round to its first,
+**Shift+Tab** the other way. The lists take the keys of a list box while they have the keyboard: **Up** and
 **Down** move the choice by one, **Home** and **End** go to the first and the last,
 **Page Up** and **Page Down** move it a page, and letters typed in quick succession (a
 pause of a second starts over) go to the first row that begins with them; the same
@@ -625,7 +630,15 @@ page on the rail (or
 press Up and Down there) to bring its bar to the top; the rail fills in
 the page at the top and marks the others in view with a line at its
 left edge. Tab goes from field to field down the pages, each field
-brought into view as the keyboard comes to it. Only the pages in view
+brought into view as the keyboard comes to it. The rail, each list, each
+tree (a palette's, the available item properties) and an inventory's
+contents are one stop each, the arrows moving inside: the rail's stop is the
+page in view, and a list is ringed while it has the keyboard. A list of
+check boxes (feats, spells) ticks the row at its cursor with **Space**, and
+a grid of pictures (an item's parts, the lighting schemes) has the one
+chosen as its stop. In a list that selects several (an inventory's
+contents, the haks in use), **Shift** with the arrows selects the rows from
+the one chosen last and **Ctrl** with them adds the next row. Only the pages in view
 are drawn, so a creature's fourteen pages cost what the few in view do.
 
 A page's fields are grouped in sections under bold headings: a
@@ -1200,6 +1213,14 @@ A domain or school left **Not set** is the game's to choose.
   Alignment: either kind fits). An item's worth and the creature's
   level are no matter. A store's items can be marked
   **Infinite** (its Inventory's column).
+- **The keys:** an inventory's contents (a placeable's, a store's page, a
+  creature's backpack) and a creature's equipment are one stop of Tab,
+  after the palette's Find, its tree and Add Item; a row's own buttons
+  (Remove, Infinite, Equip) are no stops of their own. With the keyboard
+  there, the arrows choose a row, **Delete** removes the rows selected (in
+  one step; on the equipment, unequips the slot at the cursor), **Space**
+  turns a store item's Infinite on or off, and **Shift+F10** opens the
+  row's menu (Cut, Copy, Properties…) under it.
 - **Several items at once:** Ctrl+click adds an item to those selected
   (or takes it away) and Shift+click selects the items from the one
   clicked last, in any inventory: a creature's slots and backpack
@@ -1291,7 +1312,7 @@ body", and is not drawn. That is what the files have, not a promise of
 what the game draws in its place. A human woman's cloak with no model of
 hers is shown as a man's, and the line says so. A helmet shown alone has
 one model for everyone and does not change), **Properties** (the item
-properties its base item allows, with their parameters; **Search** over the list finds a property or one of its choices, a spell of Cast Spell, by every word typed), Variables, Visuals,
+properties its base item allows, with their parameters; **Search** over the list finds a property or one of its choices, a spell of Cast Spell, by every word typed; the list is a tree of one Tab stop, **Right** and **Left** opening and folding a property's choices, **Enter** or a double click adding the one chosen), Variables, Visuals,
 Description, Comments. Moonglow recomputes the item's cost with every
 change, as the game computes it. A stack can exceed its base item's
 limit (Aurora stops there; the game keeps the stack whole). Charges go up
@@ -1458,7 +1479,9 @@ buyer's Appraise is the game's to add). An item added, pasted, dropped
 from the palette or dragged in from another inventory goes on the page
 its kind belongs on, whichever page is shown (a sword dropped on Potions
 & Scrolls goes to Weapons), and that page is then shown; one moved in
-from another store keeps its own infinite mark.
+from another store keeps its own infinite mark. With the page's list
+reached by Tab or a click, **Space** turns the selected items' Infinite on
+or off, **Delete** removes them and **Shift+F10** opens the row's menu.
 
 Wherever items are added from the item palette (a store's or a
 placeable's inventory, a creature's backpack), the item chosen in the

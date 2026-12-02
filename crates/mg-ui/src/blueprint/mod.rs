@@ -24,7 +24,7 @@ use crate::{Action, Moonglow, Tab};
 
 mod creature;
 pub(crate) use creature::{with_a_body, with_its_portrait};
-pub use inventory::{COLUMN_STRIP, STACKS_UNDER};
+pub use inventory::{COLUMN_STRIP, CONTENTS_LEAST, PALETTE_COLUMN, STACKS_UNDER};
 mod creature_lists;
 mod door;
 pub(crate) mod encounter;
@@ -768,7 +768,13 @@ pub(super) fn item_part_picture(
         app.loader().map(|mut l| l.item_icon_on(ui.ctx(), item, wearer.female)).unwrap_or_default();
     ui.horizontal_top(|ui| {
         if !icon.is_empty() {
-            crate::images::stacked_drawn(ui, &icon, (1.5, PICTURE_SIDE), "Icon");
+            crate::images::stacked_drawn(
+                ui,
+                &icon,
+                (1.5, PICTURE_SIDE),
+                "Icon",
+                egui::Sense::click(),
+            );
         }
         picture(ui, made);
         if let Some(alone) = alone {
@@ -888,7 +894,7 @@ pub(crate) fn side_panel<R>(
     if let Some(height) = height {
         area = area.max_height(height).min_scrolled_height(height);
     }
-    area.show_nested(ui, |ui| side_gutter(ui, add)).inner
+    area.show_nested_both(ui, |ui| side_gutter(ui, add)).inner
 }
 
 /// `add` with [`side_panel`]'s gutter on its right, clear of the scroll

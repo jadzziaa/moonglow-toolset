@@ -178,8 +178,18 @@ fn is_fraction(e: &egui::Event) -> bool {
 /// # });
 /// ```
 pub trait NestedScroll {
-    /// `ScrollArea::show`, keeping the wheel over it ([`keep_wheel`]).
+    /// `ScrollArea::show` for an area that scrolls up and down alone,
+    /// keeping the vertical wheel over it ([`keep_wheel`]): a sideways
+    /// pan over its wide rows still reaches the scroll round it.
     fn show_nested<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R>;
+
+    /// [`NestedScroll::show_nested`] for an area that scrolls both ways
+    /// (`ScrollArea::both`): it keeps the wheel on both axes.
+    fn show_nested_both<R>(
         self,
         ui: &mut egui::Ui,
         add: impl FnOnce(&mut egui::Ui) -> R,
@@ -202,7 +212,17 @@ impl NestedScroll for egui::ScrollArea {
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> egui::scroll_area::ScrollAreaOutput<R> {
         let out = self.show(ui, add);
-        keep_wheel(ui, &out);
+        keep_wheel(ui, &out, egui::Vec2b::new(false, true));
+        out
+    }
+
+    fn show_nested_both<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R> {
+        let out = self.show(ui, add);
+        keep_wheel(ui, &out, egui::Vec2b::new(true, true));
         out
     }
 
@@ -214,23 +234,30 @@ impl NestedScroll for egui::ScrollArea {
         add: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
     ) -> egui::scroll_area::ScrollAreaOutput<R> {
         let out = self.show_rows(ui, row_height, total, add);
-        keep_wheel(ui, &out);
+        keep_wheel(ui, &out, egui::Vec2b::new(false, true));
         out
     }
 }
 
-/// After a scroll `out` drawn in `ui`: where the pointer is over it and
-/// it has something to scroll on an axis (its content longer than its
-/// view), what is left of the frame's wheel on that axis is taken, so the
+/// After a scroll `out` drawn in `ui`, which scrolls on `axes`: where the
+/// pointer is over it and it has something to scroll on one of them (its
+/// content longer than its view), what is left of the frame's wheel on
+/// that axis is taken (an axis it does not scroll is left to the scroll
+/// round it, though its rows be wider than its view), so the
 /// scroll round it does not move. Run after the inner scroll, before the
 /// outer one reads the wheel (an outer `ScrollArea` reads it at its end,
 /// after its contents).
-pub fn keep_wheel<R>(ui: &egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>) {
+pub fn keep_wheel<R>(
+    ui: &egui::Ui,
+    out: &egui::scroll_area::ScrollAreaOutput<R>,
+    axes: egui::Vec2b,
+) {
     if !ui.rect_contains_pointer(out.inner_rect) {
         return;
     }
     let view = out.inner_rect.size();
-    let more = [out.content_size.x > view.x + 0.5, out.content_size.y > view.y + 0.5];
+    let more =
+        [axes.x && out.content_size.x > view.x + 0.5, axes.y && out.content_size.y > view.y + 0.5];
     if !more[0] && !more[1] {
         return;
     }
@@ -481,5 +508,47 @@ mod tests {
         let (outer, inner) = wheel_over_inner(3);
         assert_eq!(inner, 0.0);
         assert!(outer > 50.0, "the outer one moved: {outer}");
+    }
+
+    /// A list that scrolls up and down alone, its rows wider than it: a
+    /// sideways pan over it goes on to the scroll round it, which pans.
+    #[test]
+    fn a_vertical_list_passes_a_sideways_pan_on() {
+        use egui_kittest::kittest::Queryable as _;
+        let outer = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let kept = outer.clone();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(300.0, 300.0)).build_ui(
+            move |ui| {
+                let out = egui::ScrollArea::horizontal().id_salt("outer").show(ui, |ui| {
+                    ui.set_min_width(900.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("inner")
+                        .max_width(200.0)
+                        .max_height(120.0)
+                        .show_nested(ui, |ui| {
+                            for i in 0..40 {
+                                let text = format!("row {i} {}", "wide ".repeat(30));
+                                ui.add(egui::Label::new(text).extend());
+                            }
+                        });
+                });
+                kept.set(out.state.clamped_offset().x);
+            },
+        );
+        h.run();
+        let at = h.get_by_label_contains("row 0").rect().left_top() + egui::vec2(20.0, 5.0);
+        h.hover_at(at);
+        for _ in 0..30 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                source: egui::MouseWheelSource::Unknown,
+                delta: egui::vec2(-1.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(3);
+        }
+        h.run_steps(20);
+        assert!(outer.get() > 50.0, "the outer one panned: {}", outer.get());
     }
 }
