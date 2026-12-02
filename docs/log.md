@@ -2,6 +2,13 @@
 
 ## 2026-12-02
 
+* **Fix**: **The lock review's findings** ([The machine's locks](locks.md#the-order)).
+  * **Every taker keeps the order.** `mg_testkit::display::hold` and `locks.sh`'s display and quiet takes refuse a lock under an ancestor's later one, as `mg lock` did. A held library lock and a display hold in one run could otherwise each wait for the other until `MOONGLOW_LOCK_WAIT`.
+  * **A lock placed with `--after` is told with its place,** `name@rank` in `MOONGLOW_LOCKS_HELD`, so `rules` is refused under a held `ours` after plugin. The order's own names are told as before.
+  * **`mg lock`'s quiet share** is held to the order too.
+  * **`headless.sh stop`** no longer signals a session with no `session.id` (one an older headless.sh started): it says so, status 2, and keeps the files.
+  * **Recordings.** The module's place is looked for only while one is under way, and their numbers are FNV-1a, the same across Rust releases.
+
 * **Update**: **What a picture was made from can be recorded** (mg-resman `ResMan::record`, `Recording::finish`, `Read`; mg-rules `GameData::record`; [PLAN](PLAN.md) §4), Moonglow Viewer's request, by the orchestrator's rulings on the lock paper's §9.
   * **Every read, probe and listing** of the stack is noted while a recording is under way, from any thread. With none, a read costs one atomic load more.
   * **By where it came from, not its bytes.** A folder's file by its own path, size and modification time in nanoseconds (not the folder's), an archive by its file and listing, bytes in memory by a hash of them.

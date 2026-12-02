@@ -177,10 +177,13 @@ The client tests call `common::gpu_after_display()` instead of
 
 With TDoD's own locks (TDoD's order, which it confirmed), the whole order
 is **quiet, display, rules, plugin, library, gpu** (`mg_lock::order`).
-TDoD takes no GPU slot. `mg lock` refuses to take a lock where
+TDoD takes no GPU slot. Every taker refuses a lock where
 `MOONGLOW_LOCKS_HELD` names a later one ("display comes before library
-... take display outside it"), and refuses a hold where an ancestor only
-shares the lock: nobody upgrades.
+... take display outside it"), status 2: `mg lock` (the quiet lock it
+shares first too), `locks.sh`'s display and quiet takes, and
+`mg_testkit::display::hold` in a test, which refuses at once. Each
+refuses a hold where an ancestor only shares the lock: nobody upgrades.
+The display is only ever held alone, and told as `display`.
 
 ## Any lock file, and `mg lock`
 
@@ -201,7 +204,13 @@ mg lock hold --file PATH --name NAME --after plugin -- CMD...
   `--after RANK` (it goes just after that one), or `mg lock` refuses. The
   path never decides the place. A file lock shares the quiet lock first.
   Its holder exports the name (and `NAME-alone` for a hold), and a
-  command under it that asks for the same lock takes nothing.
+  command under it that asks for the same lock takes nothing. A name of
+  its own is exported with its place, `NAME@RANK` (`ours@45` after
+  plugin; the order's are 10 apart), so a child under it keeps to the
+  order too, and the same name asked for at another place is refused.
+  The order's own names are exported as they are (`quiet`, `display`,
+  `rules`...), so every reader that looks for `,display,` or `,quiet,`
+  in the list reads them as before.
 * **Another program's file is its owner's.** It is opened to read (all
   `flock` needs): nothing is written into it, and it is not made where it
   is missing. `--holder-line` writes the holder's line into a file of
