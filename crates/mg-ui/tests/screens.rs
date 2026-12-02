@@ -20148,6 +20148,21 @@ fn forms_plan_module(install: &GameInstall) -> (std::path::PathBuf, Vec<ResKey>,
         m.set_gff(key, &g).unwrap();
         keys.push(key);
     }
+    // (A bandit placed in the area: the Store Wizard's merchant.)
+    let none = |_: mg_core::ResRef| None;
+    let placing = mg_module::instances::Placing { game: &game, item: &none };
+    let at = mg_module::instances::Placement { position: [5.0, 5.0, 0.0], rotation: 0.0 };
+    let bandit = mg_module::instances::instance(
+        &placing,
+        ResType::UTC,
+        &read("nw_bandit001", ResType::UTC).root,
+        at,
+        &[],
+    );
+    let git = ResKey::new(area, ResType::GIT);
+    let mut g = m.gff(&git).unwrap().unwrap();
+    g.root.set("Creature List", mg_gff::Value::List(vec![bandit.unwrap()]));
+    m.set_gff(git, &g).unwrap();
     let path = mg_testkit::scratch_dir("screens-forms-plan").join("forms.mod");
     m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
     (path, keys, area)
@@ -20205,9 +20220,10 @@ fn forms_plan_focused(h: &Harness<'_, Moonglow>) -> String {
 
 /// A: the Inventory pages with a palette and contents (a creature's, a
 /// store's and a chest's blueprint) as tabs at 1280 by 800 and 1000 by 600
-/// and in the window they open in at 1280 by 800
-/// (`inventory-{creature,store,chest}-{1280,1000,window}.png`), each also
-/// with a palette category opened (`-category`). B: the wheel over the
+/// and in the window they open in at 1280 by 800, and 640 wide
+/// (`inventory-{creature,store,chest}-{1280,1000,window,window-640}.png`),
+/// each also with a palette category opened and closed (`-category`);
+/// at 1280, widened to 2400 and back (`-widened-2400`, `-back`). B: the wheel over the
 /// contents to their end and past it (`-wheel-end`, `-wheel-past`), the
 /// palette's Find printed before and after, which moves where the page
 /// scrolled with it. C: Tab from the palette's Find, each stop printed.
@@ -20251,6 +20267,16 @@ fn forms_plan_inventory() {
             }
             let shot = format!("inventory-{name}-{size_name}");
             shoot(&mut h, &dir, &shot);
+            if size_name == "1280" {
+                // (Does it ever stand side by side? Widened to 2400, then
+                // back to 1280.)
+                h.set_size(egui::vec2(2400.0, 1000.0));
+                h.run_steps(8);
+                shoot(&mut h, &dir, &format!("{shot}-widened-2400"));
+                h.set_size(size);
+                h.run_steps(8);
+                shoot(&mut h, &dir, &format!("{shot}-back"));
+            }
             // A palette category opened: the contents pushed down.
             let branch = h
                 .query_all_by_label("Weapons")
@@ -20361,14 +20387,17 @@ fn forms_plan_inventory() {
 /// C: the Area Wizard as a new module opens it, at 1280 by 800 and 1000
 /// by 600, Tab pressed from its Name twelve times, each stop printed, the
 /// window shot after three (`area-wizard-tab-{1280,1000}.png`); the
-/// Creature Wizard's Monster Type and the Item Wizard's list, the same,
-/// printed (`creature-wizard-tab.png`, `item-wizard-tab.png`).
+/// Creature Wizard's Monster Type and Class and Level, the Item Wizard's
+/// list and the Store Wizard's stores, with Tab and Shift+Tab, printed
+/// (`creature-wizard-*.png`, `item-wizard-*.png`, `store-wizard-*.png`).
 #[test]
 #[ignore]
 fn forms_plan_wizard_tab() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
     let dir = forms_plan_dir();
+    let install = GameInstall::new(&root, None, "en");
+    let (path, _, area) = forms_plan_module(&install);
     let keys = |h: &mut Harness<'_, Moonglow>, what: &str, shot: &str, back: bool| {
         println!("{what}: from {}", forms_plan_focused(h));
         let m = if back { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
@@ -20413,6 +20442,25 @@ fn forms_plan_wizard_tab() {
         keys(&mut h, what, "creature-wizard-shift-tab", true);
         h.state_mut().creature_wizard = None;
         h.run_steps(3);
+        // Its Class and Level step: the classes list, from its first row.
+        for back in [false, true] {
+            creature_wizard_at(&mut h, 2);
+            h.run_steps(3);
+            if let Some(n) = h.query_all_by_label("Fighter").next() {
+                n.click();
+            }
+            h.run_steps(3);
+            let (what, shot) = match back {
+                false => ("Creature Wizard, Class and Level, Tab", "creature-wizard-classes-tab"),
+                true => (
+                    "Creature Wizard, Class and Level, Shift+Tab",
+                    "creature-wizard-classes-shift-tab",
+                ),
+            };
+            keys(&mut h, what, shot, back);
+            h.state_mut().creature_wizard = None;
+            h.run_steps(3);
+        }
         for back in [false, true] {
             h.state_mut().blueprint_wizard = Some(mg_ui::blueprint_wizard::BlueprintWizard::new(
                 mg_module::palette::BlueprintKind::Item,
@@ -20432,6 +20480,29 @@ fn forms_plan_wizard_tab() {
             h.run_steps(3);
         }
     }
+    // The Store Wizard (Setup Store on the placed bandit), on its store
+    // list: Tab and Shift+Tab from a row clicked.
+    for back in [false, true] {
+        let mut app = Moonglow::new(Some(install.clone()), Box::new(NoDialogs::default()));
+        app.open_module(&path);
+        mg_ui::store_wizard::open(&mut app, area, "Creature List", 0);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        settle(&mut h);
+        h.get_by_label("Next >").click();
+        h.run_steps(4);
+        if let Some(n) = h.query_all_by_label("Tavern").next() {
+            n.click();
+        }
+        h.run_steps(3);
+        let (what, shot) = match back {
+            false => ("Store Wizard, stores, Tab", "store-wizard-tab"),
+            true => ("Store Wizard, stores, Shift+Tab", "store-wizard-shift-tab"),
+        };
+        keys(&mut h, what, shot, back);
+    }
 }
 
 /// D: each properties form's section list, today's list of words at 1280
@@ -20440,7 +20511,9 @@ fn forms_plan_wizard_tab() {
 /// of its own 560 wide, at scales 1 and 2 (`sections-{kind}-rail-{1,2}.png`):
 /// the creature, store, placeable, item, door, trigger, encounter, sound
 /// and waypoint blueprints, Module Properties and Area Properties. Each
-/// rail page's tip is printed with its name.
+/// rail's pages are printed by name; Tab from a creature's Cancel is
+/// printed; the creature in windows 980 and 1098 wide
+/// (`sections-creature-window-{980,1098}.png`).
 #[test]
 #[ignore]
 fn forms_plan_section_list() {
@@ -20471,6 +20544,34 @@ fn forms_plan_section_list() {
         {
             let mut h = forms_plan_window(&install, &path, tab, None, (size, 1.0, true));
             shoot(&mut h, &dir, &format!("sections-{name}-{size_name}"));
+            if name == "creature" && size_name == "1280" {
+                // C on the section list: Tab from the header's Cancel.
+                let cancel = (h.get_all_by_label("Cancel"))
+                    .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+                    .map(|n| n.focus());
+                if cancel.is_some() {
+                    h.run_steps(2);
+                    println!("creature at 1280: Tab from Cancel:");
+                    for k in 1..=16 {
+                        h.key_press(egui::Key::Tab);
+                        h.run_steps(2);
+                        println!("  {k:2}: {}", forms_plan_focused(&h));
+                    }
+                }
+            }
+        }
+        if name == "creature" {
+            // The window it opens in (980), and one 118 wider (1098): the
+            // room beside the list that the rail of 32 would give the
+            // 980 window, to see whether Basic's sections go to two
+            // columns there.
+            for width in [980.0, 1098.0] {
+                let size = egui::vec2(1280.0, 800.0);
+                let mut h = forms_plan_window(&install, &path, tab, None, (size, 1.0, false));
+                place(&mut h, tab, (20.0, 40.0), (width, 720.0));
+                h.run_steps(6);
+                shoot(&mut h, &dir, &format!("sections-{name}-window-{width}"));
+            }
         }
         for scale in [1.0, 2.0] {
             let size = egui::vec2(1000.0, 700.0);
