@@ -17,16 +17,11 @@ fn icon_buttons(h: &Harness<'_, Moonglow>) -> Vec<(String, egui::Rect)> {
     let drawn = mg_uikit::icons_drawn(&h.ctx);
     let side = mg_uikit::metrics::ICON_BUTTON + 4.0;
     let tab = mg_uikit::metrics::ICON + 2.0 * mg_uikit::shell::DOCK_TAB_ICON_PADDING + 2.0;
-    // (A button cut by the Status Bar, a list's last row scrolled under
-    // it, as the Outliner's last eye in a short window, is not in sight:
-    // the pointer over its middle is over the bar.)
-    let bar = h.query_by_label("Status Bar").map(|b| b.rect());
-    let cut = |r: egui::Rect| bar.is_some_and(|b| b.intersects(r) && !b.contains_rect(r));
     let mut out: Vec<(String, egui::Rect)> = Vec::new();
     for n in h.query_all_by(|n| matches!(n.role(), Role::Button | Role::Tab)) {
         let r = n.rect();
         let wide = if n.accesskit_node().role() == Role::Tab { tab } else { side };
-        if r.width() > wide || r.height() > side + 4.0 || !screen.contains_rect(r) || cut(r) {
+        if r.width() > wide || r.height() > side + 4.0 || !screen.contains_rect(r) {
             continue;
         }
         if !drawn.iter().any(|(_, at)| r.expand(1.0).contains_rect(*at)) {
@@ -36,6 +31,42 @@ fn icon_buttons(h: &Harness<'_, Moonglow>) -> Vec<(String, egui::Rect)> {
         out.push((name, r));
     }
     out
+}
+
+/// A button cut by the Status Bar is a list's row scrolled under it (the
+/// Outliner's last eye in a short window): the list clips it, and the
+/// pointer over its middle is over the bar. The list is scrolled down
+/// over it until the button is clear of the bar, and its rect then is
+/// returned; any other button's rect as it is.
+fn scrolled_into_view(h: &mut Harness<'_, Moonglow>, name: &str, rect: egui::Rect) -> egui::Rect {
+    let Some(bar) = h.query_by_label("Status Bar").map(|b| b.rect()) else { return rect };
+    let mut at = rect;
+    for _ in 0..10 {
+        if !bar.intersects(at) {
+            return at;
+        }
+        // (Over the list, a row above the button.)
+        h.hover_at(egui::pos2(at.center().x, bar.top() - 2.0 * at.height()));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        settle(h);
+        let near = |r: &egui::Rect| (r.center().y - at.center().y).abs();
+        let Some(moved) = h
+            .query_all_by_label(name)
+            .map(|n| n.rect())
+            .filter(|r| (r.center().x - at.center().x).abs() < 2.0)
+            .min_by(|a, b| near(a).total_cmp(&near(b)))
+        else {
+            return at;
+        };
+        at = moved;
+    }
+    at
 }
 
 /// Each icon button in sight not seen before (`seen`, by name and place)
@@ -57,6 +88,7 @@ fn walk(
             wrong.push(format!("{window}: a button at {rect:?} has no name"));
             continue;
         }
+        let rect = scrolled_into_view(h, &name, rect);
         match tip_at(h, rect) {
             Some(tip) if !tip.trim().is_empty() => {}
             _ => wrong.push(format!("{window}: {name} at {rect:?} has no tooltip")),
