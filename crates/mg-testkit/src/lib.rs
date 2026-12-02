@@ -7,7 +7,9 @@
 //! missing corpus into a failure instead.
 
 pub mod clocks;
-pub mod display;
+/// The machine's lock on the off-screen display: mg-lock's
+/// ([`mg_lock::display`]), here as it was.
+pub use mg_lock::display;
 pub mod engine;
 pub mod erf;
 #[cfg(feature = "hlsl")]

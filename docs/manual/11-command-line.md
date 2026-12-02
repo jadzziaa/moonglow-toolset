@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Command-line tools
-description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, JSON output, nasher projects and NWScript in other editors.
+description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors.
 tags: [manual, command-line, mg]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T00:26:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T14:06:17Z }
 ---
 
 # Command-line tools
@@ -584,6 +584,43 @@ run (in `--json`, the case has `"delayed": true`), and `Describe()` holds
 for the test that called it alone, its delayed assertions too. Under
 `--driver none` the lines name no test, as in format 1, and what is
 asserted while no test runs goes under "(outside a test)".
+
+## The machine's locks (`mg lock`)
+
+`mg lock` runs a command holding one of the locks that Moonglow's tests,
+its scripts and other tools on the machine take turns by (the full
+protocol is in the source tree's `docs/locks.md`):
+
+```sh
+mg lock hold quiet -- ./measure.sh        # the machine to itself: a timing run
+mg lock share quiet -- ./build-all.sh     # an ordinary heavy run
+mg lock hold display -- ./drive-client.sh # the off-screen display
+mg lock share --file ~/work/library.lock --name library -- ./render.sh
+```
+
+- **`hold quiet`** waits for the other heavy runs to end and keeps new ones
+  out while its command runs. **`share quiet`** runs beside the others and
+  waits while a quiet run holds the machine.
+- **`hold display`** takes the off-screen display that the game client and
+  Aurora are driven on (it shares the quiet lock first).
+- **`--file PATH --name NAME`** takes any lock file, shared or alone. The
+  name gives its place in the order the locks are taken in: quiet,
+  display, rules, plugin, library, gpu. A name of your own needs `--after`
+  one of those. A lock is refused under a later one, and a shared lock is
+  never made a held one: take the earlier lock outside.
+- **Another program's lock file** is only read: nothing is written into
+  it, and it is not made. `--holder-line` writes who holds it (`PID 1234,
+  started 09:12:05, ...`) into a file of your own.
+- **Waiting.** `mg lock` waits while the lock is held, saying who holds it
+  on standard error, up to `MOONGLOW_LOCK_WAIT` seconds (30 minutes by
+  default; `--wait SECONDS` for this run; 0 refuses at once). Past the
+  wait it runs nothing and exits with status 2.
+- **What the command is told.** The command is told what is held
+  (`MOONGLOW_LOCKS_HELD`), so a `mg lock` or a test run inside it does not
+  wait for its own parent.
+- **How long the lock lasts.** On Linux and macOS the lock lasts as long
+  as the command and what it starts, and the command's exit status is
+  `mg lock`'s.
 
 ## Following a project as you edit
 

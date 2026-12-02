@@ -41,7 +41,10 @@
 #                               (`display`, `quiet`, and `quiet-alone` beside
 #                               `quiet` where it is held alone): a lock named there is not taken
 #                               again, since a lock belongs to the open file
-#                               and a child would wait for its own parent.
+#                               and a child would wait for its own parent;
+#                               one of a later place in the order (a lock of
+#                               another's placed with --after is NAME@RANK)
+#                               refuses an earlier one, status 2.
 #
 # A waiting run says so on stderr (never stdout: headless.sh start's is the
 # display) and, past the wait, refuses with "the off-screen display is still
@@ -58,6 +61,44 @@ mg_lock_held_by_ancestor() {
     *",$1,"*) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# The place in the order of the machine's locks (mg_lock::order: quiet,
+# display, rules, plugin, library, gpu, ten apart) of an entry of
+# MOONGLOW_LOCKS_HELD, on stdout: a name of the order, or NAME@RANK (a lock
+# placed with --after); nothing for an -alone entry or a name not placed.
+mg_lock_rank_of() {
+  local e=$1 n i=0
+  local order=(quiet display rules plugin library gpu)
+  case $e in
+    *-alone) return 0 ;;
+    *@*)
+      [[ ${e##*@} =~ ^[0-9]+$ ]] && printf '%s\n' "${e##*@}"
+      return 0
+      ;;
+  esac
+  for n in "${order[@]}"; do
+    i=$((i + 10))
+    [[ $n == "$e" ]] && { printf '%s\n' "$i"; return 0; }
+  done
+  return 0
+}
+
+# Refuses lock $1 (place $2), status 2, where an ancestor holds a lock of a
+# later place: nobody waits for an earlier lock while holding a later one
+# (the words of mg_lock::order::check).
+mg_lock_order_check() {
+  local name=$1 rank=$2 h r
+  local -a held
+  IFS=, read -r -a held <<< "${MOONGLOW_LOCKS_HELD:-}"
+  for h in "${held[@]}"; do
+    h=${h// /}
+    r=$(mg_lock_rank_of "$h")
+    if [[ -n $r ]] && ((r > rank)); then
+      echo "$name comes before $h in the order of the machine's locks (quiet, display, rules, plugin, library, gpu), and an ancestor holds $h: take $name outside it; nothing was run" >&2
+      exit 2
+    fi
+  done
 }
 
 # The folder of the machine's quiet lock (beside the GPU slots, not moved
@@ -100,19 +141,34 @@ mg_flock_by() {
   flock "$mode" -n "$fd"
 }
 
-# Who holds the quiet lock, from /proc/locks (matched by inode): "1 run
-# holds it: PID 1234", "2 runs hold it: PIDs 1234, 5678", or "other runs
-# hold it" where it can't be read.
+# Who holds the quiet lock, from /proc/locks: "1 run holds it: PID 1234",
+# "2 runs hold it: PIDs 1234, 5678", or "other runs hold it" where it can't
+# be read. /proc/locks names the file by inode and by the file system's
+# device, which stat does not always give (btrfs gives a subvolume's), so
+# the inode picks the candidates and a candidate counts only with a
+# descriptor of its own on the file (/proc/PID/fd, -ef). Only these words
+# come of it, never who gets the lock.
 mg_quiet_holders() {
-  local ino pids n
-  ino=$(stat -c %i "$(mg_state_locks_dir)/quiet.lock" 2>/dev/null)
-  pids=$(awk -v ino="$ino" '$2 == "FLOCK" { n = split($6, p, ":"); if (p[n] == ino) print $5 }' \
-    /proc/locks 2>/dev/null | sort -un)
-  n=$(printf '%s' "$pids" | grep -c .)
-  case "$n" in
+  local file ino pid fd s
+  local -a held=()
+  file="$(mg_state_locks_dir)/quiet.lock"
+  ino=$(stat -c %i "$file" 2>/dev/null)
+  for pid in $(awk -v ino="$ino" '$2 == "FLOCK" { n = split($6, p, ":"); if (p[n] == ino) print $5 }' \
+    /proc/locks 2>/dev/null | sort -un); do
+    for fd in /proc/"$pid"/fd/*; do
+      if [[ "$fd" -ef "$file" ]]; then
+        held+=("$pid")
+        break
+      fi
+    done
+  done
+  case ${#held[@]} in
     0) echo "other runs hold it" ;;
-    1) echo "1 run holds it: PID $pids" ;;
-    *) echo "$n runs hold it: PIDs $(printf '%s' "$pids" | paste -sd, - | sed 's/,/, /g')" ;;
+    1) echo "1 run holds it: PID ${held[0]}" ;;
+    *)
+      s="${held[*]}"
+      echo "${#held[@]} runs hold it: PIDs ${s// /, }"
+      ;;
   esac
 }
 
@@ -122,6 +178,7 @@ mg_quiet_holders() {
 # still kept quiet after N min: nothing was run", status 2.
 mg_lock_quiet_shared() {
   mg_lock_held_by_ancestor quiet && return 0
+  mg_lock_order_check quiet 10
   local dir wait mins deadline
   dir="$(mg_state_locks_dir)"
   wait=$(mg_lock_wait)
@@ -133,7 +190,10 @@ mg_lock_quiet_shared() {
   deadline=$(($(date +%s) + wait))
   # (Through the gate, shared; then the lock, shared; the gate given back.
   # Past the gate no quiet run holds the lock, but one just ending may
-  # still: a moment's wait.)
+  # still: a moment's wait, up to 5 s, even with MOONGLOW_LOCK_WAIT=0,
+  # which refuses at once only at the gate. The holder lines below are
+  # written by the file's path: flock is advisory, so that is the same
+  # file the descriptor holds.)
   local line='waiting for a quiet run to end: held by $(head -n 1 "$dir/quiet.lock" 2>/dev/null || true); up to $mins'
   if ! mg_flock_by "$MG_QUIET_GATE_FD" -s "$deadline" "$line" ||
     ! mg_flock_by "$MG_QUIET_LOCK_FD" -s "$((deadline > $(date +%s) + 5 ? deadline : $(date +%s) + 5))" "$line"; then
@@ -162,6 +222,7 @@ mg_lock_quiet() {
     echo "$MG_QUIET_NOT_ALONE" >&2
     exit 2
   fi
+  mg_lock_order_check quiet 10
   local dir wait mins deadline what
   dir="$(mg_state_locks_dir)"
   what=${1:-"$0"}
@@ -189,37 +250,26 @@ mg_lock_quiet() {
 # run, for the holder's line (default: this script and its arguments).
 mg_lock_display() {
   mg_lock_held_by_ancestor display && return 0
+  mg_lock_order_check display 20
   # (The quiet lock first, shared: the order is quiet, display, GPU.)
   mg_lock_quiet_shared
-  local dir file wait deadline now holder chunk mins what
+  local dir file wait deadline mins what
   dir="$(mg_oracle_dir)/locks"
   file="$dir/display.lock"
   what=${1:-"$0"}
-  wait=${MOONGLOW_LOCK_WAIT:-1800}
-  case "$wait" in '' | *[!0-9]*) wait=1800 ;; esac
-  # (Minutes, as the default is; seconds for a short wait set by hand.)
-  if ((wait == 0 || wait >= 60)); then mins="$((wait / 60)) min"; else mins="$wait s"; fi
+  wait=$(mg_lock_wait)
+  mins=$(mg_lock_wait_words "$wait")
   mkdir -p "$dir" || { echo "cannot make $dir for the display lock" >&2; exit 2; }
   # (Appending: opening the file must not empty the holder's line.)
   MG_DISPLAY_LOCK_FD=17
   exec 17>>"$file" || { echo "cannot open $file" >&2; exit 2; }
-  if ! flock -x -n "$MG_DISPLAY_LOCK_FD"; then
-    now=$(date +%s)
-    deadline=$((now + wait))
-    while true; do
-      if ((wait == 0)); then break; fi
-      holder=$(head -n 1 "$file" 2>/dev/null)
-      echo "waiting for the off-screen display: held by ${holder:-someone}; up to $mins" >&2
-      chunk=$((deadline - $(date +%s)))
-      ((chunk > 300)) && chunk=300
-      ((chunk < 1)) && break
-      flock -x -w "$chunk" "$MG_DISPLAY_LOCK_FD" && break
-      (($(date +%s) >= deadline)) && break
-    done
-    if ! flock -x -n "$MG_DISPLAY_LOCK_FD"; then
-      echo "the off-screen display is still held after $mins: nothing was run" >&2
-      exit 2
-    fi
+  deadline=$(($(date +%s) + wait))
+  # (The holder's line is read each time the wait is said: "someone" where
+  # the file has none yet.)
+  if ! mg_flock_by "$MG_DISPLAY_LOCK_FD" -x "$deadline" \
+    'waiting for the off-screen display: held by $(h=$(head -n 1 "$file" 2>/dev/null); echo "${h:-someone}"); up to $mins'; then
+    echo "the off-screen display is still held after $mins: nothing was run" >&2
+    exit 2
   fi
   printf 'PID %s, started %s, %s, in %s\n' "$$" "$(date +%T)" "$what" "$PWD" > "$file"
   export MOONGLOW_LOCKS_HELD="display${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"

@@ -144,6 +144,125 @@ fn a_hold_inside_a_share_is_refused_and_inside_a_hold_alone_is_not() {
     }
 }
 
+/// A file of `dir` locked by this process (a new open file: it excludes
+/// the script's), with nothing written into it.
+fn locked(dir: &Path, name: &str, shared: bool) -> std::fs::File {
+    std::fs::create_dir_all(dir).unwrap();
+    let f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(name)).unwrap();
+    if shared { f.lock_shared() } else { f.lock() }.unwrap();
+    f
+}
+
+/// `hold display` waits through the same loop as the quiet lock: it names
+/// the holder from the file's line ("someone" where there is none), and
+/// with `MOONGLOW_LOCK_WAIT=0` refuses at once, status 2, saying only that.
+#[test]
+fn the_scripts_display_wait_says_the_holder_and_refuses() {
+    let state = scratch("display-words");
+    let dir = state.join("oracle/locks");
+    let held =
+        crate::display::take_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
+    let start = Instant::now();
+    let out = sh(&state, &["hold", "display"], "0", None);
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(stderr(&out), format!("{}\n", crate::display::refusal(Duration::ZERO)));
+    let out = sh(&state, &["hold", "display"], "1", None);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let said = stderr(&out);
+    let holder =
+        format!("waiting for the off-screen display: held by PID {}, ", std::process::id());
+    assert!(said.starts_with(&holder), "{said}");
+    assert!(said.contains("; up to 1 s\n"), "{said}");
+    assert!(said.ends_with(&format!("{}\n", crate::display::refusal(Duration::from_secs(1)))));
+    drop(held);
+    // (A holder that wrote no line is "someone".)
+    let _ = std::fs::write(dir.join("display.lock"), "");
+    let quiet = locked(&dir, "display.lock", false);
+    let out = sh(&state, &["hold", "display"], "1", None);
+    assert!(
+        stderr(&out)
+            .starts_with("waiting for the off-screen display: held by someone; up to 1 s\n")
+    );
+    drop(quiet);
+    assert!(sh(&state, &["hold", "display"], "0", None).status.success());
+}
+
+/// The script keeps to the order as `mg lock` and `display::try_hold` do:
+/// the display under an ancestor's library lock, or under a lock placed
+/// after plugin (`NAME@RANK`), is refused at once, status 2, nothing
+/// taken; the quiet lock under an ancestor's display that came without it
+/// too.
+#[test]
+fn the_scripts_holds_keep_to_the_order() {
+    let state = scratch("script-order");
+    for (held, later) in [("library,quiet", "library"), ("ours@45,quiet", "ours@45")] {
+        let out = sh(&state, &["hold", "display"], "0", Some(held));
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let said = format!("display comes before {later} in the order of the machine's locks");
+        assert!(stderr(&out).starts_with(&said), "{out:?}");
+    }
+    assert!(!state.join("oracle/locks/display.lock").exists(), "nothing taken");
+    for args in [&["share", "quiet"][..], &["hold", "quiet"][..]] {
+        let out = sh(&state, args, "0", Some("display"));
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+        assert!(stderr(&out).starts_with("quiet comes before display"), "{out:?}");
+    }
+    // Under the ancestor's own display and quiet, nothing to take.
+    assert!(sh(&state, &["hold", "display"], "0", Some("display,quiet")).status.success());
+}
+
+/// The script names the quiet lock's holders on the repository's own disk
+/// too (on the development machine, btrfs's `/home`, where `stat`'s device
+/// is not /proc/locks's): kept by their descriptor on the file.
+#[test]
+fn the_script_names_the_holders_on_the_repositorys_disk() {
+    let state = crate::scratch_dir("quiet-holders-on-disk");
+    let shared =
+        share_in(&locks(&state), Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
+    let out = sh(&state, &["hold", "quiet"], "1", None);
+    drop(shared);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let said = stderr(&out);
+    assert!(
+        said.starts_with(&format!(
+            "waiting for the machine to be quiet (1 run holds it: PID {}); up to 1 s\n",
+            std::process::id()
+        )),
+        "{said}"
+    );
+}
+
+/// An ordinary run past the gate waits a moment (up to 5 s) for a quiet
+/// run that is just ending, even with `MOONGLOW_LOCK_WAIT=0`: the gate is
+/// where 0 refuses at once (`docs/locks.md`).
+#[test]
+fn a_share_with_no_wait_still_waits_a_moment_for_an_ending_quiet_run() {
+    let state = scratch("grace");
+    let dir = locks(&state);
+    // (The lock held alone without the gate: a quiet run that has given
+    // the gate back and not yet the lock.)
+    let ending = locked(&dir, "quiet.lock", false);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        drop(ending);
+    });
+    let start = Instant::now();
+    let out = sh(&state, &["share", "quiet"], "0", None);
+    let took = start.elapsed();
+    release.join().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(took >= Duration::from_millis(1000) && took < Duration::from_secs(5), "{took:?}");
+    // Held past the moment: refused, after about 5 s.
+    let stays = locked(&dir, "quiet.lock", false);
+    let start = Instant::now();
+    let out = sh(&state, &["share", "quiet"], "0", None);
+    let took = start.elapsed();
+    drop(stays);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(took >= Duration::from_secs(3) && took < Duration::from_secs(9), "{took:?}");
+}
+
 /// The shell example of `docs/locks.md` named `name` (the ```sh block after
 /// `<!-- example: NAME -->`), written to a file in `dir`.
 fn example(dir: &Path, name: &str) -> PathBuf {

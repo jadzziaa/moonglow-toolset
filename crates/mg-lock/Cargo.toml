@@ -1,0 +1,15 @@
+[package]
+name = "mg-lock"
+description = "The machine's locks that Moonglow's tests, scripts and tools share (docs/locks.md): the quiet lock, the off-screen display, GPU slots and any lock file, in their order; std alone"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# (No dependency: mg-testkit-gpu re-exports it to clients of the crates that
+# take the GPU hold alone, and `mg lock` builds on it.)
+[dependencies]
+
+[lints]
+workspace = true

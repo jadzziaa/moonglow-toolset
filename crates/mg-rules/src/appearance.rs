@@ -423,7 +423,9 @@ impl crate::GameData {
     /// through every layer of the load order.
     pub fn appearance_problems(&self, kind: ObjectKind, object: &Struct) -> Vec<ModelProblem> {
         let key = judged_key(kind, object);
-        {
+        // (Judged again while a recording is under way: it notes what is
+        // looked for.)
+        if !self.resman.recording() {
             let judged = self.judged.read().expect("judged cache poisoned");
             if let Some(said) = judged.current.get(&key) {
                 return said.to_vec();
@@ -479,7 +481,9 @@ impl crate::GameData {
         // are not each other's.)
         let key = (kind, choices.len(), rows_hash(choices));
         let cache = &self.marked;
-        if let Some(made) = cache.read().expect("marked cache poisoned").get(&key) {
+        if let Some(made) = cache.read().expect("marked cache poisoned").get(&key)
+            && !self.resman.recording()
+        {
             return made.clone();
         }
         let marked: Vec<crate::Choice> = choices
