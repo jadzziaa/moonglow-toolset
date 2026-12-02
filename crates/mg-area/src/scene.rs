@@ -343,14 +343,14 @@ enum KeptTile {
 
 /// What the kept tiles were made of, but the clock: the tiles as the area
 /// has them (their models, places, lights, animation loops, textures),
-/// their loaded models and the source lights' flame, the tiles hidden,
-/// how many models had failed, and the view's shadows, fade and night.
-/// Not the camera, the time or the objects.
+/// the tiles hidden, how many models had failed, and the view's shadows,
+/// fade and night. Not the camera, the time or the objects. Not the
+/// loaded models or the flame either: they change only in
+/// [`AreaScene::update_tiles`] and `update_with`, which let go of the
+/// kept tiles (and so of the models they hold) first.
 #[derive(Debug, Default)]
 struct TilesKey {
     tiles: Vec<AreaTile>,
-    loaded: Vec<Option<Arc<Loaded>>>,
-    flame: Option<Arc<GpuModel>>,
     hidden: Vec<bool>,
     failed: usize,
     view: (bool, bool, bool),
@@ -358,27 +358,21 @@ struct TilesKey {
 
 /// Which tiles' models have emitters, and which tiles have a source light
 /// lit (a flame to burn), kept from one frame's particles to the next
-/// while the tiles and their loaded models are as they were: each frame
-/// looked at every node of every tile's model, and every tile's lights.
+/// while the tiles are as they were (their loaded models change only
+/// where these are let go of, as [`TilesKey`]'s): each frame looked at
+/// every node of every tile's model, and every tile's lights.
 #[derive(Debug, Default)]
 struct KeptEmitters {
     tiles: Vec<AreaTile>,
-    loaded: Vec<Option<Arc<Loaded>>>,
     /// By tile index, in order.
     emitting: Vec<usize>,
     lit: Vec<usize>,
 }
 
 impl KeptEmitters {
-    /// Whether they were found for these tiles and models (the models by
-    /// identity, as [`TilesKey::same`]).
-    fn same(&self, tiles: &[AreaTile], loaded: &[Option<Arc<Loaded>>]) -> bool {
-        self.loaded.len() == loaded.len()
-            && (self.loaded.iter().zip(loaded)).all(|(a, b)| match (a, b) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                (a, b) => a.is_none() && b.is_none(),
-            })
-            && self.tiles == tiles
+    /// Whether they were found for these tiles.
+    fn same(&self, tiles: &[AreaTile]) -> bool {
+        self.tiles == tiles
     }
 }
 
@@ -386,8 +380,6 @@ impl KeptEmitters {
 #[derive(Clone, Copy)]
 struct TilesNow<'a> {
     tiles: &'a [AreaTile],
-    loaded: &'a [Option<Arc<Loaded>>],
-    flame: Option<&'a Arc<GpuModel>>,
     hidden: &'a [bool],
     failed: usize,
     view: &'a View,
@@ -397,31 +389,17 @@ impl TilesKey {
     fn of(now: TilesNow<'_>) -> TilesKey {
         TilesKey {
             tiles: now.tiles.to_vec(),
-            loaded: now.loaded.to_vec(),
-            flame: now.flame.cloned(),
             hidden: now.hidden.to_vec(),
             failed: now.failed,
             view: (now.view.shadows, now.view.fade, now.view.night),
         }
     }
 
-    /// Whether tiles made of `now` are the kept ones (the models by
-    /// identity: those kept are held, so another can't take its place).
+    /// Whether tiles made of `now` are the kept ones.
     fn same(&self, now: TilesNow<'_>) -> bool {
-        let same_arc = |a: Option<&Arc<Loaded>>, b: Option<&Arc<Loaded>>| match (a, b) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (a, b) => a.is_none() && b.is_none(),
-        };
-        let flame = match (&self.flame, now.flame) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (a, b) => a.is_none() && b.is_none(),
-        };
         self.view == (now.view.shadows, now.view.fade, now.view.night)
             && self.failed == now.failed
-            && flame
             && self.hidden == now.hidden
-            && self.loaded.len() == now.loaded.len()
-            && (self.loaded.iter().zip(now.loaded)).all(|(a, b)| same_arc(a.as_ref(), b.as_ref()))
             && self.tiles == now.tiles
     }
 }
@@ -1842,7 +1820,7 @@ impl AreaScene {
         // (Which tiles emit and which burn a flame, looked for again only
         // where the tiles or their models changed: [`KeptEmitters`].)
         let mut kept = self.kept_emitters.borrow_mut();
-        if !kept.same(&area.tiles, &self.tiles) {
+        if !kept.same(&area.tiles) {
             let tiles = || area.tiles.iter().zip(&self.tiles).enumerate();
             let emitting = tiles()
                 .filter(|(_, (_, l))| {
@@ -1867,12 +1845,7 @@ impl AreaScene {
                 })
                 .map(|(i, _)| i)
                 .collect();
-            *kept = KeptEmitters {
-                tiles: area.tiles.clone(),
-                loaded: self.tiles.clone(),
-                emitting,
-                lit,
-            };
+            *kept = KeptEmitters { tiles: area.tiles.clone(), emitting, lit };
         }
         let emitting =
             kept.emitting.iter().map(|&i| (i, area.tiles[i].transform().w_axis.truncate()));
@@ -2238,8 +2211,6 @@ impl AreaScene {
         let mut kept = self.kept_tiles.borrow_mut();
         let now = TilesNow {
             tiles: &area.tiles,
-            loaded: &self.tiles,
-            flame: self.flame.as_ref().and_then(Option::as_ref).map(|f| &f.gpu),
             hidden: &hidden,
             failed: self.failed.borrow().len(),
             view,
@@ -3022,9 +2993,10 @@ mod tests {
     /// lights, animation loops, texture), a tile hidden, a model failing,
     /// and the view's shadows, fade and night switches; and not where the
     /// camera, the clock, the player or what the view shows of the objects
-    /// change. (A model loaded anew, and the flame's, are told by identity:
-    /// `kept_tiles_follow_every_change_as_a_scene_made_afresh` in
-    /// `tests/scene_updates.rs`, with a GPU.)
+    /// change. (A model loaded anew, and the flame, are not in the key:
+    /// `update_tiles` and `update_with`, which load them, let go of the
+    /// kept tiles first; `kept_tiles_follow_every_change_as_a_scene_made_afresh`
+    /// in `tests/scene_updates.rs`, with a GPU.)
     #[test]
     fn kept_tiles_are_made_anew_for_what_they_are_made_of_alone() {
         let tile = |i: usize| AreaTile {
@@ -3063,8 +3035,6 @@ mod tests {
         };
         let now = |tiles: &'static [AreaTile], hidden: &'static [bool], failed, view| TilesNow {
             tiles,
-            loaded: &[],
-            flame: None,
             hidden,
             failed,
             view,
@@ -3116,13 +3086,13 @@ mod tests {
         // The tiles with emitters and flames: found again for a tile
         // edited each way, kept while the tiles are as they were.
         let found = KeptEmitters { tiles: tiles.to_vec(), ..KeptEmitters::default() };
-        assert!(found.same(tiles, &[]), "as they were");
+        assert!(found.same(tiles), "as they were");
         for (n, edit) in edits.iter().enumerate() {
             let mut edited = tiles.to_vec();
             edit(&mut edited[2]);
-            assert!(!found.same(&edited, &[]), "edit {n}");
+            assert!(!found.same(&edited), "edit {n}");
         }
-        assert!(!found.same(&tiles[..2], &[]), "a tile fewer");
+        assert!(!found.same(&tiles[..2]), "a tile fewer");
     }
 
     /// The tiles a preview hides as flags by tile, the same tiles as the

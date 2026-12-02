@@ -121,6 +121,8 @@ doneanim 2 fx_flame01\ndonemodel fx_flame01\n"
         ("tst_smoke", smoking),
         ("tst_torch", torch),
         ("fx_flame01", flame),
+        // (A tile drawn with the tile's replacement texture.)
+        ("tst_retex", square("tst_retex", 10.0).replace("bitmap white", "bitmap replace_tex")),
     ] {
         c.insert(ResKey::parse(name, ResType::MDL).unwrap(), text.into_bytes());
     }
@@ -547,16 +549,21 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
-/// What a scene draws, in full: each instance's model, place, pose and
-/// mesh states, and whether it is a tile and casts and receives shadows;
-/// and the lights.
+/// What a scene draws, in full: each instance's model, place, pose, mesh
+/// states and textures replaced, and whether it is a tile and casts and
+/// receives shadows; and the lights.
 fn in_full(scene: &Scene) -> (Vec<String>, String) {
     let at = |m: &glam::Mat4| m.to_cols_array().map(|v| (v * 1000.0).round() / 1000.0);
     let instances = (scene.instances.iter())
         .map(|i| {
             let pose = i.pose.as_ref().map(|p| p.iter().map(at).collect::<Vec<_>>());
+            let textures = i.textures.as_ref().map(|t| {
+                let mut t: Vec<_> = t.iter().collect();
+                t.sort_by(|a, b| a.0.cmp(b.0));
+                format!("{t:?}")
+            });
             format!(
-                "{} {:?} tile {} casts {} receives {} pose {pose:?} state {:?}",
+                "{} {:?} tile {} casts {} receives {} pose {pose:?} state {:?} textures {textures:?}",
                 i.model.model.name,
                 at(&i.transform),
                 i.tile,
@@ -583,6 +590,7 @@ fn kept_tiles_follow_every_change_as_a_scene_made_afresh() {
     let mut area = area(&game, 3, Vec::new());
     area.tiles[4].model = Some("tst_anim".into());
     area.tiles[5].model = Some("tst_fade".into());
+    area.tiles[8].model = Some("tst_retex".into());
     let mut loaded = AreaScene::new(&gpu, &game, &area);
     let mut v = view(&area);
     let mut hidden: Vec<usize> = Vec::new();
@@ -624,6 +632,12 @@ fn kept_tiles_follow_every_change_as_a_scene_made_afresh() {
     check(&loaded, &area, &v, &hidden, "a tile's lights", true);
     area.tiles[3].anim_loops = [true, false, false];
     check(&loaded, &area, &v, &hidden, "a tile's animation loop", true);
+    // A tile's replacement texture, on a tile that draws it.
+    area.tiles[8].replace_texture = Some("tst_other".into());
+    check(&loaded, &area, &v, &hidden, "a tile's texture replaced", true);
+    check(&loaded, &area, &v, &hidden, "and kept after", false);
+    let full = in_full(&loaded.scene_hiding(&area, &v, &hidden)).0;
+    assert!(full.iter().any(|i| i.contains("tst_other")), "the texture compared: {full:?}");
     // A tile set to another model: loaded anew.
     area.tiles[6].model = Some("tst_tile2".into());
     loaded.update_tiles(&gpu, &game, &area, &[6]);
