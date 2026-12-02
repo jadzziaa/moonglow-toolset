@@ -481,6 +481,16 @@ fn deleting_says_what_names_it_and_takes_those_chosen_together() {
     h.get_by_label("Delete the area yard and everything placed in it?");
     h.get_by_label("1 place in the module names it, left as they are:");
     h.get_by_label("  start › door TO_YARD › LinkedTo");
+    h.get_by_label("Edit › Undo brings back what is deleted.");
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    // One area and one script among several: each said by its name.
+    h.state_mut().actions.push(mg_ui::Action::DeleteChosenDialog(vec![yard_are, hello]));
+    h.run_steps(3);
+    h.get_by_label(
+        "Delete these 2 resources (the area yard with everything placed in it, hello.nss with \
+         its compiled script)?",
+    );
     h.get_by_label("Cancel").click();
     h.run_steps(2);
     // Several chosen: the start area stays; what names the script from

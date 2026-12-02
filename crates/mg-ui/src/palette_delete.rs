@@ -140,10 +140,11 @@ pub(crate) fn after_removed(app: &mut Moonglow, areas: impl IntoIterator<Item = 
 }
 
 /// The main action of a Delete that offers to take the instances too:
-/// the blueprints alone.
-pub(crate) fn only_words(several: bool) -> &'static str {
-    if several { "Delete Blueprints Only" } else { "Delete Blueprint Only" }
-}
+/// what is chosen goes, the objects placed from it stay.
+pub(crate) const ONLY_WORDS: &str = "Delete, Keep Instances";
+
+/// The last line of a Delete window, the palette's and the module tree's.
+pub(crate) const UNDO_WORDS: &str = "Edit › Undo brings back what is deleted.";
 
 /// The button that takes the `n` instances too. (Short enough that the
 /// three buttons fit the least window.)
@@ -277,7 +278,7 @@ impl Moonglow {
 }
 
 /// The Delete Blueprint window (the palette's Delete, where objects are
-/// placed from the blueprints): Delete Blueprint Only, its main action,
+/// placed from the blueprints): Delete, Keep Instances, its main action,
 /// leaves them; Delete with N Instances takes them too.
 pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
     let Some(mut draft) = app.palette_delete.take() else { return };
@@ -293,14 +294,18 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
     let one = draft.blueprints.len() == 1;
     let title = if one { "Delete Blueprint" } else { "Delete Blueprints" };
     let n = draft.found.removed();
-    let only = only_words(!one);
     let with = with_words(n);
     let footed = crate::widgets::modal(ctx, title).show_foot(ctx, |ui| {
         ui.set_max_width(460.0);
+        // (The question as the module tree's Delete asks it.)
+        ui.label(match draft.blueprints.as_slice() {
+            [key] => format!("Delete {key}?"),
+            several => format!("Delete these {} blueprints?", several.len()),
+        });
         instances_ui(ui, &draft.found, &draft.blueprints);
-        ui.weak("Edit › Undo brings back what is deleted.");
+        ui.weak(UNDO_WORDS);
         let foot =
-            crate::widgets::Foot::new().main(only, true).button(with.clone(), n > 0).cancel();
+            crate::widgets::Foot::new().main(ONLY_WORDS, true).button(with.clone(), n > 0).cancel();
         ((), foot)
     });
     let Some(f) = footed else {

@@ -3856,7 +3856,7 @@ fn deleting_a_blueprint_takes_its_instances_in_every_area() {
     assert_eq!(both_gits(&mut h, [field, second]), before);
 }
 
-/// Delete Blueprint Only (the main action) deletes the blueprint alone,
+/// Delete, Keep Instances (the main action) deletes the blueprint alone,
 /// its objects left where they are; Cancel (and Escape) changes nothing.
 #[test]
 fn deleting_a_blueprint_only_or_cancelling_leaves_its_instances() {
@@ -3867,6 +3867,8 @@ fn deleting_a_blueprint_only_or_cancelling_leaves_its_instances() {
     let before = both_gits(&mut h, [field, second]);
     let revision = h.state().ws.as_ref().unwrap().revision();
     palette_delete(&mut h, "Del Gate", "Delete");
+    // (It asks as the module tree's Delete does.)
+    h.get_by_label("Delete mg_del_gate.utw?");
     h.get_by_label("Cancel").click();
     settle(&mut h);
     assert!(h.state().palette_delete.is_none());
@@ -3878,7 +3880,7 @@ fn deleting_a_blueprint_only_or_cancelling_leaves_its_instances() {
     assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision, "nothing changed");
     assert!(h.state().ws.as_ref().unwrap().module.contains(&gate));
     palette_delete(&mut h, "Del Gate", "Delete");
-    h.get_by_label("Delete Blueprint Only").click();
+    h.get_by_label("Delete, Keep Instances").click();
     settle(&mut h);
     assert!(h.state().palette_delete.is_none());
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
@@ -3905,6 +3907,7 @@ fn deleting_several_blueprints_asks_once_for_them_all() {
     palette_delete(&mut h, "Del Post", "Delete 2");
     let draft = h.state().palette_delete.clone().expect("one window");
     assert_eq!(draft.blueprints.len(), 2);
+    h.get_by_label("Delete these 2 blueprints?");
     assert!(h.query_by_label("These 2 blueprints have 4 instances in 2 areas:").is_some());
     h.get_by_label("Delete with 4 Instances").click();
     settle(&mut h);
@@ -4021,7 +4024,7 @@ fn the_tree_s_delete_takes_a_blueprint_s_instances_in_every_area() {
     assert_eq!(both_gits(&mut h, [field, second]), before, "one step");
 }
 
-/// The tree's Delete Blueprint Only deletes the blueprint alone; Cancel
+/// The tree's Delete, Keep Instances deletes the blueprint alone; Cancel
 /// changes nothing.
 #[test]
 fn the_tree_s_delete_blueprint_only_or_cancel_leaves_the_instances() {
@@ -4037,7 +4040,7 @@ fn the_tree_s_delete_blueprint_only_or_cancel_leaves_the_instances() {
     assert!(h.state().confirm_delete.is_none());
     assert_eq!(h.state().ws.as_ref().unwrap().revision(), revision, "nothing changed");
     tree_delete(&mut h, &[gate]);
-    h.get_by_label("Delete Blueprint Only").click();
+    h.get_by_label("Delete, Keep Instances").click();
     settle(&mut h);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
     assert_eq!(both_gits(&mut h, [field, second]), before, "its objects stay");
@@ -4053,8 +4056,9 @@ fn the_tree_s_delete_of_several_with_a_blueprint_asks_once() {
     let (gate, note) = (del_key("mg_del_gate", ResType::UTW), del_key("mg_del_note", ResType::NSS));
     let before = both_gits(&mut h, [field, second]);
     tree_delete(&mut h, &[gate, note]);
-    assert!(h.query_by_label_contains("Delete these 2 resources").is_some());
+    h.get_by_label("Delete these 2 resources (mg_del_note.nss with its compiled script)?");
     assert!(h.query_by_label("mg_del_gate has 3 instances in 2 areas:").is_some());
+    h.get_by_label("Edit › Undo brings back what is deleted.");
     h.get_by_label("Delete with 3 Instances").click();
     settle(&mut h);
     let gone =
@@ -4076,7 +4080,7 @@ fn the_tree_s_delete_of_a_blueprint_placed_nowhere_is_as_before() {
     tree_delete(&mut h, &[lone]);
     assert!(h.query_by_label("Delete mg_del_lone.utw?").is_some());
     assert!(h.query_by_label_contains("Delete with").is_none());
-    assert!(h.query_by_label("Delete Blueprint Only").is_none());
+    assert!(h.query_by_label("Delete, Keep Instances").is_none());
     assert!(h.query_by_label("Don't ask when nothing else names them").is_some());
     h.get_by_label("Delete").click();
     settle(&mut h);

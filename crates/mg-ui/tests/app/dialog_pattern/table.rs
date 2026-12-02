@@ -51,7 +51,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("palette_categories.rs:window#1", &["OK", "Use the Game's Categories", "Cancel"], None),
     (
         "palette_delete.rs:window#1",
-        &["Delete Blueprint Only", "Delete with 2 Instances", "Cancel"],
+        &["Delete, Keep Instances", "Delete with 2 Instances", "Cancel"],
         None,
     ),
     ("plugin_events.rs:window#1", &["Save Anyway", "Cancel"], None),

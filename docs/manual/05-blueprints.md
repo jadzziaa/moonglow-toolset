@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T14:28:58Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T15:19:47Z }
 ---
 
 # Blueprints
@@ -323,7 +323,7 @@ lead to:
   objects are placed from it, a window asks first, listing them as
   [Update Instances](#update-instances) does and saying how many there
   are in how many areas:
-  - **Delete Blueprint Only** (Enter) removes the blueprint and leaves
+  - **Delete, Keep Instances** (Enter) removes the blueprint and leaves
     its objects where they are, as before.
   - **Delete with N Instances** removes the objects too, in
     every area, open or not, in the same step. An area that is another

@@ -1271,10 +1271,8 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         };
         named.usages.retain(|u| !listed(u));
     }
-    let (only, with) = (
-        crate::palette_delete::only_words(blueprints.len() > 1),
-        crate::palette_delete::with_words(found.removed()),
-    );
+    let (only, with) =
+        (crate::palette_delete::ONLY_WORDS, crate::palette_delete::with_words(found.removed()));
     // Nothing names them, nothing unsaved goes, none kept: deleted without
     // asking, where Options › General › Questions says so (a builder's
     // ask: a question always given the same answer). What something names
@@ -1317,17 +1315,27 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
             [key] => format!("Delete {key}?"),
             several => {
                 let of = |t: ResType| several.iter().filter(|k| k.restype == t).count();
+                // (The one of its type among them, by name.)
+                let name_of = |t: ResType| {
+                    several
+                        .iter()
+                        .find(|k| k.restype == t)
+                        .map_or(String::new(), |k| k.resref.to_string())
+                };
                 let area = match of(ResType::ARE) {
                     0 => None,
-                    1 => Some("the area with everything placed in it"),
-                    _ => Some("the areas with everything placed in them"),
+                    1 => Some(format!(
+                        "the area {} with everything placed in it",
+                        name_of(ResType::ARE)
+                    )),
+                    _ => Some("the areas with everything placed in them".to_string()),
                 };
                 let script = match of(ResType::NSS) {
                     0 => None,
-                    1 => Some("the script with its compiled one"),
-                    _ => Some("the scripts with their compiled ones"),
+                    1 => Some(format!("{}.nss with its compiled script", name_of(ResType::NSS))),
+                    _ => Some("the scripts with their compiled ones".to_string()),
                 };
-                let what: Vec<&str> = area.into_iter().chain(script).collect();
+                let what: Vec<String> = area.into_iter().chain(script).collect();
                 let what = match what.is_empty() {
                     true => String::new(),
                     false => format!(" ({})", what.join(", ")),
@@ -1363,10 +1371,7 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
                 ),
             );
         }
-        ui.weak(match keys.len() {
-            1 => "Edit › Undo brings it back.",
-            _ => "Edit › Undo brings them back.",
-        });
+        ui.weak(crate::palette_delete::UNDO_WORDS);
         // (Delete once what names them is known, to be said first.)
         // (With instances to choose about, no Don't Ask: it is always
         // asked then, and the three buttons take the footer's room.)
