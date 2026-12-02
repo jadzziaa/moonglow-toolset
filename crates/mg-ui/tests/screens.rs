@@ -20234,7 +20234,7 @@ fn forms_plan_inventory() {
     let root = mg_testkit::corpus!();
     let install = GameInstall::new(&root, None, "en");
     let dir = forms_plan_dir();
-    let (path, keys, _) = forms_plan_module(&install);
+    let (path, keys, area) = forms_plan_module(&install);
     let wheel = |h: &mut Harness<'_, Moonglow>, at: egui::Pos2, dy: f32| {
         h.hover_at(at);
         h.event(egui::Event::MouseWheel {
@@ -20383,6 +20383,48 @@ fn forms_plan_inventory() {
             );
             shoot(&mut h, &dir, &format!("{shot}-wheel-past"));
         }
+    }
+    // The siblings: an encounter's Creature List (its creature palette
+    // beside its list, as an inventory's), and a placed creature's
+    // Inventory in the Right Dock's Properties panel (stacked there).
+    for (size_name, size) in
+        [("1280", egui::vec2(1280.0, 800.0)), ("1000", egui::vec2(1000.0, 600.0))]
+    {
+        let tab = mg_ui::Tab::Blueprint(keys[6]);
+        let mut h =
+            forms_plan_window(&install, &path, &tab, Some("Creature List"), (size, 1.0, true));
+        shoot(&mut h, &dir, &format!("inventory-encounter-{size_name}"));
+        let tab = mg_ui::Tab::Area(area);
+        let mut h = forms_plan_window(&install, &path, &tab, None, (size, 1.0, true));
+        h.state_mut().area_views.get_mut(&area).unwrap().selection =
+            vec![(mg_area::ObjectKind::Creature, 0)];
+        h.run_steps(6);
+        let dock = |h: &Harness<'_, Moonglow>, name: &str| {
+            let dock = h.get_by_label("Right Dock").rect();
+            (h.query_all_by_label(name))
+                .find(|n| {
+                    n.accesskit_node().role() != egui::accesskit::Role::Image
+                        && n.rect().center().x > dock.left()
+                })
+                .map(|n| n.rect().center())
+        };
+        for name in ["Properties", "Inventory"] {
+            if let Some(at) = dock(&h, name) {
+                h.hover_at(at);
+                for pressed in [true, false] {
+                    h.event(egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                h.run_steps(6);
+            } else {
+                println!("placed creature at {size_name}: no {name} in the Right Dock");
+            }
+        }
+        shoot(&mut h, &dir, &format!("inventory-placed-{size_name}"));
     }
 }
 

@@ -376,3 +376,36 @@ fn several_together_stand_side_by_side() {
         assert!(side_by_side(&h).0, "{t:?} widened again: {}", side_by_side(&h).1);
     }
 }
+
+/// A: stacked in a short view, the contents under the palette keep a
+/// list at least 200 tall (about five rows), scrolling inside, however
+/// little room the view leaves under the palette: the page brought on to
+/// the next one (Lock) and back a little, the list in sight whole lays
+/// out three rows of 64-point icons (at the 107 the view left, two).
+#[test]
+fn stacked_contents_keep_five_rows_at_least() {
+    let size = egui::vec2(1280.0, 520.0);
+    let Some((mut h, _)) = inventory_harness(Mode::Tabs, "plc_chest1", ResType::UTP, size) else {
+        return;
+    };
+    page_wide(&mut h, STACKED);
+    assert!(!side_by_side(&h).0, "stacked: {}", side_by_side(&h).1);
+    let rail = (h.get_all_by_role(egui::accesskit::Role::Button))
+        .find(|n| n.accesskit_node().label().as_deref() == Some("Lock") && n.rect().left() < 80.0);
+    rail.expect("the rail's Lock").click();
+    settle(&mut h);
+    // (Then back up 260 by the wheel over Lock's bar: the list's foot in
+    // sight, and the list whole.)
+    let bar = h.query_all_by_label("Lock page").last().expect("Lock's page").rect();
+    h.hover_at(bar.left_top() + egui::vec2(200.0, 10.0));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 260.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(30);
+    let rows = removes(&h);
+    assert!(rows.len() >= 3, "the rows laid out: {rows:?}");
+}
