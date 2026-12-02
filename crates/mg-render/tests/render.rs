@@ -12532,3 +12532,75 @@ fn a_slanted_checker_is_sharper_at_16_than_at_1() {
         }
     }
 }
+
+/// The renderer's public ways of drawing a frame (each reaches the
+/// anisotropy's change before it binds a material).
+#[derive(Debug, Clone, Copy)]
+enum Entry {
+    /// `Renderer::render`: the caller's target and depth, no copies.
+    Render,
+    /// `Renderer::render_with_copies`: a gallery's picture.
+    RenderWithCopies,
+    /// `Renderer::render_targets`: a view's, and `render_image`'s.
+    RenderTargets,
+}
+
+/// [`slanted_checker`] drawn by `r` through `entry`, read back.
+fn draw_through(
+    r: &mut Renderer,
+    gpu: &Gpu,
+    assets: &TestAssets,
+    (scene, camera): &(Scene, Camera),
+    entry: Entry,
+) -> Vec<u8> {
+    let side = ANISOTROPY_SIDE;
+    let targets = mg_render::Targets::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 1, side, side);
+    let (view, resolve, depth) = (targets.render_view(), targets.resolve_view(), &targets.depth);
+    match entry {
+        Entry::Render => r.render(gpu, assets, scene, camera, view, resolve, depth, (side, side)),
+        Entry::RenderWithCopies => {
+            let (size, copies) = ((side, side), &targets.copies);
+            r.render_with_copies(gpu, assets, scene, camera, view, resolve, depth, size, copies)
+        }
+        Entry::RenderTargets => r.render_targets(gpu, assets, scene, camera, &targets),
+    }
+    let img = gpu.read_rgba(&targets.color);
+    r.let_go_of(&targets);
+    assert_eq!(r.game_shader_failures(), &[]);
+    img.data
+}
+
+/// The first frame drawn after the anisotropy changes already draws with
+/// it, through each of the renderer's ways of drawing a frame (not only
+/// `render_image`'s), by both paths: a renderer that drew at 8× and is
+/// set to 1× draws its next frame as a renderer made at 1× does.
+#[test]
+fn the_first_frame_after_an_anisotropy_change_draws_with_it_by_every_entry() {
+    use mg_render::Anisotropy;
+    let Some(gpu) = gpu() else { return };
+    let mut assets = TestAssets::default();
+    authored_lit_pair(&mut assets);
+    let view = slanted_checker(&gpu, &mut assets);
+    let new = |shaders: bool| {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = shaders;
+        r
+    };
+    for shaders in [false, true] {
+        for entry in [Entry::Render, Entry::RenderWithCopies, Entry::RenderTargets] {
+            let made = |a| {
+                let mut r = new(shaders);
+                r.set_anisotropy(a);
+                draw_through(&mut r, &gpu, &assets, &view, entry)
+            };
+            let (at_8, at_1) = (made(Anisotropy::X8), made(Anisotropy::X1));
+            let what = format!("{entry:?}, Shaders {shaders}");
+            assert_eq!(at_1 != at_8, draws_anisotropy(), "{what}: 1× against 8×");
+            let mut r = new(shaders);
+            assert!(draw_through(&mut r, &gpu, &assets, &view, entry) == at_8, "{what}: at 8×");
+            r.set_anisotropy(Anisotropy::X1);
+            let next = draw_through(&mut r, &gpu, &assets, &view, entry);
+            assert!(next == at_1, "{what}: the first frame after the change");
+        }
+    }
+}

@@ -2561,7 +2561,10 @@ impl Renderer {
     /// the samplers made again, and every material's bind group, each
     /// source's, in its place (the surfaces know them by it) with the
     /// textures it bound, and the game's programs' groups let go of (made
-    /// again as they are drawn). Called at a frame's start.
+    /// again as they are drawn). Called at the start of `draw_scene`,
+    /// before anything binds a material: every way of drawing a frame
+    /// (`render`, `render_with_copies`, `render_targets`, and
+    /// `render_image` through it) goes through it.
     fn apply_anisotropy(&mut self, gpu: &Gpu, assets: &dyn Assets) {
         if self.anisotropy == self.samplers_made_with {
             return;
