@@ -160,8 +160,8 @@ fn locked(dir: &Path, name: &str, shared: bool) -> std::fs::File {
 fn the_scripts_display_wait_says_the_holder_and_refuses() {
     let state = scratch("display-words");
     let dir = state.join("oracle/locks");
-    let held = crate::display::take_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {})
-        .unwrap();
+    let held =
+        crate::display::take_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
     let start = Instant::now();
     let out = sh(&state, &["hold", "display"], "0", None);
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
@@ -170,7 +170,8 @@ fn the_scripts_display_wait_says_the_holder_and_refuses() {
     let out = sh(&state, &["hold", "display"], "1", None);
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let said = stderr(&out);
-    let holder = format!("waiting for the off-screen display: held by PID {}, ", std::process::id());
+    let holder =
+        format!("waiting for the off-screen display: held by PID {}, ", std::process::id());
     assert!(said.starts_with(&holder), "{said}");
     assert!(said.contains("; up to 1 s\n"), "{said}");
     assert!(said.ends_with(&format!("{}\n", crate::display::refusal(Duration::from_secs(1)))));
@@ -179,9 +180,33 @@ fn the_scripts_display_wait_says_the_holder_and_refuses() {
     let _ = std::fs::write(dir.join("display.lock"), "");
     let quiet = locked(&dir, "display.lock", false);
     let out = sh(&state, &["hold", "display"], "1", None);
-    assert!(stderr(&out).starts_with("waiting for the off-screen display: held by someone; up to 1 s\n"));
+    assert!(
+        stderr(&out)
+            .starts_with("waiting for the off-screen display: held by someone; up to 1 s\n")
+    );
     drop(quiet);
     assert!(sh(&state, &["hold", "display"], "0", None).status.success());
+}
+
+/// The script names the quiet lock's holders on the repository's own disk
+/// too (on the development machine, btrfs's `/home`, where `stat`'s device
+/// is not /proc/locks's): kept by their descriptor on the file.
+#[test]
+fn the_script_names_the_holders_on_the_repositorys_disk() {
+    let state = crate::scratch_dir("quiet-holders-on-disk");
+    let shared =
+        share_in(&locks(&state), Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
+    let out = sh(&state, &["hold", "quiet"], "1", None);
+    drop(shared);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let said = stderr(&out);
+    assert!(
+        said.starts_with(&format!(
+            "waiting for the machine to be quiet (1 run holds it: PID {}); up to 1 s\n",
+            std::process::id()
+        )),
+        "{said}"
+    );
 }
 
 /// An ordinary run past the gate waits a moment (up to 5 s) for a quiet

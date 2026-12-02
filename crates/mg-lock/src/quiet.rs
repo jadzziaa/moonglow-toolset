@@ -36,10 +36,8 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long a run waits by default (`MOONGLOW_LOCK_WAIT` sets it).
-pub const WAIT: Duration = Duration::from_secs(30 * 60);
-/// How often a waiting run repeats that it waits.
-pub const SAY_EVERY: Duration = Duration::from_secs(5 * 60);
+pub use crate::common::{SAY_EVERY, WAIT, wait_limit};
+use crate::common::{holder_line, minutes, say};
 const POLL: Duration = Duration::from_millis(100);
 
 /// The folder of the machine's quiet lock, beside the GPU slots':
@@ -48,15 +46,6 @@ const POLL: Duration = Duration::from_millis(100);
 /// `MOONGLOW_ORACLE`: the machine is the machine.
 pub fn folder() -> Option<PathBuf> {
     crate::slots::folder().and_then(|gpu| gpu.parent().map(Path::to_path_buf))
-}
-
-/// How long to wait: `MOONGLOW_LOCK_WAIT` seconds (0 refuses at once), else
-/// [`WAIT`].
-pub fn wait_limit() -> Duration {
-    std::env::var("MOONGLOW_LOCK_WAIT")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map_or(WAIT, Duration::from_secs)
 }
 
 /// Whether `MOONGLOW_LOCKS_HELD` (a comma list) names `quiet`: an ancestor
@@ -100,14 +89,6 @@ pub fn held_list() -> Vec<String> {
 /// ([`held_list`]).
 pub fn held_by_us(command: &mut Command) -> &mut Command {
     command.env("MOONGLOW_LOCKS_HELD", held_list().join(","))
-}
-
-fn minutes(d: Duration) -> String {
-    if d.is_zero() || d >= Duration::from_secs(60) {
-        format!("{} min", d.as_secs() / 60)
-    } else {
-        format!("{} s", d.as_secs())
-    }
 }
 
 /// The refusal an ordinary run gives when a quiet run keeps the machine
@@ -279,26 +260,6 @@ pub fn hold_in(
     Ok(Quiet { gate, lock })
 }
 
-/// The holder's line: `PID 1234, started 09:12:05, <command>, in <cwd>`.
-fn holder_line() -> String {
-    let command: Vec<String> = std::env::args().collect();
-    let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
-    let started = Command::new("date")
-        .arg("+%T")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| {
-            let secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-                % 86_400;
-            format!("{:02}:{:02}:{:02} UTC", secs / 3600, secs / 60 % 60, secs % 60)
-        });
-    format!("PID {}, started {started}, {}, in {cwd}", std::process::id(), command.join(" "))
-}
-
 /// What this process holds of the quiet lock, kept to its end.
 enum Held {
     /// Taken by an ancestor, or not to be had (no folder): nothing.
@@ -311,10 +272,6 @@ enum Held {
 }
 
 static HELD: Mutex<Option<Held>> = Mutex::new(None);
-
-fn say(line: &str) {
-    let _ = io::stderr().write_all(format!("{line}\n").as_bytes());
-}
 
 /// Shares the quiet lock for the rest of this process (an ordinary heavy
 /// run), waiting up to `MOONGLOW_LOCK_WAIT` seconds (default 30 minutes)

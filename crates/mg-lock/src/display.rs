@@ -27,10 +27,8 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long a run waits for the display by default.
-pub const WAIT: Duration = Duration::from_secs(30 * 60);
-/// How often a waiting run repeats that it waits.
-pub const SAY_EVERY: Duration = Duration::from_secs(5 * 60);
+pub use crate::common::{SAY_EVERY, WAIT, wait_limit};
+use crate::common::{holder_line, minutes, say};
 
 /// The oracle's folder: `MOONGLOW_ORACLE`, else
 /// `~/.local/share/moonglow-oracle`.
@@ -42,15 +40,6 @@ fn oracle() -> Option<PathBuf> {
 /// The lock's folder, `locks` in the oracle's.
 pub fn folder() -> Option<PathBuf> {
     oracle().map(|o| o.join("locks"))
-}
-
-/// How long to wait: `MOONGLOW_LOCK_WAIT` seconds (0 refuses at once), else
-/// [`WAIT`].
-pub fn wait_limit() -> Duration {
-    std::env::var("MOONGLOW_LOCK_WAIT")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map_or(WAIT, Duration::from_secs)
 }
 
 /// Whether `MOONGLOW_LOCKS_HELD` (a comma list) names the display: an
@@ -75,43 +64,6 @@ pub fn held_list() -> Vec<String> {
         held.push("display".into());
     }
     held
-}
-
-/// The holder's line in the file: `PID 1234, started 09:12:05, <command>, in <cwd>`.
-fn holder_line() -> String {
-    let command: Vec<String> = std::env::args().collect();
-    let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
-    let started = Command::new("date")
-        .arg("+%T")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(utc_time);
-    format!("PID {}, started {started}, {}, in {cwd}", std::process::id(), command.join(" "))
-}
-
-/// The time of day in UTC, where `date` can't say it in local time.
-fn utc_time() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-        % 86_400;
-    format!("{:02}:{:02}:{:02} UTC", secs / 3600, secs / 60 % 60, secs % 60)
-}
-
-/// Writes a line to standard error the way libtest lets through: its
-/// output capture takes only the print macros.
-fn say(line: &str) {
-    let _ = io::stderr().write_all(format!("{line}\n").as_bytes());
-}
-
-fn minutes(d: Duration) -> String {
-    if d.is_zero() || d >= Duration::from_secs(60) {
-        format!("{} min", d.as_secs() / 60)
-    } else {
-        format!("{} s", d.as_secs())
-    }
 }
 
 /// The refusal [`take_in`] gives when the lock stays held past the wait.
@@ -686,7 +638,11 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     fn alive(pid: u32) -> bool {
-        Command::new("kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success())
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
     }
 
     /// `check` takes only the running session's display, and only where an
@@ -705,10 +661,7 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":77", "{out:?}");
         let pid = fake.state("session.pid");
-        assert!(
-            pid.ends_with('\n') && pid.trim().chars().all(|c| c.is_ascii_digit()),
-            "{pid:?}"
-        );
+        assert!(pid.ends_with('\n') && pid.trim().chars().all(|c| c.is_ascii_digit()), "{pid:?}");
         let pid: u32 = pid.trim().parse().unwrap();
         assert!(alive(pid));
         let id = fake.state("session.id");

@@ -100,19 +100,34 @@ mg_flock_by() {
   flock "$mode" -n "$fd"
 }
 
-# Who holds the quiet lock, from /proc/locks (matched by inode): "1 run
-# holds it: PID 1234", "2 runs hold it: PIDs 1234, 5678", or "other runs
-# hold it" where it can't be read.
+# Who holds the quiet lock, from /proc/locks: "1 run holds it: PID 1234",
+# "2 runs hold it: PIDs 1234, 5678", or "other runs hold it" where it can't
+# be read. /proc/locks names the file by inode and by the file system's
+# device, which stat does not always give (btrfs gives a subvolume's), so
+# the inode picks the candidates and a candidate counts only with a
+# descriptor of its own on the file (/proc/PID/fd, -ef). Only these words
+# come of it, never who gets the lock.
 mg_quiet_holders() {
-  local ino pids n
-  ino=$(stat -c %i "$(mg_state_locks_dir)/quiet.lock" 2>/dev/null)
-  pids=$(awk -v ino="$ino" '$2 == "FLOCK" { n = split($6, p, ":"); if (p[n] == ino) print $5 }' \
-    /proc/locks 2>/dev/null | sort -un)
-  n=$(printf '%s' "$pids" | grep -c .)
-  case "$n" in
+  local file ino pid fd s
+  local -a held=()
+  file="$(mg_state_locks_dir)/quiet.lock"
+  ino=$(stat -c %i "$file" 2>/dev/null)
+  for pid in $(awk -v ino="$ino" '$2 == "FLOCK" { n = split($6, p, ":"); if (p[n] == ino) print $5 }' \
+    /proc/locks 2>/dev/null | sort -un); do
+    for fd in /proc/"$pid"/fd/*; do
+      if [[ "$fd" -ef "$file" ]]; then
+        held+=("$pid")
+        break
+      fi
+    done
+  done
+  case ${#held[@]} in
     0) echo "other runs hold it" ;;
-    1) echo "1 run holds it: PID $pids" ;;
-    *) echo "$n runs hold it: PIDs $(printf '%s' "$pids" | paste -sd, - | sed 's/,/, /g')" ;;
+    1) echo "1 run holds it: PID ${held[0]}" ;;
+    *)
+      s="${held[*]}"
+      echo "${#held[@]} runs hold it: PIDs ${s// /, }"
+      ;;
   esac
 }
 

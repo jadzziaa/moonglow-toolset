@@ -11,6 +11,7 @@
 //! of them whichever path it reaches them by; a client of the crates takes
 //! them all from one release.
 
+pub mod common;
 pub mod display;
 pub mod order;
 pub mod places;

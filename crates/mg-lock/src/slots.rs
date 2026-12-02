@@ -19,7 +19,7 @@
 //! test never fails for want of a slot.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::{Duration, Instant};
@@ -56,12 +56,7 @@ pub fn folder() -> Option<PathBuf> {
     Some(state.join("moonglow/locks/gpu"))
 }
 
-/// Writes a line to the standard error stream the way libtest lets through:
-/// its output capture takes only the print macros, so a test's waiting line
-/// would otherwise be hidden until the test ended.
-pub fn say(line: &str) {
-    let _ = io::stderr().write_all(format!("{line}\n").as_bytes());
-}
+pub use crate::common::say;
 
 /// Takes a free slot of `0..n` in `dir` if there is one.
 pub fn try_take_in(dir: &Path, n: usize) -> io::Result<Option<Slot>> {
@@ -86,31 +81,65 @@ fn open(dir: &Path, i: usize) -> io::Result<File> {
         .open(dir.join(i.to_string()))
 }
 
-/// Takes a slot of `0..n` in `dir`, waiting while they are all held; after
-/// `first` it says so through `say`, and again every `every`.
+/// Why no slot was taken: the folder can't be used, or they all stayed held
+/// past the wait (the refusal).
+#[derive(Debug)]
+pub enum TakeError {
+    Io(io::Error),
+    Refused(String),
+}
+
+impl From<io::Error> for TakeError {
+    fn from(e: io::Error) -> TakeError {
+        TakeError::Io(e)
+    }
+}
+
+/// Who holds slots `0..n` of `dir`, as the waiting line and the refusal say
+/// it: "4 held" or "4 held: PIDs 1234, 5678".
+fn held_words(dir: &Path, n: usize) -> String {
+    let pids = holders(dir, n);
+    if pids.is_empty() {
+        format!("{n} held")
+    } else {
+        let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
+        format!("{n} held: PIDs {}", pids.join(", "))
+    }
+}
+
+/// The refusal past the wait: `all GPU slots are still held after 30 min
+/// (4 held: PIDs 1234): nothing was run`.
+pub fn refusal(wait: Duration, held: &str) -> String {
+    format!(
+        "all GPU slots are still held after {} ({held}): nothing was run",
+        crate::common::minutes(wait)
+    )
+}
+
+/// Takes a slot of `0..n` in `dir`, waiting up to `wait` while they are all
+/// held (other processes' slots: a process's own tests wait for its places
+/// first); after `first` it says so through `say`, and again every `every`.
+/// Past the wait, the refusal ([`refusal`]); with no wait, at once.
 pub fn take_in(
     dir: &Path,
     n: usize,
+    wait: Duration,
     first: Duration,
     every: Duration,
     say: &mut dyn FnMut(&str),
-) -> io::Result<Slot> {
+) -> Result<Slot, TakeError> {
     let start = Instant::now();
     let mut next = first;
     loop {
         if let Some(slot) = try_take_in(dir, n)? {
             return Ok(slot);
         }
+        if start.elapsed() >= wait {
+            return Err(TakeError::Refused(refusal(wait, &held_words(dir, n))));
+        }
         if start.elapsed() >= next {
             next = start.elapsed() + every;
-            let pids = holders(dir, n);
-            let held = if pids.is_empty() {
-                format!("{n} held")
-            } else {
-                let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
-                format!("{n} held: PIDs {}", pids.join(", "))
-            };
-            say(&format!("waiting for a GPU slot ({held})"));
+            say(&format!("waiting for a GPU slot ({})", held_words(dir, n)));
         }
         std::thread::sleep(POLL);
     }
@@ -123,35 +152,29 @@ fn holders(dir: &Path, n: usize) -> Vec<u32> {
 }
 
 /// The processes holding a lock (shared or exclusive) on any of `paths`,
-/// from `/proc/locks` on Linux (matched by the file's inode); none
-/// elsewhere or where it can't be read.
+/// from `/proc/locks` on Linux; none elsewhere or where it can't be read.
+///
+/// `/proc/locks` names a file by its device and inode, but its device is
+/// the file system's, which `stat` does not always give (btrfs gives a
+/// subvolume's own: on the development machine's `/home`, 0:55 against
+/// /proc/locks's 0:35). So the inode picks the candidates, and a candidate
+/// is kept only where one of its descriptors is the file itself (its
+/// `/proc/PID/fd` link, whose `stat` is the file's): an inode of another
+/// file system, which the same number can be, names nobody. Only what the
+/// waiting lines say comes of it, never who gets the lock.
 pub fn lock_holders(paths: &[PathBuf]) -> Vec<u32> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::MetadataExt;
-        let inodes: Vec<u64> =
-            paths.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.ino()).collect();
+        let files: Vec<(u64, u64)> = paths
+            .iter()
+            .filter_map(|p| std::fs::metadata(p).ok())
+            .map(|m| (m.dev(), m.ino()))
+            .collect();
+        let inodes: Vec<u64> = files.iter().map(|f| f.1).collect();
         let Ok(locks) = std::fs::read_to_string("/proc/locks") else { return Vec::new() };
-        let mut pids: Vec<u32> = Vec::new();
-        for line in locks.lines() {
-            // `1: FLOCK  ADVISORY  WRITE 1234 08:02:5678 0 EOF` (a waiting
-            // taker has `->` before FLOCK: not a holder).
-            let f: Vec<&str> = line.split_whitespace().collect();
-            if f.len() < 6 || f[1] != "FLOCK" {
-                continue;
-            }
-            let on_ours = f[5]
-                .rsplit(':')
-                .next()
-                .and_then(|i| i.parse::<u64>().ok())
-                .is_some_and(|i| inodes.contains(&i));
-            if let (true, Ok(pid)) = (on_ours, f[4].parse::<u32>())
-                && !pids.contains(&pid)
-            {
-                pids.push(pid);
-            }
-        }
-        pids.sort_unstable();
+        let mut pids = candidates(&locks, &inodes);
+        pids.retain(|&pid| has_open(pid, &files));
         pids
     }
     #[cfg(not(target_os = "linux"))]
@@ -161,9 +184,47 @@ pub fn lock_holders(paths: &[PathBuf]) -> Vec<u32> {
     }
 }
 
-/// A slot for the calling test: waiting while all `n` are held, with the
-/// waiting lines on standard error. `None` (said once) where the folder
-/// can't be used.
+/// The PIDs `/proc/locks` (its text) gives as holding an flock on a file
+/// of one of `inodes`, sorted, each once.
+#[cfg(target_os = "linux")]
+fn candidates(locks: &str, inodes: &[u64]) -> Vec<u32> {
+    let mut pids: Vec<u32> = Vec::new();
+    for line in locks.lines() {
+        // `1: FLOCK  ADVISORY  WRITE 1234 08:02:5678 0 EOF` (a waiting
+        // taker has `->` before FLOCK: not a holder).
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 6 || f[1] != "FLOCK" {
+            continue;
+        }
+        let on_ours = f[5]
+            .rsplit(':')
+            .next()
+            .and_then(|i| i.parse::<u64>().ok())
+            .is_some_and(|i| inodes.contains(&i));
+        if let (true, Ok(pid)) = (on_ours, f[4].parse::<u32>())
+            && !pids.contains(&pid)
+        {
+            pids.push(pid);
+        }
+    }
+    pids.sort_unstable();
+    pids
+}
+
+/// Whether process `pid` has a descriptor open on one of `files` (device
+/// and inode as `stat` gives them).
+#[cfg(target_os = "linux")]
+fn has_open(pid: u32, files: &[(u64, u64)]) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { return false };
+    fds.flatten()
+        .any(|fd| std::fs::metadata(fd.path()).is_ok_and(|m| files.contains(&(m.dev(), m.ino()))))
+}
+
+/// A slot for the calling test: waiting while all `n` are held, up to
+/// `MOONGLOW_LOCK_WAIT` seconds (default 30 minutes; 0 refuses at once),
+/// with the waiting lines on standard error. Panics with the refusal past
+/// the wait. `None` (said once) where the folder can't be used.
 pub fn take(n: usize) -> Option<Slot> {
     static SAID: Once = Once::new();
     let unusable = |why: String| {
@@ -177,9 +238,12 @@ pub fn take(n: usize) -> Option<Slot> {
     let Some(dir) = folder() else {
         return unusable("no home or state folder".into());
     };
-    match take_in(&dir, n, SAY_AFTER, SAY_EVERY, &mut |l| say(l)) {
+    match take_in(&dir, n, crate::common::wait_limit(), SAY_AFTER, SAY_EVERY, &mut |l| say(l)) {
         Ok(slot) => Some(slot),
-        Err(e) => unusable(format!("{}: {e}", dir.display())),
+        Err(TakeError::Io(e)) => unusable(format!("{}: {e}", dir.display())),
+        // (Past MOONGLOW_LOCK_WAIT, as the quiet lock and the display: a
+        // hung holder fails the test rather than holding it for ever.)
+        Err(TakeError::Refused(why)) => panic!("{why}"),
     }
 }
 
@@ -190,7 +254,7 @@ mod tests {
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
 
-    use super::{holders, take_in, try_take_in};
+    use super::{TakeError, holders, take_in, try_take_in};
 
     const CHILD: &str = "MG_SLOTS_TEST_CHILD";
 
@@ -263,6 +327,7 @@ mod tests {
                 let slot = take_in(
                     &dir,
                     3,
+                    Duration::from_secs(60),
                     Duration::from_millis(100),
                     Duration::from_millis(100),
                     &mut |l| said.push(l.to_string()),
@@ -298,6 +363,79 @@ mod tests {
         drop(again);
         end(held);
         assert!(try_take_in(&dir, 3).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A wait for a slot ends at its budget (`MOONGLOW_LOCK_WAIT` in
+    /// [`super::take`], which panics with it): with none, at once; past
+    /// it, the refusal says who holds them.
+    #[test]
+    fn a_slot_wait_ends_at_the_budget() {
+        let dir = scratch("budget");
+        let held = child(&dir, 2, 2);
+        let start = std::time::Instant::now();
+        let at_once = take_in(&dir, 2, Duration::ZERO, Duration::ZERO, Duration::ZERO, &mut |_| {
+            panic!("no wait is said with no wait")
+        });
+        assert!(start.elapsed() < Duration::from_secs(1));
+        let Err(TakeError::Refused(why)) = at_once else { panic!("{at_once:?}") };
+        assert!(why.starts_with("all GPU slots are still held after 0 min (2 held"), "{why}");
+        let start = std::time::Instant::now();
+        let mut said = Vec::new();
+        let later = take_in(
+            &dir,
+            2,
+            Duration::from_millis(400),
+            Duration::ZERO,
+            Duration::from_secs(60),
+            &mut |l| said.push(l.to_string()),
+        );
+        assert!(start.elapsed() >= Duration::from_millis(400));
+        let Err(TakeError::Refused(why)) = later else { panic!("{later:?}") };
+        if cfg!(target_os = "linux") {
+            assert!(why.contains(&format!("PIDs {}", held.id())), "{why}");
+        }
+        assert_eq!(said.len(), 1, "{said:?}");
+        end(held);
+        assert!(
+            take_in(&dir, 2, Duration::ZERO, Duration::ZERO, Duration::ZERO, &mut |_| {}).is_ok()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The holders of a lock file on the repository's own disk (on the
+    /// development machine, btrfs's `/home`, where `stat`'s device is not
+    /// /proc/locks's): this process is found, and a PID /proc/locks names
+    /// for the same inode without a descriptor on the file is not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn holders_are_those_with_the_file_open() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-output/mg-lock-holders")
+            .join(std::process::id().to_string());
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("held.lock");
+        let file = std::fs::File::create(&path).unwrap();
+        file.lock_shared().unwrap();
+        let me = std::process::id();
+        assert_eq!(super::lock_holders(std::slice::from_ref(&path)), vec![me]);
+        let m = std::fs::metadata(&path).unwrap();
+        // (pid 1 holds no descriptor on the file: named by inode alone.)
+        let text = format!(
+            "1: FLOCK  ADVISORY  READ {me} 00:01:{ino} 0 EOF\n\
+             2: FLOCK  ADVISORY  READ 1 00:02:{ino} 0 EOF\n\
+             3: POSIX  ADVISORY  READ 7 00:02:{ino} 0 EOF\n\
+             4: -> FLOCK  ADVISORY  WRITE 9 00:01:{ino} 0 EOF\n",
+            ino = m.ino()
+        );
+        let mut found = super::candidates(&text, &[m.ino()]);
+        assert_eq!(found, vec![1, me]);
+        found.retain(|&p| super::has_open(p, &[(m.dev(), m.ino())]));
+        assert_eq!(found, vec![me]);
+        drop(file);
+        assert!(super::lock_holders(&[path]).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
