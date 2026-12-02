@@ -189,7 +189,9 @@ fn a_store_s_contents_are_one_stop_and_space_toggles_infinite() {
     click(&mut h, rows[0].center());
     settle(&mut h);
     assert_eq!(focused(&h).0, "Items");
+    // (Space as a keyboard sends it: the key and its text.)
     h.key_press(egui::Key::Space);
+    h.event(egui::Event::Text(" ".into()));
     settle(&mut h);
     let after = infinite(&mut h);
     assert_eq!(after[0], 1 - before[0].min(1), "Space turned the first row's Infinite: {after:?}");
@@ -199,4 +201,51 @@ fn a_store_s_contents_are_one_stop_and_space_toggles_infinite() {
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
     settle(&mut h);
     assert!(h.query_by_label("Cut").is_some(), "Shift+F10: the row's menu");
+}
+
+/// A creature's feats and known spells are one stop each: a click on a row
+/// gives the list the keys, Space ticks the row at the cursor again (as
+/// its check box does), and Tab leaves the list, never for a row.
+#[test]
+fn feats_and_spells_are_one_stop_and_space_ticks() {
+    let Some((mut h, key)) = blueprint_harness("db_tanarukk_do", "c_feat_keys", ResType::UTC)
+    else {
+        return;
+    };
+    h.run();
+    page(&mut h, "Feats");
+    h.run();
+    let has_alertness = |h: &mut Harness<'_, Moonglow>| {
+        field(h, &key).list("FeatList").unwrap().iter().any(|f| f.integer("Feat") == Some(0))
+    };
+    let had = has_alertness(&mut h);
+    type_into_hint(&mut h, "Find", "Alertness");
+    h.get_all_by_label("Alertness").next().unwrap().click();
+    settle(&mut h);
+    assert_eq!(has_alertness(&mut h), !had, "the click ticks it");
+    assert_eq!(focused(&h).0, "Feats", "a click gives the list the keys");
+    h.key_press(egui::Key::Space);
+    h.event(egui::Event::Text(" ".into()));
+    settle(&mut h);
+    assert_eq!(has_alertness(&mut h), had, "Space ticks the row at the cursor again");
+    h.key_press(egui::Key::Tab);
+    settle(&mut h);
+    assert!(!["Feats", "Alertness"].contains(&focused(&h).0.as_str()), "Tab leaves the list");
+    // A known spell for the sorcerer (level 1: Magic Missile).
+    page(&mut h, "Spells");
+    h.run();
+    let known = |h: &mut Harness<'_, Moonglow>| {
+        let classes = field(h, &key).list("ClassList").unwrap().to_vec();
+        let sorcerer = classes.iter().find(|c| c.integer("Class") == Some(9)).unwrap();
+        sorcerer.list("KnownList1").map_or(0, <[_]>::len)
+    };
+    let before = known(&mut h);
+    type_into_hint(&mut h, "Find", "Magic Missile");
+    h.get_by_label("Magic Missile").click();
+    settle(&mut h);
+    assert_eq!(known(&mut h), before + 1);
+    assert_eq!(focused(&h).0, "Spells", "a click gives the list the keys");
+    h.key_press(egui::Key::Space);
+    settle(&mut h);
+    assert_eq!(known(&mut h), before, "Space takes it away again");
 }

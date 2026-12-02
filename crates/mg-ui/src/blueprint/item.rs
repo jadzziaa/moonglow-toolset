@@ -658,7 +658,15 @@ fn icon_grid(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, numbers: &[u16]) {
         let clip = ui.clip_rect();
         let first = ((clip.top() - grid.top()) / step.y).floor().max(0.0) as usize;
         let last = (((clip.bottom() - grid.top()) / step.y).ceil().max(0.0) as usize).min(lines);
-        for (i, &n) in numbers.iter().enumerate().take(last * per).skip(first * per) {
+        // (The icon chosen and the one the arrows went to are drawn out of
+        // sight too: the grid's Tab stop, and the one to scroll to.)
+        let chosen_at = numbers.iter().position(|&n| i64::from(n) == current);
+        let shown = first * per..(last * per).min(numbers.len());
+        let extra = [chosen_at, refocus].into_iter().flatten();
+        let extra: Vec<usize> =
+            extra.filter(|i| *i < numbers.len() && !shown.contains(i)).collect();
+        for i in shown.clone().chain(extra) {
+            let n = numbers[i];
             let (line, column) = (i / per, i % per);
             let at = grid.min + egui::vec2(column as f32 * step.x, line as f32 * step.y);
             let rect = egui::Rect::from_min_size(at, cell);
@@ -674,6 +682,7 @@ fn icon_grid(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, numbers: &[u16]) {
                     .on_hover_text(alt);
             if refocus == Some(i) {
                 r.request_focus();
+                r.scroll_to_me(None);
             }
             // (The arrows step one icon either way, along the lines.)
             stepped = stepped.or(crate::widgets::grid_arrow_pick(&ui, &r, i, numbers.len(), 1));
@@ -685,13 +694,6 @@ fn icon_grid(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, numbers: &[u16]) {
             if r.clicked() {
                 chosen = Some(n);
             }
-        }
-        // (The icon the arrows went to, out of sight: scrolled to, and
-        // given the keyboard once drawn.)
-        if let Some(i) = refocus.filter(|i| !(first * per..last * per).contains(i)) {
-            let at = grid.min + egui::vec2((i % per) as f32 * step.x, (i / per) as f32 * step.y);
-            ui.scroll_to_rect(egui::Rect::from_min_size(at, cell), None);
-            ui.data_mut(|d| d.insert_temp(focus_id, i));
         }
     });
     if let Some(i) = stepped {
@@ -777,7 +779,14 @@ fn part_grid(
                         top..=top + tallest.max(size.y) + gap + size.y,
                     );
                     if !ui.is_rect_visible(lines) && refocus != Some(i) {
-                        ui.allocate_exact_size(size, egui::Sense::hover());
+                        // (The part chosen keeps the grid's Tab stop out of
+                        // sight too.)
+                        let sense = pick_sense(i64::from(n) == current, i, current_shown, None);
+                        let stop = if sense == egui::Sense::click() { sense } else { egui::Sense::hover() };
+                        let (_, r) = ui.allocate_exact_size(size, stop);
+                        if r.gained_focus() {
+                            r.scroll_to_me(None);
+                        }
                         tallest = tallest.max(size.y);
                         continue;
                     }
@@ -1277,7 +1286,10 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
             let mut rows: Vec<TreeRow<(u16, Option<u16>)>> = Vec::new();
             let mut names: Vec<&str> = Vec::new();
-            for (i, (t, subtypes)) in kinds.iter().enumerate() {
+            for (t, subtypes) in &kinds {
+                // (A kind's path is its row, not its place among those
+                // found: a search's openings stay with their kinds.)
+                let i = usize::from(t.row);
                 names.push(&t.name);
                 if subtypes.is_empty() {
                     rows.push(TreeRow::Leaf(Vec::new(), (t.row, None)));
@@ -1333,7 +1345,8 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                 .max_height(380.0)
                 .show(ui, |ui| {
                     mg_uikit::list_rows(ui);
-                    for (i, (t, subtypes)) in kinds.iter().enumerate() {
+                    for (t, subtypes) in &kinds {
+                        let i = usize::from(t.row);
                         if subtypes.is_empty() {
                             let on = chosen == Some(t.row) && chosen_sub.is_none();
                             let r = mg_uikit::list_row(ui, on, &t.name);

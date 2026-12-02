@@ -628,4 +628,19 @@ fn tab_stays_in_the_wizard() {
         let first = seen[0].clone();
         assert!(seen.iter().skip(1).any(|n| *n == first), "back {back}: round again: {seen:?}");
     }
+    // With nothing focused, Tab goes to the wizard's first stop and
+    // Shift+Tab to its last, not to the menu bar behind it.
+    for back in [false, true] {
+        h.ctx.memory_mut(|m| {
+            if let Some(f) = m.focused() {
+                m.surrender_focus(f);
+            }
+        });
+        h.run_steps(2);
+        let m = if back { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        h.key_press_modifiers(m, egui::Key::Tab);
+        h.run_steps(2);
+        let (name, at) = focused(&h).unwrap_or((String::new(), egui::Rect::NOTHING));
+        assert!(window.contains_rect(at), "back {back}: from nothing to {name:?} {at:?}");
+    }
 }
