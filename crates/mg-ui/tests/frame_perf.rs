@@ -32,7 +32,11 @@
 //! `FRAME_TEXTURE_LIMIT=<pixels>` is Options › Area › Largest textures,
 //! and `FRAME_UNCOMPRESSED=1` uploads TGAs as RGBA8, not compressed as
 //! they are read, and `FRAME_AREAS=<resref,…>` opens those areas instead
-//! of the campaign's middle and largest, and `FRAME_SAMPLES=1` (or `2`, `8`,
+//! of the campaign's middle and largest, and `FRAME_SCENE=inn` (or `marsh`)
+//! opens Moonglow Client's reference scene instead of the campaign: the
+//! install's The Dark Ranger's Treasure, read where it lies, and its inn
+//! or its marsh (`client_scene_counts` counts what each goes through a
+//! frame, untimed), and `FRAME_SAMPLES=1` (or `2`, `8`,
 //! `16`) is Options › Area › Anti-aliasing Off (or 2×, 8×, 16×), and
 //! `FRAME_PARTS_SAMPLES=8,16` times the areas taken apart at those counts too, and
 //! `FRAME_ANISOTROPY=1` (or `2`, `4`, `16`) draws the textures at that
@@ -1050,8 +1054,60 @@ fn largest(app: &Moonglow, t: ResType) -> Option<ResKey> {
 }
 
 /// The area with the most tiles, and one of the commonest size.
+/// The install's module that Moonglow Client's reference scenes (its
+/// spike 0.15: the inn, the marsh) are copies of.
+const DARK_RANGER: &str = "The Dark Ranger's Treasure.mod";
+
+/// `FRAME_SCENE=inn` or `marsh`: Moonglow Client's reference scene, in
+/// the install's The Dark Ranger's Treasure (read where it lies), in
+/// place of the campaign and its areas.
+fn frame_scene() -> Option<&'static str> {
+    let s = std::env::var("FRAME_SCENE").ok()?;
+    match s.trim() {
+        "inn" => Some("inn"),
+        "marsh" => Some("marsh"),
+        other => panic!("FRAME_SCENE: inn or marsh, not {other:?}"),
+    }
+}
+
+/// The module a run opens: The Dark Ranger's Treasure with
+/// [`frame_scene`], else the campaign.
+fn module_path(root: &std::path::Path) -> std::path::PathBuf {
+    match frame_scene() {
+        Some(_) => root.join("data/mod").join(DARK_RANGER),
+        None => root.join("data/nwm").join(CAMPAIGN),
+    }
+}
+
+/// A Client scene's area and where its player stands (facing north,
+/// Client's `/cam 90`): the inn is the module's start, at its entry
+/// point; the marsh is swampofthedarkra 10 m north of the entry point
+/// Client gives its copy (25.4, 28.0), clear of the house beside it.
+/// (Client's copy also has the marsh's encounters taken out; they draw
+/// nothing, and [`client_view`] shows no encounter.)
+fn scene_place(scene: &str, ifo: &mg_gff::Struct) -> (ResRef, glam::Vec2) {
+    match scene {
+        "marsh" => (ResRef::from_str("swampofthedarkra").unwrap(), glam::vec2(25.4, 38.0)),
+        _ => {
+            let area = ifo.resref("Mod_Entry_Area").expect("the module's entry area");
+            let at = |label: &str| match ifo.get(label) {
+                Some(mg_gff::Value::Float(f)) => *f,
+                _ => 0.0,
+            };
+            (area, glam::vec2(at("Mod_Entry_X"), at("Mod_Entry_Y")))
+        }
+    }
+}
+
 fn areas(app: &mut Moonglow) -> Vec<(ResRef, i64)> {
     let ws = app.ws.as_mut().unwrap();
+    if let Some(scene) = frame_scene() {
+        let ifo = ws.doc(&ResKey::parse("module", ResType::IFO).unwrap()).unwrap().root.clone();
+        let (area, _) = scene_place(scene, &ifo);
+        let are = ws.doc(&ResKey::new(area, ResType::ARE)).unwrap();
+        let tiles = are.root.integer("Width").unwrap() * are.root.integer("Height").unwrap();
+        return vec![(area, tiles)];
+    }
     let keys: Vec<_> = ws.module.keys_of(ResType::ARE).copied().collect();
     let mut sized: Vec<(ResRef, i64)> = keys
         .into_iter()
@@ -2367,13 +2423,15 @@ fn tint_edits() {
 fn frames_at_144() {
     mg_testkit::gpu::hold();
     let root = mg_testkit::corpus!();
-    let path = root.join("data/nwm").join(CAMPAIGN);
+    // (`FRAME_SCENE`: Moonglow Client's scene instead, [`module_path`].)
+    let path = module_path(&root);
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if !path.is_file() {
-        println!("skipped: {CAMPAIGN} isn't installed");
+        println!("skipped: {name} isn't installed");
         return;
     }
     let mut r = Report::new();
-    println!("{CAMPAIGN}: frames at {:?}, budget {:.2} ms", screen_size(), ms(BUDGET));
+    println!("{name}: frames at {:?}, budget {:.2} ms", screen_size(), ms(BUDGET));
     let rs = render_state();
     let mut app =
         Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
@@ -2574,6 +2632,176 @@ fn frames_at_144() {
         }
     }
     r.end();
+}
+
+/// What one of Client's scenes goes through each frame, counted, not
+/// timed (its request 11): the tiles and those animated, the particles'
+/// per-frame scans (the tiles' nodes looked at for emitters, the source
+/// flames' walk, the emitters' keys copied) against the particles moved
+/// on and the quads written, and the game's solid draws, sorted apart
+/// from 2,048. Each of `FRAME_SCENE`'s scenes (both without it), drawn
+/// as Client's rig draws them (1024 by 768, no anti-aliasing, no
+/// shadows, no grass, the game's camera on entry facing north) until
+/// nothing waits to be read or made, then [`COUNTED`] frames. Printed
+/// and written to `target/test-output/client-scene-counts/counts.txt`.
+/// Needs the game and a GPU: `cargo test --release -p mg-ui --test
+/// frame_perf -- --ignored --nocapture client_scene_counts`.
+#[test]
+#[ignore]
+fn client_scene_counts() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let path = root.join("data/mod").join(DARK_RANGER);
+    if !path.is_file() {
+        println!("skipped: {DARK_RANGER} isn't installed");
+        return;
+    }
+    let Some(gpu) = mg_render::Gpu::headless() else {
+        println!("skipped: no GPU adapter");
+        return;
+    };
+    // (The install's module, read where it lies: a layer of the game's
+    // resources, as the game opens it.)
+    let mut game = mg_rules::GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let module = mg_resman::ErfContainer::open(&path).unwrap();
+    let (priority, label) = (mg_resman::priority::MODULE, mg_resman::MODULE_LABEL);
+    game.resman.add(priority, label, mg_resman::LayerClass::Erf, module);
+    game.invalidate();
+    let gff = |key: ResKey| mg_gff::Gff::read(&game.resman.get(&key).unwrap()).unwrap();
+    let ifo = gff(ResKey::parse("module", ResType::IFO).unwrap()).root;
+    let mut lines = Vec::new();
+    let scenes = match frame_scene() {
+        Some(s) => vec![s],
+        None => vec!["inn", "marsh"],
+    };
+    for scene in scenes {
+        let (area, at) = scene_place(scene, &ifo);
+        let are = gff(ResKey::new(area, ResType::ARE));
+        let git = gff(ResKey::new(area, ResType::GIT));
+        let set = are.root.resref("Tileset").and_then(|t| mg_area::tileset(&game, t).ok());
+        let model = mg_area::AreaModel::read(&game, &are.root, &git.root, set.as_ref());
+        lines.push(scene_counts(&gpu, &game, scene, (area, at), &model));
+    }
+    let text = lines.join("\n");
+    println!("{text}");
+    let dir = mg_testkit::scratch_dir("client-scene-counts");
+    std::fs::write(dir.join("counts.txt"), format!("{text}\n")).unwrap();
+}
+
+/// The frames [`client_scene_counts`] counts, once its scene has settled.
+const COUNTED: usize = 60;
+
+/// A Client scene's view as its rig profile draws it: no shadows of any
+/// kind, no grass, no tile border; and only what the game draws (no
+/// encounter, sound, store, trigger or waypoint marker).
+fn client_view(model: &mg_area::AreaModel) -> mg_area::View {
+    use mg_rules::ObjectKind;
+    let mut view = mg_area::View::of(model);
+    (view.shadows, view.creature_shadows, view.light_shadows) = (false, false, false);
+    view.grass = None;
+    view.border = false;
+    view.animate = true;
+    for kind in [
+        ObjectKind::Encounter,
+        ObjectKind::Sound,
+        ObjectKind::Store,
+        ObjectKind::Trigger,
+        ObjectKind::Waypoint,
+    ] {
+        view.show[kind.index()] = false;
+    }
+    view
+}
+
+/// One scene's counts, a line: each count's mean over [`COUNTED`] frames
+/// and its most.
+fn scene_counts(
+    gpu: &mg_render::Gpu,
+    game: &mg_rules::GameData,
+    name: &str,
+    (area, at): (ResRef, glam::Vec2),
+    model: &mg_area::AreaModel,
+) -> String {
+    use mg_render::{Camera, Renderer, Targets};
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let (w, h) = (1024, 768);
+    let scene = mg_area::AreaScene::new(gpu, game, model);
+    let mut view = client_view(model);
+    let ground = mg_area::walk::Ground::new(game, model);
+    let z = ground.level_at(at).and_then(|l| ground.height(at, l)).unwrap_or(0.0);
+    let (distance, pitch) = Camera::GAME_ENTRY;
+    let feet = at.extend(z);
+    let camera = Camera::game(feet, 90.0, distance, pitch, Camera::GAME_FOCUS, Camera::GAME_FOV);
+    let mut renderer = Renderer::new(gpu, format, 1);
+    renderer.instancing = true;
+    renderer.game_shaders = true;
+    renderer.game_water = mg_render::GAME_WATER;
+    renderer.soft_particles = true;
+    renderer.shadow_volumes = false;
+    renderer.textures_apart = false;
+    let targets = Targets::new(gpu, format, 1, w, h);
+    let mut sims = std::collections::HashMap::new();
+    let wait = || {
+        let _ = gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(Duration::from_secs(10)),
+        });
+    };
+    let dt = 1.0 / FPS as f32;
+    let mut frame = |view: &mut mg_area::View| {
+        view.time += dt;
+        let mut frame = scene.scene(model, view);
+        let (particles, chunks) =
+            scene.particles_and_chunks(model, view, &mut sims, dt, camera.view());
+        frame.particles = particles;
+        frame.instances.extend(chunks);
+        renderer.render_targets(gpu, &game.resman, &frame, &camera, &targets);
+        wait();
+        (scene.counts(), renderer.drawn)
+    };
+    // (Settled: nothing waiting to be read or made, for a second of
+    // frames running, or ten thousand frames at most.)
+    let (mut still, mut settled) = (0, 0);
+    while settled < 10_000 && still < FPS as usize {
+        let (_, drawn) = frame(&mut view);
+        let waits = drawn.textures_pending + drawn.game_pending + drawn.volumes_pending;
+        still = if waits == 0 { still + 1 } else { 0 };
+        settled += 1;
+    }
+    let counted: Vec<_> = (0..COUNTED).map(|_| frame(&mut view)).collect();
+    let of = |f: &dyn Fn(&(mg_area::SceneCounts, mg_render::Drawn)) -> usize| {
+        let all: Vec<usize> = counted.iter().map(f).collect();
+        let mean = all.iter().sum::<usize>() as f64 / all.len() as f64;
+        format!("{mean:.0} (most {})", all.iter().max().unwrap())
+    };
+    let c = |f: fn(&mg_area::SceneCounts) -> usize| of(&move |(c, _)| f(c));
+    let apart = counted.iter().filter(|(_, d)| d.sorted_apart).count();
+    let scans = |c: &mg_area::SceneCounts| c.scan_nodes + c.flame_steps + c.keys_cloned;
+    let work = |c: &mg_area::SceneCounts| c.particles + c.quads;
+    let (scan, done): (usize, usize) =
+        counted.iter().fold((0, 0), |(s, d), (c, _)| (s + scans(c), d + work(c)));
+    let ratio = if done == 0 {
+        "n/a (no particle work)".into()
+    } else {
+        format!("{:.4}", scan as f64 / done as f64)
+    };
+    format!(
+        "{name} ({}, settled after {} frames): tiles {}, drawn {}, animated {}; \
+         scan nodes {}, flame steps {}, keys cloned {}, key bytes {}; particles {}, quads {}; \
+         scans / particle work {ratio}; game solid draws {}, sorted apart in {apart} of {COUNTED}",
+        area,
+        settled,
+        c(|c| c.tiles),
+        c(|c| c.tiles_drawn),
+        c(|c| c.tiles_animated),
+        c(|c| c.scan_nodes),
+        c(|c| c.flame_steps),
+        c(|c| c.keys_cloned),
+        c(|c| c.key_bytes),
+        c(|c| c.particles),
+        c(|c| c.quads),
+        of(&|(_, d)| d.game_solid),
+    )
 }
 
 /// A copy of the game's tcn01 in the tileset editor (M4's U20), docked

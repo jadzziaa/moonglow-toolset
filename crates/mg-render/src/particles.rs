@@ -504,6 +504,11 @@ impl Particles {
         self.emitters.is_empty()
     }
 
+    /// How many particles are alive, over all the emitters.
+    pub fn count(&self) -> usize {
+        self.emitters.iter().map(|e| e.particles.len()).sum()
+    }
+
     /// Whether anything is showing (particles or a bolt).
     pub fn live(&self) -> bool {
         self.emitters.iter().any(|e| !e.particles.is_empty() || !e.bolt.is_empty())

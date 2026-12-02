@@ -1330,6 +1330,11 @@ pub struct Drawn {
     /// the bytes of bones sent to the GPU for them.
     pub game_bone_slices: usize,
     pub game_bone_bytes: usize,
+    /// The game's solid draws, sorted by pipeline and material, and
+    /// whether they were sorted on a thread of their own (from
+    /// `SORT_APART`, 2,048, of them).
+    pub game_solid: usize,
+    pub sorted_apart: bool,
 }
 
 /// A line's end ([`crate::Line`]), in world space.
@@ -4496,6 +4501,8 @@ impl Renderer {
             lights_chosen: reach_cache.made,
             game_bone_slices: self.game.bones_written().0,
             game_bone_bytes: self.game.bones_written().1,
+            game_solid: game_draws.len(),
+            sorted_apart: game_draws.len() >= SORT_APART,
             ..Drawn::default()
         };
         // Opaque (in the order they came), then blended back to front
