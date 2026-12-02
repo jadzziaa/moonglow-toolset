@@ -20532,7 +20532,9 @@ fn forms_plan_wizard_tab() {
         for back in [false, true] {
             creature_wizard_at(&mut h, 2);
             h.run_steps(3);
-            if let Some(n) = h.query_all_by_label("Fighter").next() {
+            // (A row of the classes list clicked, not the class chosen at
+            // the right: the list has the keyboard.)
+            if let Some(n) = h.query_all_by_label("Barbarian").next() {
                 n.click();
             }
             h.run_steps(3);
@@ -20554,14 +20556,25 @@ fn forms_plan_wizard_tab() {
             h.run_steps(4);
             // (A row clicked: the list has the keyboard.)
             h.get_by_label("Longsword").scroll_to_me();
-            h.run_steps(2);
+            // (Settled: clicked while the list still scrolled, the row
+            // was missed.)
+            settle(&mut h);
             h.get_by_label("Longsword").click();
             h.run_steps(3);
+            let next_on = |h: &Harness<'_, Moonglow>| {
+                h.query_by_label("Next >").is_some_and(|n| !n.accesskit_node().is_disabled())
+            };
+            println!(
+                "Item Wizard after the Longsword click: {}, Next > on: {}",
+                forms_plan_focused(&h),
+                next_on(&h)
+            );
             let (what, shot) = match back {
                 false => ("Item Wizard, Tab", "item-wizard-tab"),
                 true => ("Item Wizard, Shift+Tab", "item-wizard-shift-tab"),
             };
             keys(&mut h, what, shot, back);
+            println!("  Next > on after the keys: {}", next_on(&h));
             h.state_mut().blueprint_wizard = None;
             h.run_steps(3);
         }

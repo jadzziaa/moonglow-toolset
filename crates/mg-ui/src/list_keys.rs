@@ -305,12 +305,7 @@ impl ListKeys {
             };
             ui.memory_mut(|m| m.set_focus_lock_filter(self.id, keep));
             ui.data_mut(|d| d.insert_temp(focused_list(), self.id));
-            ui.painter().rect_stroke(
-                shown,
-                2.0,
-                ring(ui),
-                egui::StrokeKind::Inside,
-            );
+            ui.painter().rect_stroke(shown, 2.0, ring(ui), egui::StrokeKind::Inside);
         }
         if self.pitch > 0.0 {
             let rows = (shown.height() / self.pitch).floor() as usize;
@@ -587,8 +582,15 @@ mod tests {
             mg_uikit::apply(&ctx, theme);
             let ring = ring_of(&ctx).color;
             let v = ctx.global_style().visuals.clone();
-            for (what, under) in [("panel", v.panel_fill), ("window", v.window_fill), ("text field", v.extreme_bg_color)] {
-                assert!(apart(ring, under) > 90, "{theme:?}: the ring {ring:?} on the {what} {under:?}");
+            for (what, under) in [
+                ("panel", v.panel_fill),
+                ("window", v.window_fill),
+                ("text field", v.extreme_bg_color),
+            ] {
+                assert!(
+                    apart(ring, under) > 90,
+                    "{theme:?}: the ring {ring:?} on the {what} {under:?}"
+                );
             }
         }
     }

@@ -125,10 +125,18 @@ fn a_chest_s_inventory_is_a_stop_a_list() {
     let names: Vec<&str> = stops.iter().map(|s| s.0.as_str()).collect();
     // (Add Item is off with nothing chosen in the palette: no stop.)
     assert_eq!(names[..2], ["Palette", "Items"], "the stops from Find: {names:?}");
+    // (One step up the page alone, from the palette's column to the
+    // contents' beside it: never up again, nor up within a column.)
+    let mut up = 0;
     for w in stops.windows(2) {
-        let beside = w[1].1.left() >= w[0].1.right() - 1.0;
-        assert!(beside || w[1].1.top() >= w[0].1.top() - 1.0, "never back up the page: {stops:?}");
+        if w[1].1.top() < w[0].1.top() - 1.0 {
+            up += 1;
+            let palette_to_contents = w[0].0 == "Palette" && w[1].0 == "Items";
+            assert!(palette_to_contents, "up the page only into the contents: {stops:?}");
+            assert!(w[1].1.left() >= w[0].1.right() - 1.0, "the contents beside: {stops:?}");
+        }
     }
+    assert!(up <= 1, "never back up the page again: {stops:?}");
     assert!(!["Remove", "Longsword"].contains(&names[2]), "past the rows: {names:?}");
 }
 

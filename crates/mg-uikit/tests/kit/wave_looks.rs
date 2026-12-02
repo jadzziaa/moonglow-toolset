@@ -28,6 +28,17 @@ fn focused(theme: Theme, name: &str, add: impl FnMut(&mut egui::Ui) + 'static) -
     h
 }
 
+/// A harness of `add` under `theme`, the keyboard come by Down from its
+/// page `name` (the page shown, the list's one Tab stop) to the next,
+/// which the caller keeps from being shown.
+fn arrowed(theme: Theme, name: &str, add: impl FnMut(&mut egui::Ui) + 'static) -> Harness<'static> {
+    let mut h = focused(theme, name, add);
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    h.run();
+    h
+}
+
 /// The rings (rectangles stroked, whatever their fill) drawn within `at`.
 fn rings(h: &Harness<'_>, at: Rect) -> Vec<RectShape> {
     rects(h)
@@ -143,9 +154,9 @@ fn focused_pages_and_tools_are_ringed_for_their_ground() {
     };
     for theme in Theme::ALL {
         one_on_fill_ring(&focused(theme, "List on", list), "List on", theme);
-        one_accent_ring(&focused(theme, "List off", list), "List off", theme);
+        one_accent_ring(&arrowed(theme, "List on", list), "List off", theme);
         one_on_fill_ring(&focused(theme, "Rail on", rail), "Rail on", theme);
-        one_accent_ring(&focused(theme, "Rail off", rail), "Rail off", theme);
+        one_accent_ring(&arrowed(theme, "Rail on", rail), "Rail off", theme);
         one_on_fill_ring(&focused(theme, "Select Objects", shelf), "Select Objects", theme);
         one_accent_ring(&focused(theme, "Paint", shelf), "Paint", theme);
     }

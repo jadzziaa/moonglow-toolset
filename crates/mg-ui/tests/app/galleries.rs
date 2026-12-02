@@ -688,9 +688,13 @@ fn a_whole_item_s_icons_keep_their_places_scrolled_through() {
     let first = icons(&h);
     assert!(first.len() > 10, "the icons in sight: {}", first.len());
     let at = first[0].1.center();
+    // (The scroll's view, from the lines drawn at its top: the icon chosen,
+    // the grid's Tab stop, is drawn out of sight too, and is not counted.)
+    let view = first.iter().fold(first[0].1, |v, (_, r)| v.union(*r)).shrink(0.5);
     let mut seen = std::collections::BTreeSet::new();
     for _ in 0..60 {
-        let shown = icons(&h);
+        let mut shown = icons(&h);
+        shown.retain(|(_, r)| r.intersects(view));
         // (In their order, line by line: each after the one before, on its
         // line or under it.)
         for w in shown.windows(2) {

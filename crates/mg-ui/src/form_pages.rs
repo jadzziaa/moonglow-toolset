@@ -252,11 +252,16 @@ mod tests {
             while let Some(i) = text[at..to].find("ScrollArea::").map(|i| i + at) {
                 at = i + 1;
                 let rest = &text[i..to];
-                let show = ["mg_uikit::show_rows", ".show_rows_nested(", ".show_nested("]
-                    .iter()
-                    .chain(&[".show(", ".show_rows(", ".show_viewport("])
-                    .filter_map(|s| rest.find(s).map(|j| (j, *s)))
-                    .min_by_key(|(j, _)| *j);
+                let show = [
+                    "mg_uikit::show_rows",
+                    ".show_rows_nested(",
+                    ".show_nested(",
+                    ".show_nested_both(",
+                ]
+                .iter()
+                .chain(&[".show(", ".show_rows(", ".show_viewport("])
+                .filter_map(|s| rest.find(s).map(|j| (j, *s)))
+                .min_by_key(|(j, _)| *j);
                 let Some((j, how)) = show else { continue };
                 seen += 1;
                 let nested = match how {
