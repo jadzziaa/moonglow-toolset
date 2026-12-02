@@ -127,6 +127,49 @@ fn the_keyboard_goes_down_the_pages_and_along_the_list() {
     assert_eq!(visited.last(), Some(&(pages.len() - 1)), "down to the last: {visited:?}");
 }
 
+/// The rail of pages is one stop of Tab (the forms plan's C): from the
+/// header's Cancel, Tab goes to the page shown, and the next Tab on past
+/// the rail, past the other pages; Shift+Tab from the page shown back to
+/// Cancel. The arrows still go along the rail.
+#[test]
+fn the_page_rail_is_one_stop_of_tab() {
+    let Some((mut h, _key)) = blueprint_harness("nw_bandit001", "pages_one_stop", ResType::UTC)
+    else {
+        return;
+    };
+    settle(&mut h);
+    page(&mut h, "Inventory");
+    let rail = h.get_by_label(mg_uikit::pages::PAGES).rect();
+    h.get_all_by_label("Cancel").last().unwrap().focus();
+    h.run();
+    let focused = |h: &Harness<'_, Moonglow>| {
+        let n = h.query(egui_kittest::kittest::by().predicate(|n| n.is_focused()))?;
+        Some((n.accesskit_node().label().unwrap_or_default().to_string(), n.rect()))
+    };
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    let (name, _) = focused(&h).expect("a stop");
+    assert_eq!(name, "Inventory", "Tab from Cancel: the page shown");
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    let (name, at) = focused(&h).expect("a stop");
+    assert!(!rail.intersects(at), "the next Tab past the rail, not {name:?} {at:?}");
+    // Shift+Tab from the page shown: back to Cancel, past the other pages.
+    page_row(&h, "Inventory").unwrap().focus();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+    h.run_steps(3);
+    assert_eq!(focused(&h).map(|f| f.0).as_deref(), Some("Cancel"), "Shift+Tab: back");
+    page_row(&h, "Inventory").unwrap().focus();
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    let on = Some(egui::accesskit::Toggled::True);
+    let next = mg_ui::blueprint::pages(ResType::UTC);
+    let i = next.iter().position(|p| *p == "Inventory").unwrap();
+    assert_eq!(toggled(&h, next[i + 1]), on, "Down: the page after, at the top");
+}
+
 /// Module Properties and Area Properties draw their pages the same way:
 /// the list (Area Properties' named "Area Properties pages": the area
 /// header's Audio has the name), OK and Cancel at the header's right

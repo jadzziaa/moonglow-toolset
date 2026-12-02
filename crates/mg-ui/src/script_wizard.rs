@@ -352,10 +352,12 @@ impl Moonglow {
     }
 }
 
-/// A list of rows to pick from; returns the row double-clicked.
+/// A list of rows to pick from, named `name`; returns the row
+/// double-clicked.
 fn pick_list(
     ui: &mut Ui,
     id: &str,
+    name: &str,
     rows: &[(usize, &str)],
     list: u8,
     selected: &mut Option<(u8, usize)>,
@@ -369,7 +371,7 @@ fn pick_list(
     let mut keys = crate::list_keys::ListKeys::begin(
         ui,
         egui::Id::unique(("script-wizard-list", id)),
-        id,
+        name,
         &names,
         at,
         None,
@@ -483,6 +485,7 @@ fn move_lists(
             if let Some(row) = pick_list(
                 ui,
                 &format!("{}-l", spec.id),
+                spec.titles[0],
                 &left,
                 spec.lists[0],
                 selected,
@@ -514,6 +517,7 @@ fn move_lists(
             if let Some(row) = pick_list(
                 ui,
                 &format!("{}-r", spec.id),
+                spec.titles[1],
                 &right,
                 spec.lists[1],
                 selected,
@@ -575,7 +579,7 @@ fn add_list(
     let rows: Vec<(usize, &str)> = items.iter().enumerate().map(|(i, s)| (i, s.as_str())).collect();
     let mut remove = None;
     ui.horizontal_top(|ui| {
-        pick_list(ui, id, &rows, 0, selected, [200.0, 120.0]);
+        pick_list(ui, id, "Items", &rows, 0, selected, [200.0, 120.0]);
         if ui.add_enabled(selected.is_some(), egui::Button::new("Remove")).clicked()
             && let Some((0, i)) = *selected
         {
@@ -867,7 +871,7 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     crate::widgets::field_label(ui, "Available Skills");
-                    pick_list(ui, "wiz-check-skills", &skills, 0, &mut w.selected, [180.0, 200.0]);
+                    pick_list(ui, "wiz-check-skills", "Skills", &skills, 0, &mut w.selected, [180.0, 200.0]);
                 });
                 ui.vertical(|ui| {
                     crate::widgets::field_label(ui, "Difficulty");
@@ -906,7 +910,7 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
                         false => egui::Layout::top_down(egui::Align::Min),
                     };
                     ui.with_layout(layout, |ui| {
-                        pick_list(ui, "wiz-checks", &rows, 1, &mut w.selected, [list_w, 100.0]);
+                        pick_list(ui, "wiz-checks", "Checks", &rows, 1, &mut w.selected, [list_w, 100.0]);
                         if ui
                             .add_enabled(
                                 w.selected.is_some_and(|s| s.0 == 1),
@@ -968,7 +972,7 @@ fn local_list<T>(
     let rows: Vec<(usize, &str)> = shown.iter().map(|(i, s)| (*i, s.as_str())).collect();
     let mut remove = None;
     ui.horizontal_top(|ui| {
-        pick_list(ui, "wiz-locals", &rows, 5, selected, [380.0, 100.0]);
+        pick_list(ui, "wiz-locals", "Variables", &rows, 5, selected, [380.0, 100.0]);
         if ui.add_enabled(selected.is_some(), egui::Button::new("Remove")).clicked()
             && let Some((5, i)) = *selected
         {
