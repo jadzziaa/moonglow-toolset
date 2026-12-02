@@ -2,6 +2,12 @@
 
 ## 2026-12-02
 
+* **Update**: **Moonglow Client's scenes in the frame tests, and what they go through counted** (mg-ui `frame_perf`; mg-area `SceneCounts`, `AreaScene::counts`; mg-render `Drawn::game_solid`, `Drawn::sorted_apart`, `Particles::count`), for Client's request 11, by the orchestrator's brief.
+  * **`FRAME_SCENE=inn` or `marsh`** opens Client's reference scene in place of the campaign: the install's *The Dark Ranger's Treasure*, read where it lies, and its inn (the module's start) or its marsh (`swampofthedarkra`, 10 m north of Client's entry point). Client's copies differ only by their scripts, their names and the marsh's encounters taken out, which draw nothing.
+  * **`client_scene_counts`** (by hand, with the game and a GPU) draws each scene as Client's rig does until nothing waits, then counts 60 frames, untimed. It counts the tiles and those animated, the particles' per-frame scans against the particles moved on and the quads written, and the game's solid draws. The counts are printed and written under `target/test-output/client-scene-counts/`.
+  * **The counters** are plain sums kept as the code goes, always on.
+  * **The counts:** in the marsh the scans are 0.42 of the particle work, and in the inn 1.09: both are over a tenth. The marsh's 275 solid draws are far under the 2,048 at which they are sorted on a thread of their own.
+
 * **Update**: **[Deferred](deferred.md#frames-a-steady-144-a-second)**: four ideas of the paper "CPU time per frame: Client's request 11, a plan" filed as not worth doing (a kept thread pool, no threads, merging the area view's submissions, caching particle batches), with its numbers. Its item 1 (no thread for the sun's plan at a shadow opacity of 0) is corrected and dropped: it gains Moonglow Client nothing, as `View::shadows_of` gives `None` with both shadows off and never an opacity of 0, so their rig never spawned the plan's thread.
 
 * **Update**: **A test's GPU slot can be told to a child it waits on** (mg-testkit-gpu `Hold::tell`; mg-lock `slots::count`; [The machine's locks](locks.md#gpu-slots)), for Moonglow Viewer's `mgv --lock`, by the orchestrator's brief.

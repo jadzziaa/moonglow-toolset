@@ -313,6 +313,10 @@ struct PosedFlame {
 struct Shared {
     tiles: HashMap<(usize, [bool; 3]), Arc<PosedTile>>,
     flames: HashMap<u8, Option<Arc<PosedFlame>>>,
+    /// The tiles drawn, and of those the ones playing an animation
+    /// ([`SceneCounts`]).
+    drawn: usize,
+    animated: usize,
 }
 
 /// An object's models and their bounds (as it stands: at the start of
@@ -599,6 +603,29 @@ pub struct Usage {
     pub posed: usize,
 }
 
+/// What the last scene and the last particles made went through, for a
+/// test to count ([`AreaScene::counts`]): plain sums, kept as they go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SceneCounts {
+    /// The area's tiles, those drawn (not hidden, not failed), and of
+    /// those the ones playing an animation (posed anew each scene).
+    pub tiles: usize,
+    pub tiles_drawn: usize,
+    pub tiles_animated: usize,
+    /// The particles: the tiles' nodes looked at for an emitter, the
+    /// steps of the walk for the tiles' source flames (a tile, or a slot
+    /// of one), and the animation nodes copied for the tiles' emitters
+    /// (with their names' and keys' bytes).
+    pub scan_nodes: usize,
+    pub flame_steps: usize,
+    pub keys_cloned: usize,
+    pub key_bytes: usize,
+    /// The particles alive in the simulations moved on, and the quads
+    /// written for them.
+    pub particles: usize,
+    pub quads: usize,
+}
+
 /// An area's models, loaded. Models are kept by name (tiles) and by
 /// preview (objects), so that updating the scene after an edit loads only
 /// what is new.
@@ -657,6 +684,8 @@ pub struct AreaScene {
     /// The objects the last step and the last scene posed anew
     /// ([`Usage::posed`]).
     posed: std::cell::Cell<(usize, usize)>,
+    /// What the last scene and particles went through ([`SceneCounts`]).
+    counts: std::cell::Cell<SceneCounts>,
     /// Visual effects' models, by name, while an effect in some
     /// [`Live`] has them ([`AreaScene::apply_effect`]).
     effect_cache: HashMap<String, std::sync::Weak<Composed>>,
@@ -1684,8 +1713,18 @@ impl AreaScene {
         // loops switched on in Tile Properties, day or night). Those
         // nearest the view: past [`MAX_PARTICLE_TILES`] the far ones go
         // without (it was the first listed, wherever the camera was).
+        // (Counted, [`SceneCounts`]: the nodes looked at, the flames'
+        // walk and the keys copied.)
+        let (mut scan_nodes, mut flame_steps, mut keys_cloned, mut key_bytes) = (0, 0, 0, 0);
         let emitting = (area.tiles.iter().zip(&self.tiles).enumerate())
-            .filter(|(_, (_, l))| l.as_ref().is_some_and(|l| l.gpu.model.nodes.iter().any(emits)))
+            .filter(|(_, (_, l))| {
+                l.as_ref().is_some_and(|l| {
+                    let nodes = &l.gpu.model.nodes;
+                    let at = nodes.iter().position(emits);
+                    scan_nodes += at.map_or(nodes.len(), |i| i + 1);
+                    at.is_some()
+                })
+            })
             .map(|(i, (t, _))| (i, t.transform().w_axis.truncate()));
         for i in nearest(emitting, eye, MAX_PARTICLE_TILES) {
             let (tile, Some(loaded)) = (&area.tiles[i], &self.tiles[i]) else { continue };
@@ -1717,6 +1756,14 @@ impl AreaScene {
                         .collect(),
                     ..Animation::default()
                 });
+                for n in keys.iter().flat_map(|k| &k.nodes) {
+                    keys_cloned += 1;
+                    key_bytes += std::mem::size_of_val(n) + n.name.len();
+                    for c in &n.controllers {
+                        key_bytes += std::mem::size_of_val(c) + c.name.len();
+                        key_bytes += 4 * (c.times.len() + c.values.len());
+                    }
+                }
                 let new = !sims.contains_key(&key);
                 // (Each its own random numbers, by its number: emitters of
                 // one model side by side are no copies of one another.)
@@ -1756,8 +1803,10 @@ impl AreaScene {
             let model = &*flame.gpu.model;
             let mut burning: Vec<(f32, usize, usize, u8, Mat4)> = Vec::new();
             for (i, (tile, loaded)) in area.tiles.iter().zip(&self.tiles).enumerate() {
+                flame_steps += 1;
                 let Some(loaded) = loaded else { continue };
                 let any_lit = tile.source_lights.iter().enumerate().any(|(slot, &v)| {
+                    flame_steps += 1;
                     v > 0 && loaded.sources.get(slot).copied().flatten().is_some()
                 });
                 if !any_lit {
@@ -1839,6 +1888,15 @@ impl AreaScene {
             }
         }
         sims.retain(|k, _| seen.contains(k));
+        self.counts.set(SceneCounts {
+            scan_nodes,
+            flame_steps,
+            keys_cloned,
+            key_bytes,
+            particles: sims.values().map(mg_render::particles::Particles::count).sum(),
+            quads: out.iter().map(|b| b.vertices.len() / 4).sum(),
+            ..self.counts.get()
+        });
         (out, chunks)
     }
 
@@ -2051,6 +2109,12 @@ impl AreaScene {
                 self.failed.borrow_mut().insert(key);
             }
         }
+        self.counts.set(SceneCounts {
+            tiles: area.tiles.len(),
+            tiles_drawn: shared.drawn,
+            tiles_animated: shared.animated,
+            ..self.counts.get()
+        });
         if let Some(sight) = &view.grass {
             // (The tufts' tops where the wind has them now: a pose of the
             // grass's sway in each tile's own space, made once for each way
@@ -2327,6 +2391,8 @@ impl AreaScene {
                 posed
             }
         };
+        shared.drawn += 1;
+        shared.animated += usize::from(posed.pose.is_some());
         let pose: &[Mat4] = posed.pose.as_deref().map_or(&loaded.gpu.rest, |p| p);
         let color = |row: u8| self.colors.get(usize::from(row)).copied();
         let main_light = |slot: usize| color(tile.main_lights[slot.min(1)]);
@@ -2371,6 +2437,13 @@ impl AreaScene {
             casts_shadows: view.shadows,
             ..Instance::new(loaded.gpu.clone(), transform)
         });
+    }
+
+    /// What the last scene ([`AreaScene::scene`] and the others) and the
+    /// last particles ([`AreaScene::particles`] and the others) went
+    /// through: the tiles' part is the scene's, the rest the particles'.
+    pub fn counts(&self) -> SceneCounts {
+        self.counts.get()
     }
 
     /// What the loaded models use (Area Statistics): distinct tile and

@@ -58,8 +58,8 @@ pub use grass_view::{CHUNK, GrassDraw, Grown, chunk_of, grass_chosen};
 pub use live::{EffectDuration, EffectKey, Live, Notice, ObjectKey};
 pub use mg_rules::rows::{REPLACE_TEX, replacement_row, replacement_value};
 pub use scene::{
-    AreaScene, BareLight, EffectError, GAME_CAMERA, Sight, SimKey, Usage, View, fog, fog_from,
-    overview, placed_models,
+    AreaScene, BareLight, EffectError, GAME_CAMERA, SceneCounts, Sight, SimKey, Usage, View, fog,
+    fog_from, overview, placed_models,
 };
 
 /// A tile's edge, metres.
