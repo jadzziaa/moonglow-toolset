@@ -1,7 +1,7 @@
 ---
 type: Proposal
 title: 'Animated objects in the area scene: a proposal'
-description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0; and dangly meshes swung in Composed by the client's rule, as read in the client.
+description: How mg-area's AreaScene could play each object's own animation for a game client (Moonglow Client's request) - the cut between crates (a GPU-free player and the visual effects' rows in mg-preview, a per-object pose with transitions on Composed, the run-time state held by the caller beside the scene and keyed by a key of the caller's), one section for each of the eight capabilities asked with its API sketch and cost, how the run-time state relates to the saved AnimationState, the viewer's part, the migration of today's idle animation, the tests and client comparisons, risks, open questions and milestones after 5.5.0; and dangly meshes swung in Composed by the rule read on the client's test strips (in the toolset, the model and blueprint previews only; the area view swings none).
 tags: [proposal, animation, mg-area, mg-preview, mg-render, moonglow-client, moonglow-viewer, visual-effects]
 status: stable
 generated: { by: claude-code/claude-opus-5-5, at: 2026-11-29T01:23:12Z }
@@ -1053,9 +1053,15 @@ name and none drawn where missing, fired effects at a location. Its
 
 **The ruling (owner, 2026-11-28): "Viewer M5 dangly: b, Engine adds
 swing to Composed".** Dangly meshes (hair, robes' panels, tails, beards)
-swing in `Composed` as the game client swings them, so the area view,
-the previews, the model view and Moonglow Client all get them from one
-place, and the viewer's M5 drops its own.
+swing in `Composed` by the rule read on test strips in the game client
+(no cape, hair, robe or tail was measured: they were looked at in one
+run of the game's own creatures, where no swing could be told at that
+distance), so the model and
+blueprint previews get them from one place, `Live` offers them to a
+game client, and the viewer's M5 drops its own. The area view swings
+none: it draws without `Live` (corrected 2026-11-29; this read as if
+it did). Whether it should is ruled "no for now" ([deferred](deferred.md),
+"Settled").
 
 ### The client's rule
 
@@ -1069,13 +1075,13 @@ speed paints the time since the last step.
 | What | Predicted (the wiki, the old approximation) | Seen in the client |
 | --- | --- | --- |
 | A constraint's sense | 0 fixed, 255 free | 0 **and** 255 fixed. Between them, the higher the constraint the less a vertex strays and the stiffer its spring. |
-| How far a vertex strays | `displacement` × 0.5 m × c / 255 | `displacement` × (1 − c / 255) m. Steps of 0.6 m at displacement 0.5: c 64 lagged 0.35 m, c 127/128 0.22, c 192 0.13 (predicted by the rule: 0.37, 0.25, 0.12). |
+| How far a vertex strays | `displacement` × 0.5 m × c / 255 | `displacement` × (1 − c / 255) m. Steps of 0.6 m at displacement 0.5: c 64 lagged 0.35 m, c 127/128 0.22, c 192 0.06 to 0.09 behind, 0.13 ahead (predicted by the rule: 0.37, 0.25, 0.12). |
 | `period` | the spring's angular frequency | **Damping**. `p2` swings on, `p4` overshoots once, `p8` barely passes its anchor. |
-| `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` swings twice as fast as `t2`. `t05` creeps back with no swing. |
-| Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192. Stiffness ∝ c. |
-| World motion | swings it (simulated in the world) | **None.** A strip worn as an effect by a walking bandit stayed within 0.02 m of its marker through walking, stopping and turning. Only the node's moving in the model swings it. |
-| Frame rate | none | The client steps its springs **once a frame**. At 30 frames a second every swing takes twice as long as at 60. |
-| ASCII or compiled | the same | The same: nwnmdlcomp's binary strips swung row for row as the ASCII ones did. |
+| `tightness` | damping (ratio tightness / 10) | **Stiffness**. `t8` beside `a` (tightness 2): a ratio of two searched optima on one row, 2.05 at 30 and 2.03 at 60 (recomputed by the pipeline). `t05` goes one or two pixels past and back (recomputed by the pipeline). |
+| Constraint and speed | none | The higher, the sooner back: past the anchor at about 275, 140 and 90 ms for c 64, 127 and 192 (west: 274, 139 and 94, east 312, 166 and 94: the spread between sides ±20 ms, computed from 312 − 274 over 2 and 166 − 139 over 2; recomputed by the pipeline; the times' lateness: below). Stiffness ∝ c. |
+| World motion | swings it (simulated in the world) | **None could be told:** in none of 150 pictures (131 clocks) could a swing be told, and one of up to 0.041 m could hide. One strip worn as an effect's root, one walking speed, 30 frames a second, one stop and one turn (which falls between two pictures). That a creature's own dangly parts don't swing by walking is inferred. The strip, worn by a walking bandit, was up to 0.078 m from its marker in the table, the whole strip read apart from it alike at all rows (cause inferred: the reader's). Moonglow swings a mesh by its node's moving in the model alone. |
+| Frame rate | none | **A ratio of about 2 between two runs**, between 1.6 and 2.4 by what is assumed (`a` 1.95 at ramp 34 ms, lateness 0: recomputed by the pipeline), the frame limiter at 60 and at 30, whose own frame counts are unread. Whether the springs step once a frame isn't known. |
+| ASCII or compiled | the same | `g` against `gb` at 30 only, rows 0–2 and 5–10: median 0.008, largest 0.0275 m; 249 of 2,700 pairs are over a pixel (recomputed by the pipeline). `ab` and `a` not compared. |
 
 The first batch read the old sense backwards. Its strips (0 at the top,
 255 at the foot) swung in the middle with both ends still. The limits
@@ -1098,20 +1104,108 @@ its node carries it, in the **model's** space. Its values:
 - **Damping**: `DAMPING` (2.4) × `period` per second.
 
 Constraints of 0, of 255 and above, and of no number are fixed, and are
-not simulated. These values are fitted to the client at 60 frames a
-second:
+not simulated. The constants lie within the
+searches' spread, a check after the fact; how 180 and 2.4 were chosen
+isn't recorded (per-probe searches on one row of the strips, two of them
+at their grid's edge, then two constants chosen by hand, no calculation
+kept). The reach and the exponent of c come from `limits30`, a run limited to 30.
 
-| Reading at 60 frames a second | Client | Moonglow (`a_step_swings_as_the_client_s_does`) |
+- **The exponent of c** (stiffness proportional to c): a grid of four
+  (0.5, 1, 1.5, 2) on `limits30`, 1 best (errors 0.1252, 0.0742, 0.0968,
+  0.1766, the last at w's edge; its readings at 127 are 0.02 off the raw
+  ones at 4 of 15; recomputed by the pipeline).
+- **The reach**, `displacement` × (1 − c / 255): settled by eye against
+  the peaks. The searches took it as given.
+- **`p8` (damping) and `t8` (stiffness)** ended at the edge of that grid
+  (w to 26.5, d to 14.5) at 60, history since the wider search (below;
+  none of its results ends at an edge: recomputed by the pipeline).
+- The three search scripts are kept outside the repository.
+
+Beside the client's readings:
+
+| Reading, the limiter at 60 (the client's times ±36 ms, and late: below) | Client | Moonglow (`a_step_swings_as_the_client_s_does`) |
 | --- | --- | --- |
-| Most behind after the step | 0.19 m at 69 ms | 0.25 m at 33 ms |
-| First past the anchor | by 134 ms | 108 ms |
-| Most ahead | 0.11 m at 212 ms | 0.13 m at 180 ms |
+| Most behind after the step | 0.11 to 0.19 m at 69 ms | 0.25 m at 33 ms |
+| First past the anchor | between 69 and 212 ms | 117 ms (100 ms: not yet) |
+| Most ahead | 0.11 m at 212 ms | 0.13 m at 183 ms |
 | Behind again | 0.04 m at 356–422 ms | 0.06 m at 350 ms |
 | At rest | from 500 ms | within 0.015 m from 700 ms |
 
-The client's times are known to about 60 ms: in its pictures its
-animated nodes moved in steps of about 66 ms, so its readings may lag
-by up to a step.
+The reader's pixel is 72 ms (±36) and its times read late by about 10 to 35 ms in the runs limited to 30; at 60 the lateness isn't known (-6 to +56).
+(The pixel: 1 / 0.3 of a 0.0215 m pixel, 71.7 ms, computed; recomputed by the pipeline.)
+This holds for every time here, the crossings included.
+
+**What the pictures changed at.** Under the limiter at 30 the client's
+pictures changed about 15 times a second (1 / 66.7 ms, computed from its
+steps of 66 and 67 ms), at 60 about 31, inferred: the steps there are 65,
+97, 162 and 227 ms, 2, 3, 5 and 7 times 32.4, and no step of 32.4 is in
+the table (the least is 63); 31 is 1 / 32.4 ms, computed (the steps:
+recomputed by the pipeline). All 339 of 339 neighboring pictures of
+equal clock are identical, the 60 run's strips 163 of 163 (recomputed by
+the pipeline; the agent had compared 94). Whether the springs stepped so
+isn't known, and a factor of two hangs on it.
+
+In the run limited to 30 the strip swung slower by the clock than in the one at 60 (probe `a`, row 5: first crossing about 212 against 134 ms, second about 565 to 644 against 278 to 356, each ±36 ms, and late as below; the searched rates' ratio is 1.95). RUN, tables, one run each (recomputed by the pipeline). That the game's swing depends on its frame rate, and not on the time passed, is inferred.
+
+**The wider search, the optima at ramp 34 ms, lateness 0** (w the angular frequency, d the damping, both s⁻¹, on
+row 5, constraint 128; rates as found at each run's
+limiter, the constants beside them at 60 as they are and at 30 halved, a
+frame at a time). Read in a table kept outside the repository; the points and ranges, row 5's rms
+(present and wide): recomputed by the pipeline.
+
+| Limiter | Probe | Wide point w, d | Within 10%: w; d | rms, wide | rms, present |
+| --- | --- | --- | --- | --- | --- |
+| 60 | `a` | 18.5, 10.5 | 18.0–18.5; 10.0–11.0 | 0.0078 | 0.0112 |
+| 60 | `p2` | 17.0, 4.5 | 16.5–17.0; 4.0–5.0 | 0.0232 | 0.0478 |
+| 60 | `p8` | not determined (20.5, 20.5) | 19.5–22.0; 18.0–24.5 | 0.0120 | 0.0132 |
+| 60 | `t05` | 9.0, 10.0 | 8.5–9.0; 9.0–10.0 | 0.0081 | 0.0122 |
+| 60 | `t8` | 37.5, 11.0 | 37.5–38.0; 10.5–12.0 | 0.0102 | 0.0118 |
+| 60 | `d025` | 18.0, 7.0 | 17.0–19.0; 6.0–8.5 | 0.0168 | 0.0185 |
+| 30 | `a` | 9.5, 4.5 | 9.5; 4.5–5.0 | 0.0209 | 0.0207 |
+| 30 | `p2` | 9.0, 2.5 | 9.0; 2.5 | 0.0361 | 0.0490 |
+| 30 | `p8` | not determined (10.5, 9.5) | 9.5–12.5; 7.5–15.0 | 0.0310 | 0.0350 |
+| 30 | `t05` | not determined (5.5, 8.5) | 4.5–7.0; 5.5–14.0 | 0.0356 | 0.0425 |
+| 30 | `t8` | 19.5, 5.5 | 19.0–20.5; 4.5–7.0 | 0.0454 | 0.0465 |
+| 30 | `d025` | 9.0, 2.5 | 9.0; 2.0–3.0 | 0.0303 | 0.0372 |
+
+The searches took as given: only west strips (`fit3` skips the east ones),
+row 5, the reach `displacement` × (1 − c / 255), the anchor's step ramped
+over a fixed 34 ms at both limiters (min(t / 0.034, 1)), a hard stop at
+the limit that zeroes the outward velocity, 1/600 s integration and, in
+`fit3`, a stiffness proportional to c.
+
+The search depends on an assumed ramp and time shift (`a` at 60: w 16 to
+21 over ramps 0 to 67 ms); no ramp can be told best; the ratio between
+the two runs is about 2, between 1.6 and 2.4 by what is assumed; at 30
+the fits improve when the read times are moved later, the opposite of
+correcting the measured lateness (run); that the pictures run ahead of
+the model is inferred, and the cause is unknown.
+
+The ratio of the searched optima of `t8` and `a` on row 5 is 2.05 at 30
+(19.5 / 9.5) and 2.03 at 60 (37.5 / 18.5) (recomputed by the pipeline).
+
+**The present constants** on row 5 have the rms above; the largest miss is
+`p2`'s: 0.048 against the search's 0.023 at 60 (recomputed by the
+pipeline). On the clean rows the search did not use (rows 1, 2 and 6 to 9,
+the means over the six probes) the rms is 0.020 at 60 against the
+per-probe search's 0.016 and 0.057 for a strip that never moves; at 30,
+0.039 (a frame at a time) against 0.038 and 0.082 (recomputed by the pipeline).
+Stepped by time, as Moonglow steps, the present constants'
+rms there at 30 is 0.068: the runs' ratio (recomputed by the pipeline).
+`p2`'s at 60 is 0.027 to 0.054, the search's 0.017 to 0.029 (recomputed
+by the pipeline).
+
+**The mask.** Rows 3 and 4 of every strip but the time probe and `ab` are ground
+in the pictures (row 3: 7.8 to 11.2% of their pixels are the strip's, row 4: 4.1 to
+10.1%, the others 94.7 to 100%): the rows read are 0 to 2 and 5 to 10
+(recomputed by the pipeline).
+
+**Where a vertex meets its limit** the rule may under-swing: `limits30`,
+west, at constraint 127, 0.21 m past the anchor was seen (0.208, one
+picture, the same as 128's; 0.157 east in four) and the rule's own code,
+averaged over phase at 60 updates a second, draws 0.174; at 192, 0.129
+seen west, 0.106 east and 0.123 drawn (recomputed by the pipeline).
+One west picture decides it. Whether it does isn't settled ([deferred](deferred.md), "Rendering").
 
 Other parts of the rule:
 
@@ -1125,9 +1219,13 @@ Other parts of the rule:
 
 **Where it diverges from the client, and why:**
 
-- **Time, not frames.** Moonglow steps by the time passed, as the client
-  does at 60 frames a second. A view at 144 frames a second would swing
-  2.4 times as fast if it stepped by frames.
+- **Time, not frames.** Moonglow steps by the time passed (in steps of at
+  most 1/120 s), at a speed near what the client's strips give under its frame
+  limiter at 60 (the constants lie within the searches' spread, a check
+  after the fact; how 180 and 2.4 were chosen isn't recorded); the client's own step isn't known. If the client
+  steps once a frame, its springs move by the frame: a view at 144
+  frames a second would swing 2.4 times as fast if it stepped so
+  ([deferred](deferred.md), "Rendering").
 - **Wind is not read.** The client's area wind (`WindPower`) was not
   read. `step_seen` passes none; `Composed::swing` takes one for a
   caller that has it.
@@ -1503,7 +1601,7 @@ moving and removing objects held with 184 objects live.
 | **M3 Cost** (done 2026-11-28) | A cache of animation bindings in `Composed` first (M0: binding is 70% of a base's posing), then still playbacks posed once, `View::sight` culling (of `step`'s posing as well as the scene's: M2 poses in `step`), `Usage::posed`, the 300-creature timing test (M0's test is its start), the draws' encoding of many posed instances, and parallel posing only if the test still asks for it (it did not). | M |
 | **M4 Effects** (done 2026-11-28) | `mg_preview::vfx`, `apply_effect` and `remove_effect`, effect particles without run-ahead, effect lights, effect models in the shadow pass by their meshes' `shadow` flag (Q7), the row sweep and the client comparison (which also settles why M0's effects at a location were not drawn). | M |
 | **M5 Viewer** (waits on a toolset tag) | In the viewer's repository, after a toolset tag: mgv-stage on `play` and `vfx`, and on `Composed` per open question 1. | M (viewer) |
-| **Dangly** (done 2026-11-28) | Dangly meshes swing in `Composed` by the client's rule (`Swing`, `Composed::swing` and `instances_swung`), held per object in `Live` and per effect model; the client's rule read in three batches. | M |
+| **Dangly** (done 2026-11-28) | Dangly meshes swing in `Composed` by the rule read on the client's test strips (`Swing`, `Composed::swing` and `instances_swung`), held per object in `Live` and per effect model; in the toolset, in the model and blueprint previews only (the area view draws without `Live`); the client's rule read in three batches. | M |
 | Later | Blends of two loops by weight, once the client has measured the need (`Pose` takes it). Beams, projectiles and `progfx`, if asked. | — |
 
 M1 to M4 each land in a toolset release. The client can move objects and

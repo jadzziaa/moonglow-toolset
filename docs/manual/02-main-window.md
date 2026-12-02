@@ -1205,7 +1205,8 @@ the tab, and a row in view stays where it is; one out of sight comes to
 the middle of the pane, the rows after it in sight too. A tab that
 comes to the front because the one before it was closed (an area, a
 Properties window opened from the tree) was not chosen: the tree stays
-where it is. Nor is the first click in a tab the tree has gone to
+where it is. The row in hand stays marked while a tab of its resource
+is open; its last tab closed, the row is no longer marked. Nor is the first click in a tab the tree has gone to
 already (one just opened): rows chosen in the tree since, several to
 delete or export together, stay chosen. A tab whose row the Filter
 hides, chosen while the Filter has something typed, is listed under it

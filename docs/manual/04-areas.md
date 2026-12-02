@@ -180,15 +180,14 @@ then the shadows, the fog and how the scene is drawn.
     above it (its `verticaldisplacement`: a placeable's light 3 m). As in
     the game, by night the three such lights nearest the player cast
     (the camera's focus stands in for the player), by day only the
-    nearest (the header's **Night** toggle says which), and each casts the
-    shadow of every creature, door and dynamic placeable in its reach, so
-    a creature between two lamps casts two shadows by night; where they
-    lie over each other, the darker shows. Static placeables cast none,
-    and a lamp post casts none from its own light, as in the game.
-    With High, only the six placeables and doors nearest each light
-    cast its shadow, so that a crowd of them by a lamp stays quick
-    (every creature in reach still casts); the game, and Fast, cast
-    them all.
+    nearest (the header's **Night** toggle says which). With Fast, each
+    casts the shadow of every creature, door and dynamic placeable in its
+    reach; with High, of every creature in its reach and of the six doors
+    and dynamic placeables nearest it that have a shadow to cast, so that
+    a crowd of them by a lamp stays quick. A creature between two lamps
+    casts two shadows by night; where they lie over each other, the
+    darker shows. Static placeables cast none, and a lamp post casts none
+    from its own light, as in the game.
     They are the creatures' shadows, so they need **Creature shadows**
     too, as the game's Creature Shadow Detail Off takes them away: with
     Creature shadows unchecked, Light shadows is grayed out and no light

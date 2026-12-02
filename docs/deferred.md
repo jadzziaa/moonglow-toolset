@@ -159,6 +159,42 @@ its number, what is out of sight left out, tiles of one model posed
 once, meshes of one model drawn as instances of one draw), the
 galleries' pictures made for 2 ms a frame and kept while in sight.
 
+- **Phase 1 of the renderer plan: seven items dropped, one held** (the
+  owner's word, 2026-11-30). Nine changes were built on the branch
+  `render-p1`, which is kept whole; one, the bones a skinned draw
+  writes, is taken here: the frame's time fell, and High's GPU time rose
+  beside it, in both timings, its cause unknown; the owner took it with
+  that cost after the figure missed its limit by one step of the median
+  (one scene, one machine). The rest were timed in pairs on one scene, a
+  game client's frame (`frame_perf`'s `client_frames_at_144`), and none
+  showed a gain, or a loss, by the rule used, whose floor could miss a
+  small step of the GPU's time. Each may come back as an item of its
+  own, with a scene that reaches what it changes and the rule it is
+  judged by fixed first:
+  - the lights chosen anew only by the meshes a changed light reaches
+    (fewer meshes choose; the frame's time was not shown to change);
+  - the lights' shadow maps kept by caster and light, and maps no square
+    reads left undrawn;
+  - the game's bind groups and the sort's room kept between frames;
+  - renames numbered by their address and kept;
+  - particles kept for 10 seconds by an emitter that leaves the nearest
+    ranks;
+  - a mesh's replaced vertices bound once for a run of draws, and their
+    see-through draws bounded;
+  - an area's scene settled by counts as objects come and go;
+  - held, not dropped: the framebuffer's copy filling the depth alone
+    where no program reads the color. Its scene, the water, was not
+    timed (next).
+
+  Deferred because their gain was not shown, and the owner dropped them
+  as they were. (M each) (Phase 1, November 2026)
+- **`game_shaders_frames_at_144` on the water area stops at 288 frames**
+  (`FRAME_AREA=water`, `FRAME_COUNT=288`): the check that a dragged
+  selection's camera rests fails, before any figure is printed, with and
+  without the held item above alike; at 12 frames it passed. Cause
+  unknown, not chased: the timing's rule, fixed beforehand, knew only
+  the frame budget's exit and did not foresee it. Waiting: the cause, and
+  then the held item's timing. (S, Phase 1, November 2026)
 - **The largest areas in full view:** Tyrants of the Moonsea's area084
   (676 tiles, 16,000 meshes) with the wheel zooming over all of it: 7.5
   to 9.6 ms a frame since 2 November (9.1 to 10.8 before;
@@ -603,6 +639,27 @@ Nothing open.
   - The branch own-water-merge (9bc588ce) and the figures are kept outside the
     repository.
   - Stopped by the owner, 2026-12-02. (December 2026)
+
+- **The client's own dangly step rate under a steady 60:** whether its
+  springs step once a frame isn't known. The client's pictures changed
+  about 15 times a second under the limiter at 30, and about 31 at 60,
+  inferred from its clock's steps there of 65, 97, 162 and 227 ms (2, 3,
+  5 and 7 times 32.4); the runs' own frame counts are unread. A factor of
+  about two hangs on it: the speed of `mg_render::dangly` is near what
+  the strips give under the limiter at 60 (how it was chosen isn't
+  recorded), and if the springs stepped
+  at about 31 a second there, a client at a steady 60 would swing up to
+  1.95 times as fast (inferred). (S, waits on a client run) (from
+  [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
+- **Whether dangly meshes under-swing where a vertex meets its limit
+  isn't settled:** one west picture decides it (four east ones don't).
+  `limits30`, constraint 127: 0.208 m past the anchor seen west in one
+  picture (the same picture as 128's reading), 0.157 east in four;
+  Moonglow draws 0.174 averaged over phase at 60 updates a second. 192:
+  0.129 west, 0.106 east, 0.123 (recomputed by the pipeline). A run of
+  the limits with the limiter at 60 would be needed, and none has been
+  run. (S, waits on a client run) (from
+  [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
 
 ## Models and textures
 
@@ -1160,6 +1217,13 @@ own entry ("The graphics backend").
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
 
+- **The area view swings no dangly mesh** (the owner's ruling of
+  2026-11-29, "no for now"): hair, capes, robes' panels and tails swing
+  in the model and blueprint previews alone, the area view drawing
+  without `mg_area::Live`. Deferred for that ruling, to be taken up if
+  the game is read swinging a garment ([the
+  proposal](animated-objects-proposal.md#dangly-meshes-in-composed-2026-11-28)).
+
 - **Alt + drag in Paint, Select Tiles and with a tile brush: moves the
   view, always** (the owner's word, 2026-11-29): there Alt + drag always
   moves the view, whatever is selected (the review's A14; elsewhere,
@@ -1430,11 +1494,12 @@ is not taken for a new gap.
   made apart from the frames and kept by the renderer, let go of with
   their models, since 2026-11-25 ([the frames
   note](research/notes_frames.md)). Every creature in a lamp's reach
-  casts at once, as the client's, since 2026-11-26 (24 round one lamp
-  post, `batch6_light_shadow_ring`; Moonglow cast 16: a tile each of an
-  atlas that grows now, up to 4,096 creatures; [the
-  findings](findings.md), "Every creature in a casting light's reach
-  casts; one light by day, three by night"). A lamp's shadow is as dark in a bright area as in a
+  casts at once since 2026-11-26 (Moonglow cast 16: a tile each of an
+  atlas that grows now, up to 4,096 creatures; how many the client
+  casts is not settled: 24 round one lamp post by eye,
+  `batch6_light_shadow_ring`, the picture not kept; [the
+  findings](findings.md), "Which lights cast the creatures' shadows:
+  one by day, three by night"). A lamp's shadow is as dark in a bright area as in a
   dim one, as the client's, since 2026-11-28 (seen 2026-11-27 beside
   `batch6_player_light_shadows`: Moonglow darkened by the lamp's share
   of the light, 0.48 in a dim field and 0.11 in a bright one where the
@@ -1492,16 +1557,17 @@ is not taken for a new gap.
   - at High each chosen light casts only the six placeables and doors
     nearest it, every creature still (the owner's ruling of 2026-11-28,
     "high cost for placeables: cap"; `mg_render::MAX_CAPPED_LIGHT_SHADOWS`):
-    the client casts every one in reach (`ring`, twelve armoires round
-    one lamp, each within 0.002), and Fast does here; with three lamps
+    whether the client casts every one in reach is not settled (`ring`,
+    twelve armoires round one lamp, one under 20 pixels and the
+    commoner's unread), and Fast does here; with three lamps
     chosen and 100 armoires by each, their shadows at High take 0.7 to
     1.1 ms close up, 11 uncapped ([the findings](findings.md)); Moonglow
     Client caps the creatures too, six of their own nearest each light
     (`mg_render::Renderer::cap_creature_light_shadows`, off in the
-    toolset; the owner's ruling of 2026-11-29), though the client casts
-    every one it was read casting (`creature_ring`, twelve commoners
-    round one lamp: eleven seen casting, the twelfth's place unread by
-    either renderer);
+    toolset; the owner's ruling of 2026-11-29), where of the
+    client's (`creature_ring`, twelve commoners round one lamp) ten
+    were read casting and two could not be read, so a limit of ten or
+    eleven is not excluded;
   - the lights that cast are the client's (the owner's ruling of
     2026-11-28, "several lamps: read and match", which replaced that of
     2026-11-26, "each creature casts from its own nearest lamp"): by
@@ -1515,8 +1581,8 @@ is not taken for a new gap.
     day; whatever the room, the lamps' height, the creature or the
     camera; Moonglow within 0.0025 of the client on each shadow; the six
     lamp posts' one lamp, `batch6_light_shadow_ring`, was by day; [the
-    findings](findings.md), "Every creature in a casting light's reach
-    casts; one light by day, three by night"). (A light's
+    findings](findings.md), "Which lights cast the creatures' shadows:
+    one by day, three by night"). (A light's
     shadow fades with the floor's distance from the light, as the
     client's, since 2026-11-28: [the findings](findings.md), "A light's
     shadow fades with the distance along the ground".);
