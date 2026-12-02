@@ -2,6 +2,8 @@
 
 ## 2026-12-02
 
+* **Update**: **[Deferred](deferred.md#frames-a-steady-144-a-second)**: four ideas of the paper "CPU time per frame: Client's request 11, a plan" filed as not worth doing (a kept thread pool, no threads, merging the area view's submissions, caching particle batches), with its numbers. Its item 1 (no thread for the sun's plan at a shadow opacity of 0) is corrected and dropped: it gains Moonglow Client nothing, as `View::shadows_of` gives `None` with both shadows off and never an opacity of 0, so their rig never spawned the plan's thread.
+
 * **Update**: **A test's GPU slot can be told to a child it waits on** (mg-testkit-gpu `Hold::tell`; mg-lock `slots::count`; [The machine's locks](locks.md#gpu-slots)), for Moonglow Viewer's `mgv --lock`, by the orchestrator's brief.
   * `gpu::hold()` gives a guard. Its `tell` adds `gpu` and the quiet lock to one command's `MOONGLOW_LOCKS_HELD`, nothing process-wide. A process told `gpu` takes no slot of the machine and has one place.
   * `slots::count()` reads `MG_TEST_GPUS` as `gpu::places` did (else 4; 0 or no number, 4).
