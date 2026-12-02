@@ -3490,3 +3490,49 @@ fn a_closed_script_is_not_open_to_find_and_replace() {
     settle(&mut h);
     assert_eq!(h.state().script_text(key), None, "a deleted script's state let go of");
 }
+
+/// Next Bookmark (Ctrl+F2) and Previous Bookmark (Ctrl+Shift+F2) go to the
+/// next marked line after the cursor's and the one before, round from
+/// either end: the lines bookmarked and the numbered ones alike, as the
+/// gutter marks them (the 2DA editor's and the conversation's keys too).
+#[test]
+fn next_and_previous_bookmark_go_round_the_script() {
+    let dir = mg_testkit::scratch_dir("ui-script-bookmark-steps");
+    let path = sample_module(&dir);
+    let key = ResKey::parse("steps", ResType::NSS).unwrap();
+    let text = "// 0\n// 1\n// 2\n// 3\n// 4\nvoid main() {}\n";
+    let mut m = Module::open(&path).unwrap();
+    m.set(key, text.as_bytes().to_vec());
+    m.save().unwrap();
+    let mut app = app_with(Vec::new());
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(Tab::Script(key)));
+    let mut h = window_harness(app);
+    h.run();
+    let start = |line: usize| mg_ui::script_tools::line_start(text, line);
+    // Lines 1 and 4 bookmarked (F5), line 3 numbered bookmark 2.
+    for line in [1, 4] {
+        h.state_mut().script_tools.jump = Some((key, start(line)));
+        h.run();
+        h.key_press(egui::Key::F5);
+        h.run();
+    }
+    h.state_mut().script_tools.jump = Some((key, start(3)));
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Num2);
+    h.run();
+    assert_eq!(h.state().script_bookmarks(key), [1, 4]);
+    h.state_mut().script_tools.jump = Some((key, start(0)));
+    h.run();
+    let mut went = Vec::new();
+    for shift in [false, false, false, false, true, true] {
+        let shift = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        h.key_press_modifiers(egui::Modifiers::COMMAND | shift, egui::Key::F2);
+        h.run();
+        h.run();
+        let at = script_cursor(&h, key).unwrap().0;
+        went.push((0..6).find(|l| start(*l) == at).expect("a line's start"));
+    }
+    assert_eq!(went, [1, 3, 4, 1, 4, 3], "next, round, previous");
+    assert!(h.state().script_tools.completion.is_none(), "not F2's Complete");
+}

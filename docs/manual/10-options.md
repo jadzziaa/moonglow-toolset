@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:47:58Z }
 ---
 
 # Options
@@ -800,10 +800,10 @@ changes).
 
 Every command and its keys, in groups by where it works: **General**
 (anywhere), **Plugins**, **Project Commands**, **Area**, **Script
-Editor**, **Conversation Editor**, **Module Tree and Palettes** and
-**NUI Creator**. Every command of the menus is listed under General, in
-the menus' order, whether it has a key or not: give Build Module or
-Verify Module one here. **Find a command** narrows the list to
+Editor**, **Conversation Editor**, **2DA Editor**, **Module Tree and
+Palettes** and **NUI Creator**. Every command of the menus is listed
+under General, in the menus' order, whether it has a key or not: give
+Build Module or Verify Module one here. **Find a command** narrows the list to
 what you type (a command's name, or its group's).
 - **Add a key** (the plus button) then the keys adds a key; while it
   waits for one, every key is the key to add, Enter too (Enter is not
@@ -827,6 +827,12 @@ what you type (a command's name, or its group's).
   Element or Select Its Parent (Left) and Unfold Element or Select Its
   First Child (Right). See
   [NUI Creator](18-nui-creator.md).
+- **2DA Editor** holds the grid's bookmark keys, while the grid has the
+  keys (a table's read in the resource browser too): Toggle Bookmark
+  (F5), Next Bookmark (Ctrl+F2) and Previous Bookmark (Ctrl+Shift+F2).
+  The Script Editor and Conversation Editor groups have a Next Bookmark
+  and a Previous Bookmark of their own, on the same keys. See
+  [The 2DA editor](03-modules.md#the-2da-editor).
 - **Module Tree and Palettes** holds Expand All (Ctrl+Shift+Right) and
   Collapse All (Ctrl+Shift+Left), while the module tree or a palette has
   the keys.

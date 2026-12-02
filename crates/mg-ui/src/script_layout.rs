@@ -646,6 +646,7 @@ fn paint_mark_badges(
     mut place: impl FnMut(usize) -> Option<egui::Rect>,
 ) {
     let painter = ui.painter();
+    let accent = mg_uikit::theme::tokens(ui.ctx()).accent;
     for &line in marks.bookmarks {
         if marks.numbered.contains(&Some(line)) {
             continue;
@@ -653,7 +654,8 @@ fn paint_mark_badges(
         let Some(rect) = place(line) else { continue };
         let side = rect.height().min(rect.width());
         let square = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
-        mg_uikit::Icon::Bookmark.paint(painter, square, weakest);
+        // (In the accent, as the 2DA grid's: a mark found at a glance.)
+        mg_uikit::Icon::Bookmark.paint(painter, square, accent);
     }
     for (n, line) in marks.numbered.iter().enumerate() {
         let Some(line) = *line else { continue };

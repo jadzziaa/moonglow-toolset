@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:09:34Z }
 ---
 
 # Scripts
@@ -181,6 +181,7 @@ have.
 | Shift+F12 | list where the name at the cursor is used |
 | Ctrl+Shift+R | rename the name at the cursor everywhere |
 | F5 | set or clear a bookmark on the line |
+| Ctrl+F2, Ctrl+Shift+F2 | go to the next bookmarked line after the cursor's, or the one before, round from the end (bookmarks and numbered bookmarks alike) |
 | Ctrl+Shift+1 … 9 | set numbered bookmark 1 to 9 |
 | Ctrl+1 … 9 | go to numbered bookmark 1 to 9 |
 | F7 | compile all the module's scripts |

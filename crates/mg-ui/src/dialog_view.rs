@@ -1578,6 +1578,13 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
     // 28. A bookmark changes no line: a conversation only looked at takes
     // one too.)
     let key_bookmark = pressed(crate::keys::Cmd::DialogBookmark) || asked == Some(Asked::Bookmark);
+    // (Next and Previous Bookmark, the script's and the 2DA editor's
+    // keys: Some(true) and Some(false).)
+    let key_step = match () {
+        _ if pressed(crate::keys::Cmd::DialogNextBookmark) => Some(true),
+        _ if pressed(crate::keys::Cmd::DialogPreviousBookmark) => Some(false),
+        _ => None,
+    };
     let (key_copy, key_cut, key_paste) =
         if here { crate::widgets::copy_cut_paste(ui) } else { (false, false, false) };
     let (key_copy, key_cut, key_paste) = (
@@ -1787,6 +1794,27 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
         && let Some(l) = links(&g, r.parent).get(r.pos)
     {
         toggle_bookmark(&mut view, (r.parent.child_kind(), link_index(l)));
+    }
+    // Next and Previous Bookmark: in the bookmarks' order, the Outliner's,
+    // from the line chosen where it is one, else from the first or the
+    // last; round from the end.
+    if let Some(forward) = key_step
+        && !view.bookmarks.is_empty()
+    {
+        let chosen = sel.and_then(|r| {
+            let l = links(&g, r.parent).get(r.pos)?;
+            Some((r.parent.child_kind(), link_index(l)))
+        });
+        let at = chosen.and_then(|c| view.bookmarks.iter().position(|b| *b == c));
+        let places: std::collections::BTreeSet<usize> = (0..view.bookmarks.len()).collect();
+        let to = match at {
+            Some(at) => crate::widgets::next_mark(&places, at, forward),
+            None if forward => places.first().copied(),
+            None => places.last().copied(),
+        };
+        if let Some(&(kind, index)) = to.and_then(|to| view.bookmarks.get(to)) {
+            go_to_line(&mut view, &g, kind, index);
+        }
     }
     // Find and Replace, and Find Next (Options › Keyboard): the Node
     // section's Search, brought to the front (`search_forward`).

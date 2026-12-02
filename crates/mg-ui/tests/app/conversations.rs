@@ -2799,3 +2799,38 @@ fn parameter_sets_are_managed() {
     settle(&mut h);
     assert!(h.query_by_label("Moonglow has no data folder to keep sets in").is_some());
 }
+
+/// Next Bookmark (Ctrl+F2) and Previous Bookmark (Ctrl+Shift+F2) go from
+/// bookmark to bookmark in their order (the Outliner's), from the line
+/// chosen where it is one, else from the first or the last; round from
+/// either end (the script's and the 2DA editor's keys too).
+#[test]
+fn next_and_previous_bookmark_go_round_the_conversation() {
+    let (mut h, key) = dialog_from_tree("ui-dialog-bookmark-steps", &branching_dialog());
+    let selected = |h: &Harness<'_, Moonglow>| h.state().dialog_views[&key].selected;
+    let lines = ["[OWNER] - Go away.", "Farewell. [END DIALOGUE]", "Bye. [END DIALOGUE]"];
+    let mut at = Vec::new();
+    for label in lines {
+        h.get_by_label(label).click();
+        h.run();
+        h.get_by_label("Bookmark").click();
+        h.run();
+        at.push(selected(&h));
+    }
+    h.get_by_label("[OWNER] - Hello there.").click();
+    h.run();
+    let step = |h: &mut Harness<'_, Moonglow>, shift: bool| {
+        let shift = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        h.key_press_modifiers(egui::Modifiers::COMMAND | shift, egui::Key::F2);
+        h.run();
+        h.run();
+        let now = selected(h);
+        at.iter().position(|s| *s == now)
+    };
+    let went: Vec<Option<usize>> =
+        [false, false, false, false, true].into_iter().map(|s| step(&mut h, s)).collect();
+    assert_eq!(went, [Some(0), Some(1), Some(2), Some(0), Some(2)], "next, round, previous");
+    h.get_by_label("[OWNER] - Hello there.").click();
+    h.run();
+    assert_eq!(step(&mut h, true), Some(2), "Previous from a line not bookmarked: the last");
+}

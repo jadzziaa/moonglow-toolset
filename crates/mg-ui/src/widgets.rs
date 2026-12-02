@@ -2507,6 +2507,41 @@ pub(crate) fn name_node(ui: &Ui, id: egui::Id, name: &str) {
     ui.ctx().accesskit_node_builder(id, |n| n.set_label(name));
 }
 
+/// The bookmark Next Bookmark (`forward`) or Previous Bookmark goes to
+/// from `at` (a line, a row, a place in a list), among `marked`: the first
+/// after it, or the last before it, round from the end; `None` with none.
+/// The script's, the conversation's and the 2DA editor's alike.
+pub(crate) fn next_mark(
+    marked: &std::collections::BTreeSet<usize>,
+    at: usize,
+    forward: bool,
+) -> Option<usize> {
+    match forward {
+        true => marked.range(at + 1..).next().or(marked.first()).copied(),
+        false => marked.range(..at).next_back().or(marked.last()).copied(),
+    }
+}
+
+#[cfg(test)]
+mod next_mark_tests {
+    /// Next and Previous Bookmark go to the next one and the one before,
+    /// round from either end, from a marked place or between.
+    #[test]
+    fn bookmarks_are_stepped_round() {
+        let marked: std::collections::BTreeSet<usize> = [3, 7, 12].into();
+        let step = |at, forward| super::next_mark(&marked, at, forward);
+        assert_eq!(
+            [step(0, true), step(3, true), step(5, true), step(12, true)],
+            [Some(3), Some(7), Some(7), Some(3)]
+        );
+        assert_eq!(
+            [step(20, false), step(12, false), step(3, false)],
+            [Some(12), Some(7), Some(12)]
+        );
+        assert_eq!(super::next_mark(&Default::default(), 4, true), None);
+    }
+}
+
 /// Says of a text field that sets its text when the keyboard leaves it
 /// (`r`, as drawn) that a press of the pointer anywhere else is to take
 /// the keyboard from it at once ([`text_begin`]).
