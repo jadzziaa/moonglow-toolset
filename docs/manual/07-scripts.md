@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Scripts
-description: Scripts - the script editor, finding your way in code, and the compiler.
+description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T12:11:29Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:00:00Z }
 ---
 
 # Scripts
@@ -542,13 +542,57 @@ Compile, in an include file's own editor, says that it is one.
 Editor) also stores a `.ndb` with each compiled script, for script
 debuggers.
 
+## Script fields
+
 Scripts are referred to by name (at most 16 characters) from events,
-conversations and other scripts; the **Edit** buttons beside script
-fields open them. The button is there as soon as a name is typed. For a
-name that is no script yet, **Edit** makes the script in the module
-(the log says so) and opens it, as in Aurora: type the name of a new
-script into an event and click Edit. A conversation's "Text Appears
-When…" script starts as a condition (`StartingConditional`).
+conversations and other scripts. Every script field (an area's or the
+module's events, the Scripts pages of creatures, doors, encounters,
+placeables, triggers and stores, a trap's scripts, a conversation line's
+condition and action, a conversation's end scripts) is a name with a drop
+arrow, **…** and **Edit**.
+
+- **The drop list** (the arrow, or Down in the field) lists the
+  module's scripts and its haks', 8 at a time. Typing in the field opens
+  it and narrows it to the names that begin with what is typed. Down and
+  Up move in it, Enter takes the name moved to, a click takes one, and
+  Escape closes it. A name typed that is in no list (a game script's,
+  or one compiled in a hak without its source) is kept as typed.
+- **…** opens **Select Resource**: the scripts, with their count, and
+  **Resources to Show** (All Resources, Module Resources Only, Hak Pak
+  Resources Only). It opens on the module's scripts every time, with the
+  field's name typed in **Resource name**, which narrows the list to the
+  names it begins. **Name filter** has the rows of `rrf_nss.2da` (the
+  module's own copy, else a hak's, else the game's): choosing one clears
+  the name and lists the scripts it takes (a prefix, with `nw`, `x0`,
+  `x1` and `x2` standing for one another, as Aurora reads it: Module
+  lists the game's `nw_o0_`, `x0_o0_` and `x2_o0_` scripts). **Open**
+  puts the script chosen (or the name typed) into the field.
+- **Edit** opens the script named in the field. For a name that is no
+  script yet, it makes the script in the module (the log says so) and
+  opens it, as in Aurora: type the name of a new script into an event
+  and click Edit.
+- **Edit with the field empty** opens a new, untitled script
+  (`untitled000`, `void main()`; a conversation's "Text Appears When…"
+  starts as a condition, `StartingConditional`). It isn't the module's
+  until its **Save** (or Compile, or the header's OK) asks its name in
+  **Save Resource**; then it is saved under that name and the field
+  takes the name, as two steps of Undo (the script, then the field). If
+  the object the field belongs to was deleted or its field changed
+  meanwhile, the field is left as it is and the log says so. The
+  module's Save leaves an untitled script out; closing it with text
+  typed asks Save, Don't Save or Cancel, and its Save asks the name
+  first.
+- **Edit on a game's or a hak's script** warns first that, saved, the
+  module's own copy is used in its place (Aurora's words for a game
+  script; a hak's names the hak). **Never warn again** stops the warning
+  (Tools › Options › Script Editor › Warn before editing a game script
+  turns it back on). Then the script opens to be edited, and its Save
+  puts it into the module.
+
+Aurora's drop list lists every script, the game's too, and completes the
+name typed without narrowing the list. Moonglow's lists the module's and
+its haks' scripts alone, source scripts (`.nss`) only, and narrows as you
+type: the game's are in Select Resource under All Resources.
 
 ## NUI Creator
 

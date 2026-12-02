@@ -2372,13 +2372,18 @@ impl Form<'_> {
         let current = self.root.resref(label).unwrap_or(ResRef::EMPTY);
         let yield_to = resref_beside_buttons(ui);
         let id = self.id(label);
-        let field = crate::widgets::with_resref_width(ui, yield_to, |ui| {
-            crate::script_field::script_field(self.app, ui, id, current)
-        });
-        if let Some(v) = field.picked {
-            self.set(&what, label, Value::resref(v));
-        }
-        self.hold_resref(ui, &what, label, current);
+        let field = ui
+            .horizontal(|ui| {
+                let field = crate::widgets::with_resref_width(ui, yield_to, |ui| {
+                    crate::script_field::script_field(self.app, ui, id, current)
+                });
+                if let Some(v) = field.picked {
+                    self.set(&what, label, Value::resref(v));
+                }
+                self.hold_resref(ui, &what, label, current);
+                field
+            })
+            .inner;
         match field.edit {
             Some(name) if name.is_empty() => {
                 let targets = self.targets().map(|(k, p)| (k, p.clone())).collect();

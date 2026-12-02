@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T08:30:17Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:00:00Z }
 ---
 
 # Options
@@ -612,6 +612,10 @@ always ask.
 
 ### Editing
 
+- **Warn before editing a game script**: on by default. Edit beside a
+  game's or a hak's script warns that, saved, the module's copy takes its
+  place (see [Scripts](07-scripts.md#script-fields)); the warning's
+  **Never warn again** turns this off.
 - **Code Templates Directory**: your own templates, listed with the
   game's.
 - **Indent with** Spaces (the default) or Tabs, and **Indent width**

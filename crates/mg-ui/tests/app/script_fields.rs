@@ -206,7 +206,10 @@ fn select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter() {
     h.get_by_label("Hak Pak Resources Only").click();
     h.run_steps(2);
     let p = h.state_mut().script_picker.as_mut().unwrap();
-    assert_eq!(p.listed(), [ResRef::from_str("mg_hak_one").unwrap(), ResRef::from_str("mg_hak_two").unwrap()]);
+    assert_eq!(
+        p.listed(),
+        [ResRef::from_str("mg_hak_one").unwrap(), ResRef::from_str("mg_hak_two").unwrap()]
+    );
     h.get_by_label("All Resources").click();
     h.run_steps(2);
     let all = h.state_mut().script_picker.as_mut().unwrap().listed().len();
@@ -254,12 +257,16 @@ fn edit_on_an_empty_field_writes_a_new_script_and_fills_the_field() {
     let untitled = ResKey::parse("untitled000", ResType::NSS).unwrap();
     assert_eq!(h.state().untitled_scripts(), [untitled]);
     assert!(h.state().dock.find_tab(&Tab::Script(untitled)).is_some(), "in the editor");
-    assert_eq!(h.state().script_text(untitled).unwrap().replace("\r\n", "\n"), "void main()\n{\n\n}\n");
+    assert_eq!(
+        h.state().script_text(untitled).unwrap().replace("\r\n", "\n"),
+        "void main()\n{\n\n}\n"
+    );
     h.state_mut().scripts_mut_for_test(untitled, "void main()\n{\n    int x;\n}\n");
     // The module's Save: not this one, which has no name yet.
     h.state_mut().actions.push(mg_ui::Action::Save);
     settle(&mut h);
-    let has = |h: &Harness<'_, Moonglow>, k: &ResKey| h.state().ws.as_ref().unwrap().module.contains(k);
+    let has =
+        |h: &Harness<'_, Moonglow>, k: &ResKey| h.state().ws.as_ref().unwrap().module.contains(k);
     assert!(!has(&h, &untitled), "never the module's under its untitled name");
     // Its own Save: Save Resource asks the name.
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(untitled)));
@@ -277,7 +284,8 @@ fn edit_on_an_empty_field_writes_a_new_script_and_fills_the_field() {
     assert!(h.state().untitled_scripts().is_empty());
     assert!(h.state().dock.find_tab(&Tab::Script(key)).is_some(), "its tab took the name");
     assert_eq!(event(&mut h, "Mod_OnAcquirItem"), "mg_new", "the field filled");
-    let undo = |h: &Harness<'_, Moonglow>| h.state().ws.as_ref().unwrap().can_undo().map(str::to_string);
+    let undo =
+        |h: &Harness<'_, Moonglow>| h.state().ws.as_ref().unwrap().can_undo().map(str::to_string);
     assert_eq!(undo(&h).as_deref(), Some("OnAcquireItem script"));
     h.state_mut().actions.push(mg_ui::Action::Undo);
     settle(&mut h);

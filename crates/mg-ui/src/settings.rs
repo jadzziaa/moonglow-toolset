@@ -3082,11 +3082,11 @@ mod tests {
             let retired = ["toolbar_icons_only", "test_without_steam"];
             let kept: Vec<_> =
                 old.into_iter().filter(|(n, _)| !retired.contains(&n.as_str())).collect();
-            // (Twelve fields came after the file, Anti-aliasing, two from
+            // (Fourteen fields came after the file, Anti-aliasing, two from
             // develop's Builders' asks, M5's W1's, 5.2.0's W6's Smooth
             // scrolling, W7's Colored icons, 5.5.0's six of Options › Test
-            // Module and W5's Show declarations in tips: written at their
-            // defaults, the rest as it was.)
+            // Module, W5's Show declarations in tips and the script fields'
+            // game script warning: written at their defaults, the rest as it was.)
             let (added, written): (Vec<_>, Vec<_>) = fields_of(&back)
                 .expect("fields")
                 .into_iter()
@@ -3105,6 +3105,7 @@ mod tests {
                 ("test_password", "\"\""),
                 ("test_quick_start", "false"),
                 ("no_symbol_tips", "false"),
+                ("no_game_script_warning", "false"),
             ]
             .map(|(n, v)| (n.to_string(), v.to_string()));
             assert_eq!(added, defaults, "only the fields added since, at their defaults");

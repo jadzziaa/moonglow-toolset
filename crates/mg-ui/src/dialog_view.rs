@@ -2570,8 +2570,9 @@ pub(crate) fn conversation_panel(
     // (Its height as drawn, for its section's least height from the next
     // frame, `conversation_least`: a frame more where it changed, once.)
     let high = shown.content_size.y.ceil();
-    if titled && (high - app.dialog_conversation_height).abs() > 0.5 {
-        app.dialog_conversation_height = high;
+    let was = app.dialog_conversation_heights.get(&key).copied().unwrap_or(0.0);
+    if titled && (high - was).abs() > 0.5 {
+        app.dialog_conversation_heights.insert(key, high);
         ui.ctx().request_repaint();
     }
     end_panel(app, ui, (key, viewed), view, actions, usual);
@@ -2582,15 +2583,19 @@ pub(crate) fn conversation_panel(
 /// Aborted, Stop camera zoom in) at the editor's text size, with its
 /// margins: nothing of it cut at rest (the coordinator's ruling at U14's
 /// review; `shell::section_least`).
-pub(crate) fn conversation_least(app: &Moonglow) -> f32 {
+pub(crate) fn conversation_least(app: &Moonglow, key: Option<ResKey>) -> f32 {
     let body = mg_uikit::metrics::BODY_SIZE;
     let by = app.settings.dialog_font_size.map_or(1.0, |s| f32::from(s.clamp(6, 48)) / body);
     let row = mg_uikit::metrics::CONTROL_HEIGHT * by.max(1.0) + 6.0;
     let margins = f32::from(PANEL_MARGIN.top + PANEL_MARGIN.bottom);
     let rows = (mg_uikit::metrics::DOCK_TABS + 3.0 * row + margins + 4.0).ceil();
     // (Or as tall as it was drawn last, where its rows stood their labels
-    // over their fields: the narrow dock at the larger text.)
-    let drawn = mg_uikit::metrics::DOCK_TABS + app.dialog_conversation_height + 2.0;
+    // over their fields: the narrow dock at the larger text, or Edit's
+    // room beside an end script. Each conversation's own: two windows of
+    // different widths, one with its labels over, took turns at one
+    // height and never came to rest.)
+    let high = key.and_then(|k| app.dialog_conversation_heights.get(&k).copied());
+    let drawn = mg_uikit::metrics::DOCK_TABS + high.unwrap_or(0.0) + 2.0;
     rows.max(drawn.ceil())
 }
 

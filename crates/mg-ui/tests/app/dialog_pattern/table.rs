@@ -66,6 +66,8 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("references.rs:delete_window#1", &["Delete", "Cancel"], None),
     ("references.rs:rename_window#1", &["Rename", "Cancel"], None),
     ("script_nav.rs:rename_window#1", &["Rename", "Cancel"], None),
+    ("script_field.rs:picker_window#1", &["Open", "Cancel"], None),
+    ("script_field.rs:warning_window#1", &["OK"], None),
     ("script_view.rs:open_script_ui#1", &["Open", "Cancel"], None),
     ("script_view.rs:windows#1", &["Find Next"], None),
     ("script_wizard.rs:window#1", &["< Back", "Next >", "Finish", "Cancel"], Some(WIZARD)),

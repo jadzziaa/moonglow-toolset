@@ -106,11 +106,11 @@ mod report_table;
 mod ro_gff;
 pub mod row_copy;
 pub mod saved;
+pub mod script_field;
 mod script_layout;
 pub mod script_nav;
 mod script_panels;
 mod script_reference;
-pub mod script_field;
 pub mod script_tools;
 mod script_view;
 pub mod script_wizard;
@@ -926,10 +926,10 @@ pub struct Moonglow {
     /// F6 came to a conversation's panel: its first field takes the
     /// keyboard's focus as it is drawn (M4's U14).
     pub(crate) dialog_panel_focus: Option<palette_view::Keys>,
-    /// The height a conversation's Conversation panel's rows took as it
-    /// was drawn last in a section of its own: its section's least height
+    /// The heights each conversation's Conversation panel's rows took as
+    /// they were drawn last in a section of their own: its section's least height
     /// (`dialog_view::conversation_least`, M4's U14 review).
-    pub(crate) dialog_conversation_height: f32,
+    pub(crate) dialog_conversation_heights: HashMap<ResKey, f32>,
     /// The New Conversation window's name.
     pub new_dialog: Option<String>,
     /// Where the New Conversation window's conversation goes when made from
@@ -1484,7 +1484,7 @@ pub struct Moonglow {
     /// untitled script, while it is open (`script_field`).
     pub script_picker: Option<script_field::ScriptPicker>,
     /// The script drop lists' names, and what they were made from.
-    pub(crate) script_names: Option<((u64, u64, usize), Arc<Vec<mg_core::ResRef>>)>,
+    pub(crate) script_names: Option<script_field::NamesKept>,
     /// The untitled scripts being edited: what each one's Save fills.
     pub(crate) untitled: HashMap<ResKey, script_field::Untitled>,
     /// A game's or a hak's script Edit was clicked for, while its
@@ -1933,7 +1933,7 @@ impl Moonglow {
             dialog_clip: None,
             dialog_search_forward: None,
             dialog_panel_focus: None,
-            dialog_conversation_height: 0.0,
+            dialog_conversation_heights: HashMap::new(),
             new_dialog: None,
             new_dialog_for: None,
             script_tools: script_tools::ScriptTools::default(),

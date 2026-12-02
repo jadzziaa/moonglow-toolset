@@ -62,15 +62,12 @@ struct Drop {
     scroll: bool,
     /// The field's place, drawn last frame: where the list hangs.
     field: Option<egui::Rect>,
-    /// The box had the keyboard last frame (egui takes it away at an
-    /// Escape before anything is drawn).
-    had_focus: bool,
 }
 
 /// Where a drop list open in the frame before says so: an Escape then
 /// is the list's, not the window's it is in ([`drop_open_now`]).
 fn open_id() -> egui::Id {
-    egui::Id::new("script-drop-open")
+    egui::Id::unique("script-drop-open")
 }
 
 /// Whether a script field's drop list was open in the frame before: the
@@ -84,8 +81,35 @@ pub(crate) fn drop_open_now(ctx: &egui::Context) -> bool {
 /// Resource) and Edit. `id` is the box's (a host may give it the
 /// keyboard), `current` the field's value; the box is as wide as a resref
 /// field's ([`crate::widgets::resref_box_width`]).
-pub(crate) fn script_field(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field {
-    ui.horizontal(|ui| draw(app, ui, id, current)).inner
+pub(crate) fn script_field(
+    app: &mut Moonglow,
+    ui: &mut Ui,
+    id: egui::Id,
+    current: ResRef,
+) -> Field {
+    // (Edit after the box and "…", not in a row with them: where a host's
+    // row wraps, in a narrow dock, Edit goes onto the next line.)
+    let mut out = ui.horizontal(|ui| draw(app, ui, id, current)).inner;
+    // Edit: the name typed (taken as the click leaves the box), or a new
+    // script with none.
+    let name =
+        app.buffers.get(&id).and_then(|b| ResRef::from_str(b.trim()).ok()).unwrap_or(current);
+    let key = ResKey::new(name, ResType::NSS);
+    let found = app.ws.as_ref().is_some_and(|w| w.module.contains(&key))
+        || app.game.as_deref().is_some_and(|g| g.resman.contains(&key));
+    let can = app.ws.is_some() && !mg_uikit::is_read_only(ui);
+    let r = ui.add_enabled(can || !name.is_empty(), egui::Button::new("Edit").small());
+    let r = if name.is_empty() {
+        r.on_hover_text(EDIT_NEW_TIP)
+    } else if found {
+        r
+    } else {
+        r.on_hover_text(format!("There is no script '{name}': Edit creates it in the module"))
+    };
+    if r.clicked() {
+        out.edit = Some(name);
+    }
+    out
 }
 
 fn draw(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field {
@@ -131,18 +155,14 @@ fn draw(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field
             }
         }
     }
-    // (Escape: the box lost the keyboard to it already.)
-    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape) && i.modifiers.is_none());
-    if drop.open && drop.had_focus && escape {
-        crate::widgets::keep_escape(ui.ctx());
-        drop.open = false;
-    }
-
     // The list itself, under the box as it was last drawn (before the box,
     // so that a row pressed is taken before the box, losing the keyboard to
     // the press, sets what was typed).
     let mut over_list = false;
-    if drop.open && take.is_none() && let Some(at) = drop.field {
+    if drop.open
+        && take.is_none()
+        && let Some(at) = drop.field
+    {
         let (list, picked) = drop_list(ui, drop_id, at, &rows, &mut drop);
         over_list = list;
         take = take.or(picked);
@@ -158,10 +178,14 @@ fn draw(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field
     let end_id = egui::Id::unique(crate::blueprint::FIELD_END_ROOM);
     let was_end = ui.data(|d| d.get_temp::<f32>(end_id));
     ui.data_mut(|d| d.insert_temp(end_id, arrow));
-    let (typed, field) = crate::widgets::commit_resref_field(&mut app.buffers, ui, id, &shown, width);
-    ui.data_mut(|d| match was_end {
-        Some(e) => _ = d.insert_temp(end_id, e),
-        None => _ = d.remove::<f32>(end_id),
+    let (typed, field) =
+        crate::widgets::commit_resref_field(&mut app.buffers, ui, id, &shown, width);
+    ui.data_mut(|d| {
+        if let Some(e) = was_end {
+            d.insert_temp(end_id, e);
+        } else {
+            d.remove::<f32>(end_id);
+        }
     });
     if let Some(text) = typed {
         match ResRef::from_str(text.trim()) {
@@ -184,12 +208,15 @@ fn draw(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field
         .interact(arrow_rect, id.with("script-drop-arrow"), egui::Sense::click())
         .on_hover_text("The module's and its haks' scripts");
     arrow_r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, SHOW_LIST));
-    paint_arrow(ui, arrow_rect, arrow_r.hovered() || drop.open);
+    let look = *ui.style().interact(&arrow_r);
+    mg_uikit::combo_icon(ui, arrow_rect, &look, drop.open);
     if arrow_r.clicked() {
         drop = Drop { open: !drop.open, field: drop.field, ..Default::default() };
         ui.memory_mut(|m| m.request_focus(id));
     }
-    // (Closed by a press elsewhere, or the keyboard gone elsewhere.)
+    // (Closed by a press elsewhere, or the keyboard gone elsewhere: an
+    // Escape takes it from the box, and `drop_open_now` keeps the
+    // window's Escape from that one.)
     let pressed = ui.input(|i| i.pointer.any_pressed());
     let on_field = field.contains_pointer() || arrow_r.contains_pointer();
     if drop.open && pressed && !on_field && !over_list {
@@ -199,7 +226,6 @@ fn draw(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field
         drop.open = false;
     }
     drop.field = Some(field.rect);
-    drop.had_focus = field.has_focus();
     if drop.open {
         let pass = ui.ctx().cumulative_pass_nr();
         ui.data_mut(|d| d.insert_temp(open_id(), pass));
@@ -216,45 +242,17 @@ fn draw(app: &mut Moonglow, ui: &mut Ui, id: egui::Id, current: ResRef) -> Field
         app.open_script_picker(Purpose::Select(id), name.trim());
     }
 
-    // Edit: the name typed (taken as the click leaves the box), or a new
-    // script with none.
-    let name = app.buffers.get(&id).and_then(|b| ResRef::from_str(b.trim()).ok()).unwrap_or(current);
-    let key = ResKey::new(name, ResType::NSS);
-    let found = app.ws.as_ref().is_some_and(|w| w.module.contains(&key))
-        || app.game.as_deref().is_some_and(|g| g.resman.contains(&key));
-    let can = app.ws.is_some() && !mg_uikit::is_read_only(ui);
-    let r = ui.add_enabled(can || !name.is_empty(), egui::Button::new("Edit").small());
-    let r = if name.is_empty() {
-        r.on_hover_text(EDIT_NEW_TIP)
-    } else if found {
-        r
-    } else {
-        r.on_hover_text(format!("There is no script '{name}': Edit creates it in the module"))
-    };
-    if r.clicked() {
-        out.edit = Some(name);
-    }
     out
 }
 
 /// The names of `names` that begin with `typed` (case aside).
 fn narrowed(names: &[ResRef], typed: &str) -> Vec<ResRef> {
     let typed = typed.trim().to_ascii_lowercase();
-    names.iter().filter(|n| n.to_string().to_ascii_lowercase().starts_with(&typed)).copied().collect()
-}
-
-/// The drop arrow at the box's right end.
-fn paint_arrow(ui: &Ui, rect: egui::Rect, lit: bool) {
-    let t = mg_uikit::tokens(ui.ctx());
-    let color = if lit { t.text } else { t.text_2 };
-    let c = rect.center();
-    let s = (rect.height() * 0.16).max(3.0);
-    let points = vec![
-        egui::pos2(c.x - s, c.y - s * 0.5),
-        egui::pos2(c.x + s, c.y - s * 0.5),
-        egui::pos2(c.x, c.y + s * 0.6),
-    ];
-    ui.painter().add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
+    names
+        .iter()
+        .filter(|n| n.to_string().to_ascii_lowercase().starts_with(&typed))
+        .copied()
+        .collect()
 }
 
 /// The drop list under the box (`at`): [`DROP_ROWS`] rows high,
@@ -292,18 +290,21 @@ fn drop_list(
                 }
                 let pressed = ui.input(|i| i.pointer.primary_pressed());
                 let shown = mg_uikit::show_rows(scroll, ui, rows.len(), |ui, range| {
-                    for i in range {
-                        let r = ui.add_sized(
-                            [ui.available_width(), mg_uikit::row_height(ui)],
-                            egui::Button::selectable(
+                    // (Each row across the list, its name at the left.)
+                    let across = egui::Layout::top_down_justified(egui::Align::LEFT);
+                    ui.with_layout(across, |ui| {
+                        for i in range {
+                            let row = egui::Button::selectable(
                                 drop.highlighted == Some(i),
                                 rows[i].to_string(),
-                            ),
-                        );
-                        if r.hovered() && pressed {
-                            picked = Some(rows[i]);
+                            )
+                            .min_size(egui::vec2(0.0, mg_uikit::row_height(ui)));
+                            let r = ui.add(row);
+                            if r.hovered() && pressed {
+                                picked = Some(rows[i]);
+                            }
                         }
-                    }
+                    });
                 });
                 // (Scrolled by the wheel: the keys go on from what is in
                 // sight.)
@@ -378,7 +379,8 @@ pub fn name_filters(app: &Moonglow) -> Vec<(String, String)> {
     let Some(key) = ResKey::parse("rrf_nss", ResType::TWODA) else { return Vec::new() };
     let own = app.ws.as_ref().and_then(|ws| ws.module.get(&key).map(<[u8]>::to_vec));
     let bytes = own.or_else(|| app.game.as_deref()?.resman.get(&key).ok().map(|b| b.into_owned()));
-    let Some(table) = bytes.and_then(|b| mg_2da::TwoDa::parse(&b, mg_core::Codepage::default()).ok())
+    let Some(table) =
+        bytes.and_then(|b| mg_2da::TwoDa::parse(&b, mg_core::Codepage::default()).ok())
     else {
         return Vec::new();
     };
@@ -386,7 +388,8 @@ pub fn name_filters(app: &Moonglow) -> Vec<(String, String)> {
         .filter_map(|r| {
             let label = table.get(r, "Label")?.trim();
             let filter = table.get(r, "Filter")?.trim();
-            (!label.is_empty() && !filter.is_empty()).then(|| (label.to_string(), filter.to_string()))
+            (!label.is_empty() && !filter.is_empty())
+                .then(|| (label.to_string(), filter.to_string()))
         })
         .collect()
 }
@@ -431,9 +434,11 @@ impl Fill {
         let then = self.targets.iter().zip(self.rewrites.iter().zip(&self.was));
         then.into_iter().all(|((key, path), (rewrites, was))| {
             ws.rewrites(key) == *rewrites
-                && ws.doc(key).ok().and_then(|d| path.get(&d.root)).is_some_and(|s| {
-                    s.resref(&self.label).unwrap_or(ResRef::EMPTY) == *was
-                })
+                && ws
+                    .doc(key)
+                    .ok()
+                    .and_then(|d| path.get(&d.root))
+                    .is_some_and(|s| s.resref(&self.label).unwrap_or(ResRef::EMPTY) == *was)
         })
     }
 }
@@ -447,6 +452,10 @@ pub(crate) struct Untitled {
     /// tab shows it).
     pub shown: bool,
 }
+
+/// [`Moonglow::script_names`] kept: the names, and the workspace's
+/// identity, revision and resman's layer count they were made for.
+pub(crate) type NamesKept = ((u64, u64, usize), std::sync::Arc<Vec<ResRef>>);
 
 impl Moonglow {
     /// The drop lists' names: the module's scripts and its haks' (`.nss`),
@@ -524,11 +533,6 @@ impl Moonglow {
         self.actions.push(Action::OpenTab(Tab::Script(key)));
     }
 
-    /// Whether `key` is an untitled script's.
-    pub(crate) fn is_untitled(&self, key: &ResKey) -> bool {
-        self.scripts.get(key).is_some_and(|b| b.untitled)
-    }
-
     /// The untitled scripts in editors, by name (for tests).
     #[doc(hidden)]
     pub fn untitled_scripts(&self) -> Vec<ResKey> {
@@ -565,10 +569,10 @@ impl Moonglow {
         if let Some(w) = buffer.unwritable(key) {
             self.log.warn(w);
         }
-        let cmd = Command::new(format!("New script {key}"), vec![Edit::SetResource {
-            key,
-            data: Some(data),
-        }]);
+        let cmd = Command::new(
+            format!("New script {key}"),
+            vec![Edit::SetResource { key, data: Some(data) }],
+        );
         if let Err(e) = self.apply(cmd) {
             // (Not saved: it stays untitled, as it was.)
             buffer.untitled = true;
@@ -699,19 +703,25 @@ const OPTIONS_AT: &str = "Tools › Options › Script Editor";
 fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
     let Some(mut p) = app.script_picker.take() else { return };
     let saving = matches!(p.purpose, Purpose::Save { .. });
-    let (title, button) = if saving { ("Save Resource", "Save") } else { ("Select Resource", "Open") };
+    let (title, button) =
+        if saving { ("Save Resource", "Save") } else { ("Select Resource", "Open") };
     let module = app.ws.as_ref().map(|w| &w.module);
     let name = ResRef::from_str(p.name.trim()).ok().filter(|r| !r.is_empty());
-    let taken = name.is_some_and(|n| module.is_some_and(|m| m.contains(&ResKey::new(n, ResType::NSS))));
+    let taken =
+        name.is_some_and(|n| module.is_some_and(|m| m.contains(&ResKey::new(n, ResType::NSS))));
     let mut chosen: Option<ResRef> = None;
-    let footed = crate::widgets::modal(ctx, title)
-        .id(egui::Id::unique("script-picker"))
-        .show_foot(ctx, |ui| {
+    let footed = crate::widgets::modal(ctx, title).id(egui::Id::unique("script-picker")).show_foot(
+        ctx,
+        |ui| {
             let count = p.listed().len();
             ui.horizontal(|ui| {
                 ui.label("List of game resources");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let n = if count == 1 { "1 resource".to_string() } else { format!("{count} resources") };
+                    let n = if count == 1 {
+                        "1 resource".to_string()
+                    } else {
+                        format!("{count} resources")
+                    };
                     ui.weak(n);
                 });
             });
@@ -732,26 +742,30 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
             }
             let mut picked_row = None;
             egui::Frame::group(ui.style()).show(ui, |ui| {
-                let area = egui::ScrollArea::vertical().max_height(280.0).auto_shrink([false, false]);
+                let area =
+                    egui::ScrollArea::vertical().max_height(280.0).auto_shrink([false, false]);
                 let selected = p.selected;
                 let rows = p.listed().to_vec();
                 mg_uikit::show_rows(area, ui, rows.len(), |ui, range| {
                     ui.set_width(ui.available_width().max(360.0));
-                    for r in &rows[range] {
-                        let row = ui.add_sized(
-                            [ui.available_width(), mg_uikit::row_height(ui)],
-                            egui::Button::selectable(selected == Some(*r), r.to_string()),
-                        );
-                        if moved != 0 && selected == Some(*r) {
-                            row.scroll_to_me(None);
+                    // (Each row across the list, its name at the left.)
+                    let across = egui::Layout::top_down_justified(egui::Align::LEFT);
+                    ui.with_layout(across, |ui| {
+                        for r in &rows[range] {
+                            let row = egui::Button::selectable(selected == Some(*r), r.to_string())
+                                .min_size(egui::vec2(0.0, mg_uikit::row_height(ui)));
+                            let row = ui.add(row);
+                            if moved != 0 && selected == Some(*r) {
+                                row.scroll_to_me(None);
+                            }
+                            if row.clicked() {
+                                picked_row = Some((*r, false));
+                            }
+                            if row.double_clicked() {
+                                picked_row = Some((*r, true));
+                            }
                         }
-                        if row.clicked() {
-                            picked_row = Some((*r, false));
-                        }
-                        if row.double_clicked() {
-                            picked_row = Some((*r, true));
-                        }
-                    }
+                    });
                 });
             });
             if let Some((r, take)) = picked_row {
@@ -761,7 +775,14 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                 }
             }
             ui.add_space(4.0);
-            ui.horizontal_top(|ui| {
+            // (Side by side, as Aurora's; one above the other where the
+            // window is too narrow for both.)
+            let side_by_side = ui.ctx().content_rect().width() >= 560.0;
+            let layout = match side_by_side {
+                true => egui::Layout::left_to_right(egui::Align::Min),
+                false => egui::Layout::top_down(egui::Align::Min),
+            };
+            ui.with_layout(layout, |ui| {
                 ui.vertical(|ui| {
                     crate::widgets::field_label(ui, "Resources to show");
                     for (shown, label) in [
@@ -815,7 +836,14 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                             .selected_text(label(filter))
                             .show_ui(ui, |ui| {
                                 for i in 0..=p.filters.len() {
-                                    ui.selectable_value(&mut filter, i, label(i));
+                                    let row = ui.selectable_value(&mut filter, i, label(i));
+                                    if i == 0 {
+                                        // (Blank, as Aurora's: named for
+                                        // screen readers.)
+                                        row.ctx.accesskit_node_builder(row.id, |n| {
+                                            n.set_label("No filter")
+                                        });
+                                    }
                                 }
                             });
                         let r = &combo.response;
@@ -838,7 +866,8 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
             }
             let ok = name.is_some() || p.selected.is_some();
             ((), crate::widgets::Foot::new().main(button, ok).cancel())
-        });
+        },
+    );
     // (Open takes the row selected, else the name typed: typing lets go
     // of the row.)
     if footed.as_ref().is_some_and(|f| f.pressed.main()) {

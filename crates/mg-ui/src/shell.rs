@@ -2181,7 +2181,7 @@ pub(crate) fn window_panes(app: &mut Moonglow, ui: &mut Ui, tab: &crate::Tab) {
                     own => own,
                 };
                 let window = Brings { shares, ..brings };
-                let stack = Stack { kind, brings: &window };
+                let stack = Stack { kind, brings: &window, editor: Some(tab) };
                 let places = section_rects(app, whole, &right, stack);
                 let mut chosen = None;
                 for (i, (place, section)) in places.iter().copied().zip(&right).enumerate() {
@@ -5303,7 +5303,8 @@ pub(crate) fn right_dock(app: &mut Moonglow, ui: &mut Ui) {
         let (mut pressed, mut chosen, mut folded) = (None, None, false);
         let mut index = 0;
         let brings = editor_brings(app);
-        let stack = Stack { kind: editor_kind(app), brings: &brings };
+        let editor = app.active_editor().cloned();
+        let stack = Stack { kind: editor_kind(app), brings: &brings, editor: editor.as_ref() };
         for (c, (rect, column)) in rects.iter().zip(&layout).enumerate() {
             let last_column = c + 1 == layout.len();
             let places = section_rects(app, *rect, column, stack);
@@ -5818,6 +5819,9 @@ pub(crate) const SECTION_LEAST: f32 = mg_uikit::stack::SECTION_LEAST;
 struct Stack<'a> {
     kind: Option<&'static str>,
     brings: &'a Brings,
+    /// The editor whose panels they are (a conversation's Conversation
+    /// panel's least height is its own).
+    editor: Option<&'a crate::Tab>,
 }
 
 /// The panels the area's arrangement puts in `section`'s place, shown or
@@ -5876,7 +5880,7 @@ fn section_rects(
         return vec![column];
     }
     let shares: Vec<f32> = sections.iter().map(|s| stack.share(app, s)).collect();
-    let leasts: Vec<f32> = sections.iter().map(|s| section_least(app, s)).collect();
+    let leasts: Vec<f32> = sections.iter().map(|s| section_least(app, s, stack.editor)).collect();
     let room = column.height() - (count - 1) as f32;
     let heights = tools_heights(app, room, sections, &shares, &leasts)
         .unwrap_or_else(|| section_heights_with(room, &shares, &leasts));
@@ -5981,9 +5985,15 @@ const FACTION_LEAST: f32 = 132.0;
 /// The Reaction panel's: its header, sentence, slider and scale (148).
 const REACTION_LEAST: f32 = 148.0;
 
-fn section_least(app: &Moonglow, section: &[Panel]) -> f32 {
+fn section_least(app: &Moonglow, section: &[Panel], editor: Option<&crate::Tab>) -> f32 {
     match section {
-        [Panel::Conversation] => crate::dialog_view::conversation_least(app),
+        [Panel::Conversation] => {
+            let key = match editor {
+                Some(crate::Tab::Dialog(key)) => Some(*key),
+                _ => None,
+            };
+            crate::dialog_view::conversation_least(app, key)
+        }
         // (The faction editor's Faction and Reaction, their rows whole: the
         // board's 132 and 148, M4's U22.)
         [Panel::Faction] => FACTION_LEAST,

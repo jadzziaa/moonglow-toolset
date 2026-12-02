@@ -3,7 +3,7 @@ type: Checklist
 title: Parity checklists
 description: Aurora's dialogs against Moonglow, control by control - done and tested, partly, not yet, or deliberately different with the reason - naming the test that covers each.
 tags: [aurora, parity, checklist, ui]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T15:50:44Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:00:00Z }
 sources:
   - id: inventory
     resource: aurora-ui-inventory.md
@@ -24,7 +24,7 @@ unless their file (under `crates/`) follows the name.
 | Basic: Name (primary language) + `…` all languages | Name field + `…` String Edit | ✅ [module_name_in_every_language_and_variables] |
 | Basic: Tag | Tag field | ✅ [edit_undo_save_reopen] |
 | Basic: Start Area, X/Y/Z (read-only; set by painting the start location) | read-only | ✅ (the start location is placed and dragged in the area's view) |
-| Events: 21 module events with script picker `…` and Edit; OnModuleStart hidden | same order and labels, picker, Edit opens the script (module) or its read-only view (game); OnModuleStart shown only when set | ✅ |
+| Events: 21 module events with script picker `…` and Edit; OnModuleStart hidden | same order and labels, each a script field (see [Select Resource](#select-resource-tdlgresopen)); OnModuleStart shown only when set | ✅ [every_kind_of_host_draws_the_script_field] |
 | Advanced: start month/day/hour/year, minutes per hour, dawn/dusk hour | same, ranges 1–12, 1–31, 0–23, 0–30000, 1–240, 0–23 | ✅ (Aurora's dawn/dusk spin allows −99…99 in a byte field; Moonglow keeps 0–23) |
 | Advanced: XP scale slider + number (0–200) | slider with number | ✅ |
 | Advanced: Starting Movie (movies/*.bik) | list of `.bik` in the user's and the install's `movies/` | ✅ |
@@ -57,7 +57,15 @@ unless their file (under `crates/`) follows the name.
 
 | Aurora | Moonglow | |
 |---|---|---|
-| List of resources of a type from the module and the game, filter | same, with None to clear | ✅ |
+| List of resources of a type from the module and the game, filter | same, with None to clear (sounds, items, conversations and the other kinds) | ✅ |
+| Scripts: "List of Game Resources:" and "N resource(s)", the list in columns when long | for scripts, Select Resource of its own (`script_field`): the count ("N resources") over a plain list of one column, as the Open Script window's (the orchestrator's ruling of 2026-12-02) | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter] |
+| Resources to Show: All Resources, Module Resources Only (on every opening), Hak Pak Resources Only | the same three; on the module's every time it opens | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter] |
+| Resource Name (from the field, selected; narrows by prefix), Resources of Type (NWScript Source, grayed) | the same | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter] |
+| Name Filter: a blank row and `rrf_nss.2da`'s labels; choosing one empties Resource Name and lists what it takes | the same, the module's own `rrf_nss.2da` first; a prefix with `nw`, `x0`, `x1`, `x2` standing for one another (`mg_resman::name_filter_takes`; Module 14, Creature_AI 583, as Aurora lists them) | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter], corpus [the_name_filter_takes_what_aurora_lists] |
+| Right-click Delete (and a hidden Export…) on the list | not built (the orchestrator's ruling of 2026-12-02) | ✖ deliberately |
+| A script field: an editable combo (8 rows) with `…` and Edit; the list every script, the game's too, completing inline without narrowing | the module's and its haks' scripts (`.nss`) alone, 8 rows, narrowed as typed (the owner's choice; the manual's Differences); Down, Up, Enter, Escape; a name typed that is in no list kept as typed; every host (area and module events, the Scripts pages, traps, a conversation's line and end scripts) | ✅ [the_drop_list_offers_the_module_s_and_its_haks_scripts_narrowed_as_typed, escape_closes_the_drop_list_alone, every_kind_of_host_draws_the_script_field] |
+| Edit, the field empty: an untitled script (`untitled000`), Save asks the name (Save Resource, Module Resources Only), the field takes it | the same; two Undo steps (the script, the field); a field whose object was deleted or changed meanwhile left as it is, said in the log; closing it typed in asks, its Save asks the name first | ✅ [edit_on_an_empty_field_writes_a_new_script_and_fills_the_field, an_untitled_script_s_save_leaves_a_field_whose_object_moved] |
+| Edit on a game script: "The file NAME.nss already exists as a standard game resource…", Never warn again, OK; the script opens editable | the same words (a hak's script's name the hak), Never warn again as Options › Script Editor › Warn before editing a game script | ✅ [edit_on_a_game_script_warns_then_opens_it_to_be_edited] |
 
 ## Module and Area wizards (`TdlgModuleWizard`, `TdlgAreaWizard`)
 
