@@ -1,17 +1,17 @@
 ---
 type: Gotcha
 title: "Script fields (Aurora's combo, Select Resource, untitled Edit): where they live and their traps"
-description: "Where Moonglow's script field widget lives, how an untitled script's Save fills its field, and the egui traps met building it."
+description: "Where Moonglow's script field widget lives, how an untitled script's Save fills its field, and the egui and layout traps met building it."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-02T17:37:49Z }
-touches: [crates/mg-ui/src/script_field.rs, crates/mg-ui/src/script_view.rs, crates/mg-ui/src/side_doc.rs, crates/mg-ui/tests/app/script_fields.rs]
+generated: { by: agdb/0.2.0, at: 2026-12-02T18:25:02Z }
+touches: [crates/mg-ui/src/script_field.rs, crates/mg-ui/src/script_view.rs, crates/mg-ui/src/side_doc.rs, crates/mg-ui/src/dialog_view.rs, crates/mg-ui/src/shell.rs, crates/mg-ui/tests/app/script_fields.rs]
 asks:
   - where is the script field combo and its drop list drawn
   - how does Edit on an empty script field create and name a new script
   - why is an untitled script not saved with the module
-  - why does the drop list test count nine rows
-fingerprint: v2-b691a14c5e730695
+  - why is the script field Edit button drawn outside its row
+fingerprint: v2-63beb50408a171fc
 created: 2026-12-02
 author: augustaugur
 ---
@@ -29,3 +29,7 @@ author: augustaugur
 - The arrow's accessible name "Show the scripts" is 16 chars and passes as a ResRef: tests filter drop rows to labels without spaces.
 - Escape: egui takes the focus from the box at an Escape, and the list closes as any focus loss closes it; `drop_open_now` joins `d.popup` (from the frame before) so the window under it does not close too. An explicit Escape branch was redundant (a mutation removing it passed) and was dropped.
 - `Action::CloseTab` bypasses `may_close_side`; tests use `CloseTabs` to see the question.
+- Edit is drawn after the box-and-"…" row, in the host's `ui`, not inside it: a conversation's `resref_row` wraps its contents in a narrow dock and only then can Edit go to the next line (with Edit inside, the Data page's Edit ran past the dock's edge). `Form::script` wraps the call in its own `ui.horizontal`.
+- A conversation's Conversation panel height (`dialog_conversation_heights`, read by `conversation_least` via `shell::Stack::editor`) is per conversation. It was one shared value: Edit's room beside the end scripts stacked one narrow window's labels (128 high) while a wider one's stayed beside (90), and the two took turns writing it, a repaint loop.
+- The drop arrow is `mg_uikit::combo_icon` (the theme's chevron): a hand-drawn triangle broke the theme test that combos have no triangles.
+- Select Resource stacks its "Resources to show" over the name grid on a screen under 560 wide (dialog_pattern's 420x320 check); the Name filter's blank first row carries the accessible name "No filter".
