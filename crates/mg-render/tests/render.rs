@@ -7179,6 +7179,181 @@ void main ()
     assert!(red < 10 && green > 20 && blue > 100, "blue over green over blue: {seen:?}");
 }
 
+/// The game's programs of [`two_bone_programs`]: a vertex program whose
+/// `m_bones` holds 64 bones (4 KiB, as the game's `MAX_NUM_BONES`), each
+/// vertex carried by its first bone, and a fragment program of the
+/// material's diffuse.
+fn two_bone_programs() -> TestAssets {
+    let vs = r#"
+#define SHADER_TYPE 1
+uniform mat4 m_mv;
+uniform mat4 m_proj;
+uniform mat4 m_bones[64];
+uniform int skinmesh;
+attribute vec4 vPos;
+attribute vec4 vIndex;
+attribute vec4 vWeight;
+void main ()
+{
+    vec4 p = vPos;
+    if (skinmesh != 0) p = m_bones[int(vIndex.x)] * vPos * vWeight.x;
+    gl_Position = m_proj * (m_mv * p);
+}
+"#;
+    let fs = r#"
+#define SHADER_TYPE 2
+uniform vec4 materialFrontDiffuse;
+void main ()
+{
+    gl_FragColor = vec4(materialFrontDiffuse.rgb, 1.0);
+}
+"#;
+    let mut assets = TestAssets::default();
+    assets.shaders.insert("vslit".into(), vs.into());
+    assets.shaders.insert("fslit".into(), fs.into());
+    assets
+}
+
+/// A 2×2 quad skinned to the second of its two bones (nodes 1 and 2; the
+/// skin node 3), of the color `rgb`: posed, it lies where that bone is.
+fn two_bone_quad(rgb: [f32; 3]) -> Model {
+    let mut model = quad();
+    let mut skin = model.nodes.remove(1);
+    let bones = [Node::new("bone_a", NodeKind::Dummy), Node::new("bone_b", NodeKind::Dummy)];
+    for mut bone in bones {
+        bone.parent = Some(0);
+        model.nodes.push(bone);
+    }
+    if let NodeKind::Mesh(m) = &mut skin.kind {
+        m.diffuse = rgb;
+        m.extra = mg_mdl::MeshExtra::Skin(mg_mdl::Skin {
+            bones: vec![1, 2],
+            weights: vec![[(1, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]; 4],
+            inverse_bind: Vec::new(),
+            named: None,
+        });
+    }
+    model.nodes.push(skin);
+    model.nodes[0].children = vec![1, 2, 3];
+    model
+}
+
+/// A pose of [`two_bone_quad`]: its second bone at `at`, its first far off
+/// (where a draw that read the first would put the quad).
+fn two_bone_pose(at: Vec3) -> Vec<Mat4> {
+    let far = Mat4::from_translation(Vec3::new(0.0, 0.0, -1000.0));
+    vec![Mat4::IDENTITY, far, Mat4::from_translation(at), Mat4::IDENTITY]
+}
+
+/// A skinned draw by the game's programs writes its mesh's bones alone,
+/// not the 4 KiB its program's `m_bones` holds (the grass field wrote
+/// about 7 MB of zeros a frame), and draws where its bones put it: a grid
+/// of two-bone quads, each posed to a cell of its own, red and green in
+/// turn, each where its second bone is (a slice read from the wrong place
+/// or cut short puts it elsewhere, or nowhere). As many quads as end their
+/// slices where the bones buffer as first made ends (64 KiB): the last
+/// slice's binding, as long as the program's block, reaches past what is
+/// written, and the buffer is made to reach as far (without, wgpu refuses
+/// the last draw's offset).
+#[test]
+fn a_skinned_draw_by_the_game_s_programs_writes_its_mesh_s_bones_alone() {
+    let Some(gpu) = gpu() else { return };
+    let assets = two_bone_programs();
+    let red = Arc::new(GpuModel::new(&gpu, Arc::new(two_bone_quad([1.0, 0.0, 0.0]))));
+    let green = Arc::new(GpuModel::new(&gpu, Arc::new(two_bone_quad([0.0, 1.0, 0.0]))));
+    // (A slice: two bones, at the device's alignment; the zeros, 4 KiB, first.)
+    let align = gpu.device.limits().min_uniform_buffer_offset_alignment.max(16) as usize;
+    let slice = 128usize.div_ceil(align) * align;
+    let count = ((1 << 16) - 4096) / slice;
+    let columns = 32;
+    let cell = |i: usize| {
+        Vec3::new((i % columns) as f32 * 4.0 - 62.0, (i / columns) as f32 * 4.0 - 62.0, 0.0)
+    };
+    let instances = (0..count)
+        .map(|i| {
+            let model = if i % 2 == 0 { red.clone() } else { green.clone() };
+            let pose = Some(Arc::new(two_bone_pose(cell(i))));
+            Instance { pose, ..Instance::new(model, Mat4::IDENTITY) }
+        })
+        .collect();
+    let scene = Scene { instances, background: [0.0, 0.0, 0.0], ..Default::default() };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 160.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 1.0,
+        far: 1000.0,
+    };
+    let size = 256;
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = true;
+    // (The second frame: the zeros' room is made once the programs are.)
+    r.render_image(&gpu, &assets, &scene, &camera, size, size);
+    let image = r.render_image(&gpu, &assets, &scene, &camera, size, size);
+    assert_eq!(r.game_shader_failures(), &[]);
+    assert_eq!(r.drawn.game, count, "{:?}", r.drawn);
+    assert_eq!(r.drawn.game_bone_slices, count);
+    assert_eq!(r.drawn.game_bone_bytes, 4096 + (count - 1) * slice + 128, "two bones a draw");
+    let to_screen = camera.projection(1.0) * camera.view();
+    let pixel = |at: Vec3| {
+        let ndc = to_screen.project_point3(at);
+        let (x, y) = ((ndc.x + 1.0) / 2.0 * size as f32, (1.0 - ndc.y) / 2.0 * size as f32);
+        image.pixel(x as u32, y as u32)
+    };
+    for i in 0..count {
+        let want = if i % 2 == 0 { [255, 0, 0, 255] } else { [0, 255, 0, 255] };
+        assert_eq!(pixel(cell(i)), want, "quad {i} where its bone is");
+        let between = cell(i) + Vec3::new(2.0, 2.0, 0.0);
+        assert_eq!(pixel(between)[..3], [0, 0, 0], "nothing between quads ({i})");
+    }
+}
+
+/// Draws by the game's programs of one pose (one `Arc`) and one mesh share
+/// one slice of bones, as a grass tile's tufts turned alike, or a crowd
+/// posed alike, do; they draw as they do with poses of their own: six
+/// quads in a row posed by one pose, then by six equal poses.
+#[test]
+fn draws_of_one_pose_and_mesh_share_their_bones() {
+    let Some(gpu) = gpu() else { return };
+    let assets = two_bone_programs();
+    let model = Arc::new(GpuModel::new(&gpu, Arc::new(two_bone_quad([0.0, 0.0, 1.0]))));
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 16.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let pose = Arc::new(two_bone_pose(Vec3::new(0.5, 0.0, 0.0)));
+    let align = gpu.device.limits().min_uniform_buffer_offset_alignment.max(16) as usize;
+    let slice = 128usize.div_ceil(align) * align;
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = true;
+    let mut shot = |shared: bool| {
+        let instances = (0..6)
+            .map(|i| {
+                let pose = if shared { pose.clone() } else { Arc::new(pose.to_vec()) };
+                let at = Mat4::from_translation(Vec3::new(i as f32 * 2.5 - 6.25, 0.0, 0.0));
+                Instance { pose: Some(pose), ..Instance::new(model.clone(), at) }
+            })
+            .collect();
+        let scene = Scene { instances, background: [0.0, 0.0, 0.0], ..Default::default() };
+        // (The second frame: the zeros' room is made once the programs are.)
+        r.render_image(&gpu, &assets, &scene, &camera, 96, 32);
+        let image = r.render_image(&gpu, &assets, &scene, &camera, 96, 32);
+        assert_eq!(r.game_shader_failures(), &[]);
+        assert_eq!(r.drawn.game, 6);
+        (image, r.drawn.game_bone_slices, r.drawn.game_bone_bytes)
+    };
+    let (one, slices, bytes) = shot(true);
+    assert_eq!((slices, bytes), (1, 4096 + 128), "one slice of the pose's bones");
+    let (own, slices, bytes) = shot(false);
+    assert_eq!((slices, bytes), (6, 4096 + 5 * slice + 128), "a slice each");
+    assert!(one.data == own.data, "the same picture");
+    let blue = (0..96).filter(|&x| one.pixel(x, 16)[2] > 200).count();
+    assert!(blue > 24, "the quads drawn: {blue} pixels of them");
+}
+
 /// See-through meshes the game's programs draw are instances of one draw
 /// where they don't meet on the screen, as Moonglow's own are (M5: a field
 /// of fires and grass was a draw for each part of each mesh), each with its
@@ -9937,8 +10112,8 @@ fn ring_of_casters(
     (scene, (0..n).map(|i| at(i, 5.33)).collect())
 }
 
-/// Every creature in a lamp's reach casts its shadow, as the client's
-/// (`batch6_light_shadow_ring`: 24 round one lamp post): 16, 17 (one past
+/// Every creature in a lamp's reach casts its shadow (how many the
+/// client casts is not settled): 16, 17 (one past
 /// what Moonglow cast until 2026-11-26), 24, 64 and 65 (one past the
 /// maps of 512 texels, the atlas's tiles 256 then) plates in a ring, with
 /// the lights' maps and with their stencil volumes; each a pixel of

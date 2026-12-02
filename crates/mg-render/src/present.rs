@@ -617,6 +617,7 @@ impl Frame<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::sync::Arc;
 
     use glam::{Mat4, Vec3};
@@ -750,14 +751,21 @@ mod tests {
     /// (Moonglow Client's interface was lost so at 4x on Bgra8Unorm.)
     #[test]
     fn what_is_drawn_over_the_resolved_picture_is_presented() {
-        let Some(gpu) = gpu() else { return };
+        // (What a run reached, past the capture of a test's output, for CI's
+        // log: every early return passes too.)
+        let say = |what: &str| {
+            let _ = writeln!(std::io::stderr(), "drawn over, presented: {what}");
+        };
+        let Some(gpu) = gpu() else {
+            return say("skipped: no adapter");
+        };
         let (scene, camera) = scene(&gpu);
         let size = (96, 64);
         let format = F::Bgra8Unorm;
         let mut renderer = Renderer::new(&gpu, format, 4);
         let targets = Targets::new(&gpu, format, 4, size.0, size.1);
         if targets.msaa_view.is_none() {
-            return; // (One sample a pixel on this device: nothing to tell.)
+            return say("skipped: one sample"); // (Nothing to tell.)
         }
         renderer.render_targets(&gpu, &NoAssets, &scene, &camera, &targets);
         let scene_picture = read(&gpu, &targets.color);
@@ -782,6 +790,8 @@ mod tests {
         presenter.encode(&gpu, &mut encoder, &targets, &view, format);
         gpu.queue.submit([encoder.finish()]);
         let got = read(&gpu, &surface);
+        let on = gpu.device.adapter_info();
+        say(&format!("checked on {} ({:?}), {} samples", on.name, on.backend, gpu.samples(4)));
         assert_ne!(got, scene_picture, "a picture drawn over");
         for (i, g) in got.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(*g, [255, 0, 255, 255], "pixel {i}: the interface");

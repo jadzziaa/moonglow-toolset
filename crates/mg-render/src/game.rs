@@ -410,6 +410,22 @@ impl Plan {
         let own = own.into_iter().map(|(m, k)| (Own::of(&m, &k), m, k)).collect();
         Plan { size: block.size, members, material, own }
     }
+
+    /// The bytes a draw of `n` bones fills of a bones block that holds
+    /// `m_bones` alone (`mat4`s from its start): the first `n` of them
+    /// (no more than the array holds); `None` for a block of any other
+    /// layout, all of which a draw fills.
+    fn bones_filled(&self, n: usize) -> Option<u32> {
+        match self.members.as_slice() {
+            [(m, Key::Bones)]
+                if m.offset == 0 && m.stride == 64 && m.ty == ValueType::Matrix(4, 4) =>
+            {
+                let count = m.count.unwrap_or(1) as usize;
+                Some((n.min(count) as u32 * 64).min(self.size))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What a frame's draws share.
@@ -507,6 +523,11 @@ pub(crate) struct DrawValues<'a> {
     pub(crate) blend_mode: i32,
     /// A particle's `particleSoftness` (0: no fade).
     pub(crate) particle_softness: f32,
+    /// What its `bones` are made of, a skinned draw's: its pose's and its
+    /// mesh's addresses. Draws of one pose and one mesh in a frame (grass
+    /// of a tile turned alike, a crowd posed alike) have the same bones,
+    /// and share them ([`GameShaders::push`]); `None`: its own.
+    pub(crate) skin: Option<(usize, usize)>,
 }
 
 impl DrawValues<'_> {
@@ -1672,25 +1693,45 @@ struct Blocks {
     bytes: Vec<u8>,
     buffer: wgpu::Buffer,
     label: &'static str,
+    /// The end of the furthest binding of a block: past `bytes` where
+    /// the last block written is shorter than its binding.
+    reach: usize,
 }
 
 impl Blocks {
     fn new(gpu: &Gpu, label: &'static str) -> Blocks {
-        Blocks { bytes: Vec::new(), buffer: blocks_buffer(gpu, label, 1 << 16), label }
+        Blocks { bytes: Vec::new(), buffer: blocks_buffer(gpu, label, 1 << 16), label, reach: 0 }
     }
 
     /// Room for `size` bytes at an offset aligned to `align`, zeroed: its
     /// offset.
     fn take(&mut self, size: u32, align: u32) -> u32 {
+        self.take_bound(size, size, align)
+    }
+
+    /// Room for `size` bytes at an offset aligned to `align`, zeroed, of
+    /// a block bound `bound` bytes long from there: its offset. (The
+    /// binding past what is written reads the next block's bytes, or
+    /// whatever the buffer holds past the last: the buffer is made to
+    /// reach as far, which wgpu requires of a dynamic offset.)
+    fn take_bound(&mut self, size: u32, bound: u32, align: u32) -> u32 {
         let align = align as usize;
         let at = self.bytes.len().div_ceil(align) * align;
         self.bytes.resize(at + size as usize, 0);
+        self.reach = self.reach.max(at + bound.max(size) as usize);
         at as u32
     }
 
-    /// Makes the buffer anew where the bytes outgrew it: whether it did.
+    /// Lets go of what was written.
+    fn clear(&mut self) {
+        self.bytes.clear();
+        self.reach = 0;
+    }
+
+    /// Makes the buffer anew where the bytes, or a binding, outgrew it:
+    /// whether it did.
     fn fit(&mut self, gpu: &Gpu) -> bool {
-        let bytes = self.bytes.len() as u64;
+        let bytes = self.bytes.len().max(self.reach) as u64;
         if self.buffer.size() >= bytes {
             return false;
         }
@@ -1752,9 +1793,15 @@ pub(crate) struct GameShaders {
     pub(crate) failures: Vec<(String, String)>,
     zero: wgpu::Buffer,
     /// The skinned draws' bones, made anew each frame; the first bytes
-    /// zero (the bones of a draw without).
+    /// zero (the bones of a draw without). A draw's slice holds its mesh's
+    /// bones alone, bound as long as the program's block.
     bones: Blocks,
     zero_bones: u32,
+    /// The slices written this frame of the draws that share theirs
+    /// ([`DrawValues::skin`]), by pose, mesh and block size: their offsets.
+    shared_bones: Fast<(usize, usize, u32), u32>,
+    /// The slices of bones written this frame.
+    bone_slices: usize,
     /// The frame's draws' values and lights', by pipeline's values
     /// ([`GamePipeline::values`], numbers from 1) and region (by stage, the
     /// draws' then the lights'): laid out in `data` as the frame is
@@ -2469,6 +2516,8 @@ impl GameShaders {
             zero,
             bones: Blocks::new(gpu, "game bones"),
             zero_bones: 0,
+            shared_bones: Fast::default(),
+            bone_slices: 0,
             regions: Vec::new(),
             value_ids: HashMap::new(),
             light_places: Vec::new(),
@@ -2522,7 +2571,7 @@ impl GameShaders {
         self.next_values_id = 0;
         self.filled.clear();
         self.filled_base = self.next_id;
-        self.frames.bytes.clear();
+        self.frames.clear();
         self.zero_bones = 0;
         self.failures.clear();
     }
@@ -2835,7 +2884,9 @@ impl GameShaders {
         self.lights.extend_from_slice(lights);
         self.frame += 1;
         self.written.clear();
-        self.bones.bytes.clear();
+        self.bones.clear();
+        self.shared_bones.clear();
+        self.bone_slices = 0;
         let zeros = self.zero_bones;
         self.bones.take(zeros, self.align);
         for r in self.regions.iter_mut().flatten() {
@@ -2903,11 +2954,24 @@ impl GameShaders {
                 };
             }
         }
+        // (A slice of the mesh's bones alone, bound as long as the block:
+        // its vertices name none past them. Draws of one pose and mesh
+        // share one.)
         let bones = std::array::from_fn(|s| {
             pipeline.stages[s].bones.as_ref().filter(|_| !d.bones.is_empty()).map(|b| {
-                let at = self.bones.take(b.plan.size, self.align);
-                let end = (at + b.plan.size) as usize;
+                let filled = b.plan.bones_filled(d.bones.len());
+                let key = d.skin.filter(|_| filled.is_some()).map(|(p, m)| (p, m, b.plan.size));
+                if let Some(&at) = key.as_ref().and_then(|k| self.shared_bones.get(k)) {
+                    return at;
+                }
+                let size = filled.unwrap_or(b.plan.size);
+                let at = self.bones.take_bound(size, b.plan.size, self.align);
+                let end = (at + size) as usize;
                 fill(&b.plan, f, d, &mut self.bones.bytes[at as usize..end]);
+                self.bone_slices += 1;
+                if let Some(k) = key {
+                    self.shared_bones.insert(k, at);
+                }
                 at
             })
         });
@@ -3055,6 +3119,12 @@ impl GameShaders {
             && self.frame_key(&draw.pipeline).is_none_or(|k| {
                 self.fb_groups.get(&draw.pipeline.id).is_some_and(|(of, _)| *of == k)
             })
+    }
+
+    /// The slices of bones this frame wrote, and the bytes of them (the
+    /// zeros of the draws without among them).
+    pub(crate) fn bones_written(&self) -> (usize, usize) {
+        (self.bone_slices, self.bones.bytes.len())
     }
 
     /// The framebuffer's copies this frame's draws read (`None`: white).
