@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T22:27:15Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T22:49:46Z }
 ---
 
 # Blueprints
@@ -1298,7 +1298,7 @@ body", and is not drawn. That is what the files have, not a promise of
 what the game draws in its place. A human woman's cloak with no model of
 hers is shown as a man's, and the line says so. A helmet shown alone has
 one model for everyone and does not change), **Properties** (the item
-properties its base item allows, with their parameters; **Search** over the list finds a property or one of its choices, a spell of Cast Spell, by every word typed), Variables, Visuals,
+properties its base item allows, with their parameters; **Search** over the list finds a property or one of its choices, a spell of Cast Spell, by every word typed; the list is a tree of one Tab stop, **Right** and **Left** opening and folding a property's choices, **Enter** or a double click adding the one chosen), Variables, Visuals,
 Description, Comments. Moonglow recomputes the item's cost with every
 change, as the game computes it. A stack can exceed its base item's
 limit (Aurora stops there; the game keeps the stack whole). Charges go up

@@ -782,7 +782,11 @@ fn part_grid(
                         // (The part chosen keeps the grid's Tab stop out of
                         // sight too.)
                         let sense = pick_sense(i64::from(n) == current, i, current_shown, None);
-                        let stop = if sense == egui::Sense::click() { sense } else { egui::Sense::hover() };
+                        let stop = if sense == egui::Sense::click() {
+                            sense
+                        } else {
+                            egui::Sense::hover()
+                        };
                         let (_, r) = ui.allocate_exact_size(size, stop);
                         if r.gained_focus() {
                             r.scroll_to_me(None);
