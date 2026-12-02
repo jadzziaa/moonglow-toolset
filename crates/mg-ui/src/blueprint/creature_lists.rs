@@ -2411,9 +2411,20 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                             }
                             let keyed_open = (menu_keyed && cursor == Some(n))
                                 .then_some(egui::SetOpenCommand::Bool(true));
-                            let mut menu = egui::Popup::context_menu(&r).open_memory(keyed_open);
+                            // (egui's own opening, by a right click, kept
+                            // where Shift+F10 was not pressed.)
+                            // (Under the row while it stays open, with no
+                            // pointer to hang from.)
+                            let mut menu = egui::Popup::context_menu(&r);
+                            let at_id = r.id.with("keyed-menu-at");
                             if keyed_open.is_some() {
-                                menu = menu.at_position(r.rect.left_bottom());
+                                ui.data_mut(|d| d.insert_temp(at_id, r.rect.left_bottom()));
+                                menu = menu.open_memory(keyed_open);
+                            } else if r.secondary_clicked() {
+                                ui.data_mut(|d| d.remove::<egui::Pos2>(at_id));
+                            }
+                            if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
+                                menu = menu.at_position(at);
                             }
                             menu.style(mg_uikit::menu_style).show(|ui| {
                                 if ui.button("To Backpack").clicked() {

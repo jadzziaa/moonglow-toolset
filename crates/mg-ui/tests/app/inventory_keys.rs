@@ -194,4 +194,9 @@ fn a_store_s_contents_are_one_stop_and_space_toggles_infinite() {
     let after = infinite(&mut h);
     assert_eq!(after[0], 1 - before[0].min(1), "Space turned the first row's Infinite: {after:?}");
     assert_eq!(after[1..], before[1..], "the others as they were");
+    // Shift+F10 opens the row's menu, as a right click does.
+    assert!(h.query_by_label("Cut").is_none(), "no menu yet");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
+    settle(&mut h);
+    assert!(h.query_by_label("Cut").is_some(), "Shift+F10: the row's menu");
 }

@@ -3357,7 +3357,6 @@ pub(crate) fn dialogs_end(ctx: &egui::Context) {
 fn tab_round_the_dialog(ctx: &egui::Context) {
     let Some(d) = ctx.data(|x| x.get_temp::<Dialogs>(dialogs_id())) else { return };
     let Some(layer) = top_dialog(&d) else { return };
-    let Some(before) = d.focus_before else { return };
     let (tab, back) = ctx.input(|i| {
         let pressed = |shift: bool| {
             i.events.iter().any(|e| {
@@ -3371,6 +3370,17 @@ fn tab_round_the_dialog(ctx: &egui::Context) {
         return;
     }
     let stops = tab_stops(ctx, layer, true);
+    // (With nothing focused, egui gives Tab to the first stop of all, the
+    // menu bar's: the dialog's first is given instead, Shift+Tab its last.)
+    let Some(before) = d.focus_before else {
+        let to = if tab { stops.first() } else { stops.last() };
+        if let Some(&to) = to
+            && !ctx.memory(|m| m.focused()).is_some_and(|f| stops.contains(&f))
+        {
+            ctx.memory_mut(|m| m.request_focus(to));
+        }
+        return;
+    };
     if tab && stops.last() == Some(&before) && stops.len() > 1 {
         ctx.memory_mut(|m| m.set_modal_layer(layer));
     }

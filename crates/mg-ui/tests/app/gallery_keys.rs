@@ -123,7 +123,14 @@ fn armor_thighs(name: &str, thighs: Option<i64>) -> Option<Harness<'static, Moon
     h.get_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Thighs")).click();
     settle(&mut h);
     let started = std::time::Instant::now();
-    while h.query_by(|n| n.role() == Role::List && n.label().is_some()).is_none() {
+    // (The pictures' list: not the Properties page's lists, on the same
+    // scroll.)
+    while h
+        .query_by(|n| {
+            n.role() == Role::List && n.label().is_some_and(|l| !l.ends_with(" properties"))
+        })
+        .is_none()
+    {
         assert!(started.elapsed().as_secs() < 20, "no thighs' pictures");
         settle(&mut h);
     }

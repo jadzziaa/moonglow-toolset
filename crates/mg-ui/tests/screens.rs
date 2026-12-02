@@ -20386,10 +20386,13 @@ fn forms_plan_inventory() {
 
 /// C: the Area Wizard as a new module opens it, at 1280 by 800 and 1000
 /// by 600, Tab pressed from its Name twelve times, each stop printed, the
-/// window shot after three (`area-wizard-tab-{1280,1000}.png`); the
-/// Creature Wizard's Monster Type and Class and Level, the Item Wizard's
-/// list and the Store Wizard's stores, with Tab and Shift+Tab, printed
-/// (`creature-wizard-*.png`, `item-wizard-*.png`, `store-wizard-*.png`).
+/// window shot after one (`area-wizard-tab-{1280,1000}.png`) and where
+/// Tab has gone round the wizard to where it began
+/// (`area-wizard-tab-{1280,1000}-round.png`); the Creature Wizard's
+/// Monster Type and Class and Level, the Item Wizard's list, the Store
+/// Wizard's stores and the Script Wizard's skills (at both sizes), with
+/// Tab and Shift+Tab, printed (`creature-wizard-*.png`,
+/// `item-wizard-*.png`, `store-wizard-*.png`, `script-wizard-*.png`).
 #[test]
 #[ignore]
 fn forms_plan_wizard_tab() {
@@ -20399,14 +20402,23 @@ fn forms_plan_wizard_tab() {
     let install = GameInstall::new(&root, None, "en");
     let (path, _, area) = forms_plan_module(&install);
     let keys = |h: &mut Harness<'_, Moonglow>, what: &str, shot: &str, back: bool| {
-        println!("{what}: from {}", forms_plan_focused(h));
+        let from = forms_plan_focused(h);
+        println!("{what}: from {from}");
         let m = if back { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        let mut round = false;
         for k in 1..=12 {
             h.key_press_modifiers(m, egui::Key::Tab);
             h.run_steps(2);
-            println!("  {k:2}: {}", forms_plan_focused(h));
-            if k == 3 {
+            let at = forms_plan_focused(h);
+            println!("  {k:2}: {at}");
+            if k == 1 {
                 shoot(h, &dir, shot);
+            }
+            // (Back where it began: Tab went round the wizard.)
+            if k > 1 && !round && at == from {
+                round = true;
+                println!("  round the wizard after {k}");
+                shoot(h, &dir, &format!("{shot}-round"));
             }
         }
     };
@@ -20426,11 +20438,41 @@ fn forms_plan_wizard_tab() {
         h.run_steps(4);
         let what = format!("Area Wizard at {size_name}, Tab");
         keys(&mut h, &what, &format!("area-wizard-tab-{size_name}"), false);
+        h.state_mut().wizard = None;
+        h.run_steps(3);
+        // The Script Wizard's Skills page (a condition's), from its first
+        // list: All Skills clicked.
+        let game = h.state().game.clone().expect("the game");
+        let lists = std::sync::Arc::new(Lists::load(&game));
+        for back in [false, true] {
+            let mut w = ScriptWizard::new(
+                ResKey::parse("cstops", ResType::DLG).unwrap(),
+                GffPath::root(),
+                "Appears When",
+                true,
+                lists.clone(),
+                "cstops".into(),
+            );
+            w.pages[6] = true;
+            w.step = Step::Page(6);
+            h.state_mut().script_wizard = Some(w);
+            settle(&mut h);
+            h.run_steps(3);
+            if let Some(n) = h.query_all_by_label("Appraise").next() {
+                n.click();
+            }
+            h.run_steps(3);
+            let (what, shot) = match back {
+                false => (format!("Script Wizard, skills at {size_name}, Tab"), "tab"),
+                true => (format!("Script Wizard, skills at {size_name}, Shift+Tab"), "shift-tab"),
+            };
+            keys(&mut h, &what, &format!("script-wizard-{shot}-{size_name}"), back);
+            h.state_mut().script_wizard = None;
+            h.run_steps(3);
+        }
         if size_name != "1280" {
             continue;
         }
-        h.state_mut().wizard = None;
-        h.run_steps(3);
         creature_wizard_at(&mut h, 1);
         h.run_steps(3);
         keys(&mut h, "Creature Wizard, Monster Type, Tab", "creature-wizard-tab", false);

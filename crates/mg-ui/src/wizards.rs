@@ -177,7 +177,7 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
     ui.add_space(6.0);
     crate::widgets::field_label(ui, "Tileset");
     let mut next = false;
-    egui::Frame::group(ui.style()).show(ui, |ui| {
+    let framed = egui::Frame::group(ui.style()).show(ui, |ui| {
         // (What the page has, less the name's rows and the check box.)
         let high = (room - 150.0).clamp(120.0, 420.0);
         let mut list = egui::ScrollArea::vertical().max_height(high);
@@ -204,7 +204,7 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
         if let Some(i) = keys.to().and_then(|p| shown.get(p)) {
             w.selected = Some(*i);
         }
-        let out = list.show(ui, |ui| {
+        list.show(ui, |ui| {
             ui.set_width(280.0);
             mg_uikit::list_rows(ui);
             for &i in &shown {
@@ -226,8 +226,11 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
                 next |= label.double_clicked();
             }
         });
-        keys.end(ui, out.inner_rect);
+        keys
     });
+    // (The ring round the list's frame: the scrolled room is wider than
+    // the rows it shows.)
+    framed.inner.end(ui, framed.response.rect);
     // The project's hidden tilesets, to reach all the same.
     if !w.hidden.is_empty() {
         let label = format!("Show hidden tilesets ({})", w.hidden.len());

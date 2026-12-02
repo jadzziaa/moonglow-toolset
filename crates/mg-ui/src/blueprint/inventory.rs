@@ -921,9 +921,20 @@ pub(super) fn item_list(
                         });
                     }
                     let open = (menu_keyed && cursor == Some(i)).then_some(egui::SetOpenCommand::Bool(true));
-                    let mut menu = egui::Popup::context_menu(&r).open_memory(open);
+                    // (Opened by Shift+F10 as by a right click: egui's own
+                    // opening kept where the key was not pressed. Under
+                    // the row while it stays open, with no pointer to
+                    // hang from.)
+                    let mut menu = egui::Popup::context_menu(&r);
+                    let at_id = r.id.with("keyed-menu-at");
                     if open.is_some() {
-                        menu = menu.at_position(r.rect.left_bottom());
+                        ui.data_mut(|d| d.insert_temp(at_id, r.rect.left_bottom()));
+                        menu = menu.open_memory(open);
+                    } else if r.secondary_clicked() {
+                        ui.data_mut(|d| d.remove::<egui::Pos2>(at_id));
+                    }
+                    if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
+                        menu = menu.at_position(at);
                     }
                     menu.style(mg_uikit::menu_style).show(|ui| {
                         if equip && ui.button("Equip").clicked() {
@@ -1016,7 +1027,9 @@ pub(super) fn item_list(
     // where it is one of them; with none under it, those selected), Ctrl+V
     // over the list: while nothing is typed in.
     let over = ui.rect_contains_pointer(list.inner_rect);
-    if over && ui.ctx().memory(|m| m.focused().is_none()) {
+    if over
+        && (ui.ctx().memory(|m| m.focused().is_none()) || crate::list_keys::has_keyboard(ui.ctx()))
+    {
         let event = |f: fn(&egui::Event) -> bool| ui.input(|i| i.events.iter().any(f));
         let under = || match hovered {
             Some(i) => carry(i),

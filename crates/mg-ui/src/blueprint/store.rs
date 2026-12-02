@@ -421,7 +421,9 @@ fn restrictions(f: &mut Form<'_>, ui: &mut Ui) {
             }
         });
         ui.vertical(|ui| {
-            ui.set_width(super::part_width(narrow, ui, 240.0));
+            // (No wider than the room left: the list, one Tab stop, is
+            // as wide as it is laid out.)
+            ui.set_width(super::part_width(narrow, ui, 240.0).min(ui.available_width()));
             ui.label("Restricted items");
             let area = egui::ScrollArea::vertical()
                 .id_salt(("utm-restricted", key))
