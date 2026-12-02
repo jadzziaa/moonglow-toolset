@@ -30,3 +30,5 @@ author: augustaugur
 - With nothing focused, egui gives Tab to the first stop of all (the menu bar), even under a modal wizard: `tab_round_the_dialog` requests the dialog's first stop then (Shift+Tab its last). Tab from the last stop wraps via `set_modal_layer` (next frame); Shift+Tab from the first via `wrap_back` (egui's Previous focuses `last_interested` next frame).
 - The wrap applies to whatever dialog is on top in `Dialogs::open` (tool windows too), not only modal wizards.
 - `ScrollArea::show(..).inner_rect` can be wider than the frame drawn round the rows: ring the frame's rect (Area Wizard tilesets).
+- `commands.rs` marks a focused widget that got Delete as a text field (`text_typed`), and Ctrl+Z then skips the module's Undo: a list with the keyboard is excluded through `list_keys::has_keyboard` (a list of its own making calls `list_keys::mark_keyboard`, as the haks in use do).
+- A click handler that calls `request_focus` on the list's id BEFORE the list's widget is made loses it (egui takes focus from a widget clicked beside): give it after the `interact`, as `ListKeys::end` does.
