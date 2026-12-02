@@ -12388,3 +12388,226 @@ fn a_texture_is_sampled_by_its_image_s_txi() {
         }
     }
 }
+
+/// A checker of 4-texel squares, 64 texels a side, on a plane 40 m square
+/// lying flat (its texture 16 times each way), seen at a grazing angle:
+/// far off, many texels a pixel along the view and few across it, where
+/// anisotropic filtering shows. Lit by an ambient of white alone.
+fn slanted_checker(gpu: &Gpu, assets: &mut TestAssets) -> (Scene, Camera) {
+    let side = 64u32;
+    let data = (0..side * side)
+        .flat_map(|i| {
+            if (i % side / 4 + i / side / 4).is_multiple_of(2) { [0, 0, 0, 255] } else { [255; 4] }
+        })
+        .collect();
+    let checker = mg_image::Rgba { width: side, height: side, data };
+    assets.textures.insert("aniso_checker".into(), checker.into_texture(false));
+    let mut model = quad();
+    if let NodeKind::Mesh(m) = &mut model.nodes[1].kind {
+        m.textures[0] = Some("aniso_checker".into());
+        m.uvs[0] = vec![[0.0, 0.0], [16.0, 0.0], [16.0, 16.0], [0.0, 16.0]];
+    }
+    let model = Arc::new(GpuModel::new(gpu, Arc::new(model)));
+    let scene = Scene {
+        instances: vec![Instance::new(model, Mat4::from_scale(Vec3::splat(20.0)))],
+        area: AreaLight { ambient: Vec3::ONE, diffuse: Vec3::ZERO, direction: Vec3::Z },
+        background: [0.5, 0.5, 0.5],
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -19.0, 1.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    (scene, camera)
+}
+
+/// The side of [`anisotropy_shot`]'s pictures, and the rows of them where
+/// the plane of [`slanted_checker`] lies far off (just under its horizon).
+const ANISOTROPY_SIDE: u32 = 256;
+const ANISOTROPY_FAR_ROWS: std::ops::Range<u32> = 130..170;
+
+/// [`slanted_checker`]'s picture from a renderer of its own, by Moonglow's
+/// shader or the game's (`shaders`, the authored pair), at `anisotropy`
+/// (`None`: left unset).
+fn anisotropy_shot(
+    gpu: &Gpu,
+    assets: &TestAssets,
+    (scene, camera): &(Scene, Camera),
+    shaders: bool,
+    anisotropy: Option<mg_render::Anisotropy>,
+) -> mg_image::Rgba {
+    let mut r = Renderer::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = shaders;
+    if let Some(a) = anisotropy {
+        r.set_anisotropy(a);
+    }
+    let img = r.render_image(gpu, assets, scene, camera, ANISOTROPY_SIDE, ANISOTROPY_SIDE);
+    assert_eq!(r.game_shader_failures(), &[]);
+    img
+}
+
+/// The mean step in gray from a pixel to the next across `rows` (the
+/// grain Moonglow Client measures on a slanted deck).
+fn grain(img: &mg_image::Rgba, rows: std::ops::Range<u32>) -> f64 {
+    let gray =
+        |x: u32, y: u32| img.pixel(x, y)[..3].iter().map(|&c| f64::from(c)).sum::<f64>() / 3.0;
+    let (mut sum, mut n) = (0.0, 0u32);
+    for y in rows {
+        for x in 16..img.width - 17 {
+            sum += (gray(x + 1, y) - gray(x, y)).abs();
+            n += 1;
+        }
+    }
+    sum / f64::from(n.max(1))
+}
+
+/// Whether the adapter the tests draw with filters anisotropically (wgpu
+/// draws every anisotropy as one sample where it doesn't).
+fn draws_anisotropy() -> bool {
+    mg_render::headless_adapter().is_some_and(|a| {
+        (a.get_downlevel_capabilities().flags).contains(wgpu::DownlevelFlags::ANISOTROPIC_FILTERING)
+    })
+}
+
+/// The anisotropy left unset draws today's picture, 8× set draws the same
+/// bytes, and a change reaches the next frame by both paths (Moonglow's
+/// shader and the game's): a renderer that drew at 8× and then at 16×,
+/// 1× and 8× again draws each as a renderer made with it does, the
+/// textures and pipelines kept between.
+#[test]
+fn an_unset_anisotropy_draws_at_8_and_a_change_reaches_the_next_frame() {
+    use mg_render::Anisotropy;
+    let Some(gpu) = gpu() else { return };
+    let mut assets = TestAssets::default();
+    authored_lit_pair(&mut assets);
+    let view = slanted_checker(&gpu, &mut assets);
+    let (scene, camera) = &view;
+    for shaders in [false, true] {
+        let fresh = |a| anisotropy_shot(&gpu, &assets, &view, shaders, a).data;
+        let today = fresh(None);
+        assert!(fresh(Some(Anisotropy::X8)) == today, "Shaders {shaders}: 8× set is today's");
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = shaders;
+        assert_eq!(r.anisotropy(), Anisotropy::X8);
+        for a in [Anisotropy::X8, Anisotropy::X16, Anisotropy::X1, Anisotropy::X8] {
+            r.set_anisotropy(a);
+            assert_eq!(r.anisotropy(), a);
+            let side = ANISOTROPY_SIDE;
+            let img = r.render_image(&gpu, &assets, scene, camera, side, side);
+            assert_eq!(r.game_shader_failures(), &[]);
+            assert!(img.data == fresh(Some(a)), "Shaders {shaders}: {a:?} after a change");
+        }
+        let one = fresh(Some(Anisotropy::X1));
+        assert_eq!(one != today, draws_anisotropy(), "Shaders {shaders}: 1× against 8×");
+    }
+}
+
+/// At 16× the far part of a checker seen at a grazing angle keeps more of
+/// its squares than at 1× (one sample, the game's default mode), which
+/// takes a level small enough for the view's longest step and blurs it
+/// gray, by both paths. Where the adapter has no anisotropic filtering,
+/// the two are alike.
+#[test]
+fn a_slanted_checker_is_sharper_at_16_than_at_1() {
+    use mg_render::Anisotropy;
+    let Some(gpu) = gpu() else { return };
+    let mut assets = TestAssets::default();
+    authored_lit_pair(&mut assets);
+    let view = slanted_checker(&gpu, &mut assets);
+    let filters = draws_anisotropy();
+    if !filters {
+        eprintln!("the adapter has no anisotropic filtering: 1× and 16× alike");
+    }
+    for shaders in [false, true] {
+        let one = anisotropy_shot(&gpu, &assets, &view, shaders, Some(Anisotropy::X1));
+        let sixteen = anisotropy_shot(&gpu, &assets, &view, shaders, Some(Anisotropy::X16));
+        let (g1, g16) = (grain(&one, ANISOTROPY_FAR_ROWS), grain(&sixteen, ANISOTROPY_FAR_ROWS));
+        eprintln!("Shaders {shaders}: grain at 1× {g1:.3}, at 16× {g16:.3}, {:.3} apart", g16 - g1);
+        if filters {
+            // (Measured on the development machine, 2026-12-02, its default
+            // headless adapter: 7.943 against 18.792 by Moonglow's shader, 10.849
+            // apart, and 8.114 against 19.262 by the game's, 11.148. The bar,
+            // 5.0, is under half the smaller gap: another driver's footprint
+            // may take less, while a setting that doesn't reach the sampler
+            // (0 apart, as with no anisotropic filtering) fails.)
+            assert!(g16 > g1 + 5.0, "Shaders {shaders}: grain at 1× {g1:.2}, at 16× {g16:.2}");
+        } else {
+            assert!(one.data == sixteen.data, "Shaders {shaders}: {g1:.2} against {g16:.2}");
+        }
+    }
+}
+
+/// The renderer's public ways of drawing a frame (each reaches the
+/// anisotropy's change before it binds a material).
+#[derive(Debug, Clone, Copy)]
+enum Entry {
+    /// `Renderer::render`: the caller's target and depth, no copies.
+    Render,
+    /// `Renderer::render_with_copies`: a gallery's picture.
+    RenderWithCopies,
+    /// `Renderer::render_targets`: a view's, and `render_image`'s.
+    RenderTargets,
+}
+
+/// [`slanted_checker`] drawn by `r` through `entry`, read back.
+fn draw_through(
+    r: &mut Renderer,
+    gpu: &Gpu,
+    assets: &TestAssets,
+    (scene, camera): &(Scene, Camera),
+    entry: Entry,
+) -> Vec<u8> {
+    let side = ANISOTROPY_SIDE;
+    let targets = mg_render::Targets::new(gpu, wgpu::TextureFormat::Rgba8Unorm, 1, side, side);
+    let (view, resolve, depth) = (targets.render_view(), targets.resolve_view(), &targets.depth);
+    match entry {
+        Entry::Render => r.render(gpu, assets, scene, camera, view, resolve, depth, (side, side)),
+        Entry::RenderWithCopies => {
+            let (size, copies) = ((side, side), &targets.copies);
+            r.render_with_copies(gpu, assets, scene, camera, view, resolve, depth, size, copies)
+        }
+        Entry::RenderTargets => r.render_targets(gpu, assets, scene, camera, &targets),
+    }
+    let img = gpu.read_rgba(&targets.color);
+    r.let_go_of(&targets);
+    assert_eq!(r.game_shader_failures(), &[]);
+    img.data
+}
+
+/// The first frame drawn after the anisotropy changes already draws with
+/// it, through each of the renderer's ways of drawing a frame (not only
+/// `render_image`'s), by both paths: a renderer that drew at 8× and is
+/// set to 1× draws its next frame as a renderer made at 1× does.
+#[test]
+fn the_first_frame_after_an_anisotropy_change_draws_with_it_by_every_entry() {
+    use mg_render::Anisotropy;
+    let Some(gpu) = gpu() else { return };
+    let mut assets = TestAssets::default();
+    authored_lit_pair(&mut assets);
+    let view = slanted_checker(&gpu, &mut assets);
+    let new = |shaders: bool| {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = shaders;
+        r
+    };
+    for shaders in [false, true] {
+        for entry in [Entry::Render, Entry::RenderWithCopies, Entry::RenderTargets] {
+            let made = |a| {
+                let mut r = new(shaders);
+                r.set_anisotropy(a);
+                draw_through(&mut r, &gpu, &assets, &view, entry)
+            };
+            let (at_8, at_1) = (made(Anisotropy::X8), made(Anisotropy::X1));
+            let what = format!("{entry:?}, Shaders {shaders}");
+            assert_eq!(at_1 != at_8, draws_anisotropy(), "{what}: 1× against 8×");
+            let mut r = new(shaders);
+            assert!(draw_through(&mut r, &gpu, &assets, &view, entry) == at_8, "{what}: at 8×");
+            r.set_anisotropy(Anisotropy::X1);
+            let next = draw_through(&mut r, &gpu, &assets, &view, entry);
+            assert!(next == at_1, "{what}: the first frame after the change");
+        }
+    }
+}
