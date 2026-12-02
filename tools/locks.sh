@@ -41,7 +41,10 @@
 #                               (`display`, `quiet`, and `quiet-alone` beside
 #                               `quiet` where it is held alone): a lock named there is not taken
 #                               again, since a lock belongs to the open file
-#                               and a child would wait for its own parent.
+#                               and a child would wait for its own parent;
+#                               one of a later place in the order (a lock of
+#                               another's placed with --after is NAME@RANK)
+#                               refuses an earlier one, status 2.
 #
 # A waiting run says so on stderr (never stdout: headless.sh start's is the
 # display) and, past the wait, refuses with "the off-screen display is still
@@ -58,6 +61,44 @@ mg_lock_held_by_ancestor() {
     *",$1,"*) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# The place in the order of the machine's locks (mg_lock::order: quiet,
+# display, rules, plugin, library, gpu, ten apart) of an entry of
+# MOONGLOW_LOCKS_HELD, on stdout: a name of the order, or NAME@RANK (a lock
+# placed with --after); nothing for an -alone entry or a name not placed.
+mg_lock_rank_of() {
+  local e=$1 n i=0
+  local order=(quiet display rules plugin library gpu)
+  case $e in
+    *-alone) return 0 ;;
+    *@*)
+      [[ ${e##*@} =~ ^[0-9]+$ ]] && printf '%s\n' "${e##*@}"
+      return 0
+      ;;
+  esac
+  for n in "${order[@]}"; do
+    i=$((i + 10))
+    [[ $n == "$e" ]] && { printf '%s\n' "$i"; return 0; }
+  done
+  return 0
+}
+
+# Refuses lock $1 (place $2), status 2, where an ancestor holds a lock of a
+# later place: nobody waits for an earlier lock while holding a later one
+# (the words of mg_lock::order::check).
+mg_lock_order_check() {
+  local name=$1 rank=$2 h r
+  local -a held
+  IFS=, read -r -a held <<< "${MOONGLOW_LOCKS_HELD:-}"
+  for h in "${held[@]}"; do
+    h=${h// /}
+    r=$(mg_lock_rank_of "$h")
+    if [[ -n $r ]] && ((r > rank)); then
+      echo "$name comes before $h in the order of the machine's locks (quiet, display, rules, plugin, library, gpu), and an ancestor holds $h: take $name outside it; nothing was run" >&2
+      exit 2
+    fi
+  done
 }
 
 # The folder of the machine's quiet lock (beside the GPU slots, not moved
@@ -137,6 +178,7 @@ mg_quiet_holders() {
 # still kept quiet after N min: nothing was run", status 2.
 mg_lock_quiet_shared() {
   mg_lock_held_by_ancestor quiet && return 0
+  mg_lock_order_check quiet 10
   local dir wait mins deadline
   dir="$(mg_state_locks_dir)"
   wait=$(mg_lock_wait)
@@ -180,6 +222,7 @@ mg_lock_quiet() {
     echo "$MG_QUIET_NOT_ALONE" >&2
     exit 2
   fi
+  mg_lock_order_check quiet 10
   local dir wait mins deadline what
   dir="$(mg_state_locks_dir)"
   what=${1:-"$0"}
@@ -207,6 +250,7 @@ mg_lock_quiet() {
 # run, for the holder's line (default: this script and its arguments).
 mg_lock_display() {
   mg_lock_held_by_ancestor display && return 0
+  mg_lock_order_check display 20
   # (The quiet lock first, shared: the order is quiet, display, GPU.)
   mg_lock_quiet_shared
   local dir file wait deadline mins what

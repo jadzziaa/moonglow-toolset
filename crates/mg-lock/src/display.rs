@@ -149,15 +149,23 @@ pub fn try_hold() -> Result<(), String> {
              mg_testkit::gpu::hold() (a test that holds a GPU place and waits for the display \
              can wait for a run that waits for a GPU slot)"
         );
-        // (The quiet lock first, shared for the rest of the process: the
-        // order is the quiet lock, the display, a GPU slot.)
-        crate::quiet::share();
-        *held = Some(if held_by_ancestor() {
-            Ok(None)
-        } else {
-            match folder() {
-                None => Err("no home folder for the display lock (MOONGLOW_ORACLE, HOME)".into()),
-                Some(dir) => take_in(&dir, wait_limit(), SAY_EVERY, &mut |l| say(l)).map(Some),
+        // (Held to the order of the machine's locks: refused under an
+        // ancestor's later lock, as `mg lock` and locks.sh refuse it.)
+        let ancestors = crate::order::held_by_ancestors();
+        *held = Some(match crate::order::check("display", 20, true, &ancestors) {
+            Err(why) => Err(why),
+            Ok(crate::order::Taking::Held) => Ok(None),
+            Ok(crate::order::Taking::Take) => {
+                // (The quiet lock first, shared for the rest of the
+                // process: the order is the quiet lock, the display, a
+                // GPU slot.)
+                crate::quiet::share();
+                match folder() {
+                    None => {
+                        Err("no home folder for the display lock (MOONGLOW_ORACLE, HOME)".into())
+                    }
+                    Some(dir) => take_in(&dir, wait_limit(), SAY_EVERY, &mut |l| say(l)).map(Some),
+                }
             }
         });
     }
@@ -193,6 +201,7 @@ mod tests {
     use super::{held_by_us, take_in};
 
     const CHILD: &str = "MG_DISPLAY_TEST_CHILD";
+    const ORDER_CHILD: &str = "MG_DISPLAY_TEST_ORDER_CHILD";
 
     // (The helpers serve the tests that run on Unix alone.)
     #[cfg(unix)]
@@ -296,8 +305,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The child's side of [`hold_keeps_to_the_order_under_an_ancestors_locks`]:
+    /// says what `try_hold` gave.
+    #[test]
+    fn the_child_tries_the_display() {
+        if std::env::var_os(ORDER_CHILD).is_none() {
+            return;
+        }
+        println!("TRIED {:?}", super::try_hold());
+    }
+
+    /// `try_hold` keeps to the order as `mg lock` does: under an
+    /// ancestor's library lock it refuses at once, taking nothing (the
+    /// quiet lock neither); under its display it takes nothing either.
+    #[cfg(unix)]
+    #[test]
+    fn hold_keeps_to_the_order_under_an_ancestors_locks() {
+        let dir = scratch("order");
+        let tried = |held: &str| {
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "display::tests::the_child_tries_the_display", "--nocapture"])
+                .env(ORDER_CHILD, "1")
+                .env("MOONGLOW_LOCKS_HELD", held)
+                .env("MOONGLOW_ORACLE", dir.join("oracle"))
+                .env("XDG_STATE_HOME", dir.join("state"))
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines().find_map(|l| l.strip_prefix("TRIED ").map(String::from)).unwrap_or(text)
+        };
+        let refused = tried("library,quiet");
+        assert!(refused.starts_with("Err(\"display comes before library"), "{refused}");
+        assert!(!dir.join("state").exists() && !dir.join("oracle").exists(), "nothing taken");
+        assert_eq!(tried("display,quiet"), "Ok(())");
+        assert!(!dir.join("oracle").exists(), "the ancestor's display: nothing taken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A test that holds a GPU place and then asks for the display is the
     /// order that could deadlock two runs: it panics, naming the rule.
+    /// (That the GPU hold itself sets the flag read here is
+    /// mg-testkit-gpu's `hold_marks_the_thread_so_the_display_is_refused_after_it`.)
     #[test]
     fn the_display_is_never_taken_after_the_gpu() {
         crate::order::note_gpu(true);

@@ -83,14 +83,15 @@ fn refuse(why: &str) -> ExitCode {
 }
 
 /// Shares the quiet lock where no ancestor holds it: what a display or a
-/// lock file is taken after.
+/// lock file is taken after. Held to the order like any other: not taken
+/// under an ancestor's later lock.
 fn share_quiet(
     wait: Duration,
     held: &[String],
     kept: &mut Vec<Kept>,
     taken: &mut Vec<&'static str>,
 ) -> Result<(), String> {
-    if held.iter().any(|h| h == "quiet") {
+    if order::check("quiet", order::rank("quiet", None)?, false, held)? == Taking::Held {
         return Ok(());
     }
     let dir = mg_lock::quiet::folder()
@@ -179,12 +180,12 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
             if a.holder_line && !alone {
                 return refuse("mg lock: --holder-line is a holder's alone: with hold");
             }
-            match order::rank(name, a.after.as_deref())
-                .and_then(|rank| order::check(name, rank, alone, &held))
-            {
+            let ranked = order::rank(name, a.after.as_deref())
+                .and_then(|rank| Ok((rank, order::check(name, rank, alone, &held)?)));
+            match ranked {
                 Err(why) => Err(why),
-                Ok(Taking::Held) => Ok(()),
-                Ok(Taking::Take) => (|| {
+                Ok((_, Taking::Held)) => Ok(()),
+                Ok((rank, Taking::Take)) => (|| {
                     share_quiet(wait, &held, &mut kept, &mut taken)?;
                     let opts = mg_lock::file::Options {
                         alone,
@@ -195,10 +196,13 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
                     kept.push(Kept::Named(mg_lock::file::take(path, name, &opts, &mut |l| {
                         say(l)
                     })?));
-                    names.push(name.to_string());
+                    // (Told with its place where it is not of the order:
+                    // `ours@45`.)
+                    let entry = order::entry(name, rank);
                     if alone {
-                        names.push(format!("{name}-alone"));
+                        names.push(format!("{entry}-alone"));
                     }
+                    names.insert(0, entry);
                     Ok::<(), String>(())
                 })(),
             }

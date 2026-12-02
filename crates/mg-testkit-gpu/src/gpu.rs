@@ -112,3 +112,22 @@ pub fn release() {
     HELD.with(|held| held.borrow_mut().take());
     mg_lock::order::note_gpu(false);
 }
+
+#[cfg(test)]
+mod tests {
+    /// The GPU hold itself marks the thread, so the display is refused
+    /// after it with the rule named; given back, the mark goes.
+    #[test]
+    fn hold_marks_the_thread_so_the_display_is_refused_after_it() {
+        assert!(!mg_lock::order::gpu_held());
+        super::hold();
+        assert!(super::holding() && mg_lock::order::gpu_held());
+        let why = std::panic::catch_unwind(mg_lock::display::try_hold).unwrap_err();
+        let why = (why.downcast_ref::<String>().cloned())
+            .or_else(|| why.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default();
+        assert!(why.contains("the display is taken before the GPU"), "{why}");
+        super::release();
+        assert!(!mg_lock::order::gpu_held());
+    }
+}

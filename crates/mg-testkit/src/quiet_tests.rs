@@ -188,6 +188,30 @@ fn the_scripts_display_wait_says_the_holder_and_refuses() {
     assert!(sh(&state, &["hold", "display"], "0", None).status.success());
 }
 
+/// The script keeps to the order as `mg lock` and `display::try_hold` do:
+/// the display under an ancestor's library lock, or under a lock placed
+/// after plugin (`NAME@RANK`), is refused at once, status 2, nothing
+/// taken; the quiet lock under an ancestor's display that came without it
+/// too.
+#[test]
+fn the_scripts_holds_keep_to_the_order() {
+    let state = scratch("script-order");
+    for (held, later) in [("library,quiet", "library"), ("ours@45,quiet", "ours@45")] {
+        let out = sh(&state, &["hold", "display"], "0", Some(held));
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let said = format!("display comes before {later} in the order of the machine's locks");
+        assert!(stderr(&out).starts_with(&said), "{out:?}");
+    }
+    assert!(!state.join("oracle/locks/display.lock").exists(), "nothing taken");
+    for args in [&["share", "quiet"][..], &["hold", "quiet"][..]] {
+        let out = sh(&state, args, "0", Some("display"));
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+        assert!(stderr(&out).starts_with("quiet comes before display"), "{out:?}");
+    }
+    // Under the ancestor's own display and quiet, nothing to take.
+    assert!(sh(&state, &["hold", "display"], "0", Some("display,quiet")).status.success());
+}
+
 /// The script names the quiet lock's holders on the repository's own disk
 /// too (on the development machine, btrfs's `/home`, where `stat`'s device
 /// is not /proc/locks's): kept by their descriptor on the file.

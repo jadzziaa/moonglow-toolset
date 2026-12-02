@@ -40,8 +40,8 @@ fn known(name: &str) -> Option<u32> {
 /// `after`, a name not in the order without it, and a name that can't be
 /// told apart in `MOONGLOW_LOCKS_HELD` are refused.
 pub fn rank(name: &str, after: Option<&str>) -> Result<u32, String> {
-    if name.is_empty() || name.contains(',') || name.contains(char::is_whitespace) {
-        return Err(format!("{name:?} can't name a lock: no commas or spaces"));
+    if name.is_empty() || name.contains([',', '@']) || name.contains(char::is_whitespace) {
+        return Err(format!("{name:?} can't name a lock: no commas, @ or spaces"));
     }
     if name.ends_with("-alone") {
         return Err(format!("{name:?} can't name a lock: -alone says a lock is held alone"));
@@ -66,6 +66,24 @@ fn order_words() -> String {
     ORDER.join(", ")
 }
 
+/// How lock `name` of place `rank` is named in `MOONGLOW_LOCKS_HELD`: a
+/// lock of [`ORDER`] by its name alone (what the scripts and TDoD's tools
+/// read: `quiet`, `display`), any other with its place, `name@rank`, so a
+/// child's check knows where it goes.
+pub fn entry(name: &str, rank: u32) -> String {
+    if known(name).is_some() { name.to_string() } else { format!("{name}@{rank}") }
+}
+
+/// The name and place of an entry of `MOONGLOW_LOCKS_HELD` (not an
+/// `-alone` one): a lock of [`ORDER`], or `name@rank`; `None` for a name
+/// it doesn't place.
+fn placed(entry: &str) -> Option<(&str, u32)> {
+    match entry.split_once('@') {
+        Some((name, rank)) => rank.parse().ok().map(|r| (name, r)),
+        None => known(entry).map(|r| (entry, r)),
+    }
+}
+
 /// The locks `MOONGLOW_LOCKS_HELD` names: what an ancestor holds.
 pub fn held_by_ancestors() -> Vec<String> {
     std::env::var("MOONGLOW_LOCKS_HELD")
@@ -86,11 +104,14 @@ pub enum Taking {
 /// the locks `held` names ([`held_by_ancestors`]): [`Taking::Held`] where
 /// an ancestor holds it so; refused where an ancestor shares it and it is
 /// asked for alone (nobody upgrades), and where a lock of a later place is
-/// held. Names held that are not in [`ORDER`] are not placed: passed over.
+/// held. A lock is named there as [`entry`] gives; a name held without a
+/// place (not in [`ORDER`], no `@rank`) is passed over. The display is
+/// only ever held alone.
 pub fn check(name: &str, rank: u32, alone: bool, held: &[String]) -> Result<Taking, String> {
     let has = |n: &str| held.iter().any(|h| h == n);
-    if has(name) {
-        if alone && !has(&format!("{name}-alone")) {
+    let me = entry(name, rank);
+    if has(&me) {
+        if alone && name != "display" && !has(&format!("{me}-alone")) {
             return Err(if name == "quiet" {
                 crate::quiet::NOT_ALONE.to_string()
             } else {
@@ -104,7 +125,14 @@ pub fn check(name: &str, rank: u32, alone: bool, held: &[String]) -> Result<Taki
         return Ok(Taking::Held);
     }
     for h in held.iter().filter(|h| !h.ends_with("-alone")) {
-        if known(h).is_some_and(|r| r > rank) {
+        let Some((other, at)) = placed(h) else { continue };
+        if other == name {
+            return Err(format!(
+                "an ancestor holds {name} at another place in the order ({h}, not {me}): \
+                 one lock has one place; nothing was run"
+            ));
+        }
+        if at > rank {
             return Err(format!(
                 "{name} comes before {h} in the order of the machine's locks ({}), and an \
                  ancestor holds {h}: take {name} outside it; nothing was run",
@@ -166,6 +194,28 @@ mod tests {
         assert!(check("rules", rank("rules", None).unwrap(), false, &gpu).is_err());
         // Names the order doesn't know are passed over.
         assert_eq!(check("display", display, true, &held("theirs")), Ok(Taking::Take));
+        // The display is held alone, said as `display` alone.
+        assert_eq!(check("display", display, true, &held("quiet,display")), Ok(Taking::Held));
+    }
+
+    /// A lock placed with --after is told with its place, so a child
+    /// holds to the order under it: `rules` is refused under a held
+    /// `ours` after plugin, and `ours` at another place too. The order's
+    /// own names stay as they are, for the readers that look for them.
+    #[test]
+    fn a_lock_placed_after_another_is_told_with_its_place() {
+        let ours = rank("ours", Some("plugin")).unwrap();
+        assert_eq!(entry("ours", ours), "ours@45");
+        assert_eq!(entry("display", 20), "display");
+        let under = held("ours@45,quiet");
+        let why = check("rules", rank("rules", None).unwrap(), false, &under).unwrap_err();
+        assert!(why.starts_with("rules comes before ours@45"), "{why}");
+        assert_eq!(check("library", rank("library", None).unwrap(), false, &under), Ok(Taking::Take));
+        assert_eq!(check("ours", ours, false, &under), Ok(Taking::Held));
+        let elsewhere = rank("ours", Some("library")).unwrap();
+        let why = check("ours", elsewhere, false, &under).unwrap_err();
+        assert!(why.starts_with("an ancestor holds ours at another place"), "{why}");
+        assert!(rank("a@1", Some("plugin")).is_err());
     }
 
     #[test]

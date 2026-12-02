@@ -141,9 +141,21 @@ fn the_order_holds_for_lock_files_too() {
     let ours = ["hold", "--file", lib, "--name", "ours", "--after", "plugin"];
     let out = lock(&dir, &ours, TOLD, "0", None);
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(stdout(&out), "ours,ours-alone,quiet");
+    // (Told with its place: the order's own names stay as they are.)
+    assert_eq!(stdout(&out), "ours@45,ours@45-alone,quiet");
     let out = lock(&dir, &ours, TOLD, "0", Some("library"));
     assert_eq!(out.status.code(), Some(2), "{out:?}");
+    // Under a held `ours` after plugin, `rules` comes before it.
+    let rules = ["share", "--file", lib, "--name", "rules"];
+    let out = lock(&dir, &rules, TOLD, "0", Some("ours@45,quiet"));
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(stderr(&out).starts_with("rules comes before ours@45"), "{out:?}");
+    // The quiet lock a lock file is taken after is held to the order too:
+    // not shared under an ancestor's display that came without it.
+    let library_share = ["share", "--file", lib, "--name", "library"];
+    let out = lock(&dir, &library_share, TOLD, "0", Some("display"));
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(stderr(&out).starts_with("quiet comes before display"), "{out:?}");
     // Nothing was written into the file of another program's.
     assert_eq!(std::fs::read_to_string(&library).unwrap(), "theirs\n");
 }
