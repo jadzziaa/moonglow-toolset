@@ -45,6 +45,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.12.0" date="2026-12-02">
+      <description>
+        <p>The color pickers show all 256 palette rows, and the Custom
+        palette's right-click menus have Add Category; textures follow
+        their TXI's filter and mipmaps; see-through meshes and custom
+        creatures draw as the game draws them; the Areas list opens out
+        to the bar at the pane's foot.</p>
+      </description>
+    </release>
     <release version="5.11.0" date="2026-12-01">
       <description>
         <p>The Areas list opened out by default; All Tiles with Expand, and
