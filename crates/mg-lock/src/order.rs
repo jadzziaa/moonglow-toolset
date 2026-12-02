@@ -210,7 +210,10 @@ mod tests {
         let under = held("ours@45,quiet");
         let why = check("rules", rank("rules", None).unwrap(), false, &under).unwrap_err();
         assert!(why.starts_with("rules comes before ours@45"), "{why}");
-        assert_eq!(check("library", rank("library", None).unwrap(), false, &under), Ok(Taking::Take));
+        assert_eq!(
+            check("library", rank("library", None).unwrap(), false, &under),
+            Ok(Taking::Take)
+        );
         assert_eq!(check("ours", ours, false, &under), Ok(Taking::Held));
         let elsewhere = rank("ours", Some("library")).unwrap();
         let why = check("ours", elsewhere, false, &under).unwrap_err();
