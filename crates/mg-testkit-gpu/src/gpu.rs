@@ -29,7 +29,9 @@ static GPU: Places = Places::new();
 
 /// How many tests may hold the GPU at once: `MG_TEST_GPUS`, else 4
 /// ([`slots::count`]); 1 under an ancestor's GPU slot (`gpu` in
-/// `MOONGLOW_LOCKS_HELD`, [`Hold::tell`]), whose one device it shares.
+/// `MOONGLOW_LOCKS_HELD`, [`Hold::tell`]): it shares its parent's slot;
+/// it opens one more device (and a grandchild it tells in turn, one
+/// more again).
 pub fn places() -> usize {
     static PLACES: OnceLock<usize> = OnceLock::new();
     *PLACES.get_or_init(|| if slots::held_by_ancestor() { 1 } else { slots::count() })
@@ -49,11 +51,21 @@ impl Hold {
     /// command's own where it sets one, else what this process was told),
     /// each once. Nothing is set process-wide: a child another thread
     /// starts meanwhile is told nothing of it. The child then takes no
-    /// slot of the machine and one device at a time, under this one.
+    /// slot of the machine and one place ([`places`] is 1): it shares
+    /// this test's slot; it opens one more device. A told child that
+    /// tells a grandchild adds another device again.
     ///
     /// Only for a child the holder waits on: the slot is this test's, and
     /// the hold (this guard, and the test that took it) must outlive the
-    /// child, or the child runs on with a slot nobody holds.
+    /// child, or the child runs on with a slot nobody holds. So not for a
+    /// `spawn()` that outlives the guard or the test (a server left
+    /// running), and not after [`release`]: a hold given back tells a
+    /// child of a slot nobody holds.
+    ///
+    /// Inside a told child, with one place, a thread that holds it while
+    /// a worker it waits on calls [`hold`] too waits for ever (the places'
+    /// wait has no bound). There is no `Hold::run`: start and wait for the
+    /// command yourself.
     pub fn tell<'c>(
         &self,
         command: &'c mut std::process::Command,
@@ -171,6 +183,35 @@ mod tests {
         assert!(why.contains("the display is taken before the GPU"), "{why}");
         super::release();
         assert!(!mg_lock::order::gpu_held());
+    }
+
+    const PLACES_CHILD: &str = "MG_GPU_TEST_PLACES_CHILD";
+
+    /// The child's side of [`one_place_under_an_ancestors_slot`].
+    #[test]
+    fn the_child_counts_places() {
+        if std::env::var_os(PLACES_CHILD).is_some() {
+            println!("PLACES {}", super::places());
+        }
+    }
+
+    /// A process told `quiet,gpu` has one place; without `gpu`, the
+    /// count `MG_TEST_GPUS` gives.
+    #[test]
+    fn one_place_under_an_ancestors_slot() {
+        let places = |held: &str| {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "gpu::tests::the_child_counts_places", "--nocapture"])
+                .env(PLACES_CHILD, "1")
+                .env("MOONGLOW_LOCKS_HELD", held)
+                .env("MG_TEST_GPUS", "3")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines().find_map(|l| l.strip_prefix("PLACES ").map(String::from)).unwrap_or(text)
+        };
+        assert_eq!(places("quiet,gpu"), "1");
+        assert_eq!(places("quiet"), "3");
     }
 
     /// What the child the command starts is told is held.

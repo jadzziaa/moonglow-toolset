@@ -160,7 +160,8 @@ whose `tell(&mut command)` adds `gpu` (and the quiet lock the process
 shares) to that one command's `MOONGLOW_LOCKS_HELD`, each once, setting
 nothing process-wide: a child another thread starts meanwhile is told
 nothing. A process told `gpu` takes no slot of the machine and has one
-place (`places()` is 1): it shares its parent's device. Only for a child
+place (`places()` is 1): it shares its parent's slot; it opens one more
+device, and a grandchild a told child tells in turn one more again. Only for a child
 the holder waits on: the hold must outlive the child (Moonglow Viewer's
 `mgv --lock` runs under a test this way). `mg lock hold gpu`, a slot for
 any command, is not built (`deferred.md`).
