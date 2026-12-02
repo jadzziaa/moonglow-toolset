@@ -356,6 +356,32 @@ struct TilesKey {
     view: (bool, bool, bool),
 }
 
+/// Which tiles' models have emitters, and which tiles have a source light
+/// lit (a flame to burn), kept from one frame's particles to the next
+/// while the tiles and their loaded models are as they were: each frame
+/// looked at every node of every tile's model, and every tile's lights.
+#[derive(Debug, Default)]
+struct KeptEmitters {
+    tiles: Vec<AreaTile>,
+    loaded: Vec<Option<Arc<Loaded>>>,
+    /// By tile index, in order.
+    emitting: Vec<usize>,
+    lit: Vec<usize>,
+}
+
+impl KeptEmitters {
+    /// Whether they were found for these tiles and models (the models by
+    /// identity, as [`TilesKey::same`]).
+    fn same(&self, tiles: &[AreaTile], loaded: &[Option<Arc<Loaded>>]) -> bool {
+        self.loaded.len() == loaded.len()
+            && (self.loaded.iter().zip(loaded)).all(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            })
+            && self.tiles == tiles
+    }
+}
+
 /// What a scene's tiles are made of now ([`TilesKey`]'s parts, borrowed).
 #[derive(Clone, Copy)]
 struct TilesNow<'a> {
@@ -774,6 +800,8 @@ pub struct AreaScene {
     counts: std::cell::Cell<SceneCounts>,
     /// The tiles' part of the last scene ([`KeptTiles`]).
     kept_tiles: RefCell<KeptTiles>,
+    /// The tiles with emitters and flames ([`KeptEmitters`]).
+    kept_emitters: RefCell<KeptEmitters>,
     /// Visual effects' models, by name, while an effect in some
     /// [`Live`] has them ([`AreaScene::apply_effect`]).
     effect_cache: HashMap<String, std::sync::Weak<Composed>>,
@@ -947,6 +975,7 @@ impl AreaScene {
     fn update_with(&mut self, gpu: &Gpu, area: &AreaModel, models: &Models<'_>) {
         // (As in [`AreaScene::update_tiles`]: the kept tiles' models let go.)
         *self.kept_tiles.get_mut() = KeptTiles::default();
+        *self.kept_emitters.get_mut() = KeptEmitters::default();
         // (The area's meshes lie together in the meshes' chunks, in the
         // order its tiles and objects are met: the game's solid draws of a
         // material, in that order, then bind few chunks. A chunk made for
@@ -1084,9 +1113,10 @@ impl AreaScene {
     /// # }
     /// ```
     pub fn update_tiles(&mut self, gpu: &Gpu, game: &GameData, area: &AreaModel, at: &[usize]) {
-        // (The kept tiles hold their models: let go of, so that a model no
-        // tile has now is let go of as well.)
+        // (The kept tiles and emitters hold their models: let go of, so
+        // that a model no tile has now is let go of as well.)
         *self.kept_tiles.get_mut() = KeptTiles::default();
+        *self.kept_emitters.get_mut() = KeptEmitters::default();
         let count = area.tiles.len();
         if self.tiles.len() != count || self.tile_grass.len() != count {
             self.update(gpu, game, area);
@@ -1809,16 +1839,43 @@ impl AreaScene {
         // (Counted, [`SceneCounts`]: the nodes looked at, the flames'
         // walk and the keys copied.)
         let (mut scan_nodes, mut flame_steps, mut keys_cloned, mut key_bytes) = (0, 0, 0, 0);
-        let emitting = (area.tiles.iter().zip(&self.tiles).enumerate())
-            .filter(|(_, (_, l))| {
-                l.as_ref().is_some_and(|l| {
-                    let nodes = &l.gpu.model.nodes;
-                    let at = nodes.iter().position(emits);
-                    scan_nodes += at.map_or(nodes.len(), |i| i + 1);
-                    at.is_some()
+        // (Which tiles emit and which burn a flame, looked for again only
+        // where the tiles or their models changed: [`KeptEmitters`].)
+        let mut kept = self.kept_emitters.borrow_mut();
+        if !kept.same(&area.tiles, &self.tiles) {
+            let tiles = || area.tiles.iter().zip(&self.tiles).enumerate();
+            let emitting = tiles()
+                .filter(|(_, (_, l))| {
+                    l.as_ref().is_some_and(|l| {
+                        let nodes = &l.gpu.model.nodes;
+                        let at = nodes.iter().position(emits);
+                        scan_nodes += at.map_or(nodes.len(), |i| i + 1);
+                        at.is_some()
+                    })
                 })
-            })
-            .map(|(i, (t, _))| (i, t.transform().w_axis.truncate()));
+                .map(|(i, _)| i)
+                .collect();
+            let lit = tiles()
+                .filter(|(_, (tile, loaded))| {
+                    flame_steps += 1;
+                    loaded.as_ref().is_some_and(|loaded| {
+                        tile.source_lights.iter().enumerate().any(|(slot, &v)| {
+                            flame_steps += 1;
+                            v > 0 && loaded.sources.get(slot).copied().flatten().is_some()
+                        })
+                    })
+                })
+                .map(|(i, _)| i)
+                .collect();
+            *kept = KeptEmitters {
+                tiles: area.tiles.clone(),
+                loaded: self.tiles.clone(),
+                emitting,
+                lit,
+            };
+        }
+        let emitting =
+            kept.emitting.iter().map(|&i| (i, area.tiles[i].transform().w_axis.truncate()));
         for i in nearest(emitting, eye, MAX_PARTICLE_TILES) {
             let (tile, Some(loaded)) = (&area.tiles[i], &self.tiles[i]) else { continue };
             let model = &*loaded.gpu.model;
@@ -1895,16 +1952,9 @@ impl AreaScene {
         if let Some(Some(flame)) = &self.flame {
             let model = &*flame.gpu.model;
             let mut burning: Vec<(f32, usize, usize, u8, Mat4)> = Vec::new();
-            for (i, (tile, loaded)) in area.tiles.iter().zip(&self.tiles).enumerate() {
+            for &i in &kept.lit {
                 flame_steps += 1;
-                let Some(loaded) = loaded else { continue };
-                let any_lit = tile.source_lights.iter().enumerate().any(|(slot, &v)| {
-                    flame_steps += 1;
-                    v > 0 && loaded.sources.get(slot).copied().flatten().is_some()
-                });
-                if !any_lit {
-                    continue;
-                }
+                let (tile, Some(loaded)) = (&area.tiles[i], &self.tiles[i]) else { continue };
                 let (_, pose) = tile_pose(&mut tile_poses, tile, loaded, view);
                 let transform = tile.transform();
                 for (slot, &value) in tile.source_lights.iter().enumerate() {
@@ -3063,6 +3113,16 @@ mod tests {
         // A tile hidden, and a model failing.
         assert!(!key.same(now(tiles, &[false, true, false], 0, view)), "a tile hidden");
         assert!(!key.same(now(tiles, &[], 1, view)), "a model failed");
+        // The tiles with emitters and flames: found again for a tile
+        // edited each way, kept while the tiles are as they were.
+        let found = KeptEmitters { tiles: tiles.to_vec(), ..KeptEmitters::default() };
+        assert!(found.same(tiles, &[]), "as they were");
+        for (n, edit) in edits.iter().enumerate() {
+            let mut edited = tiles.to_vec();
+            edit(&mut edited[2]);
+            assert!(!found.same(&edited, &[]), "edit {n}");
+        }
+        assert!(!found.same(&tiles[..2], &[]), "a tile fewer");
     }
 
     /// The tiles a preview hides as flags by tile, the same tiles as the

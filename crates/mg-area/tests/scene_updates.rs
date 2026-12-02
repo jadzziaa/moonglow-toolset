@@ -95,7 +95,13 @@ positionkey 2\n    0.0 0 0 0\n    1.0 0 0 1\nendnode\ndoneanim tiledefault tst_a
     let animated = square("tst_anim", 10.0).replace("donemodel", &format!("{anim}donemodel"));
     let fading =
         square("tst_fade", 10.0).replace("  bitmap white\n", "  bitmap white\n  tilefade 1\n");
-    for (name, text) in [("tst_anim", animated), ("tst_fade", fading)] {
+    // A tile that smokes: an emitter of its own.
+    let emitter = "node emitter smoke\n  parent tst_smoke\n  xsize 30\n  ysize 30\n  \
+velocity 0.5\n  lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
+render Normal\n  blend Normal\nendnode\n";
+    let smoking =
+        square("tst_smoke", 10.0).replace("endmodelgeom", &format!("{emitter}endmodelgeom"));
+    for (name, text) in [("tst_anim", animated), ("tst_fade", fading), ("tst_smoke", smoking)] {
         c.insert(ResKey::parse(name, ResType::MDL).unwrap(), text.into_bytes());
     }
     let reads = Arc::new(AtomicUsize::new(0));
@@ -618,4 +624,54 @@ fn kept_tiles_follow_every_change_as_a_scene_made_afresh() {
         check(&loaded, &area, &switched, &hidden, &format!("{what}, kept after"), false);
         check(&loaded, &area, &v, &hidden, &format!("{what} back"), true);
     }
+}
+
+/// The tiles with emitters are found once (`AreaScene::counts`: the
+/// nodes looked at, `scan_nodes`) and kept while the tiles and their
+/// models are as they were; each frame's particles are those a scene
+/// made afresh each frame gives (the same simulations moved on by the
+/// same steps), before and after a tile is set to the smoking model and
+/// one turned.
+#[test]
+fn kept_emitters_follow_the_tiles_as_particles_found_afresh() {
+    let (game, _) = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, 3, Vec::new());
+    area.tiles[2].model = Some("tst_smoke".into());
+    area.tiles[4].model = Some("tst_anim".into());
+    let mut loaded = AreaScene::new(&gpu, &game, &area);
+    let mut v = view(&area);
+    let camera = mg_render::Camera::orbit(Vec3::new(15.0, 15.0, 0.0), 40.0, 0.3, 0.8).view();
+    let (mut kept_sims, mut fresh_sims) = (Default::default(), Default::default());
+    let batches = |b: &[mg_render::particles::ParticleBatch]| {
+        b.iter().map(|b| format!("{:?} {:?}", b.texture, b.vertices)).collect::<Vec<_>>()
+    };
+    // (Each frame twice, on simulations of their own: as kept, then found
+    // afresh, what is kept let go of by an update of no tile. One scene
+    // for both: a tile's simulation is told by its model's place.)
+    let mut frames = |loaded: &mut AreaScene, area: &AreaModel, v: &mut View, what: &str| {
+        let mut scans = Vec::new();
+        for _ in 0..5 {
+            v.time += 0.1;
+            let now = loaded.particles(area, v, &mut kept_sims, 0.1, camera);
+            scans.push(loaded.counts().scan_nodes);
+            loaded.update_tiles(&gpu, &game, area, &[]);
+            let then = loaded.particles(area, v, &mut fresh_sims, 0.1, camera);
+            assert!(loaded.counts().scan_nodes > 0, "{what}: found afresh");
+            assert!(!now.is_empty(), "{what}: the tile smokes");
+            assert_eq!(batches(&now), batches(&then), "{what}: not as found afresh");
+        }
+        scans
+    };
+    let scans = frames(&mut loaded, &area, &mut v, "at first");
+    assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found once: {scans:?}");
+    // A second smoking tile: found again, once.
+    area.tiles[6].model = Some("tst_smoke".into());
+    loaded.update_tiles(&gpu, &game, &area, &[6]);
+    let scans = frames(&mut loaded, &area, &mut v, "a tile set to smoke");
+    assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found again: {scans:?}");
+    // A tile turned (the area alone edited): found again.
+    area.tiles[2].orientation = 1;
+    let scans = frames(&mut loaded, &area, &mut v, "a smoking tile turned");
+    assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found again: {scans:?}");
 }
