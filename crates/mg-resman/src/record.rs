@@ -11,6 +11,17 @@
 //! it, so a file that appears later where it would be read first changes
 //! what is noted. With no recording under way a read costs one atomic
 //! load more.
+//!
+//! A recording sees the stack's reads from every thread, its own work's
+//! and any other's meanwhile: what it gives may hold reads the result
+//! did not need (an extra miss or hit, which only changes a key that
+//! needn't have), never a wrong one. Two recordings at once each see
+//! both's reads.
+//!
+//! The numbers in a [`Read`] (the hashes of names, listings and bytes)
+//! are FNV-1a ([`Stable`]), not std's `DefaultHasher`, whose keys may
+//! change between Rust releases: a caller may keep them on disk (Moonglow
+//! Viewer's gallery does) and find them again after an update.
 
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
@@ -110,6 +121,12 @@ pub(crate) struct Recorder {
     listings: Vec<OnceLock<u64>>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread looked for where the module sits.
+    pub(crate) static MODULE_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The recordings under way on a [`ResMan`].
 #[derive(Debug, Default)]
 pub(crate) struct Recordings {
@@ -121,8 +138,31 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// FNV-1a, 64 bits: the same number in every build and Rust release for
+/// the same values (as their `Hash` writes them), unlike std's
+/// `DefaultHasher`. What a recording's numbers are made with.
+pub(crate) struct Stable(u64);
+
+impl Default for Stable {
+    fn default() -> Stable {
+        Stable(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for Stable {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 fn hash_of(value: impl Hash) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut h = Stable::default();
     value.hash(&mut h);
     h.finish()
 }
@@ -196,15 +236,16 @@ impl ResMan {
         self.note(|r| Read::Listing { of, stack: self.names_above(r, self.layers.len()) });
     }
 
-    /// The module being edited read in its place, under the layers before
-    /// `at` ([`ResMan::get_over`]).
-    pub(crate) fn note_module(&self, at: usize, key: &ResKey, bytes: &[u8]) {
+    /// The module being edited read in its place, under the layers above
+    /// where it sits ([`ResMan::get_over`]). (Where it sits is looked for
+    /// only while recording: a read unrecorded pays nothing for it.)
+    pub(crate) fn note_module(&self, key: &ResKey, bytes: &[u8]) {
         self.note(|r| Read::Hit {
             key: *key,
             layer: crate::MODULE_LABEL.into(),
             class: LayerClass::Erf,
             source: Source::Memory { hash: hash_of(bytes) },
-            above: self.names_above(r, at),
+            above: self.names_above(r, self.module_at()),
             part: Part::Whole,
         });
     }
@@ -231,7 +272,7 @@ impl ResMan {
 
     /// A number of the names of the layers before the `n`th.
     fn names_above(&self, r: &Recorder, n: usize) -> u64 {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let mut h = Stable::default();
         for (l, memo) in self.layers[..n].iter().zip(&r.names) {
             let names = memo.get_or_init(|| hash_of((&l.label, l.priority, l.container.names())));
             names.hash(&mut h);
@@ -424,6 +465,26 @@ mod tests {
         );
     }
 
+    /// The module read in its place costs no second look for where it
+    /// sits unless a recording is under way.
+    #[test]
+    fn a_module_read_unrecorded_looks_for_its_place_once() {
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "base", LayerClass::Key, mem(&[]));
+        let k = key("k", ResType::UTC);
+        let scans = |rm: &ResMan| {
+            MODULE_SCANS.with(|n| n.set(0));
+            assert!(rm.get_over(&k, |_| Some(Cow::Borrowed(&b"m"[..]))).is_some());
+            assert!(rm.texture_over(ResRef::from_str("t").unwrap(), |_| None).is_none());
+            MODULE_SCANS.with(std::cell::Cell::get)
+        };
+        let bare = scans(&rm);
+        let r = rm.record();
+        assert_eq!(scans(&rm), bare + 1, "the recording's own look");
+        drop(r);
+        assert_eq!(scans(&rm), bare);
+    }
+
     #[test]
     fn nothing_is_noted_without_a_recording_and_reads_are_the_same() {
         let mut rm = ResMan::new();
@@ -460,6 +521,19 @@ mod tests {
         let all = outer.finish();
         assert_eq!(all.len(), 2);
         assert!(all.contains(&seen[0]));
+    }
+
+    /// The recording's numbers are FNV-1a's, the same in every release.
+    #[test]
+    fn the_numbers_are_fnv_1a() {
+        let one = |bytes: &[u8]| {
+            let mut h = Stable::default();
+            h.write(bytes);
+            h.finish()
+        };
+        assert_eq!(one(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(one(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(one(b"foobar"), 0x8594_4171_f739_67e8);
     }
 
     #[test]

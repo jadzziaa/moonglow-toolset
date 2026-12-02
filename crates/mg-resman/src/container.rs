@@ -80,7 +80,7 @@ pub trait Container: Send + Sync + fmt::Debug {
     fn names(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let one = |k: ResKey| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
+            let mut h = crate::record::Stable::default();
             k.hash(&mut h);
             h.finish()
         };
@@ -254,7 +254,7 @@ impl Container for KeyContainer {
 
     fn names(&self) -> u64 {
         // (The key lists the names: its file, not its 50,000 entries.)
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let mut h = crate::record::Stable::default();
         std::hash::Hash::hash(&self.0.path, &mut h);
         if let Ok(meta) = std::fs::metadata(&self.0.path) {
             hash_file(&mut h, &meta);
@@ -443,7 +443,8 @@ impl Container for ErfContainer {
 
     fn listing(&self) -> u64 {
         use std::hash::Hash;
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        // (FNV-1a: a recording's numbers take it in, and may be kept.)
+        let mut h = crate::record::Stable::default();
         for (key, _) in &self.order {
             let Some(e) = self.entries.get(key) else { continue };
             (key, e.offset, e.disk_size, e.size).hash(&mut h);

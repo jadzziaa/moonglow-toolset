@@ -402,6 +402,8 @@ impl ResMan {
     /// Where the module sits among the layers: the index of the first
     /// below it (below the haks, over `override/`).
     fn module_at(&self) -> usize {
+        #[cfg(test)]
+        record::MODULE_SCANS.with(|n| n.set(n.get() + 1));
         self.layers.iter().position(|l| l.priority <= priority::MODULE).unwrap_or(self.layers.len())
     }
 
@@ -432,7 +434,7 @@ impl ResMan {
             match layer {
                 None => {
                     if let Some(d) = module(key) {
-                        self.note_module(self.module_at(), key, &d);
+                        self.note_module(key, &d);
                         return Some((d, MODULE_LABEL));
                     }
                 }
@@ -463,7 +465,7 @@ impl ResMan {
                     match layer {
                         None if class == LayerClass::Erf => {
                             if let Some(d) = module(&key) {
-                                self.note_module(self.module_at(), &key, &d);
+                                self.note_module(&key, &d);
                                 return Some((restype, d, MODULE_LABEL));
                             }
                         }
