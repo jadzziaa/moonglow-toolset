@@ -3,7 +3,7 @@ type: Proposal
 title: 'One look and one shell for the suite: the UI redesign'
 description: The approved redesign of Moonglow Toolset and Moonglow Viewer - the seven rules, every color token in dark and light, type and metrics, the shell and how it yields at small widths, the components, the icons, what the redesign does to each editor, the area view's handles (Fine Lines), the owner's rulings, the features it adds, what is decided but not drawn, the probable bugs found in today's app, and the milestones to build it (M1 the shared crate mg-uikit to M6 the viewer).
 tags: [proposal, ui, redesign, theme, tokens, shell, icons, gizmos, galleries, light-theme, viewer, mg-uikit]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T00:57:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T20:51:59Z }
 status: stable
 stale_after: 2027-03-01T00:00:00Z
 sources:
@@ -72,7 +72,7 @@ Two programs of the suite have a window and both are covered:
 
 Two smaller rules the boards follow:
 
-- **Pages.** A form of many pages gets a **page list at its left** (a creature blueprint has 14 pages, Options 10). An editor with a few short pages whose body needs the width gets a **switch in its header** (the tileset editor, the NUI designer).
+- **Pages.** A form of many pages gets a **page list at its left** (a creature blueprint has 14 pages, Options 10). The owner's ruling of 2 December 2026 ("sections: icons always") gives the properties forms (the blueprint windows, a placed object's, Module and Area Properties) the **page rail** in its place at every width, each page named in its tooltip and the pages in view marked at the rail's edge; Options keeps its list of words. An editor with a few short pages whose body needs the width gets a **switch in its header** (the tileset editor, the NUI designer).
 - **A tool's options take the header's left group** while the tool is active (Paint, Select Tiles); what does not fit goes into a popover named for the tool; the view controls stay at the right.
 
 A panel's switch in the Status Bar shows or hides that panel wherever it is docked.
@@ -285,7 +285,7 @@ The stylesheet defines each once; M1 builds them once in `mg-uikit`. The catalog
 - **Checkbox** and **radio** (disabled, mixed), **switch** (a popover's master on/off), **slider** and **slider with number** (the value's text `--text`; **built, 2026-11-25**).
 - **Color swatch button** (rest, hover, open, focus): a raised button with its color inset 3 px and lined `swatch-line`; hovered or open, its frame `--raised-hover`; open or focused, a 1 px `--accent` border inside the button's own edge (one drawn outside was covered by its neighbors in a tight grid of swatches). **Built, 2026-11-25** (`mg_uikit::paint_swatch_button`).
 - **Document tab** (active, hover, modified dot, close), **dock tab** (on, hover, title).
-- **Panel header** and **panel**; **page rail** (a panel's pages as icons at its left edge). Where a vertical page selector (the rail or the page list) has more pages than room, a **scroll cue** stands at its top or foot: a 14 px band in the selector's own ground (`--bar` for the rail, `--panel` for the list), so that the pages pass under it, with a chevron in `--text-3`. **Built, 2026-11-25** (`mg_uikit::pages`; the band had been a dimmed `--bar` on both).
+- **Panel header** and **panel**; **page rail** (a panel's or a properties form's pages as icons at its left edge). Where a vertical page selector (the rail or the page list) has more pages than room, a **scroll cue** stands at its top or foot: a 14 px band in the selector's own ground (`--bar` for the rail, `--panel` for the list), so that the pages pass under it, with a chevron in `--text-3`. **Built, 2026-11-25** (`mg_uikit::pages`; the band had been a dimmed `--bar` on both).
 - **Tree row** (indent levels, folder arrow, kind icon, name, weak second word, count, eye; selected, hovered, dim) and **list row**.
 - **Table** (header row, cells, row headers, lined; selected row, selected cell).
 - **Section heading**, **field label**, **form grid** (label/value, full-width rows, columns of 440 to 560 px), **weak note**, text levels.
@@ -397,7 +397,7 @@ Boards: Toolset · Area Editor (beside Today · Area Editor); Ultrawide · Build
 Boards: Toolset · Creature Blueprint (beside Today); Ultrawide · Creature, Pages as Columns. The other blueprint kinds, Module Properties and Area Properties follow the creature blueprint and are not mocked.
 
 - The floating window becomes a document tab whose header carries the name, the resref, OK and Cancel (meaning unchanged).
-- The wrapped row of 14 page tabs becomes a **page list** at the left in the same order; the pages follow one another on one scroll with their forms in columns.
+- The wrapped row of 14 page tabs becomes a **page list** at the left in the same order (a **page rail** of icons since the owner's ruling of 2 December 2026); the pages follow one another on one scroll with their forms in columns.
 - Sections on pages that have none today: Identity (First name, Last name with its languages button and Random name, Tag), Race and Appearance (Race, Appearance with Gallery…, Phenotype, Gender), Palette (Challenge rating, Category), Portrait (the picture, its combo, Portraits…), Conversation (the picker, Edit, No interrupt), Description (full width). The strref is drawn inside a name field.
 - The preview window becomes the **Preview panel** in the Right Dock (info line, Animation, Pause, Frame, Lights, Shadow, Shaders, Export Files…) in one header row over the 3D view; the Appearance page's own preview is the same panel.
 

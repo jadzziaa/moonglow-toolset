@@ -22,3 +22,8 @@ Lucide's `minimize` and `folder-output` shapes.
 Added in M4's U29 review: `custom-light` (Lucide's `lamp` shape) and
 `bake` (Moonglow's own: a walkmesh pressed down onto a tray), each the
 Right Dock's tab of its tool alone.
+
+Redrawn for the owner's ruling of 2 December 2026 (the properties forms'
+pages as icons alone): `class`, once a figure with chevrons beside it
+and close to `appearance`, is a shield with two rank chevrons
+(Lucide's `shield` shape with chevrons of Moonglow's own).

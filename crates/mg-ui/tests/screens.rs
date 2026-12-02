@@ -20544,6 +20544,20 @@ fn forms_plan_section_list() {
         {
             let mut h = forms_plan_window(&install, &path, tab, None, (size, 1.0, true));
             shoot(&mut h, &dir, &format!("sections-{name}-{size_name}"));
+            if name == "creature" {
+                // The rail's tip: the page's name over its icon.
+                let classes = (h.get_all_by_label("Classes"))
+                    .find(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+                    .map(|n| n.rect());
+                if let Some(r) = classes {
+                    h.hover_at(r.center());
+                    for _ in 0..40 {
+                        h.run_steps(1);
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                    shoot(&mut h, &dir, &format!("sections-{name}-{size_name}-tip"));
+                }
+            }
             if name == "creature" && size_name == "1280" {
                 // C on the section list: Tab from the header's Cancel.
                 let cancel = (h.get_all_by_label("Cancel"))
@@ -20596,5 +20610,64 @@ fn forms_plan_section_list() {
                 println!("{name}: rail pages {rail:?}");
             }
         }
+    }
+}
+
+/// The Creature's Classes icon redrawn (the owner's ruling, "classes
+/// icon: new glyph"): Appearance and Classes as the rail draws them, at
+/// rest, under the pointer and shown, at scale 1 and 2.
+#[test]
+#[ignore]
+fn forms_classes_glyph() {
+    mg_testkit::gpu::hold();
+    let dir = forms_plan_dir();
+    for scale in [1.0, 2.0] {
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(260.0, 80.0))
+            .with_pixels_per_point(scale)
+            .wgpu()
+            .build_ui(|ui| {
+                mg_uikit::apply(ui.ctx(), theme());
+                let at = ui.max_rect().min;
+                ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
+                // (The two as the rail draws them: Appearance shown, then
+                // Classes shown.)
+                for shown in [0, 1] {
+                    let x = at.x + 8.0 + 40.0 * shown as f32;
+                    let rect = egui::Rect::from_min_size(
+                        egui::pos2(x, at.y + 8.0),
+                        egui::vec2(32.0, 60.0),
+                    );
+                    let mut page = shown;
+                    let mut rail_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    let _ = mg_uikit::pages::PageRail::new(("glyph", shown))
+                        .page(mg_uikit::Icon::Appearance, "Appearance")
+                        .page(mg_uikit::Icon::Class, "Classes")
+                        .show(&mut rail_ui, &mut page);
+                }
+                // (Large, beside their names.)
+                for (row, (icon, name)) in
+                    [(mg_uikit::Icon::Appearance, "Appearance"), (mg_uikit::Icon::Class, "Classes")]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let y = at.y + 8.0 + 32.0 * row as f32;
+                    let r = egui::Rect::from_min_size(
+                        egui::pos2(at.x + 100.0, y),
+                        egui::vec2(28.0, 28.0),
+                    );
+                    icon.paint(ui.painter(), r, ui.visuals().text_color());
+                    ui.painter().text(
+                        egui::pos2(r.right() + 8.0, r.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        name,
+                        egui::FontId::proportional(13.0),
+                        ui.visuals().text_color(),
+                    );
+                }
+            });
+        h.run_steps(3);
+        let image = h.render().expect("render");
+        image.save(picture_dir(&dir).join(format!("classes-glyph-{scale}.png"))).unwrap();
     }
 }

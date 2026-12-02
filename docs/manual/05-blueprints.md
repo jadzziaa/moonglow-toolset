@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Blueprints
-description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
+description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T15:19:47Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T20:51:59Z }
 ---
 
 # Blueprints
@@ -612,16 +612,17 @@ name and its ResRef (in a narrow window the ResRef is left out first,
 then the name is cut short), and at its right end **OK** and
 **Cancel**. Its window opens 980 points wide where the
 screen has the room (Module and Area Properties 930), enough for the
-page list and a page's widest layout beside it. The pages are listed at the left, each with its
-icon: they stand one after another on one scroll, each under a bar with
-its name, so the wheel goes from one page into the next. Click a page in
-the list (or press Up and Down there) to bring its bar to the top; the
-list fills in the page at the top and marks the others in view with a
-line at their left. Tab goes from field to field down the pages, each
-field brought into view as the keyboard comes to it. In a window too
-narrow for the list's words, the pages are a column of icons (their
-names in their tooltips). Only the pages in view are drawn, so a
-creature's fourteen pages cost what the few in view do.
+page rail and a page's widest layout beside it. The pages are a column
+of icons at the left, the page rail, each named in its tooltip (hold
+the pointer over an icon to read it), at every width of the window:
+the rail takes 32 points, leaving the rest to the pages. They stand one
+after another on one scroll, each under a bar with its name, so the
+wheel goes from one page into the next. Click a page on the rail (or
+press Up and Down there) to bring its bar to the top; the rail fills in
+the page at the top and marks the others in view with a line at its
+left edge. Tab goes from field to field down the pages, each field
+brought into view as the keyboard comes to it. Only the pages in view
+are drawn, so a creature's fourteen pages cost what the few in view do.
 
 A page's fields are grouped in sections under bold headings: a
 creature's Basic page has Identity (its names and tag), Race and
@@ -633,7 +634,7 @@ Where the page is wide enough, its sections flow into columns at least
 440 points wide each, down the first column and on down the next (Tab
 goes in the same order): two where the page has 912 points or more (a
 docked editor with a side dock folded, a wide window), one in a docked
-editor beside both docks at 1600 and in a window at its first width. Where the room beside the page list holds
+editor beside both docks at 1600 and in a window at its first width. Where the room beside the page rail holds
 four columns of 480 points or more (a docked editor on a 3440-wide
 screen: six), the pages themselves stand side by side in columns, no
 more columns than the form has pages, each page under the
@@ -682,7 +683,7 @@ have the two as well, and so do several blueprints or objects edited
 together; the game's own
 blueprint, shown to look at, has **Close**. Module Properties, Area
 Properties (of one area or several) have them at their header's right
-end too, over their pages listed the same way; the conversation editor,
+end too, over their pages on a rail the same way; the conversation editor,
 the journal and the faction editor have the same two at their header's
 right end, and the raw fields view under its fields. There Cancel sets back the fields and lists the window
 changed (a conversation's lines, a journal's categories), each field

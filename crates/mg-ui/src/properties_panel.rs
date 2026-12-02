@@ -488,3 +488,57 @@ fn readout(app: &Moonglow, area: ResRef, kind: ObjectKind, index: usize) -> Opti
         o.facing().to_degrees().rem_euclid(360.0),
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each properties form's pages, as its rail lists them: the nine
+    /// blueprint kinds (a placed object's are its blueprint's less
+    /// Comments), Module and Area Properties, Edit Areas Together.
+    fn forms() -> Vec<(String, Vec<&'static str>)> {
+        use mg_core::ResType;
+        let kinds = [
+            ResType::UTC,
+            ResType::UTI,
+            ResType::UTP,
+            ResType::UTD,
+            ResType::UTT,
+            ResType::UTE,
+            ResType::UTM,
+            ResType::UTS,
+            ResType::UTW,
+        ];
+        let mut forms: Vec<(String, Vec<&'static str>)> = kinds
+            .iter()
+            .map(|t| {
+                (t.extension().unwrap_or("?").to_string(), crate::blueprint::pages(*t).to_vec())
+            })
+            .collect();
+        forms.push(("Module".into(), crate::module_props::PAGES.iter().map(|p| p.1).collect()));
+        forms.push(("Area".into(), crate::area_props::PAGES.to_vec()));
+        forms.push(("Areas together".into(), crate::area_props::TOGETHER_PAGES.to_vec()));
+        forms
+    }
+
+    /// The rail shows icons alone (the owner's ruling, "sections: icons
+    /// always"), so within a form no two pages share an icon, and none
+    /// falls to the default.
+    #[test]
+    fn each_form_s_pages_have_icons_of_their_own() {
+        for (form, pages) in forms() {
+            let mut seen: Vec<(mg_uikit::Icon, &str)> = Vec::new();
+            for p in pages {
+                let icon = page_icon(p);
+                assert!(
+                    icon != mg_uikit::Icon::Properties || p == "Properties",
+                    "{form}'s {p} falls to the default icon"
+                );
+                if let Some((_, other)) = seen.iter().find(|(i, _)| *i == icon) {
+                    panic!("{form}'s {p} and {other} share the icon {icon:?}");
+                }
+                seen.push((icon, p));
+            }
+        }
+    }
+}

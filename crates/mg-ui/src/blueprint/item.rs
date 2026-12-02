@@ -393,7 +393,7 @@ fn part_choice(
 fn pick_part(f: &mut Form<'_>, ui: &mut Ui, what: &str, labels: &[&str], choices: &[Choice]) {
     let current = part_number(&f.root, labels[0]).unwrap_or(0);
     f.mark_mixed(ui, labels[0]);
-    if let Some(v) = pictured(f, ui, (what, choices, current), (labels, &|row| row), true) {
+    if let Some(v) = pictured(f, ui, (what, choices, current), (labels, &|row| row), (true, None)) {
         set_part(f, what, labels, v);
     }
 }
@@ -404,12 +404,12 @@ fn pick_part(f: &mut Form<'_>, ui: &mut Ui, what: &str, labels: &[&str], choices
 /// part `part(row)` beside the row the pointer rests on (on a woman where
 /// the page shows it on one), made as the palette's are and kept. The row
 /// chosen.
-fn pictured(
+fn pictured<'c>(
     f: &mut Form<'_>,
     ui: &mut Ui,
-    (name, choices, current): (&str, &[Choice], i64),
+    (name, choices, current): (&str, &'c [Choice], i64),
     (labels, part): (&[&str], &dyn Fn(i64) -> i64),
-    wheel: bool,
+    (wheel, spoken): (bool, Option<&'c str>),
 ) -> Option<i64> {
     let wearer = wearer(f);
     let picks = f.picks();
@@ -425,6 +425,12 @@ fn pictured(
     };
     let list = super::situated::pick_list(picks, name, choices, current, PART_WIDTH).ordered();
     let list = if wheel { list.wheel() } else { list };
+    // (Named where the label beside it names the field before it: a
+    // composite part's color, beside its model.)
+    let list = match spoken {
+        Some(spoken) => list.name(spoken),
+        None => list,
+    };
     list.about(&mut shown).show(ui)
 }
 
@@ -1040,7 +1046,9 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                             }
                         };
                         let list = (&*format!("{label}-shape"), &shape_choices[..], shape);
-                        if let Some(s) = pictured(f, ui, list, (&[label], &with_shape), false) {
+                        if let Some(s) =
+                            pictured(f, ui, list, (&[label], &with_shape), (false, None))
+                        {
                             set_part(f, text, &[label], with_shape(s));
                         }
                         let color_choices: Vec<Choice> = numbers
@@ -1053,7 +1061,9 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                             .collect();
                         let list = (&*format!("{label}-color"), &color_choices[..], color);
                         let with_color = |c: i64| shape * 10 + c;
-                        if let Some(c) = pictured(f, ui, list, (&[label], &with_color), false) {
+                        let spoken = format!("{text} color");
+                        let named = (false, Some(spoken.as_str()));
+                        if let Some(c) = pictured(f, ui, list, (&[label], &with_color), named) {
                             set_part(f, text, &[label], with_color(c));
                         }
                         ui.end_row();
@@ -1186,9 +1196,10 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             ui.data_mut(|d| d.insert_temp(search_id, search.clone()));
             let needle = mg_core::text::Needle::new(&search);
             let has = |text: &str| needle.finds(text);
-            egui::ScrollArea::vertical().id_salt(("uti-available", key)).max_height(380.0).show(
-                ui,
-                |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(("uti-available", key))
+                .max_height(380.0)
+                .show(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     let mut found = 0;
                     for t in &*available {
@@ -1246,13 +1257,13 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                     if found == 0 {
                         ui.weak("No property has that.");
                     }
-                },
-            );
+                });
         } else {
             crate::widgets::section_heading(ui, "Assigned Properties");
-            egui::ScrollArea::vertical().id_salt(("uti-assigned", key)).max_height(200.0).show(
-                ui,
-                |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt(("uti-assigned", key))
+                .max_height(200.0)
+                .show(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for (i, a) in assigned.iter().enumerate() {
                         super::row(ui, |ui| {
@@ -1263,8 +1274,7 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                             super::entry_mark(ui, a.having, total);
                         });
                     }
-                },
-            );
+                });
             super::row(ui, |ui| {
                 let can_add = chosen.is_some();
                 if ui.add_enabled(can_add, egui::Button::new("Add")).clicked()

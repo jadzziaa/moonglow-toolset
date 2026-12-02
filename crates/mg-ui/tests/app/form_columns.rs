@@ -138,9 +138,9 @@ fn sections_flow_into_columns_by_the_width() {
         }
         settle(h);
     };
-    // (Beside the list's 150 and the page's margins 28: two of 440 and the
-    // gap of 32 need 912.)
-    for (w, columns) in [(980.0, 1), (1080.0, 1), (1110.0, 2), (1500.0, 2)] {
+    // (Beside the rail's 32 and the page's margins 28: two of 440 and the
+    // gap of 32 need 912, the page's scroll bar aside.)
+    for (w, columns) in [(940.0, 1), (980.0, 1), (1000.0, 2), (1400.0, 2)] {
         width(&mut h, w);
         let (identity, palette) = (heading(&h, "Identity"), heading(&h, "Palette"));
         let two = palette.left() > identity.left() + 400.0;
@@ -203,7 +203,8 @@ fn at_3440_every_page_of_a_creature_is_in_view_in_columns() {
         let r = group(&h, p).unwrap();
         assert_eq!(r.top(), basic.top(), "{p} heads a column");
     }
-    // The list: the page at the top filled, every other marked in view.
+    // The rail: the page at the top filled, every other marked in view (at
+    // the rail's left edge, level with its button).
     let on = Some(egui::accesskit::Toggled::True);
     assert_eq!(page_row(&h, "Basic").unwrap().accesskit_node().toggled(), on);
     let t = mg_uikit::tokens::Tokens::DARK;
@@ -219,7 +220,8 @@ fn at_3440_every_page_of_a_creature_is_in_view_in_columns() {
         .collect();
     for p in &pages[1..] {
         let row = page_row(&h, p).unwrap().rect();
-        let marked = marks.iter().any(|m| m.left() == row.left() && row.contains(m.center()));
+        let marked =
+            marks.iter().any(|m| m.right() <= row.left() && m.center().y == row.center().y);
         assert!(marked, "{p} marked in view");
     }
     // A page chosen: the page at the top, the first still in view.

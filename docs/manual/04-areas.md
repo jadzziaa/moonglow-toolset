@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:37:26Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T20:51:59Z }
 ---
 
 # Areas
@@ -2077,10 +2077,10 @@ instead.
 ## Area Properties
 
 Right-click the area in the module tree › **Properties**, or **Area
-Properties** on the viewer's header. Its pages are listed at its left
-and stand one after another on one scroll, as a blueprint's do ([the
-editors](05-blueprints.md#the-editors)): a page clicked in the list
-comes to the top. **OK** and **Cancel** are at the right end of its
+Properties** on the viewer's header. Its pages are a rail of icons at
+its left (each named in its tooltip) and stand one after another on one
+scroll, as a blueprint's do ([the editors](05-blueprints.md#the-editors)):
+a page clicked on the rail comes to the top. **OK** and **Cancel** are at the right end of its
 header, which shows the area's name and ResRef:
 
 - **Basic**: name, the tileset (fixed once made) and the size.
