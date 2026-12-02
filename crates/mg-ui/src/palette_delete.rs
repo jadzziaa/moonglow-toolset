@@ -194,7 +194,7 @@ impl Moonglow {
 
 /// The Delete Blueprint window (the palette's Delete, where objects are
 /// placed from the blueprints): Delete Blueprint Only, its main action,
-/// leaves them; Delete Blueprint and N Instances takes them too.
+/// leaves them; Delete with N Instances takes them too.
 pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
     let Some(mut draft) = app.palette_delete.take() else { return };
     // (Counted again after another edit: N is what goes.)
@@ -210,11 +210,11 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
     let title = if one { "Delete Blueprint" } else { "Delete Blueprints" };
     let n = draft.found.removed();
     let only = if one { "Delete Blueprint Only" } else { "Delete Blueprints Only" };
-    let with = format!(
-        "Delete {} and {}",
-        if one { "Blueprint" } else { "Blueprints" },
-        if n == 1 { "1 Instance".to_string() } else { format!("{n} Instances") }
-    );
+    // (Short enough that the three buttons fit the least window.)
+    let with = match n {
+        1 => "Delete with 1 Instance".to_string(),
+        n => format!("Delete with {n} Instances"),
+    };
     let footed = crate::widgets::modal(ctx, title).show_foot(ctx, |ui| {
         ui.set_max_width(460.0);
         let (total, areas) = (draft.found.total(), draft.found.areas());
@@ -224,7 +224,8 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
             many => format!("These {} blueprints have {placed}:", many.len()),
         });
         if !one {
-            let names: Vec<String> = draft.blueprints.iter().map(|k| k.resref.to_string()).collect();
+            let names: Vec<String> =
+                draft.blueprints.iter().map(|k| k.resref.to_string()).collect();
             ui.weak(crate::text::some_of(&names, 7));
         }
         // (The rows in sight alone are laid out, as Update Instances lists
@@ -252,7 +253,8 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
             ui.weak("Items held in inventories and stores are not removed.");
         }
         ui.weak("Edit › Undo brings back what is deleted.");
-        let foot = crate::widgets::Foot::new().main(only, true).button(with.clone(), n > 0).cancel();
+        let foot =
+            crate::widgets::Foot::new().main(only, true).button(with.clone(), n > 0).cancel();
         ((), foot)
     });
     let Some(f) = footed else {

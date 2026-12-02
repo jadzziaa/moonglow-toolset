@@ -298,7 +298,7 @@ pub(crate) fn openers() -> Vec<Opener> {
             let waypoint = ResKey::parse("nw_waypoint001", ResType::UTW).unwrap();
             let app = h.state_mut();
             let data = app.game.as_deref().unwrap().resman.get(&waypoint).unwrap();
-            let edit = mg_edit::Edit::SetResource { key: waypoint, data: Some(data) };
+            let edit = mg_edit::Edit::SetResource { key: waypoint, data: Some(data.into_owned()) };
             let ws = app.ws.as_mut().unwrap();
             ws.apply(mg_edit::Command::new("setup", vec![edit])).unwrap();
             app.delete_blueprints(vec![waypoint]);

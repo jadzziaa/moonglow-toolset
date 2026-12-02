@@ -1196,7 +1196,10 @@ pub fn update(
 /// store's blueprint by `ResRef`, the rest by `TemplateResRef`. The items
 /// placed objects hold ([`held_items`]) are not among them, though items
 /// lying in the area are.
-pub fn placed_from(git: &Struct, wanted: &dyn Fn(ResType, ResRef) -> bool) -> Vec<(ObjectKind, usize)> {
+pub fn placed_from(
+    git: &Struct,
+    wanted: &dyn Fn(ResType, ResRef) -> bool,
+) -> Vec<(ObjectKind, usize)> {
     let mut out = Vec::new();
     for kind in ObjectKind::ALL {
         for (i, s) in git.list(kind.list()).unwrap_or(&[]).iter().enumerate() {

@@ -3693,6 +3693,12 @@ fn delete_world(name: &str, read_only: bool) -> Option<DeleteWorld> {
         let post = named("nw_waypoint001", ResType::UTW, "mg_del_post", "Del Post");
         named("nw_waypoint001", ResType::UTW, "mg_del_lone", "Del Lone");
         let torch = named("nw_it_torch001", ResType::UTI, "mg_del_torch", "Del Torch");
+        // (In the module's custom palettes, as Aurora's Save writes them.)
+        use mg_module::palette::{BlueprintKind, rebuild_custom_palette};
+        for kind in [BlueprintKind::Waypoint, BlueprintKind::Item] {
+            let palette = rebuild_custom_palette(m, game, kind).unwrap();
+            m.set_gff(kind.custom_key(), &palette).unwrap();
+        }
         let item = |r: ResRef| (r.to_string() == "mg_del_torch").then(|| torch.clone());
         let p = Placing { game, item: &item };
         let at = |x: f32| Placement { position: [x, 10.0, 0.0], rotation: 0.0 };
@@ -3804,8 +3810,8 @@ fn palette_delete(h: &mut Harness<'static, Moonglow>, name: &str, item: &str) {
 }
 
 /// A blueprint placed in two areas: Delete asks, counting them (three, in
-/// two areas, listed as Update Instances lists them); Delete Blueprint
-/// and 3 Instances takes the blueprint and every one of them, the open
+/// two areas, listed as Update Instances lists them); Delete with 3
+/// Instances takes the blueprint and every one of them, the open
 /// area's view following, as one command whose Undo puts back each area's
 /// objects as they were.
 #[test]
@@ -3829,9 +3835,10 @@ fn deleting_a_blueprint_takes_its_instances_in_every_area() {
         3,
         "each listed: area › waypoint TAG (blueprint)"
     );
-    assert!(h.query_by_label_contains(&format!("{field} › waypoint DEL_GATE")).is_some());
+    let in_field = format!("{field} › waypoint DEL_GATE (mg_del_gate)");
+    assert_eq!(h.get_all_by_label(&in_field).count(), 2, "{in_field}");
     assert!(h.query_by_label("Items held in inventories and stores are not removed.").is_none());
-    h.get_by_label("Delete Blueprint and 3 Instances").click();
+    h.get_by_label("Delete with 3 Instances").click();
     settle(&mut h);
     assert!(h.state().palette_delete.is_none(), "closed");
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
@@ -3898,7 +3905,7 @@ fn deleting_several_blueprints_asks_once_for_them_all() {
     let draft = h.state().palette_delete.clone().expect("one window");
     assert_eq!(draft.blueprints.len(), 2);
     assert!(h.query_by_label("These 2 blueprints have 4 instances in 2 areas:").is_some());
-    h.get_by_label("Delete Blueprints and 4 Instances").click();
+    h.get_by_label("Delete with 4 Instances").click();
     settle(&mut h);
     let ws = &h.state().ws.as_ref().unwrap().module;
     assert!(!ws.contains(&del_key("mg_del_gate", ResType::UTW)));
@@ -3931,7 +3938,7 @@ fn deleting_an_item_blueprint_leaves_the_items_held() {
     palette_delete(&mut h, "Del Torch", "Delete");
     assert!(h.query_by_label("mg_del_torch has 1 instance in 1 area:").is_some());
     assert!(h.query_by_label("Items held in inventories and stores are not removed.").is_some());
-    h.get_by_label("Delete Blueprint and 1 Instance").click();
+    h.get_by_label("Delete with 1 Instance").click();
     settle(&mut h);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&torch));
     assert_eq!(held(&mut h, field), (0, 0), "the one lying went");
@@ -3967,7 +3974,7 @@ fn deleting_a_blueprint_leaves_a_read_only_area_s_instances() {
     assert_eq!((draft.found.removed(), draft.found.total()), (2, 3));
     let said = format!("Not removed: 1 instance in {second}, which is read-only here");
     assert!(h.query_by_label_contains(&said).is_some(), "said apart");
-    h.get_by_label("Delete Blueprint and 2 Instances").click();
+    h.get_by_label("Delete with 2 Instances").click();
     settle(&mut h);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&gate));
     assert_eq!(waypoints_of(&mut h, field), ["nw_waypoint001", "nw_waypoint001"]);

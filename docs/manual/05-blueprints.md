@@ -325,7 +325,7 @@ lead to:
   are in how many areas:
   - **Delete Blueprint Only** (Enter) removes the blueprint and leaves
     its objects where they are, as before.
-  - **Delete Blueprint and N Instances** removes the objects too, in
+  - **Delete with N Instances** removes the objects too, in
     every area, open or not, in the same step. An area that is another
     builder's and kept read-only ([claims](03-modules.md#claimed-areas)) is left as it
     is: the window says how many stay there.
