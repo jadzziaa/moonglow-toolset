@@ -557,7 +557,7 @@ impl Sampler {
             },
             wgpu::Extent3d { width: COLUMNS, height: ROWS, depth_or_array_layers: 1 },
         );
-        gpu.queue.submit([encoder.finish()]);
+        gpu.submit([encoder.finish()]);
         let (tx, rx) = channel();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| drop(tx.send(r)));
         self.pending = Some(Pending { buffer, mapped: rx, answer: None, expected, at: now });

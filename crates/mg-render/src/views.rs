@@ -72,6 +72,11 @@ impl<T: Default> Views<T> {
         self.kept.retain(|(of, ..)| number(of) != Some(view));
     }
 
+    /// Every kept view's state.
+    pub(crate) fn each_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.kept.iter_mut().map(|(.., state)| state)
+    }
+
     /// Drops the states of the views whose targets are gone: their
     /// numbers.
     pub(crate) fn take_gone(&mut self) -> Vec<u64> {

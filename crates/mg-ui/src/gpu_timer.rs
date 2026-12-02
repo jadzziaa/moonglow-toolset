@@ -116,7 +116,7 @@ impl GpuTimer {
         encoder.resolve_query_set(&self.queries, first..first + 2, &self.resolve, at);
         let s = &self.slots[slot];
         encoder.copy_buffer_to_buffer(&self.resolve, at, &s.buffer, 0, 16);
-        gpu.queue.submit([encoder.finish()]);
+        gpu.submit([encoder.finish()]);
         s.state.store(MAPPING, Ordering::Release);
         let state = s.state.clone();
         s.buffer.map_async(wgpu::MapMode::Read, .., move |done| {

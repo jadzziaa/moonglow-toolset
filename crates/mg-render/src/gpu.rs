@@ -235,7 +235,7 @@ impl Gpu {
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
-        let index = self.queue.submit([encoder.finish()]);
+        let index = self.submit([encoder.finish()]);
         let slice = buffer.slice(..);
         let (tx, rx) = channel();
         slice.map_async(wgpu::MapMode::Read, move |r| drop(tx.send(r)));

@@ -111,7 +111,7 @@ impl Presenter {
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("present") });
         self.encode(gpu, &mut encoder, targets, view, format);
-        gpu.queue.submit([encoder.finish()]);
+        gpu.submit([encoder.finish()]);
     }
 
     /// [`Presenter::present`] into a caller's encoder, not submitted.
@@ -788,7 +788,7 @@ mod tests {
             ..Default::default()
         });
         presenter.encode(&gpu, &mut encoder, &targets, &view, format);
-        gpu.queue.submit([encoder.finish()]);
+        gpu.submit([encoder.finish()]);
         let got = read(&gpu, &surface);
         let on = gpu.device.adapter_info();
         say(&format!("checked on {} ({:?}), {} samples", on.name, on.backend, gpu.samples(4)));
