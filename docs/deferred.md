@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T21:41:31Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T10:21:37Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -576,7 +576,33 @@ Nothing open.
   the resolve target (`renderer.rs`'s `scene_pass`, `copy_framebuffer`). Read
   in the code; nothing seen reads the resolved picture between. To be checked
   first (every user of the target), then timed. Deferred as going beyond what
-  was asked (the cost of Moonglow's own shiny water). (December 2026)
+  was asked (the cost of Moonglow's own shiny water). The work on that water
+  stopped: see "Moonglow's own water, made cheaper: stopped" below. (December 2026)
+
+- **A stock tile's buckets at night: which alpha a keyed mesh takes.**
+  - The day is settled. The client keeps Moonglow's order (A1): each tile model's
+    meshes of one texture take its first mesh's alpha. Design 5's run read it on
+    2026-12-02 ([findings](findings.md#stock-tiles-buckets-in-an-area-by-day)), and
+    that half of the question is closed.
+  - The night is open. When a tile's night animation keys a mesh's alpha, the mesh
+    might keep its bucket (B1, Moonglow's), take its own animated alpha (B0), or
+    take the file's alpha (B2; B3 is the animation not played). This is not read.
+  - The run had one spot, the only place the occlusion search allowed: the player
+    at (13, 12), `tcm02_c04_21` at tile 0, `tcm02_f07_04` at 6. Its telling tiles
+    kept only 507 and 520 px at the least, against the 400 a pair is decided on.
+  - At that spot the run failed its doctored control. In B2's doctored picture,
+    `c04_21`'s B1/B2 pair had 51 of 507 px unlike the winner (10.06 %). In B1's,
+    the third tile had 465 of 4,493 px unlike B1 (10.35 %). The judge allows 10 %,
+    and that limit stays as chosen.
+  - Waiting on a design of its own for the night. (M, the tile run, December 2026)
+
+- **Moonglow's own water, made cheaper: stopped.**
+  - The work was in two steps: first WGSL override constants `CLEAR` and `LINEAR`,
+    then a Clear for each effect.
+  - The owner stopped it after two timings came out void by the clock rule.
+  - The branch own-water-merge (9bc588ce) and the figures are kept outside the
+    repository.
+  - Stopped by the owner, 2026-12-02. (December 2026)
 
 ## Models and textures
 
