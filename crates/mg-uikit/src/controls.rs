@@ -348,12 +348,22 @@ pub struct Checkbox<'a> {
     checked: &'a mut bool,
     atoms: Atoms<'a>,
     indeterminate: bool,
+    stop: bool,
 }
 
 impl<'a> Checkbox<'a> {
     /// A check box of `checked`, labeled `atoms`.
     pub fn new(checked: &'a mut bool, atoms: impl IntoAtoms<'a>) -> Self {
-        Checkbox { checked, atoms: atoms.into_atoms(), indeterminate: false }
+        Checkbox { checked, atoms: atoms.into_atoms(), indeterminate: false, stop: true }
+    }
+
+    /// Whether Tab stops at it (it does by default): a box in a list's row
+    /// is reached by the list's keys instead (Space on the row). With the
+    /// suite's look only.
+    #[inline]
+    pub fn tab_stop(mut self, stop: bool) -> Self {
+        self.stop = stop;
+        self
     }
 
     /// A check box with no words.
@@ -382,7 +392,7 @@ impl std::fmt::Debug for Checkbox<'_> {
 
 impl Widget for Checkbox<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let Checkbox { checked, mut atoms, indeterminate } = self;
+        let Checkbox { checked, mut atoms, indeterminate, stop } = self;
         let Some(theme) = theme::applied(ui.ctx()) else {
             return ui.add(egui::Checkbox::new(checked, atoms).indeterminate(indeterminate));
         };
@@ -394,7 +404,7 @@ impl Widget for Checkbox<'_> {
         atoms.push_left(Atom::custom(rect_id, icon_size));
         let text = atoms.text().map(String::from);
         let mut prepared = WidgetAtom::new(atoms)
-            .sense(Sense::click())
+            .sense(if stop { Sense::click() } else { Sense::CLICK })
             .min_size(min_size)
             .frame(egui::Frame::new())
             .allocate(ui);
@@ -987,6 +997,43 @@ pub fn show_rows<R>(
     })
 }
 
+/// [`show_rows`] for a list inside another scroll: it keeps the wheel over
+/// it, also at its end, where it has rows out of view
+/// ([`crate::scrolling::NestedScroll`]).
+pub fn show_rows_nested<R>(
+    area: egui::ScrollArea,
+    ui: &mut Ui,
+    total: usize,
+    add: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let out = show_rows(area, ui, total, add);
+    crate::scrolling::keep_wheel(ui, &out, egui::Vec2b::new(false, true));
+    out
+}
+
+/// A list's row: the look of egui's `Button::selectable`, as wide as the
+/// room left, its words cut short where they don't fit, `selected` filled.
+/// It takes clicks but is never a Tab stop: the list it is in is one stop
+/// (the toolset's `ListKeys`), and the arrows move inside it.
+pub fn list_row(ui: &mut Ui, selected: bool, text: impl Into<egui::WidgetText>) -> Response {
+    row_with(ui, selected, text.into(), Sense::CLICK)
+}
+
+/// [`list_row`] for a list whose rows are dragged too (to reorder them,
+/// or onto something else): clicks and drags, still no Tab stop.
+pub fn list_row_drag(ui: &mut Ui, selected: bool, text: impl Into<egui::WidgetText>) -> Response {
+    row_with(ui, selected, text.into(), Sense::CLICK | Sense::DRAG)
+}
+
+fn row_with(ui: &mut Ui, selected: bool, text: egui::WidgetText, sense: Sense) -> Response {
+    let width = ui.available_width();
+    let row = egui::Button::selectable(selected, (text, Atom::grow()))
+        .min_size(vec2(width, 0.0))
+        .truncate()
+        .sense(sense);
+    ui.add(row)
+}
+
 /// The tag a [`read_only`] form's `Ui` carries.
 const READ_ONLY: &str = "mg-uikit-read-only";
 
@@ -1552,5 +1599,57 @@ mod tests {
             let painter = box_painter(ui, false);
             assert!((painter.opacity() - 0.5).abs() < 1e-4, "{}", painter.opacity());
         });
+    }
+
+    /// A list's rows are no Tab stops: from a field, Tab goes to the list
+    /// (one widget, as the toolset's `ListKeys` makes it), then on to the
+    /// button after it; Shift+Tab the other way. The rows still take clicks.
+    #[test]
+    fn list_rows_are_no_tab_stops() {
+        use egui_kittest::{Harness, kittest::NodeT as _, kittest::Queryable as _};
+        let list = Id::unique("the-list");
+        let clicked = std::rc::Rc::new(std::cell::Cell::new(None));
+        let seen = clicked.clone();
+        let mut h = Harness::builder().with_size(vec2(300.0, 300.0)).build_ui(move |ui| {
+            crate::apply(ui.ctx(), crate::Theme::Dark);
+            let _ = ui.button("Field");
+            let top = ui.cursor().min;
+            for (i, name) in ["Row one", "Row two", "Row three"].into_iter().enumerate() {
+                let r = if i == 1 {
+                    list_row_drag(ui, false, name)
+                } else {
+                    list_row(ui, i == 0, name)
+                };
+                if r.clicked() {
+                    seen.set(Some(i));
+                }
+            }
+            let shown = Rect::from_min_max(top, pos2(ui.max_rect().right(), ui.cursor().min.y));
+            let r = ui.interact(shown, list, Sense::focusable_noninteractive());
+            r.widget_info(|| WidgetInfo::labeled(Role::List, true, "The list"));
+            let _ = ui.button("After");
+        });
+        h.run();
+        h.get_by_label("Field").focus();
+        h.run();
+        let focused = |h: &Harness<'_>| {
+            ["Field", "The list", "Row one", "Row two", "Row three", "After"]
+                .into_iter()
+                .find(|n| h.query_by_label(n).is_some_and(|w| w.accesskit_node().is_focused()))
+                .unwrap_or("none")
+        };
+        let mut stops = Vec::new();
+        for _ in 0..2 {
+            h.key_press(egui::Key::Tab);
+            h.run();
+            stops.push(focused(&h));
+        }
+        assert_eq!(stops, ["The list", "After"], "Tab: the list, then past it");
+        h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+        h.run();
+        assert_eq!(focused(&h), "The list", "Shift+Tab back to the list");
+        h.get_by_label("Row three").click();
+        h.run();
+        assert_eq!(clicked.get(), Some(2), "a row still takes a click");
     }
 }

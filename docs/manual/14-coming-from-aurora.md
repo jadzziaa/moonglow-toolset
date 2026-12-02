@@ -3,7 +3,7 @@ type: Manual Page
 title: Coming from Aurora
 description: For builders who know Aurora - the Aurora problems Moonglow doesn't have, the habits to change, what is easy to miss, and going back to Aurora.
 tags: [manual, aurora]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-25T08:44:45Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T20:51:59Z }
 ---
 
 # Coming from Aurora
@@ -105,6 +105,11 @@ Each names what Aurora does, then what Moonglow does instead.
   applies at once, a step of Undo. **Open in Tab** at their top
   (or Properties in the object's right-click menu) opens them in a tab of
   their own, with OK and Cancel.
+- **A form's pages are icons at its left, not tabs across its top.**
+  Aurora's row of page tabs is Moonglow's page rail: a column of icons,
+  each page's name in its tooltip. The pages stand one after another on
+  one scroll, so the wheel goes from one into the next, and a click on
+  an icon brings its page to the top.
 - **Save writes everything**: the module, and every script you've edited.
   A script's **Compile** button saves and compiles that script. F7
   compiles all of them.

@@ -610,13 +610,16 @@ fn a_drag_on_a_number_field_in_the_panel_moves_nothing_in_the_area() {
 #[test]
 fn a_dragged_out_area_has_properties_in_its_window() {
     let Some((mut h, area)) = props_area("props-window", Mode::Floating, 1700.0) else { return };
+    // (Module Properties, docked as the module opened, has a rail of pages
+    // too.)
+    close_tab(h.state_mut(), &Tab::ModuleProperties);
     own_window(&mut h, &Tab::Area(area), egui::pos2(20.0, 40.0), egui::vec2(1200.0, 800.0));
     settle(&mut h);
     select(&mut h, area, &[(ObjectKind::Placeable, 0)]);
     let window = egui::Rect::from_min_size(egui::pos2(20.0, 40.0), egui::vec2(1200.0, 800.0));
     let basics: Vec<egui::Rect> = (h.query_all_by_label("Basic"))
         .map(|n| n.rect())
-        // (The rail's: 24 square; Module Properties' page row has one too.)
+        // (The rail's: 24 square.)
         .filter(|r| r.width() == mg_uikit::pages::PAGE_BUTTON)
         .collect();
     assert_eq!(basics.len(), 1, "one panel: {basics:?}");
@@ -793,6 +796,8 @@ fn every_page_of_every_kind_fits_the_panel() {
 #[test]
 fn a_small_area_window_keeps_its_view() {
     let Some((mut h, area)) = props_gpu_area("props-small", Mode::Floating, 1700.0) else { return };
+    // (Module Properties' rail of pages aside.)
+    close_tab(h.state_mut(), &Tab::ModuleProperties);
     select(&mut h, area, &[(ObjectKind::Placeable, 0)]);
     own_window(&mut h, &Tab::Area(area), egui::pos2(20.0, 40.0), egui::vec2(1200.0, 700.0));
     settle(&mut h);

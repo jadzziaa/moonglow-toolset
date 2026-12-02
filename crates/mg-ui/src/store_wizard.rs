@@ -20,6 +20,7 @@ use mg_module::project_file::StoreRules;
 use mg_module::store_setup::{self, GREETING, NO, YES};
 use mg_resman::ResKey;
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::widgets::{ResRefText, resref_edit};
 use crate::{Action, Moonglow};
@@ -343,11 +344,11 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     w.store = Some(*r);
                 }
                 let scroll = egui::ScrollArea::vertical().id_salt("store-wizard-stores");
-                let out = scroll.max_height(260.0).show(ui, |ui| {
+                let out = scroll.max_height(260.0).show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for (r, label) in &found {
                         let chosen = w.store == Some(*r);
-                        let row = ui.selectable_label(chosen, label);
+                        let row = mg_uikit::list_row(ui, chosen, label);
                         keys.row(ui, &row, chosen);
                         if chosen && !w.scrolled {
                             row.scroll_to_me(Some(egui::Align::Center));

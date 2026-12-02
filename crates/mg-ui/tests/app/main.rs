@@ -50,6 +50,8 @@ mod hak_panels;
 mod handles;
 mod icon_tips;
 mod inventories;
+mod inventory_keys;
+mod inventory_layout;
 mod journal_factions;
 mod lists_together;
 mod looks;

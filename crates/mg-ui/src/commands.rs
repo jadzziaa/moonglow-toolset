@@ -1427,7 +1427,10 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
     if app.text_typed.is_some() && app.text_typed != focused {
         app.text_typed = None;
     }
+    // (A list with the keyboard is no text: its Delete removes rows, and
+    // Undo after it is the module's.)
     let edits = ui.ctx().egui_wants_keyboard_input()
+        && !crate::list_keys::has_keyboard(ui.ctx())
         && ui.input(|i| {
             i.events.iter().any(|e| match e {
                 egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Cut => true,

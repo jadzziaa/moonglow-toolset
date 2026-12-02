@@ -10,6 +10,7 @@ use mg_edit::{Command, Edit, GffPath};
 use mg_gff::{FieldType, Value};
 use mg_resman::ResKey;
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::blueprint::Form;
 use crate::{Action, Moonglow};
@@ -544,6 +545,7 @@ fn visual(f: &mut Form<'_>, ui: &mut Ui) {
     let focus_id = egui::Id::unique(("schemes-focus", f.key));
     let refocus: Option<usize> = ui.data_mut(|d| d.remove_temp(focus_id));
     let mut stepped = None;
+    let chosen_shown = schemes.iter().any(|c| c.row as i64 == current);
     mg_uikit::with_rows(ui, |ui| {
         egui::Grid::new(("schemes", f.key)).spacing([16.0, 0.0]).min_col_width(widest).show(
             ui,
@@ -552,7 +554,12 @@ fn visual(f: &mut Form<'_>, ui: &mut Ui) {
                     for col in 0..columns {
                         let at = col * rows + row;
                         let Some(c) = schemes.get(at) else { continue };
-                        let r = ui.selectable_label(c.row as i64 == current, &c.text);
+                        // (One Tab stop, the scheme chosen, or the first
+                        // with none: the arrows go through the others.)
+                        let on = c.row as i64 == current;
+                        let stop = on || (at == 0 && !chosen_shown) || refocus == Some(at);
+                        let sense = if stop { egui::Sense::click() } else { egui::Sense::CLICK };
+                        let r = ui.add(egui::Button::selectable(on, &c.text).sense(sense));
                         if refocus == Some(at) {
                             r.request_focus();
                         }
@@ -733,7 +740,7 @@ fn lighting_buttons(f: &mut Form<'_>, ui: &mut Ui) {
                 None => Vec::new(),
             };
             areas.sort_by_cached_key(|(_, name)| name.to_lowercase());
-            egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(400.0).show_nested(ui, |ui| {
                 for (area, name) in &areas {
                     if ui.button(name).clicked() {
                         give_page(f.app, *area, &targets, "Visual", false);
@@ -2419,34 +2426,35 @@ fn checklist(ui: &mut Ui, c: &mut AreaChooser, areas: &Listed, shown: &[usize]) 
     }
     let cursor = c.cursor;
     let mut toggled: Option<ResRef> = None;
-    let out = area.show_rows(ui, pitch - ui.spacing().item_spacing.y, shown.len(), |ui, range| {
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-        let margin = egui::Margin { left: 8, right: 8, top: 0, bottom: 0 };
-        egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-            for &i in &shown[range] {
-                let (a, _, label) = &areas[i];
-                let mut on = c.chosen.contains(a);
-                let r = ui.check_box(&mut on, label.as_str());
-                if r.changed() {
-                    toggled = Some(*a);
+    let out =
+        area.show_rows_nested(ui, pitch - ui.spacing().item_spacing.y, shown.len(), |ui, range| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            let margin = egui::Margin { left: 8, right: 8, top: 0, bottom: 0 };
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                for &i in &shown[range] {
+                    let (a, _, label) = &areas[i];
+                    let mut on = c.chosen.contains(a);
+                    let r = ui.check_box(&mut on, label.as_str());
+                    if r.changed() {
+                        toggled = Some(*a);
+                    }
+                    if r.clicked() || r.changed() {
+                        crate::palette_view::give_keys(ui.ctx(), keys);
+                    }
+                    if cursor == Some(*a) {
+                        let row =
+                            egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), r.rect.y_range());
+                        let t = mg_uikit::tokens(ui.ctx());
+                        ui.painter().rect_stroke(
+                            row.expand(1.0),
+                            2.0,
+                            egui::Stroke::new(1.0, t.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
-                if r.clicked() || r.changed() {
-                    crate::palette_view::give_keys(ui.ctx(), keys);
-                }
-                if cursor == Some(*a) {
-                    let row =
-                        egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), r.rect.y_range());
-                    let t = mg_uikit::tokens(ui.ctx());
-                    ui.painter().rect_stroke(
-                        row.expand(1.0),
-                        2.0,
-                        egui::Stroke::new(1.0, t.accent),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-            }
+            });
         });
-    });
     c.list_seen = (out.state.clamped_offset().y, out.inner_rect.height());
     if let Some(a) = toggled {
         if !c.chosen.remove(&a) {

@@ -1,5 +1,5 @@
-//! A form window's pages (M4's U9; the Creature board): the page list at
-//! its left, the pages one after another on one scroll drawn only where
+//! A form window's pages (M4's U9; the Creature board): the rail of
+//! icons at its left, the pages one after another on one scroll drawn only where
 //! in sight, OK and Cancel at the header's right end; the blueprints',
 //! Module Properties' and Area Properties' windows.
 
@@ -16,7 +16,7 @@ fn toggled(h: &Harness<'_, Moonglow>, name: &str) -> Option<egui::accesskit::Tog
     page_row(h, name).and_then(|r| r.accesskit_node().toggled())
 }
 
-/// A creature's fourteen pages beside their list, docked and floating:
+/// A creature's fourteen pages beside their rail, docked and floating:
 /// the first at the top and the list saying so, the last out of sight and
 /// not drawn; a page chosen lands its bar at the top, the first then out
 /// of sight; OK and Cancel at the header's right end, over the pages.
@@ -46,14 +46,16 @@ fn a_creature_s_pages_stand_on_one_scroll_beside_their_list() {
         assert!(cancel.bottom() <= top && ok.bottom() <= top, "{mode:?}: over the pages");
         assert!(ok.right() < cancel.left(), "{mode:?}: OK, then Cancel");
         let basic_row = page_row(&h, "Basic").unwrap().rect();
-        // (The list flush with the pane's left edge, as Creature.png.)
+        // (The rail flush with the pane's left edge, as Creature.png: its
+        // buttons in the middle of its 31 points.)
         let tab = Tab::Blueprint(_key);
         let pane = (h.state().dock.iter_leaves())
             .find(|(_, leaf)| leaf.tabs.contains(&tab))
             .map(|(_, leaf)| leaf.rect)
             .unwrap();
         assert!(
-            (basic_row.left() - pane.left()).abs() <= 1.0,
+            (basic_row.center().x - pane.left() - (mg_uikit::pages::PAGE_RAIL - 1.0) / 2.0).abs()
+                <= 1.0,
             "{mode:?}: flush: {basic_row:?} in {pane:?}"
         );
         let basic = seen(&h, "Basic").unwrap();
@@ -125,6 +127,49 @@ fn the_keyboard_goes_down_the_pages_and_along_the_list() {
     assert_eq!(visited.last(), Some(&(pages.len() - 1)), "down to the last: {visited:?}");
 }
 
+/// The rail of pages is one stop of Tab (the forms plan's C): from the
+/// header's Cancel, Tab goes to the page shown, and the next Tab on past
+/// the rail, past the other pages; Shift+Tab from the page shown back to
+/// Cancel. The arrows still go along the rail.
+#[test]
+fn the_page_rail_is_one_stop_of_tab() {
+    let Some((mut h, _key)) = blueprint_harness("nw_bandit001", "pages_one_stop", ResType::UTC)
+    else {
+        return;
+    };
+    settle(&mut h);
+    page(&mut h, "Inventory");
+    let rail = h.get_by_label(mg_uikit::pages::PAGES).rect();
+    h.get_all_by_label("Cancel").last().unwrap().focus();
+    h.run();
+    let focused = |h: &Harness<'_, Moonglow>| {
+        let n = h.query(egui_kittest::kittest::by().predicate(|n| n.is_focused()))?;
+        Some((n.accesskit_node().label().unwrap_or_default().to_string(), n.rect()))
+    };
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    let (name, _) = focused(&h).expect("a stop");
+    assert_eq!(name, "Inventory", "Tab from Cancel: the page shown");
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    let (name, at) = focused(&h).expect("a stop");
+    assert!(!rail.intersects(at), "the next Tab past the rail, not {name:?} {at:?}");
+    // Shift+Tab from the page shown: back to Cancel, past the other pages.
+    page_row(&h, "Inventory").unwrap().focus();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
+    h.run_steps(3);
+    assert_eq!(focused(&h).map(|f| f.0).as_deref(), Some("Cancel"), "Shift+Tab: back");
+    page_row(&h, "Inventory").unwrap().focus();
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    let on = Some(egui::accesskit::Toggled::True);
+    let next = mg_ui::blueprint::pages(ResType::UTC);
+    let i = next.iter().position(|p| *p == "Inventory").unwrap();
+    assert_eq!(toggled(&h, next[i + 1]), on, "Down: the page after, at the top");
+}
+
 /// Module Properties and Area Properties draw their pages the same way:
 /// the list (Area Properties' named "Area Properties pages": the area
 /// header's Audio has the name), OK and Cancel at the header's right
@@ -178,27 +223,80 @@ fn module_and_area_properties_list_their_pages_under_their_header() {
     assert!(h.state().dock.find_tab(&Tab::AreaProperties(area)).is_none(), "closed");
 }
 
-/// A window too narrow for the page list's words lists its pages as the
-/// Properties panel's rail of icons, leaving the form its room.
+/// Every properties form lists its pages as a rail of icons at every
+/// width (the owner's ruling, "sections: icons always"): each page a
+/// button named by its page, the page shown said so, its name in its
+/// tooltip; the rail kept in a window narrow or wide, its pages reached.
 #[test]
-fn a_narrow_window_lists_its_pages_as_a_rail() {
-    let Some((mut h, key)) = blueprint_harness("plc_chest1", "pages_narrow", ResType::UTP) else {
-        return;
-    };
-    settle(&mut h);
-    let tab = Tab::Blueprint(key);
-    let width = |h: &mut Harness<'_, Moonglow>, w: f32| {
-        let at = h.state().dock.find_tab(&tab).unwrap();
-        if let Some(state) = h.state_mut().dock.get_window_state_mut(at.surface) {
-            state.set_position(egui::pos2(20.0, 40.0)).set_size(egui::vec2(w, 600.0));
+fn every_form_lists_its_pages_as_a_rail_of_named_icons() {
+    let kinds = [
+        ("nw_bandit001", ResType::UTC),
+        ("nw_wswls001", ResType::UTI),
+        ("plc_chest1", ResType::UTP),
+        ("nw_door_ttr_01", ResType::UTD),
+        ("trackstrigger", ResType::UTT),
+        ("nw_verminbeet", ResType::UTE),
+        ("nw_storebar01", ResType::UTM),
+        ("animalcriesday", ResType::UTS),
+        ("nw_waypoint001", ResType::UTW),
+    ];
+    let on = Some(egui::accesskit::Toggled::True);
+    for (name, t) in kinds {
+        let copy = format!("rail_{}", t.extension().unwrap_or("x"));
+        let Some((mut h, key)) = blueprint_harness(name, &copy, t) else { return };
+        h.set_size(egui::vec2(1280.0, 800.0));
+        settle(&mut h);
+        let pages = mg_ui::blueprint::pages(t);
+        for p in pages {
+            let row = page_row(&h, p).unwrap_or_else(|| panic!("{t:?}: {p} on the rail"));
+            assert_eq!(row.accesskit_node().role(), egui::accesskit::Role::Button, "{t:?}: {p}");
+            assert_eq!(row.rect().width(), mg_uikit::pages::PAGE_BUTTON, "{t:?}: {p} an icon");
+            let shown = row.accesskit_node().toggled() == on;
+            assert_eq!(shown, *p == pages[0], "{t:?}: {p} said shown only where it is");
         }
-        settle(h);
-        page_row(h, "Basic").unwrap().rect().width()
-    };
-    assert_eq!(width(&mut h, 900.0), mg_uikit::pages::PAGE_LIST - 1.0, "words beside icons");
-    assert_eq!(width(&mut h, 520.0), mg_uikit::pages::PAGE_BUTTON, "the rail's icons");
-    page(&mut h, "Scripts");
-    assert!(seen(&h, "Scripts").is_some(), "its pages still reached");
+        let last = page_row(&h, pages[pages.len() - 1]).unwrap().rect();
+        let tip = tip_at(&mut h, last);
+        assert_eq!(tip.as_deref(), Some(pages[pages.len() - 1]), "{t:?}: the name in its tip");
+        // (A window narrow or wide keeps the rail.)
+        let tab = Tab::Blueprint(key);
+        for w in [520.0, 1200.0] {
+            let at = h.state().dock.find_tab(&tab).unwrap();
+            if let Some(state) = h.state_mut().dock.get_window_state_mut(at.surface) {
+                state.set_position(egui::pos2(20.0, 40.0)).set_size(egui::vec2(w, 600.0));
+            }
+            settle(&mut h);
+            let basic = page_row(&h, pages[0]).unwrap().rect().width();
+            assert_eq!(basic, mg_uikit::pages::PAGE_BUTTON, "{t:?}: the rail at {w}");
+        }
+        page(&mut h, pages[pages.len() - 1]);
+        assert!(seen(&h, pages[pages.len() - 1]).is_some(), "{t:?}: its pages still reached");
+    }
+    // Module and Area Properties, docked at 1280.
+    let Some((mut h, area)) = area_ui_harness("pages-rail-props") else { return };
+    h.set_size(egui::vec2(1280.0, 800.0));
+    let props = [
+        (
+            Tab::ModuleProperties,
+            mg_uikit::pages::PAGES,
+            &["Basic", "Events", "Advanced", "Variables", "Description", "Custom Content"][..],
+        ),
+        (
+            Tab::AreaProperties(area),
+            "Area Properties pages",
+            &["Basic", "Visual", "Grass", "Audio", "Events", "Advanced", "Variables", "Comments"][..],
+        ),
+    ];
+    for (tab, list, pages) in props {
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(tab.clone()));
+        settle(&mut h);
+        let group = h.get_by_label(list);
+        for p in pages {
+            let row = group.query_by_label(p).unwrap_or_else(|| panic!("{list}: {p}"));
+            assert_eq!(row.rect().width(), mg_uikit::pages::PAGE_BUTTON, "{list}: {p} an icon");
+        }
+        close_tab(h.state_mut(), &tab);
+        settle(&mut h);
+    }
 }
 
 /// The painted texts of the frame, as drawn (a text cut short ends in its

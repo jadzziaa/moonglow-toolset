@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T15:41:03Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T23:27:13Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -802,6 +802,38 @@ Nothing open.
   interface size. The other dropdowns (no Filter field, no list of
   their own inside) keep egui's sizing, which can grow by the scroll
   bar's width once. (S) (Troubletcat's report, October 2026)
+
+- **The forms' Interface nits left after 5.13.0** (Interface's review of
+  the forms work, 2026-12-02; deferred for time: the owner's release that
+  night, by the orchestrator's word):
+  - `mg_uikit::scrolling::keep_wheel` ignores a disabled `Ui` and a
+    scroll area whose `scroll_source` leaves the mouse wheel off. Latent:
+    no such list today.
+  - A store's and a placeable's Inventory side by side have no inner
+    scroll of the column itself: in a view about 330 tall or less, the
+    wrapped tabs, the header and the list's 120 floor exceed the column's
+    200 floor, and the list's foot is cut. Not seen at 1000×600.
+  - The nested-scroll sweep (`form_pages.rs`,
+    `every_scroll_inside_a_form_s_pages_keeps_the_wheel`) pairs a
+    `ScrollArea::` with the next show call by text, and leaves out the
+    wizards, `tile_select.rs` and `script_wizard.rs`.
+  - Before the forms work: the creature's equipment label "Selected
+    Item: none (click an item; Ctrl+click…)" (`creature_lists.rs`) has a
+    semicolon and a title-case "Item" in a label, against the style
+    guide.
+  - Space on a list's cursor row scrolled out of view does nothing: the
+    creature's lists act on it only inside the range `show_rows` draws
+    (`creature_lists.rs`, the classes, skills, special abilities and
+    spells lists; Feats is fine).
+  - Space on several of a store's rows makes one Undo step a row
+    (`store.rs`, the Infinite toggle); Delete is rightly one.
+  - The Tab wrap (`widgets.rs`, the dialog on top) is untested in two
+    cases: with nothing focused in the main window and a tool window
+    open, Tab goes into the tool window; and a focusable widget made
+    after the top dialog in the same frame can take the forward wrap.
+    The item's icon grid (`item.rs`) has no Tab stop where the icon
+    chosen is not among the base item's numbers and cell 0 is out of
+    view.
 
 ## Remappable keys
 

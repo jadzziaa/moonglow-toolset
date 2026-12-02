@@ -52,14 +52,16 @@ fn sound_list(f: &mut Form<'_>, ui: &mut Ui) {
     let sel_id = f.id("uts-selected");
     let mut selected: Option<usize> =
         ui.data(|d| d.get_temp(sel_id)).filter(|&i: &usize| i < sounds.len());
+    let id = f.id("uts-list");
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_min_height(120.0);
-        ui.set_min_width(260.0);
-        mg_uikit::list_rows(ui);
-        for (i, s) in sounds.iter().enumerate() {
-            if ui.selectable_label(selected == Some(i), s.to_string()).clicked() {
-                selected = Some(i);
-            }
+        // (No wider than the room: the rows fill the list's width.)
+        ui.set_min_width(260.0_f32.min(ui.available_width()));
+        let texts: Vec<String> = sounds.iter().map(ResRef::to_string).collect();
+        let names: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let picked = crate::list_keys::choice_list(ui, id, "Sounds", &names, selected, None, None);
+        if picked.to.is_some() {
+            selected = picked.to;
         }
     });
     let key = f.key;

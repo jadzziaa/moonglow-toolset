@@ -192,7 +192,8 @@ pub(super) fn page(f: &mut Form<'_>, ui: &mut Ui, holder: Holder) {
     let mut equip: Option<(u32, ResRef)> = None;
     let mut slot_out: Option<(u32, bool)> = None;
     let mut chosen = None;
-    crate::widgets::two_columns(ui, 300.0, |ui, col| {
+    let columns = f.id("inventory-columns");
+    super::inventory::inventory_columns(ui, columns, true, |ui, col| {
         if col == 0 {
             if let Some(r) = f.item_picker(ui, "Add Item") {
                 adds.push(Added::Blueprint(r));

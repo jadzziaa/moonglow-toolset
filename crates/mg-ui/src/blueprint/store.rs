@@ -9,6 +9,7 @@ use mg_gff::{FieldType, Struct, Value};
 use mg_module::palette::BlueprintKind;
 use mg_rules::Choice;
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use super::inventory::{self, Added, Bin, NewPage};
 use super::{Form, situated};
@@ -192,7 +193,8 @@ fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     let mut edits = Vec::new();
     let mark_up = root.integer("MarkUp").unwrap_or(100).max(0) as u64;
     let mark_down = root.integer("MarkDown").unwrap_or(0).max(0) as u64;
-    crate::widgets::two_columns(ui, 300.0, |ui, col| {
+    let columns = f.id("inventory-columns");
+    super::inventory::inventory_columns(ui, columns, false, |ui, col| {
         if col == 0 {
             add = f.item_picker(ui, "Add Item");
             return;
@@ -245,7 +247,13 @@ fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
         let mut out = inventory::item_list(ui, key, &path, items, look);
         // (A move within the page keeps its length: the places selected
         // then hold other items.)
-        inventory::select_rows(ui, chosen_id, items.len(), out.clicked, !out.moved.is_empty());
+        inventory::select_rows(
+            ui,
+            chosen_id,
+            items.len(),
+            (out.clicked, out.plain),
+            !out.moved.is_empty(),
+        );
         // Pasted, dragged from the palette, or dragged out of another
         // object's inventory: added (to the page its kind goes on).
         let whose = inventory::owner(key, &path);
@@ -313,30 +321,34 @@ fn base_items_picker(
     ui.vertical(|ui| {
         ui.set_width(super::part_width(spec.narrow, ui, 240.0));
         ui.label("Base items");
-        crate::widgets::SearchField::new(spec.state_id.with("bases-find"), filter)
+        let find = crate::widgets::SearchField::new(spec.state_id.with("bases-find"), filter)
             .hint("Find")
             .show(ui);
         let needle = mg_core::text::Needle::new(filter);
-        egui::ScrollArea::vertical()
+        let area = egui::ScrollArea::vertical()
             .id_salt(("utm-bases", spec.key))
             .max_height(if spec.in_panel_scroll { 220.0 } else { 360.0 })
-            .auto_shrink([false, spec.in_panel_scroll])
-            .show(ui, |ui| {
-                mg_uikit::list_rows(ui);
-                for c in spec.items {
-                    let row = c.row as i64;
-                    if skip(row) || !needle.finds(&c.text) {
-                        continue;
-                    }
-                    let r = ui.selectable_label(*left == Some(row), &c.text);
-                    if r.clicked() {
-                        *left = Some(row);
-                    }
-                    if r.double_clicked() {
-                        add = Some(row);
-                    }
-                }
-            });
+            .auto_shrink([false, spec.in_panel_scroll]);
+        let shown: Vec<_> =
+            (spec.items.iter()).filter(|c| !skip(c.row as i64) && needle.finds(&c.text)).collect();
+        let names: Vec<&str> = shown.iter().map(|c| c.text.as_str()).collect();
+        let at = shown.iter().position(|c| *left == Some(c.row as i64));
+        let id = spec.state_id.with(("bases-list", spec.key));
+        let picked = crate::list_keys::choice_list(
+            ui,
+            id,
+            "Base items",
+            &names,
+            at,
+            Some(&find.response),
+            Some(area),
+        );
+        if let Some(c) = picked.to.and_then(|i| shown.get(i)) {
+            *left = Some(c.row as i64);
+        }
+        if let Some(c) = picked.double.and_then(|i| shown.get(i)) {
+            add = Some(c.row as i64);
+        }
     });
     add
 }
@@ -416,24 +428,33 @@ fn restrictions(f: &mut Form<'_>, ui: &mut Ui) {
             }
         });
         ui.vertical(|ui| {
-            ui.set_width(super::part_width(narrow, ui, 240.0));
+            // (No wider than the room left: the list, one Tab stop, is
+            // as wide as it is laid out.)
+            ui.set_width(super::part_width(narrow, ui, 240.0).min(ui.available_width()));
             ui.label("Restricted items");
-            egui::ScrollArea::vertical()
+            let area = egui::ScrollArea::vertical()
                 .id_salt(("utm-restricted", key))
                 .max_height(if in_panel_scroll { 220.0 } else { 390.0 })
-                .auto_shrink([false, in_panel_scroll])
-                .show(ui, |ui| {
-                    mg_uikit::list_rows(ui);
-                    for row in &current {
-                        let r = ui.selectable_label(right == Some(*row), name(*row));
-                        if r.clicked() {
-                            right = Some(*row);
-                        }
-                        if r.double_clicked() {
-                            remove = Some(*row);
-                        }
-                    }
-                });
+                .auto_shrink([false, in_panel_scroll]);
+            let texts: Vec<String> = current.iter().map(|r| name(*r)).collect();
+            let names: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let at = current.iter().position(|r| right == Some(*r));
+            let id = egui::Id::unique(("utm-restricted-list", key));
+            let picked = crate::list_keys::choice_list(
+                ui,
+                id,
+                "Restricted items",
+                &names,
+                at,
+                None,
+                Some(area),
+            );
+            if let Some(r) = picked.to.and_then(|i| current.get(i)) {
+                right = Some(*r);
+            }
+            if let Some(r) = picked.double.and_then(|i| current.get(i)) {
+                remove = Some(*r);
+            }
         });
     });
     if let Some(row) = add.filter(|r| !current.contains(r)) {
@@ -575,15 +596,33 @@ fn restrictions_together(f: &mut Form<'_>, ui: &mut Ui) {
         ui.vertical(|ui| {
             ui.set_width(super::part_width(narrow, ui, 260.0));
             ui.label("Restricted items");
-            egui::ScrollArea::vertical()
+            // (One Tab stop, the arrows inside.)
+            let texts: Vec<String> = merged.iter().map(|m| name(m.key)).collect();
+            let names: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let at = merged.iter().position(|m| right == Some(m.key));
+            let list_id = egui::Id::unique(("utm-restricted-together", key));
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                list_id,
+                "Restricted items",
+                &names,
+                at,
+                None,
+            );
+            if let Some(m) = keys.to().and_then(|p| merged.get(p)) {
+                right = Some(m.key);
+            }
+            let out = egui::ScrollArea::vertical()
                 .id_salt(("utm-restricted", key))
                 .max_height(if in_panel_scroll { 220.0 } else { 390.0 })
                 .auto_shrink([false, in_panel_scroll])
-                .show(ui, |ui| {
+                .show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
-                    for m in &merged {
+                    for (i, m) in merged.iter().enumerate() {
                         super::row(ui, |ui| {
-                            let r = ui.selectable_label(right == Some(m.key), name(m.key));
+                            let on = right == Some(m.key);
+                            let r = crate::list_keys::grid_row(ui, on, texts[i].as_str());
+                            keys.row(ui, &r, on);
                             if r.clicked() {
                                 right = Some(m.key);
                             }
@@ -594,6 +633,7 @@ fn restrictions_together(f: &mut Form<'_>, ui: &mut Ui) {
                         });
                     }
                 });
+            keys.end(ui, out.inner_rect);
         });
     });
     if let Some(row) = add.or(give) {

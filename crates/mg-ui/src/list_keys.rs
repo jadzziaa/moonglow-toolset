@@ -2,12 +2,17 @@
 //! (Windows'): the arrows, Page Up and Page Down, Home and End move the
 //! selection, and letters typed in quick succession go to the first row
 //! whose name begins with them ([`crate::dialog_view::type_ahead`]: the
-//! same letter again goes round the rows that begin with it). The wizards'
-//! lists (the Area Wizard's tilesets, the Creature Wizard's races and
-//! factions, the Blueprint Wizard's item types, the Store Wizard's stores)
-//! share it.
+//! same letter again goes round the rows that begin with it). Every
+//! wizard's and form's list shares it (the forms plan's C): the wizards'
+//! lists, the palettes' trees ([`ListKeys::tree`], [`branch_row`],
+//! [`tree_keys`]), an inventory's contents ([`ListKeys::many`]: Shift and
+//! Ctrl with the arrows), the lists of check boxes ([`CheckKeys`]: Space)
+//! and the lists of one choice ([`choice_list`]).
 //!
-//! The list is one widget to the keyboard (one Tab stop, named `id`), and
+//! The list is one widget to the keyboard (one Tab stop, named `id`): its
+//! rows are no stops ([`mg_uikit::list_row`], [`grid_row`], sensed
+//! `Sense::CLICK`; egui's `Sense::click()` and `Sense::drag()` are
+//! focusable, each row a stop of its own), and
 //! the keys are its own only while it has the focus: a click on a row
 //! gives it, as does [`ListKeys::autofocus`] where the page has no text
 //! field, so typing in a field never moves the list. From a field beside
@@ -31,6 +36,23 @@ fn focused_list() -> Id {
 pub(crate) fn has_keyboard(ctx: &egui::Context) -> bool {
     let list: Option<Id> = ctx.data(|d| d.get_temp(focused_list()));
     list.is_some() && ctx.memory(|m| m.focused()) == list
+}
+
+/// Says the list `id` (one of its own making, not a [`ListKeys`]) has
+/// the keyboard this frame, for [`has_keyboard`].
+pub(crate) fn mark_keyboard(ctx: &egui::Context, id: Id) {
+    ctx.data_mut(|d| d.insert_temp(focused_list(), id));
+}
+
+/// The ring round a list (or the row at a list's cursor) while it has
+/// the keyboard: the accent, as the kit's focus ring is (egui's selection
+/// stroke is white, unseen on the light theme's panels).
+pub(crate) fn ring(ui: &Ui) -> egui::Stroke {
+    ring_of(ui.ctx())
+}
+
+fn ring_of(ctx: &egui::Context) -> egui::Stroke {
+    egui::Stroke::new(1.0, mg_uikit::tokens(ctx).accent)
 }
 
 /// A key's step in a list.
@@ -85,6 +107,20 @@ pub(crate) struct ListKeys {
     pitch: f32,
     /// A row was clicked this frame.
     clicked: bool,
+    /// A tree's list ([`ListKeys::tree`]): Left and Right are its own.
+    tree: bool,
+    /// Right (true) or Left (false) pressed in a tree this frame.
+    fold: Option<bool>,
+    /// The row chosen as the frame began, and how many there are.
+    at: Option<usize>,
+    count: usize,
+    /// The row the keys went to was found by the letters typed (not an
+    /// arrow, page key, Home or End): chosen alone, Shift or Ctrl held
+    /// or not (a capital letter is typed with Shift).
+    typed: bool,
+    /// Letters are being typed (within the type-ahead's pause, this
+    /// frame's included): a space is the name's, not Space's action.
+    typing: bool,
 }
 
 impl ListKeys {
@@ -99,8 +135,19 @@ impl ListKeys {
         at: Option<usize>,
         from: Option<&Response>,
     ) -> ListKeys {
-        let mut keys =
-            ListKeys { id, name: name.to_string(), to: None, pitch: 0.0, clicked: false };
+        let mut keys = ListKeys {
+            id,
+            name: name.to_string(),
+            to: None,
+            pitch: 0.0,
+            clicked: false,
+            tree: false,
+            fold: None,
+            at,
+            count: names.len(),
+            typed: false,
+            typing: false,
+        };
         let handed = from.is_some_and(|f| f.has_focus())
             && ui.input(|i| KEYS[..FROM_FIELD].iter().any(|(k, _)| i.key_pressed(*k)));
         if handed {
@@ -131,8 +178,22 @@ impl ListKeys {
             && let Some(row) = crate::tree::typed_row(ui, id.with("typed"), cursor, &seek)
         {
             keys.to = Some(row);
+            keys.typed = true;
         }
+        keys.typing = crate::tree::typing_ahead(ui, id.with("typed"));
         keys
+    }
+
+    /// Whether this frame's row was found by the letters typed
+    /// ([`ListKeys::to`]): a host that selects several chooses it alone.
+    pub(crate) fn typed(&self) -> bool {
+        self.typed
+    }
+
+    /// Whether letters are being typed: Space then goes on with the name
+    /// typed, and its action (a tick, Infinite) waits.
+    pub(crate) fn typing(&self) -> bool {
+        self.typing
     }
 
     /// The list takes the keyboard when it is first drawn (or shown again
@@ -156,6 +217,51 @@ impl ListKeys {
             }
         }
         self
+    }
+
+    /// The list is a tree's: Right opens the branch at the cursor and Left
+    /// folds it (or goes to the branch a row is in), as the module tree
+    /// has them; [`ListKeys::fold`] says which was pressed.
+    pub(crate) fn tree(mut self, ui: &Ui) -> ListKeys {
+        self.tree = true;
+        if ui.memory(|m| m.has_focus(self.id)) && ui.ctx().dragged_id().is_none() {
+            let none = Modifiers::NONE;
+            if ui.input_mut(|i| i.consume_key(none, Key::ArrowRight)) {
+                self.fold = Some(true);
+            } else if ui.input_mut(|i| i.consume_key(none, Key::ArrowLeft)) {
+                self.fold = Some(false);
+            }
+        }
+        self
+    }
+
+    /// A list that selects several: Ctrl (Cmd) with the arrows, the page
+    /// keys, Home and End moves too ([`ListKeys::to`]), as Shift with them
+    /// does; the host reads the modifiers held, as for a click (Shift: the
+    /// rows from the one chosen last; Ctrl: the row added or taken away).
+    pub(crate) fn many(mut self, ui: &Ui) -> ListKeys {
+        if !ui.memory(|m| m.has_focus(self.id)) || ui.ctx().dragged_id().is_some() {
+            return self;
+        }
+        let page = ui.data(|d| d.get_temp::<usize>(self.id.with("page"))).unwrap_or(8);
+        let mut cursor = self.to.or(self.at);
+        for (key, by) in KEYS {
+            if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key)) {
+                cursor = step(cursor, self.count, by, page);
+                self.to = cursor;
+            }
+        }
+        self
+    }
+
+    /// In a tree, Right (open: true) or Left (fold: false) this frame.
+    pub(crate) fn fold(&self) -> Option<bool> {
+        self.fold
+    }
+
+    /// Whether the list has the keyboard (as this frame began).
+    pub(crate) fn owns(&self, ui: &Ui) -> bool {
+        ui.memory(|m| m.has_focus(self.id))
     }
 
     /// The row (among those shown) a key went to this frame, if one did.
@@ -192,19 +298,14 @@ impl ListKeys {
         list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::List, true, &name));
         if self.clicked || list.has_focus() {
             let keep = egui::EventFilter {
-                horizontal_arrows: false,
+                horizontal_arrows: self.tree,
                 vertical_arrows: true,
                 tab: false,
                 escape: false,
             };
             ui.memory_mut(|m| m.set_focus_lock_filter(self.id, keep));
             ui.data_mut(|d| d.insert_temp(focused_list(), self.id));
-            ui.painter().rect_stroke(
-                shown,
-                2.0,
-                ui.visuals().selection.stroke,
-                egui::StrokeKind::Inside,
-            );
+            ui.painter().rect_stroke(shown, 2.0, ring(ui), egui::StrokeKind::Inside);
         }
         if self.pitch > 0.0 {
             let rows = (shown.height() / self.pitch).floor() as usize;
@@ -213,9 +314,304 @@ impl ListKeys {
     }
 }
 
+/// A row of a list laid out in a grid (a cell, not the room's width):
+/// the look of egui's `selectable_label`, clicked but no Tab stop.
+pub(crate) fn grid_row(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>) -> Response {
+    ui.add(egui::Button::selectable(on, text).sense(Sense::CLICK))
+}
+
+/// The keys of a list of check boxes (a creature's feats, its spells) or
+/// of rows a click acts on (Special Abilities' to add): one Tab stop, the
+/// arrows, the page keys, Home, End and the letters typed moving a cursor
+/// (ringed) while it has the keyboard; Space acts on the row at it as a
+/// click does ([`CheckKeys::space`]). The rows' boxes are no Tab stops
+/// (`Checkbox::tab_stop(false)`). For rows drawn by `show_rows`, out of
+/// sight ones not drawn: [`CheckKeys::scroll`] brings the cursor's in.
+pub(crate) struct CheckKeys {
+    keys: ListKeys,
+    cursor: Option<usize>,
+    cursor_id: Id,
+    keyed: Option<usize>,
+    space: Option<usize>,
+    owns: bool,
+}
+
+impl CheckKeys {
+    /// The keys of the list `id`, named `name`, over the rows `names`.
+    pub(crate) fn begin(ui: &Ui, id: Id, name: &str, names: &[&str]) -> CheckKeys {
+        let cursor_id = id.with("cursor");
+        let cursor = ui.data(|d| d.get_temp::<usize>(cursor_id)).filter(|&c| c < names.len());
+        let keys = ListKeys::begin(ui, id, name, names, cursor, None);
+        let owns = keys.owns(ui);
+        let keyed = keys.to();
+        let cursor = keyed.or(cursor);
+        // (Taken during a type-ahead too, doing nothing: "Improved C" ticks
+        // no feat.)
+        let pressed = owns && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
+        let space = (pressed && !keys.typing()).then_some(cursor).flatten();
+        CheckKeys { keys, cursor, cursor_id, keyed, space, owns }
+    }
+
+    /// The row Space acted on this frame, if any.
+    pub(crate) fn space(&self) -> Option<usize> {
+        self.space
+    }
+
+    /// In `show_rows`' rows `range` (each `mg_uikit::row_height` high, the
+    /// first at the cursor): the row a key went to, out of those drawn,
+    /// scrolled to.
+    pub(crate) fn scroll(&self, ui: &Ui, range: &std::ops::Range<usize>) {
+        if let Some(p) = self.keyed.filter(|p| !range.contains(p)) {
+            let height = mg_uikit::row_height(ui);
+            let top = ui.cursor().top() + (p as f32 - range.start as f32) * height;
+            ui.scroll_to_rect(
+                Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + height),
+                None,
+            );
+        }
+    }
+
+    /// Row `k` as it is drawn: a click puts the cursor there; the cursor's
+    /// ringed while the list has the keyboard.
+    pub(crate) fn row(&mut self, ui: &Ui, k: usize, r: &Response) {
+        if r.clicked() {
+            self.cursor = Some(k);
+        }
+        self.keys.row(ui, r, self.cursor == Some(k));
+        if self.owns && self.cursor == Some(k) {
+            let stroke = ring(ui);
+            ui.painter().rect_stroke(r.rect, 2.0, stroke, egui::StrokeKind::Inside);
+        }
+    }
+
+    /// The end of the list, `shown` the rectangle its rows scroll in.
+    pub(crate) fn end(self, ui: &Ui, shown: Rect) {
+        self.keys.end(ui, shown);
+        match self.cursor {
+            Some(c) => {
+                ui.data_mut(|d| d.insert_temp(self.cursor_id, c));
+            }
+            None => ui.data_mut(|d| d.remove::<usize>(self.cursor_id)),
+        }
+    }
+}
+
+/// What [`choice_list`] was told this frame: the row a key or a click
+/// went to, and the row double-clicked.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Picked {
+    pub(crate) to: Option<usize>,
+    pub(crate) double: Option<usize>,
+}
+
+/// A list of `names` to choose one of (`at` the one chosen), named
+/// `name`: [`mg_uikit::list_row`]s in `area` (none: in place), one Tab
+/// stop with the arrows, the page keys, Home, End and the letters typed
+/// inside ([`ListKeys`]). `from` is a text field beside it whose Down
+/// hands it the keyboard.
+pub(crate) fn choice_list(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    names: &[&str],
+    at: Option<usize>,
+    from: Option<&Response>,
+    area: Option<egui::ScrollArea>,
+) -> Picked {
+    let mut keys = ListKeys::begin(ui, id, name, names, at, from);
+    let mut picked = Picked { to: keys.to(), double: None };
+    let on = picked.to.or(at);
+    let mut rows = |ui: &mut Ui| {
+        mg_uikit::list_rows(ui);
+        for (i, n) in names.iter().enumerate() {
+            let r = mg_uikit::list_row(ui, on == Some(i), *n);
+            keys.row(ui, &r, on == Some(i));
+            if r.clicked() {
+                picked.to = Some(i);
+            }
+            if r.double_clicked() {
+                picked.double = Some(i);
+            }
+        }
+    };
+    let shown = match area {
+        Some(area) => {
+            use mg_uikit::scrolling::NestedScroll as _;
+            area.show_nested(ui, |ui| rows(ui)).inner_rect
+        }
+        None => ui.vertical(|ui| rows(ui)).response.rect,
+    };
+    keys.end(ui, shown);
+    picked
+}
+
+/// A tree's branch as a row of its list ([`ListKeys::tree`]): its
+/// chevron and name, `chosen` filled, as wide as the room; a click opens
+/// or folds it. No Tab stop: the tree is one. `state` is its fold
+/// (egui's, shown under it with `show_body_indented`).
+pub(crate) fn branch_row(
+    ui: &mut Ui,
+    state: &mut egui::collapsing_header::CollapsingState,
+    chosen: bool,
+    name: &str,
+) -> Response {
+    let icon = ui.spacing().icon_width;
+    let mark = egui::IdSalt::new("branch-chevron");
+    let chevron = egui::Atom::custom(mark, egui::vec2(icon, icon));
+    let row = egui::Button::selectable(chosen, (chevron, name, egui::Atom::grow()))
+        .min_size(egui::vec2(ui.available_width(), 0.0))
+        .truncate()
+        .sense(Sense::CLICK);
+    let drawn = row.atom_ui(ui);
+    let chevron = drawn.rect(mark);
+    let r = drawn.response;
+    if r.clicked() {
+        state.toggle(ui);
+    }
+    if let Some(rect) = chevron {
+        let openness = state.openness(ui.ctx());
+        let mut at = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        mg_uikit::collapsing_icon(&mut at, openness, &r.clone().with_new_rect(rect));
+    }
+    r
+}
+
+/// A tree's row as its keys see it, in the order shown: a branch (its
+/// path, and whether it is open) or a row in the branch at a path.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TreeRow<K> {
+    /// A branch, its path, and whether it is open.
+    Branch(Vec<usize>, bool),
+    /// A row in the branch at the path.
+    Leaf(Vec<usize>, K),
+}
+
+impl<K> TreeRow<K> {
+    pub(crate) fn path(&self) -> &[usize] {
+        match self {
+            TreeRow::Branch(p, _) | TreeRow::Leaf(p, _) => p,
+        }
+    }
+}
+
+/// What Left or Right does at row `at` of a tree's `rows`: open or fold
+/// a branch (`Fold(row, open)`), or move to a row (`To(row)`): Right on
+/// an open branch to its first row, Left on a folded branch or a row to
+/// the branch it is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Folded {
+    Fold(usize, bool),
+    To(usize),
+}
+
+/// The row of a tree's `rows` its cursor is on: the branch `cursor`, or
+/// (none) the row `chosen`.
+pub(crate) fn tree_at<K: PartialEq>(
+    rows: &[TreeRow<K>],
+    cursor: Option<&[usize]>,
+    chosen: Option<&K>,
+) -> Option<usize> {
+    rows.iter().position(|r| match (r, cursor) {
+        (TreeRow::Branch(p, _), Some(c)) => p.as_slice() == c,
+        (TreeRow::Leaf(_, k), None) => chosen == Some(k),
+        _ => false,
+    })
+}
+
+/// A tree's keys for a frame, after [`ListKeys::begin`] (with
+/// [`ListKeys::tree`]): the row the arrows or Left and Right went to, if
+/// any; Right and Left open and fold the branch at `at` (its fold's id
+/// `fold_id` of its path).
+pub(crate) fn tree_keys<K>(
+    ui: &Ui,
+    keys: &ListKeys,
+    rows: &[TreeRow<K>],
+    at: Option<usize>,
+    fold_id: impl Fn(&[usize]) -> Id,
+) -> Option<usize> {
+    let (Some(open), Some(at)) = (keys.fold(), at) else { return keys.to() };
+    match fold_step(rows, at, open) {
+        Some(Folded::Fold(i, open)) => {
+            let id = fold_id(rows[i].path());
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                false,
+            );
+            state.set_open(open);
+            state.store(ui.ctx());
+            keys.to()
+        }
+        Some(Folded::To(i)) => Some(i),
+        None => keys.to(),
+    }
+}
+
+pub(crate) fn fold_step<K>(rows: &[TreeRow<K>], at: usize, open: bool) -> Option<Folded> {
+    let row = rows.get(at)?;
+    let parent = |path: &[usize]| {
+        rows.iter().position(|r| matches!(r, TreeRow::Branch(p, _) if p.as_slice() == path))
+    };
+    match (row, open) {
+        (TreeRow::Branch(_, false), true) => Some(Folded::Fold(at, true)),
+        (TreeRow::Branch(_, true), true) => (at + 1 < rows.len()).then_some(Folded::To(at + 1)),
+        (TreeRow::Branch(_, true), false) => Some(Folded::Fold(at, false)),
+        (TreeRow::Branch(p, false), false) => {
+            let up = p.split_last().map(|(_, up)| up)?;
+            (!up.is_empty()).then(|| parent(up)).flatten().map(Folded::To)
+        }
+        (TreeRow::Leaf(p, _), false) => parent(p).map(Folded::To),
+        (TreeRow::Leaf(..), true) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ring stands out from the panels and windows it is drawn on,
+    /// in both themes: it is the one sign that a list has the keyboard.
+    #[test]
+    fn the_ring_is_seen_on_both_themes() {
+        let apart = |a: egui::Color32, b: egui::Color32| {
+            let d = |x: u8, y: u8| i32::from(x).abs_diff(i32::from(y));
+            d(a.r(), b.r()) + d(a.g(), b.g()) + d(a.b(), b.b())
+        };
+        for theme in [mg_uikit::Theme::Dark, mg_uikit::Theme::Light] {
+            let ctx = egui::Context::default();
+            mg_uikit::apply(&ctx, theme);
+            let ring = ring_of(&ctx).color;
+            let v = ctx.global_style().visuals.clone();
+            for (what, under) in [
+                ("panel", v.panel_fill),
+                ("window", v.window_fill),
+                ("text field", v.extreme_bg_color),
+            ] {
+                assert!(
+                    apart(ring, under) > 90,
+                    "{theme:?}: the ring {ring:?} on the {what} {under:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn left_and_right_fold_open_and_climb_a_tree() {
+        use TreeRow::{Branch, Leaf};
+        let rows = vec![
+            Branch(vec![0], true),
+            Branch(vec![0, 0], false),
+            Leaf(vec![0], 'a'),
+            Branch(vec![1], false),
+        ];
+        assert_eq!(fold_step(&rows, 0, false), Some(Folded::Fold(0, false)), "fold an open one");
+        assert_eq!(fold_step(&rows, 0, true), Some(Folded::To(1)), "into an open one");
+        assert_eq!(fold_step(&rows, 1, true), Some(Folded::Fold(1, true)), "open a folded one");
+        assert_eq!(fold_step(&rows, 1, false), Some(Folded::To(0)), "up from a folded one");
+        assert_eq!(fold_step(&rows, 2, false), Some(Folded::To(0)), "up from a row");
+        assert_eq!(fold_step(&rows, 2, true), None);
+        assert_eq!(fold_step(&rows, 3, false), None, "a folded top branch: nowhere up");
+    }
 
     #[test]
     fn the_keys_step_and_stop_at_the_ends() {

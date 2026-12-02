@@ -159,6 +159,117 @@ fn is_fraction(e: &egui::Event) -> bool {
         if !whole(delta.x) || !whole(delta.y))
 }
 
+/// A list's scroll inside another (a form's page, a dialog's page): it
+/// keeps the wheel over it, also at its end, where egui would hand the
+/// rest of the wheel to the scroll round it (egui 0.37's `ScrollArea`
+/// clears the frame's scroll only where it moved). A list with nothing to
+/// scroll (all its rows in view) passes the wheel on, so the wheel never
+/// goes dead over a short list (the owner's ruling of 2 December 2026,
+/// "wheel: short lists pass it to the page").
+///
+/// ```
+/// # egui::__run_test_ui(|ui| {
+/// use mg_uikit::scrolling::NestedScroll as _;
+/// egui::ScrollArea::vertical().max_height(120.0).show_nested(ui, |ui| {
+///     for i in 0..40 {
+///         ui.label(format!("row {i}"));
+///     }
+/// });
+/// # });
+/// ```
+pub trait NestedScroll {
+    /// `ScrollArea::show` for an area that scrolls up and down alone,
+    /// keeping the vertical wheel over it ([`keep_wheel`]): a sideways
+    /// pan over its wide rows still reaches the scroll round it.
+    fn show_nested<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R>;
+
+    /// [`NestedScroll::show_nested`] for an area that scrolls both ways
+    /// (`ScrollArea::both`): it keeps the wheel on both axes.
+    fn show_nested_both<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R>;
+
+    /// `ScrollArea::show_rows`, keeping the wheel over it ([`keep_wheel`]).
+    fn show_rows_nested<R>(
+        self,
+        ui: &mut egui::Ui,
+        row_height: f32,
+        total: usize,
+        add: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R>;
+}
+
+impl NestedScroll for egui::ScrollArea {
+    fn show_nested<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R> {
+        let out = self.show(ui, add);
+        keep_wheel(ui, &out, egui::Vec2b::new(false, true));
+        out
+    }
+
+    fn show_nested_both<R>(
+        self,
+        ui: &mut egui::Ui,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R> {
+        let out = self.show(ui, add);
+        keep_wheel(ui, &out, egui::Vec2b::new(true, true));
+        out
+    }
+
+    fn show_rows_nested<R>(
+        self,
+        ui: &mut egui::Ui,
+        row_height: f32,
+        total: usize,
+        add: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R> {
+        let out = self.show_rows(ui, row_height, total, add);
+        keep_wheel(ui, &out, egui::Vec2b::new(false, true));
+        out
+    }
+}
+
+/// After a scroll `out` drawn in `ui`, which scrolls on `axes`: where the
+/// pointer is over it and it has something to scroll on one of them (its
+/// content longer than its view), what is left of the frame's wheel on
+/// that axis is taken (an axis it does not scroll is left to the scroll
+/// round it, though its rows be wider than its view), so the
+/// scroll round it does not move. Run after the inner scroll, before the
+/// outer one reads the wheel (an outer `ScrollArea` reads it at its end,
+/// after its contents).
+pub fn keep_wheel<R>(
+    ui: &egui::Ui,
+    out: &egui::scroll_area::ScrollAreaOutput<R>,
+    axes: egui::Vec2b,
+) {
+    if !ui.rect_contains_pointer(out.inner_rect) {
+        return;
+    }
+    let view = out.inner_rect.size();
+    let more =
+        [axes.x && out.content_size.x > view.x + 0.5, axes.y && out.content_size.y > view.y + 0.5];
+    if !more[0] && !more[1] {
+        return;
+    }
+    ui.ctx().input_mut(|i| {
+        for (d, more) in more.into_iter().enumerate() {
+            if more {
+                i.smooth_scroll_delta[d] = 0.0;
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,5 +446,109 @@ mod tests {
         let default = egui::style::ScrollAnimation::default();
         assert!(same(&ctx.global_style().scroll_animation, &default));
         assert!(is_smooth(&ctx));
+    }
+
+    /// An outer scroll round an inner one, the wheel over the inner one
+    /// (60 notches down): the outer's offset after them, and the inner's.
+    fn wheel_over_inner(rows: usize) -> (f32, f32) {
+        use egui_kittest::kittest::Queryable as _;
+        let outer = std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0)));
+        let kept = outer.clone();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(300.0, 300.0)).build_ui(
+            move |ui| {
+                let out = egui::ScrollArea::vertical().id_salt("outer").show(ui, |ui| {
+                    ui.label("over");
+                    let inner = egui::ScrollArea::vertical()
+                        .id_salt("inner")
+                        .max_height(120.0)
+                        .min_scrolled_height(120.0)
+                        .show_nested(ui, |ui| {
+                            for i in 0..rows {
+                                ui.label(format!("row {i}"));
+                            }
+                        });
+                    for i in 0..40 {
+                        ui.label(format!("under {i}"));
+                    }
+                    inner.state.clamped_offset().y
+                });
+                kept.set((out.state.clamped_offset().y, out.inner));
+            },
+        );
+        h.run();
+        let at = h.get_by_label("row 0").rect().center();
+        h.hover_at(at);
+        for _ in 0..60 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                source: egui::MouseWheelSource::Unknown,
+                delta: egui::vec2(0.0, -1.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(3);
+        }
+        h.run_steps(20);
+        outer.get()
+    }
+
+    /// The wheel over an inner list scrolls it to its end and no further:
+    /// the scroll round it stays where it was.
+    #[test]
+    fn an_inner_scroll_keeps_the_wheel_at_its_end() {
+        let (outer, inner) = wheel_over_inner(40);
+        assert!(inner > 100.0, "the inner list scrolled: {inner}");
+        assert_eq!(outer, 0.0, "the outer one did not move");
+    }
+
+    /// A list whose rows all fit has nothing to scroll: the wheel over it
+    /// goes on to the scroll round it.
+    #[test]
+    fn a_list_that_fits_passes_the_wheel_on() {
+        let (outer, inner) = wheel_over_inner(3);
+        assert_eq!(inner, 0.0);
+        assert!(outer > 50.0, "the outer one moved: {outer}");
+    }
+
+    /// A list that scrolls up and down alone, its rows wider than it: a
+    /// sideways pan over it goes on to the scroll round it, which pans.
+    #[test]
+    fn a_vertical_list_passes_a_sideways_pan_on() {
+        use egui_kittest::kittest::Queryable as _;
+        let outer = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let kept = outer.clone();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(300.0, 300.0)).build_ui(
+            move |ui| {
+                let out = egui::ScrollArea::horizontal().id_salt("outer").show(ui, |ui| {
+                    ui.set_min_width(900.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("inner")
+                        .max_width(200.0)
+                        .max_height(120.0)
+                        .show_nested(ui, |ui| {
+                            for i in 0..40 {
+                                let text = format!("row {i} {}", "wide ".repeat(30));
+                                ui.add(egui::Label::new(text).extend());
+                            }
+                        });
+                });
+                kept.set(out.state.clamped_offset().x);
+            },
+        );
+        h.run();
+        let at = h.get_by_label_contains("row 0").rect().left_top() + egui::vec2(20.0, 5.0);
+        h.hover_at(at);
+        for _ in 0..30 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                source: egui::MouseWheelSource::Unknown,
+                delta: egui::vec2(-1.0, 0.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(3);
+        }
+        h.run_steps(20);
+        assert!(outer.get() > 50.0, "the outer one panned: {}", outer.get());
     }
 }

@@ -137,15 +137,6 @@ fn creature_tag(f: &mut Form<'_>, r: ResRef) -> String {
         .unwrap_or_default()
 }
 
-fn creature_layout(ui: &Ui, narrow: bool) -> (bool, egui::Layout) {
-    let over = narrow || ui.available_width() < PALETTE + LIST_LEAST;
-    let layout = match over {
-        true => egui::Layout::top_down(egui::Align::Min),
-        false => egui::Layout::left_to_right(egui::Align::Min),
-    };
-    (over, layout)
-}
-
 fn creature_grid(ui: &mut Ui, key: mg_resman::ResKey, narrow: bool, rows: impl FnOnce(&mut Ui)) {
     mg_uikit::with_rows(ui, |ui| {
         let columns = if narrow { 3 } else { 5 };
@@ -192,24 +183,48 @@ fn creatures(f: &mut Form<'_>, ui: &mut Ui) {
     // Palette beside the list; in narrow panels or tight widths, stack them
     // vertically and hide Tag/Blueprint ResRef columns.
     let narrow = super::narrow(ui);
-    let (over, layout) = creature_layout(ui, narrow);
-    ui.with_layout(layout, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(if over { ui.available_width() } else { PALETTE });
-            add = f.palette_picker(ui, BlueprintKind::Creature, "Add Creature");
-        });
-        ui.separator();
+    // (As an inventory's: each column the view's height with its own
+    // scroll, the tree held to its column, or stacked over the list.)
+    let columns = f.id("ute-columns");
+    super::inventory::palette_columns(ui, columns, (PALETTE, LIST_LEAST), true, |ui, col| {
+        if col == 0 {
+            add = f.palette_picker_over(ui, BlueprintKind::Creature, "Add Creature", |_, _| {});
+            return;
+        }
         let sel_id = selected_id;
         let mut selected: Option<usize> =
             ui.data(|d| d.get_temp(sel_id)).filter(|&i: &usize| i < list.len());
         ui.vertical(|ui| {
+            // (One Tab stop: the arrows, Home and End and the letters
+            // typed choose a creature while the list has the keyboard.)
+            let texts: Vec<String> = (list.iter())
+                .map(|c| {
+                    let resref = c.resref("ResRef").unwrap_or(ResRef::EMPTY);
+                    names.get(&resref).cloned().unwrap_or_else(|| resref.to_string())
+                })
+                .collect();
+            let shown: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let list_id = sel_id.with("keys");
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                list_id,
+                "Creature list",
+                &shown,
+                selected,
+                None,
+            );
+            if keys.to().is_some() {
+                selected = keys.to();
+            }
+            let top = ui.cursor().min;
             creature_grid(ui, key, narrow, |ui| {
                 for (i, c) in list.iter().enumerate() {
                     let resref = c.resref("ResRef").unwrap_or(ResRef::EMPTY);
-                    let name = names.get(&resref).cloned().unwrap_or_else(|| resref.to_string());
+                    let name = texts[i].clone();
                     ui.label(format!("{}", c.float("CR").unwrap_or(0.0)));
                     let tag = tags.get(i).cloned().unwrap_or_default();
-                    let row = ui.selectable_label(selected == Some(i), name);
+                    let row = crate::list_keys::grid_row(ui, selected == Some(i), name);
+                    keys.row(ui, &row, selected == Some(i));
                     if row.on_hover_text(format!("{tag} ({resref})")).clicked() {
                         selected = Some(i);
                     }
@@ -224,6 +239,9 @@ fn creatures(f: &mut Form<'_>, ui: &mut Ui) {
                     ui.end_row();
                 }
             });
+            let shown_rect =
+                egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().right(), ui.cursor().min.y));
+            keys.end(ui, shown_rect);
             if ui.add_enabled(selected.is_some(), egui::Button::new("Remove Creature")).clicked() {
                 remove = selected.take();
             }
@@ -276,25 +294,47 @@ fn creatures_together(f: &mut Form<'_>, ui: &mut Ui) {
     let mut add = None;
     let mut change: Option<(&str, lists::Outcome, &str)> = None;
     let narrow = super::narrow(ui);
-    let (over, layout) = creature_layout(ui, narrow);
-    ui.with_layout(layout, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(if over { ui.available_width() } else { PALETTE });
-            add = f.palette_picker(ui, BlueprintKind::Creature, "Add Creature");
-        });
-        ui.separator();
+    // (As an inventory's: each column the view's height with its own
+    // scroll, the tree held to its column, or stacked over the list.)
+    let columns = f.id("ute-columns");
+    super::inventory::palette_columns(ui, columns, (PALETTE, LIST_LEAST), true, |ui, col| {
+        if col == 0 {
+            add = f.palette_picker_over(ui, BlueprintKind::Creature, "Add Creature", |_, _| {});
+            return;
+        }
         let sel_id = f.id("ute-selected-together");
         let mut selected: Option<ResRef> =
             ui.data(|d| d.get_temp(sel_id)).filter(|r: &ResRef| merged.iter().any(|m| m.key == *r));
         ui.vertical(|ui| {
+            // (One Tab stop, the arrows inside.)
+            let texts: Vec<String> = (merged.iter())
+                .map(|m| names.get(&m.key).cloned().unwrap_or_else(|| m.key.to_string()))
+                .collect();
+            let shown: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let at = merged.iter().position(|m| selected == Some(m.key));
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                sel_id.with("keys"),
+                "Creature list",
+                &shown,
+                at,
+                None,
+            );
+            if let Some(m) = keys.to().and_then(|p| merged.get(p)) {
+                selected = Some(m.key);
+            }
+            let top = ui.cursor().min;
             creature_grid(ui, key, narrow, |ui| {
-                for (m, tag) in merged.iter().zip(&tags) {
+                for (i, (m, tag)) in merged.iter().zip(&tags).enumerate() {
                     let resref = m.key;
                     let is = move |e: &Struct| spawned(e) == Some(resref);
-                    let name = names.get(&resref).cloned().unwrap_or_else(|| resref.to_string());
+                    let name = texts[i].clone();
                     ui.label(format!("{}", m.entry.float("CR").unwrap_or(0.0)));
                     super::row(ui, |ui| {
-                        if ui.selectable_label(selected == Some(resref), name).clicked() {
+                        let on = selected == Some(resref);
+                        let r = crate::list_keys::grid_row(ui, on, name);
+                        keys.row(ui, &r, on);
+                        if r.clicked() {
                             selected = Some(resref);
                         }
                         super::entry_mark(ui, m.having.len(), total);
@@ -317,6 +357,9 @@ fn creatures_together(f: &mut Form<'_>, ui: &mut Ui) {
                     ui.end_row();
                 }
             });
+            let rows =
+                egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().right(), ui.cursor().min.y));
+            keys.end(ui, rows);
             // (Under the list, for the creature chosen: beside each row,
             // they left a narrow window's edge.)
             let chosen = selected.and_then(|r| merged.iter().find(|m| m.key == r));

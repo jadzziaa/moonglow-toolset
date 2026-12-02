@@ -3,10 +3,15 @@
 //! right; from the top, 4 px in and 2 px apart, 24 px page buttons
 //! (frameless in `text-2` at rest, `raised` and `text` under the pointer,
 //! `accent-fill` and `on-fill` for the page shown), each with its page's
-//! icon. The Properties panel's pages (M4's U6).
+//! icon; the other pages in view, where given, marked by a 2 px
+//! `line-soft` line at the rail's left edge as the list marks them. The
+//! Properties panel's pages (M4's U6), and every properties form's (the
+//! owner's ruling of 2 December 2026: icons always, the names in the
+//! tooltips).
 //!
 //! A form's pages on one scroll (M4's U9: the blueprint windows, Module
-//! and Area Properties; the Creature board): [`PageList`] at the form's
+//! and Area Properties; the Creature board, before the rail took its
+//! place there; the Options window's still): [`PageList`] at the form's
 //! left, the pages as rows of an icon and the name, the page at the top
 //! of the scroll filled in `accent-fill`, the others in view marked by a
 //! 2 px `line-soft` line at their left (the WideCreature board); and
@@ -76,12 +81,18 @@ pub struct PageRail {
     id: egui::Id,
     name: String,
     pages: Vec<(Icon, String)>,
+    in_view: Vec<usize>,
 }
 
 impl PageRail {
     /// A rail named "Pages", its scroll kept by `id_salt`.
     pub fn new(id_salt: impl egui::AsIdSalt) -> Self {
-        PageRail { id: egui::Id::unique(id_salt), name: PAGES.to_string(), pages: Vec::new() }
+        PageRail {
+            id: egui::Id::unique(id_salt),
+            name: PAGES.to_string(),
+            pages: Vec::new(),
+            in_view: Vec::new(),
+        }
     }
 
     /// Named `name` for a screen reader (and tests) in place of "Pages".
@@ -93,6 +104,13 @@ impl PageRail {
     /// A page, after those given: its icon and its name.
     pub fn page(mut self, icon: Icon, name: impl Into<String>) -> Self {
         self.pages.push((icon, name.into()));
+        self
+    }
+
+    /// The pages in view on the scroll beside it, marked as a [`PageList`]
+    /// marks them (the page shown aside): [`Seen::pages_in_view`].
+    pub fn pages_in_view(mut self, pages: impl IntoIterator<Item = usize>) -> Self {
+        self.in_view = pages.into_iter().collect();
         self
     }
 
@@ -142,6 +160,15 @@ impl PageRail {
                 ui.allocate_exact_size(vec2(PAGE_BUTTON, RAIL_PADDING - RAIL_GAP), Sense::hover());
                 for (i, (icon, name)) in self.pages.iter().enumerate() {
                     let r = page_ui(ui, *icon, name, i == shown);
+                    if self.in_view.contains(&i) && i != shown && ui.is_rect_visible(r.rect) {
+                        // (At the rail's left edge, the button's height:
+                        // the list's mark at its row's left.)
+                        let mark = Rect::from_min_size(
+                            pos2(inner.left(), r.rect.top()),
+                            vec2(IN_VIEW_MARK, r.rect.height()),
+                        );
+                        ui.painter().rect_filled(mark, 0.0, t.line_soft);
+                    }
                     // (A page reached by Tab brought into sight: the rail
                     // lower than its pages at the least window.)
                     if r.gained_focus() && !ui.clip_rect().contains_rect(r.rect) {
@@ -418,10 +445,19 @@ impl PageList {
     }
 }
 
+/// How a page's row or button is sensed: clicked, and a Tab stop only
+/// where it is the page shown, or has the keyboard (the arrows took it
+/// there): the list or rail is one stop, as a segmented control is.
+fn stop_sense(ui: &Ui, id: egui::Id, on: bool) -> Sense {
+    if on || ui.memory(|m| m.has_focus(id)) { Sense::click() } else { Sense::CLICK }
+}
+
 /// A row of a [`PageList`]: the list's width, [`PAGE_ROW`] high.
 fn list_row_ui(ui: &mut Ui, icon: Icon, name: &str, on: bool, marked: bool) -> Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, PAGE_ROW), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, PAGE_ROW), Sense::hover());
+    let id = ui.scope_id().with(("mg-page-row", name));
+    let response = ui.interact(rect, id, stop_sense(ui, id, on));
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
     if ui.is_rect_visible(rect) {
@@ -1375,7 +1411,9 @@ fn keyboard_page(
 
 /// A page's button: 24 px square, painted in its state's tokens.
 fn page_ui(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(PAGE_BUTTON), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(PAGE_BUTTON), Sense::hover());
+    let id = ui.scope_id().with(("mg-page-row", name));
+    let response = ui.interact(rect, id, stop_sense(ui, id, on));
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
     if ui.is_rect_visible(rect) {
@@ -1505,6 +1543,52 @@ mod tests {
         h.run();
         drop(h);
         assert_eq!(page, 1, "Down, Down (held), Up: the second");
+    }
+
+    /// The rail and the list are one Tab stop each, the page shown: Tab
+    /// from before them stops there and goes on past them.
+    #[test]
+    fn the_rail_and_the_list_are_one_tab_stop() {
+        for rail in [true, false] {
+            let mut page = 1;
+            let mut h = Harness::builder()
+                .with_context_setup(crate::FieldLabels::install)
+                .with_size(vec2(300.0, 300.0))
+                .build_ui(|ui| {
+                    crate::apply(ui.ctx(), crate::Theme::Dark);
+                    let _ = ui.button("Before");
+                    let pages = [(Icon::Info, "Basic"), (Icon::Inventory, "Inventory")];
+                    ui.allocate_ui(vec2(200.0, 120.0), |ui| {
+                        if rail {
+                            let mut r = PageRail::new("stops");
+                            for (icon, name) in pages {
+                                r = r.page(icon, name);
+                            }
+                            let _ = r.page(Icon::Lock, "Lock").show(ui, &mut page);
+                        } else {
+                            let mut l = PageList::new("stops");
+                            for (icon, name) in pages {
+                                l = l.page(icon, name);
+                            }
+                            let _ = l.page(Icon::Lock, "Lock").show(ui, &mut page);
+                        }
+                    });
+                    let _ = ui.button("After");
+                });
+            h.run();
+            h.get_by_label("Before").focus();
+            h.run();
+            let mut stops = Vec::new();
+            for _ in 0..2 {
+                h.key_press(egui::Key::Tab);
+                h.run();
+                let at = ["Before", "Basic", "Inventory", "Lock", "After"]
+                    .into_iter()
+                    .find(|n| h.get_by_label(n).accesskit_node().is_focused());
+                stops.push(at.unwrap_or("none"));
+            }
+            assert_eq!(stops, ["Inventory", "After"], "rail {rail}: the page shown, then past");
+        }
     }
 
     /// Six pages on one scroll in a room 300 high beside their list,
@@ -1755,6 +1839,44 @@ mod tests {
         assert!(!at(rows("One")) && !at(rows("Four")), "not the top's, not those out of view");
     }
 
+    /// The rail marks the pages in view as the list does: a 2-point
+    /// `line-soft` stripe at its left edge beside each one's button, the
+    /// page shown filled instead, none beside a page out of view.
+    #[test]
+    fn the_rail_paints_its_marks_of_the_pages_in_view() {
+        let mut h = Harness::builder()
+            .with_context_setup(crate::FieldLabels::install)
+            .with_size(vec2(200.0, 300.0))
+            .build_ui(|ui| {
+                crate::apply(ui.ctx(), crate::Theme::Dark);
+                let mut page = 1;
+                let _ = PageRail::new("marks")
+                    .page(Icon::Info, "One")
+                    .page(Icon::Script, "Two")
+                    .page(Icon::Lock, "Three")
+                    .page(Icon::Trap, "Four")
+                    .pages_in_view([1, 2])
+                    .show(ui, &mut page);
+            });
+        h.run();
+        let t = crate::tokens::Tokens::DARK;
+        let marks: Vec<Rect> = (h.output().shapes.iter())
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r) if r.fill == t.line_soft && r.rect.width() == IN_VIEW_MARK => {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        let at = |n: &str| {
+            let r = h.get_by_label(n).rect();
+            marks.iter().any(|m| m.right() <= r.left() && m.center().y == r.center().y)
+        };
+        assert!(at("Three"), "the other page in view marked at the rail's edge: {marks:?}");
+        assert!(!at("Two"), "not the page shown, which is filled");
+        assert!(!at("One") && !at("Four"), "not those out of view");
+    }
+
     /// A page chosen again in the list, though it is the page at the top,
     /// brings its bar back to the top.
     #[test]
@@ -1791,7 +1913,8 @@ mod tests {
         let page = std::rc::Rc::new(std::cell::Cell::new(3));
         let mut h = pages_harness(heights, page.clone());
         h.run();
-        h.get_by_label("Six").focus();
+        // (The page shown is the list's one Tab stop.)
+        h.get_by_label("Four").focus();
         h.run();
         h.key_press(egui::Key::Tab);
         h.run();

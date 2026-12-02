@@ -1,16 +1,19 @@
 //! Choosing blueprints from a palette (the encounter's creatures, a store's
 //! items), and what the editors need to know about the chosen ones.
 
+use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use egui::Ui;
+use egui::collapsing_header::CollapsingState;
 use mg_core::ResRef;
 use mg_gff::{Gff, Struct};
 use mg_module::palette::{BlueprintKind, Palette, PaletteNode};
 use mg_resman::ResKey;
 
 use super::Form;
+use crate::list_keys::{ListKeys, TreeRow, branch_row, tree_at, tree_keys};
 use crate::palette_view;
 
 impl Form<'_> {
@@ -92,15 +95,16 @@ impl Form<'_> {
 
     /// A palette to choose blueprints from: Standard or Custom, a filter and
     /// the tree; a click chooses, a double-click or `add` takes it. The
-    /// blueprint taken.
+    /// blueprint taken. `height`: the tree's at most.
     pub(crate) fn palette_picker(
         &mut self,
         ui: &mut Ui,
         kind: BlueprintKind,
         add: &str,
+        height: Option<f32>,
     ) -> Option<ResRef> {
         let state_id = self.id(&format!("picker-{}", kind.name()));
-        palette_picker(self.app, ui, kind, add, state_id, None)
+        palette_picker(self.app, ui, kind, add, state_id, height)
     }
 
     /// [`palette_picker`](Self::palette_picker) with `below` drawn under
@@ -121,6 +125,9 @@ impl Form<'_> {
         // (Under Standard and Custom, and Find.)
         let top = ui.cursor().top() + 2.0 * button;
         let height = (ui.clip_rect().bottom() - top - button - room).max(120.0);
+        // (Stacked over an inventory's contents: no more than its share of
+        // the view, the contents in sight under it.)
+        let height = super::inventory::stacked_tree(ui).map_or(height, |most| height.min(most));
         let taken = palette_picker(self.app, ui, kind, add, state_id, Some(height));
         let drawn = ui.scope(|ui| below(self, ui)).response.rect.height();
         let room = if drawn > 0.0 { drawn + ui.spacing().item_spacing.y } else { 0.0 };
@@ -170,7 +177,8 @@ pub(crate) fn palette_picker(
         ui.selectable_value(&mut custom, false, "Standard Palette");
         ui.selectable_value(&mut custom, true, "Custom Palette");
     });
-    crate::widgets::SearchField::new(state_id.with("find"), &mut filter).hint("Find").show(ui);
+    let find =
+        crate::widgets::SearchField::new(state_id.with("find"), &mut filter).hint("Find").show(ui);
     let palette = palette_view::palette(app, kind, custom);
     let game = app.game.as_deref();
     let button = ui.spacing().interact_size.y + 2.0 * ui.spacing().item_spacing.y;
@@ -196,9 +204,46 @@ pub(crate) fn palette_picker(
         _ => None,
     };
     let game = app.game.as_deref();
+    // The tree is one Tab stop: the arrows, Home and End and the letters
+    // typed move along its rows (branches and blueprints) while it has
+    // the keyboard (a click, or Down from Find), Right and Left open and
+    // fold. Its rows, as they show, are listed only then.
+    let tree_id = state_id.with("tree-keys");
+    let cursor_id = tree_id.with("cursor");
+    let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
+    let shows = reveal.as_ref().and_then(|r| Some((r.at.as_deref()?, r.resref)));
+    if shows.is_some() {
+        cursor = None;
+    }
+    let owns = ui.memory(|m| m.has_focus(tree_id));
+    let rows: Vec<(TreeRow<ResRef>, String)> = match (&palette, game) {
+        (Some(p), Some(game)) if owns || find.response.has_focus() => {
+            let mut rows = Vec::new();
+            for (i, node) in p.nodes.iter().enumerate() {
+                flatten(ui, &mut rows, node, game, found.as_deref(), shows, state_id, &[i]);
+            }
+            rows
+        }
+        _ => Vec::new(),
+    };
+    let (rows, names): (Vec<TreeRow<ResRef>>, Vec<String>) = rows.into_iter().unzip();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let at = tree_at(&rows, cursor.as_deref(), chosen.as_ref());
+    let mut keys =
+        ListKeys::begin(ui, tree_id, "Palette", &names, at, Some(&find.response)).tree(ui);
+    let to = tree_keys(ui, &keys, &rows, at, |p| branch_id(state_id, p));
+    let keyed = to.is_some();
+    match to.and_then(|i| rows.get(i)) {
+        Some(TreeRow::Branch(p, _)) => cursor = Some(p.clone()),
+        Some(TreeRow::Leaf(_, b)) => {
+            chosen = Some(*b);
+            cursor = None;
+        }
+        None => {}
+    }
     let list = egui::ScrollArea::vertical().id_salt(state_id.with("tree")).max_height(height);
     let mut shown = false;
-    list.auto_shrink([false, true]).show(ui, |ui| {
+    let out = list.auto_shrink([false, true]).show_nested(ui, |ui| {
         mg_uikit::list_rows(ui);
         if let (Some(p), Some(game)) = (palette, game) {
             let mut at = Tree {
@@ -207,14 +252,20 @@ pub(crate) fn palette_picker(
                 chosen: &mut chosen,
                 taken: &mut taken,
                 viewed: &mut viewed,
-                reveal: reveal.as_ref().and_then(|r| Some((r.at.as_deref()?, r.resref))),
+                reveal: shows,
                 shown: &mut shown,
+                cursor: &mut cursor,
+                owns,
+                keyed,
+                keys: &mut keys,
             };
             for (i, node) in p.nodes.iter().enumerate() {
                 at.branch(ui, node, state_id, &[i], (kind, add));
             }
         }
     });
+    keys.end(ui, out.inner_rect);
+    ui.data_mut(|d| d.insert_temp(cursor_id, cursor));
     if ui.add_enabled(chosen.is_some(), egui::Button::new(add)).clicked() {
         taken = chosen;
     }
@@ -377,6 +428,57 @@ struct Tree<'a> {
     viewed: &'a mut Option<ResRef>,
     reveal: Option<(&'a [usize], ResRef)>,
     shown: &'a mut bool,
+    /// The branch the keys or a click left the cursor on (none: the
+    /// blueprint chosen is the cursor).
+    cursor: &'a mut Option<Vec<usize>>,
+    /// The tree has the keyboard.
+    owns: bool,
+    /// A key moved the cursor this frame: its row is drawn, out of sight
+    /// too, to be scrolled to.
+    keyed: bool,
+    keys: &'a mut ListKeys,
+}
+
+/// The id of a palette tree's branch's fold, at `path`.
+fn branch_id(salt: egui::Id, path: &[usize]) -> egui::Id {
+    salt.with(("branch", path))
+}
+
+/// A palette tree's rows as they show (the branches folded or open, the
+/// search's), each with its name, for its keys.
+#[allow(clippy::too_many_arguments)]
+fn flatten(
+    ui: &Ui,
+    rows: &mut Vec<(TreeRow<ResRef>, String)>,
+    node: &PaletteNode,
+    game: &mg_rules::GameData,
+    found: Option<&Found>,
+    reveal: Option<(&[usize], ResRef)>,
+    salt: egui::Id,
+    path: &[usize],
+) {
+    if found.is_some_and(|f| !f.branches.contains(path)) {
+        return;
+    }
+    let forced = found.is_some() || reveal.is_some_and(|(at, _)| at.starts_with(path));
+    let open = forced
+        || CollapsingState::load_with_default_open(ui.ctx(), branch_id(salt, path), false)
+            .is_open();
+    rows.push((TreeRow::Branch(path.to_vec(), open), node.name.text(game)));
+    if !open {
+        return;
+    }
+    for (i, child) in node.children.iter().enumerate() {
+        let mut p = path.to_vec();
+        p.push(i);
+        flatten(ui, rows, child, game, found, reveal, salt, &p);
+    }
+    for b in &node.blueprints {
+        if found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
+            continue;
+        }
+        rows.push((TreeRow::Leaf(path.to_vec(), b.resref), b.name.text(game)));
+    }
 }
 
 impl Tree<'_> {
@@ -395,24 +497,31 @@ impl Tree<'_> {
         // While searching, every branch with a match is open. So is every
         // branch on the way to the blueprint that Find in Palette is showing.
         let revealing = self.reveal.is_some_and(|(at, _)| at.starts_with(path));
-        egui::CollapsingHeader::new(node.name.text(self.game))
-            .icon(mg_uikit::collapsing_icon)
-            .id_salt((salt, path))
-            .open((self.found.is_some() || revealing).then_some(true))
-            .show(ui, |ui| {
-                for (i, child) in node.children.iter().enumerate() {
-                    let mut p = path.to_vec();
-                    p.push(i);
-                    self.branch(ui, child, salt, &p, (kind, add));
+        let mut state =
+            CollapsingState::load_with_default_open(ui.ctx(), branch_id(salt, path), false);
+        if self.found.is_some() || revealing {
+            state.set_open(true);
+        }
+        let on = self.owns && self.cursor.as_deref() == Some(path);
+        let r = branch_row(ui, &mut state, on, &node.name.text(self.game));
+        if r.clicked() {
+            *self.cursor = Some(path.to_vec());
+        }
+        self.keys.row(ui, &r, on);
+        state.show_body_indented(&r, ui, |ui| {
+            for (i, child) in node.children.iter().enumerate() {
+                let mut p = path.to_vec();
+                p.push(i);
+                self.branch(ui, child, salt, &p, (kind, add));
+            }
+            let shows = self.reveal.filter(|(at, _)| *at == path).map(|(_, r)| r);
+            for b in &node.blueprints {
+                if self.found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
+                    continue;
                 }
-                let shows = self.reveal.filter(|(at, _)| *at == path).map(|(_, r)| r);
-                for b in &node.blueprints {
-                    if self.found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
-                        continue;
-                    }
-                    self.row(ui, b, (kind, add), shows == Some(b.resref));
-                }
-            });
+                self.row(ui, b, (kind, add), shows == Some(b.resref));
+            }
+        });
     }
 
     /// A blueprint's row: out of sight, its room only (a branch may hold
@@ -427,7 +536,8 @@ impl Tree<'_> {
     ) {
         let height = ui.spacing().interact_size.y;
         let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, height));
-        if !reveal && !ui.is_rect_visible(room) {
+        let keyed = self.keyed && self.cursor.is_none() && *self.chosen == Some(b.resref);
+        if !reveal && !keyed && !ui.is_rect_visible(room) {
             ui.allocate_space(egui::vec2(1.0, height));
             return;
         }
@@ -436,9 +546,9 @@ impl Tree<'_> {
             Some(cr) => format!("{name}  (CR {cr})"),
             None => name,
         };
-        let row = egui::Button::selectable(*self.chosen == Some(b.resref), label)
-            .sense(egui::Sense::click_and_drag());
-        let r = ui.add(row).on_hover_text(b.resref.to_string());
+        let on = *self.chosen == Some(b.resref) && !(self.owns && self.cursor.is_some());
+        let r = mg_uikit::list_row_drag(ui, on, label).on_hover_text(b.resref.to_string());
+        self.keys.row(ui, &r, on);
         if reveal {
             if ui.clip_rect().contains_rect(r.rect) {
                 *self.shown = true;
@@ -448,6 +558,7 @@ impl Tree<'_> {
         }
         if r.clicked() {
             *self.chosen = Some(b.resref);
+            *self.cursor = None;
         }
         if r.double_clicked() {
             *self.taken = Some(b.resref);

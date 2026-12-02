@@ -14,6 +14,7 @@ use mg_resman::ResKey;
 use mg_rules::GameData;
 use mg_rules::item_wizard::{self, Magical};
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::widgets::ResRefText;
 use crate::{Action, Moonglow, Tab};
@@ -339,25 +340,127 @@ fn category_name(nodes: &[PaletteNode], id: u8, game: &GameData) -> Option<Strin
     })
 }
 
+/// A wizard's palette categories in `area`, the one chosen `chosen`:
+/// one Tab stop, the arrows, Home and End and the letters typed moving
+/// along the categories and their branches while it has the keyboard,
+/// Right and Left opening and folding a branch. Its folds and cursor are
+/// each `kind`'s own.
 pub(crate) fn category_tree(
     ui: &mut Ui,
-    nodes: &[PaletteNode],
+    area: egui::ScrollArea,
+    (nodes, kind): (&[PaletteNode], BlueprintKind),
     game: &GameData,
     chosen: &mut Option<u8>,
 ) {
-    for n in nodes {
+    use crate::list_keys::{ListKeys, TreeRow};
+    let id = egui::Id::unique(("wizard-category-tree", kind));
+    let cursor_id = id.with("cursor");
+    let fold_id = |path: &[usize]| id.with(("branch", path));
+    let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
+    let mut rows = Vec::new();
+    category_rows(ui, &mut rows, nodes, game, &[], &fold_id);
+    let (rows, names): (Vec<TreeRow<u8>>, Vec<String>) = rows.into_iter().unzip();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let at = crate::list_keys::tree_at(&rows, cursor.as_deref(), chosen.as_ref());
+    let mut keys = ListKeys::begin(ui, id, "Categories", &names, at, None).tree(ui);
+    let owns = keys.owns(ui);
+    match crate::list_keys::tree_keys(ui, &keys, &rows, at, fold_id).and_then(|i| rows.get(i)) {
+        Some(TreeRow::Branch(p, _)) => cursor = Some(p.clone()),
+        Some(TreeRow::Leaf(_, c)) => {
+            *chosen = Some(*c);
+            cursor = None;
+        }
+        None => {}
+    }
+    let out = mg_uikit::scrolling::NestedScroll::show_nested(area, ui, |ui| {
+        mg_uikit::list_rows(ui);
+        let mut at = Categories { game, chosen, cursor: &mut cursor, owns, keys: &mut keys };
+        at.draw(ui, nodes, &[], &fold_id);
+    });
+    keys.end(ui, out.inner_rect);
+    ui.data_mut(|d| d.insert_temp(cursor_id, cursor));
+}
+
+/// [`category_tree`]'s rows as they show, with their names.
+fn category_rows(
+    ui: &Ui,
+    rows: &mut Vec<(crate::list_keys::TreeRow<u8>, String)>,
+    nodes: &[PaletteNode],
+    game: &GameData,
+    path: &[usize],
+    fold_id: &dyn Fn(&[usize]) -> egui::Id,
+) {
+    use crate::list_keys::TreeRow;
+    for (i, n) in nodes.iter().enumerate() {
         let name = n.name.text(game);
         match n.id {
             Some(id) if n.children.is_empty() => {
-                if ui.selectable_label(*chosen == Some(id), name).clicked() {
-                    *chosen = Some(id);
-                }
+                rows.push((TreeRow::Leaf(path.to_vec(), id), name))
             }
             _ => {
-                egui::CollapsingHeader::new(&name)
-                    .icon(mg_uikit::collapsing_icon)
-                    .id_salt(("wizard-category", &name))
-                    .show(ui, |ui| category_tree(ui, &n.children, game, chosen));
+                let mut p = path.to_vec();
+                p.push(i);
+                let open = egui::collapsing_header::CollapsingState::load_with_default_open(
+                    ui.ctx(),
+                    fold_id(&p),
+                    false,
+                )
+                .is_open();
+                rows.push((TreeRow::Branch(p.clone(), open), name));
+                if open {
+                    category_rows(ui, rows, &n.children, game, &p, fold_id);
+                }
+            }
+        }
+    }
+}
+
+/// [`category_tree`] as it draws.
+struct Categories<'a> {
+    game: &'a GameData,
+    chosen: &'a mut Option<u8>,
+    cursor: &'a mut Option<Vec<usize>>,
+    owns: bool,
+    keys: &'a mut crate::list_keys::ListKeys,
+}
+
+impl Categories<'_> {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        nodes: &[PaletteNode],
+        path: &[usize],
+        fold_id: &dyn Fn(&[usize]) -> egui::Id,
+    ) {
+        for (i, n) in nodes.iter().enumerate() {
+            let name = n.name.text(self.game);
+            match n.id {
+                Some(id) if n.children.is_empty() => {
+                    let on = *self.chosen == Some(id) && !(self.owns && self.cursor.is_some());
+                    let r = mg_uikit::list_row(ui, on, name);
+                    self.keys.row(ui, &r, on);
+                    if r.clicked() {
+                        *self.chosen = Some(id);
+                        *self.cursor = None;
+                    }
+                }
+                _ => {
+                    let mut p = path.to_vec();
+                    p.push(i);
+                    let mut state =
+                        egui::collapsing_header::CollapsingState::load_with_default_open(
+                            ui.ctx(),
+                            fold_id(&p),
+                            false,
+                        );
+                    let on = self.owns && self.cursor.as_deref() == Some(p.as_slice());
+                    let r = crate::list_keys::branch_row(ui, &mut state, on, &name);
+                    self.keys.row(ui, &r, on);
+                    if r.clicked() {
+                        *self.cursor = Some(p.clone());
+                    }
+                    state.show_body_indented(&r, ui, |ui| self.draw(ui, &n.children, &p, fold_id));
+                }
             }
         }
     }
@@ -483,7 +586,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         .inner_margin(egui::Margin::symmetric(pad.x as i8, pad.y as i8))
                         .show(ui, |ui| {
                             ui.set_min_size(ui.available_size());
-                            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                            egui::ScrollArea::vertical().auto_shrink([false, false]).show_nested(ui, |ui| {
         let key_taken = |app: &Moonglow, r: &ResRef| {
             app.ws.as_ref().is_some_and(|ws| ws.module.contains(&ResKey::new(*r, w.kind.restype())))
         };
@@ -512,10 +615,10 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 if let Some(&(row, _)) = keys.to().and_then(|p| types.get(p)) {
                     w.base_item = Some(row);
                 }
-                let out = egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                let out = egui::ScrollArea::vertical().max_height(300.0).show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for &(row, ref name) in types.iter() {
-                        let r = ui.selectable_label(w.base_item == Some(row), name);
+                        let r = mg_uikit::list_row(ui, w.base_item == Some(row), name);
                         keys.row(ui, &r, w.base_item == Some(row));
                         if r.clicked() {
                             w.base_item = Some(row);
@@ -655,10 +758,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         std::sync::Arc::new(categories(game, module, w.kind))
                     });
                 let before = w.category;
-                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                    mg_uikit::list_rows(ui);
-                    category_tree(ui, &nodes, game, &mut w.category);
-                });
+                let area = egui::ScrollArea::vertical().max_height(300.0);
+                category_tree(ui, area, (&nodes, w.kind), game, &mut w.category);
                 // The suggested name follows the category.
                 if w.category != before
                     && !w.named

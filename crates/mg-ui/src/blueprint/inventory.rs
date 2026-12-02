@@ -1,7 +1,7 @@
 //! Item lists as inventories (a store's pages, a placeable's contents):
 //! where a new item goes, and the list with its Remove buttons.
 
-use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::HashMap;
 
 use egui::Ui;
@@ -110,11 +110,14 @@ impl Form<'_> {
             return self
                 .palette_picker_over(ui, BlueprintKind::Item, add, |f, ui| f.chosen_item(ui));
         }
+        // (Stacked over the contents, the tree held to its share of the
+        // view: `inventory_columns`.)
+        let most = stacked_tree(ui);
         ui.horizontal_top(|ui| {
             let taken = ui
                 .vertical(|ui| {
                     ui.set_width(TREE);
-                    self.palette_picker(ui, BlueprintKind::Item, add)
+                    self.palette_picker(ui, BlueprintKind::Item, add, most)
                 })
                 .inner;
             ui.vertical(|ui| self.chosen_item(ui));
@@ -535,8 +538,15 @@ pub(super) fn selected_rows(ui: &Ui, id: egui::Id, len: usize) -> Vec<usize> {
 
 /// What the list kept at `id` (`len` items) does with its rows: `clicked`
 /// selected (alone; with Ctrl, added or taken away; with Shift, the rows
-/// from the one clicked last); all let go once some were `moved`.
-pub(super) fn select_rows(ui: &Ui, id: egui::Id, len: usize, clicked: Option<usize>, moved: bool) {
+/// from the one clicked last); all let go once some were `moved`. A
+/// `plain` choice (letters typed) is alone, Shift or Ctrl held or not.
+pub(super) fn select_rows(
+    ui: &Ui,
+    id: egui::Id,
+    len: usize,
+    (clicked, plain): (Option<usize>, bool),
+    moved: bool,
+) {
     if moved {
         ui.data_mut(|d| d.remove::<Rows>(id));
         return;
@@ -546,7 +556,7 @@ pub(super) fn select_rows(ui: &Ui, id: egui::Id, len: usize, clicked: Option<usi
         ui.data(|d| d.get_temp(id)).filter(|r: &Rows| r.len == len).unwrap_or_default();
     r.len = len;
     let listed: Vec<usize> = (0..len).collect();
-    let m = ui.input(|i| i.modifiers);
+    let m = if plain { egui::Modifiers::NONE } else { ui.input(|i| i.modifiers) };
     crate::widgets::select_in_list(&mut r.rows, &mut r.anchor, &listed, row, m.command, m.shift);
     ui.data_mut(|d| d.insert_temp(id, r));
 }
@@ -588,11 +598,16 @@ pub(super) enum Ask {
 pub(super) struct ListOut {
     pub edits: Vec<(&'static str, Edit)>,
     pub clicked: Option<usize>,
+    /// `clicked` is a row found by letters typed: chosen alone, whatever
+    /// keys are held.
+    pub plain: bool,
     pub dropped: Option<Dragged>,
     pub asked: Option<(usize, Ask)>,
     /// Rows dragged to another place in the list: the edits that move
     /// them, to make together.
     pub moved: Vec<Edit>,
+    /// The rows selected removed by Delete: the edits, to make together.
+    pub removed: Vec<Edit>,
     /// What Copy (a row's menu, Ctrl+C over the list) and Cut (a row's
     /// menu, Ctrl+X) were asked for: the rows selected, or the one row.
     pub copy: Vec<Carried>,
@@ -646,6 +661,150 @@ pub(super) fn find_in_palette_button(ui: &mut Ui, found: bool) -> bool {
 
 /// The width of a store's Infinite column.
 const FLAG_WIDTH: f32 = 60.0;
+
+/// The width of an Inventory page's palette column: the tree's 240 and
+/// its scroll bar.
+pub const PALETTE_COLUMN: f32 = 260.0;
+/// The least width of the contents beside the palette.
+pub const CONTENTS_LEAST: f32 = 320.0;
+/// The gap between the two columns.
+pub(crate) const COLUMN_GAP: f32 = 16.0;
+/// The page's width under which the palette and the contents stack (the
+/// owner's ruling of 2 December 2026, "inventory stacks under 596"): the
+/// palette column, the gap and the contents' least.
+pub const STACKS_UNDER: f32 = PALETTE_COLUMN + COLUMN_GAP + CONTENTS_LEAST;
+/// The room left under the columns, so that the next page's bar stays in
+/// sight and the wheel over it scrolls the pages ("inventory columns: fill
+/// the view less a strip, wheel stays in them").
+pub const COLUMN_STRIP: f32 = 48.0;
+/// The least height of the contents stacked under the palette: about five
+/// rows.
+pub(crate) const STACKED_CONTENTS: f32 = 200.0;
+/// The share of the view a palette's tree takes at most, stacked over the
+/// contents.
+const STACKED_TREE: f32 = 0.4;
+
+/// Where [`inventory_columns`] keeps the foot of the column being drawn,
+/// for the lists in it to reach down to.
+fn column_foot_id() -> egui::Id {
+    egui::Id::unique("inventory-column-foot")
+}
+
+/// Where [`inventory_columns`] says the palette is stacked over the
+/// contents, and how tall its tree may be.
+fn stacked_tree_id() -> egui::Id {
+    egui::Id::unique("inventory-stacked-tree")
+}
+
+/// The foot of the Inventory column being drawn, if one is.
+pub(crate) fn column_foot(ui: &Ui) -> Option<f32> {
+    ui.data(|d| d.get_temp::<f32>(column_foot_id()))
+}
+
+/// The height a palette's tree takes at most, stacked over the contents
+/// ([`STACKED_TREE`] of the view), if it is.
+pub(crate) fn stacked_tree(ui: &Ui) -> Option<f32> {
+    ui.data(|d| d.get_temp::<f32>(stacked_tree_id()))
+}
+
+/// The height of an Inventory page's columns: the view of the form's
+/// scroll, less the page's bar and margin over them and [`COLUMN_STRIP`]
+/// under them; taken from the view, not from where the page stands on the
+/// scroll, so that it does not change as the pages scroll.
+pub(crate) fn columns_height(ui: &Ui) -> f32 {
+    let bar = mg_uikit::pages::PAGE_BAR + f32::from(mg_uikit::pages::PAGE_MARGIN.top);
+    (ui.clip_rect().height() - bar - COLUMN_STRIP).max(STACKED_CONTENTS)
+}
+
+/// Whether an Inventory page drawn in `ui` stands its palette and its
+/// contents side by side ([`inventory_columns`]).
+pub(crate) fn side_by_side(ui: &Ui) -> bool {
+    fits(ui, (PALETTE_COLUMN, CONTENTS_LEAST))
+}
+
+/// Whether a palette `widths.0` wide and contents at least `widths.1` fit
+/// side by side in `ui` (never in a narrow form or the Properties panel).
+fn fits(ui: &Ui, (palette, least): (f32, f32)) -> bool {
+    !super::narrow(ui)
+        && !super::panel_scroll(ui)
+        && ui.available_width() >= palette + COLUMN_GAP + least
+}
+
+/// An Inventory page's palette and contents (`add(ui, 0)` and
+/// `add(ui, 1)`): side by side where the page is [`STACKS_UNDER`] wide or
+/// more, the palette [`PALETTE_COLUMN`] wide, each column as tall as the
+/// view less a strip ([`columns_height`]) and scrolling inside, so that
+/// opening a palette category moves nothing beside it; `scroll` puts the
+/// contents in a scroll of their own (those that have none), else their
+/// lists reach down to the column's foot ([`column_foot`]). Under it,
+/// or in a narrow form, stacked: the palette, its tree held to
+/// [`STACKED_TREE`] of the view ([`stacked_tree`]), over the contents.
+/// The layout follows the width alone, never what was drawn before (as
+/// `widgets::two_columns` does). Returns whether they stand side by side.
+pub(crate) fn inventory_columns(
+    ui: &mut Ui,
+    id: egui::Id,
+    scroll: bool,
+    add: impl FnMut(&mut Ui, usize),
+) -> bool {
+    palette_columns(ui, id, (PALETTE_COLUMN, CONTENTS_LEAST), scroll, add)
+}
+
+/// [`inventory_columns`] with a palette `widths.0` wide beside contents at
+/// least `widths.1` (an encounter's creatures: their list's five columns).
+pub(crate) fn palette_columns(
+    ui: &mut Ui,
+    id: egui::Id,
+    widths: (f32, f32),
+    scroll: bool,
+    mut add: impl FnMut(&mut Ui, usize),
+) -> bool {
+    if !fits(ui, widths) {
+        let tree = (ui.clip_rect().height() * STACKED_TREE).max(120.0);
+        ui.vertical(|ui| {
+            ui.data_mut(|d| d.insert_temp(stacked_tree_id(), tree));
+            add(ui, 0);
+            ui.data_mut(|d| d.remove::<f32>(stacked_tree_id()));
+            ui.add_space(8.0);
+            add(ui, 1);
+        });
+        return false;
+    }
+    let height = columns_height(ui);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let left = egui::Rect::from_min_size(rect.min, egui::vec2(widths.0, height));
+    let right =
+        egui::Rect::from_min_max(egui::pos2(left.right() + COLUMN_GAP, rect.top()), rect.max);
+    let layout = egui::Layout::top_down(egui::Align::Min);
+    let builder = |r: egui::Rect, salt: &str| {
+        egui::UiBuilder::new().id_salt((id, salt)).max_rect(r).layout(layout)
+    };
+    let mut palette = ui.new_child(builder(left, "palette"));
+    palette.set_clip_rect(left.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical()
+        .id_salt(id.with("palette-scroll"))
+        .max_height(height)
+        .min_scrolled_height(height)
+        .auto_shrink([false, false])
+        .show_nested(&mut palette, |ui| add(ui, 0));
+    let mut contents = ui.new_child(builder(right, "contents"));
+    contents.set_clip_rect(right.intersect(ui.clip_rect()));
+    if scroll {
+        // (A scroll's lists reach down to its view, as anywhere: no foot.)
+        egui::ScrollArea::both()
+            .id_salt(id.with("contents-scroll"))
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, false])
+            .show_nested_both(&mut contents, |ui| add(ui, 1));
+    } else {
+        contents.data_mut(|d| d.insert_temp(column_foot_id(), rect.bottom()));
+        add(&mut contents, 1);
+        contents.data_mut(|d| d.remove::<f32>(column_foot_id()));
+    }
+    true
+}
 
 /// The items of the `ItemList` at `path`, a row each across the whole
 /// width: icon, name, (with `infinite`, a store's Infinite flag) and Remove.
@@ -709,10 +868,18 @@ pub(super) fn item_list(
     // The list fills what is left of the page's visible height (or a fixed
     // cap inside the Properties panel's all-pages scroll so it never depends
     // on scroll position).
+    // (In an Inventory column: down to the column's foot, wherever the
+    // page stands on its scroll.)
     let height = if super::panel_scroll(ui) {
         240.0
+    } else if let Some(foot) = column_foot(ui) {
+        (foot - ui.cursor().top()).max(120.0)
     } else {
-        (ui.clip_rect().bottom() - ui.cursor().top()).max(200.0)
+        (ui.clip_rect().bottom() - ui.cursor().top()).max(STACKED_CONTENTS)
+    };
+    let least = match column_foot(ui) {
+        Some(_) => height,
+        None => STACKED_CONTENTS.min(height),
     };
     // Each row's height as it was last drawn (0: not yet), for the rows
     // out of sight, which take their room only; one never drawn takes
@@ -738,12 +905,80 @@ pub(super) fn item_list(
     }
     let guess = stored.guess;
     let mut updated: Vec<(usize, f32)> = Vec::new();
+    // The list is one Tab stop: the arrows, the page keys, Home and End and
+    // the letters typed move the selection while it has the keyboard, with
+    // Shift the rows from the one chosen last, with Ctrl a row added or
+    // taken away, as clicks do. Delete removes the rows selected, Space
+    // turns a store's Infinite on or off, Shift+F10 opens the row's menu.
+    // (The rows' names only then: each is made with its icon.)
+    let keys_id = whose.with("keys");
+    let cursor_id = keys_id.with("cursor");
+    let mut cursor = ui.data(|d| d.get_temp::<usize>(cursor_id)).filter(|&c| c < items.len());
+    let owns = ui.memory(|m| m.has_focus(keys_id));
+    let names: Vec<String> = match owns {
+        true => items.iter().enumerate().map(|(i, it)| make(i, it).1).collect(),
+        false => vec![String::new(); items.len()],
+    };
+    let shown: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut keys =
+        crate::list_keys::ListKeys::begin(ui, keys_id, "Items", &shown, cursor, None).many(ui);
+    let keyed = keys.to();
+    if keyed.is_some() {
+        (clicked, cursor) = (keyed, keyed);
+    }
+    // (A row found by letters typed is chosen alone: Shift is held for a
+    // capital, and no range is meant.)
+    let plain = keyed.is_some() && keys.typed();
+    let menu_keyed = owns && crate::row_copy::menu_key(ui);
+    let mut removed = Vec::new();
+    if owns
+        && ui.input_mut(|i| {
+            i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+        })
+    {
+        let rows: Vec<usize> = match selected.is_empty() {
+            true => cursor.into_iter().collect(),
+            false => selected.to_vec(),
+        };
+        let carried: Vec<Carried> = rows.iter().filter_map(listed).collect();
+        removed = removals(&(key, path.clone()), &carried).into_iter().map(|(e, _)| e).collect();
+    }
+    // (Taken during a type-ahead too, doing nothing: "long sword" flips no
+    // Infinite.)
+    if owns
+        && infinite
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        && !keys.typing()
+    {
+        let rows: Vec<usize> = match selected.is_empty() {
+            true => cursor.into_iter().collect(),
+            false => selected.to_vec(),
+        };
+        let on = rows
+            .first()
+            .and_then(|&i| items.get(i))
+            .is_some_and(|it| it.integer("Infinite").unwrap_or(0) == 0);
+        for i in rows.into_iter().filter(|&i| i < items.len()) {
+            edits.push((
+                "Infinite store item",
+                Edit::SetField {
+                    key,
+                    path: path.item("ItemList", i),
+                    label: "Infinite".into(),
+                    value: Some(Value::Byte(u8::from(on))),
+                },
+            ));
+        }
+    }
     let list = egui::ScrollArea::vertical()
         .id_salt(("items", key, path.to_string()))
         .max_height(height)
-        .min_scrolled_height(120.0)
+        // (Inside the page's scroll a list takes the room left under it, down
+        // to egui's 64, whatever its max_height: its column's whole height,
+        // stacked at least about five rows.)
+        .min_scrolled_height(least)
         .auto_shrink([false, true])
-        .show(ui, |ui| {
+        .show_nested(ui, |ui| {
             // (Room to drop on, in an empty list too.)
             ui.set_min_height(48.0);
             // (Rows that meet: each as tall as its icon, at least a row.)
@@ -761,7 +996,10 @@ pub(super) fn item_list(
             let mut skipped_n = 0usize;
             for (i, it) in items.iter().enumerate() {
                 let known = if stored.heights[i] > 0.0 { stored.heights[i] } else { guess };
-                let visible = x_vis && y + known >= clip_top && y <= clip_bottom;
+                // (The row a key went to drawn out of sight too, to be
+                // scrolled to.)
+                let keyed_here = keyed == Some(i) || (menu_keyed && cursor == Some(i));
+                let visible = keyed_here || (x_vis && y + known >= clip_top && y <= clip_bottom);
                 if !visible {
                     skipped_h += known;
                     skipped_n += 1;
@@ -811,7 +1049,10 @@ pub(super) fn item_list(
                 let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
                 crate::images::icon_box(&mut ui, layers, ICON_MAX, &n);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Remove").clicked() {
+                    // (The row's buttons are no Tab stops: Delete, Space
+                    // and Shift+F10 on the list reach what they do.)
+                    let remove = egui::Button::new("Remove").small().sense(egui::Sense::CLICK);
+                    if ui.add(remove).clicked() {
                         edits.push((
                             "Remove Item",
                             Edit::remove_item(key, path.clone(), "ItemList", i),
@@ -823,7 +1064,8 @@ pub(super) fn item_list(
                             egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
                         ui.allocate_ui_with_layout(cell, centered, |ui| {
                             let mut on = it.integer("Infinite").unwrap_or(0) != 0;
-                            if ui.check_box(&mut on, "").on_hover_text("Infinite").changed() {
+                            let flag = mg_uikit::Checkbox::new(&mut on, "").tab_stop(false);
+                            if ui.add(flag).on_hover_text("Infinite").changed() {
                                 edits.push((
                                     "Infinite store item",
                                     Edit::SetField {
@@ -843,10 +1085,11 @@ pub(super) fn item_list(
                     )
                     .min_size(egui::vec2(width, 0.0))
                     .truncate()
-                    .sense(egui::Sense::click_and_drag());
+                    .sense(egui::Sense::CLICK | egui::Sense::DRAG);
                     let r = ui.add(label).on_hover_text(format!("{n} ({resref})"));
+                    keys.row(ui, &r, cursor == Some(i));
                     if r.clicked() {
-                        clicked = Some(i);
+                        (clicked, cursor) = (Some(i), Some(i));
                     }
                     // Dragged: onto a slot to equip it, or out of a slot's
                     // list into another.
@@ -862,7 +1105,24 @@ pub(super) fn item_list(
                             more,
                         });
                     }
-                    mg_uikit::context_menu(&r, |ui| {
+                    let open = (menu_keyed && cursor == Some(i))
+                        .then_some(egui::SetOpenCommand::Bool(true));
+                    // (Opened by Shift+F10 as by a right click: egui's own
+                    // opening kept where the key was not pressed. Under
+                    // the row while it stays open, with no pointer to
+                    // hang from.)
+                    let mut menu = egui::Popup::context_menu(&r);
+                    let at_id = r.id.with("keyed-menu-at");
+                    if open.is_some() {
+                        ui.data_mut(|d| d.insert_temp(at_id, r.rect.left_bottom()));
+                        menu = menu.open_memory(open);
+                    } else if r.secondary_clicked() {
+                        ui.data_mut(|d| d.remove::<egui::Pos2>(at_id));
+                    }
+                    if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
+                        menu = menu.at_position(at);
+                    }
+                    menu.style(mg_uikit::menu_style).show(|ui| {
                         if equip && ui.button("Equip").clicked() {
                             asked = Some((i, Ask::Equip));
                             ui.close();
@@ -926,6 +1186,15 @@ pub(super) fn item_list(
     if modified {
         ui.data_mut(|d| d.insert_temp(heights_id, stored));
     }
+    keys.end(ui, list.inner_rect);
+    ui.data_mut(|d| match cursor {
+        Some(c) => {
+            d.insert_temp(cursor_id, c);
+        }
+        None => {
+            d.remove::<usize>(cursor_id);
+        }
+    });
     // Rows moved within the list: out of their places and in, in their
     // order, before the row they were let go on.
     if let Some((from, to)) = reorder
@@ -944,7 +1213,9 @@ pub(super) fn item_list(
     // where it is one of them; with none under it, those selected), Ctrl+V
     // over the list: while nothing is typed in.
     let over = ui.rect_contains_pointer(list.inner_rect);
-    if over && ui.ctx().memory(|m| m.focused().is_none()) {
+    if over
+        && (ui.ctx().memory(|m| m.focused().is_none()) || crate::list_keys::has_keyboard(ui.ctx()))
+    {
         let event = |f: fn(&egui::Event) -> bool| ui.input(|i| i.events.iter().any(f));
         let under = || match hovered {
             Some(i) => carry(i),
@@ -966,7 +1237,7 @@ pub(super) fn item_list(
     }
     // An item let go over the list (not of its own rows alone).
     let dropped = dropped_on(ui, list.inner_rect).filter(|d| own_rows(d, whose).is_none());
-    ListOut { edits, clicked, dropped, asked, moved, paste, copy, cut }
+    ListOut { edits, clicked, plain, dropped, asked, moved, removed, paste, copy, cut }
 }
 
 /// The rows of the list `whose` that `dragged` carries, in their order,
@@ -1108,6 +1379,12 @@ impl Form<'_> {
                 }
             }
             _ => {}
+        }
+        if !out.removed.is_empty() {
+            let removed = std::mem::take(&mut out.removed);
+            let n = removed.len();
+            let what = if n > 1 { format!("Remove {n} items") } else { "Remove Item".into() };
+            self.app.actions.push(Action::Apply(Command::new(what, removed)));
         }
         if !out.moved.is_empty() {
             let moved = std::mem::take(&mut out.moved);

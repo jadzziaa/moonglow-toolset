@@ -3,6 +3,7 @@
 //! Inventory… dialog: equipment slots and the backpack).
 
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 use std::sync::Arc;
 
 use egui::Ui;
@@ -322,26 +323,40 @@ pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
         } else {
             area
         };
-        mg_uikit::show_rows(area, ui, shown_indices.len(), |ui, rows| {
-            for &idx in &shown_indices[rows] {
+        // (One Tab stop: the arrows move along the feats, Space ticks the
+        // one at the cursor, as a click does.)
+        let names: Vec<&str> = shown_indices.iter().map(|&i| all[i].text.as_str()).collect();
+        let keys_id = egui::Id::unique(("utc-feat-keys", key));
+        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Feats", &names);
+        if let Some(c) = keys.space().and_then(|k| shown_indices.get(k)).map(|&i| &all[i]) {
+            let n = having(c.row);
+            toggle.set(Some((c.row, n != total || (n > 0 && n < total))));
+        }
+        let out = mg_uikit::show_rows_nested(area, ui, shown_indices.len(), |ui, rows| {
+            keys.scroll(ui, &rows);
+            for (k, &idx) in rows.clone().zip(&shown_indices[rows]) {
                 let c = &all[idx];
                 let n = having(c.row);
                 // (Half-ticked where some have it: ticked, it is given
                 // to the others.)
                 let mut v = n == total;
                 let some = n > 0 && n < total;
-                let r = ui.add(mg_uikit::Checkbox::new(&mut v, &c.text).indeterminate(some));
+                let b =
+                    mg_uikit::Checkbox::new(&mut v, &c.text).indeterminate(some).tab_stop(false);
+                let r = ui.add(b);
+                keys.row(ui, k, &r);
                 if described(r, described_by.as_deref(), "feat", "DESCRIPTION", c.row).changed() {
                     toggle.set(Some((c.row, v || some)));
                 }
             }
         });
+        keys.end(ui, out.inner_rect);
     };
     let assigned_part = |ui: &mut Ui| {
         ui.strong("Assigned");
         let area = egui::ScrollArea::vertical().id_salt(("utc-feat-assigned", key));
         let area = if narrow { area.max_height(240.0) } else { area };
-        area.auto_shrink([false, in_panel_scroll]).show(ui, |ui| {
+        area.auto_shrink([false, in_panel_scroll]).show_nested(ui, |ui| {
             mg_uikit::list_rows(ui);
             // By name, as the list beside it; one the table has no
             // name for by its row.
@@ -625,7 +640,8 @@ fn prepare_button(
         0 => name.to_string(),
         n => format!("{name}  ×{n}"),
     };
-    ui.add_enabled(cast <= 9, egui::Button::selectable(chosen, text))
+    // (Not a Tab stop: the list is one, its keys in CheckKeys.)
+    ui.add_enabled(cast <= 9, egui::Button::selectable(chosen, text).sense(egui::Sense::CLICK))
         .on_hover_text(tip)
         .on_disabled_hover_text("Cast above level 9")
 }
@@ -775,7 +791,14 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
         let h = mg_uikit::controls::row_height(ui);
-        mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+        // (One Tab stop: the arrows move along the spells, Space acts on
+        // the one at the cursor as a click does.)
+        let rows: Vec<&str> = shown.iter().map(|&i| spells[i].1.as_str()).collect();
+        let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
+        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
+        let space = keys.space();
+        let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
+            keys.scroll(ui, &range);
             for pos in range {
                 let &(row, ref name, l) = &spells[shown[pos]];
                 let (rect, _) = ui
@@ -811,7 +834,7 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                     let r = if prepares {
                         let (n, chosen) = (present.len(), !present.is_empty());
                         let r = prepare_button(ui, name, n, chosen, cast, "Prepare one more");
-                        if r.clicked() {
+                        if r.clicked() || (space == Some(pos) && cast <= 9) {
                             let item = spell_entry(row, metamagic);
                             let at = lists[cast].len();
                             let edit = insert(key, path.clone(), &slots.list(cast), at, item);
@@ -820,8 +843,11 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                         r
                     } else {
                         let mut known = !present.is_empty();
-                        let r = ui.check_box(&mut known, name);
-                        if r.changed() {
+                        let r = ui.add(mg_uikit::Checkbox::new(&mut known, name).tab_stop(false));
+                        if space == Some(pos) {
+                            known = !known;
+                        }
+                        if r.changed() || space == Some(pos) {
                             let list = slots.list(l);
                             change = Some(if known {
                                 let item = spell_entry(row, 0);
@@ -838,10 +864,12 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                         r
                     };
+                    keys.row(ui, pos, &r);
                     described(r, Some(game), "spells", "SpellDesc", row);
                 });
             }
         });
+        keys.end(ui, out.inner_rect);
         // Those the class has, by level: how many it may have of each
         // (as Aurora's warnings count them), and a row for each spell (a
         // count of a prepared one), × to take it away.
@@ -851,7 +879,7 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
             .id_salt(("utc-spell-assigned", key, which))
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        area.show(ui, |ui| {
+        area.show_nested(ui, |ui| {
             mg_uikit::list_rows(ui);
             let warn = ui.visuals().warn_fg_color;
             for l in 0..=9 {
@@ -1229,7 +1257,14 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
         let h = mg_uikit::controls::row_height(ui);
-        mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+        // (One Tab stop: the arrows move along the spells, Space acts on
+        // the one at the cursor as a click does.)
+        let rows: Vec<&str> = shown.iter().map(|&i| spells[i].1.as_str()).collect();
+        let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
+        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
+        let space = keys.space();
+        let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
+            keys.scroll(ui, &range);
             for pos in range {
                 let &(row, ref name, l) = &spells[shown[pos]];
                 let (rect, _) = ui
@@ -1266,7 +1301,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                     let r = if prepares {
                         let tip = "Prepare one more, on each";
                         let r = prepare_button(ui, name, first_count, having > 0, cast, tip);
-                        if r.clicked() {
+                        if r.clicked() || (space == Some(pos) && cast <= 9) {
                             let mut out = lists::Outcome::default();
                             for c in &class_targets {
                                 let list = list_of(cast);
@@ -1281,9 +1316,12 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                     } else {
                         let mut known = having == n;
                         let some = having > 0 && having < n;
-                        let r =
-                            ui.add(mg_uikit::Checkbox::new(&mut known, name).indeterminate(some));
-                        if r.changed() {
+                        let b = mg_uikit::Checkbox::new(&mut known, name).indeterminate(some);
+                        let r = ui.add(b.tab_stop(false));
+                        if space == Some(pos) {
+                            known = !known;
+                        }
+                        if r.changed() || space == Some(pos) {
                             let list = list_of(l);
                             let is = move |e: &Struct| spell_key(e).0 == k.0;
                             change = Some(if known || some {
@@ -1298,17 +1336,19 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                         r
                     };
+                    keys.row(ui, pos, &r);
                     described(r, Some(game), "spells", "SpellDesc", row);
                 });
             }
         });
+        keys.end(ui, out.inner_rect);
         let ui = &mut columns[1];
         ui.strong(if prepares { "Prepared" } else { "Known" });
         let area = egui::ScrollArea::vertical()
             .id_salt(("utc-spell-assigned", key, which))
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        area.show(ui, |ui| {
+        area.show_nested(ui, |ui| {
             mg_uikit::list_rows(ui);
             let warn = ui.visuals().warn_fg_color;
             for l in 0..=9 {
@@ -1580,12 +1620,23 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
             );
             let area =
                 egui::ScrollArea::vertical().id_salt(("utc-special-all", key)).max_height(400.0);
-            mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
-                for &idx in &shown[range] {
+            // (One Tab stop: the arrows move along the abilities, Space adds
+            // a use of the one at the cursor, as a click does.)
+            let texts: Vec<&str> = shown.iter().map(|&i| names[i].text.as_str()).collect();
+            let keys_id = egui::Id::unique(("utc-special-keys", key));
+            let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Abilities", &texts);
+            let space = keys.space();
+            let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
+                keys.scroll(ui, &range);
+                for (pos, &idx) in range.clone().zip(&shown[range]) {
                     let c = &names[idx];
-                    let r = ui.selectable_label(false, &c.text).on_hover_text("Add a use of it");
+                    let r = crate::list_keys::grid_row(ui, false, &c.text);
+                    let r = r.on_hover_text("Add a use of it");
+                    keys.row(ui, pos, &r);
                     let game = described_by.as_deref();
-                    if described(r, game, "spells", "SpellDesc", c.row).clicked() {
+                    if described(r, game, "spells", "SpellDesc", c.row).clicked()
+                        || space == Some(pos)
+                    {
                         // A use more on each, at its own level.
                         let mut out = lists::Outcome::default();
                         for t in targets.iter() {
@@ -1603,6 +1654,7 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                     }
                 }
             });
+            keys.end(ui, out.inner_rect);
         } else {
             // As the game has them: so many uses of a spell at a caster
             // level (the file keeps an entry for each use).
@@ -1827,8 +1879,10 @@ fn slot_row(ui: &mut Ui, layout: &SlotLayout, look: SlotLook<'_>) -> SlotRow {
     let back = egui::Layout::right_to_left(egui::Align::Center);
     let (name, equip, take) = row
         .with_layout(back, |ui| {
-            let remove = || egui::Button::new("Remove").small();
-            let equip = || egui::Button::new("Equip").small();
+            // (No Tab stops: the Equipment's keys reach them, Delete and
+            // Shift+F10 on the slot.)
+            let remove = || egui::Button::new("Remove").small().sense(egui::Sense::CLICK);
+            let equip = || egui::Button::new("Equip").small().sense(egui::Sense::CLICK);
             let (equip, take) = if layout.label.is_some() {
                 let take = ui.add_enabled(can_take, remove());
                 (ui.add_enabled(can_equip, equip()), take)
@@ -1868,7 +1922,7 @@ fn slot_row(ui: &mut Ui, layout: &SlotLayout, look: SlotLook<'_>) -> SlotRow {
                     let name = egui::Button::selectable(selected, atoms)
                         .min_size(egui::vec2(width, 0.0))
                         .truncate()
-                        .sense(egui::Sense::click_and_drag());
+                        .sense(egui::Sense::CLICK | egui::Sense::DRAG);
                     let drawn = name.atom_ui(ui);
                     if let Some(rect) = drawn.rect(mark) {
                         let warn = ui.visuals().warn_fg_color;
@@ -2140,12 +2194,6 @@ pub(super) fn equip_edits(
     e
 }
 
-/// The width under which a creature's Inventory page stands its item
-/// palette over its slots rather than beside them: the palette's least
-/// (200), the slots with their names whole (at 440, in a column of pages
-/// side by side, "Creature Wea…") and the gap between.
-const INVENTORY_SIDE_BY_SIDE: f32 = 540.0;
-
 pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     if f.several() {
         super::inventory_together::page(f, ui, super::inventory_together::Holder::Creature);
@@ -2220,22 +2268,15 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     };
     let mut options = OptionsOut::default();
     let mut pick_item = None;
-    // (Side by side; in a room too narrow for both, the Properties panel
-    // at the Right Dock's 280 to 400, the palette over the slots.)
-    let stacked = ui.available_width() < INVENTORY_SIDE_BY_SIDE;
-    let layout = match stacked {
-        true => egui::Layout::top_down(egui::Align::Min),
-        false => egui::Layout::left_to_right(egui::Align::Min),
-    };
-    ui.with_layout(layout, |ui| {
-        // (Narrower in a narrow window, leaving the slots room; the whole
-        // width where they are stacked.)
-        let palette = match stacked {
-            true => ui.available_width(),
-            false => (ui.available_width() * 0.4).clamp(200.0, 240.0),
-        };
-        ui.vertical(|ui| {
-            ui.set_width(palette);
+    // (Side by side as the store's and the placeable's, each column the
+    // view's height with its own scroll; in a room too narrow for both, the
+    // Properties panel at the Right Dock's 280 to 400, the palette over
+    // the slots, they in a scroll of their own: `inventory_columns`.)
+    let side = inventory::side_by_side(ui);
+    let stacked_height = inventory::columns_height(ui);
+    let columns = egui::Id::unique(("utc-inventory-columns", key));
+    inventory::inventory_columns(ui, columns, side, |ui, col| {
+        if col == 0 {
             // (The item chosen stays in sight under the tree, and Aurora's
             // Options under it, for the items selected on the right.)
             add = f.palette_picker_over(ui, BlueprintKind::Item, "Add to Backpack", |f, ui| {
@@ -2255,9 +2296,11 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 chosen = Some(r);
                 equip_chosen = true;
             }
-        });
-        ui.separator();
-        super::side_panel(ui, egui::Id::unique(("utc-inventory", key)), |ui| {
+            return;
+        }
+        // (Side by side, in the column's own scroll; stacked, in a scroll
+        // of the view's height under the palette.)
+        let body = |ui: &mut Ui| {
             {
                 crate::widgets::section_heading(ui, "Equipment");
                 let icons: Vec<_> =
@@ -2266,7 +2309,36 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 // item marked, and why in its tip.
                 let off: Vec<Option<String>> = equipped.iter().map(|e| f.wear_problem(e)).collect();
                 let layout = SlotLayout::new(ui);
-                ui.vertical(|ui| {
+                // The slots are one Tab stop: the arrows, Home and End and
+                // the letters typed (a slot's name) move along them while
+                // they have the keyboard, choosing the item in each (with
+                // Shift or Ctrl, as clicks do); Delete takes the item off,
+                // Shift+F10 opens its menu.
+                let keys_id = egui::Id::unique(("utc-equipment-keys", key));
+                let cursor_id = keys_id.with("cursor");
+                let mut cursor = ui.data(|d| d.get_temp::<usize>(cursor_id));
+                let slot_names: Vec<&str> = SLOTS.iter().map(|(_, s)| *s).collect();
+                let mut keys = crate::list_keys::ListKeys::begin(
+                    ui,
+                    keys_id,
+                    "Equipment",
+                    &slot_names,
+                    cursor,
+                    None,
+                )
+                .many(ui);
+                let owns = keys.owns(ui);
+                let keyed = keys.to();
+                if keyed.is_some() {
+                    cursor = keyed;
+                }
+                let menu_keyed = owns && crate::row_copy::menu_key(ui);
+                let deleted = owns
+                    && ui.input_mut(|i| {
+                        i.modifiers.is_none()
+                            && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                    });
+                let slots = ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (n, (bit, slot)) in SLOTS.into_iter().enumerate() {
                         let at = equipped.iter().position(|s| s.id == bit);
@@ -2298,10 +2370,20 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                         };
                         let SlotRow { name: r, equip: equip_here, take, rect } =
                             slot_row(ui, &layout, look);
-                        if r.clicked()
+                        keys.row(ui, &r, cursor == Some(n));
+                        if r.clicked() {
+                            cursor = Some(n);
+                        }
+                        if (r.clicked() || keyed == Some(n))
                             && let Some(i) = at
                         {
                             pick_item = Some(("Equip_ItemList", i));
+                        }
+                        if deleted
+                            && cursor == Some(n)
+                            && let Some(i) = at
+                        {
+                            unequip = Some(i);
                         }
                         // What is equipped is dragged: to the backpack, or
                         // to another slot it goes in.
@@ -2319,7 +2401,24 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                                     more,
                                 });
                             }
-                            mg_uikit::context_menu(&r, |ui| {
+                            let keyed_open = (menu_keyed && cursor == Some(n))
+                                .then_some(egui::SetOpenCommand::Bool(true));
+                            // (egui's own opening, by a right click, kept
+                            // where Shift+F10 was not pressed.)
+                            // (Under the row while it stays open, with no
+                            // pointer to hang from.)
+                            let mut menu = egui::Popup::context_menu(&r);
+                            let at_id = r.id.with("keyed-menu-at");
+                            if keyed_open.is_some() {
+                                ui.data_mut(|d| d.insert_temp(at_id, r.rect.left_bottom()));
+                                menu = menu.open_memory(keyed_open);
+                            } else if r.secondary_clicked() {
+                                ui.data_mut(|d| d.remove::<egui::Pos2>(at_id));
+                            }
+                            if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
+                                menu = menu.at_position(at);
+                            }
+                            menu.style(mg_uikit::menu_style).show(|ui| {
                                 if ui.button("To Backpack").clicked() {
                                     stow = Some((i, resref));
                                     ui.close();
@@ -2364,6 +2463,10 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                     }
                 });
+                keys.end(ui, slots.response.rect);
+                if let Some(c) = cursor {
+                    ui.data_mut(|d| d.insert_temp(cursor_id, c));
+                }
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Backpack");
                 let path = base.clone();
@@ -2416,7 +2519,12 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 // palette or from another object's inventory, copied, moved.
                 incoming = f.list_events(ui, &backpack, &mut out, whose, &path);
             }
-        });
+        };
+        let id = egui::Id::unique(("utc-inventory", key));
+        match side {
+            true => super::side_gutter(ui, body),
+            false => super::side_panel(ui, id, Some(stacked_height), body),
+        }
     });
     // A click selects the item alone; with Ctrl, adds it or takes it away;
     // with Shift, the items from the one clicked last to it (the slots in

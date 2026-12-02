@@ -15,6 +15,7 @@ use mg_rules::creatures::{ABILITIES, modifier};
 use mg_rules::items::part_number;
 use mg_rules::{Challenge, Choice, CreatureSheet, GameData};
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 
 use super::{Form, creature_lists, situated};
 use crate::widgets::{commit_number, spin_number};
@@ -1112,7 +1113,7 @@ fn skills(f: &mut Form<'_>, ui: &mut Ui) {
     // WideCreature's; one in a narrow form or a narrow page.)
     let halves = if !super::narrow(ui) && ui.available_width() >= SKILLS_TWO { 2 } else { 1 };
     let per = skills.len().div_ceil(halves);
-    egui::ScrollArea::vertical().id_salt(("utc-skills", key)).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("utc-skills", key)).show_nested(ui, |ui| {
         let mut grid = |ui: &mut Ui, half: usize| {
             mg_uikit::with_table_rows(ui, |ui| {
                 super::form_grid(ui, ("utc-skill-grid", key, half))

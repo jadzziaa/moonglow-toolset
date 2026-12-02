@@ -4,6 +4,7 @@
 //! type they are stored with, and fields the editor does not show are kept.
 
 use mg_uikit::Controls as _;
+use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ use crate::{Action, Moonglow, Tab};
 
 mod creature;
 pub(crate) use creature::{with_a_body, with_its_portrait};
+pub use inventory::{COLUMN_STRIP, CONTENTS_LEAST, PALETTE_COLUMN, STACKS_UNDER};
 mod creature_lists;
 mod door;
 pub(crate) mod encounter;
@@ -766,7 +768,13 @@ pub(super) fn item_part_picture(
         app.loader().map(|mut l| l.item_icon_on(ui.ctx(), item, wearer.female)).unwrap_or_default();
     ui.horizontal_top(|ui| {
         if !icon.is_empty() {
-            crate::images::stacked_drawn(ui, &icon, (1.5, PICTURE_SIDE), "Icon");
+            crate::images::stacked_drawn(
+                ui,
+                &icon,
+                (1.5, PICTURE_SIDE),
+                "Icon",
+                egui::Sense::click(),
+            );
         }
         picture(ui, made);
         if let Some(alone) = alone {
@@ -874,14 +882,26 @@ pub(crate) struct Together {
 /// The right-hand side of a page beside a palette: it scrolls (sideways
 /// too, in a narrow window) and keeps a gutter on its right, clear of the
 /// scroll bar, so its last column is never cut off.
-pub(crate) fn side_panel<R>(ui: &mut Ui, id: egui::Id, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// `height`: the scroll's height (inside another, a scroll would take the
+/// room left under it, down to egui's 64), else the room it is given.
+pub(crate) fn side_panel<R>(
+    ui: &mut Ui,
+    id: egui::Id,
+    height: Option<f32>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let mut area = egui::ScrollArea::both().id_salt(id);
+    if let Some(height) = height {
+        area = area.max_height(height).min_scrolled_height(height);
+    }
+    area.show_nested_both(ui, |ui| side_gutter(ui, add)).inner
+}
+
+/// `add` with [`side_panel`]'s gutter on its right, clear of the scroll
+/// bar of a scroll it is in.
+pub(crate) fn side_gutter<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let gutter = egui::Margin { right: 14, ..Default::default() };
-    egui::ScrollArea::both()
-        .id_salt(id)
-        .show(ui, |ui| {
-            egui::Frame::NONE.inner_margin(gutter).show(ui, |ui| ui.vertical(add).inner).inner
-        })
-        .inner
+    egui::Frame::NONE.inner_margin(gutter).show(ui, |ui| ui.vertical(add).inner).inner
 }
 
 /// A value of an integer field, of the type the field has (else `default`).
