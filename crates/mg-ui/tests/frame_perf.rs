@@ -34,7 +34,9 @@
 //! they are read, and `FRAME_AREAS=<resref,…>` opens those areas instead
 //! of the campaign's middle and largest, and `FRAME_SAMPLES=1` (or `2`, `8`,
 //! `16`) is Options › Area › Anti-aliasing Off (or 2×, 8×, 16×), and
-//! `FRAME_PARTS_SAMPLES=8,16` times the areas taken apart at those counts too. (With another program drawing, the game say,
+//! `FRAME_PARTS_SAMPLES=8,16` times the areas taken apart at those counts too, and
+//! `FRAME_ANISOTROPY=1` (or `2`, `4`, `16`) draws the textures at that
+//! anisotropy (`Renderer::set_anisotropy`; 8 unless given). (With another program drawing, the game say,
 //! the GPU's times are as much that program's: close it for those.) Each
 //! view's figures say the GPU's clock while it was timed (Linux's amdgpu;
 //! "n/a" elsewhere): its times follow it. The areas taken apart are drawn
@@ -1077,6 +1079,16 @@ fn harness<'a>(mut app: Moonglow, rs: egui_wgpu::RenderState) -> App<'a> {
     {
         vp.renderer.set_stale_textures_kept(mib << 20);
     }
+    // (`FRAME_ANISOTROPY=1`, `2`, `4`, `8` or `16`: the textures'
+    // anisotropy, as `Renderer::set_anisotropy`, a library option the
+    // toolset's Options don't show. Lost where `FRAME_SAMPLES` makes the
+    // renderer anew.)
+    if let Some(a) = std::env::var("FRAME_ANISOTROPY").ok().and_then(|m| m.parse::<u16>().ok()) {
+        let a = mg_render::Anisotropy::from_mode(a).expect("FRAME_ANISOTROPY: 1, 2, 4, 8 or 16");
+        if let Some(vp) = app.viewport.as_mut() {
+            vp.renderer.set_anisotropy(a);
+        }
+    }
     // (`FRAME_SHADOW_QUALITY=high`: the area views' shadows as stencil
     // volumes, Options › Area's High.)
     // (`FRAME_SAMPLES=1`, `2`, `8` or `16`: Options › Area › Anti-aliasing.)
@@ -1705,6 +1717,11 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
         renderer.soft_particles = soft;
         renderer.shadow_volumes =
             std::env::var("FRAME_SHADOW_QUALITY").is_ok_and(|q| q.eq_ignore_ascii_case("high"));
+        // (`FRAME_ANISOTROPY`, as the window's renderer has it.)
+        if let Some(a) = std::env::var("FRAME_ANISOTROPY").ok().and_then(|m| m.parse::<u16>().ok())
+        {
+            renderer.set_anisotropy(mg_render::Anisotropy::from_mode(a).expect("1, 2, 4, 8 or 16"));
+        }
         let mut first = Duration::ZERO;
         let targets = Targets::new(&gpu, format, samples, w, h_px);
         let mut sims = std::collections::HashMap::new();

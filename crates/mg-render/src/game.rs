@@ -2537,6 +2537,14 @@ impl GameShaders {
         self.templates.retain(|&(_, _, m, _), _| !gone.contains(&m));
     }
 
+    /// Forgets the bind groups that hold the materials' textures and
+    /// samplers (the samplers changed: the anisotropy), made again as
+    /// their draws are prepared. The pipelines and templates are kept.
+    pub(crate) fn forget_material_groups(&mut self) {
+        self.groups.clear();
+        self.stage0_groups.clear();
+    }
+
     pub(crate) fn fail(&mut self, what: &str, why: String) {
         if !self.failures.iter().any(|(w, _)| w == what) {
             // (A warning: in the debug log, where Windows has no console.)

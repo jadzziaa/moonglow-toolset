@@ -2,6 +2,8 @@
 
 ## 2026-12-02
 
+* **Update**: **The textures' anisotropic filtering is a renderer setting** (mg-render `Anisotropy`, `Renderer::set_anisotropy` and `Renderer::anisotropy`; for 5.13.0), Moonglow Client's request 12 addendum, by the orchestrator's rulings on the design paper. 1×, 2×, 4×, 8× or 16×, the values of the game's `graphics.video.anisotropic-filtering.mode` (`Anisotropy::from_mode`). Left unset it is 8×, and every picture is drawn as before. A change takes effect at the next frame. The samplers are made again, and so are both shader paths' material bind groups (Moonglow's, in place for every source; the game's programs' as they are drawn). Textures, meshes and pipelines are kept. Textures with a TXI's `filter 0` or `mipmap 0` still take one sample, and the environment maps' sampler stays at one. A library option only: the toolset's Options don't show it. Tests: `unset_anisotropy_makes_today_s_samplers`, `each_anisotropy_reaches_the_linear_sampler_alone`, `an_unset_anisotropy_draws_at_8_and_a_change_reaches_the_next_frame`, `a_slanted_checker_is_sharper_at_16_than_at_1`. The 16× cost at 3440x1440 is measured once the machine's hold ends. The comparison with the game client is Moonglow Client's to run.
+
 * **Finding**: **[Stock tiles' buckets in an area, by day](findings.md#stock-tiles-buckets-in-an-area-by-day)**. One start of the client, judged by design 5, frozen first. Nothing in Moonglow changed.
   * By day the client keeps Moonglow's order (A1): each tile model's meshes of one texture take its first mesh's alpha.
   * `u04` alone told A1, A0 and Aa apart (1,066 px at the least).

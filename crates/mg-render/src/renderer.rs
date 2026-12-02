@@ -299,8 +299,79 @@ impl Filtering {
     }
 }
 
+/// How far the textures' samplers filter anisotropically: the most samples
+/// a texel is taken from on a surface seen at a slant
+/// ([`Renderer::set_anisotropy`]). The game's settings.tml key
+/// `graphics.video.anisotropic-filtering.mode` takes the same five values
+/// ([`Anisotropy::from_mode`]). 8× by default, as Moonglow has drawn since
+/// its samplers took anisotropy. Only textures filtered linearly near, far
+/// and between levels take it (wgpu refuses it otherwise): a TXI's
+/// `filter 0` or `mipmap 0` samples one texel whatever this is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Anisotropy {
+    /// None: one sample, as the game's mode 1 (its default).
+    X1,
+    X2,
+    X4,
+    /// Moonglow's default.
+    #[default]
+    X8,
+    X16,
+}
+
+impl Anisotropy {
+    /// Every value, from the least.
+    pub const ALL: [Anisotropy; 5] =
+        [Anisotropy::X1, Anisotropy::X2, Anisotropy::X4, Anisotropy::X8, Anisotropy::X16];
+
+    /// The sampler's anisotropy clamp: 1, 2, 4, 8 or 16.
+    pub fn clamp(self) -> u16 {
+        match self {
+            Anisotropy::X1 => 1,
+            Anisotropy::X2 => 2,
+            Anisotropy::X4 => 4,
+            Anisotropy::X8 => 8,
+            Anisotropy::X16 => 16,
+        }
+    }
+
+    /// The value of a mode as the game's settings.tml writes it
+    /// (`graphics.video.anisotropic-filtering.mode`: 1, 2, 4, 8 or 16);
+    /// `None` for any other number.
+    pub fn from_mode(mode: u16) -> Option<Anisotropy> {
+        Anisotropy::ALL.into_iter().find(|a| a.clamp() == mode)
+    }
+}
+
 /// A material's sampler: clamping, and how it filters.
 type Sampling = ((bool, bool), Filtering);
+
+/// What a material's sampler is made with: `sampling`'s clamping and
+/// filtering, and `anisotropy` where it filters linearly in all three
+/// (wgpu refuses anisotropy otherwise).
+fn sampler_descriptor(
+    sampling: Sampling,
+    anisotropy: Anisotropy,
+) -> wgpu::SamplerDescriptor<'static> {
+    let (clamp, filtering) = sampling;
+    use wgpu::{FilterMode as F, MipmapFilterMode as M};
+    let (mag_filter, min_filter, mipmap_filter, anisotropy_clamp) = match filtering {
+        Filtering::Linear => (F::Linear, F::Linear, M::Linear, anisotropy.clamp()),
+        Filtering::Nearest => (F::Nearest, F::Nearest, M::Nearest, 1),
+        Filtering::NearestFar => (F::Linear, F::Nearest, M::Nearest, 1),
+    };
+    let mode = |c| if c { wgpu::AddressMode::ClampToEdge } else { wgpu::AddressMode::Repeat };
+    wgpu::SamplerDescriptor {
+        label: Some("texture"),
+        address_mode_u: mode(clamp.0),
+        address_mode_v: mode(clamp.1),
+        mag_filter,
+        min_filter,
+        mipmap_filter,
+        anisotropy_clamp,
+        ..Default::default()
+    }
+}
 
 /// A material bind group's key: the slots' textures, the environment map,
 /// its sampler (the first texture's).
@@ -933,6 +1004,12 @@ pub struct Renderer {
     /// Instances' material values, numbered from 1 (0: none).
     value_sets: values::ValueSets,
     samplers: HashMap<Sampling, wgpu::Sampler>,
+    /// The textures' anisotropy asked for ([`Renderer::set_anisotropy`]).
+    anisotropy: Anisotropy,
+    /// The anisotropy `samplers` and the materials' bind groups were made
+    /// with: [`Renderer::anisotropy`]'s, from the start of the frame after
+    /// it changed.
+    samplers_made_with: Anisotropy,
     env_sampler: wgpu::Sampler,
     /// A frame's uniforms, bones, replaced vertices, particles, lights,
     /// batching and line scratch buffers: kept from frame to frame, for
@@ -1027,6 +1104,18 @@ impl Cache {
             self.textures_bytes = self.textures_bytes.saturating_sub(prev.bytes);
         }
         self.textures_bytes += added;
+    }
+}
+
+/// A texture as `cache` keeps it, read as [`Renderer::texture`] reads it
+/// but nothing loaded (a material's textures are kept while it is): a lost
+/// picture's name ([`LOST_SUFFIX`]) finds its texture's.
+fn kept_texture(cache: &Cache, name: &str) -> Option<Arc<TextureEntry>> {
+    match cache.textures.get(name) {
+        Some(t) => t.clone(),
+        None => (name.strip_suffix(LOST_SUFFIX))
+            .and_then(|base| kept_texture(cache, base))
+            .and_then(|t| t.lost.clone()),
     }
 }
 
@@ -2400,6 +2489,8 @@ impl Renderer {
             renames_made: 0,
             value_sets: Default::default(),
             samplers: HashMap::new(),
+            anisotropy: Anisotropy::default(),
+            samplers_made_with: Anisotropy::default(),
             env_sampler,
             uniforms: Vec::new(),
             bones: Vec::new(),
@@ -2450,6 +2541,64 @@ impl Renderer {
         self.game.clear();
         self.game_pipelines.clear();
         self.game_keys_pending.clear();
+    }
+
+    /// The textures' anisotropy from the next frame on (8× until set:
+    /// [`Anisotropy`]), by both shader paths, Moonglow's and the game's.
+    /// A change makes the textures' samplers and the materials' bind groups
+    /// again at the start of that frame; the textures, meshes and pipelines
+    /// are kept.
+    pub fn set_anisotropy(&mut self, anisotropy: Anisotropy) {
+        self.anisotropy = anisotropy;
+    }
+
+    /// The textures' anisotropy ([`Renderer::set_anisotropy`]).
+    pub fn anisotropy(&self) -> Anisotropy {
+        self.anisotropy
+    }
+
+    /// Where the anisotropy was changed ([`Renderer::set_anisotropy`]):
+    /// the samplers made again, and every material's bind group, each
+    /// source's, in its place (the surfaces know them by it) with the
+    /// textures it bound, and the game's programs' groups let go of (made
+    /// again as they are drawn). Called at a frame's start.
+    fn apply_anisotropy(&mut self, gpu: &Gpu, assets: &dyn Assets) {
+        if self.anisotropy == self.samplers_made_with {
+            return;
+        }
+        self.samplers.clear();
+        self.samplers_made_with = self.anisotropy;
+        // (The source drawn from reads its textures as `material_group`
+        // does; the others' are kept in their caches with their materials:
+        // a texture let go of lets go of the materials that bound it.)
+        let current: Vec<(MaterialKey, u32)> =
+            self.cache.materials.iter().map(|(k, &slot)| (k.clone(), slot)).collect();
+        let mut remade = Vec::new();
+        for (key, slot) in current {
+            let textures: Vec<Option<Arc<TextureEntry>>> = (key.0.iter().enumerate())
+                .map(|(i, n)| {
+                    n.as_deref().and_then(|t| self.texture(gpu, assets, t, Role::of_slot(i)))
+                })
+                .collect();
+            let env = self.texture(gpu, assets, &key.1, Role::Picture);
+            remade.push((slot, key.2, textures, env));
+        }
+        for cache in self.caches.values() {
+            for (key, &slot) in &cache.materials {
+                let textures: Vec<Option<Arc<TextureEntry>>> = (key.0.iter())
+                    .map(|n| n.as_deref().and_then(|t| kept_texture(cache, t)))
+                    .collect();
+                remade.push((slot, key.2, textures, kept_texture(cache, &key.1)));
+            }
+        }
+        for (slot, sampling, textures, env) in remade {
+            let sampler = self.sampler(gpu, sampling);
+            let group = self.bind_material(gpu, &textures, env.as_ref(), &sampler);
+            if let Some(at) = self.groups.get_mut(slot as usize) {
+                *at = Some(group);
+            }
+        }
+        self.game.forget_material_groups();
     }
 
     /// Draws from `source` from now on ([`Assets::source`]): its cache
@@ -2791,41 +2940,7 @@ impl Renderer {
             .collect();
         let env = self.texture(gpu, assets, &key.1, Role::Picture);
         let sampler = self.sampler(gpu, key.2);
-        let (white, white_cube) = (self.white.clone(), self.white_cube.clone());
-        let view = |i: usize| textures[i].as_ref().map_or(&white.view, |t| &t.gpu.view);
-        let (env_view, cube_view) = match &env {
-            Some(t) if t.cube => (&white.view, &t.gpu.view),
-            Some(t) => (&t.gpu.view, &white_cube.view),
-            None => (&white.view, &white_cube.view),
-        };
-        let tex = |binding, view| wgpu::BindGroupEntry {
-            binding,
-            resource: wgpu::BindingResource::TextureView(view),
-        };
-        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("material"),
-            layout: &self.material_layout,
-            entries: &[
-                tex(0, view(0)),
-                tex(1, env_view),
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&self.env_sampler),
-                },
-                tex(4, view(1)),
-                tex(5, view(2)),
-                tex(6, view(3)),
-                tex(7, view(4)),
-                tex(8, view(5)),
-                tex(9, cube_view),
-                tex(10, view(6)),
-                tex(11, view(7)),
-            ],
-        });
+        let group = self.bind_material(gpu, &textures, env.as_ref(), &sampler);
         let at = if let Some(slot) = self.free_materials.pop() {
             self.groups[slot as usize] = Some(group);
             self.material_keys[slot as usize] = Some(key.clone());
@@ -2840,6 +2955,54 @@ impl Renderer {
         };
         self.cache.materials.insert(key.clone(), at);
         at
+    }
+
+    /// A material's bind group: its slots' `textures` (white where none),
+    /// its environment map `env` (a picture or a cube) and `sampler`.
+    fn bind_material(
+        &self,
+        gpu: &Gpu,
+        textures: &[Option<Arc<TextureEntry>>],
+        env: Option<&Arc<TextureEntry>>,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        let (white, white_cube) = (&self.white, &self.white_cube);
+        let view = |i: usize| {
+            textures.get(i).and_then(Option::as_ref).map_or(&white.view, |t| &t.gpu.view)
+        };
+        let (env_view, cube_view) = match env {
+            Some(t) if t.cube => (&white.view, &t.gpu.view),
+            Some(t) => (&t.gpu.view, &white_cube.view),
+            None => (&white.view, &white_cube.view),
+        };
+        let tex = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("material"),
+            layout: &self.material_layout,
+            entries: &[
+                tex(0, view(0)),
+                tex(1, env_view),
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.env_sampler),
+                },
+                tex(4, view(1)),
+                tex(5, view(2)),
+                tex(6, view(3)),
+                tex(7, view(4)),
+                tex(8, view(5)),
+                tex(9, cube_view),
+                tex(10, view(6)),
+                tex(11, view(7)),
+            ],
+        })
     }
 
     /// An environment map's number (0: none).
@@ -3330,36 +3493,14 @@ impl Renderer {
         }
     }
 
+    /// A material's sampler, with the anisotropy the frame's samplers are
+    /// made with ([`Renderer::apply_anisotropy`]).
     fn sampler(&mut self, gpu: &Gpu, sampling: Sampling) -> wgpu::Sampler {
+        let anisotropy = self.samplers_made_with;
         self.samplers
             .entry(sampling)
             .or_insert_with(|| {
-                let (clamp, filtering) = sampling;
-                use wgpu::{FilterMode, MipmapFilterMode};
-                // (Anisotropy is refused unless all three are linear.)
-                let (mag_filter, min_filter, mipmap_filter, anisotropy_clamp) = match filtering {
-                    Filtering::Linear => {
-                        (FilterMode::Linear, FilterMode::Linear, MipmapFilterMode::Linear, 8)
-                    }
-                    Filtering::Nearest => {
-                        (FilterMode::Nearest, FilterMode::Nearest, MipmapFilterMode::Nearest, 1)
-                    }
-                    Filtering::NearestFar => {
-                        (FilterMode::Linear, FilterMode::Nearest, MipmapFilterMode::Nearest, 1)
-                    }
-                };
-                let mode =
-                    |c| if c { wgpu::AddressMode::ClampToEdge } else { wgpu::AddressMode::Repeat };
-                gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                    label: Some("texture"),
-                    address_mode_u: mode(clamp.0),
-                    address_mode_v: mode(clamp.1),
-                    mag_filter,
-                    min_filter,
-                    mipmap_filter,
-                    anisotropy_clamp,
-                    ..Default::default()
-                })
+                gpu.device.create_sampler(&sampler_descriptor(sampling, anisotropy))
             })
             .clone()
     }
@@ -3465,6 +3606,7 @@ impl Renderer {
         self.begin_kept();
         self.use_source(assets.source());
         self.let_go_of_stale_textures();
+        self.apply_anisotropy(gpu, assets);
         if let Some(v) = &mut self.volumes {
             v.meshes.begin(self.kept.now);
         }
@@ -5797,6 +5939,70 @@ fn stamp(encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet, index: u3
 mod tests {
     use super::{LOST_RIPPLE_GRAY, procedure_picture, ripple_of};
     use glam::{Mat4, Vec3};
+
+    /// With the anisotropy left unset, a material's sampler is made as it
+    /// was before the setting (8× where it filters linearly in all three,
+    /// one sample elsewhere), field for field: the pictures are today's.
+    #[test]
+    fn unset_anisotropy_makes_today_s_samplers() {
+        use super::{Anisotropy, Filtering, sampler_descriptor};
+        use wgpu::{AddressMode, FilterMode as F, MipmapFilterMode as M};
+        assert_eq!(Anisotropy::default(), Anisotropy::X8);
+        let kinds = [
+            (Filtering::Linear, F::Linear, F::Linear, M::Linear, 8),
+            (Filtering::Nearest, F::Nearest, F::Nearest, M::Nearest, 1),
+            (Filtering::NearestFar, F::Linear, F::Nearest, M::Nearest, 1),
+        ];
+        let mode = |c| if c { AddressMode::ClampToEdge } else { AddressMode::Repeat };
+        for clamp in [(false, false), (true, false), (false, true), (true, true)] {
+            for (filtering, mag_filter, min_filter, mipmap_filter, anisotropy_clamp) in kinds {
+                // (What `Renderer::sampler` made before the setting.)
+                let today = wgpu::SamplerDescriptor {
+                    label: Some("texture"),
+                    address_mode_u: mode(clamp.0),
+                    address_mode_v: mode(clamp.1),
+                    mag_filter,
+                    min_filter,
+                    mipmap_filter,
+                    anisotropy_clamp,
+                    ..Default::default()
+                };
+                let made = sampler_descriptor((clamp, filtering), Anisotropy::default());
+                assert_eq!(format!("{made:?}"), format!("{today:?}"), "{clamp:?} {filtering:?}");
+            }
+        }
+    }
+
+    /// Each anisotropy reaches the sampler of a texture filtered linearly
+    /// in all three, and no other (wgpu refuses it there); the game's
+    /// settings.tml modes name the five values and nothing else.
+    #[test]
+    fn each_anisotropy_reaches_the_linear_sampler_alone() {
+        use super::{Anisotropy, Filtering, sampler_descriptor};
+        use wgpu::{FilterMode as F, MipmapFilterMode as M};
+        assert_eq!(Anisotropy::ALL.map(Anisotropy::clamp), [1, 2, 4, 8, 16]);
+        for a in Anisotropy::ALL {
+            for clamp in [(false, false), (true, true)] {
+                let linear = sampler_descriptor((clamp, Filtering::Linear), a);
+                assert_eq!(linear.anisotropy_clamp, a.clamp(), "{a:?}");
+                assert_eq!(
+                    (linear.mag_filter, linear.min_filter, linear.mipmap_filter),
+                    (F::Linear, F::Linear, M::Linear),
+                    "{a:?}"
+                );
+                for f in [Filtering::Nearest, Filtering::NearestFar] {
+                    let other = sampler_descriptor((clamp, f), a);
+                    assert_eq!(other.anisotropy_clamp, 1, "{a:?} {f:?}");
+                }
+            }
+        }
+        for mode in [1, 2, 4, 8, 16] {
+            assert_eq!(Anisotropy::from_mode(mode).map(Anisotropy::clamp), Some(mode));
+        }
+        for mode in [0, 3, 5, 10, 12, 32, u16::MAX] {
+            assert_eq!(Anisotropy::from_mode(mode), None, "{mode}");
+        }
+    }
 
     /// The sky and its fade test no depth and write none, and no other pass
     /// is so (what a farther mesh that shows through a nearer one on RADV
