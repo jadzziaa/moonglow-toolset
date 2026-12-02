@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T10:21:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T15:41:03Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -79,6 +79,13 @@ Size: S (an hour or two), M (a day or so), L (several days).
   commit, the load and what else ran. No limit or assertion was changed.
   Deferred: waiting on a second failure, as there is nothing left to tell
   its causes apart by.
+- **GPU slot inheritance (`mg lock hold gpu`):** ruled out of this
+  release (Q3); the paper keeps the how. In short, `mg lock hold gpu`
+  would take one slot, export `MOONGLOW_LOCKS_HELD=…,gpu` and exec the
+  command with the slot's descriptor inherited (the variable alone would
+  free the slot when `mg` exec'd away), and `slots::take` under it would
+  borrow that slot instead of waiting for its parent's, one device at a
+  time. Deferred by that ruling. (M, the lock paper, December 2026)
 
 ## nasher projects
 
@@ -286,6 +293,17 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   the editing language, its names seen right and one saved. (S)
   (from builders' reports after 1.19.1)
 
+- **The palette's Delete says nothing of what names the blueprint.**
+  The module tree's Delete reads what names what it deletes
+  (`references.rs`'s `named_ui` over `Named`: encounters, stores,
+  scripts, strings in scripts that spell its name) and says it, or
+  "Nothing else in the module names them."; the palette's Delete,
+  with instances or without, never asks, so it neither warns nor says
+  that line. Doing it means running the same `Named` read in the
+  palette's Delete window. Deferred as going beyond what was asked
+  (the request was the placed instances). (S) (Interface's second look
+  at the palette's Delete with instances, 2026-12-02)
+
 ## Custom content data (2DAs and talk tables)
 
 Nothing open.
@@ -295,6 +313,14 @@ Nothing open.
 Nothing open.
 
 ## Editing in the area view
+
+- **Q and E turn an unseen start marker, and Adjust Location still
+  works on it:** with the marker hidden (Show Start off), the start
+  location selected is still turned by Q and E and moved by Adjust
+  Location…. It has been so since 5.12. Deferred as going beyond what
+  was asked (the Outliner's Start Location row left it as it was); what
+  Aurora does with its start marker hidden is unchecked. Size: S.
+  (Interface's review of the Outliner's Start Location row, 2026-12-02.)
 
 ## Rendering: creatures, particles, water and shaders
 
@@ -1111,6 +1137,21 @@ written twice found more than it changed. What it changed (some forty
 commits, with a test for all but one of the bugs it fixed) is in the
 history; what it left is done, the last of it (typing in a very large
 script) after 3.0.0, on 2026-11-02 (the [log](log.md)).
+
+- **Recordings don't note the talk tables:** `GameData::record` notes
+  what is read from the resources (`ResMan::record`), not `string()`'s
+  lines. GameData holds its talk tables without their files (the
+  callers read and set them), so noting them would take every loader
+  passing the file along. Moonglow Viewer's pictures read no strings:
+  its crates call `table()` alone. Deferred as beyond what was asked.
+  (S, the read recorder, December 2026)
+- **Recordings don't note a container read directly:** code that reads
+  a layer's `container` itself (mg-module's Verify, palettes, baking
+  and search, a few mg-ui views) goes around `ResMan::record`. None is
+  on a picture's way: mg-render's gray-texture check reads a copy
+  `texture_layer` has noted. Deferred as beyond what was asked (each is
+  a change to a reader no recording needs). (S, the read recorder,
+  December 2026)
 
 ## Written more than once (the review of 2026-10-21)
 

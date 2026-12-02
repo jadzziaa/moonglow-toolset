@@ -42,8 +42,8 @@ pub use reach::{Frustum, box_corners, box_of};
 pub use renderer::ViewKept;
 pub use renderer::{
     Anisotropy, DEPTH_FORMAT, Drawn, GAME_WATER, GRID_LEAST_IN_FOG, GameProgram, MAX_LIGHTS,
-    Renderer, STALE_TEXTURES_KEPT, STALE_TEXTURES_KEPT_INTEGRATED, Targets, TextureMemory,
-    attenuation_params, tint_light,
+    Renderer, STALE_TEXTURES_KEPT, STALE_TEXTURES_KEPT_INTEGRATED, ShaderQuality, Targets,
+    TextureMemory, attenuation_params, tint_light,
 };
 /// Moonglow's own shaders, each as wgpu is given it (a name, and its
 /// WGSL), at each count of samples a pixel the renderer may draw with

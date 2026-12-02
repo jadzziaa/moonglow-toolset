@@ -10,6 +10,7 @@ mod bake;
 mod claims;
 mod diff;
 mod edits;
+mod lock;
 mod lsp;
 mod merge;
 mod nui;
@@ -357,6 +358,15 @@ enum Cmd {
         #[arg(long)]
         ndb: bool,
     },
+    /// Run a command holding one of the machine's locks (docs/locks.md),
+    /// as tools/locks.sh does: `mg lock hold quiet -- CMD` (the machine
+    /// alone, for a timing run), `mg lock share quiet -- CMD` (an ordinary
+    /// heavy run), `mg lock hold display -- CMD` (the off-screen display),
+    /// or a lock file by its name (`mg lock share --file PATH --name
+    /// library -- CMD`). It waits while the lock is held, saying so, up to
+    /// MOONGLOW_LOCK_WAIT seconds, and refuses past that with status 2;
+    /// the command is told what is held (MOONGLOW_LOCKS_HELD).
+    Lock(lock::LockArgs),
     /// Run a module in the game's headless server (nwserver): privately
     /// unless --public, on a scratch user directory unless --dir, its log
     /// and console printed. What you type goes to the server's console
@@ -2255,6 +2265,10 @@ fn main() -> ExitCode {
     let mut cli =
         <Cli as clap::FromArgMatches>::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     let json = cli.json;
+    // (`mg lock` becomes its command: no output of its own.)
+    if let Cmd::Lock(args) = &cli.cmd {
+        return lock::run(args);
+    }
     // (Where options were given, which `mg search`'s --not reads.)
     let order = match (&mut cli.cmd, matches.subcommand()) {
         (Cmd::Search(a), Some((_, m))) => a.negated_from(m),
@@ -2673,6 +2687,7 @@ fn run(cli: &Cli) -> Result<Output> {
         let _ = plugins::USER_DIR.set(user_folder(cli));
     }
     let out = match &cli.cmd {
+        Cmd::Lock(_) => bail!("mg lock runs its command itself"),
         Cmd::Ls { archive, sha256 } => {
             // (Mapped, not read: a hak is gigabytes, and its names are in
             // its first pages.)

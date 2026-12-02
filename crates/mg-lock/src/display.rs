@@ -27,10 +27,8 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long a run waits for the display by default.
-pub const WAIT: Duration = Duration::from_secs(30 * 60);
-/// How often a waiting run repeats that it waits.
-pub const SAY_EVERY: Duration = Duration::from_secs(5 * 60);
+pub use crate::common::{SAY_EVERY, WAIT, wait_limit};
+use crate::common::{holder_line, minutes, say};
 
 /// The oracle's folder: `MOONGLOW_ORACLE`, else
 /// `~/.local/share/moonglow-oracle`.
@@ -44,15 +42,6 @@ pub fn folder() -> Option<PathBuf> {
     oracle().map(|o| o.join("locks"))
 }
 
-/// How long to wait: `MOONGLOW_LOCK_WAIT` seconds (0 refuses at once), else
-/// [`WAIT`].
-pub fn wait_limit() -> Duration {
-    std::env::var("MOONGLOW_LOCK_WAIT")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map_or(WAIT, Duration::from_secs)
-}
-
 /// Whether `MOONGLOW_LOCKS_HELD` (a comma list) names the display: an
 /// ancestor of this process holds it.
 pub fn held_by_ancestor() -> bool {
@@ -64,48 +53,17 @@ pub fn held_by_ancestor() -> bool {
 /// and `quiet`, which a display holder shares first
 /// (`mg_testkit::quiet`).
 pub fn held_by_us(command: &mut Command) -> &mut Command {
-    let mut held = mg_testkit_gpu::quiet::held_list();
+    command.env("MOONGLOW_LOCKS_HELD", held_list().join(","))
+}
+
+/// The locks [`held_by_us`] tells a script are held: the quiet lock's
+/// ([`crate::quiet::held_list`]) and `display`.
+pub fn held_list() -> Vec<String> {
+    let mut held = crate::quiet::held_list();
     if !held.iter().any(|l| l == "display") {
         held.push("display".into());
     }
-    command.env("MOONGLOW_LOCKS_HELD", held.join(","))
-}
-
-/// The holder's line in the file: `PID 1234, started 09:12:05, <command>, in <cwd>`.
-fn holder_line() -> String {
-    let command: Vec<String> = std::env::args().collect();
-    let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
-    let started = Command::new("date")
-        .arg("+%T")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(utc_time);
-    format!("PID {}, started {started}, {}, in {cwd}", std::process::id(), command.join(" "))
-}
-
-/// The time of day in UTC, where `date` can't say it in local time.
-fn utc_time() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-        % 86_400;
-    format!("{:02}:{:02}:{:02} UTC", secs / 3600, secs / 60 % 60, secs % 60)
-}
-
-/// Writes a line to standard error the way libtest lets through: its
-/// output capture takes only the print macros.
-fn say(line: &str) {
-    let _ = io::stderr().write_all(format!("{line}\n").as_bytes());
-}
-
-fn minutes(d: Duration) -> String {
-    if d.is_zero() || d >= Duration::from_secs(60) {
-        format!("{} min", d.as_secs() / 60)
-    } else {
-        format!("{} s", d.as_secs())
-    }
+    held
 }
 
 /// The refusal [`take_in`] gives when the lock stays held past the wait.
@@ -186,20 +144,28 @@ pub fn try_hold() -> Result<(), String> {
     // wait, is held to the order.)
     if held.is_none() {
         assert!(
-            !mg_testkit_gpu::holding(),
+            !crate::order::gpu_held(),
             "the display is taken before the GPU: call mg_testkit::display::hold() before \
              mg_testkit::gpu::hold() (a test that holds a GPU place and waits for the display \
              can wait for a run that waits for a GPU slot)"
         );
-        // (The quiet lock first, shared for the rest of the process: the
-        // order is the quiet lock, the display, a GPU slot.)
-        mg_testkit_gpu::quiet::share();
-        *held = Some(if held_by_ancestor() {
-            Ok(None)
-        } else {
-            match folder() {
-                None => Err("no home folder for the display lock (MOONGLOW_ORACLE, HOME)".into()),
-                Some(dir) => take_in(&dir, wait_limit(), SAY_EVERY, &mut |l| say(l)).map(Some),
+        // (Held to the order of the machine's locks: refused under an
+        // ancestor's later lock, as `mg lock` and locks.sh refuse it.)
+        let ancestors = crate::order::held_by_ancestors();
+        *held = Some(match crate::order::check("display", 20, true, &ancestors) {
+            Err(why) => Err(why),
+            Ok(crate::order::Taking::Held) => Ok(None),
+            Ok(crate::order::Taking::Take) => {
+                // (The quiet lock first, shared for the rest of the
+                // process: the order is the quiet lock, the display, a
+                // GPU slot.)
+                crate::quiet::share();
+                match folder() {
+                    None => {
+                        Err("no home folder for the display lock (MOONGLOW_ORACLE, HOME)".into())
+                    }
+                    Some(dir) => take_in(&dir, wait_limit(), SAY_EVERY, &mut |l| say(l)).map(Some),
+                }
             }
         });
     }
@@ -235,6 +201,7 @@ mod tests {
     use super::{held_by_us, take_in};
 
     const CHILD: &str = "MG_DISPLAY_TEST_CHILD";
+    const ORDER_CHILD: &str = "MG_DISPLAY_TEST_ORDER_CHILD";
 
     // (The helpers serve the tests that run on Unix alone.)
     #[cfg(unix)]
@@ -338,13 +305,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The child's side of [`hold_keeps_to_the_order_under_an_ancestors_locks`]:
+    /// says what `try_hold` gave.
+    #[test]
+    fn the_child_tries_the_display() {
+        if std::env::var_os(ORDER_CHILD).is_none() {
+            return;
+        }
+        println!("TRIED {:?}", super::try_hold());
+    }
+
+    /// `try_hold` keeps to the order as `mg lock` does: under an
+    /// ancestor's library lock it refuses at once, taking nothing (the
+    /// quiet lock neither); under its display it takes nothing either.
+    #[cfg(unix)]
+    #[test]
+    fn hold_keeps_to_the_order_under_an_ancestors_locks() {
+        let dir = scratch("order");
+        let tried = |held: &str| {
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "display::tests::the_child_tries_the_display", "--nocapture"])
+                .env(ORDER_CHILD, "1")
+                .env("MOONGLOW_LOCKS_HELD", held)
+                .env("MOONGLOW_ORACLE", dir.join("oracle"))
+                .env("XDG_STATE_HOME", dir.join("state"))
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines().find_map(|l| l.strip_prefix("TRIED ").map(String::from)).unwrap_or(text)
+        };
+        let refused = tried("library,quiet");
+        assert!(refused.starts_with("Err(\"display comes before library"), "{refused}");
+        assert!(!dir.join("state").exists() && !dir.join("oracle").exists(), "nothing taken");
+        assert_eq!(tried("display,quiet"), "Ok(())");
+        assert!(!dir.join("oracle").exists(), "the ancestor's display: nothing taken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A test that holds a GPU place and then asks for the display is the
     /// order that could deadlock two runs: it panics, naming the rule.
+    /// (That the GPU hold itself sets the flag read here is
+    /// mg-testkit-gpu's `hold_marks_the_thread_so_the_display_is_refused_after_it`.)
     #[test]
     fn the_display_is_never_taken_after_the_gpu() {
-        mg_testkit_gpu::hold();
+        crate::order::note_gpu(true);
         let why = std::panic::catch_unwind(super::try_hold).unwrap_err();
-        mg_testkit_gpu::release();
+        crate::order::note_gpu(false);
         let why = why
             .downcast_ref::<String>()
             .cloned()
@@ -600,5 +607,338 @@ mod tests {
         let stop = headless("stop", "0").output().unwrap();
         assert_eq!(stop.status.code(), Some(2), "{stop:?}");
         drop(lock);
+    }
+
+    /// A stand-in session for headless.sh: its `dbus-run-session` runs the
+    /// session's program on `display`, starts a stand-in Xwayland under
+    /// itself where `MG_FAKE_XWAYLAND` is set, and ignores SIGTERM where
+    /// `MG_FAKE_TERM` is; a stand-in `xdpyinfo` that opens anything.
+    #[cfg(target_os = "linux")]
+    struct Fake {
+        oracle: PathBuf,
+        bin: PathBuf,
+        path: String,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Fake {
+        fn new(name: &str, display: &str) -> Option<Fake> {
+            use std::os::unix::fs::PermissionsExt;
+            let have = |tool: &str| {
+                Command::new(tool).arg("--version").output().is_ok_and(|o| o.status.success())
+            };
+            if !["bash", "flock", "setsid", "timeout"].iter().all(|t| have(t)) {
+                eprintln!("skipped: no bash, flock(1), setsid or timeout");
+                return None;
+            }
+            let oracle = scratch(name);
+            let bin = oracle.join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let write = |name: &str, text: String| {
+                let file = bin.join(name);
+                std::fs::write(&file, text).unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            };
+            write(
+                "dbus-run-session",
+                format!(
+                    "#!/bin/sh\nfor last; do :; done\n\
+                     if [ -n \"$MG_FAKE_XWAYLAND\" ]; then \"$MG_FAKE_XWAYLAND\" {display} & fi\n\
+                     if [ -n \"$MG_FAKE_TERM\" ]; then trap '' TERM; fi\n\
+                     DISPLAY={display} exec \"$last\"\n"
+                ),
+            );
+            // (Named Xwayland where the process list shows it: its comm.)
+            write(
+                "Xwayland",
+                "#!/bin/bash\nprintf Xwayland > /proc/$$/comm\nwhile :; do sleep 1; done\n".into(),
+            );
+            write("xdpyinfo", "#!/bin/sh\nexit 0\n".into());
+            let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+            Some(Fake { oracle, bin, path })
+        }
+
+        fn headless(&self, args: &[&str]) -> Command {
+            let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+            let mut c = Command::new(tools.join("aurora/headless.sh"));
+            c.args(args)
+                .env("MOONGLOW_ORACLE", &self.oracle)
+                .env("XDG_STATE_HOME", &self.oracle)
+                .env("MOONGLOW_LOCK_WAIT", "30")
+                .env("PATH", &self.path)
+                .env_remove("MOONGLOW_LOCKS_HELD")
+                .env_remove("MG_FAKE_XWAYLAND")
+                .env_remove("MG_FAKE_TERM")
+                .env_remove("MG_HEADLESS_STOP_WAIT");
+            c
+        }
+
+        fn state(&self, name: &str) -> String {
+            std::fs::read_to_string(self.oracle.join("headless").join(name)).unwrap_or_default()
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            let _ = self.headless(&["stop"]).output();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn alive(pid: u32) -> bool {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// `check` takes only the running session's display, and only where an
+    /// Xwayland serving it descends from the session: `:0` is refused
+    /// whatever the session says, and a missing `xdpyinfo` is said plainly.
+    /// `session.pid` stays one PID (other programs read it), `session.id`
+    /// beside it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn check_walks_the_xwayland_up_to_the_session() {
+        let Some(fake) = Fake::new("check", ":77") else { return };
+        let out = fake
+            .headless(&["start"])
+            .env("MG_FAKE_XWAYLAND", fake.bin.join("Xwayland"))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":77", "{out:?}");
+        let pid = fake.state("session.pid");
+        assert!(pid.ends_with('\n') && pid.trim().chars().all(|c| c.is_ascii_digit()), "{pid:?}");
+        let pid: u32 = pid.trim().parse().unwrap();
+        assert!(alive(pid));
+        let id = fake.state("session.id");
+        let fields: Vec<&str> = id.split_whitespace().collect();
+        assert_eq!(fields.len(), 3, "{id:?}");
+        assert_eq!(fields[0], pid.to_string());
+        let check = |d: &str| fake.headless(&["check", d]).output().unwrap();
+        let ok = check(":77");
+        assert!(ok.status.success(), "{ok:?}");
+        for (d, said) in [
+            (":0", "refusing display :0: it is the desktop's"),
+            (":1", "refusing display :1: it is not the running off-screen session's"),
+            ("foo", "refusing display foo: not an X display number (:N)"),
+        ] {
+            let out = check(d);
+            assert_eq!(out.status.code(), Some(1), "{d}: {out:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).starts_with(said), "{out:?}");
+        }
+        // Without xdpyinfo on the PATH (the tools the check runs before it
+        // linked alone).
+        let bare = fake.oracle.join("bare");
+        std::fs::create_dir_all(&bare).unwrap();
+        for tool in ["bash", "cat", "dirname"] {
+            let found = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                .map(|d| d.join(tool))
+                .find(|p| p.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(found, bare.join(tool)).unwrap();
+        }
+        let out = fake.headless(&["check", ":77"]).env("PATH", &bare).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).starts_with("headless.sh check needs xdpyinfo"),
+            "{out:?}"
+        );
+    }
+
+    /// `session.pid` is what other programs read (TDoD's scripts): one
+    /// PID on one line, which `kill -0 "$(cat FILE)"` takes as it is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn session_pid_is_one_pid_kill_0_reads() {
+        let Some(fake) = Fake::new("session-pid", ":78") else { return };
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let text = fake.state("session.pid");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 1, "{text:?}");
+        assert!(text.ends_with('\n') && !lines[0].is_empty(), "{text:?}");
+        assert!(lines[0].chars().all(|c| c.is_ascii_digit()), "{text:?}");
+        let file = fake.oracle.join("headless").join("session.pid");
+        let kill = Command::new("sh")
+            .args(["-c", "kill -0 \"$(cat \"$1\")\"", "sh"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(kill.status.success(), "{kill:?}");
+    }
+
+    /// A session running with no `session.id` (one an older headless.sh
+    /// started) is not signaled by `stop`: it says so, status 2, and the
+    /// files stay.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stop_refuses_to_signal_a_session_with_no_identity() {
+        let Some(fake) = Fake::new("no-identity", ":79") else { return };
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let pid: u32 = fake.state("session.pid").trim().parse().unwrap();
+        let id_file = fake.oracle.join("headless").join("session.id");
+        let id = std::fs::read_to_string(&id_file).unwrap();
+        std::fs::remove_file(&id_file).unwrap();
+        let out = fake.headless(&["stop"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains("was started without an identity"), "{said}");
+        assert!(said.contains("it was not signaled"), "{said}");
+        assert!(alive(pid), "the session runs on");
+        assert_eq!(fake.state("session.pid").trim(), pid.to_string(), "its files stay");
+        assert!(!fake.state("display").is_empty());
+        // (Its identity given back, the fake's drop stops it.)
+        std::fs::write(&id_file, id).unwrap();
+    }
+
+    /// An Xwayland serving the display that does not descend from the
+    /// session (the desktop's, say) is refused.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn check_refuses_an_xwayland_not_under_the_session() {
+        let Some(fake) = Fake::new("foreign", ":78") else { return };
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":78", "{out:?}");
+        let mut foreign = Command::new(fake.bin.join("Xwayland")).arg(":78").spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let out = fake.headless(&["check", ":78"]).output().unwrap();
+        // (The test's own child: killed by its PID.)
+        let _ = foreign.kill();
+        let _ = foreign.wait();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .starts_with("refusing display :78: no Xwayland serving it descends"),
+            "{out:?}"
+        );
+    }
+
+    /// A session.pid whose PID now names another process (used again after
+    /// a crash or a reboot) is not the session: check refuses it, start
+    /// starts a new one, and stop kills nothing of the other process's, nor
+    /// a `sleep infinity` that a stale keeper.pid names.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stale_session_is_not_running_and_stop_kills_nothing() {
+        let Some(fake) = Fake::new("stale", ":79") else { return };
+        let mut other = Command::new("sleep").arg("60").spawn().unwrap();
+        let mut keeper = Command::new("sleep").arg("infinity").spawn().unwrap();
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+        let h = fake.oracle.join("headless");
+        let stale = || {
+            std::fs::create_dir_all(&h).unwrap();
+            std::fs::write(h.join("session.pid"), format!("{}\n", other.id())).unwrap();
+            std::fs::write(h.join("session.id"), format!("{} 1 {boot}", other.id())).unwrap();
+            std::fs::write(h.join("keeper.pid"), format!("{}\n", keeper.id())).unwrap();
+            std::fs::write(h.join("keeper.id"), format!("{} 1 {boot}", keeper.id())).unwrap();
+            std::fs::write(h.join("display"), ":79\n").unwrap();
+        };
+        stale();
+        let out = fake.headless(&["check", ":79"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(fake.headless(&["stop"]).output().unwrap().status.success());
+        assert!(fake.state("session.pid").is_empty());
+        stale();
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":79", "{out:?}");
+        assert_ne!(fake.state("session.pid").trim(), other.id().to_string());
+        assert!(fake.headless(&["stop"]).output().unwrap().status.success());
+        let (o, k) = (other.id(), keeper.id());
+        let (o_alive, k_alive) = (alive(o), alive(k));
+        // (Both the test's own children: killed by their PIDs.)
+        let _ = other.kill();
+        let _ = keeper.kill();
+        let _ = other.wait();
+        let _ = keeper.wait();
+        assert!(o_alive && k_alive, "stop killed what was not the session's");
+    }
+
+    /// `stop` waits for the session to end, so that a start after it does
+    /// not meet the dying compositor; one that does not end on SIGTERM is
+    /// killed past the wait, and the history says so.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stop_waits_for_the_session_and_kills_it_past_the_wait() {
+        let Some(fake) = Fake::new("stop-wait", ":80") else { return };
+        let out = fake.headless(&["start"]).env("MG_FAKE_TERM", "1").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":80", "{out:?}");
+        let pid: u32 = fake.state("session.pid").trim().parse().unwrap();
+        let start = std::time::Instant::now();
+        let out = fake.headless(&["stop"]).env("MG_HEADLESS_STOP_WAIT", "1").output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert!(start.elapsed() >= Duration::from_secs(1), "{:?}", start.elapsed());
+        assert!(!alive(pid), "the session outlived stop");
+        let history =
+            std::fs::read_to_string(fake.oracle.join("locks/display.history")).unwrap_or_default();
+        assert!(history.contains("the session did not end in 1 s: killed"), "{history}");
+    }
+
+    /// `run-aurora.sh kill` ends Aurora's Wine under a free lock, Aurora's
+    /// own hold (`run`'s, kept in Wine: waiting for it would wait for the
+    /// Aurora to be ended) or an ancestor's, and never under another run's
+    /// hold: refused at once, status 2. (A stand-in `wineserver`.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn aurora_is_killed_only_under_its_own_or_a_free_lock() {
+        use std::os::unix::fs::PermissionsExt;
+        if !Command::new("flock").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            eprintln!("skipped: no flock(1)");
+            return;
+        }
+        let oracle = scratch("aurora-kill");
+        let bin = oracle.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let mark = oracle.join("killed");
+        let fake = bin.join("wineserver");
+        std::fs::write(&fake, "#!/bin/sh\necho \"$*\" >> \"$MG_FAKE_MARK\"\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/aurora/run-aurora.sh");
+        let kill = |held: Option<&str>| {
+            let _ = std::fs::remove_file(&mark);
+            let mut c = Command::new(&script);
+            c.arg("kill")
+                .env("MOONGLOW_ORACLE", &oracle)
+                .env("XDG_STATE_HOME", &oracle)
+                .env("PATH", &path)
+                .env("MG_FAKE_MARK", &mark)
+                .env_remove("MOONGLOW_LOCKS_HELD");
+            if let Some(h) = held {
+                c.env("MOONGLOW_LOCKS_HELD", h);
+            }
+            let out = c.output().unwrap();
+            (out, mark.is_file())
+        };
+        let (out, killed) = kill(None);
+        assert!(out.status.success() && killed, "a free lock: {out:?}");
+        let dir = oracle.join("locks");
+        let other = take_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
+        let (out, killed) = kill(None);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(!killed);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).starts_with(&format!(
+                "the off-screen display is held by PID {}, ",
+                std::process::id()
+            )),
+            "{out:?}"
+        );
+        let (out, killed) = kill(Some("quiet,display"));
+        assert!(out.status.success() && killed, "an ancestor's hold: {out:?}");
+        drop(other);
+        // Aurora's own hold: its holder line is `run`'s.
+        let mut own =
+            std::fs::OpenOptions::new().append(true).open(dir.join("display.lock")).unwrap();
+        own.lock().unwrap();
+        own.set_len(0).unwrap();
+        writeln!(own, "PID 1, started 09:00:00, run-aurora.sh run, in /").unwrap();
+        let (out, killed) = kill(None);
+        assert!(out.status.success() && killed, "Aurora's own hold: {out:?}");
+        drop(own);
+        let _ = std::fs::remove_dir_all(&oracle);
     }
 }

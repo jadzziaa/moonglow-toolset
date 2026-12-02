@@ -49,11 +49,15 @@ set -e
 SCRATCH=$(realpath "$MG_SCRATCH")
 NWN=${NWN_ROOT:-"$HOME/.local/share/Steam/steamapps/common/Neverwinter Nights"}
 DISP=${DISPLAY:-}
-[ "${MG_CLIENT:-player}" = none ] || mg_lock_display "run-server-and-client.sh $MG_SCRATCH"
-# Only the running off-screen session's display (headless.sh check).
-"$(dirname "$0")/../aurora/headless.sh" check "$DISP"
-[ "$DISP" = ":0" ] && { echo "refusing to run on the desktop display :0" >&2; exit 1; }
-SOCKET=/tmp/.X11-unix/X${DISP#:}
+# (A server alone needs no display: none is checked or put in the sandbox.)
+SOCKET=
+if [ "${MG_CLIENT:-player}" != none ]; then
+  mg_lock_display "run-server-and-client.sh $MG_SCRATCH"
+  # Only the running off-screen session's display (headless.sh check,
+  # which never takes :0).
+  "$(dirname "$0")/../aurora/headless.sh" check "$DISP"
+  SOCKET=/tmp/.X11-unix/X${DISP#:}
+fi
 
 # The port and passwords the server is given, for the client.
 PORT=5121
@@ -141,6 +145,11 @@ for a in "$@"; do
   [ "$prev" = "-userdirectory" ] && LOGS="$(realpath "$a")/logs.0"
   prev=$a
 done
+# (A log of an earlier run in a scratch folder used again would say the
+# module is loaded before this server has loaded it.)
+if [ -n "$LOGS" ]; then
+  rm -f "$LOGS/nwserverLog1.txt"
+fi
 
 [ "${MG_CLIENT:-player}" = none ] || mg_display_history "run-server-and-client.sh start: display $DISP, $MG_SCRATCH"
 exec bwrap \
@@ -149,7 +158,7 @@ exec bwrap \
   --tmpfs /dev/shm \
   --proc /proc \
   --tmpfs /tmp \
-  --bind "$SOCKET" "$SOCKET" \
+  ${SOCKET:+--bind "$SOCKET" "$SOCKET"} \
   --tmpfs "/run/user/$(id -u)" \
   --tmpfs "$HOME/.steam" \
   --tmpfs "$HOME/.local/share/Steam" \

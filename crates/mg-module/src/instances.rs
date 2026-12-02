@@ -1190,6 +1190,28 @@ pub fn update(
     out.map(|out| (out, count))
 }
 
+/// The objects a GIT places from the blueprints `wanted` names (by type
+/// and ResRef): each one's kind and place in its list, in the order of
+/// [`ObjectKind::ALL`], then of the list. As [`update`] finds them: a
+/// store's blueprint by `ResRef`, the rest by `TemplateResRef`. The items
+/// placed objects hold ([`held_items`]) are not among them, though items
+/// lying in the area are.
+pub fn placed_from(
+    git: &Struct,
+    wanted: &dyn Fn(ResType, ResRef) -> bool,
+) -> Vec<(ObjectKind, usize)> {
+    let mut out = Vec::new();
+    for kind in ObjectKind::ALL {
+        for (i, s) in git.list(kind.list()).unwrap_or(&[]).iter().enumerate() {
+            let r = s.resref(kind.resref_field()).filter(|r| !r.is_empty());
+            if r.is_some_and(|r| wanted(kind.restype(), r)) {
+                out.push((kind, i));
+            }
+        }
+    }
+    out
+}
+
 /// Placed object `old` (of blueprint type `restype`) made again from
 /// blueprint `bp`, as Update Instances makes it: where it stands, facing
 /// as it faces, with its outline (a trigger's or encounter's `Geometry`),
@@ -2007,6 +2029,49 @@ mod tests {
         assert_eq!(stock.get("Infinite"), Some(&Value::Byte(1)));
         // Nothing of the blueprints asked for: nothing to do.
         assert!(update_held(&p, &git, &|_| None, &|_| true).is_none());
+    }
+
+    /// The objects placed from blueprints, found by type and ResRef (a
+    /// store's by its `ResRef`, the rest by `TemplateResRef`): an item
+    /// lying in the area is one, an item a chest holds is not.
+    #[test]
+    fn placed_objects_are_found_by_their_blueprint() {
+        let r = |s: &str| ResRef::from_str(s).unwrap();
+        let placed = |field: &str, resref: &str| {
+            let mut s = Struct::new(0);
+            s.set(field, Value::resref(r(resref)));
+            s
+        };
+        let mut chest = placed("TemplateResRef", "chest");
+        let mut held = Struct::new(0);
+        held.set("InventoryRes", Value::resref(r("potion")));
+        held.set("TemplateResRef", Value::resref(r("potion")));
+        chest.set("ItemList", Value::List(vec![held]));
+        // (A store's TemplateResRef, where it has one, is not its blueprint.)
+        let mut store = placed("ResRef", "shop");
+        store.set("TemplateResRef", Value::resref(r("potion")));
+        let mut git = Struct::new(u32::MAX);
+        let waypoints = ["gate", "other", "gate"].map(|w| placed("TemplateResRef", w));
+        git.set("WaypointList", Value::List(waypoints.to_vec()));
+        git.set("Placeable List", Value::List(vec![chest]));
+        git.set("StoreList", Value::List(vec![store]));
+        git.set("List", Value::List(vec![placed("TemplateResRef", "potion")]));
+        let of = |wanted: &[(ResType, &str)]| {
+            let wanted: Vec<(ResType, ResRef)> = wanted.iter().map(|(t, s)| (*t, r(s))).collect();
+            placed_from(&git, &|t, res| wanted.contains(&(t, res)))
+        };
+        assert_eq!(
+            of(&[(ResType::UTW, "gate")]),
+            [(ObjectKind::Waypoint, 0), (ObjectKind::Waypoint, 2)]
+        );
+        // The type counts: a waypoint's blueprint named as a placeable's.
+        assert!(of(&[(ResType::UTP, "gate")]).is_empty());
+        assert_eq!(of(&[(ResType::UTM, "shop")]), [(ObjectKind::Store, 0)]);
+        assert_eq!(of(&[(ResType::UTI, "potion")]), [(ObjectKind::Item, 0)], "the one lying");
+        assert_eq!(
+            of(&[(ResType::UTP, "chest"), (ResType::UTW, "other")]),
+            [(ObjectKind::Placeable, 0), (ObjectKind::Waypoint, 1)]
+        );
     }
 
     /// A creature placed from its blueprint holds its items whole, and

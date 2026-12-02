@@ -2594,6 +2594,21 @@ impl GameShaders {
         self.stage0_groups.clear();
     }
 
+    /// The preamble's `SHADER_QUALITY_MODE` from now on
+    /// ([`crate::ShaderQuality`]). A change forgets which pipeline each
+    /// source's pairs were assembled to, so that they are assembled again
+    /// with it (and made, where no pipeline has that text yet), and the
+    /// material groups of the pipelines drawn before. The pipelines made
+    /// are kept by their programs' text: a change back finds them.
+    pub(crate) fn set_quality(&mut self, quality: u8) {
+        if self.preamble.quality == quality {
+            return;
+        }
+        self.preamble.quality = quality;
+        self.by_source.clear();
+        self.forget_material_groups();
+    }
+
     pub(crate) fn fail(&mut self, what: &str, why: String) {
         if !self.failures.iter().any(|(w, _)| w == what) {
             // (A warning: in the debug log, where Windows has no console.)

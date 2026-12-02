@@ -42,6 +42,7 @@ use crate::{Action, Moonglow};
 mod bar;
 mod handles;
 mod header;
+pub(crate) use header::START_TIP;
 pub(crate) mod tools;
 pub(crate) use bar::status;
 
@@ -3805,6 +3806,19 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
             app.adjust = crate::area_tools::adjust(&view);
         }
     }
+    // The start location to select (its row in the module tree, the
+    // area's tab not open when it was clicked), and Adjust Location for it
+    // where its menu asked: as the view opens, so that Adjust Location
+    // never sees it unselected.
+    if let Some((_, adjust)) = app.start_pick.take_if(|p| p.0 == area) {
+        view.tile_mode = false;
+        view.tile_selection.clear();
+        view.selection.clear();
+        view.start_selected = true;
+        if adjust && let Some(at) = start_location(app, area) {
+            app.adjust = Some(crate::area_tools::adjust_start(area, at));
+        }
+    }
     // The start location to go to (Go to Start Location).
     if app.start_focus == Some(area) && view.orbit.is_some() {
         app.start_focus = None;
@@ -3945,6 +3959,36 @@ pub(crate) fn show_kind(app: &mut Moonglow, area: mg_core::ResRef, kind: ObjectK
     };
     show[kind.index()] = on;
     share(app, show, start);
+}
+
+/// Whether `area`'s view shows the start location's marker: the area
+/// header's Show Start toggle, which the Outliner's eye on the Start
+/// Location row shows too (as [`kinds_shown`]).
+pub(crate) fn start_marker_shown(app: &Moonglow, area: mg_core::ResRef) -> bool {
+    match app.area_views.get(&area) {
+        Some(view) => view.show_start,
+        None => shown_of(&app.settings.hidden_in_areas).1,
+    }
+}
+
+/// The start location's marker shown (`on`) or hidden in `area`'s view,
+/// and so in every area view, as the header's Show Start toggle does (as
+/// [`show_kind`] for a kind).
+pub(crate) fn show_start_marker(app: &mut Moonglow, area: mg_core::ResRef, on: bool) {
+    let show = match app.area_views.get(&area) {
+        Some(view) => view.show,
+        None => shown_of(&app.settings.hidden_in_areas).0,
+    };
+    share(app, show, on);
+}
+
+/// The area the module starts in (its IFO's `Mod_Entry_Area`), if any:
+/// the one whose Outliner and module tree list the Start Location row.
+pub(crate) fn start_area(app: &mut Moonglow) -> Option<mg_core::ResRef> {
+    let ws = app.ws.as_mut()?;
+    let info = ws.doc(&crate::module_props::info_key()).ok()?;
+    let area: mg_core::ResRef = info.root.read(&ifo::MOD_ENTRY_AREA);
+    (!area.is_empty()).then_some(area)
 }
 
 /// The tiles' outlines (Display Grid), drawn in the scene so that what

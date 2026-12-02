@@ -93,6 +93,7 @@ fn take(wanted: usize) {
         // (What it held is given back while it waits for more, so that two
         // tests waiting to be alone do not wait for each other.)
         *held = None;
+        mg_lock::order::note_gpu(false);
         // (The quiet lock first, shared for the rest of the process: the
         // order is the quiet lock, the display, a GPU slot.)
         crate::quiet::share();
@@ -100,6 +101,8 @@ fn take(wanted: usize) {
         // (After the places: a test of this process never waits for a slot
         // of the machine while others of it wait for its place.)
         *held = Some(Held { _slot: slots::take(places()), taken });
+        // (The display is never taken after this: mg_lock::display.)
+        mg_lock::order::note_gpu(true);
     });
 }
 
@@ -107,4 +110,24 @@ fn take(wanted: usize) {
 /// is over); [`hold`] takes one again.
 pub fn release() {
     HELD.with(|held| held.borrow_mut().take());
+    mg_lock::order::note_gpu(false);
+}
+
+#[cfg(test)]
+mod tests {
+    /// The GPU hold itself marks the thread, so the display is refused
+    /// after it with the rule named; given back, the mark goes.
+    #[test]
+    fn hold_marks_the_thread_so_the_display_is_refused_after_it() {
+        assert!(!mg_lock::order::gpu_held());
+        super::hold();
+        assert!(super::holding() && mg_lock::order::gpu_held());
+        let why = std::panic::catch_unwind(mg_lock::display::try_hold).unwrap_err();
+        let why = (why.downcast_ref::<String>().cloned())
+            .or_else(|| why.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default();
+        assert!(why.contains("the display is taken before the GPU"), "{why}");
+        super::release();
+        assert!(!mg_lock::order::gpu_held());
+    }
 }

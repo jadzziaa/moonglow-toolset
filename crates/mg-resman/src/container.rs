@@ -68,6 +68,25 @@ pub trait Container: Send + Sync + fmt::Debug {
     fn watched(&self) -> Option<&Path> {
         None
     }
+    /// The file on disk a resource is read from: a folder's own file, or
+    /// the archive holding it (a key for its BIFs); `None` for one held
+    /// in memory. What a recording notes a read by ([`crate::Source`]).
+    fn file_of(&self, _key: &ResKey) -> Option<&Path> {
+        None
+    }
+    /// A number of the names the container lists, as cheaply as it can
+    /// make one: an archive's listing, a key's own file; others' names
+    /// hashed. What a recording notes the layers searched by.
+    fn names(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let one = |k: ResKey| {
+            let mut h = crate::record::Stable::default();
+            k.hash(&mut h);
+            h.finish()
+        };
+        // (Summed: the same names in any order give the same number.)
+        self.keys().map(one).fold(self.len() as u64, u64::wrapping_add)
+    }
     /// Resources the container lists but the game can't read (an
     /// archive's past [`ERF_READ_LIMIT`]); reading them fails.
     fn unreadable(&self) -> Vec<ResKey> {
@@ -124,6 +143,14 @@ impl<T: Container + ?Sized> Container for Arc<T> {
 
     fn watched(&self) -> Option<&Path> {
         (**self).watched()
+    }
+
+    fn file_of(&self, key: &ResKey) -> Option<&Path> {
+        (**self).file_of(key)
+    }
+
+    fn names(&self) -> u64 {
+        (**self).names()
     }
 
     fn unreadable(&self) -> Vec<ResKey> {
@@ -219,6 +246,20 @@ impl Container for KeyContainer {
 
     fn len(&self) -> usize {
         self.0.table.entries.len()
+    }
+
+    fn file_of(&self, key: &ResKey) -> Option<&Path> {
+        self.contains(key).then_some(self.0.path.as_path())
+    }
+
+    fn names(&self) -> u64 {
+        // (The key lists the names: its file, not its 50,000 entries.)
+        let mut h = crate::record::Stable::default();
+        std::hash::Hash::hash(&self.0.path, &mut h);
+        if let Ok(meta) = std::fs::metadata(&self.0.path) {
+            hash_file(&mut h, &meta);
+        }
+        std::hash::Hasher::finish(&h)
     }
 }
 
@@ -384,6 +425,14 @@ impl Container for ErfContainer {
         Some(&self.path)
     }
 
+    fn file_of(&self, key: &ResKey) -> Option<&Path> {
+        self.contains(key).then_some(self.path.as_path())
+    }
+
+    fn names(&self) -> u64 {
+        self.listing()
+    }
+
     fn fingerprint(&self) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         if let Ok(meta) = std::fs::metadata(&self.path) {
@@ -394,7 +443,8 @@ impl Container for ErfContainer {
 
     fn listing(&self) -> u64 {
         use std::hash::Hash;
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        // (FNV-1a: a recording's numbers take it in, and may be kept.)
+        let mut h = crate::record::Stable::default();
         for (key, _) in &self.order {
             let Some(e) = self.entries.get(key) else { continue };
             (key, e.offset, e.disk_size, e.size).hash(&mut h);
@@ -498,6 +548,10 @@ impl Container for DirContainer {
 
     fn watched(&self) -> Option<&Path> {
         Some(&self.path)
+    }
+
+    fn file_of(&self, key: &ResKey) -> Option<&Path> {
+        self.files.get(key).map(PathBuf::as_path)
     }
 
     fn fingerprint(&self) -> u64 {

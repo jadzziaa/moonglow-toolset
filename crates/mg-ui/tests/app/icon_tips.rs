@@ -33,6 +33,42 @@ fn icon_buttons(h: &Harness<'_, Moonglow>) -> Vec<(String, egui::Rect)> {
     out
 }
 
+/// A button cut by the Status Bar is a list's row scrolled under it (the
+/// Outliner's last eye in a short window): the list clips it, and the
+/// pointer over its middle is over the bar. The list is scrolled down
+/// over it until the button is clear of the bar, and its rect then is
+/// returned; any other button's rect as it is.
+fn scrolled_into_view(h: &mut Harness<'_, Moonglow>, name: &str, rect: egui::Rect) -> egui::Rect {
+    let Some(bar) = h.query_by_label("Status Bar").map(|b| b.rect()) else { return rect };
+    let mut at = rect;
+    for _ in 0..10 {
+        if !bar.intersects(at) {
+            return at;
+        }
+        // (Over the list, a row above the button.)
+        h.hover_at(egui::pos2(at.center().x, bar.top() - 2.0 * at.height()));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        settle(h);
+        let near = |r: &egui::Rect| (r.center().y - at.center().y).abs();
+        let Some(moved) = h
+            .query_all_by_label(name)
+            .map(|n| n.rect())
+            .filter(|r| (r.center().x - at.center().x).abs() < 2.0)
+            .min_by(|a, b| near(a).total_cmp(&near(b)))
+        else {
+            return at;
+        };
+        at = moved;
+    }
+    at
+}
+
 /// Each icon button in sight not seen before (`seen`, by name and place)
 /// has a name and a tooltip; what lacks one is added to `wrong`.
 fn walk(
@@ -52,6 +88,7 @@ fn walk(
             wrong.push(format!("{window}: a button at {rect:?} has no name"));
             continue;
         }
+        let rect = scrolled_into_view(h, &name, rect);
         match tip_at(h, rect) {
             Some(tip) if !tip.trim().is_empty() => {}
             _ => wrong.push(format!("{window}: {name} at {rect:?} has no tooltip")),
