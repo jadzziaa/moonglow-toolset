@@ -606,7 +606,7 @@ impl Frame<'_> {
         let fit = &mut screen.fit;
         let targets = fit.targets.as_ref().expect("a frame only with targets");
         fit.presenter.encode(gpu, &mut encoder, targets, &view, screen.config.format);
-        gpu.queue.submit([encoder.finish()]);
+        gpu.submit([encoder.finish()]);
         drop(view);
         gpu.queue.present(texture);
         if configure_after {
@@ -796,6 +796,63 @@ mod tests {
         for (i, g) in got.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(*g, [255, 0, 255, 255], "pixel {i}: the interface");
         }
+    }
+
+    /// A scene drawn into the caller's encoder
+    /// (`Renderer::render_targets_encoded`), submitted by the caller, is
+    /// the picture `render_targets` draws: at one sample and four, and
+    /// drawn twice (the second after the first was submitted).
+    #[test]
+    fn a_scene_drawn_into_the_caller_s_encoder_is_render_targets_picture() {
+        let Some(gpu) = gpu() else { return };
+        let (scene, camera) = scene(&gpu);
+        let format = F::Rgba8Unorm;
+        for samples in [1, 4].map(|n| gpu.samples(n)) {
+            let drawn = |encoded: bool| {
+                let mut renderer = Renderer::new(&gpu, format, samples);
+                let targets = Targets::new(&gpu, format, samples, 96, 64);
+                for _ in 0..2 {
+                    if encoded {
+                        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                        let (s, c) = (&scene, &camera);
+                        renderer.render_targets_encoded(
+                            &gpu,
+                            &NoAssets,
+                            s,
+                            c,
+                            &targets,
+                            &mut encoder,
+                        );
+                        gpu.submit([encoder.finish()]);
+                    } else {
+                        renderer.render_targets(&gpu, &NoAssets, &scene, &camera, &targets);
+                    }
+                }
+                read(&gpu, &targets.color)
+            };
+            let (own, encoded) = (drawn(false), drawn(true));
+            assert!(own.as_chunks::<4>().0.iter().any(|p| p[..] != own[..4]), "a square drawn");
+            assert!(own == encoded, "{samples} samples: the pictures differ");
+        }
+    }
+
+    /// A scene drawn through a renderer before the encoder of the scene it
+    /// drew into the caller's encoder is submitted would take that one's
+    /// values (written to the queue, which the next submission sends):
+    /// a debug build panics.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "before the encoder of the scene drawn into it")]
+    fn a_scene_drawn_before_the_encoded_one_is_submitted_panics() {
+        let Some(gpu) = gpu() else {
+            panic!("before the encoder of the scene drawn into it: skipped, no adapter")
+        };
+        let (scene, camera) = scene(&gpu);
+        let mut renderer = Renderer::new(&gpu, F::Rgba8Unorm, 1);
+        let targets = Targets::new(&gpu, F::Rgba8Unorm, 1, 32, 32);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        renderer.render_targets_encoded(&gpu, &NoAssets, &scene, &camera, &targets, &mut encoder);
+        renderer.render_targets(&gpu, &NoAssets, &scene, &camera, &targets);
     }
 
     /// A window's targets follow its size: made again at another (and
