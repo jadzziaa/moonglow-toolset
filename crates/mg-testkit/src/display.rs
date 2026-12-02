@@ -601,4 +601,224 @@ mod tests {
         assert_eq!(stop.status.code(), Some(2), "{stop:?}");
         drop(lock);
     }
+
+    /// A stand-in session for headless.sh: its `dbus-run-session` runs the
+    /// session's program on `display`, starts a stand-in Xwayland under
+    /// itself where `MG_FAKE_XWAYLAND` is set, and ignores SIGTERM where
+    /// `MG_FAKE_TERM` is; a stand-in `xdpyinfo` that opens anything.
+    #[cfg(target_os = "linux")]
+    struct Fake {
+        oracle: PathBuf,
+        bin: PathBuf,
+        path: String,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Fake {
+        fn new(name: &str, display: &str) -> Option<Fake> {
+            use std::os::unix::fs::PermissionsExt;
+            let have = |tool: &str| {
+                Command::new(tool).arg("--version").output().is_ok_and(|o| o.status.success())
+            };
+            if !["bash", "flock", "setsid", "timeout"].iter().all(|t| have(t)) {
+                eprintln!("skipped: no bash, flock(1), setsid or timeout");
+                return None;
+            }
+            let oracle = scratch(name);
+            let bin = oracle.join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let write = |name: &str, text: String| {
+                let file = bin.join(name);
+                std::fs::write(&file, text).unwrap();
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            };
+            write(
+                "dbus-run-session",
+                format!(
+                    "#!/bin/sh\nfor last; do :; done\n\
+                     if [ -n \"$MG_FAKE_XWAYLAND\" ]; then \"$MG_FAKE_XWAYLAND\" {display} & fi\n\
+                     if [ -n \"$MG_FAKE_TERM\" ]; then trap '' TERM; fi\n\
+                     DISPLAY={display} exec \"$last\"\n"
+                ),
+            );
+            // (Named Xwayland where the process list shows it: its comm.)
+            write(
+                "Xwayland",
+                "#!/bin/bash\nprintf Xwayland > /proc/$$/comm\nwhile :; do sleep 1; done\n".into(),
+            );
+            write("xdpyinfo", "#!/bin/sh\nexit 0\n".into());
+            let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+            Some(Fake { oracle, bin, path })
+        }
+
+        fn headless(&self, args: &[&str]) -> Command {
+            let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+            let mut c = Command::new(tools.join("aurora/headless.sh"));
+            c.args(args)
+                .env("MOONGLOW_ORACLE", &self.oracle)
+                .env("XDG_STATE_HOME", &self.oracle)
+                .env("MOONGLOW_LOCK_WAIT", "30")
+                .env("PATH", &self.path)
+                .env_remove("MOONGLOW_LOCKS_HELD")
+                .env_remove("MG_FAKE_XWAYLAND")
+                .env_remove("MG_FAKE_TERM")
+                .env_remove("MG_HEADLESS_STOP_WAIT");
+            c
+        }
+
+        fn state(&self, name: &str) -> String {
+            std::fs::read_to_string(self.oracle.join("headless").join(name)).unwrap_or_default()
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            let _ = self.headless(&["stop"]).output();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn alive(pid: u32) -> bool {
+        Command::new("kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success())
+    }
+
+    /// `check` takes only the running session's display, and only where an
+    /// Xwayland serving it descends from the session: `:0` is refused
+    /// whatever the session says, and a missing `xdpyinfo` is said plainly.
+    /// `session.pid` stays one PID (other programs read it), `session.id`
+    /// beside it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn check_walks_the_xwayland_up_to_the_session() {
+        let Some(fake) = Fake::new("check", ":77") else { return };
+        let out = fake
+            .headless(&["start"])
+            .env("MG_FAKE_XWAYLAND", fake.bin.join("Xwayland"))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":77", "{out:?}");
+        let pid = fake.state("session.pid");
+        assert!(
+            pid.ends_with('\n') && pid.trim().chars().all(|c| c.is_ascii_digit()),
+            "{pid:?}"
+        );
+        let pid: u32 = pid.trim().parse().unwrap();
+        assert!(alive(pid));
+        let id = fake.state("session.id");
+        let fields: Vec<&str> = id.split_whitespace().collect();
+        assert_eq!(fields.len(), 3, "{id:?}");
+        assert_eq!(fields[0], pid.to_string());
+        let check = |d: &str| fake.headless(&["check", d]).output().unwrap();
+        let ok = check(":77");
+        assert!(ok.status.success(), "{ok:?}");
+        for (d, said) in [
+            (":0", "refusing display :0: it is the desktop's"),
+            (":1", "refusing display :1: it is not the running off-screen session's"),
+            ("foo", "refusing display foo: not an X display number (:N)"),
+        ] {
+            let out = check(d);
+            assert_eq!(out.status.code(), Some(1), "{d}: {out:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).starts_with(said), "{out:?}");
+        }
+        // Without xdpyinfo on the PATH (the tools the check runs before it
+        // linked alone).
+        let bare = fake.oracle.join("bare");
+        std::fs::create_dir_all(&bare).unwrap();
+        for tool in ["bash", "cat", "dirname"] {
+            let found = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                .map(|d| d.join(tool))
+                .find(|p| p.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(found, bare.join(tool)).unwrap();
+        }
+        let out = fake.headless(&["check", ":77"]).env("PATH", &bare).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).starts_with("headless.sh check needs xdpyinfo"),
+            "{out:?}"
+        );
+    }
+
+    /// An Xwayland serving the display that does not descend from the
+    /// session (the desktop's, say) is refused.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn check_refuses_an_xwayland_not_under_the_session() {
+        let Some(fake) = Fake::new("foreign", ":78") else { return };
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":78", "{out:?}");
+        let mut foreign = Command::new(fake.bin.join("Xwayland")).arg(":78").spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let out = fake.headless(&["check", ":78"]).output().unwrap();
+        // (The test's own child: killed by its PID.)
+        let _ = foreign.kill();
+        let _ = foreign.wait();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .starts_with("refusing display :78: no Xwayland serving it descends"),
+            "{out:?}"
+        );
+    }
+
+    /// A session.pid whose PID now names another process (used again after
+    /// a crash or a reboot) is not the session: check refuses it, start
+    /// starts a new one, and stop kills nothing of the other process's, nor
+    /// a `sleep infinity` that a stale keeper.pid names.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stale_session_is_not_running_and_stop_kills_nothing() {
+        let Some(fake) = Fake::new("stale", ":79") else { return };
+        let mut other = Command::new("sleep").arg("60").spawn().unwrap();
+        let mut keeper = Command::new("sleep").arg("infinity").spawn().unwrap();
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+        let h = fake.oracle.join("headless");
+        let stale = || {
+            std::fs::create_dir_all(&h).unwrap();
+            std::fs::write(h.join("session.pid"), format!("{}\n", other.id())).unwrap();
+            std::fs::write(h.join("session.id"), format!("{} 1 {boot}", other.id())).unwrap();
+            std::fs::write(h.join("keeper.pid"), format!("{}\n", keeper.id())).unwrap();
+            std::fs::write(h.join("keeper.id"), format!("{} 1 {boot}", keeper.id())).unwrap();
+            std::fs::write(h.join("display"), ":79\n").unwrap();
+        };
+        stale();
+        let out = fake.headless(&["check", ":79"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(fake.headless(&["stop"]).output().unwrap().status.success());
+        assert!(fake.state("session.pid").is_empty());
+        stale();
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":79", "{out:?}");
+        assert_ne!(fake.state("session.pid").trim(), other.id().to_string());
+        assert!(fake.headless(&["stop"]).output().unwrap().status.success());
+        let (o, k) = (other.id(), keeper.id());
+        let (o_alive, k_alive) = (alive(o), alive(k));
+        // (Both the test's own children: killed by their PIDs.)
+        let _ = other.kill();
+        let _ = keeper.kill();
+        let _ = other.wait();
+        let _ = keeper.wait();
+        assert!(o_alive && k_alive, "stop killed what was not the session's");
+    }
+
+    /// `stop` waits for the session to end, so that a start after it does
+    /// not meet the dying compositor; one that does not end on SIGTERM is
+    /// killed past the wait, and the history says so.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stop_waits_for_the_session_and_kills_it_past_the_wait() {
+        let Some(fake) = Fake::new("stop-wait", ":80") else { return };
+        let out = fake.headless(&["start"]).env("MG_FAKE_TERM", "1").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ":80", "{out:?}");
+        let pid: u32 = fake.state("session.pid").trim().parse().unwrap();
+        let start = std::time::Instant::now();
+        let out = fake.headless(&["stop"]).env("MG_HEADLESS_STOP_WAIT", "1").output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert!(start.elapsed() >= Duration::from_secs(1), "{:?}", start.elapsed());
+        assert!(!alive(pid), "the session outlived stop");
+        let history =
+            std::fs::read_to_string(fake.oracle.join("locks/display.history")).unwrap_or_default();
+        assert!(history.contains("the session did not end in 1 s: killed"), "{history}");
+    }
 }
