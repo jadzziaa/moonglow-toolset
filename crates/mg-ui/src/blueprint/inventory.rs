@@ -762,7 +762,11 @@ pub(super) fn item_list(
     }
     let menu_keyed = owns && crate::row_copy::menu_key(ui);
     let mut removed = Vec::new();
-    if owns && ui.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)) {
+    if owns
+        && ui.input_mut(|i| {
+            i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+        })
+    {
         let rows: Vec<usize> = match selected.is_empty() {
             true => cursor.into_iter().collect(),
             false => selected.to_vec(),
@@ -770,12 +774,16 @@ pub(super) fn item_list(
         let carried: Vec<Carried> = rows.iter().filter_map(listed).collect();
         removed = removals(&(key, path.clone()), &carried).into_iter().map(|(e, _)| e).collect();
     }
-    if owns && infinite && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+    if owns && infinite && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+    {
         let rows: Vec<usize> = match selected.is_empty() {
             true => cursor.into_iter().collect(),
             false => selected.to_vec(),
         };
-        let on = rows.first().and_then(|&i| items.get(i)).is_some_and(|it| it.integer("Infinite").unwrap_or(0) == 0);
+        let on = rows
+            .first()
+            .and_then(|&i| items.get(i))
+            .is_some_and(|it| it.integer("Infinite").unwrap_or(0) == 0);
         for i in rows.into_iter().filter(|&i| i < items.len()) {
             edits.push((
                 "Infinite store item",
@@ -920,7 +928,8 @@ pub(super) fn item_list(
                             more,
                         });
                     }
-                    let open = (menu_keyed && cursor == Some(i)).then_some(egui::SetOpenCommand::Bool(true));
+                    let open = (menu_keyed && cursor == Some(i))
+                        .then_some(egui::SetOpenCommand::Bool(true));
                     // (Opened by Shift+F10 as by a right click: egui's own
                     // opening kept where the key was not pressed. Under
                     // the row while it stays open, with no pointer to

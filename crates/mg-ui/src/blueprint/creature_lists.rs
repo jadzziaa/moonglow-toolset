@@ -340,7 +340,8 @@ pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
                 // to the others.)
                 let mut v = n == total;
                 let some = n > 0 && n < total;
-                let b = mg_uikit::Checkbox::new(&mut v, &c.text).indeterminate(some).tab_stop(false);
+                let b =
+                    mg_uikit::Checkbox::new(&mut v, &c.text).indeterminate(some).tab_stop(false);
                 let r = ui.add(b);
                 keys.row(ui, k, &r);
                 if described(r, described_by.as_deref(), "feat", "DESCRIPTION", c.row).changed() {
@@ -2344,7 +2345,8 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 let menu_keyed = owns && crate::row_copy::menu_key(ui);
                 let deleted = owns
                     && ui.input_mut(|i| {
-                        i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                        i.modifiers.is_none()
+                            && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
                     });
                 let slots = ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;

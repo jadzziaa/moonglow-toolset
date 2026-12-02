@@ -1558,18 +1558,20 @@ mod tests {
                     crate::apply(ui.ctx(), crate::Theme::Dark);
                     let _ = ui.button("Before");
                     let pages = [(Icon::Info, "Basic"), (Icon::Inventory, "Inventory")];
-                    ui.allocate_ui(vec2(200.0, 120.0), |ui| if rail {
-                        let mut r = PageRail::new("stops");
-                        for (icon, name) in pages {
-                            r = r.page(icon, name);
+                    ui.allocate_ui(vec2(200.0, 120.0), |ui| {
+                        if rail {
+                            let mut r = PageRail::new("stops");
+                            for (icon, name) in pages {
+                                r = r.page(icon, name);
+                            }
+                            let _ = r.page(Icon::Lock, "Lock").show(ui, &mut page);
+                        } else {
+                            let mut l = PageList::new("stops");
+                            for (icon, name) in pages {
+                                l = l.page(icon, name);
+                            }
+                            let _ = l.page(Icon::Lock, "Lock").show(ui, &mut page);
                         }
-                        let _ = r.page(Icon::Lock, "Lock").show(ui, &mut page);
-                    } else {
-                        let mut l = PageList::new("stops");
-                        for (icon, name) in pages {
-                            l = l.page(icon, name);
-                        }
-                        let _ = l.page(Icon::Lock, "Lock").show(ui, &mut page);
                     });
                     let _ = ui.button("After");
                 });

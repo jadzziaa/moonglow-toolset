@@ -669,8 +669,9 @@ fn icon_grid(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, numbers: &[u16]) {
             let alt = format!("Appearance {n}");
             let layers = icon(f, &ui, game, &item);
             let sense = pick_sense(i64::from(n) == current, i, current_shown, refocus);
-            let r = crate::images::stacked_drawn(&mut ui, &layers, (1.0, CHOICE_TALLEST), &alt, sense)
-                .on_hover_text(alt);
+            let r =
+                crate::images::stacked_drawn(&mut ui, &layers, (1.0, CHOICE_TALLEST), &alt, sense)
+                    .on_hover_text(alt);
             if refocus == Some(i) {
                 r.request_focus();
             }
@@ -1302,11 +1303,18 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
             }
             let picked = chosen.map(|c| (c, chosen_sub));
             let at = crate::list_keys::tree_at(&rows, cursor.as_deref(), picked.as_ref());
-            let mut keys =
-                crate::list_keys::ListKeys::begin(ui, tree_id, "Available properties", &names, at, None)
-                    .tree(ui);
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                tree_id,
+                "Available properties",
+                &names,
+                at,
+                None,
+            )
+            .tree(ui);
             let owns = keys.owns(ui);
-            match crate::list_keys::tree_keys(ui, &keys, &rows, at, fold_id).and_then(|i| rows.get(i))
+            match crate::list_keys::tree_keys(ui, &keys, &rows, at, fold_id)
+                .and_then(|i| rows.get(i))
             {
                 Some(TreeRow::Branch(p, _)) => cursor = Some(p.clone()),
                 Some(TreeRow::Leaf(_, (t, s))) => {
@@ -1357,7 +1365,8 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                                     let r = mg_uikit::list_row(ui, on, &s.text);
                                     keys.row(ui, &r, on);
                                     if r.clicked() {
-                                        (chosen, chosen_sub, cursor) = (Some(t.row), Some(sub), None);
+                                        (chosen, chosen_sub, cursor) =
+                                            (Some(t.row), Some(sub), None);
                                     }
                                     if r.double_clicked() {
                                         add = Some(((*t).clone(), Some(sub)));

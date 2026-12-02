@@ -394,7 +394,8 @@ fn pick_list(
                 if let Some(p) = keyed.filter(|p| !range.contains(p)) {
                     let height = mg_uikit::row_height(ui);
                     let top = ui.cursor().top() + (p as f32 - range.start as f32) * height;
-                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + height);
+                    let rect =
+                        egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + height);
                     ui.scroll_to_rect(rect, None);
                 }
                 for &(row, text) in &rows[range] {
@@ -871,7 +872,15 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     crate::widgets::field_label(ui, "Available Skills");
-                    pick_list(ui, "wiz-check-skills", "Skills", &skills, 0, &mut w.selected, [180.0, 200.0]);
+                    pick_list(
+                        ui,
+                        "wiz-check-skills",
+                        "Skills",
+                        &skills,
+                        0,
+                        &mut w.selected,
+                        [180.0, 200.0],
+                    );
                 });
                 ui.vertical(|ui| {
                     crate::widgets::field_label(ui, "Difficulty");
@@ -910,7 +919,15 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
                         false => egui::Layout::top_down(egui::Align::Min),
                     };
                     ui.with_layout(layout, |ui| {
-                        pick_list(ui, "wiz-checks", "Checks", &rows, 1, &mut w.selected, [list_w, 100.0]);
+                        pick_list(
+                            ui,
+                            "wiz-checks",
+                            "Checks",
+                            &rows,
+                            1,
+                            &mut w.selected,
+                            [list_w, 100.0],
+                        );
                         if ui
                             .add_enabled(
                                 w.selected.is_some_and(|s| s.0 == 1),

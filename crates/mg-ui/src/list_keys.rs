@@ -111,8 +111,7 @@ impl ListKeys {
         at: Option<usize>,
         from: Option<&Response>,
     ) -> ListKeys {
-        let mut keys =
-            ListKeys {
+        let mut keys = ListKeys {
             id,
             name: name.to_string(),
             to: None,
@@ -329,7 +328,10 @@ impl CheckKeys {
         if let Some(p) = self.keyed.filter(|p| !range.contains(p)) {
             let height = mg_uikit::row_height(ui);
             let top = ui.cursor().top() + (p as f32 - range.start as f32) * height;
-            ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + height), None);
+            ui.scroll_to_rect(
+                Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + height),
+                None,
+            );
         }
     }
 
@@ -492,8 +494,11 @@ pub(crate) fn tree_keys<K>(
     match fold_step(rows, at, open) {
         Some(Folded::Fold(i, open)) => {
             let id = fold_id(rows[i].path());
-            let mut state =
-                egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                false,
+            );
             state.set_open(open);
             state.store(ui.ctx());
             keys.to()

@@ -247,7 +247,8 @@ fn creatures(f: &mut Form<'_>, ui: &mut Ui) {
                     ui.end_row();
                 }
             });
-            let shown_rect = egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().right(), ui.cursor().min.y));
+            let shown_rect =
+                egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().right(), ui.cursor().min.y));
             keys.end(ui, shown_rect);
             if ui.add_enabled(selected.is_some(), egui::Button::new("Remove Creature")).clicked() {
                 remove = selected.take();
@@ -363,7 +364,8 @@ fn creatures_together(f: &mut Form<'_>, ui: &mut Ui) {
                     ui.end_row();
                 }
             });
-            let rows = egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().right(), ui.cursor().min.y));
+            let rows =
+                egui::Rect::from_min_max(top, egui::pos2(ui.min_rect().right(), ui.cursor().min.y));
             keys.end(ui, rows);
             // (Under the list, for the creature chosen: beside each row,
             // they left a narrow window's edge.)

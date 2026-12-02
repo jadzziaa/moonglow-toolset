@@ -224,7 +224,8 @@ pub(crate) fn palette_picker(
     let (rows, names): (Vec<TreeRow<ResRef>>, Vec<String>) = rows.into_iter().unzip();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let at = tree_at(&rows, cursor.as_deref(), chosen.as_ref());
-    let mut keys = ListKeys::begin(ui, tree_id, "Palette", &names, at, Some(&find.response)).tree(ui);
+    let mut keys =
+        ListKeys::begin(ui, tree_id, "Palette", &names, at, Some(&find.response)).tree(ui);
     let to = tree_keys(ui, &keys, &rows, at, |p| branch_id(state_id, p));
     let keyed = to.is_some();
     match to.and_then(|i| rows.get(i)) {
@@ -491,7 +492,8 @@ impl Tree<'_> {
         // While searching, every branch with a match is open. So is every
         // branch on the way to the blueprint that Find in Palette is showing.
         let revealing = self.reveal.is_some_and(|(at, _)| at.starts_with(path));
-        let mut state = CollapsingState::load_with_default_open(ui.ctx(), branch_id(salt, path), false);
+        let mut state =
+            CollapsingState::load_with_default_open(ui.ctx(), branch_id(salt, path), false);
         if self.found.is_some() || revealing {
             state.set_open(true);
         }
@@ -502,19 +504,19 @@ impl Tree<'_> {
         }
         self.keys.row(ui, &r, on);
         state.show_body_indented(&r, ui, |ui| {
-                for (i, child) in node.children.iter().enumerate() {
-                    let mut p = path.to_vec();
-                    p.push(i);
-                    self.branch(ui, child, salt, &p, (kind, add));
+            for (i, child) in node.children.iter().enumerate() {
+                let mut p = path.to_vec();
+                p.push(i);
+                self.branch(ui, child, salt, &p, (kind, add));
+            }
+            let shows = self.reveal.filter(|(at, _)| *at == path).map(|(_, r)| r);
+            for b in &node.blueprints {
+                if self.found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
+                    continue;
                 }
-                let shows = self.reveal.filter(|(at, _)| *at == path).map(|(_, r)| r);
-                for b in &node.blueprints {
-                    if self.found.is_some_and(|f| !f.blueprints.contains(&b.resref)) {
-                        continue;
-                    }
-                    self.row(ui, b, (kind, add), shows == Some(b.resref));
-                }
-            });
+                self.row(ui, b, (kind, add), shows == Some(b.resref));
+            }
+        });
     }
 
     /// A blueprint's row: out of sight, its room only (a branch may hold

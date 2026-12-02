@@ -321,9 +321,8 @@ fn base_items_picker(
             .id_salt(("utm-bases", spec.key))
             .max_height(if spec.in_panel_scroll { 220.0 } else { 360.0 })
             .auto_shrink([false, spec.in_panel_scroll]);
-        let shown: Vec<_> = (spec.items.iter())
-            .filter(|c| !skip(c.row as i64) && needle.finds(&c.text))
-            .collect();
+        let shown: Vec<_> =
+            (spec.items.iter()).filter(|c| !skip(c.row as i64) && needle.finds(&c.text)).collect();
         let names: Vec<&str> = shown.iter().map(|c| c.text.as_str()).collect();
         let at = shown.iter().position(|c| *left == Some(c.row as i64));
         let id = spec.state_id.with(("bases-list", spec.key));
@@ -433,8 +432,15 @@ fn restrictions(f: &mut Form<'_>, ui: &mut Ui) {
             let names: Vec<&str> = texts.iter().map(String::as_str).collect();
             let at = current.iter().position(|r| right == Some(*r));
             let id = egui::Id::unique(("utm-restricted-list", key));
-            let picked =
-                crate::list_keys::choice_list(ui, id, "Restricted items", &names, at, None, Some(area));
+            let picked = crate::list_keys::choice_list(
+                ui,
+                id,
+                "Restricted items",
+                &names,
+                at,
+                None,
+                Some(area),
+            );
             if let Some(r) = picked.to.and_then(|i| current.get(i)) {
                 right = Some(*r);
             }
@@ -587,8 +593,14 @@ fn restrictions_together(f: &mut Form<'_>, ui: &mut Ui) {
             let names: Vec<&str> = texts.iter().map(String::as_str).collect();
             let at = merged.iter().position(|m| right == Some(m.key));
             let list_id = egui::Id::unique(("utm-restricted-together", key));
-            let mut keys =
-                crate::list_keys::ListKeys::begin(ui, list_id, "Restricted items", &names, at, None);
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                list_id,
+                "Restricted items",
+                &names,
+                at,
+                None,
+            );
             if let Some(m) = keys.to().and_then(|p| merged.get(p)) {
                 right = Some(m.key);
             }

@@ -520,12 +520,10 @@ fn list_is_one_stop(h: &mut Harness<'static, Moonglow>, wizard: &str, list: &str
     let out = |h: &Harness<'_, Moonglow>, what: &str| {
         let (name, at) = focused(h).unwrap_or_else(|| panic!("{wizard}: {what}: nothing"));
         // (A row: a button that is chosen or not, in sight or scrolled.)
-        let row = h
-            .query_all(egui_kittest::kittest::by().predicate(|n| n.is_focused()))
-            .any(|n| {
-                let a = n.accesskit_node();
-                a.role() == egui::accesskit::Role::Button && a.toggled().is_some()
-            });
+        let row = h.query_all(egui_kittest::kittest::by().predicate(|n| n.is_focused())).any(|n| {
+            let a = n.accesskit_node();
+            a.role() == egui::accesskit::Role::Button && a.toggled().is_some()
+        });
         assert!(
             name != list && !row && !rect.contains_rect(at),
             "{wizard}: {what} stays on {list}: {name:?} {at:?} in {rect:?} (a row: {row})"
@@ -576,8 +574,9 @@ fn a_wizard_s_list_is_one_stop_of_tab() {
         h.state_mut().creature_wizard = None;
         settle(&mut h);
     }
-    h.state_mut().blueprint_wizard =
-        Some(mg_ui::blueprint_wizard::BlueprintWizard::new(mg_module::palette::BlueprintKind::Item));
+    h.state_mut().blueprint_wizard = Some(mg_ui::blueprint_wizard::BlueprintWizard::new(
+        mg_module::palette::BlueprintKind::Item,
+    ));
     settle(&mut h);
     list_is_one_stop(&mut h, "Item Wizard", "Item types");
     h.state_mut().blueprint_wizard = None;

@@ -1601,7 +1601,11 @@ mod tests {
             let _ = ui.button("Field");
             let top = ui.cursor().min;
             for (i, name) in ["Row one", "Row two", "Row three"].into_iter().enumerate() {
-                let r = if i == 1 { list_row_drag(ui, false, name) } else { list_row(ui, i == 0, name) };
+                let r = if i == 1 {
+                    list_row_drag(ui, false, name)
+                } else {
+                    list_row(ui, i == 0, name)
+                };
                 if r.clicked() {
                     seen.set(Some(i));
                 }

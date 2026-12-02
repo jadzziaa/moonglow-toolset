@@ -392,7 +392,9 @@ fn category_rows(
     for (i, n) in nodes.iter().enumerate() {
         let name = n.name.text(game);
         match n.id {
-            Some(id) if n.children.is_empty() => rows.push((TreeRow::Leaf(path.to_vec(), id), name)),
+            Some(id) if n.children.is_empty() => {
+                rows.push((TreeRow::Leaf(path.to_vec(), id), name))
+            }
             _ => {
                 let mut p = path.to_vec();
                 p.push(i);
@@ -443,11 +445,12 @@ impl Categories<'_> {
                 _ => {
                     let mut p = path.to_vec();
                     p.push(i);
-                    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
-                        ui.ctx(),
-                        fold_id(&p),
-                        false,
-                    );
+                    let mut state =
+                        egui::collapsing_header::CollapsingState::load_with_default_open(
+                            ui.ctx(),
+                            fold_id(&p),
+                            false,
+                        );
                     let on = self.owns && self.cursor.as_deref() == Some(p.as_slice());
                     let r = crate::list_keys::branch_row(ui, &mut state, on, &name);
                     self.keys.row(ui, &r, on);

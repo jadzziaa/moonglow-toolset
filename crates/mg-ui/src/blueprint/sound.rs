@@ -58,8 +58,7 @@ fn sound_list(f: &mut Form<'_>, ui: &mut Ui) {
         ui.set_min_width(260.0);
         let texts: Vec<String> = sounds.iter().map(ResRef::to_string).collect();
         let names: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let picked =
-            crate::list_keys::choice_list(ui, id, "Sounds", &names, selected, None, None);
+        let picked = crate::list_keys::choice_list(ui, id, "Sounds", &names, selected, None, None);
         if picked.to.is_some() {
             selected = picked.to;
         }

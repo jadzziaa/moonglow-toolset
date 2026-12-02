@@ -3385,7 +3385,9 @@ fn tab_round_the_dialog(ctx: &egui::Context) {
         ctx.memory_mut(|m| m.set_modal_layer(layer));
     }
     if back && stops.first() == Some(&before) && stops.len() > 1 {
-        ctx.data_mut(|x| x.get_temp_mut_or_default::<Dialogs>(dialogs_id()).wrap_back = Some(layer));
+        ctx.data_mut(|x| {
+            x.get_temp_mut_or_default::<Dialogs>(dialogs_id()).wrap_back = Some(layer)
+        });
     }
 }
 
