@@ -2359,7 +2359,7 @@ fn open_script_s_arrows_choose_among_those_listed() {
     h.run_steps(4);
     script_click(&mut h, "Open…");
     h.run_steps(3);
-    h.get_by_label("All Resources").click();
+    h.get_by_label("All resources").click();
     h.run_steps(2);
     h.state_mut().script_tools.open_script.as_mut().unwrap().filter = "nw_s0_fire".into();
     h.run_steps(2);
@@ -2443,7 +2443,7 @@ fn a_script_editor_opens_other_scripts() {
     // The module's two, as it opens.
     h.get_by_label("2 scripts");
     // All of them: the game's too, found by name.
-    h.get_by_label("All Resources").click();
+    h.get_by_label("All resources").click();
     h.run_steps(2);
     assert!(h.query_by_label("2 scripts").is_none());
     h.state_mut().script_tools.open_script.as_mut().unwrap().filter = "nw_s0_firebal".into();
@@ -2461,7 +2461,7 @@ fn a_script_editor_opens_other_scripts() {
     h.run_steps(3);
     script_click(&mut h, "Open…");
     h.run_steps(3);
-    h.get_by_label("Module Resources Only").click();
+    h.get_by_label("Module only").click();
     h.run_steps(2);
     let at = h.get_by_label("other_one").rect().center();
     double_click_now(&mut h, at);
@@ -2596,9 +2596,9 @@ fn open_script_opens_the_scripts_selected_together() {
     // more (Open would not open them).
     h.get_by_label("s1").click();
     h.run_steps(2);
-    h.get_by_label("Hak Pak Resources Only").click();
+    h.get_by_label("Haks only").click();
     h.run_steps(2);
-    h.get_by_label("Module Resources Only").click();
+    h.get_by_label("Module only").click();
     h.run_steps(2);
     assert!(selected(&h).is_empty(), "{:?}", selected(&h));
     // A right click on a script: it alone selected, and a menu.

@@ -203,14 +203,14 @@ fn select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter() {
     h.state_mut().script_picker.as_mut().unwrap().name.clear();
     h.run_steps(2);
     assert_eq!(h.state_mut().script_picker.as_mut().unwrap().listed().len(), own);
-    h.get_by_label("Hak Pak Resources Only").click();
+    h.get_by_label("Haks only").click();
     h.run_steps(2);
     let p = h.state_mut().script_picker.as_mut().unwrap();
     assert_eq!(
         p.listed(),
         [ResRef::from_str("mg_hak_one").unwrap(), ResRef::from_str("mg_hak_two").unwrap()]
     );
-    h.get_by_label("All Resources").click();
+    h.get_by_label("All resources").click();
     h.run_steps(2);
     let all = h.state_mut().script_picker.as_mut().unwrap().listed().len();
     assert!(all > 4000, "the game's too: {all}");

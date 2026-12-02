@@ -812,12 +812,12 @@ fn scripts_at_scale() {
         v.against(&mut h, &what, rest, |_| Vec::new());
     }
 
-    // X10: Open Script with All Resources, everything selected.
+    // X10: Open Script with All resources, everything selected.
     let name = "Open Script";
     if v.wanted(name) {
         script_tool(&mut h, "Open…").click();
         h.run_steps(4);
-        h.get_by_label("All Resources").click();
+        h.get_by_label("All resources").click();
         h.run_steps(4);
         let listed = h.state().script_tools.open_script.as_ref().unwrap().scripts.len();
         assert!(listed > 12_000, "{name}: {listed} scripts");
@@ -826,7 +826,7 @@ fn scripts_at_scale() {
         h.run_steps(4);
         let selected = h.state().script_tools.open_script.as_ref().unwrap().selected.len();
         assert!(selected > 12_000, "{name}: {selected} of {listed} selected");
-        let what = format!("{name}, All Resources, {selected} selected (against none)");
+        let what = format!("{name}, All resources, {selected} selected (against none)");
         v.against(&mut h, &what, rest, |_| Vec::new());
         h.key_press(Key::Escape);
         h.run_steps(2);

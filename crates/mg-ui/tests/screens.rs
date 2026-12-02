@@ -19914,7 +19914,7 @@ fn areas_line_as_reported() {
 /// Script fields as Aurora's (5.13.0), at scale 1 and 2: Module
 /// Properties' Events with a field's drop list open (8 rows: the
 /// module's and its hak's scripts), Select Resource on the module's
-/// scripts, then All Resources with the Name Filter open and its Module
+/// scripts, then All resources with the Name Filter open and its Module
 /// chosen, an untitled script's Save asking its name (Save Resource),
 /// and the warning before a game's script is edited. In
 /// `screens/script-field/` (`screens-light/` with `MG_LIGHT`).
@@ -20011,7 +20011,7 @@ fn script_field_pictures() {
         let dots = near(&h, "…");
         click(&mut h, dots);
         shot(&mut h, "2-select-resource-module");
-        h.get_by_label("All Resources").click();
+        h.get_by_label("All resources").click();
         settle(&mut h);
         // The Name filter's list open, then its Module chosen (below the
         // rows in sight: set as a click on it sets it, the name emptied).
@@ -20041,10 +20041,23 @@ fn script_field_pictures() {
         shot(&mut h, "5-save-resource-untitled");
         h.get_all_by_label("Cancel").last().unwrap().click();
         settle(&mut h);
-        // Edit on a game script's name: the warning.
-        let name = mg_core::ResRef::from_str("nw_c2_default1").unwrap();
-        h.state_mut().actions.push(mg_ui::Action::EditScript { name, condition: false });
+        // The untitled script let go (Don't Save), back on Module
+        // Properties' Events.
+        h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![mg_ui::Tab::Script(untitled)]));
         settle(&mut h);
+        h.get_by_label("Don't Save").click();
+        settle(&mut h);
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::ModuleProperties));
+        settle(&mut h);
+        // A game script's name typed into OnHeartbeat, then its Edit:
+        // the warning.
+        let arrow = near(&h, mg_ui::script_field::SHOW_LIST);
+        click(&mut h, arrow - egui::vec2(60.0, 0.0));
+        h.event(egui::Event::Text("nw_c2_default1".into()));
+        h.key_press(egui::Key::Enter);
+        settle(&mut h);
+        let edit = near(&h, "Edit");
+        click(&mut h, edit);
         shot(&mut h, "6-game-script-warning");
     }
 }

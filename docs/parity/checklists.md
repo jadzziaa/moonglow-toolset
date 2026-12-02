@@ -3,7 +3,7 @@ type: Checklist
 title: Parity checklists
 description: Aurora's dialogs against Moonglow, control by control - done and tested, partly, not yet, or deliberately different with the reason - naming the test that covers each.
 tags: [aurora, parity, checklist, ui]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T19:44:52Z }
 sources:
   - id: inventory
     resource: aurora-ui-inventory.md
@@ -59,7 +59,7 @@ unless their file (under `crates/`) follows the name.
 |---|---|---|
 | List of resources of a type from the module and the game, filter | same, with None to clear (sounds, items, conversations and the other kinds) | ✅ |
 | Scripts: "List of Game Resources:" and "N resource(s)", the list in columns when long | for scripts, Select Resource of its own (`script_field`): the count ("N resources") over a plain list of one column, as the Open Script window's (the orchestrator's ruling of 2026-12-02) | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter] |
-| Resources to Show: All Resources, Module Resources Only (on every opening), Hak Pak Resources Only | the same three; on the module's every time it opens | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter] |
+| Resources to Show: All Resources, Module Resources Only (on every opening), Hak Pak Resources Only | the same three, as All resources, Module only and Haks only (sentence case, the orchestrator's ruling of 2026-12-02); on the module's every time it opens | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter] |
 | Resource Name (from the field, selected; narrows by prefix), Resources of Type (NWScript Source, grayed) | the same | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter] |
 | Name Filter: a blank row and `rrf_nss.2da`'s labels; choosing one empties Resource Name and lists what it takes | the same, the module's own `rrf_nss.2da` first; a prefix with `nw`, `x0`, `x1`, `x2` standing for one another (`mg_resman::name_filter_takes`; Module 14, Creature_AI 583, as Aurora lists them) | ✅ [select_resource_lists_by_where_the_scripts_are_from_and_by_name_filter], corpus [the_name_filter_takes_what_aurora_lists] |
 | Right-click Delete (and a hidden Export…) on the list | not built (the orchestrator's ruling of 2026-12-02) | ✖ deliberately |

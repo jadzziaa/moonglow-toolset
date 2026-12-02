@@ -638,6 +638,7 @@ impl Moonglow {
     pub(crate) fn open_game_script(&mut self, key: ResKey) {
         if !self.scripts.contains_key(&key) {
             let Some(bytes) = self.game.as_deref().and_then(|g| g.resman.get(&key).ok()) else {
+                self.log.warn(format!("Could not read {key} from the game"));
                 return;
             };
             let mut buffer = ScriptBuffer::read(&bytes, (0, 0, 0));
@@ -786,9 +787,9 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                 ui.vertical(|ui| {
                     crate::widgets::field_label(ui, "Resources to show");
                     for (shown, label) in [
-                        (ScriptsShown::All, "All Resources"),
-                        (ScriptsShown::Module, "Module Resources Only"),
-                        (ScriptsShown::Haks, "Hak Pak Resources Only"),
+                        (ScriptsShown::All, "All resources"),
+                        (ScriptsShown::Module, "Module only"),
+                        (ScriptsShown::Haks, "Haks only"),
                     ] {
                         ui.radio_value(&mut p.shown, shown, label);
                     }
@@ -825,10 +826,13 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                         ui.add_enabled(false, mg_uikit::text_field(&mut kind).desired_width(180.0));
                         ui.end_row();
                         crate::widgets::field_label(ui, "Name filter");
-                        let label = |i: usize| {
-                            i.checked_sub(1)
-                                .and_then(|i| p.filters.get(i))
-                                .map_or(String::new(), |(l, _)| l.clone())
+                        // (The blank row of Aurora's says so, weak.)
+                        let weak = ui.visuals().weak_text_color();
+                        let label = |i: usize| -> egui::WidgetText {
+                            match i.checked_sub(1).and_then(|i| p.filters.get(i)) {
+                                Some((l, _)) => l.clone().into(),
+                                None => egui::RichText::new("No filter").color(weak).into(),
+                            }
                         };
                         let mut filter = p.filter;
                         let rows: Vec<usize> = (0..=p.filters.len()).collect();
@@ -842,14 +846,13 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                                 || rows.clone(),
                                 |ui, filter| {
                                     for &i in &rows {
-                                        let row = ui.selectable_value(filter, i, label(i));
-                                        if i == 0 {
-                                            // (Blank, as Aurora's: named for
-                                            // screen readers.)
-                                            row.ctx.accesskit_node_builder(row.id, |n| {
-                                                n.set_label("No filter")
-                                            });
-                                        }
+                                        // (Chosen, its row's own color:
+                                        // weak on the highlight is lost.)
+                                        let text = match i == 0 && *filter == 0 {
+                                            true => "No filter".into(),
+                                            false => label(i),
+                                        };
+                                        ui.selectable_value(filter, i, text);
                                     }
                                 },
                             );
@@ -968,5 +971,17 @@ mod tests {
         assert!(app.ws.as_ref().unwrap().module.contains(&key), "saved all the same");
         let warned = app.log.entries.iter().any(|(_, m)| m.contains("it was left as it is"));
         assert!(warned, "{:?}", app.log.entries);
+    }
+
+    /// A game script that can't be read (no game here) opens nothing,
+    /// and the log says why.
+    #[test]
+    fn a_game_script_not_read_is_logged() {
+        let (mut app, _) = three_creatures("ui-sf-unread");
+        let key = ResKey::parse("nw_c2_default1", ResType::NSS).unwrap();
+        app.open_game_script(key);
+        assert!(!app.scripts.contains_key(&key));
+        let said = "Could not read nw_c2_default1.nss from the game";
+        assert!(app.log.entries.iter().any(|(_, m)| m == said), "{:?}", app.log.entries);
     }
 }

@@ -3809,9 +3809,9 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
             }
             ui.horizontal_wrapped(|ui| {
                 for (shown, label) in [
-                    (ScriptsShown::All, "All Resources"),
-                    (ScriptsShown::Module, "Module Resources Only"),
-                    (ScriptsShown::Haks, "Hak Pak Resources Only"),
+                    (ScriptsShown::All, "All resources"),
+                    (ScriptsShown::Module, "Module only"),
+                    (ScriptsShown::Haks, "Haks only"),
                 ] {
                     ui.radio_choice(&mut w.shown, shown, label);
                 }
