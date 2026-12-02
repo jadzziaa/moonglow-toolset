@@ -184,6 +184,16 @@ pub(crate) fn pressed_ok_cancel(
     let close = match pressed {
         // (Close: as its ×.)
         Pressed::Ok if read_only => app.may_close(tab),
+        // (An untitled script typed in: Save Resource asks its name, and
+        // the tab closes once it is saved.)
+        Pressed::Ok if untitled_unsaved(app, tab) => {
+            if let Tab::Script(untitled) = *tab {
+                let then = crate::script_view::ScriptSave::Save;
+                let purpose = crate::script_field::Purpose::Save { untitled, then, close: true };
+                app.open_script_picker(purpose, "");
+            }
+            false
+        }
         Pressed::Ok => {
             let unsaved = app.asked_about(tab).is_some_and(|(_, unsaved)| unsaved);
             // (A hak is written as a job, which closes its tab once it is
@@ -806,7 +816,7 @@ pub(crate) fn closing_window(app: &mut Moonglow, ctx: &egui::Context) {
         // (An untitled script's Save asks its name first: Save Resource,
         // which closes its tab once it is saved. What waited for the
         // answers is not done.)
-        Some(Answer::Save) if matches!(tab, Tab::Script(k) if app.is_untitled(&k)) => {
+        Some(Answer::Save) if untitled_unsaved(app, &tab) => {
             if let Tab::Script(untitled) = tab {
                 let then = crate::script_view::ScriptSave::Save;
                 let purpose = crate::script_field::Purpose::Save { untitled, then, close: true };
@@ -830,6 +840,12 @@ pub(crate) fn closing_window(app: &mut Moonglow, ctx: &egui::Context) {
             carry_on(app, ctx);
         }
     }
+}
+
+/// Whether `tab` is an untitled script's with text typed in it
+/// (`script_field`): its Save asks its name first.
+fn untitled_unsaved(app: &Moonglow, tab: &Tab) -> bool {
+    matches!(tab, Tab::Script(k) if app.scripts.get(k).is_some_and(|b| b.untitled && b.is_dirty()))
 }
 
 /// What the closing question says beside "Save changes to …?" of the

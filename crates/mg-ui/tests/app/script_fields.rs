@@ -6,7 +6,11 @@
 
 use crate::common::*;
 use egui_kittest::Node;
-use mg_ui::script_field::{DROP_ROWS, SHOW_LIST};
+use mg_ui::script_field::SHOW_LIST;
+
+/// The rows a drop list of more names draws: Aurora's 8 in sight, and the
+/// one under them that egui's `show_rows` draws past the foot.
+const SIGHT_DRAWN: usize = 8 + 1;
 
 /// The module's scripts the tests add (nine: past the drop list's 8).
 const MODULE_SCRIPTS: [&str; 9] =
@@ -78,7 +82,9 @@ fn row_box(h: &Harness<'_, Moonglow>, page: &str, row: &str) -> egui::Rect {
         .expect("its box")
 }
 
-/// The drop list's rows in sight under the box `at`, in their order.
+/// The drop list's rows drawn under the box `at`, in their order: those
+/// in sight and the one under them egui's scroll draws besides
+/// ([`SIGHT_DRAWN`]).
 fn drop_rows(h: &Harness<'_, Moonglow>, at: egui::Rect) -> Vec<String> {
     let mut rows: Vec<(f32, String)> = h
         .get_all_by_role(egui::accesskit::Role::Button)
@@ -90,14 +96,7 @@ fn drop_rows(h: &Harness<'_, Moonglow>, at: egui::Rect) -> Vec<String> {
         .filter(|(_, l)| ResRef::from_str(l).is_ok() && !l.is_empty() && !l.contains(' '))
         .collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // (In sight: the scroll draws a row more, past its foot.)
-    let pitch = match rows.as_slice() {
-        [a, b, ..] => b.0 - a.0,
-        _ => f32::MAX,
-    };
-    let first = rows.first().map_or(0.0, |r| r.0);
-    let sight = first + pitch * DROP_ROWS as f32 - 1.0;
-    rows.into_iter().filter(|(top, _)| *top < sight).map(|(_, l)| l).collect()
+    rows.into_iter().map(|(_, l)| l).collect()
 }
 
 /// Clicks into a box and types `text` over what it holds.
@@ -124,12 +123,12 @@ fn the_drop_list_offers_the_module_s_and_its_haks_scripts_narrowed_as_typed() {
     in_row(&h, "Events", "OnAcquireItem", SHOW_LIST).click();
     settle(&mut h);
     let rows = drop_rows(&h, at);
-    assert_eq!(rows.len(), DROP_ROWS, "{rows:?}");
+    assert_eq!(rows.len(), SIGHT_DRAWN, "{rows:?}");
     assert_eq!(rows[..3], ["mg_hak_one", "mg_hak_two", "mg_m01"], "the game's not among them");
     // Narrowed as typed.
     type_into(&mut h, at, "mg_m0");
     let rows = drop_rows(&h, at);
-    assert_eq!(rows.len(), DROP_ROWS, "nine take it: {rows:?}");
+    assert_eq!(rows.len(), SIGHT_DRAWN, "nine take it: {rows:?}");
     assert!(rows.iter().all(|r| r.starts_with("mg_m0")), "{rows:?}");
     type_into(&mut h, at, "mg_hak");
     assert_eq!(drop_rows(&h, at), ["mg_hak_one", "mg_hak_two"], "no compiled script alone");
@@ -284,6 +283,31 @@ fn edit_on_an_empty_field_writes_a_new_script_and_fills_the_field() {
     settle(&mut h);
     assert_eq!(event(&mut h, "Mod_OnAcquirItem"), "");
     assert!(has(&h, &key), "the script is a step of its own");
+    // Another, typed in and closed: asked, as any script; Save asks its
+    // name, and the tab closes once it is saved. (The first's window
+    // closed: it stood over the field.)
+    close_tab(h.state_mut(), &Tab::Script(key));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::ModuleProperties));
+    settle(&mut h);
+    page(&mut h, "Events");
+    in_row(&h, "Events", "OnAcquireItem", "Edit").click();
+    settle(&mut h);
+    let untitled = h.state().untitled_scripts()[0];
+    h.state_mut().scripts_mut_for_test(untitled, "void main() { }\n");
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![Tab::Script(untitled)]));
+    settle(&mut h);
+    assert!(h.query_by_label_contains(&format!("Save changes to {untitled}")).is_some(), "asked");
+    h.get_all_by_label("Save").last().unwrap().click();
+    settle(&mut h);
+    assert!(h.state().dock.find_tab(&Tab::Script(untitled)).is_some(), "open until named");
+    h.state_mut().script_picker.as_mut().expect("Save Resource").name = "mg_second".into();
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    let second = ResKey::parse("mg_second", ResType::NSS).unwrap();
+    assert!(has(&h, &second));
+    assert!(h.state().dock.find_tab(&Tab::Script(second)).is_none(), "closed once saved");
+    assert_eq!(event(&mut h, "Mod_OnAcquirItem"), "mg_second");
 }
 
 /// Edit beside a game script's name warns (Aurora's words), then opens
