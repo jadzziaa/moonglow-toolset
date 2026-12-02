@@ -1059,7 +1059,29 @@ fn setup_transition(f: &mut Form<'_>, ui: &mut Ui, pick_id: egui::Id) {
             }
             // The lists: the area's doors, triggers, then its waypoints.
             ui.vertical(|ui| {
-                egui::ScrollArea::vertical()
+                // (One Tab stop: the arrows, Home and End and the letters
+                // typed go along the destinations, in the order shown.)
+                let mut order: Vec<usize> = Vec::new();
+                for (kind, ..) in LEADS_TO {
+                    if showing.is_none_or(|k| k == kind) {
+                        let of = here.iter().copied();
+                        order.extend(of.filter(|&i| state.destinations[i].object.kind == kind));
+                    }
+                }
+                let names: Vec<&str> = order.iter().map(|&i| state.destinations[i].tag.as_str()).collect();
+                let at = order.iter().position(|&i| is(&state.destinations[i], &state.chosen));
+                let mut keys = crate::list_keys::ListKeys::begin(
+                    ui,
+                    pick_id.with("list-keys"),
+                    "Destinations",
+                    &names,
+                    at,
+                    None,
+                );
+                if let Some(&i) = keys.to().and_then(|p| order.get(p)) {
+                    state.chosen = Some(state.destinations[i].object);
+                }
+                let out = egui::ScrollArea::vertical()
                     .id_salt(pick_id.with("lists"))
                     .max_height(side)
                     .auto_shrink([false, false])
@@ -1095,9 +1117,10 @@ fn setup_transition(f: &mut Form<'_>, ui: &mut Ui, pick_id: egui::Id) {
                                         },
                                     );
                                 }
-                                let r = ui
-                                    .selectable_label(is(d, &state.chosen), text)
+                                let on = is(d, &state.chosen);
+                                let r = crate::list_keys::grid_row(ui, on, text)
                                     .on_hover_text(format!("Tag {}", d.tag));
+                                keys.row(ui, &r, on);
                                 if r.clicked() {
                                     state.chosen = Some(d.object);
                                 }
@@ -1108,6 +1131,7 @@ fn setup_transition(f: &mut Form<'_>, ui: &mut Ui, pick_id: egui::Id) {
                             ui.add_space(6.0);
                         }
                     });
+                keys.end(ui, out.inner_rect);
             });
         });
         let top = ui.cursor().top();

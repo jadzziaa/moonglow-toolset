@@ -1260,21 +1260,39 @@ fn properties(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
                 });
         } else {
             crate::widgets::section_heading(ui, "Assigned Properties");
-            egui::ScrollArea::vertical()
+            // (One Tab stop, the arrows inside.)
+            let texts: Vec<String> = assigned.iter().map(|a| game.property_text(&a.p)).collect();
+            let names: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let list_id = egui::Id::unique(("uti-assigned-keys", key));
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                list_id,
+                "Assigned properties",
+                &names,
+                selected,
+                None,
+            );
+            if keys.to().is_some() {
+                selected = keys.to();
+            }
+            let out = egui::ScrollArea::vertical()
                 .id_salt(("uti-assigned", key))
                 .max_height(200.0)
                 .show(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for (i, a) in assigned.iter().enumerate() {
                         super::row(ui, |ui| {
-                            let text = game.property_text(&a.p);
-                            if ui.selectable_label(selected == Some(i), text).clicked() {
+                            let on = selected == Some(i);
+                            let r = crate::list_keys::grid_row(ui, on, texts[i].as_str());
+                            keys.row(ui, &r, on);
+                            if r.clicked() {
                                 selected = Some(i);
                             }
                             super::entry_mark(ui, a.having, total);
                         });
                     }
                 });
+            keys.end(ui, out.inner_rect);
             super::row(ui, |ui| {
                 let can_add = chosen.is_some();
                 if ui.add_enabled(can_add, egui::Button::new("Add")).clicked()

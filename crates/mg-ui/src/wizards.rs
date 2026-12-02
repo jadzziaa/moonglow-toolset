@@ -212,12 +212,7 @@ fn name_page(ui: &mut Ui, w: &mut AreaWizard, ws: Option<&crate::Workspace>, roo
                 // (Chosen, filled across the row, not behind its words
                 // alone: the Wizard board's, U30's #11. The name at the
                 // row's left.)
-                let row = egui::Button::selectable(
-                    w.selected == Some(i),
-                    (t.name.as_str(), egui::Atom::grow()),
-                )
-                .min_size(egui::vec2(ui.available_width(), 0.0));
-                let mut label = ui.add(row);
+                let mut label = mg_uikit::list_row(ui, w.selected == Some(i), t.name.as_str());
                 if w.hidden.contains(&t.resref) {
                     label = label.on_hover_text(format!(
                         "{}: hidden by the project (moonglow.toml's [tilesets])",

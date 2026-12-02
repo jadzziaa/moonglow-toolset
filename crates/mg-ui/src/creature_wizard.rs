@@ -488,7 +488,7 @@ fn class_page(ui: &mut Ui, w: &mut CreatureWizard, names: &[Choice], name: &dyn 
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 for c in &left {
                     let k = c.row as u32;
-                    let r = ui.selectable_label(w.chosen_class == Some(k), &c.text);
+                    let r = mg_uikit::list_row(ui, w.chosen_class == Some(k), &c.text);
                     keys.row(ui, &r, w.chosen_class == Some(k));
                     if r.clicked() {
                         w.chosen_class = Some(k);
@@ -877,7 +877,7 @@ fn page(
                 mg_uikit::list_rows(ui);
                 for c in races.iter() {
                     let on = w.race == Some(c.row as u32);
-                    let r = ui.selectable_label(on, &c.text);
+                    let r = mg_uikit::list_row(ui, on, &c.text);
                     keys.row(ui, &r, on);
                     if r.clicked() {
                         w.choose_race(game, c.row as u32);
@@ -934,7 +934,7 @@ fn page(
                 .vertical(|ui| {
                     mg_uikit::with_rows(ui, |ui| {
                         for (i, name) in mg_module::factions::STANDARD.iter().enumerate().skip(1) {
-                            let r = ui.selectable_label(usize::from(w.faction) == i, *name);
+                            let r = mg_uikit::list_row(ui, usize::from(w.faction) == i, *name);
                             keys.row(ui, &r, usize::from(w.faction) == i);
                             if r.clicked() {
                                 w.faction = i as u16;
@@ -1026,10 +1026,8 @@ fn page(
                     ))
                 },
             );
-            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                mg_uikit::list_rows(ui);
-                crate::blueprint_wizard::category_tree(ui, &nodes, game, &mut w.category);
-            });
+            let area = egui::ScrollArea::vertical().auto_shrink([false, true]);
+            crate::blueprint_wizard::category_tree(ui, area, &nodes, game, &mut w.category);
         }
         7 => {
             ui.label(

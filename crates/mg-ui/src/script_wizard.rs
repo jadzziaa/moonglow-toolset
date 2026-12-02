@@ -362,17 +362,43 @@ fn pick_list(
     size: [f32; 2],
 ) -> Option<usize> {
     let mut chosen = None;
+    // (One Tab stop: the arrows, Home and End and the letters typed move
+    // the selection while the list has the keyboard; a click gives it.)
+    let names: Vec<&str> = rows.iter().map(|(_, t)| *t).collect();
+    let at = rows.iter().position(|(row, _)| *selected == Some((list, *row)));
+    let mut keys = crate::list_keys::ListKeys::begin(
+        ui,
+        egui::Id::unique(("script-wizard-list", id)),
+        id,
+        &names,
+        at,
+        None,
+    );
+    let keyed = keys.to();
+    if let Some((row, _)) = keyed.and_then(|p| rows.get(p)) {
+        *selected = Some((list, *row));
+    }
     egui::Frame::group(ui.style()).inner_margin(2.0).show(ui, |ui| {
         ui.set_min_size(size.into());
         ui.set_max_width(size[0]);
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
             let area =
                 egui::ScrollArea::vertical().id_salt(id).max_height(size[1]).auto_shrink(false);
-            // (Each row a selectable label, 22 high: the rows were given
-            // the text's height, and drifted from where the list put them.)
-            mg_uikit::show_rows(area, ui, rows.len(), |ui, range| {
+            // (Each row a list row, 22 high: the rows were given the
+            // text's height, and drifted from where the list put them.)
+            let out = mg_uikit::show_rows(area, ui, rows.len(), |ui, range| {
+                // (The row a key went to, out of the rows drawn: scrolled
+                // to where it is, each row as high as the next.)
+                if let Some(p) = keyed.filter(|p| !range.contains(p)) {
+                    let height = mg_uikit::row_height(ui);
+                    let top = ui.cursor().top() + (p as f32 - range.start as f32) * height;
+                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + height);
+                    ui.scroll_to_rect(rect, None);
+                }
                 for &(row, text) in &rows[range] {
-                    let r = ui.selectable_label(*selected == Some((list, row)), text);
+                    let on = *selected == Some((list, row));
+                    let r = mg_uikit::list_row(ui, on, text);
+                    keys.row(ui, &r, on);
                     if r.clicked() {
                         *selected = Some((list, row));
                     }
@@ -381,6 +407,7 @@ fn pick_list(
                     }
                 }
             });
+            keys.end(ui, out.inner_rect);
         });
     });
     chosen
@@ -658,8 +685,23 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
                     .map_or("Any".into(), |e| e.name.clone())
             };
             let mut remove = None;
+            // (One Tab stop, the arrows inside.)
+            let texts: Vec<String> = w.classes.iter().map(class_name).collect();
+            let names: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let at = w.selected.filter(|s| s.0 == 0).map(|s| s.1);
+            let mut keys = crate::list_keys::ListKeys::begin(
+                ui,
+                egui::Id::unique("script-wizard-classes"),
+                "Classes",
+                &names,
+                at,
+                None,
+            );
+            if let Some(i) = keys.to() {
+                w.selected = Some((0, i));
+            }
             ui.horizontal_top(|ui| {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
+                let framed = egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_min_size([280.0, 100.0].into());
                     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                         mg_uikit::list_rows(ui);
@@ -671,7 +713,11 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
                                 ui.end_row();
                                 for (i, c) in w.classes.iter().enumerate() {
                                     let on = w.selected == Some((0, i));
-                                    if ui.selectable_label(on, class_name(c)).clicked() {
+                                    let row = egui::Button::selectable(on, texts[i].as_str())
+                                        .sense(egui::Sense::CLICK);
+                                    let r = ui.add(row);
+                                    keys.row(ui, &r, on);
+                                    if r.clicked() {
                                         w.selected = Some((0, i));
                                     }
                                     ui.label(c.level.map_or("Any".into(), |l| l.to_string()));
@@ -681,6 +727,7 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
                         );
                     });
                 });
+                keys.end(ui, framed.response.rect);
                 if ui.add_enabled(w.selected.is_some(), egui::Button::new("Remove")).clicked()
                     && let Some((0, i)) = w.selected
                 {
@@ -706,19 +753,41 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
         }
         2 => {
             ui.label("Select required genders");
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            // (One Tab stop: the arrows move the cursor, Space turns the
+            // gender at it on or off, as a click does.)
+            let names: Vec<&str> = lists.genders.iter().map(|e| e.name.as_str()).collect();
+            let id = egui::Id::unique("script-wizard-genders");
+            let at = ui.data(|d| d.get_temp::<Option<usize>>(id.with("cursor"))).flatten();
+            let mut keys = crate::list_keys::ListKeys::begin(ui, id, "Genders", &names, at, None);
+            let mut cursor = keys.to().or(at);
+            let space = keys.owns(ui)
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+            let mut toggle = space.then_some(cursor).flatten();
+            let framed = egui::Frame::group(ui.style()).show(ui, |ui| {
                 mg_uikit::list_rows(ui);
-                for e in &lists.genders {
+                for (i, e) in lists.genders.iter().enumerate() {
                     let on = w.genders.contains(&e.row);
-                    if ui.selectable_label(on, &e.name).clicked() {
-                        if on {
-                            w.genders.retain(|&r| r != e.row);
-                        } else {
-                            w.genders.push(e.row);
-                        }
+                    let r = ui.add(egui::Button::selectable(on, &e.name).sense(egui::Sense::CLICK));
+                    keys.row(ui, &r, cursor == Some(i));
+                    if keys.owns(ui) && cursor == Some(i) {
+                        let stroke = ui.visuals().selection.stroke;
+                        ui.painter().rect_stroke(r.rect, 2.0, stroke, egui::StrokeKind::Inside);
+                    }
+                    if r.clicked() {
+                        cursor = Some(i);
+                        toggle = Some(i);
                     }
                 }
             });
+            keys.end(ui, framed.response.rect);
+            if let Some(e) = toggle.and_then(|i| lists.genders.get(i)) {
+                if w.genders.contains(&e.row) {
+                    w.genders.retain(|&r| r != e.row);
+                } else {
+                    w.genders.push(e.row);
+                }
+            }
+            ui.data_mut(|d| d.insert_temp(id.with("cursor"), cursor));
         }
         3 => {
             for (list, title, ids) in

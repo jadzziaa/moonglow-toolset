@@ -85,6 +85,10 @@ pub(crate) struct ListKeys {
     pitch: f32,
     /// A row was clicked this frame.
     clicked: bool,
+    /// A tree's list ([`ListKeys::tree`]): Left and Right are its own.
+    tree: bool,
+    /// Right (true) or Left (false) pressed in a tree this frame.
+    fold: Option<bool>,
 }
 
 impl ListKeys {
@@ -100,7 +104,15 @@ impl ListKeys {
         from: Option<&Response>,
     ) -> ListKeys {
         let mut keys =
-            ListKeys { id, name: name.to_string(), to: None, pitch: 0.0, clicked: false };
+            ListKeys {
+            id,
+            name: name.to_string(),
+            to: None,
+            pitch: 0.0,
+            clicked: false,
+            tree: false,
+            fold: None,
+        };
         let handed = from.is_some_and(|f| f.has_focus())
             && ui.input(|i| KEYS[..FROM_FIELD].iter().any(|(k, _)| i.key_pressed(*k)));
         if handed {
@@ -158,6 +170,32 @@ impl ListKeys {
         self
     }
 
+    /// The list is a tree's: Right opens the branch at the cursor and Left
+    /// folds it (or goes to the branch a row is in), as the module tree
+    /// has them; [`ListKeys::fold`] says which was pressed.
+    pub(crate) fn tree(mut self, ui: &Ui) -> ListKeys {
+        self.tree = true;
+        if ui.memory(|m| m.has_focus(self.id)) && ui.ctx().dragged_id().is_none() {
+            let none = Modifiers::NONE;
+            if ui.input_mut(|i| i.consume_key(none, Key::ArrowRight)) {
+                self.fold = Some(true);
+            } else if ui.input_mut(|i| i.consume_key(none, Key::ArrowLeft)) {
+                self.fold = Some(false);
+            }
+        }
+        self
+    }
+
+    /// In a tree, Right (open: true) or Left (fold: false) this frame.
+    pub(crate) fn fold(&self) -> Option<bool> {
+        self.fold
+    }
+
+    /// Whether the list has the keyboard (as this frame began).
+    pub(crate) fn owns(&self, ui: &Ui) -> bool {
+        ui.memory(|m| m.has_focus(self.id))
+    }
+
     /// The row (among those shown) a key went to this frame, if one did.
     pub(crate) fn to(&self) -> Option<usize> {
         self.to
@@ -192,7 +230,7 @@ impl ListKeys {
         list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::List, true, &name));
         if self.clicked || list.has_focus() {
             let keep = egui::EventFilter {
-                horizontal_arrows: false,
+                horizontal_arrows: self.tree,
                 vertical_arrows: true,
                 tab: false,
                 escape: false,
@@ -213,9 +251,196 @@ impl ListKeys {
     }
 }
 
+/// A row of a list laid out in a grid (a cell, not the room's width):
+/// the look of egui's `selectable_label`, clicked but no Tab stop.
+pub(crate) fn grid_row(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>) -> Response {
+    ui.add(egui::Button::selectable(on, text).sense(Sense::CLICK))
+}
+
+/// What [`choice_list`] was told this frame: the row a key or a click
+/// went to, and the row double-clicked.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Picked {
+    pub(crate) to: Option<usize>,
+    pub(crate) double: Option<usize>,
+}
+
+/// A list of `names` to choose one of (`at` the one chosen), named
+/// `name`: [`mg_uikit::list_row`]s in `area` (none: in place), one Tab
+/// stop with the arrows, the page keys, Home, End and the letters typed
+/// inside ([`ListKeys`]). `from` is a text field beside it whose Down
+/// hands it the keyboard.
+pub(crate) fn choice_list(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    names: &[&str],
+    at: Option<usize>,
+    from: Option<&Response>,
+    area: Option<egui::ScrollArea>,
+) -> Picked {
+    let mut keys = ListKeys::begin(ui, id, name, names, at, from);
+    let mut picked = Picked { to: keys.to(), double: None };
+    let on = picked.to.or(at);
+    let mut rows = |ui: &mut Ui| {
+        mg_uikit::list_rows(ui);
+        for (i, n) in names.iter().enumerate() {
+            let r = mg_uikit::list_row(ui, on == Some(i), *n);
+            keys.row(ui, &r, on == Some(i));
+            if r.clicked() {
+                picked.to = Some(i);
+            }
+            if r.double_clicked() {
+                picked.double = Some(i);
+            }
+        }
+    };
+    let shown = match area {
+        Some(area) => area.show(ui, |ui| rows(ui)).inner_rect,
+        None => ui.vertical(|ui| rows(ui)).response.rect,
+    };
+    keys.end(ui, shown);
+    picked
+}
+
+/// A tree's branch as a row of its list ([`ListKeys::tree`]): its
+/// chevron and name, `chosen` filled, as wide as the room; a click opens
+/// or folds it. No Tab stop: the tree is one. `state` is its fold
+/// (egui's, shown under it with `show_body_indented`).
+pub(crate) fn branch_row(
+    ui: &mut Ui,
+    state: &mut egui::collapsing_header::CollapsingState,
+    chosen: bool,
+    name: &str,
+) -> Response {
+    let icon = ui.spacing().icon_width;
+    let mark = egui::IdSalt::new("branch-chevron");
+    let chevron = egui::Atom::custom(mark, egui::vec2(icon, icon));
+    let row = egui::Button::selectable(chosen, (chevron, name, egui::Atom::grow()))
+        .min_size(egui::vec2(ui.available_width(), 0.0))
+        .truncate()
+        .sense(Sense::CLICK);
+    let drawn = row.atom_ui(ui);
+    let chevron = drawn.rect(mark);
+    let r = drawn.response;
+    if r.clicked() {
+        state.toggle(ui);
+    }
+    if let Some(rect) = chevron {
+        let openness = state.openness(ui.ctx());
+        let mut at = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        mg_uikit::collapsing_icon(&mut at, openness, &r.clone().with_new_rect(rect));
+    }
+    r
+}
+
+/// A tree's row as its keys see it, in the order shown: a branch (its
+/// path, and whether it is open) or a row in the branch at a path.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TreeRow<K> {
+    /// A branch, its path, and whether it is open.
+    Branch(Vec<usize>, bool),
+    /// A row in the branch at the path.
+    Leaf(Vec<usize>, K),
+}
+
+impl<K> TreeRow<K> {
+    pub(crate) fn path(&self) -> &[usize] {
+        match self {
+            TreeRow::Branch(p, _) | TreeRow::Leaf(p, _) => p,
+        }
+    }
+}
+
+/// What Left or Right does at row `at` of a tree's `rows`: open or fold
+/// a branch (`Fold(row, open)`), or move to a row (`To(row)`): Right on
+/// an open branch to its first row, Left on a folded branch or a row to
+/// the branch it is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Folded {
+    Fold(usize, bool),
+    To(usize),
+}
+
+/// The row of a tree's `rows` its cursor is on: the branch `cursor`, or
+/// (none) the row `chosen`.
+pub(crate) fn tree_at<K: PartialEq>(
+    rows: &[TreeRow<K>],
+    cursor: Option<&[usize]>,
+    chosen: Option<&K>,
+) -> Option<usize> {
+    rows.iter().position(|r| match (r, cursor) {
+        (TreeRow::Branch(p, _), Some(c)) => p.as_slice() == c,
+        (TreeRow::Leaf(_, k), None) => chosen == Some(k),
+        _ => false,
+    })
+}
+
+/// A tree's keys for a frame, after [`ListKeys::begin`] (with
+/// [`ListKeys::tree`]): the row the arrows or Left and Right went to, if
+/// any; Right and Left open and fold the branch at `at` (its fold's id
+/// `fold_id` of its path).
+pub(crate) fn tree_keys<K>(
+    ui: &Ui,
+    keys: &ListKeys,
+    rows: &[TreeRow<K>],
+    at: Option<usize>,
+    fold_id: impl Fn(&[usize]) -> Id,
+) -> Option<usize> {
+    let (Some(open), Some(at)) = (keys.fold(), at) else { return keys.to() };
+    match fold_step(rows, at, open) {
+        Some(Folded::Fold(i, open)) => {
+            let id = fold_id(rows[i].path());
+            let mut state =
+                egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+            state.set_open(open);
+            state.store(ui.ctx());
+            keys.to()
+        }
+        Some(Folded::To(i)) => Some(i),
+        None => keys.to(),
+    }
+}
+
+pub(crate) fn fold_step<K>(rows: &[TreeRow<K>], at: usize, open: bool) -> Option<Folded> {
+    let row = rows.get(at)?;
+    let parent = |path: &[usize]| {
+        rows.iter().position(|r| matches!(r, TreeRow::Branch(p, _) if p.as_slice() == path))
+    };
+    match (row, open) {
+        (TreeRow::Branch(_, false), true) => Some(Folded::Fold(at, true)),
+        (TreeRow::Branch(_, true), true) => (at + 1 < rows.len()).then_some(Folded::To(at + 1)),
+        (TreeRow::Branch(_, true), false) => Some(Folded::Fold(at, false)),
+        (TreeRow::Branch(p, false), false) => {
+            let up = p.split_last().map(|(_, up)| up)?;
+            (!up.is_empty()).then(|| parent(up)).flatten().map(Folded::To)
+        }
+        (TreeRow::Leaf(p, _), false) => parent(p).map(Folded::To),
+        (TreeRow::Leaf(..), true) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn left_and_right_fold_open_and_climb_a_tree() {
+        use TreeRow::{Branch, Leaf};
+        let rows = vec![
+            Branch(vec![0], true),
+            Branch(vec![0, 0], false),
+            Leaf(vec![0], 'a'),
+            Branch(vec![1], false),
+        ];
+        assert_eq!(fold_step(&rows, 0, false), Some(Folded::Fold(0, false)), "fold an open one");
+        assert_eq!(fold_step(&rows, 0, true), Some(Folded::To(1)), "into an open one");
+        assert_eq!(fold_step(&rows, 1, true), Some(Folded::Fold(1, true)), "open a folded one");
+        assert_eq!(fold_step(&rows, 1, false), Some(Folded::To(0)), "up from a folded one");
+        assert_eq!(fold_step(&rows, 2, false), Some(Folded::To(0)), "up from a row");
+        assert_eq!(fold_step(&rows, 2, true), None);
+        assert_eq!(fold_step(&rows, 3, false), None, "a folded top branch: nowhere up");
+    }
 
     #[test]
     fn the_keys_step_and_stop_at_the_ends() {
