@@ -101,7 +101,27 @@ velocity 0.5\n  lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update 
 render Normal\n  blend Normal\nendnode\n";
     let smoking =
         square("tst_smoke", 10.0).replace("endmodelgeom", &format!("{emitter}endmodelgeom"));
-    for (name, text) in [("tst_anim", animated), ("tst_fade", fading), ("tst_smoke", smoking)] {
+    // A tile with a source light's node (`sl1`), and the flame that burns
+    // there: `fx_flame01`, whose animation `2` (a source light's value)
+    // moves its node as the clock goes.
+    let torch = square("tst_torch", 10.0).replace(
+        "endmodelgeom",
+        "node dummy tst_torchsl1\n  parent tst_torch\n  position 1 2 3\nendnode\nendmodelgeom",
+    );
+    let flame = "newmodel fx_flame01\nsetsupermodel fx_flame01 NULL\nclassification effect\n\
+beginmodelgeom fx_flame01\nnode dummy fx_flame01\n  parent NULL\nendnode\nnode dummy flame\n  \
+parent fx_flame01\nendnode\nendmodelgeom fx_flame01\nnewanim 2 fx_flame01\n  length 1.0\n  \
+transtime 0.0\n  animroot fx_flame01\nnode dummy fx_flame01\n  parent NULL\nendnode\n\
+node dummy flame\n  parent fx_flame01\n  positionkey 2\n    0.0 0 0 0\n    1.0 0 0 1\nendnode\n\
+doneanim 2 fx_flame01\ndonemodel fx_flame01\n"
+        .to_string();
+    for (name, text) in [
+        ("tst_anim", animated),
+        ("tst_fade", fading),
+        ("tst_smoke", smoking),
+        ("tst_torch", torch),
+        ("fx_flame01", flame),
+    ] {
         c.insert(ResKey::parse(name, ResType::MDL).unwrap(), text.into_bytes());
     }
     let reads = Arc::new(AtomicUsize::new(0));
@@ -623,6 +643,35 @@ fn kept_tiles_follow_every_change_as_a_scene_made_afresh() {
         check(&loaded, &area, &switched, &hidden, what, true);
         check(&loaded, &area, &switched, &hidden, &format!("{what}, kept after"), false);
         check(&loaded, &area, &v, &hidden, &format!("{what} back"), true);
+    }
+}
+
+/// A kept tile with a source light burning on it moves as the clock goes,
+/// as a tile that plays an animation does: its flame (`fx_flame01` at
+/// the tile's `sl1`) is posed anew each scene, as a scene made afresh
+/// poses it, with no animation of the tile's own.
+#[test]
+fn a_kept_tile_s_flame_burns_on_as_the_clock_goes() {
+    let (game, _) = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, 2, Vec::new());
+    area.tiles[1].model = Some("tst_torch".into());
+    area.tiles[1].source_lights = [2, 0];
+    let loaded = AreaScene::new(&gpu, &game, &area);
+    let mut v = view(&area);
+    let first = loaded.scene(&area, &v);
+    let flames =
+        |s: &Scene| s.instances.iter().filter(|i| i.model.model.name == "fx_flame01").count();
+    assert_eq!(flames(&first), 1, "the flame burns at the torch's sl1");
+    assert_eq!(loaded.counts().tiles_remade, 1);
+    for step in 1..=3 {
+        v.time += 0.25;
+        let now = loaded.scene(&area, &v);
+        let counts = loaded.counts();
+        let fresh = AreaScene::new(&gpu, &game, &area).scene(&area, &v);
+        assert_eq!(in_full(&now), in_full(&fresh), "step {step}: not as a scene made afresh");
+        assert_eq!(counts.tiles_remade, 0, "step {step}: kept");
+        assert_eq!(counts.instances_rebuilt, 2, "step {step}: the torch and its flame posed anew");
     }
 }
 
