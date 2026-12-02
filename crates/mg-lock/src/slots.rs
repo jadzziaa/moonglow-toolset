@@ -58,6 +58,23 @@ pub fn folder() -> Option<PathBuf> {
 
 pub use crate::common::say;
 
+/// How many GPU places a test binary has, and slots the machine:
+/// `MG_TEST_GPUS`, else 4 (also for 0, and for what doesn't read as a
+/// number).
+pub fn count() -> usize {
+    count_of(std::env::var("MG_TEST_GPUS").ok().as_deref())
+}
+
+fn count_of(set: Option<&str>) -> usize {
+    set.and_then(|v| v.parse().ok()).filter(|&n: &usize| n > 0).unwrap_or(4)
+}
+
+/// Whether an ancestor holds a GPU slot for this process (`gpu` in
+/// `MOONGLOW_LOCKS_HELD`: a test's child it waits on, told so).
+pub fn held_by_ancestor() -> bool {
+    crate::order::held_by_ancestors().iter().any(|l| l == "gpu")
+}
+
 /// Takes a free slot of `0..n` in `dir` if there is one.
 pub fn try_take_in(dir: &Path, n: usize) -> io::Result<Option<Slot>> {
     std::fs::create_dir_all(dir)?;
@@ -226,6 +243,11 @@ fn has_open(pid: u32, files: &[(u64, u64)]) -> bool {
 /// with the waiting lines on standard error. Panics with the refusal past
 /// the wait. `None` (said once) where the folder can't be used.
 pub fn take(n: usize) -> Option<Slot> {
+    // (Under an ancestor's slot: its device is this process's, and a slot
+    // taken here could wait for that ancestor's own.)
+    if held_by_ancestor() {
+        return None;
+    }
     static SAID: Once = Once::new();
     let unusable = |why: String| {
         SAID.call_once(|| {
@@ -257,6 +279,52 @@ mod tests {
     use super::{TakeError, holders, take_in, try_take_in};
 
     const CHILD: &str = "MG_SLOTS_TEST_CHILD";
+    const UNDER_CHILD: &str = "MG_SLOTS_TEST_UNDER_GPU";
+
+    /// `MG_TEST_GPUS` as the GPU hold has always read it.
+    #[test]
+    fn the_count_is_mg_test_gpus_else_4() {
+        use super::count_of;
+        assert_eq!(count_of(None), 4);
+        assert_eq!(count_of(Some("0")), 4);
+        assert_eq!(count_of(Some("junk")), 4);
+        assert_eq!(count_of(Some(" 2")), 4);
+        assert_eq!(count_of(Some("2")), 2);
+    }
+
+    /// The child's side of [`no_slot_is_taken_under_an_ancestors`].
+    #[test]
+    fn the_child_takes_a_slot() {
+        if std::env::var_os(UNDER_CHILD).is_none() {
+            return;
+        }
+        println!("TOOK {}", super::take(2).is_some());
+    }
+
+    /// Under an ancestor's slot (`gpu` told), `take` takes none and makes
+    /// no slot file; without it, it takes one.
+    #[test]
+    fn no_slot_is_taken_under_an_ancestors() {
+        let dir = scratch("under-gpu");
+        let took = |held: &str| {
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "slots::tests::the_child_takes_a_slot", "--nocapture"])
+                .env(UNDER_CHILD, "1")
+                .env("MOONGLOW_LOCKS_HELD", held)
+                .env("XDG_STATE_HOME", &dir)
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .find(|l| l.starts_with("TOOK "))
+                .map(String::from)
+        };
+        assert_eq!(took("quiet,gpu").as_deref(), Some("TOOK false"));
+        assert!(!dir.join("moonglow/locks/gpu").exists(), "no slot file made");
+        assert_eq!(took("quiet").as_deref(), Some("TOOK true"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// This test binary run again as a separate process that takes `taking`
     /// slots of `n` in `dir`, says `READY`, and holds them until its stdin
