@@ -130,6 +130,7 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 
 | Crate | Responsibility |
 | --- | --- |
+| `mg-lock` | the machine's locks ([docs/locks.md](locks.md)): the quiet lock, the off-screen display, GPU slots and the places a process's tests take turns at, any lock file by its name, their order and `MOONGLOW_LOCKS_HELD`; std alone, first so that anything may take it (`mg lock`, the test kit) |
 | `mg-core` | ResRef, ResType table, languages and codepages, StrRef, LocString, bounds-checked binary reader/writer, SHA-1 |
 | `mg-gff` | GFF V3.2 read/write, lossless tree, typed accessors, nwn-lib JSON, structural diff |
 | `mg-erf` | ERF/MOD/HAK/NWM/SAV: read V1.0 and E1.0 (zstd), write V1.0 |
@@ -163,9 +164,10 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 | `apps/moonglow` | the GUI application |
 
 Test support: `mg-testkit` (corpus locator, oracle tools, engine runner),
-`mg-testkit-gpu` (the GPU hold, `gpu::hold`, and the places tests take
-turns at, with no dependency: mg-testkit re-exports it, and a client of the
-crates takes it alone),
+`mg-testkit-gpu` (the GPU hold, `gpu::hold`, on mg-lock alone, whose
+places, slots and quiet lock it re-exports: mg-testkit re-exports it, and
+mg-lock's display as `mg_testkit::display`, and a client of the crates
+takes it alone),
 `mg-corpus-tests` (corpus, differential and engine tests). Tools:
 `tools/aurora/` (Aurora under Wine, on the desktop or on an off-screen display driven by
 scripts; form decoder, inventory generator, wizard capture), `tools/nwclient/`

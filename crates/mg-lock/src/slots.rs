@@ -25,13 +25,13 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 
 /// How long a taker waits before it says so, and how often it repeats it.
-pub(crate) const SAY_AFTER: Duration = Duration::from_secs(10);
-pub(crate) const SAY_EVERY: Duration = Duration::from_secs(60);
+pub const SAY_AFTER: Duration = Duration::from_secs(10);
+pub const SAY_EVERY: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(50);
 
 /// A machine slot, given back when dropped.
 #[derive(Debug)]
-pub(crate) struct Slot {
+pub struct Slot {
     file: File,
 }
 
@@ -59,12 +59,12 @@ pub fn folder() -> Option<PathBuf> {
 /// Writes a line to the standard error stream the way libtest lets through:
 /// its output capture takes only the print macros, so a test's waiting line
 /// would otherwise be hidden until the test ended.
-pub(crate) fn say(line: &str) {
+pub fn say(line: &str) {
     let _ = io::stderr().write_all(format!("{line}\n").as_bytes());
 }
 
 /// Takes a free slot of `0..n` in `dir` if there is one.
-pub(crate) fn try_take_in(dir: &Path, n: usize) -> io::Result<Option<Slot>> {
+pub fn try_take_in(dir: &Path, n: usize) -> io::Result<Option<Slot>> {
     std::fs::create_dir_all(dir)?;
     for i in 0..n {
         let file = open(dir, i)?;
@@ -88,7 +88,7 @@ fn open(dir: &Path, i: usize) -> io::Result<File> {
 
 /// Takes a slot of `0..n` in `dir`, waiting while they are all held; after
 /// `first` it says so through `say`, and again every `every`.
-pub(crate) fn take_in(
+pub fn take_in(
     dir: &Path,
     n: usize,
     first: Duration,
@@ -125,7 +125,7 @@ fn holders(dir: &Path, n: usize) -> Vec<u32> {
 /// The processes holding a lock (shared or exclusive) on any of `paths`,
 /// from `/proc/locks` on Linux (matched by the file's inode); none
 /// elsewhere or where it can't be read.
-pub(crate) fn lock_holders(paths: &[PathBuf]) -> Vec<u32> {
+pub fn lock_holders(paths: &[PathBuf]) -> Vec<u32> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::MetadataExt;
@@ -164,7 +164,7 @@ pub(crate) fn lock_holders(paths: &[PathBuf]) -> Vec<u32> {
 /// A slot for the calling test: waiting while all `n` are held, with the
 /// waiting lines on standard error. `None` (said once) where the folder
 /// can't be used.
-pub(crate) fn take(n: usize) -> Option<Slot> {
+pub fn take(n: usize) -> Option<Slot> {
     static SAID: Once = Once::new();
     let unusable = |why: String| {
         SAID.call_once(|| {

@@ -18,7 +18,7 @@ pub struct Places {
 #[derive(Debug)]
 pub struct Taken {
     places: &'static Places,
-    pub(crate) count: usize,
+    pub count: usize,
 }
 
 impl Places {

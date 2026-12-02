@@ -68,9 +68,9 @@ pub fn held_by_us(command: &mut Command) -> &mut Command {
 }
 
 /// The locks [`held_by_us`] tells a script are held: the quiet lock's
-/// ([`mg_testkit_gpu::quiet::held_list`]) and `display`.
+/// ([`crate::quiet::held_list`]) and `display`.
 pub fn held_list() -> Vec<String> {
-    let mut held = mg_testkit_gpu::quiet::held_list();
+    let mut held = crate::quiet::held_list();
     if !held.iter().any(|l| l == "display") {
         held.push("display".into());
     }
@@ -192,14 +192,14 @@ pub fn try_hold() -> Result<(), String> {
     // wait, is held to the order.)
     if held.is_none() {
         assert!(
-            !mg_testkit_gpu::holding(),
+            !crate::order::gpu_held(),
             "the display is taken before the GPU: call mg_testkit::display::hold() before \
              mg_testkit::gpu::hold() (a test that holds a GPU place and waits for the display \
              can wait for a run that waits for a GPU slot)"
         );
         // (The quiet lock first, shared for the rest of the process: the
         // order is the quiet lock, the display, a GPU slot.)
-        mg_testkit_gpu::quiet::share();
+        crate::quiet::share();
         *held = Some(if held_by_ancestor() {
             Ok(None)
         } else {
@@ -348,9 +348,9 @@ mod tests {
     /// order that could deadlock two runs: it panics, naming the rule.
     #[test]
     fn the_display_is_never_taken_after_the_gpu() {
-        mg_testkit_gpu::hold();
+        crate::order::note_gpu(true);
         let why = std::panic::catch_unwind(super::try_hold).unwrap_err();
-        mg_testkit_gpu::release();
+        crate::order::note_gpu(false);
         let why = why
             .downcast_ref::<String>()
             .cloned()

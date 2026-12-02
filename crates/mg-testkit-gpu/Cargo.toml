@@ -7,9 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# (No dependency: a client that takes the GPU hold alone builds none of
+# (mg-lock alone, std only: a client that takes the GPU hold alone builds none of
 # mg-testkit's server runner, updater or signing.)
 [dependencies]
+mg-lock.workspace = true
 
 [lints]
 workspace = true
