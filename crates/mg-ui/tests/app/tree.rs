@@ -1310,65 +1310,73 @@ fn the_tree_mark_goes_with_the_tab_closed() {
             m.set(key, b"void main()\n{\n}\n".to_vec());
         }
     };
-    let Some((mut h, area)) = area_harness_with("tree-mark-57", "ttr01", None, 4, None, &scripts)
-    else {
-        return;
-    };
-    unfold_left_dock(&mut h);
-    let area_key = ResKey::new(area, ResType::ARE);
-    let script = |n: u32| ResKey::parse(&format!("script_{n:02}"), ResType::NSS).unwrap();
-    // The module tree's rows drawn as chosen.
-    let marked_rows = |h: &Harness<'_, Moonglow>| -> Vec<String> {
-        let rows = h.get_by_label("Module Tree Rows");
-        let chosen = egui_kittest::kittest::by()
-            .predicate(|n| n.toggled() == Some(egui::accesskit::Toggled::True));
-        rows.query_all(chosen).filter_map(|n| n.accesskit_node().label()).collect()
-    };
-    let name = area.to_string();
-    assert_eq!(h.state().tree_marked, Some(area_key), "the area opened");
-    assert_eq!(marked_rows(&h), [name.as_str()]);
-    // The area's tab closed: no row marked (Module Properties in front).
-    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Area(area)));
-    h.run_steps(4);
-    settle(&mut h);
-    assert!(h.state().dock.find_tab(&Tab::Area(area)).is_none());
-    assert_eq!(h.state().tree_marked, None, "the area's tab closed");
-    assert!(marked_rows(&h).is_empty(), "no row marked: {:?}", marked_rows(&h));
-    // A row chosen after it: that one alone marked (two were, the report).
-    h.get_by_label_contains("Scripts (").click();
-    h.run_steps(4);
-    h.get_by_label("script_01").click();
-    h.run_steps(3);
-    assert_eq!(marked_rows(&h), ["script_01"], "one row marked");
-    // Another tab closed keeps the mark; its own last tab closed, it goes.
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(script(2))));
-    h.run_steps(6);
-    assert_eq!(h.state().tree_marked, Some(script(2)));
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
-    h.run_steps(6);
-    settle(&mut h);
-    assert_eq!(h.state().tree_marked, Some(area_key), "the area opened again");
-    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Script(script(2))));
-    h.run_steps(4);
-    settle(&mut h);
-    assert_eq!(h.state().tree_marked, Some(area_key), "another's tab closed: kept");
-    // (The row the keys are at, script_01 since its click, is marked too.)
-    assert_eq!(marked_rows(&h), [name.as_str(), "script_01"]);
-    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Area(area)));
-    h.run_steps(4);
-    settle(&mut h);
-    assert_eq!(h.state().tree_marked, None, "its own tab closed");
-    // With Show the Tab Chosen in the Module Tree off, the same.
-    h.state_mut().settings.tree_stays = true;
-    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
-    h.run_steps(6);
-    settle(&mut h);
-    assert_eq!(h.state().tree_marked, Some(area_key), "the area in front marked");
-    h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Area(area)));
-    h.run_steps(4);
-    settle(&mut h);
-    assert_eq!(h.state().tree_marked, None, "closed, tree stays");
-    assert_eq!(marked_rows(&h), ["script_01"], "the keys' row alone");
+    // (Both ways editors open: dock leaves count alike, Interface's ask.)
+    for mode in MODES {
+        let Some((mut app, area)) =
+            area_ui_app(&mode.dir("tree-mark-57"), "ttr01", None, 4, None, &scripts)
+        else {
+            return;
+        };
+        put_in(&mut app, mode);
+        let mut h = harness(app, AREA_HARNESS_WIDTH, 900.0);
+        until(&mut h, "the area in front", |h| h.state().area_views.contains_key(&area));
+        unfold_left_dock(&mut h);
+        settle(&mut h);
+        let area_key = ResKey::new(area, ResType::ARE);
+        let script = |n: u32| ResKey::parse(&format!("script_{n:02}"), ResType::NSS).unwrap();
+        // The module tree's rows drawn as chosen.
+        let marked_rows = |h: &Harness<'_, Moonglow>| -> Vec<String> {
+            let rows = h.get_by_label("Module Tree Rows");
+            let chosen = egui_kittest::kittest::by()
+                .predicate(|n| n.toggled() == Some(egui::accesskit::Toggled::True));
+            rows.query_all(chosen).filter_map(|n| n.accesskit_node().label()).collect()
+        };
+        let name = area.to_string();
+        assert_eq!(h.state().tree_marked, Some(area_key), "the area opened");
+        assert_eq!(marked_rows(&h), [name.as_str()]);
+        // The area's tab closed: no row marked (Module Properties in front).
+        h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Area(area)));
+        h.run_steps(4);
+        settle(&mut h);
+        assert!(h.state().dock.find_tab(&Tab::Area(area)).is_none());
+        assert_eq!(h.state().tree_marked, None, "the area's tab closed");
+        assert!(marked_rows(&h).is_empty(), "no row marked: {:?}", marked_rows(&h));
+        // A row chosen after it: that one alone marked (two were, the report).
+        h.get_by_label_contains("Scripts (").click();
+        h.run_steps(4);
+        h.get_by_label("script_01").click();
+        h.run_steps(3);
+        assert_eq!(marked_rows(&h), ["script_01"], "one row marked");
+        // Another tab closed keeps the mark; its own last tab closed, it goes.
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(script(2))));
+        h.run_steps(6);
+        assert_eq!(h.state().tree_marked, Some(script(2)));
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
+        h.run_steps(6);
+        settle(&mut h);
+        assert_eq!(h.state().tree_marked, Some(area_key), "the area opened again");
+        h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Script(script(2))));
+        h.run_steps(4);
+        settle(&mut h);
+        assert_eq!(h.state().tree_marked, Some(area_key), "another's tab closed: kept");
+        // (The row the keys are at, script_01 since its click, is marked too.)
+        assert_eq!(marked_rows(&h), [name.as_str(), "script_01"]);
+        h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Area(area)));
+        h.run_steps(4);
+        settle(&mut h);
+        assert_eq!(h.state().tree_marked, None, "its own tab closed");
+        // With Show the Tab Chosen in the Module Tree off, the same.
+        h.state_mut().settings.tree_stays = true;
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
+        h.run_steps(6);
+        settle(&mut h);
+        assert_eq!(h.state().tree_marked, Some(area_key), "the area in front marked");
+        h.state_mut().actions.push(mg_ui::Action::CloseTab(Tab::Area(area)));
+        h.run_steps(4);
+        settle(&mut h);
+        assert_eq!(h.state().tree_marked, None, "closed, tree stays");
+        assert_eq!(marked_rows(&h), ["script_01"], "the keys' row alone");
+    }
 }
 
 /// A placed object's row in the module tree opens its variables from its
