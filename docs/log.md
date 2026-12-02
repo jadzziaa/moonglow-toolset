@@ -2,6 +2,8 @@
 
 ## 2026-12-02
 
+* **Update**: **The palette's Delete offers to remove a blueprint's placed instances** (mg-ui `palette_delete`, mg-module `instances::placed_from`; [Blueprints](manual/05-blueprints.md#the-right-click-menu)), a builder's ask, with the owner's answers. Where objects are placed from the blueprint (or the several chosen, now **Delete N**), a window lists them as Update Instances does and counts them by area. **Delete Blueprint Only** (the main action) leaves them, as before. **Delete Blueprint and N Instances** removes them from every area too, in one command that one Undo puts back. Areas read-only here (claims) are left out of that command and counted apart. Items held in inventories and stores stay, and the window says so for an item's blueprint. With nothing placed, the blueprint is deleted without asking. Update Instances finds its objects through the same walk, now in a fixed order of kinds. Tests: six in `palettes.rs`, `placed_objects_are_found_by_their_blueprint`, and the dialog pattern's row; pictures `palette-delete-*.png` (screens `palette_delete_with_instances`).
+
 * **Finding**: **[Stock tiles' buckets in an area, by day](findings.md#stock-tiles-buckets-in-an-area-by-day)**. One start of the client, judged by design 5, frozen first. Nothing in Moonglow changed.
   * By day the client keeps Moonglow's order (A1): each tile model's meshes of one texture take its first mesh's alpha.
   * `u04` alone told A1, A0 and Aa apart (1,066 px at the least).

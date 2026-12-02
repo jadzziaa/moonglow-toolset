@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page list and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T16:42:22Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T13:10:03Z }
 ---
 
 # Blueprints
@@ -318,7 +318,23 @@ lead to:
   (the new blueprint, and the object named for it), do the same. A
   wizard's blueprint is made at **Finish**, and stays when the window it
   opens is canceled, as in Aurora.
-- **Delete**: remove a custom blueprint from the module.
+- **Delete**: remove a custom blueprint from the module (or the several
+  selected: **Delete N**), as one step that Undo takes back. Where
+  objects are placed from it, a window asks first, listing them as
+  [Update Instances](#update-instances) does and saying how many there
+  are in how many areas:
+  - **Delete Blueprint Only** (Enter) removes the blueprint and leaves
+    its objects where they are, as before.
+  - **Delete Blueprint and N Instances** removes the objects too, in
+    every area, open or not, in the same step. An area that is another
+    builder's and kept read-only ([claims](03-modules.md#claimed-areas)) is left as it
+    is: the window says how many stay there.
+  - **Cancel** (or Escape) changes nothing.
+
+  An item's blueprint takes the items lying in areas with it; the items
+  that placed objects hold (in a chest, a creature's inventory, a store)
+  stay, and the window says so. With nothing placed from it, the
+  blueprint is deleted without asking.
 - **Preview**: show the blueprint in the model viewer. An item modeled
   lying (a sword) is stood up; a helmet and a shield show as worn, a
   shield from its front. A blueprint
@@ -407,6 +423,8 @@ several chosen, the right-click menu offers:
   delete, each blueprint keeping its other variables). Every page is
   offered, the lists too (below).
 - **Update Instances of N**.
+- **Delete N**: one window for all of them, the objects placed from them
+  counted together.
 
 #### Lists edited together
 

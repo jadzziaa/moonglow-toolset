@@ -49,6 +49,11 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("nwsync_view.rs:window#1", &["Publish", "Remove Unused Data", "Upload"], None),
     ("outside.rs:window#1", &["Keep Moonglow's", "Take the Files'", "Later"], None),
     ("palette_categories.rs:window#1", &["OK", "Use the Game's Categories", "Cancel"], None),
+    (
+        "palette_delete.rs:window#1",
+        &["Delete Blueprint Only", "Delete Blueprint and 2 Instances", "Cancel"],
+        None,
+    ),
     ("plugin_events.rs:window#1", &["Save Anyway", "Cancel"], None),
     ("plugins.rs:project_window#1", &["Allow All", "Decide Later"], None),
     ("plugins.rs:remove_window#1", &["Remove", "Cancel"], None),

@@ -1817,7 +1817,9 @@ enum Pick {
     /// One of the game's, opened to look at.
     View(ResKey),
     EditCopy(ResKey),
-    Delete(ResKey),
+    /// The module's blueprints, deleted (asked first where objects are
+    /// placed from them: [`Moonglow::delete_blueprints`]).
+    Delete(Vec<ResKey>),
     /// A custom palette's entry whose blueprint isn't the module's, taken
     /// out of the palette ([`remove_entry`]).
     RemoveEntry(ResKey),
@@ -3117,15 +3119,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             }
             Pick::EditCopy(key) => app.copy_dialog(key, true),
             Pick::View(key) => view_blueprint(app, key),
-            Pick::Delete(key) => {
-                let cmd = Command::new(
-                    format!("Delete {key}"),
-                    vec![Edit::SetResource { key, data: None }],
-                );
-                if let Err(e) = app.apply(cmd) {
-                    app.log.error(e.to_string());
-                }
-            }
+            Pick::Delete(keys) => app.delete_blueprints(keys),
             Pick::RemoveEntry(key) => remove_entry(app, kind, key.resref),
             Pick::New => crate::commands::Id::new_blueprint(kind).run(app, ui.ctx()),
             Pick::AddCategory(at) => crate::palette_categories::add_at(app, kind, &at),
@@ -3978,9 +3972,16 @@ impl Tree<'_> {
                     ui.close();
                 }
             }
-            if mine && ui.button("Delete").clicked() {
-                picks.push(Pick::Delete(key));
-                ui.close();
+            if mine {
+                let keys = sel.bulk(key);
+                let text = match keys.len() {
+                    1 => "Delete".to_string(),
+                    n => format!("Delete {n}"),
+                };
+                if ui.button(text).clicked() {
+                    picks.push(Pick::Delete(keys));
+                    ui.close();
+                }
             }
             // An entry of the custom palette whose blueprint isn't the
             // module's (a hak's, the override folder's, one there is no
