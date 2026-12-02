@@ -87,6 +87,45 @@ fn game() -> (GameData, Arc<AtomicUsize>) {
     ] {
         c.insert(ResKey::parse(name, ResType::MDL).unwrap(), square(name, size).into_bytes());
     }
+    // A tile that plays its `tiledefault` (it moves as the clock goes), and
+    // one whose mesh fades (Fade Geometry hides it).
+    let anim = "newanim tiledefault tst_anim\n  length 1.0\n  transtime 0.0\n  animroot tst_anim\n\
+node dummy tst_anim\n  parent NULL\nendnode\nnode trimesh tst_anim_mesh\n  parent tst_anim\n  \
+positionkey 2\n    0.0 0 0 0\n    1.0 0 0 1\nendnode\ndoneanim tiledefault tst_anim\n";
+    let animated = square("tst_anim", 10.0).replace("donemodel", &format!("{anim}donemodel"));
+    let fading =
+        square("tst_fade", 10.0).replace("  bitmap white\n", "  bitmap white\n  tilefade 1\n");
+    // A tile that smokes: an emitter of its own.
+    let emitter = "node emitter smoke\n  parent tst_smoke\n  xsize 30\n  ysize 30\n  \
+velocity 0.5\n  lifeExp 4\n  sizeStart 1\n  sizeEnd 1\n  birthrate 20\n  update Fountain\n  \
+render Normal\n  blend Normal\nendnode\n";
+    let smoking =
+        square("tst_smoke", 10.0).replace("endmodelgeom", &format!("{emitter}endmodelgeom"));
+    // A tile with a source light's node (`sl1`), and the flame that burns
+    // there: `fx_flame01`, whose animation `2` (a source light's value)
+    // moves its node as the clock goes.
+    let torch = square("tst_torch", 10.0).replace(
+        "endmodelgeom",
+        "node dummy tst_torchsl1\n  parent tst_torch\n  position 1 2 3\nendnode\nendmodelgeom",
+    );
+    let flame = "newmodel fx_flame01\nsetsupermodel fx_flame01 NULL\nclassification effect\n\
+beginmodelgeom fx_flame01\nnode dummy fx_flame01\n  parent NULL\nendnode\nnode dummy flame\n  \
+parent fx_flame01\nendnode\nendmodelgeom fx_flame01\nnewanim 2 fx_flame01\n  length 1.0\n  \
+transtime 0.0\n  animroot fx_flame01\nnode dummy fx_flame01\n  parent NULL\nendnode\n\
+node dummy flame\n  parent fx_flame01\n  positionkey 2\n    0.0 0 0 0\n    1.0 0 0 1\nendnode\n\
+doneanim 2 fx_flame01\ndonemodel fx_flame01\n"
+        .to_string();
+    for (name, text) in [
+        ("tst_anim", animated),
+        ("tst_fade", fading),
+        ("tst_smoke", smoking),
+        ("tst_torch", torch),
+        ("fx_flame01", flame),
+        // (A tile drawn with the tile's replacement texture.)
+        ("tst_retex", square("tst_retex", 10.0).replace("bitmap white", "bitmap replace_tex")),
+    ] {
+        c.insert(ResKey::parse(name, ResType::MDL).unwrap(), text.into_bytes());
+    }
     let reads = Arc::new(AtomicUsize::new(0));
     let mut rm = mg_resman::ResMan::new();
     let counting = Counting { inner: c, reads: reads.clone() };
@@ -508,4 +547,195 @@ fn one_creature_moved_costs_little() {
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
+}
+
+/// What a scene draws, in full: each instance's model, place, pose, mesh
+/// states and textures replaced, and whether it is a tile and casts and
+/// receives shadows; and the lights.
+fn in_full(scene: &Scene) -> (Vec<String>, String) {
+    let at = |m: &glam::Mat4| m.to_cols_array().map(|v| (v * 1000.0).round() / 1000.0);
+    let instances = (scene.instances.iter())
+        .map(|i| {
+            let pose = i.pose.as_ref().map(|p| p.iter().map(at).collect::<Vec<_>>());
+            let textures = i.textures.as_ref().map(|t| {
+                let mut t: Vec<_> = t.iter().collect();
+                t.sort_by(|a, b| a.0.cmp(b.0));
+                format!("{t:?}")
+            });
+            format!(
+                "{} {:?} tile {} casts {} receives {} pose {pose:?} state {:?} textures {textures:?}",
+                i.model.model.name,
+                at(&i.transform),
+                i.tile,
+                i.casts_shadows,
+                i.receives_shadows,
+                i.state,
+            )
+        })
+        .collect();
+    (instances, format!("{:?}", scene.lights))
+}
+
+/// The tiles' part of the scene is kept from one scene to the next
+/// (`AreaScene::counts`: `tiles_remade`, `instances_rebuilt`), and made
+/// anew for each change it is made of, each time the same as a scene made
+/// afresh: a tile edited, a tile's lights, a tile set to another model
+/// (loaded anew), a tile hidden, and the view's shadows, fade and night.
+/// The camera's move and the clock keep it: only the tile that plays an
+/// animation is posed anew.
+#[test]
+fn kept_tiles_follow_every_change_as_a_scene_made_afresh() {
+    let (game, _) = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, 3, Vec::new());
+    area.tiles[4].model = Some("tst_anim".into());
+    area.tiles[5].model = Some("tst_fade".into());
+    area.tiles[8].model = Some("tst_retex".into());
+    let mut loaded = AreaScene::new(&gpu, &game, &area);
+    let mut v = view(&area);
+    let mut hidden: Vec<usize> = Vec::new();
+    // A scene of the kept tiles: the same as a scene made afresh, and
+    // made anew (`remade`) or not.
+    let check = |loaded: &AreaScene,
+                 area: &AreaModel,
+                 v: &View,
+                 hidden: &[usize],
+                 what: &str,
+                 remade: bool| {
+        let now = loaded.scene_hiding(area, v, hidden);
+        let counts = loaded.counts();
+        let fresh = AreaScene::new(&gpu, &game, area).scene_hiding(area, v, hidden);
+        assert_eq!(in_full(&now), in_full(&fresh), "{what}: not as a scene made afresh");
+        assert_eq!(counts.tiles_remade, usize::from(remade), "{what}: made anew?");
+        counts
+    };
+    let first = check(&loaded, &area, &v, &hidden, "the first scene", true);
+    assert_eq!(first.instances_rebuilt, 9);
+    // The clock and the camera: kept, the animated tile alone posed anew.
+    v.time += 0.25;
+    v.camera *= 1.5;
+    v.player = Some((Vec3::new(5.0, 5.0, 0.0), 1.0));
+    let kept = check(&loaded, &area, &v, &hidden, "the clock and the camera", false);
+    assert_eq!((kept.tiles_animated, kept.instances_rebuilt), (1, 1), "{kept:?}");
+    v.time += 0.25;
+    let kept = check(&loaded, &area, &v, &hidden, "the clock again", false);
+    assert_eq!(kept.instances_rebuilt, 1);
+    // A tile edited: turned, raised.
+    area.tiles[1].orientation = 2;
+    area.tiles[2].height = 1;
+    area.tiles[2].position.z += area.height_step;
+    check(&loaded, &area, &v, &hidden, "tiles turned and raised", true);
+    check(&loaded, &area, &v, &hidden, "and kept after", false);
+    // A tile's lights and animation loops.
+    area.tiles[3].main_lights = [4, 9];
+    area.tiles[3].source_lights = [2, 0];
+    check(&loaded, &area, &v, &hidden, "a tile's lights", true);
+    area.tiles[3].anim_loops = [true, false, false];
+    check(&loaded, &area, &v, &hidden, "a tile's animation loop", true);
+    // A tile's replacement texture, on a tile that draws it.
+    area.tiles[8].replace_texture = Some("tst_other".into());
+    check(&loaded, &area, &v, &hidden, "a tile's texture replaced", true);
+    check(&loaded, &area, &v, &hidden, "and kept after", false);
+    let full = in_full(&loaded.scene_hiding(&area, &v, &hidden)).0;
+    assert!(full.iter().any(|i| i.contains("tst_other")), "the texture compared: {full:?}");
+    // A tile set to another model: loaded anew.
+    area.tiles[6].model = Some("tst_tile2".into());
+    loaded.update_tiles(&gpu, &game, &area, &[6]);
+    check(&loaded, &area, &v, &hidden, "a tile's model loaded", true);
+    check(&loaded, &area, &v, &hidden, "and kept after", false);
+    // A tile hidden, and shown again.
+    hidden.push(7);
+    check(&loaded, &area, &v, &hidden, "a tile hidden", true);
+    hidden.clear();
+    check(&loaded, &area, &v, &hidden, "shown again", true);
+    // The view's switches.
+    for (what, switched) in [
+        ("shadows", View { shadows: !v.shadows, ..v }),
+        ("fade", View { fade: !v.fade, ..v }),
+        ("night", View { night: !v.night, ..v }),
+    ] {
+        check(&loaded, &area, &switched, &hidden, what, true);
+        check(&loaded, &area, &switched, &hidden, &format!("{what}, kept after"), false);
+        check(&loaded, &area, &v, &hidden, &format!("{what} back"), true);
+    }
+}
+
+/// A kept tile with a source light burning on it moves as the clock goes,
+/// as a tile that plays an animation does: its flame (`fx_flame01` at
+/// the tile's `sl1`) is posed anew each scene, as a scene made afresh
+/// poses it, with no animation of the tile's own.
+#[test]
+fn a_kept_tile_s_flame_burns_on_as_the_clock_goes() {
+    let (game, _) = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, 2, Vec::new());
+    area.tiles[1].model = Some("tst_torch".into());
+    area.tiles[1].source_lights = [2, 0];
+    let loaded = AreaScene::new(&gpu, &game, &area);
+    let mut v = view(&area);
+    let first = loaded.scene(&area, &v);
+    let flames =
+        |s: &Scene| s.instances.iter().filter(|i| i.model.model.name == "fx_flame01").count();
+    assert_eq!(flames(&first), 1, "the flame burns at the torch's sl1");
+    assert_eq!(loaded.counts().tiles_remade, 1);
+    for step in 1..=3 {
+        v.time += 0.25;
+        let now = loaded.scene(&area, &v);
+        let counts = loaded.counts();
+        let fresh = AreaScene::new(&gpu, &game, &area).scene(&area, &v);
+        assert_eq!(in_full(&now), in_full(&fresh), "step {step}: not as a scene made afresh");
+        assert_eq!(counts.tiles_remade, 0, "step {step}: kept");
+        assert_eq!((counts.tiles_animated, counts.tiles_moving), (0, 1), "step {step}");
+        assert_eq!(counts.instances_rebuilt, 2, "step {step}: the torch and its flame posed anew");
+    }
+}
+
+/// The tiles with emitters are found once (`AreaScene::counts`: the
+/// nodes looked at, `scan_nodes`) and kept while the tiles and their
+/// models are as they were; each frame's particles are those a scene
+/// made afresh each frame gives (the same simulations moved on by the
+/// same steps), before and after a tile is set to the smoking model and
+/// one turned.
+#[test]
+fn kept_emitters_follow_the_tiles_as_particles_found_afresh() {
+    let (game, _) = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, 3, Vec::new());
+    area.tiles[2].model = Some("tst_smoke".into());
+    area.tiles[4].model = Some("tst_anim".into());
+    let mut loaded = AreaScene::new(&gpu, &game, &area);
+    let mut v = view(&area);
+    let camera = mg_render::Camera::orbit(Vec3::new(15.0, 15.0, 0.0), 40.0, 0.3, 0.8).view();
+    let (mut kept_sims, mut fresh_sims) = (Default::default(), Default::default());
+    let batches = |b: &[mg_render::particles::ParticleBatch]| {
+        b.iter().map(|b| format!("{:?} {:?}", b.texture, b.vertices)).collect::<Vec<_>>()
+    };
+    // (Each frame twice, on simulations of their own: as kept, then found
+    // afresh, what is kept let go of by an update of no tile. One scene
+    // for both: a tile's simulation is told by its model's place.)
+    let mut frames = |loaded: &mut AreaScene, area: &AreaModel, v: &mut View, what: &str| {
+        let mut scans = Vec::new();
+        for _ in 0..5 {
+            v.time += 0.1;
+            let now = loaded.particles(area, v, &mut kept_sims, 0.1, camera);
+            scans.push(loaded.counts().scan_nodes);
+            loaded.update_tiles(&gpu, &game, area, &[]);
+            let then = loaded.particles(area, v, &mut fresh_sims, 0.1, camera);
+            assert!(loaded.counts().scan_nodes > 0, "{what}: found afresh");
+            assert!(!now.is_empty(), "{what}: the tile smokes");
+            assert_eq!(batches(&now), batches(&then), "{what}: not as found afresh");
+        }
+        scans
+    };
+    let scans = frames(&mut loaded, &area, &mut v, "at first");
+    assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found once: {scans:?}");
+    // A second smoking tile: found again, once.
+    area.tiles[6].model = Some("tst_smoke".into());
+    loaded.update_tiles(&gpu, &game, &area, &[6]);
+    let scans = frames(&mut loaded, &area, &mut v, "a tile set to smoke");
+    assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found again: {scans:?}");
+    // A tile turned (the area alone edited): found again.
+    area.tiles[2].orientation = 1;
+    let scans = frames(&mut loaded, &area, &mut v, "a smoking tile turned");
+    assert!(scans[0] > 0 && scans[1..].iter().all(|&n| n == 0), "found again: {scans:?}");
 }

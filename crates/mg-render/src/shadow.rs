@@ -1205,6 +1205,12 @@ impl SunMap {
             .create_view(&Default::default());
         SunMap { id: NEXT_SUN_ID.fetch_add(1, Ordering::Relaxed), map, holds: None }
     }
+
+    /// Held as nothing: drawn again at its next frame (an encoder it was
+    /// drawn into dropped unsubmitted).
+    pub(crate) fn forget(&mut self) {
+        self.holds = None;
+    }
 }
 
 /// What a shadow map holds: its projection, its casters (mesh, transform,
@@ -1332,6 +1338,14 @@ impl ShadowMaps {
         }
         if let Some((_, group)) = slot.as_ref() {
             darkener.lay_with(encoder, (targets.0, mask), group);
+        }
+    }
+
+    /// The lights' maps held as nothing: each drawn again when next cast
+    /// (an encoder they were drawn into dropped unsubmitted).
+    pub(crate) fn forget_lights(&mut self) {
+        if let Some(maps) = &mut self.lights {
+            maps.held.iter_mut().for_each(|h| *h = None);
         }
     }
 

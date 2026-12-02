@@ -37,6 +37,9 @@ pub struct Gpu {
     /// Whether the textures read as RGBA (TGA, PLT) are kept so, not
     /// compressed as they are read: [`Gpu::set_compress_read_textures`].
     keep_rgba: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// How many submissions went through [`Gpu::submit`] (this device's
+    /// clones share them).
+    submits: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Gpu {
@@ -47,7 +50,26 @@ impl Gpu {
             pool: Default::default(),
             texture_limit: Default::default(),
             keep_rgba: Default::default(),
+            submits: Default::default(),
         }
+    }
+
+    /// Submits `buffers` to the queue, counted: the submission of an
+    /// encoder a scene was drawn into ([`crate::Renderer::render_targets_encoded`])
+    /// goes through it (or through [`crate::present::Frame::present_encoded`],
+    /// which takes it), so that the renderer can tell it was submitted.
+    pub fn submit<I: IntoIterator<Item = wgpu::CommandBuffer>>(
+        &self,
+        buffers: I,
+    ) -> wgpu::SubmissionIndex {
+        let index = self.queue.submit(buffers);
+        self.submits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        index
+    }
+
+    /// How many submissions went through [`Gpu::submit`].
+    pub(crate) fn submits(&self) -> u64 {
+        self.submits.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Textures uploaded from now on through this device (and its
@@ -213,7 +235,7 @@ impl Gpu {
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
-        let index = self.queue.submit([encoder.finish()]);
+        let index = self.submit([encoder.finish()]);
         let slice = buffer.slice(..);
         let (tx, rx) = channel();
         slice.map_async(wgpu::MapMode::Read, move |r| drop(tx.send(r)));

@@ -1336,6 +1336,12 @@ impl AreaView {
     pub fn holds_scene(&self) -> bool {
         self.scene.is_some()
     }
+
+    /// What its last scene went through ([`mg_area::AreaScene::counts`]):
+    /// whether its tiles were made anew, and how many instances.
+    pub fn scene_counts(&self) -> Option<mg_area::SceneCounts> {
+        self.scene.as_ref().map(mg_area::AreaScene::counts)
+    }
 }
 
 /// After a frame: the area views not drawn for

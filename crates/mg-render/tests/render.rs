@@ -10302,6 +10302,65 @@ fn the_sun_s_map_is_drawn_again_for_another_model_where_one_was() {
     assert!(!r.drawn.sun_map_drawn, "and then held");
 }
 
+/// The sun's map drawn into a caller's encoder that is then dropped
+/// unsubmitted never reached the GPU: with `encoder_dropped` (and in a
+/// release build, where the next scene finds nothing submitted since)
+/// the next scene draws it again, and its picture is a fresh renderer's.
+/// Kept as drawn, the map was empty and the shadow gone.
+#[test]
+fn a_sun_map_drawn_into_a_dropped_encoder_is_drawn_again() {
+    let Some(gpu) = gpu() else { return };
+    let ground = Arc::new(GpuModel::new(&gpu, Arc::new(quad())));
+    let plate = Arc::new(GpuModel::new(&gpu, Arc::new(shadow_plate())));
+    let scene = Scene {
+        instances: vec![
+            Instance {
+                receives_shadows: true,
+                ..Instance::new(ground, Mat4::from_scale(Vec3::splat(5.0)))
+            },
+            Instance::new(plate, Mat4::from_translation(Vec3::Z)),
+        ],
+        area: AreaLight {
+            ambient: Vec3::splat(0.2),
+            diffuse: Vec3::splat(0.6),
+            direction: Vec3::Z,
+        },
+        shadows: Some(mg_render::SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -0.01, 12.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let targets = mg_render::Targets::new(&gpu, format, 1, 64, 64);
+    let mut fresh = Renderer::new(&gpu, format, 1);
+    fresh.render_targets(&gpu, &NoAssets, &scene, &camera, &targets);
+    let shadowed = gpu.read_rgba(&targets.color).data;
+    let mut r = Renderer::new(&gpu, format, 1);
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    r.render_targets_encoded(&gpu, &NoAssets, &scene, &camera, &targets, &mut encoder);
+    assert!(r.drawn.sun_map_drawn, "the map drawn into the encoder");
+    drop(encoder);
+    r.encoder_dropped();
+    r.render_targets(&gpu, &NoAssets, &scene, &camera, &targets);
+    assert!(r.drawn.sun_map_drawn, "drawn again, its encoder dropped");
+    assert!(gpu.read_rgba(&targets.color).data == shadowed, "a fresh renderer's picture");
+    // (A release build: the next scene finds no submission since, and
+    // draws the map again by itself.)
+    if !cfg!(debug_assertions) {
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        r.render_targets_encoded(&gpu, &NoAssets, &scene, &camera, &targets, &mut encoder);
+        assert!(!r.drawn.sun_map_drawn, "held");
+        drop(encoder);
+        r.render_targets(&gpu, &NoAssets, &scene, &camera, &targets);
+        assert!(r.drawn.sun_map_drawn, "drawn again, nothing submitted since");
+    }
+}
+
 /// What a view keeps from frame to frame is its own: an area's view (its
 /// sun's shadow map) drawn, another view drawn through the same renderer,
 /// then the area's again draws the map once in all, and each view's

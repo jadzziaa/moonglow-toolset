@@ -1103,6 +1103,9 @@ pub struct Renderer {
     /// in its own submission (`wgpu::Features::TIMESTAMP_QUERY`): how long
     /// the GPU takes over it, its encoding on the processor left out.
     pub frame_stamps: Option<(wgpu::QuerySet, u32)>,
+    /// A scene drawn into a caller's encoder and not yet submitted:
+    /// [`Gpu::submit`]'s count then ([`Renderer::render_targets_encoded`]).
+    encoded_at: Option<u64>,
     /// What the last frame drew.
     pub drawn: Drawn,
 }
@@ -2581,6 +2584,7 @@ impl Renderer {
             reader: None,
             textures_apart: false,
             frame_stamps: None,
+            encoded_at: None,
             drawn: Drawn::default(),
         }
     }
@@ -3623,7 +3627,9 @@ impl Renderer {
         depth: &wgpu::TextureView,
         size: (u32, u32),
     ) {
-        self.draw_scene(gpu, assets, scene, camera, target, resolve, depth, size, None, false);
+        self.draw_scene(
+            gpu, assets, scene, camera, target, resolve, depth, size, None, false, None,
+        );
     }
 
     /// [`Renderer::render`] with framebuffer copies of `target`'s size
@@ -3654,6 +3660,7 @@ impl Renderer {
             size,
             Some(copies),
             false,
+            None,
         );
     }
 
@@ -3679,7 +3686,76 @@ impl Renderer {
             targets.size,
             Some(&targets.copies),
             true,
+            None,
         );
+    }
+
+    /// [`Renderer::render_targets`], drawn into `encoder` (the frame's own,
+    /// which the caller goes on to encode into: an interface over the
+    /// picture, the present) and not submitted: one submission for the
+    /// frame, with [`crate::present::Frame::present_encoded`].
+    ///
+    /// The scene's values are written to the queue as it is drawn, and
+    /// reach the GPU with the next submission: submit `encoder` through
+    /// [`Gpu::submit`] (or `Frame::present_encoded`, which does) before
+    /// another scene is drawn through this renderer, or that scene's
+    /// values are this one's. A caller that drops `encoder` unsubmitted
+    /// calls [`Renderer::encoder_dropped`] before drawing again: the
+    /// shadow maps drawn into it are kept as drawn otherwise.
+    ///
+    /// What the renderer checks is the device's count of submissions
+    /// through [`Gpu::submit`], not this encoder's: the next scene drawn
+    /// with none since panics in a debug build (and draws its shadow maps
+    /// again in a release build). A submission of anything else on the
+    /// device in between (another renderer's scene, another window's
+    /// present) passes the check, so it catches a caller that draws two
+    /// scenes in a row with no submission, not every encoder left
+    /// unsubmitted.
+    pub fn render_targets_encoded(
+        &mut self,
+        gpu: &Gpu,
+        assets: &dyn Assets,
+        scene: &Scene,
+        camera: &Camera,
+        targets: &Targets,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        self.draw_scene(
+            gpu,
+            assets,
+            scene,
+            camera,
+            targets.render_view(),
+            targets.resolve_view(),
+            &targets.depth,
+            targets.size,
+            Some(&targets.copies),
+            true,
+            Some(encoder),
+        );
+    }
+
+    /// The encoder of the last [`Renderer::render_targets_encoded`]
+    /// dropped unsubmitted: the shadow maps drawn into it, which never
+    /// reached the GPU, are drawn again with the next scene, and the next
+    /// scene drawn does not panic.
+    pub fn encoder_dropped(&mut self) {
+        if self.encoded_at.take().is_some() {
+            self.forget_drawn();
+        }
+    }
+
+    /// The kept shadow maps (every view's sun map, the lights' atlas)
+    /// held as nothing.
+    fn forget_drawn(&mut self) {
+        for view in self.views.each_mut() {
+            if let Some(sun) = &mut view.sun {
+                sun.forget();
+            }
+        }
+        if let Some(maps) = &mut self.shadow_maps {
+            maps.forget_lights();
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3695,7 +3771,26 @@ impl Renderer {
         size: (u32, u32),
         copies: Option<&crate::framebuffer::Copies>,
         stable_targets: bool,
+        given: Option<&mut wgpu::CommandEncoder>,
     ) {
+        // (A scene drawn into a caller's encoder reads what this one is
+        // about to write to the queue, unless its encoder was submitted
+        // first: [`Renderer::render_targets_encoded`].)
+        // (Nothing submitted on the device since: the encoder is still
+        // the caller's, or was dropped, and what it drew into the kept
+        // shadow maps never reached them.)
+        if let Some(at) = self.encoded_at.take() {
+            let submitted = gpu.submits() > at;
+            debug_assert!(
+                submitted,
+                "a scene drawn through this renderer before the encoder of the scene drawn \
+                 into it (render_targets_encoded) was submitted through Gpu::submit or \
+                 Frame::present_encoded"
+            );
+            if !submitted {
+                self.forget_drawn();
+            }
+        }
         // (What was kept for views whose targets are gone, let go of: a
         // view made again at another size.)
         for gone in self.views.take_gone() {
@@ -5092,10 +5187,16 @@ impl Renderer {
             }
         }
         let bg = scene.background;
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        // (The caller's encoder, submitted by the caller; else one of its
+        // own, submitted at the end.)
+        let mut own = None;
+        let mut encoder: &mut wgpu::CommandEncoder = match given {
+            Some(encoder) => encoder,
+            None => own.insert(gpu.device.create_command_encoder(&Default::default())),
+        };
         let stamps = self.frame_stamps.take();
         if let Some((queries, i)) = &stamps {
-            stamp(&mut encoder, queries, *i);
+            stamp(encoder, queries, *i);
         }
         // The shadow maps, before the scene (none for the volumes).
         let volumes = self.shadow_volumes;
@@ -5108,10 +5209,10 @@ impl Renderer {
             let maps =
                 self.shadow_maps.get_or_insert_with(|| crate::shadow::ShadowMaps::new(&gpu.device));
             if let Some(plan) = &shadow_plan {
-                self.drawn.sun_map_drawn = maps.cast(gpu, &mut encoder, plan, &mut kept_view.sun);
+                self.drawn.sun_map_drawn = maps.cast(gpu, encoder, plan, &mut kept_view.sun);
             }
             if let Some(plan) = &light_plan {
-                self.drawn.light_maps_drawn = maps.cast_lights(gpu, &mut encoder, plan);
+                self.drawn.light_maps_drawn = maps.cast_lights(gpu, encoder, plan);
             }
         }
         {
@@ -5123,7 +5224,7 @@ impl Renderer {
             // resolved after.)
             let mut shadowed = !shadowing;
             let resolve_now = if shadowed { first_resolve } else { None };
-            let mut pass = scene_pass(&mut encoder, target, resolve_now, depth, Some(bg));
+            let mut pass = scene_pass(encoder, target, resolve_now, depth, Some(bg));
             pass.set_bind_group(0, frame_group, &[]);
             let mut copied = copying.is_none();
             // (A pipeline or a material that is the last draw's stays as
@@ -5273,7 +5374,7 @@ impl Renderer {
                     pass = Self::copy_framebuffer(
                         self.copier.as_ref(),
                         gpu,
-                        &mut encoder,
+                        encoder,
                         copying,
                         (target, resolve, depth),
                         stable_targets.then_some(&mut kept_view.copy_group),
@@ -5345,7 +5446,7 @@ impl Renderer {
                 pass = Self::copy_framebuffer(
                     self.copier.as_ref(),
                     gpu,
-                    &mut encoder,
+                    encoder,
                     copying,
                     (target, resolve, depth),
                     stable_targets.then_some(&mut kept_view.copy_group),
@@ -5452,9 +5553,14 @@ impl Renderer {
             }
         }
         if let Some((queries, i)) = &stamps {
-            stamp(&mut encoder, queries, i + 1);
+            stamp(encoder, queries, i + 1);
         }
-        gpu.queue.submit([encoder.finish()]);
+        match own {
+            Some(own) => {
+                gpu.submit([own.finish()]);
+            }
+            None => self.encoded_at = Some(gpu.submits()),
+        }
         drop(draws);
         (self.uniforms, self.bones, self.dynamic) = (uniforms, bones, dynamic);
         (self.starts, self.order) = (starts, order);

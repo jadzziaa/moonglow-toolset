@@ -412,7 +412,7 @@ pub fn render(gpu: &mg_render::Gpu, w: &Window<'_>, o: &Options) -> Result<Pictu
             .forget_lifetime();
         renderer.render(&mut pass, &jobs, &screen);
     }
-    gpu.queue.submit(buffers.into_iter().chain(std::iter::once(encoder.finish())));
+    gpu.submit(buffers.into_iter().chain(std::iter::once(encoder.finish())));
     // (Rows top first, as drawn.)
     let read = gpu.read_rgba(&texture);
     Ok(Picture { width, height, rgba: read.data, layout })

@@ -2762,13 +2762,18 @@ fn scene_counts(
     // (Settled: nothing waiting to be read or made, for a second of
     // frames running, or ten thousand frames at most.)
     let (mut still, mut settled) = (0, 0);
+    // (The first scene's: every tile made, as every scene made them
+    // before they were kept.)
+    let mut first = None;
     while settled < 10_000 && still < FPS as usize {
-        let (_, drawn) = frame(&mut view);
+        let (counts, drawn) = frame(&mut view);
+        first.get_or_insert(counts);
         let waits = drawn.textures_pending + drawn.game_pending + drawn.volumes_pending;
         still = if waits == 0 { still + 1 } else { 0 };
         settled += 1;
     }
     let counted: Vec<_> = (0..COUNTED).map(|_| frame(&mut view)).collect();
+    let first = first.unwrap_or_default();
     let of = |f: &dyn Fn(&(mg_area::SceneCounts, mg_render::Drawn)) -> usize| {
         let all: Vec<usize> = counted.iter().map(f).collect();
         let mean = all.iter().sum::<usize>() as f64 / all.len() as f64;
@@ -2787,6 +2792,7 @@ fn scene_counts(
     };
     format!(
         "{name} ({}, settled after {} frames): tiles {}, drawn {}, animated {}; \
+         instances rebuilt {} (all made anew: {}), tiles made anew in {} of {COUNTED}; \
          scan nodes {}, flame steps {}, keys cloned {}, key bytes {}; particles {}, quads {}; \
          scans / particle work {ratio}; game solid draws {}, sorted apart in {apart} of {COUNTED}",
         area,
@@ -2794,6 +2800,9 @@ fn scene_counts(
         c(|c| c.tiles),
         c(|c| c.tiles_drawn),
         c(|c| c.tiles_animated),
+        c(|c| c.instances_rebuilt),
+        first.instances_rebuilt,
+        counted.iter().filter(|(c, _)| c.tiles_remade > 0).count(),
         c(|c| c.scan_nodes),
         c(|c| c.flame_steps),
         c(|c| c.keys_cloned),
@@ -7657,4 +7666,209 @@ fn memory_with_tabs_open() {
     h.run_steps(60);
     said_memory(&h, "the Gallery and one area tab open");
     h.state_mut().background_jobs = background;
+}
+
+/// Frames [`client_marsh_pictures`] runs from its fixed clock before
+/// picture A (a second at 144 frames a second).
+const MARSH_LEAD: usize = 144;
+/// Frames between pictures A and B (a quarter of a second).
+const MARSH_STEP: usize = 36;
+/// [`client_marsh_pictures`]'s camera: its feet on tile (2, 3), facing
+/// south, the game's entry distance and pitch. Animated tile (2, 2), a
+/// house, stands across the top, and tile (2, 3)'s emitters (falling
+/// leaves, `fxpa_leaf`, and fireflies, `fxpa_fig8`) and (2, 4)'s leaves
+/// are in front of it.
+const MARSH_CAMERA: (glam::Vec2, f32) = (glam::Vec2::new(25.0, 36.0), 270.0);
+
+/// Moonglow Client's marsh (`FRAME_SCENE=marsh`, as
+/// [`client_scene_counts`] draws it) in two pictures from one camera: A,
+/// [`MARSH_LEAD`] frames from the fixed clock [`SHOT_CLOCK`] with the
+/// particles' simulations made afresh there, and B, [`MARSH_STEP`] frames
+/// later. The scene settles first (everything read and made) with
+/// simulations it then throws away, so two runs, and two builds, draw the
+/// same frames: the clock is fixed and a tile's particles are seeded by
+/// its own number ([`mg_render::particles::Particles::new_seeded`]).
+/// `MARSH_CAMERA=x,y,facing` moves the camera's feet (metres) and turns
+/// it (degrees, 90 north); without it, [`MARSH_CAMERA`].
+/// Writes `a.png`, `b.png` and `tiles.txt` (each tile in the picture:
+/// animated, flames, emitters) to `target/test-output/kept-marsh/<MARSH_RUN>/`
+/// (`MARSH_RUN` defaults to `run`). Needs the game and a GPU: `cargo test
+/// --release -p mg-ui --test frame_perf -- --ignored --nocapture
+/// client_marsh_pictures`.
+#[test]
+#[ignore]
+fn client_marsh_pictures() {
+    use mg_render::{Camera, Renderer, Targets};
+    use std::fmt::Write as _;
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let path = root.join("data/mod").join(DARK_RANGER);
+    if !path.is_file() {
+        println!("skipped: {DARK_RANGER} isn't installed");
+        return;
+    }
+    let Some(gpu) = mg_render::Gpu::headless() else {
+        println!("skipped: no GPU adapter");
+        return;
+    };
+    let mut game = mg_rules::GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let module = mg_resman::ErfContainer::open(&path).unwrap();
+    let (priority, label) = (mg_resman::priority::MODULE, mg_resman::MODULE_LABEL);
+    game.resman.add(priority, label, mg_resman::LayerClass::Erf, module);
+    game.invalidate();
+    let gff = |key: ResKey| mg_gff::Gff::read(&game.resman.get(&key).unwrap()).unwrap();
+    let ifo = gff(ResKey::parse("module", ResType::IFO).unwrap()).root;
+    let (area, _) = scene_place("marsh", &ifo);
+    let are = gff(ResKey::new(area, ResType::ARE));
+    let git = gff(ResKey::new(area, ResType::GIT));
+    let set = are.root.resref("Tileset").and_then(|t| mg_area::tileset(&game, t).ok());
+    let model = mg_area::AreaModel::read(&game, &are.root, &git.root, set.as_ref());
+    let (at, facing) = match std::env::var("MARSH_CAMERA") {
+        Ok(s) => {
+            let v: Vec<f32> = s.split(',').map(|p| p.trim().parse().unwrap()).collect();
+            (glam::vec2(v[0], v[1]), v[2])
+        }
+        Err(_) => MARSH_CAMERA,
+    };
+    let run = std::env::var("MARSH_RUN").unwrap_or_else(|_| "run".into());
+    let dir = mg_testkit::test_output().join("kept-marsh").join(&run);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let (w, h) = (1024u32, 768u32);
+    let scene = mg_area::AreaScene::new(&gpu, &game, &model);
+    let mut view = client_view(&model);
+    let ground = mg_area::walk::Ground::new(&game, &model);
+    let z = ground.level_at(at).and_then(|l| ground.height(at, l)).unwrap_or(0.0);
+    let (distance, pitch) = Camera::GAME_ENTRY;
+    let camera =
+        Camera::game(at.extend(z), facing, distance, pitch, Camera::GAME_FOCUS, Camera::GAME_FOV);
+    let mut renderer = Renderer::new(&gpu, format, 1);
+    renderer.instancing = true;
+    renderer.game_shaders = true;
+    renderer.game_water = mg_render::GAME_WATER;
+    renderer.soft_particles = true;
+    renderer.shadow_volumes = false;
+    renderer.textures_apart = false;
+    let targets = Targets::new(&gpu, format, 1, w, h);
+    let dt = 1.0 / FPS as f32;
+    let mut draw = |view: &mg_area::View, sims: &mut std::collections::HashMap<_, _>| {
+        let mut frame = scene.scene(&model, view);
+        let (particles, chunks) = scene.particles_and_chunks(&model, view, sims, dt, camera.view());
+        frame.particles = particles;
+        frame.instances.extend(chunks);
+        renderer.render_targets(&gpu, &game.resman, &frame, &camera, &targets);
+        let _ = gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(Duration::from_secs(10)),
+        });
+        (renderer.drawn, frame)
+    };
+    // (Settled, as client_scene_counts settles, with simulations then
+    // thrown away.)
+    let mut warm = std::collections::HashMap::new();
+    let (mut still, mut settled) = (0, 0);
+    while settled < 10_000 && still < FPS as usize {
+        view.time += dt;
+        let (drawn, _) = draw(&view, &mut warm);
+        let waits = drawn.textures_pending + drawn.game_pending + drawn.volumes_pending;
+        still = if waits == 0 { still + 1 } else { 0 };
+        settled += 1;
+    }
+    let mut sims = std::collections::HashMap::new();
+    view.time = SHOT_CLOCK;
+    let mut picture = |frames: usize, name: &str| {
+        let mut last = None;
+        for _ in 0..frames {
+            view.time += dt;
+            last = Some(draw(&view, &mut sims).1);
+        }
+        let rgba = gpu.read_rgba(&targets.color);
+        let img = image::RgbaImage::from_raw(rgba.width, rgba.height, rgba.data).unwrap();
+        img.save(dir.join(name)).unwrap();
+        last.unwrap()
+    };
+    let frame_a = picture(MARSH_LEAD, "a.png");
+    picture(MARSH_STEP, "b.png");
+
+    // Which tiles are in the picture, and what moves on them.
+    let to_screen = {
+        let m = camera.projection(w as f32 / h as f32) * camera.view();
+        move |p: glam::Vec3| {
+            let c = m * p.extend(1.0);
+            (c.w > 0.0).then(|| {
+                let n = c.truncate() / c.w;
+                glam::vec2((n.x + 1.0) / 2.0 * w as f32, (1.0 - n.y) / 2.0 * h as f32)
+            })
+        }
+    };
+    let inside = |s: Option<glam::Vec2>| {
+        s.filter(|s| s.x >= 0.0 && s.y >= 0.0 && s.x < w as f32 && s.y < h as f32)
+    };
+    let cell = |p: glam::Vec3| ((p.x / 10.0).floor() as i64, (p.y / 10.0).floor() as i64);
+    let mut posed = std::collections::BTreeSet::new();
+    for i in &frame_a.instances {
+        let t = i.transform.w_axis.truncate();
+        let centre = (t.x - 5.0).rem_euclid(10.0) < 0.01 && (t.y - 5.0).rem_euclid(10.0) < 0.01;
+        if i.pose.is_some() && centre {
+            posed.insert(cell(t));
+        }
+    }
+    let mut emitting = std::collections::BTreeMap::<(i64, i64), usize>::new();
+    for b in &frame_a.particles {
+        for v in &b.vertices {
+            let p = glam::Vec3::from(v.pos);
+            if inside(to_screen(p)).is_some() {
+                *emitting.entry(cell(p)).or_default() += 1;
+            }
+        }
+    }
+    let mut text = format!(
+        "{area}: camera feet ({:.1}, {:.1}, {z:.2}) facing {facing}; settled after {settled} \
+         frames; A at clock {SHOT_CLOCK} + {MARSH_LEAD} frames, B {MARSH_STEP} frames later\n\
+         tile (column, row) model: centre on screen; posed (animated, or a flame on it), \
+         flames, particle vertices on screen in its cell\n",
+        at.x, at.y
+    );
+    for t in &model.tiles {
+        let c = (i64::from(t.column), i64::from(t.row));
+        let centre = glam::vec3(t.column as f32 * 10.0 + 5.0, t.row as f32 * 10.0 + 5.0, z);
+        let on = inside(to_screen(centre));
+        let parts = emitting.get(&c).copied().unwrap_or(0);
+        if on.is_none() && parts == 0 {
+            continue;
+        }
+        let _ = writeln!(
+            text,
+            "{} ({}, {}) {}: {}; posed {}, flames {:?}, loops {:?}, particle vertices {parts}",
+            t.index,
+            t.column,
+            t.row,
+            t.model.as_deref().unwrap_or("-"),
+            on.map_or("off screen".into(), |s| format!("({:.0}, {:.0})", s.x, s.y)),
+            posed.contains(&c),
+            t.source_lights,
+            t.anim_loops,
+        );
+    }
+    for i in frame_a.instances.iter().filter(|i| i.pose.is_some()) {
+        let t = i.transform.w_axis.truncate();
+        let on = to_screen(t).map(|s| format!("({:.0}, {:.0})", s.x, s.y));
+        let _ = writeln!(text, "posed instance at {t:.2} cell {:?}, screen {on:?}", cell(t));
+    }
+    for b in &frame_a.particles {
+        let n = b.vertices.len().max(1) as f32;
+        let mid = b.vertices.iter().map(|v| glam::Vec3::from(v.pos)).sum::<glam::Vec3>() / n;
+        let on = to_screen(mid).map(|s| format!("({:.0}, {:.0})", s.x, s.y));
+        let _ = writeln!(
+            text,
+            "particles {:?}: {} vertices about {mid:.2} cell {:?}, screen {on:?}",
+            b.texture,
+            b.vertices.len(),
+            cell(mid)
+        );
+    }
+    print!("{text}");
+    std::fs::write(dir.join("tiles.txt"), text).unwrap();
 }
