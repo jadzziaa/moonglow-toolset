@@ -12526,8 +12526,15 @@ fn a_slanted_checker_is_sharper_at_16_than_at_1() {
         let one = anisotropy_shot(&gpu, &assets, &view, shaders, Some(Anisotropy::X1));
         let sixteen = anisotropy_shot(&gpu, &assets, &view, shaders, Some(Anisotropy::X16));
         let (g1, g16) = (grain(&one, ANISOTROPY_FAR_ROWS), grain(&sixteen, ANISOTROPY_FAR_ROWS));
+        eprintln!("Shaders {shaders}: grain at 1× {g1:.3}, at 16× {g16:.3}, {:.3} apart", g16 - g1);
         if filters {
-            assert!(g16 > g1 + 1.0, "Shaders {shaders}: grain at 1× {g1:.2}, at 16× {g16:.2}");
+            // (Measured on the development machine, 2026-12-02, its default
+            // headless adapter: 7.943 against 18.792 by Moonglow's shader, 10.849
+            // apart, and 8.114 against 19.262 by the game's, 11.148. The bar,
+            // 5.0, is under half the smaller gap: another driver's footprint
+            // may take less, while a setting that doesn't reach the sampler
+            // (0 apart, as with no anisotropic filtering) fails.)
+            assert!(g16 > g1 + 5.0, "Shaders {shaders}: grain at 1× {g1:.2}, at 16× {g16:.2}");
         } else {
             assert!(one.data == sixteen.data, "Shaders {shaders}: {g1:.2} against {g16:.2}");
         }
