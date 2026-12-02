@@ -408,7 +408,7 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
                 let row = ui.horizontal(|ui| {
                     // The handle to drag the row by: two columns of dots.
                     let (grip, handle) =
-                        ui.allocate_exact_size(egui::vec2(12.0, row_height), egui::Sense::drag());
+                        ui.allocate_exact_size(egui::vec2(12.0, row_height), egui::Sense::DRAG);
                     let dot = ui.visuals().weak_text_color();
                     for (dx, dy) in [
                         (-2.5, -4.0),
@@ -426,7 +426,7 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
                     let chosen = state.selected.contains(&i);
                     let name = ui.add(
                         egui::Button::selectable(chosen, egui::RichText::new(h).monospace())
-                            .sense(egui::Sense::click_and_drag()),
+                            .sense(egui::Sense::CLICK | egui::Sense::DRAG),
                     );
                     match listed(h) {
                         Some(mg_resman::Listed::Missing) => {
@@ -469,6 +469,7 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
                         state.cursor = Some(i);
                         // (The arrow keys are the list's now, not a camera's.)
                         crate::palette_view::give_keys(ui.ctx(), crate::palette_view::Keys::List);
+                        ui.memory_mut(|m| m.request_focus(haks_keys_id()));
                     }
                     if name.drag_started() || handle.drag_started() {
                         // A row not among those chosen is dragged alone.
@@ -517,19 +518,33 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
     // The keys, after a click in the list and with the pointer over it:
     // Up and Down choose (with Shift, more), Alt + Up and Down move what is
     // chosen, Delete removes it, Home and End go to the ends.
+    // The list is one Tab stop too (the forms plan's C): the same keys
+    // while it has the keyboard, a ring round it; with Ctrl, Up and Down
+    // add the row to those chosen or take it away.
+    let hak_list =
+        ui.interact(frame.response.rect, haks_keys_id(), egui::Sense::focusable_noninteractive());
+    hak_list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::List, true, "Haks in use"));
+    let focused = hak_list.has_focus();
+    if focused {
+        let keep = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(hak_list.id, keep));
+        let stroke = ui.visuals().selection.stroke;
+        ui.painter().rect_stroke(frame.response.rect, 2.0, stroke, egui::StrokeKind::Inside);
+    }
     let over = ui.rect_contains_pointer(frame.response.rect);
     let typing = ui.ctx().egui_wants_keyboard_input();
-    if over && n > 0 && !typing && crate::palette_view::has_arrows(ui.ctx()) {
+    if n > 0 && ((over && !typing && crate::palette_view::has_arrows(ui.ctx())) || focused) {
         use egui::Key;
-        let (up, down, home, end, delete, alt, shift) = ui.input(|i| {
+        let (up, down, home, end, delete, alt, shift, command) = ui.input(|i| {
             (
                 i.key_pressed(Key::ArrowUp),
                 i.key_pressed(Key::ArrowDown),
                 i.key_pressed(Key::Home),
                 i.key_pressed(Key::End),
-                i.key_pressed(Key::Delete),
+                i.key_pressed(Key::Delete) && !i.modifiers.shift,
                 i.modifiers.alt,
                 i.modifiers.shift,
+                i.modifiers.command,
             )
         });
         let (low, high) = (state.selected.first().copied(), state.selected.last().copied());
@@ -550,6 +565,12 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
             };
             match state.anchor.filter(|_| shift) {
                 Some(a) => state.selected = (a.min(to)..=a.max(to)).collect(),
+                None if command => {
+                    if !state.selected.remove(&to) {
+                        state.selected.insert(to);
+                    }
+                    state.anchor = Some(to);
+                }
                 None => {
                     state.selected = BTreeSet::from([to]);
                     state.anchor = Some(to);
@@ -1110,4 +1131,9 @@ mod tests {
         assert_eq!(listed(&mut app, 2.5), ["first"], "kept a while");
         assert_eq!(listed(&mut app, 3.0), ["first", "second"]);
     }
+}
+
+/// The id of the haks in use as one widget to the keyboard.
+fn haks_keys_id() -> egui::Id {
+    egui::Id::unique("ifo-haks-keys")
 }

@@ -6708,10 +6708,13 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
     }
     // (Delete in a text field is the field's, as the tile selection has it:
     // it deleted the selection under the pointer too.)
+    // (Nor while a list has the keyboard: a form's inventory, whose Delete
+    // removes its rows.)
     if hovered
         && !typing
         && !read_only
         && !view.selection.is_empty()
+        && !crate::list_keys::has_keyboard(ui.ctx())
         && ui.input(|i| i.key_pressed(egui::Key::Delete))
     {
         delete(app, view);

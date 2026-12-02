@@ -1827,8 +1827,10 @@ fn slot_row(ui: &mut Ui, layout: &SlotLayout, look: SlotLook<'_>) -> SlotRow {
     let back = egui::Layout::right_to_left(egui::Align::Center);
     let (name, equip, take) = row
         .with_layout(back, |ui| {
-            let remove = || egui::Button::new("Remove").small();
-            let equip = || egui::Button::new("Equip").small();
+            // (No Tab stops: the Equipment's keys reach them, Delete and
+            // Shift+F10 on the slot.)
+            let remove = || egui::Button::new("Remove").small().sense(egui::Sense::CLICK);
+            let equip = || egui::Button::new("Equip").small().sense(egui::Sense::CLICK);
             let (equip, take) = if layout.label.is_some() {
                 let take = ui.add_enabled(can_take, remove());
                 (ui.add_enabled(can_equip, equip()), take)
@@ -1868,7 +1870,7 @@ fn slot_row(ui: &mut Ui, layout: &SlotLayout, look: SlotLook<'_>) -> SlotRow {
                     let name = egui::Button::selectable(selected, atoms)
                         .min_size(egui::vec2(width, 0.0))
                         .truncate()
-                        .sense(egui::Sense::click_and_drag());
+                        .sense(egui::Sense::CLICK | egui::Sense::DRAG);
                     let drawn = name.atom_ui(ui);
                     if let Some(rect) = drawn.rect(mark) {
                         let warn = ui.visuals().warn_fg_color;
@@ -2266,7 +2268,35 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 // item marked, and why in its tip.
                 let off: Vec<Option<String>> = equipped.iter().map(|e| f.wear_problem(e)).collect();
                 let layout = SlotLayout::new(ui);
-                ui.vertical(|ui| {
+                // The slots are one Tab stop: the arrows, Home and End and
+                // the letters typed (a slot's name) move along them while
+                // they have the keyboard, choosing the item in each (with
+                // Shift or Ctrl, as clicks do); Delete takes the item off,
+                // Shift+F10 opens its menu.
+                let keys_id = egui::Id::unique(("utc-equipment-keys", key));
+                let cursor_id = keys_id.with("cursor");
+                let mut cursor = ui.data(|d| d.get_temp::<usize>(cursor_id));
+                let slot_names: Vec<&str> = SLOTS.iter().map(|(_, s)| *s).collect();
+                let mut keys = crate::list_keys::ListKeys::begin(
+                    ui,
+                    keys_id,
+                    "Equipment",
+                    &slot_names,
+                    cursor,
+                    None,
+                )
+                .many(ui);
+                let owns = keys.owns(ui);
+                let keyed = keys.to();
+                if keyed.is_some() {
+                    cursor = keyed;
+                }
+                let menu_keyed = owns && crate::row_copy::menu_key(ui);
+                let deleted = owns
+                    && ui.input_mut(|i| {
+                        i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                    });
+                let slots = ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (n, (bit, slot)) in SLOTS.into_iter().enumerate() {
                         let at = equipped.iter().position(|s| s.id == bit);
@@ -2298,10 +2328,20 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                         };
                         let SlotRow { name: r, equip: equip_here, take, rect } =
                             slot_row(ui, &layout, look);
-                        if r.clicked()
+                        keys.row(ui, &r, cursor == Some(n));
+                        if r.clicked() {
+                            cursor = Some(n);
+                        }
+                        if (r.clicked() || keyed == Some(n))
                             && let Some(i) = at
                         {
                             pick_item = Some(("Equip_ItemList", i));
+                        }
+                        if deleted
+                            && cursor == Some(n)
+                            && let Some(i) = at
+                        {
+                            unequip = Some(i);
                         }
                         // What is equipped is dragged: to the backpack, or
                         // to another slot it goes in.
@@ -2319,7 +2359,13 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                                     more,
                                 });
                             }
-                            mg_uikit::context_menu(&r, |ui| {
+                            let keyed_open = (menu_keyed && cursor == Some(n))
+                                .then_some(egui::SetOpenCommand::Bool(true));
+                            let mut menu = egui::Popup::context_menu(&r).open_memory(keyed_open);
+                            if keyed_open.is_some() {
+                                menu = menu.at_position(r.rect.left_bottom());
+                            }
+                            menu.style(mg_uikit::menu_style).show(|ui| {
                                 if ui.button("To Backpack").clicked() {
                                     stow = Some((i, resref));
                                     ui.close();
@@ -2364,6 +2410,10 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                     }
                 });
+                keys.end(ui, slots.response.rect);
+                if let Some(c) = cursor {
+                    ui.data_mut(|d| d.insert_temp(cursor_id, c));
+                }
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Backpack");
                 let path = base.clone();

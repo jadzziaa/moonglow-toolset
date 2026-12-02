@@ -1,7 +1,6 @@
 //! Item lists as inventories (a store's pages, a placeable's contents):
 //! where a new item goes, and the list with its Remove buttons.
 
-use mg_uikit::Controls as _;
 use std::collections::HashMap;
 
 use egui::Ui;
@@ -593,6 +592,8 @@ pub(super) struct ListOut {
     /// Rows dragged to another place in the list: the edits that move
     /// them, to make together.
     pub moved: Vec<Edit>,
+    /// The rows selected removed by Delete: the edits, to make together.
+    pub removed: Vec<Edit>,
     /// What Copy (a row's menu, Ctrl+C over the list) and Cut (a row's
     /// menu, Ctrl+X) were asked for: the rows selected, or the one row.
     pub copy: Vec<Carried>,
@@ -738,6 +739,55 @@ pub(super) fn item_list(
     }
     let guess = stored.guess;
     let mut updated: Vec<(usize, f32)> = Vec::new();
+    // The list is one Tab stop: the arrows, the page keys, Home and End and
+    // the letters typed move the selection while it has the keyboard, with
+    // Shift the rows from the one chosen last, with Ctrl a row added or
+    // taken away, as clicks do. Delete removes the rows selected, Space
+    // turns a store's Infinite on or off, Shift+F10 opens the row's menu.
+    // (The rows' names only then: each is made with its icon.)
+    let keys_id = whose.with("keys");
+    let cursor_id = keys_id.with("cursor");
+    let mut cursor = ui.data(|d| d.get_temp::<usize>(cursor_id)).filter(|&c| c < items.len());
+    let owns = ui.memory(|m| m.has_focus(keys_id));
+    let names: Vec<String> = match owns {
+        true => items.iter().enumerate().map(|(i, it)| make(i, it).1).collect(),
+        false => vec![String::new(); items.len()],
+    };
+    let shown: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut keys =
+        crate::list_keys::ListKeys::begin(ui, keys_id, "Items", &shown, cursor, None).many(ui);
+    let keyed = keys.to();
+    if keyed.is_some() {
+        (clicked, cursor) = (keyed, keyed);
+    }
+    let menu_keyed = owns && crate::row_copy::menu_key(ui);
+    let mut removed = Vec::new();
+    if owns && ui.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)) {
+        let rows: Vec<usize> = match selected.is_empty() {
+            true => cursor.into_iter().collect(),
+            false => selected.to_vec(),
+        };
+        let carried: Vec<Carried> = rows.iter().filter_map(listed).collect();
+        removed = removals(&(key, path.clone()), &carried).into_iter().map(|(e, _)| e).collect();
+    }
+    if owns && infinite && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+        let rows: Vec<usize> = match selected.is_empty() {
+            true => cursor.into_iter().collect(),
+            false => selected.to_vec(),
+        };
+        let on = rows.first().and_then(|&i| items.get(i)).is_some_and(|it| it.integer("Infinite").unwrap_or(0) == 0);
+        for i in rows.into_iter().filter(|&i| i < items.len()) {
+            edits.push((
+                "Infinite store item",
+                Edit::SetField {
+                    key,
+                    path: path.item("ItemList", i),
+                    label: "Infinite".into(),
+                    value: Some(Value::Byte(u8::from(on))),
+                },
+            ));
+        }
+    }
     let list = egui::ScrollArea::vertical()
         .id_salt(("items", key, path.to_string()))
         .max_height(height)
@@ -761,7 +811,10 @@ pub(super) fn item_list(
             let mut skipped_n = 0usize;
             for (i, it) in items.iter().enumerate() {
                 let known = if stored.heights[i] > 0.0 { stored.heights[i] } else { guess };
-                let visible = x_vis && y + known >= clip_top && y <= clip_bottom;
+                // (The row a key went to drawn out of sight too, to be
+                // scrolled to.)
+                let keyed_here = keyed == Some(i) || (menu_keyed && cursor == Some(i));
+                let visible = keyed_here || (x_vis && y + known >= clip_top && y <= clip_bottom);
                 if !visible {
                     skipped_h += known;
                     skipped_n += 1;
@@ -811,7 +864,10 @@ pub(super) fn item_list(
                 let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
                 crate::images::icon_box(&mut ui, layers, ICON_MAX, &n);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Remove").clicked() {
+                    // (The row's buttons are no Tab stops: Delete, Space
+                    // and Shift+F10 on the list reach what they do.)
+                    let remove = egui::Button::new("Remove").small().sense(egui::Sense::CLICK);
+                    if ui.add(remove).clicked() {
                         edits.push((
                             "Remove Item",
                             Edit::remove_item(key, path.clone(), "ItemList", i),
@@ -823,7 +879,8 @@ pub(super) fn item_list(
                             egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
                         ui.allocate_ui_with_layout(cell, centered, |ui| {
                             let mut on = it.integer("Infinite").unwrap_or(0) != 0;
-                            if ui.check_box(&mut on, "").on_hover_text("Infinite").changed() {
+                            let flag = mg_uikit::Checkbox::new(&mut on, "").tab_stop(false);
+                            if ui.add(flag).on_hover_text("Infinite").changed() {
                                 edits.push((
                                     "Infinite store item",
                                     Edit::SetField {
@@ -843,10 +900,11 @@ pub(super) fn item_list(
                     )
                     .min_size(egui::vec2(width, 0.0))
                     .truncate()
-                    .sense(egui::Sense::click_and_drag());
+                    .sense(egui::Sense::CLICK | egui::Sense::DRAG);
                     let r = ui.add(label).on_hover_text(format!("{n} ({resref})"));
+                    keys.row(ui, &r, cursor == Some(i));
                     if r.clicked() {
-                        clicked = Some(i);
+                        (clicked, cursor) = (Some(i), Some(i));
                     }
                     // Dragged: onto a slot to equip it, or out of a slot's
                     // list into another.
@@ -862,7 +920,12 @@ pub(super) fn item_list(
                             more,
                         });
                     }
-                    mg_uikit::context_menu(&r, |ui| {
+                    let open = (menu_keyed && cursor == Some(i)).then_some(egui::SetOpenCommand::Bool(true));
+                    let mut menu = egui::Popup::context_menu(&r).open_memory(open);
+                    if open.is_some() {
+                        menu = menu.at_position(r.rect.left_bottom());
+                    }
+                    menu.style(mg_uikit::menu_style).show(|ui| {
                         if equip && ui.button("Equip").clicked() {
                             asked = Some((i, Ask::Equip));
                             ui.close();
@@ -926,6 +989,15 @@ pub(super) fn item_list(
     if modified {
         ui.data_mut(|d| d.insert_temp(heights_id, stored));
     }
+    keys.end(ui, list.inner_rect);
+    ui.data_mut(|d| match cursor {
+        Some(c) => {
+            d.insert_temp(cursor_id, c);
+        }
+        None => {
+            d.remove::<usize>(cursor_id);
+        }
+    });
     // Rows moved within the list: out of their places and in, in their
     // order, before the row they were let go on.
     if let Some((from, to)) = reorder
@@ -966,7 +1038,7 @@ pub(super) fn item_list(
     }
     // An item let go over the list (not of its own rows alone).
     let dropped = dropped_on(ui, list.inner_rect).filter(|d| own_rows(d, whose).is_none());
-    ListOut { edits, clicked, dropped, asked, moved, paste, copy, cut }
+    ListOut { edits, clicked, dropped, asked, moved, removed, paste, copy, cut }
 }
 
 /// The rows of the list `whose` that `dragged` carries, in their order,
@@ -1108,6 +1180,12 @@ impl Form<'_> {
                 }
             }
             _ => {}
+        }
+        if !out.removed.is_empty() {
+            let removed = std::mem::take(&mut out.removed);
+            let n = removed.len();
+            let what = if n > 1 { format!("Remove {n} items") } else { "Remove Item".into() };
+            self.app.actions.push(Action::Apply(Command::new(what, removed)));
         }
         if !out.moved.is_empty() {
             let moved = std::mem::take(&mut out.moved);

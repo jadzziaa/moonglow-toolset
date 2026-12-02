@@ -89,6 +89,9 @@ pub(crate) struct ListKeys {
     tree: bool,
     /// Right (true) or Left (false) pressed in a tree this frame.
     fold: Option<bool>,
+    /// The row chosen as the frame began, and how many there are.
+    at: Option<usize>,
+    count: usize,
 }
 
 impl ListKeys {
@@ -112,6 +115,8 @@ impl ListKeys {
             clicked: false,
             tree: false,
             fold: None,
+            at,
+            count: names.len(),
         };
         let handed = from.is_some_and(|f| f.has_focus())
             && ui.input(|i| KEYS[..FROM_FIELD].iter().any(|(k, _)| i.key_pressed(*k)));
@@ -181,6 +186,25 @@ impl ListKeys {
                 self.fold = Some(true);
             } else if ui.input_mut(|i| i.consume_key(none, Key::ArrowLeft)) {
                 self.fold = Some(false);
+            }
+        }
+        self
+    }
+
+    /// A list that selects several: Ctrl (Cmd) with the arrows, the page
+    /// keys, Home and End moves too ([`ListKeys::to`]), as Shift with them
+    /// does; the host reads the modifiers held, as for a click (Shift: the
+    /// rows from the one chosen last; Ctrl: the row added or taken away).
+    pub(crate) fn many(mut self, ui: &Ui) -> ListKeys {
+        if !ui.memory(|m| m.has_focus(self.id)) || ui.ctx().dragged_id().is_some() {
+            return self;
+        }
+        let page = ui.data(|d| d.get_temp::<usize>(self.id.with("page"))).unwrap_or(8);
+        let mut cursor = self.to.or(self.at);
+        for (key, by) in KEYS {
+            if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key)) {
+                cursor = step(cursor, self.count, by, page);
+                self.to = cursor;
             }
         }
         self

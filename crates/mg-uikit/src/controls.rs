@@ -348,12 +348,22 @@ pub struct Checkbox<'a> {
     checked: &'a mut bool,
     atoms: Atoms<'a>,
     indeterminate: bool,
+    stop: bool,
 }
 
 impl<'a> Checkbox<'a> {
     /// A check box of `checked`, labeled `atoms`.
     pub fn new(checked: &'a mut bool, atoms: impl IntoAtoms<'a>) -> Self {
-        Checkbox { checked, atoms: atoms.into_atoms(), indeterminate: false }
+        Checkbox { checked, atoms: atoms.into_atoms(), indeterminate: false, stop: true }
+    }
+
+    /// Whether Tab stops at it (it does by default): a box in a list's row
+    /// is reached by the list's keys instead (Space on the row). With the
+    /// suite's look only.
+    #[inline]
+    pub fn tab_stop(mut self, stop: bool) -> Self {
+        self.stop = stop;
+        self
     }
 
     /// A check box with no words.
@@ -382,7 +392,7 @@ impl std::fmt::Debug for Checkbox<'_> {
 
 impl Widget for Checkbox<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let Checkbox { checked, mut atoms, indeterminate } = self;
+        let Checkbox { checked, mut atoms, indeterminate, stop } = self;
         let Some(theme) = theme::applied(ui.ctx()) else {
             return ui.add(egui::Checkbox::new(checked, atoms).indeterminate(indeterminate));
         };
@@ -394,7 +404,7 @@ impl Widget for Checkbox<'_> {
         atoms.push_left(Atom::custom(rect_id, icon_size));
         let text = atoms.text().map(String::from);
         let mut prepared = WidgetAtom::new(atoms)
-            .sense(Sense::click())
+            .sense(if stop { Sense::click() } else { Sense::CLICK })
             .min_size(min_size)
             .frame(egui::Frame::new())
             .allocate(ui);

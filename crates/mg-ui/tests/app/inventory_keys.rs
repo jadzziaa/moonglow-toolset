@@ -1,0 +1,145 @@
+//! An inventory's lists as one stop of Tab each (the forms plan's C): the
+//! palette's tree, the contents; the arrows inside, with Shift and Ctrl
+//! more rows; Delete, Space and Shift+F10 for the rows' own buttons.
+
+use crate::common::*;
+
+/// Places a chest holding three longswords tagged `ITEM_A`, `ITEM_B` and
+/// `ITEM_C` in `area`, its window open on its Inventory: the chest's
+/// path.
+fn chest_open(h: &mut Harness<'_, Moonglow>, area: ResRef) -> mg_edit::GffPath {
+    use mg_edit::{Command, Edit, GffPath};
+    use mg_module::instances::{Placement, Placing, instance};
+    let game = h.state().game.clone().unwrap();
+    let read = |name: &str, t: ResType| {
+        Gff::read(&game.resman.get(&ResKey::parse(name, t).unwrap()).unwrap()).unwrap().root
+    };
+    let none = |_: ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let at = Placement { position: [12.0, 12.0, 0.0], rotation: 0.0 };
+    let mut chest =
+        instance(&placing, ResType::UTP, &read("plc_chest1", ResType::UTP), at, &[]).unwrap();
+    let items = ["ITEM_A", "ITEM_B", "ITEM_C"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, tag)| {
+            let mut sword = read("nw_wswls001", ResType::UTI);
+            sword.id = i as u32;
+            sword.set("Tag", mg_gff::Value::String(tag.as_bytes().to_vec()));
+            sword.set("Repos_PosX", mg_gff::Value::Word(i as u16));
+            sword.set("Repos_Posy", mg_gff::Value::Word(0));
+            sword
+        })
+        .collect();
+    chest.set("HasInventory", mg_gff::Value::Byte(1));
+    chest.set("ItemList", mg_gff::Value::List(items));
+    let placed = Edit::InsertItem {
+        key: ResKey::new(area, ResType::GIT),
+        path: GffPath::root(),
+        list: "Placeable List".into(),
+        index: 0,
+        item: chest,
+    };
+    let path = GffPath::root().item("Placeable List", 0);
+    h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Setup", vec![placed])));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Instance { area, path: path.clone() }));
+    h.run_steps(3);
+    h.get_by_label("Inventory…").click();
+    h.run_steps(2);
+    fold_palette(h.state_mut());
+    settle(h);
+    path
+}
+
+/// The tags of the chest's items.
+fn tags(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<String> {
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
+    let chest = git.root.list("Placeable List").unwrap()[0].clone();
+    (chest.list("ItemList").unwrap_or(&[]).iter())
+        .map(|i| String::from_utf8_lossy(i.string("Tag").unwrap_or(b"")).into_owned())
+        .collect()
+}
+
+/// The first row of the contents (its name, not its icon).
+fn first_row(h: &Harness<'_, Moonglow>) -> Option<egui::Rect> {
+    (h.query_all_by_label("Longsword").map(|n| n.rect()))
+        .filter(|r| r.width() > 100.0)
+        .min_by(|a, b| a.top().total_cmp(&b.top()))
+}
+
+/// A click at `at`.
+fn click(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
+    h.hover_at(at);
+    press(h, at, true, egui::Modifiers::NONE);
+    press(h, at, false, egui::Modifiers::NONE);
+}
+
+/// The control with the keys: its name and rectangle.
+fn focused(h: &Harness<'_, Moonglow>) -> (String, egui::Rect) {
+    h.query(egui_kittest::kittest::by().predicate(|n| n.is_focused()))
+        .map(|n| (n.accesskit_node().label().unwrap_or_default().to_string(), n.rect()))
+        .unwrap_or((String::new(), egui::Rect::NOTHING))
+}
+
+/// A chest's Inventory, Tab from the palette's Find: the tree (one stop),
+/// Add Item where it is on, then the contents (one stop), never a row, a row's Remove or
+/// a branch of the tree, and never back up the page.
+#[test]
+fn a_chest_s_inventory_is_a_stop_a_list() {
+    let Some((mut h, area)) = area_ui_harness("c-inventory-tab") else { return };
+    chest_open(&mut h, area);
+    let find = |n: &egui_kittest::kittest::AccessKitNode<'_>| n.placeholder() == Some("Find");
+    h.get(egui_kittest::kittest::by().predicate(find)).click();
+    h.run_steps(2);
+    let mut stops: Vec<(String, egui::Rect)> = Vec::new();
+    for _ in 0..4 {
+        h.key_press(egui::Key::Tab);
+        h.run_steps(3);
+        stops.push(focused(&h));
+    }
+    let names: Vec<&str> = stops.iter().map(|s| s.0.as_str()).collect();
+    // (Add Item is off with nothing chosen in the palette: no stop.)
+    assert_eq!(names[..2], ["Palette", "Items"], "the stops from Find: {names:?}");
+    for w in stops.windows(2) {
+        assert!(w[1].1.top() >= w[0].1.top() - 1.0, "never back up the page: {stops:?}");
+    }
+    assert!(!["Remove", "Longsword"].contains(&names[2]), "past the rows: {names:?}");
+}
+
+/// Shift with the arrows selects more rows of the contents, Delete takes
+/// those selected out as one step; Ctrl with an arrow adds a row; Space,
+/// on a chest, does nothing.
+#[test]
+fn the_contents_keys_select_and_delete_rows() {
+    let Some((mut h, area)) = area_ui_harness("c-inventory-delete") else { return };
+    chest_open(&mut h, area);
+    assert_eq!(tags(&mut h, area), ["ITEM_A", "ITEM_B", "ITEM_C"]);
+    // (The first row clicked: the list has the keys.)
+    let first = first_row(&h);
+    click(&mut h, first.expect("a row").center());
+    settle(&mut h);
+    assert_eq!(focused(&h).0, "Items", "a click gives the contents the keys");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::Space);
+    settle(&mut h);
+    assert_eq!(tags(&mut h, area), ["ITEM_A", "ITEM_B", "ITEM_C"], "Space: no Infinite here");
+    h.key_press(egui::Key::Delete);
+    settle(&mut h);
+    assert_eq!(tags(&mut h, area), ["ITEM_C"], "the two selected taken out");
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(tags(&mut h, area), ["ITEM_A", "ITEM_B", "ITEM_C"], "as one step");
+    // Ctrl with Down adds the next row to the one chosen.
+    let first = first_row(&h);
+    click(&mut h, first.expect("a row").center());
+    settle(&mut h);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::Delete);
+    settle(&mut h);
+    assert_eq!(tags(&mut h, area), ["ITEM_A"], "Down to the second, Ctrl+Down adds the third");
+}
