@@ -1706,7 +1706,7 @@ fn several_resources_are_chosen_in_the_tree_and_exported_together() {
     let out = dir.join("out");
     let _ = std::fs::remove_dir_all(&out);
     let dialogs = NoDialogs { folders: vec![out.clone()], ..Default::default() };
-    let mut app = Moonglow::new(None, Box::new(dialogs));
+    let mut app = shown(Moonglow::new(None, Box::new(dialogs)));
     app.settings.no_last_area = true;
     app.open_module(&path);
     let mut h = harness(app, 1200.0, 800.0);
@@ -2609,7 +2609,7 @@ fn several_of_every_kind_have_delete_and_export_in_their_menu() {
     }
     let path = dir.join("kinds.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    let mut app = shown(Moonglow::new(None, Box::new(NoDialogs::default())));
     app.settings.no_last_area = true;
     app.open_module(&path);
     app.plugin_dir = Some(each_kind_plugin("ui-tree-several-kinds-plugins"));
@@ -2721,7 +2721,7 @@ fn several_chosen_stay_when_an_editor_opened_before_is_clicked_in() {
     }
     let path = dir.join("editor.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    let mut app = shown(Moonglow::new(None, Box::new(NoDialogs::default())));
     app.settings.no_last_area = true;
     app.open_module(&path);
     let mut h = harness(app, 1400.0, 900.0);
@@ -2783,7 +2783,7 @@ fn several_conversations_are_exported_as_ink_twine_text_and_csv() {
     m.set(ResKey::parse("hello", ResType::NSS).unwrap(), b"void main() {}\n".to_vec());
     let path = dir.join("stories.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    let mut app = shown(Moonglow::new(None, Box::new(NoDialogs::default())));
     app.settings.no_last_area = true;
     app.open_module(&path);
     let mut h = harness(app, 1400.0, 900.0);

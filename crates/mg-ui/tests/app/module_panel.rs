@@ -1110,9 +1110,14 @@ fn show_in_module_tree_from_a_tab_s_menu_reaches_into_the_well_and_below() {
     settle(&mut h);
     group(&h, "Areas").click();
     settle(&mut h);
+    // (Opened out, the groups under the areas hidden: shown for it.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Open;
+    settle(&mut h);
+    assert!(h.get_by_label("Module Tree Rows").query_by_label_contains("Scripts (").is_none());
     fold_left_dock(&mut h);
     show_in_tree_from_tab(&mut h, &Tab::Script(script), &script.resref.to_string().to_lowercase());
     assert!(h.query_by_label("Fold the Left Dock").is_some(), "the dock unfolded");
+    assert!(!h.state().settings.areas_hidden(), "the groups shown");
     assert_eq!(h.state().tree_marked, Some(script));
     let filter = h.get(egui_kittest::kittest::by().predicate(tree_filter)).rect();
     let bottom = h.ctx.content_rect().bottom() - mg_uikit::metrics::STATUS_BAR;

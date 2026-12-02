@@ -19519,4 +19519,118 @@ fn areas_line_as_reported() {
         h.run_steps(30);
         shot(&mut h, "9_closed");
     }
+    // Opened out, the default since the owner's ruling of 2026-12-01: the
+    // bar at the foot, dragged up (held, let go), the Filter, the areas
+    // closed, a double click; and a module of a few areas and of none,
+    // first and with a script's name typed.
+    let made = |name: &str, n: usize| {
+        let mut rng = fastrand::Rng::with_seed(7);
+        let mut m = new_module(&game, name, &mut rng).unwrap();
+        for i in 0..n {
+            let spec = AreaSpec {
+                name: format!("House {i:03}"),
+                tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+                width: 2,
+                height: 2,
+            };
+            add_area(&mut m, &game, &spec, &mut rng).unwrap();
+        }
+        for script in ["on_enter", "on_leave", "house_door"] {
+            let key = ResKey::parse(script, ResType::NSS).unwrap();
+            m.set(key, b"void main() { }\n".to_vec());
+        }
+        let path = mg_testkit::scratch_dir(&format!("areas-grillo-{n}")).join("m.mod");
+        m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+        path
+    };
+    for (n, what) in [(300, "openout"), (3, "openout_three"), (0, "openout_none")] {
+        let path = made("Opened Out", n);
+        let mut h = shell_window(&root, size);
+        h.state_mut().open_module(&path);
+        h.run_steps(10);
+        if h.state().left_dock_rect().is_none_or(|r| r.width() < 100.0) {
+            unfold_left_dock(&mut h);
+            h.run_steps(10);
+        }
+        let grip = |h: &Harness<'_, Moonglow>| {
+            h.query_by_label("Resize the Areas Group").map(|n| n.rect().center())
+        };
+        let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            h.run_steps(10);
+            let dock = h.state().left_dock_rect().expect("the Left Dock");
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / size.x;
+            let [x, y, w, t] =
+                [dock.left(), dock.top(), dock.width(), dock.height()].map(|v| (v * ppp) as u32);
+            let crop = image::imageops::crop_imm(&image, x, y, w, t).to_image();
+            crop.save(picture_dir(&dir).join(format!("{what}_{name}.png"))).unwrap();
+            let s = &h.state().settings;
+            let at = grip(h).map(|p| p.y);
+            println!("{what}_{name}: line {at:?}, {}, {:?}", s.areas_hidden(), s.areas_height);
+        };
+        let filter = |h: &mut Harness<'_, Moonglow>, typed: &str| {
+            h.get_by_label("Filter Module Tree").click();
+            h.run_steps(3);
+            h.event(egui::Event::Text(typed.into()));
+            h.run_steps(20);
+        };
+        let clear = |h: &mut Harness<'_, Moonglow>| {
+            h.get_by_label("Clear Filter").click();
+            h.run_steps(20);
+        };
+        shot(&mut h, "1_first");
+        filter(&mut h, "house_door");
+        shot(&mut h, "2_script_typed");
+        clear(&mut h);
+        if n < 300 {
+            continue;
+        }
+        filter(&mut h, "house01");
+        shot(&mut h, "3_filter_few");
+        clear(&mut h);
+        h.get_by_label("Module Tree Rows").get_by_label_contains("Areas (").click();
+        h.run_steps(30);
+        shot(&mut h, "4_closed");
+        h.get_by_label("Module Tree Rows").get_by_label_contains("Areas (").click();
+        h.run_steps(30);
+        let at = grip(&h).expect("the bar");
+        h.hover_at(at);
+        h.run_steps(2);
+        h.drag_at(at);
+        h.run_steps(2);
+        let up = egui::pos2(at.x, at.y - 300.0);
+        for i in 1..=8 {
+            h.hover_at(at.lerp(up, i as f32 / 8.0));
+            h.run_steps(2);
+        }
+        shot(&mut h, "5_dragged_up_held");
+        h.drop_at(up);
+        h.hover_at(egui::pos2(size.x - 100.0, size.y / 2.0));
+        shot(&mut h, "6_dragged_up_let_go");
+        filter(&mut h, "house");
+        shot(&mut h, "7_dragged_up_filter");
+        clear(&mut h);
+        h.state_mut().settings.set_areas_hidden(true);
+        h.state_mut().settings.areas_height = AreasHeight::Open;
+        h.state_mut().settings.areas_alone = false;
+        h.run_steps(10);
+        let at = grip(&h).expect("the bar");
+        h.hover_at(at);
+        h.run_steps(1);
+        let now = h.ctx.input(|i| i.time);
+        h.input_mut().time = Some(now + 1.0);
+        h.run_steps(1);
+        h.input_mut().time = None;
+        for pressed in [true, false, true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(10);
+        h.hover_at(egui::pos2(size.x - 100.0, size.y / 2.0));
+        shot(&mut h, "8_double_click");
+    }
 }

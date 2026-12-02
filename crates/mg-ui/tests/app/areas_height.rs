@@ -3,7 +3,8 @@
 //! drags it shorter or taller in whole rows, down to the pane's foot (the
 //! groups under it pushed down, in a view of their own: no second scroll
 //! bar beside the first, the owner's report on 5.7.0), where they are
-//! hidden (the owner's ruling of 2026-12-01), kept in the settings from run to run; Open Out on the
+//! hidden, the state Open Out gives too, the default (the owner's rulings
+//! of 2026-12-01), kept in the settings from run to run; Open Out on the
 //! group's menu lays the areas out in the tree, which alone scrolls, as
 //! before 5.1; Fit fits the well again; a double click on the handle
 //! hides the groups under the areas (the owner's ruling on 5.7.0's
@@ -123,10 +124,11 @@ fn fit_on_the_menu_fits_the_well_again() {
     choose(&mut h, "Fit");
     assert_eq!(h.state().settings.areas_height, AreasHeight::Fit);
     assert_eq!(well_rows(&h), fit, "fitted again");
-    // The menu: Open Out, then Fit.
+    // The menu: Open Out (the groups hidden), then Fit.
     choose(&mut h, "Open Out");
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
+    assert!(h.state().settings.areas_hidden() && !others_shown(&h));
     choose(&mut h, "Fit");
+    assert!(!h.state().settings.areas_hidden() && others_shown(&h));
     assert_eq!(h.state().settings.areas_height, AreasHeight::Fit);
     assert_eq!(well_rows(&h), fit);
     // The height dragged to is on the menu, chosen.
@@ -143,82 +145,9 @@ fn fit_on_the_menu_fits_the_well_again() {
     menu_command(&mut h, "View", "Reset Layout");
     settle(&mut h);
     assert_eq!(h.state().settings.areas_height, AreasHeight::Open, "Reset Layout");
-}
-
-/// Opened out (Open Out on the Areas group's menu), there is no well:
-/// every area is a row of the tree, which alone scrolls (one view: the
-/// wheel over the areas moves the whole tree, Module Properties too);
-/// an area far down brought into view (a tab chosen) is in the tree's
-/// view; End over the tree goes to its end, the groups under every area;
-/// Up from Conversations goes to the last area, in sight. It stays opened
-/// out as areas are added.
-#[test]
-fn opened_out_the_areas_are_the_tree_s_rows_and_it_alone_scrolls() {
-    let mut h = many("ui-areas-height-open", 300, (1000.0, 800.0), None);
-    choose(&mut h, "Open Out");
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
-    let all = areas(&h);
-    // The groups under the areas, out of sight; the handle too.
-    let conversations = group(&h, "Conversations").rect();
-    assert!(conversations.top() > view_bottom(&h), "below every area: {conversations:?}");
-    assert!(handle(&h).is_none(), "the handle out of sight under the last area");
-    // The wheel over an area's row moves the tree.
-    let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
-    let was = top(&h);
-    let at = h.get_by_label(&all[3].to_string()).rect().center();
-    wheel(&mut h, at, -200.0, 3);
-    assert!(top(&h) < was - 300.0, "the tree scrolled: {} from {was}", top(&h));
-    // An area far down brought into view, by the tree's scroll.
-    let far = all[250];
-    h.state_mut().tree_reveal = Some((ResKey::new(far, ResType::ARE), false));
-    settle(&mut h);
-    let row = h.get_by_label(&far.to_string()).rect();
-    assert!(row.top() >= 0.0 && row.bottom() <= view_bottom(&h) + 0.5, "{row:?}");
-    // End over the tree: its end, the groups under the last area.
-    h.hover_at(row.center());
-    h.run_steps(2);
-    h.key_press(egui::Key::End);
-    h.run_steps(2);
-    settle(&mut h);
-    let last = h.get_by_label(&all[all.len() - 1].to_string()).rect();
-    let conversations = group(&h, "Conversations").rect();
-    assert!(last.bottom() <= conversations.top() + 0.5, "{last:?} {conversations:?}");
-    let journal = group(&h, "Journal and Factions").rect();
-    assert!(journal.bottom() <= view_bottom(&h) + 0.5, "at the tree's end: {journal:?}");
-    // The handle under the last area, over Conversations' row.
-    let foot = handle(&h).expect("the handle under the last area");
-    assert!((foot.center().y - conversations.top()).abs() < 0.5, "{foot:?}");
-    // The keys: Up from Conversations to the last area, in sight.
-    group(&h, "Conversations").click();
-    settle(&mut h);
-    h.key_press(egui::Key::ArrowUp);
-    h.run_steps(2);
-    settle(&mut h);
-    let last_key = ResKey::new(all[all.len() - 1], ResType::ARE);
-    assert_eq!(h.state().tree_cursor, Some(TreeAt::Resource(last_key)));
-    let last = h.get_by_label(&all[all.len() - 1].to_string()).rect();
-    assert!(last.bottom() <= view_bottom(&h) + 0.5, "{last:?}");
-    // A name typed goes to its row, in sight; Home to the tree's top.
-    h.event(egui::Event::Text("area_04".into()));
-    h.run_steps(2);
-    settle(&mut h);
-    let typed = ResKey::new(all[40], ResType::ARE);
-    assert_eq!(h.state().tree_cursor, Some(TreeAt::Resource(typed)), "typed to area_040");
-    let row = h.get_by_label(&all[40].to_string()).rect();
-    assert!(row.top() >= 0.0 && row.bottom() <= view_bottom(&h) + 0.5, "{row:?}");
-    h.key_press(egui::Key::Home);
-    h.run_steps(2);
-    settle(&mut h);
-    assert_eq!(h.state().tree_cursor, Some(TreeAt::Group("Areas")), "Home");
-    let areas_row = group(&h, "Areas").rect();
-    assert!(areas_row.top() >= 0.0 && top(&h) > was - 300.0, "at the tree's top: {areas_row:?}");
-    // Kept opened out, with more areas.
-    let settings = h.state().settings.clone();
-    drop(h);
-    let h = many("ui-areas-height-open-2", 400, (1000.0, 800.0), Some(settings));
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
-    let conversations = group(&h, "Conversations").rect();
-    assert!(conversations.top() > view_bottom(&h), "still opened out: {conversations:?}");
+    // (Reset Layout folds the Left Dock at this width: unfolded again.)
+    unfold_left_dock(&mut h);
+    assert!(h.state().settings.areas_hidden() && !others_shown(&h), "Reset Layout");
 }
 
 /// The view of the groups under a well taller than the fitted one: from
@@ -501,16 +430,15 @@ fn a_line_under_few_areas_stops_under_the_last_and_hides_at_the_foot() {
     assert_eq!(well_rows(&h), 6.0);
 }
 
-/// Opened out is the default, of an installation made new and of a
-/// settings file without the key (where Fit, the default before, was not
-/// written), and Fit is kept once chosen.
+/// Opened out (the groups under the areas hidden) is the default, of an
+/// installation made new and of a settings file without the key (where
+/// Fit, the default before, was not written), and Fit is kept once chosen.
 #[test]
 fn opened_out_is_the_default_and_fit_is_kept() {
     let (read, _) = mg_ui::Settings::read_fields("()").unwrap();
     assert_eq!(read.areas_height, AreasHeight::Open, "a file without it");
     let mut h = many("ui-areas-height-default", 200, (1000.0, 800.0), Some(read));
-    let conversations = group(&h, "Conversations").rect();
-    assert!(conversations.top() > view_bottom(&h), "below every area: {conversations:?}");
+    assert!(!others_shown(&h), "the groups hidden");
     choose(&mut h, "Fit");
     let text = h.state().settings.saved_text();
     let (read, unread) = mg_ui::Settings::read_fields(&text).unwrap();
@@ -521,12 +449,13 @@ fn opened_out_is_the_default_and_fit_is_kept() {
     assert!(journal.bottom() <= view_bottom(&h) + 0.5, "fitted after a restart: {journal:?}");
 }
 
-/// The handle's right click has the group's heights and Hide Other
-/// Groups, in the well, opened out (its line under the last area) and
-/// with the groups hidden; its tip names Open Out, and Fit while opened
-/// out. The press moves nothing.
+/// The handle's right click has the group's heights, in the well and on
+/// the bar of the groups hidden: Fit, the height dragged to, Open Out
+/// (the groups hidden, the height kept for the way back), and no Hide
+/// Other Groups (one state now); its tip names the drag to the foot. The
+/// press moves nothing.
 #[test]
-fn the_handle_s_menu_has_the_heights_and_hide_other_groups() {
+fn the_handle_s_menu_has_the_heights_and_open_out() {
     let mut h = many("ui-areas-height-menu", 200, (1000.0, 800.0), None);
     let menu = |h: &mut Harness<'_, Moonglow>, choice: &str| {
         let at = handle(h).expect("the handle").center();
@@ -534,140 +463,82 @@ fn the_handle_s_menu_has_the_heights_and_hide_other_groups() {
         h.run_steps(2);
         h.get_by_label(HANDLE).click_secondary();
         settle(h);
-        for row in ["Fit", "Open Out", "Hide Other Groups"] {
+        for row in ["Fit", "Open Out"] {
             popup_item(h, row);
         }
+        assert!(h.query_by_label("Hide Other Groups").is_none());
         popup_item(h, choice).click();
         settle(h);
     };
     let grip = handle(&h).expect("the handle");
     let tip = tip_at(&mut h, grip);
-    assert!(tip.as_deref().is_some_and(|t| t.ends_with("right-click for Open Out.")), "{tip:?}");
+    assert!(tip.as_deref().is_some_and(|t| t.contains("drag to the foot")), "{tip:?}");
     h.state_mut().settings.areas_height = AreasHeight::Rows(9);
     settle(&mut h);
     menu(&mut h, "As Dragged (9 Rows)");
     assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(9));
-    menu(&mut h, "Fit");
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Fit);
     menu(&mut h, "Open Out");
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
-    // The tree scrolled to its end, the handle under the last area.
-    let over = group(&h, "Areas").rect().center();
-    h.hover_at(over);
-    h.run_steps(2);
-    h.key_press(egui::Key::End);
-    h.run_steps(2);
-    settle(&mut h);
-    let grip = handle(&h).expect("the handle under the last area");
-    let tip = tip_at(&mut h, grip);
-    assert!(tip.as_deref().is_some_and(|t| t.ends_with("right-click for Fit.")), "{tip:?}");
+    assert!(h.state().settings.areas_hidden() && !others_shown(&h));
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(9), "kept for the way back");
+    let bar = handle(&h).expect("the bar");
+    assert!(view_bottom(&h) - bar.center().y < mg_uikit::metrics::ROW_HEIGHT, "{bar:?}");
+    menu(&mut h, "As Dragged (9 Rows)");
+    assert!(others_shown(&h));
+    assert_eq!(well_rows(&h), 9.0);
+    menu(&mut h, "Open Out");
     menu(&mut h, "Fit");
+    assert!(others_shown(&h));
     assert_eq!(h.state().settings.areas_height, AreasHeight::Fit, "back from Open Out");
-    // A height dragged to: the tip and the menu there lead back.
-    drag_handle(&mut h, -1.0);
-    assert!(matches!(h.state().settings.areas_height, AreasHeight::Rows(_)), "dragged");
-    let grip = handle(&h).expect("the handle in sight");
-    let tip = tip_at(&mut h, grip);
-    assert!(tip.as_deref().is_some_and(|t| t.ends_with("right-click for Open Out.")), "{tip:?}");
-    menu(&mut h, "Open Out");
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open, "back from a drag");
-    choose(&mut h, "Fit");
-    menu(&mut h, "Hide Other Groups");
-    assert!(h.state().settings.areas_alone);
-    menu(&mut h, "Hide Other Groups");
-    assert!(!h.state().settings.areas_alone, "from the bar at the foot");
 }
 
-/// Opened out, a drag on the handle does nothing (the owner's ruling): the
-/// setting and the list stay as they are, and nothing says it can be
-/// dragged (no resize cursor, no word of it in the tip, not lit); its
-/// double click and its right click work as ever. Fitted, it is dragged.
+/// Opened out (the owner's ruling of 2026-12-01): the areas down to the
+/// bar at the panel's foot, the groups under them hidden, the tree not
+/// scrolling (the areas' well does); a double click on the bar shows them,
+/// fitted (5.11's opened out has no height of its own), and hides them
+/// again; dragged up from the foot instead, they are shown as high as it
+/// is let go. Few areas and none alike.
 #[test]
-fn the_handle_is_not_dragged_while_the_areas_are_opened_out() {
-    let mut h = many("ui-areas-height-open-drag", 200, (1000.0, 800.0), None);
-    let cursor = |h: &mut Harness<'_, Moonglow>| {
-        let at = handle(h).expect("the handle in sight").center();
-        h.hover_at(at);
-        h.run_steps(2);
-        h.output().platform_output.cursor_icon
-    };
-    assert_eq!(cursor(&mut h), egui::CursorIcon::ResizeVertical, "fitted");
-    let tip = |h: &mut Harness<'_, Moonglow>| {
-        let at = handle(h).expect("the handle in sight");
-        tip_at(h, at).expect("a tip")
-    };
-    assert!(tip(&mut h).contains("Drag to resize"), "fitted");
-    choose(&mut h, "Open Out");
-    let over = group(&h, "Areas").rect().center();
-    h.hover_at(over);
-    h.run_steps(2);
-    h.key_press(egui::Key::End);
-    h.run_steps(2);
-    settle(&mut h);
-    assert_eq!(cursor(&mut h), egui::CursorIcon::Default, "opened out");
-    let said = tip(&mut h);
-    assert!(!said.contains("Drag") && said.starts_with("Double-click to hide"), "{said}");
-    let rows = |h: &Harness<'_, Moonglow>| {
-        let last = areas(h).last().unwrap().to_string();
-        (h.get_by_label(&last).rect(), group(h, "Conversations").rect(), handle(h))
-    };
-    let before = rows(&h);
-    for by in [-1.0, -12.0, 3.0] {
-        drag_handle(&mut h, by);
-        assert_eq!(h.state().settings.areas_height, AreasHeight::Open, "dragged by {by}");
-        assert_eq!(rows(&h), before, "dragged by {by}");
+fn opened_out_the_groups_are_hidden_and_the_bar_brings_them_back() {
+    for n in [300, 12, 3, 0] {
+        let mut h = many(&format!("ui-areas-open-{n}"), n, (1000.0, 800.0), None);
+        h.state_mut().settings.areas_height = AreasHeight::Open;
+        settle(&mut h);
+        let row = mg_uikit::metrics::ROW_HEIGHT;
+        assert!(!others_shown(&h), "{n}");
+        let bar = handle(&h).expect("the bar in sight");
+        assert!(view_bottom(&h) - bar.center().y < row, "at the foot: {n} {bar:?}");
+        let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
+        let was = top(&h);
+        if n > 3 {
+            let over = h.get_by_label(&areas(&h)[3].to_string()).rect().center();
+            wheel(&mut h, over, -200.0, 3);
+            assert_eq!(top(&h), was, "the tree stays");
+        }
+        double_click_now(&mut h, bar.center());
+        settle(&mut h);
+        assert!(others_shown(&h) && !h.state().settings.areas_hidden(), "{n}");
+        assert_eq!(h.state().settings.areas_height, AreasHeight::Fit, "{n}");
+        if n == 300 {
+            double_click_line(&mut h);
+            assert!(!others_shown(&h), "hidden again");
+            assert_eq!(h.state().settings.areas_height, AreasHeight::Fit);
+            h.state_mut().settings.areas_height = AreasHeight::Open;
+            h.state_mut().settings.areas_alone = false;
+            settle(&mut h);
+            let most = most_rows(&mut h);
+            drag_handle(&mut h, -4.0);
+            assert!(others_shown(&h));
+            assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(most as u16 - 3));
+        }
     }
-    // Its double click hides the groups, and shows them again.
-    let at = handle(&h).unwrap().center();
-    double_click_now(&mut h, at);
-    settle(&mut h);
-    assert!(h.state().settings.areas_alone);
-    let at = handle(&h).expect("the bar").center();
-    double_click_now(&mut h, at);
-    settle(&mut h);
-    assert!(!h.state().settings.areas_alone);
-    // Fitted again, a drag makes the well shorter.
-    choose(&mut h, "Fit");
-    let fit = well_rows(&h);
-    drag_handle(&mut h, -2.0);
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(fit as u16 - 2));
 }
 
-/// With the groups hidden, the areas opened out are fitted, the bar at
-/// the panel's foot and the tree not scrolling; shown again, they are
-/// opened out (the setting stays).
-#[test]
-fn hidden_groups_fit_the_areas_opened_out_and_bring_them_back() {
-    let mut h = many("ui-areas-alone-open", 300, (1000.0, 800.0), None);
-    h.state_mut().settings.areas_height = AreasHeight::Open;
-    h.state_mut().settings.areas_alone = true;
-    settle(&mut h);
-    let row = mg_uikit::metrics::ROW_HEIGHT;
-    let bar = handle(&h).expect("the bar in sight");
-    assert!(view_bottom(&h) - bar.center().y < row, "at the foot: {bar:?}");
-    let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
-    let was = top(&h);
-    let over = h.get_by_label(&areas(&h)[3].to_string()).rect().center();
-    wheel(&mut h, over, -200.0, 3);
-    assert_eq!(top(&h), was, "the tree stays");
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open, "the setting stays");
-    double_click_now(&mut h, bar.center());
-    settle(&mut h);
-    assert!(!h.state().settings.areas_alone);
-    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
-    let conversations = group(&h, "Conversations").rect();
-    assert!(conversations.top() > view_bottom(&h), "opened out again: {conversations:?}");
-}
-
-/// No handle where there is nothing to give: the areas fitting as they
-/// are (three areas), the Areas group closed.
+/// No handle where there is nothing to give, the groups shown: the areas
+/// fitting as they are (three areas), the Areas group closed.
 #[test]
 fn no_handle_where_the_areas_fit_or_are_folded() {
-    let mut h = many("ui-areas-height-three", 3, (1000.0, 800.0), None);
+    let h = many("ui-areas-height-three", 3, (1000.0, 800.0), None);
     assert!(handle(&h).is_none(), "three areas fit");
-    h.state_mut().settings.areas_height = AreasHeight::Open;
-    settle(&mut h);
-    assert!(handle(&h).is_none(), "three areas, opened out");
     let mut h = many("ui-areas-height-folded", 200, (1000.0, 800.0), None);
     assert!(handle(&h).is_some());
     group(&h, "Areas").click();
@@ -677,8 +548,7 @@ fn no_handle_where_the_areas_fit_or_are_folded() {
 
 /// While the Filter has something typed, the well of a height dragged to
 /// shows what it finds in no more rows than that, and dragged past them
-/// it is not opened out (it shows only some areas); opened out, what it
-/// finds is laid out in the tree.
+/// it is not opened out (it shows only some areas).
 #[test]
 fn the_filter_keeps_the_well_s_height_and_does_not_open_it_out() {
     let mut h = many("ui-areas-height-filter", 200, (1000.0, 800.0), None);
@@ -695,12 +565,6 @@ fn the_filter_keeps_the_well_s_height_and_does_not_open_it_out() {
         "not opened out: {:?}",
         h.state().settings.areas_height
     );
-    h.state_mut().settings.areas_height = AreasHeight::Open;
-    settle(&mut h);
-    // (Ten rows fit: the line for its double click.)
-    assert!(handle(&h).is_some(), "the line under what is found");
-    let last = h.get_by_label("Module Tree Rows").get_by_label("area_199").rect();
-    assert_eq!(last.bottom(), group(&h, "Conversations").rect().top(), "laid out in the tree");
 }
 
 /// A height kept from a taller window (30 rows in an 800 px one) is held
@@ -786,8 +650,8 @@ fn frame_times_with_two_thousand_areas() {
 /// handle was dragged to; it is not dragged then. A double click there
 /// shows the groups again, the well as it was. Kept in the settings
 /// (written and read back, a restart), hidden while the Filter has
-/// something typed too, by the Areas group's menu's Hide Other Groups too, and
-/// shown again by View › Reset Layout.
+/// something typed too, by the Areas group's menu's Open Out too, and
+/// opened out again by View › Reset Layout.
 #[test]
 fn a_double_click_on_the_handle_hides_the_groups_under_the_areas_and_shows_them() {
     let mut h = many("ui-areas-alone", 200, (1000.0, 800.0), None);
@@ -796,7 +660,7 @@ fn a_double_click_on_the_handle_hides_the_groups_under_the_areas_and_shows_them(
     let at = handle(&h).expect("the handle").center();
     let grip = handle(&h).unwrap();
     let tip = tip_at(&mut h, grip);
-    assert!(tip.as_deref().is_some_and(|t| t.contains("double-click to hide")), "{tip:?}");
+    assert!(tip.as_deref().is_some_and(|t| t.contains("double-click to open out")), "{tip:?}");
     double_click_now(&mut h, at);
     settle(&mut h);
     assert!(h.state().settings.areas_alone, "hidden");
@@ -818,7 +682,7 @@ fn a_double_click_on_the_handle_hides_the_groups_under_the_areas_and_shows_them(
     assert!(room > 20.0, "the room: {room} rows");
     assert_eq!(h.state().settings.areas_height, AreasHeight::Rows(7), "the height kept");
     let tip = tip_at(&mut h, bar);
-    assert!(tip.as_deref().is_some_and(|t| t.contains("show the groups")), "{tip:?}");
+    assert!(tip.as_deref().is_some_and(|t| t.contains("show the other groups")), "{tip:?}");
     // One scroll bar: the tree does not scroll, the well does.
     let top = |h: &Harness<'_, Moonglow>| tree_row(h, "Module Properties").rect().top();
     let was = top(&h);
@@ -852,15 +716,18 @@ fn a_double_click_on_the_handle_hides_the_groups_under_the_areas_and_shows_them(
     // The menu's switch, and View › Reset Layout.
     group(&h, "Areas").click_secondary();
     settle(&mut h);
-    popup_item(&h, "Hide Other Groups").click();
+    open_submenu(&mut h, "Areas Group Height");
+    popup_item(&h, "Open Out").click();
     settle(&mut h);
-    assert!(h.state().settings.areas_alone, "the menu's");
+    assert!(h.state().settings.areas_hidden(), "the menu's");
+    choose(&mut h, "As Dragged (7 Rows)");
+    assert!(!h.state().settings.areas_hidden());
     menu_command(&mut h, "View", "Reset Layout");
     settle(&mut h);
-    assert!(!h.state().settings.areas_alone, "Reset Layout");
+    assert!(h.state().settings.areas_hidden(), "Reset Layout");
     // (Reset Layout folds the Left Dock at this width: unfolded again.)
     unfold_left_dock(&mut h);
-    group(&h, "Scripts");
+    assert!(!others_shown(&h));
 }
 
 /// Whether the groups under the areas are drawn.
@@ -922,7 +789,9 @@ fn hidden_groups_stay_hidden_through_the_filter_and_shown_ones_shown() {
         h.get_by_label("Clear Filter").click();
         settle(&mut h);
         assert!(!others_shown(&h) && h.state().settings.areas_alone, "{height:?} still hidden");
-        assert_eq!(h.state().settings.areas_height, height, "the height kept");
+        // (Opened out, shown again fitted.)
+        let kept = if height == AreasHeight::Open { AreasHeight::Fit } else { height };
+        assert_eq!(h.state().settings.areas_height, kept, "the height kept");
     }
 }
 
@@ -954,7 +823,7 @@ fn the_bar_of_hidden_groups_stays_while_the_areas_are_closed() {
         settle(&mut h);
         assert!(closed(&h));
         let tip = tip_at(&mut h, bar);
-        assert!(tip.as_deref().is_some_and(|t| t.contains("show the groups")), "{tip:?}");
+        assert!(tip.as_deref().is_some_and(|t| t.contains("show the other groups")), "{tip:?}");
         arrow(&mut h);
         assert!(!closed(&h));
         assert_eq!(handle(&h), Some(bar), "opened");
@@ -976,13 +845,14 @@ fn the_bar_of_hidden_groups_stays_while_the_areas_are_closed() {
         // By the menu on the closed group's row, hidden and shown again.
         group(&h, "Areas").click_secondary();
         settle(&mut h);
-        popup_item(&h, "Hide Other Groups").click();
+        open_submenu(&mut h, "Areas Group Height");
+        popup_item(&h, "Open Out").click();
         settle(&mut h);
         assert_eq!(handle(&h), Some(bar), "hidden with the areas closed");
         // Its own menu too.
         h.get_by_label(HANDLE).click_secondary();
         settle(&mut h);
-        popup_item(&h, "Hide Other Groups").click();
+        popup_item(&h, "Fit").click();
         settle(&mut h);
         assert!(others_shown(&h), "by the bar's menu");
     }
@@ -1029,7 +899,7 @@ fn hidden_groups_outlast_modules_and_restarts_with_the_bar_in_sight() {
     menu_command(&mut h, "View", "Reset Layout");
     settle(&mut h);
     unfold_left_dock(&mut h);
-    assert!(others_shown(&h) && !h.state().settings.areas_alone, "Reset Layout");
+    assert!(!others_shown(&h) && h.state().settings.areas_hidden(), "Reset Layout");
 }
 
 /// In a window too low for the least well, the bar of hidden groups is in

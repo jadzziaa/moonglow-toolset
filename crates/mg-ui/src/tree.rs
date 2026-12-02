@@ -1402,7 +1402,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
     }
     // (Typed while the groups under the areas are hidden: they are opened
     // when the builder shows them, what it finds in them in sight.)
-    let alone = app.settings.areas_alone;
+    let alone = app.settings.areas_hidden();
     let typed_hidden = egui::Id::unique("tree-typed-hidden");
     if changed {
         ui.data_mut(|d| d.insert_temp(typed_hidden, alone && typed));
@@ -1473,7 +1473,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
     // would be over it).
     let seen = rows.inner_rect;
     let foot = ui.data(|d| d.get_temp::<WellFoot>(well_foot()));
-    let foot = match app.settings.areas_alone {
+    let foot = match app.settings.areas_hidden() {
         false => foot,
         // (With the groups hidden, a bar at the panel's foot, whatever the
         // areas are: closed, few, none. It is the way back.)
@@ -1490,9 +1490,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
 }
 
 /// `add` in the Areas group's well ([`areas_well`]) where `well`, else as
-/// it is; opened out ([`AreasHeight::Open`]), the Areas group's rows are
-/// laid out in the tree as any group's, and their foot kept for the
-/// handle under them ([`WellFoot`]).
+/// it is.
 fn in_well<R>(
     ui: &mut Ui,
     well: bool,
@@ -1502,20 +1500,7 @@ fn in_well<R>(
     if !well {
         return add(ui);
     }
-    if height != AreasHeight::Open {
-        return areas_well(ui, (view, others, filtered), height, tall, add);
-    }
-    // (Laid out as the other groups' rows are, in the group's own ui: no
-    // well's view, so that the tree's scroll, Home and End and bringing
-    // a row into view are the tree's, as before 5.1.)
-    let top = ui.cursor().top();
-    let inner = add(ui);
-    let foot = ui.min_rect().bottom().max(top);
-    let row = mg_uikit::row_height(ui);
-    let auto = ((view / row).floor() - others as f32).max(WELL_LEAST_ROWS) * row;
-    let kept = WellFoot { top, foot, content: foot - top, auto, scrolls: false, tall: false };
-    ui.data_mut(|d| d.insert_temp(well_foot(), kept));
-    inner
+    areas_well(ui, (view, others, filtered), height, tall, add)
 }
 
 /// Where the Areas group's rows end, for the handle along their foot that
@@ -1544,34 +1529,38 @@ fn well_foot() -> egui::Id {
 }
 
 /// The Areas group's menu's Areas Group Height ([`areas_height_rows`]).
-fn areas_height_menu(ui: &mut Ui, height: &mut AreasHeight) {
-    mg_uikit::menu_button(ui, AREAS_HEIGHT_MENU, |ui| areas_height_rows(ui, height));
+fn areas_height_menu(ui: &mut Ui, settings: &mut crate::settings::Settings) {
+    mg_uikit::menu_button(ui, AREAS_HEIGHT_MENU, |ui| areas_height_rows(ui, settings));
 }
 
 /// The choices of the Areas group's height, for its menu and the menu of
 /// the handle along its foot: fitted, as high as its foot was dragged to
-/// (shown while it is), or opened out in the tree.
-fn areas_height_rows(ui: &mut Ui, height: &mut AreasHeight) {
-    let fit = mg_uikit::menu_radio(ui, *height == AreasHeight::Fit, "Fit")
+/// (shown while it is), or opened out down to the panel's foot, the
+/// groups under it hidden (the owner's ruling of 2026-12-01: the one
+/// state, [`Settings::areas_hidden`]), the height before kept for the
+/// way back.
+///
+/// [`Settings::areas_hidden`]: crate::settings::Settings::areas_hidden
+fn areas_height_rows(ui: &mut Ui, settings: &mut crate::settings::Settings) {
+    let hidden = settings.areas_hidden();
+    let fit = mg_uikit::menu_radio(ui, !hidden && settings.areas_height == AreasHeight::Fit, "Fit")
         .on_hover_text("Keep every other group in sight under the areas");
     if fit.clicked() {
-        *height = AreasHeight::Fit;
+        settings.areas_height = AreasHeight::Fit;
+        settings.areas_alone = false;
     }
-    if let AreasHeight::Rows(n) = *height {
-        mg_uikit::menu_radio(ui, true, format!("As Dragged ({n} Rows)"))
+    if let AreasHeight::Rows(n) = settings.areas_height {
+        let dragged = mg_uikit::menu_radio(ui, !hidden, format!("As Dragged ({n} Rows)"))
             .on_hover_text("The height the line under the areas was dragged to");
+        if dragged.clicked() {
+            settings.areas_alone = false;
+        }
     }
-    let open = mg_uikit::menu_radio(ui, *height == AreasHeight::Open, "Open Out")
-        .on_hover_text("List every area in the tree, which scrolls as a whole");
+    let open = mg_uikit::menu_radio(ui, hidden, "Open Out")
+        .on_hover_text("List the areas down to the panel's foot, the other groups hidden");
     if open.clicked() {
-        *height = AreasHeight::Open;
+        settings.set_areas_hidden(true);
     }
-}
-
-/// The switch that hides the groups under the areas, for both menus.
-fn areas_alone_row(ui: &mut Ui, alone: &mut bool) {
-    mg_uikit::menu_check(ui, alone, AREAS_ALONE)
-        .on_hover_text("Show the areas alone, down to the Outliner");
 }
 
 /// The Areas group's menu's submenu that gives its height.
@@ -1580,16 +1569,12 @@ pub(crate) const AREAS_HEIGHT_MENU: &str = "Areas Group Height";
 /// The handle's name, for a screen reader (and the tests).
 pub(crate) const WELL_HANDLE: &str = "Resize the Areas Group";
 /// The handle's tip.
-const WELL_HANDLE_TIP: &str = "Drag to resize, double-click to hide the groups below (as at the foot), or right-click for Open Out.";
+const WELL_HANDLE_TIP: &str = "Drag to resize, or drag to the foot or double-click to open out.";
 /// Its tip while the areas are opened out.
-const WELL_HANDLE_OPEN_TIP: &str = "Double-click to hide the groups below, or right-click for Fit.";
 /// Its tip where what the Filter finds fits.
 const WELL_HANDLE_FITS_TIP: &str = "Double-click to hide the groups below.";
 /// The handle's tip while the groups under the areas are hidden.
-const WELL_HANDLE_ALONE_TIP: &str =
-    "Drag up or double-click to show the groups under the areas again.";
-/// The Areas group's menu's switch that hides the groups under it.
-pub(crate) const AREAS_ALONE: &str = "Hide Other Groups";
+const WELL_HANDLE_ALONE_TIP: &str = "Drag up or double-click to show the other groups again.";
 
 /// The handle along the Areas group's foot ([`WellFoot`]), over the tree's
 /// view `view`: a line across the pane with a grip in its middle, which
@@ -1619,7 +1604,7 @@ fn well_handle(
     view: egui::Rect,
     (filtered, tree): (bool, f32),
 ) {
-    let alone = app.settings.areas_alone;
+    let alone = app.settings.areas_hidden();
     let row = mg_uikit::row_height(ui);
     let height = app.settings.areas_height;
     let least = WELL_LEAST_ROWS * row;
@@ -1648,7 +1633,7 @@ fn well_handle(
     // seams'.)
     // (Not dragged opened out, the owner's ruling: there is no well to
     // size. Nor where what the Filter finds fits.)
-    let fixed = !alone && (fits || height == AreasHeight::Open);
+    let fixed = !alone && fits;
     let sense = match fixed {
         true => egui::Sense::CLICK,
         false => egui::Sense::CLICK | egui::Sense::DRAG,
@@ -1674,17 +1659,15 @@ fn well_handle(
     painter.rect_filled(pill, 2.0, grip_color);
     let tip = match (alone, height) {
         (true, _) => WELL_HANDLE_ALONE_TIP,
-        (false, AreasHeight::Open) => WELL_HANDLE_OPEN_TIP,
         (false, _) if fits => WELL_HANDLE_FITS_TIP,
         (false, _) => WELL_HANDLE_TIP,
     };
     let r = r.on_hover_text(tip);
     mg_uikit::context_menu(&r, |ui| {
-        areas_height_rows(ui, &mut app.settings.areas_height);
-        areas_alone_row(ui, &mut app.settings.areas_alone);
+        areas_height_rows(ui, &mut app.settings);
     });
     if r.double_clicked() {
-        app.settings.areas_alone = !app.settings.areas_alone;
+        app.settings.set_areas_hidden(!alone);
         ui.ctx().request_repaint();
         return;
     }
@@ -2538,7 +2521,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     // handle at their foot: the areas the room down to the tree's foot,
     // as fitted, the handle there. Hidden while the Filter has something
     // typed too: the builder alone shows them again.)
-    let alone = app.settings.areas_alone;
+    let alone = app.settings.areas_hidden();
     let others = match alone {
         true => 2,
         false => 2 + lists.iter().filter(|(all, _)| !left_out(all)).count(),
@@ -3183,8 +3166,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                     }
                     if types.contains(&ResType::ARE) {
                         mg_uikit::menu_separator(ui);
-                        areas_height_menu(ui, &mut app.settings.areas_height);
-                        areas_alone_row(ui, &mut app.settings.areas_alone);
+                        areas_height_menu(ui, &mut app.settings);
                     }
                 });
             }

@@ -897,6 +897,11 @@ impl TabViewer for Viewer<'_> {
                 .clicked()
         {
             self.app.tree_reveal = Some((key, true));
+            // (Asked for by name: the groups under the areas shown, where
+            // they are hidden and it is in one of them.)
+            if key.restype != ResType::ARE {
+                self.app.settings.set_areas_hidden(false);
+            }
             // (The Left Dock unfolded on the Module panel, the tree's,
             // where it showed the Resources panel or was folded, by the
             // window's width too: asked for by name.)
