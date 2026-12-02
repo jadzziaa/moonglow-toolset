@@ -38,6 +38,12 @@ pub(crate) fn has_keyboard(ctx: &egui::Context) -> bool {
     list.is_some() && ctx.memory(|m| m.focused()) == list
 }
 
+/// Says the list `id` (one of its own making, not a [`ListKeys`]) has
+/// the keyboard this frame, for [`has_keyboard`].
+pub(crate) fn mark_keyboard(ctx: &egui::Context, id: Id) {
+    ctx.data_mut(|d| d.insert_temp(focused_list(), id));
+}
+
 /// A key's step in a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Move {

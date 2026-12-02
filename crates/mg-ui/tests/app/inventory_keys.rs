@@ -128,7 +128,8 @@ fn the_contents_keys_select_and_delete_rows() {
     h.key_press(egui::Key::Delete);
     settle(&mut h);
     assert_eq!(tags(&mut h, area), ["ITEM_C"], "the two selected taken out");
-    h.state_mut().actions.push(mg_ui::Action::Undo);
+    // (Ctrl+Z, the list still with the keyboard: the module's Undo.)
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     settle(&mut h);
     assert_eq!(tags(&mut h, area), ["ITEM_A", "ITEM_B", "ITEM_C"], "as one step");
     // Ctrl with Down adds the next row to the one chosen.
@@ -248,4 +249,74 @@ fn feats_and_spells_are_one_stop_and_space_ticks() {
     h.key_press(egui::Key::Space);
     settle(&mut h);
     assert_eq!(known(&mut h), before, "Space takes it away again");
+}
+
+/// Module Properties' haks in use are one stop of Tab: with the keyboard
+/// there and the pointer away, Down chooses the next hak, Ctrl with Down
+/// adds the next to those chosen, and Delete takes them out in one step.
+#[test]
+fn the_haks_in_use_take_the_keys_as_one_stop() {
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-c-hak-keys");
+    let user = user_folder(&dir, &["hak"]);
+    for name in ["alpha", "bravo", "charlie"] {
+        let empty = mg_erf::ErfWriter::new(*b"HAK ").to_bytes().unwrap();
+        std::fs::write(user.join(format!("hak/{name}.hak")), empty).unwrap();
+    }
+    let path = sample_module(&dir);
+    let mut app = game_app(&root, Some(user));
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    app.palette_dock = false;
+    let mut h = harness(app, 1200.0, 800.0);
+    h.run();
+    let info = ResKey::parse("module", ResType::IFO).unwrap();
+    let items = ["alpha", "bravo", "charlie"]
+        .iter()
+        .map(|n| {
+            let mut item = ifo::MOD_HAK_LIST.new_item();
+            item.write(&ifo::mod_hak_list::MOD_HAK, ExoString::from(*n));
+            item
+        })
+        .collect();
+    let edit = mg_edit::Edit::SetField {
+        key: info,
+        path: mg_edit::GffPath::root(),
+        label: ifo::MOD_HAK_LIST.label.to_string(),
+        value: Some(mg_gff::Value::List(items)),
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Haks", vec![edit])));
+    h.run();
+    page(&mut h, "Custom Content");
+    h.run();
+    let haks = |h: &mut Harness<'_, Moonglow>| -> Vec<String> {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let root = ws.doc(&info).unwrap().root.clone();
+        (root.items(&ifo::MOD_HAK_LIST).iter())
+            .map(|i| {
+                String::from_utf8_lossy(i.read(&ifo::mod_hak_list::MOD_HAK).as_bytes()).into_owned()
+            })
+            .collect()
+    };
+    h.get_by_label("alpha").click();
+    h.run();
+    assert_eq!(focused(&h).0, "Haks in use", "a click gives the list the keys");
+    // (The pointer away: the keys are the list's by its focus alone.)
+    h.hover_at(egui::pos2(5.0, 795.0));
+    h.run();
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::ArrowDown);
+    h.run();
+    let chosen: Vec<usize> = h.state().hak_list.selected.iter().copied().collect();
+    assert_eq!(chosen, [1, 2], "Down to bravo, Ctrl+Down adds charlie");
+    h.key_press(egui::Key::Delete);
+    h.run();
+    assert_eq!(haks(&mut h), ["alpha"], "both taken out");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run();
+    assert_eq!(haks(&mut h), ["alpha", "bravo", "charlie"], "Ctrl+Z: one step back");
+    h.key_press(egui::Key::Tab);
+    h.run();
+    assert_ne!(focused(&h).0, "Haks in use", "Tab leaves the list");
 }

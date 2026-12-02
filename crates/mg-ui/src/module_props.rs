@@ -469,7 +469,9 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
                         state.cursor = Some(i);
                         // (The arrow keys are the list's now, not a camera's.)
                         crate::palette_view::give_keys(ui.ctx(), crate::palette_view::Keys::List);
-                        ui.memory_mut(|m| m.request_focus(haks_keys_id()));
+                        // (Given after the list's widget is made: egui takes
+                        // the focus from a widget clicked beside.)
+                        ui.data_mut(|d| d.insert_temp(haks_keys_id().with("give"), true));
                     }
                     if name.drag_started() || handle.drag_started() {
                         // A row not among those chosen is dragged alone.
@@ -524,8 +526,12 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
     let hak_list =
         ui.interact(frame.response.rect, haks_keys_id(), egui::Sense::focusable_noninteractive());
     hak_list.widget_info(|| egui::WidgetInfo::labeled(egui::Role::List, true, "Haks in use"));
+    if ui.data_mut(|d| d.remove_temp::<bool>(haks_keys_id().with("give"))).unwrap_or(false) {
+        hak_list.request_focus();
+    }
     let focused = hak_list.has_focus();
     if focused {
+        crate::list_keys::mark_keyboard(ui.ctx(), hak_list.id);
         let keep = egui::EventFilter { vertical_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(hak_list.id, keep));
         let stroke = ui.visuals().selection.stroke;
