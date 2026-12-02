@@ -1120,8 +1120,7 @@ void main()
 
 /// The T-junction of `a_stock_t_junction_by_the_engine` in its area (the
 /// tile's middle is (15, 15)), by the tile's walkmesh (`tcn01_r02_01.wok`,
-/// whose corners the test holds these to; first read in the sweep's log,
-/// eng-logs/walk-query/sweep2.log:11-14): its line, the slope's west end
+/// whose corners the test holds these to): its line, the slope's west end
 /// on it, and the street's edge, where a walk straight across would pass.
 const T_LINE: f32 = 15.0 - 2.90198;
 const SLOPE_WEST: f32 = 15.0 - 2.15616;
@@ -1162,26 +1161,26 @@ fn gone_round(path: &[Vec2]) -> Result<Vec<(f32, f32)>, String> {
 
 /// The paths the engine's walker took in earlier runs of
 /// `a_stock_t_junction_by_the_engine`, whole (the last sample, and how
-/// many times over it was read), each with its log and line in eng-logs.
+/// many times over it was read).
 /// The first crossed at x 13.000435, by a line rounded to y 12.098, where
 /// the bound was a fixed 13.0.
 #[rustfmt::skip]
 const PATHS_READ: [(&[(f32, f32)], usize); 8] = [
-    // fills-checks/he-test2.log:461
+    // the path that failed, by the tile's walkmesh
     (&[(16.0, 11.5), (15.495, 11.07), (14.79, 11.05), (14.078, 11.109), (13.425, 11.364), (12.822, 11.732), (13.037, 12.173), (13.709, 12.36), (14.392, 12.551), (15.076, 12.742), (15.662, 12.906), (16.0, 13.0)], 20),
-    // walk-query/t2.log:6
+    // a path the engine's walker took in an earlier run
     (&[(16.0, 11.5), (15.49, 11.069), (14.791, 11.05), (14.088, 11.108), (13.441, 11.355), (12.835, 11.707), (13.016, 12.167), (13.679, 12.352), (14.357, 12.541), (15.036, 12.731), (15.633, 12.898), (16.0, 13.0)], 20),
-    // walk-query/eng14.log:12
+    // a path the engine's walker took in an earlier run
     (&[(16.0, 11.5), (15.493, 11.069), (14.795, 11.05), (14.092, 11.107), (13.447, 11.352), (12.838, 11.7), (13.007, 12.164), (13.67, 12.349), (14.349, 12.539), (15.03, 12.729), (15.629, 12.896), (16.0, 13.0)], 20),
-    // walk-query/eng15.log:13
+    // a path the engine's walker took in an earlier run
     (&[(16.0, 11.5), (15.49, 11.069), (14.793, 11.05), (14.09, 11.108), (13.444, 11.353), (12.836, 11.704), (13.013, 12.166), (13.676, 12.351), (14.355, 12.541), (15.034, 12.73), (15.632, 12.897), (16.0, 13.0)], 20),
-    // walk-query/nh_suite2.log:441
+    // a path the engine's walker took in an earlier run
     (&[(16.0, 11.5), (15.49, 11.069), (14.788, 11.05), (14.083, 11.108), (13.433, 11.359), (12.83, 11.716), (13.03, 12.171), (13.696, 12.357), (14.38, 12.548), (15.063, 12.738), (15.656, 12.904), (16.0, 13.0)], 20),
-    // fills-checks/he-tjunction-1.log:8
+    // a path the engine's walker took in an earlier run
     (&[(16.0, 11.5), (15.488, 11.068), (14.786, 11.05), (14.08, 11.109), (13.432, 11.36), (12.828, 11.719), (13.028, 12.17), (13.691, 12.355), (14.37, 12.545), (15.047, 12.734), (15.64, 12.899), (16.0, 13.0)], 20),
-    // fills-checks/he-tjunction-2.log:8
+    // a path the engine's walker took in an earlier run
     (&[(16.0, 11.5), (15.491, 11.069), (14.793, 11.05), (14.09, 11.108), (13.444, 11.353), (12.836, 11.705), (13.014, 12.166), (13.676, 12.351), (14.353, 12.54), (15.031, 12.729), (15.629, 12.897), (16.0, 13.0)], 20),
-    // lamp-far/g-corpus.log:481
+    // a path the engine's walker took in an earlier run
     (&[(16.0, 11.5), (15.49, 11.069), (14.79, 11.05), (14.083, 11.108), (13.435, 11.359), (12.829, 11.718), (13.028, 12.17), (13.694, 12.356), (14.375, 12.546), (15.052, 12.735), (15.646, 12.901), (16.0, 13.0)], 20),
 ];
 

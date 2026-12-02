@@ -19364,6 +19364,62 @@ fn item_color_lists_by_the_palettes_rows() {
     }
 }
 
+/// GitHub issue 57: the module tree's Left Dock with an area's tab open,
+/// after it is closed, and after another area's row is clicked: one row
+/// marked, then none, then the one clicked (two were, the report).
+/// Scale 1 and 2, in `screens/tree-mark-57/`.
+#[test]
+#[ignore]
+fn tree_mark_after_the_tab_closes() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("tree-mark-57");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    for scale in [1.0, 2.0] {
+        let size = egui::vec2(1400.0, 860.0);
+        let rs = egui_kittest::wgpu::create_render_state(
+            mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        app.set_render_state(rs.clone());
+        app.settings.no_last_area = true;
+        app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+        let mut h = Harness::builder()
+            .with_size(size)
+            .with_pixels_per_point(scale)
+            .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        unfold_left_dock(&mut h);
+        h.run_steps(3);
+        let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            h.hover_at(egui::pos2(1000.0, 500.0));
+            settle(h);
+            let dock = h.state().left_dock_rect().expect("the Left Dock");
+            let image = h.render().expect("render");
+            let [x, y, w, t] = [dock.left(), dock.top(), dock.width(), dock.height() / 2.0]
+                .map(|v| (v * scale) as u32);
+            let crop = image::imageops::crop_imm(&image, x, y, w, t).to_image();
+            crop.save(picture_dir(&dir).join(format!("{name}@{scale}x.png"))).unwrap();
+        };
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+        h.run_steps(10);
+        shot(&mut h, "1-open");
+        h.state_mut().actions.push(mg_ui::Action::CloseTab(mg_ui::Tab::Area(area)));
+        h.run_steps(6);
+        shot(&mut h, "2-closed");
+        // Another area's row clicked.
+        h.get_by_label("Module Tree Rows").get_by_label("m1q3a").click();
+        h.run_steps(4);
+        shot(&mut h, "3-another-chosen");
+    }
+}
+
 /// El Grillo's three reports on the Areas group's line (5.11.0), as he
 /// did them, with 300 areas, fitted and opened out: the line dragged
 /// down as far as it goes, the groups hidden and something typed in the

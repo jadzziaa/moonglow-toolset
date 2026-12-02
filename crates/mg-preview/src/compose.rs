@@ -945,11 +945,12 @@ impl Composed {
     /// `pose` (what [`Composed::instances_swung`] draws next), in a wind
     /// of `wind` (m/s², in the model's space): each dangly mesh's
     /// vertices lag behind where its node carries them in the model, and
-    /// swing back ([`mg_render::dangly`]). As in the client, the object's
-    /// moving through the world swings nothing: only what moves the
-    /// nodes in the model (its animations) does. A swing of another look
-    /// starts anew, on its meshes. A look with no dangly mesh leaves it as
-    /// it is.
+    /// swing back ([`mg_render::dangly`]). The object's moving through
+    /// the world swings nothing, as the test strips showed in the client,
+    /// where none could be told: only what moves the nodes in the model
+    /// (its animations) does. A
+    /// swing of another look starts anew, on its meshes. A look with no
+    /// dangly mesh leaves it as it is.
     pub fn swing(&self, swing: &mut Swing, pose: &Pose, dt: f32, wind: Vec3) {
         if !self.swings() {
             return;
@@ -2730,8 +2731,8 @@ mod pose_tests {
     }
 
     /// A cape's dangly mesh swings as its wearer's animation moves the
-    /// node it hangs from, not as the wearer moves through the world (the
-    /// client's rule): its foot (constraint 128) lags behind and swings
+    /// node it hangs from, not as the wearer moves through the world (as
+    /// the test strips showed, where none could be told): its foot (constraint 128) lags behind and swings
     /// back, within its reach, its top (0) fixed; at rest it is drawn as
     /// the pose has it, as a look without one always is; a swing of
     /// another look draws nothing of its own.

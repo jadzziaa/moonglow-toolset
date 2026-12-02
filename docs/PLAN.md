@@ -312,9 +312,10 @@ Parity itself is tracked row by row in `docs/parity/checklists.md`: each row
 is done, deliberately different, or partly done with its gap named. Known
 gaps against the original scope: the Plot Wizard is not built; spell
 checking is left out (EE ships no lexicon, and Aurora's finds nothing);
-the Conversation Editor's Scrap tab is partly done. The renderer's approximations (dangly-mesh dynamics and the
-point-to-point and lightning emitters follow the wiki's descriptions, not
-measurements) are in §5.5; creatures' and point lights' shadows are drawn
+the Conversation Editor's Scrap tab is partly done. The renderer's approximations (the point-to-point and lightning
+emitters follow the wiki's descriptions, not measurements; dangly meshes
+swing, in the model and blueprint previews alone, by a rule read on test
+strips in the client) are in §5.5; creatures' and point lights' shadows are drawn
 since 2026-10-28, and what is left of shadows is on the
 [deferred list](deferred.md).
 
