@@ -1077,6 +1077,11 @@ fn attached(app: &mut Moonglow, draft: &AttachDraft, copied: usize) {
     app.actions.push(Action::Apply(Command::new("Add haks and talk table", edits)));
 }
 
+/// The id of the haks in use as one widget to the keyboard.
+fn haks_keys_id() -> egui::Id {
+    egui::Id::unique("ifo-haks-keys")
+}
+
 #[cfg(test)]
 mod tests {
     /// Rows chosen move together to stand before another, in their order.
@@ -1131,9 +1136,4 @@ mod tests {
         assert_eq!(listed(&mut app, 2.5), ["first"], "kept a while");
         assert_eq!(listed(&mut app, 3.0), ["first", "second"]);
     }
-}
-
-/// The id of the haks in use as one widget to the keyboard.
-fn haks_keys_id() -> egui::Id {
-    egui::Id::unique("ifo-haks-keys")
 }
