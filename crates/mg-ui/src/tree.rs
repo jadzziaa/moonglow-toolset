@@ -2065,6 +2065,20 @@ pub(crate) fn follow_front_tab(app: &mut Moonglow) {
         fronts.iter().find(|t| !was.contains(t)).cloned()
     };
     app.tree_front = (focused, fronts, open);
+    // A tab closed: the mark goes with the last tab of what it marks
+    // (an area's stayed marked after its tab closed, and a row chosen
+    // then made two: GitHub issue 57).
+    if open < were_open
+        && let Some(marked) = app.tree_marked
+    {
+        let held = app.dock.iter_all_tabs().any(|(_, t)| match t {
+            Tab::ModuleProperties => marked == module_row(),
+            t => t.tree_keys().contains(&marked),
+        });
+        if !held {
+            app.tree_marked = None;
+        }
+    }
     if let Some(tab) = chosen {
         reveal_tab(app, &tab);
     }

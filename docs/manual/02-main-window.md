@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T00:57:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T11:51:44Z }
 ---
 
 # The main window
@@ -1183,7 +1183,8 @@ the tab, and a row in view stays where it is; one out of sight comes to
 the middle of the pane, the rows after it in sight too. A tab that
 comes to the front because the one before it was closed (an area, a
 Properties window opened from the tree) was not chosen: the tree stays
-where it is. Nor is the first click in a tab the tree has gone to
+where it is. The row in hand stays marked while a tab of its resource
+is open; its last tab closed, the row is no longer marked. Nor is the first click in a tab the tree has gone to
 already (one just opened): rows chosen in the tree since, several to
 delete or export together, stay chosen. A tab whose row the Filter
 hides, chosen while the Filter has something typed, is listed under it
