@@ -326,6 +326,61 @@ mod tests {
         assert_eq!(told.unwrap().to_string_lossy(), held);
     }
 
+    const START_CHILD: &str = "MG_JOINED_TEST_START_CHILD";
+
+    /// The child's side of [`start_holds_the_display_before_it_reads_it`]:
+    /// says what `start_with_server_env` gave (an error, or that it
+    /// started, which the test never lets it).
+    #[test]
+    fn the_child_starts_joined() {
+        let Some(scratch) = std::env::var_os(START_CHILD) else { return };
+        let got = start_with_server_env(Path::new(&scratch), "none", Join::Player, None, &[], &[]);
+        println!("STARTED {:?}", got.err().map(|e| e.to_string()));
+    }
+
+    /// `start_with_server_env` itself, in a process of its own (the
+    /// display hold is the process's): under an ancestor's library lock
+    /// its hold is refused by the order and that is the error, though
+    /// `DISPLAY` is set; under an ancestor's display the hold takes
+    /// nothing and then `DISPLAY` is read, and missing, is the error.
+    /// Neither starts anything (no user directory is made).
+    #[cfg(unix)]
+    #[test]
+    fn start_holds_the_display_before_it_reads_it() {
+        let dir = crate::scratch_dir("joined-start-hold");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = dir.join("cdkey.ini");
+        std::fs::write(&key, "[NWN1]\nYourKey=not-a-key\n").unwrap();
+        let started = |held: &str, display: Option<&str>| {
+            let mut c = Command::new(std::env::current_exe().unwrap());
+            c.args(["--exact", "joined::tests::the_child_starts_joined", "--nocapture"])
+                .env(START_CHILD, &dir)
+                .env("MG_CLIENT_CDKEY", &key)
+                .env("MOONGLOW_LOCKS_HELD", held)
+                .env("MOONGLOW_ORACLE", dir.join("oracle"))
+                .env("XDG_STATE_HOME", dir.join("state"))
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .env_remove("DISPLAY");
+            if let Some(d) = display {
+                c.env("DISPLAY", d);
+            }
+            let out = c.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines().find_map(|l| l.strip_prefix("STARTED ").map(String::from)).unwrap_or(text)
+        };
+        let refused = started("library,quiet", Some(":5"));
+        if refused.contains("no game install") {
+            eprintln!("skipped: no game install for start's own checks");
+            return;
+        }
+        assert!(refused.starts_with("Some(\"display comes before library"), "{refused}");
+        let unset = started("display,quiet", None);
+        assert!(unset.starts_with("Some(\"DISPLAY is not set"), "{unset}");
+        assert!(!client_dir(&dir).exists() && !server_dir(&dir).exists(), "nothing started");
+        assert!(!dir.join("oracle").exists(), "no display lock taken");
+    }
+
     /// `run-server-and-client.sh` with `MG_CLIENT=none` runs the server with
     /// no display (none checked, none put in the sandbox), and an earlier
     /// run's server log is gone before the server starts; with a client, the
