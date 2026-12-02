@@ -200,6 +200,14 @@ pub struct Quiet {
     lock: File,
 }
 
+impl Quiet {
+    /// The gate's and the lock's open files (to keep them across an exec,
+    /// as `tools/locks.sh hold quiet` keeps its descriptors).
+    pub fn files(&self) -> [&File; 2] {
+        [&self.gate, &self.lock]
+    }
+}
+
 impl Drop for Quiet {
     fn drop(&mut self) {
         // (Unlocked before the files close: a child spawned on another

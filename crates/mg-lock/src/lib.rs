@@ -13,6 +13,7 @@
 
 pub mod common;
 pub mod display;
+pub mod file;
 pub mod order;
 pub mod places;
 pub mod quiet;
