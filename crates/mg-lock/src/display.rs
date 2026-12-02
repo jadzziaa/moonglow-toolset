@@ -699,6 +699,28 @@ mod tests {
         );
     }
 
+    /// `session.pid` is what other programs read (TDoD's scripts): one
+    /// PID on one line, which `kill -0 "$(cat FILE)"` takes as it is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn session_pid_is_one_pid_kill_0_reads() {
+        let Some(fake) = Fake::new("session-pid", ":78") else { return };
+        let out = fake.headless(&["start"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let text = fake.state("session.pid");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 1, "{text:?}");
+        assert!(text.ends_with('\n') && !lines[0].is_empty(), "{text:?}");
+        assert!(lines[0].chars().all(|c| c.is_ascii_digit()), "{text:?}");
+        let file = fake.oracle.join("headless").join("session.pid");
+        let kill = Command::new("sh")
+            .args(["-c", "kill -0 \"$(cat \"$1\")\"", "sh"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(kill.status.success(), "{kill:?}");
+    }
+
     /// An Xwayland serving the display that does not descend from the
     /// session (the desktop's, say) is refused.
     #[cfg(target_os = "linux")]

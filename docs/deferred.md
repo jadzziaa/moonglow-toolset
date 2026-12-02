@@ -79,6 +79,13 @@ Size: S (an hour or two), M (a day or so), L (several days).
   commit, the load and what else ran. No limit or assertion was changed.
   Deferred: waiting on a second failure, as there is nothing left to tell
   its causes apart by.
+- **GPU slot inheritance (`mg lock hold gpu`):** ruled out of this
+  release (Q3); the paper keeps the how. In short, `mg lock hold gpu`
+  would take one slot, export `MOONGLOW_LOCKS_HELD=…,gpu` and exec the
+  command with the slot's descriptor inherited (the variable alone would
+  free the slot when `mg` exec'd away), and `slots::take` under it would
+  borrow that slot instead of waiting for its parent's, one device at a
+  time. Deferred by that ruling. (M, the lock paper, December 2026)
 
 ## nasher projects
 
