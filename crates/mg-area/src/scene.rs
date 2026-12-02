@@ -2229,6 +2229,11 @@ impl AreaScene {
             if failed(key) {
                 continue;
             }
+            // (A still tile's copy runs nothing `guarded` would catch: it
+            // was posed once under it, and a tile whose posing failed is
+            // `failed`, left out above. `mg_render::guard::fail_on` fails
+            // a model as it is built, in `update_with` and `update_tiles`,
+            // which let go of the kept tiles: no kept tile outlives it.)
             if let Some(KeptTile::Still(drawn, lit)) = kept.tiles.get(i) {
                 instances.extend(drawn.iter().cloned());
                 lights.extend(lit.iter().cloned());
