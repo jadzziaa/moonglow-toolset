@@ -2684,3 +2684,37 @@ fn an_open_preview_follows_the_body_armor_is_shown_on() {
     h.run_steps(4);
     assert!(h.query_by_label_contains("pfd0: ").is_some(), "a dwarven woman's");
 }
+
+/// The area view's scene keeps its tiles from one picture to the next
+/// while the camera moves and the selection changes: each is drawn again,
+/// and its tiles are copied, none made anew (`SceneCounts::tiles_remade`,
+/// `instances_rebuilt` only for a tile that moves).
+#[test]
+fn the_area_view_keeps_its_tiles_as_the_camera_and_the_selection_change() {
+    let Some((mut h, area)) = area_harness("kept-tiles-view") else { return };
+    settle(&mut h);
+    let pictures = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].pictures;
+    let counts = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].scene_counts().unwrap();
+    let moving = counts(&h).tiles_animated;
+    // The camera turned and drawn back.
+    let before = pictures(&h);
+    let view = h.state_mut().area_views.get_mut(&area).unwrap();
+    let orbit = view.orbit.as_mut().unwrap();
+    orbit.yaw += 0.4;
+    orbit.distance *= 1.3;
+    settle(&mut h);
+    assert!(pictures(&h) > before, "drawn again for the camera");
+    let c = counts(&h);
+    eprintln!("the camera moved: {c:?}");
+    assert_eq!(c.tiles_remade, 0, "the camera moved: {c:?}");
+    assert_eq!(c.instances_rebuilt == 0, moving == 0, "made only for what moves: {c:?}");
+    // A waypoint selected, then none.
+    for selection in [vec![(mg_rules::ObjectKind::Waypoint, 0)], Vec::new()] {
+        let before = pictures(&h);
+        h.state_mut().area_views.get_mut(&area).unwrap().selection = selection;
+        settle(&mut h);
+        assert!(pictures(&h) > before, "drawn again for the selection");
+        let c = counts(&h);
+        assert_eq!(c.tiles_remade, 0, "the selection changed: {c:?}");
+    }
+}

@@ -87,6 +87,17 @@ fn game() -> (GameData, Arc<AtomicUsize>) {
     ] {
         c.insert(ResKey::parse(name, ResType::MDL).unwrap(), square(name, size).into_bytes());
     }
+    // A tile that plays its `tiledefault` (it moves as the clock goes), and
+    // one whose mesh fades (Fade Geometry hides it).
+    let anim = "newanim tiledefault tst_anim\n  length 1.0\n  transtime 0.0\n  animroot tst_anim\n\
+node dummy tst_anim\n  parent NULL\nendnode\nnode trimesh tst_anim_mesh\n  parent tst_anim\n  \
+positionkey 2\n    0.0 0 0 0\n    1.0 0 0 1\nendnode\ndoneanim tiledefault tst_anim\n";
+    let animated = square("tst_anim", 10.0).replace("donemodel", &format!("{anim}donemodel"));
+    let fading =
+        square("tst_fade", 10.0).replace("  bitmap white\n", "  bitmap white\n  tilefade 1\n");
+    for (name, text) in [("tst_anim", animated), ("tst_fade", fading)] {
+        c.insert(ResKey::parse(name, ResType::MDL).unwrap(), text.into_bytes());
+    }
     let reads = Arc::new(AtomicUsize::new(0));
     let mut rm = mg_resman::ResMan::new();
     let counting = Counting { inner: c, reads: reads.clone() };
@@ -508,4 +519,103 @@ fn one_creature_moved_costs_little() {
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
+}
+
+/// What a scene draws, in full: each instance's model, place, pose and
+/// mesh states, and whether it is a tile and casts and receives shadows;
+/// and the lights.
+fn in_full(scene: &Scene) -> (Vec<String>, String) {
+    let at = |m: &glam::Mat4| m.to_cols_array().map(|v| (v * 1000.0).round() / 1000.0);
+    let instances = (scene.instances.iter())
+        .map(|i| {
+            let pose = i.pose.as_ref().map(|p| p.iter().map(at).collect::<Vec<_>>());
+            format!(
+                "{} {:?} tile {} casts {} receives {} pose {pose:?} state {:?}",
+                i.model.model.name,
+                at(&i.transform),
+                i.tile,
+                i.casts_shadows,
+                i.receives_shadows,
+                i.state,
+            )
+        })
+        .collect();
+    (instances, format!("{:?}", scene.lights))
+}
+
+/// The tiles' part of the scene is kept from one scene to the next
+/// (`AreaScene::counts`: `tiles_remade`, `instances_rebuilt`), and made
+/// anew for each change it is made of, each time the same as a scene made
+/// afresh: a tile edited, a tile's lights, a tile set to another model
+/// (loaded anew), a tile hidden, and the view's shadows, fade and night.
+/// The camera's move and the clock keep it: only the tile that plays an
+/// animation is posed anew.
+#[test]
+fn kept_tiles_follow_every_change_as_a_scene_made_afresh() {
+    let (game, _) = game();
+    let Some(gpu) = gpu() else { return };
+    let mut area = area(&game, 3, Vec::new());
+    area.tiles[4].model = Some("tst_anim".into());
+    area.tiles[5].model = Some("tst_fade".into());
+    let mut loaded = AreaScene::new(&gpu, &game, &area);
+    let mut v = view(&area);
+    let mut hidden: Vec<usize> = Vec::new();
+    // A scene of the kept tiles: the same as a scene made afresh, and
+    // made anew (`remade`) or not.
+    let check = |loaded: &AreaScene,
+                 area: &AreaModel,
+                 v: &View,
+                 hidden: &[usize],
+                 what: &str,
+                 remade: bool| {
+        let now = loaded.scene_hiding(area, v, hidden);
+        let counts = loaded.counts();
+        let fresh = AreaScene::new(&gpu, &game, area).scene_hiding(area, v, hidden);
+        assert_eq!(in_full(&now), in_full(&fresh), "{what}: not as a scene made afresh");
+        assert_eq!(counts.tiles_remade, usize::from(remade), "{what}: made anew?");
+        counts
+    };
+    let first = check(&loaded, &area, &v, &hidden, "the first scene", true);
+    assert_eq!(first.instances_rebuilt, 9);
+    // The clock and the camera: kept, the animated tile alone posed anew.
+    v.time += 0.25;
+    v.camera *= 1.5;
+    v.player = Some((Vec3::new(5.0, 5.0, 0.0), 1.0));
+    let kept = check(&loaded, &area, &v, &hidden, "the clock and the camera", false);
+    assert_eq!((kept.tiles_animated, kept.instances_rebuilt), (1, 1), "{kept:?}");
+    v.time += 0.25;
+    let kept = check(&loaded, &area, &v, &hidden, "the clock again", false);
+    assert_eq!(kept.instances_rebuilt, 1);
+    // A tile edited: turned, raised.
+    area.tiles[1].orientation = 2;
+    area.tiles[2].height = 1;
+    area.tiles[2].position.z += area.height_step;
+    check(&loaded, &area, &v, &hidden, "tiles turned and raised", true);
+    check(&loaded, &area, &v, &hidden, "and kept after", false);
+    // A tile's lights and animation loops.
+    area.tiles[3].main_lights = [4, 9];
+    area.tiles[3].source_lights = [2, 0];
+    check(&loaded, &area, &v, &hidden, "a tile's lights", true);
+    area.tiles[3].anim_loops = [true, false, false];
+    check(&loaded, &area, &v, &hidden, "a tile's animation loop", true);
+    // A tile set to another model: loaded anew.
+    area.tiles[6].model = Some("tst_tile2".into());
+    loaded.update_tiles(&gpu, &game, &area, &[6]);
+    check(&loaded, &area, &v, &hidden, "a tile's model loaded", true);
+    check(&loaded, &area, &v, &hidden, "and kept after", false);
+    // A tile hidden, and shown again.
+    hidden.push(7);
+    check(&loaded, &area, &v, &hidden, "a tile hidden", true);
+    hidden.clear();
+    check(&loaded, &area, &v, &hidden, "shown again", true);
+    // The view's switches.
+    for (what, switched) in [
+        ("shadows", View { shadows: !v.shadows, ..v }),
+        ("fade", View { fade: !v.fade, ..v }),
+        ("night", View { night: !v.night, ..v }),
+    ] {
+        check(&loaded, &area, &switched, &hidden, what, true);
+        check(&loaded, &area, &switched, &hidden, &format!("{what}, kept after"), false);
+        check(&loaded, &area, &v, &hidden, &format!("{what} back"), true);
+    }
 }

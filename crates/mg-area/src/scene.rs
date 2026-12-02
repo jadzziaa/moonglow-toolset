@@ -319,6 +319,87 @@ struct Shared {
     animated: usize,
 }
 
+/// The tiles' part of the scenes, kept from one scene to the next while
+/// what it is made of is as it was ([`TilesKey`]): a still tile's
+/// instances and lights are copied, and only a tile that moves (its
+/// animations, its source lights' flames) is posed anew each scene.
+#[derive(Debug, Default)]
+struct KeptTiles {
+    key: TilesKey,
+    /// By tile index.
+    tiles: Vec<KeptTile>,
+}
+
+#[derive(Debug, Clone, Default)]
+enum KeptTile {
+    /// Not made yet (not drawn, or hidden).
+    #[default]
+    Unmade,
+    /// Posed anew each scene.
+    Moves,
+    /// What the tile adds to a scene: its instances and lights.
+    Still(Vec<Instance>, Vec<PointLight>),
+}
+
+/// What the kept tiles were made of, but the clock: the tiles as the area
+/// has them (their models, places, lights, animation loops, textures),
+/// their loaded models and the source lights' flame, the tiles hidden,
+/// how many models had failed, and the view's shadows, fade and night.
+/// Not the camera, the time or the objects.
+#[derive(Debug, Default)]
+struct TilesKey {
+    tiles: Vec<AreaTile>,
+    loaded: Vec<Option<Arc<Loaded>>>,
+    flame: Option<Arc<GpuModel>>,
+    hidden: Vec<bool>,
+    failed: usize,
+    view: (bool, bool, bool),
+}
+
+/// What a scene's tiles are made of now ([`TilesKey`]'s parts, borrowed).
+#[derive(Clone, Copy)]
+struct TilesNow<'a> {
+    tiles: &'a [AreaTile],
+    loaded: &'a [Option<Arc<Loaded>>],
+    flame: Option<&'a Arc<GpuModel>>,
+    hidden: &'a [bool],
+    failed: usize,
+    view: &'a View,
+}
+
+impl TilesKey {
+    fn of(now: TilesNow<'_>) -> TilesKey {
+        TilesKey {
+            tiles: now.tiles.to_vec(),
+            loaded: now.loaded.to_vec(),
+            flame: now.flame.cloned(),
+            hidden: now.hidden.to_vec(),
+            failed: now.failed,
+            view: (now.view.shadows, now.view.fade, now.view.night),
+        }
+    }
+
+    /// Whether tiles made of `now` are the kept ones (the models by
+    /// identity: those kept are held, so another can't take its place).
+    fn same(&self, now: TilesNow<'_>) -> bool {
+        let same_arc = |a: Option<&Arc<Loaded>>, b: Option<&Arc<Loaded>>| match (a, b) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let flame = match (&self.flame, now.flame) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        self.view == (now.view.shadows, now.view.fade, now.view.night)
+            && self.failed == now.failed
+            && flame
+            && self.hidden == now.hidden
+            && self.loaded.len() == now.loaded.len()
+            && (self.loaded.iter().zip(now.loaded)).all(|(a, b)| same_arc(a.as_ref(), b.as_ref()))
+            && self.tiles == now.tiles
+    }
+}
+
 /// An object's models and their bounds (as it stands: at the start of
 /// the animation it is shown in, its rest pose without one; the object's
 /// own space).
@@ -612,6 +693,11 @@ pub struct SceneCounts {
     pub tiles: usize,
     pub tiles_drawn: usize,
     pub tiles_animated: usize,
+    /// The tiles' instances made in the last scene (not copied from those
+    /// kept: a tile that moves, or every tile where they were made anew),
+    /// and whether they were all made anew (1) or kept (0).
+    pub instances_rebuilt: usize,
+    pub tiles_remade: usize,
     /// The particles: the tiles' nodes looked at for an emitter, the
     /// steps of the walk for the tiles' source flames (a tile, or a slot
     /// of one), and the animation nodes copied for the tiles' emitters
@@ -686,6 +772,8 @@ pub struct AreaScene {
     posed: std::cell::Cell<(usize, usize)>,
     /// What the last scene and particles went through ([`SceneCounts`]).
     counts: std::cell::Cell<SceneCounts>,
+    /// The tiles' part of the last scene ([`KeptTiles`]).
+    kept_tiles: RefCell<KeptTiles>,
     /// Visual effects' models, by name, while an effect in some
     /// [`Live`] has them ([`AreaScene::apply_effect`]).
     effect_cache: HashMap<String, std::sync::Weak<Composed>>,
@@ -857,6 +945,8 @@ impl AreaScene {
     /// [`AreaScene::update`]'s tiles and objects, their models read by
     /// `models`.
     fn update_with(&mut self, gpu: &Gpu, area: &AreaModel, models: &Models<'_>) {
+        // (As in [`AreaScene::update_tiles`]: the kept tiles' models let go.)
+        *self.kept_tiles.get_mut() = KeptTiles::default();
         // (The area's meshes lie together in the meshes' chunks, in the
         // order its tiles and objects are met: the game's solid draws of a
         // material, in that order, then bind few chunks. A chunk made for
@@ -994,6 +1084,9 @@ impl AreaScene {
     /// # }
     /// ```
     pub fn update_tiles(&mut self, gpu: &Gpu, game: &GameData, area: &AreaModel, at: &[usize]) {
+        // (The kept tiles hold their models: let go of, so that a model no
+        // tile has now is let go of as well.)
+        *self.kept_tiles.get_mut() = KeptTiles::default();
         let count = area.tiles.len();
         if self.tiles.len() != count || self.tile_grass.len() != count {
             self.update(gpu, game, area);
@@ -2090,10 +2183,35 @@ impl AreaScene {
         // tile, three times a frame.)
         let hidden = hidden_tiles(area.tiles.len(), hidden);
         let is_hidden = |i: usize| hidden.get(i) == Some(&true);
+        // (A still tile's instances and lights as the scene before made
+        // them, while nothing they are made of has changed: [`KeptTiles`].)
+        let mut kept = self.kept_tiles.borrow_mut();
+        let now = TilesNow {
+            tiles: &area.tiles,
+            loaded: &self.tiles,
+            flame: self.flame.as_ref().and_then(Option::as_ref).map(|f| &f.gpu),
+            hidden: &hidden,
+            failed: self.failed.borrow().len(),
+            view,
+        };
+        let remade = !kept.key.same(now);
+        if remade {
+            *kept = KeptTiles {
+                key: TilesKey::of(now),
+                tiles: vec![KeptTile::Unmade; area.tiles.len()],
+            };
+        }
+        let mut rebuilt = 0;
         for (i, (tile, loaded)) in area.tiles.iter().zip(&self.tiles).enumerate() {
             let Some(loaded) = loaded.as_ref().filter(|_| !is_hidden(i)) else { continue };
             let key = Arc::as_ptr(loaded) as usize;
             if failed(key) {
+                continue;
+            }
+            if let Some(KeptTile::Still(drawn, lit)) = kept.tiles.get(i) {
+                instances.extend(drawn.iter().cloned());
+                lights.extend(lit.iter().cloned());
+                shared.drawn += 1;
                 continue;
             }
             // (Into the scene's own lists, not a pair of new ones for each
@@ -2101,18 +2219,33 @@ impl AreaScene {
             let (drawn, lit) = (instances.len(), lights.len());
             let name = tile.model.as_deref().unwrap_or("a tile");
             let posed = mg_render::guard::guarded(name, || {
-                self.tile(tile, loaded, view, &mut shared, &mut instances, &mut lights);
+                self.tile(tile, loaded, view, &mut shared, &mut instances, &mut lights)
             });
-            if posed.is_none() {
-                instances.truncate(drawn);
-                lights.truncate(lit);
-                self.failed.borrow_mut().insert(key);
+            rebuilt += instances.len() - drawn;
+            match posed {
+                Some(moves) => {
+                    if let Some(slot) = kept.tiles.get_mut(i) {
+                        *slot = if moves {
+                            KeptTile::Moves
+                        } else {
+                            KeptTile::Still(instances[drawn..].to_vec(), lights[lit..].to_vec())
+                        };
+                    }
+                }
+                None => {
+                    instances.truncate(drawn);
+                    lights.truncate(lit);
+                    self.failed.borrow_mut().insert(key);
+                }
             }
         }
+        drop(kept);
         self.counts.set(SceneCounts {
             tiles: area.tiles.len(),
             tiles_drawn: shared.drawn,
             tiles_animated: shared.animated,
+            instances_rebuilt: rebuilt,
+            tiles_remade: usize::from(remade),
             ..self.counts.get()
         });
         if let Some(sight) = &view.grass {
@@ -2380,7 +2513,7 @@ impl AreaScene {
         shared: &mut Shared,
         instances: &mut Vec<Instance>,
         lights: &mut Vec<PointLight>,
-    ) {
+    ) -> bool {
         let transform = tile.transform();
         let key = (Arc::as_ptr(loaded) as usize, tile.anim_loops);
         let posed = match shared.tiles.get(&key) {
@@ -2393,12 +2526,17 @@ impl AreaScene {
         };
         shared.drawn += 1;
         shared.animated += usize::from(posed.pose.is_some());
+        // (Whether it moves as the clock goes: its animations play, or a
+        // flame burns at it.)
+        let mut moves = posed.pose.is_some();
         let pose: &[Mat4] = posed.pose.as_deref().map_or(&loaded.gpu.rest, |p| p);
         let color = |row: u8| self.colors.get(usize::from(row)).copied();
         let main_light = |slot: usize| color(tile.main_lights[slot.min(1)]);
         lights.extend(posed.lamps.iter().filter_map(|l| l.placed(transform, &main_light)));
         // Source lights: the flame at the tile's `sl1`/`sl2` node.
         if let Some(Some(flame)) = &self.flame {
+            moves |= (tile.source_lights.iter().zip(posed.sources))
+                .any(|(&value, node)| value != 0 && node.is_some());
             for (slot, &value) in tile.source_lights.iter().enumerate() {
                 if value == 0 {
                     continue;
@@ -2437,6 +2575,7 @@ impl AreaScene {
             casts_shadows: view.shadows,
             ..Instance::new(loaded.gpu.clone(), transform)
         });
+        moves
     }
 
     /// What the last scene ([`AreaScene::scene`] and the others) and the
@@ -2826,6 +2965,104 @@ mod tests {
         let objects = [Some(none.clone()), None, Some(none)];
         assert_eq!(missing_models(tiles.into_iter(), &objects), ["tst01_b02"]);
         assert!(missing_models([(Some(&a), true)].into_iter(), &[]).is_empty());
+    }
+
+    /// The kept tiles ([`KeptTiles`]) are made anew where what they are
+    /// made of changes: a tile edited (its model, place, turn, height,
+    /// lights, animation loops, texture), a tile hidden, a model failing,
+    /// and the view's shadows, fade and night switches; and not where the
+    /// camera, the clock, the player or what the view shows of the objects
+    /// change. (A model loaded anew, and the flame's, are told by identity:
+    /// `kept_tiles_follow_every_change_as_a_scene_made_afresh` in
+    /// `tests/scene_updates.rs`, with a GPU.)
+    #[test]
+    fn kept_tiles_are_made_anew_for_what_they_are_made_of_alone() {
+        let tile = |i: usize| AreaTile {
+            index: i,
+            column: i as u32,
+            row: 0,
+            id: 0,
+            model: Some("tile".into()),
+            height: 0,
+            orientation: 0,
+            main_lights: [1; 2],
+            source_lights: [0; 2],
+            anim_loops: [false; 3],
+            replace_texture: None,
+            position: Vec3::new(10.0 * i as f32, 0.0, 0.0),
+        };
+        let tiles: Vec<AreaTile> = (0..3).map(tile).collect();
+        let view = View {
+            time: 0.0,
+            night: false,
+            fog: true,
+            lit: true,
+            show: [true; 9],
+            animate: true,
+            fade: false,
+            grass: None,
+            sight: None,
+            shadows: true,
+            creature_shadows: true,
+            light_shadows: false,
+            border: false,
+            camera: GAME_CAMERA,
+            ground: 0.0,
+            player: None,
+            script_uniforms: None,
+        };
+        let now = |tiles: &'static [AreaTile], hidden: &'static [bool], failed, view| TilesNow {
+            tiles,
+            loaded: &[],
+            flame: None,
+            hidden,
+            failed,
+            view,
+        };
+        let tiles: &'static [AreaTile] = Vec::leak(tiles);
+        let view: &'static View = Box::leak(Box::new(view));
+        let key = TilesKey::of(now(tiles, &[], 0, view));
+        assert!(key.same(now(tiles, &[], 0, view)), "as it was");
+        // Kept: the camera, the clock, the player, what shows of the
+        // objects, the fog.
+        let kept = [
+            View { camera: GAME_CAMERA * 2.0, ..*view },
+            View { time: 12.5, ..*view },
+            View { player: Some((Vec3::ONE, 1.0)), ..*view },
+            View { show: [false; 9], creature_shadows: false, ..*view },
+            View { fog: false, ground: 3.0, ..*view },
+        ];
+        for v in kept {
+            assert!(key.same(now(tiles, &[], 0, Box::leak(Box::new(v)))), "{v:?}");
+        }
+        // Made anew: the view's shadows, fade and night.
+        let anew = [
+            View { shadows: false, ..*view },
+            View { fade: true, ..*view },
+            View { night: true, ..*view },
+        ];
+        for v in anew {
+            assert!(!key.same(now(tiles, &[], 0, Box::leak(Box::new(v)))), "{v:?}");
+        }
+        // A tile edited, each way.
+        let edits: [fn(&mut AreaTile); 8] = [
+            |t| t.model = Some("other".into()),
+            |t| t.position.z += 5.0,
+            |t| t.orientation = 1,
+            |t| t.height = 1,
+            |t| t.main_lights[1] = 7,
+            |t| t.source_lights[0] = 3,
+            |t| t.anim_loops[2] = true,
+            |t| t.replace_texture = Some("tex".into()),
+        ];
+        for (n, edit) in edits.iter().enumerate() {
+            let mut edited = tiles.to_vec();
+            edit(&mut edited[1]);
+            assert!(!key.same(now(Vec::leak(edited), &[], 0, view)), "edit {n}");
+        }
+        // A tile hidden, and a model failing.
+        assert!(!key.same(now(tiles, &[false, true, false], 0, view)), "a tile hidden");
+        assert!(!key.same(now(tiles, &[], 1, view)), "a model failed");
     }
 
     /// The tiles a preview hides as flags by tile, the same tiles as the

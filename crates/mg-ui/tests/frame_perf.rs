@@ -2762,13 +2762,18 @@ fn scene_counts(
     // (Settled: nothing waiting to be read or made, for a second of
     // frames running, or ten thousand frames at most.)
     let (mut still, mut settled) = (0, 0);
+    // (The first scene's: every tile made, as every scene made them
+    // before they were kept.)
+    let mut first = None;
     while settled < 10_000 && still < FPS as usize {
-        let (_, drawn) = frame(&mut view);
+        let (counts, drawn) = frame(&mut view);
+        first.get_or_insert(counts);
         let waits = drawn.textures_pending + drawn.game_pending + drawn.volumes_pending;
         still = if waits == 0 { still + 1 } else { 0 };
         settled += 1;
     }
     let counted: Vec<_> = (0..COUNTED).map(|_| frame(&mut view)).collect();
+    let first = first.unwrap_or_default();
     let of = |f: &dyn Fn(&(mg_area::SceneCounts, mg_render::Drawn)) -> usize| {
         let all: Vec<usize> = counted.iter().map(f).collect();
         let mean = all.iter().sum::<usize>() as f64 / all.len() as f64;
@@ -2787,6 +2792,7 @@ fn scene_counts(
     };
     format!(
         "{name} ({}, settled after {} frames): tiles {}, drawn {}, animated {}; \
+         instances rebuilt {} (all made anew: {}), tiles made anew in {} of {COUNTED}; \
          scan nodes {}, flame steps {}, keys cloned {}, key bytes {}; particles {}, quads {}; \
          scans / particle work {ratio}; game solid draws {}, sorted apart in {apart} of {COUNTED}",
         area,
@@ -2794,6 +2800,9 @@ fn scene_counts(
         c(|c| c.tiles),
         c(|c| c.tiles_drawn),
         c(|c| c.tiles_animated),
+        c(|c| c.instances_rebuilt),
+        first.instances_rebuilt,
+        counted.iter().filter(|(c, _)| c.tiles_remade > 0).count(),
         c(|c| c.scan_nodes),
         c(|c| c.flame_steps),
         c(|c| c.keys_cloned),
