@@ -831,23 +831,28 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                                 .map_or(String::new(), |(l, _)| l.clone())
                         };
                         let mut filter = p.filter;
-                        let combo = egui::ComboBox::from_id_salt("script-picker-filter")
+                        let rows: Vec<usize> = (0..=p.filters.len()).collect();
+                        crate::widgets::dropdown("script-picker-filter")
                             .width(180.0)
+                            .name("Name filter")
                             .selected_text(label(filter))
-                            .show_ui(ui, |ui| {
-                                for i in 0..=p.filters.len() {
-                                    let row = ui.selectable_value(&mut filter, i, label(i));
-                                    if i == 0 {
-                                        // (Blank, as Aurora's: named for
-                                        // screen readers.)
-                                        row.ctx.accesskit_node_builder(row.id, |n| {
-                                            n.set_label("No filter")
-                                        });
+                            .show_with(
+                                ui,
+                                &mut filter,
+                                || rows.clone(),
+                                |ui, filter| {
+                                    for &i in &rows {
+                                        let row = ui.selectable_value(filter, i, label(i));
+                                        if i == 0 {
+                                            // (Blank, as Aurora's: named for
+                                            // screen readers.)
+                                            row.ctx.accesskit_node_builder(row.id, |n| {
+                                                n.set_label("No filter")
+                                            });
+                                        }
                                     }
-                                }
-                            });
-                        let r = &combo.response;
-                        r.ctx.accesskit_node_builder(r.id, |n| n.set_label("Name filter"));
+                                },
+                            );
                         if filter != p.filter {
                             // (As Aurora: the name typed goes.)
                             p.filter = filter;
