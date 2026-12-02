@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-27T22:21:06Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:09:34Z }
 ---
 
 # Modules
@@ -2297,13 +2297,16 @@ selected (where more than one), the table's rows and columns and where
 it is kept (in the module, in a hak, in a file), and the grid's keys
 while it has them: **Enter** Type, **Shift + Click** Select to,
 **Delete** Empty, **Ctrl + C** Copy, **Ctrl + V** Paste, **Tab** Next
-column, **Esc** Leave grid. The grid has its keys while its table is the
+column, **F5** Bookmark, **Esc** Leave grid. The grid has its keys while its table is the
 editor in front of the window, the one pressed last: a press in another
 editor (of the main window, or a floating editor's window), in a dock's
 panel or in a dialog takes them away, and a click on a cell gives them
 back. The cell with the keys is filled in the accent color and ringed;
 cells chosen with it are tinted, and the column's name over it is in the
-accent color.
+accent color. The row of that cell is banded across the grid, as the
+script editor bands the line with the cursor, and its number at the
+left is brighter; while several cells are chosen, the band stays on the
+row of the one with the keys.
 
 - **A click** selects a cell; a double click, Enter or F2 types into it,
   and a letter or digit typed begins typing in its place, as in a
@@ -2370,6 +2373,29 @@ accent color.
 - **Find** narrows the rows to those with the text in any cell (Ctrl+F
   with the pointer over the table goes to it, Escape clears it); **Go
   to** takes a row's number, Enter going there.
+- **Bookmarks** mark rows to come back to. A click on a row's number at
+  the left, or **F5** in the grid, bookmarks the row or takes its
+  bookmark off; a bookmarked row has the script editor's bookmark mark
+  before its number. With the keys in the grid, **Ctrl+F2** goes to the
+  next bookmarked row and **Ctrl+Shift+F2** to the one before, round from the last to the first
+  (a Find that hides the row is cleared; Tools › Options › Keyboard sets
+  other keys, under 2DA Editor). A bookmark stays on its row, not on its
+  number: a row deleted above it, a row deleted and put back by Undo,
+  rows added and taken back, and Redo all carry it along, and a
+  bookmarked row deleted takes its bookmark with it until Undo brings
+  both back. Bookmarks are kept while Moonglow runs, for each table (a
+  table closed and opened again has them), and are never saved: the
+  next run begins with none. A table read in the resource browser,
+  which cannot be changed, is bookmarked the same way, with the same
+  keys, but has no list of them.
+- **The Outliner** lists the table's bookmarks over its columns, in a
+  group of their own, **Bookmarks** and how many (a quiet row with 0
+  where there are none): each row's number and its label, and a click
+  goes to that row. Its keys are the columns' (after a click there): Up
+  and Down from row to row and on to the columns (Up from the first
+  column comes back to the bookmarks), Right and Left open and close
+  the group, Enter goes to the row, Home goes to the group's row and End
+  to the last column.
 - **The Outliner** lists the columns in their order, each with its
   kind's icon and words ("any of 7 flags", "a talk-table string's
   number") and its eye. A click on a column goes to its cell in the row
