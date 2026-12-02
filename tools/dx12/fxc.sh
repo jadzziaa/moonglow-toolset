@@ -17,9 +17,10 @@
 #
 # The program is built with mingw-w64 (x86_64-w64-mingw32-gcc) into
 # $MOONGLOW_FXC_DIR (default target/test-output/fxc), with the DLL copied
-# beside it, and run in the Wine prefix $WINEPREFIX (default the Aurora
-# oracle's, ~/.local/share/moonglow-oracle/wineprefix) with no display:
-# nothing reaches the desktop.
+# beside it, and run in the Wine prefix $WINEPREFIX (default
+# ${MOONGLOW_ORACLE:-~/.local/share/moonglow-oracle}/wineprefix-dx12, its
+# own: `run-aurora.sh kill` ends every Wine program of Aurora's prefix)
+# with no display: nothing reaches the desktop.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,7 +33,7 @@ if [[ ! -x "$out/fxc.exe" || "$here/fxc.c" -nt "$out/fxc.exe" ]]; then
   x86_64-w64-mingw32-gcc -O2 -o "$out/fxc.exe" "$here/fxc.c"
 fi
 cp -f "$dll" "$out/d3dcompiler_47.dll"
-export WINEPREFIX=${WINEPREFIX:-"$HOME/.local/share/moonglow-oracle/wineprefix"}
+export WINEPREFIX=${WINEPREFIX:-"${MOONGLOW_ORACLE:-$HOME/.local/share/moonglow-oracle}/wineprefix-dx12"}
 export WINEDEBUG=-all
 # (The DLL beside the program, not Wine's own; no Mono or Gecko asked for.)
 export WINEDLLOVERRIDES="d3dcompiler_47=n;mscoree=;mshtml="

@@ -652,9 +652,13 @@ impl Moonglow {
     /// a script with its compiled one, a NUI window with its settings and
     /// its two scripts. Their tabs close. The start area stays (said in
     /// the log), and of several, a protected area ([`kept_from_several`]).
+    /// With `with_instances`, the objects placed from the blueprints among
+    /// them go in the same command, in every area but those read-only here
+    /// and those deleted ([`palette_delete::find`]).
     ///
     /// [`kept_from_several`]: Moonglow::kept_from_several
-    pub(crate) fn delete_resources(&mut self, keys: &[ResKey]) {
+    /// [`palette_delete::find`]: crate::palette_delete::find
+    pub(crate) fn delete_resources(&mut self, keys: &[ResKey], with_instances: bool) {
         let mut going: Vec<ResKey> = Vec::new();
         for &key in keys {
             let why = match keys.len() {
@@ -695,8 +699,15 @@ impl Moonglow {
         gone.dedup();
         let areas: Vec<ResRef> =
             going.iter().filter(|k| k.restype == ResType::ARE).map(|k| k.resref).collect();
+        // (The objects placed from the blueprints, first: found as the
+        // module is now.)
+        let blueprints = crate::palette_delete::blueprints_of(&going);
+        let found = match with_instances && !blueprints.is_empty() {
+            true => crate::palette_delete::find(self, &blueprints),
+            false => Default::default(),
+        };
+        let mut edits = crate::palette_delete::instance_edits(&found, &areas);
         let Some(ws) = self.ws.as_mut() else { return };
-        let mut edits = Vec::new();
         // The areas' entries in the module's area list, the last first (so
         // that each taken out leaves the others where they are).
         let ifo = crate::module_props::info_key();
@@ -716,7 +727,10 @@ impl Moonglow {
         };
         // (Held for the Protected Area window: what goes ahead from there
         // is this deletion whole, its tabs closed too.)
-        let again = Action::DeleteResources(keys.to_vec());
+        let again = match with_instances {
+            true => Action::DeleteResourcesAndInstances(keys.to_vec()),
+            false => Action::DeleteResources(keys.to_vec()),
+        };
         match self.apply_or_ask(Command::new(label, edits), Some(again)) {
             Ok(true) => {}
             Ok(false) => return,
@@ -725,6 +739,9 @@ impl Moonglow {
         // (Every tab that shows one of them: `Tab::tree_keys`'s, an Edit
         // Together tab of several too.)
         crate::tabs::close_tabs(&mut self.dock, |t| !t.shows_any(&gone));
+        let emptied = found.placed.iter().map(|(a, _)| *a).filter(|a| !areas.contains(a));
+        let emptied: Vec<ResRef> = emptied.collect();
+        crate::palette_delete::after_removed(self, emptied);
         for area in areas {
             self.area_views.remove(&area);
         }
@@ -1232,6 +1249,30 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
     let named = named.then(|| app.references.named.take()).flatten();
+    // The objects placed from the blueprints among them: the window offers
+    // to delete them too (as the palette's Delete does).
+    let blueprints = crate::palette_delete::blueprints_of(&keys);
+    let found = match why_not.is_none() && !blueprints.is_empty() {
+        true => crate::palette_delete::found_now(app, &blueprints),
+        false => Default::default(),
+    };
+    let placed = found.total() > 0;
+    // (The objects listed as instances are not said again as places that
+    // name the blueprints.)
+    let mut named = named;
+    if let Some(named) = named.as_mut().filter(|_| placed) {
+        let listed = |u: &Usage| {
+            u.instance().is_some_and(|(list, index)| {
+                found.placed.iter().any(|(area, objects)| {
+                    *area == u.from.resref
+                        && objects.iter().any(|(k, i)| k.list() == list && *i == index)
+                })
+            })
+        };
+        named.usages.retain(|u| !listed(u));
+    }
+    let (only, with) =
+        (crate::palette_delete::ONLY_WORDS, crate::palette_delete::with_words(found.removed()));
     // Nothing names them, nothing unsaved goes, none kept: deleted without
     // asking, where Options › General › Questions says so (a builder's
     // ask: a question always given the same answer). What something names
@@ -1241,6 +1282,7 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         && why_not.is_none()
         && kept.is_empty()
         && unsaved.is_empty()
+        && !placed
         && named.as_ref().is_some_and(alone)
     {
         app.actions.push(Action::DeleteResources(keys));
@@ -1273,17 +1315,27 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
             [key] => format!("Delete {key}?"),
             several => {
                 let of = |t: ResType| several.iter().filter(|k| k.restype == t).count();
+                // (The one of its type among them, by name.)
+                let name_of = |t: ResType| {
+                    several
+                        .iter()
+                        .find(|k| k.restype == t)
+                        .map_or(String::new(), |k| k.resref.to_string())
+                };
                 let area = match of(ResType::ARE) {
                     0 => None,
-                    1 => Some("the area with everything placed in it"),
-                    _ => Some("the areas with everything placed in them"),
+                    1 => Some(format!(
+                        "the area {} with everything placed in it",
+                        name_of(ResType::ARE)
+                    )),
+                    _ => Some("the areas with everything placed in them".to_string()),
                 };
                 let script = match of(ResType::NSS) {
                     0 => None,
-                    1 => Some("the script with its compiled one"),
-                    _ => Some("the scripts with their compiled ones"),
+                    1 => Some(format!("{}.nss with its compiled script", name_of(ResType::NSS))),
+                    _ => Some("the scripts with their compiled ones".to_string()),
                 };
-                let what: Vec<&str> = area.into_iter().chain(script).collect();
+                let what: Vec<String> = area.into_iter().chain(script).collect();
                 let what = match what.is_empty() {
                     true => String::new(),
                     false => format!(" ({})", what.join(", ")),
@@ -1301,6 +1353,9 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         for why in &kept {
             ui.weak(format!("Not deleted: {why}."));
         }
+        if placed {
+            crate::palette_delete::instances_ui(ui, &found, &blueprints);
+        }
         named_ui(ui, named.as_ref(), &mut find);
         if !unsaved.is_empty() {
             let names: Vec<String> = unsaved.iter().map(ToString::to_string).collect();
@@ -1316,28 +1371,34 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
                 ),
             );
         }
-        ui.weak(match keys.len() {
-            1 => "Edit › Undo brings it back.",
-            _ => "Edit › Undo brings them back.",
-        });
+        ui.weak(crate::palette_delete::UNDO_WORDS);
         // (Delete once what names them is known, to be said first.)
-        let foot = crate::widgets::Foot::new()
-            .check("Don't ask when nothing else names them", always_on, Some(always_tip))
-            .main("Delete", named.is_some())
-            .cancel();
-        ((), foot)
+        // (With instances to choose about, no Don't Ask: it is always
+        // asked then, and the three buttons take the footer's room.)
+        let foot = match placed {
+            true => (crate::widgets::Foot::new().main(only, named.is_some()))
+                .button(with.clone(), named.is_some() && found.removed() > 0),
+            false => crate::widgets::Foot::new()
+                .check("Don't ask when nothing else names them", always_on, Some(always_tip))
+                .main("Delete", named.is_some()),
+        };
+        ((), foot.cancel())
     });
     if let Some(f) = footed {
         if why_not.is_some() {
             open &= !f.pressed.cancelled();
         } else {
             let always = crate::widgets::always_kept(ctx, always_id, f.pressed.checked);
-            if f.pressed.main() {
+            let with_instances = placed && f.pressed.clicked(&with);
+            if f.pressed.main() || with_instances {
                 // (Not asked again: Options' switch, from now on.)
                 if always {
                     app.settings.delete_without_asking = true;
                 }
-                app.actions.push(Action::DeleteResources(keys.clone()));
+                app.actions.push(match with_instances {
+                    true => Action::DeleteResourcesAndInstances(keys.clone()),
+                    false => Action::DeleteResources(keys.clone()),
+                });
                 open = false;
             }
             if f.pressed.cancelled() {

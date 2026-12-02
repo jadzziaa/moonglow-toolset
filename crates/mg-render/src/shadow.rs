@@ -54,9 +54,8 @@ pub(crate) const LEAST_LIGHT_MAP: u32 = 64;
 
 /// How many maps the lights' shadows take at once (a creature's for each
 /// casting light that reaches it: [`casting_lights`]): every creature in
-/// the reach of a light that casts, as the client's (24 round one lamp
-/// post: `batch6_light_shadow_ring`), as many as the atlas holds at its
-/// least maps. Past that, the creatures nearest the camera's target (a
+/// the reach of a light that casts (how many the client casts is not
+/// settled), as many as the atlas holds at its least maps. Past that, the creatures nearest the camera's target (a
 /// creature made of parts is one: [`Instance::object`]).
 pub(crate) const MAX_LIGHT_SHADOWS: usize =
     ((LIGHT_ATLAS_SIZE / LEAST_LIGHT_MAP) * (LIGHT_ATLAS_SIZE / LEAST_LIGHT_MAP)) as usize;
@@ -533,7 +532,7 @@ pub(crate) const MAX_CASTING_LIGHTS: usize = 3;
 /// `target` (the client's player, the camera's target here): of those
 /// that cast shadows (not ambient only), the [`MAX_CASTING_LIGHTS`]
 /// nearest it by night and the nearest by day (`by_day`), each casting
-/// every creature in its reach, as the client picks them
+/// every creature in its reach: the lights as the client picks them
 /// (`batch10_casting_lights`: of six lamp posts by night, the two 6 m
 /// from the player and the nearest of four 8.5 m away, the lamp's light
 /// set off 1 cm by its row's `LightOffsetX` and `Y` breaking the tie; in
@@ -625,7 +624,7 @@ pub(crate) fn light_plan<'a>(
     // each light casts: by the distance from their place to the light,
     // among those it reaches, not from its own light. With the creatures
     // capped, theirs the same, apart: a creature takes no placeable's
-    // place. One that casts nothing at High, all skins, takes none.)
+    // place. One with no rigid mesh that casts at High takes none.)
     let capped = |parts: &[&Instance]| volumes && (parts[0].light_shadow_capped || cap_creatures);
     let mut capped_cast: HashSet<(usize, usize)> = HashSet::new();
     for group in [true, false].into_iter().filter(|&p| volumes && (p || cap_creatures)) {

@@ -128,18 +128,13 @@ pub fn start_with_server_env(
     })?;
     let root = crate::nwn_root()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no game install (NWN_ROOT)"))?;
-    // (The off-screen display, given: none is assumed, as a default once
-    // sent the client to the desktop's.)
-    let display = std::env::var("DISPLAY").ok().filter(|d| !d.is_empty()).ok_or_else(|| {
-        io::Error::other("DISPLAY is not set: give the off-screen display (headless.sh start)")
-    })?;
-    if display == ":0" {
-        return Err(io::Error::other("refusing the desktop display :0"));
-    }
     // The display lock, before the server and the client start (and before
     // anything of theirs is timed): kept to the end of the process, and the
-    // script is told it is held, or it would wait for its own parent.
-    crate::display::try_hold().map_err(io::Error::other)?;
+    // script is told it is held, or it would wait for its own parent. The
+    // display is read inside the hold (the holder before may have restarted
+    // it), and the script checks it is the off-screen session's
+    // (`headless.sh check`, which never takes :0).
+    let display = held_display(crate::display::try_hold, || std::env::var("DISPLAY").ok())?;
     let user = client_dir(scratch);
     std::fs::create_dir_all(&user)?;
     let key = KeyCopy::make(&key, &user)?;
@@ -174,7 +169,7 @@ pub fn start_with_server_env(
         ("MG_CLIENT".into(), if join == Join::Dm { "dm" } else { "player" }.into()),
         ("NWN_ROOT".into(), root.into()),
         ("DISPLAY".into(), display.into()),
-        ("MOONGLOW_LOCKS_HELD".into(), "display".into()),
+        ("MOONGLOW_LOCKS_HELD".into(), locks_held().into()),
     ]);
     // (`<scratch>/client-settings.tml`, if there is one: the client's
     // settings put back before each start.)
@@ -200,6 +195,25 @@ pub fn start_with_server_env(
         ..Default::default()
     })?;
     Ok(Joined { server, scratch: scratch.to_path_buf(), key })
+}
+
+/// The display, read once `hold` has the display lock (the off-screen
+/// display is given: none is assumed, as a default once sent the client to
+/// the desktop's).
+fn held_display(
+    hold: impl FnOnce() -> Result<(), String>,
+    display: impl FnOnce() -> Option<String>,
+) -> io::Result<String> {
+    hold().map_err(io::Error::other)?;
+    display().filter(|d| !d.is_empty()).ok_or_else(|| {
+        io::Error::other("DISPLAY is not set: give the off-screen display (headless.sh start)")
+    })
+}
+
+/// What the sandbox's script is told is held (`display::held_by_us`): the
+/// display and the quiet lock, alone too where this process holds it so.
+fn locks_held() -> String {
+    crate::display::held_list().join(",")
 }
 
 impl Joined {
@@ -271,5 +285,152 @@ mod tests {
         // A key that isn't there: nothing left behind.
         assert!(KeyCopy::make(&dir.join("none.ini"), &user).is_err());
         assert!(!user.join("cdkey.ini").exists());
+    }
+
+    /// The display is read only once the lock is held, and not at all where
+    /// the hold is refused (the refusal is the error); the script is told
+    /// what `display::held_by_us` tells one: the quiet lock and the display.
+    #[test]
+    fn the_display_is_read_inside_the_hold_and_the_script_told_quiet() {
+        let order = std::cell::RefCell::new(Vec::new());
+        let got = held_display(
+            || {
+                order.borrow_mut().push("hold");
+                Ok(())
+            },
+            || {
+                order.borrow_mut().push("read");
+                Some(":5".into())
+            },
+        );
+        assert_eq!(got.unwrap(), ":5");
+        assert_eq!(*order.borrow(), ["hold", "read"]);
+        order.borrow_mut().clear();
+        let refused = held_display(
+            || Err("the off-screen display is still held after 0 min: nothing was run".into()),
+            || {
+                order.borrow_mut().push("read");
+                None
+            },
+        );
+        assert!(refused.unwrap_err().to_string().starts_with("the off-screen display is still"));
+        assert!(order.borrow().is_empty());
+        let unset = held_display(|| Ok(()), || Some(String::new()));
+        assert!(unset.unwrap_err().to_string().starts_with("DISPLAY is not set"));
+        let held = locks_held();
+        let names: Vec<&str> = held.split(',').collect();
+        assert!(names.contains(&"quiet") && names.contains(&"display"), "{held}");
+        let mut c = Command::new("true");
+        crate::display::held_by_us(&mut c);
+        let told = c.get_envs().find(|(k, _)| *k == "MOONGLOW_LOCKS_HELD").and_then(|(_, v)| v);
+        assert_eq!(told.unwrap().to_string_lossy(), held);
+    }
+
+    const START_CHILD: &str = "MG_JOINED_TEST_START_CHILD";
+
+    /// The child's side of [`start_holds_the_display_before_it_reads_it`]:
+    /// says what `start_with_server_env` gave (an error, or that it
+    /// started, which the test never lets it).
+    #[test]
+    fn the_child_starts_joined() {
+        let Some(scratch) = std::env::var_os(START_CHILD) else { return };
+        let got = start_with_server_env(Path::new(&scratch), "none", Join::Player, None, &[], &[]);
+        println!("STARTED {:?}", got.err().map(|e| e.to_string()));
+    }
+
+    /// `start_with_server_env` itself, in a process of its own (the
+    /// display hold is the process's): under an ancestor's library lock
+    /// its hold is refused by the order and that is the error, though
+    /// `DISPLAY` is set; under an ancestor's display the hold takes
+    /// nothing and then `DISPLAY` is read, and missing, is the error.
+    /// Neither starts anything (no user directory is made).
+    #[cfg(unix)]
+    #[test]
+    fn start_holds_the_display_before_it_reads_it() {
+        let dir = crate::scratch_dir("joined-start-hold");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = dir.join("cdkey.ini");
+        std::fs::write(&key, "[NWN1]\nYourKey=not-a-key\n").unwrap();
+        let started = |held: &str, display: Option<&str>| {
+            let mut c = Command::new(std::env::current_exe().unwrap());
+            c.args(["--exact", "joined::tests::the_child_starts_joined", "--nocapture"])
+                .env(START_CHILD, &dir)
+                .env("MG_CLIENT_CDKEY", &key)
+                .env("MOONGLOW_LOCKS_HELD", held)
+                .env("MOONGLOW_ORACLE", dir.join("oracle"))
+                .env("XDG_STATE_HOME", dir.join("state"))
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .env_remove("DISPLAY");
+            if let Some(d) = display {
+                c.env("DISPLAY", d);
+            }
+            let out = c.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines().find_map(|l| l.strip_prefix("STARTED ").map(String::from)).unwrap_or(text)
+        };
+        let refused = started("library,quiet", Some(":5"));
+        if refused.contains("no game install") {
+            eprintln!("skipped: no game install for start's own checks");
+            return;
+        }
+        assert!(refused.starts_with("Some(\"display comes before library"), "{refused}");
+        let unset = started("display,quiet", None);
+        assert!(unset.starts_with("Some(\"DISPLAY is not set"), "{unset}");
+        assert!(!client_dir(&dir).exists() && !server_dir(&dir).exists(), "nothing started");
+        assert!(!dir.join("oracle").exists(), "no display lock taken");
+    }
+
+    /// `run-server-and-client.sh` with `MG_CLIENT=none` runs the server with
+    /// no display (none checked, none put in the sandbox), and an earlier
+    /// run's server log is gone before the server starts; with a client, the
+    /// display is still asked for. (A stand-in server in a stand-in install.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_alone_needs_no_display_and_no_old_log() {
+        use std::os::unix::fs::PermissionsExt;
+        if !Command::new("bwrap").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            eprintln!("skipped: no bwrap");
+            return;
+        }
+        let dir = crate::scratch_dir("joined-server-alone");
+        let nwn = dir.join("install");
+        let bin = nwn.join("bin/linux-x86");
+        std::fs::create_dir_all(&bin).unwrap();
+        let server = bin.join("nwserver-linux");
+        std::fs::write(
+            &server,
+            "#!/bin/sh\nif [ -e \"$LOGS/nwserverLog1.txt\" ]; then echo old; else echo clean; fi \
+             > \"$SCRATCH/seen.txt\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let user = dir.join("server");
+        std::fs::create_dir_all(user.join("logs.0")).unwrap();
+        let run = |client: &str| {
+            std::fs::write(user.join("logs.0/nwserverLog1.txt"), "Loading Module\n").unwrap();
+            let _ = std::fs::remove_file(dir.join("seen.txt"));
+            Command::new(repo().join("tools/nwclient/run-server-and-client.sh"))
+                .args(["-userdirectory"])
+                .arg(&user)
+                .args(["-module", "none"])
+                .env("MG_SCRATCH", &dir)
+                .env("MG_CLIENT", client)
+                .env("NWN_ROOT", &nwn)
+                .env("MOONGLOW_ORACLE", dir.join("oracle"))
+                .env("XDG_STATE_HOME", dir.join("state"))
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .env_remove("DISPLAY")
+                .env_remove("MOONGLOW_LOCKS_HELD")
+                .output()
+                .unwrap()
+        };
+        let out = run("none");
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(std::fs::read_to_string(dir.join("seen.txt")).unwrap(), "clean\n");
+        let out = run("player");
+        assert!(!out.status.success(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("DISPLAY is not set"), "{out:?}");
+        assert!(!dir.join("seen.txt").exists());
     }
 }

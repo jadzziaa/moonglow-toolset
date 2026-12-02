@@ -18,6 +18,14 @@
 //! goes to it as the tree's does. Only the rows in sight are laid out. The
 //! module tree keeps its areas opened out beside it (ruling R2).
 //!
+//! In the area the module starts in, a Start Location row comes first,
+//! before the kinds (one row, always in sight above kinds opened to
+//! hundreds of objects; [`tree::StartRow`]): a click selects the start
+//! location in the view, as a click on its marker does; a double click or
+//! Enter goes to it; its menu has Go To and Adjust Location…; its eye is
+//! the area header's Show Start. It is marked while the view has the
+//! start location selected, and the keys go through it as through a kind.
+//!
 //! The chevron at its header's end folds it to that one header
 //! (Taro49's report, the owner's ruling of 2026-11-28, option B:
 //! `Settings::outliner_folded`, kept per installation), the panel over it
@@ -73,14 +81,18 @@ pub(crate) const OUTLINER_HEADER: &str = "Outliner Header";
 /// The Outliner's own state (its rows' open states are egui's).
 #[derive(Debug, Default)]
 pub(crate) struct Outliner {
-    /// The area's view's selection as last seen, with its area.
-    seen: Option<(ResRef, Vec<Placed>)>,
+    /// The area's view's selection as last seen, with its area, and
+    /// whether the start location was what it had selected.
+    seen: Option<(ResRef, Vec<Placed>, bool)>,
     /// That selection as a set, for the rows it marks (made as it changes,
     /// not every frame: every object of a large area can be selected).
     chosen: BTreeSet<Placed>,
     /// The object selected last is still to be brought into sight (its
     /// kind opened; its row once laid out).
     reveal: bool,
+    /// The start location, selected in the view since, is to be brought
+    /// into sight (its row, the first, is always laid out: once).
+    reveal_start: bool,
     /// The keys' row.
     pub(crate) cursor: Option<TreeAt>,
     /// The keys' row has just moved: brought into sight.
@@ -278,7 +290,7 @@ pub(crate) fn keys_of(app: &Moonglow) -> Keys {
 /// The area a row of the Outliner (or the module tree) is in.
 fn area_of(at: TreeAt) -> Option<ResRef> {
     match at {
-        TreeAt::Kind(area, _) | TreeAt::Object(area, ..) => Some(area),
+        TreeAt::Start(area) | TreeAt::Kind(area, _) | TreeAt::Object(area, ..) => Some(area),
         TreeAt::Group(_) | TreeAt::Resource(_) => None,
     }
 }
@@ -484,23 +496,31 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
     let empty: &[Placed] = &[];
     let now = app.area_views.get(&area).map_or(empty, |v| v.selection.as_slice());
     let last = now.last().copied();
-    let changed = app.outliner.seen.as_ref().is_none_or(|(a, s)| *a != area || s != now);
+    // (The start location's row is in the Outliner where the module
+    // starts in this area: `tree::StartRow`.)
+    let start_now = app.area_views.get(&area).is_some_and(|v| v.start_is_selected());
+    let changed = (app.outliner.seen.as_ref())
+        .is_none_or(|(a, s, st)| *a != area || s != now || *st != start_now);
     if changed {
         let now = now.to_vec();
         app.outliner.reveal = !now.is_empty();
+        app.outliner.reveal_start = start_now;
         // (Selected elsewhere: a Shift+click goes from the one selected
         // last there, not from a row clicked here before.)
         app.outliner.anchor = None;
         // (The keys' row at an object goes to the one selected now, as
         // the module tree's does; nothing selected, as after a delete, it
         // stays where it was put.)
-        if matches!(app.outliner.cursor, Some(TreeAt::Object(..)))
-            && let Some((kind, index)) = last
-        {
+        // (And between it and the Start Location row, as the start
+        // location or an object is selected.)
+        let on_row = matches!(app.outliner.cursor, Some(TreeAt::Object(..) | TreeAt::Start(_)));
+        if on_row && let Some((kind, index)) = last {
             app.outliner.cursor = Some(TreeAt::Object(area, kind, index));
+        } else if on_row && start_now {
+            app.outliner.cursor = Some(TreeAt::Start(area));
         }
         app.outliner.chosen = now.iter().copied().collect();
-        app.outliner.seen = Some((area, now));
+        app.outliner.seen = Some((area, now, start_now));
     }
     let here = keys_are(&ctx, Keys::Outliner) && tree::keys_free(ui);
     // The header: its name, the area's (as its tab names it), Expand All
@@ -529,6 +549,11 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         return;
     }
     let shown = crate::area_view::kinds_shown(app, area);
+    let start = crate::area_view::start_location(app, area).is_some().then(|| tree::StartRow {
+        marked: start_now,
+        shown: crate::area_view::start_marker_shown(app, area),
+        reveal: std::mem::take(&mut app.outliner.reveal_start),
+    });
     let menu_commands = app.plugin_menu_commands_cached();
     let in_hand = last.map(|(kind, index)| (kind, index, app.outliner.reveal));
     let mut keys = tree::ContentKeys {
@@ -553,7 +578,7 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
             let commands = &menu_commands;
             tree::contents_ui(
                 ui, area, contents, None, &mut go, in_hand, chosen, &mut keys, commands, look,
-                read_only,
+                read_only, start,
             )
         });
     let went = rows.inner;
@@ -570,9 +595,17 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
     if let Some(kind) = keys.eye {
         crate::area_view::show_kind(app, area, kind, !shown[kind.index()]);
     }
+    // The Start Location row's eye: its marker shown or hidden, in every
+    // view, as the area header's Show Start.
+    if keys.start_eye
+        && let Some(start) = start
+    {
+        crate::area_view::show_start_marker(app, area, !start.shown);
+    }
+    let mut start_asked = keys.start_asked;
     // The rows as listed, for the keys and for Shift's run.
     let mut listed = Vec::new();
-    tree::area_key_rows(&mut listed, area, &keys.listed, 0);
+    tree::area_key_rows(&mut listed, area, keys.start_listed, &keys.listed, 0);
     if std::mem::take(&mut app.outliner.to_first) {
         app.outliner.cursor = listed.first().map(|r| r.0);
         app.outliner.cursor_moved = true;
@@ -675,8 +708,15 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
                 ctx.request_repaint();
             }
             Step::Go(area, kind, index) => go = Some((area, kind, index, Asked::Go)),
+            Step::GoStart(_) => start_asked = Some(Asked::Go),
             Step::Open(_) | Step::None => {}
         }
+    }
+    // The Start Location row clicked, or asked of by its menu or the keys.
+    if let Some(asked) = start_asked {
+        app.outliner.anchor = None;
+        tree::act_on_start(app, area, asked, false);
+        made_here(app, area);
     }
     // An object's row clicked, or asked of by its menu or the keys.
     if let Some((area, kind, index, asked)) = go {
@@ -703,10 +743,13 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
 /// scroll to the last of those chosen). Only a selection made elsewhere
 /// (in the view, by the module tree) is brought into sight.
 fn made_here(app: &mut Moonglow, area: ResRef) {
-    let selection = app.area_views.get(&area).map(|v| v.selection.clone()).unwrap_or_default();
+    let view = app.area_views.get(&area);
+    let selection = view.map(|v| v.selection.clone()).unwrap_or_default();
+    let start = view.is_some_and(|v| v.start_is_selected());
     app.outliner.chosen = selection.iter().copied().collect();
-    app.outliner.seen = Some((area, selection));
+    app.outliner.seen = Some((area, selection, start));
     app.outliner.reveal = false;
+    app.outliner.reveal_start = false;
 }
 
 /// The keys given to conversation `key`'s bookmarks (a click on a row,

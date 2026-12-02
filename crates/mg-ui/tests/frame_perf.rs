@@ -34,12 +34,17 @@
 //! they are read, and `FRAME_AREAS=<resref,…>` opens those areas instead
 //! of the campaign's middle and largest, and `FRAME_SAMPLES=1` (or `2`, `8`,
 //! `16`) is Options › Area › Anti-aliasing Off (or 2×, 8×, 16×), and
-//! `FRAME_PARTS_SAMPLES=8,16` times the areas taken apart at those counts too. (With another program drawing, the game say,
+//! `FRAME_PARTS_SAMPLES=8,16` times the areas taken apart at those counts too, and
+//! `FRAME_ANISOTROPY=1` (or `2`, `4`, `16`) draws the textures at that
+//! anisotropy (`Renderer::set_anisotropy`; 8 unless given). (With another program drawing, the game say,
 //! the GPU's times are as much that program's: close it for those.) Each
 //! view's figures say the GPU's clock while it was timed (Linux's amdgpu;
 //! "n/a" elsewhere): its times follow it. The areas taken apart are drawn
 //! as the app draws, one frame on the GPU while the next is encoded
 //! ([`GpuWatch`]); `FRAME_BLOCKING=1` waits for each frame instead.
+//! `client_frames_at_144` times a game client's frame instead of the
+//! toolset's: the player running through a large area by night under the
+//! game's camera, Fast and High.
 
 mod render_views;
 #[allow(dead_code)]
@@ -1077,6 +1082,16 @@ fn harness<'a>(mut app: Moonglow, rs: egui_wgpu::RenderState) -> App<'a> {
     {
         vp.renderer.set_stale_textures_kept(mib << 20);
     }
+    // (`FRAME_ANISOTROPY=1`, `2`, `4`, `8` or `16`: the textures'
+    // anisotropy, as `Renderer::set_anisotropy`, a library option the
+    // toolset's Options don't show. Lost where `FRAME_SAMPLES` makes the
+    // renderer anew.)
+    if let Some(a) = std::env::var("FRAME_ANISOTROPY").ok().and_then(|m| m.parse::<u16>().ok()) {
+        let a = mg_render::Anisotropy::from_mode(a).expect("FRAME_ANISOTROPY: 1, 2, 4, 8 or 16");
+        if let Some(vp) = app.viewport.as_mut() {
+            vp.renderer.set_anisotropy(a);
+        }
+    }
     // (`FRAME_SHADOW_QUALITY=high`: the area views' shadows as stencil
     // volumes, Options › Area's High.)
     // (`FRAME_SAMPLES=1`, `2`, `8` or `16`: Options › Area › Anti-aliasing.)
@@ -1705,6 +1720,11 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
         renderer.soft_particles = soft;
         renderer.shadow_volumes =
             std::env::var("FRAME_SHADOW_QUALITY").is_ok_and(|q| q.eq_ignore_ascii_case("high"));
+        // (`FRAME_ANISOTROPY`, as the window's renderer has it.)
+        if let Some(a) = std::env::var("FRAME_ANISOTROPY").ok().and_then(|m| m.parse::<u16>().ok())
+        {
+            renderer.set_anisotropy(mg_render::Anisotropy::from_mode(a).expect("1, 2, 4, 8 or 16"));
+        }
         let mut first = Duration::ZERO;
         let targets = Targets::new(&gpu, format, samples, w, h_px);
         let mut sims = std::collections::HashMap::new();
@@ -1809,6 +1829,13 @@ fn area_parts(h: &mut App<'_>, area: ResRef, count: usize, shaders: &[bool], gra
             encode_cpu.push(Duration::ZERO);
         }
         let did = renderer.drawn;
+        if on {
+            println!(
+                "      bones for the game's programs: {} slices, {} bytes",
+                said_counter(&did, "game_bone_slices"),
+                said_counter(&did, "game_bone_bytes")
+            );
+        }
         if let Some(programs) = renderer.game_programs.take() {
             let solid = programs.iter().filter(|p| p.no_discard).count();
             println!("      NO_DISCARD 1 for {solid} of the game's {} meshes", programs.len());
@@ -4072,6 +4099,382 @@ fn tdod_area(
         lamp_count.min(400)
     );
     Some((path, user, area, i64::from(side) * i64::from(side)))
+}
+
+/// What a frame drew, one of [`mg_render::Drawn`]'s counters by its
+/// field's name, read from its `Debug` (`None` where this build's has no
+/// such field): so that this file builds, and says "n/a", at a commit
+/// before the counter was added (`client_frames_at_144`'s before and
+/// after).
+fn drawn_counter(drawn: &impl std::fmt::Debug, name: &str) -> Option<usize> {
+    let said = format!("{drawn:?}");
+    let at = said.find(&format!(" {name}: "))? + name.len() + 3;
+    said[at..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
+/// [`drawn_counter`] finds a field by its whole name, and none that
+/// is not there.
+#[test]
+fn a_counter_is_read_by_its_field_s_name() {
+    #[derive(Debug)]
+    #[allow(dead_code)]
+    struct Drawn {
+        light_maps_drawn: usize,
+        maps_drawn: usize,
+        flag: bool,
+    }
+    let d = Drawn { light_maps_drawn: 12, maps_drawn: 345, flag: true };
+    assert_eq!(drawn_counter(&d, "maps_drawn"), Some(345));
+    assert_eq!(drawn_counter(&d, "light_maps_drawn"), Some(12));
+    assert_eq!(drawn_counter(&d, "no_such_counter"), None);
+    assert_eq!(drawn_counter(&d, "flag"), None);
+    assert_eq!(said_counter(&d, "no_such_counter"), "n/a");
+    let real = mg_render::Drawn { lights_chosen: 7, ..Default::default() };
+    assert_eq!(drawn_counter(&real, "lights_chosen"), Some(7));
+}
+
+/// [`drawn_counter`] as printed: the number, or "n/a".
+fn said_counter(drawn: &impl std::fmt::Debug, name: &str) -> String {
+    drawn_counter(drawn, name).map_or_else(|| "n/a".to_string(), |n| n.to_string())
+}
+
+/// How fast the player runs, metres a second: creaturespeed.2da's
+/// `PC_Movement` row, `RUNRATE` 4.00.
+const CLIENT_RUN: f32 = 4.0;
+/// Where the path starts.
+const CLIENT_START: [f32; 2] = [80.0, 90.0];
+/// How many lamp posts stand along the path: 4 m apart, from 4 m behind
+/// its start, 5 m either side by turns.
+const CLIENT_LAMPS: usize = 12;
+
+/// The player of [`client_frames_at_144`] at `t` seconds: running north
+/// at [`CLIENT_RUN`] from [`CLIENT_START`], weaving 3 m either side of
+/// the path's line (a wave 50 m long), facing along it. Its feet (on the
+/// ground, at height 0 as the area's tiles are) and facing (radians,
+/// anticlockwise from east).
+fn client_walker(t: f32) -> (glam::Vec3, f32) {
+    let y = CLIENT_START[1] + CLIENT_RUN * t;
+    let x = CLIENT_START[0] + 3.0 * (y / 8.0).sin();
+    // (dx/dy along the wave; the facing is the tangent's.)
+    let slope = 3.0 / 8.0 * (y / 8.0).cos();
+    (glam::Vec3::new(x, y, 0.0), 1f32.atan2(slope))
+}
+
+/// A game client's frame, as Moonglow Client would draw it, for the
+/// renderer's costs where the toolset's views do not reach: a large area
+/// ([`tdod_area`]'s scratch module, `MOONGLOW_HAKS`) made night (dark, no
+/// sun or moon shadows, as [`lamps_area`]), with
+/// [`CLIENT_LAMPS`] lamp posts along a path (placeables.2da row 73,
+/// whose light casts shadows; 4 m apart, 5 m either side, so the three
+/// lights chosen by night change as the player runs: twice in the 288
+/// frames, printed) and 100 creatures about it (ogres,
+/// commoners, mind flayers and dryads by turns, idling: animated, by
+/// nodes, parts, skins and dangly meshes), added to the area as it is read
+/// (the module on disk is [`tdod_area`]'s own). The player
+/// ([`client_walker`]) runs up the path, carrying the player's light
+/// (`mg_area::View::player`, `mg_area::player_light`: ambient, it casts
+/// no shadow) and the game's camera: `Camera::game` over its feet, facing
+/// north, at the client's own distance and pitch as a player enters
+/// (`mg_render::Camera::GAME_ENTRY`, 19 m and 50 degrees, fitted to the
+/// client's pictures), turning about Moonglow Client's focus and with its
+/// field of view (`CAMERA_FOCUS` 1.49 m, `CAMERA_FOV` 45 degrees,
+/// moonglow-client's `crates/mc-scene/src/lib.rs`, whose `CAMERA_ENTRY`
+/// is the same `GAME_ENTRY`; the toolset's own fit is 1.25 m and 48).
+/// The game's shaders on, every shadow on, at the screen's 3440×1440
+/// with 4× MSAA, the creatures' lights' shadows capped at High as Moonglow
+/// Client caps them (`cap_creature_light_shadows`); two parts, Fast and
+/// High (stencil volumes), each from the same start: a renderer and area
+/// scene of its own, the clock at 0 and moving on a 144th of a second a
+/// frame, the player where that clock puts it, so that pictures of it
+/// compare run to run (`FRAME_PARTS_SHOTS=<folder>`: each part's last
+/// frame there).
+///
+/// `FRAME_COUNT=<frames>` timed (288 unless given: 2 s, 8 m of path),
+/// `FRAME_TARGET=<width>x<height>`, `FRAME_PARTS=Fast` or `High` only
+/// that one, `FRAME_UNCAPPED=1` the creatures' lights' shadows uncapped
+/// (the retail client's). Prints what [`area_parts`] prints for a part,
+/// and the counters that matter here, each a timed frame's mean (those
+/// a build has not got "n/a": [`drawn_counter`]). Needs the game, the
+/// haks and a GPU; run in release:
+/// `MOONGLOW_HAKS=<folder> cargo test --release
+/// -p mg-ui --test frame_perf client_frames_at_144 -- --ignored --nocapture --exact`.
+#[test]
+#[ignore]
+fn client_frames_at_144() {
+    use mg_gff::Value;
+    use mg_module::instances::{Placement, Placing, instance};
+    use mg_render::{Renderer, Targets};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let Some((module, user, area, _)) = tdod_area(&root) else {
+        println!("skipped: its haks are not in MOONGLOW_HAKS");
+        return;
+    };
+    let Some(gpu) = mg_render::Gpu::headless() else {
+        println!("skipped: no GPU");
+        return;
+    };
+    let install = GameInstall::new(&root, Some(user.clone()), "en");
+    let mut game = mg_rules::GameData::open(&install).unwrap();
+    // (Its haks as the module lists them, highest priority first.)
+    let m = mg_module::Module::open(&module).unwrap();
+    for name in m.haks().unwrap().iter().rev() {
+        let hak = user.join("hak").join(format!("{name}.hak"));
+        let c = mg_resman::ErfContainer::open(&hak).unwrap();
+        let class = mg_resman::LayerClass::Erf;
+        game.resman.add(mg_resman::priority::HAK_USER, format!("hak:{name}"), class, c);
+    }
+    game.invalidate();
+    let mut are = m.gff(&ResKey::new(area, ResType::ARE)).unwrap().unwrap();
+    let mut git = m.gff(&ResKey::new(area, ResType::GIT)).unwrap().unwrap();
+    // Night, dark (the player's light is lit), the lights casting.
+    for (label, v) in [("SunShadows", 0u8), ("MoonShadows", 0), ("ShadowOpacity", 60)] {
+        are.root.set(label, Value::Byte(v));
+    }
+    are.root.set("IsNight", Value::Byte(1));
+    are.root.set("DayNightCycle", Value::Byte(0));
+    for label in ["SunAmbientColor", "SunDiffuseColor", "MoonAmbientColor", "MoonDiffuseColor"] {
+        are.root.set(label, Value::Dword(0x303030));
+    }
+    // The lamp posts, and the creatures in a strip 4 to 24 m wide about
+    // the path from 6 m behind the start to 30 m up it.
+    let none = |_: ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let mut lamp =
+        mg_gff::Gff::read(&game.resman.get_named("plc_armoire", ResType::UTP).unwrap()).unwrap();
+    lamp.root.set("Appearance", Value::Dword(73));
+    lamp.root.set("Static", Value::Byte(0));
+    let [x0, y0] = CLIENT_START;
+    let lamps: Vec<_> = (0..CLIENT_LAMPS)
+        .map(|i| {
+            let side = if i % 2 == 0 { -5.0 } else { 5.0 };
+            let at =
+                Placement { position: [x0 + side, y0 - 4.0 + 4.0 * i as f32, 0.0], rotation: 0.0 };
+            instance(&placing, ResType::UTP, &lamp.root, at, &[]).unwrap()
+        })
+        .collect();
+    git.root.list_mut("Placeable List").unwrap().extend(lamps);
+    // (By turns: an ogre (node-animated meshes), a commoner (made of
+    // parts, an instance each), a mind flayer (appearance.2da row 413,
+    // `c_mindflayer`: three skins, posed by bones) and a dryad (row 51,
+    // `c_dryad`: dangly meshes, whose vertices are replaced).)
+    let kinds = [
+        ("nw_ogre01", None),
+        ("nw_commale", None),
+        ("nw_ogre01", Some(413)),
+        ("nw_ogre01", Some(51)),
+    ];
+    let blueprints: Vec<_> = kinds
+        .iter()
+        .map(|&(k, appearance)| {
+            let mut bp =
+                mg_gff::Gff::read(&game.resman.get_named(k, ResType::UTC).unwrap()).unwrap();
+            if let Some(row) = appearance {
+                bp.root.set("Appearance_Type", Value::Word(row));
+            }
+            bp
+        })
+        .collect();
+    let mut rng = fastrand::Rng::with_seed(11);
+    let people: Vec<_> = (0..100)
+        .map(|i| {
+            let side = if rng.bool() { -1.0 } else { 1.0 };
+            let at = Placement {
+                position: [x0 + side * (2.0 + 10.0 * rng.f32()), y0 - 6.0 + 36.0 * rng.f32(), 0.0],
+                rotation: rng.f32() * 360.0,
+            };
+            instance(&placing, ResType::UTC, &blueprints[i % kinds.len()].root, at, &[]).unwrap()
+        })
+        .collect();
+    git.root.set("Creature List", Value::List(people));
+    let tileset = mg_area::tileset(&game, are.root.resref("Tileset").unwrap()).ok();
+    let model = mg_area::AreaModel::read(&game, &are.root, &git.root, tileset.as_ref());
+    let count: usize =
+        std::env::var("FRAME_COUNT").ok().and_then(|n| n.parse().ok()).unwrap_or(288);
+    let (w, h_px) = std::env::var("FRAME_TARGET")
+        .ok()
+        .and_then(|s| {
+            let (w, h) = s.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((3440, 1440));
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let samples = 4;
+    let wait = || {
+        let _ = gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(Duration::from_secs(10)),
+        });
+    };
+    println!(
+        "a game client's frame: an area by night, {CLIENT_LAMPS} lamp posts, 100 creatures, the player \
+         running {count} frames at {CLIENT_RUN} m/s, {w}x{h_px}, {samples}x MSAA, the game's shaders"
+    );
+    for (what, high) in [("Fast", false), ("High", true)] {
+        if std::env::var("FRAME_PARTS").is_ok_and(|p| p != what) {
+            continue;
+        }
+        let t = Instant::now();
+        let scene = mg_area::AreaScene::new(&gpu, &game, &model);
+        let loaded = t.elapsed();
+        let mut view = mg_area::View::of(&model);
+        view.fog = true;
+        // (The player's light is lit: the area is dim enough.)
+        let without = scene.scene(&model, &view).lights.len();
+        view.player = Some(client_walker(0.0));
+        assert_eq!(scene.scene(&model, &view).lights.len(), without + 1, "the player's light");
+        // (How often the lights chosen to cast by night changed: the
+        // three casting lights nearest the camera's target, as
+        // mg-render's `shadow::casting_lights` picks them.)
+        let (mut chosen, mut changed) = (Vec::new(), 0);
+        let mut renderer = Renderer::new(&gpu, format, samples);
+        renderer.game_shaders = true;
+        renderer.shadow_volumes = high;
+        renderer.cap_creature_light_shadows = std::env::var_os("FRAME_UNCAPPED").is_none();
+        let targets = Targets::new(&gpu, format, samples, w, h_px);
+        let mut sims = std::collections::HashMap::new();
+        let mut first = Duration::ZERO;
+        let (mut build, mut particles, mut encode, mut cpu, mut encode_cpu) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        // (The counters summed over the timed frames.)
+        let names = [
+            "lights_chosen",
+            "light_shadows",
+            "light_maps_drawn",
+            "game_bone_slices",
+            "game_bone_bytes",
+        ];
+        let mut sums: Vec<Option<usize>> = vec![Some(0); names.len()];
+        let mut counts = (0, 0, 0, 0);
+        let mut clocks = None;
+        let watch = GpuWatch::start(&gpu.device);
+        let (mut submitted, mut at) = (Vec::<wgpu::SubmissionIndex>::new(), Vec::new());
+        let dt = (1.0 / FPS) as f32;
+        for n in 0..count + 4 {
+            if n == 4 {
+                clocks = Some(Clocks::start(sclk_file(&gpu.device)));
+            }
+            view.time = n as f32 * dt;
+            let (feet, facing) = client_walker(view.time);
+            view.player = Some((feet, facing));
+            let (distance, pitch) = mg_render::Camera::GAME_ENTRY;
+            let camera = mg_render::Camera::game(feet, 90.0, distance, pitch, 1.49, 45.0);
+            if n < 4 || blocking() {
+                wait();
+            } else {
+                let _ = gpu.device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(submitted[n - 2].clone()),
+                    timeout: Some(Duration::from_secs(10)),
+                });
+            }
+            let t0 = Instant::now();
+            let c0 = on_cpu();
+            let mut frame = scene.scene(&model, &view);
+            let t1 = Instant::now();
+            frame.particles = scene.particles(&model, &view, &mut sims, dt, camera.view());
+            let t2 = Instant::now();
+            let c2 = on_cpu();
+            renderer.render_targets(&gpu, &game.resman, &frame, &camera, &targets);
+            let t3 = Instant::now();
+            let c3 = on_cpu();
+            let index = gpu.queue.submit([]);
+            watch.submitted(index.clone(), t3);
+            submitted.push(index);
+            if n < 4 || blocking() {
+                wait();
+            }
+            if n == 0 {
+                first = Instant::now() - t0;
+            }
+            let mut casting: Vec<(f32, usize)> = (frame.lights.iter().enumerate())
+                .filter(|(_, l)| l.casts_shadows && !l.ambient_only)
+                .map(|(i, l)| (l.position.distance(camera.target), i))
+                .collect();
+            casting.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let mut now: Vec<usize> = casting.iter().take(3).map(|c| c.1).collect();
+            now.sort_unstable();
+            if n > 0 && now != chosen {
+                changed += 1;
+            }
+            chosen = now;
+            if n >= 4 {
+                build.push(t1 - t0);
+                particles.push(t2 - t1);
+                encode.push(t3 - t2);
+                if let (Some(a), Some(b), Some(c)) = (c0, c2, c3) {
+                    encode_cpu.push(c.saturating_sub(b));
+                    cpu.push(c.saturating_sub(a));
+                }
+                if let Some(c) = &clocks {
+                    at.push(t3 - c.started());
+                }
+                let did = renderer.drawn;
+                for (sum, name) in sums.iter_mut().zip(names) {
+                    *sum = sum.zip(drawn_counter(&did, name)).map(|(s, c)| s + c);
+                }
+            }
+            counts = (
+                frame.instances.len(),
+                frame.instances.iter().map(|i| i.model.meshes.len()).sum::<usize>(),
+                frame.lights.len(),
+                frame.particles.iter().map(|b| b.vertices.len() / 4).sum::<usize>(),
+            );
+        }
+        let (instances, meshes, lights, quads) = counts;
+        wait();
+        let clocks = clocks.and_then(Clocks::finish);
+        let drawn: Vec<Duration> = watch.finish().into_iter().skip(4).collect();
+        for v in [&mut encode_cpu, &mut cpu] {
+            if v.is_empty() {
+                v.push(Duration::ZERO);
+            }
+        }
+        let frames: Vec<Duration> =
+            build.iter().zip(&particles).zip(&encode).map(|((a, b), c)| *a + *b + *c).collect();
+        if let Ok(dir) = std::env::var("FRAME_PARTS_SHOTS") {
+            let img = gpu.read_rgba(&targets.color);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = std::path::Path::new(&dir).join(format!("client-{what}.png"));
+            image::RgbaImage::from_raw(img.width, img.height, img.data)
+                .unwrap()
+                .save(path)
+                .unwrap();
+        }
+        let did = renderer.drawn;
+        println!(
+            "    {what:6} models loaded in {loaded:.0?}, first frame {:6.0} ms; frame {:5.2} ms \
+             (worst {:5.2}; on the processor {:5.2}): scene {:5.2} ms, particles {:5.2} ms, \
+             draws encoded {:5.2} ms (worst {:5.2}; on the processor {:5.2}), GPU {:5.2} ms \
+             (the quickest tenth {:5.2}) ({instances} instances, {meshes} meshes, {lights} \
+             lights, {quads} particles; {} meshes in {} draws, {} of the game's, {} out of sight)",
+            ms(first),
+            ms(pick(frames.clone(), 0.5)),
+            ms(pick(frames, 0.99)),
+            ms(pick(cpu, 0.5)),
+            ms(pick(build, 0.5)),
+            ms(pick(particles, 0.5)),
+            ms(pick(encode.clone(), 0.5)),
+            ms(pick(encode, 0.99)),
+            ms(pick(encode_cpu, 0.5)),
+            ms(pick(drawn.clone(), 0.5)),
+            ms(pick(drawn, 0.1)),
+            did.meshes,
+            did.batches,
+            did.game,
+            did.hidden,
+        );
+        let means: Vec<String> = sums
+            .iter()
+            .zip(names)
+            .map(|(s, name)| match s {
+                Some(s) => format!("{name} {:.1}", *s as f64 / count.max(1) as f64),
+                None => format!("{name} n/a"),
+            })
+            .collect();
+        println!("      a frame's mean: {}", means.join(", "));
+        println!("      the three lights casting by night changed {changed} times");
+        println!("      {}", mg_testkit::clocks::said(&clocks));
+    }
 }
 
 /// M4's U23: the read-only tab of an authored GFF of 2,100 fields (30

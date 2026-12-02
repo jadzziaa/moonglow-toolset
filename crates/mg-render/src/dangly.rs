@@ -1,13 +1,16 @@
 //! Dangly meshes: vertices that lag behind their mesh when it moves and
 //! spring back (hair, cloaks, pennants). The game simulates them on the
-//! CPU; this is its rule as the client's pictures show it
-//! (`docs/animated-objects-proposal.md`, "Dangly meshes: the client's
+//! CPU; this is its rule as the client's pictures of test strips show it,
+//! no cape, hair, robe or tail measured (looked at in one run of the
+//! game's own creatures, where no swing could be told at that distance;
+//! `docs/animated-objects-proposal.md`, "Dangly meshes: the client's
 //! rule"; `client_render/dangly.rs` in mg-corpus-tests):
 //!
 //! - each vertex is a damped spring anchored at its place on its node,
 //!   simulated in the model's own space: what moves the node in the
 //!   model (an animation) swings it, the object moving through the world
-//!   does not (the caller gives the model's transform, not the world's);
+//!   does not, as the test strips showed, where none could be told (the
+//!   caller gives the model's transform, not the world's);
 //! - a vertex's constraint `c` both holds it and stiffens it: it strays at
 //!   most `displacement` × (1 − c / 255) metres from its anchor, and its
 //!   spring's stiffness is [`STIFFNESS`] × `tightness` × c / 127.5; a
@@ -15,9 +18,20 @@
 //! - `period` damps it: [`DAMPING`] × `period` per second. From 60 up
 //!   the game locks the mesh, and so does this.
 //!
-//! The client steps its springs once a frame, not by the time passed: at
-//! 30 frames a second they swing half as fast as at 60. This steps by the
-//! time passed, as the client does at 60 frames a second.
+//! Strips swung slower by the clock in a run limited to 30 frames a
+//! second than in one at 60; the runs' own frame counts are unread. The
+//! search depends on an assumed ramp and time shift (`a` at 60: w 16 to
+//! 21 over ramps 0 to 67 ms); no ramp can be told best; the ratio
+//! between the two runs is about 2, between 1.6 and 2.4 by what is
+//! assumed; at 30 the fits improve when the read times are moved later,
+//! the opposite of correcting the measured lateness (run); that the
+//! pictures run ahead of the model is inferred, and the cause is
+//! unknown. The reach and the exponent of c come from `limits30`, a run
+//! limited to 30. This steps by the time passed (in steps of at most
+//! 1/120 s), at a speed near what the client's strips give under its
+//! frame limiter at 60 (the constants lie within the searches' spread,
+//! a check after the fact; how 180 and 2.4 were chosen isn't recorded);
+//! the client's own step isn't known (the proposal, "Moonglow's rule").
 
 use std::sync::Arc;
 
@@ -47,11 +61,12 @@ const ON: f32 = 1e-4;
 pub const SHOWN: f32 = 2e-4;
 
 /// A spring's stiffness (s⁻²) per unit of tightness at a constraint of
-/// 127.5: the client's at 60 frames a second (its angular frequency 19
-/// rad/s at tightness 2).
+/// 127.5 (the angular frequency 19 rad/s at tightness 2): near what
+/// per-probe searches on one row of the strips give (how 180 was chosen
+/// isn't recorded; the proposal, "Moonglow's rule").
 pub const STIFFNESS: f32 = 180.0;
-/// A spring's damping (s⁻¹) per unit of period: the client's at 60
-/// frames a second.
+/// A spring's damping (s⁻¹) per unit of period (as [`STIFFNESS`]: how 2.4
+/// was chosen isn't recorded).
 pub const DAMPING: f32 = 2.4;
 /// The stiffest spring simulated (its angular frequency, rad/s): the
 /// steps keep stable to it.
@@ -439,11 +454,12 @@ mod tests {
     }
 
     /// The swing of a strip's middle (constraint 128, displacement 1,
-    /// tightness 2, period 4) after its node steps 0.3 m in 34 ms, against
-    /// the client's at 60 frames a second (`reading_dangly_strips`'s `a`,
-    /// 2026-11-28; its pictures' times to about 60 ms): 0.19 m behind at
-    /// 69 ms, past its anchor by 134, 0.11 m ahead at 212, 0.04 m behind
-    /// at 356 to 422, at rest from 500.
+    /// tightness 2, period 4) after its node steps 0.3 m in 34 ms,
+    /// beside the client's middle
+    /// row under its limiter at 60 (`reading_dangly_strips`'s `a`,
+    /// 2026-11-28; its times ±36 ms, and late: the proposal): 0.11 to 0.19 m
+    /// behind at 69 ms, past its anchor between 69 and 212, 0.11 m ahead
+    /// at 212, 0.04 m behind at 356 to 422, at rest from 500.
     #[test]
     fn a_step_swings_as_the_client_s_does() {
         let d = mg_mdl::Dangly {

@@ -11,7 +11,7 @@ use mg_area::ObjectKind;
 use mg_core::{ResRef, ResType};
 use mg_edit::{Command, Edit, GffPath};
 use mg_gff::Struct;
-use mg_module::instances::{Held, held_items, update, update_held};
+use mg_module::instances::{Held, held_items, placed_from, update, update_held};
 use mg_resman::ResKey;
 
 use crate::{Action, Moonglow};
@@ -107,6 +107,17 @@ fn kind_name(list: &str) -> &'static str {
     ObjectKind::from_list(list).map_or("object", ObjectKind::name)
 }
 
+/// A placed object of `area` as Update Instances and the palette's Delete
+/// list it: `area › creature GUARD (nw_guard)`, its place in its list
+/// where it has no tag.
+pub(crate) fn placed_label(area: ResRef, git: &Struct, kind: ObjectKind, index: usize) -> String {
+    let s = git.list(kind.list()).and_then(|l| l.get(index));
+    let tag = s.map(|s| crate::text::decode(s.string("Tag").unwrap_or_default()));
+    let tag = tag.filter(|t| !t.is_empty()).unwrap_or_else(|| format!("#{}", index + 1));
+    let r = s.and_then(|s| s.resref(kind.resref_field())).unwrap_or_default();
+    format!("{area} › {} {tag} ({r})", kind.name())
+}
+
 impl Moonglow {
     /// Opens Update Instances for `blueprints` (the module's): what it
     /// would change, in every area. Logs it when nothing is placed from
@@ -114,23 +125,14 @@ impl Moonglow {
     pub fn update_instances_of(&mut self, blueprints: Vec<ResKey>) {
         let Some(ws) = self.ws.as_mut() else { return };
         let wanted: HashSet<ResKey> = blueprints.iter().copied().collect();
-        let restypes: HashSet<ResType> = wanted.iter().map(|k| k.restype).collect();
         let mut objects = Vec::new();
         for area in mg_module::areas::every(&ws.module) {
             let Ok(git) = ws.doc(&ResKey::new(area, ResType::GIT)) else { continue };
-            for &restype in &restypes {
-                let Some(kind) = ObjectKind::from_restype(restype) else { continue };
+            let of = |t: ResType, r: ResRef| wanted.contains(&ResKey::new(r, t));
+            for (kind, index) in placed_from(&git.root, &of) {
                 let list = kind.list();
-                for (index, s) in git.root.list(list).unwrap_or(&[]).iter().enumerate() {
-                    let Some(r) = s.resref(kind.resref_field()) else { continue };
-                    if !wanted.contains(&ResKey::new(r, restype)) {
-                        continue;
-                    }
-                    let tag = crate::text::decode(s.string("Tag").unwrap_or_default());
-                    let tag = if tag.is_empty() { format!("#{}", index + 1) } else { tag };
-                    let label = format!("{area} › {} {tag} ({r})", kind_name(list));
-                    objects.push(Affected { area, list, index, held: Vec::new(), label, on: true });
-                }
+                let label = placed_label(area, &git.root, kind, index);
+                objects.push(Affected { area, list, index, held: Vec::new(), label, on: true });
             }
             // Items of these blueprints that the area's objects hold: in
             // chests, creatures' packs and hands, stores, and bags.

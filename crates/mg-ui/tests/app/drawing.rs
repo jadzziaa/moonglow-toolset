@@ -912,6 +912,117 @@ fn a_stock_interior_looks_alike_with_the_shaders_on_and_off() {
     assert!((sa - sb).abs() < 0.01, "saturation: off {sa}, on {sb}");
 }
 
+/// The changed pixels of two pictures of one size (any channel of red,
+/// green and blue unlike), and the largest change of a channel.
+fn picture_difference(a: &image::RgbaImage, b: &image::RgbaImage) -> (usize, u8) {
+    assert_eq!(a.dimensions(), b.dimensions());
+    let (mut changed, mut most) = (0, 0u8);
+    for (p, q) in a.pixels().zip(b.pixels()) {
+        let d = (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap_or(0);
+        changed += usize::from(d > 0);
+        most = most.max(d);
+    }
+    (changed, most)
+}
+
+/// Pictures of a stock area through the game's programs (the Shaders
+/// switch on) at the shader quality Minimal and at High
+/// (`Renderer::set_shader_quality` on the view's renderer), from one
+/// camera, to look at: by default the Chapter 1 smithy, `pensmithy1`,
+/// lit by its tiles' lights and its placeables' (`MG_INTERIOR=
+/// module.nwm:area` another), its creatures left out (they walk). A third
+/// picture at High again says what the view's own motion (a flame, a
+/// flicker) changes between two pictures. The pictures and the
+/// differences (changed pixels and the largest channel's change) in
+/// `target/test-output/quality-pictures/`. Run by hand: it needs the
+/// install and a GPU.
+#[test]
+#[ignore]
+fn shader_quality_pictures_of_a_stock_area_at_minimal_and_high() {
+    use mg_render::ShaderQuality;
+    let Some(root) = mg_testkit::nwn_root() else { return };
+    let which = std::env::var("MG_INTERIOR").unwrap_or_else(|_| "Chapter1.nwm:pensmithy1".into());
+    let (file, name) = which.split_once(':').expect("module.nwm:area");
+    let source = mg_module::Module::open(&root.join("data/nwm").join(file)).unwrap();
+    let from = ResRef::from_str(name).unwrap();
+    let are = source.gff(&ResKey::new(from, ResType::ARE)).unwrap().unwrap();
+    let tileset = are.root.resref("Tileset").unwrap().to_string();
+    let side = are.root.int("Width").unwrap().max(are.root.int("Height").unwrap()) as u32;
+    let prepare = |m: &mut mg_module::Module, _: &mg_rules::GameData, area: ResRef| {
+        let read = |t| source.gff(&ResKey::new(from, t)).unwrap().unwrap();
+        let (mut are, mut git) = (read(ResType::ARE), read(ResType::GIT));
+        are.root.set("ResRef", mg_gff::Value::resref(area));
+        for label in ["OnEnter", "OnExit", "OnHeartbeat", "OnUserDefined"] {
+            are.root.set(label, mg_gff::Value::resref(ResRef::EMPTY));
+        }
+        git.root.set("Creature List", mg_gff::Value::List(Vec::new()));
+        m.set_gff(ResKey::new(area, ResType::ARE), &are).unwrap();
+        m.set_gff(ResKey::new(area, ResType::GIT), &git).unwrap();
+    };
+    let Some((mut h, area)) =
+        area_harness_with("shader-quality", &tileset, None, side, None, &prepare)
+    else {
+        return;
+    };
+    h.state_mut().settings.game_shaders = Some(true);
+    h.run_steps(3);
+    game_shaders_ready(&mut h);
+    unfold_left_dock(&mut h);
+    let dir = mg_testkit::scratch_dir("quality-pictures");
+    let (w, d) = (are.root.int("Width").unwrap() as f32, are.root.int("Height").unwrap() as f32);
+    let yaw = (-90f32).to_radians();
+    {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.grid = false;
+        if let Some(o) = view.orbit.as_mut() {
+            o.target = glam::Vec3::new(w * 5.0, d * 5.0, 0.0);
+            (o.distance, o.pitch, o.yaw) = (22.0, 0.85, yaw);
+        }
+    }
+    // (The view keeps its picture until something changes: the camera
+    // turned a little and put back, so that it is drawn anew.)
+    let redraw = |h: &mut Harness<'_, Moonglow>| {
+        for nudge in [0.01f32, 0.0] {
+            let view = h.state_mut().area_views.get_mut(&area).unwrap();
+            if let Some(o) = view.orbit.as_mut() {
+                o.yaw = yaw + nudge;
+            }
+            h.hover_at(egui::pos2(5.0, 5.0));
+            h.run_steps(2);
+        }
+    };
+    let picture = |h: &mut Harness<'_, Moonglow>, q: ShaderQuality, file: &str| {
+        h.state_mut().viewport.as_mut().unwrap().renderer.set_shader_quality(q);
+        redraw(h);
+        until_the_game_draws(h);
+        redraw(h);
+        until_the_game_draws(h);
+        let vp = h.state().viewport.as_ref().unwrap();
+        assert_eq!(vp.renderer.game_shader_failures(), &[]);
+        assert_eq!(vp.renderer.shader_quality(), q);
+        let r = h.state().area_views[&area].rect;
+        let ppp = h.ctx.pixels_per_point();
+        let img = crop_rect(&h.render().expect("render"), r, ppp, 8.0);
+        img.save(dir.join(file)).unwrap();
+        img
+    };
+    let high = picture(&mut h, ShaderQuality::High, "high.png");
+    let minimal = picture(&mut h, ShaderQuality::Minimal, "minimal.png");
+    let again = picture(&mut h, ShaderQuality::High, "high-again.png");
+    let (n, most) = picture_difference(&high, &minimal);
+    let (n_again, most_again) = picture_difference(&high, &again);
+    let pixels = high.width() * high.height();
+    let report = format!(
+        "{which}, {}x{} pixels\nMinimal against High: {n} pixels changed, largest channel change \
+         {most}\nHigh again against High: {n_again} pixels changed, largest channel change \
+         {most_again}\n",
+        high.width(),
+        high.height()
+    );
+    std::fs::write(dir.join("difference.txt"), &report).unwrap();
+    eprintln!("{report}{} ({pixels} pixels)", dir.display());
+}
+
 /// A builder's area (the `.are` and `.git` of the folder `MG_HEED_AREA`,
 /// by hand: Heed's armourer of October 2026; skipped without) in the area
 /// view, lit, with fog, from the cameras `heed_armourer_look` in

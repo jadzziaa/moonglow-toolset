@@ -41,6 +41,26 @@ case "${1:-run}" in
     exec wine nwtoolset.exe -userdirectory "Z:$ORACLE/userdir"
     ;;
   kill)
+    # Under a hold of this run's ancestor, Aurora's own (`run` keeps the
+    # lock in Wine), or a free lock (held for the kill): never under
+    # another run's, which may be driving Aurora. Not waited for: Wine holds
+    # the lock `run` took, so a kill that waited would wait for the Aurora
+    # it is to end.
+    if ! mg_lock_held_by_ancestor display; then
+      locks="$(mg_oracle_dir)/locks"
+      mkdir -p "$locks" || { echo "cannot make $locks for the display lock" >&2; exit 2; }
+      exec 17>>"$locks/display.lock" || { echo "cannot open $locks/display.lock" >&2; exit 2; }
+      if ! flock -x -n 17; then
+        holder=$(head -n 1 "$locks/display.lock" 2>/dev/null || true)
+        case "$holder" in
+          *", run-aurora.sh run, in "*) ;;
+          *)
+            echo "the off-screen display is held by ${holder:-someone}: Aurora was not killed" >&2
+            exit 2
+            ;;
+        esac
+      fi
+    fi
     wineserver -k
     ;;
   extract-forms)

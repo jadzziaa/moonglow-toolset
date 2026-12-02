@@ -14,11 +14,10 @@
 //! ([`slots`]), so that test binaries run at once keep the same few devices
 //! open between them; and the process shares the machine's quiet lock
 //! ([`quiet`]) from its first hold, so that a timing run can have the
-//! machine to itself.
+//! machine to itself. The places, the slots and the quiet lock are
+//! mg-lock's, the machine's locks, re-exported here as they were.
 
 pub mod gpu;
-pub mod places;
-pub mod quiet;
-pub mod slots;
+pub use mg_lock::{places, quiet, slots};
 
 pub use gpu::{alone, hold, holding, open, release};

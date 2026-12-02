@@ -8795,6 +8795,86 @@ fn delete_says_what_names_it() {
     }
 }
 
+/// The palette's Delete of a blueprint placed in two areas
+/// (`palette-delete-1.png`, `-2` at twice the pixels), and of an item
+/// blueprint, one lying in an area, whose window says the items held stay
+/// (`palette-delete-item-1.png`, `-2`).
+#[test]
+#[ignore]
+fn palette_delete_with_instances() {
+    use mg_gff::{Gff, Struct, Value};
+    use mg_schema::{StructExt, ifo};
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::output_dir("screens");
+    let scratch = mg_testkit::scratch_dir("screens-palette-delete");
+    let key = |name: &str, t| ResKey::parse(name, t).unwrap();
+    let rr = |name: &str| mg_core::ResRef::from_str(name).unwrap();
+    let mut m = mg_module::Module::new();
+    let mut info = Gff::new(*b"IFO ");
+    for area in ["market", "harbor"] {
+        let mut listed = ifo::MOD_AREA_LIST.new_item();
+        listed.write(&ifo::mod_area_list::AREA_NAME, rr(area));
+        info.root.items_mut(&ifo::MOD_AREA_LIST).push(listed);
+        m.set(key(area, ResType::ARE), Gff::new(*b"ARE ").to_bytes().unwrap());
+    }
+    m.set_info(&info).unwrap();
+    let placed = |id: u32, template: &str, tag: &str| {
+        let mut s = Struct::new(id);
+        s.set("TemplateResRef", Value::resref(rr(template)));
+        s.set("Tag", Value::String(tag.as_bytes().to_vec()));
+        s
+    };
+    for (bp, t) in [("mg_gate", ResType::UTW), ("mg_lantern", ResType::UTI)] {
+        let mut g = Gff::new(*b"UTW ");
+        g.root.set("TemplateResRef", Value::resref(rr(bp)));
+        m.set_gff(key(bp, t), &g).unwrap();
+    }
+    for (area, gates, lying) in [("market", 2, 1), ("harbor", 1, 0)] {
+        let mut git = Gff::new(*b"GIT ");
+        let names = ["WP_GATE_NORTH", "WP_GATE_SOUTH"];
+        let list = (0..gates).map(|i| placed(5, "mg_gate", names[i])).collect();
+        git.root.set("WaypointList", Value::List(list));
+        let items = (0..lying).map(|_| placed(0, "mg_lantern", "LANTERN")).collect();
+        git.root.set("List", Value::List(items));
+        m.set_gff(key(area, ResType::GIT), &git).unwrap();
+    }
+    m.set(key("notes", ResType::NSS), b"void main() { }\n".to_vec());
+    let path = scratch.join("palette-delete.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    for scale in [1.0, 2.0] {
+        let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+        app.settings.no_last_area = true;
+        app.open_module(&path);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1100.0, 700.0))
+            .with_pixels_per_point(scale)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.run();
+        h.state_mut().delete_blueprints(vec![key("mg_gate", ResType::UTW)]);
+        assert!(h.state().palette_delete.is_some());
+        shoot(&mut h, &dir, &format!("palette-delete-{scale}"));
+        h.state_mut().palette_delete = None;
+        h.state_mut().delete_blueprints(vec![key("mg_lantern", ResType::UTI)]);
+        assert!(h.state().palette_delete.is_some());
+        shoot(&mut h, &dir, &format!("palette-delete-item-{scale}"));
+        h.state_mut().palette_delete = None;
+        // The module tree's Delete… of the gate's blueprint and a script
+        // chosen together: the same choice, in its window.
+        let chosen = vec![key("mg_gate", ResType::UTW), key("notes", ResType::NSS)];
+        h.state_mut().run(mg_ui::Action::DeleteChosenDialog(chosen));
+        for _ in 0..200 {
+            h.run_steps(2);
+            if h.query_by_label("Reading the module's references…").is_none() {
+                break;
+            }
+        }
+        assert!(h.query_by_label("Delete with 3 Instances").is_some());
+        shoot(&mut h, &dir, &format!("tree-delete-instances-{scale}"));
+        h.state_mut().confirm_delete = None;
+    }
+}
+
 /// Delete… on a NUI window whose event script has unsaved text in its
 /// editor (`nui-delete-unsaved.png`), and Rename… on that event script,
 /// which renames the window (`nui-rename-script.png`).
@@ -12358,6 +12438,79 @@ fn shell_outliner() {
     }
     shoot(&mut h, &dir, "shell_outliner_kinds");
     crop(&mut h, "shell_outliner_kinds_crop");
+}
+
+/// The Outliner's Start Location row (5.13.0), first above the kinds of
+/// the area the module starts in: Chapter1's `map_m1q1a` made its start
+/// area, at scales 1 and 2, the row not selected
+/// (`shell_outliner_start_<scale>x.png`) and selected in the view, marked
+/// (`shell_outliner_start_marked_<scale>x.png`); the Left Dock's lower part.
+#[test]
+#[ignore]
+fn shell_outliner_start() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("shell");
+    std::fs::create_dir_all(&dir).unwrap();
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    for scale in [1.0_f32, 2.0] {
+        let rs = egui_kittest::wgpu::create_render_state(
+            mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        app.set_render_state(rs.clone());
+        app.settings.no_last_area = true;
+        // (The game's module is changed in memory alone.)
+        app.settings.no_autosave = true;
+        app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1600.0, 900.0))
+            .with_pixels_per_point(scale)
+            .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        h.run_steps(3);
+        let entry = mg_edit::Edit::SetField {
+            key: ResKey::parse("module", ResType::IFO).unwrap(),
+            path: GffPath::root(),
+            label: "Mod_Entry_Area".into(),
+            value: Some(mg_gff::Value::resref(area)),
+        };
+        h.state_mut()
+            .actions
+            .push(mg_ui::Action::Apply(mg_edit::Command::new("Start", vec![entry])));
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+        h.run_steps(5);
+        show_palette(h.state_mut());
+        for _ in 0..20 {
+            h.step();
+        }
+        let crop = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            let header = h.get_by_label(mg_ui::OUTLINER).get_by_label("Collapse All").rect();
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / 1600.0;
+            let (x, y) = (0, ((header.center().y - 13.0 - 22.0) * ppp) as u32);
+            let foot = (((header.center().y + 300.0) * ppp) as u32).min(image.height());
+            let (w, hh) = ((272.0 * ppp) as u32, foot - y);
+            let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+            crop.save(picture_dir(&dir).join(format!("{name}_{scale}x.png"))).unwrap();
+        };
+        h.get_by_label(mg_ui::OUTLINER).get_by_label("Start Location, where players start");
+        crop(&mut h, "shell_outliner_start");
+        {
+            let view = h.state_mut().area_views.get_mut(&area).unwrap();
+            view.selection.clear();
+            view.start_selected = true;
+        }
+        for _ in 0..10 {
+            h.step();
+        }
+        crop(&mut h, "shell_outliner_start_marked");
+    }
 }
 
 #[test]
@@ -19295,6 +19448,62 @@ fn item_color_lists_by_the_palettes_rows() {
             settle(&mut h);
             shoot(&mut h, &dir, &format!("{name}-end"));
         }
+    }
+}
+
+/// GitHub issue 57: the module tree's Left Dock with an area's tab open,
+/// after it is closed, and after another area's row is clicked: one row
+/// marked, then none, then the one clicked (two were, the report).
+/// Scale 1 and 2, in `screens/tree-mark-57/`.
+#[test]
+#[ignore]
+fn tree_mark_after_the_tab_closes() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("tree-mark-57");
+    std::fs::create_dir_all(picture_dir(&dir)).unwrap();
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    for scale in [1.0, 2.0] {
+        let size = egui::vec2(1400.0, 860.0);
+        let rs = egui_kittest::wgpu::create_render_state(
+            mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        app.set_render_state(rs.clone());
+        app.settings.no_last_area = true;
+        app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+        let mut h = Harness::builder()
+            .with_size(size)
+            .with_pixels_per_point(scale)
+            .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        unfold_left_dock(&mut h);
+        h.run_steps(3);
+        let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            h.hover_at(egui::pos2(1000.0, 500.0));
+            settle(h);
+            let dock = h.state().left_dock_rect().expect("the Left Dock");
+            let image = h.render().expect("render");
+            let [x, y, w, t] = [dock.left(), dock.top(), dock.width(), dock.height() / 2.0]
+                .map(|v| (v * scale) as u32);
+            let crop = image::imageops::crop_imm(&image, x, y, w, t).to_image();
+            crop.save(picture_dir(&dir).join(format!("{name}@{scale}x.png"))).unwrap();
+        };
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+        h.run_steps(10);
+        shot(&mut h, "1-open");
+        h.state_mut().actions.push(mg_ui::Action::CloseTab(mg_ui::Tab::Area(area)));
+        h.run_steps(6);
+        shot(&mut h, "2-closed");
+        // Another area's row clicked.
+        h.get_by_label("Module Tree Rows").get_by_label("m1q3a").click();
+        h.run_steps(4);
+        shot(&mut h, "3-another-chosen");
     }
 }
 

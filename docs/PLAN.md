@@ -130,6 +130,7 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 
 | Crate | Responsibility |
 | --- | --- |
+| `mg-lock` | the machine's locks ([docs/locks.md](locks.md)): the quiet lock, the off-screen display, GPU slots and the places a process's tests take turns at, any lock file by its name, their order and `MOONGLOW_LOCKS_HELD`; std alone, first so that anything may take it (`mg lock`, the test kit) |
 | `mg-core` | ResRef, ResType table, languages and codepages, StrRef, LocString, bounds-checked binary reader/writer, SHA-1 |
 | `mg-gff` | GFF V3.2 read/write, lossless tree, typed accessors, nwn-lib JSON, structural diff |
 | `mg-erf` | ERF/MOD/HAK/NWM/SAV: read V1.0 and E1.0 (zstd), write V1.0 |
@@ -139,7 +140,7 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 | `mg-set` | tilesets (SET/INI) with data warnings |
 | `mg-ssf` | soundsets |
 | `mg-audio` | what a sound file holds, told from its bytes or its first bytes, and where the game plays it (`role`: the names music, ambient sounds and other sounds are looked for under and the forms played there, for the window's log and Verify); decoded for playback (the default feature `decode`, Symphonia, which mg-module leaves off): MP3 (its first frame found behind `BMU V1.0`, ID3v2 tags or junk, bare or inside a WAVE), IMA ADPCM and PCM WAVE; what is refused is named |
-| `mg-resman` | layered resolution in the engine's order, DDS/TGA rule, install detection |
+| `mg-resman` | layered resolution in the engine's order, DDS/TGA rule, install detection; recordings of what is read (`ResMan::record`, `GameData::record`: each file read by its path, size and time, a miss by the stack's names), which Moonglow Viewer keys its pictures by |
 | `mg-nwsync` | NWSync content read: manifests (`NSYM`) and origins files, the game's NWSync storage (its SQLite files, read only, bundled SQLite), Moonglow's own cache, a manifest as a resman layer at `priority::NWSYNC`, the download of what is missing (the requests, ureq, are the feature `http`), haks written from a manifest for what can't read NWSync (`haks`), and the cache pruned (`prune`) |
 | `mg-image` | TGA, DDS (standard and BioWare, BC1–BC5), PLT and palettes, TXI, MTR (KTX: not yet) |
 | `mg-shader` | the game's own shaders (`.shd`): a program assembled as the engine does it (preamble, `#include` splicing through the load order), compiled by glslang (built in), its combined samplers split and locations given on the SPIR-V, read into a validated naga module with its uniforms, textures and varyings by name, a program's uniforms checked against the std430 layout OpenGL reads (`layout`, `split_uniforms`); errors at their file and line ([the shaders proposal](shaders-proposal.md), M0) |
@@ -159,13 +160,14 @@ in this list (test code may also use `mg-testkit` and `mg-testkit-gpu`). All of 
 | `mg-update` | the app updating itself: the releases GitHub lists, the package each install takes, its checks against the release's `SHA256SUMS` signed with minisign, the download beside what it replaces, and the install's steps; the requests themselves (ureq) are the feature `http`, the GUI's alone ([the design](update-install-proposal.md)) |
 | `mg-uikit` | the suite's look, on egui alone so that Moonglow Viewer takes it too: the color tokens of the dark and light themes, metrics, the theme applied to egui's style, fonts, the drawn icon set and the generic form helpers ([the UI redesign](ui-redesign-proposal.md)) |
 | `mg-ui` | egui widgets and editors |
-| `apps/mg` | the command line: 44 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-ui, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
+| `apps/mg` | the command line: 45 commands (`mg --help`; the manual's `11-command-line.md`), each able to answer in JSON; `mg nui render` and `mg nui layout` (mg-ui, wgpu) are the default feature `nui-preview`, and the rest builds without the GPU stack |
 | `apps/moonglow` | the GUI application |
 
 Test support: `mg-testkit` (corpus locator, oracle tools, engine runner),
-`mg-testkit-gpu` (the GPU hold, `gpu::hold`, and the places tests take
-turns at, with no dependency: mg-testkit re-exports it, and a client of the
-crates takes it alone),
+`mg-testkit-gpu` (the GPU hold, `gpu::hold`, on mg-lock alone, whose
+places, slots and quiet lock it re-exports: mg-testkit re-exports it, and
+mg-lock's display as `mg_testkit::display`, and a client of the crates
+takes it alone),
 `mg-corpus-tests` (corpus, differential and engine tests). Tools:
 `tools/aurora/` (Aurora under Wine, on the desktop or on an off-screen display driven by
 scripts; form decoder, inventory generator, wizard capture), `tools/nwclient/`
@@ -312,9 +314,10 @@ Parity itself is tracked row by row in `docs/parity/checklists.md`: each row
 is done, deliberately different, or partly done with its gap named. Known
 gaps against the original scope: the Plot Wizard is not built; spell
 checking is left out (EE ships no lexicon, and Aurora's finds nothing);
-the Conversation Editor's Scrap tab is partly done. The renderer's approximations (dangly-mesh dynamics and the
-point-to-point and lightning emitters follow the wiki's descriptions, not
-measurements) are in §5.5; creatures' and point lights' shadows are drawn
+the Conversation Editor's Scrap tab is partly done. The renderer's approximations (the point-to-point and lightning
+emitters follow the wiki's descriptions, not measurements; dangly meshes
+swing, in the model and blueprint previews alone, by a rule read on test
+strips in the client) are in §5.5; creatures' and point lights' shadows are drawn
 since 2026-10-28, and what is left of shadows is on the
 [deferred list](deferred.md).
 
