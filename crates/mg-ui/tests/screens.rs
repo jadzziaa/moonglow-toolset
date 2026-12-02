@@ -8795,6 +8795,86 @@ fn delete_says_what_names_it() {
     }
 }
 
+/// The palette's Delete of a blueprint placed in two areas
+/// (`palette-delete-1.png`, `-2` at twice the pixels), and of an item
+/// blueprint, one lying in an area, whose window says the items held stay
+/// (`palette-delete-item-1.png`, `-2`).
+#[test]
+#[ignore]
+fn palette_delete_with_instances() {
+    use mg_gff::{Gff, Struct, Value};
+    use mg_schema::{StructExt, ifo};
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::output_dir("screens");
+    let scratch = mg_testkit::scratch_dir("screens-palette-delete");
+    let key = |name: &str, t| ResKey::parse(name, t).unwrap();
+    let rr = |name: &str| mg_core::ResRef::from_str(name).unwrap();
+    let mut m = mg_module::Module::new();
+    let mut info = Gff::new(*b"IFO ");
+    for area in ["market", "harbor"] {
+        let mut listed = ifo::MOD_AREA_LIST.new_item();
+        listed.write(&ifo::mod_area_list::AREA_NAME, rr(area));
+        info.root.items_mut(&ifo::MOD_AREA_LIST).push(listed);
+        m.set(key(area, ResType::ARE), Gff::new(*b"ARE ").to_bytes().unwrap());
+    }
+    m.set_info(&info).unwrap();
+    let placed = |id: u32, template: &str, tag: &str| {
+        let mut s = Struct::new(id);
+        s.set("TemplateResRef", Value::resref(rr(template)));
+        s.set("Tag", Value::String(tag.as_bytes().to_vec()));
+        s
+    };
+    for (bp, t) in [("mg_gate", ResType::UTW), ("mg_lantern", ResType::UTI)] {
+        let mut g = Gff::new(*b"UTW ");
+        g.root.set("TemplateResRef", Value::resref(rr(bp)));
+        m.set_gff(key(bp, t), &g).unwrap();
+    }
+    for (area, gates, lying) in [("market", 2, 1), ("harbor", 1, 0)] {
+        let mut git = Gff::new(*b"GIT ");
+        let names = ["WP_GATE_NORTH", "WP_GATE_SOUTH"];
+        let list = (0..gates).map(|i| placed(5, "mg_gate", names[i])).collect();
+        git.root.set("WaypointList", Value::List(list));
+        let items = (0..lying).map(|_| placed(0, "mg_lantern", "LANTERN")).collect();
+        git.root.set("List", Value::List(items));
+        m.set_gff(key(area, ResType::GIT), &git).unwrap();
+    }
+    m.set(key("notes", ResType::NSS), b"void main() { }\n".to_vec());
+    let path = scratch.join("palette-delete.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    for scale in [1.0, 2.0] {
+        let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+        app.settings.no_last_area = true;
+        app.open_module(&path);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1100.0, 700.0))
+            .with_pixels_per_point(scale)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.run();
+        h.state_mut().delete_blueprints(vec![key("mg_gate", ResType::UTW)]);
+        assert!(h.state().palette_delete.is_some());
+        shoot(&mut h, &dir, &format!("palette-delete-{scale}"));
+        h.state_mut().palette_delete = None;
+        h.state_mut().delete_blueprints(vec![key("mg_lantern", ResType::UTI)]);
+        assert!(h.state().palette_delete.is_some());
+        shoot(&mut h, &dir, &format!("palette-delete-item-{scale}"));
+        h.state_mut().palette_delete = None;
+        // The module tree's Delete… of the gate's blueprint and a script
+        // chosen together: the same choice, in its window.
+        let chosen = vec![key("mg_gate", ResType::UTW), key("notes", ResType::NSS)];
+        h.state_mut().run(mg_ui::Action::DeleteChosenDialog(chosen));
+        for _ in 0..200 {
+            h.run_steps(2);
+            if h.query_by_label("Reading the module's references…").is_none() {
+                break;
+            }
+        }
+        assert!(h.query_by_label("Delete with 3 Instances").is_some());
+        shoot(&mut h, &dir, &format!("tree-delete-instances-{scale}"));
+        h.state_mut().confirm_delete = None;
+    }
+}
+
 /// Delete… on a NUI window whose event script has unsaved text in its
 /// editor (`nui-delete-unsaved.png`), and Rename… on that event script,
 /// which renames the window (`nui-rename-script.png`).

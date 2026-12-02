@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:56:49Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T15:19:47Z }
 ---
 
 # The main window
@@ -719,7 +719,12 @@ door's conversation, an object placed from a blueprint, the module's
 events), strings in scripts that spell its name, and for an area the
 doors and triggers of other areas that lead to its objects (by a tag no
 other area's object has); **Find References** there opens the whole
-list. Of several chosen, the window lists them and deletes them as one
+list. Where objects are placed from a blueprint among them, the window
+lists those objects and offers the palette's choice
+([Blueprints](05-blueprints.md#the-right-click-menu)): **Delete,
+Keep Instances** deletes what is chosen and leaves them, **Delete with N Instances** removes them
+from every area in the same step (not those in an area read-only here,
+nor items held in inventories and stores), and **Cancel**. Of several chosen, the window lists them and deletes them as one
 step; the start area, and a protected area of a project (delete it
 alone, to be asked), stay out of it, said so.
 
