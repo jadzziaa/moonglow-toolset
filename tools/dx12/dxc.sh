@@ -18,9 +18,10 @@
 # (dxc.exe runs once a shader: the milliseconds are mostly Wine's start,
 # about 4 s here, not DXC's.)
 #
-# Run in the Wine prefix $WINEPREFIX (default the Aurora oracle's,
-# ~/.local/share/moonglow-oracle/wineprefix) with no display: nothing
-# reaches the desktop. The copies go to $MOONGLOW_DXC_DIR (default
+# Run in the Wine prefix $WINEPREFIX (default
+# ${MOONGLOW_ORACLE:-~/.local/share/moonglow-oracle}/wineprefix-dx12, its
+# own: `run-aurora.sh kill` ends every Wine program of Aurora's prefix)
+# with no display: nothing reaches the desktop. The copies go to $MOONGLOW_DXC_DIR (default
 # target/test-output/dxc), the compiled objects beside them.
 set -euo pipefail
 
@@ -32,7 +33,7 @@ out=${MOONGLOW_DXC_DIR:-"$root/target/test-output/dxc"}
 mkdir -p "$out/objects"
 cp -f "$dxc/dxc.exe" "$dxc/dxcompiler.dll" "$out/"
 rm -f "$out/dxil.dll"
-export WINEPREFIX=${WINEPREFIX:-"$HOME/.local/share/moonglow-oracle/wineprefix"}
+export WINEPREFIX=${WINEPREFIX:-"${MOONGLOW_ORACLE:-$HOME/.local/share/moonglow-oracle}/wineprefix-dx12"}
 export WINEDEBUG=-all
 # (The DLLs beside the program; no Mono or Gecko asked for.)
 export WINEDLLOVERRIDES="dxcompiler=n;dxil=n;mscoree=;mshtml="

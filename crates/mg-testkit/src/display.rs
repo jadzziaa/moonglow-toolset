@@ -821,4 +821,69 @@ mod tests {
             std::fs::read_to_string(fake.oracle.join("locks/display.history")).unwrap_or_default();
         assert!(history.contains("the session did not end in 1 s: killed"), "{history}");
     }
+
+    /// `run-aurora.sh kill` ends Aurora's Wine under a free lock, Aurora's
+    /// own hold (`run`'s, kept in Wine: waiting for it would wait for the
+    /// Aurora to be ended) or an ancestor's, and never under another run's
+    /// hold: refused at once, status 2. (A stand-in `wineserver`.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn aurora_is_killed_only_under_its_own_or_a_free_lock() {
+        use std::os::unix::fs::PermissionsExt;
+        if !Command::new("flock").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            eprintln!("skipped: no flock(1)");
+            return;
+        }
+        let oracle = scratch("aurora-kill");
+        let bin = oracle.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let mark = oracle.join("killed");
+        let fake = bin.join("wineserver");
+        std::fs::write(&fake, "#!/bin/sh\necho \"$*\" >> \"$MG_FAKE_MARK\"\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/aurora/run-aurora.sh");
+        let kill = |held: Option<&str>| {
+            let _ = std::fs::remove_file(&mark);
+            let mut c = Command::new(&script);
+            c.arg("kill")
+                .env("MOONGLOW_ORACLE", &oracle)
+                .env("XDG_STATE_HOME", &oracle)
+                .env("PATH", &path)
+                .env("MG_FAKE_MARK", &mark)
+                .env_remove("MOONGLOW_LOCKS_HELD");
+            if let Some(h) = held {
+                c.env("MOONGLOW_LOCKS_HELD", h);
+            }
+            let out = c.output().unwrap();
+            (out, mark.is_file())
+        };
+        let (out, killed) = kill(None);
+        assert!(out.status.success() && killed, "a free lock: {out:?}");
+        let dir = oracle.join("locks");
+        let other = take_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
+        let (out, killed) = kill(None);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(!killed);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).starts_with(&format!(
+                "the off-screen display is held by PID {}, ",
+                std::process::id()
+            )),
+            "{out:?}"
+        );
+        let (out, killed) = kill(Some("quiet,display"));
+        assert!(out.status.success() && killed, "an ancestor's hold: {out:?}");
+        drop(other);
+        // Aurora's own hold: its holder line is `run`'s.
+        let mut own =
+            std::fs::OpenOptions::new().append(true).open(dir.join("display.lock")).unwrap();
+        own.lock().unwrap();
+        own.set_len(0).unwrap();
+        writeln!(own, "PID 1, started 09:00:00, run-aurora.sh run, in /").unwrap();
+        let (out, killed) = kill(None);
+        assert!(out.status.success() && killed, "Aurora's own hold: {out:?}");
+        drop(own);
+        let _ = std::fs::remove_dir_all(&oracle);
+    }
 }
