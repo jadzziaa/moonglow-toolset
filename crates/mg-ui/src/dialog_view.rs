@@ -2656,6 +2656,29 @@ fn resref_row<R>(ui: &mut Ui, label: &str, trailing: f32, add: impl FnOnce(&mut 
     })
 }
 
+/// A conversation's script field's Edit (`edit`, the name in it): the
+/// script opened, or with none an untitled one whose Save sets the
+/// field `label` (`what` its Undo line) at `path` of conversation `key`.
+fn edit_from(
+    app: &mut Moonglow,
+    edit: Option<ResRef>,
+    condition: bool,
+    (what, label): (&str, &str),
+    key: ResKey,
+    path: &GffPath,
+    actions: &mut Vec<Action>,
+) {
+    match edit {
+        Some(name) if name.is_empty() => {
+            let targets = vec![(key, path.clone())];
+            let fill = crate::script_field::Fill::new(app, what, label, targets);
+            app.open_untitled_script(Some(fill), condition);
+        }
+        Some(name) => actions.push(Action::EditScript { name, condition }),
+        None => {}
+    }
+}
+
 /// The width of a button reading `words` after the gap before it.
 fn button_room(ui: &Ui, words: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
@@ -3556,15 +3579,12 @@ fn script_with_params(
     let edit = button_room(ui, "Edit");
     resref_row(ui, "Script", edit, |ui| {
         let id = egui::Id::unique(("dlg-script", key, salt, path.to_string()));
-        let types = [ResType::NSS, ResType::NCS];
-        let picked = resref_field(app, ui, id, current, "Select a script", &types);
-        if let Some(v) = picked {
+        let field = crate::script_field::script_field(app, ui, id, current);
+        if let Some(v) = field.picked {
             actions.push(set(key, "Script", path.clone(), label, Value::resref(v)));
             script_now = v;
         }
-        if let Some(name) = crate::widgets::edit_script_button(app, ui, id, current) {
-            actions.push(Action::EditScript { name, condition });
-        }
+        edit_from(app, field.edit, condition, ("Script", label), key, &path, actions);
     });
     // (As wide as they are, not as the page: the page stretches what is
     // put in it, which squeezed the parameters' fields to a few letters.)
@@ -4061,17 +4081,18 @@ fn file_tab(
     focus: bool,
 ) {
     for (label, field) in [("Normal end", "EndConversation"), ("Aborted", "EndConverAbort")] {
-        resref_row(ui, label, 0.0, |ui| {
+        let edit = button_room(ui, "Edit");
+        resref_row(ui, label, edit, |ui| {
             let current = g.root.resref(field).unwrap_or(ResRef::EMPTY);
             let id = egui::Id::unique(("dlg-end", key, field));
             if focus && field == "EndConversation" {
                 ui.memory_mut(|m| m.request_focus(id));
             }
-            let types = [ResType::NSS, ResType::NCS];
-            let picked = resref_field(app, ui, id, current, "Select a script", &types);
-            if let Some(v) = picked {
+            let picked = crate::script_field::script_field(app, ui, id, current);
+            if let Some(v) = picked.picked {
                 actions.push(set(key, label, GffPath::root(), field, Value::resref(v)));
             }
+            edit_from(app, picked.edit, false, (label, field), key, &GffPath::root(), actions);
         });
     }
     let mut zoom = g.root.byte("PreventZoomIn").unwrap_or(0) != 0;

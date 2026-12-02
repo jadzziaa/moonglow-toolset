@@ -1413,7 +1413,7 @@ fn print_opens_a_highlighted_page_of_the_script() {
 }
 
 /// Edit beside a script's name makes a script that is nowhere (as Aurora
-/// does) and opens it; the module's and the game's open as they are.
+/// does) and opens it; the module's opens as it is.
 #[test]
 fn edit_beside_a_script_s_name_creates_a_missing_script() {
     let Some((mut h, _)) = area_ui_harness("edit-script") else { return };
@@ -1437,13 +1437,14 @@ fn edit_beside_a_script_s_name_creates_a_missing_script() {
     let ws = h.state().ws.as_ref().unwrap();
     let text = ws.module.get(&ResKey::new(name, ResType::NSS)).unwrap();
     assert!(text.starts_with(b"int StartingConditional()"));
-    // The game's own script is shown, not copied into the module.
+    // The game's own script is not copied into the module.
     let name = ResRef::from_str("nw_c2_default1").unwrap();
     h.state_mut().actions.push(mg_ui::Action::EditScript { name, condition: false });
     h.run_steps(3);
     let key = ResKey::new(name, ResType::NSS);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&key));
-    assert!(h.state().dock.find_tab(&Tab::Resource(key)).is_some());
+    // (A game's: warned of first, as Aurora: `script_fields`.)
+    assert_eq!(h.state().game_script_ask, Some(key));
 }
 
 /// Options › Script Editor › Open scripts in the external editor: a

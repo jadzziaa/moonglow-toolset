@@ -1339,6 +1339,10 @@ pub struct Settings {
     /// Options > Script Editor: Open each script in a window of its own
     /// (off: a script opens as a tab of the window scripts are open in).
     pub scripts_own_windows: bool,
+    /// Options > Script Editor: Warn before editing a game script off
+    /// (Never warn again in the warning): Edit beside a game's or a hak's
+    /// script opens it to be edited at once.
+    pub no_game_script_warning: bool,
     /// Options > Script Editor: and not in Moonglow's own editor, where
     /// the script has a file of its own (a project's, a module folder's).
     pub scripts_external_only: bool,

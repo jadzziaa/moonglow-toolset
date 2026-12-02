@@ -757,6 +757,11 @@ impl Moonglow {
                     }
                 }
             }
+            // (An untitled script, and a game's opened to be edited and
+            // not yet saved into the module: not there to open next time.)
+            Tab::Script(k) if self.scripts.get(k).is_some_and(|b| b.untitled || b.from_game) => {
+                return None;
+            }
             Tab::References => match &self.references.query {
                 None => "references".into(),
                 Some(Query::Resource(k)) => format!("references:resource:{}", key_text(k)),

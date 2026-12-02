@@ -696,7 +696,7 @@ fn build(app: &mut Moonglow, name: &str, export: bool) {
         }
     }
     let unsaved: Vec<String> =
-        app.scripts.iter().filter(|(_, b)| b.is_dirty()).map(|(k, _)| k.to_string()).collect();
+        app.scripts.iter().filter(|(_, b)| b.module_dirty()).map(|(k, _)| k.to_string()).collect();
     if !unsaved.is_empty() {
         app.log.error(format!(
             "Save {} before building: a window's scripts may include them",

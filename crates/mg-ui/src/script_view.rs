@@ -237,6 +237,12 @@ impl ScriptUndo {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ScriptBuffer {
+    /// An untitled script's (`script_field`, Edit beside an empty field):
+    /// not the module's until its Save names it.
+    pub(crate) untitled: bool,
+    /// A game's or a hak's script opened to be edited (Edit beside its
+    /// name): the module's own once saved.
+    pub(crate) from_game: bool,
     pub(crate) text: String,
     /// The text as last loaded or saved.
     pub(crate) saved: String,
@@ -536,6 +542,8 @@ impl ScriptBuffer {
         let text = crate::text::to_editor(&raw).0;
         let indent = tools::Indent::guess(&text);
         ScriptBuffer {
+            untitled: false,
+            from_game: false,
             text: text.clone(),
             saved: text,
             raw,
@@ -723,6 +731,13 @@ impl ScriptBuffer {
                 self.follow(module_text);
             }
         }
+    }
+
+    /// Whether it has text that the module's Save puts into the module:
+    /// typed and not saved, and not an untitled script's (which has no
+    /// name to be saved under).
+    pub(crate) fn module_dirty(&self) -> bool {
+        !self.untitled && self.is_dirty()
     }
 
     pub(crate) fn is_dirty(&self) -> bool {
@@ -1147,16 +1162,23 @@ fn take_focus_left(ctx: &egui::Context, key: ResKey) -> bool {
 /// their editors (a script Find went to behind another tab, its tab closed
 /// and opened again later, took the keys and scrolled then).
 fn forget_closed(app: &mut Moonglow, ctx: &egui::Context) {
-    let Moonglow { laid_out, dock, scripts, ws, .. } = app;
+    let Moonglow { laid_out, dock, scripts, ws, untitled, .. } = app;
     let open = |k: &ResKey| dock.find_tab(&Tab::Script(*k)).is_some();
     if !laid_out.is_empty() {
         laid_out.retain(|k, _| open(k));
     }
     // (And the editor's state of a closed script the module no longer
     // has, with nothing unsaved: kept for the session to open it again.)
-    if let Some(ws) = ws {
-        scripts.retain(|k, b| b.is_dirty() || open(k) || ws.module.get(k).is_some());
+    // (An untitled script closed is gone, what its Save would fill with
+    // it; one whose tab is yet to open stays.)
+    for (k, u) in untitled.iter_mut() {
+        u.shown |= open(k);
     }
+    let waiting = |k: &ResKey| untitled.get(k).is_some_and(|u| !u.shown);
+    if let Some(ws) = ws {
+        scripts.retain(|k, b| b.is_dirty() || open(k) || ws.module.get(k).is_some() || waiting(k));
+    }
+    untitled.retain(|k, _| scripts.get(k).is_some_and(|b| b.untitled));
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<ResKey>>(focus_when_drawn()).retain(open));
 }
 
@@ -1292,23 +1314,28 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
     }
     let Some(ws) = &app.ws else { return };
-    let Some(bytes) = ws.module.get(&key) else {
-        ui.label(format!("{key} is no longer in the module."));
-        return;
-    };
-    let source = crate::tree::stored_stamp(ws, &key, bytes);
-    app.scripts.entry(key).or_insert_with(|| ScriptBuffer::read(bytes, source));
-    if app.script_tools.open_externally.remove(&key)
-        && let Some(editor) = app.settings.external_editor.clone()
-    {
-        open_external(app, key, &editor);
+    // (An untitled script, and a game's or a hak's opened to be edited and
+    // not saved yet, are not the module's: their editor has them alone.)
+    let in_module = ws.module.contains(&key);
+    let outside = app.scripts.get(&key).is_some_and(|b| b.untitled || (b.from_game && !in_module));
+    if !outside {
+        let Some(bytes) = ws.module.get(&key) else {
+            ui.label(format!("{key} is no longer in the module."));
+            return;
+        };
+        let source = crate::tree::stored_stamp(ws, &key, bytes);
+        app.scripts.entry(key).or_insert_with(|| ScriptBuffer::read(bytes, source));
+        if app.script_tools.open_externally.remove(&key)
+            && let Some(editor) = app.settings.external_editor.clone()
+        {
+            open_external(app, key, &editor);
+        }
+        let Some(ws) = &app.ws else { return };
+        let Some(bytes) = ws.module.get(&key) else { return };
+        let buffer = app.scripts.get_mut(&key).expect("just inserted");
+        buffer.from_game = false;
+        buffer.follow_module(bytes, crate::tree::stored_stamp(ws, &key, bytes));
     }
-    let Some(ws) = &app.ws else { return };
-    let Some(bytes) = ws.module.get(&key) else { return };
-    app.scripts
-        .get_mut(&key)
-        .expect("just inserted")
-        .follow_module(bytes, crate::tree::stored_stamp(ws, &key, bytes));
     let ctx = ui.ctx().clone();
 
     // This script edited, or the module changed: what other scripts found
@@ -2650,6 +2677,12 @@ pub(crate) fn save_script(app: &mut Moonglow, key: ResKey, how: ScriptSave) {
     if save && !buf.is_dirty() {
         return;
     }
+    // (An untitled script's: Save Resource asks its name first.)
+    if buf.untitled {
+        let purpose = crate::script_field::Purpose::Save { untitled: key, then: how, close: false };
+        app.open_script_picker(purpose, "");
+        return;
+    }
     {
         let text = buf.text.clone();
         // Saved alone (compiling on save is off): the Compiler tab says
@@ -3652,7 +3685,18 @@ mod perf {
 /// Opens the Open Script window, with every script there is to open: the
 /// module's, and what the game would load besides (its haks' and its own).
 pub(crate) fn open_script_window(app: &mut Moonglow) {
-    use crate::script_tools::{OpenScript, ScriptFrom};
+    use crate::script_tools::OpenScript;
+    let scripts = every_script(app);
+    let shown = app.script_tools.open_script.take().map(|o| o.shown).unwrap_or_default();
+    app.script_tools.open_script =
+        Some(OpenScript { filter: String::new(), shown, scripts, ..Default::default() });
+}
+
+/// Every script there is to open, sorted by name: the module's, and what
+/// the game would load besides (its haks' and its own), each with where
+/// it is from (the Open Script window's and Select Resource's lists).
+pub(crate) fn every_script(app: &Moonglow) -> Vec<(ResKey, crate::script_tools::ScriptFrom)> {
+    use crate::script_tools::ScriptFrom;
     let mut scripts: Vec<(ResKey, ScriptFrom)> = Vec::new();
     if let Some(ws) = &app.ws {
         scripts.extend(ws.module.keys_of(ResType::NSS).map(|k| (*k, ScriptFrom::Module)));
@@ -3676,9 +3720,7 @@ pub(crate) fn open_script_window(app: &mut Moonglow) {
         }
     }
     scripts.sort_by_key(|(k, _)| k.resref.to_string());
-    let shown = app.script_tools.open_script.take().map(|o| o.shown).unwrap_or_default();
-    app.script_tools.open_script =
-        Some(OpenScript { filter: String::new(), shown, scripts, ..Default::default() });
+    scripts
 }
 
 /// The Open Script window: a name to find, which scripts to show (as
@@ -3933,6 +3975,7 @@ pub(crate) fn windows(app: &mut Moonglow, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     forget_closed(app, &ctx);
     open_script_ui(app, &ctx);
+    crate::script_field::windows(app, &ctx);
     if app.script_tools.search.open {
         let mut s = app.script_tools.search.clone();
         let mut find_next = false;
@@ -4202,7 +4245,9 @@ impl Moonglow {
             // editor, where Options has scripts open there.)
             self.actions.push(Action::OpenResource(key));
         } else if self.game.as_deref().is_some_and(|g| g.resman.contains(&key)) {
-            self.actions.push(Action::OpenTab(Tab::Resource(key)));
+            // (As Aurora: warned that the module's copy takes its place,
+            // then opened to be edited.)
+            self.edit_game_script(key);
         } else if self.ws.is_some() {
             let text = if condition { NEW_CONDITION } else { NEW_SCRIPT };
             let edit = Edit::SetResource { key, data: Some(text.as_bytes().to_vec()) };

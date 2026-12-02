@@ -1571,6 +1571,18 @@ fn resref_width(ui: &Ui) -> Option<f32> {
     ui.data(|d| d.get_temp::<f32>(egui::Id::unique(RESREF_WIDTH_ID)))
 }
 
+/// How wide a resref field's box is drawn in `ui`: as
+/// [`with_resref_width`] says, else 160, never past its room in a narrow
+/// form (its button kept beside it).
+pub(crate) fn resref_box_width(ui: &Ui) -> f32 {
+    let button = ui.spacing().interact_size.y + 2.0 * ui.spacing().item_spacing.x + 8.0;
+    match (resref_width(ui), crate::blueprint::narrow(ui)) {
+        (Some(width), _) => width,
+        (None, true) => 160f32.min(ui.available_width() - button).max(60.0),
+        (None, false) => 160.0,
+    }
+}
+
 pub(crate) fn resref_field(
     app: &mut Moonglow,
     ui: &mut Ui,
@@ -1584,13 +1596,7 @@ pub(crate) fn resref_field(
         // (A name typed is set when a click takes the field away, another
         // page's tab or its window's close button: it was lost.)
         let shown = current.to_string();
-        // (Never past its room, its button kept beside it.)
-        let button = ui.spacing().interact_size.y + 2.0 * ui.spacing().item_spacing.x + 8.0;
-        let width = match (resref_width(ui), crate::blueprint::narrow(ui)) {
-            (Some(width), _) => width,
-            (None, true) => 160f32.min(ui.available_width() - button).max(60.0),
-            (None, false) => 160.0,
-        };
+        let width = resref_box_width(ui);
         let typed = commit_resref_in(&mut app.buffers, ui, id, &shown, width);
         if let Some(text) = typed {
             match ResRef::from_str(text.trim()) {
@@ -2332,7 +2338,7 @@ pub(crate) fn commit_text_hinted(
     hint: &str,
 ) -> Option<String> {
     let shown = to_editor(current).0;
-    let typed = commit_field(buffers, ui, id, &shown, rows, width, limit, hint, false);
+    let typed = commit_field(buffers, ui, id, &shown, rows, width, limit, hint, false).0;
     typed.map(|text| with_line_ends(&text, current))
 }
 
@@ -2345,6 +2351,18 @@ pub(crate) fn commit_resref_in(
     current: &str,
     width: f32,
 ) -> Option<String> {
+    commit_field(buffers, ui, id, current, None, width, None, "", true).0
+}
+
+/// [`commit_resref_in`], with the field's response (a script field hangs
+/// its drop list under it: `script_field`).
+pub(crate) fn commit_resref_field(
+    buffers: &mut std::collections::HashMap<egui::Id, String>,
+    ui: &mut Ui,
+    id: egui::Id,
+    current: &str,
+    width: f32,
+) -> (Option<String>, egui::Response) {
     commit_field(buffers, ui, id, current, None, width, None, "", true)
 }
 
@@ -2360,7 +2378,7 @@ pub(crate) fn commit_loc_text_in(
     limit: Option<usize>,
 ) -> Option<String> {
     let shown = to_editor(current).0;
-    let typed = commit_field(buffers, ui, id, &shown, rows, width, limit, "", false);
+    let typed = commit_field(buffers, ui, id, &shown, rows, width, limit, "", false).0;
     typed.map(|text| with_loc_line_ends(&text, current))
 }
 
@@ -2379,7 +2397,7 @@ fn commit_field(
     limit: Option<usize>,
     hint: &str,
     resref: bool,
-) -> Option<String> {
+) -> (Option<String>, egui::Response) {
     let buf = buffers.entry(id).or_insert_with(|| shown.to_owned());
     let mut name = ResRefText(&mut *buf);
     let edit = match rows {
@@ -2418,7 +2436,7 @@ fn commit_field(
         *buf = shown.to_owned();
         ui.ctx().request_repaint();
     }
-    (r.lost_focus() && *buf != shown).then(|| buf.clone())
+    ((r.lost_focus() && *buf != shown).then(|| buf.clone()), r)
 }
 
 /// A text field of several lines (`edit`, given the id `id`) drawn, with
@@ -3220,7 +3238,9 @@ pub(crate) fn dialogs_begin(ctx: &egui::Context) {
     // (Nor a kit popover's, which egui's popups do not count: the
     // header's Lighting, its More. The Escape closes it, and nothing
     // else.)
-    d.popup = egui::Popup::is_any_open(ctx) || mg_uikit::popover::Popover::any_open(ctx);
+    d.popup = egui::Popup::is_any_open(ctx)
+        || mg_uikit::popover::Popover::any_open(ctx)
+        || crate::script_field::drop_open_now(ctx);
     d.escape = ctx.input(|i| i.key_pressed(egui::Key::Escape) && i.modifiers.is_none()) && !d.popup;
     d.leaves_search = d.escape && d.searching;
     d.clears_search = d.escape && d.searching_text;
@@ -7323,31 +7343,6 @@ pub(crate) fn language_tokens(app: &Moonglow, language: Language) -> Vec<String>
         .map(String::from),
     );
     tokens
-}
-
-/// Edit beside a script's name, the field `field` ([`resref_field`]):
-/// the name to give [`Action::EditScript`](crate::Action::EditScript) when
-/// it is clicked. There for any name, as soon as one is typed (the field
-/// takes it when the click leaves it), saying what it will do with one
-/// that is nowhere.
-pub(crate) fn edit_script_button(
-    app: &Moonglow,
-    ui: &mut Ui,
-    field: egui::Id,
-    current: ResRef,
-) -> Option<ResRef> {
-    let typed = app.buffers.get(&field).and_then(|b| ResRef::from_str(b.trim()).ok());
-    let name = typed.unwrap_or(current);
-    let key = ResKey::new(name, ResType::NSS);
-    let found = app.ws.as_ref().is_some_and(|w| w.module.contains(&key))
-        || app.game.as_deref().is_some_and(|g| g.resman.contains(&key));
-    let r = ui.add_enabled(!name.is_empty(), egui::Button::new("Edit").small());
-    let r = if found || name.is_empty() {
-        r
-    } else {
-        r.on_hover_text(format!("There is no script '{name}': Edit creates it in the module"))
-    };
-    r.clicked().then_some(name)
 }
 
 /// Width required for a row of header trailing [`KitButton`](mg_uikit::KitButton)s
