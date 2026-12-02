@@ -1463,7 +1463,7 @@ impl LongText {
                     let band = egui::Rangef::new(rect.top(), rect.top() + height);
                     if f.marked == Some(at) {
                         let whole = egui::Rect::from_x_y_ranges(sight, band);
-                        shapes.push(egui::Shape::rect_filled(whole, 0.0, tokens.current_line));
+                        shapes.push(egui::Shape::rect_filled(whole, 0.0, tokens.inset));
                         for edge in crate::script_view::hairlines(band, ctx.pixels_per_point()) {
                             let edge = egui::Rect::from_x_y_ranges(sight, edge);
                             shapes.push(egui::Shape::rect_filled(
@@ -2773,7 +2773,7 @@ pub(crate) fn two_da(
     use crate::table_view::{GridOf, TableDoc, grid_in, keys_in, view_header};
     let name = key.resref.to_string();
     let kinds = crate::table_view::kinds(app, &name);
-    let Moonglow { browser, .. } = app;
+    let Moonglow { browser, table_bookmarks, .. } = app;
     let t = l.table();
     let layered = l.copies.len() > 1;
     ui.horizontal(|ui| {
@@ -2819,7 +2819,11 @@ pub(crate) fn two_da(
         browser.evict_lru_table_view();
         browser.made_views += 1;
         let id = u32::MAX - browser.made_views;
-        let doc = TableDoc::read_only(id, key, t.clone());
+        let mut doc = TableDoc::read_only(id, key, t.clone());
+        // (Its bookmarks kept for the session by the view's copy, apart
+        // from an editor's of the table.)
+        let marks = format!("view:{key}|{}", layer.unwrap_or_default());
+        crate::table_view::take_bookmarks(table_bookmarks, &mut doc, marks);
         browser
             .table_views
             .insert(at.clone(), TableView { of, rows_from: None, doc, tab: None, last_used: used });
@@ -2836,15 +2840,16 @@ pub(crate) fn two_da(
     view.tab = Some(tab.clone());
     let id = view.doc.id;
     let has = crate::table_view::grid_has_keys(app, ui.ctx(), id, tab);
-    let Moonglow { browser, game, settings, talk, talk_view, .. } = app;
+    let Moonglow { browser, game, settings, talk, talk_view, keymap, table_bookmarks, .. } = app;
     let view = browser.table_views.get_mut(&at).expect("made above");
     let doc = &mut view.doc;
     doc.strref_text = strrefs;
     view_header(ui, doc);
-    keys_in(doc, ui, true, has);
+    keys_in(doc, ui, true, has, keymap);
     let talk = talk.as_ref().filter(|_| !talk_view.outside);
     let of = GridOf { settings, table_name: &name, talk, game: game.as_deref(), has_keys: has };
     grid_in(ui, doc, of, &kinds, &[], Some(l));
+    crate::table_view::keep_bookmarks(table_bookmarks, doc);
     crate::table_view::focus_asked(app, ui.ctx(), id, tab);
 }
 

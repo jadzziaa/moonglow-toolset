@@ -2476,3 +2476,293 @@ fn a_talk_table_string_s_cell_is_chosen_and_given_a_new_line() {
     let saved = mg_2da::TwoDa::parse(&saved, mg_core::Codepage::default()).unwrap();
     assert_eq!(saved.get(1, "Name"), Some("16777217"), "the number the line took");
 }
+
+/// A table of twelve rows (Label `L0` to `L11`, Cost) kept as a file,
+/// open in the 2DA editor with no module open; its id and its file.
+fn bookmark_table(name: &str) -> (Harness<'static, Moonglow>, u32, std::path::PathBuf) {
+    let dir = mg_testkit::scratch_dir(name);
+    let file = dir.join("marks.2da");
+    let mut text = String::from("2DA V2.0\n\n   Label  Cost\n");
+    for r in 0..12 {
+        text += &format!("{r}  L{r}  {r}\n");
+    }
+    std::fs::write(&file, text).unwrap();
+    let mut h = harness(Moonglow::new(None, Box::new(NoDialogs::default())), 1800.0, 900.0);
+    settle(&mut h);
+    let id = mg_ui::table_view::open_path(h.state_mut(), &file).unwrap();
+    settle(&mut h);
+    (h, id, file)
+}
+
+/// Table `id`, to change.
+fn table_doc<'h>(h: &'h mut Harness<'_, Moonglow>, id: u32) -> &'h mut mg_ui::table_view::TableDoc {
+    h.state_mut().tables.iter_mut().find(|d| d.id == id).expect("the table open")
+}
+
+/// Table `id`'s bookmarked rows.
+fn bookmarked(h: &mut Harness<'_, Moonglow>, id: u32) -> Vec<usize> {
+    table_doc(h, id).bookmarked_rows().to_vec()
+}
+
+/// Table `id`'s current row (that of the cell with the keys).
+fn current_row(h: &mut Harness<'_, Moonglow>, id: u32) -> Option<usize> {
+    table_doc(h, id).selected.map(|s| s.0)
+}
+
+/// Goes to row `row` of table `id` (its first column), its grid given the
+/// keys.
+fn to_row(h: &mut Harness<'_, Moonglow>, id: u32, row: usize) {
+    table_doc(h, id).go_to(row, 0);
+    mg_ui::table_view::take_keys(&h.ctx, id);
+    settle(h);
+}
+
+/// Ctrl (Command) with `key`, Shift too where `shift`, and the window at
+/// rest.
+fn ctrl_key(h: &mut Harness<'_, Moonglow>, key: egui::Key, shift: bool) {
+    let shift = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+    h.key_press_modifiers(egui::Modifiers::COMMAND | shift, key);
+    settle(h);
+}
+
+/// The current row of the 2DA grid is drawn with the script editor's
+/// current line's band across its cells: it follows a click, the arrows
+/// and Page Down, and with a range of cells chosen it stays on the row of
+/// the cell with the keys (where the Shift + click went), not the range's
+/// first.
+#[test]
+fn the_current_row_is_banded_and_follows_the_keys() {
+    let (mut h, id, _) = bookmark_table("ui-table-band");
+    let band = |h: &Harness<'_, Moonglow>| mg_ui::table_view::band_for_test(&h.ctx, id);
+    assert_eq!(band(&h), None, "no cell chosen: no band");
+    h.get_by_label("L2").click();
+    settle(&mut h);
+    let (row, rect) = band(&h).expect("the band drawn");
+    assert_eq!(row, 2);
+    let number = h.get_by_label("Row number 2").rect();
+    assert!(
+        (rect.top() - number.top()).abs() < 1.0,
+        "in line with its number: {rect:?} {number:?}"
+    );
+    let cost = h.get_by_label("L2").rect();
+    assert!(rect.left() <= cost.left() + 1.0 && rect.width() > 200.0, "across its cells: {rect:?}");
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    assert_eq!(band(&h).map(|b| b.0), Some(3), "Down");
+    h.key_press(egui::Key::PageDown);
+    settle(&mut h);
+    assert_eq!(band(&h).map(|b| b.0), Some(11), "Page Down, to the last");
+    // A range: from row 4 to row 8 by Shift + click, the keys on row 8.
+    h.get_by_label("L4").click();
+    settle(&mut h);
+    let eight = h.get_by_label("L8").rect().center();
+    h.hover_at(eight);
+    h.step();
+    press(&h, eight, true, egui::Modifiers::SHIFT);
+    h.step();
+    press(&h, eight, false, egui::Modifiers::SHIFT);
+    settle(&mut h);
+    assert_eq!(table_doc(&mut h, id).area().map(|a| (a.0, a.1)), Some((4, 8)), "a range");
+    assert_eq!(band(&h).map(|b| b.0), Some(8), "on the current row, not the range's first");
+}
+
+/// A click on a row's number in the gutter puts a bookmark on the row (its
+/// mark drawn, said to a screen reader) without moving the current cell,
+/// and takes it off again; F5 does the same on the current row.
+#[test]
+fn a_row_number_click_and_f5_bookmark_the_row() {
+    let (mut h, id, _) = bookmark_table("ui-table-bookmark-toggle");
+    to_row(&mut h, id, 9);
+    h.get_by_label("Row number 4").click();
+    settle(&mut h);
+    assert_eq!(bookmarked(&mut h, id), [4]);
+    assert_eq!(current_row(&mut h, id), Some(9), "the click moved no cell");
+    h.get_by_label("Row number 4, bookmarked");
+    mg_ui::table_view::take_keys(&h.ctx, id);
+    settle(&mut h);
+    h.key_press(egui::Key::F5);
+    settle(&mut h);
+    assert_eq!(bookmarked(&mut h, id), [4, 9], "F5 on the current row");
+    h.key_press(egui::Key::F5);
+    settle(&mut h);
+    assert_eq!(bookmarked(&mut h, id), [4], "F5 again: taken off");
+    h.get_by_label("Row number 4, bookmarked").click();
+    settle(&mut h);
+    assert!(bookmarked(&mut h, id).is_empty(), "a click again: taken off");
+    h.get_by_label("Row number 4");
+}
+
+/// Next Bookmark (Ctrl+F2) and Previous Bookmark (Ctrl+Shift+F2) go to the
+/// next bookmarked row after the current one and the one before, round
+/// from either end; one a Find hides is gone to, the Find cleared.
+#[test]
+fn next_and_previous_bookmark_go_round() {
+    let (mut h, id, _) = bookmark_table("ui-table-bookmark-steps");
+    for row in [2, 6, 9] {
+        table_doc(&mut h, id).toggle_bookmark(row);
+    }
+    to_row(&mut h, id, 7);
+    let mut went = Vec::new();
+    for shift in [false, false, true, true, true] {
+        ctrl_key(&mut h, egui::Key::F2, shift);
+        went.push(current_row(&mut h, id).unwrap());
+    }
+    assert_eq!(went, [9, 2, 9, 6, 2], "next, round, previous, round");
+    // Under a Find that shows row 6 alone: Next goes to 9, the Find cleared.
+    table_doc(&mut h, id).filter = "L6".into();
+    to_row(&mut h, id, 6);
+    ctrl_key(&mut h, egui::Key::F2, false);
+    assert_eq!(current_row(&mut h, id), Some(9));
+    assert_eq!(table_doc(&mut h, id).filter, "", "the Find cleared");
+    // With none: nothing moves.
+    for row in [2, 6, 9] {
+        table_doc(&mut h, id).toggle_bookmark(row);
+    }
+    ctrl_key(&mut h, egui::Key::F2, false);
+    assert_eq!(current_row(&mut h, id), Some(9));
+}
+
+/// Bookmarks follow their rows: a Delete Row above one numbers it one
+/// lower, and Undo puts it back; a bookmarked row deleted takes its
+/// bookmark with it, and Undo brings both back, Redo taking them again; a
+/// bookmark on a row added goes with the row's Undo and comes back with
+/// its Redo.
+#[test]
+fn bookmarks_follow_rows_deleted_and_added_and_undo() {
+    let (mut h, id, _) = bookmark_table("ui-table-bookmark-rows");
+    for row in [3, 7] {
+        table_doc(&mut h, id).toggle_bookmark(row);
+    }
+    let undo = |h: &mut Harness<'_, Moonglow>, redo: bool| {
+        mg_ui::table_view::take_keys(&h.ctx, id);
+        settle(h);
+        ctrl_key(h, if redo { egui::Key::Y } else { egui::Key::Z }, false);
+    };
+    to_row(&mut h, id, 5);
+    table_click(&mut h, mg_ui::table_view::DELETE_ROW);
+    assert_eq!(table_of(&h, id).len(), 11, "deleted");
+    assert_eq!(bookmarked(&mut h, id), [3, 6], "row 7 is row 6 now");
+    undo(&mut h, false);
+    assert_eq!(bookmarked(&mut h, id), [3, 7], "Undo: back");
+    to_row(&mut h, id, 3);
+    table_click(&mut h, mg_ui::table_view::DELETE_ROW);
+    assert_eq!(bookmarked(&mut h, id), [6], "row 3's bookmark gone with it");
+    undo(&mut h, false);
+    assert_eq!(bookmarked(&mut h, id), [3, 7], "Undo: row 3 and its bookmark back");
+    undo(&mut h, true);
+    assert_eq!(bookmarked(&mut h, id), [6], "Redo: gone again");
+    undo(&mut h, false);
+    // A row added, bookmarked: Undo takes both, Redo brings both.
+    table_click(&mut h, mg_ui::table_view::ADD_ROW);
+    assert_eq!(table_of(&h, id).len(), 13);
+    table_doc(&mut h, id).toggle_bookmark(12);
+    assert_eq!(bookmarked(&mut h, id), [3, 7, 12]);
+    undo(&mut h, false);
+    assert_eq!(bookmarked(&mut h, id), [3, 7], "the row added taken back");
+    undo(&mut h, true);
+    assert_eq!(bookmarked(&mut h, id), [3, 7, 12], "and given again, with its bookmark");
+}
+
+/// The Outliner lists a table's bookmarks over its columns: a quiet
+/// "Bookmarks" row of 0 with none; then the group with its count and a row
+/// for each ("Row 3" and its label), a click going to the row, the keys
+/// moving among them (Up from the first column onto them) and Enter going
+/// too.
+#[test]
+fn the_outliner_lists_bookmarks_and_goes_to_the_row() {
+    let (mut h, id, _) = bookmark_table("ui-table-bookmark-outliner");
+    h.get_by_label("0 bookmarks");
+    for row in [3, 8] {
+        table_doc(&mut h, id).toggle_bookmark(row);
+    }
+    settle(&mut h);
+    h.get_by_label("2 bookmarks");
+    assert!(h.query_by_label("0 bookmarks").is_none());
+    h.get_by_label("Row 8, L8").click();
+    settle(&mut h);
+    assert_eq!(current_row(&mut h, id), Some(8), "the click went to row 8");
+    assert_eq!(mg_ui::palette_view::arrow_keys_are(&h.ctx), "Marks", "the list has the keys");
+    h.key_press(egui::Key::ArrowUp);
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(current_row(&mut h, id), Some(3), "Up to Row 3, Enter");
+    // Down past the last bookmark: on to the columns (Enter there goes
+    // to the column, the row kept).
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(table_doc(&mut h, id).selected, Some((3, 1)), "Cost, the second column");
+}
+
+/// A table's bookmarks are kept for the session: closed and opened again
+/// it has them, by its rows; they are never written to the settings, and
+/// a new run opening the table has none.
+#[test]
+fn bookmarks_stay_for_the_session_and_are_not_saved() {
+    let (mut h, id, file) = bookmark_table("ui-table-bookmark-session");
+    let settings = h.state().settings.saved_text();
+    for row in [2, 5] {
+        table_doc(&mut h, id).toggle_bookmark(row);
+    }
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![Tab::Table(id)]));
+    settle(&mut h);
+    assert!(h.state().tables.iter().all(|d| d.id != id), "closed");
+    let again = mg_ui::table_view::open_path(h.state_mut(), &file).unwrap();
+    settle(&mut h);
+    assert_ne!(again, id);
+    assert_eq!(bookmarked(&mut h, again), [2, 5], "opened again: kept");
+    assert_eq!(h.state().settings.saved_text(), settings, "nothing of them in the settings");
+    // A new run, with those settings: none.
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    app.settings = h.state().settings.clone();
+    let mut h = harness(app, 1800.0, 900.0);
+    settle(&mut h);
+    let id = mg_ui::table_view::open_path(h.state_mut(), &file).unwrap();
+    settle(&mut h);
+    assert!(bookmarked(&mut h, id).is_empty(), "not kept past the run");
+}
+
+/// A table only looked at (the game's `spells.2da` in the resource tab)
+/// is bookmarked too, by its gutter and F5, and Next Bookmark goes there;
+/// closed and opened again, it keeps them.
+#[test]
+fn a_read_only_table_is_bookmarked_too() {
+    let Some(root) = mg_testkit::nwn_root() else {
+        eprintln!("skipped: no game install");
+        return;
+    };
+    let mut app = game_app(&root, None);
+    app.settings = Mode::Tabs.settings();
+    let mut h = harness(app, 1920.0, 900.0);
+    settle(&mut h);
+    let key = ResKey::parse("spells", ResType::TWODA).unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Resource(key)));
+    settle(&mut h);
+    let game = h.state().game.clone().unwrap();
+    let t = game.table("spells").unwrap();
+    h.get_by_label("Row number 3").click();
+    settle(&mut h);
+    h.get_by_label("Row number 3, bookmarked");
+    // F5 on the current row (the first's, clicked).
+    h.get_by_label(t.get(0, "Label").unwrap()).click();
+    settle(&mut h);
+    h.key_press(egui::Key::F5);
+    settle(&mut h);
+    h.get_by_label("Row number 0, bookmarked");
+    ctrl_key(&mut h, egui::Key::F2, false);
+    h.get_by_label_contains(&format!("Row 3, Label: {}", t.get(3, "Label").unwrap()));
+    // Closed and opened again: kept.
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![Tab::Resource(key)]));
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Resource(key)));
+    settle(&mut h);
+    h.get_by_label("Row number 0, bookmarked");
+    h.get_by_label("Row number 3, bookmarked");
+}

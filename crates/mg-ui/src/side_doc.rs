@@ -372,7 +372,11 @@ impl Moonglow {
         self.clear_failed(tab);
         match *tab {
             Tab::Hak(id) => self.haks.retain(|d| d.id != id),
-            Tab::Table(id) => self.tables.retain(|d| d.id != id),
+            Tab::Table(id) => {
+                // (Its bookmarks kept for the session first.)
+                crate::table_view::keep_all_bookmarks(self);
+                self.tables.retain(|d| d.id != id);
+            }
             Tab::Tileset(id) => {
                 // (What Check found is current where the file on disk is
                 // what was checked; else Problems says why not, M4's U20.)

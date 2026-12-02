@@ -1224,6 +1224,73 @@ fn table_editor() {
     shoot(&mut h, &dir, "table-editor-edit-menu");
 }
 
+/// The 2DA editor's current row banded and two rows bookmarked, the
+/// Outliner listing them over the columns (no module open: the Outliner
+/// alone in the Left Dock); with a range chosen, the band on the row of
+/// the cell with the keys; and rows past 20,000, a mark beside a number of
+/// five digits. At 1 and 2 pixels a point, dark and light.
+#[test]
+#[ignore]
+fn table_bookmarks() {
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::scratch_dir("screens-table-bookmarks");
+    let file = dir.join("weapons.2da");
+    let names = ["Dagger", "Shortsword", "Longsword", "Mace", "Spear", "Halberd", "Sling"];
+    let mut text = String::from("2DA V2.0\n\n   Label  Cost  Weight  Damage  Range\n");
+    for r in 0..20_012 {
+        let name = names[r % names.len()];
+        text +=
+            &format!("{r}  {name}{r}  {}  {}  d{}  ****\n", 2 + r % 40, 1 + r % 9, 4 + 2 * (r % 4));
+    }
+    std::fs::write(&file, text).unwrap();
+    for (scale, size) in [(1.0, (1280.0, 720.0)), (2.0, (1000.0, 600.0))] {
+        for light in [false, true] {
+            let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+            app.settings.hide_log = true;
+            // (Docked: the Outliner in the Left Dock beside the grid.)
+            app.settings.open_editors = mg_ui::OpenEditors::Tabs;
+            let mut h = Harness::builder()
+                .with_size(egui::vec2(size.0, size.1))
+                .with_pixels_per_point(scale)
+                .wgpu()
+                .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+            h.run_steps(3);
+            let id = mg_ui::table_view::open_path(h.state_mut(), &file).unwrap();
+            h.run_steps(4);
+            // (The Outliner, folded to its strip in a window under 1500.)
+            unfold_left_dock(&mut h);
+            h.run_steps(2);
+            let at = format!("@{scale}x{}", if light { "-light" } else { "" });
+            {
+                let doc = h.state_mut().tables.iter_mut().find(|d| d.id == id).unwrap();
+                doc.toggle_bookmark(5);
+                doc.toggle_bookmark(14);
+                doc.go_to(12, 1);
+            }
+            mg_ui::table_view::take_keys(&h.ctx, id);
+            h.run_steps(6);
+            shoot_in(&mut h, &dir, &format!("table-bookmarks{at}"), light);
+            // A range from row 9 to row 12, the keys on 12.
+            {
+                let doc = h.state_mut().tables.iter_mut().find(|d| d.id == id).unwrap();
+                doc.go_to(9, 1);
+                doc.select_to((12, 3));
+            }
+            h.run_steps(4);
+            shoot_in(&mut h, &dir, &format!("table-bookmarks-range{at}"), light);
+            // Past row 20,000: a bookmark beside a five-digit number.
+            {
+                let doc = h.state_mut().tables.iter_mut().find(|d| d.id == id).unwrap();
+                doc.toggle_bookmark(20_004);
+                doc.toggle_bookmark(20_008);
+                doc.go_to(20_006, 2);
+            }
+            h.run_steps(6);
+            shoot_in(&mut h, &dir, &format!("table-bookmarks-wide{at}"), light);
+        }
+    }
+}
+
 /// Take Rows with a row both copies changed (the override's feat.2da over
 /// the game's), its cells being chosen; and a talk-table string's cell,
 /// its strings found by a part of their text.

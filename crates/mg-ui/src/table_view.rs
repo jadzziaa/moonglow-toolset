@@ -170,6 +170,20 @@ pub struct TableDoc {
     /// Find References to Row being run, on a thread of its own: let go of
     /// as another row is chosen or the table changes ([`panels::Looking`]).
     looking: Option<panels::Looking>,
+    /// The rows bookmarked (a click on a row's number, Toggle Bookmark's
+    /// F5), by their identity: they follow their rows through a Delete
+    /// Row, its Undo and Redo, rows added and taken back.
+    bookmarks: std::collections::BTreeSet<mg_module::table_edit::RowId>,
+    /// Bumped as a bookmark is put on or taken off.
+    marks_revision: u64,
+    /// The rows bookmarked, by number, for the history, the count of
+    /// changes and the bookmarks' revision they were worked out for.
+    #[allow(clippy::type_complexity)]
+    marked: Option<((u64, u64, u64), Arc<Vec<usize>>)>,
+    /// What the session keeps its bookmarks by ([`bookmarks_key`]), and
+    /// the state it was last given them at ([`keep_bookmarks`]).
+    marks_key: Option<String>,
+    marks_kept: Option<(u64, u64, u64)>,
 }
 
 /// A table's description as read from its file (`name.2da.toml` beside
@@ -241,6 +255,84 @@ impl TableDoc {
             pending: Pending::default(),
             cell_typed: None,
             looking: None,
+            bookmarks: Default::default(),
+            marks_revision: 0,
+            marked: None,
+            marks_key: None,
+            marks_kept: None,
+        }
+    }
+
+    /// The rows bookmarked, by their numbers now, in order.
+    pub fn bookmarked_rows(&mut self) -> Arc<Vec<usize>> {
+        let now = (self.history, self.edit.changes(), self.marks_revision);
+        if let Some((at, rows)) = &self.marked
+            && *at == now
+        {
+            return rows.clone();
+        }
+        let rows = Arc::new(self.edit.rows_of(&self.bookmarks));
+        self.marked = Some((now, rows.clone()));
+        rows
+    }
+
+    /// A bookmark put on row `row`, or taken off it.
+    pub fn toggle_bookmark(&mut self, row: usize) {
+        let Some(id) = self.edit.row_id(row) else { return };
+        if !self.bookmarks.remove(&id) {
+            self.bookmarks.insert(id);
+        }
+        self.marks_revision += 1;
+    }
+
+    /// The rows bookmarked set to `rows` (those the table has).
+    fn set_bookmarked_rows(&mut self, rows: &[usize]) {
+        self.bookmarks = rows.iter().filter_map(|r| self.edit.row_id(*r)).collect();
+        self.marks_revision += 1;
+    }
+
+    /// Goes to row `row`, in the current cell's column (else the first
+    /// shown): a Find that hides it is cleared, as the next wrong cell's
+    /// button does.
+    pub fn go_to_row(&mut self, row: usize) {
+        if row >= self.edit.table().len() {
+            return;
+        }
+        let names = self.edit.table().columns();
+        let shown =
+            |c: usize| !names.get(c).is_some_and(|n| self.hidden.contains(&n.to_lowercase()));
+        let column = (self.selected.map(|s| s.1).filter(|c| shown(*c)))
+            .or_else(|| (0..names.len()).find(|c| shown(*c)))
+            .unwrap_or(0);
+        if !shown_rows(self).contains(&row) {
+            self.filter.clear();
+        }
+        self.go_to(row, column);
+    }
+
+    /// Next Bookmark (`forward`) or Previous Bookmark: the next bookmarked
+    /// row after the current one, or the one before, round from the end
+    /// (in a view narrowed to a layer's rows, among those). Whether there
+    /// was one to go to.
+    pub fn step_bookmark(&mut self, forward: bool) -> bool {
+        let rows = self.bookmarked_rows();
+        let marked: std::collections::BTreeSet<usize> = match &self.within {
+            Some(within) => {
+                rows.iter().copied().filter(|r| within.binary_search(r).is_ok()).collect()
+            }
+            None => rows.iter().copied().collect(),
+        };
+        let at = self.selected.map_or(usize::MAX, |s| s.0);
+        let to = match at {
+            usize::MAX if forward => marked.first().copied(),
+            _ => crate::widgets::next_mark(&marked, at, forward),
+        };
+        match to {
+            Some(row) => {
+                self.go_to_row(row);
+                true
+            }
+            None => false,
         }
     }
 
@@ -298,6 +390,20 @@ impl TableDoc {
                 Some(dir) => format!("{}/{name}", dir.display()),
                 None => name,
             },
+        }
+    }
+
+    /// What the session keeps its bookmarks by ([`Moonglow::table_bookmarks`]):
+    /// a module's table by the module's place and its name (two modules'
+    /// tables of one name are apart), a hak's and a file's as their
+    /// widths are ([`TableDoc::widths_key`]).
+    fn bookmarks_key(&self, app: &Moonglow) -> String {
+        match &self.home {
+            Home::Module => {
+                let module = app.module_path().map(|p| p.display().to_string()).unwrap_or_default();
+                format!("table:{module}|{}", self.name())
+            }
+            _ => format!("table:{}", self.widths_key(app)),
         }
     }
 
@@ -442,11 +548,55 @@ fn open_doc(app: &mut Moonglow, key: ResKey, home: Home, edit: Editing, data: &[
     app.next_table += 1;
     let id = app.next_table;
     let mut doc = TableDoc::new(id, key, home, edit);
+    let marks = doc.bookmarks_key(app);
+    take_bookmarks(&app.table_bookmarks, &mut doc, marks);
     doc.compact = is_compact(data);
     doc.read = Arc::from(data);
     app.tables.push(doc);
     app.actions.push(Action::OpenTab(Tab::Table(id)));
     id
+}
+
+/// Table `doc`'s bookmarks as the session kept them by `key` (closed and
+/// opened again in the same run), and that key to keep them by.
+pub(crate) fn take_bookmarks(
+    store: &std::collections::HashMap<String, Vec<usize>>,
+    doc: &mut TableDoc,
+    key: String,
+) {
+    if let Some(rows) = store.get(&key) {
+        doc.set_bookmarked_rows(rows);
+    }
+    doc.marks_key = Some(key);
+    doc.marks_kept = Some((doc.history, doc.edit.changes(), doc.marks_revision));
+}
+
+/// Table `doc`'s bookmarks given to the session's keeping (by their rows'
+/// numbers) where they or its rows changed since they last were: after
+/// each frame it is drawn, and as it closes.
+pub(crate) fn keep_bookmarks(
+    store: &mut std::collections::HashMap<String, Vec<usize>>,
+    doc: &mut TableDoc,
+) {
+    let Some(key) = doc.marks_key.clone() else { return };
+    let now = (doc.history, doc.edit.changes(), doc.marks_revision);
+    if doc.marks_kept == Some(now) {
+        return;
+    }
+    doc.marks_kept = Some(now);
+    let rows = doc.bookmarked_rows();
+    match rows.is_empty() {
+        true => _ = store.remove(&key),
+        false => _ = store.insert(key, rows.to_vec()),
+    }
+}
+
+/// Every open table's bookmarks given to the session's keeping
+/// ([`keep_bookmarks`]): before tables are closed.
+pub(crate) fn keep_all_bookmarks(app: &mut Moonglow) {
+    for doc in &mut app.tables {
+        keep_bookmarks(&mut app.table_bookmarks, doc);
+    }
 }
 
 fn is_compact(data: &[u8]) -> bool {
@@ -1007,7 +1157,11 @@ fn read_again(app: &mut Moonglow, ctx: &egui::Context, at: usize) {
     doc.read = Arc::from(&data[..]);
     match parsed {
         Ok(t) if !doc.has_unsaved() => {
+            // (The bookmarks by their rows' numbers: the rows read again
+            // are new ones.)
+            let marked = doc.bookmarked_rows();
             doc.edit = Editing::new(t);
+            doc.set_bookmarked_rows(&marked);
             doc.history += 1;
             doc.compact = is_compact(&data);
             doc.changed();
@@ -1776,6 +1930,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, id: u32) {
     }
     keys(app, ui, at);
     grid(app, ui, at, &kinds, &faults);
+    let Moonglow { tables, table_bookmarks, .. } = app;
+    keep_bookmarks(table_bookmarks, &mut tables[at]);
     if strip {
         crate::outliner::over(app, ui, crate::outliner::Owner::Table(id));
     }
@@ -1787,6 +1943,22 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, id: u32) {
         save_as_file(app, id);
     }
     focus_asked(app, ui.ctx(), id, &Tab::Table(id));
+}
+
+/// A row's number's tip in the grid's gutter.
+pub const GUTTER_TIP: &str = "Click to bookmark the row, or take its bookmark off";
+
+/// Where the grid of table `id` notes its current row's band as drawn
+/// (its row and rect), for the tests.
+fn band_id(id: u32) -> egui::Id {
+    egui::Id::unique(("table-band", id))
+}
+
+/// The row and rect of the current row's band in table `id`'s grid as
+/// last drawn (an editor's id, or a view's), for the tests.
+#[doc(hidden)]
+pub fn band_for_test(ctx: &egui::Context, id: u32) -> Option<(usize, egui::Rect)> {
+    ctx.data(|d| d.get_temp(band_id(id)))
 }
 
 /// The name of a table's header (`mg_uikit::header`; a screen reader's and
@@ -2422,13 +2594,21 @@ fn keys(app: &mut Moonglow, ui: &mut Ui, at: usize) {
     if has {
         app.undo_keys = Some(Tab::Table(id));
     }
-    keys_in(&mut app.tables[at], ui, false, has);
+    let Moonglow { tables, keymap, .. } = app;
+    keys_in(&mut tables[at], ui, false, has, keymap);
 }
 
 /// [`keys`] in a table's grid; `read_only` (the resource browser's view):
-/// the keys that move and Ctrl+C alone; `has`: whether its grid has the
-/// keys ([`grid_has_keys`]).
-pub(crate) fn keys_in(doc: &mut TableDoc, ui: &mut Ui, read_only: bool, has: bool) {
+/// the keys that move, the bookmarks' and Ctrl+C alone; `has`: whether
+/// its grid has the keys ([`grid_has_keys`]); `keymap`, Options ›
+/// Keyboard's (the bookmarks' keys).
+pub(crate) fn keys_in(
+    doc: &mut TableDoc,
+    ui: &mut Ui,
+    read_only: bool,
+    has: bool,
+    keymap: &crate::keys::Keymap,
+) {
     // "Go to the next wrong cell", from the header's button.
     if doc.go_to == "!" {
         doc.go_to.clear();
@@ -2451,6 +2631,23 @@ pub(crate) fn keys_in(doc: &mut TableDoc, ui: &mut Ui, read_only: bool, has: boo
     }
     if ui.ctx().egui_wants_keyboard_input() {
         return;
+    }
+    // Toggle Bookmark on the current row, Next and Previous Bookmark (the
+    // script's and the conversation's keys): a bookmark changes no cell,
+    // so a table only looked at takes them too.
+    {
+        use crate::keys::Cmd;
+        let cmd = |ui: &mut Ui, c: Cmd| ui.input_mut(|i| keymap.consume(i, c));
+        if cmd(ui, Cmd::TableBookmark)
+            && let Some((row, _)) = doc.selected
+        {
+            doc.toggle_bookmark(row);
+        }
+        if cmd(ui, Cmd::TableNextBookmark) {
+            doc.step_bookmark(true);
+        } else if cmd(ui, Cmd::TablePreviousBookmark) {
+            doc.step_bookmark(false);
+        }
     }
     let Some((row, column)) = doc.selected else { return };
     let rows = shown_rows(doc);
@@ -2774,6 +2971,18 @@ pub(crate) fn grid_in(
     let pitch = row_height + (step - control);
     let reveal = std::mem::take(&mut doc.reveal);
     let selected = doc.selected;
+    // (The current row, banded as the script editor's cursor line, with
+    // several rows chosen too: the row of the cell with the keys. The rows
+    // bookmarked, marked in the gutter; a click on a row's number puts a
+    // bookmark on it or takes it off.)
+    let current_row = selected.map(|s| s.0);
+    let marked = doc.bookmarked_rows();
+    let mut mark_clicked = None;
+    let ppp = ui.ctx().pixels_per_point();
+    let table_id = doc.id;
+    ui.ctx().data_mut(|d| d.remove::<(usize, egui::Rect)>(band_id(table_id)));
+    // (A row's cells' width, to its last column's right.)
+    let row_width = lefts.last().zip(widths.last()).map_or(lead, |(l, w)| l + w);
     let area = doc.area().filter(|a| (a.0, a.2) != (a.1, a.3));
     let dragging = doc.dragging && ui.input(|i| i.pointer.primary_down());
     doc.dragging = dragging;
@@ -2804,7 +3013,11 @@ pub(crate) fn grid_in(
     let (scroll_x, scroll_y) = (doc.scroll.x, doc.scroll.y);
     let spacing_x = ui.spacing().item_spacing.x;
     let bar = ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_inner_margin;
-    let view_width = (ui.available_width() - NUMBER).max(0.0);
+    // (The gutter as wide as the board's, or wider for a table of 10,000
+    // rows and more: room for a bookmark's mark before a number of five
+    // digits.)
+    let number_w = look::number_width(ui, doc.edit.table().len());
+    let view_width = (ui.available_width() - number_w).max(0.0);
     let rows_height = (ui.available_height() - look::HEADER_HIGH - bar).max(row_height);
     let scroll_edge = std::mem::take(&mut doc.edge_scroll);
     let mut target_x =
@@ -2830,7 +3043,7 @@ pub(crate) fn grid_in(
     ui.horizontal(|ui| {
         // (The corner over the rows' numbers, the gutter's.)
         let (corner, _) =
-            ui.allocate_exact_size(egui::vec2(NUMBER, look::HEADER_HIGH), egui::Sense::hover());
+            ui.allocate_exact_size(egui::vec2(number_w, look::HEADER_HIGH), egui::Sense::hover());
         look::header_cell(ui, corner);
         egui::ScrollArea::horizontal()
             .id_salt(("table-head", id))
@@ -3097,7 +3310,7 @@ pub(crate) fn grid_in(
     let room = ui.available_height();
     let shown = mg_uikit::with_rows(ui, |ui| {
         ui.horizontal_top(|ui| {
-            let gutter = egui::vec2(NUMBER, (room - bar).max(row_height));
+            let gutter = egui::vec2(number_w, (room - bar).max(row_height));
             let down = egui::Layout::top_down(egui::Align::Min);
             ui.allocate_ui_with_layout(gutter, down, |ui| {
                 // (The board's gutter: `bar`, a line at its right.)
@@ -3110,11 +3323,26 @@ pub(crate) fn grid_in(
                     .vertical_scroll_offset(gutter_y)
                     .show_rows(ui, row_height, rows.len(), |ui, range| {
                         for &r in &rows[range] {
-                            let (rect, _) = ui.allocate_exact_size(
-                                egui::vec2(NUMBER, row_height),
-                                egui::Sense::hover(),
+                            let (rect, cell) = ui.allocate_exact_size(
+                                egui::vec2(number_w, row_height),
+                                egui::Sense::click(),
                             );
-                            look::number(ui, &tokens, rect, r);
+                            let here = current_row == Some(r);
+                            let bookmarked = marked.binary_search(&r).is_ok();
+                            if here {
+                                look::band(ui.painter(), &tokens, rect, None);
+                            }
+                            look::number(ui, &tokens, rect, r, here, bookmarked);
+                            cell.widget_info(|| {
+                                let said = match bookmarked {
+                                    true => format!("Row number {r}, bookmarked"),
+                                    false => format!("Row number {r}"),
+                                };
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, said)
+                            });
+                            if cell.on_hover_text(GUTTER_TIP).clicked() {
+                                mark_clicked = Some(r);
+                            }
                         }
                     });
             });
@@ -3129,6 +3357,13 @@ pub(crate) fn grid_in(
                         // looked through all of the table's.)
                         let wrong_here = row_faults(faults, r);
                         let row = ui.horizontal(|ui| {
+                            // (The current row's band, under its cells.)
+                            if current_row == Some(r) {
+                                let size = egui::vec2(row_width, row_height);
+                                let band = egui::Rect::from_min_size(ui.cursor().min, size);
+                                look::band(ui.painter(), &tokens, band, Some(ppp));
+                                ui.ctx().data_mut(|d| d.insert_temp(band_id(table_id), (r, band)));
+                            }
                             // (The layer the row comes from, in a view.)
                             if let Some(l) = layered {
                                 let origin = l.row_origin(r);
@@ -3321,6 +3556,9 @@ pub(crate) fn grid_in(
         .inner
     });
     doc.scroll = shown.state.clamped_offset();
+    if let Some(r) = mark_clicked {
+        doc.toggle_bookmark(r);
+    }
     if (shown.state.clamped_offset() - egui::vec2(head_x, gutter_y)).length_sq() > 0.25 {
         ui.ctx().request_repaint();
     }
@@ -3440,17 +3678,77 @@ pub(crate) mod look {
         ui.painter().vline(rect.right() - 0.5, rect.y_range(), egui::Stroke::new(1.0, t.line));
     }
 
-    /// A row's number in the gutter: monospace 12 in `text-3`, at its
-    /// right with 8 to spare, a `cell-line` at its foot.
-    pub(crate) fn number(ui: &mut egui::Ui, t: &mg_uikit::Tokens, rect: egui::Rect, row: usize) {
+    /// The current row's band (`inset`, the grid's own: the script's
+    /// `current-line` was too faint over cells), under its cells; with `edges` (the pixels per
+    /// point), its `current-line-edge` hairlines at its top and foot, on
+    /// whole pixels, as the script's over its text (not in the gutter).
+    pub(crate) fn band(
+        p: &egui::Painter,
+        t: &mg_uikit::Tokens,
+        rect: egui::Rect,
+        edges: Option<f32>,
+    ) {
+        p.rect_filled(rect, 0.0, t.inset);
+        for edge in edges
+            .map(|ppp| crate::script_view::hairlines(rect.y_range(), ppp))
+            .into_iter()
+            .flatten()
+        {
+            p.rect_filled(
+                egui::Rect::from_x_y_ranges(rect.x_range(), edge),
+                0.0,
+                t.current_line_edge,
+            );
+        }
+    }
+
+    /// The gutter's width for a table of `rows` rows: [`NUMBER`](super::NUMBER),
+    /// or more where its last number and a bookmark's mark before it (the
+    /// script's room for it) would not fit.
+    pub(crate) fn number_width(ui: &egui::Ui, rows: usize) -> f32 {
+        let font = egui::FontId::monospace(12.0);
+        let digit = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
+        let digits = rows.saturating_sub(1).max(1).to_string().len() as f32;
+        let mark = 2.0 + crate::script_layout::GUTTER_LEFT;
+        super::NUMBER.max((mark + digit * digits + 8.0).ceil())
+    }
+
+    /// A row's number in the gutter: monospace 12 in `text-3` (the
+    /// current row's in `text`, brighter, as the script's current line's),
+    /// at its right with 8 to spare, a `cell-line` at its foot; a
+    /// bookmarked row's the script's bookmark mark at its left, in
+    /// `text-3`, as large as the script's.
+    pub(crate) fn number(
+        ui: &mut egui::Ui,
+        t: &mg_uikit::Tokens,
+        rect: egui::Rect,
+        row: usize,
+        current: bool,
+        bookmarked: bool,
+    ) {
         ui.painter().hline(
             rect.x_range(),
             rect.bottom() - 0.5,
             egui::Stroke::new(1.0, t.cell_line),
         );
-        let text = egui::RichText::new(row.to_string())
-            .font(egui::FontId::monospace(12.0))
-            .color(t.text_3);
+        let font = egui::FontId::monospace(12.0);
+        if bookmarked {
+            // (Before the number, a gap of the script's between: smaller
+            // where a number of five digits leaves less room, 20,000 rows.)
+            let digit = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
+            let number_left = rect.right() - 8.0 - digit * row.to_string().len() as f32;
+            let room = crate::script_layout::GUTTER_LEFT - crate::script_layout::MARK_GAP;
+            let left = rect.left() + 2.0;
+            let side = (number_left - crate::script_layout::MARK_GAP - left).clamp(6.0, room);
+            let at = egui::pos2(left + side / 2.0, rect.center().y);
+            let square = egui::Rect::from_center_size(at, egui::Vec2::splat(side));
+            mg_uikit::Icon::Bookmark.paint(ui.painter(), square, t.accent);
+        }
+        let text = egui::RichText::new(row.to_string()).font(font).color(if current {
+            t.text
+        } else {
+            t.text_3
+        });
         let inner = rect.shrink2(egui::vec2(8.0, 0.0));
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout))
@@ -3565,12 +3863,15 @@ fn typed_text(ui: &mut Ui) -> Option<String> {
 /// A row's name for a list of rows to choose from: its number and its
 /// first cell that says something.
 fn row_label(t: &TwoDa, row: usize) -> String {
+    format!("{row}  {}", row_words(t, row))
+}
+
+/// What a row is called: its Label (or Name) cell, else its first cell
+/// with something, else `****` (Go to's list, the Outliner's bookmarks).
+pub(crate) fn row_words(t: &TwoDa, row: usize) -> String {
     let named = ["Label", "LABEL", "Name", "NAME"].iter().find_map(|c| t.get(row, c));
     let text = named.or_else(|| (0..t.columns().len()).find_map(|c| t.cell(row, c)));
-    match text {
-        Some(text) => format!("{row}  {text}"),
-        None => format!("{row}  ****"),
-    }
+    text.unwrap_or("****").to_string()
 }
 
 /// What a column holds, where the checks know: the table's own
@@ -4485,6 +4786,31 @@ mod tests {
         assert_eq!(app.tables[0].edit.table().cell(0, 0), Some("changed_outside"));
         assert_ne!(app.tables[0].seen, seen);
         assert_eq!(app.settings.table_widths, [(key, vec![("Name".to_string(), 222)])]);
+    }
+
+    /// The rows' numbers' gutter is the board's 54 for a table of under
+    /// 10,000 rows; at 20,000 it widens, so a bookmark's mark (the
+    /// script's 12 points before the number) never covers a number of
+    /// five digits.
+    #[test]
+    fn the_gutter_widens_for_a_mark_before_five_digits() {
+        let ctx = egui::Context::default();
+        let mut widths = Vec::new();
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let digit = ui.fonts_mut(|f| f.glyph_width(&egui::FontId::monospace(12.0), '0'));
+            for rows in [0, 12, 9_999, 20_012] {
+                widths.push((rows, look::number_width(ui, rows), digit));
+            }
+        })
+        .textures_delta
+        .clear();
+        let at = |rows: usize| widths.iter().find(|w| w.0 == rows).unwrap();
+        for rows in [0, 12, 9_999] {
+            assert_eq!(at(rows).1, NUMBER, "{rows} rows");
+        }
+        let (_, wide, digit) = *at(20_012);
+        let mark = 2.0 + crate::script_layout::GUTTER_LEFT;
+        assert!(wide > NUMBER && wide >= mark + 5.0 * digit + 8.0, "{wide}");
     }
 
     #[test]

@@ -1007,7 +1007,8 @@ pub(crate) fn references(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) 
 /// and columns and where it is kept ("840 rows, 59 columns, in the
 /// module"; in a hak, in a file); and the grid's keys, fixed today: Enter
 /// Type, Shift + Click Select to, Delete Empty, Ctrl + C Copy (Cmd on
-/// macOS), Ctrl + V Paste, Tab Next column, Esc Leave grid. The keys only
+/// macOS), Ctrl + V Paste, Tab Next column, F5 Bookmark (Toggle Bookmark's
+/// key), Esc Leave grid. The keys only
 /// while the grid has them and nothing is typed in it (Shift + Click
 /// always), none while a modal, a dialog or a menu is in front.
 pub(crate) fn shown(
@@ -1054,6 +1055,7 @@ pub(crate) fn shown(
         hints.push(Hint::keys([ctrl, "C"], "Copy"));
         hints.push(Hint::keys([ctrl, "V"], "Paste"));
         hints.push(Hint::keys(["Tab"], "Next column"));
+        hints.extend(k.hint(crate::keys::Cmd::TableBookmark, "Bookmark"));
         hints.push(Hint::keys(["Esc"], "Leave grid"));
     }
     Shown { hints, counts, note: None }
@@ -1062,7 +1064,8 @@ pub(crate) fn shown(
 /// What the Status Bar shows beside a table only looked at (the resource
 /// browser's view of the game's or a hak's copy): its rows and columns and
 /// whose it is, and the keys it has (Shift + Click Select to; with the
-/// keys, Ctrl + C Copy, Tab Next column, Esc Leave grid), none of those
+/// keys, Ctrl + C Copy, Tab Next column, F5 Bookmark, Esc Leave grid),
+/// none of those
 /// that change a table.
 pub(crate) fn shown_read_only(
     k: &crate::shell::HintKeys<'_>,
@@ -1090,6 +1093,7 @@ pub(crate) fn shown_read_only(
     if keys {
         hints.push(Hint::keys([k.ctrl(), "C"], "Copy"));
         hints.push(Hint::keys(["Tab"], "Next column"));
+        hints.extend(k.hint(crate::keys::Cmd::TableBookmark, "Bookmark"));
         hints.push(Hint::keys(["Esc"], "Leave grid"));
     }
     Shown { hints, counts, note: None }

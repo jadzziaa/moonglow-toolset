@@ -1007,6 +1007,11 @@ pub struct Moonglow {
     /// The 2DAs open in the table editor.
     pub tables: Vec<table_view::TableDoc>,
     pub(crate) next_table: u32,
+    /// The 2DA tables' bookmarked rows, kept for the session alone (never
+    /// in the settings): by what each table is kept by
+    /// (`table_view::bookmarks_key`), so a table closed and opened again
+    /// in the same run has them again.
+    pub(crate) table_bookmarks: std::collections::HashMap<String, Vec<usize>>,
     /// The Open 2DA window.
     pub open_table: Option<table_view::OpenTable>,
     pub(crate) next_hak: u32,
@@ -1954,6 +1959,7 @@ impl Moonglow {
             next_hak: 0,
             tables: Vec::new(),
             next_table: 0,
+            table_bookmarks: Default::default(),
             open_table: None,
             hak_list: Default::default(),
             suggested_hak: None,
@@ -5616,6 +5622,7 @@ impl Moonglow {
         self.scripts.clear();
         // (The module's own 2DAs too: kept, the next module's Save would
         // write them into it, and it would look changed from the start.)
+        table_view::keep_all_bookmarks(self);
         self.tables.retain(|d| d.home != table_view::Home::Module);
         // (`nwscript.nss` too: Options' reload closes the module, and
         // another install has its own.)

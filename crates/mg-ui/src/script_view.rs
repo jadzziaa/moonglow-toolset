@@ -1386,6 +1386,8 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     let mut open_replace = false;
     let mut find_next = false;
     let mut toggle_bookmark = false;
+    // (Next Bookmark: Some(true); Previous: Some(false).)
+    let mut step_bookmark = None;
     let mut complete = false;
     let mut set_numbered = None;
     let mut go_numbered = None;
@@ -1402,6 +1404,11 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
         open_replace = cmd(Cmd::Replace);
         find_next = cmd(Cmd::FindNext);
         toggle_bookmark = cmd(Cmd::Bookmark);
+        if cmd(Cmd::NextBookmark) {
+            step_bookmark = Some(true);
+        } else if cmd(Cmd::PreviousBookmark) {
+            step_bookmark = Some(false);
+        }
         complete = cmd(Cmd::Complete);
         references = cmd(Cmd::References);
         definition = cmd(Cmd::Definition);
@@ -1520,6 +1527,17 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
         // Setting a number again on its line clears it.
         buf.numbered[n] = if buf.numbered[n] == Some(line) { None } else { Some(line) };
         app.script_tools.ask_forward(Some(key), InfoTab::Bookmarks, false);
+    }
+    if let Some(forward) = step_bookmark {
+        let at = cursor(&ctx, key).map_or(0, |c| c.0);
+        let buf = &app.scripts[&key];
+        let line = tools::line_of(&buf.text, at);
+        // (The lines the gutter marks: bookmarked, and numbered.)
+        let marked: std::collections::BTreeSet<usize> =
+            buf.bookmarks.iter().chain(buf.numbered.iter().flatten()).copied().collect();
+        if let Some(to) = crate::widgets::next_mark(&marked, line, forward) {
+            app.script_tools.jump = Some((key, tools::line_start(&buf.text, to)));
+        }
     }
     if let Some(line) = go_numbered.and_then(|n| app.scripts[&key].numbered[n]) {
         let at = tools::line_start(&app.scripts[&key].text, line);

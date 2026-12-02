@@ -3,7 +3,7 @@ type: Manual Page
 title: Conversations
 description: Conversations - the editor's header and tree, a line's Data and the Search in the Right Dock's Node section, the Conversation panel, the bookmarks in the Outliner, the Status Bar's hints, the Conversation Test, writing conversations elsewhere, the Script Wizard and backups.
 tags: [manual, conversations]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-25T08:49:31Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T16:09:34Z }
 ---
 
 # Conversations
@@ -175,7 +175,11 @@ right-click menu, puts a bookmark on the line chosen or takes it off.
 So does F5 while the tree has the keys or the pointer is over the
 editor (Toggle Bookmark in Options › Keyboard's Conversation Editor
 group, the script editor's key), and the Command Palette's Toggle
-Bookmark.
+Bookmark. **Ctrl+F2** goes to the next bookmark after the line chosen
+and **Ctrl+Shift+F2** to the one before, in the bookmarks' order in the
+Outliner, round from the last to the first (from the first or the last
+where the line chosen has none; Next Bookmark and Previous Bookmark in
+the same Options group).
 
 Beside a conversation in front, the **Outliner** under the Left Dock's
 tabs names the conversation and lists its bookmarks in a **Bookmarks**

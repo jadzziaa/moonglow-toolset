@@ -14,8 +14,9 @@ type CellChange = (usize, usize, Option<String>, Option<String>);
 #[derive(Debug, Clone, PartialEq)]
 enum Change {
     Cells(Vec<CellChange>),
-    /// Rows added at the end, with the cells they were given.
-    Rows(usize, Vec<CellChange>),
+    /// Rows added at the end, with the cells they were given and the
+    /// rows' identities (a Redo gives them back the same).
+    Rows(usize, Vec<CellChange>, Vec<RowId>),
     Column(String),
     /// A column taken out: where it was, its name and its cells.
     ColumnOut(usize, String, Vec<Option<String>>),
@@ -23,10 +24,18 @@ enum Change {
     ColumnMoved(usize, usize),
     /// A column renamed: which, from what, to what.
     ColumnNamed(usize, String, String),
-    /// A row taken away, with the cells it had: the rows after it are
-    /// each one number lower.
-    Dropped(usize, Vec<Option<String>>),
+    /// A row taken away, with the cells it had and its identity: the rows
+    /// after it are each one number lower.
+    Dropped(usize, Vec<Option<String>>, RowId),
 }
+
+/// A row's identity while its table is edited: it stays with the row as
+/// rows before it are taken away or put back (Delete Row, its Undo), and
+/// a row an Undo takes away has it again at the Redo. Not saved: a table
+/// read again gives its rows new ones. (The 2DA editor's bookmarks are
+/// kept by it.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RowId(u64);
 
 /// A table being edited.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +58,10 @@ pub struct Editing {
     /// Recent cell-only edits (without row/column renumbering): `(changes_after,
     /// sorted_rows, emptiness_changed)` for incremental UI re-filtering/faults.
     cell_edits: std::collections::VecDeque<(u64, Vec<usize>, bool)>,
+    /// Each row's identity, in the rows' order ([`RowId`]).
+    ids: Vec<RowId>,
+    /// The identity the next new row is given.
+    next_id: u64,
 }
 
 /// How many of the latest renumberings [`Editing::follow`] can go back
@@ -193,7 +206,10 @@ pub fn candidates(ours: &TwoDa, other: &TwoDa, base: Option<&TwoDa>) -> Vec<Cand
 impl Editing {
     pub fn new(table: TwoDa) -> Editing {
         let table = Arc::new(table);
+        let rows = table.len() as u64;
         Editing {
+            ids: (0..rows).map(RowId).collect(),
+            next_id: rows,
             table,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -252,8 +268,8 @@ impl Editing {
     /// columns anew, at the change just counted.
     fn note_moves(&mut self, change: &Change, forward: bool) {
         let m = match (change, forward) {
-            (Change::Dropped(row, _), true) => Move::RowOut(*row),
-            (Change::Dropped(row, _), false) => Move::RowIn(*row),
+            (Change::Dropped(row, ..), true) => Move::RowOut(*row),
+            (Change::Dropped(row, ..), false) => Move::RowIn(*row),
             (Change::Rows(..), false) => Move::RowsTo(self.table.len()),
             (Change::ColumnOut(column, ..), true) => Move::ColumnOut(*column),
             (Change::ColumnOut(column, ..), false) => Move::ColumnIn(*column),
@@ -340,6 +356,28 @@ impl Editing {
 
     pub fn table(&self) -> &TwoDa {
         &self.table
+    }
+
+    /// Row `row`'s identity, where there is such a row.
+    pub fn row_id(&self, row: usize) -> Option<RowId> {
+        self.ids.get(row).copied()
+    }
+
+    /// The rows (their numbers now, in order) of those of `ids` still in
+    /// the table.
+    pub fn rows_of(&self, ids: &std::collections::BTreeSet<RowId>) -> Vec<usize> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        (self.ids.iter().enumerate()).filter(|(_, id)| ids.contains(id)).map(|(r, _)| r).collect()
+    }
+
+    /// Identities for `count` rows just added at the end.
+    fn new_ids(&mut self, count: usize) -> Vec<RowId> {
+        let ids: Vec<RowId> = (0..count as u64).map(|i| RowId(self.next_id + i)).collect();
+        self.next_id += count as u64;
+        self.ids.extend_from_slice(&ids);
+        ids
     }
 
     /// The table as it is now, to hold beside the editor (another table's
@@ -477,7 +515,8 @@ impl Editing {
         if count > 0 {
             let label =
                 if count == 1 { format!("Add row {first}") } else { format!("Add {count} rows") };
-            self.done(label, Change::Rows(count, Vec::new()));
+            let ids = self.new_ids(count);
+            self.done(label, Change::Rows(count, Vec::new(), ids));
         }
         first
     }
@@ -493,7 +532,8 @@ impl Editing {
             .filter(|(_, _, v)| v.as_deref().is_none_or(|v| mg_2da::TwoDa::holds(v).is_ok()))
             .collect();
         let changed = self.put(cells).unwrap_or_default();
-        self.done(label, Change::Rows(1, changed));
+        let ids = self.new_ids(1);
+        self.done(label, Change::Rows(1, changed, ids));
         row
     }
 
@@ -530,7 +570,8 @@ impl Editing {
             return false;
         }
         let cells = self.table_mut().rows.remove(row);
-        self.done(format!("Delete row {row}"), Change::Dropped(row, cells));
+        let id = self.ids.remove(row);
+        self.done(format!("Delete row {row}"), Change::Dropped(row, cells, id));
         true
     }
 
@@ -584,10 +625,19 @@ impl Editing {
         for _ in 0..added {
             self.table_mut().add_row();
         }
-        let changed = self.put(cells)?;
+        let changed = match self.put(cells) {
+            Ok(changed) => changed,
+            Err(e) => {
+                // (The rows added for it go again: nothing was pasted.)
+                let left = self.table.len() - added;
+                self.table_mut().rows.truncate(left);
+                return Err(e);
+            }
+        };
         let n = changed.len();
         if added > 0 {
-            self.done("Paste", Change::Rows(added, changed));
+            let ids = self.new_ids(added);
+            self.done("Paste", Change::Rows(added, changed, ids));
         } else if n > 0 {
             self.done("Paste", Change::Cells(changed));
         }
@@ -655,7 +705,8 @@ impl Editing {
             (n, m) => format!("Take {n} rows and {m} cells"),
         };
         if added > 0 {
-            self.done(label, Change::Rows(added, changed));
+            let ids = self.new_ids(added);
+            self.done(label, Change::Rows(added, changed, ids));
         } else if !changed.is_empty() {
             self.done(label, Change::Cells(changed));
         }
@@ -669,14 +720,18 @@ impl Editing {
                     let _ = self.table_mut().set(*row, *column, before.clone());
                 }
             }
-            Change::Rows(count, cells) => {
+            Change::Rows(count, cells, _) => {
                 for (row, column, before, _) in cells.iter().rev() {
                     let _ = self.table_mut().set(*row, *column, before.clone());
                 }
                 let left = self.table.len().saturating_sub(*count);
                 self.table_mut().rows.truncate(left);
+                self.ids.truncate(left);
             }
-            Change::Dropped(row, cells) => self.table_mut().rows.insert(*row, cells.clone()),
+            Change::Dropped(row, cells, id) => {
+                self.table_mut().rows.insert(*row, cells.clone());
+                self.ids.insert(*row, *id);
+            }
             Change::ColumnOut(column, name, cells) => {
                 let _ = self.table_mut().insert_column(*column, name, cells.clone());
             }
@@ -700,15 +755,19 @@ impl Editing {
                     let _ = self.table_mut().set(*row, *column, after.clone());
                 }
             }
-            Change::Rows(count, cells) => {
+            Change::Rows(count, cells, ids) => {
                 for _ in 0..*count {
                     self.table_mut().add_row();
                 }
+                self.ids.extend_from_slice(ids);
                 for (row, column, _, after) in cells {
                     let _ = self.table_mut().set(*row, *column, after.clone());
                 }
             }
-            Change::Dropped(row, _) => _ = self.table_mut().rows.remove(*row),
+            Change::Dropped(row, ..) => {
+                self.table_mut().rows.remove(*row);
+                self.ids.remove(*row);
+            }
             Change::ColumnOut(column, ..) => _ = self.table_mut().remove_column(*column),
             Change::ColumnMoved(from, to) => _ = self.table_mut().move_column(*from, *to),
             Change::ColumnNamed(column, _, new) => _ = self.table_mut().rename_column(*column, new),
@@ -1117,5 +1176,57 @@ mod tests {
         e.add_column("C").unwrap();
         assert_eq!(e.cell_rows_since(before_col), None);
         assert_eq!(e.cell_rows_since(after_add), None);
+    }
+
+    /// A row's identity stays with it as a row before it is deleted and
+    /// put back by Undo, and the deleted row has its own again at the
+    /// Undo, and loses it again at the Redo (the 2DA editor's bookmarks
+    /// are kept by it).
+    #[test]
+    fn row_ids_follow_a_deleted_row_and_its_undo() {
+        let mut e = Editing::new(table("  A\n0 a\n1 b\n2 c\n3 d\n"));
+        let ids: Vec<RowId> = (0..4).map(|r| e.row_id(r).unwrap()).collect();
+        assert_eq!(e.row_id(4), None);
+        let marked: std::collections::BTreeSet<RowId> = [ids[1], ids[3]].into();
+        assert_eq!(e.rows_of(&marked), [1, 3]);
+        assert!(e.remove_row(2));
+        assert_eq!(e.rows_of(&marked), [1, 2], "the row after it one lower");
+        assert!(e.remove_row(1));
+        assert_eq!(e.rows_of(&marked), [1], "a deleted row's is gone");
+        e.undo();
+        assert_eq!(e.rows_of(&marked), [1, 2], "and back with Undo");
+        e.undo();
+        assert_eq!((0..4).map(|r| e.row_id(r).unwrap()).collect::<Vec<_>>(), ids);
+        e.redo();
+        assert_eq!((e.rows_of(&marked), e.row_id(2)), (vec![1, 2], Some(ids[3])));
+    }
+
+    /// Rows added (Add Row, a row of cells, a paste and a take past the
+    /// end) have new identities, which an Undo takes away and a Redo gives
+    /// back the same; a paste refused adds no row.
+    #[test]
+    fn rows_added_keep_their_ids_through_undo_and_redo() {
+        let mut e = Editing::new(table("  A B\n0 a b\n"));
+        let first = e.row_id(0).unwrap();
+        e.add_rows(2);
+        e.add_row_of("Add", &[("A".to_string(), "x".to_string())]);
+        e.paste(4, 0, "p\tq\nr\ts\n").unwrap();
+        e.take_rows(&table("  A B\n0 a b\n1 c d\n2 e f\n3 g h\n4 i j\n5 k l\n6 m n\n"), &[6]);
+        assert_eq!(e.table().len(), 7);
+        let ids: Vec<RowId> = (0..7).map(|r| e.row_id(r).unwrap()).collect();
+        let unique: std::collections::BTreeSet<RowId> = ids.iter().copied().collect();
+        assert_eq!((unique.len(), ids[0]), (7, first), "each its own");
+        for _ in 0..4 {
+            e.undo();
+        }
+        assert_eq!((e.table().len(), e.row_id(1)), (1, None));
+        for _ in 0..4 {
+            e.redo();
+        }
+        assert_eq!((0..7).map(|r| e.row_id(r).unwrap()).collect::<Vec<_>>(), ids, "the same");
+        // (A line break in a cell is refused by `put`, after the rows for
+        // it were added.)
+        assert_eq!(e.paste(6, 0, "a\nb\rc\n"), Err(TwoDaError::LineBreak));
+        assert_eq!((e.table().len(), e.row_id(7)), (7, None), "a paste refused adds no row");
     }
 }
