@@ -45,6 +45,17 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.12.0" date="2026-12-02">
+      <description>
+        <p>The color lists have every row of a palette, up to 256 in a
+        builder's own; Add Category on the Custom palette's right-click
+        menus; textures drawn by their TXI's filter and mipmap; a material
+        mesh sorted among see-through meshes as the game sorts it; text
+        models' blank skin-weight lines and stray node lines read as the
+        game reads them; the Areas list opens out to the bar at the pane's
+        foot.</p>
+      </description>
+    </release>
     <release version="5.11.0" date="2026-12-01">
       <description>
         <p>The Areas list opened out by default; All Tiles with Expand, and
