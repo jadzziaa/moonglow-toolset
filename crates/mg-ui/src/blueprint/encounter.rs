@@ -137,15 +137,6 @@ fn creature_tag(f: &mut Form<'_>, r: ResRef) -> String {
         .unwrap_or_default()
 }
 
-fn creature_layout(ui: &Ui, narrow: bool) -> (bool, egui::Layout) {
-    let over = narrow || ui.available_width() < PALETTE + LIST_LEAST;
-    let layout = match over {
-        true => egui::Layout::top_down(egui::Align::Min),
-        false => egui::Layout::left_to_right(egui::Align::Min),
-    };
-    (over, layout)
-}
-
 fn creature_grid(ui: &mut Ui, key: mg_resman::ResKey, narrow: bool, rows: impl FnOnce(&mut Ui)) {
     mg_uikit::with_rows(ui, |ui| {
         let columns = if narrow { 3 } else { 5 };
@@ -192,13 +183,14 @@ fn creatures(f: &mut Form<'_>, ui: &mut Ui) {
     // Palette beside the list; in narrow panels or tight widths, stack them
     // vertically and hide Tag/Blueprint ResRef columns.
     let narrow = super::narrow(ui);
-    let (over, layout) = creature_layout(ui, narrow);
-    ui.with_layout(layout, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(if over { ui.available_width() } else { PALETTE });
-            add = f.palette_picker(ui, BlueprintKind::Creature, "Add Creature");
-        });
-        ui.separator();
+    // (As an inventory's: each column the view's height with its own
+    // scroll, the tree held to its column, or stacked over the list.)
+    let columns = f.id("ute-columns");
+    super::inventory::palette_columns(ui, columns, (PALETTE, LIST_LEAST), true, |ui, col| {
+        if col == 0 {
+            add = f.palette_picker_over(ui, BlueprintKind::Creature, "Add Creature", |_, _| {});
+            return;
+        }
         let sel_id = selected_id;
         let mut selected: Option<usize> =
             ui.data(|d| d.get_temp(sel_id)).filter(|&i: &usize| i < list.len());
@@ -276,13 +268,14 @@ fn creatures_together(f: &mut Form<'_>, ui: &mut Ui) {
     let mut add = None;
     let mut change: Option<(&str, lists::Outcome, &str)> = None;
     let narrow = super::narrow(ui);
-    let (over, layout) = creature_layout(ui, narrow);
-    ui.with_layout(layout, |ui| {
-        ui.vertical(|ui| {
-            ui.set_width(if over { ui.available_width() } else { PALETTE });
-            add = f.palette_picker(ui, BlueprintKind::Creature, "Add Creature");
-        });
-        ui.separator();
+    // (As an inventory's: each column the view's height with its own
+    // scroll, the tree held to its column, or stacked over the list.)
+    let columns = f.id("ute-columns");
+    super::inventory::palette_columns(ui, columns, (PALETTE, LIST_LEAST), true, |ui, col| {
+        if col == 0 {
+            add = f.palette_picker_over(ui, BlueprintKind::Creature, "Add Creature", |_, _| {});
+            return;
+        }
         let sel_id = f.id("ute-selected-together");
         let mut selected: Option<ResRef> =
             ui.data(|d| d.get_temp(sel_id)).filter(|r: &ResRef| merged.iter().any(|m| m.key == *r));

@@ -93,15 +93,16 @@ impl Form<'_> {
 
     /// A palette to choose blueprints from: Standard or Custom, a filter and
     /// the tree; a click chooses, a double-click or `add` takes it. The
-    /// blueprint taken.
+    /// blueprint taken. `height`: the tree's at most.
     pub(crate) fn palette_picker(
         &mut self,
         ui: &mut Ui,
         kind: BlueprintKind,
         add: &str,
+        height: Option<f32>,
     ) -> Option<ResRef> {
         let state_id = self.id(&format!("picker-{}", kind.name()));
-        palette_picker(self.app, ui, kind, add, state_id, None)
+        palette_picker(self.app, ui, kind, add, state_id, height)
     }
 
     /// [`palette_picker`](Self::palette_picker) with `below` drawn under
@@ -122,6 +123,9 @@ impl Form<'_> {
         // (Under Standard and Custom, and Find.)
         let top = ui.cursor().top() + 2.0 * button;
         let height = (ui.clip_rect().bottom() - top - button - room).max(120.0);
+        // (Stacked over an inventory's contents: no more than its share of
+        // the view, the contents in sight under it.)
+        let height = super::inventory::stacked_tree(ui).map_or(height, |most| height.min(most));
         let taken = palette_picker(self.app, ui, kind, add, state_id, Some(height));
         let drawn = ui.scope(|ui| below(self, ui)).response.rect.height();
         let room = if drawn > 0.0 { drawn + ui.spacing().item_spacing.y } else { 0.0 };

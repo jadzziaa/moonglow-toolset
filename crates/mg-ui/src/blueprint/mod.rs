@@ -24,6 +24,7 @@ use crate::{Action, Moonglow, Tab};
 
 mod creature;
 pub(crate) use creature::{with_a_body, with_its_portrait};
+pub use inventory::{COLUMN_STRIP, STACKS_UNDER};
 mod creature_lists;
 mod door;
 pub(crate) mod encounter;
@@ -875,14 +876,26 @@ pub(crate) struct Together {
 /// The right-hand side of a page beside a palette: it scrolls (sideways
 /// too, in a narrow window) and keeps a gutter on its right, clear of the
 /// scroll bar, so its last column is never cut off.
-pub(crate) fn side_panel<R>(ui: &mut Ui, id: egui::Id, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// `height`: the scroll's height (inside another, a scroll would take the
+/// room left under it, down to egui's 64), else the room it is given.
+pub(crate) fn side_panel<R>(
+    ui: &mut Ui,
+    id: egui::Id,
+    height: Option<f32>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let mut area = egui::ScrollArea::both().id_salt(id);
+    if let Some(height) = height {
+        area = area.max_height(height).min_scrolled_height(height);
+    }
+    area.show_nested(ui, |ui| side_gutter(ui, add)).inner
+}
+
+/// `add` with [`side_panel`]'s gutter on its right, clear of the scroll
+/// bar of a scroll it is in.
+pub(crate) fn side_gutter<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let gutter = egui::Margin { right: 14, ..Default::default() };
-    egui::ScrollArea::both()
-        .id_salt(id)
-        .show_nested(ui, |ui| {
-            egui::Frame::NONE.inner_margin(gutter).show(ui, |ui| ui.vertical(add).inner).inner
-        })
-        .inner
+    egui::Frame::NONE.inner_margin(gutter).show(ui, |ui| ui.vertical(add).inner).inner
 }
 
 /// A value of an integer field, of the type the field has (else `default`).

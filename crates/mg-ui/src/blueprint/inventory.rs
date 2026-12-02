@@ -111,11 +111,14 @@ impl Form<'_> {
             return self
                 .palette_picker_over(ui, BlueprintKind::Item, add, |f, ui| f.chosen_item(ui));
         }
+        // (Stacked over the contents, the tree held to its share of the
+        // view: `inventory_columns`.)
+        let most = stacked_tree(ui);
         ui.horizontal_top(|ui| {
             let taken = ui
                 .vertical(|ui| {
                     ui.set_width(TREE);
-                    self.palette_picker(ui, BlueprintKind::Item, add)
+                    self.palette_picker(ui, BlueprintKind::Item, add, most)
                 })
                 .inner;
             ui.vertical(|ui| self.chosen_item(ui));
@@ -648,6 +651,150 @@ pub(super) fn find_in_palette_button(ui: &mut Ui, found: bool) -> bool {
 /// The width of a store's Infinite column.
 const FLAG_WIDTH: f32 = 60.0;
 
+/// The width of an Inventory page's palette column: the tree's 240 and
+/// its scroll bar.
+pub(crate) const PALETTE_COLUMN: f32 = 260.0;
+/// The least width of the contents beside the palette.
+pub(crate) const CONTENTS_LEAST: f32 = 320.0;
+/// The gap between the two columns.
+pub(crate) const COLUMN_GAP: f32 = 16.0;
+/// The page's width under which the palette and the contents stack (the
+/// owner's ruling of 2 December 2026, "inventory stacks under 596"): the
+/// palette column, the gap and the contents' least.
+pub const STACKS_UNDER: f32 = PALETTE_COLUMN + COLUMN_GAP + CONTENTS_LEAST;
+/// The room left under the columns, so that the next page's bar stays in
+/// sight and the wheel over it scrolls the pages ("inventory columns: fill
+/// the view less a strip, wheel stays in them").
+pub const COLUMN_STRIP: f32 = 48.0;
+/// The least height of the contents stacked under the palette: about five
+/// rows.
+pub(crate) const STACKED_CONTENTS: f32 = 200.0;
+/// The share of the view a palette's tree takes at most, stacked over the
+/// contents.
+const STACKED_TREE: f32 = 0.4;
+
+/// Where [`inventory_columns`] keeps the foot of the column being drawn,
+/// for the lists in it to reach down to.
+fn column_foot_id() -> egui::Id {
+    egui::Id::unique("inventory-column-foot")
+}
+
+/// Where [`inventory_columns`] says the palette is stacked over the
+/// contents, and how tall its tree may be.
+fn stacked_tree_id() -> egui::Id {
+    egui::Id::unique("inventory-stacked-tree")
+}
+
+/// The foot of the Inventory column being drawn, if one is.
+pub(crate) fn column_foot(ui: &Ui) -> Option<f32> {
+    ui.data(|d| d.get_temp::<f32>(column_foot_id()))
+}
+
+/// The height a palette's tree takes at most, stacked over the contents
+/// ([`STACKED_TREE`] of the view), if it is.
+pub(crate) fn stacked_tree(ui: &Ui) -> Option<f32> {
+    ui.data(|d| d.get_temp::<f32>(stacked_tree_id()))
+}
+
+/// The height of an Inventory page's columns: the view of the form's
+/// scroll, less the page's bar and margin over them and [`COLUMN_STRIP`]
+/// under them; taken from the view, not from where the page stands on the
+/// scroll, so that it does not change as the pages scroll.
+pub(crate) fn columns_height(ui: &Ui) -> f32 {
+    let bar = mg_uikit::pages::PAGE_BAR + f32::from(mg_uikit::pages::PAGE_MARGIN.top);
+    (ui.clip_rect().height() - bar - COLUMN_STRIP).max(STACKED_CONTENTS)
+}
+
+/// Whether an Inventory page drawn in `ui` stands its palette and its
+/// contents side by side ([`inventory_columns`]).
+pub(crate) fn side_by_side(ui: &Ui) -> bool {
+    fits(ui, (PALETTE_COLUMN, CONTENTS_LEAST))
+}
+
+/// Whether a palette `widths.0` wide and contents at least `widths.1` fit
+/// side by side in `ui` (never in a narrow form or the Properties panel).
+fn fits(ui: &Ui, (palette, least): (f32, f32)) -> bool {
+    !super::narrow(ui)
+        && !super::panel_scroll(ui)
+        && ui.available_width() >= palette + COLUMN_GAP + least
+}
+
+/// An Inventory page's palette and contents (`add(ui, 0)` and
+/// `add(ui, 1)`): side by side where the page is [`STACKS_UNDER`] wide or
+/// more, the palette [`PALETTE_COLUMN`] wide, each column as tall as the
+/// view less a strip ([`columns_height`]) and scrolling inside, so that
+/// opening a palette category moves nothing beside it; `scroll` puts the
+/// contents in a scroll of their own (those that have none), else their
+/// lists reach down to the column's foot ([`column_foot`]). Under it,
+/// or in a narrow form, stacked: the palette, its tree held to
+/// [`STACKED_TREE`] of the view ([`stacked_tree`]), over the contents.
+/// The layout follows the width alone, never what was drawn before (as
+/// `widgets::two_columns` does). Returns whether they stand side by side.
+pub(crate) fn inventory_columns(
+    ui: &mut Ui,
+    id: egui::Id,
+    scroll: bool,
+    add: impl FnMut(&mut Ui, usize),
+) -> bool {
+    palette_columns(ui, id, (PALETTE_COLUMN, CONTENTS_LEAST), scroll, add)
+}
+
+/// [`inventory_columns`] with a palette `widths.0` wide beside contents at
+/// least `widths.1` (an encounter's creatures: their list's five columns).
+pub(crate) fn palette_columns(
+    ui: &mut Ui,
+    id: egui::Id,
+    widths: (f32, f32),
+    scroll: bool,
+    mut add: impl FnMut(&mut Ui, usize),
+) -> bool {
+    if !fits(ui, widths) {
+        let tree = (ui.clip_rect().height() * STACKED_TREE).max(120.0);
+        ui.vertical(|ui| {
+            ui.data_mut(|d| d.insert_temp(stacked_tree_id(), tree));
+            add(ui, 0);
+            ui.data_mut(|d| d.remove::<f32>(stacked_tree_id()));
+            ui.add_space(8.0);
+            add(ui, 1);
+        });
+        return false;
+    }
+    let height = columns_height(ui);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let left = egui::Rect::from_min_size(rect.min, egui::vec2(widths.0, height));
+    let right =
+        egui::Rect::from_min_max(egui::pos2(left.right() + COLUMN_GAP, rect.top()), rect.max);
+    let layout = egui::Layout::top_down(egui::Align::Min);
+    let builder = |r: egui::Rect, salt: &str| {
+        egui::UiBuilder::new().id_salt((id, salt)).max_rect(r).layout(layout)
+    };
+    let mut palette = ui.new_child(builder(left, "palette"));
+    palette.set_clip_rect(left.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical()
+        .id_salt(id.with("palette-scroll"))
+        .max_height(height)
+        .min_scrolled_height(height)
+        .auto_shrink([false, false])
+        .show_nested(&mut palette, |ui| add(ui, 0));
+    let mut contents = ui.new_child(builder(right, "contents"));
+    contents.set_clip_rect(right.intersect(ui.clip_rect()));
+    if scroll {
+        // (A scroll's lists reach down to its view, as anywhere: no foot.)
+        egui::ScrollArea::both()
+            .id_salt(id.with("contents-scroll"))
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, false])
+            .show_nested(&mut contents, |ui| add(ui, 1));
+    } else {
+        contents.data_mut(|d| d.insert_temp(column_foot_id(), rect.bottom()));
+        add(&mut contents, 1);
+        contents.data_mut(|d| d.remove::<f32>(column_foot_id()));
+    }
+    true
+}
+
 /// The items of the `ItemList` at `path`, a row each across the whole
 /// width: icon, name, (with `infinite`, a store's Infinite flag) and Remove.
 /// The edits asked for, and the item clicked.
@@ -710,10 +857,18 @@ pub(super) fn item_list(
     // The list fills what is left of the page's visible height (or a fixed
     // cap inside the Properties panel's all-pages scroll so it never depends
     // on scroll position).
+    // (In an Inventory column: down to the column's foot, wherever the
+    // page stands on its scroll.)
     let height = if super::panel_scroll(ui) {
         240.0
+    } else if let Some(foot) = column_foot(ui) {
+        (foot - ui.cursor().top()).max(120.0)
     } else {
-        (ui.clip_rect().bottom() - ui.cursor().top()).max(200.0)
+        (ui.clip_rect().bottom() - ui.cursor().top()).max(STACKED_CONTENTS)
+    };
+    let least = match column_foot(ui) {
+        Some(_) => height,
+        None => STACKED_CONTENTS.min(height),
     };
     // Each row's height as it was last drawn (0: not yet), for the rows
     // out of sight, which take their room only; one never drawn takes
@@ -742,7 +897,10 @@ pub(super) fn item_list(
     let list = egui::ScrollArea::vertical()
         .id_salt(("items", key, path.to_string()))
         .max_height(height)
-        .min_scrolled_height(120.0)
+        // (Inside the page's scroll a list takes the room left under it, down
+        // to egui's 64, whatever its max_height: its column's whole height,
+        // stacked at least about five rows.)
+        .min_scrolled_height(least)
         .auto_shrink([false, true])
         .show_nested(ui, |ui| {
             // (Room to drop on, in an empty list too.)

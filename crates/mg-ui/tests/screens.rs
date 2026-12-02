@@ -20257,9 +20257,11 @@ fn forms_plan_inventory() {
             ("1000", egui::vec2(1000.0, 600.0), true),
             ("window", egui::vec2(1280.0, 800.0), false),
             ("window-640", egui::vec2(1280.0, 800.0), false),
+            ("window-640-2x", egui::vec2(1280.0, 800.0), false),
         ] {
-            let mut h = forms_plan_window(&install, &path, &tab, Some(page), (size, 1.0, tabs));
-            if size_name == "window-640" {
+            let scale = if size_name.ends_with("2x") { 2.0 } else { 1.0 };
+            let mut h = forms_plan_window(&install, &path, &tab, Some(page), (size, scale, tabs));
+            if size_name.starts_with("window-640") {
                 // (A window 640 wide: the contents' column as narrow as
                 // side by side would leave it, the store's tabs wrapping.)
                 place(&mut h, &tab, (20.0, 40.0), (640.0, 720.0));

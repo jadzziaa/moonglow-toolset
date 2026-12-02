@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T21:02:12Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T22:16:30Z }
 ---
 
 # Blueprints
@@ -657,8 +657,18 @@ Skills stand in two lists side by side where the page is wide enough;
 its Advanced page's check boxes two to a row, Challenge Rating under
 them. Where a page is narrow, a row of controls goes onto two lines
 rather than past its edge (a door's Gallery… under its generic
-appearance, a texture's replacement under its name), and a creature's
-Inventory stands its item palette over its slots, their names whole.
+appearance, a texture's replacement under its name).
+
+An **Inventory** page (a creature's, a placeable's, a store's) stands
+the item palette at its left and what it holds beside it, each column
+as tall as the view less a strip under it and scrolling inside: opening
+a palette category moves nothing beside it, and the wheel over a column
+scrolls that column until its end (over the strip under them, the next
+page's bar, it scrolls the pages). A page under 596 points wide (a
+window opened beside the area under about 660) stacks them: the
+palette, its tree no more than two fifths of the view, over the
+contents, their names whole. An encounter's Creature List stands its
+creature palette beside its list the same way.
 
 A number field's arrows stand one over the other at its right end, as
 high as the field together: click one, or hold it, or press Up and Down
@@ -1329,7 +1339,9 @@ Description, Comments. A placeable's **Inventory** page, after Basic,
 holds what it holds where **Has inventory** is checked (else it says
 there is none). A placeable can have an inventory without being
 usable: players
-can't open it, but scripts can reach what it holds.
+can't open it, but scripts can reach what it holds. The Inventory page
+stands the item palette beside the contents as a creature's does (see
+"The editors").
 
 **Setup Area Transition…**, on a door's or an area transition trigger's
 Area Transition page, sets up where it leads, as Aurora's does: choose
@@ -1435,8 +1447,10 @@ open the creature's blueprint), Scripts, Advanced, Variables, Comments.
 Basic (name, sell markup and buy markdown, identify price, stolen goods,
 the most it pays for an item, its gold), the **Inventory**, Advanced,
 Variables, **Restrictions** (base items the store will not buy, or will
-only buy) and Comments. The Inventory stands in its store pages (Armor,
-Weapons, Potions & Scrolls, Rings & Amulets, Miscellaneous), each item
+only buy) and Comments. The Inventory, the item palette beside it as a
+creature's (see "The editors"), stands in its store pages (Armor,
+Weapons, Potions & Scrolls, Rings & Amulets, Miscellaneous; their tabs
+go onto a second row where the column is too narrow for one), each item
 optionally infinite, and listed with what the store sells it for and
 buys it for: its cost at the store's sell mark up and buy mark down,
 rounded down and 1 gp at the least, as Aurora's Inventory shows them (a
@@ -1448,7 +1462,8 @@ from another store keeps its own infinite mark.
 
 Wherever items are added from the item palette (a store's or a
 placeable's inventory, a creature's backpack), the item chosen in the
-palette is shown beside it before you add it: its icon, base item, cost,
+palette is shown under the tree (beside it, where the palette stands over
+the contents on a wide page) before you add it: its icon, base item, cost,
 weight, damage or armor class, the level and Lore it needs, and its
 properties.
 
@@ -1473,8 +1488,8 @@ Right Dock's lower section under the Palette and the Preview, with every
 area tool but Select Tiles (whose lower section is Tile Properties): the
 header says what is shown ("Placeable", "3 placeables"), and the pages
 are the icons down the panel's left edge (the page shown is kept for
-each type of object; in the panel's narrow room a creature's Inventory
-page stands its item palette over its slots). There is no OK or Cancel: each change is the
+each type of object; in the panel's narrow room an Inventory page
+stands its item palette over what it holds). There is no OK or Cancel: each change is the
 module's at once, one step that **Edit › Undo** (Ctrl+Z) takes back.
 Several objects of one type selected are edited together (each field
 changed is set on each; ≠ marks where they differ); a selection of

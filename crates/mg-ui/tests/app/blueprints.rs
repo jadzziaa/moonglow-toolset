@@ -723,9 +723,15 @@ fn a_long_store_page_lays_out_the_rows_in_sight() {
     // after it follow on the window's one scroll).
     let at = h.get_all_by_label("Remove").next().unwrap().rect().center() - egui::vec2(200.0, 0.0);
     h.hover_at(at);
+    // (On past the last row's first laying out, which may be the row
+    // laid out under the list's foot, out of sight: to the list's end.)
+    let mut after = 3;
     for _ in 0..400 {
         if h.query(egui_kittest::kittest::by().predicate(last)).is_some() {
-            break;
+            if after == 0 {
+                break;
+            }
+            after -= 1;
         }
         h.event(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,

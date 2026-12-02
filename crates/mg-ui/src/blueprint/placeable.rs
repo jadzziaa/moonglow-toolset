@@ -183,7 +183,8 @@ fn contents(f: &mut Form<'_>, ui: &mut Ui) {
     // (Ctrl and Shift select several, to drag, copy or cut together.)
     let chosen_id = egui::Id::unique(("item-rows-selected", key, base.to_string()));
     let selected = inventory::selected_rows(ui, chosen_id, items.len());
-    crate::widgets::two_columns(ui, 300.0, |ui, col| {
+    let columns = f.id("inventory-columns");
+    super::inventory::inventory_columns(ui, columns, false, |ui, col| {
         if col == 0 {
             add = f.item_picker(ui, "Add Item");
             return;

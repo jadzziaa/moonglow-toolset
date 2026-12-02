@@ -193,7 +193,8 @@ fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     let mut edits = Vec::new();
     let mark_up = root.integer("MarkUp").unwrap_or(100).max(0) as u64;
     let mark_down = root.integer("MarkDown").unwrap_or(0).max(0) as u64;
-    crate::widgets::two_columns(ui, 300.0, |ui, col| {
+    let columns = f.id("inventory-columns");
+    super::inventory::inventory_columns(ui, columns, false, |ui, col| {
         if col == 0 {
             add = f.item_picker(ui, "Add Item");
             return;

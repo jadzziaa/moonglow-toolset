@@ -2141,12 +2141,6 @@ pub(super) fn equip_edits(
     e
 }
 
-/// The width under which a creature's Inventory page stands its item
-/// palette over its slots rather than beside them: the palette's least
-/// (200), the slots with their names whole (at 440, in a column of pages
-/// side by side, "Creature Wea…") and the gap between.
-const INVENTORY_SIDE_BY_SIDE: f32 = 540.0;
-
 pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     if f.several() {
         super::inventory_together::page(f, ui, super::inventory_together::Holder::Creature);
@@ -2221,22 +2215,15 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     };
     let mut options = OptionsOut::default();
     let mut pick_item = None;
-    // (Side by side; in a room too narrow for both, the Properties panel
-    // at the Right Dock's 280 to 400, the palette over the slots.)
-    let stacked = ui.available_width() < INVENTORY_SIDE_BY_SIDE;
-    let layout = match stacked {
-        true => egui::Layout::top_down(egui::Align::Min),
-        false => egui::Layout::left_to_right(egui::Align::Min),
-    };
-    ui.with_layout(layout, |ui| {
-        // (Narrower in a narrow window, leaving the slots room; the whole
-        // width where they are stacked.)
-        let palette = match stacked {
-            true => ui.available_width(),
-            false => (ui.available_width() * 0.4).clamp(200.0, 240.0),
-        };
-        ui.vertical(|ui| {
-            ui.set_width(palette);
+    // (Side by side as the store's and the placeable's, each column the
+    // view's height with its own scroll; in a room too narrow for both, the
+    // Properties panel at the Right Dock's 280 to 400, the palette over
+    // the slots, they in a scroll of their own: `inventory_columns`.)
+    let side = inventory::side_by_side(ui);
+    let stacked_height = inventory::columns_height(ui);
+    let columns = egui::Id::unique(("utc-inventory-columns", key));
+    inventory::inventory_columns(ui, columns, side, |ui, col| {
+        if col == 0 {
             // (The item chosen stays in sight under the tree, and Aurora's
             // Options under it, for the items selected on the right.)
             add = f.palette_picker_over(ui, BlueprintKind::Item, "Add to Backpack", |f, ui| {
@@ -2256,9 +2243,11 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 chosen = Some(r);
                 equip_chosen = true;
             }
-        });
-        ui.separator();
-        super::side_panel(ui, egui::Id::unique(("utc-inventory", key)), |ui| {
+            return;
+        }
+        // (Side by side, in the column's own scroll; stacked, in a scroll
+        // of the view's height under the palette.)
+        let body = |ui: &mut Ui| {
             {
                 crate::widgets::section_heading(ui, "Equipment");
                 let icons: Vec<_> =
@@ -2417,7 +2406,12 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 // palette or from another object's inventory, copied, moved.
                 incoming = f.list_events(ui, &backpack, &mut out, whose, &path);
             }
-        });
+        };
+        let id = egui::Id::unique(("utc-inventory", key));
+        match side {
+            true => super::side_gutter(ui, body),
+            false => super::side_panel(ui, id, Some(stacked_height), body),
+        }
     });
     // A click selects the item alone; with Ctrl, adds it or takes it away;
     // with Shift, the items from the one clicked last to it (the slots in
