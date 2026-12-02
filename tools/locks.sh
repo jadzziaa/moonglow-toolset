@@ -133,7 +133,10 @@ mg_lock_quiet_shared() {
   deadline=$(($(date +%s) + wait))
   # (Through the gate, shared; then the lock, shared; the gate given back.
   # Past the gate no quiet run holds the lock, but one just ending may
-  # still: a moment's wait.)
+  # still: a moment's wait, up to 5 s, even with MOONGLOW_LOCK_WAIT=0,
+  # which refuses at once only at the gate. The holder lines below are
+  # written by the file's path: flock is advisory, so that is the same
+  # file the descriptor holds.)
   local line='waiting for a quiet run to end: held by $(head -n 1 "$dir/quiet.lock" 2>/dev/null || true); up to $mins'
   if ! mg_flock_by "$MG_QUIET_GATE_FD" -s "$deadline" "$line" ||
     ! mg_flock_by "$MG_QUIET_LOCK_FD" -s "$((deadline > $(date +%s) + 5 ? deadline : $(date +%s) + 5))" "$line"; then
@@ -191,35 +194,23 @@ mg_lock_display() {
   mg_lock_held_by_ancestor display && return 0
   # (The quiet lock first, shared: the order is quiet, display, GPU.)
   mg_lock_quiet_shared
-  local dir file wait deadline now holder chunk mins what
+  local dir file wait deadline mins what
   dir="$(mg_oracle_dir)/locks"
   file="$dir/display.lock"
   what=${1:-"$0"}
-  wait=${MOONGLOW_LOCK_WAIT:-1800}
-  case "$wait" in '' | *[!0-9]*) wait=1800 ;; esac
-  # (Minutes, as the default is; seconds for a short wait set by hand.)
-  if ((wait == 0 || wait >= 60)); then mins="$((wait / 60)) min"; else mins="$wait s"; fi
+  wait=$(mg_lock_wait)
+  mins=$(mg_lock_wait_words "$wait")
   mkdir -p "$dir" || { echo "cannot make $dir for the display lock" >&2; exit 2; }
   # (Appending: opening the file must not empty the holder's line.)
   MG_DISPLAY_LOCK_FD=17
   exec 17>>"$file" || { echo "cannot open $file" >&2; exit 2; }
-  if ! flock -x -n "$MG_DISPLAY_LOCK_FD"; then
-    now=$(date +%s)
-    deadline=$((now + wait))
-    while true; do
-      if ((wait == 0)); then break; fi
-      holder=$(head -n 1 "$file" 2>/dev/null)
-      echo "waiting for the off-screen display: held by ${holder:-someone}; up to $mins" >&2
-      chunk=$((deadline - $(date +%s)))
-      ((chunk > 300)) && chunk=300
-      ((chunk < 1)) && break
-      flock -x -w "$chunk" "$MG_DISPLAY_LOCK_FD" && break
-      (($(date +%s) >= deadline)) && break
-    done
-    if ! flock -x -n "$MG_DISPLAY_LOCK_FD"; then
-      echo "the off-screen display is still held after $mins: nothing was run" >&2
-      exit 2
-    fi
+  deadline=$(($(date +%s) + wait))
+  # (The holder's line is read each time the wait is said: "someone" where
+  # the file has none yet.)
+  if ! mg_flock_by "$MG_DISPLAY_LOCK_FD" -x "$deadline" \
+    'waiting for the off-screen display: held by $(h=$(head -n 1 "$file" 2>/dev/null); echo "${h:-someone}"); up to $mins'; then
+    echo "the off-screen display is still held after $mins: nothing was run" >&2
+    exit 2
   fi
   printf 'PID %s, started %s, %s, in %s\n' "$$" "$(date +%T)" "$what" "$PWD" > "$file"
   export MOONGLOW_LOCKS_HELD="display${MOONGLOW_LOCKS_HELD:+,$MOONGLOW_LOCKS_HELD}"
