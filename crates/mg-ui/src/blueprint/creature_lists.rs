@@ -322,20 +322,33 @@ pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
         } else {
             area
         };
-        mg_uikit::show_rows(area, ui, shown_indices.len(), |ui, rows| {
-            for &idx in &shown_indices[rows] {
+        // (One Tab stop: the arrows move along the feats, Space ticks the
+        // one at the cursor, as a click does.)
+        let names: Vec<&str> = shown_indices.iter().map(|&i| all[i].text.as_str()).collect();
+        let keys_id = egui::Id::unique(("utc-feat-keys", key));
+        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Feats", &names);
+        if let Some(c) = keys.space().and_then(|k| shown_indices.get(k)).map(|&i| &all[i]) {
+            let n = having(c.row);
+            toggle.set(Some((c.row, n != total || (n > 0 && n < total))));
+        }
+        let out = mg_uikit::show_rows(area, ui, shown_indices.len(), |ui, rows| {
+            keys.scroll(ui, &rows);
+            for (k, &idx) in rows.clone().zip(&shown_indices[rows]) {
                 let c = &all[idx];
                 let n = having(c.row);
                 // (Half-ticked where some have it: ticked, it is given
                 // to the others.)
                 let mut v = n == total;
                 let some = n > 0 && n < total;
-                let r = ui.add(mg_uikit::Checkbox::new(&mut v, &c.text).indeterminate(some));
+                let b = mg_uikit::Checkbox::new(&mut v, &c.text).indeterminate(some).tab_stop(false);
+                let r = ui.add(b);
+                keys.row(ui, k, &r);
                 if described(r, described_by.as_deref(), "feat", "DESCRIPTION", c.row).changed() {
                     toggle.set(Some((c.row, v || some)));
                 }
             }
         });
+        keys.end(ui, out.inner_rect);
     };
     let assigned_part = |ui: &mut Ui| {
         ui.strong("Assigned");
@@ -625,7 +638,8 @@ fn prepare_button(
         0 => name.to_string(),
         n => format!("{name}  ×{n}"),
     };
-    ui.add_enabled(cast <= 9, egui::Button::selectable(chosen, text))
+    // (Not a Tab stop: the list is one, its keys in CheckKeys.)
+    ui.add_enabled(cast <= 9, egui::Button::selectable(chosen, text).sense(egui::Sense::CLICK))
         .on_hover_text(tip)
         .on_disabled_hover_text("Cast above level 9")
 }
@@ -775,7 +789,14 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
         let h = mg_uikit::controls::row_height(ui);
-        mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+        // (One Tab stop: the arrows move along the spells, Space acts on
+        // the one at the cursor as a click does.)
+        let rows: Vec<&str> = shown.iter().map(|&i| spells[i].1.as_str()).collect();
+        let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
+        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
+        let space = keys.space();
+        let out = mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+            keys.scroll(ui, &range);
             for pos in range {
                 let &(row, ref name, l) = &spells[shown[pos]];
                 let (rect, _) = ui
@@ -811,7 +832,7 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                     let r = if prepares {
                         let (n, chosen) = (present.len(), !present.is_empty());
                         let r = prepare_button(ui, name, n, chosen, cast, "Prepare one more");
-                        if r.clicked() {
+                        if r.clicked() || (space == Some(pos) && cast <= 9) {
                             let item = spell_entry(row, metamagic);
                             let at = lists[cast].len();
                             let edit = insert(key, path.clone(), &slots.list(cast), at, item);
@@ -820,8 +841,11 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                         r
                     } else {
                         let mut known = !present.is_empty();
-                        let r = ui.check_box(&mut known, name);
-                        if r.changed() {
+                        let r = ui.add(mg_uikit::Checkbox::new(&mut known, name).tab_stop(false));
+                        if space == Some(pos) {
+                            known = !known;
+                        }
+                        if r.changed() || space == Some(pos) {
                             let list = slots.list(l);
                             change = Some(if known {
                                 let item = spell_entry(row, 0);
@@ -838,10 +862,12 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                         r
                     };
+                    keys.row(ui, pos, &r);
                     described(r, Some(game), "spells", "SpellDesc", row);
                 });
             }
         });
+        keys.end(ui, out.inner_rect);
         // Those the class has, by level: how many it may have of each
         // (as Aurora's warnings count them), and a row for each spell (a
         // count of a prepared one), × to take it away.
@@ -1229,7 +1255,14 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
             .auto_shrink([false, in_panel_scroll]);
         let area = if in_panel_scroll { area.max_height(260.0) } else { area };
         let h = mg_uikit::controls::row_height(ui);
-        mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+        // (One Tab stop: the arrows move along the spells, Space acts on
+        // the one at the cursor as a click does.)
+        let rows: Vec<&str> = shown.iter().map(|&i| spells[i].1.as_str()).collect();
+        let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
+        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
+        let space = keys.space();
+        let out = mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+            keys.scroll(ui, &range);
             for pos in range {
                 let &(row, ref name, l) = &spells[shown[pos]];
                 let (rect, _) = ui
@@ -1266,7 +1299,7 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                     let r = if prepares {
                         let tip = "Prepare one more, on each";
                         let r = prepare_button(ui, name, first_count, having > 0, cast, tip);
-                        if r.clicked() {
+                        if r.clicked() || (space == Some(pos) && cast <= 9) {
                             let mut out = lists::Outcome::default();
                             for c in &class_targets {
                                 let list = list_of(cast);
@@ -1281,9 +1314,12 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                     } else {
                         let mut known = having == n;
                         let some = having > 0 && having < n;
-                        let r =
-                            ui.add(mg_uikit::Checkbox::new(&mut known, name).indeterminate(some));
-                        if r.changed() {
+                        let b = mg_uikit::Checkbox::new(&mut known, name).indeterminate(some);
+                        let r = ui.add(b.tab_stop(false));
+                        if space == Some(pos) {
+                            known = !known;
+                        }
+                        if r.changed() || space == Some(pos) {
                             let list = list_of(l);
                             let is = move |e: &Struct| spell_key(e).0 == k.0;
                             change = Some(if known || some {
@@ -1298,10 +1334,12 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
                         }
                         r
                     };
+                    keys.row(ui, pos, &r);
                     described(r, Some(game), "spells", "SpellDesc", row);
                 });
             }
         });
+        keys.end(ui, out.inner_rect);
         let ui = &mut columns[1];
         ui.strong(if prepares { "Prepared" } else { "Known" });
         let area = egui::ScrollArea::vertical()
@@ -1580,12 +1618,23 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
             );
             let area =
                 egui::ScrollArea::vertical().id_salt(("utc-special-all", key)).max_height(400.0);
-            mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
-                for &idx in &shown[range] {
+            // (One Tab stop: the arrows move along the abilities, Space adds
+            // a use of the one at the cursor, as a click does.)
+            let texts: Vec<&str> = shown.iter().map(|&i| names[i].text.as_str()).collect();
+            let keys_id = egui::Id::unique(("utc-special-keys", key));
+            let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Abilities", &texts);
+            let space = keys.space();
+            let out = mg_uikit::show_rows(area, ui, shown.len(), |ui, range| {
+                keys.scroll(ui, &range);
+                for (pos, &idx) in range.clone().zip(&shown[range]) {
                     let c = &names[idx];
-                    let r = ui.selectable_label(false, &c.text).on_hover_text("Add a use of it");
+                    let r = crate::list_keys::grid_row(ui, false, &c.text);
+                    let r = r.on_hover_text("Add a use of it");
+                    keys.row(ui, pos, &r);
                     let game = described_by.as_deref();
-                    if described(r, game, "spells", "SpellDesc", c.row).clicked() {
+                    if described(r, game, "spells", "SpellDesc", c.row).clicked()
+                        || space == Some(pos)
+                    {
                         // A use more on each, at its own level.
                         let mut out = lists::Outcome::default();
                         for t in targets.iter() {
@@ -1603,6 +1652,7 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                     }
                 }
             });
+            keys.end(ui, out.inner_rect);
         } else {
             // As the game has them: so many uses of a spell at a caster
             // level (the file keeps an entry for each use).

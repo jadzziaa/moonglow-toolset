@@ -281,6 +281,78 @@ pub(crate) fn grid_row(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>)
     ui.add(egui::Button::selectable(on, text).sense(Sense::CLICK))
 }
 
+/// The keys of a list of check boxes (a creature's feats, its spells) or
+/// of rows a click acts on (Special Abilities' to add): one Tab stop, the
+/// arrows, the page keys, Home, End and the letters typed moving a cursor
+/// (ringed) while it has the keyboard; Space acts on the row at it as a
+/// click does ([`CheckKeys::space`]). The rows' boxes are no Tab stops
+/// (`Checkbox::tab_stop(false)`). For rows drawn by `show_rows`, out of
+/// sight ones not drawn: [`CheckKeys::scroll`] brings the cursor's in.
+pub(crate) struct CheckKeys {
+    keys: ListKeys,
+    cursor: Option<usize>,
+    cursor_id: Id,
+    keyed: Option<usize>,
+    space: Option<usize>,
+    owns: bool,
+}
+
+impl CheckKeys {
+    /// The keys of the list `id`, named `name`, over the rows `names`.
+    pub(crate) fn begin(ui: &Ui, id: Id, name: &str, names: &[&str]) -> CheckKeys {
+        let cursor_id = id.with("cursor");
+        let cursor = ui.data(|d| d.get_temp::<usize>(cursor_id)).filter(|&c| c < names.len());
+        let keys = ListKeys::begin(ui, id, name, names, cursor, None);
+        let owns = keys.owns(ui);
+        let keyed = keys.to();
+        let cursor = keyed.or(cursor);
+        let space = (owns && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)))
+            .then_some(cursor)
+            .flatten();
+        CheckKeys { keys, cursor, cursor_id, keyed, space, owns }
+    }
+
+    /// The row Space acted on this frame, if any.
+    pub(crate) fn space(&self) -> Option<usize> {
+        self.space
+    }
+
+    /// In `show_rows`' rows `range` (each `mg_uikit::row_height` high, the
+    /// first at the cursor): the row a key went to, out of those drawn,
+    /// scrolled to.
+    pub(crate) fn scroll(&self, ui: &Ui, range: &std::ops::Range<usize>) {
+        if let Some(p) = self.keyed.filter(|p| !range.contains(p)) {
+            let height = mg_uikit::row_height(ui);
+            let top = ui.cursor().top() + (p as f32 - range.start as f32) * height;
+            ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + height), None);
+        }
+    }
+
+    /// Row `k` as it is drawn: a click puts the cursor there; the cursor's
+    /// ringed while the list has the keyboard.
+    pub(crate) fn row(&mut self, ui: &Ui, k: usize, r: &Response) {
+        if r.clicked() {
+            self.cursor = Some(k);
+        }
+        self.keys.row(ui, r, self.cursor == Some(k));
+        if self.owns && self.cursor == Some(k) {
+            let stroke = ui.visuals().selection.stroke;
+            ui.painter().rect_stroke(r.rect, 2.0, stroke, egui::StrokeKind::Inside);
+        }
+    }
+
+    /// The end of the list, `shown` the rectangle its rows scroll in.
+    pub(crate) fn end(self, ui: &Ui, shown: Rect) {
+        self.keys.end(ui, shown);
+        match self.cursor {
+            Some(c) => {
+                ui.data_mut(|d| d.insert_temp(self.cursor_id, c));
+            }
+            None => ui.data_mut(|d| d.remove::<usize>(self.cursor_id)),
+        }
+    }
+}
+
 /// What [`choice_list`] was told this frame: the row a key or a click
 /// went to, and the row double-clicked.
 #[derive(Debug, Default, Clone, Copy)]

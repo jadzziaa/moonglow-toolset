@@ -766,7 +766,7 @@ pub(super) fn item_part_picture(
         app.loader().map(|mut l| l.item_icon_on(ui.ctx(), item, wearer.female)).unwrap_or_default();
     ui.horizontal_top(|ui| {
         if !icon.is_empty() {
-            crate::images::stacked_drawn(ui, &icon, (1.5, PICTURE_SIDE), "Icon");
+            crate::images::stacked_drawn(ui, &icon, (1.5, PICTURE_SIDE), "Icon", egui::Sense::click());
         }
         picture(ui, made);
         if let Some(alone) = alone {
