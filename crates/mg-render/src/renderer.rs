@@ -3502,9 +3502,7 @@ impl Renderer {
         let anisotropy = self.samplers_made_with;
         self.samplers
             .entry(sampling)
-            .or_insert_with(|| {
-                gpu.device.create_sampler(&sampler_descriptor(sampling, anisotropy))
-            })
+            .or_insert_with(|| gpu.device.create_sampler(&sampler_descriptor(sampling, anisotropy)))
             .clone()
     }
 

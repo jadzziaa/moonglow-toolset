@@ -12395,11 +12395,12 @@ fn a_texture_is_sampled_by_its_image_s_txi() {
 /// anisotropic filtering shows. Lit by an ambient of white alone.
 fn slanted_checker(gpu: &Gpu, assets: &mut TestAssets) -> (Scene, Camera) {
     let side = 64u32;
-    let data = (0..side * side)
-        .flat_map(|i| {
-            if (i % side / 4 + i / side / 4) % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] }
-        })
-        .collect();
+    let data =
+        (0..side * side)
+            .flat_map(|i| {
+                if (i % side / 4 + i / side / 4) % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] }
+            })
+            .collect();
     let checker = mg_image::Rgba { width: side, height: side, data };
     assets.textures.insert("aniso_checker".into(), checker.into_texture(false));
     let mut model = quad();
