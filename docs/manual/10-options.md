@@ -159,9 +159,9 @@ again from its file.
   four samples a pixel). Skins (a robe's or a dragon's wings' skinned
   meshes) cast none with High, as the wiki says of the game, where Fast casts them.
   A light's shadows with High are cast by every creature in its reach
-  but only by the six placeables and doors nearest it, which keeps
-  three lamps among a hundred of them each to about 1 ms (the game
-  casts all).
+  but only by the six dynamic placeables and doors nearest it that have
+  a shadow to cast, which keeps three lamps among a hundred of them each
+  to about 1 ms. With Fast, every one of both in its reach casts.
   A model's High shadow is made beside the frames the first time it
   casts, so an area opens without waiting for its shadows: they show a
   few frames later (about 30 ms for the largest stock area).

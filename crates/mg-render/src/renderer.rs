@@ -825,9 +825,10 @@ pub struct Renderer {
     /// beside the placeables' (a creature never takes a placeable's place,
     /// nor one walking up switches a crate's shadow off). A cost cut for a
     /// game client's crowds (the owner's ruling of 2026-11-29, Moonglow
-    /// Client's alone), not the game's rule: the client casts every
-    /// creature in a casting light's reach (`batch10_casting_lights`,
-    /// `creature_ring`). Off by default: the toolset casts every one.
+    /// Client's alone), not the game's rule: of twelve commoners round a
+    /// lamp, ten were read casting in the client and two could not be
+    /// read (`batch10_casting_lights`, `creature_ring`). Off by default: the
+    /// toolset casts every one.
     pub cap_creature_light_shadows: bool,
     /// Nothing is made apart while it is on ([`Renderer::hold_volumes`]).
     volumes_held: Arc<std::sync::atomic::AtomicBool>,
@@ -1180,6 +1181,11 @@ pub struct Drawn {
     /// the view's frame before).
     pub fills: usize,
     pub fills_sent: usize,
+    /// The slices of bones written for the game's skinned draws, a draw's
+    /// mesh's bones each (draws of one pose and one mesh share one), and
+    /// the bytes of bones sent to the GPU for them.
+    pub game_bone_slices: usize,
+    pub game_bone_bytes: usize,
 }
 
 /// A line's end ([`crate::Line`]), in world space.
@@ -3954,6 +3960,12 @@ impl Renderer {
                                 texture_matrix: texture_turn(inst, mat),
                                 blend_mode: 0,
                                 particle_softness: 0.0,
+                                skin: mesh.skin.as_ref().map(|_| {
+                                    (
+                                        std::ptr::from_ref(pose) as usize,
+                                        std::ptr::from_ref(mesh) as usize,
+                                    )
+                                }),
                             };
                             timed += usize::from(p.timed);
                             let geometry = crate::game::Geometry::Mesh(mesh);
@@ -4251,6 +4263,8 @@ impl Renderer {
             sun_casters: shadow_plan.as_ref().map_or(0, |p| p.casters.len()),
             light_shadows: light_plan.as_ref().map_or(0, |p| p.lights.len()),
             lights_chosen: reach_cache.made,
+            game_bone_slices: self.game.bones_written().0,
+            game_bone_bytes: self.game.bones_written().1,
             ..Drawn::default()
         };
         // Opaque (in the order they came), then blended back to front

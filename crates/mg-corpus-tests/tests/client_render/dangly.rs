@@ -12,17 +12,27 @@
 //! picture carries the client's clock and each strip's rows their place
 //! in the world, beside a rigid marker that its node carries under the
 //! foot; a probe whose node runs east at a steady speed tells the time
-//! since the last step to about 13 ms ([`Motion::Ramp`]). What is read
+//! since the last step ([`Motion::Ramp`]): the reader's pixel is 72 ms
+//! (±36) and its times read late by about 10 to 35 ms in the runs limited
+//! to 30; at 60 the lateness isn't known (-6 to +56). What is read
 //! is each row's offset from where the node has it.
 //!
 //! The rule the readings settled (2026-11-28, 89.8193.37; Moonglow's
-//! `mg_render::dangly` follows it, at 60 frames a second): a vertex of
+//! `mg_render::dangly` follows it): a vertex of
 //! constraint 0 or 255 is fixed; between them it strays at most
 //! `displacement` × (1 − c / 255) m and springs back the faster the
 //! higher its constraint and the tightness, damped by the period; the
-//! node's moving in its model swings it, the object's walking does not;
-//! the client steps its springs a frame at a time (at 60 frames a second
-//! they swing twice as fast as at 30).
+//! node's moving in its model swings it (by the object's walking none
+//! could be told: [`reading_dangly_on_a_walker`]);
+//! the ratio between the runs limited to 60 and to 30 is about 2,
+//! between 1.6 and 2.4 by what is assumed (their own frame counts are
+//! unread). `mg_render::dangly` steps by the time passed (in steps of
+//! at most 1/120 s), at a speed near what the client's strips give
+//! under its frame limiter at 60 (the constants lie within the
+//! searches' spread, a check after the fact; how 180 and 2.4 were
+//! chosen isn't recorded); the client's own step isn't known. The
+//! figures, and whose: the proposal, "Moonglow's rule"
+//! (docs/animated-objects-proposal.md).
 //!
 //! Needs the game and the off-screen display; run by hand:
 //! `DISPLAY=$D cargo test -p mg-corpus-tests --release --test client_render reading_dangly -- --ignored --nocapture`.
@@ -450,17 +460,18 @@ fn run_probes(set: &str, probes: &[Probe]) {
 /// and swung back within a few tenths of a second: not the prediction's
 /// sense, which [`reading_dangly_limits`] settled. In the second (these
 /// probes, 255 at the top), the middle row (128), metres behind a step by
-/// milliseconds after it, at 60 frames a second: `a` 0.19 at 69, past
-/// its anchor by 134, 0.11 ahead at 212, 0.04 behind at 356 to 422, at
-/// rest from 500; `p2` swings on longer (0.18 ahead, 0.10 behind, 0.09
-/// ahead), `p8` barely passes its anchor (0.05), `t05` creeps back with
-/// no swing, `t8` swings about twice as fast as `a`; `d025` is held
-/// within 0.10 to 0.12; `still` never moves and `stock` stays within
-/// 0.02. At 30 frames a second every swing takes twice as long: a spring
-/// stepped a frame at a time. Fitted as a spring of stiffness 180 ×
-/// tightness × c / 127.5 s⁻² and damping 2.4 × period s⁻¹ at 60 frames a
-/// second (`mg_render::dangly`; at 30 the client's took 9.5² and 4.5 for
-/// `a`'s 18.5² and 10.5).
+/// milliseconds after it, the limiter at 60: `a` 0.11 to 0.19 at
+/// 69, past its anchor between 69 and 212, 0.11 ahead at 212, 0.04 behind at 356 to 422, at
+/// rest from 500; `p2` swings on longer (0.20 ahead, 0.10 behind, 0.09
+/// ahead), `p8` barely passes its anchor (0.05), `t05` goes
+/// one or two pixels past and back; `t8` against `a` is a ratio of two searched optima on one
+/// row (the proposal); every time is as late as [`Motion::Ramp`]'s; `d025` is held
+/// within 0.14; `still` never moves and `stock` stays within
+/// 0.055. The ratio between the two runs is about 2 (1.6 to 2.4 by what is
+/// assumed), their own frame counts unread. `mg_render::dangly`'s
+/// stiffness, 180 × tightness × c / 127.5 s⁻², and damping, 2.4 × period
+/// s⁻¹, lie within the searches' spread, a check after the fact (the
+/// proposal, "Moonglow's rule").
 #[test]
 #[ignore]
 fn reading_dangly_strips() {
@@ -478,12 +489,13 @@ fn reading_dangly_strips() {
 ///
 /// Seen (89.8193.37, 30 frames a second): `u0` and `u255` never moved;
 /// `u64` lagged 0.35 m behind the 0.6 m step, `u127` and `u128` 0.22,
-/// `u192` 0.13 at most (0.5 × (1 − c / 255): 0.37, 0.25, 0.25, 0.12), the
+/// `u192` 0.06 to 0.09 (0.5 × (1 − c / 255): 0.37, 0.25, 0.25, 0.12), the
 /// higher the constraint the sooner past the anchor (`u64` at about 275
-/// ms, `u127` 140, `u192` 90) and the further past it (0.13, 0.19,
-/// 0.13: `u192` to its limit); `g` and `gb` the same row for row (0 at
-/// the foot fixed, 255 at the top fixed), and `ab` as the first run's
-/// `a`: nwnmdlcomp's compiled models swing as the ASCII ones do.
+/// ms, `u127` 140, `u192` 90) and the further past it (0.13, 0.16
+/// to 0.21 (the west one the same single picture for 127 and 128),
+/// 0.13: `u192` to its limit; times as late as there); `g` and `gb` (0 at the foot fixed,
+/// 255 at the top fixed, `gb` compiled by nwnmdlcomp): the proposal's
+/// "ASCII or compiled"; `ab` and the first run's `a` not compared.
 #[test]
 #[ignore]
 fn reading_dangly_limits() {
@@ -540,10 +552,13 @@ fn report(dir: &Path, pictures: &[(f64, Rgba)], names: &[&str]) {
 /// stands."
 ///
 /// Seen (89.8193.37): in the first run the strip hung in the bandit's
-/// head, unread. In the second, its middle row (128, reach 0.5 m) stayed
-/// within 0.02 m of its marker as the bandit walked, stopped and turned:
-/// the object's moving through the world swings nothing; only its node's
-/// moving in the model does.
+/// head, unread. In the second, in none of 150 pictures (131 clocks) could
+/// a swing be told, and one of up to 0.041 m could hide. One strip worn as
+/// an effect's root, one walking speed, 30 frames a second, one stop and
+/// one turn (which falls between two pictures). The strip was up to
+/// 0.078 m from its marker in the table, the whole strip read apart from
+/// it alike at all rows (cause inferred: the reader's). That a creature's
+/// own dangly parts don't swing by walking is inferred.
 #[test]
 #[ignore]
 fn reading_dangly_on_a_walker() {
@@ -619,8 +634,9 @@ void Walk(object area, object w)
 /// Seen (89.8193.37): no swing could be told at this distance, walking
 /// or standing: the game's own reaches are a few centimetres (0.02 to
 /// 0.1 m of displacement, less by their constraints), and by
-/// [`reading_dangly_on_a_walker`] walking swings nothing; what swings
-/// them is their own animations' moving their nodes.
+/// [`reading_dangly_on_a_walker`] none could be told by walking; that
+/// what swings them is their own animations' moving their nodes is
+/// inferred.
 #[test]
 #[ignore]
 fn reading_dangly_stock_walkers() {
