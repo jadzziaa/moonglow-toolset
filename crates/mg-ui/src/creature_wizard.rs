@@ -1029,7 +1029,13 @@ fn page(
                 },
             );
             let area = egui::ScrollArea::vertical().auto_shrink([false, true]);
-            crate::blueprint_wizard::category_tree(ui, area, &nodes, game, &mut w.category);
+            crate::blueprint_wizard::category_tree(
+                ui,
+                area,
+                (&nodes, mg_module::palette::BlueprintKind::Creature),
+                game,
+                &mut w.category,
+            );
         }
         7 => {
             ui.label(

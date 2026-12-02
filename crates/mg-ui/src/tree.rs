@@ -3707,6 +3707,14 @@ pub(crate) fn typed_row<T: Copy>(
     to
 }
 
+/// Whether letters are being typed into the list or tree `typed_id`
+/// ([`typed_row`]'s): some were, the last within the type-ahead's pause.
+pub(crate) fn typing_ahead(ui: &Ui, typed_id: egui::Id) -> bool {
+    let now = ui.input(|i| i.time);
+    let kept = ui.data(|d| d.get_temp::<(String, f64)>(typed_id));
+    kept.is_some_and(|(t, at)| !t.is_empty() && now - at <= crate::dialog_view::TYPE_AHEAD)
+}
+
 /// What was asked of a placed object's row (`go`: its area, kind, place in
 /// its list, and what), from the module tree (`in_tree`) or the Outliner:
 /// gone to in the area's view, selected there, its Properties opened, its

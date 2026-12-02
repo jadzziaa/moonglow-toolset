@@ -247,7 +247,13 @@ fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
         let mut out = inventory::item_list(ui, key, &path, items, look);
         // (A move within the page keeps its length: the places selected
         // then hold other items.)
-        inventory::select_rows(ui, chosen_id, items.len(), out.clicked, !out.moved.is_empty());
+        inventory::select_rows(
+            ui,
+            chosen_id,
+            items.len(),
+            (out.clicked, out.plain),
+            !out.moved.is_empty(),
+        );
         // Pasted, dragged from the palette, or dragged out of another
         // object's inventory: added (to the page its kind goes on).
         let whose = inventory::owner(key, &path);

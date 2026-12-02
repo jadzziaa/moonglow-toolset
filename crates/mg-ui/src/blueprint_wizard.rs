@@ -343,16 +343,17 @@ fn category_name(nodes: &[PaletteNode], id: u8, game: &GameData) -> Option<Strin
 /// A wizard's palette categories in `area`, the one chosen `chosen`:
 /// one Tab stop, the arrows, Home and End and the letters typed moving
 /// along the categories and their branches while it has the keyboard,
-/// Right and Left opening and folding a branch.
+/// Right and Left opening and folding a branch. Its folds and cursor are
+/// each `kind`'s own.
 pub(crate) fn category_tree(
     ui: &mut Ui,
     area: egui::ScrollArea,
-    nodes: &[PaletteNode],
+    (nodes, kind): (&[PaletteNode], BlueprintKind),
     game: &GameData,
     chosen: &mut Option<u8>,
 ) {
     use crate::list_keys::{ListKeys, TreeRow};
-    let id = egui::Id::unique("wizard-category-tree");
+    let id = egui::Id::unique(("wizard-category-tree", kind));
     let cursor_id = id.with("cursor");
     let fold_id = |path: &[usize]| id.with(("branch", path));
     let mut cursor: Option<Vec<usize>> = ui.data(|d| d.get_temp(cursor_id)).flatten();
@@ -758,7 +759,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     });
                 let before = w.category;
                 let area = egui::ScrollArea::vertical().max_height(300.0);
-                category_tree(ui, area, &nodes, game, &mut w.category);
+                category_tree(ui, area, (&nodes, w.kind), game, &mut w.category);
                 // The suggested name follows the category.
                 if w.category != before
                     && !w.named

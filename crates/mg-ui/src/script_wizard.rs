@@ -765,8 +765,10 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
             let at = ui.data(|d| d.get_temp::<Option<usize>>(id.with("cursor"))).flatten();
             let mut keys = crate::list_keys::ListKeys::begin(ui, id, "Genders", &names, at, None);
             let mut cursor = keys.to().or(at);
+            // (Not while letters are typed: the space is the name's.)
             let space = keys.owns(ui)
-                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+                && !keys.typing();
             let mut toggle = space.then_some(cursor).flatten();
             let framed = egui::Frame::group(ui.style()).show(ui, |ui| {
                 mg_uikit::list_rows(ui);
@@ -775,7 +777,7 @@ fn condition_page(ui: &mut Ui, w: &mut ScriptWizard, page: usize) {
                     let r = ui.add(egui::Button::selectable(on, &e.name).sense(egui::Sense::CLICK));
                     keys.row(ui, &r, cursor == Some(i));
                     if keys.owns(ui) && cursor == Some(i) {
-                        let stroke = ui.visuals().selection.stroke;
+                        let stroke = crate::list_keys::ring(ui);
                         ui.painter().rect_stroke(r.rect, 2.0, stroke, egui::StrokeKind::Inside);
                     }
                     if r.clicked() {

@@ -538,8 +538,15 @@ pub(super) fn selected_rows(ui: &Ui, id: egui::Id, len: usize) -> Vec<usize> {
 
 /// What the list kept at `id` (`len` items) does with its rows: `clicked`
 /// selected (alone; with Ctrl, added or taken away; with Shift, the rows
-/// from the one clicked last); all let go once some were `moved`.
-pub(super) fn select_rows(ui: &Ui, id: egui::Id, len: usize, clicked: Option<usize>, moved: bool) {
+/// from the one clicked last); all let go once some were `moved`. A
+/// `plain` choice (letters typed) is alone, Shift or Ctrl held or not.
+pub(super) fn select_rows(
+    ui: &Ui,
+    id: egui::Id,
+    len: usize,
+    (clicked, plain): (Option<usize>, bool),
+    moved: bool,
+) {
     if moved {
         ui.data_mut(|d| d.remove::<Rows>(id));
         return;
@@ -549,7 +556,7 @@ pub(super) fn select_rows(ui: &Ui, id: egui::Id, len: usize, clicked: Option<usi
         ui.data(|d| d.get_temp(id)).filter(|r: &Rows| r.len == len).unwrap_or_default();
     r.len = len;
     let listed: Vec<usize> = (0..len).collect();
-    let m = ui.input(|i| i.modifiers);
+    let m = if plain { egui::Modifiers::NONE } else { ui.input(|i| i.modifiers) };
     crate::widgets::select_in_list(&mut r.rows, &mut r.anchor, &listed, row, m.command, m.shift);
     ui.data_mut(|d| d.insert_temp(id, r));
 }
@@ -591,6 +598,9 @@ pub(super) enum Ask {
 pub(super) struct ListOut {
     pub edits: Vec<(&'static str, Edit)>,
     pub clicked: Option<usize>,
+    /// `clicked` is a row found by letters typed: chosen alone, whatever
+    /// keys are held.
+    pub plain: bool,
     pub dropped: Option<Dragged>,
     pub asked: Option<(usize, Ask)>,
     /// Rows dragged to another place in the list: the edits that move
@@ -916,6 +926,9 @@ pub(super) fn item_list(
     if keyed.is_some() {
         (clicked, cursor) = (keyed, keyed);
     }
+    // (A row found by letters typed is chosen alone: Shift is held for a
+    // capital, and no range is meant.)
+    let plain = keyed.is_some() && keys.typed();
     let menu_keyed = owns && crate::row_copy::menu_key(ui);
     let mut removed = Vec::new();
     if owns
@@ -930,7 +943,12 @@ pub(super) fn item_list(
         let carried: Vec<Carried> = rows.iter().filter_map(listed).collect();
         removed = removals(&(key, path.clone()), &carried).into_iter().map(|(e, _)| e).collect();
     }
-    if owns && infinite && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+    // (Taken during a type-ahead too, doing nothing: "long sword" flips no
+    // Infinite.)
+    if owns
+        && infinite
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        && !keys.typing()
     {
         let rows: Vec<usize> = match selected.is_empty() {
             true => cursor.into_iter().collect(),
@@ -1219,7 +1237,7 @@ pub(super) fn item_list(
     }
     // An item let go over the list (not of its own rows alone).
     let dropped = dropped_on(ui, list.inner_rect).filter(|d| own_rows(d, whose).is_none());
-    ListOut { edits, clicked, dropped, asked, moved, removed, paste, copy, cut }
+    ListOut { edits, clicked, plain, dropped, asked, moved, removed, paste, copy, cut }
 }
 
 /// The rows of the list `whose` that `dragged` carries, in their order,

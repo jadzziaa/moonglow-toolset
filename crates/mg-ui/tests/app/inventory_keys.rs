@@ -75,6 +75,28 @@ fn click(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
     press(h, at, false, egui::Modifiers::NONE);
 }
 
+/// A letter typed, then Space as a keyboard sends it while a name is
+/// typed: the key in one frame, its text with it or in the next (`split`).
+fn type_then_space(h: &mut Harness<'_, Moonglow>, letter: &str, split: bool) {
+    h.event(egui::Event::Text(letter.into()));
+    h.run_steps(1);
+    let key = |pressed| egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.event(key(true));
+    if split {
+        h.run_steps(1);
+    }
+    h.event(egui::Event::Text(" ".into()));
+    h.run_steps(1);
+    h.event(key(false));
+    settle(h);
+}
+
 /// The control with the keys: its name and rectangle.
 fn focused(h: &Harness<'_, Moonglow>) -> (String, egui::Rect) {
     h.query(egui_kittest::kittest::by().predicate(|n| n.is_focused()))
@@ -148,6 +170,40 @@ fn the_contents_keys_select_and_delete_rows() {
     assert_eq!(tags(&mut h, area), ["ITEM_A"], "Down to the second, Ctrl+Down adds the third");
 }
 
+/// A capital letter typed (Shift held) goes to the next row of that name
+/// and chooses it alone: no range from the row chosen before, so Delete
+/// then takes that row alone.
+#[test]
+fn a_capital_letter_chooses_one_row_not_a_range() {
+    let Some((mut h, area)) = area_ui_harness("c-inventory-capital") else { return };
+    chest_open(&mut h, area);
+    let first = first_row(&h);
+    click(&mut h, first.expect("a row").center());
+    settle(&mut h);
+    assert_eq!(focused(&h).0, "Items");
+    // (Shift held over frames, as a hand holds it: the letter typed in a
+    // frame with it down.)
+    let key = |pressed| egui::Event::Key {
+        key: egui::Key::L,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    h.run_steps(1);
+    h.event(key(true));
+    h.event(egui::Event::Text("L".into()));
+    h.run_steps(1);
+    h.event(key(false));
+    h.run_steps(1);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    settle(&mut h);
+    h.key_press(egui::Key::Delete);
+    settle(&mut h);
+    assert_eq!(tags(&mut h, area), ["ITEM_A", "ITEM_C"], "the second alone, not the first two");
+}
+
 /// A store's Inventory: Tab from Find goes to the tree and on to the
 /// contents, never to a row, its Remove or its Infinite; Space turns
 /// Infinite on and off for the row chosen, as its check box does.
@@ -200,6 +256,11 @@ fn a_store_s_contents_are_one_stop_and_space_toggles_infinite() {
     let after = infinite(&mut h);
     assert_eq!(after[0], 1 - before[0].min(1), "Space turned the first row's Infinite: {after:?}");
     assert_eq!(after[1..], before[1..], "the others as they were");
+    // A space typed in a name ("long sword") turns no Infinite.
+    for split in [false, true] {
+        type_then_space(&mut h, "l", split);
+        assert_eq!(infinite(&mut h), after, "a space in a name typed (split {split})");
+    }
     // Shift+F10 opens the row's menu, as a right click does.
     assert!(h.query_by_label("Cut").is_none(), "no menu yet");
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
@@ -232,6 +293,11 @@ fn feats_and_spells_are_one_stop_and_space_ticks() {
     h.event(egui::Event::Text(" ".into()));
     settle(&mut h);
     assert_eq!(has_alertness(&mut h), had, "Space ticks the row at the cursor again");
+    // A space typed in a name ("Improved C") ticks nothing.
+    for split in [false, true] {
+        type_then_space(&mut h, "a", split);
+        assert_eq!(has_alertness(&mut h), had, "a space in a name typed (split {split})");
+    }
     h.key_press(egui::Key::Tab);
     settle(&mut h);
     assert!(!["Feats", "Alertness"].contains(&focused(&h).0.as_str()), "Tab leaves the list");

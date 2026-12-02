@@ -207,7 +207,13 @@ fn contents(f: &mut Form<'_>, ui: &mut Ui) {
         let whose = inventory::owner(key, &base);
         // (A move within the list keeps its length: the places selected
         // then hold other items.)
-        inventory::select_rows(ui, chosen_id, items.len(), out.clicked, !out.moved.is_empty());
+        inventory::select_rows(
+            ui,
+            chosen_id,
+            items.len(),
+            (out.clicked, out.plain),
+            !out.moved.is_empty(),
+        );
         incoming = f.list_events(ui, items, &mut out, whose, &base);
         edits = out.edits;
     });

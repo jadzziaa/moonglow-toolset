@@ -44,6 +44,17 @@ pub(crate) fn mark_keyboard(ctx: &egui::Context, id: Id) {
     ctx.data_mut(|d| d.insert_temp(focused_list(), id));
 }
 
+/// The ring round a list (or the row at a list's cursor) while it has
+/// the keyboard: the accent, as the kit's focus ring is (egui's selection
+/// stroke is white, unseen on the light theme's panels).
+pub(crate) fn ring(ui: &Ui) -> egui::Stroke {
+    ring_of(ui.ctx())
+}
+
+fn ring_of(ctx: &egui::Context) -> egui::Stroke {
+    egui::Stroke::new(1.0, mg_uikit::tokens(ctx).accent)
+}
+
 /// A key's step in a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Move {
@@ -103,6 +114,13 @@ pub(crate) struct ListKeys {
     /// The row chosen as the frame began, and how many there are.
     at: Option<usize>,
     count: usize,
+    /// The row the keys went to was found by the letters typed (not an
+    /// arrow, page key, Home or End): chosen alone, Shift or Ctrl held
+    /// or not (a capital letter is typed with Shift).
+    typed: bool,
+    /// Letters are being typed (within the type-ahead's pause, this
+    /// frame's included): a space is the name's, not Space's action.
+    typing: bool,
 }
 
 impl ListKeys {
@@ -127,6 +145,8 @@ impl ListKeys {
             fold: None,
             at,
             count: names.len(),
+            typed: false,
+            typing: false,
         };
         let handed = from.is_some_and(|f| f.has_focus())
             && ui.input(|i| KEYS[..FROM_FIELD].iter().any(|(k, _)| i.key_pressed(*k)));
@@ -158,8 +178,22 @@ impl ListKeys {
             && let Some(row) = crate::tree::typed_row(ui, id.with("typed"), cursor, &seek)
         {
             keys.to = Some(row);
+            keys.typed = true;
         }
+        keys.typing = crate::tree::typing_ahead(ui, id.with("typed"));
         keys
+    }
+
+    /// Whether this frame's row was found by the letters typed
+    /// ([`ListKeys::to`]): a host that selects several chooses it alone.
+    pub(crate) fn typed(&self) -> bool {
+        self.typed
+    }
+
+    /// Whether letters are being typed: Space then goes on with the name
+    /// typed, and its action (a tick, Infinite) waits.
+    pub(crate) fn typing(&self) -> bool {
+        self.typing
     }
 
     /// The list takes the keyboard when it is first drawn (or shown again
@@ -274,7 +308,7 @@ impl ListKeys {
             ui.painter().rect_stroke(
                 shown,
                 2.0,
-                ui.visuals().selection.stroke,
+                ring(ui),
                 egui::StrokeKind::Inside,
             );
         }
@@ -316,9 +350,10 @@ impl CheckKeys {
         let owns = keys.owns(ui);
         let keyed = keys.to();
         let cursor = keyed.or(cursor);
-        let space = (owns && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space)))
-            .then_some(cursor)
-            .flatten();
+        // (Taken during a type-ahead too, doing nothing: "Improved C" ticks
+        // no feat.)
+        let pressed = owns && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
+        let space = (pressed && !keys.typing()).then_some(cursor).flatten();
         CheckKeys { keys, cursor, cursor_id, keyed, space, owns }
     }
 
@@ -349,7 +384,7 @@ impl CheckKeys {
         }
         self.keys.row(ui, r, self.cursor == Some(k));
         if self.owns && self.cursor == Some(k) {
-            let stroke = ui.visuals().selection.stroke;
+            let stroke = ring(ui);
             ui.painter().rect_stroke(r.rect, 2.0, stroke, egui::StrokeKind::Inside);
         }
     }
@@ -538,6 +573,25 @@ pub(crate) fn fold_step<K>(rows: &[TreeRow<K>], at: usize, open: bool) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ring stands out from the panels and windows it is drawn on,
+    /// in both themes: it is the one sign that a list has the keyboard.
+    #[test]
+    fn the_ring_is_seen_on_both_themes() {
+        let apart = |a: egui::Color32, b: egui::Color32| {
+            let d = |x: u8, y: u8| i32::from(x).abs_diff(i32::from(y));
+            d(a.r(), b.r()) + d(a.g(), b.g()) + d(a.b(), b.b())
+        };
+        for theme in [mg_uikit::Theme::Dark, mg_uikit::Theme::Light] {
+            let ctx = egui::Context::default();
+            mg_uikit::apply(&ctx, theme);
+            let ring = ring_of(&ctx).color;
+            let v = ctx.global_style().visuals.clone();
+            for (what, under) in [("panel", v.panel_fill), ("window", v.window_fill), ("text field", v.extreme_bg_color)] {
+                assert!(apart(ring, under) > 90, "{theme:?}: the ring {ring:?} on the {what} {under:?}");
+            }
+        }
+    }
 
     #[test]
     fn left_and_right_fold_open_and_climb_a_tree() {

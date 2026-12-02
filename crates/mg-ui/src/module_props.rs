@@ -535,7 +535,7 @@ fn custom_content(app: &mut Moonglow, ui: &mut Ui, root: &Struct) {
         crate::list_keys::mark_keyboard(ui.ctx(), hak_list.id);
         let keep = egui::EventFilter { vertical_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(hak_list.id, keep));
-        let stroke = ui.visuals().selection.stroke;
+        let stroke = crate::list_keys::ring(ui);
         ui.painter().rect_stroke(frame.response.rect, 2.0, stroke, egui::StrokeKind::Inside);
     }
     let over = ui.rect_contains_pointer(frame.response.rect);
