@@ -17,5 +17,7 @@ mod nwscript_spec;
 mod script_analysis;
 #[path = "../script_frontend.rs"]
 mod script_frontend;
+#[path = "../script_name_filter.rs"]
+mod script_name_filter;
 #[path = "../scripts.rs"]
 mod scripts;

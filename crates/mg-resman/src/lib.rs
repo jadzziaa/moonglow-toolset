@@ -536,8 +536,41 @@ impl ResMan {
     }
 }
 
+/// Whether a Name Filter (a `Filter` cell of `rrf_nss.2da`, as Aurora's
+/// Select Resource reads it) takes the script `name`: a prefix, the
+/// campaigns' first two letters (`nw`, `x0`, `x1`, `x2`) standing for one
+/// another. Aurora's Module (`nw_o0_`) lists the game's `nw_o0_*`,
+/// `x0_o0_*` and `x2_o0_*` (14), and Creature_AI (`nw_c`) 583 scripts,
+/// `x1_c*` among them and not the three `x3_c*` (seen in Aurora on
+/// 2026-12-02: `aurora-scriptfield/28-filter-module.png`,
+/// `45-creature-ai.png`). A filter of other letters is taken as a plain
+/// prefix: inferred, not seen in Aurora.
+pub fn name_filter_takes(name: &str, filter: &str) -> bool {
+    const CAMPAIGNS: [&str; 4] = ["nw", "x0", "x1", "x2"];
+    let (name, filter) = (name.to_ascii_lowercase(), filter.to_ascii_lowercase());
+    let campaign = |s: &str| s.get(..2).is_some_and(|p| CAMPAIGNS.contains(&p));
+    match campaign(&filter) && campaign(&name) {
+        true => name[2..].starts_with(&filter[2..]),
+        false => name.starts_with(&filter),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_name_filter_takes_the_campaigns_as_one() {
+        use super::name_filter_takes as takes;
+        assert!(takes("nw_o0_death", "nw_o0_") && takes("x0_o0_death", "nw_o0_"));
+        assert!(takes("x1_chp1_death", "nw_c") && !takes("x2_def_spawn", "nw_c"));
+        assert!(!takes("x3_c2_pm_hb", "nw_c"), "x3 is not one of them");
+        assert!(takes("NW_C2_DEFAULT1", "nw_c"), "case");
+        assert!(
+            takes("my_script", "my_") && !takes("xmy_script", "my_"),
+            "other letters: a prefix"
+        );
+        assert!(takes("anything", ""), "no filter");
+        assert!(!takes("n", "nw_c"), "short");
+    }
     use super::*;
 
     fn key(n: &str, t: ResType) -> ResKey {
