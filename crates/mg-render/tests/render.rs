@@ -12786,3 +12786,74 @@ fn the_first_frame_after_an_anisotropy_change_draws_with_it_by_every_entry() {
         }
     }
 }
+
+/// A change of shader quality redraws the game's programs with it from
+/// the next frame: a renderer that drew at High (today's, and the same
+/// bytes as High set) and is set to Minimal or Performance draws its next
+/// frame unlike High and as a renderer made at that quality does. The
+/// tests' own `fslit` writes the preamble's `SHADER_QUALITY_MODE` (a
+/// quarter of it), so no install is needed.
+#[test]
+fn a_change_of_shader_quality_redraws_the_game_s_programs_with_it() {
+    use mg_render::ShaderQuality;
+    let Some(gpu) = gpu() else { return };
+    let mut assets = TestAssets::default();
+    authored_lit_pair(&mut assets);
+    let fs = "#define SHADER_TYPE 2\n\
+              varying vec2 vUv;\n\
+              varying vec3 vBlack;\n\
+              varying vec3 vWhite;\n\
+              void main ()\n\
+              {\n    \
+                  vec3 c = vec3(float(SHADER_QUALITY_MODE) / 4.0);\n    \
+                  gl_FragColor = vec4(c + vBlack + 0.0 * (vWhite + vec3(vUv, 0.0)), 1.0);\n\
+              }\n";
+    assets.shaders.insert("fslit".into(), fs.into());
+    assets.opaque("plain", [128, 128, 128]);
+    let scene = Scene {
+        instances: vec![standing_quad(&gpu, "plain", Vec3::ZERO, 2.0)],
+        area: AreaLight { ambient: Vec3::ONE, diffuse: Vec3::ZERO, direction: Vec3::Z },
+        background: [0.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 0.0),
+        target: Vec3::ZERO,
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let side = 64;
+    let shot = |r: &mut Renderer| {
+        let img = r.render_image(&gpu, &assets, &scene, &camera, side, side);
+        assert_eq!(r.game_shader_failures(), &[]);
+        assert!(r.drawn.game > 0, "{:?}", r.drawn);
+        img
+    };
+    let new = || {
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = true;
+        r
+    };
+    let fresh = |q: ShaderQuality| {
+        let mut r = new();
+        r.set_shader_quality(q);
+        shot(&mut r)
+    };
+    let middle = |img: &mg_image::Rgba| img.pixel(side / 2, side / 2)[0];
+    let high = shot(&mut new());
+    assert!(fresh(ShaderQuality::High).data == high.data, "High set is today's");
+    for q in ShaderQuality::ALL {
+        let made = fresh(q);
+        let mode = u32::from(q.mode()) * 255 / 4;
+        assert!(u32::from(middle(&made)).abs_diff(mode) <= 2, "{q:?}: {}", middle(&made));
+        let mut r = new();
+        assert_eq!(r.shader_quality(), ShaderQuality::High);
+        assert!(shot(&mut r).data == high.data);
+        r.set_shader_quality(q);
+        assert_eq!(r.shader_quality(), q);
+        let next = shot(&mut r);
+        assert_eq!(next.data != high.data, q != ShaderQuality::High, "{q:?}");
+        assert!(next.data == made.data, "{q:?}: the next frame as a renderer made at it");
+    }
+}
