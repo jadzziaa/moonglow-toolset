@@ -2,7 +2,7 @@
 
 ## 2026-12-02
 
-* **Fix**: **An area's row no longer stays marked in the module tree after its tab closes** (mg-ui; [The main window](manual/02-main-window.md#the-module-tree-follows-the-tab)), GitHub issue 57. The row in hand (`tree_marked`) was set as a tab was chosen and cleared only when a module opened, so a closed area's row stayed marked, and a row chosen after it made two. It now goes when the last tab of what it marks closes, with Show the Tab Chosen in the Module Tree on or off; another tab closed leaves it. Test: `the_tree_mark_goes_with_the_tab_closed`, red at 5.12.0.
+* **Fix**: **An area's row no longer stays marked in the module tree after its tab closes** (mg-ui; [The main window](manual/02-main-window.md#the-module-tree-follows-the-tab)), GitHub issue 57. The row in hand (`tree_marked`) was set as a tab was chosen and cleared only when a module opened, so a closed area's row stayed marked, and a row chosen after it made two. It now goes when the last tab of what it marks closes, with Show the Tab Chosen in the Module Tree on or off; another tab closed leaves it. Test: `the_tree_mark_goes_with_the_tab_closed`, red at 5.12.0; pictures: `tree_mark_after_the_tab_closes`.
 * **Finding**: **[Stock tiles' buckets in an area, by day](findings.md#stock-tiles-buckets-in-an-area-by-day)**. One start of the client, judged by design 5, frozen first. Nothing in Moonglow changed.
   * By day the client keeps Moonglow's order (A1): each tile model's meshes of one texture take its first mesh's alpha.
   * `u04` alone told A1, A0 and Aa apart (1,066 px at the least).
