@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T10:21:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T15:41:03Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -285,6 +285,17 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   Left, waiting on the reporter: String Edit on their module with Polish
   the editing language, its names seen right and one saved. (S)
   (from builders' reports after 1.19.1)
+
+- **The palette's Delete says nothing of what names the blueprint.**
+  The module tree's Delete reads what names what it deletes
+  (`references.rs`'s `named_ui` over `Named`: encounters, stores,
+  scripts, strings in scripts that spell its name) and says it, or
+  "Nothing else in the module names them."; the palette's Delete,
+  with instances or without, never asks, so it neither warns nor says
+  that line. Doing it means running the same `Named` read in the
+  palette's Delete window. Deferred as going beyond what was asked
+  (the request was the placed instances). (S) (Interface's second look
+  at the palette's Delete with instances, 2026-12-02)
 
 ## Custom content data (2DAs and talk tables)
 
