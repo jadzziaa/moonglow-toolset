@@ -14,6 +14,7 @@
 mod container;
 mod file_name;
 mod install;
+mod record;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,7 @@ pub use file_name::{
     is_file_name, listed, name_of_file, named_file,
 };
 pub use install::{GameInstall, SharedGameBase, default_user_dir};
+pub use record::{ListOf, Part, Read, Recording, Source};
 
 /// A resource name and type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -92,7 +94,7 @@ impl ResError {
 
 /// Where a layer sits in the engine's texture preference (DDS over TGA is
 /// decided within a class before falling to the next class).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum LayerClass {
     /// Loose files: override, development, portraits, module folders.
     Directory,
@@ -201,6 +203,7 @@ impl Default for Identity {
 pub struct ResMan {
     layers: Vec<Layer>,
     identity: Identity,
+    recordings: record::Recordings,
 }
 
 impl ResMan {
@@ -314,9 +317,19 @@ impl ResMan {
         Ok(changed)
     }
 
+    /// The index of the layer that provides a resource, unrecorded.
+    fn locate(&self, key: &ResKey) -> Option<usize> {
+        self.layers.iter().position(|l| l.container.contains(key))
+    }
+
     /// The index of the layer that provides a resource.
     pub fn find(&self, key: &ResKey) -> Option<usize> {
-        self.layers.iter().position(|l| l.container.contains(key))
+        let found = self.locate(key);
+        match found {
+            Some(i) => self.note_hit(i, key, Part::Probe),
+            None => self.note_miss(key),
+        }
+        found
     }
 
     pub fn contains(&self, key: &ResKey) -> bool {
@@ -330,14 +343,22 @@ impl ResMan {
 
     /// The bytes of a resource from the highest layer that has it.
     pub fn get(&self, key: &ResKey) -> Result<Cow<'_, [u8]>, ResError> {
-        let i = self.find(key).ok_or(ResError::NotFound(*key))?;
+        let Some(i) = self.locate(key) else {
+            self.note_miss(key);
+            return Err(ResError::NotFound(*key));
+        };
+        self.note_hit(i, key, Part::Whole);
         self.layers[i].container.read(key)
     }
 
     /// The first `n` bytes of a resource from the highest layer that has
     /// it ([`Container::read_start`]).
     pub fn get_start(&self, key: &ResKey, n: usize) -> Result<Cow<'_, [u8]>, ResError> {
-        let i = self.find(key).ok_or(ResError::NotFound(*key))?;
+        let Some(i) = self.locate(key) else {
+            self.note_miss(key);
+            return Err(ResError::NotFound(*key));
+        };
+        self.note_hit(i, key, Part::Start(n));
         self.layers[i].container.read_start(key, n)
     }
 
@@ -354,35 +375,47 @@ impl ResMan {
     /// (directories, NWSync, ERFs, keys), a DDS anywhere in the class wins
     /// over a TGA; only then does a lower class count. Returns the type found.
     pub fn texture(&self, resref: ResRef) -> Option<(ResType, Cow<'_, [u8]>)> {
+        let (restype, i) = self.texture_at(resref, Part::Whole)?;
+        let key = ResKey::new(resref, restype);
+        self.layers[i].container.read(&key).ok().map(|d| (restype, d))
+    }
+
+    /// Where [`ResMan::texture`] finds a texture, noting each type and
+    /// class it looked in before as a miss (a DDS put there later is
+    /// read instead) and the one found as read so.
+    fn texture_at(&self, resref: ResRef, part: Part) -> Option<(ResType, usize)> {
         let classes = [LayerClass::Directory, LayerClass::NwSync, LayerClass::Erf, LayerClass::Key];
         for class in classes {
             for restype in [ResType::DDS, ResType::TGA] {
                 let key = ResKey::new(resref, restype);
-                for l in self.layers.iter().filter(|l| l.class == class) {
-                    if l.container.contains(&key) {
-                        return l.container.read(&key).ok().map(|d| (restype, d));
-                    }
+                let has = |l: &Layer| l.class == class && l.container.contains(&key);
+                if let Some(i) = self.layers.iter().position(has) {
+                    self.note_hit(i, &key, part);
+                    return Some((restype, i));
                 }
+                self.note_miss(&key);
             }
         }
         None
     }
 
-    /// The layers in the order they are searched, with the module's own
-    /// (labeled [`MODULE_LABEL`]) left out and `None` where the module
-    /// sits, below the haks and over `override/`.
-    fn with_module_at(&self) -> impl Iterator<Item = Option<&Layer>> {
-        let at = self
-            .layers
-            .iter()
-            .position(|l| l.priority <= priority::MODULE)
-            .unwrap_or(self.layers.len());
-        let above = self.layers[..at].iter().map(Some);
-        let below = self.layers[at..].iter().map(Some);
+    /// Where the module sits among the layers: the index of the first
+    /// below it (below the haks, over `override/`).
+    fn module_at(&self) -> usize {
+        self.layers.iter().position(|l| l.priority <= priority::MODULE).unwrap_or(self.layers.len())
+    }
+
+    /// The layers in the order they are searched, each with its index,
+    /// with the module's own (labeled [`MODULE_LABEL`]) left out and
+    /// `None` where the module sits, below the haks and over `override/`.
+    fn with_module_at(&self) -> impl Iterator<Item = Option<(usize, &Layer)>> {
+        let at = self.module_at();
+        let above = self.layers[..at].iter().enumerate().map(Some);
+        let below = self.layers[at..].iter().enumerate().map(move |(i, l)| Some((at + i, l)));
         above
             .chain(std::iter::once(None))
             .chain(below)
-            .filter(|l| l.is_none_or(|l| l.label != MODULE_LABEL))
+            .filter(|l| l.is_none_or(|(_, l)| l.label != MODULE_LABEL))
     }
 
     /// [`ResMan::get`] with the module read from `module` (the module
@@ -399,15 +432,18 @@ impl ResMan {
             match layer {
                 None => {
                     if let Some(d) = module(key) {
+                        self.note_module(self.module_at(), key, &d);
                         return Some((d, MODULE_LABEL));
                     }
                 }
-                Some(l) if l.container.contains(key) => {
+                Some((i, l)) if l.container.contains(key) => {
+                    self.note_hit(i, key, Part::Whole);
                     return l.container.read(key).ok().map(|d| (d, l.label.as_str()));
                 }
                 Some(_) => {}
             }
         }
+        self.note_miss(key);
         None
     }
 
@@ -427,10 +463,12 @@ impl ResMan {
                     match layer {
                         None if class == LayerClass::Erf => {
                             if let Some(d) = module(&key) {
+                                self.note_module(self.module_at(), &key, &d);
                                 return Some((restype, d, MODULE_LABEL));
                             }
                         }
-                        Some(l) if l.class == class && l.container.contains(&key) => {
+                        Some((i, l)) if l.class == class && l.container.contains(&key) => {
+                            self.note_hit(i, &key, Part::Whole);
                             return l
                                 .container
                                 .read(&key)
@@ -440,6 +478,7 @@ impl ResMan {
                         _ => {}
                     }
                 }
+                self.note_miss(&key);
             }
         }
         None
@@ -454,22 +493,13 @@ impl ResMan {
     /// The type [`ResMan::texture`] finds for a texture (DDS or TGA) and
     /// the index of the layer it reads it from, without reading it.
     pub fn texture_layer(&self, resref: ResRef) -> Option<(ResType, usize)> {
-        let classes = [LayerClass::Directory, LayerClass::NwSync, LayerClass::Erf, LayerClass::Key];
-        for class in classes {
-            for restype in [ResType::DDS, ResType::TGA] {
-                let key = ResKey::new(resref, restype);
-                let has = |l: &Layer| l.class == class && l.container.contains(&key);
-                if let Some(i) = self.layers.iter().position(has) {
-                    return Some((restype, i));
-                }
-            }
-        }
-        None
+        self.texture_at(resref, Part::Probe)
     }
 
     /// Every distinct resource with the index of the layer that provides it
     /// (the highest that has it), sorted by name and type.
     pub fn entries(&self) -> Vec<(ResKey, usize)> {
+        self.note_listing(ListOf::All);
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for (i, l) in self.layers.iter().enumerate() {
@@ -486,6 +516,7 @@ impl ResMan {
     /// The layers that have a resource, highest first: the first has the
     /// copy the game reads, the others the copies it overrides.
     pub fn copies(&self, key: &ResKey) -> Vec<usize> {
+        self.note_listing(ListOf::Copies(*key));
         let has = |(_, l): &(usize, &Layer)| l.container.contains(key);
         self.layers.iter().enumerate().filter(has).map(|(i, _)| i).collect()
     }
@@ -494,8 +525,14 @@ impl ResMan {
     /// higher one overrides it).
     pub fn get_in(&self, layer: usize, key: &ResKey) -> Result<Cow<'_, [u8]>, ResError> {
         match self.layers.get(layer) {
-            Some(l) if l.container.contains(key) => l.container.read(key),
-            _ => Err(ResError::NotFound(*key)),
+            Some(l) if l.container.contains(key) => {
+                self.note_hit(layer, key, Part::Whole);
+                l.container.read(key)
+            }
+            _ => {
+                self.note_listing(ListOf::Copies(*key));
+                Err(ResError::NotFound(*key))
+            }
         }
     }
 
@@ -503,6 +540,7 @@ impl ResMan {
     /// first is the copy the game reads), sorted by name and type: what
     /// [`entries`](Self::entries) gives, and the copies it overrides.
     pub fn every_copy(&self) -> Vec<(ResKey, Vec<usize>)> {
+        self.note_listing(ListOf::All);
         let hint = self.layers.iter().map(|l| l.container.keys().size_hint().0).max().unwrap_or(0);
         let mut at: HashMap<ResKey, Vec<usize>> = HashMap::with_capacity(hint);
         for (i, l) in self.layers.iter().enumerate() {
@@ -522,6 +560,7 @@ impl ResMan {
 
     /// Every distinct resource of a type across all layers, sorted by name.
     pub fn list(&self, restype: ResType) -> Vec<ResRef> {
+        self.note_listing(ListOf::Type(restype));
         let mut seen = HashSet::new();
         for l in &self.layers {
             for k in l.container.keys() {
