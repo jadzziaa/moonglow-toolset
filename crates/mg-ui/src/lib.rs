@@ -1318,6 +1318,10 @@ pub struct Moonglow {
     pub area_focus: Option<(mg_core::ResRef, mg_area::ObjectKind, usize)>,
     /// The area whose view goes to the start location when next drawn.
     pub(crate) start_focus: Option<mg_core::ResRef>,
+    /// The area whose view selects the start location when next drawn
+    /// (the module tree's Start Location row, its tab not open), and
+    /// whether Adjust Location opens for it then.
+    pub(crate) start_pick: Option<(mg_core::ResRef, bool)>,
     /// The References tab.
     pub references: references::References,
     /// The text field typed in since it got the keyboard: Undo and Redo
@@ -1610,6 +1614,9 @@ pub struct Moonglow {
     pub(crate) tree_objects_anchor: Option<tree::Anchor>,
     /// The area view's selection as the module tree last saw it.
     pub(crate) tree_seen_selection: Option<(mg_core::ResRef, Vec<tree::Placed>)>,
+    /// The area whose view had the start location selected, as the module
+    /// tree last saw it (`tree::follow_selection`).
+    pub(crate) tree_seen_start: Option<mg_core::ResRef>,
     /// Objects to select in an area's view once it is open (the module
     /// tree's Go To on several).
     pub(crate) area_select: Option<(mg_core::ResRef, Vec<tree::Placed>)>,
@@ -2018,6 +2025,7 @@ impl Moonglow {
             find_instance: None,
             area_focus: None,
             start_focus: None,
+            start_pick: None,
             references: Default::default(),
             text_typed: None,
             command_after_text: None,
@@ -2141,6 +2149,7 @@ impl Moonglow {
             tree_objects: None,
             tree_objects_anchor: None,
             tree_seen_selection: None,
+            tree_seen_start: None,
             area_select: None,
             area_adjust: None,
             scaling: None,
@@ -5678,6 +5687,7 @@ impl Moonglow {
         self.tree_objects = None;
         self.tree_objects_anchor = None;
         self.tree_seen_selection = None;
+        self.tree_seen_start = None;
         self.tree_cursor = None;
         self.tree_cursor_moved = false;
         self.tree_fold = None;

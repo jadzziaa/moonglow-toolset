@@ -12360,6 +12360,79 @@ fn shell_outliner() {
     crop(&mut h, "shell_outliner_kinds_crop");
 }
 
+/// The Outliner's Start Location row (5.13.0), first above the kinds of
+/// the area the module starts in: Chapter1's `map_m1q1a` made its start
+/// area, at scales 1 and 2, the row not selected
+/// (`shell_outliner_start_<scale>x.png`) and selected in the view, marked
+/// (`shell_outliner_start_marked_<scale>x.png`); the Left Dock's lower part.
+#[test]
+#[ignore]
+fn shell_outliner_start() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("shell");
+    std::fs::create_dir_all(&dir).unwrap();
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    for scale in [1.0_f32, 2.0] {
+        let rs = egui_kittest::wgpu::create_render_state(
+            mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        app.set_render_state(rs.clone());
+        app.settings.no_last_area = true;
+        // (The game's module is changed in memory alone.)
+        app.settings.no_autosave = true;
+        app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1600.0, 900.0))
+            .with_pixels_per_point(scale)
+            .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        h.run_steps(3);
+        let entry = mg_edit::Edit::SetField {
+            key: ResKey::parse("module", ResType::IFO).unwrap(),
+            path: GffPath::root(),
+            label: "Mod_Entry_Area".into(),
+            value: Some(mg_gff::Value::resref(area)),
+        };
+        h.state_mut()
+            .actions
+            .push(mg_ui::Action::Apply(mg_edit::Command::new("Start", vec![entry])));
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+        h.run_steps(5);
+        show_palette(h.state_mut());
+        for _ in 0..20 {
+            h.step();
+        }
+        let crop = |h: &mut Harness<'_, Moonglow>, name: &str| {
+            let header = h.get_by_label(mg_ui::OUTLINER).get_by_label("Collapse All").rect();
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / 1600.0;
+            let (x, y) = (0, ((header.center().y - 13.0 - 22.0) * ppp) as u32);
+            let foot = (((header.center().y + 300.0) * ppp) as u32).min(image.height());
+            let (w, hh) = ((272.0 * ppp) as u32, foot - y);
+            let crop = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+            crop.save(picture_dir(&dir).join(format!("{name}_{scale}x.png"))).unwrap();
+        };
+        h.get_by_label(mg_ui::OUTLINER).get_by_label("Start Location, where players start");
+        crop(&mut h, "shell_outliner_start");
+        {
+            let view = h.state_mut().area_views.get_mut(&area).unwrap();
+            view.selection.clear();
+            view.start_selected = true;
+        }
+        for _ in 0..10 {
+            h.step();
+        }
+        crop(&mut h, "shell_outliner_start_marked");
+    }
+}
+
 #[test]
 #[ignore]
 fn shell_narrow() {

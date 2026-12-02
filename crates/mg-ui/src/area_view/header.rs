@@ -942,7 +942,7 @@ fn tiles_asked(
     }
 }
 
-const START_TIP: &str = "Show the start location's marker, a blue ring with a red arrow";
+pub(crate) const START_TIP: &str = "Show the start location's marker, a blue ring with a red arrow";
 const SUN_TIP: &str =
     "The sun's by day and the moon's at night, cast by tiles and static placeables";
 const CREATURES_TIP: &str =

@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: The main window
-description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
+description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T00:57:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:37:26Z }
 ---
 
 # The main window
@@ -600,7 +600,8 @@ menu's **Add to the Module's Area List** lists it (one Undo takes it
 away again); `mg areas` and `mg info` say the same of it.
 
 **What is placed in an area:** the arrow before an area opens it out to
-its objects, kind by kind as Aurora lists them (Creatures, Doors,
+its **Start Location** (in the area the module starts in: see [The
+Outliner](#the-outliner)) and its objects, kind by kind as Aurora lists them (Creatures, Doors,
 Encounters…; a kind with nothing placed, and a group of the tree with
 nothing in it, are left out with Tools › Options › General › **Hide
 empty groups in the module tree**), sorted by name (its tag, without one). Waypoints are listed
@@ -793,7 +794,8 @@ Under the Left Dock's tabs, while an area's tab is in front of the
 middle, the **Outliner** lists what the area holds: its placed objects
 by kind, in the order of the area view's Show toggles (Creatures,
 Doors, Encounters, Items, Placeables, Sounds, Stores, Triggers,
-Waypoints), each with how many there are and an **eye** at its right.
+Waypoints), each with how many there are and an **eye** at its right,
+after a **Start Location** row in the area the module starts in.
 Its header names the area, and has **Expand All** and **Collapse All**,
 which open and close every kind at once (their keys, Options ›
 Keyboard's Expand All and Collapse All, work there while the Outliner
@@ -804,6 +806,25 @@ Click a kind's eye to hide its objects in the view (the eye is struck
 through, the kind's row turns gray, and its toggle on the area's header goes off), and again to show them; a toggle on
 the header changes the eye with it. What is hidden is hidden in every
 area view, and a hidden object can't stay selected.
+
+**The start location** (where players start the module) has a row of
+its own, first, above the kinds, in the area the module starts in (no
+other area has it): it stays in sight however long the kinds opened
+under it are. Click it to select the start location in the view, as a
+click on its marker there does (the camera stays where it is; its
+Properties and [Adjust Location](04-areas.md#show) follow as they do
+for the marker); double-click it, or press Enter at it, to go to it, as
+**Go to Start Location** does. Its right-click menu has **Go To** and
+**Adjust Location…** (left out in an area another builder holds, where
+the start location can't be moved, as the view's own menu leaves it
+out). Its eye is the area header's **Show Start** toggle, the marker
+shown or hidden in every area view; selecting the start location from
+its row shows a hidden marker. The row is marked while the view has the
+start location selected, and the arrow keys go through it as through a
+kind's row. The module tree lists it too, first under its area opened
+out, with the same click, double click and menu (with the area's tab
+closed, a click opens it, the start location selected); the Filter
+leaves it out there, as it lists only the objects it finds.
 
 **A kind** opens with a click on its row (or its arrow) and lists its
 objects, each with its name and, gray after it, its tag; both are cut
