@@ -301,9 +301,21 @@ pub fn share() {
     if held.is_some() {
         return;
     }
-    *held = Some(if held_by_ancestor() {
-        Held::Nothing
-    } else if let Some(dir) = folder() {
+    // (Held to the order of the machine's locks: not shared under an
+    // ancestor's later lock, a display or a GPU slot it took without it.)
+    match crate::order::check("quiet", 10, false, &crate::order::held_by_ancestors()) {
+        Err(why) => {
+            *held = Some(Held::Refused(why.clone()));
+            drop(held);
+            panic!("{why}");
+        }
+        Ok(crate::order::Taking::Held) => {
+            *held = Some(Held::Nothing);
+            return;
+        }
+        Ok(crate::order::Taking::Take) => {}
+    }
+    *held = Some(if let Some(dir) = folder() {
         match share_in(&dir, wait_limit(), SAY_EVERY, &mut |l| say(l)) {
             Ok(file) => Held::Shared(file),
             Err(why) if why.starts_with("the machine is") => {
@@ -353,6 +365,10 @@ pub fn hold() {
         *held = Some(Held::Nothing);
         return;
     }
+    if let Err(why) = crate::order::check("quiet", 10, true, &crate::order::held_by_ancestors()) {
+        drop(held);
+        panic!("{why}");
+    }
     let Some(dir) = folder() else {
         drop(held);
         panic!("no home folder for the quiet lock (XDG_STATE_HOME, HOME)");
@@ -375,6 +391,53 @@ mod tests {
     use super::{hold_in, refusal_alone, refusal_shared, share_in};
 
     const CHILD: &str = "MG_QUIET_TEST_CHILD";
+    const ORDER_CHILD: &str = "MG_QUIET_TEST_ORDER_CHILD";
+
+    /// The child's side of [`share_and_hold_keep_to_the_order`]: says
+    /// what `share` (or `hold`, as the variable says) came to.
+    #[test]
+    fn the_child_takes_quiet() {
+        let Some(how) = std::env::var_os(ORDER_CHILD) else { return };
+        let got =
+            std::panic::catch_unwind(|| if how == "hold" { super::hold() } else { super::share() });
+        let said = match got {
+            Ok(()) => "ok".to_string(),
+            Err(why) => (why.downcast_ref::<String>().cloned())
+                .or_else(|| why.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default(),
+        };
+        println!("QUIET {said}");
+    }
+
+    /// `share` (as `nwn_root` and the GPU hold call it) and `hold` keep to
+    /// the order: under an ancestor's display taken without the quiet lock
+    /// they refuse, naming the rule, and take nothing; under a test's child
+    /// told `quiet,gpu` (mg-testkit-gpu's `Hold::tell`) the share takes
+    /// nothing and goes on.
+    #[test]
+    fn share_and_hold_keep_to_the_order() {
+        let dir = scratch("order");
+        let took = |how: &str, held: &str| {
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "quiet::tests::the_child_takes_quiet", "--nocapture"])
+                .env(ORDER_CHILD, how)
+                .env("MOONGLOW_LOCKS_HELD", held)
+                .env("XDG_STATE_HOME", &dir)
+                .env("MOONGLOW_LOCK_WAIT", "0")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            text.lines().find_map(|l| l.strip_prefix("QUIET ").map(String::from)).unwrap_or(text)
+        };
+        for how in ["share", "hold"] {
+            let said = took(how, "display");
+            assert!(said.starts_with("quiet comes before display"), "{how}: {said}");
+        }
+        assert!(!dir.join("moonglow").exists(), "nothing taken");
+        assert_eq!(took("share", "quiet,gpu"), "ok");
+        assert_eq!(took("share", ""), "ok");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("mg-quiet-{name}-{}", std::process::id()));

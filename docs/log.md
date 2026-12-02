@@ -2,6 +2,11 @@
 
 ## 2026-12-02
 
+* **Update**: **A test's GPU slot can be told to a child it waits on** (mg-testkit-gpu `Hold::tell`; mg-lock `slots::count`; [The machine's locks](locks.md#gpu-slots)), for Moonglow Viewer's `mgv --lock`, by the orchestrator's brief.
+  * `gpu::hold()` gives a guard. Its `tell` adds `gpu` and the quiet lock to one command's `MOONGLOW_LOCKS_HELD`, nothing process-wide. A process told `gpu` takes no slot of the machine and has one place.
+  * `slots::count()` reads `MG_TEST_GPUS` as `gpu::places` did (else 4; 0 or no number, 4).
+  * The Rust quiet lock's share and hold keep to the order, as the scripts and `mg lock` do: under an ancestor's display taken without it, they refuse.
+
 * **Update**: **The game's programs' shader quality is a renderer setting** (mg-render `ShaderQuality`, `Renderer::set_shader_quality` and `Renderer::shader_quality`; for 5.13.0), the rest of Moonglow Client's request 12, by the orchestrator's rulings on the second paper. Minimal, Performance or High: the preamble's `SHADER_QUALITY_MODE` 0, 1 or 2. `ShaderQuality::from_setting` reads the game's `graphics.general.shader-quality`. That Performance is mode 1 is inferred from two readings of the client (particles faded, light not softened), not read directly. Left unset it is High, and the programs' text is as before. A change takes effect at the next frame: the programs are assembled again and the pipelines found again; textures stay, and pipelines made before are kept by their text. Moonglow's own shaders stay at High. A library option only. Shiny water off waits for Client's reading of the program pair. Tests: `each_shader_quality_reaches_the_preamble_and_unset_is_today_s`, `a_change_of_shader_quality_redraws_the_game_s_programs_with_it`.
 * **Update**: **[Deferred](deferred.md#editing-in-the-area-view)**: Q and E turn an unseen start marker, and Adjust Location still works on it (since 5.12; beyond the Outliner's Start Location row, Aurora unchecked), from Interface's review.
 
