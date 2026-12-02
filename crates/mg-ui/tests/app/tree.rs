@@ -1706,7 +1706,7 @@ fn several_resources_are_chosen_in_the_tree_and_exported_together() {
     let out = dir.join("out");
     let _ = std::fs::remove_dir_all(&out);
     let dialogs = NoDialogs { folders: vec![out.clone()], ..Default::default() };
-    let mut app = shown(Moonglow::new(None, Box::new(dialogs)));
+    let mut app = Moonglow::new(None, Box::new(dialogs));
     app.settings.no_last_area = true;
     app.open_module(&path);
     let mut h = harness(app, 1200.0, 800.0);
@@ -1959,6 +1959,9 @@ fn a_placed_object_copied_with_its_area_closed_keeps_its_height() {
 #[test]
 fn empty_groups_are_hidden_when_asked() {
     let Some((mut h, _area)) = area_ui_harness("tree-hide-empty") else { return };
+    // (Fitted: opened out, the default, hides the groups under so many
+    // areas or objects.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     h.get_by_label_contains("Placed Objects in ").click();
@@ -2609,7 +2612,7 @@ fn several_of_every_kind_have_delete_and_export_in_their_menu() {
     }
     let path = dir.join("kinds.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    let mut app = shown(Moonglow::new(None, Box::new(NoDialogs::default())));
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
     app.settings.no_last_area = true;
     app.open_module(&path);
     app.plugin_dir = Some(each_kind_plugin("ui-tree-several-kinds-plugins"));
@@ -2721,7 +2724,7 @@ fn several_chosen_stay_when_an_editor_opened_before_is_clicked_in() {
     }
     let path = dir.join("editor.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    let mut app = shown(Moonglow::new(None, Box::new(NoDialogs::default())));
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
     app.settings.no_last_area = true;
     app.open_module(&path);
     let mut h = harness(app, 1400.0, 900.0);
@@ -2783,7 +2786,7 @@ fn several_conversations_are_exported_as_ink_twine_text_and_csv() {
     m.set(ResKey::parse("hello", ResType::NSS).unwrap(), b"void main() {}\n".to_vec());
     let path = dir.join("stories.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
-    let mut app = shown(Moonglow::new(None, Box::new(NoDialogs::default())));
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
     app.settings.no_last_area = true;
     app.open_module(&path);
     let mut h = harness(app, 1400.0, 900.0);
@@ -3127,6 +3130,9 @@ fn an_object_of_a_hidden_kind_gone_to_from_the_tree_shows_its_kind() {
 fn the_module_tree_s_placed_objects_at_the_size_at_first() {
     use mg_area::ObjectKind;
     let Some((mut h, area)) = area_harness("tree-default-size") else { return };
+    // (Fitted: opened out, the default, hides the groups under so many
+    // areas or objects.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     let w = |i: usize| (ObjectKind::Waypoint, i);

@@ -532,6 +532,8 @@ fn an_object_selected_in_an_area_brings_its_row_into_the_well_s_view() {
     let mut app = game_app(&root, None);
     app.set_render_state(rs.clone());
     app.settings.no_last_area = true;
+    // (Fitted: opened out, the default, hides the groups under so many.)
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     app.open_module(&root.join("data/nwm/Chapter1.nwm"));
     let area = ResRef::from_str("map_m1q1a").unwrap();
     app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
@@ -1069,6 +1071,8 @@ fn show_in_module_tree_from_a_tab_s_menu_reaches_into_the_well_and_below() {
     let mut app = game_app(&root, None);
     app.set_render_state(rs.clone());
     app.settings.no_last_area = true;
+    // (Fitted: opened out, the default, hides the groups under so many.)
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     app.open_module(&root.join("data/nwm/Chapter1.nwm"));
     let all = areas_of(&app);
     let deep = all[90];

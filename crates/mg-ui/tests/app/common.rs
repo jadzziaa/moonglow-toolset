@@ -31,15 +31,7 @@ pub(crate) fn sample_module(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 pub(crate) fn app_with(open: Vec<std::path::PathBuf>) -> Moonglow {
-    shown(Moonglow::new(None, Box::new(NoDialogs { open, ..Default::default() })))
-}
-
-/// `app` with the Module panel's groups under the areas shown, fitted: the
-/// tests of other subjects look for them. (Opened out, the default, hides
-/// them: the owner's ruling of 2026-12-01; `areas_height.rs` tests it.)
-pub(crate) fn shown(mut app: Moonglow) -> Moonglow {
-    app.settings.areas_height = mg_ui::AreasHeight::Fit;
-    app
+    Moonglow::new(None, Box::new(NoDialogs { open, ..Default::default() }))
 }
 
 /// The way editors open in a test's window (Options › General › Open
@@ -59,13 +51,10 @@ pub(crate) const MODES: [Mode; 2] = [Mode::Floating, Mode::Tabs];
 impl Mode {
     /// The settings a window of this mode starts with.
     pub(crate) fn settings(self) -> mg_ui::Settings {
-        let mut s = match self {
+        match self {
             Mode::Floating => mg_ui::Settings::default(),
             Mode::Tabs => mg_ui::Settings::new_installation(),
-        };
-        // (The groups under the areas shown: [`shown`].)
-        s.areas_height = mg_ui::AreasHeight::Fit;
-        s
+        }
     }
 
     /// A scratch folder's name for this mode (`scratch_dir` empties its
@@ -132,7 +121,7 @@ pub(crate) fn shared_game_data(
 /// Opens `Moonglow` with shared immutable base game resources.
 pub(crate) fn open_game_app(install: mg_resman::GameInstall, dialogs: NoDialogs) -> Moonglow {
     let game = shared_game_data_for(&install);
-    shown(Moonglow::new_with_game(Some(install), game, Box::new(dialogs)))
+    Moonglow::new_with_game(Some(install), game, Box::new(dialogs))
 }
 
 /// The application on the game installed at `root`, in English, with
@@ -2135,7 +2124,7 @@ fn area_app_with(
     let path = mg_testkit::scratch_dir(&format!("ui-area-{name}")).join("area.mod");
     m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
     let mut app =
-        shown(Moonglow::new_with_game(Some(install), Some(game), Box::new(NoDialogs::default())));
+        Moonglow::new_with_game(Some(install), Some(game), Box::new(NoDialogs::default()));
     if let Some(rs) = &rs {
         app.set_render_state(rs.clone());
     }

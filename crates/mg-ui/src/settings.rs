@@ -167,7 +167,9 @@ pub enum AreasHeight {
     Rows(u16),
     /// Opened out: the areas down to the panel's foot, the groups under
     /// them hidden ([`Settings::areas_hidden`], the owner's ruling of
-    /// 2026-12-01), shown again fitted. The default.
+    /// 2026-12-01), shown again fitted. The default. (Where every area
+    /// fits with the groups shown, the tree shows them unless the builder
+    /// hid them: `tree::groups_hidden`.)
     #[default]
     Open,
 }

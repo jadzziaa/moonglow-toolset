@@ -496,11 +496,14 @@ fn the_handle_s_menu_has_the_heights_and_open_out() {
 /// scrolling (the areas' well does); a double click on the bar shows them,
 /// fitted (5.11's opened out has no height of its own), and hides them
 /// again; dragged up from the foot instead, they are shown as high as it
-/// is let go. Few areas and none alike.
+/// is let go. Few areas and none alike, hidden by the builder.
 #[test]
 fn opened_out_the_groups_are_hidden_and_the_bar_brings_them_back() {
-    for n in [300, 12, 3, 0] {
+    // (Few areas: shown by default, `opened_out_few_areas_show_the_groups_as_fitted`;
+    // hidden by the builder, alike.)
+    for (n, alone) in [(300, false), (12, true), (3, true), (0, true)] {
         let mut h = many(&format!("ui-areas-open-{n}"), n, (1000.0, 800.0), None);
+        h.state_mut().settings.areas_alone = alone;
         h.state_mut().settings.areas_height = AreasHeight::Open;
         settle(&mut h);
         let row = mg_uikit::metrics::ROW_HEIGHT;
@@ -919,4 +922,82 @@ fn the_bar_of_hidden_groups_is_in_sight_in_a_low_window() {
         double_click_line(&mut h);
         assert!(!h.state().settings.areas_alone, "{height}");
     }
+}
+
+/// The owner's ruling of 2026-12-01, "Areas default: C": opened out (the
+/// default) and not hidden by the builder, where every area fits with the
+/// groups shown, they are shown, as fitted (three areas, twelve: no
+/// line, as fitted); many areas, hidden under the bar. Hidden by the
+/// builder (the double click, Open Out on the menu), hidden however few.
+#[test]
+fn opened_out_few_areas_show_the_groups_as_fitted() {
+    for (n, shown) in [(0, true), (3, true), (12, true), (200, false)] {
+        let name = format!("ui-areas-c-{n}");
+        let mut h = many(&name, n, (1000.0, 800.0), Some(mg_ui::Settings::default()));
+        assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
+        assert_eq!(others_shown(&h), shown, "{n}");
+        match shown {
+            true => assert!(handle(&h).is_none(), "{n}: as fitted, no line"),
+            false => {
+                let bar = handle(&h).expect("the bar");
+                assert!(view_bottom(&h) - bar.center().y < mg_uikit::metrics::ROW_HEIGHT);
+            }
+        }
+        if n == 3 {
+            choose(&mut h, "Open Out");
+            assert!(!others_shown(&h), "hidden on the menu, however few");
+            double_click_line(&mut h);
+            assert!(others_shown(&h));
+            assert_eq!(h.state().settings.areas_height, AreasHeight::Fit);
+        }
+    }
+}
+
+/// Opened out by default, the groups shown while the areas fit: as the
+/// window is made lower (or areas are added) past fitting, they are hidden,
+/// the areas staying where they are (the first in its place, the next ones
+/// under it as they were), the bar at the foot; made taller again (or the
+/// areas fewer), they are back as they were. Nothing chosen changes.
+#[test]
+fn opened_out_the_groups_hide_as_the_areas_stop_fitting_and_come_back() {
+    let mut h = many("ui-areas-c-grow", 12, (1000.0, 800.0), Some(mg_ui::Settings::default()));
+    assert!(others_shown(&h));
+    let first = |h: &Harness<'_, Moonglow>| h.get_by_label("area_000").rect().top();
+    let was = first(&h);
+    let fifth = h.get_by_label("area_004").rect().top();
+    for tall in [700.0, 600.0, 500.0, 420.0] {
+        h.set_size(egui::vec2(1000.0, tall));
+        settle(&mut h);
+        if !others_shown(&h) {
+            assert_eq!(first(&h), was, "{tall}: the first area in its place");
+            assert_eq!(h.get_by_label("area_004").rect().top(), fifth, "{tall}");
+            let bar = handle(&h).expect("the bar");
+            let below = view_bottom(&h) - bar.center().y;
+            assert!((0.0..2.0 * mg_uikit::metrics::ROW_HEIGHT).contains(&below), "{tall}: {below}");
+        }
+    }
+    assert!(!others_shown(&h), "hidden in the low window");
+    assert_eq!(h.state().settings.areas_height, AreasHeight::Open);
+    assert!(!h.state().settings.areas_alone, "nothing chosen");
+    h.set_size(egui::vec2(1000.0, 800.0));
+    settle(&mut h);
+    assert!(others_shown(&h), "back as the window is made taller");
+    assert_eq!(first(&h), was);
+    // Areas added past fitting, then taken away.
+    let add = |h: &mut Harness<'_, Moonglow>, range: std::ops::Range<usize>, put: bool| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        for i in range {
+            let key = ResKey::new(ResRef::from_str(&format!("area_{i:03}")).unwrap(), ResType::ARE);
+            match put {
+                true => ws.module.set(key, mg_gff::Gff::new(*b"ARE ").to_bytes().unwrap()),
+                false => drop(ws.module.remove(&key)),
+            }
+        }
+        settle(h);
+    };
+    add(&mut h, 12..60, true);
+    assert!(!others_shown(&h), "areas added past fitting");
+    assert_eq!(first(&h), was, "the first area in its place");
+    add(&mut h, 12..60, false);
+    assert!(others_shown(&h), "the areas taken away");
 }

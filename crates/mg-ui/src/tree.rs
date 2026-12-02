@@ -1304,6 +1304,30 @@ fn well_most(view: f32, row: f32) -> f32 {
     well_room(view, row) - WELL_SNAP_ROWS
 }
 
+/// Whether the groups under the Areas group are hidden: chosen so
+/// ([`Settings::areas_hidden`]), but not opened out by default (not chosen
+/// by the double click or the menu) where every area `fit`s with them
+/// shown, as fitted (the owner's ruling of 2026-12-01, "C").
+///
+/// [`Settings::areas_hidden`]: crate::settings::Settings::areas_hidden
+fn groups_hidden(settings: &crate::settings::Settings, fit: bool) -> bool {
+    let default = settings.areas_height == AreasHeight::Open && !settings.areas_alone;
+    settings.areas_hidden() && !(default && fit)
+}
+
+/// Where whether they are hidden is kept as the tree's rows decide it, for
+/// the bar and the handle drawn after them ([`shown_hidden`]).
+fn tree_hidden() -> egui::Id {
+    egui::Id::unique("tree-groups-hidden")
+}
+
+/// Whether the groups under the areas are hidden, as the tree's rows last
+/// decided it ([`groups_hidden`]), else as chosen.
+fn shown_hidden(app: &Moonglow, ui: &Ui) -> bool {
+    let chosen = app.settings.areas_hidden();
+    ui.data(|d| d.get_temp::<bool>(tree_hidden())).unwrap_or(chosen) && chosen
+}
+
 /// Where the height of all the areas' rows is kept, as last laid out with
 /// nothing typed in the Filter, for a module.
 fn well_content(module: u64) -> egui::Id {
@@ -1402,7 +1426,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
     }
     // (Typed while the groups under the areas are hidden: they are opened
     // when the builder shows them, what it finds in them in sight.)
-    let alone = app.settings.areas_hidden();
+    let alone = shown_hidden(app, ui);
     let typed_hidden = egui::Id::unique("tree-typed-hidden");
     if changed {
         ui.data_mut(|d| d.insert_temp(typed_hidden, alone && typed));
@@ -1473,7 +1497,7 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
     // would be over it).
     let seen = rows.inner_rect;
     let foot = ui.data(|d| d.get_temp::<WellFoot>(well_foot()));
-    let foot = match app.settings.areas_hidden() {
+    let foot = match shown_hidden(app, ui) {
         false => foot,
         // (With the groups hidden, a bar at the panel's foot, whatever the
         // areas are: closed, few, none. It is the way back.)
@@ -1604,7 +1628,7 @@ fn well_handle(
     view: egui::Rect,
     (filtered, tree): (bool, f32),
 ) {
-    let alone = app.settings.areas_hidden();
+    let alone = shown_hidden(app, ui);
     let row = mg_uikit::row_height(ui);
     let height = app.settings.areas_height;
     let least = WELL_LEAST_ROWS * row;
@@ -2521,10 +2545,20 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     // handle at their foot: the areas the room down to the tree's foot,
     // as fitted, the handle there. Hidden while the Filter has something
     // typed too: the builder alone shows them again.)
-    let alone = app.settings.areas_hidden();
+    // (Opened out, where every area fits with the groups shown, they are
+    // shown: the owner's ruling of 2026-12-01, "Areas default: C". By all
+    // of the areas' rows, as last laid out with nothing typed.)
+    let row = mg_uikit::row_height(ui);
+    let with_groups = 2 + lists.iter().filter(|(all, _)| !left_out(all)).count();
+    let content = well_content(ws.identity());
+    let content = ui.data(|d| d.get_temp::<f32>(content)).unwrap_or(lists[0].0.len() as f32 * row);
+    let fitting = ((view / row).floor() - with_groups as f32).max(WELL_LEAST_ROWS);
+    let fit = content <= fitting * row + 0.5;
+    let alone = groups_hidden(&app.settings, fit);
+    ui.data_mut(|d| d.insert_temp(tree_hidden(), alone));
     let others = match alone {
         true => 2,
-        false => 2 + lists.iter().filter(|(all, _)| !left_out(all)).count(),
+        false => with_groups,
     };
     // (Or as high as the builder made it, or opened out: [`well_handle`].)
     let areas_height = match app.settings.areas_height {
@@ -2536,10 +2570,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     // areas are more than that: the rows, held to the panel as it is now.
     // (By all of the areas' rows, as last laid out with nothing typed: what
     // the Filter finds leaves the line where it is.)
-    let row = mg_uikit::row_height(ui);
     let auto = ((view / row).floor() - others as f32).max(WELL_LEAST_ROWS);
-    let content = well_content(ws.identity());
-    let content = ui.data(|d| d.get_temp::<f32>(content)).unwrap_or(lists[0].0.len() as f32 * row);
     let tall = match areas_height {
         AreasHeight::Rows(n) if content > auto * row + 0.5 => {
             Some(f32::from(n).min(well_most(view, row)))

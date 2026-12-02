@@ -500,7 +500,13 @@ the well into the tree's view.
 **Opened out** (**Open Out**, the default), the areas take the panel
 down to its foot, where a line with a grip in its middle stays as a bar,
 and the groups under the areas (Conversations, Scripts and the rest)
-are hidden, for when you want only the areas and the Outliner. **Drag
+are hidden, for when you want only the areas and the Outliner. Where
+every area fits with the groups shown (a module of few areas), they are
+shown, as with **Fit**, until the areas no longer fit (areas added, or
+the window made lower): then they are hidden, the areas staying where
+they are, and back when the areas fit again. Hidden by you (a double
+click, or **Open Out** on the menu), they stay hidden however few the
+areas are. **Drag
 the bar up** to bring the groups back, the areas as high as where you
 leave it, or **double-click** it: the groups are back with the areas as
 high as before, fitted where they were opened out before. Only you undo
