@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-30T07:53:14Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T00:57:00Z }
 ---
 
 # The main window
@@ -487,62 +487,65 @@ tree's top and bottom with the pointer over it (over the Areas group's
 well, to the well's: below). Cleared, the tree and the well are where
 they were before anything was typed.
 
-**Every area is listed in the tree**, which scrolls as a whole, the other
-groups under the last area (**Open Out**, the default). With **Fit**
-(below) the Areas group scrolls by itself: its rows (and the objects of
-the areas opened out) are in a well of their own, with a scroll bar of its
-own, so the groups under it stay in sight and where they are however
-many areas the module has. The well is as high as the tree's view less
-a row for each of the tree's other rows (Module Properties, each
-group's row and the line under them), in whole rows, however many of
-the other groups are open: never fewer than five rows in a low window
-(the groups under it are then scrolled to), and no more rows than the
-module has areas (three areas, three rows, the next group right under
-them). In a window 800 pixels high, with the groups closed, all of them
-are in sight under the Areas group. The mouse wheel over the well
-scrolls it (at its top or foot, the tree around it), and Home and End
-over it go to its top and foot; elsewhere over the tree, the Areas
-group closed too, to the tree's. An area or an object the tree goes to (a tab
-chosen, an object selected in an area's view, the keys) is scrolled to
-in the well, and the well into the tree's view.
+**The Areas group scrolls by itself**: its rows (and the objects of the
+areas opened out) are in a well of their own, with a scroll bar of its
+own, and the groups under it stay where they are however many areas the
+module has. The mouse wheel over the well scrolls it (at its top or
+foot, the tree around it), and Home and End over it go to its top and
+foot; elsewhere over the tree, the Areas group closed too, to the
+tree's. An area or an object the tree goes to (a tab chosen, an object
+selected in an area's view, the keys) is scrolled to in the well, and
+the well into the tree's view.
 
-**The Areas group's height is yours to choose.** A line with a grip in
-its middle runs along the well's foot, over the next group's row: drag
-it up to make the well shorter, in whole rows, down to five rows, or
-down again to make it taller, as far as leaves every group under it in
-sight and no farther (the grip stops there however far you drag, and
-the well's is the one scroll bar). A height dragged to in a taller
-window is held so in a shorter one. **A double click on the line hides
-the groups under the areas**, for when you want only the areas and the
-Outliner: the areas take the room down to the panel's foot, and the
-line stays there as a bar (not dragged then), with one scroll bar, the
-areas'. A double click on the bar shows the groups again, the areas
-as high as before, or opened out as before. While the Filter has something typed the groups are
-shown, for what it finds in them. The choice is kept from run to run;
-the Areas group's right-click menu has it too (**Hide Other Groups**),
-and **View › Reset Layout** shows the groups again. Opened out
-(**Open Out**, the default), the areas are rows of the tree, as they
-were before Moonglow 5.1, and the tree alone scrolls (one scroll bar;
-the mouse wheel, Home and End, the keys, typing a name and the tree
-going to an area are the tree's). Where the Module panel is too short for the
-well's least five rows and every group's row under it (a short window,
-or the Outliner tall under it), the well keeps five rows and the tree
-scrolls to the groups under it. The Areas group's right-click menu has the
-choices under **Areas Group Height**: **Fit** (the well as high as
-leaves every group in sight), **As Dragged (N Rows)** (shown while the
-well has a height you dragged it to) and **Open Out** (the default). A
-right click on the line has them too, with **Hide Other Groups**.
-Opened out, the line is under the last area and is not dragged (its
-double click and right click work as ever): to go back to the well,
-choose **Fit** on the line's menu or, from anywhere in the list, on the
-Areas group's. With Fit or a height dragged to, it is dragged. The choice is kept from run to run, for every module, and
-**View › Reset Layout** opens the areas out again. (Before 5.11, Fit was
-the default: a Moonglow updated from then, where Fit was not kept as a
-choice, opens the areas out, and a height you had dragged the line to
-stays.) It is not drawn while the
-areas fit as they are or the group is closed (its row's arrow folds the
-whole group, and **Collapse All** every group). While the Filter has
-something typed, the well keeps its height.
+**Opened out** (**Open Out**, the default), the areas take the panel
+down to its foot, where a line with a grip in its middle stays as a bar,
+and the groups under the areas (Conversations, Scripts and the rest)
+are hidden, for when you want only the areas and the Outliner. Where
+every area fits with the groups shown (a module of few areas), they are
+shown, as with **Fit**, until the areas no longer fit (areas added, or
+the window made lower): then they are hidden, the areas staying where
+they are, and back when the areas fit again. Hidden by you (a double
+click, or **Open Out** on the menu), they stay hidden however few the
+areas are. **Drag
+the bar up** to bring the groups back, the areas as high as where you
+leave it, or **double-click** it: the groups are back with the areas as
+high as before, fitted where they were opened out before. Only you undo
+it: the groups stay hidden while the Filter has something typed (what
+it finds in them is listed when you show them again), and the bar stays
+at the panel's foot while the Areas group is closed. **Show in Module
+Tree** on a tab of something in one of them shows them again.
+
+**With the groups shown, the line runs along the well's foot**, over
+the next group's row. **Fit** makes the well as high as leaves every
+group in sight: as high as the tree's view less a row for each of its
+other rows (Module Properties, each group's row and the line), in whole
+rows, never fewer than five in a low window (the groups under it are
+then scrolled to), and no more rows than the module has areas (three
+areas, three rows, the next group right under them). Drag the line up
+to make the well shorter, in whole rows, down to five, or down to make
+it taller, as far down as you like: the groups under it are pushed
+down, and where they no longer all fit, they scroll by themselves under
+the line (the wheel over them, Home and End, the keys). **Dragged to the
+panel's foot** (its last row), **or double-clicked**, the line opens the
+areas out, the groups hidden, and the height before is kept for the way
+back. A height dragged to in a taller window is held to the window in a
+shorter one, and where every area fits, the line stops under the last.
+
+The Areas group's right-click menu has the choices under **Areas Group
+Height**: **Fit**, **As Dragged (N Rows)** (shown while the well has a
+height you dragged it to) and **Open Out**; a right click on the line or
+the bar has them too. The choice is kept from run to run, for every
+module, and **View › Reset Layout** opens the areas out again. (Moonglow
+5.11 laid the areas opened out in the tree, the groups under the last
+area: updated from it, opened out is the bar at the foot, and a height
+you chose stays as it was. Before 5.11, Fit was the default, and was not
+kept as a choice: updated from then, the areas are opened out.) With the
+groups shown, the line is not drawn while the areas fit as they are or
+the group is closed (its row's arrow folds the whole group, and
+**Collapse All** every group). While the Filter has something typed,
+the well keeps its height, and where what it finds fits, the line under
+it is for its double click alone (a well so tall that the groups under
+it scroll keeps its line, dragged as ever).
 
 A row too long for the
 pane is cut short with an ellipsis at its edge (its name, and what is

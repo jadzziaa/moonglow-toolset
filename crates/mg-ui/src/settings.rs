@@ -165,9 +165,31 @@ pub enum AreasHeight {
     Fit,
     /// This many rows high (at least the well's least, five).
     Rows(u16),
-    /// No well: the areas laid out in the tree, which alone scrolls.
+    /// Opened out: the areas down to the panel's foot, the groups under
+    /// them hidden ([`Settings::areas_hidden`], the owner's ruling of
+    /// 2026-12-01), shown again fitted. The default. (Where every area
+    /// fits with the groups shown, the tree shows them unless the builder
+    /// hid them: `tree::groups_hidden`.)
     #[default]
     Open,
+}
+
+impl Settings {
+    /// Whether the Module panel's groups under the Areas group are hidden,
+    /// the areas down to the panel's foot: by [`Settings::areas_alone`] or
+    /// opened out, one state (the owner's ruling of 2026-12-01).
+    pub fn areas_hidden(&self) -> bool {
+        self.areas_alone || self.areas_height == AreasHeight::Open
+    }
+
+    /// Hides the groups under the Areas group (the height kept, for the way
+    /// back), or shows them, as high as before: opened out, fitted.
+    pub fn set_areas_hidden(&mut self, hidden: bool) {
+        self.areas_alone = hidden;
+        if !hidden && self.areas_height == AreasHeight::Open {
+            self.areas_height = AreasHeight::Fit;
+        }
+    }
 }
 
 impl AreasHeight {
@@ -1016,13 +1038,14 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layers_panel_height: Option<u32>,
     /// How high the Module panel's Areas group is (`tree::areas_well`):
-    /// opened out in the tree, the tree alone scrolling (the default since
-    /// 5.11, the owner's ruling of 2026-11-30); fitted, in a well of its
-    /// own that leaves every other group's row in sight; or a height in
-    /// rows its foot was dragged to. Per installation, not per module.
-    /// Not written while it is the default: a file from before 5.11
-    /// without it (Fit was the default then, and not written) is read as
-    /// opened out.
+    /// opened out (the default since 5.11): down to the panel's foot, the
+    /// groups under it hidden, as [`Settings::areas_alone`] (one state since
+    /// the owner's ruling of 2026-12-01; 5.11's opened out laid the areas
+    /// out in the tree); fitted, in a well of its own that leaves every
+    /// other group's row in sight; or a height in rows its foot was dragged
+    /// to. Per installation, not per module. Not written while it is the
+    /// default: a file from before 5.11 without it (Fit was the default
+    /// then, and not written) is read as opened out.
     #[serde(skip_serializing_if = "AreasHeight::is_default")]
     pub areas_height: AreasHeight,
     /// The Left Dock's Outliner folded to its header by its chevron
@@ -1034,11 +1057,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "is_false")]
     pub outliner_folded: bool,
     /// The Module panel's groups under the Areas group hidden by a double
-    /// click on the grip at the areas' foot (the owner's ruling on 5.7.0's
-    /// fixes, for a builder who wants the areas and the Outliner alone):
-    /// the areas take the room down to the panel's foot, and a double
-    /// click there brings the groups back. Shown while the Filter has
-    /// something typed. Per installation; View › Reset Layout shows them.
+    /// click on the grip at the areas' foot or its drag to the panel's (the
+    /// owner's rulings on 5.7.0's fixes and of 2026-12-01, for a builder
+    /// who wants the areas and the Outliner alone): the areas take the room
+    /// down to the panel's foot, and a double click or a drag up there
+    /// brings the groups back. Per installation; View › Reset Layout shows them.
     /// Written only when true, so files stay as they were.
     #[serde(default, skip_serializing_if = "is_false")]
     pub areas_alone: bool,
@@ -3147,6 +3170,39 @@ mod tests {
     /// (RON and JSON), a name a newer version wrote read as the default with
     /// the rest kept, and merged with another window's as the docks' sizes
     /// are.
+    /// 5.11's settings after the update (the owner's ruling of
+    /// 2026-12-01: opened out and hidden one state): as each was written
+    /// then (this writer's text for these fields is 5.11's), whether the
+    /// groups under the areas are hidden, and the height a double click on
+    /// the bar then gives. Opened out (not written) and hidden by the
+    /// double click come back hidden; fitted and dragged, shown as they
+    /// were.
+    #[test]
+    fn the_areas_settings_of_5_11_read_after_the_update() {
+        let cases = [
+            ("", true, AreasHeight::Fit),
+            ("areas_alone:true,", true, AreasHeight::Fit),
+            ("areas_height:Fit,", false, AreasHeight::Fit),
+            ("areas_height:Fit,areas_alone:true,", true, AreasHeight::Fit),
+            ("areas_height:Rows(12),", false, AreasHeight::Rows(12)),
+            ("areas_height:Rows(12),areas_alone:true,", true, AreasHeight::Rows(12)),
+        ];
+        for (fields, hidden, back) in cases {
+            let text = Settings::default().saved_text().replacen('(', &format!("({fields}"), 1);
+            let (mut read, unread) = Settings::read_fields(&text).unwrap();
+            assert!(unread.is_empty(), "{fields}: {unread:?}");
+            assert_eq!(read.areas_hidden(), hidden, "{fields}");
+            // (Written back as read: nothing rewritten on reading.)
+            for field in fields.split(',').filter(|f| !f.is_empty()) {
+                assert!(read.saved_text().contains(field), "{fields}: {}", read.saved_text());
+            }
+            read.set_areas_hidden(!hidden);
+            read.set_areas_hidden(false);
+            assert!(!read.areas_hidden(), "{fields}");
+            assert_eq!(read.areas_height, back, "{fields}: shown again");
+        }
+    }
+
     #[test]
     fn areas_height_omits_the_default_reads_back_and_merges() {
         let started = Settings::default();

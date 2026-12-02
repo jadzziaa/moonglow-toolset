@@ -1959,6 +1959,9 @@ fn a_placed_object_copied_with_its_area_closed_keeps_its_height() {
 #[test]
 fn empty_groups_are_hidden_when_asked() {
     let Some((mut h, _area)) = area_ui_harness("tree-hide-empty") else { return };
+    // (Fitted: opened out, the default, hides the groups under so many
+    // areas or objects.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     h.get_by_label_contains("Placed Objects in ").click();
@@ -3127,6 +3130,9 @@ fn an_object_of_a_hidden_kind_gone_to_from_the_tree_shows_its_kind() {
 fn the_module_tree_s_placed_objects_at_the_size_at_first() {
     use mg_area::ObjectKind;
     let Some((mut h, area)) = area_harness("tree-default-size") else { return };
+    // (Fitted: opened out, the default, hides the groups under so many
+    // areas or objects.)
+    h.state_mut().settings.areas_height = mg_ui::AreasHeight::Fit;
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     let w = |i: usize| (ObjectKind::Waypoint, i);
