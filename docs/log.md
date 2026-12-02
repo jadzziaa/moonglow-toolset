@@ -1,5 +1,17 @@
 # Update log
 
+## 2026-12-02
+
+* **Finding**: **[Stock tiles' buckets in an area, by day](findings.md#stock-tiles-buckets-in-an-area-by-day)**. One start of the client, judged by design 5, frozen first. Nothing in Moonglow changed.
+  * By day the client keeps Moonglow's order (A1): each tile model's meshes of one texture take its first mesh's alpha.
+  * `u04` alone told A1, A0 and Aa apart (1,066 px at the least).
+  * The pairs with Ab were told by `u06` and the control tile.
+  * The first day run's can't-tell came from the fog: the client always fogs, and the judge had drawn Moonglow without it.
+* **Update**: **The fog formula agrees with a picture read after the fact** ([findings](findings.md#fog)), marked POST HOC: the first day run's kept picture against Moonglow drawn with the area's fog, 1.002 to 1.035 on the four tiles read.
+* **Update**: **Two entries filed in [deferred](deferred.md)**:
+  * The night's tile buckets: open, waiting on a design of its own. The doctored control failed at the one spot allowed, 10.06 % and 10.35 % unlike against 10 %. The day half is closed.
+  * Moonglow's own water, made cheaper: stopped by the owner on 2026-12-02. The "resolved twice" entry points to it.
+
 ## 2026-12-01
 
 * **Update**: **The Areas list is dragged down to the pane's foot** (mg-ui; [The main window](manual/02-main-window.md#the-module-tree), [the proposal](ui-redesign-proposal.md)'s 8.3 and ruling 10), the owner's ruling on El Grillo's report. The well's line goes past the fitted height, where 5.8.0 had stopped it: the groups under it are pushed down and scroll in a view of their own under the line, the tree itself not scrolling (5.7.0's fault, two scroll bars beside each other and the groups only at the end of the outer one, does not come back). In the last row (`WELL_SNAP_ROWS`) the groups are hidden, as by the double click, the height before kept; the bar is dragged up again, in the same drag or another, and the groups are back. **Open Out is the same state** (the owner's word: "in Open Out too, the line at the bottom"): the default, the areas down to the bar at the panel's foot, the groups under them hidden, where 5.11 laid the areas out in the tree; dragged up or double-clicked, the groups are back (fitted, from 5.11's opened out), Hide Other Groups is gone from the menus, and Show in Module Tree on a tab of a hidden group's resource shows them. Where every area fits with the groups shown, they are shown, as fitted, unless the builder hid them (the owner's "Areas default: C"); past fitting (areas added, the window lower) they are hidden, the areas staying where they are (`opened_out_few_areas_show_the_groups_as_fitted`, `opened_out_the_groups_hide_as_the_areas_stop_fitting_and_come_back`). 5.11's settings read as written: no height kept (opened out) or hidden, hidden; Fit or a dragged height, shown so (`the_areas_settings_of_5_11_read_after_the_update`). A height kept from a taller window is held over the snap (it was held to the fitted one). Tests: `the_line_is_dragged_down_to_the_foot_where_the_groups_hide`, `back_up_from_the_foot_by_a_drag_or_a_double_click`, `a_tall_well_with_a_filter_and_closed`, `the_groups_under_a_tall_well_are_reached_by_keys_and_stay_as_opened`, `a_line_under_few_areas_stops_under_the_last_and_hides_at_the_foot`, `a_height_kept_from_a_taller_window_is_held_over_the_snap`, `opened_out_the_groups_are_hidden_and_the_bar_brings_them_back`, `the_handle_s_menu_has_the_heights_and_open_out`; pictures: `areas_line_as_reported`.

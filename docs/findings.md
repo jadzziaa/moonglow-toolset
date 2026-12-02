@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T20:05:09Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T10:21:37Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -744,6 +744,16 @@ value. The fog color is the stored color, in gamma space.
 - **Wiki:** no formula. "Area Lighting" and "Render Distance with Fog and
   Skyboxes" say a skybox extends the fog clip distance; the fog end stays
   at `FogClipDist` (the draw distance was not measured).
+
+POST HOC: this agreement was read after the fact, from a run that was not designed
+to test the fog. That run is the first day run of the tile bucket test (see "Stock
+tiles' buckets in an area, by day"). Its kept picture was compared with Moonglow
+drawn with the area's fog on: black fog from 30 m to `FogClipDist` 45, at an amount
+of 0, from the script's 20 m camera. The client's brightness over Moonglow's was
+1.006, 1.002, 1.035 and 1.014 on the four tiles read. Their fitted gains were 0.97
+to 1.00. Without the fog, the two tiles in the far row had been at about 0.56.
+Nothing was designed to confirm here, but it agrees with the formula above, fogged
+by planar view depth as Moonglow fogs (2026-12-02).
 
 ### The skybox's height and a script's camera
 
@@ -3344,6 +3354,62 @@ meshes are each their own.
   `GpuMesh::bucket`; `static_geometry_s_meshes_of_one_texture_take_the_first_one_s_alpha`).
   Each model's meshes are kept apart from another model's, as the
   client keeps them.
+- **Wiki:** missing.
+
+### Stock tiles' buckets in an area, by day
+
+By day, the client draws the meshes of a stock tile that share a texture as the
+previous finding says: each tile model has its own bucket, with its first mesh's
+alpha. This is today's order, and Moonglow's (A1).
+
+The other hypotheses all lost:
+- one bucket for the area's tiles of that texture, at its first mesh's alpha,
+  whichever tile is first (Aa or Ab);
+- no bucket on stock tiles, each mesh at its own alpha (A0).
+
+The test area held three of `tdm01`'s crystal tiles: `tdm01_u04_01`,
+`tdm01_u07_01` and `tdm01_u06_01`. All three name `tdm01_crystal01`, with
+`alpha 0.5` on one mesh a tile. Beside them stood a control tile of our own.
+
+Design 5's frozen run read A1 on 2026-12-02. It started the client once and took
+three pictures, each only once the camera check had passed on six reference
+cards. Shaders off and on agreed. The orchestrator judged a full copy of the
+scratch again and got the same lines.
+
+What decided each pair:
+- `u04` alone told A1, A0 and Aa apart: 4,055 px for A1/A0, 5,272 for A1/Aa and
+  1,066 for A0/Aa. No other tile repeats that reading. These are pixels where the
+  two hypotheses' pictures differ, counted after the cards and every pixel the
+  fog changes are taken out. A pair is decided on 400 px at the least.
+- The pairs with Ab were told by `u06` (4,119 px) and by the control tile (3,812).
+- `u07` told nothing where it stood.
+
+The first day run (2026-12-01) could not tell, because of the fog:
+- The client always draws the area's fog. Here it was black, from 30 m to
+  `FogClipDist` 45 (see [Fog](#fog)). A `SunFogAmount` of 0 sets where the fog
+  starts, not whether there is any.
+- The judge drew Moonglow's pictures without fog.
+- The far row's stock tiles stood 34 to 44 m from the eye, so the client drew
+  them at about 0.56 of Moonglow's brightness. The near row's tiles, fogged only
+  at their far edge, were at 0.97.
+- Design 5 drew Moonglow with the area's fog. It kept every stock tile nearer
+  than the fog's start, and judged only pixels the fog leaves alone.
+
+At night, a tile's meshes are keyed by its night animation. The question there
+is whether a keyed mesh keeps its bucket (B1), takes its own animated alpha
+(B0), or takes the bucket's alpha from the file with the animation's alpha left
+out (B2, with B3 meaning the animation is not played). It is not settled. The
+run's only spot that the occlusion search allowed failed its doctored control.
+The night waits for a design of its own ([deferred](deferred.md)).
+
+- **Checked:** game client, `tile_bucket.rs`'s `tile_bucket_day` on the branch
+  tile-order-run, which is never merged (design 5, 2026-12-02, 89.8193.37).
+  - The hypotheses are `mg-render`'s `TileBucket`, on that branch only.
+  - The judge's controls were asserted on Moonglow's side first: each
+    hypothesis's own picture, plain and doctored; a known gain and offset;
+    gains of 0.2 and 5 refused; five wrong cameras voiding; a pair cut to 399
+    px voiding.
+- **Moonglow:** as the client: `mg-render`'s `GpuMesh::bucket`, unchanged.
 - **Wiki:** missing.
 
 ### A face casts the sun's shadow from its front only
