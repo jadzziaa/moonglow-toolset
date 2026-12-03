@@ -1316,7 +1316,7 @@ fn visuals_page_sets_replacements_and_misc_visuals() {
     let chest = field(&mut h, &key);
     let game = h.state().game.as_deref().unwrap();
     let preview = mg_preview::replaced(game, mg_preview::placeable(game, &chest).unwrap(), &chest);
-    assert_eq!(preview.base.textures.get("plc_chest1").map(String::as_str), Some("chrome1"));
+    assert_eq!(preview.base.replaced.get("plc_chest1").map(String::as_str), Some("chrome1"));
     // Reset: the field goes.
     h.get_all_by_label("Reset").next().unwrap().click();
     h.run();

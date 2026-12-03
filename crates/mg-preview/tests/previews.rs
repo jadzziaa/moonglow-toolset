@@ -2572,3 +2572,195 @@ fn the_models_missing_for_a_body_are_named() {
         "pmh0_cloak_002"
     );
 }
+
+/// A texture replacement (`TextureReplace`, `ReplaceObjectTexture`) on a
+/// mesh with a material is drawn as the game draws it: GitHub issue 59's
+/// seventeen cards, measured in the unmodified Linux client by the
+/// reporter (ASCII and compiled models alike), each card here a placeable
+/// model of one flat 1 m square, `selfillumcolor 1 1 1`, its `bitmap` a
+/// red TGA of its own name. A "same" card has an MTR named like its
+/// bitmap, a "separate" card names another with `materialname`. The
+/// replacement is the object's saved field. The game's rule, read in the
+/// client by the reporter: the new name is asked for as a material first
+/// (its material is then the mesh's: l, m, o); else only the mesh's own
+/// bitmap is renamed, and a material's `texture0` wins over it (f, g; h
+/// renames a name the mesh does not have). A `materialname` material is
+/// lost after any replacement on the object (i, j, k, n, p): measured,
+/// not traced in the client. Drawn with Moonglow's own shader and (with
+/// the game installed) the game's; pictures in
+/// `target/test-output/texture-replace-cards/`.
+#[test]
+fn texture_replacements_on_materials_look_as_in_the_game() {
+    use mg_gff::{Struct, Value};
+    use mg_render::Camera;
+    #[derive(Clone, Copy)]
+    enum Mat {
+        None,
+        /// An MTR named like the bitmap, its `texture0` the bitmap itself.
+        SameOwn,
+        /// An MTR named like the bitmap, its `texture0` blue.
+        SameBlue,
+        /// A `materialname` MTR, its `texture0` blue.
+        SeparateBlue,
+    }
+    // (Old: `BITMAP` the card's bitmap, `MAT` its material's name.)
+    // (A card, its material, its replacement (old, new) and the game's color.)
+    type Card = (char, Mat, Option<(&'static str, &'static str)>, &'static str);
+    let cards: [Card; 17] = [
+        ('a', Mat::None, None, "red"),
+        ('b', Mat::SameOwn, None, "red"),
+        ('c', Mat::SameBlue, None, "blue"),
+        ('d', Mat::SeparateBlue, None, "blue"),
+        ('e', Mat::None, Some(("BITMAP", "mgt_green")), "green"),
+        ('f', Mat::SameOwn, Some(("BITMAP", "mgt_green")), "red"),
+        ('g', Mat::SameBlue, Some(("BITMAP", "mgt_green")), "blue"),
+        ('h', Mat::SameBlue, Some(("mgt_blue", "mgt_green")), "blue"),
+        ('i', Mat::SeparateBlue, Some(("BITMAP", "mgt_green")), "green"),
+        ('j', Mat::SeparateBlue, Some(("mgt_blue", "mgt_green")), "red"),
+        ('k', Mat::SeparateBlue, Some(("MAT", "mgt_green")), "red"),
+        ('l', Mat::None, Some(("BITMAP", "mgt_yellow")), "yellow"),
+        ('m', Mat::SameOwn, Some(("BITMAP", "mgt_yellow")), "yellow"),
+        ('n', Mat::SeparateBlue, Some(("MAT", "mgt_yellow")), "red"),
+        ('o', Mat::SeparateBlue, Some(("BITMAP", "mgt_yellow")), "yellow"),
+        ('p', Mat::SeparateBlue, Some(("mgt_nothing", "mgt_green")), "red"),
+        ('q', Mat::SameBlue, Some(("mgt_nothing", "mgt_green")), "blue"),
+    ];
+    // The cards' files, written as the reporter made them.
+    let dir = mg_testkit::scratch_dir("texture-replace-cards-data");
+    let tga = |name: &str, rgb: [u8; 3]| {
+        let data = [rgb[0], rgb[1], rgb[2], 255].repeat(16);
+        let image = mg_image::Rgba { width: 4, height: 4, data };
+        std::fs::write(dir.join(format!("{name}.tga")), mg_image::write_tga(&image)).unwrap();
+    };
+    tga("mgt_green", [0, 255, 0]);
+    tga("mgt_blue", [0, 0, 255]);
+    // (The yellow MTR has no TGA of its own name.)
+    tga("mgt_yel", [255, 255, 0]);
+    std::fs::write(dir.join("mgt_yellow.mtr"), "texture0 mgt_yel\n").unwrap();
+    for (c, mat, _, _) in &cards {
+        let (model, bitmap, separate) =
+            (format!("mgc_{c}"), format!("mgb_{c}"), format!("mgm_{c}"));
+        tga(&bitmap, [255, 0, 0]);
+        let mut lines = format!("  bitmap {bitmap}\n");
+        match mat {
+            Mat::None => {}
+            Mat::SameOwn => {
+                std::fs::write(dir.join(format!("{bitmap}.mtr")), format!("texture0 {bitmap}\n"))
+                    .unwrap();
+            }
+            Mat::SameBlue => {
+                std::fs::write(dir.join(format!("{bitmap}.mtr")), "texture0 mgt_blue\n").unwrap();
+            }
+            Mat::SeparateBlue => {
+                std::fs::write(dir.join(format!("{separate}.mtr")), "texture0 mgt_blue\n").unwrap();
+                lines += &format!("  materialname {separate}\n");
+            }
+        }
+        let mdl = format!(
+            "newmodel {model}\nsetsupermodel {model} NULL\nclassification placeable\n\
+             beginmodelgeom {model}\nnode dummy {model}\n  parent NULL\nendnode\n\
+             node trimesh card\n  parent {model}\n  ambient 1 1 1\n  diffuse 1 1 1\n  \
+             selfillumcolor 1 1 1\n{lines}  verts 4\n    0 0 0\n    1 0 0\n    1 1 0\n    \
+             0 1 0\n  tverts 4\n    0 0 0\n    1 0 0\n    1 1 0\n    0 1 0\n  faces 2\n    \
+             0 1 2 1 0 1 2 0\n    0 2 3 1 0 2 3 0\nendnode\nendmodelgeom {model}\n\
+             donemodel {model}\n"
+        );
+        std::fs::write(dir.join(format!("{model}.mdl")), mdl).unwrap();
+    }
+    let Some(gpu) = gpu() else { return };
+    // (Over the game's install where there is one, for its shaders.)
+    let installed = mg_testkit::nwn_root();
+    let mut rm = match &installed {
+        Some(root) => mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap(),
+        None => mg_resman::ResMan::new(),
+    };
+    rm.add(
+        mg_resman::priority::OVERRIDE,
+        "cards",
+        mg_resman::LayerClass::Directory,
+        mg_resman::DirContainer::open(&dir),
+    );
+    let game = GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+    let rm = &game.resman;
+    let load = |name: &str| -> Option<Arc<Model>> {
+        let data = rm.get_named(name, ResType::MDL).ok()?;
+        Model::read(&data).ok().map(Arc::new)
+    };
+    let gap = 1.5;
+    let mut instances = Vec::new();
+    for (i, (c, _, replace, _)) in cards.iter().enumerate() {
+        let mut object = Struct::new(0);
+        if let Some((old, new)) = replace {
+            let old = match *old {
+                "BITMAP" => format!("mgb_{c}"),
+                "MAT" => format!("mgm_{c}"),
+                o => o.to_string(),
+            };
+            let mut entry = Struct::new(0);
+            entry.set("OldTexture", Value::resref(ResRef::from_str(&old).unwrap()));
+            entry.set("NewTexture", Value::resref(ResRef::from_str(new).unwrap()));
+            let mut outer = Struct::new(0);
+            outer.set("TextureReplaceLi", Value::List(vec![entry]));
+            object.set("TextureReplace", Value::Struct(outer));
+        }
+        let preview = mg_preview::replaced(&game, Preview::model(&format!("mgc_{c}")), &object);
+        let composed = Composed::new(&gpu, &preview, &load).expect("card");
+        let at = Mat4::from_translation(Vec3::new(i as f32 * gap, 0.0, 0.0));
+        instances.extend(composed.instances(None, 0.0, at));
+    }
+    let scene = Scene {
+        instances,
+        area: AreaLight { ambient: Vec3::ZERO, ..Default::default() },
+        background: [0.2, 0.2, 0.2],
+        ..Default::default()
+    };
+    let middle = Vec3::new(16.0 * gap * 0.5 + 0.5, 0.5, 0.0);
+    let camera = Camera {
+        eye: middle + Vec3::new(0.0, -2.0, 30.0),
+        target: middle,
+        fov_y: 0.1,
+        near: 1.0,
+        far: 100.0,
+    };
+    let (w, h) = (17 * 40, 80);
+    let to_pixel = |p: Vec3| {
+        let c = (camera.projection(w as f32 / h as f32) * camera.view()).project_point3(p);
+        (((c.x + 1.0) * 0.5 * w as f32) as u32, ((1.0 - c.y) * 0.5 * h as f32) as u32)
+    };
+    let out = mg_testkit::output_dir("texture-replace-cards");
+    let color = |p: [u8; 4]| match (p[0] > 160, p[1] > 160, p[2] > 160) {
+        (true, false, false) => "red",
+        (false, true, false) => "green",
+        (false, false, true) => "blue",
+        (true, true, false) => "yellow",
+        _ => "other",
+    };
+    let mut failures = Vec::new();
+    for shaders in [false, true] {
+        if shaders && installed.is_none() {
+            eprintln!("skipped: the game's shaders, no game install");
+            continue;
+        }
+        let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+        r.game_shaders = shaders;
+        let img = r.render_image(&gpu, rm, &scene, &camera, w, h);
+        if shaders {
+            assert_eq!(r.game_shader_failures(), &[]);
+            assert!(r.drawn.game > 0, "{:?}", r.drawn);
+        }
+        let path = out.join(format!("cards_{}.png", if shaders { "game" } else { "own" }));
+        let file = std::fs::File::create(&path).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width, img.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.write_header().unwrap().write_image_data(&img.data).unwrap();
+        for (i, (c, _, _, want)) in cards.iter().enumerate() {
+            let (x, y) = to_pixel(Vec3::new(i as f32 * gap + 0.5, 0.5, 0.0));
+            let got = color(img.pixel(x, y));
+            eprintln!("shaders {shaders}: card {c}: {got} (the game's {want})");
+            if got != *want {
+                failures.push(format!("shaders {shaders}: card {c} {got}, the game's {want}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

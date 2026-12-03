@@ -1140,7 +1140,14 @@ Shared parts:
     - Moonglow keeps a replacement of a texture that the model does not
       have, and shows it *(not in the model)*. **Any name** adds a
       replacement for any two names.
-    - The area view and the model viewer show the replacements.
+    - The area view and the model viewer show the replacements as the
+      game draws them. A replacement changes only a mesh's own texture,
+      not the textures of its material. If the new name is a material
+      (an MTR), the mesh is drawn with that material. If the mesh has a
+      material with the same name as its texture, and that material
+      gives a texture, the material's texture is drawn, and the
+      replacement shows nothing. A material that a mesh names with
+      `materialname` is lost when the object has any replacement.
     - A placeable's or a door's textures are its model's. An item's
       textures are those of the models that its base item and parts
       give it.

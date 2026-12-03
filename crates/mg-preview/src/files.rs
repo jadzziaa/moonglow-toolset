@@ -90,7 +90,7 @@ impl<'a> Gatherer<'a> {
             self.model(&part.model, 0);
             // (Textures put in place of the model's own, and what it
             // mirrors.)
-            for t in part.textures.values() {
+            for t in part.textures.values().chain(part.replaced.values()) {
                 self.texture(mg_image::plt::split_plain(mg_image::plt::split_colors(t).0).0, 0);
             }
             if let Some(env) = &part.env_map {

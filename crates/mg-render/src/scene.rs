@@ -34,8 +34,17 @@ pub struct Instance {
     /// 1 and 2, leather 1 and 2, tattoo 1 and 2); `None`: colour 0.
     pub plt_colors: Option<[u8; 10]>,
     /// Texture names to use instead of the model's (lower case); under the
-    /// empty name, the texture of meshes that name none.
+    /// empty name, the texture of meshes that name none. Moonglow's own
+    /// renames (a part's own PLT, a tile's replacement), each slot by
+    /// name; the object's own replacements are [`Instance::replaced`].
     pub textures: Option<Arc<std::collections::HashMap<String, String>>>,
+    /// The object's texture replacements (EE's `ReplaceObjectTexture`,
+    /// saved as `TextureReplace`; lower case, old → new), applied as the
+    /// game applies them (GitHub issue 59): to the mesh's own bitmap
+    /// alone, the new name taken as a material first, a material named
+    /// like the bitmap winning over a picture put in its place, and a
+    /// `materialname` material lost. Applied before [`Instance::textures`].
+    pub replaced: Option<Arc<std::collections::HashMap<String, String>>>,
     /// How opaque the whole instance is (each mesh's alpha times this):
     /// below 1, see-through, as a blueprint about to be placed.
     pub opacity: f32,
@@ -108,6 +117,7 @@ impl Instance {
             env_map_default: false,
             plt_colors: None,
             textures: None,
+            replaced: None,
             opacity: 1.0,
             unlit: false,
             tile: false,

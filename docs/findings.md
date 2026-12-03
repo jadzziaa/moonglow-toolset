@@ -1729,6 +1729,68 @@ another texture, is drawn the other way: without its material, its PLT
   the renderer's `image_of` draws without its MTR.
 - **Wiki:** missing.
 
+### A texture replacement on a mesh with a material
+
+A replacement (`ReplaceObjectTexture`, or the `TextureReplace` field)
+reaches only a mesh's own bitmap: never its material's `texture0`, nor
+the material's name. Its new name is asked for as a material first; if
+there is an MTR of that name, it becomes the mesh's material and its
+texture is drawn. Otherwise the new picture becomes the mesh's own
+bitmap, but a material named like the old bitmap is still the mesh's,
+and its `texture0` wins over the new picture: the replacement shows
+nothing. A material named by `materialname` is lost after any
+replacement on the object, even one of a name the mesh does not have;
+the mesh is then drawn in its own bitmap (or in the new picture, where
+the bitmap was replaced).
+
+The table has the colors of GitHub issue 59's seventeen cards (a flat
+square, `selfillumcolor 1 1 1`, a red bitmap of its own name; green,
+blue, and yellow test textures). "Same" is an MTR named like the
+bitmap, "separate" an MTR named by `materialname`, "yellow MTR" one
+whose `texture0` is yellow with no TGA of its own name.
+
+| Card | Material | Replacement | Game |
+| --- | --- | --- | --- |
+| a | none | none | red |
+| b | same, `texture0` the bitmap | none | red |
+| c | same, `texture0` blue | none | blue |
+| d | separate, `texture0` blue | none | blue |
+| e | none | bitmap to green | green |
+| f | same, `texture0` the bitmap | bitmap to green | red |
+| g | same, `texture0` blue | bitmap to green | blue |
+| h | same, `texture0` blue | `texture0` to green | blue |
+| i | separate, `texture0` blue | bitmap to green | green |
+| j | separate, `texture0` blue | `texture0` to green | red |
+| k | separate, `texture0` blue | material name to green | red |
+| l | none | bitmap to the yellow MTR | yellow |
+| m | same, `texture0` the bitmap | bitmap to the yellow MTR | yellow |
+| n | separate, `texture0` blue | material name to the yellow MTR | red |
+| o | separate, `texture0` blue | bitmap to the yellow MTR | yellow |
+| p | separate, `texture0` blue | a name nothing uses to green | red |
+| q | same, `texture0` blue | a name nothing uses to green | blue |
+
+- **Checked:** by the reporter of GitHub issue 59, in the unmodified
+  Linux client (2026-12), with ASCII and compiled models, by the field
+  and by the script call alike. Not run by Moonglow's own client tests.
+  The rule for same-name materials and for a new name that is a
+  material was read in the client by the reporter (`Gob::ReplaceTexture`,
+  `Material::ReplaceTexture`, `Material::BindAllStandardTextures`). The
+  loss of a `materialname` material (cards i, j, k, n, p) is an
+  observation of those runs only: where the client does it is not
+  traced. Not measured: replacements of normal and specular maps, a
+  new name that is an MTR with no `texture0`, a model with more than
+  one mesh, and Windows.
+- **Moonglow:** `crates/mg-render/src/renderer.rs` (`replaced_material`,
+  through `Instance::replaced`), filled by `mg_preview::replaced`
+  (`Part::replaced`). A plain-picture replacement does not rename the
+  normal, specular, or roughness slots (the client renames only the
+  first texture); a new name that is an MTR brings all its slots and
+  parameters. Both are read from the rule, not measured.
+  `crates/mg-preview/tests/previews.rs`
+  (`texture_replacements_on_materials_look_as_in_the_game`) draws the
+  seventeen cards with Moonglow's shader and the game's.
+- **Wiki:** missing.
+
 ### Flails, a rider's shield, the chain's scale and a bodak's tail, read in one run
 
 One client run (2026-12-01; a generated area, the camera the script asks
