@@ -1,5 +1,9 @@
 # Update log
 
+## 2026-12-03
+
+* **Update**: **House style: no contractions and the serial comma, in all text** ([Interface text style guide](style-guide.md#words); the owner's rulings "contractions: full forms" and "serial comma: keep"). Prose writes does not, cannot, is not. Interface text may keep contractions (the owner's exception, for tooltips' concision and no rewrite in code). A list takes a comma before its last item. The guide's Words apply to code comments, commit messages, the log, and the manual too. The manual and the release notes are written in ASD-STE100 style.
+
 ## 2026-12-02
 
 * **Update**: **An area's scene keeps its tiles, and the renderer draws into the caller's encoder** (mg-area, mg-render; for Moonglow Client's request 11, items 2 and 3, by the orchestrator's brief).

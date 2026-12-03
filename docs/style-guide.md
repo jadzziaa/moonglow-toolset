@@ -4,19 +4,25 @@ title: Interface text style guide
 description: How Moonglow's interface text is written - which text takes title case and which sentence case, how tooltips are kept short, and the spelling - for every change that adds or changes a label, a heading, a tooltip or a message.
 tags: [style, interface, text, guide]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-09T07:56:44Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T05:37:50Z }
 sources:
   - id: owner
     resource: conversation with the owner, 2026-11-08
     title: 'The owner''s observations: headings in title case, in American English; tooltips concise as industry tooltips are, few semicolons; a style guide for future agents'
+  - id: owner-2026-12-03
+    resource: conversation with the owner, 2026-12-03
+    title: 'No contractions and the serial comma in all text (house style); ASD-STE100 for the manual and release notes'
 ---
 
 # Interface text style guide
 
 What the window says is read in passing, while the builder works on
 something else. It is short, plain and the same from one window to the
-next. Code comments, commit messages, the log and the manual are not
-interface text: they keep their own, longer style.
+next. Code comments, commit messages, the log, and the manual are not
+interface text: they keep their own, longer style. The rules of
+**Words** below apply to all of them too, and the manual and the
+release notes are written in ASD-STE100 style (the release notes by
+their charter).
 
 ## Title case and sentence case
 
@@ -78,6 +84,13 @@ weak note, or in the manual, not in a tooltip.
 
 - **American English**: color, gray, center, meter, license, armor,
   behavior, -ize (organize, normalize), traveled, canceled.
+- **No contractions** outside the interface: does not, cannot, is
+  not, will not. Interface text (labels, tooltips, messages) may use
+  them, which keeps tooltips short (**Can't be undone**), and a label
+  Moonglow takes from the game or Aurora keeps its words (**Don't
+  Save**).
+- **The serial comma** before the last item of a list: **Linux,
+  Windows, and macOS**.
 - The game's own names, as the game and Aurora write them: Placeable,
   Waypoint, Area Transition, Static, Plot, Faction.
 - Say what the builder sees, not how Moonglow does it: **Not found in
