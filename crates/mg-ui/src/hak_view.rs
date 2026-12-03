@@ -1066,6 +1066,13 @@ pub struct Extracting {
     pub there: Vec<ResKey>,
 }
 
+/// What a row's menu acts on: the selected rows where the row is one of
+/// them (several selected, Extract… extracted the row clicked alone),
+/// else the row alone.
+fn row_and_selection(selected: &[ResKey], key: ResKey) -> Vec<ResKey> {
+    if selected.contains(&key) { selected.to_vec() } else { vec![key] }
+}
+
 /// Extract… and Extract All…: the folder asked for, then the files there
 /// already asked about (they were written over without a word: the
 /// hak's older copies over the files it was built from, edited since),
@@ -1909,7 +1916,7 @@ fn run(app: &mut Moonglow, ctx: &egui::Context, id: u32, asked: HeaderAsked, row
         d.changed();
     }
     if let Some(key) = rows.remove {
-        d.hak.remove(&[key]);
+        d.hak.remove(&row_and_selection(&selected, key));
         d.changed();
     }
     if asked.rename
@@ -1929,7 +1936,7 @@ fn run(app: &mut Moonglow, ctx: &egui::Context, id: u32, asked: HeaderAsked, row
         crate::table_view::open_in_hak(app, id, key);
     }
     if let Some(key) = rows.extract {
-        extract(app, i, &[key]);
+        extract(app, i, &row_and_selection(&selected, key));
     }
     if asked.extract {
         extract(app, i, &selected);

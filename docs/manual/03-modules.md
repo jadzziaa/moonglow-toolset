@@ -2768,7 +2768,9 @@ You can then look it over and save it.
   - Click to select. Ctrl+click adds to the selection. Shift+click
     selects from the one clicked last to this one.
   - Right-click for **View**, **Edit Table** (a 2DA), **Rename…**,
-    **Extract…**, and **Remove**.
+    **Extract…**, and **Remove**. If the row is selected, **Extract…**
+    and **Remove** apply to all the selected rows. If it is not
+    selected, they apply to that row only.
   - The table gets the keys when you click it, reach it with F6, or
     press Down from **Find** (which chooses its first row). Then Up,
     Down, Page Up, Page Down, Home, and End choose a resource, and Enter

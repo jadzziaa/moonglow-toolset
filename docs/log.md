@@ -2,6 +2,7 @@
 
 ## 2026-12-03
 
+* **Fix**: **A hak row's right-click menu extracts and removes all the selected rows** (a builder's report on Discord; [Modules](manual/03-modules.md)). With several rows selected, **Extract…** from a row's menu wrote only the row clicked, and **Remove** removed only it. Now both act on the selection when the row is in it, and on the row alone when it is not (`row_and_selection`). Test: `a_hak_row_s_menu_acts_on_the_selected_rows` (mg-ui; it failed before, writing one file of three).
 * **Update**: **Plugin API 0.13: the claims table, the haks, a status line, and a command as the project opens** ([Plugin API reference](manual/17-plugin-api.md), [Modules](manual/03-modules.md#a-command-as-the-module-opens), [changes](plugins/CHANGES.md); The Domains of Dread's request).
   * **`ctx.project:claims()`** and **`claim(area)`** read the claims table as the Claims Table window reads it: its file, all its columns in order, and each row with every cell by column name (`****` nil), `merged`, and `holder` (the builder's code). `Claims` now keeps its column names and each row's cells, a team's own columns too.
   * **`ctx.module:haks()`**: the module's haks in order, each with `from` (`user`, `workshop`, `game`, or `nwsync`: the places that `GameInstall::find_hak` looks in, then the NWSync content), and a file's `path`, `size`, and `modified`. The host makes it (`Module::hak_places`), in the window and in `mg`.
