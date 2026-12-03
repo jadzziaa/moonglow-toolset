@@ -1488,11 +1488,13 @@ fn visuals_page_picks_a_texture_in_the_gallery_and_resets_it() {
     assert!(field(&mut h, &key).get("TextureReplace").is_none());
 }
 
-/// The Visuals page lists the textures of a material a mesh is drawn with
-/// and an emitter's, each said so; a texture whose name is longer than a
-/// resref is listed with why nothing is offered for it.
+/// The Visuals page lists a mesh's bitmap and an emitter's texture, the
+/// emitter's said so, but not the textures of a material the mesh is drawn
+/// with (in the game, a replacement of them shows nothing: GitHub issue
+/// 59); a texture whose name is longer than a resref is listed with why
+/// nothing is offered for it.
 #[test]
-fn visuals_page_lists_materials_emitters_and_long_names() {
+fn visuals_page_lists_emitters_and_long_names_but_not_materials() {
     let Some(root) = mg_testkit::nwn_root() else {
         eprintln!("skipped: no game install");
         return;
@@ -1534,10 +1536,11 @@ fn visuals_page_lists_materials_emitters_and_long_names() {
     app.actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(key)));
     let mut h = harness(app, 1000.0, 800.0);
     h.run_steps(3);
-    for name in ["mg_lid", "mg_lidwood", "mg_spark", "mg_a_very_long_texture_name"] {
+    for name in ["mg_lid", "mg_spark", "mg_a_very_long_texture_name"] {
         assert!(h.query_by_label(name).is_some(), "{name} is listed");
     }
-    assert!(h.query_by_label("(material mg_lidmat)").is_some());
+    assert!(h.query_by_label("mg_lidwood").is_none(), "the material's texture is not listed");
+    assert!(h.query_by_label("(material mg_lidmat)").is_none());
     assert!(h.query_by_label("(emitter)").is_some());
     assert!(h.query_by_label("(name too long)").is_some());
     let disabled =

@@ -294,9 +294,10 @@ pub fn textures(game: &GameData, preview: &Preview) -> Vec<ModelTexture> {
 
 /// The textures a model names that a replacement can name, each once with
 /// what names it first: the meshes it draws (their `bitmap`, whether
-/// drawn or stood in for by their material's, and the textures of the
-/// materials they are drawn with), its emitters' and its lights' flares;
-/// not the environment maps TXIs name.
+/// drawn or stood in for by their material's), its emitters' and its
+/// lights' flares; not the environment maps TXIs name, and not the
+/// textures of the materials the meshes are drawn with: in the game, a
+/// replacement of those shows nothing (GitHub issue 59).
 fn named(game: &GameData, m: &Model) -> Vec<(String, Source)> {
     let mut out: Vec<(String, Source)> = Vec::new();
     for u in uses(game, m, None) {
@@ -304,7 +305,7 @@ fn named(game: &GameData, m: &Model) -> Vec<(String, Source)> {
         // reaches it isn't known.)
         let theirs = match u.source {
             _ if u.node.contains(CHUNK_SEP) => false,
-            Source::Txi { .. } => false,
+            Source::Txi { .. } | Source::Material(_) => false,
             Source::Mesh => u.role == Role::Slot(0),
             _ => true,
         };
@@ -538,14 +539,12 @@ mod tests {
         let found = textures(&game, &Preview::model("mg_fx"));
         let named: Vec<(&str, &Source)> =
             found.iter().map(|t| (t.name.as_str(), &t.source)).collect();
-        let material = Source::Material("mg_mat".into());
+        // (Not the material's textures: a replacement of them shows nothing.)
         assert_eq!(
             named,
             [
                 ("fx_flare", &Source::Flare),
                 ("fx_spark", &Source::Emitter),
-                ("mg_diffuse", &material),
-                ("mg_normal", &material),
                 ("mg_old", &Source::Mesh),
             ]
         );
@@ -672,19 +671,7 @@ mod tests {
         // for, as the model names it; the mesh's own `texture1` and the
         // TXI's map left out.
         let named: Vec<String> = named(&game, &model).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(
-            named,
-            [
-                "mg_floor",
-                "mg_old",
-                "mg_brick",
-                "mg_brick_n",
-                "mg_brick_s",
-                "mg_roof",
-                "mg_roof_n",
-                "fx_flare"
-            ]
-        );
+        assert_eq!(named, ["mg_floor", "mg_old", "mg_roof", "fx_flare"]);
     }
 
     /// A cube map: its TXI says `cube 1`, its six faces `name0`…`name5`.

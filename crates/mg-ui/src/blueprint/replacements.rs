@@ -343,11 +343,6 @@ pub(super) fn textures(f: &mut Form<'_>, ui: &mut Ui) {
                         if let Some(t) = row.of_model {
                             match &t.source {
                                 Source::Mesh => {}
-                                Source::Material(m) => {
-                                    ui.weak(format!("(material {m})")).on_hover_text(format!(
-                                        "A texture of the material {m}.mtr a mesh is drawn with"
-                                    ));
-                                }
                                 Source::Emitter => {
                                     ui.weak("(emitter)")
                                         .on_hover_text("A particle emitter's texture");
@@ -355,8 +350,9 @@ pub(super) fn textures(f: &mut Form<'_>, ui: &mut Ui) {
                                 Source::Flare => {
                                     ui.weak("(flare)").on_hover_text("A light's lens flare");
                                 }
-                                // (Not offered: `named` leaves the TXIs' maps out.)
-                                Source::Txi { .. } => {}
+                                // (Not offered: `named` leaves the TXIs' maps and
+                                // the materials' textures out.)
+                                Source::Txi { .. } | Source::Material(_) => {}
                             }
                         }
                         if long {

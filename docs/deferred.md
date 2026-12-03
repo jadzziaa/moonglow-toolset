@@ -375,11 +375,6 @@ Nothing open.
   every mesh of an object with a replacement loses its `materialname`
   material, not only the mesh that the replacement names; a mesh that
   loses one takes a material named like its bitmap.
-- **The Visuals page still offers a material's textures and name as
-  texture replacements** (GitHub issue 59, 2026-12-03; beyond what was
-  asked: a choice of interface for the owner). In the game, a
-  replacement of those names shows nothing, and a mesh's `materialname`
-  material is lost. The page could leave them out, or mark them.
 - **The frame budget of the game's shaders (M3 of [the shaders
   proposal](shaders-proposal.md)):** what the Shaders switch, on by
   default, leaves over the budget or unchecked. (from M3, 2026-10-21) (An area's first look: since 2026-11-02 the pipelines a module's
