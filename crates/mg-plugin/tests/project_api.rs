@@ -102,6 +102,29 @@ fn without_a_claims_table_there_is_nothing_to_read() {
     assert!(e.to_string().contains("ctx.project:claim"), "{e}");
 }
 
+/// A table git could not merge is no table: nil, and the project's
+/// errors say it has a merge conflict. Of two columns of one name (case
+/// aside), the row has the first, the one `claim` matched the area by.
+#[test]
+fn a_conflicted_table_is_nil_and_a_column_named_twice_is_read_once() {
+    let conflicted = "2DA V2.0\n\n Area Builder\n<<<<<<< HEAD\n0 kz_square ab\n=======\n\
+                      0 kz_square cd\n>>>>>>> theirs\n";
+    let m = module_with("plugin-claims-conflict", RULES, Some(conflicted));
+    let errors = m.project_file.errors.join("\n");
+    assert!(errors.contains("claims.2da: it has a merge conflict (line 4)"), "{errors}");
+    let code = "ctx.log:info(tostring(ctx.project:claims()))";
+    assert_eq!(said(code, Input::new(m, None)), ["nil"]);
+    let twice = "2DA V2.0\n\n Area Builder AREA\n0 kz_square ab kz_gate\n";
+    let m = module_with("plugin-claims-twice", RULES, Some(twice));
+    let warned = m.project_file.warnings.join("\n");
+    assert!(warned.contains("two columns are named AREA: the first is read"), "{warned}");
+    let code = r#"
+        local r = ctx.project:claim("kz_square")
+        ctx.log:info(`{r.Area} {r.AREA}`)
+    "#;
+    assert_eq!(said(code, Input::new(m, None)), ["kz_square nil"]);
+}
+
 /// A check reads the table too (it only reads), and so does an event's
 /// handler.
 #[test]

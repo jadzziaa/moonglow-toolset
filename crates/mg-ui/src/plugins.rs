@@ -3563,6 +3563,31 @@ pub(crate) fn remove_window(app: &mut Moonglow, ctx: &egui::Context) {
 mod tests {
     use super::*;
 
+    /// A plugin's Status Bar line goes with its module, and a job of that
+    /// module still running (one called off, whose thread has not seen it
+    /// yet) cannot set one again after it: it holds the module's lines,
+    /// which the window no longer shows.
+    #[test]
+    fn a_job_of_a_closed_module_sets_no_status_line() {
+        let dir = mg_testkit::scratch_dir("ui-plugin-status-late").join("module");
+        let mut m = mg_module::Module::new();
+        m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+        m.save_as(&mg_module::ModuleLocation::Folder(dir.clone())).unwrap();
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.open_module(&dir);
+        let shown = |app: &Moonglow| app.plugins.statuses.lock().unwrap().len();
+        // (What a job's context holds: `jobs::Context::statuses`.)
+        let held = app.plugins.statuses.clone();
+        set_status(&held, "test.late", "Late", Some("Working"));
+        assert_eq!(shown(&app), 1);
+        app.close();
+        assert_eq!(shown(&app), 0);
+        set_status(&held, "test.late", "Late", Some("Done"));
+        assert_eq!(shown(&app), 0, "the closed module's job");
+        set_status(&app.plugins.statuses, "test.now", "Now", Some("Here"));
+        assert_eq!(shown(&app), 1, "a job of now");
+    }
+
     /// A plugin's job asked to start while another job runs does not
     /// start, and lets what the running one waits on alone: its
     /// question's place was replaced first, so the job waiting there was

@@ -203,7 +203,8 @@ impl Moonglow {
     ) -> Option<Vec<mg_module::game_data::HakPlace>> {
         let (ws, install) = (self.ws.as_ref()?, self.install.as_ref()?);
         let haks = ws.module.haks().unwrap_or_default();
-        let held = nwsync.map(|s| s.haks.clone()).unwrap_or_default();
+        // (Those an origins file says it holds: `hak_places` takes no others.)
+        let held = nwsync.filter(|s| s.by_origins).map(|s| s.haks.clone()).unwrap_or_default();
         let mut kept = self.hak_places.borrow_mut();
         if let Some(k) = kept.as_ref()
             && k.at.elapsed() < HAK_PLACES_KEPT
@@ -866,5 +867,34 @@ mod tests {
             let word = if dry_run { "Finding" } else { "Removing" };
             assert!(shown.note.starts_with(word), "{}", shown.note);
         }
+    }
+
+    /// The haks' places a plugin is given are kept a while, but not past
+    /// a change of the hak files Moonglow knows of: a hak rewritten under
+    /// its name (a plugin's hak, a Build) is seen at its new size once the
+    /// resources are reloaded, the kept places let go of.
+    #[test]
+    fn a_hak_rewritten_is_seen_at_its_new_size_after_a_reload() {
+        let dir = mg_testkit::scratch_dir("ui-hak-places-kept");
+        let user = dir.join("user");
+        std::fs::create_dir_all(user.join("hak")).unwrap();
+        let mut m = mg_module::Module::new();
+        let mut info = mg_gff::Gff::new(*b"IFO ");
+        let mut item = mg_gff::Struct::new(8);
+        item.set("Mod_Hak", mg_gff::Value::String(b"mine".to_vec()));
+        info.root.set("Mod_HakList", mg_gff::Value::List(vec![item]));
+        m.set_info(&info).unwrap();
+        let folder = dir.join("module");
+        m.save_as(&mg_module::ModuleLocation::Folder(folder.clone())).unwrap();
+        let mut app = crate::Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.install = Some(mg_resman::GameInstall::new(dir.join("game"), Some(user.clone()), "en"));
+        app.open_module(&folder);
+        let size = |app: &crate::Moonglow| app.plugin_haks(None).unwrap()[0].size;
+        std::fs::write(user.join("hak/mine.hak"), [0u8; 10]).unwrap();
+        assert_eq!(size(&app), Some(10));
+        std::fs::write(user.join("hak/mine.hak"), [0u8; 20]).unwrap();
+        assert_eq!(size(&app), Some(10), "kept a while");
+        app.reload_resources(false);
+        assert_eq!(size(&app), Some(20));
     }
 }

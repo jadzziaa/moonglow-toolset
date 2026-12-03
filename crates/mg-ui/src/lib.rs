@@ -5280,6 +5280,8 @@ impl Moonglow {
     /// viewers show them anew.
     fn load_order_changed(&mut self) {
         self.load_order += 1;
+        // (The haks' places for plugins, a hak written or moved, found anew.)
+        *self.hak_places.borrow_mut() = None;
         self.nui_assets.invalidate();
         self.browser.stale = true;
         self.browser.table_views.clear();
@@ -5643,8 +5645,10 @@ impl Moonglow {
         self.forget_recovery();
         self.let_go_of_module_job();
         self.ws = None;
-        // (The plugins' Status Bar lines were the module's.)
-        self.plugins.statuses.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        // (The plugins' Status Bar lines were the module's. A new map, not
+        // the old one emptied: a job of this module still running holds
+        // the old one, and what it sets now shows nowhere.)
+        self.plugins.statuses = Default::default();
         self.project_commands.on_open = None;
         *self.hak_places.borrow_mut() = None;
         // (Quick Open's build of the load order gives up; with no game data
@@ -7726,6 +7730,9 @@ impl Moonglow {
     /// refreshes what was shown from them. Asked for (Tools › Reload
     /// Resources), it says when nothing changed.
     pub fn reload_resources(&mut self, asked: bool) {
+        // (A hak written meanwhile: its size and time for plugins found
+        // anew, even where the game data is busy or nothing it reads changed.)
+        *self.hak_places.borrow_mut() = None;
         if !self.game_free_for(|w| w.reload = Some(asked || w.reload == Some(true))) {
             return;
         }
@@ -7972,6 +7979,8 @@ impl Moonglow {
         if listed == self.haks_layered {
             return;
         }
+        // (The haks' places for plugins, found anew with the list.)
+        *self.hak_places.borrow_mut() = None;
         let baked = self.ws.as_ref().and_then(|ws| ws.module.project_file.baked_rows().ok());
         if !self.game_free_for(|w| w.layers = true) {
             return;
@@ -8813,6 +8822,9 @@ impl Moonglow {
         self.load_order_changed();
         if let Some(path) = module {
             self.open_module(&path);
+            // (Opened again by the window, not the builder: the project's
+            // `[commands] on_open` is not run for it.)
+            self.project_commands.on_open = None;
         }
     }
 

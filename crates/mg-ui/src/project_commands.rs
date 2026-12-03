@@ -1112,6 +1112,13 @@ mod mg_tests {
         assert!(app.project_commands.on_open.is_some());
         app.close();
         assert!(app.project_commands.on_open.is_none());
+        // Opened again by Options (another game folder): not run for that.
+        app.open_module(&dir);
+        let mut draft = crate::options::OptionsDraft::from_settings(&app.settings);
+        draft.game_root = dir.join("another-game").display().to_string();
+        app.apply_options(draft);
+        assert!(app.ws.is_some(), "opened again");
+        assert!(app.project_commands.on_open.is_none());
     }
 
     /// A command allowed from the menu is asked about again before it

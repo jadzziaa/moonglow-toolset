@@ -1572,7 +1572,9 @@ pub(crate) struct SaveGuard {
     plugins: Vec<(Plugin, mg_plugin::Settings)>,
     game: Option<Arc<GameData>>,
     nwsync: NwSyncState,
-    haks: Option<Vec<mg_module::game_data::HakPlace>>,
+    /// Where the haks are looked for (`ctx.module:haks()`), of the module
+    /// as edited: an edit of its hak list is what the handlers see.
+    install: Option<GameInstall>,
     /// A warning stops the save too (`--strict`).
     strict: bool,
 }
@@ -1602,8 +1604,8 @@ pub(crate) fn save_guard(
         with.push((p, settings));
     }
     let (game, nwsync) = game_for(gi, m, &mut Output::default());
-    let haks = haks_for(gi, m, &nwsync);
-    Ok(Some(SaveGuard { plugins: with, game, nwsync, haks, strict: false }))
+    let install = gi.cloned();
+    Ok(Some(SaveGuard { plugins: with, game, nwsync, install, strict: false }))
 }
 
 impl SaveGuard {
@@ -1630,6 +1632,7 @@ impl SaveGuard {
         if event.resources.is_empty() {
             return said;
         }
+        let haks = haks_for(self.install.as_ref(), now, &self.nwsync);
         for (plugin, settings) in &self.plugins {
             let name = &plugin.manifest.name;
             for e in plugin.manifest.events.iter().filter(|e| e.on == kind) {
@@ -1638,7 +1641,7 @@ impl SaveGuard {
                     settings: Some(settings.clone()),
                     budget: kind.at_once().then_some(mg_plugin::EVENT_BUDGET),
                     nwsync: self.nwsync.clone(),
-                    haks: self.haks.clone(),
+                    haks: haks.clone(),
                     ..Input::new(now.clone(), self.game.clone())
                 };
                 match mg_plugin::run_event(plugin, &e.id, &event, input, host.clone()) {

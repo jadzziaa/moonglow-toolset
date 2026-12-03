@@ -1641,8 +1641,10 @@ fn haks_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Function> {
 fn project_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
     fn row(lua: &Lua, columns: &[String], c: &mg_module::claims::Claim) -> mlua::Result<Table> {
         let t = lua.create_table()?;
-        for (name, cell) in columns.iter().zip(&c.cells) {
-            if !name.is_empty() {
+        for (i, (name, cell)) in columns.iter().zip(&c.cells).enumerate() {
+            // (Of two columns of one name, the first, as `claim` reads Area.)
+            let again = columns[..i].iter().any(|n| n.eq_ignore_ascii_case(name));
+            if !name.is_empty() && !again {
                 t.set(name.as_str(), cell.as_deref())?;
             }
         }

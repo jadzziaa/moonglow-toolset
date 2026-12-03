@@ -1286,37 +1286,10 @@ fn a_wizard_is_answered_from_the_command_line() {
 #[test]
 fn a_plugin_reads_the_claims_table_and_the_haks_on_the_command_line() {
     let dir = mg_testkit::scratch_dir("mg-plugin-claims-haks");
-    // A game of the bare minimum (a key with no files, a dialog.tlk) and
-    // a user folder with one of the module's haks.
-    let root = dir.join("game");
-    std::fs::create_dir_all(root.join("data/hk")).unwrap();
-    let mut key = b"KEY V1  ".to_vec();
-    for v in [0u32, 0, 64, 64] {
-        key.extend_from_slice(&v.to_le_bytes());
-    }
-    key.extend_from_slice(&[0; 40]);
-    std::fs::write(root.join("data/nwn_base.key"), key).unwrap();
-    std::fs::create_dir_all(root.join("lang/en/data")).unwrap();
-    let mut tlk = mg_tlk::Tlk::new(mg_core::Language::ENGLISH);
-    tlk.entries.push(mg_tlk::TlkEntry::text("Bad Strref"));
-    std::fs::write(root.join("lang/en/data/dialog.tlk"), tlk.to_bytes().unwrap()).unwrap();
-    let user = dir.join("user");
-    std::fs::create_dir_all(user.join("hak")).unwrap();
-    let hak = mg_erf::ErfWriter::new(*b"HAK ").to_bytes().unwrap();
-    std::fs::write(user.join("hak/tdod_top.hak"), &hak).unwrap();
-    std::fs::write(root.join("data/hk/xp1.hak"), &hak).unwrap();
+    let (root, user, hak) = bare_game(&dir);
     // The project: a module folder with its claims table.
     let project = dir.join("project");
-    let mut m = Module::new();
-    let mut info = Gff::new(*b"IFO ");
-    let haks = ["tdod_top", "xp1", "gone"].map(|h| {
-        let mut item = mg_gff::Struct::new(8);
-        item.set("Mod_Hak", Value::String(h.as_bytes().to_vec()));
-        item
-    });
-    info.root.set("Mod_HakList", Value::List(haks.to_vec()));
-    m.set_info(&info).unwrap();
-    m.save_as(&ModuleLocation::Folder(project.clone())).unwrap();
+    module_with_haks(&project, &["tdod_top", "xp1", "gone"]);
     std::fs::write(project.join("moonglow.toml"), "[claims]\nfile = \"builders/claims.2da\"\n")
         .unwrap();
     std::fs::create_dir_all(project.join("builders")).unwrap();
@@ -1378,4 +1351,84 @@ fn a_plugin_reads_the_claims_table_and_the_haks_on_the_command_line() {
             "status: Read".into(),
         ]
     );
+}
+
+/// A game of the bare minimum in `dir` (a key with no files, a
+/// dialog.tlk) and a user folder, with a hak in each: `tdod_top` the
+/// user's, `xp1` the game's. The game's folder, the user's, and the
+/// hak's bytes.
+fn bare_game(dir: &Path) -> (PathBuf, PathBuf, Vec<u8>) {
+    let root = dir.join("game");
+    std::fs::create_dir_all(root.join("data/hk")).unwrap();
+    let mut key = b"KEY V1  ".to_vec();
+    for v in [0u32, 0, 64, 64] {
+        key.extend_from_slice(&v.to_le_bytes());
+    }
+    key.extend_from_slice(&[0; 40]);
+    std::fs::write(root.join("data/nwn_base.key"), key).unwrap();
+    std::fs::create_dir_all(root.join("lang/en/data")).unwrap();
+    let mut tlk = mg_tlk::Tlk::new(mg_core::Language::ENGLISH);
+    tlk.entries.push(mg_tlk::TlkEntry::text("Bad Strref"));
+    std::fs::write(root.join("lang/en/data/dialog.tlk"), tlk.to_bytes().unwrap()).unwrap();
+    let user = dir.join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    let hak = mg_erf::ErfWriter::new(*b"HAK ").to_bytes().unwrap();
+    std::fs::write(user.join("hak/tdod_top.hak"), &hak).unwrap();
+    std::fs::write(root.join("data/hk/xp1.hak"), &hak).unwrap();
+    (root, user, hak)
+}
+
+/// A module folder at `dir` whose `Mod_HakList` is `haks`.
+fn module_with_haks(dir: &Path, haks: &[&str]) {
+    let mut m = Module::new();
+    let mut info = Gff::new(*b"IFO ");
+    let haks = haks.iter().map(|h| {
+        let mut item = mg_gff::Struct::new(8);
+        item.set("Mod_Hak", Value::String(h.as_bytes().to_vec()));
+        item
+    });
+    info.root.set("Mod_HakList", Value::List(haks.collect()));
+    m.set_info(&info).unwrap();
+    m.save_as(&ModuleLocation::Folder(dir.to_path_buf())).unwrap();
+}
+
+/// `mg set` of the module's hak list: a `resource-saving` handler's
+/// `ctx.module:haks()` is of the list it saves, not of the one before.
+#[test]
+fn a_save_handler_sees_the_hak_list_as_edited() {
+    let dir = mg_testkit::scratch_dir("mg-plugin-save-haks");
+    let (root, user, _) = bare_game(&dir);
+    let project = dir.join("project");
+    module_with_haks(&project, &["gone"]);
+    let plugin = dir.join("looker");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.cfg"),
+        "[plugin]\nid = \"test.looker\"\nname = \"Looker\"\nversion = \"1\"\napi = \"0.13\"\n\
+         license = \"MIT\"\n[event]\nid = \"look\"\non = \"resource-saving\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("main.luau"),
+        r#"local mg = require("@moonglow")
+        mg.on("look", function(ctx)
+          for _, h in ipairs(ctx.module:haks()) do
+            ctx.log:info(`hak {h.name} {h.found}`)
+          end
+        end)"#,
+    )
+    .unwrap();
+    let out = crate::mg_on(&root, Some(&user))
+        .arg("--json")
+        .arg("set")
+        .arg(&project)
+        .args(["module.ifo", "/Mod_HakList[0]/Mod_Hak=tdod_top", "--plugins"])
+        .arg(&plugin)
+        .output()
+        .unwrap();
+    let json: Json = serde_json::from_slice(&out.stdout).unwrap_or(Json::Null);
+    assert!(out.status.success(), "{json}\n{}", String::from_utf8_lossy(&out.stderr));
+    let notes = json["notes"].to_string();
+    assert!(notes.contains("Looker: hak tdod_top true"), "{json}");
+    assert!(!notes.contains("hak gone"), "{json}");
 }

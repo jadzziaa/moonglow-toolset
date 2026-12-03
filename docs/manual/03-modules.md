@@ -2001,6 +2001,10 @@ update = "bin/update"
   before, Moonglow asks you again before it runs as the module opens.
 - It runs once for each opening. The files that it changes are read
   again, as for any command, and that does not run it again.
+- It runs only when you open the module. When Tools › Options changes
+  the game folder or the user folder, Moonglow opens the module again,
+  and the command does not run. When you recover unsaved work, the
+  command does not run.
 - `mg` never runs it.
 
 ## Recovering unsaved work

@@ -22,11 +22,12 @@ what is new says `api = "0.13"`. The Domains of Dread asked for them.
 
 - **`ctx.project:claims()`** and **`ctx.project:claim(area)`**: the
   project's claims table (`[claims] file`), as the Claims Table window
-  reads it. `claims()` is nil where the project names no table; else
-  its `file`, its `columns` in order, and its `rows`. Each row has
-  every cell by column name (a team's own columns too; `****` is nil),
-  `merged`, and `holder` (the code of the builder that holds the
-  area). `claim(area)` is one area's row. A check, a command, and an
+  reads it. `claims()` is nil where the project names no table, or
+  where the table cannot be read (a table with git conflict markers
+  cannot be read); else its `file`, its `columns` in order, and its
+  `rows`. Each row has every cell by column name (a team's own
+  columns too; `****` is nil), `merged`, and `holder` (the code of the
+  builder that holds the area). `claim(area)` is one area's row. A check, a command, and an
   event can read them, in the window, under `mg plugin run`, and
   under `mg verify`.
 
@@ -39,9 +40,12 @@ what is new says `api = "0.13"`. The Domains of Dread asked for them.
   where Moonglow finds it (`from`: `"user"`, `"workshop"`,
   `"game"`, or `"nwsync"`) and, for a hak file, its `path`,
   `size`, and `modified`. A hak found nowhere has `found = false`.
+  `"nwsync"` is only for a hak that the origins file of the NWSync
+  manifest names. Without an origins file, a hak that is not on disk
+  has `found = false`.
 - **`ctx.ui:status(text)`**: the plugin's own line in the status bar,
   marked with its name, until it is set again or `ctx.ui:status(nil)`
-  removes it. `mg` logs it.
+  removes it. `mg` logs it. It does nothing in a panel or a layer.
 - The `module-opened` event is unchanged. The manual now names it as
   the hook for a project's opening. A project's `[commands] on_open`
   (a Moonglow feature, not an API one) runs one of its commands after

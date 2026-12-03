@@ -72,8 +72,8 @@ pub enum HakFrom {
     Workshop,
     /// The game's own `data/hk/` folder.
     Game,
-    /// The NWSync content the module's project names (its manifest holds
-    /// the hak, which is on disk nowhere).
+    /// The NWSync content the module's project names: its manifest's
+    /// origins file says it holds the hak, which is on disk nowhere.
     NwSync,
 }
 
@@ -111,7 +111,10 @@ impl Module {
     /// ([`Module::stack`]): the first hak folder that has its file (the
     /// user's, a Workshop item's, the game's), else the NWSync content
     /// that holds it (`nwsync`: its [`crate::nwsync_content::State`],
-    /// whose `haks` are those on disk nowhere), else nowhere.
+    /// whose `haks` are those on disk nowhere), else nowhere. A manifest
+    /// without an origins file does not say which haks it holds (the game
+    /// data takes it to hold them all): a hak on disk nowhere is found
+    /// nowhere then, as nothing says the manifest has it.
     pub fn hak_places(
         &self,
         install: &GameInstall,
@@ -119,8 +122,9 @@ impl Module {
     ) -> Vec<HakPlace> {
         let stock = install.root.join("data").join("hk");
         let workshop = install.workshop_items();
-        let held =
-            |h: &str| nwsync.is_some_and(|s| s.haks.iter().any(|n| n.eq_ignore_ascii_case(h)));
+        let held = |h: &str| {
+            nwsync.is_some_and(|s| s.by_origins && s.haks.iter().any(|n| n.eq_ignore_ascii_case(h)))
+        };
         (self.haks().unwrap_or_default().into_iter())
             .map(|name| match install.find_hak(&name) {
                 Some(path) => {
@@ -289,8 +293,11 @@ mod tests {
         std::fs::create_dir_all(dir.join("game/data/hk")).unwrap();
         std::fs::write(dir.join("game/data/hk/stock.hak"), hak.to_bytes().unwrap()).unwrap();
         let m = module(&["there", "stock", "synced", "gone"], "");
-        let state =
-            crate::nwsync_content::State { haks: vec!["SYNCED".into()], ..Default::default() };
+        let state = crate::nwsync_content::State {
+            haks: vec!["SYNCED".into()],
+            by_origins: true,
+            ..Default::default()
+        };
         let places = m.hak_places(&gi, Some(&state));
         let from: Vec<_> = places.iter().map(|p| (p.name.as_str(), p.from)).collect();
         assert_eq!(
@@ -308,6 +315,10 @@ mod tests {
         assert!(places[2..].iter().all(|p| p.path.is_none() && p.size.is_none()));
         // Without the NWSync content, the hak it held is found nowhere.
         assert_eq!(m.hak_places(&gi, None)[2].from, None);
+        // Nor where its manifest has no origins file: nothing says it
+        // holds that hak (the game data takes it to hold every hak).
+        let unsure = crate::nwsync_content::State { by_origins: false, ..state.clone() };
+        assert_eq!(m.hak_places(&gi, Some(&unsure))[2].from, None);
 
         // A player's game has no user override; the haks are still found.
         let got = module(&["there"], "").player_game_data(&gi).unwrap();

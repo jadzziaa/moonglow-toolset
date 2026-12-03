@@ -89,7 +89,8 @@ export type Module = Reader & {
 }
 
 -- One of the module's haks (API 0.13): where it is found ("user",
--- "workshop", "game" or "nwsync"), and its file on disk.
+-- "workshop", "game" or "nwsync", which the manifest's origins file
+-- names), and its file on disk.
 export type ModuleHak = {
     name: string,
     found: boolean,

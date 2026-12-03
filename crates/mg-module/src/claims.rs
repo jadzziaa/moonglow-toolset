@@ -165,6 +165,13 @@ impl Claims {
     /// `Builder`, an error.
     pub fn parse(name: &str, text: &str, warnings: &mut Vec<String>) -> Result<Claims, String> {
         let table = Table::read(text).map_err(|e| format!("{name}: {e}"))?;
+        for (i, c) in table.names.iter().enumerate() {
+            if !c.is_empty() && table.names[..i].iter().any(|n| n.eq_ignore_ascii_case(c)) {
+                warnings.push(format!(
+                    "{name}: two columns are named {c}: the first is read, this one is not"
+                ));
+            }
+        }
         let mut rows = Vec::new();
         for (row, cells) in table.rows.iter().enumerate() {
             let line = table.data_line(row).map_or(0, |l| l + 1);
@@ -573,6 +580,16 @@ struct Table<'t> {
     newline: &'static str,
 }
 
+/// Whether a line is one that git writes into a file it could not merge
+/// (`<<<<<<< ours`, `|||||||`, `=======`, `>>>>>>> theirs`).
+fn conflict_marker(line: &str) -> bool {
+    let line = line.trim_end();
+    line == "======="
+        || ["<<<<<<<", "|||||||", ">>>>>>>"].iter().any(|m| {
+            line.strip_prefix(m).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        })
+}
+
 /// A 2DA line's cells, as the game splits it, with where each begins.
 fn cells_of(line: &str) -> Vec<(usize, Option<String>)> {
     let mut out = Vec::new();
@@ -620,6 +637,13 @@ impl<'t> Table<'t> {
         }
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let line = |i: usize| -> &str { lines.get(i).map_or("", |&(a, b)| &text[a..b]) };
+        // (A merge left unresolved: its two sides' rows are no table.)
+        if let Some(at) = (0..lines.len()).find(|&i| conflict_marker(line(i))) {
+            return Err(format!(
+                "it has a merge conflict (line {}): resolve it, then the table is read",
+                at + 1
+            ));
+        }
         if line(0).trim() != "2DA V2.0" {
             return Err("not a 2DA (its first line is not 2DA V2.0)".into());
         }
@@ -1000,6 +1024,39 @@ mod tests {
         assert_eq!(c.rows[0].date.as_deref(), Some("22 Oct"));
         assert_eq!(w.len(), 1);
         assert!(w[0].starts_with("claims.2da:5: "), "{w:?}");
+    }
+
+    /// A table git could not merge (its conflict's markers left in) is
+    /// refused, not read with a row `<<<<<<<`: for the claims read, the
+    /// Claims Table, and a claim written into it.
+    #[test]
+    fn a_table_with_a_merge_conflict_is_refused() {
+        let text = "2DA V2.0\n\n Area Builder\n<<<<<<< HEAD\n0 a ab\n=======\n0 a cd\n\
+                    >>>>>>> theirs\n";
+        let mut w = Vec::new();
+        let e = Claims::parse("claims.2da", text, &mut w).unwrap_err();
+        assert_eq!(
+            e,
+            "claims.2da: it has a merge conflict (line 4): resolve it, then the table is read"
+        );
+        let area = ResRef::from_str("a").unwrap();
+        assert!(change(text, area, Change::Claim("ab"), "2026-12-03", false).is_err());
+        assert!(merged(text, area, "A", "2026-12-03").is_err());
+        // (A cell of seven `=`s among others is no marker.)
+        let (c, _) = read("2DA V2.0\n\n Area Builder Note\n0 a ab =======\n");
+        assert_eq!(c.rows[0].cells[2].as_deref(), Some("======="));
+    }
+
+    /// Two columns of one name (case aside): the first is read, and the
+    /// table is said to have them.
+    #[test]
+    fn two_columns_of_one_name_are_said() {
+        let (c, w) = read("2DA V2.0\n\n Area Builder area\n0 a ab b\n");
+        assert_eq!(c.rows[0].area.to_string(), "a");
+        assert_eq!(
+            w,
+            ["claims.2da: two columns are named area: the first is read, this one is not"]
+        );
     }
 
     #[test]
