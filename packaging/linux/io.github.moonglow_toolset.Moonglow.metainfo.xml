@@ -45,6 +45,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.14.0" date="2026-12-03">
+      <description>
+        <p>Plugin API 0.13 gives plugins the claims table, the module's
+        haks, and a line in the status bar. A project can run a command as
+        its module opens. Texture replacements on meshes with materials
+        show as the game shows them. The hak editor's right-click menu
+        extracts and removes all the selected rows. The manual is
+        rewritten in simple, short sentences.</p>
+      </description>
+    </release>
     <release version="5.13.0" date="2026-12-02">
       <description>
         <p>Script fields as Aurora's, with Select Resource and Edit; the
