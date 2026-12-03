@@ -6206,6 +6206,87 @@ mod tests {
     use super::{LOST_RIPPLE_GRAY, procedure_picture, ripple_of};
     use glam::{Mat4, Vec3};
 
+    /// The material a mesh is drawn with under its object's replacements,
+    /// for each of GitHub issue 59's seventeen cards (what the game draws
+    /// in the table's last column, in `docs/findings.md`), and the two
+    /// ways no card takes: a same-name MTR with no `texture0`, and a mesh
+    /// with no bitmap.
+    #[test]
+    fn a_replacement_reaches_a_mesh_s_material_as_in_the_game() {
+        use crate::{Assets, LoadedTexture};
+        use mg_image::mtr::Mtr;
+        use std::collections::HashMap;
+        // (MTRs: `b`'s names its bitmap, `c`'s blue, `m_sep` by
+        // `materialname`, `yellow` a material, `n` one with no texture0.)
+        struct A;
+        impl Assets for A {
+            fn texture(&self, _: &str) -> Option<LoadedTexture> {
+                None
+            }
+            fn material(&self, name: &str) -> Option<Mtr> {
+                let text = match name {
+                    "b" => "texture0 b\n",
+                    "c" | "m_sep" => "texture0 blue\n",
+                    "yellow" => "texture0 yel\n",
+                    "n" => "texture1 n_n\n",
+                    _ => return None,
+                };
+                Some(Mtr::parse(text.as_bytes()))
+            }
+        }
+        let mat = |bitmap: Option<&str>, mtr: Option<&str>| crate::model::Material {
+            texture: bitmap.map(String::from),
+            maps: [Some("own_n".into()), None, None],
+            mtr: mtr.map(String::from),
+            normal_mapped: false,
+            diffuse: Vec3::ONE,
+            ambient: Vec3::ONE,
+            emissive: Vec3::ONE,
+            alpha: 1.0,
+            transparency_hint: 0,
+            rotate_texture: false,
+            uvs: true,
+        };
+        // (Bitmap, materialname, old → new; the texture and the MTR then.)
+        type Row = (
+            &'static str,
+            Option<&'static str>,
+            (&'static str, &'static str),
+            (&'static str, Option<&'static str>),
+        );
+        let rows: [Row; 15] = [
+            ("e", None, ("e", "green"), ("green", None)),
+            ("b", None, ("b", "green"), ("b", None)),
+            ("c", None, ("c", "green"), ("c", None)),
+            ("c", None, ("blue", "green"), ("c", None)),
+            ("i", Some("m_sep"), ("i", "green"), ("green", None)),
+            ("i", Some("m_sep"), ("blue", "green"), ("i", None)),
+            ("i", Some("m_sep"), ("m_sep", "green"), ("i", None)),
+            ("l", None, ("l", "yellow"), ("l", Some("yellow"))),
+            ("b", None, ("b", "yellow"), ("b", Some("yellow"))),
+            ("i", Some("m_sep"), ("m_sep", "yellow"), ("i", None)),
+            ("i", Some("m_sep"), ("i", "yellow"), ("i", Some("yellow"))),
+            ("i", Some("m_sep"), ("nothing", "green"), ("i", None)),
+            ("c", None, ("nothing", "green"), ("c", None)),
+            // (No card: an MTR of the bitmap's name with no texture0 keeps
+            // its other slots, the new picture its first.)
+            ("n", None, ("n", "green"), ("green", Some("n"))),
+            ("q", None, ("q", "green"), ("green", None)),
+        ];
+        for (bitmap, mtr, (old, new), (texture, want_mtr)) in rows {
+            let replaced = HashMap::from([(old.to_string(), new.to_string())]);
+            let got = super::replaced_material(&A, &mat(Some(bitmap), mtr), &replaced);
+            let case = format!("{bitmap} {mtr:?} {old} → {new}");
+            assert_eq!(got.texture.as_deref(), Some(texture), "{case}");
+            assert_eq!(got.mtr.as_deref(), want_mtr, "{case}");
+            assert_eq!(got.maps[0].as_deref(), Some("own_n"), "{case}: the normal map kept");
+        }
+        // (A mesh with no bitmap: only its `materialname` material lost.)
+        let replaced = HashMap::from([("x".to_string(), "green".to_string())]);
+        let got = super::replaced_material(&A, &mat(None, Some("m_sep")), &replaced);
+        assert_eq!((got.texture, got.mtr), (None, None));
+    }
+
     /// With the anisotropy left unset, a material's sampler is made as it
     /// was before the setting (8× where it filters linearly in all three,
     /// one sample elsewhere), field for field: the pictures are today's.

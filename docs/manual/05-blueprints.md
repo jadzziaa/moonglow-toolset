@@ -1109,7 +1109,8 @@ Shared parts:
       picture and what it is drawn as: its meshes' textures, the
       textures of the materials (MTRs) a mesh is drawn with
       *(material …)*, its particle emitters' textures *(emitter)*, and
-      its lights' lens flares *(flare)*.
+      its lights' lens flares *(flare)*. In the game, a replacement of a
+      material's texture shows nothing (see below).
     - **Select Texture…** opens a gallery of the DDS and TGA textures of
       the game, the haks, and the module. **Find** searches them by
       name. Moonglow makes their pictures as they come into sight, each
