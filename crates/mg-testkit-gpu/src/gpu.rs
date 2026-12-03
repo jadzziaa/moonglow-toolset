@@ -215,6 +215,7 @@ mod tests {
     }
 
     /// What the child the command starts is told is held.
+    #[cfg(unix)]
     fn told(command: &mut std::process::Command) -> String {
         let out = command.output().unwrap();
         String::from_utf8_lossy(&out.stdout).trim().to_string()

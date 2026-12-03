@@ -64,6 +64,10 @@ mg_display_history "run-client.sh start: display $DISP, $SCRATCH $*"
 # (In the background, so that a SIGTERM or SIGINT to this script, as the
 # tests' teardown sends, stops the client, kill -9, as it ignores SIGTERM,
 # and the end is still written.)
+# Steam's folders are hidden where they exist (bwrap can't make a missing
+# one under the read-only root, as on a machine without Steam).
+STEAM_DOT=; [ -e "$HOME/.steam" ] && STEAM_DOT="$HOME/.steam"
+STEAM_DIR=; [ -e "$HOME/.local/share/Steam" ] && STEAM_DIR="$HOME/.local/share/Steam"
 stopped=
 bwrap \
   --ro-bind / / \
@@ -73,8 +77,8 @@ bwrap \
   --tmpfs /tmp \
   --bind "$SOCKET" "$SOCKET" \
   --tmpfs "/run/user/$(id -u)" \
-  --tmpfs "$HOME/.steam" \
-  --tmpfs "$HOME/.local/share/Steam" \
+  ${STEAM_DOT:+--tmpfs "$STEAM_DOT"} \
+  ${STEAM_DIR:+--tmpfs "$STEAM_DIR"} \
   --ro-bind "$NWN" "$NWN" \
   --bind "$SCRATCH" "$SCRATCH" \
   --unshare-net --unshare-ipc --unshare-pid --die-with-parent \

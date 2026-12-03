@@ -152,6 +152,10 @@ if [ -n "$LOGS" ]; then
 fi
 
 [ "${MG_CLIENT:-player}" = none ] || mg_display_history "run-server-and-client.sh start: display $DISP, $MG_SCRATCH"
+# Steam's folders are hidden where they exist (bwrap can't make a missing
+# one under the read-only root, as on a machine without Steam).
+STEAM_DOT=; [ -e "$HOME/.steam" ] && STEAM_DOT="$HOME/.steam"
+STEAM_DIR=; [ -e "$HOME/.local/share/Steam" ] && STEAM_DIR="$HOME/.local/share/Steam"
 exec bwrap \
   --ro-bind / / \
   --dev-bind /dev /dev \
@@ -160,8 +164,8 @@ exec bwrap \
   --tmpfs /tmp \
   ${SOCKET:+--bind "$SOCKET" "$SOCKET"} \
   --tmpfs "/run/user/$(id -u)" \
-  --tmpfs "$HOME/.steam" \
-  --tmpfs "$HOME/.local/share/Steam" \
+  ${STEAM_DOT:+--tmpfs "$STEAM_DOT"} \
+  ${STEAM_DIR:+--tmpfs "$STEAM_DIR"} \
   --ro-bind "$NWN" "$NWN" \
   --bind "$SCRATCH" "$SCRATCH" \
   --unshare-net --unshare-ipc --unshare-pid --die-with-parent \
