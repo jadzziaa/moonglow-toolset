@@ -232,7 +232,8 @@ mod tests {
         let mut seen = 0;
         for path in files {
             let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-            let name = path.strip_prefix(&src).unwrap().display().to_string();
+            // (With `/` on Windows too, as the names below are written.)
+            let name = path.strip_prefix(&src).unwrap().display().to_string().replace('\\', "/");
             // (widgets.rs: the Variables page alone; its other scrolls are
             // menus, pickers and dialogs of their own.)
             let (from, to) = match name.as_str() {
