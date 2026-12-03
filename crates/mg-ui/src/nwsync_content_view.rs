@@ -202,9 +202,31 @@ impl Moonglow {
         nwsync: Option<&mg_module::nwsync_content::State>,
     ) -> Option<Vec<mg_module::game_data::HakPlace>> {
         let (ws, install) = (self.ws.as_ref()?, self.install.as_ref()?);
-        Some(ws.module.hak_places(install, nwsync))
+        let haks = ws.module.haks().unwrap_or_default();
+        let held = nwsync.map(|s| s.haks.clone()).unwrap_or_default();
+        let mut kept = self.hak_places.borrow_mut();
+        if let Some(k) = kept.as_ref()
+            && k.at.elapsed() < HAK_PLACES_KEPT
+            && k.haks == haks
+            && k.held == held
+        {
+            return Some(k.places.clone());
+        }
+        let places = ws.module.hak_places(install, nwsync);
+        *kept = Some(crate::HakPlacesKept {
+            at: std::time::Instant::now(),
+            haks,
+            held,
+            places: places.clone(),
+        });
+        Some(places)
     }
 }
+
+/// How long the places of the module's haks are kept for plugins
+/// (`plugin_haks`): a hak put into a folder meanwhile is found once it is
+/// past.
+const HAK_PLACES_KEPT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Starts `work` on a thread of its own; its result is taken at a later
 /// frame ([`window`]).

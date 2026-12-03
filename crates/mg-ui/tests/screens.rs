@@ -20770,3 +20770,65 @@ fn forms_classes_glyph() {
         image.save(picture_dir(&dir).join(format!("classes-glyph-{scale}.png"))).unwrap();
     }
 }
+
+/// A plugin's Status Bar line (`ctx.ui:status`, API 0.13) beside another,
+/// long, cut to its first 60 characters (whole in its tip), in a window
+/// 1000 wide (`target/test-output/screens/plugin-status-line.png`).
+#[test]
+#[ignore]
+fn plugin_status_line() {
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::output_dir("screens");
+    let scratch = mg_testkit::scratch_dir("screens-plugin-status");
+    let plugins = scratch.join("plugins");
+    for (id, name, line) in [
+        ("short", "Sync Watch", "Synced 3 areas"),
+        (
+            "long",
+            "Claims",
+            "kz_square, kz_gate, kz_inn, kz_bridge and 14 other areas of world 2 are not merged",
+        ),
+    ] {
+        let p = plugins.join(id);
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(
+            p.join("plugin.cfg"),
+            format!(
+                "[plugin]\nid = \"test.{id}\"\nname = \"{name}\"\nversion = \"1\"\napi = \
+                 \"0.13\"\nlicense = \"MIT\"\n[command]\nid = \"say\"\ntitle = \"Say\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            p.join("main.luau"),
+            format!(
+                "local mg = require(\"@moonglow\")\nmg.command(\"say\", function(ctx) \
+                 ctx.ui:status({line:?}) end)\n"
+            ),
+        )
+        .unwrap();
+    }
+    let mut m = mg_module::Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    let path = scratch.join("status.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    app.open_module(&path);
+    app.plugin_dir = Some(plugins);
+    app.load_plugins();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000.0, 700.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    for id in ["test.short", "test.long"] {
+        h.state_mut().enable_plugin(id, true);
+        h.state_mut().actions.push(mg_ui::Action::RunPluginCommand {
+            plugin: id.into(),
+            command: "say".into(),
+            selected: Vec::new(),
+            values: Default::default(),
+        });
+        settle(&mut h);
+    }
+    shoot(&mut h, &dir, "plugin-status-line");
+}

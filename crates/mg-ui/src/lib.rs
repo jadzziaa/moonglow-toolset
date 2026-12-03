@@ -819,6 +819,16 @@ impl Log {
     }
 }
 
+/// The places of the module's haks as last found for plugins
+/// (`Moonglow::plugin_haks`).
+#[derive(Debug, Clone)]
+pub(crate) struct HakPlacesKept {
+    pub(crate) at: std::time::Instant,
+    pub(crate) haks: Vec<String>,
+    pub(crate) held: Vec<String>,
+    pub(crate) places: Vec<mg_module::game_data::HakPlace>,
+}
+
 /// The application.
 pub struct Moonglow {
     pub install: Option<GameInstall>,
@@ -981,6 +991,11 @@ pub struct Moonglow {
     pub typed: talk_typed::TypedState,
     /// The haks layered into the game data, as the module listed them.
     pub(crate) haks_layered: Vec<String>,
+    /// Where the module's haks were last found, for plugins'
+    /// `ctx.module:haks()` (`plugin_haks`): when, for which haks and
+    /// NWSync content, and the places. A panel's refresh, a layer and an
+    /// at-once event read it, never the disk, within its few seconds.
+    pub(crate) hak_places: std::cell::RefCell<Option<HakPlacesKept>>,
     /// Changes to the game data asked for while something else still read
     /// it, made once it is free ([`Moonglow::make_waiting_game_changes`]),
     /// and whether the log has said so.
@@ -1962,6 +1977,7 @@ impl Moonglow {
             talk_view: Default::default(),
             game_talk: None,
             haks_layered: Vec::new(),
+            hak_places: Default::default(),
             game_waits: GameWaits::default(),
             game_waits_told: false,
             keymap: Default::default(),
@@ -5630,6 +5646,7 @@ impl Moonglow {
         // (The plugins' Status Bar lines were the module's.)
         self.plugins.statuses.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.project_commands.on_open = None;
+        *self.hak_places.borrow_mut() = None;
         // (Quick Open's build of the load order gives up; with no game data
         // there is nothing of it to keep.)
         self.quick_open.index.give_up_build();

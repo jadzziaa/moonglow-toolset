@@ -1074,3 +1074,45 @@ fn tile_magic_passes_its_own_tests() {
     let layer = code.split("mg.layer(").nth(1).unwrap().split("\nend)").next().unwrap();
     assert!(guide.replace("\r\n", "\n").contains(layer), "the manual lacks the layer");
 }
+
+/// The reference's example of `ctx.project` (API 0.13) runs: a check that
+/// finds the areas of a world (a team's own column) not merged yet, with
+/// who holds each.
+#[test]
+fn the_claims_example_runs() {
+    let reference = std::fs::read_to_string(docs().join("manual/17-plugin-api.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let section = reference.split("## `ctx.project`").nth(1).unwrap();
+    let code = section.split("```lua\n").nth(1).unwrap().split("```").next().unwrap();
+    let dir = mg_testkit::scratch_dir("plugin-claims-example");
+    std::fs::write(
+        dir.join("plugin.cfg"),
+        "[plugin]\nid = \"test.world\"\nname = \"World\"\nversion = \"1\"\napi = \"0.13\"\n\
+         license = \"MIT\"\n[check]\nid = \"unmerged-world\"\ntitle = \"Unmerged\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("main.luau"), format!("local mg = require(\"@moonglow\")\n{code}"))
+        .unwrap();
+    let plugin = Plugin::load(&dir).unwrap();
+    let root = mg_testkit::scratch_dir("plugin-claims-example-project");
+    std::fs::write(root.join("moonglow.toml"), "[claims]\nfile = \"claims.2da\"\n").unwrap();
+    std::fs::write(
+        root.join("claims.2da"),
+        "2DA V2.0\n\n    Area       Builder  Status   World\n\
+         0   kz_square  ab       claimed  1\n\
+         1   kz_gate    ****     merged   1\n\
+         2   kz_inn     ****     free     2\n\
+         3   kz_bridge  cd       claimed  ****\n",
+    )
+    .unwrap();
+    let mut m = module();
+    m.project_file = mg_module::project_file::ProjectFile::read(&root);
+    let found =
+        run_check(&plugin, "unmerged-world", input(&m), Rc::new(TestHost::default())).unwrap();
+    let said: Vec<String> = found.iter().map(|f| f.finding.message.clone()).collect();
+    assert_eq!(
+        said,
+        ["kz_square is in world 1, held by ab", "kz_inn is in world 2, held by nobody"]
+    );
+}
