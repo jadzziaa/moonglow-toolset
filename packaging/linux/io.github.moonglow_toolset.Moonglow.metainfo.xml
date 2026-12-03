@@ -45,6 +45,17 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.13.0" date="2026-12-02">
+      <description>
+        <p>Script fields as Aurora's, with Select Resource and Edit; the
+        palette's Delete can take a blueprint's placed instances with it;
+        the 2DA editor bands the current row and bookmarks rows; the
+        Outliner lists the start location; properties forms with a rail of
+        icons, an Inventory page with its palette beside the contents,
+        inner lists that keep the wheel, and lists that are one Tab stop
+        each; the area view draws faster.</p>
+      </description>
+    </release>
     <release version="5.12.0" date="2026-12-02">
       <description>
         <p>The color lists have every row of a palette, up to 256 in a
