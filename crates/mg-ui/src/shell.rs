@@ -4186,8 +4186,15 @@ pub(crate) fn update_shown(app: &mut Moonglow, ctx: &egui::Context) {
         escape = Some(w.clone());
     }
     let named = escape.as_ref().map(|t| (t.clone(), crate::tabs::name(app, t)));
-    let next =
+    let mut next =
         shown(app, ctx, named.as_ref().map(|(t, n)| (t, n.as_str())), hovered, window.as_ref());
+    // (The plugins' own lines, `ctx.ui:status`, after the editor's
+    // counts: they give way first where the bar is narrow.)
+    let statuses = app.plugins.statuses.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for (name, line) in statuses.into_values() {
+        let tip = Some(format!("Set by the plugin {name}"));
+        next.counts.push(Count { text: format!("{name}: {line}"), tip, warn: false });
+    }
     if next.said() != app.bar_shown.said() {
         ctx.request_repaint();
     }

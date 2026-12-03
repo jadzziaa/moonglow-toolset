@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Modules
-description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
+description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:22:30Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:10:41Z }
 ---
 
 # Modules
@@ -1188,6 +1188,7 @@ unclaimed = "edit"                  # an area no one claimed: "edit", or "warn"
 protected = ["kz_*"]                # areas whose Tag and ResRef are kept, besides those merged
 
 [commands]                          # File › Project
+on_open = "update"                  # run as the module opens (asked first)
 update = "bin/update"
 submit = { run = "bin/submit", windows = "bin\\submit.cmd", label = "Submit for Review" }
 
@@ -1250,7 +1251,7 @@ characters. `{a,b}` matches either alternative.
 | `[claims] others` | What happens with an area that another builder claimed. `"warn"`: Moonglow says so, and a save asks before it writes a change to the area. `"read-only"`: Moonglow takes no change to the area. | `"warn"` |
 | `[claims] unclaimed` | What happens with an area that no one claimed. `"edit"`: as without a table. `"warn"`: as for another builder's area. | `"edit"` |
 | `[claims] protected` | Areas (ResRefs, globs) whose Tag and ResRef are [kept](#protected-areas), in addition to the areas that the table says are merged. | None. |
-| `[commands]` | The project's [commands](#the-projects-commands), each by its name (letters, digits, `_`, `-`). A command is its text, or `{ run = "…", windows = "…", unix = "…", label = "…" }`. `windows` and `unix` replace `run` on those systems. `label` is its name in the menu. | None. |
+| `[commands]` | The project's [commands](#the-projects-commands), each by its name (letters, digits, `_`, `-`). A command is its text, or `{ run = "…", windows = "…", unix = "…", label = "…" }`. `windows` and `unix` replace `run` on those systems. `label` is its name in the menu. `on_open` is not a command: it names the command that [runs as the module opens](#a-command-as-the-module-opens). | None. |
 | `[nwsync] upload` | The command that [Upload](09-build-and-test.md#uploading-to-the-web-server) (Build › Publish to NWSync) runs to send the NWSync folder to the web server. It runs once for each part in turn (`{part}`: `data`, `manifests`, `latest`; `{folder}` is the folder), in the folder. The value is its text, or `{ run = "…", windows = "…", unix = "…", input = true }`. Moonglow asks you about it before it first runs, as for the project's commands. It can also be in `.moonglow/user.toml`, where it has priority over the team's value. | The one in Options › Folders. |
 | `[nwsync] source` | The NWSync server that players download the module's haks and talk table from, as nwserver's `-nwsyncurl` gives it (`"https://nwsync.example.org"`). It can also be a [repository folder](09-build-and-test.md#nwsync-content-instead-of-haks): `"file:///srv/nwsync"`; on Windows with its drive, `"file:///D:/nwsync"`; a whole path; or `"../nwsync"`. A path that starts with `./` or `../` is from the project's folder. For a `.mod`, it is from the `.mod`'s folder. Moonglow reads that content from the source, [without the hak files](09-build-and-test.md#nwsync-content-instead-of-haks). It reads it from the game's own NWSync storage and from Moonglow's cache. This content has priority over the haks on disk. It can also be in `.moonglow/user.toml`, where it has priority over the team's value, and beside a `.mod` (`krezk.moonglow.toml`). | Moonglow reads the haks only from disk. |
 | `[nwsync] manifest` | Which of the server's manifests to use. `"latest"` is the newest that the server names, or the newest on this machine when Moonglow cannot ask the server. Or give one manifest's SHA-1, to stay on it. It can also be in `.moonglow/user.toml`, where it has priority. | `"latest"` |
@@ -1893,7 +1894,9 @@ When you choose a command, Moonglow does these steps:
    - If `moonglow.toml` or `.moonglow/user.toml` has an
      `[allowed_commands]`, Moonglow does not read it, and the log says so.
    - The same project in another folder asks again.
-   - A command never runs when a module opens.
+   - A command runs when a module opens only if `on_open` names it
+     ([below](#a-command-as-the-module-opens)). Moonglow asks the same
+     question first.
    - The question does not stop the editor. If you change something while
      the question is open, Moonglow asks about it (Save, Don't Save,
      Cancel) when you choose **Allow and Run**, before the command runs.
@@ -1965,6 +1968,38 @@ When you choose a command, Moonglow does these steps:
 The menu is there but off for a module without commands (a `.mod`, or a
 project whose `moonglow.toml` names none). A command without a text for
 this system is there but off.
+
+#### A command as the module opens
+
+`on_open` in `[commands]` names one of the project's commands. Moonglow
+runs that command each time that you open the project's module. For
+example, a team can bring in the others' work at the start of each
+session:
+
+```toml
+[commands]
+on_open = "update"
+update = "bin/update"
+```
+
+- `on_open` is the name of a command, not a command. If it names no
+  command of `[commands]`, the log says so, and nothing runs.
+- Moonglow runs it after the module has opened, and after the plugins'
+  `module-opened` jobs. The module is open whatever the command does.
+  If the command fails, the log says so, and the module stays open.
+- It goes through the same steps as a command that you choose. Moonglow
+  asks you to allow it the first time, and each time that its text
+  changes. The question says that it runs as the module opens.
+- If you click **Cancel**, the command does not run, and the log says so.
+  Moonglow keeps no answer. It asks again the next time that you open
+  the module.
+- After you allow it, it runs each time that the module opens, without a
+  question, until its text changes. A command that you allowed from the
+  menu is allowed here too. Thus, if a team adds `on_open` for a command
+  that you allowed before, that command then runs as the module opens.
+- It runs once for each opening. The files that it changes are read
+  again, as for any command, and that does not run it again.
+- `mg` never runs it.
 
 ## Recovering unsaved work
 

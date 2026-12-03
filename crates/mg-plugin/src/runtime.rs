@@ -208,6 +208,9 @@ pub(crate) struct Shared {
     /// What the host knows of the module's NWSync content
     /// (`mg.nwsync.status()`; API 0.11).
     nwsync: Option<mg_module::nwsync_content::State>,
+    /// Where the host found the module's haks (`ctx.module:haks()`; API
+    /// 0.13).
+    hak_places: Option<Vec<mg_module::game_data::HakPlace>>,
     /// The plugin's settings, their values as the job goes (what it set
     /// read back), and what it set.
     decls: RefCell<Vec<crate::SettingDecl>>,
@@ -228,6 +231,18 @@ pub(crate) struct Shared {
 
 /// The most text `ctx.ui:copy` puts on the clipboard, bytes.
 const MAX_COPY: usize = 1 << 20;
+
+/// The most characters of a plugin's status line (`ctx.ui:status`): the
+/// rest is cut.
+pub(crate) const MAX_STATUS: usize = 200;
+
+/// A status line as the bar shows it: one line, at most [`MAX_STATUS`]
+/// characters, its ends trimmed.
+pub(crate) fn status_line(text: &str) -> String {
+    let one: String =
+        text.split(['\r', '\n']).filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(" ");
+    one.trim().chars().take(MAX_STATUS).collect()
+}
 
 pub(crate) fn fail<T>(message: impl std::fmt::Display) -> mlua::Result<T> {
     Err(mlua::Error::runtime(message))
@@ -618,6 +633,9 @@ pub(crate) type This = LuaValue;
 /// `ctx.module` or `ctx.game`: resources to read.
 fn reader(lua: &Lua, sh: &Rc<Shared>, game: bool) -> mlua::Result<Table> {
     let t = lua.create_table()?;
+    if !game {
+        t.set("haks", haks_api(lua, sh)?)?;
+    }
     let s = sh.clone();
     t.set(
         "resources",
@@ -1350,6 +1368,7 @@ pub(crate) fn context(lua: &Lua, sh: &Rc<Shared>, about: [&str; 3]) -> mlua::Res
     ctx.set("edit", editor(lua, sh)?)?;
     ctx.set("hak", crate::files::hak(lua, sh)?)?;
     ctx.set("terrain", crate::terrain::terrain(lua, sh)?)?;
+    ctx.set("project", project_api(lua, sh)?)?;
     let plugin = lua.create_table()?;
     plugin.set("id", about[0])?;
     plugin.set("name", about[1])?;
@@ -1443,6 +1462,16 @@ pub(crate) fn context(lua: &Lua, sh: &Rc<Shared>, about: [&str; 3]) -> mlua::Res
                 return fail("ctx.ui:copy takes at most 1 MB of text");
             }
             s.host.copy(&text);
+            Ok(())
+        })?,
+    )?;
+    let s = sh.clone();
+    let (id, name) = (about[0].to_string(), about[1].to_string());
+    ui.set(
+        "status",
+        lua.create_function(move |_, (_, text): (This, Option<String>)| {
+            let line = text.as_deref().map(status_line).filter(|l| !l.is_empty());
+            s.host.status(&id, &name, line.as_deref());
             Ok(())
         })?,
     )?;
@@ -1577,6 +1606,90 @@ fn api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
         })?,
     )?;
     Ok(mg)
+}
+
+/// `ctx.module:haks()` (API 0.13): the module's haks in its order, from
+/// 1, each with where the host found it (`from`: `user`, `workshop`,
+/// `game`, `nwsync`) and, for a file on disk, its path, size and time
+/// (Unix seconds); one found nowhere has `found = false` and its name
+/// alone. Nil where the host has no game install to look in.
+fn haks_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Function> {
+    let s = sh.clone();
+    lua.create_function(move |lua, _: This| {
+        let Some(places) = &s.hak_places else { return Ok(None) };
+        let list = lua.create_table()?;
+        for p in places {
+            let t = lua.create_table()?;
+            t.set("name", p.name.as_str())?;
+            t.set("found", p.from.is_some())?;
+            t.set("from", p.from.map(|f| f.word()))?;
+            t.set("path", p.path.as_ref().map(|p| p.display().to_string()))?;
+            t.set("size", p.size.map(|n| n as f64))?;
+            t.set("modified", p.modified.map(|n| n as f64))?;
+            list.push(t)?;
+        }
+        Ok(Some(list))
+    })
+}
+
+/// `ctx.project` (API 0.13): what the module's project says, read as the
+/// window read it. `claims()`: the claims table (`[claims] file`), its
+/// file, its columns in order and its rows, each a table of every cell by
+/// column name (`****` nil), with `merged` and `holder` (the builder's
+/// code); nil where the project names no table, or its table can't be
+/// read. `claim(area)`: one area's row, or nil.
+fn project_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
+    fn row(lua: &Lua, columns: &[String], c: &mg_module::claims::Claim) -> mlua::Result<Table> {
+        let t = lua.create_table()?;
+        for (name, cell) in columns.iter().zip(&c.cells) {
+            if !name.is_empty() {
+                t.set(name.as_str(), cell.as_deref())?;
+            }
+        }
+        // (Moonglow's own two, over a column of the same name.)
+        t.set("merged", c.merged())?;
+        t.set("holder", c.builder.as_deref())?;
+        Ok(t)
+    }
+    let api = lua.create_table()?;
+    let s = sh.clone();
+    api.set(
+        "claims",
+        lua.create_function(move |lua, _: This| {
+            let ws = s.ws.borrow();
+            let project = &ws.module.project_file;
+            let (Some(file), Some(table)) = (&project.claims.file, &project.claim_table) else {
+                return Ok(None);
+            };
+            let t = lua.create_table()?;
+            t.set("file", file.as_str())?;
+            t.set("columns", lua.create_sequence_from(table.columns.iter().map(String::as_str))?)?;
+            let rows = lua.create_table()?;
+            for c in &table.rows {
+                rows.push(row(lua, &table.columns, c)?)?;
+            }
+            t.set("rows", rows)?;
+            Ok(Some(t))
+        })?,
+    )?;
+    let s = sh.clone();
+    api.set(
+        "claim",
+        lua.create_function(move |lua, (_, area): (This, String)| {
+            let area = area
+                .parse::<ResRef>()
+                .map_err(|e| mlua::Error::runtime(format!("ctx.project:claim: {e}")))?;
+            let ws = s.ws.borrow();
+            let project = &ws.module.project_file;
+            let Some(table) =
+                project.claim_table.as_ref().filter(|_| project.claims.file.is_some())
+            else {
+                return Ok(None);
+            };
+            table.of(area).map(|c| row(lua, &table.columns, c)).transpose()
+        })?,
+    )?;
+    Ok(api)
 }
 
 /// `mg.vars`: the variables the module's project describes
@@ -1916,6 +2029,7 @@ fn shared_holding(
         selection: input.selection,
         values: input.values,
         nwsync: input.nwsync,
+        hak_places: input.haks,
         decls: RefCell::default(),
         settings: RefCell::new(input.settings.unwrap_or_default()),
         settings_set: RefCell::default(),

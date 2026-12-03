@@ -1,15 +1,15 @@
 ---
 type: Manual Page
 title: Plugin API reference
-description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module, ctx.game, ctx.edit, ctx.hak, ctx.terrain, logging, progress and UI (files and folders the user chooses), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
+description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:22:54Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:10:41Z }
 ---
 
 # Plugin API reference
 
 This chapter lists everything that a plugin's code can use, for plugin
-API 0.12. The API is experimental. A later release may change it. The
+API 0.13. The API is experimental. A later release may change it. The
 API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists each change.
 [Writing plugins](16-writing-plugins.md) tells how plugins work and how
@@ -31,7 +31,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.12"`. |
+| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.13"`. |
 | `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, in the same way as a command's handler, with what happened as `ctx.event`. This gives `ctx.event.name`, and what the event is about. The handler may return what Undo calls its change. |
@@ -461,7 +461,7 @@ Moonglow does not call a handler for what it is not for. If no handler of the pl
 
 | Event | When | Called | Its edits |
 | --- | --- | --- | --- |
-| `module-opened` | a module is opened | once | one step of Undo, after |
+| `module-opened` | a module is opened (the project-open hook) | once | one step of Undo, after |
 | `module-saved` | the module was saved | once | one step of Undo, after the save (the module has unsaved changes again) |
 | `resource-saving` (0.4) | a save is about to write | for each resource that the save writes | none: the handler warns, refuses, or offers fixes |
 | `resource-saved` (0.4) | a save wrote | for each resource that the save wrote | none |
@@ -524,6 +524,14 @@ refusal. Thus a broken plugin cannot stop a module from being saved
 `module-saved`, and `resource-saved` run afterwards, as jobs, as a
 command does.
 
+**The project-open hook.** `module-opened` is the event for a project
+that opens: a plugin that has to act each time that the team's module
+opens (a look at the claims table, a status line) registers a handler
+for it. A project can also run one of its own commands as its module
+opens (`[commands] on_open`; [A command as the module
+opens](03-modules.md#a-command-as-the-module-opens)). That command runs
+after the `module-opened` jobs.
+
 **What fires none:**
 
 - What a plugin makes itself (`ctx.terrain:new_area` or
@@ -572,6 +580,7 @@ job runs.
 | `ctx.module:raw(name, path?)` | A GFF resource with the type of every field, as `mg gff` writes it. Fields are `{ type = "…", value = … }`, structs have `__struct_id`, and the root has `__data_type`. With `path`, only the struct at that path. |
 | `ctx.module:text(name)` | A resource as text (a script, a 2DA), converted from the module's codepage. |
 | `ctx.module:bytes(name)` | A resource as it is, as a string of bytes. |
+| `ctx.module:haks()` | The module's haks (its `Mod_HakList`), in the module's order, from 1 (since API 0.13). Each is a table: `name`, as the module names it; `found`, true or false; `from`, where Moonglow finds it; and, for a hak file on disk, `path`, `size` (bytes), and `modified` (seconds since 1970, UTC). `from` is `"user"` (your `hak` folder), `"workshop"` (a Steam Workshop item), `"game"` (the game's own `data/hk` folder), or `"nwsync"` (the module's NWSync content holds it, and no hak file is on disk). Moonglow looks in these places in this order, as the game does. A hak from NWSync content has no `path`, `size`, or `modified`. A hak found nowhere has `found = false` and its `name` only. Nil where Moonglow has no game installation to look in (a plugin's tests). |
 | `ctx.module:new_name(name, kind)` | A name (`name.ext`) for a new resource of a kind (`"utc"`, `"dlg"`, `"are"`…). Moonglow makes it from `name` (`"Gate Guard"`) as the window makes one. It puts the builder's code where the project's pattern puts it (Edit › Builder Code, `[resrefs] pattern`). It gives the first name that the module does not have (`ab_gateguard.utc`, `ab_gateguard001.utc`). It numbers the name of an area as the Area Wizard numbers them. Write the resource with `ctx.edit`. Since Moonglow 2.13.0. |
 
 ### Plain values
@@ -844,6 +853,7 @@ bring and take the doors that their tiles have.
 | `ctx.ui:confirm(text)` | Asks yes or no. Returns true for yes. |
 | `ctx.ui:form(form)` | Asks for values. `form` is `{ title = "…", fields = { … } }`. Returns a table of the values by field id, or nil if the user closed the form without OK. |
 | `ctx.ui:copy(text)` | Puts text on the clipboard (since API 0.12): at most 1 MB, and only in a command that the user ran. Anywhere else, it is an error. `mg plugin run` logs the text. |
+| `ctx.ui:status(text?)` | Sets the plugin's line in the status bar (since API 0.13). The line starts with the plugin's name. It stays until the plugin sets it again, or calls `ctx.ui:status(nil)` to remove it. Each plugin has one line. A command, an event, and a check can set it. Moonglow makes the text one line (a line break becomes a space), and keeps at most 200 characters. The line goes when the module closes or the plugin is disabled. `mg` logs the line. |
 
 A form's **field** is a table:
 
@@ -924,6 +934,46 @@ Where there is nobody to ask (a check; `mg plugin run`):
   and the layer's label, `nw_chest.utp@key:nwn_base`. If you do not give
   `--select`, `ctx.selection` is empty. If you do not give `--open`,
   `ctx.open` is nil.
+
+## `ctx.project`
+
+This is what the module's project says (since API 0.13). Moonglow reads
+it as the window reads it, when the project's files change. It is the
+same in a check, a command, and an event, and with `mg plugin run` and
+`mg verify`. The plugin can only read it.
+
+| | |
+| --- | --- |
+| `ctx.project:claims()` | The project's claims table (`[claims] file`; [Claimed areas](03-modules.md#claimed-areas)), as the Claims Table window reads it. A table: `file`, the table's file as the project names it (`"builders/claims.2da"`); `columns`, the names of all its columns, in order; and `rows`, its rows, from 1. Nil where the project names no claims table, or where Moonglow cannot read the table (the log says why). A table that is not there yet has no rows. |
+| `ctx.project:claim(area)` | The row of one area, by its resref. Nil where the table has no row for it, or where there is no table. |
+
+A **row** has a cell for each column, by the column's name as the table
+writes it (`Area`, `Builder`, and a team's own columns, such as
+`World`). A cell is text. A cell of `****` is nil. A row also has two
+values that Moonglow adds:
+
+| | |
+| --- | --- |
+| `merged` | True where the area's `Status` is `merged`. |
+| `holder` | The code of the builder that holds the area (the `Builder` cell, in lower case). Nil where no builder holds it. |
+
+If a column is named `merged` or `holder`, Moonglow's value takes
+its place in the row. `columns` still names it.
+
+```lua
+mg.check("unmerged-world", function(ctx)
+  local found = {}
+  for _, row in ipairs((ctx.project:claims() or { rows = {} }).rows) do
+    if row.World and not row.merged then
+      table.insert(found, {
+        resource = row.Area .. ".are",
+        message = `{row.Area} is in world {row.World}, held by {row.holder or "nobody"}`,
+      })
+    end
+  end
+  return found
+end)
+```
 
 ## `ctx.plugin`
 

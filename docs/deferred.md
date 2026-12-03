@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T23:27:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:10:41Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -986,6 +986,20 @@ contribution itself states as not done or not checked.
     2DA editor's entry (the rest done in the deferred sprint,
     2026-11-02); left because `crates/mg-plugin` was another package's
     that round, not begun. (S)
+  - **A finding that covers a missing hak's errors** (`covers = { hak =
+    "name" }`, The Domains of Dread's request for API 0.13): Verify was
+    to count the missing-resource errors that a missing hak causes under
+    the plugin's finding, in place of a line for each. Moonglow cannot
+    tell which missing resources a missing hak would have held: the hak
+    is on disk nowhere, so its contents are unknown (`verify::Missing`
+    has no hak; NWSync's origins name the haks of a manifest, which are
+    then not missing; the doctor's cache keeps what was found in haks
+    that are there). Counting every missing resource under the finding
+    would hide a real broken reference (a misspelled resref) behind the
+    missing hak. Deferred for that consequence. It could be done where
+    something says what the hak holds: a listing of its resources kept
+    beside the project (its build's manifest, say), which the builder
+    team would provide. (M, API 0.13's brief, 2026-12-03)
 - **What a plugin's job makes the host hold, the owner's call:** 512 MB
   (`HELD_LIMIT`), beside Luau's 256 MB, since one picture of the 64
   million pixels a plugin may decode is 256 MB by itself; tables and

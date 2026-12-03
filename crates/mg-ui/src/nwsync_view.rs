@@ -113,6 +113,7 @@ pub(crate) fn upload(app: &mut Moonglow, folder: &Path, parts: &[Part]) {
                 parts: parts.to_vec(),
                 own: *own,
             }),
+            on_open: false,
         });
         return;
     }

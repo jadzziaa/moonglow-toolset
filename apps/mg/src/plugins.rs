@@ -61,6 +61,17 @@ pub(crate) fn game_for(
     }
 }
 
+/// Where the module's haks are found, as a plugin's `ctx.module:haks()`
+/// tells it (API 0.13): the hak folders of the install, then the NWSync
+/// content as `game_for` put it in. None without a game install.
+pub(crate) fn haks_for(
+    gi: Option<&GameInstall>,
+    m: &Module,
+    nwsync: &NwSyncState,
+) -> Option<Vec<mg_module::game_data::HakPlace>> {
+    Some(m.hak_places(gi?, nwsync.as_ref()))
+}
+
 /// The user folder `mg` was given or found (none with `--no-user-dir`),
 /// set once from the command line: where the game's NWSync storage is
 /// read without a game install.
@@ -1092,6 +1103,7 @@ pub(crate) fn run(
     let input = Input {
         selection: what.selection.clone(),
         settings: Some(settings),
+        haks: haks_for(gi, &m, &nwsync),
         nwsync,
         ..Input::new(m.clone(), game)
     };
@@ -1384,8 +1396,9 @@ pub(crate) fn export(
         }
     }
     let settings = settings_for(&plugin, &m, &job.setting, &mut notes)?;
+    let haks = haks_for(gi, &m, &nwsync);
     let input =
-        Input { selection, settings: Some(settings), nwsync, ..Input::new(m.clone(), game) };
+        Input { selection, settings: Some(settings), nwsync, haks, ..Input::new(m.clone(), game) };
     if decl.folder && !job.dry_run {
         std::fs::create_dir_all(to).with_context(|| format!("{}", to.display()))?;
     }
@@ -1523,6 +1536,7 @@ pub(crate) fn findings(
         return Ok(all);
     }
     let (game, nwsync) = game_for(Some(gi), m, &mut Output::default());
+    let haks = haks_for(Some(gi), m, &nwsync);
     {
         for plugin in plugins {
             let settings = settings_for(&plugin, m, &[], out)?;
@@ -1534,6 +1548,7 @@ pub(crate) fn findings(
                 let input = Input {
                     settings: Some(settings.clone()),
                     nwsync: nwsync.clone(),
+                    haks: haks.clone(),
                     ..Input::new(m.clone(), game.clone())
                 };
                 match mg_plugin::run_check(&plugin, &check.id, input, host.clone()) {
@@ -1557,6 +1572,7 @@ pub(crate) struct SaveGuard {
     plugins: Vec<(Plugin, mg_plugin::Settings)>,
     game: Option<Arc<GameData>>,
     nwsync: NwSyncState,
+    haks: Option<Vec<mg_module::game_data::HakPlace>>,
     /// A warning stops the save too (`--strict`).
     strict: bool,
 }
@@ -1586,7 +1602,8 @@ pub(crate) fn save_guard(
         with.push((p, settings));
     }
     let (game, nwsync) = game_for(gi, m, &mut Output::default());
-    Ok(Some(SaveGuard { plugins: with, game, nwsync, strict: false }))
+    let haks = haks_for(gi, m, &nwsync);
+    Ok(Some(SaveGuard { plugins: with, game, nwsync, haks, strict: false }))
 }
 
 impl SaveGuard {
@@ -1621,6 +1638,7 @@ impl SaveGuard {
                     settings: Some(settings.clone()),
                     budget: kind.at_once().then_some(mg_plugin::EVENT_BUDGET),
                     nwsync: self.nwsync.clone(),
+                    haks: self.haks.clone(),
                     ..Input::new(now.clone(), self.game.clone())
                 };
                 match mg_plugin::run_event(plugin, &e.id, &event, input, host.clone()) {

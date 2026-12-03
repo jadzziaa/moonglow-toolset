@@ -81,6 +81,10 @@ use crate::ModuleLocation;
 /// module's name before it: `krezk.moonglow.toml`).
 pub const FILE_NAME: &str = "moonglow.toml";
 
+/// The key of `[commands]` that names the command run as the module opens
+/// ([`ProjectFile::on_open`]), never a command of its own.
+pub const ON_OPEN: &str = "on_open";
+
 /// Where a module's project files are: a project's root (a nasher
 /// project's or a module folder's) and the files' names in it, or, for a
 /// module kept in one file, its folder and the files named by the module
@@ -695,6 +699,10 @@ pub struct ProjectFile {
     pub claim_table: Option<crate::claims::Claims>,
     /// `[commands]`, in the file's order.
     pub commands: Vec<ProjectCommand>,
+    /// `[commands] on_open`: the name of the command (one of
+    /// [`ProjectFile::commands`]) the window runs when the project's
+    /// module opens, as the builder allows it.
+    pub on_open: Option<String>,
     /// `[nwsync] upload`, the builder's own file's over the team's.
     pub nwsync_upload: Option<UploadCommand>,
     /// `[nwsync] source`: the NWSync server the module's haks' content is
@@ -1589,10 +1597,33 @@ impl ProjectFile {
                     std::sync::Arc::make_mut(&mut self.palette).read(&mut r, entry)
                 }
                 ("commands", false) => {
+                    let mut on_open = None;
                     for e in r.section(entry) {
+                        // (Which command runs as the module opens: a
+                        // command's name, never a command itself.)
+                        if e.0.get_ref() == ON_OPEN {
+                            let at = e.1.span().start;
+                            match e.1.get_ref() {
+                                DeValue::String(s) if !s.trim().is_empty() => {
+                                    on_open = Some((s.trim().to_string(), at));
+                                }
+                                _ => r.warn(at, "on_open is the name of one of [commands]"),
+                            }
+                            continue;
+                        }
                         if let Some(c) = r.command(e) {
                             self.commands.retain(|o| o.name != c.name);
                             self.commands.push(c);
+                        }
+                    }
+                    self.on_open = None;
+                    if let Some((name, at)) = on_open {
+                        match self.commands.iter().any(|c| c.name == name) {
+                            true => self.on_open = Some(name),
+                            false => r.warn(
+                                at,
+                                format!("on_open names {name}, which is none of [commands]"),
+                            ),
                         }
                     }
                 }
@@ -3202,6 +3233,27 @@ keeper_variable = "tdod_store"
                 p.warnings
             );
         }
+    }
+
+    /// `[commands] on_open` (plugin API 0.13's request) names a command;
+    /// it is never a command itself, whatever it says, and names one of
+    /// the section's, before or after it.
+    #[test]
+    fn on_open_names_one_of_the_commands() {
+        let p = read("[commands]\non_open = \"update\"\nupdate = \"bin/update\"\n");
+        assert_eq!(p.on_open.as_deref(), Some("update"));
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert_eq!(p.commands.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["update"]);
+        let p = read("[commands]\nupdate = \"bin/update\"\non_open = \"rm -rf /\"\n");
+        assert_eq!(p.on_open, None);
+        assert_eq!(p.commands.len(), 1, "on_open is no command");
+        assert_eq!(
+            p.warnings,
+            ["moonglow.toml:3: on_open names rm -rf /, which is none of [commands]"]
+        );
+        let p = read("[commands]\nupdate = \"bin/update\"\non_open = { run = \"x\" }\n");
+        assert_eq!((p.on_open, p.commands.len()), (None, 1));
+        assert_eq!(p.warnings, ["moonglow.toml:3: on_open is the name of one of [commands]"]);
     }
 
     /// `[nwsync] source` and `manifest`: the server the module's content

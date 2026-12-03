@@ -3093,3 +3093,64 @@ fn a_plugin_reads_the_nwsync_status_in_the_window() {
     let said = line(&mut h, LINE);
     assert_eq!(said, format!("\"{NWSYNC_URL} {sha} 2 missing=0 syncing=false signed_in=true\""));
 }
+
+/// `ctx.ui:status(text)` (API 0.13): a plugin's command sets its line in
+/// the Status Bar, marked with its name, which stays after the job until
+/// it is set again or taken away (`nil`); disabling the plugin, or closing
+/// the module, takes it away too.
+#[test]
+fn a_plugin_s_status_line_shows_in_the_status_bar() {
+    let scratch = mg_testkit::scratch_dir("ui-plugin-status");
+    let plugins = scratch.join("plugins");
+    let dir = plugins.join("status");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("plugin.cfg"),
+        "[plugin]\nid = \"test.status\"\nname = \"Sync Watch\"\nversion = \"1\"\napi = \"0.13\"\n\
+         license = \"MIT\"\n[command]\nid = \"say\"\ntitle = \"Say\"\n\
+         [command]\nid = \"clear\"\ntitle = \"Clear\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.luau"),
+        "local mg = require(\"@moonglow\")\n\
+         mg.command(\"say\", function(ctx) ctx.ui:status(\"Synced 3 areas\") end)\n\
+         mg.command(\"clear\", function(ctx) ctx.ui:status(nil) end)\n",
+    )
+    .unwrap();
+    let path = sample_module(&scratch);
+    let mut app = app_with(Vec::new());
+    app.open_module(&path);
+    app.plugin_dir = Some(plugins);
+    app.load_plugins();
+    app.enable_plugin("test.status", true);
+    let mut h = harness(app, 1400.0, 900.0);
+    settle(&mut h);
+    let run = |h: &mut Harness<'_, Moonglow>, command: &str| {
+        h.state_mut().actions.push(mg_ui::Action::RunPluginCommand {
+            plugin: "test.status".into(),
+            command: command.into(),
+            selected: Vec::new(),
+            values: Default::default(),
+        });
+        settle(h);
+    };
+    let line = "Sync Watch: Synced 3 areas";
+    run(&mut h, "say");
+    h.get_by_label(line);
+    run(&mut h, "clear");
+    assert!(h.query_by_label(line).is_none());
+    // Disabled: its line goes.
+    run(&mut h, "say");
+    h.get_by_label(line);
+    h.state_mut().enable_plugin("test.status", false);
+    settle(&mut h);
+    assert!(h.query_by_label(line).is_none());
+    // The module closed: its line goes.
+    h.state_mut().enable_plugin("test.status", true);
+    run(&mut h, "say");
+    h.get_by_label(line);
+    h.state_mut().actions.push(mg_ui::Action::Close);
+    settle(&mut h);
+    assert!(h.query_by_label(line).is_none());
+}

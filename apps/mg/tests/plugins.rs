@@ -1278,3 +1278,104 @@ fn a_wizard_is_answered_from_the_command_line() {
     assert!(ok);
     assert_eq!(listed["plugins"][0]["panels"][0]["refresh"], json!(["edits", "selection"]));
 }
+
+/// API 0.13 under `mg plugin run`: the project's claims table, every
+/// column of it (`ctx.project`), and the module's haks where `mg` finds
+/// them (`ctx.module:haks()`: the user's hak folder, the game's, or
+/// nowhere), with a status line logged.
+#[test]
+fn a_plugin_reads_the_claims_table_and_the_haks_on_the_command_line() {
+    let dir = mg_testkit::scratch_dir("mg-plugin-claims-haks");
+    // A game of the bare minimum (a key with no files, a dialog.tlk) and
+    // a user folder with one of the module's haks.
+    let root = dir.join("game");
+    std::fs::create_dir_all(root.join("data/hk")).unwrap();
+    let mut key = b"KEY V1  ".to_vec();
+    for v in [0u32, 0, 64, 64] {
+        key.extend_from_slice(&v.to_le_bytes());
+    }
+    key.extend_from_slice(&[0; 40]);
+    std::fs::write(root.join("data/nwn_base.key"), key).unwrap();
+    std::fs::create_dir_all(root.join("lang/en/data")).unwrap();
+    let mut tlk = mg_tlk::Tlk::new(mg_core::Language::ENGLISH);
+    tlk.entries.push(mg_tlk::TlkEntry::text("Bad Strref"));
+    std::fs::write(root.join("lang/en/data/dialog.tlk"), tlk.to_bytes().unwrap()).unwrap();
+    let user = dir.join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    let hak = mg_erf::ErfWriter::new(*b"HAK ").to_bytes().unwrap();
+    std::fs::write(user.join("hak/tdod_top.hak"), &hak).unwrap();
+    std::fs::write(root.join("data/hk/xp1.hak"), &hak).unwrap();
+    // The project: a module folder with its claims table.
+    let project = dir.join("project");
+    let mut m = Module::new();
+    let mut info = Gff::new(*b"IFO ");
+    let haks = ["tdod_top", "xp1", "gone"].map(|h| {
+        let mut item = mg_gff::Struct::new(8);
+        item.set("Mod_Hak", Value::String(h.as_bytes().to_vec()));
+        item
+    });
+    info.root.set("Mod_HakList", Value::List(haks.to_vec()));
+    m.set_info(&info).unwrap();
+    m.save_as(&ModuleLocation::Folder(project.clone())).unwrap();
+    std::fs::write(project.join("moonglow.toml"), "[claims]\nfile = \"builders/claims.2da\"\n")
+        .unwrap();
+    std::fs::create_dir_all(project.join("builders")).unwrap();
+    std::fs::write(
+        project.join("builders/claims.2da"),
+        "2DA V2.0\n\n    Area       Builder  Status   World\n\
+         0   kz_square  ab       claimed  1\n\
+         1   kz_gate    ****     merged   ****\n",
+    )
+    .unwrap();
+    // The plugin, which logs what it reads.
+    let plugin = dir.join("reader");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.cfg"),
+        "[plugin]\nid = \"test.reader\"\nname = \"Reader\"\nversion = \"1\"\napi = \"0.13\"\n\
+         license = \"MIT\"\n[command]\nid = \"report\"\ntitle = \"Report\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("main.luau"),
+        r#"local mg = require("@moonglow")
+        mg.command("report", function(ctx)
+          local c = ctx.project:claims()
+          ctx.log:info(c.file .. ": " .. table.concat(c.columns, ","))
+          for _, r in ipairs(c.rows) do
+            ctx.log:info(`{r.Area} {r.World} {r.merged} {r.holder}`)
+          end
+          for _, h in ipairs(ctx.module:haks()) do
+            local file = h.path and (h.path:match("[^/\\]+$") .. " " .. h.size) or "-"
+            ctx.log:info(`{h.name} {h.found} {h.from} {file}`)
+          end
+          ctx.ui:status("Read")
+        end)"#,
+    )
+    .unwrap();
+    let out = crate::mg_on(&root, Some(&user))
+        .arg("--json")
+        .args(["plugin", "run"])
+        .arg(&project)
+        .arg(&plugin)
+        .arg("report")
+        .output()
+        .unwrap();
+    let json: Json = serde_json::from_slice(&out.stdout).unwrap_or(Json::Null);
+    assert!(out.status.success(), "{json}\n{}", String::from_utf8_lossy(&out.stderr));
+    let said: Vec<&str> =
+        json["log"].as_array().unwrap().iter().map(|l| l["text"].as_str().unwrap()).collect();
+    let size = hak.len();
+    assert_eq!(
+        said,
+        [
+            "builders/claims.2da: Area,Builder,Status,World".to_string(),
+            "kz_square 1 false ab".into(),
+            "kz_gate nil true nil".into(),
+            format!("tdod_top true user tdod_top.hak {size}"),
+            format!("xp1 true game xp1.hak {size}"),
+            "gone false nil -".into(),
+            "status: Read".into(),
+        ]
+    );
+}

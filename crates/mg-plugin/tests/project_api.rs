@@ -1,0 +1,246 @@
+//! API 0.13, The Domains of Dread's request: `ctx.project:claims()` and
+//! `claim(area)` (the team's claims table, every column of it),
+//! `ctx.module:haks()` (where each of the module's haks is found) and
+//! `ctx.ui:status(text)` (a plugin's line in the status bar).
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use mg_gff::Gff;
+use mg_module::Module;
+use mg_module::game_data::{HakFrom, HakPlace};
+use mg_module::project_file::ProjectFile;
+use mg_plugin::{
+    Answer, Host, Input, Level, Plugin, Question, run_check, run_command, run_console,
+};
+
+use crate::common::TestHost;
+
+const CLAIMS: &str = "2DA V2.0\n\n    Area          Builder  Status   Date        Tag          World\n\
+                      0   kz_square     AB       claimed  2026-10-22  KZ_SQUARE    1\n\
+                      1   kz_gate       ****     merged   2026-10-01  KZ_GATE      2\n\
+                      2   kz_bridge     cd       merged   ****        KZ_BRIDGE    ****\n";
+
+/// A module whose project names the claims table `builders/claims.2da`
+/// (written where `table` is some).
+fn module_with(name: &str, rules: &str, table: Option<&str>) -> Module {
+    let root = mg_testkit::scratch_dir(name);
+    std::fs::write(root.join("moonglow.toml"), rules).unwrap();
+    if let Some(t) = table {
+        std::fs::create_dir_all(root.join("builders")).unwrap();
+        std::fs::write(root.join("builders/claims.2da"), t).unwrap();
+    }
+    let mut m = Module::new();
+    m.set_info(&Gff::new(*b"IFO ")).unwrap();
+    m.project_file = ProjectFile::read(&root);
+    m
+}
+
+/// What the console logs for `code` run on `input`.
+fn said(code: &str, input: Input) -> Vec<String> {
+    let host = Rc::new(TestHost::default());
+    run_console(code, input, host.clone()).unwrap();
+    host.log_texts()
+}
+
+const RULES: &str = "[claims]\nfile = \"builders/claims.2da\"\n";
+
+/// Every column reaches the plugin, a team's own (`World`) too, by its
+/// name as the table writes it; `****` is nil; each row has `merged` and
+/// `holder` (the builder's code, as the window reads it, in lower case).
+#[test]
+fn the_claims_table_reaches_the_plugin_whole() {
+    let m = module_with("plugin-claims", RULES, Some(CLAIMS));
+    let code = r#"
+        local c = ctx.project:claims()
+        ctx.log:info(c.file .. " | " .. table.concat(c.columns, ","))
+        for _, r in ipairs(c.rows) do
+          ctx.log:info(`{r.Area} {r.Builder} {r.Status} {r.Date} {r.Tag} {r.World} {r.merged} {r.holder}`)
+        end
+        local one = ctx.project:claim("KZ_GATE")
+        ctx.log:info(`{one.Area} {one.World} {one.merged}`)
+        ctx.log:info(tostring(ctx.project:claim("kz_nowhere")))
+    "#;
+    assert_eq!(
+        said(code, Input::new(m, None)),
+        [
+            "builders/claims.2da | Area,Builder,Status,Date,Tag,World",
+            "kz_square AB claimed 2026-10-22 KZ_SQUARE 1 false ab",
+            "kz_gate nil merged 2026-10-01 KZ_GATE 2 true nil",
+            "kz_bridge cd merged nil KZ_BRIDGE nil true cd",
+            "kz_gate 2 true",
+            "nil",
+        ]
+    );
+}
+
+/// No `[claims] file`: nil, and so is each area's row. A table not there
+/// yet: no rows. One that is no table: nil (the project's errors say why).
+/// A bad resref is the plugin's error.
+#[test]
+fn without_a_claims_table_there_is_nothing_to_read() {
+    let code = r#"
+        local c = ctx.project:claims()
+        ctx.log:info(c and `{#c.rows} rows, {#c.columns} columns` or "none")
+        ctx.log:info(tostring(ctx.project:claim("kz_square")))
+    "#;
+    let none = module_with("plugin-claims-none", "", None);
+    assert_eq!(said(code, Input::new(none, None)), ["none", "nil"]);
+    let not_yet = module_with("plugin-claims-not-yet", RULES, None);
+    assert_eq!(said(code, Input::new(not_yet, None)), ["0 rows, 0 columns", "nil"]);
+    let broken = module_with("plugin-claims-broken", RULES, Some("area builder\n"));
+    assert!(!broken.project_file.errors.is_empty());
+    assert_eq!(said(code, Input::new(broken, None)), ["none", "nil"]);
+    let m = module_with("plugin-claims-bad", RULES, Some(CLAIMS));
+    let e = run_console(
+        "ctx.project:claim('a name far too long for a resref')",
+        Input::new(m, None),
+        Rc::new(TestHost::default()),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("ctx.project:claim"), "{e}");
+}
+
+/// A check reads the table too (it only reads), and so does an event's
+/// handler.
+#[test]
+fn a_check_reads_the_claims_table() {
+    let dir = mg_testkit::scratch_dir("plugin-claims-check");
+    std::fs::write(
+        dir.join("plugin.cfg"),
+        "[plugin]\nid = \"test.claims\"\nname = \"Claims\"\nversion = \"1\"\napi = \"0.13\"\n\
+         license = \"MIT\"\n[check]\nid = \"world\"\ntitle = \"World\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.luau"),
+        r#"local mg = require("@moonglow")
+        mg.check("world", function(ctx)
+          local found = {}
+          for _, r in ipairs(ctx.project:claims().rows) do
+            if r.World == nil then
+              table.insert(found, { resource = r.Area .. ".are", message = "no world" })
+            end
+          end
+          return found
+        end)"#,
+    )
+    .unwrap();
+    let plugin = Plugin::load(&dir).unwrap();
+    let m = module_with("plugin-claims-check-module", RULES, Some(CLAIMS));
+    let found =
+        run_check(&plugin, "world", Input::new(m, None), Rc::new(TestHost::default())).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].finding.resource.to_string(), "kz_bridge.are");
+}
+
+/// `ctx.module:haks()`: the host's places, in the module's order, each
+/// with `found` and `from`; a file's path, size and time; none of those
+/// for a hak from NWSync, `found = false` and the name alone for one
+/// found nowhere. Nil where the host has no install to look in.
+#[test]
+fn the_haks_are_told_where_they_are_found() {
+    let place = |name: &str, from: Option<HakFrom>, path: Option<&str>| HakPlace {
+        name: name.into(),
+        from,
+        path: path.map(PathBuf::from),
+        size: path.map(|_| 1234),
+        modified: path.map(|_| 1_700_000_000),
+    };
+    let places = vec![
+        place("tdod_top", Some(HakFrom::User), Some("/home/b/nwn/hak/tdod_top.hak")),
+        place("cep3", Some(HakFrom::Workshop), Some("/steam/workshop/1/hak/cep3.hak")),
+        place("tdod_world", Some(HakFrom::NwSync), None),
+        place("xp1", Some(HakFrom::Game), Some("/game/data/hk/xp1.hak")),
+        place("gone", None, None),
+    ];
+    let code = r#"
+        for i, h in ipairs(ctx.module:haks()) do
+          ctx.log:info(`{i} {h.name} {h.found} {h.from} {h.path} {h.size} {h.modified}`)
+        end
+    "#;
+    let m = module_with("plugin-haks", "", None);
+    let input = Input { haks: Some(places), ..Input::new(m.clone(), None) };
+    assert_eq!(
+        said(code, input),
+        [
+            "1 tdod_top true user /home/b/nwn/hak/tdod_top.hak 1234 1700000000",
+            "2 cep3 true workshop /steam/workshop/1/hak/cep3.hak 1234 1700000000",
+            "3 tdod_world true nwsync nil nil nil",
+            "4 xp1 true game /game/data/hk/xp1.hak 1234 1700000000",
+            "5 gone false nil nil nil nil",
+        ]
+    );
+    let none = "ctx.log:info(tostring(ctx.module:haks()))";
+    assert_eq!(said(none, Input::new(m, None)), ["nil"]);
+}
+
+/// A host that keeps the status lines it is given.
+#[derive(Default)]
+struct StatusHost {
+    lines: RefCell<Vec<(String, String, Option<String>)>>,
+}
+
+impl Host for StatusHost {
+    fn log(&self, _: Level, _: &str) {}
+    fn ask(&self, _: &Question) -> Option<Answer> {
+        None
+    }
+    fn status(&self, plugin: &str, name: &str, text: Option<&str>) {
+        self.lines.borrow_mut().push((plugin.into(), name.into(), text.map(String::from)));
+    }
+}
+
+/// `ctx.ui:status(text)` gives the host the plugin's id and name with one
+/// line (its lines joined, trimmed, at most 200 characters), and nil, or an
+/// empty text, takes it away; a command, an event and a check may set
+/// it. A host without a status bar logs it.
+#[test]
+fn a_status_line_is_the_plugin_s() {
+    let dir = mg_testkit::scratch_dir("plugin-status");
+    std::fs::write(
+        dir.join("plugin.cfg"),
+        "[plugin]\nid = \"test.status\"\nname = \"Status\"\nversion = \"1\"\napi = \"0.13\"\n\
+         license = \"MIT\"\n[command]\nid = \"say\"\ntitle = \"Say\"\n\
+         [check]\nid = \"look\"\ntitle = \"Look\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.luau"),
+        r#"local mg = require("@moonglow")
+        mg.command("say", function(ctx)
+          ctx.ui:status("  Synced 3 areas\nsecond line ")
+          ctx.ui:status(string.rep("x", 300))
+          ctx.ui:status(nil)
+          ctx.ui:status("")
+        end)
+        mg.check("look", function(ctx)
+          ctx.ui:status("Looked")
+          return {}
+        end)"#,
+    )
+    .unwrap();
+    let plugin = Plugin::load(&dir).unwrap();
+    let host = Rc::new(StatusHost::default());
+    let m = || module_with("plugin-status-module", "", None);
+    run_command(&plugin, "say", Input::new(m(), None), host.clone()).unwrap();
+    run_check(&plugin, "look", Input::new(m(), None), host.clone()).unwrap();
+    let lines = host.lines.borrow();
+    let texts: Vec<Option<&str>> = lines.iter().map(|(_, _, t)| t.as_deref()).collect();
+    assert_eq!(
+        texts,
+        [
+            Some("Synced 3 areas second line"),
+            Some("x".repeat(200).as_str()),
+            None,
+            None,
+            Some("Looked")
+        ]
+    );
+    assert!(lines.iter().all(|(id, name, _)| id == "test.status" && name == "Status"));
+    // (A host with no bar: the log has each line set.)
+    let logged = Rc::new(TestHost::default());
+    run_check(&plugin, "look", Input::new(m(), None), logged.clone()).unwrap();
+    assert_eq!(logged.log_texts(), ["status: Looked"]);
+}

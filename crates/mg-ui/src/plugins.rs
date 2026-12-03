@@ -116,6 +116,8 @@ pub struct Plugins {
     put_off: Vec<(String, Option<String>)>,
     /// A plugin's settings being edited.
     pub settings_form: Option<SettingsForm>,
+    /// The plugins' lines in the Status Bar (`ctx.ui:status`).
+    pub(crate) statuses: Statuses,
     /// What the job that just ended set, until it is kept.
     last_set: Option<Vec<mg_plugin::SettingWrite>>,
     /// A finished plugin's command held for a Protected Area answer, with
@@ -666,6 +668,24 @@ type Logged = Arc<Mutex<Vec<(mg_plugin::Level, String)>>>;
 /// What a command copied last (`ctx.ui:copy`).
 type Copied = Arc<Mutex<Option<String>>>;
 
+/// The plugins' lines in the Status Bar (`ctx.ui:status`; API 0.13): by
+/// the plugin's id, its name and its line. Shared with the jobs, so that
+/// a line set in a long job shows while it runs.
+pub(crate) type Statuses = Arc<Mutex<std::collections::BTreeMap<String, (String, String)>>>;
+
+/// Sets (or, with none, takes away) a plugin's Status Bar line.
+pub(crate) fn set_status(statuses: &Statuses, plugin: &str, name: &str, text: Option<&str>) {
+    let mut all = statuses.lock().unwrap_or_else(|e| e.into_inner());
+    match text {
+        Some(t) => {
+            all.insert(plugin.to_string(), (name.to_string(), t.to_string()));
+        }
+        None => {
+            all.remove(plugin);
+        }
+    }
+}
+
 /// A job as a plugin's host.
 struct JobHost {
     progress: Arc<Progress>,
@@ -675,9 +695,15 @@ struct JobHost {
     /// An event's job: what was allowed before is not asked again.
     granted: Option<Granted>,
     copied: Copied,
+    statuses: Statuses,
 }
 
 impl Host for JobHost {
+    /// (Shown at once, the job still running.)
+    fn status(&self, plugin: &str, name: &str, text: Option<&str>) {
+        set_status(&self.statuses, plugin, name, text);
+    }
+
     /// (On the clipboard once the job is done, if it does not fail.)
     fn copy(&self, text: &str) {
         *self.copied.lock().unwrap_or_else(|e| e.into_inner()) = Some(text.to_string());
@@ -762,10 +788,12 @@ pub(crate) fn check_findings(
                 answers: RefCell::default(),
                 granted: None,
                 copied: Copied::default(),
+                statuses: job.statuses.clone(),
             });
             let input = Input {
                 settings: Some(settings.clone()),
                 nwsync: job.nwsync.clone(),
+                haks: job.haks.clone(),
                 ..Input::new(job.module.clone(), job.game.clone())
             };
             match mg_plugin::run_check(plugin, &check.id, input, host) {
@@ -1316,6 +1344,11 @@ impl Moonglow {
         }
         self.close_stray_panels();
         self.plugins.layers.clear();
+        // (A plugin disabled, or gone: its Status Bar line with it.)
+        let on: Vec<String> =
+            self.enabled_plugins().iter().map(|p| p.manifest.id.clone()).collect();
+        (self.plugins.statuses.lock().unwrap_or_else(|e| e.into_inner()))
+            .retain(|id, _| on.contains(id));
     }
 
     pub fn plugin_enabled(&self, id: &str) -> bool {
@@ -1935,9 +1968,11 @@ impl Moonglow {
                     answers: RefCell::new(answers),
                     granted,
                     copied: job_copied,
+                    statuses: job.statuses.clone(),
                 });
                 let input = Input {
                     nwsync: job.nwsync.clone(),
+                    haks: job.haks.clone(),
                     ..Input::new(job.module.clone(), job.game.clone())
                 };
                 run(input, host)
@@ -2218,6 +2253,11 @@ impl Moonglow {
     /// command is held while the window asks about any: `claims::gate`.)
     pub(crate) fn held_for_protected(&self) -> bool {
         self.plugins.pending_apply.is_some() || self.pending_import.is_some()
+    }
+
+    /// Whether an event's job of a plugin waits to run.
+    pub(crate) fn plugin_events_waiting(&self) -> bool {
+        !self.plugins.events.is_empty()
     }
 
     /// Rolls back any pending plugin hak writes held for a Protected Area

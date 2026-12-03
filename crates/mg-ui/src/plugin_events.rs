@@ -121,9 +121,14 @@ pub struct SaveState {
 #[derive(Default)]
 struct AtOnce {
     log: RefCell<Vec<(mg_plugin::Level, String)>>,
+    statuses: crate::plugins::Statuses,
 }
 
 impl Host for AtOnce {
+    fn status(&self, plugin: &str, name: &str, text: Option<&str>) {
+        crate::plugins::set_status(&self.statuses, plugin, name, text);
+    }
+
     fn log(&self, level: mg_plugin::Level, text: &str) {
         self.log.borrow_mut().push((level, text.to_string()));
     }
@@ -155,10 +160,11 @@ fn run_at_once(
     module: mg_module::Module,
     settings: mg_plugin::Settings,
 ) -> Result<mg_plugin::Outcome, PluginError> {
-    let host = Rc::new(AtOnce::default());
+    let host = Rc::new(AtOnce { log: RefCell::default(), statuses: app.plugins.statuses.clone() });
     let input = Input {
         settings: Some(settings),
         budget: Some(app.plugin_event_budget()),
+        haks: app.plugin_haks(app.plugin_nwsync().as_ref()),
         nwsync: app.plugin_nwsync(),
         ..Input::new(module, app.game.clone())
     };

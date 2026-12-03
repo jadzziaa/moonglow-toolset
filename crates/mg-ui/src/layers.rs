@@ -332,6 +332,7 @@ impl Moonglow {
         };
         let input = Input {
             settings: Some(self.plugin_settings(&plugin)),
+            haks: self.plugin_haks(self.plugin_nwsync().as_ref()),
             nwsync: self.plugin_nwsync(),
             ..Input::new(module, self.game.clone())
         };

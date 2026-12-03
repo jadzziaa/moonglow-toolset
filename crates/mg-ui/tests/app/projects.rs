@@ -2594,6 +2594,67 @@ fn allow_and_run_asks_about_what_was_edited_behind_the_question() {
     assert!(!dir.join("again.txt").exists());
 }
 
+/// `[commands] on_open` (plugin API 0.13's request): the project's command
+/// runs once its module has opened, through the same trust as any
+/// command. Asked the first time, as it opens; refused, it is not run,
+/// and the next opening asks again; allowed, it runs once (what it writes
+/// into the module, read again after it, never runs it again), and the
+/// next opening runs it without asking. The opening itself is done
+/// either way.
+#[test]
+fn a_project_s_on_open_command_is_asked_about_and_runs_once_per_opening() {
+    let update = if cfg!(windows) {
+        "echo x>> ran.txt && echo void main() {}> made.nss"
+    } else {
+        "echo x >> ran.txt && printf 'void main() {}\\n' > made.nss"
+    };
+    let rules = format!("[commands]\non_open = \"update\"\nupdate = {update:?}\n");
+    let dir = project_folder("ui-project-on-open", &[("moonglow.toml", &rules)]);
+    let runs = || std::fs::read_to_string(dir.join("ran.txt")).unwrap_or_default().lines().count();
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&dir);
+    let mut h = harness(app, 1000.0, 700.0);
+    settle(&mut h);
+    h.get_by_label("Run a Project Command?");
+    h.get_by_label_contains("asks to run Update as its module opens (on_open)");
+    h.get_by_label(update);
+    assert!(h.state().ws.is_some(), "the module is open, asked or not");
+    assert_eq!(runs(), 0, "not run before it is allowed");
+    // Refused: not run, and nothing kept.
+    h.get_all_by_label("Cancel").last().unwrap().click();
+    settle(&mut h);
+    assert_eq!(runs(), 0);
+    assert!(logged(
+        &h,
+        "Update was not run (the project asks again the next time its module opens)"
+    ));
+    assert!(h.state().settings.allowed_commands.is_empty());
+    // Opened again: asked again; allowed, it runs once.
+    h.state_mut().open_module(&dir);
+    settle(&mut h);
+    h.get_by_label("Allow and Run").click();
+    settle(&mut h);
+    settle(&mut h);
+    assert_eq!(runs(), 1, "{:?}", h.state().log.entries);
+    let made = ResKey::parse("made", ResType::NSS).unwrap();
+    assert!(h.state().ws.as_ref().unwrap().module.contains(&made), "read again after it");
+    settle(&mut h);
+    assert_eq!(runs(), 1, "the files read again do not run it again");
+    // Allowed as it reads: the next opening runs it without asking.
+    h.state_mut().open_module(&dir);
+    settle(&mut h);
+    settle(&mut h);
+    assert!(h.query_by_label("Run a Project Command?").is_none());
+    assert_eq!(runs(), 2);
+    // Its text changed in the checkout: asked again, not run.
+    std::fs::write(dir.join("moonglow.toml"), rules.replace("ran.txt", "other.txt")).unwrap();
+    h.state_mut().open_module(&dir);
+    settle(&mut h);
+    h.get_by_label("Run a Project Command?");
+    assert!(!dir.join("other.txt").exists());
+}
+
 /// A trust decision is never read from the checkout: a repository that
 /// committed a `.moonglow/user.toml` allowing its own command is still
 /// asked about it (and the log says the file's `[allowed_commands]` is not

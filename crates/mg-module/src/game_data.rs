@@ -62,7 +62,98 @@ impl ForModule {
     }
 }
 
+/// Where the game data reads one of a module's haks from: the folders
+/// [`GameInstall::find_hak`] looks in, or the module's NWSync content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HakFrom {
+    /// The user's own `hak/` folder.
+    User,
+    /// A Steam Workshop item the user subscribed to.
+    Workshop,
+    /// The game's own `data/hk/` folder.
+    Game,
+    /// The NWSync content the module's project names (its manifest holds
+    /// the hak, which is on disk nowhere).
+    NwSync,
+}
+
+impl HakFrom {
+    /// Its word for plugins (`ctx.module:haks()`): `user`, `workshop`,
+    /// `game`, `nwsync`.
+    pub fn word(self) -> &'static str {
+        match self {
+            HakFrom::User => "user",
+            HakFrom::Workshop => "workshop",
+            HakFrom::Game => "game",
+            HakFrom::NwSync => "nwsync",
+        }
+    }
+}
+
+/// One of a module's haks (`Mod_HakList`), where the game data finds it:
+/// a plain copy, made with nothing but a look at the hak folders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HakPlace {
+    /// As the module names it.
+    pub name: String,
+    /// Where it is found; none where it is found nowhere.
+    pub from: Option<HakFrom>,
+    /// Its file, its size in bytes and when it was last written (Unix
+    /// seconds), for a hak on disk.
+    pub path: Option<std::path::PathBuf>,
+    pub size: Option<u64>,
+    pub modified: Option<u64>,
+}
+
 impl Module {
+    /// The module's haks in its order (`Mod_HakList`, highest first) and
+    /// where each is found, as the game data has them
+    /// ([`Module::stack`]): the first hak folder that has its file (the
+    /// user's, a Workshop item's, the game's), else the NWSync content
+    /// that holds it (`nwsync`: its [`crate::nwsync_content::State`],
+    /// whose `haks` are those on disk nowhere), else nowhere.
+    pub fn hak_places(
+        &self,
+        install: &GameInstall,
+        nwsync: Option<&crate::nwsync_content::State>,
+    ) -> Vec<HakPlace> {
+        let stock = install.root.join("data").join("hk");
+        let workshop = install.workshop_items();
+        let held =
+            |h: &str| nwsync.is_some_and(|s| s.haks.iter().any(|n| n.eq_ignore_ascii_case(h)));
+        (self.haks().unwrap_or_default().into_iter())
+            .map(|name| match install.find_hak(&name) {
+                Some(path) => {
+                    let from = if path.parent() == Some(stock.as_path()) {
+                        HakFrom::Game
+                    } else if workshop.iter().any(|w| path.starts_with(w)) {
+                        HakFrom::Workshop
+                    } else {
+                        HakFrom::User
+                    };
+                    let meta = std::fs::metadata(&path).ok();
+                    let modified = (meta.as_ref().and_then(|m| m.modified().ok()))
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs());
+                    HakPlace {
+                        from: Some(from),
+                        size: meta.map(|m| m.len()),
+                        modified,
+                        path: Some(path),
+                        name,
+                    }
+                }
+                None => HakPlace {
+                    from: held(&name).then_some(HakFrom::NwSync),
+                    name,
+                    path: None,
+                    size: None,
+                    modified: None,
+                },
+            })
+            .collect()
+    }
+
     /// The game's data for the module ([`ForModule`]): the install as
     /// `install` reads it (its language's `dialog.tlk`; the user's
     /// `override/`, userpatch haks and the Workshop as it is set), the
@@ -192,6 +283,31 @@ mod tests {
         let got = module(&[], "broken").game_data(&gi).unwrap();
         assert!(matches!(got.talk, Custom::Unreadable { .. }));
         assert!(got.warnings()[0].starts_with("custom talk table broken: "));
+
+        // Where each hak is: the user's folder, the game's, the NWSync
+        // content that holds one on disk nowhere, or nowhere.
+        std::fs::create_dir_all(dir.join("game/data/hk")).unwrap();
+        std::fs::write(dir.join("game/data/hk/stock.hak"), hak.to_bytes().unwrap()).unwrap();
+        let m = module(&["there", "stock", "synced", "gone"], "");
+        let state =
+            crate::nwsync_content::State { haks: vec!["SYNCED".into()], ..Default::default() };
+        let places = m.hak_places(&gi, Some(&state));
+        let from: Vec<_> = places.iter().map(|p| (p.name.as_str(), p.from)).collect();
+        assert_eq!(
+            from,
+            [
+                ("there", Some(HakFrom::User)),
+                ("stock", Some(HakFrom::Game)),
+                ("synced", Some(HakFrom::NwSync)),
+                ("gone", None)
+            ]
+        );
+        assert_eq!(places[0].path.as_deref(), Some(dir.join("user/hak/there.hak").as_path()));
+        assert_eq!(places[0].size, Some(hak.to_bytes().unwrap().len() as u64));
+        assert!(places[0].modified.is_some_and(|t| t > 1_700_000_000));
+        assert!(places[2..].iter().all(|p| p.path.is_none() && p.size.is_none()));
+        // Without the NWSync content, the hak it held is found nowhere.
+        assert_eq!(m.hak_places(&gi, None)[2].from, None);
 
         // A player's game has no user override; the haks are still found.
         let got = module(&["there"], "").player_game_data(&gi).unwrap();

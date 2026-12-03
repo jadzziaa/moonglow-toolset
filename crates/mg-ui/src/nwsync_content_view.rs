@@ -191,6 +191,19 @@ impl Moonglow {
             ..State::of(&settings.url, c.mounted.as_ref(), survey)
         })
     }
+
+    /// Where the open module's haks are found, as a plugin's
+    /// `ctx.module:haks()` tells it (API 0.13): the install's hak folders
+    /// as the game data was put together, then the NWSync content
+    /// (`nwsync`, [`Moonglow::plugin_nwsync`]). None without a module
+    /// or a game install.
+    pub(crate) fn plugin_haks(
+        &self,
+        nwsync: Option<&mg_module::nwsync_content::State>,
+    ) -> Option<Vec<mg_module::game_data::HakPlace>> {
+        let (ws, install) = (self.ws.as_ref()?, self.install.as_ref()?);
+        Some(ws.module.hak_places(install, nwsync))
+    }
 }
 
 /// Starts `work` on a thread of its own; its result is taken at a later

@@ -101,6 +101,9 @@ pub struct Claim {
     pub tag: Option<String>,
     /// Its row in the table.
     pub row: usize,
+    /// Every cell of its row, by [`Claims::columns`] (`****` and an
+    /// empty cell `None`): a team's own columns too.
+    pub cells: Vec<Option<String>>,
 }
 
 impl Claim {
@@ -123,6 +126,8 @@ impl Claim {
 /// The table as read.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Claims {
+    /// The table's column names, in its order, as written.
+    pub columns: Vec<String>,
     pub rows: Vec<Claim>,
 }
 
@@ -198,9 +203,10 @@ impl Claims {
                 date: at(table.date),
                 tag: at(table.tag),
                 row,
+                cells: cells.clone(),
             });
         }
-        Ok(Claims { rows })
+        Ok(Claims { columns: table.names.clone(), rows })
     }
 }
 
@@ -811,6 +817,14 @@ mod tests {
             assert_eq!(game.get(claim.row, "Builder").map(String::from), claim.builder);
             assert_eq!(game.get(claim.row, "Tag").map(String::from), claim.tag);
         }
+        // Every column, the team's World too, and each cell in it.
+        assert_eq!(c.columns, ["Area", "Builder", "Status", "Date", "Tag", "World"]);
+        for claim in &c.rows {
+            for (i, column) in c.columns.iter().enumerate() {
+                assert_eq!(game.get(claim.row, column).map(String::from), claim.cells[i]);
+            }
+        }
+        assert_eq!(c.rows[2].cells[5], None, "****");
     }
 
     /// A table saved by a Windows editor (Windows-1252, a builder named

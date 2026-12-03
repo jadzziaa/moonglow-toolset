@@ -18,5 +18,7 @@ mod package;
 mod plugins;
 #[path = "../project.rs"]
 mod project;
+#[path = "../project_api.rs"]
+mod project_api;
 #[path = "../timing.rs"]
 mod timing;

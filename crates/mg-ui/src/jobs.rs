@@ -77,6 +77,12 @@ pub struct Context {
     /// plugin's `mg.nwsync.status()` (none where its project names no
     /// source, or the job needs no module).
     pub nwsync: Option<mg_module::nwsync_content::State>,
+    /// Where the module's haks are found, for a plugin's
+    /// `ctx.module:haks()` (none without a game install, or where the job
+    /// needs no module).
+    pub haks: Option<Vec<mg_module::game_data::HakPlace>>,
+    /// The plugins' Status Bar lines, which a plugin's job sets.
+    pub statuses: crate::plugins::Statuses,
 }
 
 type Made = Box<dyn Any + Send>;
@@ -391,7 +397,9 @@ impl Moonglow {
         let progress = Arc::new(Progress::default());
         let game = self.game.clone().filter(|_| reads_game);
         let nwsync = self.plugin_nwsync().filter(|_| needs_module);
-        let context = Context { module, game, progress: progress.clone(), nwsync };
+        let haks = self.plugin_haks(nwsync.as_ref()).filter(|_| needs_module);
+        let statuses = self.plugins.statuses.clone();
+        let context = Context { module, game, progress: progress.clone(), nwsync, haks, statuses };
         // (The context, and its share of the game data, is dropped when
         // the work returns: before `finish` may change the game data.)
         let thread =

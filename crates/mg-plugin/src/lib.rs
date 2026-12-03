@@ -410,6 +410,16 @@ pub trait Host {
         self.log(Level::Info, &format!("copied:\n{text}"));
     }
 
+    /// Sets the plugin's line in the status bar (`ctx.ui:status`; API
+    /// 0.13): `plugin` its id, `name` its name, `text` the line, or
+    /// none to take it away. Without a status bar, the log has each line
+    /// set.
+    fn status(&self, _plugin: &str, _name: &str, text: Option<&str>) {
+        if let Some(t) = text {
+            self.log(Level::Info, &format!("status: {t}"));
+        }
+    }
+
     /// A resource the plugin read from the game's data (`ctx.game`) that
     /// is not there (`parts_chest.2da`), or there is no game data at all:
     /// a plugin's test says which it lacked (a note, when it passes).
@@ -450,6 +460,11 @@ pub struct Input {
     /// alone (its source, turned off, a sign-in), which the job reads from
     /// its own copy of the module.
     pub nwsync: Option<mg_module::nwsync_content::State>,
+    /// Where the module's haks are found (`ctx.module:haks()`; API 0.13),
+    /// as the host found them for its game data
+    /// ([`mg_module::Module::hak_places`]). None where the host has no
+    /// game install: `haks()` is then nil.
+    pub haks: Option<Vec<mg_module::game_data::HakPlace>>,
 }
 
 impl Input {
@@ -464,6 +479,7 @@ impl Input {
             budget: None,
             values: BTreeMap::new(),
             nwsync: None,
+            haks: None,
         }
     }
 }

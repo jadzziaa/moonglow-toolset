@@ -2634,6 +2634,7 @@ impl Moonglow {
         self.make_waiting_game_changes(ui.ctx());
         updates::frame(self, ui.ctx());
         self.next_plugin_event();
+        project_commands::on_open_frame(self);
         self.panels_frame(ui.ctx());
         self.layers_frame(ui.ctx());
         // (Before the Top Bar's menus and buttons, which are drawn before
@@ -5126,7 +5127,11 @@ impl Moonglow {
                     }
                 }
                 let remembered = m.location.as_ref().map(|l| l.path().to_path_buf());
+                let on_open = m.project_file.on_open.clone();
                 self.use_module(m);
+                // (The project's `[commands] on_open`: once the opening is
+                // done, `project_commands::on_open_frame`.)
+                self.project_commands.on_open = on_open;
                 self.take_project_warnings();
                 self.log_project_file(false, false);
                 let path = remembered.as_deref().unwrap_or(path);
@@ -5622,6 +5627,9 @@ impl Moonglow {
         self.forget_recovery();
         self.let_go_of_module_job();
         self.ws = None;
+        // (The plugins' Status Bar lines were the module's.)
+        self.plugins.statuses.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.project_commands.on_open = None;
         // (Quick Open's build of the load order gives up; with no game data
         // there is nothing of it to keep.)
         self.quick_open.index.give_up_build();
