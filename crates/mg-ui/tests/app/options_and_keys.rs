@@ -682,7 +682,7 @@ fn the_user_manual_opens_from_help_and_follows_its_links() {
     follow(&mut h, "Minimaps", "Minimaps");
     h.get_all_by_label("The main window").find(|n| listed(n)).unwrap().click();
     h.run();
-    follow(&mut h, "whose each area is", "Claimed areas");
+    follow(&mut h, "who holds each area", "Claimed areas");
     h.get_by_label("Top Bar").get_by_label("Help").click();
     h.run();
     // (The menu's: the Welcome page's is a link.)
