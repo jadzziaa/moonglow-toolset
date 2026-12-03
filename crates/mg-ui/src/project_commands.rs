@@ -47,6 +47,14 @@ fn project_key(root: &Path) -> String {
     std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()).display().to_string()
 }
 
+/// The name a command is allowed by to run as its module opens
+/// (`[commands] on_open`), apart from the menu's: a command allowed from
+/// the menu does not run by itself because a checkout later names it in
+/// `on_open`. (A command's own name is letters, digits, `_` and `-`.)
+fn on_open_key(name: &str) -> String {
+    format!("on_open:{name}")
+}
+
 /// Whether the builder allowed a project's command, as it reads now.
 fn allowed(app: &Moonglow, root: &Path, name: &str, run: &str) -> bool {
     let project = project_key(root);
@@ -291,7 +299,7 @@ pub(crate) fn on_open_frame(app: &mut Moonglow) {
         return;
     };
     app.log.info(format!("The project runs {} as its module opens ([commands] on_open)", c.label));
-    if allowed(app, &root, &c.name, &text) {
+    if allowed(app, &root, &c.name, &text) && allowed(app, &root, &on_open_key(&c.name), &text) {
         app.actions.push(crate::Action::ProjectCommand(c.name));
         return;
     }
@@ -322,8 +330,14 @@ pub(crate) fn upload_allowed(app: &Moonglow, root: &Path, run: &str) -> bool {
 fn allow_and_run(app: &mut Moonglow, ask: &Ask) {
     let project = project_key(&ask.root);
     // (One text a command: the one allowed before is forgotten.)
-    app.settings.allowed_commands.retain(|(p, n, _)| !(*p == project && *n == ask.name));
-    app.settings.allowed_commands.push((project, ask.name.clone(), ask.run.clone()));
+    let mut names = vec![ask.name.clone()];
+    if ask.on_open {
+        names.push(on_open_key(&ask.name));
+    }
+    for name in names {
+        app.settings.allowed_commands.retain(|(p, n, _)| !(*p == project && *n == name));
+        app.settings.allowed_commands.push((project.clone(), name, ask.run.clone()));
+    }
     match &ask.upload {
         Some(u) => crate::nwsync_view::upload(app, &u.folder, &u.parts),
         None => app.actions.push(crate::Action::ProjectCommand(ask.name.clone())),
@@ -1098,6 +1112,47 @@ mod mg_tests {
         assert!(app.project_commands.on_open.is_some());
         app.close();
         assert!(app.project_commands.on_open.is_none());
+    }
+
+    /// A command allowed from the menu is asked about again before it
+    /// runs as its module opens: a checkout that adds `on_open` for it
+    /// does not make it run by itself. Allowed for the opening, it runs
+    /// from then on (and from the menu) until its text changes.
+    #[test]
+    fn on_open_is_allowed_apart_from_the_menu() {
+        let dir = mg_testkit::scratch_dir("project-on-open-trust").join("project");
+        let mut m = mg_module::Module::new();
+        m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+        m.save_as(&mg_module::ModuleLocation::Folder(dir.clone())).unwrap();
+        let rules = "[commands]\non_open = \"update\"\nupdate = \"true\"\n";
+        std::fs::write(dir.join("moonglow.toml"), rules).unwrap();
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        let key = project_key(&dir);
+        app.settings.allowed_commands.push((key.clone(), "update".into(), "true".into()));
+        app.open_module(&dir);
+        app.next_plugin_event();
+        on_open_frame(&mut app);
+        let ask = app.project_commands.ask.clone().expect("asked, though the menu's is allowed");
+        assert!(ask.on_open);
+        app.project_commands.ask = None;
+        allow_and_run(&mut app, &ask);
+        let has = |app: &Moonglow, n: &str| {
+            (app.settings.allowed_commands.iter())
+                .filter(|(p, m, t)| *p == key && m == n && t == "true")
+                .count()
+        };
+        assert_eq!((has(&app, "update"), has(&app, "on_open:update")), (1, 1));
+        // Opened again: it runs without asking.
+        app.actions.clear();
+        app.open_module(&dir);
+        app.next_plugin_event();
+        on_open_frame(&mut app);
+        assert!(app.project_commands.ask.is_none());
+        assert!(
+            app.actions
+                .iter()
+                .any(|a| matches!(a, crate::Action::ProjectCommand(n) if n == "update"))
+        );
     }
 
     /// A command's output as it comes: lines as they end, the line begun

@@ -1994,9 +1994,11 @@ update = "bin/update"
   Moonglow keeps no answer. It asks again the next time that you open
   the module.
 - After you allow it, it runs each time that the module opens, without a
-  question, until its text changes. A command that you allowed from the
-  menu is allowed here too. Thus, if a team adds `on_open` for a command
-  that you allowed before, that command then runs as the module opens.
+  question, until its text changes. Allowing it here also allows it from
+  the menu.
+- A command that you allowed from the menu is not allowed to run as the
+  module opens. If a team adds `on_open` for a command that you allowed
+  before, Moonglow asks you again before it runs as the module opens.
 - It runs once for each opening. The files that it changes are read
   again, as for any command, and that does not run it again.
 - `mg` never runs it.
