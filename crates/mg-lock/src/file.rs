@@ -191,10 +191,11 @@ mod tests {
         assert!(!path.exists());
         let o = Options { holder_line: true, ..opts(true, 0) };
         let held = take(&path, "ours", &o, &mut |_| {}).unwrap();
+        // (Read once it is let go: Windows refuses a read of a locked file.)
+        drop(held);
         let line = std::fs::read_to_string(&path).unwrap();
         assert!(line.starts_with(&format!("PID {}, started ", std::process::id())), "{line}");
         assert_eq!(line.lines().count(), 1);
-        drop(held);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
