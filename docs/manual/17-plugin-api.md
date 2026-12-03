@@ -457,7 +457,7 @@ narrower:
 - `for`, for objects placed or pasted and for resources made: kinds of
   object, or `area` (as the `for` of a command).
 
-Moonglow does not call a handler for what it is not for. Moonglow does not call a handler for what it is not for. If no handler of the plugin is for what happened, none of the plugin's code runs.
+Moonglow does not call a handler for what it is not for. If no handler of the plugin is for what happened, none of the plugin's code runs.
 
 | Event | When | Called | Its edits |
 | --- | --- | --- | --- |

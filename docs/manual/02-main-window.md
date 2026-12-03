@@ -1608,9 +1608,9 @@ A tab that comes to the front because the tab before it was closed was
 not chosen. This can be an area, or a Properties window opened from the
 tree. The tree then stays where it is. The row in hand stays marked
 while a tab of its resource is open. When its last tab closes, the row
-is no longer marked. The first click in a tab that the tree has gone to already (a tab just opened) does not choose the tab either. Rows that you chose in the tree since then, such as several to delete or export together, stay chosen. Rows that you chose
-in the tree since then, such as several to delete or export together,
-stay chosen. If you choose a tab whose row the Filter hides, while the
+is no longer marked. The first click in a tab that the tree has gone to already (a tab just opened) does not choose the tab either.
+Rows that you chose in the tree since then, such as several to delete
+or export together, stay chosen. If you choose a tab whose row the Filter hides, while the
 Filter has something typed, the tree lists the row under the Filter all
 the same. The Filter stays as it is. This lasts until what is typed
 changes.
