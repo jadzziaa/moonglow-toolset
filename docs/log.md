@@ -2,6 +2,7 @@
 
 ## 2026-12-03
 
+* **Update**: **The manual, the README, and the packaging README are rewritten into the house style** ([User manual](manual/index.md); the owner's ruling that the manual is rewritten to the house style with no fact dropped). Short active sentences, no contractions in prose, the serial comma, and consistent terms. Headings, code blocks, code spans, bold labels, tables, and links are unchanged. Each file was rewritten from the original text by a writer that split sentences and cut none, then audited clause by clause by an independent reader for dropped, changed, and added facts. Every finding was fixed. The contradictions found in the original are kept as written and listed in [Deferred](deferred.md#documentation).
 * **Update**: **House style: no contractions and the serial comma, in all text** ([Interface text style guide](style-guide.md#words); the owner's rulings "contractions: full forms" and "serial comma: keep"). Prose writes does not, cannot, is not. Interface text may keep contractions (the owner's exception, for tooltips' concision and no rewrite in code). A list takes a comma before its last item. The guide's Words apply to code comments, commit messages, the log, and the manual too. The manual and the release notes are written in ASD-STE100 style.
 
 ## 2026-12-02
