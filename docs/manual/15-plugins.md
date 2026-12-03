@@ -3,123 +3,168 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels, checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-01T02:07:56Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:23:02Z }
 ---
 
 # Plugins
 
-A plugin adds to Moonglow what a team or a builder needs that Moonglow
-doesn't have: **commands** (a batch edit, a report, a generator) and
-**checks** that run with Verify Module (a server's naming rules, say). A
-plugin is a folder with a few text files; anyone can write one
+A plugin adds to Moonglow something that a team or a builder needs and
+that Moonglow does not have. A plugin can add:
+
+- **commands**: a batch edit, a report, or a generator;
+- **checks** that run with Verify Module, for example the naming rules of
+  a server.
+
+A plugin is a folder with a few text files. Anyone can write one
 ([Writing plugins](16-writing-plugins.md)).
 
 **Plugins are experimental.** The plugin API (version 0.9) may change in a
-later release as the people who write plugins try it. A plugin written for
-an older version of the API runs (each version only adds to the one
-before); one written for a version this Moonglow doesn't have is not run:
-the Plugins tab says so, and Moonglow, or the plugin, needs an update.
-What you build with plugins, and what you miss, is welcome on the [issue
-tracker](https://github.com/jadzziaa/moonglow-toolset/issues).
+later release, as the people who write plugins try it.
+
+- A plugin written for an older version of the API runs. Each version
+  only adds to the version before it.
+- Moonglow does not run a plugin that was written for a version that this
+  Moonglow does not have. The Plugins tab tells you so. Then Moonglow, or
+  the plugin, needs an update.
+
+Tell us on the [issue
+tracker](https://github.com/jadzziaa/moonglow-toolset/issues) what you
+build with plugins, and what you miss.
 
 ## What a plugin can and cannot do
 
-A plugin's code runs in a sandbox. It can:
+The code of a plugin runs in a sandbox. A plugin can:
 
-- read the open module, and the game's data (2DA tables, the talk table,
-  the game's own resources);
+- read the open module and the game's data (2DA tables, the talk table,
+  and the game's own resources);
 - propose changes to the module: fields set, list items added and
-  removed, resources written and deleted;
+  removed, and resources written and deleted;
 - write to the log, show its progress, and ask you a question (a message,
   yes or no, or a short form);
-- read a file or a folder **you choose** when it asks for one (the files
-  in that folder, and nothing outside it);
+- read a file or a folder that **you choose** when the plugin asks for
+  one. It can read the files in that folder, and nothing outside it.
 - make areas and paint their terrain, as the area editor does;
-- put resources into a hak in your hak folder, **if you allow it**: it
-  asks the first time it writes to each hak. Resources are added to a
-  hak that is there, and a copy of the hak as it was is kept beside it
-  (`name.hak.bak`). Edit › Undo takes back what the plugin did to the
-  module and the haks it wrote with it (each as it was, or gone if the
-  plugin made it; one changed since is left as it is), and Redo writes
-  them again; a command that wrote only haks has no step to undo;
-- write files into a folder **you chose** for it, **if you allow it**:
-  it asks the first time it writes into each folder. Files of the same
-  names there are replaced, and no copy of them is kept. It writes into
-  that folder only, never into a folder inside it or above it;
-- act by itself, if it says so (the Plugins tab lists what each
-  plugin does by itself): when a module is opened or saved; before a
-  save, to warn of what it would write or stop it; and when you place
-  or paste objects, or a wizard makes something
-  ([below](#what-plugins-do-by-themselves)). What it changes then is a
-  change like a command's, which Undo takes back; where it
-  asks for a folder or for leave to write, it asks once, not at every
-  save: what you allowed is kept between runs, for the plugin's code as
-  it was (its files edited by hand, even under the same version, ask
-  again), the Plugins tab says how much, and **Forget** there makes
-  it ask again. Disabling, removing or installing the plugin anew
-  forgets it too.
+- put resources into a hak in your hak folder, **if you allow it**:
+  - The plugin asks the first time that it writes to each hak.
+  - It adds resources to a hak that is there. Moonglow keeps a copy of the
+    hak as it was, beside it (`name.hak.bak`).
+  - Edit › Undo takes back what the plugin did to the module, and to the
+    haks that it wrote with it. Undo puts each hak back as it was. If the
+    plugin made the hak, Undo removes it. If a hak changed after that,
+    Undo leaves it as it is.
+  - Redo writes the haks again.
+  - A command that wrote only haks has no step to undo.
+- write files into a folder that **you chose** for it, **if you allow
+  it**:
+  - The plugin asks the first time that it writes into each folder.
+  - It replaces files with the same names in that folder. Moonglow keeps
+    no copy of them.
+  - It writes only into that folder, never into a folder inside it or
+    above it.
+- act by itself, if the plugin says so. The Plugins tab lists what each
+  plugin does by itself. A plugin can act:
+  - when a module is opened or saved;
+  - before a save, to warn of what the save would write, or to stop the
+    save;
+  - when you place or paste objects, or when a wizard makes something
+    ([below](#what-plugins-do-by-themselves)).
 
-It cannot open files of its own choosing, write any other file, use the
-network, start other programs, or reach anything of Moonglow's beyond
-the above: the language it is written in is given no means to. It has a limit on memory (256 MB of its own, and 512 MB of what Moonglow holds for it), and
-**Cancel** stops it.
+  What the plugin changes then is a change like the change of a command.
+  Undo takes it back. If the plugin asks for a folder or for permission
+  to write, it asks once, not at every save:
+  - Moonglow keeps what you allowed between runs, for the code of the
+    plugin as it was. If someone edits the plugin's files by hand, even
+    under the same version, the plugin asks again.
+  - The Plugins tab tells you how much you allowed. **Forget** there makes
+    the plugin ask again.
+  - If you disable or remove the plugin, or install it again, Moonglow
+    also forgets what you allowed.
 
-A plugin never changes the module itself. What a command hands back is a
-list of edits, and Moonglow applies them as it applies your own: **as one
-step that Edit › Undo takes back**, all of them or (if one doesn't apply)
-none. A check only reads; one that tries to edit fails.
+A plugin cannot:
 
-That makes a plugin safe for your computer, not for your module: an
-enabled plugin's command can change or delete anything in the module it
-is run on. Undo takes it back, and nothing is on disk until you save, but
-install plugins from people you'd trust with the module.
+- open files of its own choice;
+- write any other file;
+- use the network;
+- start other programs;
+- reach anything of Moonglow's other than the above.
+
+The reason is that the language of the plugin is given no means to do
+these things. A plugin has a limit on memory: 256 MB of its own, and
+512 MB of what Moonglow holds for it. **Cancel** stops it.
+
+A plugin never changes the module itself. A command hands back a list of
+edits. Moonglow applies them as it applies your own edits: **as one step
+that Edit › Undo takes back**. Moonglow applies all of them, or none of
+them if one does not apply. A check only reads. A check that tries to
+edit fails.
+
+Thus a plugin is safe for your computer, but not for your module. The
+command of an enabled plugin can change or delete anything in the module
+that you run it on. Undo takes it back, and nothing is on disk until you
+save. But install plugins only from people that you would trust with the
+module.
 
 ## The Plugins tab
 
-**Plugins › Manage Plugins** opens the **Plugins** tab, a document tab
-like the Appearance Gallery's: beside the other tabs, split beside one,
-or in a window of its own when **Tools › Options › General › Open
-editors** is As Floating Windows. **Ctrl+W** closes it. It works with no
-module open, and is kept with the open tabs.
+**Plugins › Manage Plugins** opens the **Plugins** tab. It is a document
+tab, like the tab of the Appearance Gallery:
 
-At its top are a few lines on what a plugin is, the note that plugins
-are experimental, and **Time within a save or a paste** (how long each
-plugin's handlers of a save, a paste or a wizard's Finish may take: see
-[What plugins do by themselves](#what-plugins-do-by-themselves)). Under
-them are **Install from File…**, **Reload** (which reads the plugins
-folder again after you copy a plugin in or change one) and **Open
-Folder** (which opens it, and makes it the first time), then the
-folder's place on your system. The plugins are listed below, and the
-whole page scrolls. What asks a question of you is a dialog over it:
-**Remove…**, replacing a plugin, **Settings…**, the question a
-project's plugins bring, and a plugin's own questions.
+- It can be beside the other tabs, or split beside one.
+- If **Tools › Options › General › Open editors** is As Floating Windows,
+  it is in a window of its own.
+- **Ctrl+W** closes it.
+- It works with no module open.
+- Moonglow keeps it with the open tabs.
+
+At the top of the tab are a few lines on what a plugin is, and the note
+that plugins are experimental. Then comes **Time within a save or a
+paste**. This sets how long the handlers of each plugin may take for a
+save, a paste, or the Finish of a wizard (see
+[What plugins do by themselves](#what-plugins-do-by-themselves)).
+
+Under them are these buttons:
+
+- **Install from File…**;
+- **Reload**, which reads the plugins folder again after you copy a plugin
+  in or change one;
+- **Open Folder**, which opens the plugins folder. The first time, it also
+  makes the folder.
+
+Then the tab shows the place of the folder on your system. The plugins are
+listed below. The whole page scrolls.
+
+Each of these asks you a question in a dialog over the tab: **Remove…**,
+the replacement of a plugin, **Settings…**, the question that the plugins
+of a project bring, and the questions of a plugin itself.
 
 ## Installing
 
 A plugin comes as an archive (a `.zip` file) or as a folder.
 
-**From an archive:** **Plugins › Install Plugin from File** (also
-**Install from File…** on the Plugins tab) takes the archive and puts the
-plugin into Moonglow's plugins folder, and brings the Plugins tab to the
-front, where a line says what came of it. Nothing of the plugin runs, and
-it is off until you enable it.
+**From an archive:** **Plugins › Install Plugin from File** takes the
+archive and puts the plugin into Moonglow's plugins folder. **Install from
+File…** on the Plugins tab does the same. Moonglow then brings the Plugins
+tab to the front, where a line tells you the result. No part of the
+plugin runs. The plugin is off until you enable it.
 
-- The archive is checked before anything is written: each plugin it
-  holds must have a manifest that reads and was written for this
-  Moonglow's plugin API. One that isn't a plugin, or whose files would
-  land outside the plugin's own folder, is refused, with the reason.
-- An archive may hold several plugins, each in a folder of its own at
-  its top (or in the one folder at its top, as a repository's download
-  has them): each is installed into a folder of its own, and each is off
-  until you enable it.
-- If a plugin is installed already, Moonglow asks before replacing it
-  (a newer version, say), one question for each such plugin of the
-  archive. Whether it is enabled stays as it was.
-- A plugin's folder that was copied in by hand is never replaced by an
-  install: remove that folder first.
+- Moonglow checks the archive before it writes anything. Each plugin in
+  the archive must have a manifest that Moonglow can read. The manifest
+  must be written for the plugin API of this Moonglow. Moonglow refuses an
+  archive that is not a plugin, or whose files would land outside the
+  plugin's own folder. It tells you the reason.
+- An archive may hold several plugins. Each is in a folder of its own at
+  the top of the archive, or in the one folder at its top, as in the
+  download of a repository. Moonglow installs each plugin into a folder of
+  its own. Each is off until you enable it.
+- If a plugin is already installed, Moonglow asks before it replaces it,
+  for example with a newer version. It asks one question for each such
+  plugin in the archive. If the plugin was enabled, it stays enabled. If
+  it was off, it stays off.
+- An install never replaces the folder of a plugin that you copied in by
+  hand. Remove that folder first.
 
-**From a folder:** copy the plugin's folder (the one with `plugin.cfg`
-in it) into the plugins folder and press **Reload**.
+**From a folder:** Copy the folder of the plugin (the folder with
+`plugin.cfg` in it) into the plugins folder. Then press **Reload**.
 
 | Linux | Windows | macOS |
 | --- | --- | --- |
@@ -127,311 +172,427 @@ in it) into the plugins folder and press **Reload**.
 
 ## Enabling
 
-Every plugin is **off until you enable it**: installing one runs none of
-its code. The Plugins tab lists each plugin with its version, what it says
-it does, who wrote it, its license, and the commands and checks it adds.
-Check its box to enable it; Moonglow remembers. **Run Tests**, beside a
-plugin that comes with tests of its own, runs them, and the log says
-what each came to
+Every plugin is **off until you enable it**. When you install a plugin,
+none of its code runs. The Plugins tab lists each plugin with:
+
+- its version;
+- what it says it does;
+- who wrote it;
+- its license;
+- the commands and checks that it adds.
+
+To enable a plugin, check its box. Moonglow remembers this. Some plugins
+come with tests of their own. Beside such a plugin, **Run Tests** runs
+these tests, and the log tells you the result of each
 ([Writing plugins](16-writing-plugins.md#a-plugins-own-tests)).
 
-A plugin that can't be read is listed with what is wrong (its manifest
-has a fault, its script is missing, or it was written for a version of
-the plugin API this Moonglow doesn't have).
+If Moonglow cannot read a plugin, the tab lists it with what is wrong:
+
+- its manifest has a fault;
+- its script is missing;
+- or it was written for a version of the plugin API that this Moonglow
+  does not have.
 
 ## Removing
 
-**Remove…** beside a plugin on the Plugins tab deletes the plugin's
-folder, after asking. Your modules are not touched: what the plugin's
-commands changed in them stays.
+**Remove…** beside a plugin on the Plugins tab deletes the folder of the
+plugin. It asks you first. Moonglow does not touch your modules: what the
+commands of the plugin changed in them stays.
 
-Remove is for plugins installed from an archive. For a plugin whose
-folder you copied in yourself it is grayed (Moonglow deletes only what it
-installed): delete its folder, and press **Reload**.
+Remove is for plugins that you installed from an archive. For a plugin
+whose folder you copied in yourself, Remove is grayed, because Moonglow
+deletes only what it installed. Delete the plugin's folder yourself, and
+press **Reload**.
 
 ## A project's own plugins
 
-A team can keep its plugins with its project: in a folder `plugins/`
-beside `nasher.cfg` (or a module folder's own), or the folder the
-project's `moonglow.toml` names
-([The project file](03-modules.md#the-project-file-moonglowtoml)). Every builder who
-checks the project out has them, in step with the module, with nothing
-to install.
+A team can keep its plugins with its project, in one of these folders:
+
+- a folder `plugins/` beside `nasher.cfg`;
+- a folder `plugins/` in a module folder;
+- the folder that the project's `moonglow.toml` names
+  ([The project file](03-modules.md#the-project-file-moonglowtoml)).
+
+Every builder who checks out the project has these plugins, in step with
+the module, and has nothing to install.
 
 **None of them runs until you allow it.** When you open the project,
-Moonglow lists each of its plugins you have not answered for, with what it
-adds: its commands (and the right-click menus they are in), its checks,
-what it does by itself, and the settings it keeps (those the team shares
-are written into `moonglow.toml`). For each, **Allow** or **Don't Allow**;
-**Allow All** (there when more than one is asked about) allows each of
-them as it is; **Decide Later** leaves them all off now and asks again at
-the next opening (and before it about one of them whose own files change
-meanwhile, a pull's; not for other changes in the folder).
+Moonglow lists each of its plugins that you have not answered for. For
+each, it shows what the plugin adds:
 
-- What you allow is the plugin **as it is now**: Moonglow reads its
-  files when the project is opened, runs it from what it read, and
-  keeps your answer with a digest of them. When the plugin changes (a
-  pull brings another version, or other code under the same one), it is
-  off again, and you are asked again, told what it was. Its `tests`
-  folder is not part of it.
-- While the project is open, Moonglow looks at its plugins' folder every
-  few seconds: a plugin changed there (a pull, an edit) is read again,
-  off until you allow it as it is, and one new there is asked about,
-  without opening the project again.
-- **Don't Allow** keeps it off, however it changes, and it is not asked
-  about again; check it on the Plugins tab to allow it later.
-- Your answers are **yours alone**, and never in the project: Moonglow
-  keeps them in its own folder (`project-plugins.toml` beside the plugins
-  folder), by the project's place on your disk, the plugin and the
-  digest of its files. A yes holds for those very files wherever they
-  are: the project moved or copied elsewhere on disk (another clone, a
-  worktree) runs the plugins you allowed, as they were, without asking
-  again. A no holds for that project alone. A project's files can't answer for you: a
-  checkout that comes with answers of its own (a `[project_plugins]`
-  section in a committed `.moonglow/user.toml`, say) allows nothing, and
-  the log says so. `mg` reads the same answers, and `mg plugin allow`
-  gives them from a terminal (`mg plugin allow --prune` takes out those
-  of projects no longer on disk, such as a removed worktree).
-- The Plugins tab lists them under **This Project's Plugins**, each
-  marked as the project's, with what you answered. Its box allows it (as
-  it is now) or turns it off. They have no Remove: they are the
-  project's files.
-- A project's plugin of the same id as one you installed runs in its
-  stead while the project is open, once allowed.
-- An allowed project's plugin runs as any plugin does: sandboxed, and
-  asking before it reads or writes a file of yours.
+- its commands, and the right-click menus that they are in;
+- its checks;
+- what it does by itself;
+- the settings that it keeps. The settings that the team shares are
+  written into `moonglow.toml`.
 
-A module kept in one file (`.mod`) has no project, and no plugins of its
-own.
+For each plugin, choose **Allow** or **Don't Allow**.
+
+- **Allow All** allows each of the plugins as it is. It is there only when
+  Moonglow asks about more than one plugin.
+- **Decide Later** leaves all of them off now, and asks again at the next
+  opening. If the plugin's own files change before then (for example, by a pull), Moonglow asks about that plugin earlier. It does not do this for
+  other changes in the folder.
+
+More rules:
+
+- What you allow is the plugin **as it is now**. Moonglow reads the
+  plugin's files when the project is opened, runs the plugin from what it
+  read, and keeps your answer with a digest of the files. When the plugin
+  changes, it is off again, and Moonglow asks you again. Moonglow tells
+  you what the plugin was. The plugin changes, for example, when a pull brings a different version, or when its code changes under the same version. The
+  plugin's `tests` folder is not part of the plugin.
+- While the project is open, Moonglow looks at the folder of its plugins
+  every few seconds. If a plugin changed there (a pull, an edit), Moonglow
+  reads it again. The plugin is off until you allow it as it is. If a
+  plugin is new there, Moonglow asks about it. You do not have to open the
+  project again.
+- **Don't Allow** keeps the plugin off, however it changes. Moonglow does
+  not ask about it again. To allow it later, check it on the Plugins tab.
+- Your answers are **yours alone**, and they are never in the project.
+  Moonglow keeps them in its own folder (`project-plugins.toml` beside the
+  plugins folder). It keeps them by the place of the project on your disk,
+  the plugin, and the digest of the plugin's files.
+  - A yes holds for those exact files, wherever they are. If you move or
+    copy the project to a different place on disk (another clone, a
+    worktree), Moonglow runs the plugins that you allowed, as they were,
+    without asking again.
+  - A no holds only for that project.
+  - The files of a project cannot answer for you. A checkout can come with
+    answers of its own, for example a `[project_plugins]` section in a
+    committed `.moonglow/user.toml`. Such answers allow nothing, and the
+    log tells you so.
+  - `mg` reads the same answers. `mg plugin allow` gives answers from a
+    terminal. `mg plugin allow --prune` takes out the answers for projects
+    that are no longer on disk, such as a removed worktree.
+- The Plugins tab lists these plugins under **This Project's Plugins**.
+  Each is marked as the project's, with what you answered. Its box allows
+  it (as it is now) or turns it off. They have no Remove, because they are
+  the project's files.
+- If a project's plugin has the same id as a plugin that you installed,
+  the project's plugin runs in place of yours while the project is open,
+  once you allow it.
+- An allowed project plugin runs as any plugin does. It is sandboxed, and
+  it asks before it reads or writes a file of yours.
+
+A module that is kept in one file (`.mod`) has no project, and no plugins
+of its own.
 
 ## Settings
 
-A plugin may keep settings: a team's prefix, your builder code, how
-strict a check is. **Settings…** beside it on the Plugins tab opens them
-in a form, each with what it is (a tip says more) and where it is kept:
+A plugin may keep settings: a team's prefix, your builder code, or how
+strict a check is. **Settings…** beside the plugin on the
+Plugins tab opens them in a form. The form shows each setting with what
+it is (a tooltip tells you more) and where Moonglow keeps it:
 
-- **yours**: in Moonglow's own folder, for every module (`mg` reads and
-  keeps them too);
+- **yours**: in Moonglow's own folder, for every module. `mg` also reads
+  and keeps these settings.
 - **the team's**: in the project's `moonglow.toml`, which goes with the
-  project to every builder (Save writes it there, the rest of the file as
-  it was);
-- **yours, for this project**: in the project's `.moonglow/user.toml`,
-  never shared.
+  project to every builder. Save writes the setting there, and leaves the
+  rest of the file as it was.
+- **yours, for this project**: in the project's `.moonglow/user.toml`.
+  Moonglow never shares these.
 
-**Save** keeps what changed; **Defaults** puts each back to the plugin's
-own value (a value back at its default is taken out of where it was
-kept). Without a project open, the team's and the project's settings
-can't be changed. A plugin's command may set one itself (your builder
-code, asked for once); the log says what it set, and where, and a value
-a command set whose edits did not go in is not kept. What a project's
-files hold that a plugin doesn't know, or of the wrong kind, is said in
-the log when the project is opened, and in the form, whose **Tidy Up**
-takes it out (or moves it to the file its scope keeps it in).
+**Save** keeps what changed. **Defaults** puts each setting back to the
+plugin's own value. A value that is back at its default is taken out of
+the place where it was kept. Without an open project, you cannot change
+the team's settings or the project's settings.
 
-A setting is a field of its kind: text (held, where the plugin says, to
-a pattern, said as you type), a whole number or a number with a
-fraction, a box, a choice, a list (a box for each of its choices, or a
-text a line), a color (a swatch and its `#rrggbb`), or a path, whose
-**Choose…** picks a file or, where the plugin says, a folder.
+A command of a plugin may set a setting itself (your builder code, which
+it asks for once). The log tells you what the command set, and
+where. If the edits of the command did not go in, Moonglow does not keep
+a value that the command set.
+
+The files of a project can hold settings that a plugin does not know, or
+values of the wrong kind. Moonglow tells you about them in the log when
+the project is opened, and in the form. **Tidy Up** in the form takes them
+out, or moves them to the file that their scope keeps them in.
+
+A setting is a field of its kind:
+
+- text. Where the plugin says so, the text must match a pattern, and the
+  field tells you while you type.
+- a whole number, or a number with a fraction;
+- a box;
+- a choice;
+- a list: a box for each of its choices, or one line of text for each
+  item;
+- a color: a swatch and its `#rrggbb`;
+- a path. Its **Choose…** picks a file, or, where the plugin says so, a
+  folder.
 
 ## Commands
 
-An enabled plugin's commands are in the **Plugins** menu and in
-Quick Open (Ctrl+P; Ctrl+Shift+P among the commands alone), with the plugin's name. A plugin may
-suggest a key for a command; **Tools › Options › Keyboard** lists plugin
-commands with the rest, and any of them can be given a key or have it
-changed there. A command run by its key while you are typing in a field
-runs on what you typed: the field sets it first, as when you click
-elsewhere.
+The commands of an enabled plugin are in the **Plugins** menu and in Quick
+Open (Ctrl+P; Ctrl+Shift+P looks only among the commands), with the name
+of the plugin. A plugin may suggest a key for a command.
+**Tools › Options › Keyboard** lists plugin commands with the other
+commands. There you can give any of them a key, or change its key. If you
+run a command by its key while you type in a field, the command runs on
+what you typed. The field sets the value first, as when you click
+somewhere else.
 
-A command made for a kind of object (placeables, creatures…), for
-areas, for tiles or for a kind of resource (scripts) is also in their
-right-click menus: the area view's menu on the objects selected (an
-area's under **The Area**; with nothing selected, on the area), its
-tile menu, the module tree's rows and groups, the Outliner's rows, the
-palettes' blueprints and categories, the menu of an editor's tab (a
-blueprint's or a placed object's Properties, an area or its Area
-Properties, a script, a conversation),
-the script editor's menu, and the rows of Find References and Advanced
-Search. It comes after the
-menu's own commands, above Variables and Properties, and acts on what
-you clicked: every object selected in the area view, every blueprint
-chosen in the palette, every one of a group or a category. A command may
-be for placed objects alone or blueprints alone. The Plugins tab says
-which menus each command is in. Chosen from the Plugins menu instead, it
-acts on what is chosen in the pane you last clicked in (the module tree,
-a palette, an area's view), or else on the objects selected in the area
-view, or else on the blueprints selected in the palette.
+A command can be made for a kind of object (placeables, creatures…), for
+areas, for tiles, or for a kind of resource (scripts). Such a command is
+also in their right-click menus:
 
-A command needs a module open. It runs as other long work does ([Long
-work](09-build-and-test.md)): a window names it, shows how far it is, and
-has **Cancel**, and the Status Bar shows its name and a bar. If it asks
-something, the question is in that window. A plugin's window is headed by
-the command's title alone (its plugin's name shows when you point at it),
-and leaves the window behind it as it is, not dimmed, so that a color
-being picked in it can be judged on the area. When it is done, the log
-says what it changed:
+- the menu of the area view, on the objects selected. For an area, it is
+  under **The Area**. With nothing selected, it is on the area.
+- the tile menu of the area view;
+- the rows and groups of the module tree;
+- the rows of the Outliner;
+- the blueprints and categories of the palettes;
+- the menu of an editor's tab: the Properties of a blueprint or of a
+  placed object, an area or its Area Properties, a script, or a
+  conversation;
+- the menu of the script editor;
+- the rows of Find References and Advanced Search.
+
+The command comes after the menu's own commands, above Variables and
+Properties. It acts on what you clicked: every object selected in the area
+view, every blueprint chosen in the palette, or every item of a group or a
+category. A command may be only for placed objects or only for blueprints.
+The Plugins tab tells you which menus each command is in.
+
+If you choose the command from the Plugins menu instead, it acts on what
+is chosen in the pane that you last clicked in (the module tree, a
+palette, or the view of an area). If there is nothing, it acts on the
+objects selected in the area view. If there are none, it acts on the
+blueprints selected in the palette.
+
+A command needs an open module. It runs as other long work does ([Long
+work](09-build-and-test.md)):
+
+- A window names the command, shows its progress, and has **Cancel**.
+- The Status Bar shows its name and a bar.
+- If the command asks something, the question is in that window.
+- The window of a plugin is headed only by the title of the command. When
+  you point at the title, the name of its plugin shows.
+- The window leaves the window behind it as it is, not dimmed. Thus you
+  can judge on the area a color that you pick in it.
+
+When the command is done, the log tells you what it changed:
 
 ```text
 Tag conventions: Fix Creature Tags changed 12 resources (Edit › Undo takes it back)
 ```
 
-In the window, what Moonglow keeps in step when you edit stays in step
-after a plugin's edits too: an item's cost, a creature's hit points and
-challenge rating.
+In the window, Moonglow keeps some values in step when you edit. These
+values also stay in step after the edits of a plugin: the cost of an
+item, and the hit points and challenge rating of a creature.
 
 ## Exporters and importers
 
-A plugin may add ways to write the module, or what is selected, to a
-file or a folder, and to read one into the module (since plugin API
-0.6). With such a plugin enabled, **File › Export** opens a menu of
-Moonglow's own **Export…** (to an ERF) and the plugins' exporters, and
-**File › Import** likewise. Choosing one asks where first: the file to
-write (in the save dialog, with the exporter's kind of file), the file
-to read (the open dialog shows the kinds it reads), or a folder. The
-plugin's code runs after you have chosen, and reaches only that.
+Since plugin API 0.6, a plugin may add ways to write the module, or what
+is selected, to a file or a folder. It may also add ways to read a file
+or a folder into the module.
 
-An exporter changes nothing in the module: there is nothing to undo, and
-the files it wrote stay (the log says where). One made for what is
-selected (a creature sheet of the creatures chosen in the palette, say)
-is grayed until what is selected is of its kind. What an importer
-reads goes into the module as one step: **Edit › Undo** takes it all
-back.
+If such a plugin is enabled, **File › Export** opens a menu. The menu
+holds Moonglow's own **Export…** (to an ERF) and the exporters of the
+plugins. **File › Import** does the same for importers.
+
+When you choose one, it first asks where:
+
+- the file to write. The save dialog shows the exporter's kind of file.
+- the file to read. The open dialog shows the kinds that the importer
+  reads.
+- or a folder.
+
+The code of the plugin runs after you have chosen. It reaches only what
+you chose.
+
+An exporter changes nothing in the module. There is nothing to undo, and
+the files that it wrote stay. The log tells you where they are. Some
+exporters are made for what is selected, for example a creature sheet of
+the creatures chosen in the palette. Such an exporter is grayed until what
+is selected is of its kind. What an importer reads goes into the module
+as one step. **Edit › Undo** takes all of it back.
 
 ## Wizards
 
-A plugin's wizards are in the **Wizards** menu, under Moonglow's own
-(since plugin API 0.6). A wizard asks page by page in its window, with
-**< Back**, **Next >** (on the last page, **Finish**) and **Cancel** at
-its foot; what
-you give on one page may change the pages after it, and a page that
-finds something wrong with what you gave says so and stays. Back keeps
-what you typed. Nothing is made until Finish, and what Finish makes is
-one step of Undo; Cancel makes nothing.
+Since plugin API 0.6, the wizards of a plugin are in the **Wizards** menu,
+under Moonglow's own wizards. A wizard asks its questions page by page in
+its window. At its foot are **< Back**, **Next >** (on the last page,
+**Finish**), and **Cancel**.
+
+- What you give on one page may change the pages after it.
+- If a page finds something wrong with what you gave, it tells you so,
+  and it stays.
+- Back keeps what you typed.
+- The wizard makes nothing until Finish. What Finish makes is one step of
+  Undo.
+- Cancel makes nothing.
 
 ## Panels
 
-A plugin's panels are tabs of their own: **Plugins › Panels** shows and
-hides each (a check beside those shown), and Quick Open finds them by name
-(since plugin API 0.6). A panel opens as editors do: as a document tab
-beside the others, which you may split beside the area or another editor,
-or in a window of its own when **Tools › Options › General › Open
-editors** is As Floating Windows. It belongs to no one editor, so it is
-not in the Right Dock, whose panels follow the editor in front: it stays
-where you put it. It is reopened with the other open tabs. **Refresh** at
-its top draws it again, with the plugin's name beside it. It shows what
-its plugin says, in Moonglow's own headings, text, lists, buttons and
-fields: a list's item opens what it names, and a button runs one of the
-plugin's commands, with its own step of Undo. A field (since plugin API
-0.9) is a form's (text, a number, a check, a choice, a color) that stays:
-what you set in it stays until the plugin shows another value there (the
-tint of another placeable you select, say), and a field may run one of the
-plugin's commands when you set it (a color when its picker closes, text or
-a number when you leave it, a check box or a choice at once), with its own step
-of Undo. A color field may show the color on the objects selected while
-its picker is open, as a form's does; a choice may show a swatch beside
-each of its options. It is drawn again by itself after the plugin's
-commands, and, if its plugin says so, after each change of the module
-(once you stop, while you drag or type) or when what is selected changes.
-Its plugin's code runs beside the window, so a panel never slows it down:
-while it draws, the panel shows what it showed before. A panel goes when
-its plugin is disabled.
+The panels of a plugin are tabs of their own. **Plugins › Panels** shows
+and hides each panel. A check mark is beside the panels that show. Quick
+Open finds panels by name. (All of this applies since plugin API 0.6.)
+
+A panel opens as editors do: as a document tab beside the other tabs,
+which you can split beside the area or another editor. If **Tools ›
+Options › General › Open editors** is As Floating Windows, it opens in a
+window of its own. A panel belongs to no one editor. Thus it is not in the
+Right Dock, whose panels follow the editor in front. It stays where you
+put it. Moonglow opens it again with the other open tabs.
+
+**Refresh** at the top of a panel draws the panel again. The name of the
+plugin is beside it. A panel shows what its plugin says, in Moonglow's own
+headings, text, lists, buttons, and fields:
+
+- An item of a list opens what it names.
+- A button runs one of the plugin's commands, with its own step of Undo.
+- A field (since plugin API 0.9) is a field of a form: text, a number, a
+  check, a choice, or a color. It stays: what you set in it stays until
+  the plugin shows a different value there, for example the tint of a
+  different placeable that you select.
+- A field may run one of the plugin's commands when you set it, with its
+  own step of Undo. A color field runs it when its picker closes. A text
+  field or a number field runs it when you leave it. A check box or a
+  choice runs it at once.
+- While its picker is open, a color field may show the color on the
+  selected objects, as the color field of a form does.
+- A choice may show a swatch beside each of its options.
+
+The panel is drawn again by itself after the commands of its plugin. If
+its plugin says so, the panel is also drawn again after each change of the
+module, or when the selection changes. After a change of the module, this
+happens once you stop, not while you drag or type. The code of the plugin
+runs beside the window. Thus a panel never slows the window down: while
+the plugin draws, the panel shows what it showed before. A panel goes
+when its plugin is disabled.
 
 ## Layers
 
-A plugin's layer adds models to the areas' 3D views (since plugin API
-0.12): the `tile-magic` example draws other tiles over an area. They are
-there while the plugin is enabled, and a bar over the view says whose
-they are and how many: **Tile Magic shows 14 models: not saved**. Clear
-its **Show** to hide them in that view.
+Since plugin API 0.12, a layer of a plugin adds models to the 3D views of
+the areas. The `tile-magic` example draws other tiles over an area. The
+models are there while the plugin is enabled. A bar over the view tells
+you whose they are and how many there are: **Tile Magic shows 14 models:
+not saved**. To hide them in that view, clear the bar's **Show**.
 
-They are only seen. Nothing of them is in the area or your module: they
-are not saved, undone, selected, checked, walked on or on the minimap,
-and their lights, animation, particles and grass are not drawn. A
-layer's code runs beside the window, once edits have stopped, and has
-250 milliseconds. If it takes longer the view keeps the models of its
-last run, and the bar says so. If it fails its models go, and the log
-says why.
+You can only see the models. No part of them is in the area or in your
+module:
 
-A layer has at most 250 entries, and an area's layers together draw at
-most 500 models and 250,000 triangles. Entries past a limit are left
-out, never without a word: the bar says how many are drawn (**250 of 300
-models**), and the bar and the log say how many are left out and by which
-limit (**50 of 300 left out: a layer has at most 250 entries**). A
-hidden layer still counts. The limits keep a view turned within the
-time of a frame at 144 a second, as measured on one machine (a Radeon
-RX 9070 XT). There the cost was the entries, the processor's work for
-each model drawn, not the triangles.
+- they are not saved, undone, selected, checked, or walked on;
+- they are not on the minimap;
+- their lights, animation, particles, and grass are not drawn.
+
+The code of a layer runs beside the window, once edits have stopped. It
+has 250 milliseconds. If it takes longer, the view keeps the models of
+its last run, and the bar tells you so. If it fails, its models go, and
+the log tells you why.
+
+These are the limits:
+
+- A layer has at most 250 entries.
+- All the layers of an area together draw at most 500 models and 250,000
+  triangles.
+
+Moonglow leaves out the entries past a limit, but it always tells you.
+The bar tells you how many are drawn (**250 of 300 models**). The bar and
+the log tell you how many are left out, and by which limit (**50 of 300
+left out: a layer has at most 250 entries**). A hidden layer still counts.
+While you turn a view, the limits keep each picture within the time of
+one frame at 144 frames per second. This was measured on one machine (a Radeon RX 9070
+XT). There, the cost came from the entries, the work of the processor for
+each model drawn, not from the triangles.
 
 ## Checks
 
-An enabled plugin's checks run with **Build › Verify Module**, along with
-Moonglow's own. Their findings are listed with the rest in **Problems**,
-a tab of the Bottom Dock (under its Verify Module heading; the Problems
-switch in the Status Bar opens it and counts them), and in the log, as
-warnings or errors, each naming the resource and the field. A check that
-fails is reported as an error too, and the other checks still run.
+The checks of an enabled plugin run with **Build › Verify Module**, with
+Moonglow's own checks. Their findings are listed with the other findings:
 
-A finding may come with a **fix**: a button beside it, in Problems and in
-the log, which says what it does ("Upper-case this tag"). Nothing changes
-until you click it; then its edits go in as one step, which **Undo**
-takes back, and the button says **Fixed** (Undo offers it again).
-**Fix All** (with the count of them) beside the first of a check's fixes
-makes every one of them, as one step. A fix
-whose label ends in "…" asks first: it runs the plugin's command on the
-finding, whose form asks what it needs. A fix is worked out when Verify runs: if
-what it would change has changed since (by hand, or by another fix that
-did more than set fields), it is refused, and the log says to verify
-again. Moonglow's own checks have fixes where the right change is plain
-(a tag that is to be unique: the others retagged; an area's variables
-in its ARE: moved to its GIT).
+- in **Problems**, a tab of the Bottom Dock, under its Verify Module
+  heading. The Problems switch in the Status Bar opens the tab and counts
+  the findings.
+- in the log.
+
+They show as warnings or errors. Each names the resource and the field. A
+check that fails is also reported as an error, and the other checks still
+run.
+
+A finding may come with a **fix**. A fix is a button beside the finding,
+in Problems and in the log. The button tells you what it does ("Upper-case
+this tag").
+
+- Nothing changes until you click it. Then its edits go in as one step,
+  which **Undo** takes back. The button then says **Fixed**. Undo offers
+  the fix again.
+- **Fix All**, with the count of the fixes, is beside the first fix of a
+  check. It makes every fix of that check, as one step.
+- A fix whose label ends in "…" asks first. It runs the plugin's command
+  on the finding, and the form of the command asks for what it needs.
+- Moonglow works out a fix when Verify runs. If what the fix would change
+  has changed since, Moonglow refuses the fix, and the log tells you to
+  verify again. Such a change is a change by hand, or by another fix that
+  did more than set fields.
+
+Moonglow's own checks have fixes where the right change is plain. For
+example: a tag that must be unique gets the other objects retagged. The
+variables of an area in its ARE are moved to its GIT.
 
 ## What plugins do by themselves
 
-A plugin may act on what you do, as its manifest says (the Plugins tab
-lists it: "By itself, before a save, reads each resource it writes
-(are): may warn of one, or stop the save: <event id>", the id being the
-one the manifest gives the event).
+A plugin may act on what you do, as its manifest says. The Plugins tab
+lists this: "By itself, before a save, reads each resource
+it writes (are): may warn of one, or stop the save: <event id>". The id
+is the one that the manifest gives the event.
 
-**Before a save.** A plugin may read what the save would write, each
-resource as it was and as it will be, and hold it to a team's rules (an
-area's tag that players' places are kept by, say). If it has something
-to say, nothing is written yet: a window lists it (**Before Saving**, or
-**Not Saved** for a refusal). A **warning** is
-yours to weigh: **Save Anyway** writes the module as it is, **Cancel**
-writes nothing. A **refusal** stops the save: the window says why, and
-**Close** leaves the module unsaved. Beside either, a plugin may offer a
-fix (Put back TAVERN); clicking it makes the change, as a step Edit ›
-Undo takes back, and saves again, the plugins reading the module as it
-now is. Save As is asked about as Save is. Before a save a plugin never
-changes the module itself: you save what you see. A plugin that fails,
-or takes longer than it may (5 seconds, or as the Plugins tab's **Time
-within a save or a paste** sets it), is a warning in that window ("could not check the save"),
-never a refusal, so a broken plugin never keeps you from saving
-(disable it on the Plugins tab). After a save, a plugin may read what
-was written (to copy it somewhere you chose, say).
+**Before a save.** A plugin may read what the save would write: each
+resource as it was, and as it will be. It may hold the resources to the
+rules of a team, for example the tag of an area that the places of
+players are kept by.
 
-**On a paste, and on what a wizard makes.** When you place or paste
-objects in an area, or a wizard (area, creature, item, placeable,
-door…, the Script Wizard), Add to Palette, Setup Store, Copy, New
-Script, a new NUI window or an import makes something, a plugin
-may change what was made at once: give a pasted waypoint a tag of its
-own, put the team's variable on a new area. Moonglow's own work comes
-first (your builder code in the ResRef, the project's store script),
-the plugin's after, and both are **one step of Undo**: one Edit › Undo
-takes back the paste and what the plugin did to it. The log says what
-each plugin changed. Moonglow's warning of a tag a paste doubled comes
-after the plugins, so a tag a plugin made the copy's own is not
-reported. A plugin that fails there is said in the log, and what you
-made is as Moonglow made it.
+- If the plugin has something to say, nothing is written yet. A window
+  lists what it says: **Before Saving**, or **Not Saved** for a refusal.
+- A **warning** is for you to weigh. **Save Anyway** writes the module as
+  it is. **Cancel** writes nothing.
+- A **refusal** stops the save. The window tells you why. **Close** leaves
+  the module unsaved.
+- Beside a warning or a refusal, a plugin may offer a fix (Put back
+  TAVERN). If you click it, it makes the change as a step that Edit › Undo
+  takes back. Then it saves again, and the plugins read the module as it
+  is now.
+- Save As is asked about as Save is.
+- Before a save, a plugin never changes the module itself: you save what
+  you see.
+- A plugin can fail, or take longer than it may. The limit is 5 seconds,
+  or what **Time within a save or a paste** on the Plugins tab sets. Then
+  the plugin is a warning in that window ("could not check the save"),
+  never a refusal. Thus a broken plugin never keeps you from saving.
+  Disable such a plugin on the Plugins tab.
+- After a save, a plugin may read what was written, for example to copy
+  it to a place that you chose.
+
+**On a paste, and on what a wizard makes.** A plugin may at once change
+what was made in these cases:
+
+- when you place or paste objects in an area;
+- when one of these makes something: a wizard (area, creature, item,
+  placeable, door…, the Script Wizard), Add to Palette, Setup Store, Copy,
+  New Script, a new NUI window, or an import.
+
+A plugin can give a pasted waypoint a tag of its own, or put
+the team's variable on a new area.
+
+- Moonglow's own work comes first (your builder code in the ResRef, the
+  project's store script). The plugin's work comes after.
+- Both are **one step of Undo**: one Edit › Undo takes back the paste and
+  what the plugin did to it.
+- The log tells you what each plugin changed.
+- Moonglow warns of a tag that a paste doubled. This warning comes after
+  the plugins. Thus Moonglow does not report a tag that a plugin made the
+  copy's own.
+- If a plugin fails there, the log tells you so, and what you made is as
+  Moonglow made it.
 
 ## The console
 
-The Plugins tab has a **Console** at its foot (click its heading to
-unfold it): a place to try the plugin API on the open module, a line or
-a few at a time, run with **Run**. `mg` and `ctx` are at hand, as in
-a command; what the code returns is shown, and its edits go in as one
-step, as a command's do.
+The Plugins tab has a **Console** at its foot. To unfold it, click its
+heading. In the console, you can try the plugin API on the open module,
+one line or a few lines at a time. **Run** runs them. `mg` and `ctx` are
+available, as in a command. The console shows what the code returns. The
+edits of the code go in as one step, as the edits of a command do.
 
 ```lua
 return ctx.module:resources("utc")
@@ -443,9 +604,10 @@ for _, name in ctx.module:resources("utm") do
 end
 ```
 
-The console needs no plugin to be installed or enabled. It is the
-quickest way to a one-off batch edit, and to finding out what a
-resource's fields are called (`return ctx.module:gff("guard.utc")`).
+The console needs no installed or enabled plugin. It is the quickest way
+to do a one-off batch edit. It is also the quickest way to find out the
+names of the fields of a resource
+(`return ctx.module:gff("guard.utc")`).
 
 ## From the command line
 
@@ -472,47 +634,64 @@ mg plugin install tag-conventions-1.0.0.zip plugins
 mg plugin remove example.tag-conventions plugins
 ```
 
-`mg` has no list of enabled plugins: it runs the plugin you name, and
-a project's own plugins as you allowed them in Moonglow (`mg verify`
-says each that did not run, and why); `--allow-project-plugins` runs
-every one of them, for a build pipeline, where nobody is asked. `mg
-plugin list --project` lists them with what you answered and their
-settings. A plugin's settings with `mg` are those the project's files
-hold, else the defaults, and `--setting ID=VALUE` for one run: `mg`
-keeps none of yours (those of scope "user"). It applies a command's
-edits as given (an item's cost is not recomputed).
-`mg verify` makes a finding's fix only when `--fix` names its check, and
-`mg plugin test` runs a plugin's own tests
-([Writing plugins](16-writing-plugins.md#a-plugins-own-tests)). `mg
-set`, `mg apply` and `mg bake-walkmesh` ask the plugins `--plugins`
-names, and the project's as you allowed them, before they save: a
-refusal is an error and nothing is written (by `mg bake-walkmesh`, no
-hak and no rows file either), a warning is said and the save goes on.
-Every other command that changes a module's resources asks the
-project's plugins the same way before it saves: `mg rename`, `mg
-replace`, `mg areas`, `mg update-instances`, `mg import`, `mg
-compile`, `mg dialog-import`, `mg attach` (which copies nothing into
-the user folder where they refuse), `mg nui new`, `mg nui generate`,
-`mg nui import`, `mg verify --fix` and `mg plugin run`. `mg`
-has no wizards and no paste, so a plugin's handler of those runs only
-by hand (`mg plugin run --event`). A plugin's exporters and importers
-run with `mg plugin export` and `mg plugin import`, and its wizards with
-`mg plugin wizard`, each page answered from `--answers` (a JSON file of
-the fields' values by id) and `--answer`, the rest by their defaults
-(since plugin API 0.6). A panel is the window's alone.
+`mg` has no list of enabled plugins. It runs the plugin that you name. It
+also runs the project's own plugins as you allowed them in Moonglow.
+`mg verify` tells you each plugin that did not run, and why.
+`--allow-project-plugins` runs every one of the project's plugins. It is
+for a build pipeline, where nobody is asked.
+`mg plugin list --project` lists the project's plugins with what you
+answered and with their settings.
+
+With `mg`, the settings of a plugin are the settings that the project's
+files hold. If there are none, they are the defaults. `--setting ID=VALUE`
+sets one for one run. `mg` keeps none of your settings (the settings of
+scope "user"). `mg` applies the edits of a command as the command gives
+them: it does not compute the cost of an item again.
+
+`mg verify` makes the fix of a finding only when `--fix` names its check.
+`mg plugin test` runs the plugin's own tests
+([Writing plugins](16-writing-plugins.md#a-plugins-own-tests)).
+
+`mg set`, `mg apply`, and `mg bake-walkmesh` ask the plugins that
+`--plugins` names before they save. They also ask the project's plugins,
+as you allowed them.
+
+- A refusal is an error, and nothing is written. For `mg bake-walkmesh`,
+  this includes no hak and no rows file.
+- A warning is told, and the save goes on.
+
+Every other command that changes the resources of a module asks the
+project's plugins in the same way before it saves. These commands are:
+`mg rename`, `mg replace`, `mg areas`, `mg update-instances`,
+`mg import`, `mg compile`, `mg dialog-import`, `mg attach`, `mg nui new`,
+`mg nui generate`, `mg nui import`, `mg verify --fix`, and
+`mg plugin run`. Where the plugins refuse, `mg attach` copies nothing into
+the user folder.
+
+`mg` has no wizards and no paste. Thus a plugin's handler of those runs
+only by hand (`mg plugin run --event`). Since plugin API 0.6, these also
+run with `mg`:
+
+- the exporters and importers of a plugin, with `mg plugin export` and
+  `mg plugin import`;
+- its wizards, with `mg plugin wizard`. The command answers each page from
+  `--answers` (a JSON file of the values of the fields, by id) and from
+  `--answer`. The other fields take their defaults.
+
+A panel is only in the window.
 
 ## When something goes wrong
 
-- **A plugin's command fails.** The log has the error, with the script's
-  line. Nothing was changed.
-- **A plugin is not listed.** Its folder needs `plugin.cfg` directly in
-  it (not a folder deeper); press **Reload**.
-- **An archive is not installed.** The log and the Plugins tab say why;
-  of an archive of several plugins, which one is at fault, and none of
-  them is installed.
-- **Moonglow misbehaves with a plugin enabled.** Start it with
-  `--no-plugins`: no plugin is loaded, and the Plugins tab says so.
-  A crash report names the enabled plugins; when you report a problem,
-  say whether it happens without them.
-- **"It was written for plugin API …".** The plugin needs another
-  version of Moonglow; see its author's notes.
+- **A plugin's command fails.** The log has the error, with the line of
+  the script. Nothing was changed.
+- **A plugin is not listed.** The folder of the plugin needs `plugin.cfg`
+  directly in it, not in a folder deeper. Then press **Reload**.
+- **An archive is not installed.** The log and the Plugins tab tell you
+  why. For an archive of several plugins, they tell you which plugin is at
+  fault. Then none of the plugins is installed.
+- **Moonglow misbehaves with a plugin enabled.** Start Moonglow with
+  `--no-plugins`. No plugin is then loaded, and the Plugins tab tells you
+  so. A crash report names the enabled plugins. When you report a
+  problem, say whether it happens without them.
+- **"It was written for plugin API …".** The plugin needs a different
+  version of Moonglow. See the notes of its author.
