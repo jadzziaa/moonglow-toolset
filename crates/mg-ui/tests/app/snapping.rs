@@ -185,8 +185,8 @@ fn statue_row(h: &mut Harness<'_, Moonglow>) -> egui::Pos2 {
     h.run_steps(5);
     settle(h);
     let dock = right_dock_rect(h);
-    let rows = h.query_all_by_label_contains("Statue").map(|n| n.rect().center());
-    rows.filter(|c| dock.contains(*c)).next_back().expect("the statue's row in the palette")
+    let mut rows = h.query_all_by_label_contains("Statue").map(|n| n.rect().center());
+    rows.rfind(|c| dock.contains(*c)).expect("the statue's row in the palette")
 }
 
 /// A blueprint dragged from the palette, Ctrl pressed on the way: with
