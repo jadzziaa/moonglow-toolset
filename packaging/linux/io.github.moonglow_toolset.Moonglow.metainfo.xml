@@ -45,6 +45,17 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.15.0" date="2026-12-04">
+      <description>
+        <p>A Ruler measures between two points in an area, and alignment
+        guides show when a moved object lines up with another. A held Ctrl
+        key turns snapping on or off during a drag. A hak can be linked to
+        its source folder. Plugins can set a cell of the claims table.
+        Page Up and Page Down choose among door hooks stacked one above
+        another. Pasted objects stand at the correct height, and pasted
+        doors go on door hooks.</p>
+      </description>
+    </release>
     <release version="5.14.0" date="2026-12-03">
       <description>
         <p>Plugin API 0.13 gives plugins the claims table, the module's
