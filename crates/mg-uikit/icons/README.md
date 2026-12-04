@@ -31,3 +31,6 @@ and close to `appearance`, is a shield with two rank chevrons
 Added for the owner's request of 3 December 2026 (the area view's
 alignment guides): `align-guides`, Lucide's `align-start-horizontal`
 shape.
+
+Added for the owner's request of 3 December 2026 (the area view's Ruler):
+`ruler`, Lucide's `ruler` shape.

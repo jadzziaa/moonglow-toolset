@@ -52,6 +52,8 @@ icons! {
     WALKMESH = Walkmesh;
     SELECT_TILES = SelectTiles;
     PAINT = Paint;
+    /// The area view's Ruler (its tool shelf's).
+    RULER = Ruler;
     /// The area header's Area Properties (the Module panel header's Module Properties
     /// is `module`: `area-properties` and `properties` are one drawing).
     AREA_PROPERTIES = AreaProperties;
@@ -208,6 +210,7 @@ pub(crate) const AREA_TOOLS: [&str; 31] = [
     "Walkmesh…",
     "Select Tiles",
     "Paint",
+    "Ruler",
     "Area Properties",
     "Reorient Camera",
     "Go to Start Location",

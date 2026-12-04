@@ -11,6 +11,7 @@ mod common;
 #[path = "../support/own_cache.rs"]
 mod own_cache;
 mod paste_height;
+mod ruler;
 
 mod alignment_guides;
 mod appearance_tab;
