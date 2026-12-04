@@ -84,7 +84,7 @@ fn each_area_state_shows_its_hints() {
     }
     // (Ctrl's flip of the snap before the view's Middle Drag, which the
     // waypoint's long readout leaves no room for at this width.)
-    says(&mut h, &["Snap 0.5 m", "F: Move freely", "Esc: Cancel"], &["Drag: Move"]);
+    says(&mut h, &["Snap 0.5 m", "V: Move freely", "Esc: Cancel"], &["Drag: Move"]);
     assert!(said(&h).iter().any(|s| s == "Middle Drag: Turn view"), "{:?}", said(&h));
     h.key_press(egui::Key::Escape);
     h.step();

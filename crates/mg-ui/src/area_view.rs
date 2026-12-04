@@ -835,10 +835,9 @@ pub struct AreaView {
     snap: (Option<f32>, Option<f32>),
     /// The Turn list's angle (degrees), on or off: what Q and E turn by.
     turn_step: f32,
-    /// F, held during a drag, flips the snapping for the drag.
+    /// V, held during a drag, flips the snapping for the drag.
     snap_flipped: bool,
-    /// A drag that snaps is under way (not a box): F flips its snapping,
-    /// and does not focus the selection.
+    /// A drag that snaps is under way (not a box): V flips its snapping.
     snap_dragging: bool,
     /// Several selected objects turn about their middle as one
     /// (Options: the header's Together).
@@ -7181,10 +7180,8 @@ fn camera_input(
         arrows: crate::palette_view::has_arrows(ui.ctx()),
         letters: crate::palette_view::letters_taken(ui.ctx()),
     };
-    // (Not during a drag that snaps: F flips its snapping then.)
-    let focus_selection = focus_active
-        && !view.snap_dragging
-        && ui.input(|i| keys.pressed_but(i, Cmd::FocusSelection, typing, taken));
+    let focus_selection =
+        focus_active && ui.input(|i| keys.pressed_but(i, Cmd::FocusSelection, typing, taken));
     if !active {
         return focus_selection;
     }
@@ -7422,15 +7419,18 @@ fn place_door(app: &mut Moonglow, view: &mut AreaView, key: ResKey, door: DoorAt
 }
 
 /// The snapping that applies this frame ([`AreaView::snap`]): the
-/// settings', each flipped while F ([`SNAP_FLIP`]) is held during a drag
+/// settings', each flipped while V ([`SNAP_FLIP`]) is held during a drag
 /// (a move, a turn, a handle's, the start location's, a blueprint dragged
-/// to be placed, a paint stroke; not a box).
+/// to be placed, a paint stroke; not a box), with Shift too (the
+/// handles'), not with Ctrl (Ctrl+V pastes).
 fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
     let placing = egui::DragAndDrop::has_any_payload(ctx) && view.ghost_shown.is_some();
     view.snap_dragging =
         placing || view.paint.painting || view.drag.is_some_and(|d| !matches!(d, Drag::Box { .. }));
     let typing = ctx.memory(|m| m.focused().is_some());
-    view.snap_flipped = view.snap_dragging && !typing && ctx.input(|i| i.key_down(SNAP_FLIP));
+    view.snap_flipped = view.snap_dragging
+        && !typing
+        && ctx.input(|i| i.key_down(SNAP_FLIP) && !i.modifiers.command);
     let s = app.settings.snapping;
     let flip = view.snap_flipped;
     view.snap = (
@@ -7440,10 +7440,11 @@ fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
     view.turn_step = f32::from(s.angle);
 }
 
-/// The key that flips the snapping while it is held during a drag (the
-/// owner's choice for 5.15.1: Ctrl moves the camera, Shift is the
-/// handles'). Outside a drag it is Focus Selection's.
-pub(crate) const SNAP_FLIP: egui::Key = egui::Key::F;
+/// The key that flips the snapping while it is held during a drag, Shift
+/// held or not: the owner's choice for 5.15.2 (5.15.0 had Ctrl, which
+/// moves the camera; 5.15.1 F, which is Focus Selection's too). V is free
+/// in the area view with and without Shift.
+pub(crate) const SNAP_FLIP: egui::Key = egui::Key::V;
 
 /// The turn keys and how far each turns (radians, anticlockwise): Q and E
 /// by the Turn list's angle, on or off, Shift + Q and E by 90°.

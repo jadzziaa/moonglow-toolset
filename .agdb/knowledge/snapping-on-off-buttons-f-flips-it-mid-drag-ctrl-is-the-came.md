@@ -3,7 +3,7 @@ type: Decision
 title: "Snapping: on/off buttons, F flips it mid-drag (Ctrl is the camera's); old settings migrated in the readers"
 description: "How the area view's Snap/Turn on flags and the F flip during a drag work, why it moved from Ctrl, how F shares its key with Focus Selection, and where old snap settings are migrated"
 tags: []
-status: stable
+status: deprecated
 generated: { by: agdb/0.2.0, at: 2026-12-04T12:48:05Z }
 touches: ["crates/mg-ui/src/area_view.rs:snapping", "crates/mg-ui/src/settings.rs:Snapping", crates/mg-ui/src/area_view/bar.rs]
 asks:

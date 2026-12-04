@@ -419,7 +419,7 @@ fn hints(
         out.extend(k.hint(Cmd::DropToGround, "Drop to ground"));
     }
     // A drag that is no handle's (a paint stroke, a blueprint dragged in
-    // from the palette): F's flip of the grid, after the first hint
+    // from the palette): V's flip of the grid, after the first hint
     // (what is being placed).
     if view.drag.is_none() && view.snap_dragging {
         let now = view.snap.0.is_some() || (view.paint.painting && view.snap.1.is_some());
@@ -432,15 +432,15 @@ fn hints(
     out
 }
 
-/// What F does during a drag that snaps (`now`: it snaps as it is,
+/// What V does during a drag that snaps (`now`: it snaps as it is,
 /// `verb` what it does freely): held, it flips the snapping for the drag.
 fn flip_hint(view: &AreaView, now: bool, verb: &str) -> Hint {
-    let f = super::SNAP_FLIP.name();
+    let v = super::SNAP_FLIP.name();
     match (view.snap_flipped, now) {
-        (true, true) => Hint::new("Snapping").held(f),
-        (true, false) => Hint::new("Free").held(f),
-        (false, true) => Hint::new(format!("{verb} freely")).key(f),
-        (false, false) => Hint::new("Snap").key(f),
+        (true, true) => Hint::new("Snapping").held(v),
+        (true, false) => Hint::new("Free").held(v),
+        (false, true) => Hint::new(format!("{verb} freely")).key(v),
+        (false, false) => Hint::new("Snap").key(v),
     }
 }
 

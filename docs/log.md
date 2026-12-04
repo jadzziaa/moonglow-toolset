@@ -2,6 +2,10 @@
 
 ## 2026-12-04
 
+* **Update**: **V, not F, flips the snapping during a drag; F is Focus Selection alone again** (the owner's decision for 5.15.2; mg-ui; [Areas](manual/04-areas.md#selecting-and-arranging-objects)).
+  * **V held during a drag** flips **Snap** and **Turn** for that drag, as F did in 5.15.1: a move, a turn, a tilt, a scale, an arrow, the start location, a spawn point, a blueprint dragged in, and a paint stroke. It also works with Shift held, for the handles. It does not work with Ctrl held, because Ctrl+V pastes. The Status Bar says "V: Snap", "V: Move freely", and while V is held "V: Snapping" or "V: Free".
+  * **F is Focus Selection alone.** The gate that made Focus Selection do nothing during a snapping drag is removed: V is not Focus Selection's key, so the gate has no use.
+  * Tests: `snapping.rs` (`v_during_a_drag_flips_the_snapping`, now also with Shift and V held; `a_drag_says_how_to_flip_its_snapping`; `a_blueprint_dragged_in_snaps_while_v_is_held`; `a_painted_row_snaps_its_direction_while_v_is_held`), `handles.rs`'s `a_turn_s_wedge_and_the_snap_s_ticks` (V with and without Shift), and `status_hints.rs`.
 * **Fix**: **The Ruler measures with a click-drag** (the owner's report: a click-drag did nothing; mg-ui; [Areas](manual/04-areas.md#the-ruler)).
   * **The cause.** The Ruler set its points on clicks alone. A press that moved past egui's drag threshold was a drag, not a click, so no point was set, and the line showed only after a click had set the first point.
   * **Now** a press on the first point, a drag (the line follows the pointer), and a release on the second make a measure, as two clicks do. A drag always begins a new measure. A press and release that hardly moves is a click still. The Status Bar says "Drag: Measure", and during the drag "Release: Second point".

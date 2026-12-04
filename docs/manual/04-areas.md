@@ -165,7 +165,7 @@ or a job's window is in front, because that window takes the keys.
   Both are off at first. **Snap** snaps moved and placed objects to the
   grid in its list. **Turn** snaps turned objects to the angle in its
   list. **Q** and **E** always turn by the angle in the **Turn** list.
-  To flip the snapping for one drag, hold F during the drag
+  To flip the snapping for one drag, hold V during the drag
   (see [Snapping](#selecting-and-arranging-objects)).
 - **Together** and **Onto Objects** (one group of two toggles):
   **Together** turns several selected objects about their middle as one.
@@ -842,7 +842,7 @@ has the keys ([Conversations](06-conversations.md)).
 | Shift+G | Drop them onto the placeable below. |
 | Page Up, Page Down | Move them up or down to the next flat surface: a placeable's top, a floor, the ground. This also applies to a blueprint that is about to be placed. For a door on a door hook with other hooks above or below it, choose the next hook up or down (see Doors, below). |
 | Alt + drag | Raise or lower them. This does not apply to creatures, which stand on the ground. |
-| F, held during a drag | Flip the snapping for that drag. When **Snap** or **Turn** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. During a drag, F does not focus the selection. Ctrl during a drag moves the camera. |
+| V, held during a drag | Flip the snapping for that drag. When **Snap** or **Turn** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. V also flips the snapping when you hold Shift for the handles. Ctrl during a drag moves the camera. |
 | Delete | Delete them. |
 | Escape | Select nothing. First, it drops a drag, a brush, or a paste. |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste, in this area or in another. The copies follow the pointer, and each copy is outlined by the box of its model. Q and E turn them together before the click puts them down. |
@@ -912,7 +912,7 @@ What the drag has done shows too:
 
 - A turn fills a faint wedge from where the object faced to where it
   faces now, with a hollow triangle where the turn began. When the turn
-  snaps (**Turn** on, or **Turn** off and F held), small ticks show on
+  snaps (**Turn** on, or **Turn** off and V held), small ticks show on
   the ring of each object, at the facings that a snapped turn brings it
   to. The first selected object snaps to the
   angle, and the others turn by the same amount.
@@ -927,8 +927,8 @@ The Status Bar says the snap where the drag snaps:
 - the Turn snap, for a turn, a tilt, and the start location's turn;
 - the grid, for a move and for a scale. A scale goes in steps of 0.05.
 
-It also tells you what F does during the drag: "Snap", or "Move
-freely", "Turn freely", or "Scale freely". While you hold F, it says
+It also tells you what V does during the drag: "Snap", or "Move
+freely", "Turn freely", or "Scale freely". While you hold V, it says
 "Snapping" or "Free".
 
 The chips follow the light or dark theme. The handles look the same in
@@ -1256,14 +1256,14 @@ moves the view**. **Escape** drops the drag, and nothing moves.
 - **Turn** turns them in steps. Its list has 5°, 15°, 45°, and 90°, and
   **Other**, where you type a different number of degrees. The default
   is 15°. **Q** and **E** turn by this angle, also when **Turn** is off.
-- To flip the snapping for one drag, hold F during the drag.
+- To flip the snapping for one drag, hold V during the drag.
   When the snapping is off, the drag snaps to the values in the lists.
   When the snapping is on, the drag moves and turns freely. This applies
   to a move, a turn with the ring, a tilt, a scale, a move along an
   arrow, a blueprint that you drag onto the area, an encounter's spawn
-  point, and the start location. Release F to go back. Press F after
-  the drag starts: before the drag, F focuses the camera on the
-  selection. Ctrl, before or during the drag, moves the camera.
+  point, and the start location. V also works when you hold Shift for
+  the handles. Release V to go back. Ctrl, before or during the drag,
+  moves the camera.
 
 If several objects are selected, the first selected object snaps. The
 others keep their places and turns around it.
@@ -1658,7 +1658,7 @@ area. You can also drag the blueprint onto the area from the palette or
 from the module tree. Until the object is placed, a see-through copy in a
 blue box follows the pointer and shows where the object would go. The
 copy is on the snapping grid when **Snap** is on. If you drag the
-blueprint, hold F during the drag to flip the snapping. A door is on
+blueprint, hold V during the drag to flip the snapping. A door is on
 the hook in reach (see below).
 Moonglow places and pastes nothing on the void around the area. No copy
 shows there. A drag leads what it moves no further than the edge of the
