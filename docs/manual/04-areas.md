@@ -700,6 +700,15 @@ the area, and it is not a step of Undo.
 3. Move the pointer. A line goes from the first point to the pointer.
 4. Click the second point.
 
+You can also measure with one drag:
+
+1. Push and hold the mouse button on the first point.
+2. Move the pointer. A line goes from the first point to the pointer.
+3. Release the button on the second point.
+
+If the pointer moves only a small distance between the push and the
+release, it is a click.
+
 Each point is on the surface under the pointer. This is the top of a
 placeable or a door (its model) when the pointer is on one. If not, it
 is the ground. Snapping does not move the points.

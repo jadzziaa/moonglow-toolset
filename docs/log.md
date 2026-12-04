@@ -2,6 +2,11 @@
 
 ## 2026-12-04
 
+* **Fix**: **The Ruler measures with a click-drag** (the owner's report: a click-drag did nothing; mg-ui; [Areas](manual/04-areas.md#the-ruler)).
+  * **The cause.** The Ruler set its points on clicks alone. A press that moved past egui's drag threshold was a drag, not a click, so no point was set, and the line showed only after a click had set the first point.
+  * **Now** a press on the first point, a drag (the line follows the pointer), and a release on the second make a measure, as two clicks do. A drag always begins a new measure. A press and release that hardly moves is a click still. The Status Bar says "Drag: Measure", and during the drag "Release: Second point".
+  * **Also:** a height or slope a hair below zero shows as "+0.00 m" and "+0.0°", not "-0.00 m" and "-0.0°".
+  * Tests: `ruler.rs`'s `a_click_drag_measures_from_the_press_to_the_release` (fails unfixed: no first point at the press) and the unit test `a_measure_gives_distance_level_height_slope_and_bearing`.
 * **Update**: **F, not Ctrl, flips the snapping during a drag; Ctrl moves the camera again** (the owner's decision for 5.15.1, after the builder who asked for the flip pointed out that Ctrl moves the camera and Shift is the handles'; mg-ui; [Areas](manual/04-areas.md#selecting-and-arranging-objects)).
   * **F held during a drag** (a move, a turn, a tilt, a scale, an arrow, the start location, a spawn point, a blueprint dragged in, a paint stroke) flips **Snap** and **Turn** for that drag, as Ctrl did in 5.15.0. Pressed before the drag, F is still **Focus Selection** (its default key, with `.`); during a drag, Focus Selection does nothing, so the camera stays. The flip is a fixed key, as Ctrl was, not a key command. The Status Bar says "F: Snap", "F: Move freely", and while F is held "F: Snapping" or "F: Free".
   * **Ctrl during a move moves the camera**, as before 5.15.0: the pan that 5.15.0 stopped during an object drag (so that the Ctrl flip did not move the camera too) is back.

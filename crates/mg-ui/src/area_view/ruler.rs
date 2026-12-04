@@ -1,6 +1,7 @@
 //! The area view's Ruler (the owner's request of 3 December 2026: "to
 //! measure height and angle between two points"): a click sets the first
-//! point, a second click the second, each on the surface under the
+//! point, a second click the second (or a press on the first, a drag and
+//! a release on the second), each on the surface under the
 //! pointer (the top of a placeable or door the pointer is on, else the
 //! ground). A line joins them, the second end following the pointer until
 //! it is set, and chips beside the line say the distance, the level
@@ -61,11 +62,17 @@ impl Measure {
             }
             None => "Bearing none".to_string(),
         };
+        // (Rounded as shown first, and -0 as +0: "Height +0.00 m", not
+        // "-0.00 m", where the second point is a hair lower.)
+        let shown = |v: f32, places: i32| {
+            let scale = 10f32.powi(places);
+            (v * scale).round() / scale + 0.0
+        };
         [
             format!("Distance {:.2} m", self.distance),
             format!("Level {:.2} m", self.level),
-            format!("Height {:+.2} m", self.height),
-            format!("Slope {:+.1}°", self.slope),
+            format!("Height {:+.2} m", shown(self.height, 2)),
+            format!("Slope {:+.1}°", shown(self.slope, 1)),
             bearing,
         ]
     }
@@ -131,8 +138,10 @@ pub(super) fn displaced(app: &Moonglow, view: &AreaView) -> bool {
 }
 
 /// The Ruler's input in `view` (the tool in hand): a click sets a point
-/// (the first again after a measure), Escape clears the measure (and with
-/// none, puts the Ruler down), Ctrl+C copies the measure.
+/// (the first again after a measure); a drag sets the first where it was
+/// pressed and the second where it is let go (egui's drag threshold: a
+/// press that hardly moves is a click); Escape clears the measure (and
+/// with none, puts the Ruler down), Ctrl+C copies the measure.
 pub(super) fn input(app: &mut Moonglow, ui: &Ui, view: &mut AreaView, response: &egui::Response) {
     let typing = ui.ctx().memory(|m| m.focused().is_some());
     let (copy, _, _) = crate::widgets::copy_cut_paste(ui);
@@ -146,6 +155,20 @@ pub(super) fn input(app: &mut Moonglow, ui: &Ui, view: &mut AreaView, response: 
     if super::escaped(ui, response) && view.ruler.take().is_none() {
         tools::choose(app, view, tools::AreaTool::Select);
         return;
+    }
+    let primary = egui::PointerButton::Primary;
+    if response.drag_started_by(primary)
+        && let Some(pos) = ui.input(|i| i.pointer.press_origin())
+        && let Some(p) = view.ruler_point(pos)
+    {
+        view.ruler = Some(Ruler { from: p, to: None });
+    }
+    if response.drag_stopped_by(primary)
+        && let Some(Ruler { from, to: None }) = view.ruler
+        && let Some(pos) = response.interact_pointer_pos()
+        && let Some(p) = view.ruler_point(pos)
+    {
+        view.ruler = Some(Ruler { from, to: Some(p) });
     }
     if response.clicked()
         && let Some(pos) = response.interact_pointer_pos()
@@ -253,6 +276,9 @@ mod tests {
         // Straight up: no bearing, a slope of 90°; one point: nothing.
         let up = Measure::between(Vec3::ZERO, Vec3::Z * 3.0);
         assert_eq!(up.lines()[3..], ["Slope +90.0°", "Bearing none"]);
+        // A hair lower: +0.00, not -0.00.
+        let flat = Measure::between(Vec3::ZERO, Vec3::new(5.0, 0.0, -0.001));
+        assert_eq!(flat.lines()[2..4], ["Height +0.00 m", "Slope +0.0°"]);
         let none = Measure::between(Vec3::ONE, Vec3::ONE);
         assert_eq!(
             none.lines()[..4],

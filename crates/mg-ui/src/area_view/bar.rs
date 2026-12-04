@@ -173,7 +173,16 @@ fn hints(
     } else if view.ruler_on {
         out.push(Hint::note("Ruler"));
         let second = view.ruler.is_some_and(|r| r.to.is_none());
-        out.push(Hint::keys(["Click"], if second { "Second point" } else { "First point" }));
+        // (A press held: a drag, whose release sets the second point.)
+        let held = ctx.input(|i| i.pointer.primary_down());
+        out.push(match (second, held) {
+            (true, true) => Hint::keys(["Release"], "Second point"),
+            (true, false) => Hint::keys(["Click"], "Second point"),
+            (false, _) => Hint::keys(["Click"], "First point"),
+        });
+        if !second {
+            out.push(Hint::keys(["Drag"], "Measure"));
+        }
         if view.ruler.is_some_and(|r| r.to.is_some()) {
             out.push(Hint::keys([k.ctrl(), "C"], "Copy the measure"));
         }

@@ -211,3 +211,51 @@ fn something_to_place_puts_the_ruler_down() {
         .len();
     assert_eq!(after, before + 1, "the click pasted");
 }
+
+/// A press on the first point, a drag (the line following the pointer,
+/// the second point not set), a release on the second: a measure, as two
+/// clicks make (the owner's report: a click-drag did nothing). A press
+/// and release that hardly moves is a click still.
+#[test]
+fn a_click_drag_measures_from_the_press_to_the_release() {
+    let Some((mut h, area)) = area_harness("ruler-drag") else { return };
+    let (a, b) = (Vec3::new(22.0, 22.0, 0.0), Vec3::new(26.0, 25.0, 0.0));
+    h.hover_at(screen(&h, area, a));
+    h.run_steps(2);
+    h.key_press(egui::Key::M);
+    h.run_steps(2);
+    let said = h.state().status_said();
+    assert!(said.iter().any(|s| s == "Drag: Measure"), "{said:?}");
+    let (pa, pb) = (screen(&h, area, a), screen(&h, area, b));
+    press(&h, pa, true, egui::Modifiers::NONE);
+    h.step();
+    for k in 1..=8 {
+        h.hover_at(pa + (pb - pa) * (k as f32 / 8.0));
+        h.step();
+    }
+    let r = ruler(&h, area).expect("a first point at the press");
+    assert!(close(r.from, a) && r.to.is_none(), "following the pointer: {r:?}");
+    let said = h.state().status_said();
+    assert!(said.iter().any(|s| s == "Release: Second point"), "{said:?}");
+    if let Some(dir) = shot_dir("ruler-drag") {
+        h.render().expect("render").save(dir.join("dragging.png")).unwrap();
+    }
+    press(&h, pb, false, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let r = ruler(&h, area).expect("a measure");
+    assert!(close(r.from, a) && r.to.is_some_and(|t| close(t, b)), "{r:?}");
+    let m = r.measure().unwrap();
+    assert!((m.distance - 5.0).abs() < 0.05, "{m:?}");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), None, "nothing was changed");
+    // A press and release 2 points apart: a click, a new first point.
+    let pc = screen(&h, area, Vec3::new(30.0, 30.0, 0.0));
+    h.hover_at(pc);
+    h.step();
+    press(&h, pc, true, egui::Modifiers::NONE);
+    h.hover_at(pc + egui::vec2(2.0, 0.0));
+    h.step();
+    press(&h, pc + egui::vec2(2.0, 0.0), false, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let r = ruler(&h, area).unwrap();
+    assert!(r.to.is_none() && (r.from.x - 30.0).abs() < 0.3, "a click: {r:?}");
+}
