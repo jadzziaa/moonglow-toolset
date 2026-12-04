@@ -2070,7 +2070,15 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
     rows.retain(|(group, _, name)| {
         needle.finds_in(&[&mg_core::text::fold(name), &mg_core::text::fold(group.name())])
     });
-    egui::ScrollArea::vertical().max_height(350.0).show_nested(ui, |ui| {
+    // (The list takes the page's room down to its buttons, which stay at
+    // the page's foot: a taller window shows more commands. A short one
+    // still shows some, and the page scrolls to the buttons.)
+    let foot = ui.spacing().interact_size.y
+        + ui.spacing().item_spacing.y
+        + f32::from(mg_uikit::pages::PAGE_MARGIN.bottom);
+    let tall = (ui.clip_rect().bottom() - ui.cursor().top() - foot).max(200.0);
+    let list = egui::ScrollArea::vertical().max_height(tall).auto_shrink([true, false]);
+    list.show_nested(ui, |ui| {
         mg_uikit::list_rows(ui);
         let mut group = None;
         egui::Grid::new("keys").num_columns(3).striped(true).show(ui, |ui| {

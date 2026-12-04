@@ -1078,3 +1078,49 @@ fn each_options_page_keeps_its_own_scroll() {
     let back = h.get_by_label("Editing").rect().top();
     assert!((back - editing).abs() < 2.0, "Area where it was left: {back} against {editing}");
 }
+
+/// Options › Keyboard: the list of commands takes the page's room, its
+/// buttons at the page's foot, in a tall window as in a short one, and
+/// with the list narrowed to a few commands (it was 350 points high, its
+/// buttons under it and the rest of a tall page empty).
+#[test]
+fn the_keyboard_list_fills_the_page_down_to_its_buttons() {
+    for high in [1300.0, 900.0, 520.0] {
+        let mut h = harness(app_with(Vec::new()), 1100.0, high);
+        h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
+        settle(&mut h);
+        h.get_by_label("Keyboard").click();
+        settle(&mut h);
+        let reset = h.get_by_label("Reset All").rect();
+        let foot = h.get_by_label("Folders").rect().top();
+        // (The Options window, which holds the buttons.)
+        let window =
+            |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == egui::accesskit::Role::Window;
+        let bottom = h
+            .query_all(egui_kittest::kittest::by())
+            .filter(window)
+            .map(|n| n.rect())
+            .filter(|r| r.contains_rect(reset))
+            .map(|r| r.bottom())
+            .fold(f32::INFINITY, f32::min);
+        if high > 600.0 {
+            // (Under them, the page's margin and the window's edge alone.)
+            let gap = bottom - reset.bottom();
+            assert!(gap < 40.0, "Reset All at the foot ({high}): {reset:?}, the window's {bottom}");
+            type_into_hint(&mut h, "Find a command", "manual");
+            settle(&mut h);
+            let narrowed = h.get_by_label("Reset All").rect();
+            assert!(
+                (narrowed.top() - reset.top()).abs() < 2.0,
+                "Reset All kept at the foot, the list narrowed ({high}): {narrowed:?}"
+            );
+        } else {
+            // A short window: some of the list, and the page scrolls to
+            // the buttons.
+            h.get_by_label("Reset All").scroll_to_me();
+            settle(&mut h);
+            let seen = h.get_by_label("Reset All").rect();
+            assert!(seen.bottom() < high && seen.top() > foot, "Reset All in sight: {seen:?}");
+        }
+    }
+}

@@ -2069,6 +2069,29 @@ fn options_pages_whole() {
     eprintln!("{}", dir.display());
 }
 
+/// Options › Keyboard in a tall window and in a narrow, shorter one (as a
+/// builder's): the list of commands down to the buttons at the page's
+/// foot.
+#[test]
+#[ignore]
+fn options_keyboard_sizes() {
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::scratch_dir("screens-options-keyboard");
+    for (name, size) in [("tall", egui::vec2(1100.0, 1300.0)), ("narrow", egui::vec2(960.0, 780.0))]
+    {
+        let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+        app.options = Some(mg_ui::OptionsDraft::from_settings(&app.settings));
+        app.options.as_mut().unwrap().page = mg_ui::OptionsPage::Keyboard;
+        let mut h = Harness::builder()
+            .with_size(size)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.run();
+        shoot(&mut h, &dir, &format!("keyboard-{name}"));
+    }
+    eprintln!("{}", dir.display());
+}
+
 #[test]
 #[ignore]
 fn options_window() {
