@@ -188,6 +188,7 @@ fn hints(
         if doors {
             out.push(Hint::note("Doors go on the door hooks in reach"));
             out.push(Hint::keys([k.alt(), "Click"], "Place doors freely"));
+            out.extend(stacked_hooks(view, k));
         }
         out.extend(turn());
         out.push(stop());

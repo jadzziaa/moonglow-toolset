@@ -1,5 +1,11 @@
 # Update log
 
+## 2026-12-04
+
+* **Update**: **Page Up and Page Down choose among stacked door hooks for a pasted door too** (the owner's word; [Areas](manual/04-areas.md)).
+  * At hooks stacked one above another, the first door of a paste takes the next hook up or down, as a door from the palette does. The hook it takes is bright, the click puts the door there, and the paste's hints show the Page Up and Page Down keys with *Other door hooks here*. The other pasted doors take the hooks in reach, as before.
+  * Tests: `page_up_chooses_the_upper_of_stacked_hooks_for_a_pasted_door` (paste_doors.rs; `trm02`'s tile 331).
+
 ## 2026-12-03
 
 * **Fix**: **A paste at the foot of a wall stands on the street, level with the original** (the owner's report: on Medieval City 2, a pasted planter went to the bottom of the tileset; mg-area, mg-ui; [Areas](manual/04-areas.md#placing-objects)).

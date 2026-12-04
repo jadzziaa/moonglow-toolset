@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T03:44:38Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T06:08:02Z }
 ---
 
 # Areas
@@ -1710,7 +1710,9 @@ of the place where it lands, as a door from the palette does. It faces as
 that hook does, and the hook is bright. The other objects of the paste
 keep their places around the first object. Each hook takes one door. Hold
 Alt when you click to place the pasted doors freely. If no hook is in
-reach, the door goes where it lands, turned as the original was.
+reach, the door goes where it lands, turned as the original was. At a
+stack of hooks, Page Up and Page Down choose the hook of the first pasted
+door, as they do for a door from the palette.
 
 Aurora places doors on hooks only. In Aurora, builders moved a door off
 its hook with Adjust Location. Moonglow places doors anywhere. When a

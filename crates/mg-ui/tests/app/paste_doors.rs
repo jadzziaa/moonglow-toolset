@@ -3,6 +3,8 @@
 //! hook in reach. Among other objects too, which keep their places around
 //! the first. (A pasted door floated where the pointer was, as a
 //! placeable: the owner's report.)
+//! At hooks stacked one above another, Page Up and Page Down choose the
+//! first door's.
 
 use crate::common::*;
 use glam::Vec3;
@@ -171,4 +173,90 @@ fn a_door_pasted_among_placeables_goes_on_the_hook() {
     assert!((doors[1].1 - hook.bearing).abs() < 1e-4, "{doors:?}");
     let want = NEAR_HOOK + (CHEST - DOOR);
     assert!((chests[1].0 - want).truncate().length() < 0.1, "{chests:?}, {want}");
+}
+
+/// A door far from every hook of `trm02`'s two-floor tile 331, to copy.
+fn lone_door(m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef) {
+    use mg_module::instances::{Placement, Placing, instance};
+    let none = |_: ResRef| None;
+    let placing = Placing { game, item: &none };
+    let key = ResKey::parse("nw_door_normal", ResType::UTD).unwrap();
+    let door = mg_gff::Gff::read(&game.resman.get(&key).unwrap()).unwrap();
+    let at = Placement { position: LONE.to_array(), rotation: 0.0 };
+    let door = instance(&placing, ResType::UTD, &door.root, at, &[]).unwrap();
+    let key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&key).unwrap().unwrap();
+    git.root.set("Door List", mg_gff::Value::List(vec![door]));
+    m.set_gff(key, &git).unwrap();
+}
+
+/// Where [`lone_door`] stands.
+const LONE: Vec3 = Vec3::new(35.5, 35.5, 0.0);
+
+/// A door pasted at hooks stacked one above another (`trm02`'s tile 331,
+/// doorways at 5.9 m and 9.9 m) takes the lower one at first; Page Up
+/// takes the upper one, lit, and the Status Bar offers the keys; the
+/// click puts the door there.
+#[test]
+fn page_up_chooses_the_upper_of_stacked_hooks_for_a_pasted_door() {
+    let made = area_harness_with("paste-stack", "trm02", Some(331), 4, None, &lone_door);
+    let Some((mut h, area)) = made else { return };
+    h.state_mut().settings.snapping.set_grid(None);
+    let (low, high) = {
+        let model = h.state().area_views[&area].model.as_ref().unwrap();
+        assert!(model.hook_near(LONE, 4.0).is_none(), "the door to copy is off the hooks");
+        let hook = *model.hooks.iter().find(|h| model.hook_stack(h).len() > 1).expect("a stack");
+        let stack = model.hook_stack(&hook);
+        (*stack[0], *stack[stack.len() - 1])
+    };
+    assert!(high.position.z - low.position.z > 3.0);
+    // From the doorways' side, level with the lower one.
+    let toward = glam::Vec2::from_angle(low.bearing).extend(0.0);
+    {
+        let o = h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut().unwrap();
+        o.target = low.position + Vec3::Z * 2.0;
+        o.distance = 16.0;
+        o.yaw = toward.y.atan2(toward.x);
+        o.pitch = 0.25;
+    }
+    settle(&mut h);
+    // (Copied with the pointer on the area: the keys go to the view under it.)
+    let front = low.position + toward;
+    let at = screen(&h, area, front);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Door, 0)];
+    h.hover_at(at);
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::V);
+    h.run_steps(2);
+    assert!(h.state().area_views[&area].pasting);
+    h.hover_at(at + egui::vec2(1.0, 0.0));
+    h.run_steps(3);
+    let hook = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].ghost_hook();
+    assert_eq!(hook(&h), Some(low), "the hook of the floor under the pointer");
+    let offered = |h: &Harness<'_, Moonglow>| {
+        let said = h.state().status_said();
+        said.iter().any(|s| s == "Page Up or Page Down: Other door hooks here")
+    };
+    assert!(offered(&h), "{:?}", h.state().status_said());
+    h.key_press(egui::Key::PageUp);
+    h.run_steps(3);
+    assert_eq!(hook(&h), Some(high), "Page Up: the hook above");
+    if std::env::var_os("MG_SHOT").is_some() {
+        settle(&mut h);
+        let dir = mg_testkit::output_dir("paste-doors");
+        h.render().expect("render").save(dir.join("stacked-high.png")).unwrap();
+    }
+    let at = at + egui::vec2(1.0, 0.0);
+    for pressed in [true, false] {
+        let button = egui::PointerButton::Primary;
+        let modifiers = egui::Modifiers::NONE;
+        h.event(egui::Event::PointerButton { pos: at, button, pressed, modifiers });
+    }
+    settle(&mut h);
+    let doors = placed(&mut h, area, "Door List");
+    assert_eq!(doors.len(), 2, "{doors:?}");
+    assert!((doors[1].0 - high.position).length() < 1e-3, "on the upper hook: {doors:?}");
+    assert!((doors[1].1 - high.bearing).abs() < 1e-4, "facing as it does: {doors:?}");
 }

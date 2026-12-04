@@ -811,6 +811,10 @@ pub struct AreaView {
     /// dragged there goes on it rather than on the nearest. Let go as the
     /// pointer leaves that stack ([`AreaView::picked_hook`]).
     hook_pick: std::cell::Cell<Option<mg_area::DoorHook>>,
+    /// The door hook the first door of a paste goes on where the pointer
+    /// is (set by `pasted_places`): for Page Up and Page Down among
+    /// stacked hooks, and the Status Bar.
+    paste_hook: std::cell::Cell<Option<mg_area::DoorHook>>,
     /// Alt is held ([`hooks_off`], read each frame): a door placed,
     /// dropped or dragged goes on no door hook.
     hooks_off: bool,
@@ -1553,6 +1557,7 @@ impl AreaView {
             ghost_shown: None,
             ghost_door: None,
             hook_pick: Default::default(),
+            paste_hook: Default::default(),
             hooks_off: false,
             ghost_turn: 0.0,
             ghost_step: 0,
@@ -2900,9 +2905,13 @@ impl AreaView {
         picked.or(nearest)
     }
 
-    /// The door hook a door dragged now, or the blueprint about to be
-    /// placed, would go on: for Page Up and Page Down among stacked hooks.
+    /// The door hook a door dragged now, the blueprint about to be placed,
+    /// or the first door of a paste would go on: for Page Up and Page Down
+    /// among stacked hooks.
     fn door_hook_now(&self) -> Option<mg_area::DoorHook> {
+        if self.pasting {
+            return self.paste_hook.get();
+        }
         if let Some(DoorAt::Hook(h)) = self.ghost_door {
             return Some(h);
         }
@@ -2911,9 +2920,12 @@ impl AreaView {
         self.door_drag_hook(model, offset).map(|(_, h)| h)
     }
 
-    /// The door hook the door about to be placed goes on (the bright one),
-    /// if it goes on one: for the tests.
+    /// The door hook the door about to be placed (or a paste's first door)
+    /// goes on, the bright one, if it goes on one: for the tests.
     pub fn ghost_hook(&self) -> Option<mg_area::DoorHook> {
+        if self.pasting {
+            return self.paste_hook.get();
+        }
         match self.ghost_door {
             Some(DoorAt::Hook(h)) => Some(h),
             _ => None,
@@ -8031,12 +8043,16 @@ fn copy_selection(app: &mut Moonglow, view: &AreaView) -> Option<ObjectClip> {
 /// the door hook within [`DOOR_REACH`] of where it would stand, facing as
 /// the hook does, as a door placed from the palette goes ([`door_at`]);
 /// one hook to a door, and none with Alt held (`AreaView::hooks_off`).
+/// The first door takes the hook Page Up or Page Down chose among those
+/// stacked with its own ([`AreaView::picked_hook`]).
 fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32)> {
     // (Turned by Q and E as one, about where it is put down: each led
     // round with the rest, each facing turned with it but a sound's.)
     let round = Vec2::from_angle(view.paste_turn);
     let hooks = view.model.as_ref().filter(|_| !view.hooks_off);
     let mut taken: Vec<Vec3> = Vec::new();
+    let mut first_door = true;
+    view.paste_hook.set(None);
     clip.objects
         .iter()
         .map(|(o, _, lift)| {
@@ -8049,7 +8065,13 @@ fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32
             let p = xy.extend(ground.unwrap_or(at.z) + lift);
             let hook = hooks.filter(|_| o.kind == ObjectKind::Door).and_then(|m| {
                 let free = |h: &&mg_area::DoorHook| !taken.contains(&h.position);
-                m.hooks_near(p, DOOR_REACH).find(free).copied()
+                let near = m.hooks_near(p, DOOR_REACH).find(free).copied();
+                if !std::mem::take(&mut first_door) {
+                    return near;
+                }
+                let hook = view.picked_hook(m, near);
+                view.paste_hook.set(hook);
+                hook
             });
             match hook {
                 Some(h) => {
