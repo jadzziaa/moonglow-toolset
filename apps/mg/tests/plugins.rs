@@ -1353,6 +1353,68 @@ fn a_plugin_reads_the_claims_table_and_the_haks_on_the_command_line() {
     );
 }
 
+/// API 0.14 under `mg plugin run`: `ctx.project:set_claim` writes the
+/// claims table only with `--yes` (else the job is refused, the table as
+/// it was); `--dry-run` says what it would set; the row is rewritten.
+#[test]
+fn a_plugin_sets_a_claim_on_the_command_line() {
+    let dir = mg_testkit::scratch_dir("mg-plugin-set-claim");
+    let (root, user, _) = bare_game(&dir);
+    let project = dir.join("project");
+    module_with_haks(&project, &[]);
+    std::fs::write(project.join("moonglow.toml"), "[claims]\nfile = \"claims.2da\"\n").unwrap();
+    let table = project.join("claims.2da");
+    let was = "2DA V2.0\n\n    Area       Builder  Status   World\n\
+               0   kz_square  ab       claimed  1\n\
+               1   kz_gate    ****     merged   ****\n";
+    std::fs::write(&table, was).unwrap();
+    let plugin = dir.join("setter");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.cfg"),
+        "[plugin]\nid = \"test.setter\"\nname = \"Setter\"\nversion = \"1\"\napi = \"0.14\"\n\
+         license = \"MIT\"\n[command]\nid = \"assign\"\ntitle = \"Assign\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("main.luau"),
+        r#"local mg = require("@moonglow")
+        mg.command("assign", function(ctx)
+          assert(ctx.project:set_claim("kz_gate", "World", 2))
+          ctx.log:info(ctx.project:claim("kz_gate").World)
+        end)"#,
+    )
+    .unwrap();
+    let run = |flags: &[&str]| {
+        let out = crate::mg_on(&root, Some(&user))
+            .arg("--json")
+            .args(["plugin", "run"])
+            .arg(&project)
+            .arg(&plugin)
+            .arg("assign")
+            .args(flags)
+            .output()
+            .unwrap();
+        let json: Json = serde_json::from_slice(&out.stdout).unwrap_or(Json::Null);
+        (out.status.success(), json, String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (ok, json, err) = run(&[]);
+    assert!(!ok, "{json}");
+    assert!(format!("{json}{err}").contains("claims table"), "{json}{err}");
+    assert_eq!(std::fs::read_to_string(&table).unwrap(), was);
+    let (ok, json, err) = run(&["--yes", "--dry-run"]);
+    assert!(ok, "{json}\n{err}");
+    assert!(json.to_string().contains("would set World of kz_gate to 2 in"), "{json}");
+    assert_eq!(std::fs::read_to_string(&table).unwrap(), was);
+    let (ok, json, err) = run(&["--yes"]);
+    assert!(ok, "{json}\n{err}");
+    assert!(json.to_string().contains("World of kz_gate set to 2"), "{json}");
+    let now = std::fs::read_to_string(&table).unwrap();
+    let (old, new): (Vec<&str>, Vec<&str>) = (was.lines().collect(), now.lines().collect());
+    assert_eq!(old[..4], new[..4], "only the row of kz_gate is written again");
+    assert!(new[4].contains("kz_gate") && new[4].ends_with('2'), "{now}");
+}
+
 /// A game of the bare minimum in `dir` (a key with no files, a
 /// dialog.tlk) and a user folder, with a hak in each: `tdod_top` the
 /// user's, `xp1` the game's. The game's folder, the user's, and the

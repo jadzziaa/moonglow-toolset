@@ -14,6 +14,25 @@ each version may change what the one before had. This file lists each
 version's changes and what a plugin written for the version before has
 to change.
 
+## 0.14
+
+Only an addition: a plugin written for 0.13 or before runs as it is,
+and has nothing to change. A plugin that uses it says `api = "0.14"`.
+The Domains of Dread asked for it.
+
+- **`ctx.project:set_claim(area, column, value)`**: sets one cell of
+  the project's claims table, in the row of `area`, as Claim This
+  Area writes it. Text or a number is written as text; nil writes
+  `****`. It gives true, or nil and the reason. Only a command can
+  call it (anywhere else it is an error), so `mg verify` cannot write
+  the table; `mg plugin run` writes it with `--yes`. The first call
+  of a job asks the user. It does not add rows, and does not set the
+  `Area` column. Undo does not take it back.
+
+  ```lua
+  local ok, why = ctx.project:set_claim("kz_square", "World", "barovia")
+  ```
+
 ## 0.13
 
 In Moonglow 5.14.0. Only additions: a plugin written for 0.12 or

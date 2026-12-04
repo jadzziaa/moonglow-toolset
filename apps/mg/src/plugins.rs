@@ -1222,6 +1222,26 @@ pub(crate) fn run(
         Ok(out) => out,
         Err(e) => return Err(take_back(&mut written, e)),
     };
+    // The claims table's cells it set (`ctx.project:set_claim`), once its
+    // edits are in: each rewrites its row in the project's table.
+    let claims_path = module.project_file.claims_path();
+    for c in &outcome.claims {
+        let value = c.value.as_deref().unwrap_or("****");
+        let Some(path) = &claims_path else {
+            bail!("the plugin sets {} of {}: the project names no claims table", c.column, c.area);
+        };
+        if dry_run {
+            notes.note(format!(
+                "would set {} of {} to {value} in {}",
+                c.column,
+                c.area,
+                path.display()
+            ));
+            continue;
+        }
+        c.write(path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+        notes.note(format!("{}: {} of {} set to {value}", path.display(), c.column, c.area));
+    }
     let kept = keep_settings(&plugin, &module, &outcome.settings, dry_run, &mut notes)?;
     if let serde_json::Value::Object(o) = &mut out.json {
         if !kept.is_empty() {

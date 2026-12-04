@@ -1,7 +1,8 @@
 //! API 0.13, The Domains of Dread's request: `ctx.project:claims()` and
 //! `claim(area)` (the team's claims table, every column of it),
 //! `ctx.module:haks()` (where each of the module's haks is found) and
-//! `ctx.ui:status(text)` (a plugin's line in the status bar).
+//! `ctx.ui:status(text)` (a plugin's line in the status bar); API 0.14,
+//! `ctx.project:set_claim` (a command sets a cell of the claims table).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -266,4 +267,163 @@ fn a_status_line_is_the_plugin_s() {
     let logged = Rc::new(TestHost::default());
     run_check(&plugin, "look", Input::new(m(), None), logged.clone()).unwrap();
     assert_eq!(logged.log_texts(), ["status: Looked"]);
+}
+
+/// A plugin with a command `set` (and a check and an event) whose code
+/// is `code`, at API 0.14.
+fn claim_setter(name: &str, code: &str) -> Plugin {
+    let dir = mg_testkit::scratch_dir(name);
+    std::fs::write(
+        dir.join("plugin.cfg"),
+        "[plugin]\nid = \"test.setter\"\nname = \"Setter\"\nversion = \"1\"\napi = \"0.14\"\n\
+         license = \"MIT\"\n[command]\nid = \"set\"\ntitle = \"Set\"\n\
+         [check]\nid = \"look\"\ntitle = \"Look\"\n\
+         [event]\nid = \"opened\"\non = \"module-opened\"\n",
+    )
+    .unwrap();
+    let main = format!(
+        "local mg = require(\"@moonglow\")\n\
+         local function body(ctx)\n{code}\nend\n\
+         mg.command(\"set\", body)\n\
+         mg.check(\"look\", function(ctx) body(ctx) return {{}} end)\n\
+         mg.on(\"opened\", body)\n"
+    );
+    std::fs::write(dir.join("main.luau"), main).unwrap();
+    Plugin::load(&dir).unwrap()
+}
+
+/// API 0.14 (TDoD's request, ruling R1220): a command sets cells of the
+/// claims table. The user is asked once a job; text and numbers are
+/// written as text and nil as `****`; the job reads each back at once; a
+/// cell it cannot set gives nil and the reason. The outcome carries the
+/// cells, and writing them rewrites only their rows.
+#[test]
+fn a_command_sets_cells_of_the_claims_table() {
+    let plugin = claim_setter(
+        "plugin-set-claim",
+        r#"
+        ctx.log:info(tostring(ctx.project:set_claim("kz_square", "world", "barovia")))
+        ctx.log:info(tostring(ctx.project:set_claim("KZ_GATE", "Date", 2026)))
+        ctx.log:info(tostring(ctx.project:set_claim("kz_bridge", "Builder", nil)))
+        local row = ctx.project:claim("kz_square")
+        ctx.log:info(`{row.World} {ctx.project:claim("kz_gate").Date} {ctx.project:claim("kz_bridge").holder}`)
+        for _, args in ipairs({
+          { "kz_inn", "World", "x" },
+          { "kz_square", "Region", "x" },
+          { "kz_square", "Area", "kz_other" },
+          { "kz_square", "World", "two\nlines" },
+        }) do
+          local ok, why = ctx.project:set_claim(args[1], args[2], args[3])
+          ctx.log:info(`{ok} {why}`)
+        end
+        "#,
+    );
+    let m = module_with("plugin-set-claim-module", RULES, Some(CLAIMS));
+    let path = m.project_file.claims_path().unwrap();
+    let host = Rc::new(TestHost::default());
+    host.answers.borrow_mut().push_back(Some(Answer::Yes));
+    let outcome = run_command(&plugin, "set", Input::new(m, None), host.clone()).unwrap();
+    assert_eq!(
+        host.log_texts(),
+        [
+            "true",
+            "true",
+            "true",
+            "barovia 2026 nil",
+            "nil builders/claims.2da: kz_inn has no row in the table",
+            "nil builders/claims.2da: the table has no column \"Region\"",
+            "nil builders/claims.2da: the Area column names the row: it is not set",
+            "nil builders/claims.2da: a 2DA cell holds one line, with no tabs or control characters",
+        ]
+    );
+    let asked = host.asked.borrow();
+    assert_eq!(asked.len(), 1, "asked once a job: {asked:?}");
+    let Question::Confirm(text) = &asked[0] else { panic!("{asked:?}") };
+    assert!(text.contains("Setter") && text.contains("builders/claims.2da"), "{text}");
+    // Nothing is written until the host writes the outcome's cells.
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), CLAIMS);
+    assert_eq!(outcome.claims.len(), 3);
+    for c in &outcome.claims {
+        c.write(&path).unwrap();
+    }
+    let after = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<&str> = after.lines().collect();
+    let was: Vec<&str> = CLAIMS.lines().collect();
+    assert_eq!(lines[..3], was[..3], "the header is as it was");
+    assert!(lines[3].contains("kz_square") && lines[3].ends_with("barovia"), "{after}");
+    assert!(lines[4].contains("2026") && !lines[4].contains("2026-10-01"), "{after}");
+    assert!(lines[5].contains("kz_bridge") && !lines[5].contains(" cd "), "{after}");
+    let read = mg_module::claims::Claims::parse("claims", &after, &mut Vec::new()).unwrap();
+    assert_eq!(read.of("kz_bridge".parse().unwrap()).unwrap().holder(), None);
+}
+
+/// A user's no ends the job; a project with no claims table gives nil and
+/// the reason (nothing is asked), as a table with conflict markers does;
+/// a value that is not text, a number or nil is the plugin's error.
+#[test]
+fn set_claim_is_refused_without_a_table_or_a_yes() {
+    let plugin = claim_setter(
+        "plugin-set-claim-no",
+        r#"
+        local ok, why = ctx.project:set_claim("kz_square", "World", "1")
+        ctx.log:info(`{ok} {why}`)
+        "#,
+    );
+    let run = |m: Module, answer: Option<Answer>| {
+        let host = Rc::new(TestHost::default());
+        host.answers.borrow_mut().push_back(answer);
+        let r = run_command(&plugin, "set", Input::new(m, None), host.clone());
+        (
+            r.map(|o| o.claims.len()).map_err(|e| e.to_string()),
+            host.log_texts(),
+            host.asked.borrow().len(),
+        )
+    };
+    let (r, _, asked) =
+        run(module_with("plugin-set-claim-refused", RULES, Some(CLAIMS)), Some(Answer::No));
+    let e = r.unwrap_err();
+    assert!(e.contains("writing the claims table builders/claims.2da was not allowed"), "{e}");
+    assert_eq!(asked, 1);
+    let (r, said, asked) = run(module_with("plugin-set-claim-none", "", None), None);
+    assert_eq!((r, asked), (Ok(0), 0));
+    assert!(said[0].starts_with("nil ") && said[0].contains("no claims table"), "{said:?}");
+    let conflicted =
+        format!("{CLAIMS}<<<<<<< HEAD\n3 kz_inn ab claimed **** **** ****\n=======\n>>>>>>> b\n");
+    let (r, said, _) =
+        run(module_with("plugin-set-claim-conflict", RULES, Some(&conflicted)), Some(Answer::Yes));
+    assert_eq!(r, Ok(0));
+    assert!(said[0].starts_with("nil ") && said[0].contains("conflict"), "{said:?}");
+    let bad =
+        claim_setter("plugin-set-claim-bad", r#"ctx.project:set_claim("kz_square", "World", {})"#);
+    let host = Rc::new(TestHost::default());
+    let m = module_with("plugin-set-claim-bad-module", RULES, Some(CLAIMS));
+    let e = run_command(&bad, "set", Input::new(m, None), host).unwrap_err().to_string();
+    assert!(e.contains("ctx.project:set_claim"), "{e}");
+}
+
+/// Only a command may set a claim: a check, an event and the console
+/// cannot, and say why.
+#[test]
+fn only_a_command_sets_a_claim() {
+    let plugin = claim_setter(
+        "plugin-set-claim-where",
+        r#"ctx.project:set_claim("kz_square", "World", "1")"#,
+    );
+    let m = || module_with("plugin-set-claim-where-module", RULES, Some(CLAIMS));
+    let rule = "only a command may call it";
+    let host = Rc::new(TestHost::default());
+    let e = run_check(&plugin, "look", Input::new(m(), None), host.clone()).unwrap_err();
+    assert!(e.to_string().contains(rule), "{e}");
+    let event = mg_plugin::Event::new(mg_plugin::EventKind::ModuleOpened, Vec::new());
+    let e = mg_plugin::run_event(&plugin, "opened", &event, Input::new(m(), None), host.clone())
+        .unwrap_err();
+    assert!(e.to_string().contains(rule), "{e}");
+    let e = run_console(
+        r#"ctx.project:set_claim("kz_square", "World", "1")"#,
+        Input::new(m(), None),
+        host.clone(),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains(rule), "{e}");
+    assert!(host.asked.borrow().is_empty());
 }

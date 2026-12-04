@@ -385,6 +385,56 @@ pub fn write_change(path: &Path, area: ResRef, how: Change, force: bool) -> Resu
     rewrite(path, |text| change(text, area, how, &mg_core::time::today(), force))
 }
 
+/// A table's text with one cell of an area's row set: column `column`
+/// (its name, any case; of two so named, the first) to `value`, or to
+/// `****` with `None`. Only that row's line is laid out again; every
+/// other line is kept as written. Refused, saying why: a table that
+/// can't be read (a merge conflict left in it among them), an area with
+/// no row (no row is made), a column the table does not have, the Area
+/// column, and a value of more than one line.
+pub fn set_cell(
+    text: &str,
+    area: ResRef,
+    column: &str,
+    value: Option<&str>,
+) -> Result<String, String> {
+    let table = Table::read(text)?;
+    let Some(c) = table.names.iter().position(|n| n.eq_ignore_ascii_case(column.trim())) else {
+        return Err(format!("the table has no column {column:?}"));
+    };
+    if c == table.area {
+        return Err("the Area column names the row: it is not set".into());
+    }
+    if value.is_some_and(|v| v.chars().any(char::is_control)) {
+        return Err("a 2DA cell holds one line, with no tabs or control characters".into());
+    }
+    let wanted = area.to_string();
+    let row = table.rows.iter().position(|cells| {
+        cells
+            .get(table.area)
+            .and_then(Option::as_deref)
+            .is_some_and(|a| a.eq_ignore_ascii_case(&wanted))
+    });
+    let Some(row) = row else {
+        return Err(format!("{area} has no row in the table"));
+    };
+    table.with_row(row, &[(c, value.map(str::to_string))])
+}
+
+/// Sets one cell of an area's row in the table at `path`: [`set_cell`]
+/// on the file, written whole, in its own encoding, as a claim is.
+pub fn write_cell(
+    path: &Path,
+    area: ResRef,
+    column: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("{}: there is no claims table", path.display()));
+    }
+    rewrite(path, |text| set_cell(text, area, column, value))
+}
+
 /// A claims table's text: UTF-8 where it is that, else Windows-1252 (a
 /// table saved by a Windows editor: "José" read as UTF-8 was written back
 /// as "Jos\u{fffd}" for good).
@@ -1204,5 +1254,46 @@ mod tests {
             change(&handed, r("kz_mill"), Change::Release("CD"), "2026-11-23", false).unwrap();
         let (c3, _) = read(&released);
         assert_eq!(c3.of(r("kz_mill")).unwrap().builder, None);
+    }
+
+    /// One cell of an area's row: written in place of the old value, the
+    /// line laid out under the column names, every other line as it
+    /// was; nil writes `****`; a value with a space is quoted. Refused: no
+    /// row, no such column, the Area column, a merge conflict.
+    #[test]
+    fn set_cell_writes_one_cell_of_a_row() {
+        let text = "2DA V2.0\n\n   Area      Builder Status  World\n0  area_a    ab      claimed ****\n1  area_b    ****    free    0\n";
+        let a: ResRef = "area_a".parse().unwrap();
+        let b: ResRef = "AREA_B".parse().unwrap();
+        let out = set_cell(text, a, "world", Some("1")).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[3], "0  area_a    ab      claimed 1");
+        assert_eq!(lines[4], "1  area_b    ****    free    0", "the other row as it was");
+        assert_eq!(&lines[..3], &text.lines().take(3).collect::<Vec<_>>()[..]);
+        let out = set_cell(text, b, "World", None).unwrap();
+        assert_eq!(out.lines().nth(4), Some("1  area_b    ****    free    ****"));
+        let out = set_cell(text, b, "Status", Some("on hold")).unwrap();
+        assert_eq!(out.lines().nth(4), Some("1  area_b    ****    \"on hold\" 0"));
+        let c: ResRef = "area_c".parse().unwrap();
+        assert!(set_cell(text, c, "World", Some("1")).unwrap_err().contains("no row"));
+        assert!(set_cell(text, a, "Height", Some("1")).unwrap_err().contains("no column"));
+        assert!(set_cell(text, a, "Area", Some("x")).unwrap_err().contains("Area column"));
+        assert!(set_cell(text, a, "World", Some("a\nb")).is_err(), "one line");
+        assert!(set_cell(text, a, "World", Some("\"")).is_err(), "no double quote");
+        let conflicted = text.replacen("1  area_b", "<<<<<<< ours\n1  area_b", 1);
+        assert!(
+            set_cell(&conflicted, a, "World", Some("1")).unwrap_err().contains("merge conflict")
+        );
+        // (On a file: in its own line endings, the rest kept.)
+        let dir = mg_testkit::scratch_dir("claims-set-cell");
+        let path = dir.join("claims.2da");
+        std::fs::write(&path, text.replace('\n', "\r\n")).unwrap();
+        write_cell(&path, a, "World", Some("1")).unwrap();
+        let back = std::fs::read_to_string(&path).unwrap();
+        assert!(back.contains("0  area_a    ab      claimed 1\r\n"), "{back:?}");
+        assert!(
+            write_cell(&dir.join("none.2da"), a, "World", None).is_err(),
+            "no table, none made"
+        );
     }
 }

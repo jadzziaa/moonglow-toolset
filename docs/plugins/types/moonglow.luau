@@ -1,5 +1,5 @@
 --!strict
--- The types of Moonglow's plugin API, version 0.13, for editors that check
+-- The types of Moonglow's plugin API, version 0.14, for editors that check
 -- Luau (luau-lsp): point the alias "moonglow" at this file in a `.luaurc`
 -- in or above your plugin's folder, and `require("@moonglow")` is typed
 -- and completed:
@@ -119,6 +119,9 @@ export type Claims = {
 export type Project = {
     claims: (self: Project) -> Claims?,
     claim: (self: Project, area: string) -> ClaimRow?,
+    -- Sets one cell of the claims table, in a command only (API 0.14):
+    -- true, or nil and the reason it was not set.
+    set_claim: (self: Project, area: string, column: string, value: (string | number)?) -> (boolean?, string?),
 }
 
 export type Game = Reader & {
@@ -430,7 +433,7 @@ export type LayerEntry = {
 
 local mg = {}
 
-mg.api = "0.13"
+mg.api = "0.14"
 
 -- A command's handler may return what Undo calls the change:
 -- { label = "..." }, or the text alone.

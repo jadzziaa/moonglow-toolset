@@ -74,6 +74,7 @@ fn outcome(sh: &Shared, label: String) -> Outcome {
         haks: sh.haks.take(),
         folders: sh.folders.take(),
         settings: sh.settings_set.take(),
+        claims: sh.claims.take(),
         said: Vec::new(),
     }
 }

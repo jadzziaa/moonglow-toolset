@@ -221,6 +221,12 @@ pub(crate) struct Shared {
     /// Whether `ctx.ui:copy` is for this job: a command's, and the
     /// console's.
     may_copy: std::cell::Cell<bool>,
+    /// Whether `ctx.project:set_claim` is for this job: a command's.
+    may_claim: std::cell::Cell<bool>,
+    /// The cells of the claims table the job set, and the table's text
+    /// with them (read at the first, the user asked then).
+    pub(crate) claims: RefCell<Vec<crate::ClaimWrite>>,
+    claims_text: RefCell<Option<String>>,
     /// How long the job may run ([`Input::budget`]), and when it must
     /// have ended: none until [`start`] has the plugin's code run.
     budget: Option<std::time::Duration>,
@@ -1691,7 +1697,79 @@ fn project_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
             table.of(area).map(|c| row(lua, &table.columns, c)).transpose()
         })?,
     )?;
+    let s = sh.clone();
+    api.set(
+        "set_claim",
+        lua.create_function(
+            move |_, (_, area, column, value): (This, String, String, LuaValue)| {
+                set_claim(&s, &area, &column, value)
+            },
+        )?,
+    )?;
     Ok(api)
+}
+
+/// `ctx.project:set_claim(area, column, value)` (API 0.14): sets a cell
+/// of an area's row of the claims table, written when the command's
+/// handler has returned ([`crate::ClaimWrite`]). A string or a number is
+/// written as text, nil as `****`. True, or nil and why it was refused
+/// (no table, a merge conflict in it, no row, no such column, the Area
+/// column). Only a command may call it, and the user is asked first, once
+/// a job; a no ends the job.
+fn set_claim(
+    s: &Shared,
+    area: &str,
+    column: &str,
+    value: LuaValue,
+) -> mlua::Result<(Option<bool>, Option<String>)> {
+    if !s.may_claim.get() {
+        return fail("ctx.project:set_claim writes the claims table: only a command may call it");
+    }
+    let area = area.parse::<ResRef>().or_else(|e| fail(format!("ctx.project:set_claim: {e}")))?;
+    let value = match value {
+        LuaValue::Nil => None,
+        LuaValue::String(t) => Some(t.to_str()?.to_string()),
+        LuaValue::Integer(n) => Some(n.to_string()),
+        LuaValue::Number(n) => Some(n.to_string()),
+        _ => return fail("ctx.project:set_claim: the value is a string, a number, or nil"),
+    };
+    let refused = |why: String| Ok((None, Some(why)));
+    let (file, path) = {
+        let ws = s.ws.borrow();
+        let p = &ws.module.project_file;
+        (p.claims.file.clone(), p.claims_path())
+    };
+    let (Some(file), Some(path)) = (file, path) else {
+        return refused("the project names no claims table ([claims] file)".into());
+    };
+    let mut text = s.claims_text.borrow_mut();
+    if text.is_none() {
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) => return refused(format!("{file}: {e}")),
+        };
+        let asked = format!(
+            "{} wants to write into the claims table {file} ({column} of {area}). Allow it?",
+            s.who
+        );
+        if s.host.ask(&Question::Confirm(asked)) != Some(Answer::Yes) {
+            return fail(format!("writing the claims table {file} was not allowed"));
+        }
+        *text = Some(mg_module::claims::decode(&bytes).0.into_owned());
+    }
+    let now = text.as_deref().unwrap_or_default();
+    let changed = match mg_module::claims::set_cell(now, area, column, value.as_deref()) {
+        Ok(changed) => changed,
+        Err(why) => return refused(format!("{file}: {why}")),
+    };
+    // (Read back as the table will be: `claim` and `claims` see it.)
+    let mut warnings = Vec::new();
+    if let Ok(table) = mg_module::claims::Claims::parse(&file, &changed, &mut warnings) {
+        s.ws.borrow_mut().module.project_file.claim_table = Some(table);
+    }
+    *text = Some(changed);
+    s.claims.borrow_mut().push(crate::ClaimWrite { area, column: column.to_string(), value });
+    Ok((Some(true), None))
 }
 
 /// `mg.vars`: the variables the module's project describes
@@ -2037,6 +2115,9 @@ fn shared_holding(
         settings_set: RefCell::default(),
         no_set: std::cell::Cell::new(None),
         may_copy: std::cell::Cell::new(false),
+        may_claim: std::cell::Cell::new(false),
+        claims: RefCell::default(),
+        claims_text: RefCell::default(),
     })
 }
 
@@ -2058,6 +2139,7 @@ pub(crate) fn run_command(
 ) -> Result<Outcome, PluginError> {
     let sh = shared(plugin, input, &host);
     sh.may_copy.set(true);
+    sh.may_claim.set(true);
     let run = || -> mlua::Result<String> {
         let lua = start(Some(&plugin.manifest.entry), &sh)?;
         let f = handler(&lua, "mg.commands", "command", &decl.id)?;
@@ -2080,6 +2162,7 @@ pub(crate) fn run_command(
         haks: sh.haks.take(),
         folders: sh.folders.take(),
         settings: sh.settings_set.take(),
+        claims: sh.claims.take(),
         said: Vec::new(),
     })
 }
@@ -2268,6 +2351,7 @@ pub(crate) fn run_event(
         haks: Vec::new(),
         folders: Vec::new(),
         settings: Vec::new(),
+        claims: Vec::new(),
         said: Vec::new(),
     };
     // (Nothing it is for: its code does not run.)
@@ -2339,6 +2423,7 @@ pub(crate) fn run_event(
         haks: sh.haks.take(),
         folders: sh.folders.take(),
         settings: sh.settings_set.take(),
+        claims: sh.claims.take(),
         said: said.take(),
     })
 }
@@ -2725,6 +2810,7 @@ pub(crate) fn run_console(
         haks: sh.haks.take(),
         folders: sh.folders.take(),
         settings: Vec::new(),
+        claims: Vec::new(),
         said: Vec::new(),
     })
 }

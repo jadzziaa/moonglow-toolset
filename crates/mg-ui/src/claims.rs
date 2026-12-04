@@ -476,7 +476,7 @@ pub(crate) fn open_table(app: &mut Moonglow) {
 
 /// The project's files read again at once (the folder's watch is a few
 /// seconds late for what is shown next).
-fn reread(app: &mut Moonglow) {
+pub(crate) fn reread(app: &mut Moonglow) {
     if let Some(ws) = app.ws.as_mut() {
         let had = ws.module.project_file.found;
         if ws.module.reread_project_file() {

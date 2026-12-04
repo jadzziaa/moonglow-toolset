@@ -9,7 +9,7 @@ generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:10:41Z }
 # Plugin API reference
 
 This chapter lists everything that a plugin's code can use, for plugin
-API 0.13. The API is experimental. A later release may change it. The
+API 0.14. The API is experimental. A later release may change it. The
 API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists each change.
 [Writing plugins](16-writing-plugins.md) tells how plugins work and how
@@ -31,7 +31,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.13"`. |
+| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.14"`. |
 | `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, in the same way as a command's handler, with what happened as `ctx.event`. This gives `ctx.event.name`, and what the event is about. The handler may return what Undo calls its change. |
@@ -940,12 +940,14 @@ Where there is nobody to ask (a check; `mg plugin run`):
 This is what the module's project says (since API 0.13). Moonglow reads
 it as the window reads it, when the project's files change. It is the
 same in a check, a command, and an event, and with `mg plugin run` and
-`mg verify`. The plugin can only read it.
+`mg verify`. Only a command can write to it, with `set_claim` (since API
+0.14).
 
 | | |
 | --- | --- |
 | `ctx.project:claims()` | The project's claims table (`[claims] file`; [Claimed areas](03-modules.md#claimed-areas)), as the Claims Table window reads it. A table: `file`, the table's file as the project names it (`"builders/claims.2da"`); `columns`, the names of all its columns, in order; and `rows`, its rows, from 1. Nil where the project names no claims table, or where Moonglow cannot read the table (the log says why). A table that has the markers of a git merge conflict (`<<<<<<<`, `=======`, `>>>>>>>`) cannot be read: resolve the conflict first. A table that is not there yet has no rows. |
 | `ctx.project:claim(area)` | The row of one area, by its resref. Nil where the table has no row for it, or where there is no table. |
+| `ctx.project:set_claim(area, column, value?)` | Sets one cell of the claims table: the cell in the row of `area` (a resref) and in `column` (its name; letter case is not important). Since API 0.14. `value` is text or a number, which Moonglow writes as text. Nil writes `****`, an empty cell. It gives true, or nil and the reason when it cannot set the cell. See [Setting a claim](#setting-a-claim). |
 
 A **row** has a cell for each column, by the column's name as the table
 writes it (`Area`, `Builder`, and a team's own columns, such as
@@ -972,6 +974,51 @@ mg.check("unmerged-world", function(ctx)
     end
   end
   return found
+end)
+```
+
+### Setting a claim
+
+`ctx.project:set_claim` writes to the claims table on disk, as
+**Claim This Area** does. Only a command can call it. In a check, an
+event, a panel, a layer, or the console, it is an error. `mg verify` runs checks
+only, so it cannot write to the table.
+
+The first time that a job calls `set_claim`, Moonglow asks the user
+whether the plugin can write to the claims table. If the user refuses,
+the job ends there. `mg plugin run` writes to the table only with
+`--yes`. With `--dry-run`, it says what it would set.
+
+`set_claim` does not set the cell, and gives nil and the reason, when:
+
+- the project names no claims table, or the table's file is not there;
+- the table has the markers of a git merge conflict;
+- the table has no row for the area (`set_claim` does not add rows);
+- the table has no column of that name;
+- the column is the `Area` column, which names the row;
+- the value has a line break, a tab, or another control character.
+
+A column named `merged` or `holder` can be set where the table has
+it. Moonglow's own `merged` and `holder` values are not columns.
+
+The job reads the change back at once: `claim(area)` and `claims()`
+give the new cell. Moonglow writes the table when the command returns,
+after the command's edits go in. It writes again only the lines of the
+rows that changed, and keeps the file's encoding and line ends. If the
+edits do not go in, Moonglow does not write the table. Undo does not
+take a change to the table back, as it does not take back **Claim This
+Area**. The log says each cell that Moonglow set.
+
+```lua
+-- The areas chosen (or the areas of the objects chosen) go to a world.
+mg.command("assign-world", function(ctx)
+  for _, sel in ipairs(ctx.selection) do
+    local area = sel.area or sel.resource:match("^(.+)%.are$")
+    if area then
+      local ok, why = ctx.project:set_claim(area, "World", "barovia")
+      if not ok then ctx.log:warn(why) end
+    end
+  end
 end)
 ```
 

@@ -1075,6 +1075,51 @@ fn tile_magic_passes_its_own_tests() {
     assert!(guide.replace("\r\n", "\n").contains(layer), "the manual lacks the layer");
 }
 
+/// The reference's example of `ctx.project:set_claim` (API 0.14) runs: a
+/// command that puts the areas chosen into a world, and warns of an area
+/// the table has no row for.
+#[test]
+fn the_set_claim_example_runs() {
+    use mg_plugin::{Answer, Selected, Selection};
+    let reference = std::fs::read_to_string(docs().join("manual/17-plugin-api.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let section = reference.split("### Setting a claim").nth(1).unwrap();
+    let code = section.split("```lua\n").nth(1).unwrap().split("```").next().unwrap();
+    let dir = mg_testkit::scratch_dir("plugin-set-claim-example");
+    std::fs::write(
+        dir.join("plugin.cfg"),
+        "[plugin]\nid = \"test.world\"\nname = \"World\"\nversion = \"1\"\napi = \"0.14\"\n\
+         license = \"MIT\"\n[command]\nid = \"assign-world\"\ntitle = \"Assign World\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("main.luau"), format!("local mg = require(\"@moonglow\")\n{code}"))
+        .unwrap();
+    let plugin = Plugin::load(&dir).unwrap();
+    let root = mg_testkit::scratch_dir("plugin-set-claim-example-project");
+    std::fs::write(root.join("moonglow.toml"), "[claims]\nfile = \"claims.2da\"\n").unwrap();
+    std::fs::write(
+        root.join("claims.2da"),
+        "2DA V2.0\n\n    Area       Builder  Status   World\n\
+         0   kz_square  ab       claimed  ****\n",
+    )
+    .unwrap();
+    let mut m = module();
+    m.project_file = mg_module::project_file::ProjectFile::read(&root);
+    let area = |a: &str| Selected::Area(a.parse().unwrap());
+    let on = Selection { selected: vec![area("kz_square"), area("kz_inn")], ..Default::default() };
+    let host = Rc::new(TestHost::default());
+    host.answers.borrow_mut().push_back(Some(Answer::Yes));
+    let outcome =
+        run_command(&plugin, "assign-world", Input { selection: on, ..input(&m) }, host.clone())
+            .unwrap();
+    assert_eq!(host.log_texts(), ["claims.2da: kz_inn has no row in the table"]);
+    assert_eq!(outcome.claims.len(), 1);
+    outcome.claims[0].write(&root.join("claims.2da")).unwrap();
+    let after = std::fs::read_to_string(root.join("claims.2da")).unwrap();
+    assert!(after.lines().nth(3).unwrap().ends_with("barovia"), "{after}");
+}
+
 /// The reference's example of `ctx.project` (API 0.13) runs: a check that
 /// finds the areas of a world (a team's own column) not merged yet, with
 /// who holds each.

@@ -666,6 +666,10 @@ pub struct Outcome {
     pub folders: Vec<FolderWrite>,
     /// The settings it set (`ctx.settings:set`), for the host to keep.
     pub settings: Vec<SettingWrite>,
+    /// The cells of the project's claims table it set
+    /// (`ctx.project:set_claim`; API 0.14), in order, which the user
+    /// agreed to: written when the handler has returned.
+    pub claims: Vec<ClaimWrite>,
     /// What a `resource-saving` handler said of the resources it was
     /// called for: warnings, and refusals.
     pub said: Vec<Said>,
@@ -681,6 +685,27 @@ pub struct Said {
     pub text: String,
     pub refused: bool,
     pub fix: Option<Fix>,
+}
+
+/// A cell of the project's claims table a command set
+/// (`ctx.project:set_claim`): area `area`'s row, column `column`, to
+/// `value` (`None`: `****`). Not part of the command's undoable step,
+/// as a claim made with Claim This Area is not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimWrite {
+    pub area: ResRef,
+    pub column: String,
+    pub value: Option<String>,
+}
+
+impl ClaimWrite {
+    /// Writes the cell into the table at `path` (the project's
+    /// `[claims] file`), as Claim This Area writes a claim: only the
+    /// row's line laid out again. Refused as `set_claim` refuses it, the
+    /// table as it is now (changed since the job read it).
+    pub fn write(&self, path: &std::path::Path) -> Result<(), String> {
+        mg_module::claims::write_cell(path, self.area, &self.column, self.value.as_deref())
+    }
 }
 
 /// Files a command wants in a folder the user chose: new ones, or in

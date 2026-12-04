@@ -588,6 +588,8 @@ struct PendingPluginApply {
     resources: usize,
     written: Vec<mg_plugin::HakWritten>,
     settings: Option<Vec<mg_plugin::SettingWrite>>,
+    /// The claims table's cells it set, written once its edits go in.
+    claims: Vec<mg_plugin::ClaimWrite>,
 }
 
 impl std::fmt::Debug for PendingPluginApply {
@@ -2124,7 +2126,8 @@ impl Moonglow {
             result.as_ref().ok().map(|o| o.settings.clone()).filter(|s| !s.is_empty());
         match result {
             Ok(outcome) if outcome.edits.is_empty() => {
-                if !console && !wrote && !wrote_files && !quiet {
+                let wrote_claims = self.write_plugin_claims(&outcome.claims, name, title, console);
+                if !console && !wrote && !wrote_files && !wrote_claims && !quiet {
                     say(self, Level::Info, format!("{name}: {title} changed nothing"));
                 }
             }
@@ -2136,9 +2139,11 @@ impl Moonglow {
                     }
                 }
                 let n = resources.len();
+                let claims = outcome.claims;
                 let cmd = Command::new(outcome.label, outcome.edits);
                 match self.apply_or_ask(cmd.clone(), Some(crate::Action::FinishPluginApply)) {
                     Ok(true) => {
+                        self.write_plugin_claims(&claims, name, title, console);
                         // (Its haks go with its step of Undo.)
                         if !written.is_empty()
                             && let Some(step) = self.ws.as_ref().and_then(|w| w.last_step())
@@ -2166,6 +2171,7 @@ impl Moonglow {
                             resources: n,
                             written,
                             settings: self.plugins.last_set.take(),
+                            claims,
                         });
                         return true;
                     }
@@ -2192,6 +2198,60 @@ impl Moonglow {
         false
     }
 
+    /// Writes the cells of the claims table a command set
+    /// (`ctx.project:set_claim`), once its edits have gone in, then reads
+    /// the project's files again; each said in the log. Whether any was
+    /// written. Not taken back by Undo, as a claim made with Claim This
+    /// Area is not.
+    fn write_plugin_claims(
+        &mut self,
+        claims: &[mg_plugin::ClaimWrite],
+        name: &str,
+        title: &str,
+        console: bool,
+    ) -> bool {
+        if claims.is_empty() {
+            return false;
+        }
+        let project = crate::claims::project(self);
+        let file = project.and_then(|p| p.claims.file.clone()).unwrap_or_default();
+        let Some(path) = project.and_then(|p| p.claims_path()) else {
+            self.log.error(format!("{name}: {title}: the project names no claims table any more"));
+            return false;
+        };
+        let mut wrote = false;
+        for c in claims {
+            let value = c.value.as_deref().unwrap_or("****");
+            let (level, text) = match c.write(&path) {
+                Ok(()) => {
+                    wrote = true;
+                    (
+                        Level::Info,
+                        format!(
+                            "{name}: {title} set {} of {} to {value} in {file} (Undo doesn't take it back)",
+                            c.column, c.area
+                        ),
+                    )
+                }
+                Err(e) => (
+                    Level::Error,
+                    format!(
+                        "{name}: {title}: {} of {} was not set in {file}: {e}",
+                        c.column, c.area
+                    ),
+                ),
+            };
+            if console {
+                self.plugins.console_output.push((level, text.clone()));
+            }
+            self.log.said(level, text);
+        }
+        if wrote {
+            crate::claims::reread(self);
+        }
+        wrote
+    }
+
     /// Finishes applying a plugin run's edits after the builder confirms a
     /// Protected Area prompt.
     pub(crate) fn finish_plugin_apply(&mut self) {
@@ -2205,6 +2265,8 @@ impl Moonglow {
         };
         match self.apply_or_ask(pending.cmd.clone(), Some(crate::Action::FinishPluginApply)) {
             Ok(true) => {
+                let claims = std::mem::take(&mut pending.claims);
+                self.write_plugin_claims(&claims, &pending.name, &pending.title, console);
                 if !pending.written.is_empty()
                     && let Some(step) = self.ws.as_ref().and_then(|w| w.last_step())
                 {
@@ -3637,6 +3699,7 @@ mod tests {
             resources: 1,
             written: Vec::new(),
             settings: None,
+            claims: Vec::new(),
         });
         app.next_plugin_event();
         assert_eq!(app.plugins.events.len(), 1, "the event waits");
@@ -3685,6 +3748,7 @@ mod tests {
             resources: 1,
             written: Vec::new(),
             settings: None,
+            claims: Vec::new(),
         });
         app.run_plugin_export("example.creature-sheet", "creatures-csv");
         app.run_plugin_import("example.creature-sheet", "creatures-csv");
