@@ -478,6 +478,7 @@ fn the_wide_row_unfolds_the_popovers_with_their_words() {
         "Player's light",
         "Grid",
         "Minimap",
+        "Alignment guides",
         "Walkmesh",
         "Sound ranges",
     ] {
@@ -496,8 +497,8 @@ fn the_wide_row_unfolds_the_popovers_with_their_words() {
 }
 
 /// The Overlays popover's rows have no icons (the Main board; M5's W2,
-/// ruling 11): Grid, Minimap and Sound ranges paint what the walkmesh
-/// rows paint, a box and their words; in the wide row their toggles keep
+/// ruling 11): Grid, Minimap, Alignment guides and Sound ranges paint
+/// what the walkmesh rows paint, a box and their words; in the wide row their toggles keep
 /// their icons beside their words, as WideArea draws them.
 #[test]
 fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
@@ -507,6 +508,7 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
         let v = h.state_mut().area_views.get_mut(&area).unwrap();
         (v.grid, v.minimap, v.walkmesh, v.object_walkmesh, v.sound_ranges) =
             (false, false, false, false, false);
+        v.align_guides = false;
     }
     settle(&mut h);
     // (What a row paints but its words, in the popover.)
@@ -518,7 +520,7 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
             .count()
     };
     let walkmesh = painted(&mut h, "Ground walkmesh");
-    for name in ["Grid", "Minimap", "Sound ranges", "Object walkmeshes"] {
+    for name in ["Grid", "Minimap", "Alignment guides", "Sound ranges", "Object walkmeshes"] {
         assert_eq!(painted(&mut h, name), walkmesh, "{name} paints no icon");
     }
     close_area_popover(&mut h);
@@ -526,9 +528,12 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
     settle(&mut h);
     assert_eq!(place(&h, "Overlays"), Some(Place::Unfolded), "{:?}", places(&h));
     let font = egui::FontId::proportional(mg_uikit::metrics::BODY_SIZE);
-    for (name, words) in
-        [("Grid", "Grid"), ("Minimap", "Minimap"), ("Sound ranges", "Sound ranges")]
-    {
+    for (name, words) in [
+        ("Grid", "Grid"),
+        ("Minimap", "Minimap"),
+        ("Alignment guides", "Alignment guides"),
+        ("Sound ranges", "Sound ranges"),
+    ] {
         let toggle = h.get_by_label(AREA_HEADER).get_by_label(name).rect().width();
         let text = (h.ctx)
             .fonts_mut(|f| f.layout_no_wrap(words.into(), font.clone(), egui::Color32::WHITE))
@@ -695,7 +700,7 @@ fn header_open(h: &Harness<'_, Moonglow>) -> Option<String> {
 /// ranges are (U3's review): off, it is off in the views opened after,
 /// saved with the settings, and a settings file from before it reads it
 /// on; and while it is off, the Overlays button stays on the header with
-/// all four of its rows hidden, the one way to turn it on again.
+/// all five of its rows hidden, the one way to turn it on again.
 #[test]
 fn the_overlays_switch_is_kept_and_stays_reachable() {
     let Some((mut h, area)) = area_harness("header-overlays-kept") else { return };
@@ -841,4 +846,23 @@ fn the_shadows_toggle_s_memory_is_kept() {
     assert_eq!(kinds(&h), [false; 3], "off, kept");
     toggle(&mut h);
     assert_eq!(kinds(&h), [true, false, true], "back as they were, in a view opened after");
+}
+
+/// Alignment guides (Overlays) is kept as Minimap is: on at first;
+/// unchecked, off in the settings and in the views opened after; checked
+/// again, on in both.
+#[test]
+fn the_alignment_guides_check_is_kept() {
+    let Some((mut h, area)) = area_harness("header-guides-kept") else { return };
+    settle(&mut h);
+    assert!(h.state().area_views[&area].align_guides, "on at first");
+    area_click(&mut h, "Alignment guides");
+    assert!(!h.state().area_views[&area].align_guides, "unchecked");
+    assert!(h.state().settings.no_alignment_guides, "kept in the settings");
+    h.state_mut().area_views.remove(&area);
+    settle(&mut h);
+    assert!(!h.state().area_views[&area].align_guides, "off in a view opened after");
+    area_click(&mut h, "Alignment guides");
+    assert!(h.state().area_views[&area].align_guides, "checked again");
+    assert!(!h.state().settings.no_alignment_guides, "and in the settings");
 }

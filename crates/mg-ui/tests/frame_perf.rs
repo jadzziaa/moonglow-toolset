@@ -728,14 +728,11 @@ fn drag_selection(h: &mut App<'_>, r: &mut Report, what: &str, area: ResRef) {
     let Some(m) = v.model.as_ref() else { return };
     // (Those picked where they stand: not a sound's or a trigger's.)
     use mg_area::ObjectKind as K;
-    let mut seen: Vec<_> = (m.objects.iter().enumerate())
+    let seen: Vec<_> = (m.objects.iter().enumerate())
         .filter(|(_, o)| matches!(o.kind, K::Placeable | K::Creature | K::Waypoint | K::Item))
         .filter(|(_, o)| v.screen_pos(o.position).is_some_and(|p| inner.contains(p)))
         .map(|(i, o)| (i, (o.kind, o.index), o.position))
         .collect();
-    // (A placeable first, where one is in sight: what a builder drags
-    // most, and what the alignment guides look around.)
-    seen.sort_by_key(|&(_, (kind, _), _)| kind != K::Placeable);
     if seen.is_empty() {
         println!("  {what}: no object in sight close up");
         return;

@@ -64,11 +64,11 @@ is in its tip) or in More:
   In the unfolded row:
   - **Day** and **Night** are side by side.
   - **Lighting**, **Shadows**, **Fog**, **Player's light**, **Grid**,
-    **Minimap**, **Walkmesh**, and **Sound ranges** show with their
-    words.
+    **Minimap**, **Alignment guides**, **Walkmesh**, and **Sound ranges**
+    show with their words.
   - **Fade Geometry** is a list.
-  - Animations, Grass, Tile border, Shaders, Alignment guides, and the
-    three Audio switches are icon toggles.
+  - Animations, Grass, Tile border, Shaders, and the three Audio
+    switches are icon toggles.
 
 A popover opens under its button. It stays open while you check its
 rows. To close it, click outside it, click its button again, or press
@@ -527,7 +527,9 @@ The overlays are:
     a raise with Alt + drag), a blueprint that you are about to place from the
     palette, or a placeable or door that you are about to paste. When you
     drag more than one object, the guides use the first object that you
-    selected. Snap uses the same object.
+    selected. Snap uses the same object. If that object is not a
+    placeable or a door, no guides show. A turn (the ring, Q, or E) shows
+    no guides.
   - Moonglow compares the box of the object that moves with the boxes of
     the placeables and doors that are near it (in 20 m) and in the view.
     The selected objects are not compared.

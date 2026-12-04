@@ -1067,6 +1067,7 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "Show overlays",
             "Grid",
             "Minimap",
+            "Alignment guides",
             "Ground walkmesh",
             "Object walkmeshes",
             "Sound ranges",

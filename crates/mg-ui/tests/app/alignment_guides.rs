@@ -235,3 +235,82 @@ fn a_blueprint_about_to_be_placed_shows_guides() {
     assert_eq!(across(&guides), 2, "{guides:?}");
     picture(&mut h, area, "ghost.png");
 }
+
+/// The header's Overlays switch off hides the guides with the other
+/// overlays, Alignment guides still checked.
+#[test]
+fn the_overlays_switch_off_hides_them() {
+    let Some((mut h, area)) = guides_harness("guides-overlays", (7.0, 7.0)) else { return };
+    let (_, across_axis) = frame(7.0);
+    h.state_mut().area_views.get_mut(&area).unwrap().hide_overlays = true;
+    let guides = hold_drag(&mut h, area, -across_axis, false);
+    assert!(h.state().area_views[&area].align_guides, "still checked");
+    assert!(guides.is_empty(), "{guides:?}");
+    let_go(&mut h);
+}
+
+/// A copy being pasted (Ctrl+C, Ctrl+V) over the still chest's line:
+/// guides with it; off the line, none with the still chest.
+#[test]
+fn a_copy_being_pasted_shows_guides() {
+    let Some((mut h, area)) = guides_harness("guides-paste", (7.0, 7.0)) else { return };
+    let (along, across_axis) = frame(7.0);
+    h.hover_at(screen(&h, area, start(7.0)));
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::V);
+    h.run_steps(3);
+    assert!(h.state().area_views[&area].pasting, "the copy in hand");
+    h.hover_at(screen(&h, area, STILL + along * 3.0 + across_axis * 2.0));
+    h.run_steps(3);
+    assert_eq!(h.state().area_views[&area].pasted_shown, 1, "its ghost");
+    assert_eq!(across(h.state().area_views[&area].guides()), 0, "off the line");
+    h.hover_at(screen(&h, area, STILL + along * 5.0));
+    h.run_steps(3);
+    let guides = h.state().area_views[&area].guides().to_vec();
+    assert_eq!(across(&guides), 2, "{guides:?}");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+}
+
+/// Only the placeables shown and in the view: the still chest's kind
+/// hidden, or the still chest out of the view (the camera close over
+/// the ghost, 15 m from it), no guide with it; seen again, guides.
+#[test]
+fn only_those_shown_and_in_the_view() {
+    let Some((mut h, area)) = guides_harness("guides-shown", (0.0, 45.0)) else { return };
+    h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
+    h.state_mut().palette.selected = ResKey::parse("plc_chest1", ResType::UTP);
+    let on_line = STILL + Vec3::new(3.0, 0.0, 0.0);
+    let hover = |h: &mut Harness<'_, Moonglow>, p: Vec3| {
+        let p = screen(h, area, p);
+        h.hover_at(p + egui::vec2(1.0, 0.0));
+        h.run_steps(2);
+        h.hover_at(p);
+        h.run_steps(3);
+        h.state().area_views[&area].guides().to_vec()
+    };
+    let placeables = ObjectKind::Placeable.index();
+    h.state_mut().area_views.get_mut(&area).unwrap().show[placeables] = false;
+    let guides = hover(&mut h, on_line);
+    assert!(h.state().area_views[&area].ghost_shown.is_some(), "a ghost");
+    assert_eq!(across(&guides), 0, "placeables hidden: {guides:?}");
+    h.state_mut().area_views.get_mut(&area).unwrap().show[placeables] = true;
+    assert_eq!(across(&hover(&mut h, on_line)), 2, "shown");
+    // (15 m east of it, close up: the still chest out of the view.)
+    let far = STILL + Vec3::new(15.0, 0.0, 0.0);
+    let close = |h: &mut Harness<'_, Moonglow>, distance: f32| {
+        let o = h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut().unwrap();
+        (o.target, o.distance, o.pitch) = (far, distance, 1.4);
+        settle(h);
+    };
+    close(&mut h, 6.0);
+    let guides = hover(&mut h, far);
+    let seen = h.state().area_views[&area].screen_pos(STILL);
+    let rect = h.state().area_views[&area].rect;
+    assert!(!seen.is_some_and(|p| rect.contains(p)), "out of the view: {seen:?}");
+    assert_eq!(across(&guides), 0, "out of the view: {guides:?}");
+    close(&mut h, 40.0);
+    assert_eq!(across(&hover(&mut h, far)), 2, "in the view again");
+}

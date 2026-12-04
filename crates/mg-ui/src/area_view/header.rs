@@ -572,7 +572,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if shown("Alignment Guides") {
         let row = PopCheck::new(&mut align_guides, "Alignment guides")
             .unfolded_icon(crate::icons::ALIGN_GUIDES);
-        overlays_pop = overlays_pop.check(row.tip(GUIDES_TIP));
+        overlays_pop = overlays_pop.check(row.unfolded_words(true).tip(GUIDES_TIP));
         overlay_rows += 1;
     }
     if shown("Walkmesh…") {

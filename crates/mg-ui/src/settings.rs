@@ -869,7 +869,7 @@ pub struct Settings {
     /// views opened from now on. An older Moonglow ignores it.
     pub no_alignment_guides: bool,
     /// The area header's Overlays switch is off (the grid, the minimap,
-    /// the walkmeshes and the sound ranges not drawn, each kept as
+    /// the alignment guides, the walkmeshes and the sound ranges not drawn, each kept as
     /// ticked), in views opened from now on. An older Moonglow ignores it.
     pub hide_overlays: bool,
     /// The area header's Tile Properties toggle is off in Select Tiles:
