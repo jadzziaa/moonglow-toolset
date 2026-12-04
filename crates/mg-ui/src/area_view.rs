@@ -830,16 +830,16 @@ pub struct AreaView {
     /// The tile the area's menu was opened on, with no object there.
     menu_tile: Option<(u32, u32)>,
     /// Snapping as it applies now (the settings', copied each frame, each
-    /// flipped while Ctrl is held during a drag): grid in meters, angle in
+    /// flipped while F is held during a drag): grid in meters, angle in
     /// degrees, `None` where it is off.
     snap: (Option<f32>, Option<f32>),
     /// The Turn list's angle (degrees), on or off: what Q and E turn by.
     turn_step: f32,
-    /// Ctrl, held after the drag began, flips the snapping for the drag.
+    /// F, held during a drag, flips the snapping for the drag.
     snap_flipped: bool,
-    /// Whether Ctrl was held when the drag under way began (`None` with
-    /// no drag): held then, it is the camera's, and flips nothing.
-    ctrl_at_drag: Option<bool>,
+    /// A drag that snaps is under way (not a box): F flips its snapping,
+    /// and does not focus the selection.
+    snap_dragging: bool,
     /// Several selected objects turn about their middle as one
     /// (Options: the header's Together).
     turn_together: bool,
@@ -1568,7 +1568,7 @@ impl AreaView {
             snap: (None, None),
             turn_step: f32::from(crate::settings::Snapping::ANGLE),
             snap_flipped: false,
-            ctrl_at_drag: None,
+            snap_dragging: false,
             turn_together: false,
             onto_objects: false,
             pointer: None,
@@ -7152,10 +7152,7 @@ fn camera_input(
     } else if turning {
         o.yaw -= d.x * 0.01;
         o.pitch = (o.pitch + d.y * 0.01).clamp(0.05, MAX_PITCH);
-    } else if (command && held.by(egui::PointerButton::Primary) && view.ctrl_at_drag.is_none())
-        || camera_drag
-        || middle_pans
-    {
+    } else if (command && held.by(egui::PointerButton::Primary)) || camera_drag || middle_pans {
         // The ground follows the pointer, a closed hand showing it held.
         // (GitHub issue 25.)
         pan(o, Vec2::new(-d.x, d.y) * per_pixel);
@@ -7184,8 +7181,10 @@ fn camera_input(
         arrows: crate::palette_view::has_arrows(ui.ctx()),
         letters: crate::palette_view::letters_taken(ui.ctx()),
     };
-    let focus_selection =
-        focus_active && ui.input(|i| keys.pressed_but(i, Cmd::FocusSelection, typing, taken));
+    // (Not during a drag that snaps: F flips its snapping then.)
+    let focus_selection = focus_active
+        && !view.snap_dragging
+        && ui.input(|i| keys.pressed_but(i, Cmd::FocusSelection, typing, taken));
     if !active {
         return focus_selection;
     }
@@ -7423,16 +7422,15 @@ fn place_door(app: &mut Moonglow, view: &mut AreaView, key: ResKey, door: DoorAt
 }
 
 /// The snapping that applies this frame ([`AreaView::snap`]): the
-/// settings', each flipped while Ctrl is held during a drag that began
-/// without it (a move, a turn, a handle's, the start location's, a
-/// blueprint dragged to be placed, a paint stroke; not a box).
+/// settings', each flipped while F ([`SNAP_FLIP`]) is held during a drag
+/// (a move, a turn, a handle's, the start location's, a blueprint dragged
+/// to be placed, a paint stroke; not a box).
 fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
-    let ctrl = ctx.input(|i| i.modifiers.command);
     let placing = egui::DragAndDrop::has_any_payload(ctx) && view.ghost_shown.is_some();
-    let dragging =
+    view.snap_dragging =
         placing || view.paint.painting || view.drag.is_some_and(|d| !matches!(d, Drag::Box { .. }));
-    view.ctrl_at_drag = dragging.then(|| view.ctrl_at_drag.unwrap_or(ctrl));
-    view.snap_flipped = dragging && ctrl && view.ctrl_at_drag == Some(false);
+    let typing = ctx.memory(|m| m.focused().is_some());
+    view.snap_flipped = view.snap_dragging && !typing && ctx.input(|i| i.key_down(SNAP_FLIP));
     let s = app.settings.snapping;
     let flip = view.snap_flipped;
     view.snap = (
@@ -7441,6 +7439,11 @@ fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
     );
     view.turn_step = f32::from(s.angle);
 }
+
+/// The key that flips the snapping while it is held during a drag (the
+/// owner's choice for 5.15.1: Ctrl moves the camera, Shift is the
+/// handles'). Outside a drag it is Focus Selection's.
+pub(crate) const SNAP_FLIP: egui::Key = egui::Key::F;
 
 /// The turn keys and how far each turns (radians, anticlockwise): Q and E
 /// by the Turn list's angle, on or off, Shift + Q and E by 90°.

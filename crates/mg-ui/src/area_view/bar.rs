@@ -348,7 +348,7 @@ fn hints(
                 Drag::Scale { .. } => "Scale",
                 _ => "Move",
             };
-            out.push(flip_hint(view, ctrl, now, verb));
+            out.push(flip_hint(view, now, verb));
         }
         out.push(Hint::keys(["Esc"], "Cancel"));
         out.push(if app.settings.middle_drag_moves {
@@ -410,11 +410,11 @@ fn hints(
         out.extend(k.hint(Cmd::DropToGround, "Drop to ground"));
     }
     // A drag that is no handle's (a paint stroke, a blueprint dragged in
-    // from the palette): Ctrl's flip of the grid, after the first hint
+    // from the palette): F's flip of the grid, after the first hint
     // (what is being placed).
-    if view.drag.is_none() && view.ctrl_at_drag.is_some() {
+    if view.drag.is_none() && view.snap_dragging {
         let now = view.snap.0.is_some() || (view.paint.painting && view.snap.1.is_some());
-        let flip = flip_hint(view, ctrl, now, "Place");
+        let flip = flip_hint(view, now, "Place");
         out.insert(out.len().min(1), flip);
     }
     // (The tileset palette's rows or the Prefabs list with the keys: theirs
@@ -423,15 +423,15 @@ fn hints(
     out
 }
 
-/// What Ctrl does during a drag that snaps (`now`: it snaps as it is,
-/// `verb` what it does freely): held after the drag began, it flips the
-/// snapping for the drag.
-fn flip_hint(view: &AreaView, ctrl: &str, now: bool, verb: &str) -> Hint {
+/// What F does during a drag that snaps (`now`: it snaps as it is,
+/// `verb` what it does freely): held, it flips the snapping for the drag.
+fn flip_hint(view: &AreaView, now: bool, verb: &str) -> Hint {
+    let f = super::SNAP_FLIP.name();
     match (view.snap_flipped, now) {
-        (true, true) => Hint::new("Snapping").held(ctrl),
-        (true, false) => Hint::new("Free").held(ctrl),
-        (false, true) => Hint::new(format!("{verb} freely")).key(ctrl),
-        (false, false) => Hint::new("Snap").key(ctrl),
+        (true, true) => Hint::new("Snapping").held(f),
+        (true, false) => Hint::new("Free").held(f),
+        (false, true) => Hint::new(format!("{verb} freely")).key(f),
+        (false, false) => Hint::new("Snap").key(f),
     }
 }
 

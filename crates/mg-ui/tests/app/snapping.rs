@@ -1,9 +1,10 @@
 //! The area view's snapping (a builder's request, Discord): Snap and Turn
 //! are on and off buttons in the area header, each with its list of
-//! values; Q and E turn by the Turn list's angle, on or off; Ctrl held
-//! after a drag begins flips the snapping for that drag, and the Status
-//! Bar says so. (The header's room for them: `area_header.rs`; the
-//! settings of an older Moonglow: `settings.rs`.)
+//! values; Q and E turn by the Turn list's angle, on or off; F held
+//! during a drag flips the snapping for that drag, and the Status Bar
+//! says so (Ctrl until 5.15.1, which moves the camera again). (The
+//! header's room for them: `area_header.rs`; the settings of an older
+//! Moonglow: `settings.rs`.)
 
 use crate::common::*;
 use egui::accesskit::Toggled;
@@ -28,10 +29,22 @@ fn target(h: &Harness<'_, Moonglow>, area: ResRef) -> glam::Vec3 {
     h.state().area_views[&area].orbit.unwrap().target
 }
 
-/// A drag of waypoint 0 begun, led `steps` steps east, then Ctrl pressed
-/// and the drag led as far again: the Status Bar says `says` while Ctrl
-/// is held; let go with Ctrl still down. The camera stays where it was.
-fn drag_with_ctrl(h: &mut Harness<'_, Moonglow>, area: ResRef, says_now: &[&str]) {
+/// F pressed (`down`) or let go.
+fn f_key(h: &mut Harness<'_, Moonglow>, down: bool) {
+    h.event(egui::Event::Key {
+        key: egui::Key::F,
+        physical_key: Some(egui::Key::F),
+        pressed: down,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+}
+
+/// A drag of waypoint 0 begun, led 6 steps east, then F pressed and the
+/// drag led as far again: the Status Bar says `says_now` while F is
+/// held; let go with F still down. The camera stays where it was (F
+/// focuses the selection only outside a drag).
+fn drag_with_f(h: &mut Harness<'_, Moonglow>, area: ResRef, says_now: &[&str]) {
     let (at, _) = placed(h, area, 0);
     let from = screen(h, area, at);
     h.hover_at(from);
@@ -44,15 +57,15 @@ fn drag_with_ctrl(h: &mut Harness<'_, Moonglow>, area: ResRef, says_now: &[&str]
         h.step();
     }
     let camera = target(h, area);
-    h.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    f_key(h, true);
     for k in 7..=12 {
         h.hover_at(from + step * k as f32);
         h.step();
     }
     says(h, says_now, &[]);
-    assert_eq!(target(h, area), camera, "Ctrl during the drag leaves the camera");
-    press(h, from + step * 12.0, false, egui::Modifiers::COMMAND);
-    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    assert_eq!(target(h, area), camera, "F during the drag leaves the camera");
+    press(h, from + step * 12.0, false, egui::Modifiers::NONE);
+    f_key(h, false);
     settle(h);
 }
 
@@ -99,33 +112,34 @@ fn q_turns_by_the_chosen_angle_with_turn_off() {
     assert!((turned - 45f32.to_radians()).abs() < 1e-4, "turned by {}°", turned.to_degrees());
 }
 
-/// Ctrl pressed after a drag began: with Snap off, the drag snaps to the
-/// grid chosen; with it on, it moves freely. The Status Bar says which,
-/// and the camera does not move.
+/// F held during a drag: with Snap off, the drag snaps to the grid
+/// chosen; with it on, it moves freely. The Status Bar says which, and
+/// the camera does not move.
 #[test]
-fn ctrl_after_a_drag_begins_flips_the_snapping() {
-    let Some((mut h, area)) = area_harness("snap-ctrl") else { return };
+fn f_during_a_drag_flips_the_snapping() {
+    let Some((mut h, area)) = area_harness("snap-f") else { return };
     settle(&mut h);
-    // Off: snapped while Ctrl is held.
-    drag_with_ctrl(&mut h, area, &["Snap 1 m", "Ctrl: Snapping"]);
+    // Off: snapped while F is held.
+    drag_with_f(&mut h, area, &["Snap 1 m", "F: Snapping"]);
     let (at, _) = placed(&h, area, 0);
     assert!(at.x > 20.5, "moved east: {at}");
     let on_grid = |v: f32| (v - v.round()).abs() < 1e-3;
     assert!(on_grid(at.x) && on_grid(at.y), "on the 1 m grid: {at}");
-    // On: free while Ctrl is held.
+    // On: free while F is held.
     h.state_mut().settings.snapping.grid_on = true;
     h.state_mut().settings.snapping.grid = 500;
     settle(&mut h);
     let was = placed(&h, area, 0).0;
-    drag_with_ctrl(&mut h, area, &["Ctrl: Free"]);
+    drag_with_f(&mut h, area, &["F: Free"]);
     assert!(!h.state().status_said().iter().any(|s| s == "Snap 5 m"), "no snap said");
     let (at, _) = placed(&h, area, 0);
     assert!(at.x > was.x + 0.5, "moved east: {at}");
     assert!(!(at.x / 5.0 - (at.x / 5.0).round()).abs().lt(&1e-3), "off the 5 m grid: {at}");
 }
 
-/// Without Ctrl, a drag says how to flip its snapping; Ctrl at its start
-/// is still the camera's.
+/// A drag says how to flip its snapping (F). Ctrl is the camera's: at a
+/// drag's start, and pressed during a move too (as before 5.15.0, when it
+/// was the flip). Outside a drag, F focuses the selection still.
 #[test]
 fn a_drag_says_how_to_flip_its_snapping() {
     let Some((mut h, area)) = area_harness("snap-hint") else { return };
@@ -139,8 +153,18 @@ fn a_drag_says_how_to_flip_its_snapping() {
         h.hover_at(from + egui::vec2(8.0 * k as f32, 0.0));
         h.step();
     }
-    says(&mut h, &["Ctrl: Snap"], &["Snap 1 m"]);
-    press(&h, from + egui::vec2(48.0, 0.0), false, egui::Modifiers::NONE);
+    says(&mut h, &["F: Snap"], &["Snap 1 m"]);
+    // Ctrl pressed during the move: the camera moves with the pointer.
+    let camera = target(&h, area);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    for k in 7..=12 {
+        h.hover_at(from + egui::vec2(8.0 * k as f32, 0.0));
+        h.step();
+    }
+    assert_ne!(target(&h, area), camera, "Ctrl during the move moves the camera");
+    assert!(!h.state().status_said().iter().any(|s| s.contains("Snapping")), "no flip");
+    press(&h, from + egui::vec2(96.0, 0.0), false, egui::Modifiers::COMMAND);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
     settle(&mut h);
     // Ctrl from the start: the camera moves, the waypoint does not.
     let (at, _) = placed(&h, area, 0);
@@ -159,6 +183,14 @@ fn a_drag_says_how_to_flip_its_snapping() {
     settle(&mut h);
     assert_eq!(placed(&h, area, 0).0, at, "the waypoint stays");
     assert_ne!(target(&h, area), camera, "the camera moved");
+    // F with no drag: Focus Selection, the camera brought to the waypoint.
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Waypoint, 0)];
+    h.hover_at(screen(&h, area, at));
+    h.step();
+    h.key_press(egui::Key::F);
+    settle(&mut h);
+    let t = target(&h, area);
+    assert!((t.truncate() - at.truncate()).length() < 0.5, "focused on {at}: {t}");
 }
 
 /// The placeables of `area`'s GIT: each place and bearing.
@@ -189,10 +221,10 @@ fn statue_row(h: &mut Harness<'_, Moonglow>) -> egui::Pos2 {
     rows.rfind(|c| dock.contains(*c)).expect("the statue's row in the palette")
 }
 
-/// A blueprint dragged from the palette, Ctrl pressed on the way: with
+/// A blueprint dragged from the palette, F pressed on the way: with
 /// Snap off, it is placed on the 1 m grid, and the Status Bar says so.
 #[test]
-fn a_blueprint_dragged_in_snaps_while_ctrl_is_held() {
+fn a_blueprint_dragged_in_snaps_while_f_is_held() {
     let Some((mut h, area)) = area_harness("snap-dnd") else { return };
     let row = statue_row(&mut h);
     let before = placeables(&mut h, area).len();
@@ -206,14 +238,14 @@ fn a_blueprint_dragged_in_snaps_while_ctrl_is_held() {
         h.step();
     }
     let camera = target(&h, area);
-    h.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    f_key(&mut h, true);
     h.hover_at(into + egui::vec2(1.0, 0.0));
     h.step();
     h.hover_at(into);
     h.step();
-    says(&mut h, &["Ctrl: Snapping"], &[]);
-    press(&h, into, false, egui::Modifiers::COMMAND);
-    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    says(&mut h, &["F: Snapping"], &[]);
+    press(&h, into, false, egui::Modifiers::NONE);
+    f_key(&mut h, false);
     settle(&mut h);
     let all = placeables(&mut h, area);
     assert_eq!(all.len(), before + 1, "placed");
@@ -223,10 +255,10 @@ fn a_blueprint_dragged_in_snaps_while_ctrl_is_held() {
     assert_eq!(target(&h, area), camera, "the camera stays");
 }
 
-/// A row painted at a slant, Ctrl pressed after it began: with Turn off,
+/// A row painted at a slant, F pressed after it began: with Turn off,
 /// its direction snaps to the Turn angle (15°).
 #[test]
-fn a_painted_row_snaps_its_direction_while_ctrl_is_held() {
+fn a_painted_row_snaps_its_direction_while_f_is_held() {
     let Some((mut h, area)) = area_harness("snap-row") else { return };
     {
         let app = h.state_mut();
@@ -250,14 +282,14 @@ fn a_painted_row_snaps_its_direction_while_ctrl_is_held() {
         h.step();
     }
     let camera = target(&h, area);
-    h.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    f_key(&mut h, true);
     for k in 4..=6 {
         h.hover_at(a + (b - a) * (k as f32 / 6.0));
         h.step();
     }
-    says(&mut h, &["Ctrl: Snapping"], &[]);
-    press(&h, b, false, egui::Modifiers::COMMAND);
-    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    says(&mut h, &["F: Snapping"], &[]);
+    press(&h, b, false, egui::Modifiers::NONE);
+    f_key(&mut h, false);
     settle(&mut h);
     let laid = placeables(&mut h, area);
     assert!(laid.len() >= 2, "a row: {laid:?}");
