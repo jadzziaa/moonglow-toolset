@@ -847,6 +847,24 @@ pub struct Settings {
     pub sound_ranges: bool,
     /// The area view's Minimap switch is on, in views opened from now on.
     pub area_minimap: bool,
+    /// The area header's Walkmesh toggle or rows show the ground's
+    /// walkmesh, in views opened from now on.
+    pub area_ground_walkmesh: bool,
+    /// The same for the object walkmeshes.
+    pub area_object_walkmesh: bool,
+    /// What a click on the Walkmesh toggle shows (the ground's, the
+    /// objects'): the last choice with at least one on. None: the
+    /// ground's alone.
+    pub walkmesh_choice: Option<[bool; 2]>,
+    /// The area header's Grid row is off, in views opened from now on
+    /// (on by default).
+    pub no_area_grid: bool,
+    /// The area header's Fog switch is on, in views opened from now on.
+    pub area_fog: bool,
+    /// What a click on the Shadows toggle brings back after it turned
+    /// the shadows off (the sun's, the creatures', the lights'). None:
+    /// all three.
+    pub shadows_before: Option<[bool; 3]>,
     /// The area header's Overlays switch is off (the grid, the minimap,
     /// the walkmeshes and the sound ranges not drawn, each kept as
     /// ticked), in views opened from now on. An older Moonglow ignores it.
@@ -2127,6 +2145,35 @@ mod tests {
         assert_eq!(back.shadow_quality, ShadowQuality::High);
     }
 
+    /// The area header's kept choices: walkmeshes, grid, fog and the
+    /// Shadows toggle's memory read their defaults from an older file and
+    /// come back as saved.
+    #[test]
+    fn the_area_header_s_view_choices_are_kept() {
+        let d = Settings::default();
+        assert!(!d.area_ground_walkmesh && !d.area_object_walkmesh && !d.area_fog);
+        assert!(!d.no_area_grid, "the grid is on by default");
+        assert_eq!((d.walkmesh_choice, d.shadows_before), (None, None));
+        let old: Settings = serde_json::from_str(r#"{"no_grass":true}"#).unwrap();
+        assert!(old.no_grass);
+        assert!(!old.area_ground_walkmesh && !old.area_object_walkmesh && !old.area_fog);
+        assert!(!old.no_area_grid);
+        assert_eq!((old.walkmesh_choice, old.shadows_before), (None, None));
+        let set = Settings {
+            area_ground_walkmesh: true,
+            area_object_walkmesh: true,
+            walkmesh_choice: Some([false, true]),
+            no_area_grid: true,
+            area_fog: true,
+            shadows_before: Some([true, false, true]),
+            ..Settings::default()
+        };
+        let json: Settings = serde_json::from_str(&serde_json::to_string(&set).unwrap()).unwrap();
+        assert_eq!(json, set);
+        let ron: Settings = ron::from_str(&set.saved_text()).unwrap();
+        assert_eq!(ron, set);
+    }
+
     /// The area view's Tile Border: off by default and for settings saved
     /// before it was; on, kept.
     #[test]
@@ -3178,7 +3225,8 @@ mod tests {
             let retired = ["toolbar_icons_only", "test_without_steam", "snap_grid", "snap_angle"];
             let kept: Vec<_> =
                 old.into_iter().filter(|(n, _)| !retired.contains(&n.as_str())).collect();
-            // (Fifteen fields came after the file, Anti-aliasing, two from
+            // (Six area header fields (the walkmeshes, grid, fog and the
+            // Shadows toggle's memory) and fifteen more came after the file, Anti-aliasing, two from
             // develop's Builders' asks, M5's W1's, 5.2.0's W6's Smooth
             // scrolling, W7's Colored icons, 5.5.0's six of Options › Test
             // Module, W5's Show declarations in tips and the script fields'
@@ -3190,6 +3238,12 @@ mod tests {
                 .partition(|(n, _)| !kept.iter().any(|(k, _)| k == n));
             let defaults = [
                 ("anti_aliasing", "None"),
+                ("area_ground_walkmesh", "false"),
+                ("area_object_walkmesh", "false"),
+                ("walkmesh_choice", "None"),
+                ("no_area_grid", "false"),
+                ("area_fog", "false"),
+                ("shadows_before", "None"),
                 ("tree_tags", "false"),
                 ("tree_extensions", "false"),
                 ("appearance_portrait", "false"),

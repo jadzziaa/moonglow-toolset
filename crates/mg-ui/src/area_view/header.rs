@@ -239,6 +239,8 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let walks_were = (view.walkmesh, view.object_walkmesh);
     let (mut ground_walk, mut object_walk) = walks_were;
     let unfolded_walks = Cell::new(walks_were);
+    let walk_choice_was = app.settings.walkmesh_choice.unwrap_or(GROUND_ALONE);
+    let walk_choice = Cell::new(walk_choice_was);
     // (A right click on the wide row's Shadows or Walkmesh opens its own
     // menu, not the header's.)
     let own_menu = Cell::new(false);
@@ -570,7 +572,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         let walk_button =
             KitButton::new(Some(crate::icons::WALKMESH), "Walkmesh").toggle(true).opens(false);
         let walk_width = walk_button.width(ui);
-        let (unfolded, own) = (&unfolded_walks, &own_menu);
+        let (unfolded, own, choice) = (&unfolded_walks, &own_menu, &walk_choice);
         overlays_pop = overlays_pop
             .separator()
             .folded_only()
@@ -579,7 +581,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             .check(PopCheck::new(&mut object_walk, "Object walkmeshes").tip(OBJECTS_TIP))
             .folded_only()
             .unfolded_only("Walkmesh", walk_width, move |ui| {
-                walkmesh_toggle(ui, unfolded, own);
+                walkmesh_toggle(ui, unfolded, choice, own);
             });
         overlay_rows += 1;
     }
@@ -692,6 +694,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     (view.shadows, view.creature_shadows, view.light_shadows) =
         (kinds.sun, kinds.creatures, kinds.lights);
     view.shadows_before = shadows_before.get();
+    app.settings.shadows_before = view.shadows_before;
     let s = &mut app.settings;
     if (kinds.sun, kinds.creatures, kinds.lights)
         != (!s.no_shadows, !s.no_creature_shadows, !s.no_light_shadows)
@@ -701,6 +704,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     }
     s.shadow_quality = quality.get();
     view.fog = fog;
+    app.settings.area_fog = fog;
     app.settings.player_light = player_light;
     if view.fade != fade.get() {
         view.fade = fade.get();
@@ -718,6 +722,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         app.settings.hide_overlays = !overlays;
     }
     view.grid = grid;
+    app.settings.no_area_grid = !grid;
     if view.minimap != minimap {
         view.minimap = minimap;
         app.settings.area_minimap = minimap;
@@ -727,6 +732,17 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     } else {
         unfolded_walks.get()
     };
+    app.settings.area_ground_walkmesh = view.walkmesh;
+    app.settings.area_object_walkmesh = view.object_walkmesh;
+    // (Whatever the checks left on is what the toggle brings back; its own
+    // click, hiding all, kept what was shown.)
+    let walks = (view.walkmesh, view.object_walkmesh);
+    if walks != walks_were && walks != (false, false) {
+        walk_choice.set([walks.0, walks.1]);
+    }
+    if walk_choice.get() != walk_choice_was {
+        app.settings.walkmesh_choice = Some(walk_choice.get());
+    }
     if view.sound_ranges != sound_ranges {
         view.sound_ranges = sound_ranges;
         app.settings.sound_ranges = sound_ranges;
@@ -1141,21 +1157,37 @@ fn shadows_toggle(
     kinds.set(k);
 }
 
-/// The unfolded row's Walkmesh toggle (WideArea): a click shows or hides
-/// the ground's (or hides whichever are shown); held, or right-clicked,
-/// the two to choose from, the ground's and the objects'.
-fn walkmesh_toggle(ui: &mut Ui, walks: &Cell<(bool, bool)>, own_menu: &Cell<bool>) {
+/// The walkmeshes the Walkmesh toggle shows until another choice is made:
+/// the ground's alone.
+const GROUND_ALONE: [bool; 2] = [true, false];
+
+/// The unfolded row's Walkmesh toggle (WideArea): a click hides whichever
+/// walkmeshes are shown, or shows those chosen last (the ground's at
+/// first); held, or right-clicked, the two to choose from, the ground's
+/// and the objects'.
+fn walkmesh_toggle(
+    ui: &mut Ui,
+    walks: &Cell<(bool, bool)>,
+    choice: &Cell<[bool; 2]>,
+    own_menu: &Cell<bool>,
+) {
     let (mut ground, mut objects) = walks.get();
     let on = ground || objects;
     let button = KitButton::new(Some(crate::icons::WALKMESH), "Walkmesh")
         .toggle(on)
         .opens(false)
-        .tip("Show the ground's walkmesh. Hold or right-click to choose which walkmeshes.");
+        .tip("Show the walkmeshes chosen last. Hold or right-click to choose which walkmeshes.");
     let r = ui.add(button);
     own_menu.set(own_menu.get() || r.secondary_clicked());
     let (clicked, menu) = held_menu(ui, &r);
     if clicked {
-        (ground, objects) = (!on, false);
+        if on {
+            choice.set([ground, objects]);
+            (ground, objects) = (false, false);
+        } else {
+            let [g, o] = choice.get();
+            (ground, objects) = (g, o);
+        }
     }
     menu.style(mg_uikit::menu_style).show(|ui| {
         ui.check_box(&mut ground, "Ground walkmesh").on_hover_text(GROUND_TIP);

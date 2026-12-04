@@ -3736,6 +3736,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
         view.sound_ranges = app.settings.sound_ranges;
         view.minimap = app.settings.area_minimap;
         view.hide_overlays = app.settings.hide_overlays;
+        view.walkmesh = app.settings.area_ground_walkmesh;
+        view.object_walkmesh = app.settings.area_object_walkmesh;
+        view.grid = !app.settings.no_area_grid;
+        view.fog = app.settings.area_fog;
+        view.shadows_before = app.settings.shadows_before;
         view.fade = Fade::of(app.settings.fade_geometry);
         // (Where its camera was, if a module's kept tabs opened it again.)
         if let Some((orbit, night)) =

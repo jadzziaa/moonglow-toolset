@@ -213,7 +213,8 @@ Under it are the shadows, the fog, and how the scene is drawn.
   Opacity**). With them, you can set the opacity by eye. The popover has
   a check box for each kind and a choice of quality. In the wide row,
   they are one **Shadows** toggle. A click on it turns all of them off,
-  and another click turns them on again as they were. If you hold the
+  and another click turns them on again as they were. Moonglow
+  remembers what they were for the areas that you open after. If you hold the
   toggle a moment or right-click it, it shows the kinds to choose from.
   - **Sun and moon shadows**: by day the sun's shadows, and at night the
     moon's.
@@ -297,6 +298,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
     fog does for a camera that is zoomed in.
   - The tile grid fades into the fog with the ground, but never fully.
     Its far lines stay faintly visible, so that you can count tiles.
+  - Areas that you open later open with **Fog** as you left it.
 - **Player's light**: in a dim area, the light that the game's player
   carries. Moonglow gives it to the module's start location. Thus the
   area looks about the start as it looks to a player who arrives there.
@@ -508,6 +510,8 @@ The overlays are:
     up areas.
   - Under raised ground, Moonglow draws the grid at the area's foot as
     well.
+  - Areas that you open later open with **Grid** as you left it. It is
+    on at first.
 - **Minimap**: the area's map, in the bottom right corner of the view,
   as the game's map draws it ([Minimaps](#minimaps)).
   - It shows where the camera looks, as a white dot with a wedge in the
@@ -527,9 +531,13 @@ The overlays are:
     of their faces is. The game goes round a placeable's walkmesh of
     Dirt as it goes round one of Nonwalk.
   - The walkmeshes of the selection are brighter.
-  - In the wide row, they are one **Walkmesh** toggle. A click shows the
-    ground's walkmesh, or hides what is shown. If you hold it or
-    right-click it, it shows the two to choose from.
+  - In the wide row, they are one **Walkmesh** toggle. A click hides the
+    walkmeshes that are shown. If none is shown, a click shows the
+    walkmeshes that you chose last (the ground's at first). If you hold
+    it or right-click it, it shows the two to choose from. Each time
+    you leave at least one walkmesh on, that is your choice.
+  - Moonglow remembers which walkmeshes are on and your choice, for the
+    areas that you open after.
   - An object's walkmesh stands where the object stands, turned by its
     Bearing. It is not turned by its visual transform. The game does not
     scale, turn, tilt, or move a walkmesh with its model (see Adjust

@@ -720,3 +720,104 @@ fn the_overlays_switch_is_kept_and_stays_reachable() {
     assert!(!h.state().area_views[&area].hide_overlays, "on again");
     assert_eq!(place(&h, "Overlays"), None, "and, nothing in it, gone");
 }
+
+/// The Walkmesh toggle and the walkmeshes shown are kept: a click hides
+/// what is shown and shows what was chosen last, the choice made with the
+/// menu's checks; an area view opened after takes the state and the choice.
+#[test]
+fn the_walkmesh_choice_and_state_are_kept() {
+    let Some((mut h, area)) = area_ui_harness("header-walk-kept") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    let walks = |h: &Harness<'_, Moonglow>| {
+        let v = &h.state().area_views[&area];
+        (v.walkmesh, v.object_walkmesh)
+    };
+    let toggle = |h: &mut Harness<'_, Moonglow>| {
+        h.get_by_label(AREA_HEADER).get_by_label("Walkmesh").click();
+        settle(h);
+    };
+    assert_eq!(walks(&h), (false, false));
+    area_click(&mut h, "Object walkmeshes");
+    settle(&mut h);
+    assert_eq!(walks(&h), (false, true), "the object walkmeshes alone");
+    toggle(&mut h);
+    assert_eq!(walks(&h), (false, false), "a click hides what is shown");
+    assert_eq!(h.state().settings.walkmesh_choice, Some([false, true]), "and keeps it");
+    toggle(&mut h);
+    assert_eq!(walks(&h), (false, true), "a click shows what was chosen last");
+    assert!(h.state().settings.area_object_walkmesh && !h.state().settings.area_ground_walkmesh);
+    // A view opened after: as left, and the toggle brings back the choice.
+    h.state_mut().area_views.remove(&area);
+    settle(&mut h);
+    assert_eq!(walks(&h), (false, true), "kept");
+    toggle(&mut h);
+    h.state_mut().area_views.remove(&area);
+    settle(&mut h);
+    assert_eq!(walks(&h), (false, false), "hidden, kept");
+    toggle(&mut h);
+    assert_eq!(walks(&h), (false, true), "the choice, kept");
+    // Both, chosen with the checks, become the choice.
+    area_click(&mut h, "Ground walkmesh");
+    settle(&mut h);
+    assert_eq!(walks(&h), (true, true));
+    assert_eq!(h.state().settings.walkmesh_choice, Some([true, true]));
+}
+
+/// A check row (Grid, Fog) turned the other way is kept for the area
+/// views opened after.
+#[test]
+fn grid_and_fog_are_kept_for_the_next_view() {
+    let Some((mut h, area)) = area_ui_harness("header-grid-fog-kept") else { return };
+    settle(&mut h);
+    let now = |h: &Harness<'_, Moonglow>| {
+        let v = &h.state().area_views[&area];
+        (v.grid, v.fog)
+    };
+    assert_eq!(now(&h), (true, false), "grid on and fog off at first");
+    area_click(&mut h, "Grid");
+    area_click(&mut h, "Fog");
+    settle(&mut h);
+    assert_eq!(now(&h), (false, true));
+    let s = &h.state().settings;
+    assert!(s.no_area_grid && s.area_fog, "kept in the settings");
+    h.state_mut().area_views.remove(&area);
+    settle(&mut h);
+    assert_eq!(now(&h), (false, true), "as left in a view opened after");
+    area_click(&mut h, "Grid");
+    area_click(&mut h, "Fog");
+    settle(&mut h);
+    h.state_mut().area_views.remove(&area);
+    settle(&mut h);
+    assert_eq!(now(&h), (true, false), "and back");
+}
+
+/// What the unfolded Shadows toggle brings back after it turned the
+/// shadows off survives a new area view.
+#[test]
+fn the_shadows_toggle_s_memory_is_kept() {
+    let Some((mut h, area)) = area_ui_harness("header-shadows-kept") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    let kinds = |h: &Harness<'_, Moonglow>| {
+        let v = &h.state().area_views[&area];
+        [v.shadows, v.creature_shadows, v.light_shadows]
+    };
+    {
+        let v = h.state_mut().area_views.get_mut(&area).unwrap();
+        (v.shadows, v.creature_shadows, v.light_shadows) = (true, false, true);
+    }
+    settle(&mut h);
+    let toggle = |h: &mut Harness<'_, Moonglow>| {
+        h.get_by_label(AREA_HEADER).get_by_label("Shadows").click();
+        settle(h);
+    };
+    toggle(&mut h);
+    assert_eq!(kinds(&h), [false; 3]);
+    assert_eq!(h.state().settings.shadows_before, Some([true, false, true]));
+    h.state_mut().area_views.remove(&area);
+    settle(&mut h);
+    assert_eq!(kinds(&h), [false; 3], "off, kept");
+    toggle(&mut h);
+    assert_eq!(kinds(&h), [true, false, true], "back as they were, in a view opened after");
+}
