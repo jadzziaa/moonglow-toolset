@@ -9415,28 +9415,30 @@ fn lights_of(table: &mg_2da::TwoDa, colors: &[Color32]) -> (Vec<StockLight>, Vec
 
 /// A light's row in a menu: its color and its name.
 fn light_button(ui: &mut egui::Ui, light: &StockLight) -> egui::Response {
-    light_row(ui, light, |ui| ui.button(&light.name))
+    light_row(ui, light, None)
 }
 
-/// A light's row: a dot of its color, then what `named` puts beside it
-/// (its name, as a button or as a choice).
-fn light_row(
-    ui: &mut egui::Ui,
-    light: &StockLight,
-    named: impl FnOnce(&mut egui::Ui) -> egui::Response,
-) -> egui::Response {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+/// A light's row: one button, a dot of its color inside its padding as an
+/// icon is (not at the menu's very edge), then its name; with `on`, a
+/// choice, filled while chosen. Its accessible name is the name alone.
+fn light_row(ui: &mut egui::Ui, light: &StockLight, on: Option<bool>) -> egui::Response {
+    let id = egui::IdSalt::new("mg-light-dot");
+    let atoms = (egui::Atom::custom(id, egui::vec2(12.0, 12.0)), light.name.as_str());
+    let button = match on {
+        Some(on) => egui::Button::selectable(on, atoms),
+        None => egui::Button::new(atoms),
+    };
+    let drawn = button.atom_ui(ui);
+    if let Some(rect) = drawn.rect(id) {
         ui.painter().circle_filled(rect.center(), 5.0, light.color);
-        named(ui)
-    })
-    .inner
+    }
+    drawn.response
 }
 
 /// A light's row in the palette: its color and its name, chosen (`on`)
 /// while it is about to be placed.
 pub(crate) fn light_toggle(ui: &mut egui::Ui, light: &StockLight, on: bool) -> egui::Response {
-    light_row(ui, light, |ui| ui.selectable_label(on, &light.name))
+    light_row(ui, light, Some(on))
 }
 
 /// Puts light `light` over the ground point `at`: a plain, static

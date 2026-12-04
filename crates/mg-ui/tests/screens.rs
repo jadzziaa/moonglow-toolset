@@ -14029,6 +14029,9 @@ fn board_main_custom_light() {
     assert!(found, "no place near the pyre whose menu has Add Light Here");
     h.get_by_label_contains("Add Light Here").hover();
     h.run_steps(3);
+    // (The submenu open: each light's dot inside the menu's margin, as the
+    // other menus' icons are.)
+    shoot(&mut h, &board_dir(), "board_main_add_light_menu");
     h.get_by_label("Custom Light…").click();
     h.run_steps(5);
     assert_eq!(h.state().right_dock_shows(), Some(mg_ui::Panel::LightMaker));
@@ -14038,6 +14041,24 @@ fn board_main_custom_light() {
     h.run_steps(5);
     rest_pointer(&mut h);
     shoot(&mut h, &board_dir(), "board_main_custom_light_flicker");
+}
+
+/// `board_main` with the palette's Lights chosen: each light's row a dot
+/// of its color inside the row's padding, then its name (as the area
+/// menu's Add Light Here draws them), White chosen.
+#[test]
+#[ignore]
+fn board_main_palette_lights() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let mut h = board_window(&root, egui::vec2(1600.0, 900.0));
+    h.run_steps(3);
+    h.get_by_label("Palette types").get_by_label("Lights").click();
+    h.run_steps(3);
+    h.get_by_label("White").click();
+    h.run_steps(3);
+    rest_pointer(&mut h);
+    shoot(&mut h, &board_dir(), "board_main_palette_lights");
 }
 
 /// `board_main` with Problems open (M4's U28): Build Module's findings of
