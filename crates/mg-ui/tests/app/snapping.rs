@@ -107,7 +107,7 @@ fn ctrl_after_a_drag_begins_flips_the_snapping() {
     let Some((mut h, area)) = area_harness("snap-ctrl") else { return };
     settle(&mut h);
     // Off: snapped while Ctrl is held.
-    drag_with_ctrl(&mut h, area, &["Snap 1 m", "Ctrl: Snapping for this drag"]);
+    drag_with_ctrl(&mut h, area, &["Snap 1 m", "Ctrl: Snapping"]);
     let (at, _) = placed(&h, area, 0);
     assert!(at.x > 20.5, "moved east: {at}");
     let on_grid = |v: f32| (v - v.round()).abs() < 1e-3;
@@ -117,7 +117,7 @@ fn ctrl_after_a_drag_begins_flips_the_snapping() {
     h.state_mut().settings.snapping.grid = 500;
     settle(&mut h);
     let was = placed(&h, area, 0).0;
-    drag_with_ctrl(&mut h, area, &["Ctrl: Free for this drag"]);
+    drag_with_ctrl(&mut h, area, &["Ctrl: Free"]);
     assert!(!h.state().status_said().iter().any(|s| s == "Snap 5 m"), "no snap said");
     let (at, _) = placed(&h, area, 0);
     assert!(at.x > was.x + 0.5, "moved east: {at}");
@@ -139,7 +139,7 @@ fn a_drag_says_how_to_flip_its_snapping() {
         h.hover_at(from + egui::vec2(8.0 * k as f32, 0.0));
         h.step();
     }
-    says(&mut h, &["Ctrl: Hold to snap"], &["Snap 1 m"]);
+    says(&mut h, &["Ctrl: Snap"], &["Snap 1 m"]);
     press(&h, from + egui::vec2(48.0, 0.0), false, egui::Modifiers::NONE);
     settle(&mut h);
     // Ctrl from the start: the camera moves, the waypoint does not.
@@ -159,4 +159,111 @@ fn a_drag_says_how_to_flip_its_snapping() {
     settle(&mut h);
     assert_eq!(placed(&h, area, 0).0, at, "the waypoint stays");
     assert_ne!(target(&h, area), camera, "the camera moved");
+}
+
+/// The placeables of `area`'s GIT: each place and bearing.
+fn placeables(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<(f32, f32, f32)> {
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
+    let list = git.root.list("Placeable List").unwrap_or(&[]);
+    list.iter()
+        .map(|p| (p.float("X").unwrap(), p.float("Y").unwrap(), p.float("Bearing").unwrap()))
+        .collect()
+}
+
+/// A statue's row in the palette (its Placeables, filtered to it).
+fn statue_row(h: &mut Harness<'_, Moonglow>) -> egui::Pos2 {
+    show_palette(h.state_mut());
+    h.run_steps(3);
+    {
+        let p = &mut h.state_mut().palette;
+        p.kind = mg_module::palette::BlueprintKind::Placeable;
+        (p.tiles, p.custom) = (false, false);
+        p.filter = "plc_statue1".into();
+    }
+    h.state_mut().settings.palette_gallery = false;
+    h.run_steps(5);
+    settle(h);
+    let dock = right_dock_rect(h);
+    let rows = h.query_all_by_label_contains("Statue").map(|n| n.rect().center());
+    rows.filter(|c| dock.contains(*c)).next_back().expect("the statue's row in the palette")
+}
+
+/// A blueprint dragged from the palette, Ctrl pressed on the way: with
+/// Snap off, it is placed on the 1 m grid, and the Status Bar says so.
+#[test]
+fn a_blueprint_dragged_in_snaps_while_ctrl_is_held() {
+    let Some((mut h, area)) = area_harness("snap-dnd") else { return };
+    let row = statue_row(&mut h);
+    let before = placeables(&mut h, area).len();
+    let into = screen(&h, area, glam::Vec3::new(18.37, 21.61, 0.0));
+    h.hover_at(row);
+    h.step();
+    press(&h, row, true, egui::Modifiers::NONE);
+    h.step();
+    for k in 1..=12 {
+        h.hover_at(row + (into - row) * (k as f32 / 12.0));
+        h.step();
+    }
+    let camera = target(&h, area);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    h.hover_at(into + egui::vec2(1.0, 0.0));
+    h.step();
+    h.hover_at(into);
+    h.step();
+    says(&mut h, &["Ctrl: Snapping"], &[]);
+    press(&h, into, false, egui::Modifiers::COMMAND);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    settle(&mut h);
+    let all = placeables(&mut h, area);
+    assert_eq!(all.len(), before + 1, "placed");
+    let (x, y, _) = all[before];
+    let on_grid = |v: f32| (v - v.round()).abs() < 1e-3;
+    assert!(on_grid(x) && on_grid(y), "on the 1 m grid: {x}, {y}");
+    assert_eq!(target(&h, area), camera, "the camera stays");
+}
+
+/// A row painted at a slant, Ctrl pressed after it began: with Turn off,
+/// its direction snaps to the Turn angle (15°).
+#[test]
+fn a_painted_row_snaps_its_direction_while_ctrl_is_held() {
+    let Some((mut h, area)) = area_harness("snap-row") else { return };
+    {
+        let app = h.state_mut();
+        app.palette.tiles = false;
+        app.palette.kind = mg_module::palette::BlueprintKind::Placeable;
+        app.palette.selected = Some(ResKey::parse("plc_statue1", ResType::UTP).unwrap());
+        app.palette.chosen.clear();
+        app.paint = true;
+        app.settings.paint = mg_ui::settings::PaintSettings { row: true, ..Default::default() };
+    }
+    h.run_steps(2);
+    settle(&mut h);
+    // (About 13° north of east.)
+    let (from, to) = (glam::Vec3::new(8.3, 30.2, 0.0), glam::Vec3::new(18.1, 32.5, 0.0));
+    let (a, b) = (screen(&h, area, from), screen(&h, area, to));
+    h.hover_at(a);
+    h.step();
+    press(&h, a, true, egui::Modifiers::NONE);
+    for k in 1..=3 {
+        h.hover_at(a + (b - a) * (k as f32 / 6.0));
+        h.step();
+    }
+    let camera = target(&h, area);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+    for k in 4..=6 {
+        h.hover_at(a + (b - a) * (k as f32 / 6.0));
+        h.step();
+    }
+    says(&mut h, &["Ctrl: Snapping"], &[]);
+    press(&h, b, false, egui::Modifiers::COMMAND);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    settle(&mut h);
+    let laid = placeables(&mut h, area);
+    assert!(laid.len() >= 2, "a row: {laid:?}");
+    for (x, y, bearing) in &laid {
+        let steps = bearing.to_degrees() / 15.0;
+        assert!((steps - steps.round()).abs() < 1e-2, "faces a step of 15°: {x}, {y}, {bearing}");
+    }
+    assert_eq!(target(&h, area), camera, "the camera stays");
 }

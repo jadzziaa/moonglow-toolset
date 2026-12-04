@@ -82,7 +82,10 @@ fn each_area_state_shows_its_hints() {
         h.hover_at(at + egui::vec2(8.0 * k as f32, 0.0));
         h.step();
     }
-    says(&mut h, &["Esc: Cancel", "Middle Drag: Turn view", "Snap 0.5 m"], &["Drag: Move"]);
+    // (Ctrl's flip of the snap before the view's Middle Drag, which the
+    // waypoint's long readout leaves no room for at this width.)
+    says(&mut h, &["Snap 0.5 m", "Ctrl: Move freely", "Esc: Cancel"], &["Drag: Move"]);
+    assert!(said(&h).iter().any(|s| s == "Middle Drag: Turn view"), "{:?}", said(&h));
     h.key_press(egui::Key::Escape);
     h.step();
     press(&h, at + egui::vec2(48.0, 0.0), false, egui::Modifiers::NONE);

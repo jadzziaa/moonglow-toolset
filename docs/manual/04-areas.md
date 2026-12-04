@@ -835,9 +835,9 @@ The Status Bar says the snap where the drag snaps:
 - the Turn snap, for a turn, a tilt, and the start location's turn;
 - the grid, for a move and for a scale. A scale goes in steps of 0.05.
 
-It also tells you what Ctrl does during the drag: "Hold to snap", "Hold
-to move freely", or "Hold to turn freely". While you hold Ctrl, it says
-"Snapping for this drag" or "Free for this drag".
+It also tells you what Ctrl does during the drag: "Snap", or "Move
+freely", "Turn freely", or "Scale freely". While you hold Ctrl, it says
+"Snapping" or "Free".
 
 The chips follow the light or dark theme. The handles look the same in
 both themes, over the same picture.

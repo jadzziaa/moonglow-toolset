@@ -128,7 +128,7 @@ fn snap_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool) {
         .selected_text(shown)
         .width(width)
         .show(ui, &mut v, &GRIDS, |g| grid_text(*g))
-        .on_hover_text("The grid objects snap to");
+        .on_hover_text("Choose the grid that objects snap to");
     name_combo(ui, &r, "Snap grid");
     value.set((v, on));
 }
@@ -163,7 +163,7 @@ fn turn_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool) {
                 });
             },
         )
-        .on_hover_text("The angle objects snap to and Q and E turn by");
+        .on_hover_text("Choose the angle that objects snap to and Q and E turn by");
     name_combo(ui, &r, "Turn angle");
     value.set((v, on));
 }

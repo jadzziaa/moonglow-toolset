@@ -315,14 +315,12 @@ fn hints(
             if let Some((text, icon)) = snap {
                 out.push(Hint::new(text).part(HintPart::Icon(icon)));
             }
-            // Ctrl held after the drag began flips the snapping for it.
-            out.push(match (view.snap_flipped, now) {
-                (true, true) => Hint::new("Snapping for this drag").held(ctrl),
-                (true, false) => Hint::new("Free for this drag").held(ctrl),
-                (false, true) if turns => Hint::new("Hold to turn freely").key(ctrl),
-                (false, true) => Hint::new("Hold to move freely").key(ctrl),
-                (false, false) => Hint::new("Hold to snap").key(ctrl),
-            });
+            let verb = match drag {
+                _ if turns => "Turn",
+                Drag::Scale { .. } => "Scale",
+                _ => "Move",
+            };
+            out.push(flip_hint(view, ctrl, now, verb));
         }
         out.push(Hint::keys(["Esc"], "Cancel"));
         out.push(if app.settings.middle_drag_moves {
@@ -383,10 +381,30 @@ fn hints(
         }
         out.extend(k.hint(Cmd::DropToGround, "Drop to ground"));
     }
+    // A drag that is no handle's (a paint stroke, a blueprint dragged in
+    // from the palette): Ctrl's flip of the grid, after the first hint
+    // (what is being placed).
+    if view.drag.is_none() && view.ctrl_at_drag.is_some() {
+        let now = view.snap.0.is_some() || (view.paint.painting && view.snap.1.is_some());
+        let flip = flip_hint(view, ctrl, now, "Place");
+        out.insert(out.len().min(1), flip);
+    }
     // (The tileset palette's rows or the Prefabs list with the keys: theirs
     // after the area's own.)
     out.extend(crate::palette_view::list_hints(app, ctx));
     out
+}
+
+/// What Ctrl does during a drag that snaps (`now`: it snaps as it is,
+/// `verb` what it does freely): held after the drag began, it flips the
+/// snapping for the drag.
+fn flip_hint(view: &AreaView, ctrl: &str, now: bool, verb: &str) -> Hint {
+    match (view.snap_flipped, now) {
+        (true, true) => Hint::new("Snapping").held(ctrl),
+        (true, false) => Hint::new("Free").held(ctrl),
+        (false, true) => Hint::new(format!("{verb} freely")).key(ctrl),
+        (false, false) => Hint::new("Snap").key(ctrl),
+    }
 }
 
 /// The one object selected as it stands now, while it is moved or turned

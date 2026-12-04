@@ -7135,11 +7135,12 @@ fn place_door(app: &mut Moonglow, view: &mut AreaView, key: ResKey, door: DoorAt
 /// The snapping that applies this frame ([`AreaView::snap`]): the
 /// settings', each flipped while Ctrl is held during a drag that began
 /// without it (a move, a turn, a handle's, the start location's, a
-/// blueprint dragged to be placed; not a box).
+/// blueprint dragged to be placed, a paint stroke; not a box).
 fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
     let ctrl = ctx.input(|i| i.modifiers.command);
     let placing = egui::DragAndDrop::has_any_payload(ctx) && view.ghost_shown.is_some();
-    let dragging = placing || view.drag.is_some_and(|d| !matches!(d, Drag::Box { .. }));
+    let dragging =
+        placing || view.paint.painting || view.drag.is_some_and(|d| !matches!(d, Drag::Box { .. }));
     view.ctrl_at_drag = dragging.then(|| view.ctrl_at_drag.unwrap_or(ctrl));
     view.snap_flipped = dragging && ctrl && view.ctrl_at_drag == Some(false);
     let s = app.settings.snapping;
