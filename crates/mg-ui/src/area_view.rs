@@ -2045,6 +2045,10 @@ impl AreaView {
 
     /// Where an object moved by `offset` stands: at the same height above
     /// the ground as before (on it, for most; creatures always on it).
+    /// One over no floor of its own (at the foot of a building's wall, the
+    /// block under its middle) keeps its height until it comes over a
+    /// floor up to [`SUNK`] above it, and stands on that: it neither
+    /// climbs onto the block nor sinks under the street.
     /// Outlines keep their height.
     /// (`i`: its place in the model's objects.)
     fn moved(&self, i: usize, o: &mg_area::AreaObject, offset: Vec2) -> Vec3 {
@@ -2059,11 +2063,15 @@ impl AreaView {
             match lifts[i] {
                 Some((of, lift)) if of == (o.kind, o.index) => lift,
                 _ => {
-                    let lift = self.lift_of(o);
+                    let lift = lift_over(Some(g), o);
                     lifts[i] = Some(((o.kind, o.index), lift));
                     lift
                 }
             }
+        };
+        let Some(lift) = lift else {
+            let z = g.floor_under(to, o.position.z, SUNK).unwrap_or(o.position.z);
+            return to.extend(z);
         };
         let near = o.position.z - lift;
         g.height(to, near).map_or(to.extend(o.position.z), |z| to.extend(z + lift))
@@ -4771,8 +4779,9 @@ impl OverlayKey {
 }
 
 /// How high above the ground an object being moved stood as its drag
-/// began, and the object (kind, index) it was for ([`AreaView::lifts`]).
-type Lift = ((ObjectKind, usize), f32);
+/// began (`None`: over no floor of its own, [`lift_over`]), and the
+/// object (kind, index) it was for ([`AreaView::lifts`]).
+type Lift = ((ObjectKind, usize), Option<f32>);
 
 /// What the selected tiles' outlines were made for: the area as read
 /// ([`AreaView::overlay_generation`]), the workspace's revision it was
@@ -9465,11 +9474,25 @@ fn set_window(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView) {
 /// How high above `ground` an object stands (a creature always on it;
 /// on it where the ground isn't known).
 pub(crate) fn lift_on(ground: Option<&Ground>, o: &mg_area::AreaObject) -> f32 {
-    let at = ground.and_then(|g| g.height(o.position.truncate(), o.position.z));
-    match o.kind {
+    lift_over(ground, o).unwrap_or(0.0)
+}
+
+/// How far an object may be sunk into the floor under it and still stand
+/// on that floor ([`Ground::floor_under`]): a rock half buried.
+const SUNK: f32 = 1.0;
+
+/// How high above the floor it stands on an object stands
+/// ([`Ground::floor_under`]; creatures on it): `None` where the view has
+/// no ground, or where every face under its middle is higher than it, as
+/// the block of a building is over a planter set against its wall. (The
+/// face nearest its height was that block's, 3 to 9 m up on Medieval
+/// City 2, and a paste put the copy as far under the street.)
+fn lift_over(ground: Option<&Ground>, o: &mg_area::AreaObject) -> Option<f32> {
+    let floor = ground?.floor_under(o.position.truncate(), o.position.z, SUNK)?;
+    Some(match o.kind {
         ObjectKind::Creature => 0.0,
-        _ => at.map_or(0.0, |z| o.position.z - z),
-    }
+        _ => o.position.z - floor,
+    })
 }
 
 /// An area's ground, read for an area whose view isn't open (the module

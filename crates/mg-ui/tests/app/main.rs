@@ -10,6 +10,7 @@ mod common;
 // (Moonglow's cache folder the tests' own, set before `main`.)
 #[path = "../support/own_cache.rs"]
 mod own_cache;
+mod paste_height;
 
 mod appearance_tab;
 mod area_header;

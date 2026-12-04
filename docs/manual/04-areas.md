@@ -1725,7 +1725,11 @@ a group of placeables around.
 - **Copy and paste** do the same without a name. Press Ctrl+C on a
   selection, and Ctrl+V in this area or in another. **Q** and **E** turn
   what you paste (a prefab too) about the place where it goes, before you
-  put it down. Copying leaves a line of text on the clipboard of the
+  put it down. Each copy keeps its height above the floor that the
+  original stands on. Some tiles have a higher face above the center of
+  the original, for example the block of a building behind a planter at
+  the foot of its wall. Then the copy goes on the ground where you put it
+  down. Copying leaves a line of text on the clipboard of the
   system, "Moonglow Toolset: 3 objects". The reason: with an empty
   clipboard, Windows gives Ctrl+V nothing to do. If a paste puts a tag on
   a second object, Moonglow says so: see [Duplicate tags](#duplicate-tags).
