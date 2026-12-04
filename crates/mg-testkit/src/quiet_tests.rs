@@ -164,7 +164,8 @@ fn the_scripts_display_wait_says_the_holder_and_refuses() {
         crate::display::take_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
     let start = Instant::now();
     let out = sh(&state, &["hold", "display"], "0", None);
-    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+    // (At once: not the wait. A loaded runner starts a script slowly.)
+    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert_eq!(stderr(&out), format!("{}\n", crate::display::refusal(Duration::ZERO)));
     let out = sh(&state, &["hold", "display"], "1", None);
@@ -252,7 +253,7 @@ fn a_share_with_no_wait_still_waits_a_moment_for_an_ending_quiet_run() {
     let took = start.elapsed();
     release.join().unwrap();
     assert!(out.status.success(), "{out:?}");
-    assert!(took >= Duration::from_millis(1000) && took < Duration::from_secs(5), "{took:?}");
+    assert!(took >= Duration::from_millis(1000) && took < Duration::from_secs(20), "{took:?}");
     // Held past the moment: refused, after about 5 s.
     let stays = locked(&dir, "quiet.lock", false);
     let start = Instant::now();
@@ -260,7 +261,9 @@ fn a_share_with_no_wait_still_waits_a_moment_for_an_ending_quiet_run() {
     let took = start.elapsed();
     drop(stays);
     assert_eq!(out.status.code(), Some(2), "{out:?}");
-    assert!(took >= Duration::from_secs(3) && took < Duration::from_secs(9), "{took:?}");
+    // (Past the moment, long before the 30 minutes: a loaded runner starts
+    // a script slowly.)
+    assert!(took >= Duration::from_secs(3) && took < Duration::from_secs(60), "{took:?}");
 }
 
 /// The shell example of `docs/locks.md` named `name` (the ```sh block after
@@ -277,11 +280,11 @@ fn example(dir: &Path, name: &str) -> PathBuf {
     path
 }
 
-/// The example run with `bash`, its run being `sleep SECONDS`.
-fn run_example(script: &Path, state: &Path, wait: &str, sleep: &str) -> Child {
+/// The example run with `bash`, its run being `run` (a command line).
+fn run_example(script: &Path, state: &Path, wait: &str, run: &[&str]) -> Child {
     Command::new("bash")
         .arg(script)
-        .args(["sleep", sleep])
+        .args(run)
         .env("XDG_STATE_HOME", state)
         .env("MOONGLOW_LOCK_WAIT", wait)
         .env_remove("MOONGLOW_LOCKS_HELD")
@@ -290,11 +293,42 @@ fn run_example(script: &Path, state: &Path, wait: &str, sleep: &str) -> Child {
         .unwrap()
 }
 
-/// Until `f` holds (a child has taken its lock), or ten seconds.
+/// The example run until the test lets it go ([`Release`]), with a wait
+/// long enough for a loaded machine: the test's own looks at the lock pass
+/// the gate, and an example told to wait 0 s refuses when it meets one.
+fn run_example_held(script: &Path, state: &Path, release: &Release) -> Child {
+    let until = format!("until [ -e '{}' ]; do sleep 0.02; done", release.0.display());
+    run_example(script, state, "60", &["bash", "-c", &until])
+}
+
+/// The file whose making ends an example's run.
+struct Release(PathBuf);
+
+impl Release {
+    fn new(state: &Path, name: &str) -> Release {
+        let path = state.join(format!("{name}.release"));
+        let _ = std::fs::remove_file(&path);
+        Release(path)
+    }
+
+    fn now(&self) {
+        std::fs::write(&self.0, "").unwrap();
+    }
+}
+
+impl Drop for Release {
+    /// (Where the test fails first: no example is left running.)
+    fn drop(&mut self) {
+        let _ = std::fs::write(&self.0, "");
+    }
+}
+
+/// Until `f` holds (a child has taken its lock), or a minute (a loaded
+/// machine starts `bash` slowly).
 fn until(what: &str, f: impl Fn() -> bool) {
     let start = Instant::now();
     while !f() {
-        assert!(start.elapsed() < Duration::from_secs(10), "never: {what}");
+        assert!(start.elapsed() < Duration::from_secs(60), "never: {what}");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -310,30 +344,36 @@ fn the_docs_shell_examples_honor_the_quiet_lock() {
     let alone = example(&state, "quiet-alone");
     let shared = example(&state, "quiet-shared");
     // The quiet run: Moonglow's ordinary runs wait for it.
-    let mut c = run_example(&alone, &state, "0", "2");
+    let release = Release::new(&state, "alone");
+    let c = run_example_held(&alone, &state, &release);
     until("the example holds the machine", || {
         share_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).is_err()
     });
     assert!(sh(&state, &["share", "quiet"], "0", None).status.code() == Some(2));
-    assert!(c.wait().unwrap().success());
+    release.now();
+    let out = c.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
     assert!(share_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).is_ok());
     // Refused, with status 2, while an ordinary run holds it.
     let s = share_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
-    let out = run_example(&alone, &state, "0", "0").wait_with_output().unwrap();
+    let out = run_example(&alone, &state, "0", &["true"]).wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     drop(s);
     // The ordinary run: a quiet run waits for it, and it for a quiet run.
-    let mut c = run_example(&shared, &state, "0", "2");
+    let release = Release::new(&state, "shared");
+    let c = run_example_held(&shared, &state, &release);
     until("the example shares the lock", || {
         hold_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).is_err()
     });
     assert!(share_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).is_ok());
-    assert!(c.wait().unwrap().success());
+    release.now();
+    let out = c.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
     let q = hold_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
-    let out = run_example(&shared, &state, "0", "0").wait_with_output().unwrap();
+    let out = run_example(&shared, &state, "0", &["true"]).wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     drop(q);
-    let out = run_example(&shared, &state, "0", "0").wait_with_output().unwrap();
+    let out = run_example(&shared, &state, "0", &["true"]).wait_with_output().unwrap();
     assert!(out.status.success(), "{out:?}");
     // The example of a quiet run, where the lock is held: goes on under a
     // hold alone, refuses with status 2 under a share.

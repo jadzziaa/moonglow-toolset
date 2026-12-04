@@ -6,7 +6,6 @@
 //! starts is told what is held (`MOONGLOW_LOCKS_HELD`).
 
 use std::ffi::OsString;
-use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
@@ -60,17 +59,15 @@ pub(crate) struct LockArgs {
 /// What is held for the command, kept until its exec (or its end).
 enum Kept {
     Quiet(#[allow(dead_code)] mg_lock::quiet::Quiet),
-    File(#[allow(dead_code)] File),
-    Named(#[allow(dead_code)] mg_lock::file::FileLock),
+    Lock(#[allow(dead_code)] mg_lock::file::FileLock),
 }
 
 impl Kept {
     #[cfg(unix)]
-    fn files(&self) -> Vec<&File> {
+    fn files(&self) -> Vec<&std::fs::File> {
         match self {
             Kept::Quiet(q) => q.files().to_vec(),
-            Kept::File(f) => vec![f],
-            Kept::Named(l) => vec![l.file()],
+            Kept::Lock(l) => vec![l.file()],
         }
     }
 }
@@ -96,7 +93,7 @@ fn share_quiet(
     }
     let dir = mg_lock::quiet::folder()
         .ok_or("no home folder for the quiet lock (XDG_STATE_HOME, HOME)")?;
-    kept.push(Kept::File(mg_lock::quiet::share_in(&dir, wait, SAY_EVERY, &mut |l| say(l))?));
+    kept.push(Kept::Lock(mg_lock::quiet::share_in(&dir, wait, SAY_EVERY, &mut |l| say(l))?));
     taken.push("quiet");
     Ok(())
 }
@@ -128,7 +125,7 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
                     )?));
                     taken.extend(["quiet", "quiet-alone"]);
                 } else {
-                    kept.push(Kept::File(mg_lock::quiet::share_in(
+                    kept.push(Kept::Lock(mg_lock::quiet::share_in(
                         &dir,
                         wait,
                         SAY_EVERY,
@@ -152,7 +149,7 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
                     share_quiet(wait, &held, &mut kept, &mut taken)?;
                     let dir = mg_lock::display::folder()
                         .ok_or("no home folder for the display lock (MOONGLOW_ORACLE, HOME)")?;
-                    kept.push(Kept::File(mg_lock::display::take_in(
+                    kept.push(Kept::Lock(mg_lock::display::take_in(
                         &dir,
                         wait,
                         SAY_EVERY,
@@ -193,9 +190,7 @@ pub(crate) fn run(a: &LockArgs) -> ExitCode {
                         every: SAY_EVERY,
                         holder_line: a.holder_line,
                     };
-                    kept.push(Kept::Named(mg_lock::file::take(path, name, &opts, &mut |l| {
-                        say(l)
-                    })?));
+                    kept.push(Kept::Lock(mg_lock::file::take(path, name, &opts, &mut |l| say(l))?));
                     // (Told with its place where it is not of the order:
                     // `ours@45`.)
                     let entry = order::entry(name, rank);

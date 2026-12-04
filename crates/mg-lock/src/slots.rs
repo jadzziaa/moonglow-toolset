@@ -270,7 +270,7 @@ pub fn take(n: usize) -> Option<Slot> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
@@ -374,6 +374,14 @@ mod tests {
         let _ = std::io::stdin().read_line(&mut rest);
     }
 
+    /// The first two lines a waiter says (into `told`), or a panic after a
+    /// minute.
+    pub(crate) fn said_twice(told: &std::sync::mpsc::Receiver<String>) -> Vec<String> {
+        (0..2)
+            .map(|_| told.recv_timeout(Duration::from_secs(60)).expect("the waiter said it twice"))
+            .collect()
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("mg-slots-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -388,29 +396,29 @@ mod tests {
         // A process using fewer slots (MG_TEST_GPUS=1) sees its own subset.
         assert!(try_take_in(&dir, 1).unwrap().is_none());
         let pid = held.id();
+        let (tell, told) = std::sync::mpsc::channel();
         let waiter = {
             let dir = dir.clone();
             std::thread::spawn(move || {
-                let mut said = Vec::new();
-                let slot = take_in(
+                take_in(
                     &dir,
                     3,
                     Duration::from_secs(60),
                     Duration::from_millis(100),
                     Duration::from_millis(100),
-                    &mut |l| said.push(l.to_string()),
+                    &mut |l| drop(tell.send(l.to_string())),
                 )
-                .unwrap();
-                (slot, said)
+                .unwrap()
             })
         };
-        std::thread::sleep(Duration::from_millis(450));
+        // (The holder ended once the waiter has said it twice, not after a
+        // fixed time: on a loaded runner the waiter's thread can get less.)
+        let said = said_twice(&told);
         if cfg!(target_os = "linux") {
             assert_eq!(holders(&dir, 3), vec![pid]);
         }
         end(held);
-        let (slot, said) = waiter.join().unwrap();
-        assert!(said.len() >= 2, "said at first and again: {said:?}");
+        let slot = waiter.join().unwrap();
         assert!(said[0].starts_with("waiting for a GPU slot (3 held"), "{said:?}");
         if cfg!(target_os = "linux") {
             assert!(said[0].contains(&format!("PIDs {pid}")), "{said:?}");
@@ -445,7 +453,8 @@ mod tests {
         let at_once = take_in(&dir, 2, Duration::ZERO, Duration::ZERO, Duration::ZERO, &mut |_| {
             panic!("no wait is said with no wait")
         });
-        assert!(start.elapsed() < Duration::from_secs(1));
+        // (Not the wait of a slot: a loaded runner is slow, not that slow.)
+        assert!(start.elapsed() < Duration::from_secs(10));
         let Err(TakeError::Refused(why)) = at_once else { panic!("{at_once:?}") };
         assert!(why.starts_with("all GPU slots are still held after 0 min (2 held"), "{why}");
         let start = std::time::Instant::now();

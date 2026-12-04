@@ -20,7 +20,7 @@
 //! panics, saying so, when the calling test already holds the GPU: the test
 //! takes the display first.
 
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 pub use crate::common::{SAY_EVERY, WAIT, wait_limit};
 use crate::common::{holder_line, minutes, say};
+use crate::file::FileLock;
 
 /// The oracle's folder: `MOONGLOW_ORACLE`, else
 /// `~/.local/share/moonglow-oracle`.
@@ -80,7 +81,7 @@ pub fn take_in(
     wait: Duration,
     every: Duration,
     say: &mut dyn FnMut(&str),
-) -> Result<File, String> {
+) -> Result<FileLock, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let path = dir.join("display.lock");
     let mut file = OpenOptions::new()
@@ -122,12 +123,12 @@ pub fn take_in(
     let _ = file.set_len(0);
     let _ = io::Seek::rewind(&mut file);
     let _ = writeln!(file, "{}", holder_line());
-    Ok(file)
+    Ok(FileLock::taken(file))
 }
 
 /// What the process's own hold came to: the file (kept open to the end of
 /// the process), or why there is none.
-static HELD: Mutex<Option<Result<Option<File>, String>>> = Mutex::new(None);
+static HELD: Mutex<Option<Result<Option<FileLock>, String>>> = Mutex::new(None);
 
 /// Takes the display for the rest of this process, waiting up to
 /// `MOONGLOW_LOCK_WAIT` seconds (default 30 minutes) while another run holds
@@ -282,21 +283,26 @@ mod tests {
         let refused =
             take_in(&dir, wait, Duration::from_millis(300), &mut |l| said.push(l.to_string()));
         assert_eq!(refused.unwrap_err(), refusal(wait));
-        assert!(said.len() >= 2, "said at first and again: {said:?}");
+        assert!(!said.is_empty(), "said at first: {said:?}");
         assert!(
             said[0].starts_with("waiting for the off-screen display: held by PID "),
             "{said:?}"
         );
         assert!(said[0].contains(&format!("PID {pid},")), "{said:?}");
         assert!(said[0].ends_with("; up to 1 s"), "{said:?}");
-        // A waiter gets it when the holder ends.
+        // A waiter says it again while it waits (the holder ended once it
+        // has, not after a fixed time), and gets it when the holder ends.
+        let (tell, told) = std::sync::mpsc::channel();
         let waiter = {
             let dir = dir.clone();
             std::thread::spawn(move || {
-                take_in(&dir, Duration::from_secs(30), Duration::from_secs(1), &mut |_| {})
+                take_in(&dir, Duration::from_secs(60), Duration::from_millis(100), &mut |l| {
+                    drop(tell.send(l.to_string()))
+                })
             })
         };
-        std::thread::sleep(Duration::from_millis(400));
+        let said = crate::slots::tests::said_twice(&told);
+        assert!(said[1].contains(&format!("PID {pid},")), "{said:?}");
         end(held);
         let lock = waiter.join().unwrap().expect("taken once the holder ended");
         let line = std::fs::read_to_string(dir.join("display.lock")).unwrap();
@@ -406,7 +412,7 @@ mod tests {
         let file = oracle.join("locks/display.lock");
         let started = std::time::Instant::now();
         while std::fs::read_to_string(&file).unwrap_or_default().is_empty() {
-            assert!(started.elapsed() < Duration::from_secs(20), "the script never took the lock");
+            assert!(started.elapsed() < Duration::from_secs(60), "the script never took the lock");
             std::thread::sleep(Duration::from_millis(50));
         }
         let line = std::fs::read_to_string(&file).unwrap();

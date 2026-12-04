@@ -37,6 +37,11 @@ pub struct FileLock {
 }
 
 impl FileLock {
+    /// A lock already taken on `file`, given back when dropped.
+    pub(crate) fn taken(file: File) -> FileLock {
+        FileLock { file }
+    }
+
     /// The open file the lock is on (to keep it across an exec).
     pub fn file(&self) -> &File {
         &self.file
@@ -163,7 +168,8 @@ mod tests {
         let start = Instant::now();
         let refused =
             take(&path, "library", &opts(true, 0), &mut |_| panic!("no wait said")).unwrap_err();
-        assert!(start.elapsed() < Duration::from_secs(1));
+        // (At once: a loaded runner is slow, not that slow.)
+        assert!(start.elapsed() < Duration::from_secs(10));
         assert_eq!(refused, refusal("library", &path, Duration::ZERO));
         drop((a, b));
         let held = take(&path, "library", &opts(true, 0), &mut |_| {}).unwrap();

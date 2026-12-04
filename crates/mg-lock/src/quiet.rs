@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 
 pub use crate::common::{SAY_EVERY, WAIT, wait_limit};
 use crate::common::{holder_line, minutes, say};
+use crate::file::FileLock;
 const POLL: Duration = Duration::from_millis(100);
 
 /// The folder of the machine's quiet lock, beside the GPU slots':
@@ -158,14 +159,16 @@ fn tried(r: Result<(), TryLockError>, path: &Path) -> Result<bool, String> {
 
 /// Shares the quiet lock in `dir`, waiting up to `wait` while a quiet run
 /// holds or waits for it; while it waits, `say` is given the line that says
-/// so, at once and every `every`. The file is the share: kept open, it
-/// lasts. `Err` is the refusal, or why the files can't be used.
+/// so, at once and every `every`. The share lasts until it is dropped
+/// (unlocked then, not only closed: a child forked on another thread keeps
+/// a copy of the descriptor until its exec). `Err` is the refusal, or why
+/// the files can't be used.
 pub fn share_in(
     dir: &Path,
     wait: Duration,
     every: Duration,
     say: &mut dyn FnMut(&str),
-) -> Result<File, String> {
+) -> Result<FileLock, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let (gate_path, lock_path) = (dir.join("quiet.gate"), dir.join("quiet.lock"));
     let (gate, lock) = (open(&gate_path)?, open(&lock_path)?);
@@ -187,7 +190,7 @@ pub fn share_in(
         took
     };
     match wait_for(start, wait, every, &mut next, say, &line, &mut both)? {
-        true => Ok(lock),
+        true => Ok(FileLock::taken(lock)),
         false => Err(refusal_shared(wait)),
     }
 }
@@ -272,7 +275,7 @@ pub fn hold_in(
 enum Held {
     /// Taken by an ancestor, or not to be had (no folder): nothing.
     Nothing,
-    Shared(#[allow(dead_code)] File),
+    Shared(#[allow(dead_code)] FileLock),
     Alone(#[allow(dead_code)] Quiet),
     /// Refused once: the later calls give the same refusal at once, not a
     /// wait each.
@@ -459,7 +462,7 @@ mod tests {
         let (wait, every) = quick();
         let refused = hold_in(&dir, wait, every, &mut |l| said.push(l.to_string()));
         assert_eq!(refused.unwrap_err(), refusal_alone(wait));
-        assert!(said.len() >= 2, "said at first and again: {said:?}");
+        assert!(!said.is_empty(), "said at first: {said:?}");
         assert!(said[0].starts_with("waiting for the machine to be quiet ("), "{said:?}");
         #[cfg(target_os = "linux")]
         assert!(said[0].contains(&format!("PID {}", std::process::id())), "{said:?}");
@@ -473,8 +476,21 @@ mod tests {
         });
         assert_eq!(refused.unwrap_err(), "the machine is still busy after 0 min: nothing was run");
         assert!(said.is_empty(), "{said:?}");
+        // A waiting quiet run says it again while it waits (the shares given
+        // back once it has, not after a fixed time), and takes it then.
+        let (tell, told) = std::sync::mpsc::channel();
+        let waiter = {
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                hold_in(&dir, Duration::from_secs(60), Duration::from_millis(100), &mut |l| {
+                    drop(tell.send(l.to_string()))
+                })
+            })
+        };
+        let said = crate::slots::tests::said_twice(&told);
+        assert!(said[1].starts_with("waiting for the machine to be quiet ("), "{said:?}");
         drop((a, b));
-        let q = hold_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
+        let q = waiter.join().unwrap().expect("the quiet run, once the shares ended");
         // (On Windows a lock is mandatory: the line can't be read while held.)
         #[cfg(unix)]
         {
@@ -631,6 +647,27 @@ mod tests {
             assert!(text.contains(super::NOT_ALONE), "{shared}: {text}");
         }
         drop(q);
+    }
+
+    /// A share given back while a child holds a copy of its descriptor (as
+    /// a child of another thread does between its fork and its exec) is
+    /// given back at once: a quiet run can take the machine. (Closed but
+    /// not unlocked, it stayed held while that child lived: CI's macOS
+    /// runner refused the quiet run after
+    /// `ordinary_runs_share_and_a_quiet_run_waits_for_them` dropped its
+    /// shares.)
+    #[cfg(unix)]
+    #[test]
+    fn a_share_is_given_back_while_a_child_holds_a_copy() {
+        let dir = scratch("copy");
+        let share = share_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {}).unwrap();
+        let copy = share.file().try_clone().unwrap();
+        let mut child = Command::new("sleep").arg("30").stdin(copy).spawn().unwrap();
+        drop(share);
+        let q = hold_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {});
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(q.is_ok(), "{q:?}");
     }
 
     #[test]
