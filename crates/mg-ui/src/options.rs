@@ -2077,9 +2077,26 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
         + ui.spacing().item_spacing.y
         + f32::from(mg_uikit::pages::PAGE_MARGIN.bottom);
     let tall = (ui.clip_rect().bottom() - ui.cursor().top() - foot).max(200.0);
-    let list = egui::ScrollArea::vertical().max_height(tall).auto_shrink([true, false]);
+    let list = egui::ScrollArea::vertical().max_height(tall).auto_shrink(false);
     list.show_nested(ui, |ui| {
         mg_uikit::list_rows(ui);
+        // (The page's width too, the Reset column at its right edge: the
+        // names as wide as the widest, at most 45% of it (a longer one
+        // cut short), and the keys the rest. Nothing wider than the page,
+        // so it never scrolls sideways.)
+        let full = ui.available_width();
+        let gap = ui.spacing().item_spacing.x;
+        let widest = |ui: &Ui, text: &str, style: egui::TextStyle| {
+            let font = style.resolve(ui.style());
+            ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE))
+                .size()
+                .x
+        };
+        let names = rows.iter().map(|(_, _, n)| widest(ui, n, egui::TextStyle::Body));
+        let name_w = names.fold(0.0, f32::max).min(full * 0.45).ceil();
+        let reset_w =
+            widest(ui, "Reset", egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.x;
+        let keys_w = (full - name_w - reset_w - 2.0 * gap).max(0.0);
         let mut group = None;
         egui::Grid::new("keys").num_columns(3).striped(true).show(ui, |ui| {
             for (in_group, id, name) in &rows {
@@ -2088,8 +2105,12 @@ fn keyboard(ui: &mut Ui, draft: &mut OptionsDraft) {
                     crate::widgets::table_heading(ui, in_group.name());
                     ui.end_row();
                 }
-                ui.label(name);
+                ui.scope(|ui| {
+                    ui.set_width(name_w);
+                    ui.add(egui::Label::new(name).truncate());
+                });
                 ui.horizontal(|ui| {
+                    ui.set_min_width(keys_w);
                     let mut keys = draft.keymap.keys_of(id);
                     let mut remove = None;
                     for (i, k) in keys.iter().enumerate() {

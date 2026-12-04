@@ -2077,11 +2077,20 @@ fn options_pages_whole() {
 fn options_keyboard_sizes() {
     mg_testkit::gpu::hold();
     let dir = mg_testkit::scratch_dir("screens-options-keyboard");
-    for (name, size) in [("tall", egui::vec2(1100.0, 1300.0)), ("narrow", egui::vec2(960.0, 780.0))]
-    {
+    for (name, size) in [
+        ("tall", egui::vec2(1100.0, 1300.0)),
+        ("narrow", egui::vec2(960.0, 780.0)),
+        ("owner", egui::vec2(950.0, 740.0)),
+    ] {
         let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
         app.options = Some(mg_ui::OptionsDraft::from_settings(&app.settings));
         app.options.as_mut().unwrap().page = mg_ui::OptionsPage::Keyboard;
+        // (A plugin's command with a long name: cut short, never wider than
+        // the page.)
+        app.options.as_mut().unwrap().plugin_commands.push((
+            "plugin.long".into(),
+            "A plugin's command with a name much longer than any of the window's own".into(),
+        ));
         let mut h = Harness::builder()
             .with_size(size)
             .wgpu()

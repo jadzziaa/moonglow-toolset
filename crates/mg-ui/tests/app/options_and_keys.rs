@@ -1082,13 +1082,20 @@ fn each_options_page_keeps_its_own_scroll() {
 /// Options › Keyboard: the list of commands takes the page's room, its
 /// buttons at the page's foot, in a tall window as in a short one, and
 /// with the list narrowed to a few commands (it was 350 points high, its
-/// buttons under it and the rest of a tall page empty).
+/// buttons under it and the rest of a tall page empty). It takes the
+/// page's width too, its Reset column at the right edge, a command's name
+/// too long for the room cut short (the list was as wide as its rows: a
+/// third of a wide page empty, or wider than a narrow one, which then
+/// scrolled sideways).
 #[test]
 fn the_keyboard_list_fills_the_page_down_to_its_buttons() {
-    for high in [1300.0, 900.0, 520.0] {
-        let mut h = harness(app_with(Vec::new()), 1100.0, high);
+    for (wide, high) in [(1100.0, 1300.0), (950.0, 740.0), (1600.0, 900.0), (1100.0, 520.0)] {
+        let mut h = harness(app_with(Vec::new()), wide, high);
         h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
         settle(&mut h);
+        let long = "A plugin's command with a name much longer than any of the window's own";
+        let draft = h.state_mut().options.as_mut().unwrap();
+        draft.plugin_commands.push(("plugin.long".into(), long.into()));
         h.get_by_label("Keyboard").click();
         settle(&mut h);
         let reset = h.get_by_label("Reset All").rect();
@@ -1096,13 +1103,22 @@ fn the_keyboard_list_fills_the_page_down_to_its_buttons() {
         // (The Options window, which holds the buttons.)
         let window =
             |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == egui::accesskit::Role::Window;
-        let bottom = h
+        let whole = h
             .query_all(egui_kittest::kittest::by())
             .filter(window)
             .map(|n| n.rect())
             .filter(|r| r.contains_rect(reset))
-            .map(|r| r.bottom())
-            .fold(f32::INFINITY, f32::min);
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
+            .expect("the Options window");
+        let bottom = whole.bottom();
+        // (Right of the first row's Reset: the page's margin and the
+        // list's scroll bar alone.)
+        let row_reset = h.get_all_by_label("Reset").next().expect("a row's Reset").rect();
+        let right = whole.right() - row_reset.right();
+        assert!(
+            (0.0..48.0).contains(&right),
+            "the Reset column at the right edge ({wide} by {high}): {row_reset:?} in {whole:?}"
+        );
         if high > 600.0 {
             // (Under them, the page's margin and the window's edge alone.)
             let gap = bottom - reset.bottom();
