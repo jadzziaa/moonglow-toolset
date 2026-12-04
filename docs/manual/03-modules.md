@@ -2917,7 +2917,10 @@ whose project file has the link.
 
 - **Link to Source…** (in More) asks for the source folder. The folder
   must be inside the module's project, and its `nasher.cfg` must have a
-  target whose file is the hak's file name (`cep_custom.hak`). Moonglow
+  target whose file is the hak's file name (`cep_custom.hak`). Only a
+  `.hak` can have a link. A module kept in one file (`.mod`) cannot
+  keep links, because `[haks]` belongs to a module folder or a nasher
+  project. Moonglow
   writes the link into the project file, and keeps the rest of the file
   as written. To give another target, write `target` into the link
   yourself.
@@ -2932,14 +2935,19 @@ whose project file has the link.
   a resource changed in the editor and also in the source, the editor's
   version goes into the source.
 - Moonglow reads only the resources that changed, not the whole hak.
-  But it reads every file of the source project, as the module's Save
-  does. The save's window says when it updates the source.
+  It reads them into memory, so after Update from Folder or a large
+  addition this can be much data. It also reads every file of the
+  source project, to compare them. The save's window says when it
+  updates the source. A save that changed no resource (only the
+  description) does not read the source.
 - The log says how many files were written and removed.
 - If the source cannot be updated (for example, its `nasher.cfg` has
   no target for the hak), the hak stays saved. The log says why, and the
   notice under the header says that the source was not updated.
   **Update Source** (in More) tries again. The next Save also takes
-  what the failed update did not.
+  what the failed update did not. **OK** does not close the tab then.
+  If you close the hak, what the source did not take is lost: use
+  `mg update-project` with `--base`, or update the source by hand.
 - Undo does not take a source update back. Use your version control.
 - A hak that has no link saves as before.
 

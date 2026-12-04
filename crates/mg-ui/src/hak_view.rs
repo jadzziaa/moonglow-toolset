@@ -5,7 +5,8 @@
 //!
 //! As the Hak board draws it (M4's U21): a header (Add Files… and Add
 //! Folder… as icons, Remove, Extract…, Extract All…, Find, Compile Models,
-//! Save, Save As…, More with Update from Folder, Rename… and Edit Table, OK
+//! Save, Save As…, More with Update from Folder, Link to Source…, Update
+//! Source, Rename… and Edit Table, OK
 //! and Cancel at its end); a notice strip under it (a hak of the game's,
 //! the resources past the 2 GiB the game reads); the resources as a table
 //! (Name, Type, Size, Source, sorted by a click on a column's head, its
@@ -1039,7 +1040,10 @@ fn save_job(app: &mut Moonglow, id: u32, ask: bool, then: Then, after: AfterSave
                 (Err(why), None)
             })
         },
-        move |app, (saved, source)| {
+        move |app, (saved, source): (_, Option<SourceOutcome>)| {
+            // (A source not updated keeps the tab open, as a failed save
+            // does: what it was to take goes with the tab.)
+            let source_failed = source.as_ref().is_some_and(SourceOutcome::failed);
             // (The source's update is said once the hak's save is.)
             let source_after = |app: &mut Moonglow| {
                 if let Some(outcome) = source {
@@ -1057,7 +1061,7 @@ fn save_job(app: &mut Moonglow, id: u32, ask: bool, then: Then, after: AfterSave
                             // what is unsaved.)
                             let saved =
                                 app.haks.get(i).is_some_and(|d| d.id == id && !d.hak.is_dirty());
-                            if then == Then::Close && saved {
+                            if then == Then::Close && saved && !source_failed {
                                 let tab = crate::Tab::Hak(id);
                                 app.side_closing.retain(|t| *t != tab);
                                 app.forget_side(&tab);
@@ -1264,7 +1268,7 @@ struct HeaderAsked {
 /// right end `Hak_fix_hdr3.png`): Add Files… and Add Folder… (icons); a
 /// line; Remove (N), Extract…, Extract All…; a line; Find; then at the
 /// right Compile Models, a line, Save and Save As…, More (Update from
-/// Folder, Rename…, Edit Table), and OK and Cancel at its end. What has no
+/// Folder, Link to Source…, Update Source, Rename…, Edit Table), and OK and Cancel at its end. What has no
 /// room loses its words, then goes into More, Find, Save and Save As…
 /// last. Its Find typed sets the hak's (`filter`).
 fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> HeaderAsked {
@@ -2081,8 +2085,27 @@ impl HakSource {
     fn of(app: &Moonglow, i: usize) -> HakSource {
         let path = app.haks[i].hak.path.as_deref();
         let linked = path.and_then(|p| source_link(app, p)).map(|l| l.root.display().to_string());
-        let place = app.ws.as_ref().and_then(|ws| ws.module.project_file.place());
-        HakSource { linked, can_link: place.is_some() && path.is_some() }
+        HakSource { linked, can_link: path.is_some_and(|p| link_refused(app, p).is_none()) }
+    }
+}
+
+/// Why Link to Source… cannot link the hak at `path`: none where it can
+/// (a `.hak`, with a module open whose project file is a folder's).
+fn link_refused(app: &Moonglow, path: &Path) -> Option<&'static str> {
+    let place = app.ws.as_ref().and_then(|ws| ws.module.project_file.place());
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("hak")) {
+        return Some("only a .hak is linked to a source");
+    }
+    match place {
+        None => Some(
+            "open the module whose project the hak's source is in first (the link is kept in \
+             its project file)",
+        ),
+        Some(p) if p.is_beside() => Some(
+            "the module is kept in one file (.mod): a link is a module folder's or a nasher \
+             project's",
+        ),
+        Some(_) => None,
     }
 }
 
@@ -2108,7 +2131,14 @@ pub(crate) struct SourceOutcome {
     /// The hak's file name.
     packed: String,
     changes: Option<mg_module::hak_source::Changes>,
-    result: Result<mg_module::hak_source::Updated, String>,
+    /// What it did; `None` where there was nothing to take.
+    result: Result<Option<mg_module::hak_source::Updated>, String>,
+}
+
+impl SourceOutcome {
+    fn failed(&self) -> bool {
+        self.result.is_err()
+    }
 }
 
 /// Takes `changes` (read before the save wrote the hak; `Err` where they
@@ -2118,6 +2148,10 @@ fn update_with(
     changes: Result<mg_module::hak_source::Changes, String>,
 ) -> SourceOutcome {
     match changes {
+        // (Nothing changed: the source is not even read.)
+        Ok(changes) if changes.is_empty() => {
+            SourceOutcome { packed: link.packed.clone(), changes: None, result: Ok(None) }
+        }
         Ok(changes) => {
             let result = mg_module::hak_source::update(
                 &link.root,
@@ -2125,7 +2159,11 @@ fn update_with(
                 &link.packed,
                 &changes,
             );
-            SourceOutcome { packed: link.packed.clone(), changes: Some(changes), result }
+            SourceOutcome {
+                packed: link.packed.clone(),
+                changes: Some(changes),
+                result: result.map(Some),
+            }
         }
         Err(e) => SourceOutcome { packed: link.packed.clone(), changes: None, result: Err(e) },
     }
@@ -2138,7 +2176,8 @@ fn source_done(app: &mut Moonglow, id: u32, outcome: SourceOutcome) {
     // (Closed meanwhile: said all the same.)
     let d = app.haks.iter_mut().find(|d| d.id == id);
     match outcome.result {
-        Ok(done) => {
+        Ok(None) => {}
+        Ok(Some(done)) => {
             if let Some(d) = d {
                 d.source_pending = None;
             }
@@ -2171,11 +2210,11 @@ pub(crate) fn link_source(app: &mut Moonglow, i: usize) {
         app.log.error("Link to Source: save the hak first");
         return;
     };
+    if let Some(why) = link_refused(app, &path) {
+        app.log.error(format!("Link to Source: {why}"));
+        return;
+    }
     let Some(place) = app.ws.as_ref().and_then(|ws| ws.module.project_file.place()).cloned() else {
-        app.log.error(
-            "Link to Source: open the module whose project the hak's source is in first (the \
-             link is kept in its project file)",
-        );
         return;
     };
     let start = source_link(app, &path).map(|l| l.root).unwrap_or_else(|| place.root.clone());

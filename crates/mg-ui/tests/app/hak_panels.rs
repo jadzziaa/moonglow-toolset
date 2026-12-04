@@ -156,7 +156,8 @@ fn hak_tool<'t>(h: &'t mut Harness<'_, Moonglow>, name: &'t str) -> egui_kittest
 /// it replaces, M4's U21; the board's rule: a header never overflows):
 /// docked and floating, each control on the row, its icon alone or in
 /// More, OK and Cancel in the end slot; at 1400 and wider, As Tabs, all
-/// but More's three (Update from Folder, Rename…, Edit Table) on the row.
+/// but More's five (Update from Folder, Link to Source…, Update Source,
+/// Rename…, Edit Table) on the row.
 /// At the least width, Save As… and More's Update from Folder work from
 /// wherever they are.
 #[test]
@@ -1608,4 +1609,163 @@ fn a_linked_hak_s_save_updates_its_source() {
     assert_eq!(read("hak/c.2da"), None, "taken out");
     assert!(logged(&h, "Updated cep_custom.hak's source (target cep): 0 files written, 1 removed"));
     assert!(h.query_by_label_contains(hv::SOURCE_NOTICE).is_none());
+}
+
+/// A hak `cep_custom.hak` in a scratch folder of its own, with `a.2da`
+/// and `c.2da` ("a packed", "c packed"); its path.
+fn packed_hak(name: &str) -> std::path::PathBuf {
+    use mg_module::hak_edit::{Hak, Source, key_for};
+    let path = mg_testkit::scratch_dir(name).join("cep_custom.hak");
+    let mut hak = Hak::new();
+    let files = ["a", "c"].map(|n| {
+        let bytes = Source::Bytes(std::sync::Arc::from(format!("{n} packed").as_bytes()));
+        (key_for(&format!("{n}.2da")).unwrap(), bytes)
+    });
+    hak.add_sources(files.to_vec()).unwrap();
+    hak.save(Some(&path)).unwrap();
+    path
+}
+
+/// Link to Source… refuses, saying why, and writes nothing: with no
+/// module open, for an `.erf`, for a folder outside the module's project,
+/// and for a folder whose nasher.cfg has no target that packs the hak.
+#[test]
+fn link_to_source_refuses_what_would_not_be_read() {
+    let dir = project_folder("ui-hak-source-refused", &[]);
+    let outside = mg_testkit::scratch_dir("ui-hak-source-refused-outside");
+    std::fs::write(outside.join("nasher.cfg"), HAK_PROJECT).unwrap();
+    let other = dir.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("nasher.cfg"), HAK_PROJECT.replace("cep_custom.hak", "x.hak"))
+        .unwrap();
+    let path = packed_hak("ui-hak-source-refused-haks");
+    let erf = path.with_extension("erf");
+    std::fs::copy(&path, &erf).unwrap();
+    let said = |module: bool, hak: &std::path::Path, folder: &std::path::Path| {
+        let dialogs = NoDialogs { folders: vec![folder.to_path_buf()], ..Default::default() };
+        let mut app = Moonglow::new(None, Box::new(dialogs));
+        app.settings.no_last_area = true;
+        if module {
+            app.open_module(&dir);
+        }
+        hv::open_at(&mut app, hak).unwrap();
+        let mut h = harness(app, 1400.0, 900.0);
+        settle(&mut h);
+        hak_tool(&mut h, hv::LINK_SOURCE).click();
+        settle(&mut h);
+        let log = h.state().log.entries.iter().map(|(_, m)| m.clone());
+        log.filter(|m| m.starts_with("Link to Source")).collect::<Vec<_>>().join("\n")
+    };
+    // (Not enabled: the click does nothing, and nothing is said.)
+    assert_eq!(said(false, &path, &other), "");
+    assert_eq!(said(true, &erf, &other), "");
+    let e = said(true, &path, &outside);
+    assert!(e.contains("inside the module's project"), "{e}");
+    let e = said(true, &path, &other);
+    assert!(e.contains("no target in") && e.contains("packs cep_custom.hak"), "{e}");
+    let team = std::fs::read_to_string(dir.join("moonglow.toml")).unwrap_or_default();
+    assert!(!team.contains("[haks]"), "{team}");
+}
+
+/// OK saves a linked hak and closes its tab; where the source could not
+/// be updated, the hak is saved but its tab stays open, with the notice,
+/// so that Update Source can take what is pending.
+#[test]
+fn ok_keeps_a_hak_open_whose_source_was_not_updated() {
+    use mg_module::hak_edit::{Source, key_for};
+    let dir = project_folder(
+        "ui-hak-source-ok",
+        &[("moonglow.toml", "[haks]\ncep_custom = \"source\"\n")],
+    );
+    let source = dir.join("source");
+    std::fs::create_dir_all(source.join("hak")).unwrap();
+    // (No target packs the hak: the update fails.)
+    std::fs::write(source.join("nasher.cfg"), HAK_PROJECT.replace("cep_custom.hak", "x.hak"))
+        .unwrap();
+    let path = packed_hak("ui-hak-source-ok-haks");
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&dir);
+    let id = hv::open_at(&mut app, &path).unwrap();
+    let mut h = harness(app, 1400.0, 900.0);
+    settle(&mut h);
+    let bytes = Source::Bytes(std::sync::Arc::from(&b"a edited"[..]));
+    doc_mut(&mut h, id).hak.add_sources(vec![(key_for("a.2da").unwrap(), bytes)]).unwrap();
+    settle(&mut h);
+    h.get_by_label(HAK_HEADER).get_by_label("OK").click();
+    settle(&mut h);
+    assert!(!doc(&h, id).hak.is_dirty(), "saved");
+    h.get_by_label_contains(hv::SOURCE_NOTICE);
+    // Mended, Update Source takes it; then OK closes the tab.
+    std::fs::write(source.join("nasher.cfg"), HAK_PROJECT).unwrap();
+    hak_tool(&mut h, hv::UPDATE_SOURCE).click();
+    settle(&mut h);
+    assert_eq!(std::fs::read_to_string(source.join("hak/a.2da")).unwrap(), "a edited");
+    h.get_by_label(HAK_HEADER).get_by_label("OK").click();
+    settle(&mut h);
+    assert!(h.state().haks.iter().all(|d| d.id != id), "closed");
+}
+
+/// The layout the manual gives: a module opened as a nasher project whose
+/// nasher.cfg packs the hak from `hak/` by a second target, linked at
+/// `"."`. The hak's save writes into `hak/` alone: the module's sources
+/// are as they were, and the module has nothing unsaved.
+#[test]
+fn a_hak_linked_into_the_module_s_own_project_leaves_the_module_alone() {
+    use mg_module::hak_edit::{Source, key_for};
+    let scratch = mg_testkit::scratch_dir("ui-hak-source-module");
+    let module = sample_module(&scratch);
+    let project = scratch.join("project");
+    let _ = std::fs::remove_dir_all(&project);
+    std::fs::create_dir_all(project.join("hak")).unwrap();
+    std::fs::write(
+        project.join("nasher.cfg"),
+        "[package]\n  [package.rules]\n  \"*\" = \"src\"\n\n\
+         [target]\nname = \"m\"\nfile = \"m.mod\"\n  [target.sources]\n  include = \"src/**/*\"\n\n\
+         [target]\nname = \"cep\"\nfile = \"cep_custom.hak\"\n  [target.sources]\n  \
+         include = \"hak/**/*\"\n  [target.rules]\n  \"*\" = \"hak\"\n",
+    )
+    .unwrap();
+    let mut m = Module::open(&module).unwrap();
+    let location = ModuleLocation::Project { root: project.clone(), target: "m".into() };
+    m.save_as(&location).unwrap();
+    std::fs::write(project.join("moonglow.toml"), "[haks]\ncep_custom = \".\"\n").unwrap();
+    for n in ["a", "c"] {
+        std::fs::write(project.join(format!("hak/{n}.2da")), format!("{n} packed")).unwrap();
+    }
+    let sources = |root: &std::path::Path| {
+        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+        for entry in std::fs::read_dir(root.join("src")).unwrap().flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                files.push((p.display().to_string(), std::fs::read(&p).unwrap()));
+            }
+        }
+        files.sort();
+        files
+    };
+    let before = sources(&project);
+    assert!(!before.is_empty());
+    let path = packed_hak("ui-hak-source-module-haks");
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&project);
+    let id = hv::open_at(&mut app, &path).unwrap();
+    let mut h = harness(app, 1400.0, 900.0);
+    settle(&mut h);
+    let count = h.state().ws.as_ref().unwrap().module.len();
+    let bytes = Source::Bytes(std::sync::Arc::from(&b"a edited"[..]));
+    doc_mut(&mut h, id).hak.add_sources(vec![(key_for("a.2da").unwrap(), bytes)]).unwrap();
+    settle(&mut h);
+    hak_tool(&mut h, hv::SAVE).click();
+    settle(&mut h);
+    assert_eq!(std::fs::read_to_string(project.join("hak/a.2da")).unwrap(), "a edited");
+    assert_eq!(std::fs::read_to_string(project.join("hak/c.2da")).unwrap(), "c packed");
+    assert_eq!(sources(&project), before, "the module's sources as they were");
+    assert!(!h.state().has_unsaved_work(), "nothing unsaved");
+    assert_eq!(h.state().ws.as_ref().unwrap().module.len(), count);
+    let logged = h.state().log.entries.iter().any(|(_, m)| {
+        m.contains("Updated cep_custom.hak's source (target cep): 1 files written, 0 removed")
+    });
+    assert!(logged, "{:?}", h.state().log.entries);
 }
