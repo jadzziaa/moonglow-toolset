@@ -64,8 +64,8 @@ is in its tip) or in More:
   In the unfolded row:
   - **Day** and **Night** are side by side.
   - **Lighting**, **Shadows**, **Fog**, **Player's light**, **Grid**,
-    **Minimap**, **Alignment guides**, **Walkmesh**, and **Sound ranges**
-    show with their words.
+    **Minimap**, **Alignment guides**, **Traps**, **Walkmesh**, and
+    **Sound ranges** show with their words.
   - **Fade Geometry** is a list.
   - Animations, Grass, Tile border, Shaders, and the three Audio
     switches are icon toggles.
@@ -548,6 +548,19 @@ The overlays are:
     it (their bases are in 2 cm), with a dot on the other object.
   - Each direction shows two guides at most, from the nearest objects.
   - The guides are on when you first use Moonglow. The check stays as you
+    leave it, for the areas that you open after.
+- **Traps**: shows the doors and placeables that have a trap, as the game
+  shows a trap that a player found.
+  - A red box goes around each door and placeable with a trap (**Is
+    trapped** on the **Trap** page of its Properties). The red is the color
+    that the game uses for a trap that is not your own. A selected object
+    shows the yellow box of the selection.
+  - Put the pointer on a door or placeable with a trap. The line at the
+    foot of the view gives the trap in red: its name (from traps.2da),
+    its detect DC, and its disarm DC. For example: "Trap: Holy Trap,
+    Average (detect DC 20, disarm DC 25)".
+  - When you set or remove a trap, the box changes immediately.
+  - Traps is off when you first use Moonglow. The check stays as you
     leave it, for the areas that you open after.
 - **Ground walkmesh** and **Object walkmeshes**:
   - **Ground walkmesh** shows the ground's walkmesh over the area

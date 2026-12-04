@@ -508,7 +508,7 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
         let v = h.state_mut().area_views.get_mut(&area).unwrap();
         (v.grid, v.minimap, v.walkmesh, v.object_walkmesh, v.sound_ranges) =
             (false, false, false, false, false);
-        v.align_guides = false;
+        (v.align_guides, v.traps) = (false, false);
     }
     settle(&mut h);
     // (What a row paints but its words, in the popover.)
@@ -520,7 +520,9 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
             .count()
     };
     let walkmesh = painted(&mut h, "Ground walkmesh");
-    for name in ["Grid", "Minimap", "Alignment guides", "Sound ranges", "Object walkmeshes"] {
+    for name in
+        ["Grid", "Minimap", "Alignment guides", "Traps", "Sound ranges", "Object walkmeshes"]
+    {
         assert_eq!(painted(&mut h, name), walkmesh, "{name} paints no icon");
     }
     close_area_popover(&mut h);
@@ -700,7 +702,7 @@ fn header_open(h: &Harness<'_, Moonglow>) -> Option<String> {
 /// ranges are (U3's review): off, it is off in the views opened after,
 /// saved with the settings, and a settings file from before it reads it
 /// on; and while it is off, the Overlays button stays on the header with
-/// all five of its rows hidden, the one way to turn it on again.
+/// all six of its rows hidden, the one way to turn it on again.
 #[test]
 fn the_overlays_switch_is_kept_and_stays_reachable() {
     let Some((mut h, area)) = area_harness("header-overlays-kept") else { return };
@@ -716,9 +718,9 @@ fn the_overlays_switch_is_kept_and_stays_reachable() {
     h.state_mut().area_views.remove(&area);
     settle(&mut h);
     assert!(h.state().area_views[&area].hide_overlays, "off in a view opened after");
-    // Its five rows hidden: the button stays while the switch is off.
+    // Its six rows hidden: the button stays while the switch is off.
     h.state_mut().settings.hidden_area_tools =
-        ["Grid", "Minimap", "Alignment Guides", "Walkmesh…", "Sound Ranges"]
+        ["Grid", "Minimap", "Alignment Guides", "Traps", "Walkmesh…", "Sound Ranges"]
             .map(String::from)
             .to_vec();
     settle(&mut h);

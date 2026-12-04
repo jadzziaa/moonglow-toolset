@@ -6354,8 +6354,11 @@ fn the_area_header_s_controls_can_be_hidden() {
     }
     assert!(places.iter().any(|(n, _)| n == "Minimap"), "the rest stays: {places:?}");
     // Its right-click menu, anywhere on the row: Night ticked back.
+    // (On the row's empty stretch, left of the lighting's group: its
+    // middle is a control's once the row is full enough.)
     let row = mg_uikit::header::records(&h.ctx, AREA_HEADER)[0].row;
-    let at = egui::pos2(row.center().x, row.center().y);
+    let lighting = h.get_by_label(AREA_HEADER).get_by_label("Use the area's lighting").rect();
+    let at = egui::pos2(lighting.left() - 30.0, row.center().y);
     h.hover_at(at);
     h.run_steps(2);
     for pressed in [true, false] {

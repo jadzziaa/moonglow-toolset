@@ -85,6 +85,8 @@ icons! {
     /// The area view's Alignment guides (a line where a moved object's
     /// box lines up with another's).
     ALIGN_GUIDES = AlignGuides;
+    /// The area view's Traps (trapped doors and placeables outlined).
+    TRAPS = Trap;
     /// An area another builder has claimed, one this builder has, and one
     /// merged (its Tag and ResRef kept): the module tree's marks.
     CLAIMED = Lock;
@@ -182,7 +184,7 @@ pub(crate) struct Tools {
 /// Header, the header's right-click menu), by the names the retired area
 /// toolbar gave them, kept so that a stored list keeps its meaning
 /// (`area_view::header`); the objects' filters are [`area_tool_kind`]'s.
-pub(crate) const AREA_TOOLS: [&str; 32] = [
+pub(crate) const AREA_TOOLS: [&str; 33] = [
     "Start",
     "All",
     "None",
@@ -199,6 +201,7 @@ pub(crate) const AREA_TOOLS: [&str; 32] = [
     "Grid",
     "Minimap",
     "Alignment Guides",
+    "Traps",
     "Sounds",
     "Sound Ranges",
     "Ambient",

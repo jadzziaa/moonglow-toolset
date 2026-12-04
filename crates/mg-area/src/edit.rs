@@ -614,6 +614,7 @@ mod tests {
             outline_color: None,
             state: 0,
             key: None,
+            trap: None,
         }
     }
 

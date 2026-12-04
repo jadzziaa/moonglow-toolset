@@ -868,8 +868,12 @@ pub struct Settings {
     /// The area header's Alignment guides switch is off (Overlays), in
     /// views opened from now on. An older Moonglow ignores it.
     pub no_alignment_guides: bool,
+    /// The area header's Traps switch is on (Overlays): trapped doors and
+    /// placeables outlined in red, in views opened from now on. An older
+    /// Moonglow ignores it.
+    pub area_traps: bool,
     /// The area header's Overlays switch is off (the grid, the minimap,
-    /// the alignment guides, the walkmeshes and the sound ranges not drawn, each kept as
+    /// the alignment guides, the traps, the walkmeshes and the sound ranges not drawn, each kept as
     /// ticked), in views opened from now on. An older Moonglow ignores it.
     pub hide_overlays: bool,
     /// The area header's Tile Properties toggle is off in Select Tiles:
@@ -3266,6 +3270,7 @@ mod tests {
                 ("area_fog", "false"),
                 ("shadows_before", "None"),
                 ("no_alignment_guides", "false"),
+                ("area_traps", "false"),
                 ("tree_tags", "false"),
                 ("tree_extensions", "false"),
                 ("appearance_portrait", "false"),

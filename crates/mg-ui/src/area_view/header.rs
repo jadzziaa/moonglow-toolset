@@ -237,6 +237,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut grid = view.grid;
     let mut minimap = view.minimap;
     let mut align_guides = view.align_guides;
+    let mut traps = view.traps;
     let walks_were = (view.walkmesh, view.object_walkmesh);
     let (mut ground_walk, mut object_walk) = walks_were;
     let unfolded_walks = Cell::new(walks_were);
@@ -575,6 +576,11 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         overlays_pop = overlays_pop.check(row.unfolded_words(true).tip(GUIDES_TIP));
         overlay_rows += 1;
     }
+    if shown("Traps") {
+        let row = PopCheck::new(&mut traps, "Traps").unfolded_icon(crate::icons::TRAPS);
+        overlays_pop = overlays_pop.check(row.unfolded_words(true).tip(TRAPS_TIP));
+        overlay_rows += 1;
+    }
     if shown("Walkmesh…") {
         let walk_button =
             KitButton::new(Some(crate::icons::WALKMESH), "Walkmesh").toggle(true).opens(false);
@@ -746,6 +752,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if view.align_guides != align_guides {
         view.align_guides = align_guides;
         app.settings.no_alignment_guides = !align_guides;
+    }
+    if view.traps != traps {
+        view.traps = traps;
+        app.settings.area_traps = traps;
     }
     (view.walkmesh, view.object_walkmesh) = if (ground_walk, object_walk) != walks_were {
         (ground_walk, object_walk)
@@ -1011,6 +1021,8 @@ const MINIMAP_TIP: &str = "Show the area's map in a corner: click or drag on it 
 const GROUND_TIP: &str = "The ground's walkmesh, walkable faces green (Aurora's Render AABB Nodes)";
 const OBJECTS_TIP: &str =
     "Where placeables and doors keep creatures out: placeables orange, doors blue";
+const TRAPS_TIP: &str =
+    "Outline trapped doors and placeables in red, as the game shows a found trap";
 const GUIDES_TIP: &str = "Show where a placeable or door you move lines up with others";
 const RANGES_TIP: &str = "Show each placed sound's circles: full volume inside, silent outside";
 

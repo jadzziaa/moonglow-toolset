@@ -310,6 +310,8 @@ pub struct AreaObject {
     /// ([`Live`]) and its particles ([`SimKey`]) are kept by. `None` for
     /// an area read from files.
     pub key: Option<ObjectKey>,
+    /// A door's or placeable's trap ([`values::Trap`]); `None`, none.
+    pub trap: Option<values::Trap>,
 }
 
 /// The field Moonglow marks a locked object with: a byte the game and
@@ -356,6 +358,7 @@ impl AreaObject {
             state: o.state,
             laid: o.laid,
             key: o.key,
+            trap: o.trap,
         }
     }
 

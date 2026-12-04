@@ -731,6 +731,10 @@ pub struct AreaView {
     /// door is moved, lines where its box lines up with those near it
     /// ([`guides`]).
     pub align_guides: bool,
+    /// The header's Traps (Overlays): each trapped door and placeable
+    /// outlined in the game's color for a found trap, and its trap named
+    /// in the readout while the pointer is on it ([`TRAP_COLOR`]).
+    pub traps: bool,
     /// The alignment guides drawn last frame (none while nothing moves).
     guides: Vec<guides::Guide>,
     /// The map, as last drawn ([`crate::minimap::of`]), and where it is
@@ -992,6 +996,7 @@ struct BoxesKey {
     colors: (Color32, Color32),
     ppp: f32,
     merchant_signs: bool,
+    traps: bool,
     adjusted: crate::area_tools::Previewed,
 }
 
@@ -1528,6 +1533,7 @@ impl AreaView {
             shadows_before: None,
             sound_ranges: false,
             align_guides: true,
+            traps: false,
             guides: Vec::new(),
             minimap: false,
             map: None,
@@ -1880,6 +1886,28 @@ impl AreaView {
         let Some(ground) = self.ground.as_ref().and_then(|g| g.hit(&ray)) else { return true };
         let along = (ground - ray.origin).length() / ray.dir.length().max(1e-6);
         scene.ray_hit(model, i, &ray).flatten().is_none_or(|t| t <= along)
+    }
+
+    /// The trap of the door or placeable under `pos`, for the view's
+    /// readout (Traps): its name (traps.2da's `TrapName`, else its
+    /// `Label`, else its row) and its detect and disarm DCs: "Trap: Holy
+    /// Trap, Average (detect DC 20, disarm DC 25)". `None` where the
+    /// object there has no trap.
+    pub fn trap_under(&self, game: &mg_rules::GameData, pos: Pos2) -> Option<String> {
+        let o = &self.model.as_ref()?.objects[self.pick(pos)?];
+        let trap = o.trap?;
+        let row = usize::from(trap.kind);
+        let table = game.table("traps").ok();
+        let name = table
+            .as_ref()
+            .and_then(|t| {
+                let tlk = t.get(row, "TrapName")?.parse::<u32>().ok()?;
+                game.string(mg_core::StrRef(tlk))
+            })
+            .filter(|n| !n.trim().is_empty())
+            .or_else(|| table.as_ref().and_then(|t| t.get(row, "Label")).map(str::to_string))
+            .unwrap_or_else(|| format!("traps.2da row {row}"));
+        Some(format!("Trap: {name} (detect DC {}, disarm DC {})", trap.detect_dc, trap.disarm_dc))
     }
 
     /// The tile at a column and row, for the view's readout: its model's
@@ -3846,6 +3874,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
         view.sound_ranges = app.settings.sound_ranges;
         view.minimap = app.settings.area_minimap;
         view.align_guides = !app.settings.no_alignment_guides;
+        view.traps = app.settings.area_traps;
         view.hide_overlays = app.settings.hide_overlays;
         view.walkmesh = app.settings.area_ground_walkmesh;
         view.object_walkmesh = app.settings.area_object_walkmesh;
@@ -4439,6 +4468,7 @@ fn viewport(
     {
         let scene = view.scene.as_ref().expect("checked above");
         let colors = handles::Colors::of(&mg_uikit::tokens(ui.ctx()));
+        let traps = view.overlay(view.traps);
         let same = |key: &BoxesKey| {
             let adjusted = kept_poses.as_ref();
             (key.revision, key.generation, key.show, key.colors, key.ppp, key.merchant_signs)
@@ -4450,13 +4480,15 @@ fn viewport(
                     ppp,
                     scene.merchant_signs,
                 )
+                && key.traps == traps
                 && key.selection == view.selection
                 && adjusted == Some(&key.adjusted)
         };
         from.boxes = match &view.boxes_kept {
             Some((key, boxes)) if same(key) => boxes.clone(),
             _ => {
-                let made = object_boxes(scene, shown, &view.selection, view.show, &colors, ppp);
+                let lit = Lit { selection: &view.selection, show: view.show, traps };
+                let made = object_boxes(scene, shown, lit, &colors, ppp);
                 let boxes = PictureBoxes(made.into());
                 view.box_builds += 1;
                 view.boxes_kept = kept_poses.clone().map(|adjusted| {
@@ -4468,6 +4500,7 @@ fn viewport(
                         colors: (colors.edge, colors.turn.0),
                         ppp,
                         merchant_signs: scene.merchant_signs,
+                        traps,
                         adjusted,
                     };
                     (key, boxes.clone())
@@ -4664,12 +4697,22 @@ fn viewport(
         {
             text.push_str(&format!("   selected: {tile}"));
         }
+        // (With Traps on, the trap of the door or placeable the pointer is
+        // on, in the trap's color.)
+        let trap = view
+            .overlay(view.traps)
+            .then(|| view.trap_under(app.game.as_deref()?, view.pointer_over(ui)?))
+            .flatten();
         let font = egui::FontId::monospace(12.0);
         let at = view.rect.left_bottom() + egui::vec2(8.0, -8.0);
         // (Cut short before the map at the bottom right, where the view is
         // too narrow for both: as the map was drawn last frame.)
         let room = view.map_rect.map_or(f32::INFINITY, |m| m.left() - READOUT_GAP - at.x);
-        let mut job = egui::text::LayoutJob::simple_singleline(text, font, Color32::WHITE);
+        let mut job = egui::text::LayoutJob::simple_singleline(text, font.clone(), Color32::WHITE);
+        if let Some(trap) = trap {
+            let format = egui::TextFormat::simple(font, TRAP_COLOR);
+            job.append(&format!("   {trap}"), 0.0, format);
+        }
         job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
         let galley = painter.layout_job(job);
         let bg = Rect::from_min_size(
@@ -5493,22 +5536,40 @@ fn marker_color(kind: ObjectKind) -> Color32 {
     }
 }
 
-/// The boxes of `shown`'s objects of the kinds shown (`show`) that have
-/// one ([`has_box`]), for the picture (`mg_render::Scene::boxes`): each
-/// round its model as `scene` draws it, posed where `shown` has it; a
-/// marker's in its kind's color 1.5 points wide, those of `selection` in
-/// the selection's color, thin over a dark edge, as the handles have
-/// them (`colors`); drawn after the markers' (their lines over them).
-/// `ppp`: so many of the picture's pixels a point; every line at least
-/// a pixel wide, the dark edge two wider than the line.
+/// The color the game draws a found trap in ("hostile": nwnplayer.ini's
+/// `[Trap Colors] HostileColor=255,0,0`, a trapped placeable's name in
+/// its popup `ff0101`; nwn.wiki's Colour Tokens and 1.69's notes): the
+/// Traps overlay's boxes and its name in the readout.
+pub(crate) const TRAP_COLOR: Color32 = Color32::from_rgb(255, 0, 0);
+
+/// Which objects [`object_boxes`] boxes besides the markers: those of
+/// `selection` and, with `traps`, the trapped doors and placeables, of
+/// the kinds shown (`show`).
+#[derive(Clone, Copy)]
+struct Lit<'a> {
+    selection: &'a [(ObjectKind, usize)],
+    show: [bool; 9],
+    traps: bool,
+}
+
+/// The boxes of `shown`'s objects of the kinds shown that have one
+/// ([`has_box`], or a trap with Traps on), for the picture
+/// (`mg_render::Scene::boxes`): each round its model as `scene` draws
+/// it, posed where `shown` has it; a marker's in its kind's color 1.5
+/// points wide; those selected in the selection's color, thin over a
+/// dark edge, as the handles have them (`colors`); a trapped one not
+/// selected the same in [`TRAP_COLOR`]; drawn after the markers' (their
+/// lines over them), the selection's last. `ppp`: so many of the
+/// picture's pixels a point; every line at least a pixel wide, the dark
+/// edge two wider than the line.
 fn object_boxes(
     scene: &AreaScene,
     shown: &AreaModel,
-    selection: &[(ObjectKind, usize)],
-    show: [bool; 9],
+    lit: Lit,
     colors: &handles::Colors,
     ppp: f32,
 ) -> Vec<mg_render::BoxCopy> {
+    let Lit { selection, show, traps } = lit;
     // (At least a pixel of the picture wide: under one the renderer draws
     // a pixel that much fainter, and at a lower Area view resolution the
     // boxes faded. The owner's ruling of 26 November.)
@@ -5521,14 +5582,20 @@ fn object_boxes(
     // (The dark edge a pixel wider than the line on each side, however
     // small the picture: it shows either side of it.)
     edge.width = edge.width.max(line.width + 2.0);
+    let trap_line = mg_render::BoxStroke {
+        color: TRAP_COLOR.to_srgba_unmultiplied().map(|c| f32::from(c) / 255.0),
+        ..line
+    };
     let chosen = chosen_of(selection);
     let (mut markers, mut selected) = (Vec::new(), Vec::with_capacity(selection.len()));
+    let mut trapped = Vec::new();
     for (i, o) in shown.objects.iter().enumerate() {
         if !show[o.kind.index()] {
             continue;
         }
         let picked = chosen[o.kind.index()].get(o.index).copied().unwrap_or(false);
-        if !has_box(o.kind, picked, scene.draws(shown, i)) {
+        let trap = traps && o.trap.is_some();
+        if !trap && !has_box(o.kind, picked, scene.draws(shown, i)) {
             continue;
         }
         let (min, max) = scene.bounds(shown, i);
@@ -5543,11 +5610,14 @@ fn object_boxes(
         }
         if picked {
             selected.push(mg_render::BoxCopy { transform, line, edge: Some(edge) });
+        } else if trap {
+            trapped.push(mg_render::BoxCopy { transform, line: trap_line, edge: Some(edge) });
         } else {
             let line = stroke(Stroke::new(1.5, marker_color(o.kind)));
             markers.push(mg_render::BoxCopy { transform, line, edge: None });
         }
     }
+    markers.extend(trapped);
     markers.extend(selected);
     markers
 }

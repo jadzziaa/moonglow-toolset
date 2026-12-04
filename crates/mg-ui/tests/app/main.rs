@@ -13,6 +13,7 @@ mod own_cache;
 mod paste_doors;
 mod paste_height;
 mod ruler;
+mod traps;
 
 mod alignment_guides;
 mod appearance_tab;
