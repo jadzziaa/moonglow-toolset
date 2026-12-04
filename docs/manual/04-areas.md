@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:22:42Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T02:47:28Z }
 ---
 
 # Areas
@@ -3462,6 +3462,21 @@ If the tileset has unsaved changes here, Moonglow keeps its own changes,
 and **Changed Outside Moonglow** asks which to keep. The choices are
 **Keep Moonglow's**, **Take the Files'**, or **Later**. **Later** puts
 the choice off. Until you choose Keep Moonglow's or Take the Files',
+the Save of the header writes nothing and asks again. If a file
+is half written, cut short, or gone, the editor keeps what it has, and
+the log says so once.
+
+The areas and the Tiles palette draw a tileset from the game data. Thus
+a tileset in the override, a development folder, or a hak is drawn again
+when that is read again. A tileset kept inside the module is drawn again
+when its `.set` there changes. That happens when it is imported, changed
+on disk in a module folder or project, written by a plugin (once the
+command of the plugin is done), or put back or put in again by Undo and
+Redo.
+
+To use the tileset, put the `.set`, palette, models, walkmeshes,
+textures, and minimap pictures in a hak (Tools › Haks › Build Hak from
+Folder…).
 the Save of the header writes nothing and asks again. If a file
 is half written, cut short, or gone, the editor keeps what it has, and
 the log says so once.

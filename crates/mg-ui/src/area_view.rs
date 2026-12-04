@@ -71,7 +71,8 @@ fn hooks_off(ctx: &egui::Context) -> bool {
 /// held or not (`off`); `None` off the area.
 fn door_at(view: &AreaView, pos: Pos2, off: bool) -> Option<DoorAt> {
     let model = view.model.as_ref()?;
-    let hook = view.ground_at(pos, 0.0).and_then(|g| model.hook_near(g, DOOR_REACH)).copied();
+    let near = view.ground_at(pos, 0.0).and_then(|g| model.hook_near(g, DOOR_REACH)).copied();
+    let hook = view.picked_hook(model, near);
     match hook {
         Some(h) if !off => Some(DoorAt::Hook(h)),
         _ => Some(DoorAt::Free { at: view.placed_at(pos)?, held_off: hook.is_some() }),
@@ -800,6 +801,11 @@ pub struct AreaView {
     /// Where the door about to be placed goes, as its ghost shows it (on
     /// a hook or free); `None` for other blueprints.
     pub(crate) ghost_door: Option<DoorAt>,
+    /// The door hook Page Up or Page Down chose among hooks stacked one
+    /// above another ([`AreaModel::hook_stack`]): a door placed, dropped or
+    /// dragged there goes on it rather than on the nearest. Let go as the
+    /// pointer leaves that stack ([`AreaView::picked_hook`]).
+    hook_pick: std::cell::Cell<Option<mg_area::DoorHook>>,
     /// Alt is held ([`hooks_off`], read each frame): a door placed,
     /// dropped or dragged goes on no door hook.
     hooks_off: bool,
@@ -1539,6 +1545,7 @@ impl AreaView {
             ghost: None,
             ghost_shown: None,
             ghost_door: None,
+            hook_pick: Default::default(),
             hooks_off: false,
             ghost_turn: 0.0,
             ghost_step: 0,
@@ -2865,7 +2872,64 @@ impl AreaView {
             return None;
         }
         let to = o.position.truncate() + offset;
-        model.hook_near(to.extend(o.position.z), DOOR_REACH).map(|h| (i, *h))
+        let near = model.hook_near(to.extend(o.position.z), DOOR_REACH).copied();
+        self.picked_hook(model, near).map(|h| (i, h))
+    }
+
+    /// The hook a door goes on where `nearest` is the hook nearest to it:
+    /// the one Page Up or Page Down chose among the hooks stacked with it
+    /// ([`AreaView::hook_pick`]), else `nearest`. A choice of another stack
+    /// (or of none) is let go: the pointer moved away from it.
+    fn picked_hook(
+        &self,
+        model: &AreaModel,
+        nearest: Option<mg_area::DoorHook>,
+    ) -> Option<mg_area::DoorHook> {
+        let picked = self
+            .hook_pick
+            .get()
+            .filter(|p| nearest.is_some_and(|n| model.hook_stack(&n).into_iter().any(|h| h == p)));
+        self.hook_pick.set(picked);
+        picked.or(nearest)
+    }
+
+    /// The door hook a door dragged now, or the blueprint about to be
+    /// placed, would go on: for Page Up and Page Down among stacked hooks.
+    fn door_hook_now(&self) -> Option<mg_area::DoorHook> {
+        if let Some(DoorAt::Hook(h)) = self.ghost_door {
+            return Some(h);
+        }
+        let model = self.model.as_ref()?;
+        let Some(Drag::Move { offset, .. }) = self.drag else { return None };
+        self.door_drag_hook(model, offset).map(|(_, h)| h)
+    }
+
+    /// The door hook the door about to be placed goes on (the bright one),
+    /// if it goes on one: for the tests.
+    pub fn ghost_hook(&self) -> Option<mg_area::DoorHook> {
+        match self.ghost_door {
+            Some(DoorAt::Hook(h)) => Some(h),
+            _ => None,
+        }
+    }
+
+    /// Page Up (`up`) or Page Down while a door goes on a hook with others
+    /// stacked above or below it: the next one up or down taken
+    /// ([`AreaView::hook_pick`]). False where there is none that way (the
+    /// keys then do what they do otherwise).
+    pub(crate) fn step_hook(&mut self, up: bool) -> bool {
+        let (Some(now), Some(model)) = (self.door_hook_now(), self.model.as_ref()) else {
+            return false;
+        };
+        let stack = model.hook_stack(&now);
+        let next = if up {
+            stack.iter().find(|h| h.position.z > now.position.z + 0.1)
+        } else {
+            stack.iter().rev().find(|h| h.position.z < now.position.z - 0.1)
+        };
+        let Some(&&next) = next else { return false };
+        self.hook_pick.set(Some(next));
+        true
     }
 
     /// Whether a door dragged now goes onto a hook (`Some(true)`) or
@@ -6075,6 +6139,19 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         return;
     }
     let read_only = read_only.is_some();
+    // Page Up and Page Down with a door going on a hook that has others
+    // stacked above or below it (a tile of two floors): the next hook up
+    // or down. The keys are taken then, and move nothing else; with no
+    // hook that way they do what they do otherwise (below).
+    if !read_only && !ui.ctx().memory(|m| m.focused().is_some()) {
+        use crate::keys::Cmd;
+        for (cmd, up) in [(Cmd::SurfaceAbove, true), (Cmd::SurfaceBelow, false)] {
+            if ui.input(|i| app.keymap.pressed(i, cmd)) && view.step_hook(up) {
+                ui.ctx().input_mut(|i| app.keymap.consume(i, cmd));
+                ui.ctx().request_repaint();
+            }
+        }
+    }
     // Q and E turn a blueprint about to be placed (dragged, or chosen in
     // the palette), as they turn a selection; a door on a hook faces as
     // the hook does.

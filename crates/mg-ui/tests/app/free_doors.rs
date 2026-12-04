@@ -216,3 +216,116 @@ fn a_placed_door_snaps_to_hooks_in_reach_and_alt_keeps_it_free() {
     assert!((turned - facing).abs() > 0.1, "Q turned the free door: {turned}");
     picture(&mut h, area, "dragged_off_hook.png");
 }
+
+/// The door hooks of `trm02`'s tile 331 (a tile of two floors: a doorway
+/// at 5.9 m and another 4 m above it), lowest first.
+fn stacked_hooks(h: &Harness<'_, Moonglow>, area: ResRef) -> Vec<mg_area::DoorHook> {
+    let model = h.state().area_views[&area].model.as_ref().unwrap();
+    let stacked = (model.hooks.iter())
+        .map(|hook| model.hook_stack(hook))
+        .find(|s| s.len() >= 2)
+        .expect("stacked door hooks");
+    stacked.into_iter().copied().collect()
+}
+
+/// The hook the door about to be placed goes on, as the view shows it.
+fn ghost_hook(h: &Harness<'_, Moonglow>, area: ResRef) -> Option<mg_area::DoorHook> {
+    h.state().area_views[&area].ghost_hook()
+}
+
+/// Hooks stacked one above another (`trm02`'s tile 331, two floors): of
+/// them a door goes on the one nearest the ground the pointer is on;
+/// Page Up takes the next one up and Page Down the next one down (the
+/// bright hook shows it, and the click places the door there); with none
+/// further that way, the keys leave it. The choice stays while the
+/// pointer stays at that stack and is let go away from it. A placed door
+/// dragged onto the stack takes the next hook up with Page Up too.
+#[test]
+fn page_up_and_page_down_choose_among_stacked_door_hooks() {
+    let Some((mut h, area)) = area_harness_on("stacked-hooks", "trm02", Some(331)) else {
+        return;
+    };
+    let hooks = stacked_hooks(&h, area);
+    let (low, high) = (hooks[0], hooks[hooks.len() - 1]);
+    assert!(high.position.z - low.position.z > 3.0, "{hooks:?}");
+    {
+        let o = h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut().unwrap();
+        // From the doorways' side, level with the lower one, so that both
+        // show.
+        let toward = glam::Vec2::from_angle(low.bearing).extend(0.0);
+        o.target = low.position + Vec3::Z * 2.0;
+        o.distance = 16.0;
+        o.yaw = toward.y.atan2(toward.x);
+        o.pitch = 0.25;
+    }
+    h.run_steps(2);
+    h.state_mut().palette.selected = ResKey::parse("nw_door_normal", ResType::UTD);
+    // The pointer on the ground in front of the lower doorway: its hook.
+    let front = low.position + glam::Vec2::from_angle(low.bearing).extend(0.0) * 1.0;
+    let at = screen(&h, area, front);
+    h.hover_at(at);
+    h.run_steps(3);
+    assert_eq!(ghost_hook(&h, area), Some(low), "the hook of the floor under the pointer");
+    picture(&mut h, area, "stacked_low.png");
+    // Page Up: the one above; again: none above, it stays.
+    for _ in 0..2 {
+        h.key_press(egui::Key::PageUp);
+        h.run_steps(2);
+        assert_eq!(ghost_hook(&h, area), Some(high), "Page Up: the hook above");
+    }
+    bar_says(&mut h, "On a door hook");
+    picture(&mut h, area, "stacked_high.png");
+    // The pointer moved a little, still at the stack: the choice stays.
+    h.hover_at(at + egui::vec2(3.0, 0.0));
+    h.run_steps(2);
+    assert_eq!(ghost_hook(&h, area), Some(high), "kept at the same stack");
+    // Page Down: back to the lower one; Page Up again, and the click
+    // places the door on the upper hook, facing as it does.
+    h.key_press(egui::Key::PageDown);
+    h.run_steps(2);
+    assert_eq!(ghost_hook(&h, area), Some(low), "Page Down: the hook below");
+    h.key_press(egui::Key::PageUp);
+    h.run_steps(2);
+    click(&mut h, area, front, egui::Modifiers::SHIFT);
+    let (placed, facing) = first_door(&mut h, area);
+    assert!((placed - high.position).length() < 1e-3, "on the upper hook: {placed:?}");
+    assert!((facing - high.bearing).abs() < 1e-5);
+    // Away from the stack (beside it, out of its reach) and back: the
+    // nearest again.
+    let far = front + glam::Vec2::from_angle(low.bearing).perp().extend(0.0) * 5.0;
+    let far_at = screen(&h, area, far);
+    assert!(h.state().area_views[&area].rect.contains(far_at), "in sight: {far_at:?}");
+    h.hover_at(far_at);
+    h.run_steps(2);
+    let away = ghost_hook(&h, area);
+    assert!(away.is_none_or(|a| !hooks.contains(&a)), "away from the stack: {away:?}");
+    h.hover_at(at);
+    h.run_steps(2);
+    assert_eq!(ghost_hook(&h, area), Some(low), "back at the stack: the nearest again");
+    picture(&mut h, area, "stacked_placed_high.png");
+    // The placed door, dragged a little along its doorway: on the upper
+    // hook still (its own floor's); Page Up while held takes none (none
+    // above), Page Down the lower one, where it is let go.
+    // (From higher up: led along a floor seen at a slant, the drag's
+    // offset is meters a pixel.)
+    h.state_mut().palette.selected = None;
+    h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut().unwrap().pitch = 1.0;
+    h.run_steps(2);
+    let grip = h.state().area_views[&area].move_grip(0).expect("a grip on the door");
+    h.hover_at(grip);
+    h.run_steps(2);
+    h.drag_at(grip);
+    h.run_steps(1);
+    for step in 1..=4 {
+        h.hover_at(grip + egui::vec2(3.0 * step as f32, 0.0));
+        h.run_steps(1);
+    }
+    let held = h.state().area_views[&area].door_drag_hooked();
+    assert_eq!(held, Some(true), "held on a hook");
+    h.key_press(egui::Key::PageDown);
+    h.run_steps(2);
+    h.drop_at(grip + egui::vec2(12.0, 0.0));
+    h.run_steps(3);
+    let (dropped, _) = first_door(&mut h, area);
+    assert!((dropped - low.position).length() < 1e-3, "on the lower hook: {dropped:?}");
+}
