@@ -45,6 +45,13 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.15.1" date="2026-12-04">
+      <description>
+        <p>Hold F, not Ctrl, during a drag to turn snapping on or off. Ctrl
+        moves the camera again. The Ruler measures with a click-drag. The
+        color dots of the light lists have a margin.</p>
+      </description>
+    </release>
     <release version="5.15.0" date="2026-12-04">
       <description>
         <p>A Ruler measures between two points in an area, and alignment
