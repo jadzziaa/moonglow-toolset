@@ -1,7 +1,7 @@
 //! The boxes of the objects selected or marked in the area view, drawn
 //! in the 3D picture (`mg_render::Scene::boxes`): what gets one and how
 //! it lies with what is drawn over the view (outlines, a bare light's
-//! sun, the handles).
+//! sun, the handles); and the box of a blueprint about to be placed.
 
 use crate::common::*;
 use glam::Vec3;
@@ -424,4 +424,101 @@ fn at_half_resolution_the_boxes_are_at_full_strength_with_their_edge() {
     let [(full, ..), (half, left, right, ground)] = seen[..] else { unreachable!() };
     assert!(half > full - 0.08, "at full strength: {half} (full resolution {full})");
     assert!(left < ground * 0.7 && right < ground * 0.7, "the edge either side: {seen:?}");
+}
+
+/// A tall placeable's blueprint (the game's first pillar, placeables.2da
+/// row 78, at twice its size), in a palette of its own, for its ghost.
+fn tall_chest(m: &mut mg_module::Module, game: &mg_rules::GameData, _: ResRef) {
+    let chest = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
+    let mut tall = mg_gff::Gff::read(&game.resman.get(&chest).unwrap()).unwrap();
+    tall.root.set("Appearance", mg_gff::Value::Dword(78));
+    let up = mg_area::VisualTransform { scale: Vec3::splat(2.0), ..Default::default() };
+    let key = ResKey::parse("mg_tall", ResType::UTP).unwrap();
+    tall.root.set("TemplateResRef", mg_gff::Value::resref(key.resref));
+    tall.root.set("VisTransformList", mg_area::edit::visual_transform_list(up));
+    m.set_gff(key, &tall).unwrap();
+    let mut entry = mg_gff::Struct::new(0);
+    entry.set("NAME", mg_gff::Value::String("Tall".into()));
+    entry.set("RESREF", mg_gff::Value::resref(key.resref));
+    let mut category = mg_gff::Struct::new(0);
+    category.set("NAME", mg_gff::Value::String("Tall".into()));
+    category.set("ID", mg_gff::Value::Byte(1));
+    category.set("LIST", mg_gff::Value::List(vec![entry]));
+    let mut palette = mg_gff::Gff::new(*b"ITP ");
+    palette.root.set("MAIN", mg_gff::Value::List(vec![category]));
+    m.set_gff(ResKey::parse("placeablepalcus", ResType::ITP).unwrap(), &palette).unwrap();
+}
+
+/// The box of a blueprint about to be placed, 10 m high, seen from 2 m up
+/// close by, its top behind the eye: each of its uprights is drawn up from
+/// its foot in every step as the pointer moves it a few centimeters. (Cut
+/// at the near plane by `clip_segment`, the cut end fell in front of it or
+/// behind it by rounding, and behind it `project_by` left the whole line
+/// out: uprights came and went from frame to frame.)
+#[test]
+fn a_tall_ghost_s_uprights_are_drawn_in_every_step() {
+    let Some((mut h, area)) =
+        area_harness_with("boxes-tall-ghost", "ttr01", None, 4, None, &tall_chest)
+    else {
+        return;
+    };
+    show_palette(h.state_mut());
+    h.state_mut().palette.selected = ResKey::parse("mg_tall", ResType::UTP);
+    let foot = Vec3::new(20.0, 20.0, 0.0);
+    {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        let o = view.orbit.as_mut().unwrap();
+        // From 1 m up and 2 m off the box's nearest corner (its box is
+        // 4 m across, 7.5 m high), looking down past it.
+        let yaw = std::f32::consts::FRAC_PI_4;
+        let eye = foot + Vec3::new(3.41, 3.41, 1.0);
+        let dir = Vec3::new(0.4f32.cos() * yaw.cos(), 0.4f32.cos() * yaw.sin(), 0.4f32.sin());
+        (o.target, o.yaw, o.pitch, o.distance) = (eye - dir * 5.0, yaw, 0.4, 5.0);
+    }
+    settle(&mut h);
+    let dir = mg_testkit::output_dir("ui-selection-boxes");
+    let cyan = |p: &image::Rgba<u8>| p[0] > 70 && p[0] < 180 && p[1] > 180 && p[2] > 220;
+    let (mut missing, mut checked, mut cut) = (Vec::new(), 0, 0);
+    for k in 0..24 {
+        let at = foot + Vec3::new(0.035, -0.02, 0.0) * k as f32;
+        let pos = screen(&h, area, at);
+        h.hover_at(pos);
+        h.run_steps(5);
+        let picture = view_picture(&mut h, area);
+        if k < 4 {
+            picture.save(dir.join(format!("tall-ghost-{k}.png"))).unwrap();
+        }
+        let view = &h.state().area_views[&area];
+        let (t, (min, max)) = view.ghost_box.expect("a ghost");
+        let camera = view.camera().unwrap();
+        let ppp = h.ctx.pixels_per_point();
+        let near = |p: Vec3| mg_area::pick::depth(&camera, p);
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let at = |z: f32| t.transform_point3(min + (max - min) * Vec3::new(x, y, z));
+            let (bottom, top) = (at(0.0), at(1.0));
+            if near(top) >= camera.near {
+                continue;
+            }
+            cut += 1;
+            // A point on the upright a little way up from its foot (below
+            // the turning ring the handles draw over it).
+            let up = near(bottom) / (near(bottom) - near(top)) * 0.04;
+            let Some(p) = view.screen_pos(at(up)) else { continue };
+            let p = (p - view.rect.min) * ppp;
+            let inside = p.x > 4.0 && p.y > 4.0;
+            if !inside || p.x > picture.width() as f32 - 4.0 || p.y > picture.height() as f32 - 4.0
+            {
+                continue;
+            }
+            checked += 1;
+            let (px, py) = (p.x as u32, p.y as u32);
+            let drawn =
+                (px - 3..=px + 3).any(|x| (py - 3..=py + 3).any(|y| cyan(picture.get_pixel(x, y))));
+            if !drawn {
+                missing.push((k, x, y));
+            }
+        }
+    }
+    assert!(cut >= 24 && checked >= 24, "uprights cut, in sight: {cut}, {checked}");
+    assert!(missing.is_empty(), "uprights left out (step, corner): {missing:?} of {checked}");
 }

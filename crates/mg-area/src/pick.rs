@@ -101,11 +101,21 @@ pub fn depth(camera: &Camera, p: Vec3) -> f32 {
     (p - camera.eye).dot(to_target / to_target.length().max(1e-6))
 }
 
+/// Where [`clip_polygon`] and [`clip_segment`] cut for a depth of `least`:
+/// a millimeter and a thousandth beyond it. Cut exactly at the near plane,
+/// a cut end fell on either side of it by rounding (the depth and the
+/// projection's w are worked out apart), and [`project_by`] refuses what
+/// is nearer: a box's uprights came and went as it moved a hair.
+fn cut_depth(least: f32) -> f32 {
+    least + least.abs() * 1e-3 + 1e-3
+}
+
 /// The part of a flat polygon that is `least` or further from the eye
 /// along the view (its corners in order; fewer than three: nothing of it
 /// is). Projected whole, a polygon with a corner behind the eye can't be
 /// drawn, and one with a corner beside it is a streak.
 pub fn clip_polygon(camera: &Camera, corners: &[Vec3], least: f32) -> Vec<Vec3> {
+    let least = cut_depth(least);
     let mut out = Vec::with_capacity(corners.len() + 1);
     for (i, a) in corners.iter().enumerate() {
         let b = corners[(i + 1) % corners.len()];
@@ -123,6 +133,7 @@ pub fn clip_polygon(camera: &Camera, corners: &[Vec3], least: f32) -> Vec<Vec3> 
 /// The part of the line from `a` to `b` that is `least` or further from
 /// the eye along the view.
 pub fn clip_segment(camera: &Camera, a: Vec3, b: Vec3, least: f32) -> Option<(Vec3, Vec3)> {
+    let least = cut_depth(least);
     let (da, db) = (depth(camera, a) - least, depth(camera, b) - least);
     let cut = || a + (b - a) * (da / (da - db));
     match (da >= 0.0, db >= 0.0) {
@@ -287,8 +298,53 @@ mod tests {
         assert_eq!(shown.len(), 4);
         assert!(shown.iter().all(|p| project(&camera, 2.0, *p).is_some()));
         let (a, b) = clip_segment(&camera, at(0.5, 0.0), at(6.0, 0.0), least).unwrap();
-        assert!((depth(&camera, a) - least).abs() < 1e-4 && b == at(6.0, 0.0));
+        // (A hair beyond it: `cut_depth`.)
+        let beyond = depth(&camera, a) - least;
+        assert!(beyond > 0.0 && beyond < 3e-3 && b == at(6.0, 0.0), "{beyond}");
         assert_eq!(clip_segment(&camera, at(0.2, 0.0), at(0.5, 1.0), least), None);
+    }
+
+    /// What a line or face is cut to at the near plane is in the picture:
+    /// its cut ends project (`project_by` refuses what is nearer than the
+    /// near plane). Cut exactly at it, the cut end fell on either side of
+    /// it by rounding, and half the uprights of a tall box seen from below
+    /// its top were left out, others not, as the box moved a hair.
+    #[test]
+    fn what_is_cut_at_the_near_plane_is_in_the_picture() {
+        let mut refused = 0;
+        let mut cut = 0;
+        for (target, distance, pitch) in [
+            (Vec3::new(42.0, 75.0, 0.0), 4.0, 0.35),
+            (Vec3::new(150.0, 230.0, 1.0), 2.5, 0.5),
+            (Vec3::new(8.0, 12.0, 0.0), 9.0, 0.6),
+        ] {
+            let camera = Camera::orbit(target, distance, 2.4, pitch);
+            let matrix = camera.projection(1.33) * camera.view();
+            let toward = (camera.target - camera.eye).with_z(0.0).normalize();
+            let aside = toward.cross(Vec3::Z);
+            for k in 0..400 {
+                // A 10.5 m upright from the ground, a step further along each time.
+                let foot = camera.eye.with_z(target.z)
+                    + toward * (0.6 + k as f32 * 0.0137)
+                    + aside * ((k % 17) as f32 * 0.11 - 0.9);
+                let top = foot + Vec3::Z * 10.5;
+                let corners = [foot, top, top + aside * 0.7];
+                for (a, b) in [(foot, top)] {
+                    let Some((a, b)) = clip_segment(&camera, a, b, camera.near) else { continue };
+                    if depth(&camera, top) < camera.near {
+                        cut += 1;
+                    }
+                    for p in [a, b] {
+                        refused += project_by(matrix, camera.near, p).is_none() as usize;
+                    }
+                }
+                for p in clip_polygon(&camera, &corners, camera.near) {
+                    refused += project_by(matrix, camera.near, p).is_none() as usize;
+                }
+            }
+        }
+        assert!(cut > 300, "the tops behind the eye: {cut}");
+        assert_eq!(refused, 0, "cut ends left out of the picture ({cut} lines cut)");
     }
 
     #[test]
