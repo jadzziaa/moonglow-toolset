@@ -182,7 +182,7 @@ pub(crate) struct Tools {
 /// Header, the header's right-click menu), by the names the retired area
 /// toolbar gave them, kept so that a stored list keeps its meaning
 /// (`area_view::header`); the objects' filters are [`area_tool_kind`]'s.
-pub(crate) const AREA_TOOLS: [&str; 31] = [
+pub(crate) const AREA_TOOLS: [&str; 32] = [
     "Start",
     "All",
     "None",
