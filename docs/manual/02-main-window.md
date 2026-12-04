@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: The main window
-description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
+description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:24:04Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T21:58:59Z }
 ---
 
 # The main window
@@ -2166,6 +2166,61 @@ the heading has the focus. Each acts only on the findings of that
 heading. When Problems is empty, it says so, and it says what fills it.
 Problems belongs to the main window: the Check of a floating tileset
 fills it too.
+
+#### Filter the findings
+
+The filter bar is at the top of Problems. It has a search box, an
+**Errors** toggle, and a **Warnings** toggle. The filter applies to the
+findings of all the sources.
+
+To show only some findings:
+
+1. Click in Problems.
+2. Push Ctrl+F. The search box gets the keyboard.
+3. Type one or more words. A finding shows when each word is in its
+   message, in the ID of its check, or in its place. Case is not
+   important.
+4. To hide all the errors, click **Errors**. To hide all the warnings,
+   click **Warnings**. Click the toggle again to show them.
+
+The ID of the check is not in the row. Put the pointer on the message to
+see it in the tip (for example, "Check: set-model"). Verify Module and
+the Check of a tileset give an ID. Build Module and a missing reference
+do not give an ID.
+
+While a filter is set, the bar shows how many findings it shows, for
+example "12 of 340 shown". The switch and the tab bar continue to count
+all the current findings. If a filter hides all the findings of a
+source, its heading stays and says "None match the filter".
+
+In the search box, Escape clears the words. Escape again, or Down, takes
+the keyboard back to the rows. Down also chooses the first finding that
+shows. The **Clear Problems Filter** button (`×`) also clears the words.
+Ctrl+F is **Find** in **Options › Keyboard** (under Script Editor).
+
+The filter stays when a source finds again. For example, the findings of
+a new Verify Module run show through the same filter.
+
+The copy and save commands use only the findings that show:
+
+- **Copy All**, in the menu of a finding, copies only the findings that
+  show.
+- In the menu of a heading, **Copy These Findings** becomes **Copy Shown
+  Findings**, and **Save These Findings As…** becomes **Save Shown
+  Findings As…**.
+- The file that **Save Shown Findings As…** writes starts with a line
+  that gives the filter, for example `# Filter: "chest", warnings
+  hidden. 12 of 340 findings shown.` The copied lines do not have this
+  line.
+
+A finding that the filter hides cannot stay chosen. Thus Ctrl+C copies
+only a finding that shows.
+
+Ctrl+F goes to the search box while Problems has the keys. Problems
+gets the keys when you click in it, and when Verify Module or Build
+Module brings it to the front. Then Ctrl+F goes to the search box, also
+with a script or a conversation in front. To use the Find of that editor,
+click in its text or its lines first.
 
 ### Search Results
 

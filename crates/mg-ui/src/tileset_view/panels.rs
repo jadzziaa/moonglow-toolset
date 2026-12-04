@@ -502,12 +502,14 @@ pub(crate) fn to_problems(app: &mut Moonglow, d: &TilesetDoc, findings: &[Findin
             if at.is_empty() {
                 at = Source::Tileset(d.path.clone()).title();
             }
-            Problem::new(
+            let mut p = Problem::new(
                 f.severity,
                 at,
                 f.message.clone(),
                 Some(Go::Tileset { path: d.path.clone(), place }),
-            )
+            );
+            p.check = f.check.to_string();
+            p
         })
         .collect();
     let found = !problems.is_empty();

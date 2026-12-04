@@ -92,12 +92,62 @@ pub struct Problem {
     pub fix: Option<usize>,
     /// Of a Build's Unused result, what is unused (Mark as Used takes it).
     pub unused: Option<mg_module::verify::Unused>,
+    /// The id of the check that found it (`set-model`, `2da-row`: the
+    /// doctor's, as `mg verify --json` says it), empty where it has none
+    /// (Build's results, Verify's missing references): the filter finds
+    /// it, the message's tip says it.
+    pub check: String,
 }
 
 impl Problem {
-    /// A finding with no fix and nothing unused.
+    /// A finding with no fix, nothing unused and no check id.
     pub fn new(severity: Severity, at: String, message: String, go: Option<Go>) -> Problem {
-        Problem { severity, at, message, go, fix: None, unused: None }
+        Problem { severity, at, message, go, fix: None, unused: None, check: String::new() }
+    }
+}
+
+/// Problems' filter (a builder's ask: "Is there a way to filter Verify
+/// Module error messages?"): the words typed, found in a finding's
+/// message, its check id or its place, and the kinds hidden. It filters
+/// every source's findings, kept as sources find again; Copy All, Copy
+/// These Findings and Save These Findings As… take what it shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filter {
+    pub text: String,
+    pub hide_errors: bool,
+    pub hide_warnings: bool,
+}
+
+impl Filter {
+    /// Whether it hides anything it could: words typed, or a kind hidden.
+    pub fn is_on(&self) -> bool {
+        !self.text.trim().is_empty() || self.hide_errors || self.hide_warnings
+    }
+
+    /// Whether it shows `p`, its words already made a needle.
+    fn shows(&self, needle: &mg_core::text::Needle, p: &Problem) -> bool {
+        let hidden = match p.severity {
+            Severity::Error => self.hide_errors,
+            _ => self.hide_warnings,
+        };
+        use mg_core::text::fold;
+        !hidden && needle.finds_in(&[&fold(&p.message), &fold(&p.check), &fold(&p.at)])
+    }
+
+    /// What it is, in words: `"chest", warnings hidden` (a saved file's
+    /// first line).
+    pub fn words(&self) -> String {
+        let mut said = Vec::new();
+        if !self.text.trim().is_empty() {
+            said.push(format!("\"{}\"", self.text.trim()));
+        }
+        match (self.hide_errors, self.hide_warnings) {
+            (true, true) => said.push("errors and warnings hidden".into()),
+            (true, false) => said.push("errors hidden".into()),
+            (false, true) => said.push("warnings hidden".into()),
+            (false, false) => {}
+        }
+        said.join(", ")
     }
 }
 
@@ -178,8 +228,12 @@ pub struct Problems {
     /// Unused ticked).
     #[doc(hidden)]
     pub build_unused: bool,
-    /// The rows as listed, for the revision they were made at.
-    rows: Option<(u64, Arc<Vec<Row>>)>,
+    /// The rows as listed, for the revision and the filter they were made
+    /// at.
+    rows: Option<(u64, Filter, Arc<Listed>)>,
+    /// What the panel's filter shows (its search box and its Errors and
+    /// Warnings toggles): kept as the sources find again.
+    pub filter: Filter,
     /// The pass the panel was last drawn in and the revision it showed:
     /// a change made after it in that pass (a tileset drawn after the
     /// Bottom Dock marked its findings stale) asks for the next frame, once
@@ -203,6 +257,17 @@ pub struct Problems {
 /// Verify's Fix All buttons: the finding each stands beside, its check and
 /// how many fixes.
 type FixAll = Vec<(usize, String, usize)>;
+
+/// The rows as the filter lists them, and how many findings they show:
+/// of each source, and of every source of how many.
+#[derive(Debug, Default)]
+struct Listed {
+    rows: Vec<Row>,
+    /// How many of each source's findings are shown, by its place.
+    of_set: Vec<usize>,
+    shown: usize,
+    total: usize,
+}
 
 /// A row of the panel: a source's heading, or one of its findings.
 #[derive(Debug, Clone)]
@@ -327,42 +392,108 @@ impl Problems {
         self.forward = Some(self.forward.unwrap_or(false) || open);
     }
 
-    /// Every finding listed, as a finding's Copy All copies them: one a
-    /// line ([`copy_line`]), in the order listed (each source's,
-    /// errors first), each saying who found it, so that a line pasted
-    /// alone still says it.
+    /// `s`'s findings the filter shows, in the order listed.
+    fn shown<'a>(&'a self, s: &'a Set) -> impl Iterator<Item = &'a Problem> + 'a {
+        let needle = mg_core::text::Needle::new(&self.filter.text);
+        s.problems.iter().filter(move |p| self.filter.shows(&needle, p))
+    }
+
+    /// Whether the filter shows `p`.
+    pub fn shows(&self, p: &Problem) -> bool {
+        self.filter.shows(&mg_core::text::Needle::new(&self.filter.text), p)
+    }
+
+    /// Every finding the filter shows, as a finding's Copy All copies
+    /// them: one a line ([`copy_line`]), in the order listed (each
+    /// source's, errors first), each saying who found it, so that a line
+    /// pasted alone still says it.
     pub fn text(&self) -> String {
-        let all = self.sets.iter().flat_map(|s| s.problems.iter().map(move |p| copy_line(s, p)));
+        let all = self.sets.iter().flat_map(|s| self.shown(s).map(move |p| copy_line(s, p)));
         row_copy::lines(all)
     }
 
-    /// One source's findings, as its heading's Copy These Findings copies
-    /// them and its Save These Findings As… writes them: [`Problems::text`]'s
-    /// lines of that source alone (none listed: empty).
+    /// One source's findings the filter shows, as its heading's Copy These
+    /// Findings copies them: [`Problems::text`]'s lines of that source
+    /// alone (none listed: empty).
     pub fn text_of(&self, source: &Source) -> String {
         let Some(s) = self.of(source) else { return String::new() };
-        row_copy::lines(s.problems.iter().map(|p| copy_line(s, p)))
+        row_copy::lines(self.shown(s).map(|p| copy_line(s, p)))
+    }
+
+    /// What its Save These Findings As… writes: [`Problems::text_of`],
+    /// after a first line that says the filter where one is in force
+    /// (`# Filter: "chest", warnings hidden. 12 of 340 findings shown.`),
+    /// so that the file, read later, does not pass for every finding. With
+    /// no filter, the lines alone.
+    pub fn saved_text(&self, source: &Source) -> String {
+        let lines = self.text_of(source);
+        let Some(s) = self.of(source).filter(|_| self.filter.is_on()) else { return lines };
+        let shown = self.shown(s).count();
+        let total = s.problems.len();
+        let first = format!(
+            "{FILTER_LINE}{}. {shown} of {} shown.",
+            self.filter.words(),
+            count(total, "finding")
+        );
+        if lines.is_empty() { first } else { format!("{first}\n{lines}") }
+    }
+
+    /// How many findings the filter shows, of how many listed (every
+    /// source's, stale ones too): the rows' count where they are made for
+    /// the findings and the filter as they are.
+    pub fn shown_counts(&self) -> (usize, usize) {
+        match &self.rows {
+            Some((at, filter, l)) if *at == self.revision && *filter == self.filter => {
+                (l.shown, l.total)
+            }
+            _ => {
+                let total = self.sets.iter().map(|s| s.problems.len()).sum();
+                let shown = self.sets.iter().map(|s| self.shown(s).count()).sum();
+                (shown, total)
+            }
+        }
     }
 
     /// The rows as listed: each source with findings or a word of its own
-    /// (a heading), then its findings.
-    fn rows(&mut self) -> Arc<Vec<Row>> {
-        if let Some((at, rows)) = &self.rows
+    /// (a heading), then its findings the filter shows. Made again only
+    /// as the findings or the filter change; the finding chosen let go of
+    /// where the filter hides it (Ctrl+C, Mark as Used and Shift+F10 would
+    /// act on a row not seen).
+    fn rows(&mut self) -> Arc<Listed> {
+        if let Some((at, filter, listed)) = &self.rows
             && *at == self.revision
+            && *filter == self.filter
         {
-            return rows.clone();
+            return listed.clone();
         }
-        let mut rows = Vec::new();
+        let needle = mg_core::text::Needle::new(&self.filter.text);
+        let mut l = Listed::default();
         for (set, s) in self.sets.iter().enumerate() {
-            rows.push(Row::Heading { set });
-            rows.extend((0..s.problems.len()).map(|at| Row::Problem { set, at }));
+            l.rows.push(Row::Heading { set });
+            let before = l.rows.len();
+            l.rows.extend(
+                (s.problems.iter().enumerate())
+                    .filter(|(_, p)| self.filter.shows(&needle, p))
+                    .map(|(at, _)| Row::Problem { set, at }),
+            );
+            let shown = l.rows.len() - before;
+            l.of_set.push(shown);
+            l.shown += shown;
+            l.total += s.problems.len();
         }
-        let rows = Arc::new(rows);
+        if self.selected().is_some_and(|p| !self.filter.shows(&needle, p)) {
+            self.selected = None;
+        }
+        let listed = Arc::new(l);
         self.row_builds += 1;
-        self.rows = Some((self.revision, rows.clone()));
-        rows
+        self.rows = Some((self.revision, self.filter.clone(), listed.clone()));
+        listed
     }
 }
+
+/// How a saved file's first line starts where the filter is in force: not
+/// an "Error:" or "Warning:" line, so that a grep for those passes it by.
+pub const FILTER_LINE: &str = "# Filter: ";
 
 /// Each frame's start: Build's and Verify's findings marked stale while
 /// the module is not what they were found in (its revision), current again
@@ -395,14 +526,14 @@ pub fn copy_line(set: &Set, p: &Problem) -> String {
 }
 
 /// Problems' Save These Findings As… (a heading's menu): that source's
-/// findings ([`Problems::text_of`]) into a text file, where the builder
-/// says (beside the module, at first).
+/// findings the filter shows ([`Problems::saved_text`]) into a text file,
+/// where the builder says (beside the module, at first).
 pub(crate) fn save_as(app: &mut Moonglow, source: &Source) {
     let dir = app.module_path().and_then(|p| p.parent().map(Path::to_path_buf));
     let suggested = dir.map(|d| d.join("problems.txt"));
     let kind = crate::dialogs::FileKind::Problems;
     let Some(path) = app.dialogs.save_file(kind, suggested.as_deref()) else { return };
-    match mg_module::write_replacing(&path, app.problems.text_of(source).as_bytes()) {
+    match mg_module::write_replacing(&path, app.problems.saved_text(source).as_bytes()) {
         Ok(()) => app.log.info(format!("Saved Problems to {}", path.display())),
         Err(e) => app.log.error(format!("Could not write {}: {e}", path.display())),
     }
@@ -474,13 +605,31 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
         empty(ui, &t, running.as_ref());
         return;
     }
-    let rows = app.problems.rows();
+    let left = filter_bar(app, ui, keys);
+    let filtered = app.problems.filter.is_on();
+    let listed = app.problems.rows();
+    let rows = &listed.rows;
+    match left {
+        // (Down from the filter: the first finding shown chosen, the
+        // keys the rows'.)
+        Some(crate::widgets::FilterLeft::Down) => {
+            if let Some(Row::Problem { set, at }) =
+                rows.iter().find(|r| matches!(r, Row::Problem { .. }))
+            {
+                app.problems.selected = Some((app.problems.sets[*set].source.clone(), *at));
+                app.problems.scroll_to = true;
+            }
+            crate::palette_view::give_keys(ui.ctx(), keys);
+        }
+        Some(crate::widgets::FilterLeft::Escape) => crate::palette_view::give_keys(ui.ctx(), keys),
+        None => {}
+    }
     let fix_all = fix_all(app);
     let place = crate::build_view::used_place(app);
     let build_unused = app.problems.build_unused;
     let has = crate::report_table::has_keys(ui.ctx(), keys);
     let line = mg_uikit::metrics::CONTROL_HEIGHT + 6.0;
-    let mut went = keyed(app, ui, &rows, has, line);
+    let mut went = keyed(app, ui, rows, has, line);
     let mut remove = None;
     let mut chosen = None;
     let mut asked = Asked::default();
@@ -499,7 +648,7 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
             // (No taller than its room: egui's least would lay rows out past
             // the dock's bottom.)
             .min_scrolled_height(0.0);
-        if scroll_to && let Some(at) = selected_row(probs, &rows) {
+        if scroll_to && let Some(at) = selected_row(probs, rows) {
             let room = ui.available_height();
             area = area.vertical_scroll_offset((at as f32 * line - room / 2.0 + line).max(0.0));
         }
@@ -519,6 +668,8 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
                                 placed: place.is_some(),
                                 running: running.as_ref() == Some(&s.source),
                                 counted: s.source == Source::Build && build_unused,
+                                all_hidden: listed.of_set[set] == 0,
+                                filtered,
                             };
                             let r = ui.push_id(("heading", set), |ui| {
                                 heading(ui, &t, s, line, &look, &mut asked)
@@ -545,6 +696,7 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
                                 fix,
                                 all,
                                 place: place.is_some(),
+                                filtered,
                             };
                             menu_drawn |= is;
                             let did = ui.push_id((set, at), |ui| {
@@ -621,6 +773,83 @@ pub(crate) fn body(app: &mut Moonglow, ui: &mut Ui) {
     if let Some(to) = went {
         go_to(app, &to);
     }
+}
+
+/// The name of the filter's search box, for a screen reader and tests.
+pub const FILTER: &str = "Filter Problems";
+/// The name of the filter's clear button.
+pub const CLEAR_FILTER: &str = "Clear Problems Filter";
+/// The names of the filter's toggles.
+pub const ERRORS: &str = "Errors";
+pub const WARNINGS: &str = "Warnings";
+
+/// "12 of 340 shown": how many findings the filter shows, of how many.
+pub fn shown_words(shown: usize, total: usize) -> String {
+    format!("{shown} of {total} shown")
+}
+
+/// Under this width, the toggles show their icons alone.
+const NARROW_BAR: f32 = 520.0;
+
+/// The filter's bar, over the rows: its search box (the suite's
+/// [`crate::widgets::SearchField`]: Ctrl+F while Problems has the keys
+/// goes to it, Escape clears it, Escape again or Down leaves it), then the
+/// Errors and Warnings toggles (no counts of their own: the tab bar says
+/// them once), and, while a filter is in force, how many findings it
+/// shows of how many. How its keys left the box, if they did.
+fn filter_bar(
+    app: &mut Moonglow,
+    ui: &mut Ui,
+    keys: crate::palette_view::Keys,
+) -> Option<crate::widgets::FilterLeft> {
+    let t = mg_uikit::tokens(ui.ctx());
+    let shown = app.problems.filter.is_on().then(|| app.problems.shown_counts());
+    let here = crate::palette_view::keys_are(ui.ctx(), keys);
+    let before = app.problems.filter.clone();
+    let f = &mut app.problems.filter;
+    let mut left = None;
+    let margin = egui::Margin { left: 8, right: 8, top: 4, bottom: 2 };
+    egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+        let narrow = ui.available_width() < NARROW_BAR;
+        let size = egui::vec2(ui.available_width(), mg_uikit::metrics::CONTROL_HEIGHT);
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            let toggles = [
+                (mg_uikit::Icon::Warning, WARNINGS, &mut f.hide_warnings),
+                (mg_uikit::Icon::Error, ERRORS, &mut f.hide_errors),
+            ];
+            for (icon, name, hide) in toggles {
+                let tip = format!("Show or hide the {}", name.to_lowercase());
+                let b = mg_uikit::KitButton::new(Some(icon), name)
+                    .toggle(!*hide)
+                    .icon_only(narrow)
+                    .tip(tip);
+                if ui.add(b).clicked() {
+                    *hide = !*hide;
+                }
+            }
+            if let Some((shown, total)) = shown {
+                ui.label(egui::RichText::new(shown_words(shown, total)).color(t.text_3));
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let id = egui::Id::unique("problems-filter");
+                left = crate::widgets::SearchField::new(id, &mut f.text)
+                    .name(FILTER)
+                    .hint("Filter by message, check, or place")
+                    .clear_name(CLEAR_FILTER)
+                    .clear_tip("Clear the filter")
+                    .find_when(here)
+                    .down()
+                    .show(ui)
+                    .left;
+            });
+        });
+    });
+    // (The count beside the box was drawn before a change made in it.)
+    if app.problems.filter != before {
+        ui.ctx().request_repaint();
+    }
+    left
 }
 
 /// What a frame's rows asked for.
@@ -803,6 +1032,10 @@ struct HeadingLook {
     placed: bool,
     running: bool,
     counted: bool,
+    /// It has findings, and the filter hides them all.
+    all_hidden: bool,
+    /// A filter is in force: its menu's items say they take what it shows.
+    filtered: bool,
 }
 
 /// A source's heading row: its name (its counts are the tab bar's, said
@@ -826,6 +1059,7 @@ fn heading(
     let words = match (look.running, set.problems.is_empty()) {
         (true, _) => Some(running_words(&set.source)),
         (false, true) => Some(NOTHING.to_string()),
+        (false, false) if look.all_hidden => Some(NONE_SHOWN.to_string()),
         (false, false) => None,
     };
     let placed = look.placed;
@@ -895,10 +1129,12 @@ fn heading(
     }
     let at = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)).unwrap_or(rect.left_bottom());
     let menu = egui::Popup::menu(&r).open_memory(set_open).at_position(at);
-    menu.style(mg_uikit::menu_style).show(|ui| heading_menu(ui, &set.source, keyed, &mut asked));
+    let filtered = look.filtered;
+    menu.style(mg_uikit::menu_style)
+        .show(|ui| heading_menu(ui, &set.source, keyed, filtered, &mut asked));
     if let Some(more) = &more {
         let menu = egui::Popup::menu(more).style(mg_uikit::menu_style);
-        menu.show(|ui| heading_menu(ui, &set.source, false, &mut asked));
+        menu.show(|ui| heading_menu(ui, &set.source, false, filtered, &mut asked));
     }
     asked
 }
@@ -915,6 +1151,14 @@ pub const COPY_THESE: &str = "Copy These Findings";
 /// The heading's menu's Save These Findings As… (its source's findings
 /// into a text file).
 pub const SAVE_AS: &str = "Save These Findings As…";
+/// [`COPY_THESE`] while a filter is in force: what it shows alone.
+pub const COPY_SHOWN: &str = "Copy Shown Findings";
+/// [`SAVE_AS`] while a filter is in force: what it shows alone, the
+/// file's first line saying the filter ([`Problems::saved_text`]).
+pub const SAVE_SHOWN: &str = "Save Shown Findings As…";
+/// What a heading says where its source found something and the filter
+/// hides it all.
+pub const NONE_SHOWN: &str = "None match the filter";
 
 /// What a source's heading was asked for (its menu, its keys).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -926,13 +1170,25 @@ enum HeadingAsked {
 
 /// A heading's menu, each item on that heading's findings alone: Copy
 /// These Findings and Save These Findings As…, then Remove from Problems;
-/// the first item taking the keyboard where Shift+F10 opened it.
-fn heading_menu(ui: &mut Ui, source: &Source, keyed: bool, asked: &mut Option<HeadingAsked>) {
+/// the first item taking the keyboard where Shift+F10 opened it. While a
+/// filter is in force (`filtered`), the first two say that they take what
+/// it shows: Copy Shown Findings, Save Shown Findings As….
+fn heading_menu(
+    ui: &mut Ui,
+    source: &Source,
+    keyed: bool,
+    filtered: bool,
+    asked: &mut Option<HeadingAsked>,
+) {
     mg_uikit::menu_rows(ui);
     let whose = source.title();
+    let (copy_name, save_name, which) = match filtered {
+        true => (COPY_SHOWN, SAVE_SHOWN, "the shown findings"),
+        false => (COPY_THESE, SAVE_AS, "the findings"),
+    };
     let copy = ui
-        .button(COPY_THESE)
-        .on_hover_text(format!("Copy the findings of {whose}, each on a line of its own"));
+        .button(copy_name)
+        .on_hover_text(format!("Copy {which} of {whose}, each on a line of its own"));
     if keyed {
         copy.request_focus();
     }
@@ -941,7 +1197,7 @@ fn heading_menu(ui: &mut Ui, source: &Source, keyed: bool, asked: &mut Option<He
         ui.close();
     }
     let save =
-        ui.button(SAVE_AS).on_hover_text(format!("Save the findings of {whose} into a text file"));
+        ui.button(save_name).on_hover_text(format!("Save {which} of {whose} into a text file"));
     if save.clicked() {
         *asked = Some(HeadingAsked::Save);
         ui.close();
@@ -979,6 +1235,8 @@ struct Look<'a> {
     fix: Option<&'a crate::OfferedFix>,
     all: Option<&'a (usize, String, usize)>,
     place: bool,
+    /// A filter is in force: its Copy All takes what it shows.
+    filtered: bool,
 }
 
 /// What a finding's row was asked for.
@@ -1051,7 +1309,10 @@ fn problem(
     // Its menu: an Unused result's Mark as Used first, then Copy and Copy
     // All.
     let place = look.place;
-    let all = "Copy every finding listed, under every heading, each on a line of its own";
+    let all = match look.filtered {
+        true => "Copy every finding the filter shows, each on a line of its own",
+        false => "Copy every finding listed, under every heading, each on a line of its own",
+    };
     did.copy = row_copy::row_menu_saying(ui, &row, look.keyed, all, |ui| {
         if p.unused.is_none() {
             return false;
@@ -1132,7 +1393,14 @@ fn problem(
                 // (Not selectable: a click on the words, either button,
                 // is the row's.)
                 let words = egui::Label::new(message).truncate().selectable(false);
-                ui.add(words).on_hover_text(&p.message);
+                // (Its check's id after it, which the filter finds: not
+                // in the row's words.)
+                match p.check.is_empty() {
+                    true => ui.add(words).on_hover_text(&p.message),
+                    false => {
+                        ui.add(words).on_hover_text(format!("{}\nCheck: {}", p.message, p.check))
+                    }
+                };
             });
         });
     });

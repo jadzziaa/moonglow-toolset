@@ -587,6 +587,16 @@ pub(crate) fn hints(
             Hint::keys(["Shift", "Tab"], "Previous field"),
         ]);
     }
+    // (Problems' filter has them: its keys.)
+    if front == Panel::Problems
+        && crate::palette_view::keys_are(ctx, front.keys())
+        && report_table::text_has_keys(ctx)
+    {
+        return Some(vec![
+            Hint::keys(["Esc"], "Clear the filter"),
+            Hint::keys(["Down"], "Move to the list"),
+        ]);
+    }
     if !report_table::has_keys(ctx, front.keys()) {
         return None;
     }
@@ -647,7 +657,8 @@ pub(crate) fn hints(
             }
         }
         Panel::Problems => {
-            let any = app.problems.sets().iter().any(|s| !s.problems.is_empty());
+            // (Of the findings the filter shows.)
+            let any = app.problems.shown_counts().0 > 0;
             let chosen = app.problems.selected();
             if any {
                 hints.push(arrows());
@@ -661,6 +672,9 @@ pub(crate) fn hints(
                 if chosen.is_some() {
                     hints.push(copy());
                 }
+            }
+            if !app.problems.sets().is_empty() {
+                hints.extend(k.hint(crate::keys::Cmd::Find, "Filter"));
             }
             return Some(hints);
         }

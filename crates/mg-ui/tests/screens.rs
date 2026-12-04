@@ -14183,6 +14183,73 @@ fn problems_copy_menus() {
     shoot(&mut h, &board_dir(), "problems_heading_menu");
 }
 
+/// `board_main` with Problems filtered (a builder's ask, BR57): Verify's
+/// and Build's findings, the filter's box holding "missing" and Warnings
+/// toggled off, the bar saying how many are shown of how many; at 1600 by
+/// 900, and in a window 480 wide, where the toggles fold to their icons.
+#[test]
+#[ignore]
+fn problems_filter() {
+    use mg_module::doctor::Severity;
+    use mg_ui::problems::{Go, Problem, Source};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    for (size, name) in [
+        (egui::vec2(1600.0, 900.0), "problems_filter"),
+        (egui::vec2(480.0, 760.0), "problems_filter_narrow"),
+    ] {
+        let mut h = board_window(&root, size);
+        let utp = |n: &str| ResKey::parse(n, ResType::UTP).unwrap();
+        let p = |severity, n: &str, message: &str, check: &str| {
+            let go = Some(Go::Resource(utp(n)));
+            let mut p = Problem::new(severity, format!("{n}.utp"), message.into(), go);
+            p.check = check.into();
+            p
+        };
+        let verify = vec![
+            p(
+                Severity::Error,
+                "chest_01",
+                "Model › chest_01.utp › Appearance: plc_x99 is missing",
+                "set-model",
+            ),
+            p(
+                Severity::Error,
+                "barrel_02",
+                "Script › barrel_02.utp › OnUsed: mg_gone is missing",
+                "script",
+            ),
+            p(
+                Severity::Warning,
+                "door_03",
+                "Portrait › door_03.utd: po_gone is missing",
+                "portrait",
+            ),
+            p(
+                Severity::Warning,
+                "crate_04",
+                "Tag › crate_04.utp: the tag is longer than 32",
+                "tag",
+            ),
+        ];
+        let build = vec![p(Severity::Error, "sign_05", "Unused (source and compiled)", "")];
+        let now = h.state().ws.as_ref().map(|ws| ws.revision());
+        h.state_mut().problems.replace(Source::Verify, verify, now);
+        h.state_mut().problems.replace(Source::Build, build, now);
+        h.state_mut().problems.filter.text = "missing".into();
+        h.state_mut().problems.filter.hide_warnings = true;
+        h.state_mut().settings.hide_log = false;
+        h.state_mut().settings.bottom_dock_height = Some(220);
+        h.run_steps(3);
+        if h.state().bottom_dock_shows() != Some(mg_ui::Panel::Problems) {
+            h.get_by_label("Status Bar").get_by_label("Problems").click();
+        }
+        h.run_steps(5);
+        assert!(h.query_by_label("2 of 5 shown").is_some(), "the count");
+        shoot(&mut h, &board_dir(), name);
+    }
+}
+
 /// The area editor at 1280 by 800, in front of Module Properties, a
 /// creature and a script: its header's toolbar narrowed to its boxes and
 /// icons (the rest under `…`), the four tools in the strip at its left,

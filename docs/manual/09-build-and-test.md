@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:26:46Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T21:58:59Z }
 ---
 
 # Build, verify and test
@@ -723,7 +723,8 @@ hak or the tileset there. The summary line says what was left out, not
 checked. Verify writes no file of its own. If it found anything, its
 summary line says that the findings are in Problems. There, a
 right-click copies or saves them (the heading's **Save These Findings
-As…**). **Clear Log**, on the log's tab bar (or View › Clear Log),
+As…**). To see only some findings, use the filter at the top of
+Problems (see [Filter the findings](02-main-window.md#filter-the-findings)). **Clear Log**, on the log's tab bar (or View › Clear Log),
 empties the log before a second run.
 
 A [project](03-modules.md)'s compiled scripts are build output, so its

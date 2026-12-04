@@ -8643,7 +8643,7 @@ impl Moonglow {
                         LogLevel::Info => None,
                     };
                     if let Some(severity) = severity {
-                        let key = places.next();
+                        let (key, check) = places.next().unzip();
                         let at = key.map(|k| k.to_string()).unwrap_or_default();
                         let go = key.map(problems::Go::Resource);
                         // (Problems' font has no right arrow, the log's has:
@@ -8651,6 +8651,7 @@ impl Moonglow {
                         let said = text.replace(" \u{2192} ", " › ");
                         let mut p = problems::Problem::new(severity, at, said, go);
                         p.fix = fix.is_some().then_some(app.log.entries.len());
+                        p.check = check.unwrap_or_default();
                         problems.push(p);
                     }
                     if let Some(fix) = fix {
@@ -9201,19 +9202,24 @@ pub fn verify_report(
 
 /// The resource each error and warning of [`verify_report_fixes`] is
 /// about, in its order (Problems' places): a missing reference's, where it
-/// is made; a finding's resource.
+/// is made; a finding's resource. With it, the id of the check that found
+/// it (a finding's; none of a missing reference), which Problems' filter
+/// finds.
 fn verify_places(
     missing: &[mg_module::verify::Missing],
     found: &[mg_edit::fix::Found],
-) -> Vec<ResKey> {
+) -> Vec<(ResKey, String)> {
     use mg_module::doctor::Severity;
     let missing: Vec<_> = missing.iter().filter(|m| !m.placed_from_gone_blueprint()).collect();
-    let of = |s: Severity| found.iter().filter(move |x| x.finding.severity == s);
-    let mut out: Vec<ResKey> =
-        missing.iter().filter(|m| m.is_error()).map(|m| m.reference.from).collect();
-    out.extend(of(Severity::Error).map(|x| x.finding.resource));
-    out.extend(missing.iter().filter(|m| !m.is_error()).map(|m| m.reference.from));
-    out.extend(of(Severity::Warning).map(|x| x.finding.resource));
+    let of = |s: Severity| {
+        (found.iter().filter(move |x| x.finding.severity == s))
+            .map(|x| (x.finding.resource, x.finding.check.to_string()))
+    };
+    let from = |m: &&mg_module::verify::Missing| (m.reference.from, String::new());
+    let mut out: Vec<_> = missing.iter().filter(|m| m.is_error()).map(from).collect();
+    out.extend(of(Severity::Error));
+    out.extend(missing.iter().filter(|m| !m.is_error()).map(from));
+    out.extend(of(Severity::Warning));
     out
 }
 
@@ -9365,6 +9371,34 @@ fn drawn_with_changed(was: &mg_resman::MemContainer, module: &Module) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// Problems' places for Verify's lines, in their order: each finding's
+    /// resource with its check's id (Problems' filter finds it: BR57),
+    /// errors first as the lines are; a missing reference's with none.
+    #[test]
+    fn verify_places_pair_each_line_with_its_resource_and_check() {
+        use mg_module::doctor::{Finding, Severity};
+        let f = |severity, check: &'static str, resref: &str| Finding {
+            severity,
+            check: check.into(),
+            source: "module".into(),
+            resource: ResKey::parse(resref, ResType::UTP).unwrap(),
+            at: String::new(),
+            message: "wrong".into(),
+        };
+        let found: Vec<mg_edit::fix::Found> =
+            vec![f(Severity::Warning, "tag", "w_one"), f(Severity::Error, "set-model", "e_one")]
+                .into_iter()
+                .map(Into::into)
+                .collect();
+        let places = verify_places(&[], &found);
+        let lines = verify_report_fixes(&[], &found);
+        assert_eq!(places.len(), lines.len());
+        let e = ResKey::parse("e_one", ResType::UTP).unwrap();
+        let w = ResKey::parse("w_one", ResType::UTP).unwrap();
+        assert_eq!(places, [(e, "set-model".to_string()), (w, "tag".to_string())]);
+        assert!(lines[0].1.contains("e_one.utp") && lines[1].1.contains("w_one.utp"));
+    }
     use super::*;
 
     /// Where an editor opens with no place kept for its kind, in each mode

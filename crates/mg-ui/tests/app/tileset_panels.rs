@@ -136,6 +136,13 @@ fn check_s_findings_are_problems_with_the_badge_s_count() {
     assert!(found.iter().any(|p| p.at == "Tile 1, Model" && p.message.contains("zzt01_a02_01")));
     assert!(found.iter().any(|p| p.at.starts_with("Group 0") && p.message.contains("-1")));
     assert!(found.iter().any(|p| p.at == "General, Transition"), "{found:?}");
+    // (Each with its check's id, which Problems' filter finds: BR57.)
+    assert!(found.iter().all(|p| !p.check.is_empty()), "{found:?}");
+    h.state_mut().problems.filter.text = found[0].check.clone();
+    assert!(
+        found.iter().filter(|p| p.check == found[0].check).all(|p| h.state().problems.shows(p))
+    );
+    h.state_mut().problems.filter.text.clear();
     let first_warning = found.iter().position(|p| p.severity != mg_module::doctor::Severity::Error);
     assert_eq!(first_warning, Some(errors), "errors first");
     assert_eq!(badge(&h), Some((found.len().to_string(), BadgeKind::Error)), "Check's own count");
