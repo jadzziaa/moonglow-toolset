@@ -170,6 +170,14 @@ fn hints(
             Hint::keys([k.alt(), "Click"], "Rectangle from the first corner"),
             stop(),
         ]);
+    } else if view.ruler_on {
+        out.push(Hint::note("Ruler"));
+        let second = view.ruler.is_some_and(|r| r.to.is_none());
+        out.push(Hint::keys(["Click"], if second { "Second point" } else { "First point" }));
+        if view.ruler.is_some_and(|r| r.to.is_some()) {
+            out.push(Hint::keys([k.ctrl(), "C"], "Copy the measure"));
+        }
+        out.push(Hint::keys(["Esc"], if view.ruler.is_some() { "Clear" } else { "Stop" }));
     } else if view.pasting {
         out.push(Hint::note("Pasting"));
         out.push(Hint::keys(["Click"], "Place the copies"));

@@ -1,6 +1,6 @@
 //! The area editor's tools (M4's U4; the proposal's sections 6.1 and
 //! 9.1, the Main and AreaPaint boards): the tool shelf at the view's
-//! left (Select Objects, Select Tiles, Paint, a separator, Terrain), one
+//! left (Select Objects, Select Tiles, Paint, Ruler, a separator, Terrain), one
 //! tool on at a time whichever way it was chosen (the shelf, F10, B,
 //! Escape, the tiles palette's brushes and its Select Tiles); and the
 //! view's top right corner, the compass with Reorient Camera and Go to
@@ -12,8 +12,11 @@
 //! click on it shows the Palette on its Tiles type (on, it puts the brush
 //! down: Select Objects is on again).
 //!
-//! `Settings::hidden_area_tools` keeps its names: "Select Tiles" and
-//! "Paint" leave the shelf, "Reorient Camera" and "Go to Start Location"
+//! The Ruler (M; the owner's request) measures between two points and
+//! changes nothing, so it is there in a read-only area too.
+//!
+//! `Settings::hidden_area_tools` keeps its names: "Select Tiles",
+//! "Paint" and "Ruler" leave the shelf, "Reorient Camera" and "Go to Start Location"
 //! the corner (their keys and View › Go to Start Location stay).
 
 use egui::Ui;
@@ -33,6 +36,7 @@ pub(crate) const COMPASS: &str = "Compass";
 pub(crate) const SELECT_OBJECTS: &str = "Select Objects";
 pub(crate) const SELECT_TILES: &str = "Select Tiles";
 pub(crate) const PAINT: &str = "Paint";
+pub(crate) const RULER: &str = "Ruler";
 pub(crate) const TERRAIN: &str = "Terrain";
 pub(crate) const REORIENT: &str = "Reorient Camera";
 pub(crate) const GO_TO_START: &str = "Go to Start Location";
@@ -46,6 +50,8 @@ pub(crate) enum AreaTool {
     Tiles,
     /// The placeable brush (B).
     Paint,
+    /// The Ruler (M): two points clicked, measured.
+    Ruler,
     /// One of the tiles palette's brushes in hand.
     Terrain,
 }
@@ -54,7 +60,9 @@ pub(crate) enum AreaTool {
 /// read-only area, and so is a tile brush, `terrain_mode::active`).
 pub(crate) fn tool_of(app: &Moonglow, view: &AreaView) -> AreaTool {
     let editable = view.read_only.is_none();
-    if app.paint && editable {
+    if view.ruler_on {
+        AreaTool::Ruler
+    } else if app.paint && editable {
         AreaTool::Paint
     } else if view.tile_mode && editable {
         AreaTool::Tiles
@@ -80,8 +88,13 @@ fn set_tile_mode(view: &mut AreaView, on: bool) {
 /// area is taken in a read-only one. Terrain shows the Palette on its
 /// Tiles type, to choose a brush from (none is in hand until one is).
 pub(crate) fn choose(app: &mut Moonglow, view: &mut AreaView, tool: AreaTool) {
-    if view.read_only.is_some() && tool != AreaTool::Select {
+    if view.read_only.is_some() && !matches!(tool, AreaTool::Select | AreaTool::Ruler) {
         return;
+    }
+    // (The Ruler's measure goes with it.)
+    view.ruler_on = tool == AreaTool::Ruler;
+    if !view.ruler_on {
+        view.ruler = None;
     }
     match tool {
         AreaTool::Select => {
@@ -97,6 +110,12 @@ pub(crate) fn choose(app: &mut Moonglow, view: &mut AreaView, tool: AreaTool) {
         AreaTool::Paint => {
             app.paint = true;
             app.palette.tile_brush = None;
+            set_tile_mode(view, false);
+        }
+        AreaTool::Ruler => {
+            app.paint = false;
+            app.palette.tile_brush = None;
+            view.pasting = false;
             set_tile_mode(view, false);
         }
         AreaTool::Terrain => {
@@ -173,6 +192,12 @@ pub(super) fn shelf(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         let tool = Tool::new(crate::icons::PAINT, PAINT).on(now == AreaTool::Paint);
         shelf = shelf.tool(tool.enabled(editable).tip(tip));
         tools.push(AreaTool::Paint);
+    }
+    if shown(RULER) {
+        let tip = keyed("Measure the distance, height, and angle between two points", Cmd::Ruler);
+        let tool = Tool::new(crate::icons::RULER, RULER).on(now == AreaTool::Ruler);
+        shelf = shelf.tool(tool.tip(tip));
+        tools.push(AreaTool::Ruler);
     }
     let terrain = Tool::new(Icon::Terrain, TERRAIN)
         .on(now == AreaTool::Terrain)

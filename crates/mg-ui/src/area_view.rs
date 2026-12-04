@@ -43,6 +43,7 @@ mod bar;
 pub mod guides;
 mod handles;
 mod header;
+pub mod ruler;
 pub(crate) use header::START_TIP;
 pub(crate) mod tools;
 pub(crate) use bar::status;
@@ -467,9 +468,9 @@ const HANDLE_LEAST: f32 = 0.005;
 const SCALE_HANDLE: f32 = 5.0;
 
 /// The mode and tool a view's pointer works in: Paint on, Select Tiles
-/// on, the tile brush in hand, objects being pasted, tiles being pasted
-/// (none of them: the objects' own mode).
-type Tool = (bool, bool, Option<mg_area::terrain::Brush>, bool, bool);
+/// on, the tile brush in hand, objects being pasted, tiles being pasted,
+/// the Ruler (none of them: the objects' own mode).
+type Tool = (bool, bool, Option<mg_area::terrain::Brush>, bool, bool, bool);
 
 /// Ctrl + wheel scaling under way: what is scaled, by how much so far and
 /// when the wheel turned last (the input's time).
@@ -662,6 +663,10 @@ pub struct AreaView {
     pub sound_rings: Vec<(Vec3, f32, f32)>,
     /// Tiles are selected rather than objects (Aurora's Select Terrain).
     pub tile_mode: bool,
+    /// The Ruler is the tool in hand ([`tools::AreaTool::Ruler`]).
+    pub ruler_on: bool,
+    /// The Ruler's measure: its first point, and its second once clicked.
+    pub ruler: Option<ruler::Ruler>,
     /// The selected tiles (column, row).
     pub tile_selection: Vec<(u32, u32)>,
     /// The box being dragged to select tiles (screen points).
@@ -1492,6 +1497,8 @@ impl AreaView {
             sound_ranges_kept: None,
             sound_rings: Vec::new(),
             tile_mode: false,
+            ruler_on: false,
+            ruler: None,
             tile_selection: Vec::new(),
             tile_box: None,
             tile_box_adds: false,
@@ -3685,6 +3692,8 @@ fn start_on_ground(app: &mut Moonglow, view: &AreaView) -> Option<(Vec3, f32)> {
 /// placed by a click; else the objects'.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PressTo {
+    /// The Ruler: a click sets a point.
+    Ruler,
     Terrain,
     /// A tile or group brush: a press on what object mode takes is the
     /// objects' (`terrain_mode::objects_keep_their_presses`).
@@ -3713,6 +3722,7 @@ impl PressTo {
             };
         }
         match () {
+            _ if view.ruler_on && !ruler::displaced(app, view) => PressTo::Ruler,
             _ if writable && crate::paint_mode::active(app).is_some() => PressTo::Paint,
             _ if writable && view.tile_pasting => PressTo::TilePaste,
             _ if writable && view.tile_mode => PressTo::Tiles,
@@ -6032,6 +6042,10 @@ fn overlays(
     if let (Some(h), Some(p)) = (under, hover) {
         handles::name_chip(&mut canvas, &painter, &t, &colors, &h, p);
     }
+    // The Ruler's measure, over the rest.
+    if view.ruler_on {
+        ruler::draw(view, hover, (&t, &colors), &mut canvas, &painter, &segment);
+    }
     canvas.paint(&painter);
     // The pointer says a handle can be taken hold of: a hand, closed while
     // one is held (the gizmo rulings' 5; the start location's marker had
@@ -6202,6 +6216,11 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
     {
         tools::toggle(app, view, tools::AreaTool::Paint);
     }
+    // M, the shelf's Ruler (in a read-only area too: it changes nothing).
+    if !typing && response.hovered() && ui.input(|i| app.keymap.pressed(i, crate::keys::Cmd::Ruler))
+    {
+        tools::toggle(app, view, tools::AreaTool::Ruler);
+    }
     // The tile tools' keys: on the tiles selected, or the tool chosen.
     // (Not while a tree goes to its lines by letters, as the camera's.)
     if !typing
@@ -6220,6 +6239,7 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         crate::terrain_mode::active(app, view).map(|b| b.brush),
         view.pasting,
         view.tile_pasting,
+        view.ruler_on,
     );
     if view.tool != tool {
         view.tool = tool;
@@ -6276,6 +6296,15 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
                 crate::tile_select::context_menu(app, view, ui, at)
             });
         }
+        return;
+    }
+    // The Ruler: its clicks, Escape and Ctrl+C are its own. (Down, where
+    // a paste or something else to place was taken meanwhile.)
+    if view.ruler_on && ruler::displaced(app, view) {
+        (view.ruler_on, view.ruler) = (false, None);
+    }
+    if PressTo::of(app, view) == PressTo::Ruler {
+        ruler::input(app, ui, view, response);
         return;
     }
     let hovered = response.hovered();
@@ -7584,7 +7613,8 @@ fn ghost(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView) -> Option<mg_ar
     // (With Paint on, the palette's choice is not placed by a click
     // ([`brush`]): the brush shows its own placeables, and nothing else.)
     let key = unnamed.or(dragged.map(|d| d.0)).or_else(|| brush(app));
-    let Some(key) = key.filter(|_| !view.pasting && view.outline.is_empty()) else {
+    let Some(key) = key.filter(|_| !view.pasting && !view.ruler_on && view.outline.is_empty())
+    else {
         view.ghost = None;
         return None;
     };

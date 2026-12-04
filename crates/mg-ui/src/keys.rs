@@ -95,6 +95,9 @@ pub enum Cmd {
     SelectTiles,
     /// The area view's placeable brush, on or off (its tool shelf's Paint).
     PaintPlaceables,
+    /// The area view's Ruler, on or off: the distance, height and angle
+    /// between two points.
+    Ruler,
     /// The tiles palette's tile tools: chosen as brushes, or with tiles
     /// selected in Select Tiles, at once on them
     /// (`terrain_mode::tool_keys`).
@@ -197,7 +200,7 @@ const SHIFT: Modifiers = Modifiers::SHIFT;
 const NONE: Modifiers = Modifiers::NONE;
 
 impl Cmd {
-    pub const ALL: [Cmd; 96] = [
+    pub const ALL: [Cmd; 97] = [
         Cmd::NewModule,
         Cmd::OpenModule,
         Cmd::Save,
@@ -221,6 +224,7 @@ impl Cmd {
         Cmd::ReorientCamera,
         Cmd::SelectTiles,
         Cmd::PaintPlaceables,
+        Cmd::Ruler,
         Cmd::Eraser,
         Cmd::RefineTile,
         Cmd::NextTileAppearance,
@@ -327,6 +331,7 @@ impl Cmd {
             Cmd::ReorientCamera => ("reorient-camera", None, General),
             Cmd::SelectTiles => ("select-tiles", Some("Select Tiles or Objects"), Area),
             Cmd::PaintPlaceables => ("paint-placeables", Some("Paint Placeables"), Area),
+            Cmd::Ruler => ("ruler", Some("Ruler"), Area),
             Cmd::Eraser => ("tile-eraser", Some("Eraser (Tiles)"), Area),
             Cmd::RefineTile => ("refine-tile", Some("Refine Tile"), Area),
             Cmd::NextTileAppearance => ("next-tile-appearance", Some("Next Tile Appearance"), Area),
@@ -458,6 +463,9 @@ impl Cmd {
             Cmd::ReorientCamera => vec![k(CTRL | Modifiers::ALT, Key::R)],
             Cmd::SelectTiles => vec![k(NONE, Key::F10)],
             Cmd::PaintPlaceables => vec![k(NONE, Key::B)],
+            // (The owner's request of 3 December 2026: given after builders
+            // had given keys of their own, it gives way too.)
+            Cmd::Ruler => vec![k(NONE, Key::M)],
             // (Moonglow's tools: Aurora has none of them but the Eraser,
             // which has no key there.)
             Cmd::Eraser => vec![k(NONE, Key::X)],
@@ -706,9 +714,10 @@ impl Eq for Keymap {}
 /// file), the key stays that command's and this one goes without it
 /// ([`Keymap::give_way`]). Quick Open's Ctrl+P; the bookmarks' Next and
 /// Previous (Ctrl+F2, Ctrl+Shift+F2) and the 2DA editor's Toggle Bookmark
-/// (F5), of 5.13.0.
-const GIVES_WAY: [Cmd; 10] = [
+/// (F5), of 5.13.0; the area view's Ruler (M).
+const GIVES_WAY: [Cmd; 11] = [
     Cmd::QuickOpen,
+    Cmd::Ruler,
     Cmd::ReorientCamera,
     Cmd::FocusSelection,
     Cmd::NextBookmark,

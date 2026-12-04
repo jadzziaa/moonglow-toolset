@@ -132,7 +132,7 @@ fn the_shelf_and_the_compass_are_reached_by_tab() {
         h.query_all_by(|n| n.is_focused()).next().and_then(|n| n.accesskit_node().label())
     };
     assert_eq!(focused(&h).as_deref(), Some("Select Objects"));
-    for next in ["Select Tiles", "Paint", "Terrain"] {
+    for next in ["Select Tiles", "Paint", "Ruler", "Terrain"] {
         h.key_press(egui::Key::Tab);
         h.run_steps(2);
         assert_eq!(focused(&h).as_deref(), Some(next), "Tab to {next}");

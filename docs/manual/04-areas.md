@@ -650,6 +650,8 @@ The tools are:
     tiles selected, it turns Select Tiles off.
 - **Paint** (B): paint the placeables chosen in the palette onto the
   ground (see [Painting placeables](#painting-placeables)).
+- **Ruler** (M): measure the distance, the height, and the angle between
+  two points (see [The Ruler](#the-ruler)).
 - **Terrain**: paint terrain with the brushes of the tiles palette.
   - It is lit while one of these brushes is in hand. When you choose one
     in the palette, it becomes lit.
@@ -659,13 +661,14 @@ The tools are:
 
 In a read-only area (another builder's area):
 
-- Select Tiles, Paint, and Terrain are grayed.
+- Select Tiles, Paint, and Terrain are grayed. The Ruler works, because
+  it changes nothing.
 - F10 does nothing, because there is no tile mode there.
 - If you took Paint in another area, it shows neither its settings, its
   hints, nor the palette's Brush section there.
 
-The header's right-click list can hide Select Tiles and Paint from the
-shelf. It can also hide Reorient Camera and Go to Start Location from
+The header's right-click list can hide Select Tiles, Paint, and Ruler
+from the shelf. It can also hide Reorient Camera and Go to Start Location from
 under the compass. Their keys and View › Go to Start Location still
 work.
 
@@ -685,6 +688,48 @@ The [minimap](#overlays) stands at the bottom right of the view. It is
 Moonglow leaves it out. If the view is too narrow for the minimap and
 the coordinates' line at the bottom left side by side, Moonglow cuts the
 line short before the minimap.
+
+### The Ruler
+
+The Ruler measures between two points in the area. It changes nothing in
+the area, and it is not a step of Undo.
+
+1. Take the Ruler: click **Ruler** on the tool shelf, or press **M**
+   with the pointer over the view.
+2. Click the first point.
+3. Move the pointer. A line goes from the first point to the pointer.
+4. Click the second point.
+
+Each point is on the surface under the pointer. This is the top of a
+placeable or a door (its model) when the pointer is on one. If not, it
+is the ground. Snapping does not move the points.
+
+Chips beside the middle of the line show the measure:
+
+- **Distance**: the straight distance between the points, in meters.
+- **Level**: the distance along the ground's plane (X and Y only).
+- **Height**: the height of the second point above the first. A minus
+  sign shows that the second point is lower.
+- **Slope**: the angle of the line up or down from level, in degrees. A
+  minus sign shows that the line goes down.
+- **Bearing**: the compass direction from the first point to the second,
+  in degrees clockwise from north, with the nearest compass point (for
+  example, 45° (NE)). If the second point is straight above or below the
+  first, there is no bearing.
+
+The measure stays until one of these occurs:
+
+- You click again. That click is the first point of a new measure.
+- You press **Escape** with the pointer over the view. A second Escape
+  puts the Ruler down.
+- You take another tool, or press M again.
+- You take something else to place: a paste, a prefab, the start
+  location, a light, or an appearance. The Ruler goes down, and the
+  next click places the item.
+
+To copy the measure, press **Ctrl+C** with the pointer over the view.
+The text has the two points and the lines of the chips. The Status Bar
+shows the keys of each step.
 
 ## Minimaps
 
@@ -756,6 +801,7 @@ keys, use Tools › Options › Keyboard.
 | F, . | Focus Selection: center the camera on the middle of what is drawn of the selected objects. This is their models' boxes (the yellow box that a selected object shows), not the point at their feet. For an encounter or a trigger, it is the outline. For a sound or anything without a model of its own, it is where it stands. It can also be the start location. The camera draws back far enough to see a tall object whole. `.` also works immediately after you click a row in the Outliner or the module tree, where letters go to the rows. |
 | F10 | Select tiles or objects (Aurora's key). The pointer must be over the area's view, shelf, or header. |
 | B | Paint on or off. |
+| M | The Ruler on or off. With the Ruler: Escape clears the measure, and Ctrl+C copies it ([The Ruler](#the-ruler)). |
 | Ctrl+Alt+R | Reorient Camera: face north again. This works wherever the pointer is, on the area shown last. |
 | X, T, N, Shift+N, R, Shift+R | The tile tools: the Eraser, Refine Tile, Next Tile Appearance, Previous Tile Appearance, Rotate Tile, and Rotate Tile clockwise ([Painting terrain](#painting-terrain)). |
 | Double-click an object in Find Instance's hits (Search Results), or Enter on it | Go to the object. |
