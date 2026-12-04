@@ -681,7 +681,7 @@ fn setup(case: &Case) -> Option<Set> {
     if case.steps != case.other_steps {
         assert!((high - low).abs() > 0.1, "the levels differ: {high} and {low}");
     }
-    h.state_mut().settings.snap_grid = case.snap.then_some(100);
+    h.state_mut().settings.snapping.set_grid(case.snap.then_some(100));
     h.state_mut().settings.place_onto_objects = case.onto;
     if case.angled
         && let Some(o) = h.state_mut().area_views.get_mut(&area).and_then(|v| v.orbit.as_mut())

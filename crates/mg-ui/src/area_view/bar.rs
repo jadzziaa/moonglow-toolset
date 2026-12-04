@@ -291,42 +291,45 @@ fn hints(
             Some(false) => out.push(Hint::new("Hold to keep it off door hooks").key(k.alt())),
             None => {}
         }
+        let (grid, angle) = view.snap;
+        // (Each drag that snaps says how: the turns and the tilt by the
+        // Turn snap's angle, the start location's turn too; a scale in
+        // steps of 0.05 while the grid snaps; up and down, the up arrow's
+        // and Alt + drag's, take no snap.)
+        let snaps = match drag {
+            Drag::Turn { .. }
+            | Drag::Spin { .. }
+            | Drag::FaceSpawn { .. }
+            | Drag::Tilt { .. }
+            | Drag::Start { turn: true, .. } => {
+                Some((true, angle.map(|a| (format!("Turn {a}°"), mg_uikit::Icon::Rotate))))
+            }
+            Drag::Scale { .. } => {
+                Some((false, grid.map(|_| ("Snap 0.05".to_string(), mg_uikit::Icon::Magnet))))
+            }
+            Drag::Slide { axis: 2, .. } | Drag::Lift { .. } => None,
+            _ => Some((false, grid.map(|m| (format!("Snap {m} m"), mg_uikit::Icon::Magnet)))),
+        };
+        if let Some((turns, snap)) = snaps {
+            let now = snap.is_some();
+            if let Some((text, icon)) = snap {
+                out.push(Hint::new(text).part(HintPart::Icon(icon)));
+            }
+            // Ctrl held after the drag began flips the snapping for it.
+            out.push(match (view.snap_flipped, now) {
+                (true, true) => Hint::new("Snapping for this drag").held(ctrl),
+                (true, false) => Hint::new("Free for this drag").held(ctrl),
+                (false, true) if turns => Hint::new("Hold to turn freely").key(ctrl),
+                (false, true) => Hint::new("Hold to move freely").key(ctrl),
+                (false, false) => Hint::new("Hold to snap").key(ctrl),
+            });
+        }
         out.push(Hint::keys(["Esc"], "Cancel"));
         out.push(if app.settings.middle_drag_moves {
             Hint::keys([k.alt(), "Middle Drag"], "Turn view")
         } else {
             Hint::keys(["Middle Drag"], "Turn view")
         });
-        let (grid, angle) = view.snap;
-        match drag {
-            // (Each drag that snaps says how: the turns and the tilt by
-            // the Turn snap's angle, the start location's turn too.)
-            Drag::Turn { .. }
-            | Drag::Spin { .. }
-            | Drag::FaceSpawn { .. }
-            | Drag::Tilt { .. }
-            | Drag::Start { turn: true, .. } => {
-                if let Some(a) = angle {
-                    let at = Hint::new(format!("Turn {a}°"));
-                    out.push(at.part(HintPart::Icon(mg_uikit::Icon::Rotate)));
-                }
-            }
-            // (A scale goes in steps of 0.05 while the grid snaps.)
-            Drag::Scale { .. } => {
-                if grid.is_some() {
-                    let at = Hint::new("Snap 0.05");
-                    out.push(at.part(HintPart::Icon(mg_uikit::Icon::Magnet)));
-                }
-            }
-            // (Up and down take no snap: the up arrow and Alt + drag.)
-            Drag::Slide { axis: 2, .. } | Drag::Lift { .. } => {}
-            _ => {
-                if let Some(m) = grid {
-                    let at = Hint::new(format!("Snap {m} m"));
-                    out.push(at.part(HintPart::Icon(mg_uikit::Icon::Magnet)));
-                }
-            }
-        }
     } else if let Some(Drag::Box { .. }) = view.drag {
         out.push(Hint::keys(["Esc"], "Cancel"));
     } else if view.read_only.is_some() || view.selection.is_empty() {

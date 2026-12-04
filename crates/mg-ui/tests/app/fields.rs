@@ -2328,16 +2328,18 @@ fn arrow_keys_step_through_the_area_s_lists() {
     assert_eq!(h.state().settings.fade_geometry, 1, "the next, while working on objects");
     key(&mut h, egui::Key::Escape);
     close_area_popover(&mut h);
-    click(&mut h, "Snap");
+    click(&mut h, "Snap grid");
     key(&mut h, egui::Key::ArrowDown);
-    assert_eq!(h.state().settings.snap_grid, Some(25));
+    assert_eq!(h.state().settings.snapping.grid, 250, "the next after 1 m");
     key(&mut h, egui::Key::Escape);
-    click(&mut h, "Turn");
+    click(&mut h, "Turn angle");
     key(&mut h, egui::Key::ArrowDown);
     key(&mut h, egui::Key::ArrowDown);
-    assert_eq!(h.state().settings.snap_angle, Some(15));
+    assert_eq!(h.state().settings.snapping.angle, 90, "two after 15°");
     key(&mut h, egui::Key::ArrowUp);
-    assert_eq!(h.state().settings.snap_angle, Some(5));
+    assert_eq!(h.state().settings.snapping.angle, 45);
+    let s = h.state().settings.snapping;
+    assert!(!s.grid_on && !s.angle_on, "a value chosen leaves snapping off");
     key(&mut h, egui::Key::Escape);
     assert_eq!(camera(&h), before, "the arrows were the lists', not the camera's");
 

@@ -96,40 +96,51 @@ fn name_combo(ui: &Ui, response: &egui::Response, name: &str) {
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(name));
 }
 
-/// The Snap grid's choices, by what they show.
-const GRIDS: [Option<u16>; 6] = [None, Some(25), Some(50), Some(100), Some(250), Some(500)];
-/// The Turn angle's choices.
-const ANGLES: [Option<u16>; 5] = [None, Some(5), Some(15), Some(45), Some(90)];
+/// The Snap grid's choices (centimeters), by what they show.
+const GRIDS: [u16; 5] = [25, 50, 100, 250, 500];
+/// The Turn angle's choices (degrees), with Other.
+const ANGLES: [u16; 4] = [5, 15, 45, 90];
 
-fn grid_text(v: Option<u16>) -> String {
-    v.map_or("off".to_string(), |cm| format!("{} m", f32::from(cm) / 100.0))
+fn grid_text(cm: u16) -> String {
+    format!("{} m", f32::from(cm) / 100.0)
 }
 
-fn angle_text(v: Option<u16>) -> String {
-    v.map_or("free".to_string(), |a| format!("{a}°"))
+fn angle_text(degrees: u16) -> String {
+    format!("{degrees}°")
 }
 
-/// The Snap combo box (`value`: the grid, `text` whether it shows it).
-fn snap_combo(ui: &mut Ui, value: &Cell<Option<u16>>, width: f32, text: bool) {
-    let mut v = value.get();
+/// A snap's on and off button, `icon`, named `name` for tests and a
+/// screen reader, which also hears whether it is on.
+fn snap_toggle(ui: &mut Ui, on: &mut bool, icon: Icon, name: &str, tip: &str) {
+    let r = mg_uikit::icons::icon_toggle(ui, on, icon, tip);
+    ui.ctx().accesskit_node_builder(r.id, |node| node.set_label(name));
+}
+
+/// The Snap button and its combo box (`value`: the grid and whether it
+/// snaps, `text` whether the box shows the grid).
+fn snap_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool) {
+    let (mut v, mut on) = value.get();
     let shown = if text { grid_text(v) } else { String::new() };
     combo_row(ui);
-    lead_icon(ui, crate::icons::SNAP, "Snap");
+    let tip = "Snap moved and placed objects to the grid";
+    snap_toggle(ui, &mut on, crate::icons::SNAP, "Snap", tip);
     let r = crate::widgets::dropdown("snap-grid")
         .selected_text(shown)
         .width(width)
         .show(ui, &mut v, &GRIDS, |g| grid_text(*g))
-        .on_hover_text("Snap: moved and placed objects snap to this grid");
-    name_combo(ui, &r, "Snap");
-    value.set(v);
+        .on_hover_text("The grid objects snap to");
+    name_combo(ui, &r, "Snap grid");
+    value.set((v, on));
 }
 
-/// The Turn combo box, with any other angle in whole degrees.
-fn turn_combo(ui: &mut Ui, value: &Cell<Option<u16>>, width: f32, text: bool) {
-    let mut v = value.get();
+/// The Turn button and its combo box, with any other angle in whole
+/// degrees.
+fn turn_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool) {
+    let (mut v, mut on) = value.get();
     let shown = if text { angle_text(v) } else { String::new() };
     combo_row(ui);
-    lead_icon(ui, crate::icons::TURN, "Turn");
+    let tip = "Snap turned objects to the angle";
+    snap_toggle(ui, &mut on, crate::icons::TURN, "Turn", tip);
     let r = crate::widgets::dropdown("snap-angle")
         .selected_text(shown)
         .width(width)
@@ -137,26 +148,24 @@ fn turn_combo(ui: &mut Ui, value: &Cell<Option<u16>>, width: f32, text: bool) {
             ui,
             &mut v,
             || ANGLES.to_vec(),
-            |ui, snap| {
+            |ui, angle| {
                 for a in ANGLES {
-                    ui.selectable_value(snap, a, angle_text(a));
+                    ui.selectable_value(angle, a, angle_text(a));
                 }
                 // Any other angle, in whole degrees.
                 ui.horizontal(|ui| {
                     ui.label("Other");
-                    let mut degrees = snap.unwrap_or(30);
+                    let mut degrees = *angle;
                     let field = egui::DragValue::new(&mut degrees).range(1..=180).suffix("°");
                     if ui.add(field).changed() {
-                        *snap = Some(degrees);
+                        *angle = degrees;
                     }
                 });
             },
         )
-        .on_hover_text(
-            "Turn: the angle turned objects snap to, and Q and E turn by (15° when free)",
-        );
-    name_combo(ui, &r, "Turn");
-    value.set(v);
+        .on_hover_text("The angle objects snap to and Q and E turn by");
+    name_combo(ui, &r, "Turn angle");
+    value.set((v, on));
 }
 
 /// The Fade Geometry combo box.
@@ -237,8 +246,9 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut placed = !app.settings.no_placed_sounds;
     let mut ambient = app.settings.ambient_sound;
     let mut music = app.settings.ambient_music;
-    let snap = Cell::new(app.settings.snap_grid);
-    let turn = Cell::new(app.settings.snap_angle);
+    let snapping = app.settings.snapping;
+    let snap = Cell::new((snapping.grid, snapping.grid_on));
+    let turn = Cell::new((snapping.angle, snapping.angle_on));
     let mut together = app.settings.turn_together;
     let mut onto = app.settings.place_onto_objects;
     // (Paint's options take the left group while it is the tool in hand:
@@ -258,10 +268,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     // measures its own (the kit's text).
     // (As wide as what they show, the Main board's: measured in the frame
     // they are drawn in, so a value always gives the same row.)
-    let snap_width = combo_width(ui, &[grid_text(snap.get())]);
-    let turn_width = combo_width(ui, &[angle_text(turn.get())]);
+    let snap_width = combo_width(ui, &[grid_text(snap.get().0)]);
+    let turn_width = combo_width(ui, &[angle_text(turn.get().0)]);
     let compact_combo = combo_width(ui, &[String::new()]);
-    let lead = metrics::ICON + LEAD_GAP;
+    let lead = metrics::ICON_BUTTON + LEAD_GAP;
     let fade_width = combo_width(ui, &[fade.get().name().to_string()]);
     let day_night = [("Day", "Show the area by day"), ("Night", "Show the area at night")];
     let day_night_width = day_night
@@ -725,8 +735,8 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     s.no_placed_sounds = !placed;
     s.ambient_sound = ambient;
     s.ambient_music = music;
-    s.snap_grid = snap.get();
-    s.snap_angle = turn.get();
+    ((s.snapping.grid, s.snapping.grid_on), (s.snapping.angle, s.snapping.angle_on)) =
+        (snap.get(), turn.get());
     s.turn_together = together;
     s.place_onto_objects = onto;
     if painting {

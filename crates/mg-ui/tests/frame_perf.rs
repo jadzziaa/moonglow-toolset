@@ -825,12 +825,12 @@ fn drag_selection(h: &mut App<'_>, r: &mut Report, what: &str, area: ResRef) {
         ))
     });
     if let Some(((ring_from, ring_to), (arrow_from, arrow_to))) = handles {
-        let snap = h.state().settings.snap_angle;
-        h.state_mut().settings.snap_angle = Some(15);
+        let snap = h.state().settings.snapping;
+        h.state_mut().settings.snapping.set_angle(Some(15));
         h.run_steps(2);
         let f = frames(h, rect, Pointer::Drags(ring_from, ring_to), r.count, |_, _| {});
         said(r, &what, "its turning ring dragged", &f);
-        h.state_mut().settings.snap_angle = snap;
+        h.state_mut().settings.snapping = snap;
         h.run_steps(2);
         assert_eq!(undo(h).as_deref(), Some("Rotate"), "{what}: the ring turned it");
         h.state_mut().actions.push(Action::Undo);

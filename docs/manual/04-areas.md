@@ -55,8 +55,8 @@ is in its tip) or in More:
     how many kinds are shown ("Show 5 of 10"), with the count in gray.
   - Day and Night become one moon toggle (**Night**).
   - Lighting, Overlays, Audio, and Area Properties become icons.
-- Under 550 points, **Snap** and **Turn** show only their icon. Their
-  value is in their list.
+- Under 550 points, **Snap** and **Turn** show only their button and
+  the arrow of their list. Their value is in their list.
 - Under 490 points, **Together** and **Onto Objects** move into More.
 - On a wide screen (a window from 2560 points wide), the popovers unfold
   into the row where it has room. They unfold from the left, and only
@@ -139,8 +139,8 @@ or a job's window is in front, because that window takes the keys.
     across, and Moonglow outlines that box as Aurora does.
   - To move the marker, drag it by its ring or by its arrow. When the
     marker is selected, the tip of the arrow has a round handle. Drag
-    the handle to turn the marker. A move and a turn both follow the
-    snapping grid and angle. Escape lets go. If an object stands on the
+    the handle to turn the marker. A move snaps when **Snap** is on, and
+    a turn snaps when **Turn** is on. Escape lets go. If an object stands on the
     marker, Moonglow takes the object first.
   - When the marker is selected, **Q** and **E** turn it as they turn an
     object.
@@ -160,10 +160,13 @@ or a job's window is in front, because that window takes the keys.
 
 ### Placing
 
-- **Snap** and **Turn** (a magnet and a turning arrow, each with its
-  value): **Snap** is the grid that moved and placed objects snap to.
-  **Turn** is the angle that they turn by (see
-  [Snapping](#selecting-and-arranging-objects)).
+- **Snap** and **Turn** (a magnet and a turning arrow): each is a
+  button that sets snapping on or off, with a list of values beside it.
+  Both are off at first. **Snap** snaps moved and placed objects to the
+  grid in its list. **Turn** snaps turned objects to the angle in its
+  list. **Q** and **E** always turn by the angle in the **Turn** list.
+  To flip the snapping for one drag, hold Ctrl after the drag starts
+  (see [Snapping](#selecting-and-arranging-objects)).
 - **Together** and **Onto Objects** (one group of two toggles):
   **Together** turns several selected objects about their middle as one.
   **Onto Objects** places onto the placeable or door under the pointer.
@@ -335,8 +338,8 @@ Under it are the shadows, the fog, and how the scene is drawn.
 
   Moonglow keeps the choice for the areas that you open after.
 
-  This list, **Snap**, and **Turn** take the arrow keys after you click
-  them or reach them with Tab, as every list of choices does. Up and
+  This list and the lists of **Snap** and **Turn** take the arrow keys
+  after you click them or reach them with Tab, as every list of choices does. Up and
   Down choose. Meanwhile the camera stays where it is. Escape gives the
   keys back to the view. The lists of Resize Area, Find Instance, and
   Edit Areas Together do the same.
@@ -742,11 +745,12 @@ has the keys ([Conversations](06-conversations.md)).
 | Shift + drag the square handle | Scale their models. Away from the object makes them larger, and toward it makes them smaller. |
 | Ctrl + wheel, the pointer on one of them | Scale their models, as in Aurora. Up makes them larger, and down makes them smaller. |
 | Shift + drag an arrow | Move them along only one axis: east (red), north (green), or up (blue). |
-| Q, E | Turn them 15° left or right, or by the snapping angle. With Shift, turn them 90°. The turn shows immediately. It becomes one step of Undo when the keys rest, however many times you press them. Escape drops the turn before then. If you press them while you drag the selection, the turn goes with the drag: it becomes one step when you let go, and Escape drops both. |
+| Q, E | Turn them left or right by the angle in the **Turn** list (15° at first), also when **Turn** is off. With Shift, turn them 90°. The turn shows immediately. It becomes one step of Undo when the keys rest, however many times you press them. Escape drops the turn before then. If you press them while you drag the selection, the turn goes with the drag: it becomes one step when you let go, and Escape drops both. |
 | G | Drop them to the ground. |
 | Shift+G | Drop them onto the placeable below. |
 | Page Up, Page Down | Move them up or down to the next flat surface: a placeable's top, a floor, the ground. This also applies to a blueprint that is about to be placed. |
 | Alt + drag | Raise or lower them. This does not apply to creatures, which stand on the ground. |
+| Ctrl, held after a drag starts | Flip the snapping for that drag. When **Snap** or **Turn** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. Ctrl that you hold before the drag starts moves the camera. |
 | Delete | Delete them. |
 | Escape | Select nothing. First, it drops a drag, a brush, or a paste. |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste, in this area or in another. The copies follow the pointer, and each copy is outlined by the box of its model. Q and E turn them together before the click puts them down. |
@@ -815,9 +819,10 @@ The chip has a strip in the handle's color at its left.
 What the drag has done shows too:
 
 - A turn fills a faint wedge from where the object faced to where it
-  faces now, with a hollow triangle where the turn began. With **Turn**
-  set, small ticks show on the ring of each object, at the facings that
-  a snapped turn brings it to. The first selected object snaps to the
+  faces now, with a hollow triangle where the turn began. When the turn
+  snaps (**Turn** on, or **Turn** off and Ctrl held), small ticks show on
+  the ring of each object, at the facings that a snapped turn brings it
+  to. The first selected object snaps to the
   angle, and the others turn by the same amount.
 - A tilt fills the same wedge in its ring. The other ring is hidden
   while you lead the tilt. A hollow dot shows where you took the ring.
@@ -829,6 +834,10 @@ The Status Bar says the snap where the drag snaps:
 
 - the Turn snap, for a turn, a tilt, and the start location's turn;
 - the grid, for a move and for a scale. A scale goes in steps of 0.05.
+
+It also tells you what Ctrl does during the drag: "Hold to snap", "Hold
+to move freely", or "Hold to turn freely". While you hold Ctrl, it says
+"Snapping for this drag" or "Free for this drag".
 
 The chips follow the light or dark theme. The handles look the same in
 both themes, over the same picture.
@@ -849,7 +858,7 @@ small triangle on it points the way the object faces.
 - A trigger or an encounter turns by its outline. Alone, it turns about
   the middle of the outline, and an encounter's spawn points go round
   with it. With the others, it turns with them when they turn together.
-- **Turn** on the header snaps the ring.
+- When **Turn** on the header is on, it snaps the ring.
 - **Tools › Options › Area** switches the ring off.
 - The ring, and the tilt rings, arrows, and scale handle below, keep
   their size on the screen however near or far the camera is. Their
@@ -865,7 +874,7 @@ green, take the place of the turning ring.
   camera) is fainter. Thus you can see which way the object leans.
 - Lead the red ring round to tip the model about its X axis. Lead the
   green ring round to lean the model about its Y axis.
-- The angle shows in degrees, and **Turn** snaps it.
+- The angle shows in degrees. When **Turn** is on, it snaps the angle.
 - This is the rotation of EE's visual transform, which **Adjust
   Location…** has as numbers. The red ring sets its **Y rotation**, and
   the green ring sets its **Z rotation**. This is how the game reads
@@ -935,7 +944,7 @@ Each has a solid head.
 - East and north keep the object's height as it is. A raised placeable
   stays where it was raised, whatever the ground below. The corners of a
   trigger go onto the ground under their new places.
-- **Snap** snaps the move along the axis.
+- When **Snap** is on, it snaps the move along the axis.
 - Up raises or lowers the object, as Alt + drag does.
 - A click or a drag on a handle (an arrow, a ring, the scale handle)
   belongs to the handle, even where another object lies behind it or
@@ -1111,8 +1120,8 @@ wireframe prism, oriented the way that what spawns there faces. Its
 facing arrow is on the ground.
 
 - With the encounter selected, the tip of each spawn point's arrow is a
-  handle. Lead it round the point to turn the point. **Turn** snaps the
-  turn.
+  handle. Lead it round the point to turn the point. When **Turn** is
+  on, it snaps the turn.
 - The square at the foot of the prism is another handle. Lead it over
   the ground to move the point. The encounter stays where it is.
 - A right-click where only overlapping encounters or triggers are under
@@ -1147,10 +1156,21 @@ button too and swing the view, or move the view with **Middle drag
 moves the view**. **Escape** drops the drag, and nothing moves.
 
 **Snapping** (the header's **Snap** and **Turn**):
-- **Snap** moves objects to a grid of 0.25 to 5 m when you drag, place,
-  or paste them.
-- **Turn** turns them in steps of 5° to 90°, or in steps of any number
-  of degrees that you type beside **Other** in its list.
+- Click the magnet (**Snap**) or the turning arrow (**Turn**) to set
+  its snapping on or off. Both are off at first. The list beside each
+  button keeps its value when the snapping is off.
+- **Snap** moves objects to a grid when you drag, place, or paste them.
+  Its list has 0.25, 0.5, 1, 2.5, and 5 m. The default is 1 m.
+- **Turn** turns them in steps. Its list has 5°, 15°, 45°, and 90°, and
+  **Other**, where you type a different number of degrees. The default
+  is 15°. **Q** and **E** turn by this angle, also when **Turn** is off.
+- To flip the snapping for one drag, start the drag, then hold Ctrl.
+  When the snapping is off, the drag snaps to the values in the lists.
+  When the snapping is on, the drag moves and turns freely. This applies
+  to a move, a turn with the ring, a tilt, a scale, a move along an
+  arrow, a blueprint that you drag onto the area, an encounter's spawn
+  point, and the start location. Release Ctrl to go back. If you hold Ctrl before the drag
+  starts, the drag moves the camera.
 
 If several objects are selected, the first selected object snaps. The
 others keep their places and turns around it.
@@ -1313,8 +1333,8 @@ The menu has these items:
       shows.
     - A blueprint that you choose anew starts where the pointer puts it.
   - **Position › Random Facing**: turns each selected object to face a
-    direction of its own, at random. If a snap angle is set, it turns
-    by the snap angle. Use it for trees and rocks placed in numbers.
+    direction of its own, at random. If **Turn** is on, each facing is
+    a step of the angle in its list. Use it for trees and rocks placed in numbers.
   - **Position › Bake Walkmesh to Transform…** (placeables): makes a
     placeable block as it is drawn. The game never moves a walkmesh by a
     visual transform. Thus a large stone scaled down to sit on a desk
@@ -1544,7 +1564,9 @@ To place an object, choose a blueprint in the palette and click in the
 area. You can also drag the blueprint onto the area from the palette or
 from the module tree. Until the object is placed, a see-through copy in a
 blue box follows the pointer and shows where the object would go. The
-copy is on the snapping grid. A door is on the hook in reach (see below).
+copy is on the snapping grid when **Snap** is on. If you drag the
+blueprint, hold Ctrl during the drag to flip the snapping. A door is on
+the hook in reach (see below).
 Moonglow places and pastes nothing on the void around the area. No copy
 shows there. A drag leads what it moves no further than the edge of the
 area.
@@ -1940,8 +1962,8 @@ next time.
   fills as you go over it.
 - **Turn**: Each placeable faces the way that **Q** and **E** turned the
   brush, plus or minus half this value. 360°, the default, gives any
-  direction at all. 0° makes all face alike. When the snapping angle is
-  on, facings snap to it.
+  direction at all. 0° makes all face alike. When **Turn** is on,
+  facings snap to the angle in its list.
 - **Scale**: Moonglow picks the scale of each placeable between the two
   values, and multiplies it by the blueprint's own scale. The rest of the
   blueprint's transform (a tilt or an offset) stays. Static placeables
@@ -1959,23 +1981,24 @@ next time.
   piece takes up the length of its model along the row. **Gap** adds room
   between pieces. Below 0, it overlaps them. The box of a model includes
   everything that sticks out of the model, so a small overlap can be what
-  makes floors meet. The row begins on the snapping grid. Its direction
-  snaps to the snapping angle. The row follows the ground, walkable or
-  not, so a walkway can cross water. **Height** raises it. If several
+  makes floors meet. When **Snap** is on, the row begins on the snapping
+  grid. When **Turn** is on, its direction snaps to the snapping angle.
+  The row follows the ground, walkable or not, so a walkway can cross water. **Height** raises it. If several
   placeables are chosen, each piece is a random pick. The end of a row is
   ringed in green. A drag that begins at it (within a meter) continues
   from there. The first piece of the next leg is against the last piece
   of the previous leg. Thus a fence goes round corners in legs.
 - **Fill** covers a rectangle instead, in rows (a floor). Drag from one
   corner to the opposite one, in any direction. **Q** and **E** turn the
-  grid, and the sides of the rectangle with it. They turn by the snapping
-  angle, if it is on. Shift + Q turns by 90°. Each piece faces along the
+  grid, and the sides of the rectangle with it. They turn by the angle in
+  the **Turn** list. Shift + Q turns by 90°. Each piece faces along the
   grid. A row lays its pieces end to end, each by its own length and
   **Gap**. Their middles are on a line across the row. Thus a shallow
   piece is centered on the row of a deep piece, not against its near
   side. The next row begins past the deepest piece of the row before,
   plus Gap. Thus pieces of different sizes pack as they are. The corner
-  of the first piece is where you pressed (on the snapping grid). Pieces
+  of the first piece is where you pressed (on the snapping grid, when
+  **Snap** is on). Pieces
   continue until they cover the rectangle, so the last row and piece can
   reach a little past it. Fill follows the ground as Row does. **Height**
   raises it.

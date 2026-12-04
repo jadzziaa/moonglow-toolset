@@ -446,7 +446,7 @@ fn placing_s_hints_win_over_the_gallery_s() {
 #[test]
 fn placing_from_the_gallery_is_placing_from_the_list() {
     let Some((mut h, area)) = area_harness("gallery-place") else { return };
-    h.state_mut().settings.snap_grid = Some(100);
+    h.state_mut().settings.snapping.set_grid(Some(100));
     let chest = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
     let name = {
         let game = h.state().game.as_deref().unwrap();

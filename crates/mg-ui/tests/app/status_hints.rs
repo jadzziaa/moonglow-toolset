@@ -40,7 +40,7 @@ fn says_starting(h: &mut Harness<'_, Moonglow>, start: &str) {
 #[test]
 fn each_area_state_shows_its_hints() {
     let Some((mut h, area)) = area_harness("status-hints") else { return };
-    h.state_mut().settings.snap_grid = Some(50);
+    h.state_mut().settings.snapping.set_grid(Some(50));
     settle(&mut h);
     let counts = ["4 by 4 tiles", "2 objects"];
     let idle = ["Click: Select", "Drag: Move or box", "Ctrl, Drag: Move view"];

@@ -807,9 +807,17 @@ pub struct AreaView {
     menu_at: Option<Vec3>,
     /// The tile the area's menu was opened on, with no object there.
     menu_tile: Option<(u32, u32)>,
-    /// Snapping (the settings', copied each frame): grid in meters, angle in
-    /// degrees.
+    /// Snapping as it applies now (the settings', copied each frame, each
+    /// flipped while Ctrl is held during a drag): grid in meters, angle in
+    /// degrees, `None` where it is off.
     snap: (Option<f32>, Option<f32>),
+    /// The Turn list's angle (degrees), on or off: what Q and E turn by.
+    turn_step: f32,
+    /// Ctrl, held after the drag began, flips the snapping for the drag.
+    snap_flipped: bool,
+    /// Whether Ctrl was held when the drag under way began (`None` with
+    /// no drag): held then, it is the camera's, and flips nothing.
+    ctrl_at_drag: Option<bool>,
     /// Several selected objects turn about their middle as one
     /// (Options: the header's Together).
     turn_together: bool,
@@ -1524,6 +1532,9 @@ impl AreaView {
             replaced: Vec::new(),
             menu_tile: None,
             snap: (None, None),
+            turn_step: f32::from(crate::settings::Snapping::ANGLE),
+            snap_flipped: false,
+            ctrl_at_drag: None,
             turn_together: false,
             onto_objects: false,
             pointer: None,
@@ -3773,10 +3784,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
         );
     }
     app.palette.area = Some(area);
-    view.snap = (
-        app.settings.snap_grid.map(|cm| f32::from(cm) / 100.0),
-        app.settings.snap_angle.map(f32::from),
-    );
+    snapping(app, ui.ctx(), &mut view);
     view.turn_together = app.settings.turn_together;
     view.onto_objects = app.settings.place_onto_objects;
     // An object to go to (from Find Instance or double-click in Tree/Outliner;
@@ -6854,7 +6862,10 @@ fn camera_input(
     } else if turning {
         o.yaw -= d.x * 0.01;
         o.pitch = (o.pitch + d.y * 0.01).clamp(0.05, MAX_PITCH);
-    } else if (command && held.by(egui::PointerButton::Primary)) || camera_drag || middle_pans {
+    } else if (command && held.by(egui::PointerButton::Primary) && view.ctrl_at_drag.is_none())
+        || camera_drag
+        || middle_pans
+    {
         // The ground follows the pointer, a closed hand showing it held.
         // (GitHub issue 25.)
         pan(o, Vec2::new(-d.x, d.y) * per_pixel);
@@ -7121,11 +7132,30 @@ fn place_door(app: &mut Moonglow, view: &mut AreaView, key: ResKey, door: DoorAt
     }
 }
 
+/// The snapping that applies this frame ([`AreaView::snap`]): the
+/// settings', each flipped while Ctrl is held during a drag that began
+/// without it (a move, a turn, a handle's, the start location's, a
+/// blueprint dragged to be placed; not a box).
+fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
+    let ctrl = ctx.input(|i| i.modifiers.command);
+    let placing = egui::DragAndDrop::has_any_payload(ctx) && view.ghost_shown.is_some();
+    let dragging = placing || view.drag.is_some_and(|d| !matches!(d, Drag::Box { .. }));
+    view.ctrl_at_drag = dragging.then(|| view.ctrl_at_drag.unwrap_or(ctrl));
+    view.snap_flipped = dragging && ctrl && view.ctrl_at_drag == Some(false);
+    let s = app.settings.snapping;
+    let flip = view.snap_flipped;
+    view.snap = (
+        (s.grid_on != flip).then(|| f32::from(s.grid) / 100.0),
+        (s.angle_on != flip).then(|| f32::from(s.angle)),
+    );
+    view.turn_step = f32::from(s.angle);
+}
+
 /// The turn keys and how far each turns (radians, anticlockwise): Q and E
-/// by the snapping angle (15° when free), Shift + Q and E by 90°.
+/// by the Turn list's angle, on or off, Shift + Q and E by 90°.
 fn turn_keys(view: &AreaView) -> [(crate::keys::Cmd, f32); 4] {
     use crate::keys::Cmd;
-    let step = view.snap.1.unwrap_or(15.0).to_radians();
+    let step = view.turn_step.to_radians();
     [
         (Cmd::TurnLeft, step),
         (Cmd::TurnRight, -step),

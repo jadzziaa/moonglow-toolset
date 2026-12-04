@@ -385,15 +385,20 @@ fn the_area_header_yields_at_990_550_and_490() {
         names.filter(|n| !keep.contains(&n.as_str())).collect()
     };
     h.state_mut().settings.hidden_area_tools = but(&["Snap", "Turn"]);
+    // (Each an on and off button and its list: both on the row at
+    // either width, the list without its value text under 550.)
+    let lists = [("Snap", "Snap grid"), ("Turn", "Turn angle")];
     row_at(&mut h, 550.0);
-    for name in ["Snap", "Turn"] {
-        let w = h.get_by_label(AREA_HEADER).get_by_label(name).rect().width();
-        assert!(w > 40.0, "550: {name} with its value: {w}");
+    for (toggle, list) in lists {
+        let w = h.get_by_label(AREA_HEADER).get_by_label(list).rect().width();
+        assert!(w > 40.0, "550: {list} with its value: {w}");
+        h.get_by_label(AREA_HEADER).get_by_label(toggle);
     }
     row_at(&mut h, 549.0);
-    for name in ["Snap", "Turn"] {
-        let w = h.get_by_label(AREA_HEADER).get_by_label(name).rect().width();
-        assert!(w <= 36.5, "549: {name} without its value: {w}");
+    for (toggle, list) in lists {
+        let w = h.get_by_label(AREA_HEADER).get_by_label(list).rect().width();
+        assert!(w <= 36.5, "549: {list} without its value: {w}");
+        h.get_by_label(AREA_HEADER).get_by_label(toggle);
     }
     h.state_mut().settings.hidden_area_tools = but(&["Together", "Onto Objects"]);
     row_at(&mut h, 490.0);

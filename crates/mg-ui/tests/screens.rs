@@ -6541,11 +6541,22 @@ fn area_header_narrow() {
     };
     shoot(&mut h, &dir, "area-header-full");
     // An open combo box: `raised-hover` with its ring (`.combo.open`).
-    h.get_by_label("Area header").get_by_label("Snap").click();
+    h.get_by_label("Area header").get_by_label("Snap grid").click();
     h.run_steps(4);
     shoot(&mut h, &dir, "area-header-snap-open");
     h.key_press(egui::Key::Escape);
     h.run_steps(4);
+    // Snap and Turn on: their buttons lit (`accent-fill`).
+    for name in ["Snap", "Turn"] {
+        h.get_by_label("Area header").get_by_label(name).click();
+        h.run_steps(2);
+    }
+    h.run_steps(4);
+    shoot(&mut h, &dir, "area-header-snap-on");
+    for name in ["Snap", "Turn"] {
+        h.get_by_label("Area header").get_by_label(name).click();
+        h.run_steps(2);
+    }
     popover(&mut h, "Lighting", "area-header-lighting");
     popover(&mut h, "Overlays", "area-header-overlays");
     popover(&mut h, "Audio", "area-header-audio");
@@ -14279,8 +14290,8 @@ fn area_paint_brush() {
     // A Snap combo box open from inside the popover: the popover stays.
     header(&h, "Brush");
     h.run_steps(4);
-    let pop = h.query_all_by_label("Brush").find(|n| n.query_by_label("Snap").is_some());
-    pop.expect("the Brush popover").get_by_label("Snap").click();
+    let pop = h.query_all_by_label("Brush").find(|n| n.query_by_label("Snap grid").is_some());
+    pop.expect("the Brush popover").get_by_label("Snap grid").click();
     h.run_steps(4);
     shoot(&mut h, &dir, "area-paint-brush-snap-open");
     h.key_press(egui::Key::Escape);
@@ -14618,11 +14629,11 @@ fn gizmo_states_on(ground: &str, tileset: &str) {
     let a_turn = 0.75 + 0.9;
     hover(&mut h, "hover_ring", false, ring(a_turn), pivot);
     // The ring dragged 45 degrees in 15 degree steps.
-    h.state_mut().settings.snap_angle = Some(15);
+    h.state_mut().settings.snapping.set_angle(Some(15));
     h.run_steps(2);
     let path: Vec<_> = (0..=6).map(|k| screen(&h, ring(a_turn + 0.785 * k as f32 / 6.0))).collect();
     drag(&mut h, "drag_ring", false, &path, pivot);
-    h.state_mut().settings.snap_angle = None;
+    h.state_mut().settings.snapping.set_angle(None);
     h.run_steps(2);
     shift(&mut h, true);
     shot(&mut h, "shift_dynamic", pivot);

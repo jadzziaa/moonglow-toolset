@@ -5428,7 +5428,7 @@ fn placement_tools_turn_ground_arrange_lock_and_make_prefabs() {
     assert!(waypoints(&mut h).iter().all(|s| s.get(mg_area::LOCKED).is_none()));
 
     // With a 1 m grid, a dragged object lands on whole meters.
-    h.state_mut().settings.snap_grid = Some(100);
+    h.state_mut().settings.snapping.set_grid(Some(100));
     h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(Waypoint, 1)];
     let from = screen(&h, area, Vec3::new(20.0, 20.0, 0.02));
     let to = from + egui::vec2(37.0, 23.0);
