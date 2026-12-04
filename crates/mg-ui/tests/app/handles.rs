@@ -750,14 +750,21 @@ fn a_turn_s_wedge_and_the_snap_s_ticks() {
             }
             None => {
                 assert!(at.is_empty(), "no snap, no ticks: {at:?}");
-                // Ctrl held after the drag began: it snaps, to the angle
-                // kept (25°), and the ticks show for as long.
-                h.event(egui::Event::ModifiersChanged(egui::Modifiers::COMMAND));
+                // F held during the drag: it snaps, to the angle kept
+                // (25°), and the ticks show for as long.
+                let f = |pressed| egui::Event::Key {
+                    key: egui::Key::F,
+                    physical_key: Some(egui::Key::F),
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                h.event(f(true));
                 h.run_steps(2);
-                assert_eq!(ticks(&h).len(), 15, "with Ctrl, the ticks of 25°");
-                h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+                assert_eq!(ticks(&h).len(), 15, "with F, the ticks of 25°");
+                h.event(f(false));
                 h.run_steps(2);
-                assert!(ticks(&h).is_empty(), "Ctrl let go: none");
+                assert!(ticks(&h).is_empty(), "F let go: none");
             }
         }
         drop_drag(&mut h, path[6]);
