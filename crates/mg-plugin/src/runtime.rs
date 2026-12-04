@@ -1743,25 +1743,28 @@ fn set_claim(
         return refused("the project names no claims table ([claims] file)".into());
     };
     let mut text = s.claims_text.borrow_mut();
-    if text.is_none() {
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
+    let first = text.is_none();
+    let now = match text.as_deref() {
+        Some(now) => now.to_string(),
+        None => match std::fs::read(&path) {
+            Ok(bytes) => mg_module::claims::decode(&bytes).0.into_owned(),
             Err(e) => return refused(format!("{file}: {e}")),
-        };
+        },
+    };
+    // (A cell it cannot set is refused before the user is asked.)
+    let changed = match mg_module::claims::set_cell(&now, area, column, value.as_deref()) {
+        Ok(changed) => changed,
+        Err(why) => return refused(format!("{file}: {why}")),
+    };
+    if first {
         let asked = format!(
-            "{} wants to write into the claims table {file} ({column} of {area}). Allow it?",
+            "{} wants to set cells of the claims table {file}. Undo does not take them back. Allow it?",
             s.who
         );
         if s.host.ask(&Question::Confirm(asked)) != Some(Answer::Yes) {
             return fail(format!("writing the claims table {file} was not allowed"));
         }
-        *text = Some(mg_module::claims::decode(&bytes).0.into_owned());
     }
-    let now = text.as_deref().unwrap_or_default();
-    let changed = match mg_module::claims::set_cell(now, area, column, value.as_deref()) {
-        Ok(changed) => changed,
-        Err(why) => return refused(format!("{file}: {why}")),
-    };
     // (Read back as the table will be: `claim` and `claims` see it.)
     let mut warnings = Vec::new();
     if let Ok(table) = mg_module::claims::Claims::parse(&file, &changed, &mut warnings) {

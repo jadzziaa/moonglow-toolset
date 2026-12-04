@@ -278,7 +278,9 @@ fn claim_setter(name: &str, code: &str) -> Plugin {
         "[plugin]\nid = \"test.setter\"\nname = \"Setter\"\nversion = \"1\"\napi = \"0.14\"\n\
          license = \"MIT\"\n[command]\nid = \"set\"\ntitle = \"Set\"\n\
          [check]\nid = \"look\"\ntitle = \"Look\"\n\
-         [event]\nid = \"opened\"\non = \"module-opened\"\n",
+         [event]\nid = \"opened\"\non = \"module-opened\"\n\
+         [panel]\nid = \"shown\"\ntitle = \"Shown\"\n\
+         [layer]\nid = \"drawn\"\ntitle = \"Drawn\"\n",
     )
     .unwrap();
     let main = format!(
@@ -286,7 +288,9 @@ fn claim_setter(name: &str, code: &str) -> Plugin {
          local function body(ctx)\n{code}\nend\n\
          mg.command(\"set\", body)\n\
          mg.check(\"look\", function(ctx) body(ctx) return {{}} end)\n\
-         mg.on(\"opened\", body)\n"
+         mg.on(\"opened\", body)\n\
+         mg.panel(\"shown\", function(ctx) body(ctx) return {{}} end)\n\
+         mg.layer(\"drawn\", function(ctx) body(ctx) return {{}} end)\n"
     );
     std::fs::write(dir.join("main.luau"), main).unwrap();
     Plugin::load(&dir).unwrap()
@@ -357,8 +361,8 @@ fn a_command_sets_cells_of_the_claims_table() {
     assert_eq!(read.of("kz_bridge".parse().unwrap()).unwrap().holder(), None);
 }
 
-/// A user's no ends the job; a project with no claims table gives nil and
-/// the reason (nothing is asked), as a table with conflict markers does;
+/// A user's no ends the job; a project with no claims table, or a table
+/// with conflict markers, gives nil and the reason before anything is asked;
 /// a value that is not text, a number or nil is the plugin's error.
 #[test]
 fn set_claim_is_refused_without_a_table_or_a_yes() {
@@ -389,9 +393,9 @@ fn set_claim_is_refused_without_a_table_or_a_yes() {
     assert!(said[0].starts_with("nil ") && said[0].contains("no claims table"), "{said:?}");
     let conflicted =
         format!("{CLAIMS}<<<<<<< HEAD\n3 kz_inn ab claimed **** **** ****\n=======\n>>>>>>> b\n");
-    let (r, said, _) =
+    let (r, said, asked) =
         run(module_with("plugin-set-claim-conflict", RULES, Some(&conflicted)), Some(Answer::Yes));
-    assert_eq!(r, Ok(0));
+    assert_eq!((r, asked), (Ok(0), 0), "refused before it asks");
     assert!(said[0].starts_with("nil ") && said[0].contains("conflict"), "{said:?}");
     let bad =
         claim_setter("plugin-set-claim-bad", r#"ctx.project:set_claim("kz_square", "World", {})"#);
@@ -401,8 +405,8 @@ fn set_claim_is_refused_without_a_table_or_a_yes() {
     assert!(e.contains("ctx.project:set_claim"), "{e}");
 }
 
-/// Only a command may set a claim: a check, an event and the console
-/// cannot, and say why.
+/// Only a command may set a claim: a check, an event, a panel, a layer
+/// and the console cannot, and say why.
 #[test]
 fn only_a_command_sets_a_claim() {
     let plugin = claim_setter(
@@ -424,6 +428,13 @@ fn only_a_command_sets_a_claim() {
         host.clone(),
     )
     .unwrap_err();
+    assert!(e.to_string().contains(rule), "{e}");
+    let e =
+        mg_plugin::run_panel(&plugin, "shown", Input::new(m(), None), host.clone()).unwrap_err();
+    assert!(e.to_string().contains(rule), "{e}");
+    let area = "kz_square".parse().unwrap();
+    let e = mg_plugin::run_layer(&plugin, "drawn", area, Input::new(m(), None), host.clone())
+        .unwrap_err();
     assert!(e.to_string().contains(rule), "{e}");
     assert!(host.asked.borrow().is_empty());
 }

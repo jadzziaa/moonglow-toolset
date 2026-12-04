@@ -768,8 +768,10 @@ folder:files()                              -- { "tiles.set", "textures/grass.tg
 folder:text("tiles.set")                    -- a file of it; nothing outside it
 ```
 
-A plugin writes one kind of file: a hak in the user's hak folder. It
-writes only when the user has said that it may. Moonglow asks the user
+A plugin writes three kinds of file: a hak in the user's hak folder, a
+file in a folder that the user chose, and a cell of the project's claims
+table (from a command only). It writes only when the user has said that
+it may. Moonglow asks the user
 the first time that the job writes to each hak. If the user refuses, the
 job ends there.
 
@@ -809,6 +811,17 @@ Moonglow 3.3.0):
 
 A command that writes a hak and edits nothing has no step of Undo. Thus
 say what it writes in its title or in its form.
+
+A command can also set a cell of the project's claims table
+(`ctx.project:set_claim`, since API 0.14). Moonglow asks the user the
+first time that the job calls it. If the user refuses, the job ends
+there. Moonglow writes the cells when the command's edits go in. Undo
+does not take them back, as it does not take back **Claim This Area**
+([Setting a claim](17-plugin-api.md#setting-a-claim)).
+
+```lua
+local ok, why = ctx.project:set_claim("kz_square", "World", "barovia")
+```
 `folder:to_hak` copies a file of any size. `ctx.hak:write` is for what
 the plugin computed. Past 64 MB of such data, for all of a job's haks
 together, what the plugin writes waits in a scratch file, not in memory,

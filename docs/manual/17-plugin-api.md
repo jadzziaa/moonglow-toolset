@@ -947,7 +947,7 @@ same in a check, a command, and an event, and with `mg plugin run` and
 | --- | --- |
 | `ctx.project:claims()` | The project's claims table (`[claims] file`; [Claimed areas](03-modules.md#claimed-areas)), as the Claims Table window reads it. A table: `file`, the table's file as the project names it (`"builders/claims.2da"`); `columns`, the names of all its columns, in order; and `rows`, its rows, from 1. Nil where the project names no claims table, or where Moonglow cannot read the table (the log says why). A table that has the markers of a git merge conflict (`<<<<<<<`, `=======`, `>>>>>>>`) cannot be read: resolve the conflict first. A table that is not there yet has no rows. |
 | `ctx.project:claim(area)` | The row of one area, by its resref. Nil where the table has no row for it, or where there is no table. |
-| `ctx.project:set_claim(area, column, value?)` | Sets one cell of the claims table: the cell in the row of `area` (a resref) and in `column` (its name; letter case is not important). Since API 0.14. `value` is text or a number, which Moonglow writes as text. Nil writes `****`, an empty cell. It gives true, or nil and the reason when it cannot set the cell. See [Setting a claim](#setting-a-claim). |
+| `ctx.project:set_claim(area, column, value?)` | Sets one cell of the claims table: the cell in the row of `area` (a resref) and in `column` (its name; letter case is not important). Since API 0.14. `value` is text or a number, which Moonglow writes as text. Nil, or the text `****`, writes `****`, an empty cell. It gives true, or nil and the reason when it cannot set the cell. See [Setting a claim](#setting-a-claim). |
 
 A **row** has a cell for each column, by the column's name as the table
 writes it (`Area`, `Builder`, and a team's own columns, such as
@@ -986,7 +986,8 @@ only, so it cannot write to the table.
 
 The first time that a job calls `set_claim`, Moonglow asks the user
 whether the plugin can write to the claims table. If the user refuses,
-the job ends there. `mg plugin run` writes to the table only with
+the job ends there. A cell that `set_claim` cannot set (see below) gives
+nil and the reason before Moonglow asks. `mg plugin run` writes to the table only with
 `--yes`. With `--dry-run`, it says what it would set.
 
 `set_claim` does not set the cell, and gives nil and the reason, when:
@@ -996,7 +997,8 @@ the job ends there. `mg plugin run` writes to the table only with
 - the table has no row for the area (`set_claim` does not add rows);
 - the table has no column of that name;
 - the column is the `Area` column, which names the row;
-- the value has a line break, a tab, or another control character.
+- the value has a double quote, a line break, a tab, or another control
+  character.
 
 A column named `merged` or `holder` can be set where the table has
 it. Moonglow's own `merged` and `holder` values are not columns.

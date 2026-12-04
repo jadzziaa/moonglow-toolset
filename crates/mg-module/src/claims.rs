@@ -1280,6 +1280,16 @@ mod tests {
         assert!(set_cell(text, a, "Area", Some("x")).unwrap_err().contains("Area column"));
         assert!(set_cell(text, a, "World", Some("a\nb")).is_err(), "one line");
         assert!(set_cell(text, a, "World", Some("\"")).is_err(), "no double quote");
+        // An empty or a blank value is quoted, so the row keeps its cells;
+        // `****` is the empty cell.
+        for (value, cell) in [("", "\"\""), ("  ", "\"  \""), ("****", "****")] {
+            let out = set_cell(text, b, "Builder", Some(value)).unwrap();
+            let row = out.lines().nth(4).unwrap();
+            assert!(row.starts_with(&format!("1  area_b    {cell} ")), "{row}");
+            let table = Table::read(&out).unwrap();
+            assert_eq!(table.rows[1].len(), 4, "{row}");
+            assert_eq!(table.rows[1][3].as_deref(), Some("0"), "the World cell kept: {row}");
+        }
         let conflicted = text.replacen("1  area_b", "<<<<<<< ours\n1  area_b", 1);
         assert!(
             set_cell(&conflicted, a, "World", Some("1")).unwrap_err().contains("merge conflict")

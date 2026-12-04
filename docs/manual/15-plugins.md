@@ -61,6 +61,13 @@ The code of a plugin runs in a sandbox. A plugin can:
     no copy of them.
   - It writes only into that folder, never into a folder inside it or
     above it.
+- set cells of your project's claims table, from a command, **if you
+  allow it**:
+  - The command asks the first time that it sets a cell.
+  - It changes only the rows of the areas that it sets. It does not add
+    rows.
+  - Undo does not take the cells back, as it does not take back **Claim
+    This Area**.
 - act by itself, if the plugin says so. The Plugins tab lists what each
   plugin does by itself. A plugin can act:
   - when a module is opened or saved;
