@@ -298,3 +298,64 @@ fn a_module_saved_in_aurora_updates_its_project() {
     assert!(!project.join("src/added.ncs").exists());
     assert_eq!(std::fs::read(project.join("src/on_load.nss")).unwrap(), edited);
 }
+
+/// `mg update-project HAK` (GitHub issue 60): with no folder it follows
+/// the hak's `[haks]` link in the project file around the current folder,
+/// and needs no `--target`: the target is the one that packs the hak. A
+/// hak no project links is an error that says what to give.
+#[test]
+fn a_hak_saved_elsewhere_updates_its_linked_source() {
+    use mg_module::hak_edit::{Hak, Source, key_for};
+    let dir = mg_testkit::scratch_dir("mg-update-project-hak");
+    let source = dir.join("source");
+    std::fs::create_dir_all(source.join("hak")).unwrap();
+    std::fs::write(
+        source.join("nasher.cfg"),
+        "[package]\n  [package.rules]\n  \"*\" = \"src\"\n\n\
+         [target]\nname = \"default\"\nfile = \"m.mod\"\n  [target.sources]\n  include = \"src/**/*\"\n\n\
+         [target]\nname = \"cep\"\nfile = \"cep_custom.hak\"\n  [target.sources]\n  \
+         include = \"hak/**/*\"\n  [target.rules]\n  \"*\" = \"hak\"\n",
+    )
+    .unwrap();
+    std::fs::write(source.join("hak/a.2da"), "a packed").unwrap();
+    std::fs::write(dir.join("moonglow.toml"), "[haks]\ncep_custom = \"source\"\n").unwrap();
+    let saved = dir.join("cep_custom.hak");
+    let mut hak = Hak::new();
+    let bytes = |t: &str| Source::Bytes(std::sync::Arc::from(t.as_bytes()));
+    hak.add_sources(vec![
+        (key_for("a.2da").unwrap(), bytes("a edited")),
+        (key_for("b.2da").unwrap(), bytes("b new")),
+    ])
+    .unwrap();
+    hak.save(Some(&saved)).unwrap();
+    // (From a folder inside the project.)
+    let inside = dir.join("source/hak");
+    let out = crate::mg()
+        .current_dir(&inside)
+        .args(["--json", "update-project", saved.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["target"], "cep", "{json}");
+    assert_eq!(json["taken"], 2, "{json}");
+    assert_eq!(std::fs::read_to_string(source.join("hak/a.2da")).unwrap(), "a edited");
+    assert_eq!(std::fs::read_to_string(source.join("hak/b.2da")).unwrap(), "b new");
+    // A folder given, with no --target: the target that packs the hak.
+    let out = crate::mg()
+        .args(["--json", "update-project", saved.to_str().unwrap(), source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // No link: said.
+    let other = dir.join("other.hak");
+    std::fs::copy(&saved, &other).unwrap();
+    let out = crate::mg()
+        .current_dir(&inside)
+        .args(["update-project", other.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("links no source to other.hak ([haks])"), "{said}");
+}

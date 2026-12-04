@@ -106,6 +106,9 @@ pub struct HakDoc {
     /// (a sort or a Find keeps the resource clicked last in sight).
     scrolled_to: Option<ResKey>,
     scrolled_order: Option<(String, Sort, bool)>,
+    /// What saves changed that the hak's source did not take (its update
+    /// failed): Update Source tries again, and the next save takes it too.
+    pub(crate) source_pending: Option<mg_module::hak_source::Changes>,
 }
 
 /// The rows shown, in the table's order, with the Find (folded), the
@@ -408,6 +411,7 @@ impl HakDoc {
             hovered: false,
             scrolled_to: None,
             scrolled_order: None,
+            source_pending: None,
         }
     }
 
@@ -875,9 +879,27 @@ pub(crate) fn save(app: &mut Moonglow, id: u32, ask: bool) -> bool {
     set_typed(app, id);
     let Some(i) = app.haks.iter().position(|d| d.id == id) else { return false };
     let Ok(to) = save_to(app, i, ask) else { return false };
-    match app.haks[i].hak.save(to.as_deref()) {
-        Ok(()) => {
+    let link = to.as_deref().or(app.haks[i].hak.path.as_deref()).and_then(|p| source_link(app, p));
+    let pending = link.as_ref().and(app.haks[i].source_pending.clone());
+    // (Linked to a source: what the save changes is read before it is written.)
+    let saved = match &link {
+        None => app.haks[i].hak.save(to.as_deref()).map(|()| None),
+        Some(_) => (|| {
+            let hak = &mut app.haks[i].hak;
+            let saving = hak.saving(to.as_deref())?;
+            let changes = saving.changes().map(|c| pending.map_or(c.clone(), |p| p.then(c)));
+            let written = saving.write(&mut |_| true)?.ok_or("the save was stopped")?;
+            hak.saved(written)?;
+            Ok(Some(changes))
+        })(),
+    };
+    match saved {
+        Ok(changes) => {
             after_save(app, i);
+            if let (Some(link), Some(changes)) = (&link, changes) {
+                let outcome = update_with(link, changes);
+                source_done(app, id, outcome);
+            }
             true
         }
         Err(e) => {
@@ -985,6 +1007,10 @@ fn save_job(app: &mut Moonglow, id: u32, ask: bool, then: Then, after: AfterSave
         }
     };
     let total = saving.size();
+    // (Linked to a source: it is updated once the hak is written, with what
+    // the save changes, read before; and what an earlier update left.)
+    let link = source_link(app, saving.path());
+    let pending = link.as_ref().and(app.haks[i].source_pending.clone());
     // (Taken by the job's end; left here where it never began.)
     let after = std::rc::Rc::new(std::cell::RefCell::new(Some(after)));
     let at_end = after.clone();
@@ -993,12 +1019,33 @@ fn save_job(app: &mut Moonglow, id: u32, ask: bool, then: Then, after: AfterSave
         move |cx| {
             // (A panic is a failure said, and what follows is told so: it
             // skipped the job's end, and what was to follow with it.)
-            let write = || saving.write(&mut |done| written(&cx.progress, done, total));
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(write)).unwrap_or_else(|p| {
-                Err(format!("it stopped unexpectedly: {}", crate::jobs::panic_text(&p)))
+            let work = || {
+                let changes = link.as_ref().map(|_| {
+                    cx.progress.say("Reading what the save changes");
+                    saving.changes().map(|c| pending.map_or(c.clone(), |p| p.then(c)))
+                });
+                let saved = saving.write(&mut |done| written(&cx.progress, done, total));
+                let source = match (&link, changes, &saved) {
+                    (Some(link), Some(changes), Ok(Some(_))) => {
+                        cx.progress.say(format!("Updating the source, {}", link.root.display()));
+                        Some(update_with(link, changes))
+                    }
+                    _ => None,
+                };
+                (saved, source)
+            };
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|p| {
+                let why = format!("it stopped unexpectedly: {}", crate::jobs::panic_text(&p));
+                (Err(why), None)
             })
         },
-        move |app, saved| {
+        move |app, (saved, source)| {
+            // (The source's update is said once the hak's save is.)
+            let source_after = |app: &mut Moonglow| {
+                if let Some(outcome) = source {
+                    source_done(app, id, outcome);
+                }
+            };
             let ok = match app.haks.iter().position(|d| d.id == id) {
                 // (Let go of meanwhile: written, or not.)
                 None => matches!(saved, Ok(Some(_))),
@@ -1032,6 +1079,7 @@ fn save_job(app: &mut Moonglow, id: u32, ask: bool, then: Then, after: AfterSave
                     }
                 }
             };
+            source_after(app);
             let after = at_end.borrow_mut().take();
             if let Some(after) = after {
                 after(app, ok);
@@ -1161,9 +1209,11 @@ pub const SAVE: &str = "Save";
 pub const SAVE_AS: &str = "Save As…";
 pub const RENAME: &str = "Rename…";
 pub const EDIT_TABLE: &str = "Edit Table";
+pub const LINK_SOURCE: &str = "Link to Source…";
+pub const UPDATE_SOURCE: &str = "Update Source";
 /// The header's controls in its order, as its record names them (the
 /// tests' `header_holds`).
-pub const HAK_CONTROLS: [&str; 12] = [
+pub const HAK_CONTROLS: [&str; 14] = [
     ADD_FILES,
     ADD_FOLDER,
     REMOVE,
@@ -1174,6 +1224,8 @@ pub const HAK_CONTROLS: [&str; 12] = [
     SAVE,
     SAVE_AS,
     UPDATE_FROM_FOLDER,
+    LINK_SOURCE,
+    UPDATE_SOURCE,
     RENAME,
     EDIT_TABLE,
 ];
@@ -1199,6 +1251,8 @@ struct HeaderAsked {
     save: bool,
     save_as: bool,
     update: bool,
+    link_source: bool,
+    update_source: bool,
     rename: bool,
     edit_table: bool,
     pressed: Option<crate::blueprint::Pressed>,
@@ -1213,7 +1267,7 @@ struct HeaderAsked {
 /// Folder, Rename…, Edit Table), and OK and Cancel at its end. What has no
 /// room loses its words, then goes into More, Find, Save and Save As…
 /// last. Its Find typed sets the hak's (`filter`).
-fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool) -> HeaderAsked {
+fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> HeaderAsked {
     use mg_uikit::Icon;
     use mg_uikit::header::{EditorHeader, Item};
     use std::cell::RefCell;
@@ -1326,6 +1380,18 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool) -> HeaderAsked {
                 .enabled(d.folder.is_some())
                 .tip(folder_tip),
         )
+        .right(Item::button(Icon::Link, LINK_SOURCE).in_more().enabled(source.can_link).tip(
+            match &source.linked {
+                Some(dir) => format!("Linked to {dir}: link the hak to another source folder"),
+                None => "Link the hak to its source folder: Save then updates it".to_string(),
+            },
+        ))
+        .right(
+            Item::button(Icon::Update, UPDATE_SOURCE)
+                .in_more()
+                .enabled(source.linked.is_some() && d.source_pending.is_some())
+                .tip("Update Source: take what the last saves changed into the source again"),
+        )
         .right(
             Item::button(Icon::Rename, RENAME)
                 .in_more()
@@ -1351,6 +1417,8 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool) -> HeaderAsked {
         save: out.clicked(SAVE),
         save_as: out.clicked(SAVE_AS),
         update: out.clicked(UPDATE_FROM_FOLDER),
+        link_source: out.clicked(LINK_SOURCE),
+        update_source: out.clicked(UPDATE_SOURCE),
         rename: out.clicked(RENAME),
         edit_table: out.clicked(EDIT_TABLE),
         pressed: out.end,
@@ -1837,10 +1905,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, id: u32) {
     let tab = Tab::Hak(id);
     // The game's own haks are never written: Save As makes a copy.
     let game_root = app.install.as_ref().map(|gi| gi.root.clone());
+    let source = HakSource::of(app, i);
     let doc = &mut app.haks[i];
     doc.hovered = ui.rect_contains_pointer(ui.max_rect());
     let in_game = doc.is_in_game(game_root.as_deref());
-    let asked = header(ui, doc, in_game);
+    let asked = header(ui, doc, in_game, &source);
     // OK and Cancel at the header's end, as the other editors have them: a
     // hak is saved when asked, so OK saves it and closes it, Cancel closes
     // it as last saved (asked about first, as its × asks); a description
@@ -1855,6 +1924,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, id: u32) {
     let mut lines = Vec::new();
     if in_game {
         lines.push(GAME_NOTICE.to_string());
+    }
+    if source.linked.is_some() && app.haks[i].source_pending.is_some() {
+        lines.push(SOURCE_NOTICE.to_string());
     }
     let facts = app.haks[i].facts();
     if facts.past > 0 {
@@ -1955,6 +2027,12 @@ fn run(app: &mut Moonglow, ctx: &egui::Context, id: u32, asked: HeaderAsked, row
     if asked.update {
         update_from_folder(app, i);
     }
+    if asked.link_source {
+        link_source(app, i);
+    }
+    if asked.update_source {
+        update_source(app, i);
+    }
     if asked.add_files {
         let files = app.dialogs.open_files(FileKind::HakFiles, None);
         add(app, i, files);
@@ -1985,6 +2063,185 @@ pub(crate) fn view(app: &mut Moonglow, ctx: &egui::Context, id: u32, key: ResKey
     }
     // (The Right Dock was drawn before the editor this frame.)
     ctx.request_repaint();
+}
+
+/// The notice of a source the last saves did not reach.
+pub const SOURCE_NOTICE: &str = "The hak's source was not updated: Update Source (More) tries again, and the next Save does too.";
+
+/// The hak's source as the header shows it: the folder that the open
+/// module's project file links the hak to (`[haks]`, GitHub issue 60),
+/// and whether Link to Source… can write a link (a module with a project
+/// file's place is open, and the hak has a file).
+pub(crate) struct HakSource {
+    pub(crate) linked: Option<String>,
+    pub(crate) can_link: bool,
+}
+
+impl HakSource {
+    fn of(app: &Moonglow, i: usize) -> HakSource {
+        let path = app.haks[i].hak.path.as_deref();
+        let linked = path.and_then(|p| source_link(app, p)).map(|l| l.root.display().to_string());
+        let place = app.ws.as_ref().and_then(|ws| ws.module.project_file.place());
+        HakSource { linked, can_link: place.is_some() && path.is_some() }
+    }
+}
+
+/// Where a hak saved to `path` updates its source: the folder and target
+/// that the open module's project file links a hak of that file name to.
+pub(crate) struct SourceLink {
+    root: PathBuf,
+    target: Option<String>,
+    /// The hak's file name (`cep_custom.hak`), whose target is the default.
+    packed: String,
+}
+
+pub(crate) fn source_link(app: &Moonglow, path: &Path) -> Option<SourceLink> {
+    let packed = path.file_name()?.to_string_lossy().into_owned();
+    let (root, target) = app.ws.as_ref()?.module.project_file.hak_source(&packed)?;
+    Some(SourceLink { root, target, packed })
+}
+
+/// What a save's update of the source came to: the changes it was to
+/// take (none where they could not be read), and what it did or why it
+/// failed.
+pub(crate) struct SourceOutcome {
+    /// The hak's file name.
+    packed: String,
+    changes: Option<mg_module::hak_source::Changes>,
+    result: Result<mg_module::hak_source::Updated, String>,
+}
+
+/// Takes `changes` (read before the save wrote the hak; `Err` where they
+/// could not be) into the source `link` names.
+fn update_with(
+    link: &SourceLink,
+    changes: Result<mg_module::hak_source::Changes, String>,
+) -> SourceOutcome {
+    match changes {
+        Ok(changes) => {
+            let result = mg_module::hak_source::update(
+                &link.root,
+                link.target.as_deref(),
+                &link.packed,
+                &changes,
+            );
+            SourceOutcome { packed: link.packed.clone(), changes: Some(changes), result }
+        }
+        Err(e) => SourceOutcome { packed: link.packed.clone(), changes: None, result: Err(e) },
+    }
+}
+
+/// Says what an update of hak `id`'s source did. Where it failed, what it
+/// was to take is kept for Update Source and the next save.
+fn source_done(app: &mut Moonglow, id: u32, outcome: SourceOutcome) {
+    let name = &outcome.packed;
+    // (Closed meanwhile: said all the same.)
+    let d = app.haks.iter_mut().find(|d| d.id == id);
+    match outcome.result {
+        Ok(done) => {
+            if let Some(d) = d {
+                d.source_pending = None;
+            }
+            for w in &done.warnings {
+                app.log.warn(format!("{name}'s source: {w}"));
+            }
+            app.log.info(format!(
+                "Updated {name}'s source (target {}): {} files written, {} removed",
+                done.target,
+                done.report.written.len(),
+                done.report.removed.len()
+            ));
+        }
+        Err(e) => {
+            if let Some(d) = d.filter(|_| outcome.changes.is_some()) {
+                d.source_pending = outcome.changes;
+            }
+            app.log.error(format!(
+                "Could not update {name}'s source: {e}. Update Source (More) tries again."
+            ));
+        }
+    }
+}
+
+/// Link to Source… (More): the folder chosen, a nasher project inside the
+/// open module's project with a target that packs the hak, is written into
+/// the project file's `[haks]`; Save then updates it.
+pub(crate) fn link_source(app: &mut Moonglow, i: usize) {
+    let Some(path) = app.haks[i].hak.path.clone() else {
+        app.log.error("Link to Source: save the hak first");
+        return;
+    };
+    let Some(place) = app.ws.as_ref().and_then(|ws| ws.module.project_file.place()).cloned() else {
+        app.log.error(
+            "Link to Source: open the module whose project the hak's source is in first (the \
+             link is kept in its project file)",
+        );
+        return;
+    };
+    let start = source_link(app, &path).map(|l| l.root).unwrap_or_else(|| place.root.clone());
+    let Some(dir) = app.dialogs.pick_folder("Link to Source", Some(&start)) else { return };
+    let packed = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let target = match mg_module::nasher::Package::read(&dir) {
+        Ok(p) => p.target_packing(&packed).map(|t| t.name.clone()),
+        Err(e) => {
+            app.log.error(format!("Link to Source: {}: {e}", dir.display()));
+            return;
+        }
+    };
+    let Some(target) = target else {
+        app.log.error(format!(
+            "Link to Source: no target in {} packs {packed}",
+            mg_module::nasher::Package::config_path(&dir).display()
+        ));
+        return;
+    };
+    let inside = dir.canonicalize().ok().and_then(|d| {
+        let root = place.root.canonicalize().ok()?;
+        d.strip_prefix(&root).ok().map(Path::to_path_buf)
+    });
+    let Some(inside) = inside else {
+        app.log.error(format!(
+            "Link to Source: the folder is to be inside the module's project ({})",
+            place.root.display()
+        ));
+        return;
+    };
+    let relative = inside.to_string_lossy().replace('\\', "/");
+    if let Err(e) =
+        mg_module::project_file::ProjectFile::set_hak_source(&place, &stem, &relative, None)
+    {
+        app.log.error(format!("Link to Source: {e}"));
+        return;
+    }
+    let shown = if relative.is_empty() { ".".to_string() } else { relative };
+    app.log
+        .info(format!("Linked {packed} to its source {shown} (target {target}): Save updates it"));
+    if let Some(ws) = app.ws.as_mut() {
+        let had = ws.module.project_file.found;
+        if ws.module.reread_project_file() {
+            app.log_project_file(true, had);
+        }
+    }
+}
+
+/// Update Source (More): what the last saves changed and the source did
+/// not take, taken again, as a job.
+pub(crate) fn update_source(app: &mut Moonglow, i: usize) {
+    let id = app.haks[i].id;
+    let link = app.haks[i].hak.path.as_deref().and_then(|p| source_link(app, p));
+    let (Some(link), Some(changes)) = (link, app.haks[i].source_pending.clone()) else {
+        app.log.info("Update Source: the source has what the hak's saves changed");
+        return;
+    };
+    app.start_job_apart(
+        UPDATE_SOURCE,
+        move |cx| {
+            cx.progress.say(format!("Updating {}", link.root.display()));
+            update_with(&link, Ok(changes))
+        },
+        move |app, outcome| source_done(app, id, outcome),
+    );
 }
 
 /// Update from Folder (More, Details): what the folder has now, its files

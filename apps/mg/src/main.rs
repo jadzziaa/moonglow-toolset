@@ -1148,22 +1148,25 @@ enum Cmd {
         #[arg(long, conflicts_with_all = ["keep_going", "ndb"])]
         no_compile: bool,
     },
-    /// Take a module saved in another editor (Aurora) back into its nasher
-    /// project, as `nasher unpack --removeDeleted` does: only files whose
-    /// contents changed are written, new ones go where nasher.cfg's rules
-    /// put them, and the files of resources the module no longer has are
-    /// deleted. Compiled scripts (.ncs, .ndb) are not taken.
+    /// Take a module or hak saved in another editor (Aurora) back into its
+    /// nasher project, as `nasher unpack --removeDeleted` does: only files
+    /// whose contents changed are written, new ones go where nasher.cfg's
+    /// rules put them, and the files of resources the module no longer has
+    /// are deleted. Compiled scripts (.ncs, .ndb) are not taken.
     UpdateProject {
-        /// The module the other editor saved.
+        /// The module or hak the other editor saved.
         module: PathBuf,
-        /// The project's folder (with its nasher.cfg).
-        project: PathBuf,
+        /// The project's folder (with its nasher.cfg). For a hak, by default
+        /// the source that `[haks]` links it to, in the moonglow.toml of the
+        /// current folder or the nearest folder above it.
+        project: Option<PathBuf>,
         /// The module as it was packed. Only what changed between it and
         /// MODULE is taken; files changed in the project since are kept.
         #[arg(long)]
         base: Option<PathBuf>,
-        /// The target to unpack into (default: the target that packs a
-        /// module).
+        /// The target to unpack into (default: the target that packs a file
+        /// of MODULE's name; for a module where none does, the target that
+        /// packs a module).
         #[arg(long)]
         target: Option<String>,
     },
@@ -4087,7 +4090,14 @@ fn run(cli: &Cli) -> Result<Output> {
             out
         }
         Cmd::UpdateProject { module, project, base, target } => {
-            let (mut p, current) = mg_module::nasher::Project::open(project, target.as_deref())?;
+            let packed = module.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let (project, target) = match project {
+                Some(dir) => (dir.clone(), target.clone()),
+                None => hak_source(&packed, target.as_deref())?,
+            };
+            let project = &project;
+            let (mut p, current) =
+                mg_module::nasher::Project::open_packing(project, target.as_deref(), &packed)?;
             let read = |path: &Path| -> Result<mg_module::nasher::Resources> {
                 let m = Module::open(path)?;
                 Ok(m.keys().filter_map(|k| Some((*k, m.shared(k)?.clone()))).collect())
@@ -4096,6 +4106,8 @@ fn run(cli: &Cli) -> Result<Output> {
             let base = base.as_deref().map(read).transpose()?;
             let (report, taken) = p.unpack(&current, &saved, base.as_ref())?;
             let mut out = Output::new(json!({
+                "project": path_text(project),
+                "target": p.target,
                 "taken": taken,
                 "written": report.written.iter().map(|f| path_text(f)).collect::<Vec<_>>(),
                 "removed": report.removed.iter().map(|f| path_text(f)).collect::<Vec<_>>(),
@@ -6651,6 +6663,29 @@ fn gff(
             Ok(out)
         }
     }
+}
+
+/// The source of the hak `packed` (its file name) that `[haks]` links it to,
+/// in the moonglow.toml of the current folder or the nearest folder above
+/// it; with `target` where given, else the link's.
+fn hak_source(packed: &str, target: Option<&str>) -> Result<(PathBuf, Option<String>)> {
+    use mg_module::project_file::{FILE_NAME, ProjectFile};
+    let here = std::env::current_dir()?;
+    let Some(root) = here.ancestors().find(|d| d.join(FILE_NAME).is_file()) else {
+        bail!(
+            "no {FILE_NAME} in {} or above it to find {packed}'s source in: give the project's \
+             folder",
+            here.display()
+        );
+    };
+    let file = ProjectFile::read(root);
+    let (dir, linked) = file.hak_source(packed).ok_or_else(|| {
+        anyhow::anyhow!(
+            "{} links no source to {packed} ([haks]): give the project's folder",
+            root.join(FILE_NAME).display()
+        )
+    })?;
+    Ok((dir, target.map(str::to_string).or(linked)))
 }
 
 #[cfg(test)]

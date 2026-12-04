@@ -26,6 +26,7 @@ pub mod game_data;
 pub use mg_rules::grass;
 pub mod ground;
 pub mod hak_edit;
+pub mod hak_source;
 pub mod haks;
 pub mod instances;
 pub mod journal;

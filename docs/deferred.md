@@ -119,6 +119,21 @@ Size: S (an hour or two), M (a day or so), L (several days).
   asked: the work of 2026-11-26 was the lines both sides added and the
   conflict file; deletion was kept filed) (The Domains of Dread's builder
   proposal, C9)
+- **Opening a hak from its source, as the module is opened from its
+  project** (GitHub issue 60, 2026-12-03). The hak editor opens the
+  packed `.hak`, and a linked hak's Save updates its source after it
+  writes the hak ([A hak's source](manual/03-modules.md#a-haks-source)).
+  Opening the hak from the source folder would pack it at every save,
+  which is slow for a hak of gigabytes, and Test Module reads the packed
+  hak. (M) (beyond what was asked: the owner's ruling "hak source: as
+  recommended" left it out)
+- **Saving a linked hak on Windows** (GitHub issue 60, 2026-12-03). The
+  save reads what it changed from the old hak first, then writes the new
+  hak beside it and moves it over the old one while the editor still
+  holds the old one open (as every hak save has done since the editor
+  wrote haks as a job). On Linux the move works with the file open. On
+  Windows, replacing a file that is open needs a check that it works,
+  and that the source update then runs. (S) (waits on a Windows machine)
 
 ## Test loop
 

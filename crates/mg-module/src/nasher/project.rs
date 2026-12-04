@@ -240,6 +240,33 @@ fn resource_of(file_name: &str) -> Option<(ResKey, Form)> {
 }
 
 impl Project {
+    /// Opens the project at `root` as [`Project::open`] does, by default
+    /// at the target that packs a file named `packed` (`cep_custom.hak`;
+    /// for a module where none does, the target that packs a module).
+    pub fn open_packing(
+        root: &Path,
+        target: Option<&str>,
+        packed: &str,
+    ) -> Result<(Project, Resources), ModuleError> {
+        if target.is_some() {
+            return Project::open(root, target);
+        }
+        let package = Package::read(root)?;
+        if let Some(t) = package.target_packing(packed) {
+            return Project::open(root, Some(&t.name.clone()));
+        }
+        let module = Path::new(packed)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("mod") || e.eq_ignore_ascii_case("nwm"));
+        if module {
+            return Project::open(root, None);
+        }
+        Err(ModuleError::Source {
+            name: Package::config_path(root).display().to_string(),
+            message: format!("no target packs {packed} (name one)"),
+        })
+    }
+
     /// Opens the project at `root`, editing `target` (by default the target
     /// that packs a module). Returns its resources.
     pub fn open(root: &Path, target: Option<&str>) -> Result<(Project, Resources), ModuleError> {

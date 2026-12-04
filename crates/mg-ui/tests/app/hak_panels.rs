@@ -1523,3 +1523,89 @@ fn details_cuts_a_long_path_by_its_folders() {
     let whole = path.display().to_string();
     assert!(whole.ends_with(&cut["…".len()..]), "{cut} the end of {whole}");
 }
+
+/// A nasher project whose target `cep` packs `cep_custom.hak` from `hak/`.
+const HAK_PROJECT: &str = "[package]\n  [package.rules]\n  \"*\" = \"src\"\n\n\
+    [target]\nname = \"default\"\nfile = \"m.mod\"\n  [target.sources]\n  include = \"src/**/*\"\n\n\
+    [target]\nname = \"cep\"\nfile = \"cep_custom.hak\"\n  [target.sources]\n  \
+    include = \"hak/**/*\"\n  [target.rules]\n  \"*\" = \"hak\"\n";
+
+/// GitHub issue 60: Link to Source… writes the hak's `[haks]` link into
+/// the module's project file; then Save writes the hak and takes what it
+/// changed into the source, keeping a file changed in the source since
+/// (a pull). An update that fails is said, in the log and the notice;
+/// Update Source tries it again once the cause is mended.
+#[test]
+fn a_linked_hak_s_save_updates_its_source() {
+    use mg_module::hak_edit::{Hak, Source, key_for};
+    let dir = project_folder("ui-hak-source", &[]);
+    let source = dir.join("source");
+    std::fs::create_dir_all(source.join("hak")).unwrap();
+    std::fs::write(source.join("nasher.cfg"), HAK_PROJECT).unwrap();
+    let bytes = |t: &str| Source::Bytes(std::sync::Arc::from(t.as_bytes()));
+    let key = |n: &str| key_for(n).unwrap();
+    let path = mg_testkit::scratch_dir("ui-hak-source-haks").join("cep_custom.hak");
+    let mut packed = Hak::new();
+    let mut files = Vec::new();
+    for n in ["a", "c"] {
+        std::fs::write(source.join(format!("hak/{n}.2da")), format!("{n} packed")).unwrap();
+        files.push((key(&format!("{n}.2da")), bytes(&format!("{n} packed"))));
+    }
+    packed.add_sources(files).unwrap();
+    packed.save(Some(&path)).unwrap();
+    let dialogs = NoDialogs { folders: vec![source.clone()], ..Default::default() };
+    let mut app = Moonglow::new(None, Box::new(dialogs));
+    app.settings.no_last_area = true;
+    app.open_module(&dir);
+    let id = hv::open_at(&mut app, &path).unwrap();
+    let mut h = harness(app, 1400.0, 900.0);
+    settle(&mut h);
+    let logged = |h: &Harness<'_, Moonglow>, text: &str| {
+        h.state().log.entries.iter().any(|(_, m)| m.contains(text))
+    };
+    let read = |p: &str| std::fs::read_to_string(source.join(p)).ok();
+
+    // Linked: the project file says so.
+    hak_tool(&mut h, hv::LINK_SOURCE).click();
+    settle(&mut h);
+    let team = std::fs::read_to_string(dir.join("moonglow.toml")).unwrap();
+    assert!(team.contains("[haks]\ncep_custom = \"source\"\n"), "{team}");
+    assert!(logged(&h, "Linked cep_custom.hak to its source source (target cep)"));
+
+    // A pull changes c; the editor changes a and adds d, and saves.
+    std::fs::write(source.join("hak/c.2da"), "c pulled").unwrap();
+    doc_mut(&mut h, id)
+        .hak
+        .add_sources(vec![(key("a.2da"), bytes("a edited")), (key("d.2da"), bytes("d new"))])
+        .unwrap();
+    settle(&mut h);
+    hak_tool(&mut h, hv::SAVE).click();
+    settle(&mut h);
+    assert!(!doc(&h, id).hak.is_dirty(), "saved");
+    assert_eq!(read("hak/a.2da").as_deref(), Some("a edited"));
+    assert_eq!(read("hak/d.2da").as_deref(), Some("d new"));
+    assert_eq!(read("hak/c.2da").as_deref(), Some("c pulled"), "the pull kept");
+    assert!(logged(&h, "Updated cep_custom.hak's source (target cep): 2 files written, 0 removed"));
+    assert!(h.query_by_label_contains(hv::SOURCE_NOTICE).is_none());
+
+    // The source's project no longer packs the hak: the hak is saved, its
+    // source not, and that is said.
+    std::fs::write(source.join("nasher.cfg"), HAK_PROJECT.replace("cep_custom.hak", "x.hak"))
+        .unwrap();
+    doc_mut(&mut h, id).hak.remove(&[key("c.2da")]);
+    settle(&mut h);
+    hak_tool(&mut h, hv::SAVE).click();
+    settle(&mut h);
+    assert!(!doc(&h, id).hak.is_dirty(), "the hak is saved all the same");
+    assert!(logged(&h, "Could not update cep_custom.hak's source"));
+    assert!(logged(&h, "no target packs cep_custom.hak"));
+    assert_eq!(read("hak/c.2da").as_deref(), Some("c pulled"));
+    h.get_by_label_contains(hv::SOURCE_NOTICE);
+    // Mended: Update Source takes it.
+    std::fs::write(source.join("nasher.cfg"), HAK_PROJECT).unwrap();
+    hak_tool(&mut h, hv::UPDATE_SOURCE).click();
+    settle(&mut h);
+    assert_eq!(read("hak/c.2da"), None, "taken out");
+    assert!(logged(&h, "Updated cep_custom.hak's source (target cep): 0 files written, 1 removed"));
+    assert!(h.query_by_label_contains(hv::SOURCE_NOTICE).is_none());
+}

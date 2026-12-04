@@ -654,6 +654,18 @@ pub fn kind_of(t: ResType) -> Option<&'static str> {
     KINDS.iter().find(|(_, types)| types.contains(&t)).map(|(k, _)| *k)
 }
 
+/// A hak's source, as `[haks]` names it: `name = "path"`, or
+/// `name = { path = "path", target = "target" }`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HakLink {
+    /// The nasher project's folder, from the project file's folder (`""`
+    /// or `"."`: that folder itself).
+    pub path: String,
+    /// The target that packs the hak, where it is not the one whose file
+    /// is the hak's.
+    pub target: Option<String>,
+}
+
 /// A project's rules, as its files say them.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProjectFile {
@@ -697,6 +709,9 @@ pub struct ProjectFile {
     /// The claims table as read (none without `[claims] file`; empty
     /// where the file isn't there yet).
     pub claim_table: Option<crate::claims::Claims>,
+    /// `[haks]`: each hak's source (a nasher project), by the hak's name
+    /// in lower case. The hak editor's Save updates it (GitHub issue 60).
+    pub haks: std::collections::BTreeMap<String, HakLink>,
     /// `[commands]`, in the file's order.
     pub commands: Vec<ProjectCommand>,
     /// `[commands] on_open`: the name of the command (one of
@@ -1372,7 +1387,7 @@ impl ProjectFile {
             // (A .mod's folder holds other modules: what is a checkout's,
             // and the builder's own file, are a project folder's. Its
             // `[nwsync]` server is read, but not what runs a command.)
-            if beside && matches!(section, "claims" | "commands" | "plugins" | "builder") {
+            if beside && matches!(section, "claims" | "commands" | "plugins" | "builder" | "haks") {
                 r.warn(
                     key.span().start,
                     format!(
@@ -1591,6 +1606,7 @@ impl ProjectFile {
                     }
                 }
                 ("claims", false) => self.read_claim_rules(&mut r, entry),
+                ("haks", false) => self.read_hak_links(&mut r, entry),
                 ("talk", false) => self.read_talk_rules(&mut r, entry),
                 ("bake", false) => self.read_bake_rules(&mut r, entry),
                 ("palette", false) => {
@@ -1784,7 +1800,7 @@ impl ProjectFile {
                 }
                 (
                     "make_static" | "tags" | "store" | "resrefs" | "used" | "claims" | "commands"
-                    | "pack" | "talk" | "palette" | "bake" | "tilesets",
+                    | "pack" | "talk" | "palette" | "bake" | "tilesets" | "haks",
                     true,
                 ) => r.warn(
                     key.span().start,
@@ -1936,6 +1952,49 @@ impl ProjectFile {
         }
     }
 
+    /// Reads `[haks]`: each hak's source folder, and its target.
+    fn read_hak_links(&mut self, r: &mut Reader, entry: Entry) {
+        for e in r.section(entry) {
+            let name = e.0.get_ref().trim().to_ascii_lowercase();
+            if crate::hak_edit::key_for(&format!("{name}.hak")).is_err() {
+                r.warn(e.0.span().start, format!("\"{name}\" is not a hak's name"));
+                continue;
+            }
+            let link = match e.1.get_ref() {
+                DeValue::String(_) => r.file_inside(e).map(|path| HakLink { path, target: None }),
+                DeValue::Table(t) => {
+                    let (mut path, mut target) = (None, None);
+                    for f in in_order(t) {
+                        match f.0.get_ref().as_ref() {
+                            "path" => path = r.file_inside(f),
+                            "target" => target = r.text(f).map(|t| t.trim().to_string()),
+                            _ => r.unknown("haks", f),
+                        }
+                    }
+                    match path {
+                        Some(path) => {
+                            Some(HakLink { path, target: target.filter(|t| !t.is_empty()) })
+                        }
+                        None => {
+                            r.warn(e.0.span().start, format!("{name}: its path is missing"));
+                            None
+                        }
+                    }
+                }
+                _ => {
+                    let said = format!(
+                        "{name} is to be a folder in quotes, or {{ path = \"…\", target = \"…\" }}"
+                    );
+                    r.warn(e.1.span().start, said);
+                    None
+                }
+            };
+            if let Some(link) = link {
+                self.haks.insert(name, link);
+            }
+        }
+    }
+
     /// Reads `[claims]`.
     fn read_claim_rules(&mut self, r: &mut Reader, entry: Entry) {
         use crate::claims::{ClaimRules, Others, Unclaimed};
@@ -2058,6 +2117,59 @@ impl ProjectFile {
     }
 
     /// The claims table's file, where the project names one.
+    /// The source folder of the hak named `hak` (its file name, `.hak`
+    /// or not; any case), and the target that packs it where `[haks]`
+    /// names one: `None` where the project does not link the hak.
+    pub fn hak_source(&self, hak: &str) -> Option<(PathBuf, Option<String>)> {
+        let root = self.path.as_deref()?.parent()?;
+        let name = hak.trim();
+        let name = name
+            .len()
+            .checked_sub(4)
+            .filter(|&n| name.is_char_boundary(n) && name[n..].eq_ignore_ascii_case(".hak"))
+            .map_or(name, |n| &name[..n]);
+        let link = self.haks.get(&name.to_ascii_lowercase())?;
+        let dir = match link.path.as_str() {
+            "" | "." => root.to_path_buf(),
+            path => root.join(path),
+        };
+        Some((dir, link.target.clone()))
+    }
+
+    /// Links the hak `hak` to its source in the team's file (`[haks]`):
+    /// `path` from the file's folder, with `target` where given; the
+    /// rest of the file kept as written.
+    pub fn set_hak_source(
+        place: &Place,
+        hak: &str,
+        path: &str,
+        target: Option<&str>,
+    ) -> std::io::Result<()> {
+        let invalid = |e: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, e);
+        let name = hak.trim().to_ascii_lowercase();
+        crate::hak_edit::key_for(&format!("{name}.hak"))
+            .map_err(|e| invalid(format!("\"{name}\": {e}")))?;
+        let path = match path.trim() {
+            "" | "." => ".",
+            path => path,
+        };
+        if let Some(problem) =
+            crate::project_plugins::inside_problem(path, "file").filter(|_| path != ".")
+        {
+            return Err(invalid(format!("\"{path}\": {problem}")));
+        }
+        let quoted = |s: &str| toml_edit::Value::from(s).to_string().trim().to_string();
+        let value = match target {
+            Some(t) => format!("{{ path = {}, target = {} }}", quoted(path), quoted(t)),
+            None => quoted(path),
+        };
+        let file = place.team();
+        let text = text_to_rewrite(&file, &place.team_name())?;
+        let text = with_value_in(&place.team_name(), &text, "haks", &name, Some(&value))
+            .map_err(invalid)?;
+        crate::write_replacing(&file, text.as_bytes())
+    }
+
     pub fn claims_path(&self) -> Option<PathBuf> {
         let root = self.path.as_deref()?.parent()?;
         self.claims.path_in(root)
@@ -2508,6 +2620,67 @@ keeper_variable = "tdod_store"
     /// `[lights]`: the team's word on lights made as content wins over the
     /// builder's option; the hak and the first row are read, and what
     /// isn't understood said.
+    /// `[haks]` links a hak to its source: a folder, or a folder and a
+    /// target; found by the hak's name in any case, with or without
+    /// `.hak`. A path out of the project, a name that is no hak's, and a
+    /// value of another kind are warnings; the section is the team's.
+    #[test]
+    fn haks_link_each_hak_to_its_source() {
+        let dir = mg_testkit::scratch_dir("project-file-haks");
+        std::fs::write(
+            dir.join(FILE_NAME),
+            "[haks]\ncep_custom = \"source/cep\"\ntdod_top = { path = \".\", target = \"top\" }\n\
+             far = \"../elsewhere\"\n\"not a hak name at all\" = \"x\"\nodd = 3\n",
+        )
+        .unwrap();
+        let p = ProjectFile::read(&dir);
+        assert_eq!(p.hak_source("CEP_Custom.hak"), Some((dir.join("source/cep"), None)));
+        assert_eq!(p.hak_source("tdod_top"), Some((dir.clone(), Some("top".into()))));
+        assert_eq!(p.hak_source("far"), None);
+        assert_eq!(p.hak_source("odd"), None);
+        let warned = p.warnings.join("\n");
+        assert!(warned.contains("inside the project"), "{warned}");
+        assert!(warned.contains("is not a hak's name"), "{warned}");
+        assert!(warned.contains("odd is to be a folder in quotes"), "{warned}");
+        // (The builder's own file cannot link one.)
+        ProjectFile::write_user(&dir, "[haks]\nmine = \"x\"\n").unwrap();
+        let p = ProjectFile::read(&dir);
+        assert_eq!(p.hak_source("mine"), None);
+        assert!(p.warnings.join("\n").contains("[haks] is the team's"), "{:?}", p.warnings);
+    }
+
+    /// Link to Source writes `[haks]` into the team's file, keeping the
+    /// rest as written, and replaces a link that is there.
+    #[test]
+    fn a_hak_s_link_is_written_into_the_team_s_file() {
+        let dir = mg_testkit::scratch_dir("project-file-set-hak");
+        let place = Place::folder(&dir);
+        ProjectFile::set_hak_source(&place, "CEP_Custom", "source/cep", None).unwrap();
+        let text = std::fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert_eq!(text, "[haks]\ncep_custom = \"source/cep\"\n");
+        std::fs::write(
+            dir.join(FILE_NAME),
+            format!("# The team's rules.\n[tilesets]\nhidden = [\"tdm01\"]\n\n{text}"),
+        )
+        .unwrap();
+        ProjectFile::set_hak_source(&place, "tdod_top", "", Some("top")).unwrap();
+        ProjectFile::set_hak_source(&place, "cep_custom", "hak/cep", None).unwrap();
+        let text = std::fs::read_to_string(dir.join(FILE_NAME)).unwrap();
+        assert!(
+            text.starts_with("# The team's rules.\n[tilesets]\nhidden = [\"tdm01\"]\n"),
+            "{text}"
+        );
+        let p = ProjectFile::read(&dir);
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert_eq!(p.hak_source("cep_custom"), Some((dir.join("hak/cep"), None)));
+        assert_eq!(p.hak_source("tdod_top"), Some((dir.clone(), Some("top".into()))));
+        let e = ProjectFile::set_hak_source(&place, "cep_custom", "../x", None).unwrap_err();
+        assert!(e.to_string().contains("no .."), "{e}");
+        assert!(
+            ProjectFile::set_hak_source(&place, "much_too_long_a_hak_name", "x", None).is_err()
+        );
+    }
+
     #[test]
     fn lights_are_the_team_s_word() {
         let p = read("[lights]\ngenerated = true\nhak = \"tdod_lights.hak\"\nfirst_row = 20000\n");

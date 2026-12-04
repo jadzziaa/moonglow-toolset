@@ -623,6 +623,14 @@ impl Package {
             .or_else(|| self.targets.iter().find(|t| t.is_module()))
     }
 
+    /// The first target that packs a file named `file` (its name alone,
+    /// any case: `cep_custom.hak`).
+    pub fn target_packing(&self, file: &str) -> Option<&Target> {
+        self.targets
+            .iter()
+            .find(|t| Path::new(&t.file).file_name().is_some_and(|n| n.eq_ignore_ascii_case(file)))
+    }
+
     /// A target by name.
     pub fn target(&self, name: &str) -> Option<&Target> {
         self.targets.iter().find(|t| t.name == name)

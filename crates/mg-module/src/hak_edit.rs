@@ -826,6 +826,34 @@ pub struct Saved {
 }
 
 impl Saving {
+    /// What this save changes from the hak as it was opened or last saved,
+    /// for its source ([`crate::hak_source`]): the resources new or changed
+    /// since, and the archive's own of those changed or taken out. Only
+    /// those are read, not the whole hak. Called before [`Saving::write`],
+    /// which replaces the archive.
+    pub fn changes(&self) -> Result<crate::hak_source::Changes, String> {
+        let mut changes = crate::hak_source::Changes::default();
+        let mut kept = std::collections::HashSet::new();
+        for item in &self.items {
+            if item.source == Source::Archive {
+                kept.insert(item.key);
+            } else {
+                let bytes = read_item(self.archive.as_deref(), item)?;
+                changes.saved.insert(item.key, bytes.into());
+            }
+        }
+        if let Some(archive) = self.archive.as_deref() {
+            // (In order: the archive lists them in no order of its own.)
+            let mut keys: Vec<ResKey> = archive.keys().filter(|k| !kept.contains(k)).collect();
+            keys.sort();
+            for key in keys {
+                let bytes = archive.read_anywhere(&key).map_err(|e| e.to_string())?;
+                changes.base.insert(key, bytes.into_owned().into());
+            }
+        }
+        Ok(changes)
+    }
+
     /// The bytes of the resources it writes.
     pub fn size(&self) -> u64 {
         self.items.iter().map(|i| i.size).sum()
