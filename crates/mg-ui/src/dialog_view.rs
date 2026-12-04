@@ -1572,8 +1572,13 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
         pressed(crate::keys::Cmd::AddLine) || asked == Some(Asked::Add),
         pressed(crate::keys::Cmd::DeleteLine) || asked == Some(Asked::Delete),
     );
-    let (key_find, key_find_next) =
-        (pressed(crate::keys::Cmd::DialogFind), pressed(crate::keys::Cmd::DialogFindNext));
+    // (Not Find while Problems' filter takes it: the pointer over Problems
+    // with its keys.)
+    let problems = crate::problems::takes_find(ui.ctx());
+    let (key_find, key_find_next) = (
+        pressed(crate::keys::Cmd::DialogFind) && !problems,
+        pressed(crate::keys::Cmd::DialogFindNext),
+    );
     // (Toggle Bookmark, F5 as the script's: M5's W4, the owner's ruling
     // 28. A bookmark changes no line: a conversation only looked at takes
     // one too.)

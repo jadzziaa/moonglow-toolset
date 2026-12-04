@@ -1959,7 +1959,9 @@ fn find_keys(
     let ours = find.field_had || ctx.memory(|m| m.has_focus(field));
     // (Nor while a list drawn before the editor area has the keys: the
     // module tree's Ctrl+F is its Filter's.)
-    let free = !ctx.egui_wants_keyboard_input() && !crate::palette_view::a_list_has_the_keys(ctx);
+    let free = !ctx.egui_wants_keyboard_input()
+        && !crate::palette_view::a_list_has_the_keys(ctx)
+        && !crate::problems::takes_find(ctx);
     if !(ours || (here && free)) {
         return;
     }

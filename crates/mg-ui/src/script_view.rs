@@ -1460,6 +1460,7 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     } else if script_in_front(app, key)
         && !ctx.egui_wants_keyboard_input()
         && !crate::palette_view::a_list_has_the_keys(&ctx)
+        && !crate::problems::takes_find(&ctx)
     {
         // Find, Replace and Find Next from the script's tab whose text has
         // not the keys (just opened, its header or a panel of its pressed):

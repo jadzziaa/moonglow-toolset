@@ -365,7 +365,8 @@ fn the_filter_bar_fits_a_narrow_dock() {
 /// Problems'; a click in the script's text and it is the script's Find
 /// again. A conversation in front: with the pointer over its lines and
 /// the keys the conversation's, Ctrl+F is its Search; after a click in
-/// Problems, the box's.
+/// Problems, with the pointer back over its lines, still its Search (the
+/// box takes Ctrl+F only with the pointer over Problems).
 #[test]
 fn ctrl_f_is_the_filter_s_only_while_problems_has_the_keys() {
     let (mut h, keys) = crate::conversation_panels::dialogs_window(
@@ -393,7 +394,10 @@ fn ctrl_f_is_the_filter_s_only_while_problems_has_the_keys() {
     ctrl_f(&mut h);
     assert!(h.query_by_label("Find What").is_some(), "the conversation's Search");
     assert!(!box_focused(&h));
-    // Problems' keys, the pointer over the conversation's lines: the box.
+    press(&mut h, egui::Key::Escape);
+    // Problems' keys, the pointer over the conversation's lines: still
+    // its Search (the box takes Ctrl+F only with the pointer over
+    // Problems, the owner's choice, BR57).
     in_dock(&h, "Error: hello.nss, bad").click();
     settle(&mut h);
     h.hover_at(line);
@@ -401,8 +405,8 @@ fn ctrl_f_is_the_filter_s_only_while_problems_has_the_keys() {
     ctrl_f(&mut h);
     let find_what_focused =
         h.query_by_label("Find What").is_some_and(|n| n.accesskit_node().is_focused());
-    assert!(box_focused(&h), "Problems has the keys: the box");
-    assert!(!find_what_focused, "not the conversation's Search too");
+    assert!(!box_focused(&h), "the pointer not over Problems: not the box");
+    assert!(find_what_focused, "the conversation's Search");
     assert_eq!(h.state().right_dock_shows(), Some(Panel::NodeSearch), "(as it was)");
     let _ = key;
 }
@@ -491,13 +495,11 @@ fn gone_scripts_and_editors(m: &mut Module, game: &mg_rules::GameData, area: Res
     m.set_gff(ResKey::parse("mg_talk", ResType::DLG).unwrap(), &talk).unwrap();
 }
 
-/// Ctrl+F after Verify Module by its menu, with no click anywhere: Verify
-/// gives Problems the keys (its findings brought to the front), so Ctrl+F
-/// goes to the filter's box with a script in front whose text has not the
-/// keyboard, and with the pointer over a conversation's lines. This is
-/// what is observed, recorded for the requester's decision (BR57): before
-/// the filter, Ctrl+F there was the script's Find and the conversation's
-/// Search.
+/// Ctrl+F after Verify Module brings Problems forward by its menu, with
+/// the pointer not over Problems: the script's Find, and over a
+/// conversation's lines its Search, not the filter's box (the owner's
+/// choice, BR57: the box takes Ctrl+F only with the pointer over
+/// Problems). With the pointer over Problems, the box.
 #[test]
 fn ctrl_f_after_verify_by_its_menu() {
     let prepare = &gone_scripts_and_editors;
@@ -509,11 +511,18 @@ fn ctrl_f_after_verify_by_its_menu() {
     let find_what = |h: &H| h.query_by_label("Find What").is_some_and(|n| n.is_focused());
     let script = ResKey::parse("mg_s", ResType::NSS).unwrap();
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(script)));
+    // (The script's text with the keyboard, as after typing in it.)
+    h.state_mut().script_tools.jump = Some((script, 0));
     settle(&mut h);
     menu_command(&mut h, "Build", "Verify Module");
     settle(&mut h);
+    assert_eq!(h.state().bottom_dock_shows(), Some(Panel::Problems));
+    // (The pointer over the script's text, not over Problems.)
+    let text = h.get_by_label("mg_s.nss").rect().center() + egui::vec2(0.0, 120.0);
+    h.hover_at(text);
+    h.run();
     ctrl_f(&mut h);
-    assert!(box_focused(&h) && !find_what(&h), "the box, not the script's Find");
+    assert!(find_what(&h) && !box_focused(&h), "the script's Find, not the box");
     press(&mut h, egui::Key::Escape);
     let talk = ResKey::parse("mg_talk", ResType::DLG).unwrap();
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Dialog(talk)));
@@ -524,5 +533,14 @@ fn ctrl_f_after_verify_by_its_menu() {
     h.hover_at(line);
     h.run();
     ctrl_f(&mut h);
-    assert!(box_focused(&h) && !find_what(&h), "the box, not the conversation's Search");
+    assert!(find_what(&h) && !box_focused(&h), "the conversation's Search, not the box");
+    press(&mut h, egui::Key::Escape);
+    // Verify again, the pointer over Problems: the box.
+    menu_command(&mut h, "Build", "Verify Module");
+    settle(&mut h);
+    let over = in_dock(&h, FILTER).rect().center();
+    h.hover_at(over);
+    h.run();
+    ctrl_f(&mut h);
+    assert!(box_focused(&h), "the box, with the pointer over Problems");
 }

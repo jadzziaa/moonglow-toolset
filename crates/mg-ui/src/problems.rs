@@ -788,12 +788,28 @@ pub fn shown_words(shown: usize, total: usize) -> String {
     format!("{shown} of {total} shown")
 }
 
+/// Where [`takes_find`] is kept: the frame and whether.
+const TAKES_FIND: &str = "problems-takes-find";
+
+/// Whether Problems' filter takes Find's keys (Ctrl+F): Problems has the
+/// keys and the pointer is over it, as it was drawn last frame (the
+/// owner's choice, BR57). The editors drawn before it, which would take
+/// Ctrl+F with keys of their own (a conversation whose Search was used, a
+/// script's tab in front), leave it to the filter then.
+pub(crate) fn takes_find(ctx: &egui::Context) -> bool {
+    let now = ctx.cumulative_frame_nr();
+    ctx.data(|d| d.get_temp::<(u64, bool)>(egui::Id::unique(TAKES_FIND)))
+        .is_some_and(|(frame, here)| here && frame + 1 >= now)
+}
+
 /// Under this width, the toggles show their icons alone.
 const NARROW_BAR: f32 = 520.0;
 
 /// The filter's bar, over the rows: its search box (the suite's
 /// [`crate::widgets::SearchField`]: Ctrl+F while Problems has the keys
-/// goes to it, Escape clears it, Escape again or Down leaves it), then the
+/// and the pointer is over it goes to it (the owner's choice, BR57: not
+/// with the pointer elsewhere, so that Verify bringing Problems forward
+/// does not take a script's or a conversation's Ctrl+F), Escape clears it, Escape again or Down leaves it), then the
 /// Errors and Warnings toggles (no counts of their own: the tab bar says
 /// them once), and, while a filter is in force, how many findings it
 /// shows of how many. How its keys left the box, if they did.
@@ -804,7 +820,12 @@ fn filter_bar(
 ) -> Option<crate::widgets::FilterLeft> {
     let t = mg_uikit::tokens(ui.ctx());
     let shown = app.problems.filter.is_on().then(|| app.problems.shown_counts());
-    let here = crate::palette_view::keys_are(ui.ctx(), keys);
+    // (The pointer's place, not the layer under it: a tooltip over
+    // Problems is still over Problems.)
+    let over = ui.ctx().pointer_hover_pos().is_some_and(|p| ui.max_rect().contains(p));
+    let here = crate::palette_view::keys_are(ui.ctx(), keys) && over;
+    let frame = ui.ctx().cumulative_frame_nr();
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(TAKES_FIND), (frame, here)));
     let before = app.problems.filter.clone();
     let f = &mut app.problems.filter;
     let mut left = None;

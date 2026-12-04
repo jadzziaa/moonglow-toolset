@@ -2176,7 +2176,8 @@ findings of all the sources.
 To show only some findings:
 
 1. Click in Problems.
-2. Push Ctrl+F. The search box gets the keyboard.
+2. Keep the pointer on Problems and push Ctrl+F. The search box gets
+   the keyboard. You can also click in the search box.
 3. Type one or more words. A finding shows when each word is in its
    message, in the ID of its check, or in its place. Case is not
    important.
@@ -2216,11 +2217,12 @@ The copy and save commands use only the findings that show:
 A finding that the filter hides cannot stay chosen. Thus Ctrl+C copies
 only a finding that shows.
 
-Ctrl+F goes to the search box while Problems has the keys. Problems
-gets the keys when you click in it, and when Verify Module or Build
-Module brings it to the front. Then Ctrl+F goes to the search box, also
-with a script or a conversation in front. To use the Find of that editor,
-click in its text or its lines first.
+Ctrl+F goes to the search box only when the pointer is on Problems and
+Problems has the keys. Problems gets the keys when you click in it, and
+when Verify Module or Build Module brings it to the front. When the
+pointer is not on Problems, Ctrl+F goes to the Find of the script or the
+Search of the conversation in front, also after Verify Module or Build
+Module.
 
 ### Search Results
 

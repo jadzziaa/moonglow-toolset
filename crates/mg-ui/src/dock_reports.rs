@@ -673,7 +673,7 @@ pub(crate) fn hints(
                     hints.push(copy());
                 }
             }
-            if !app.problems.sets().is_empty() {
+            if !app.problems.sets().is_empty() && crate::problems::takes_find(ctx) {
                 hints.extend(k.hint(crate::keys::Cmd::Find, "Filter"));
             }
             return Some(hints);
