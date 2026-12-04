@@ -1893,7 +1893,7 @@ impl AreaView {
     /// `Label`, else its row) and its detect and disarm DCs: "Trap: Holy
     /// Trap, Average (detect DC 20, disarm DC 25)". `None` where the
     /// object there has no trap.
-    pub fn trap_under(&self, game: &mg_rules::GameData, pos: Pos2) -> Option<String> {
+    pub fn trap_under(&self, game: &mg_rules::GameData, pos: Pos2) -> Option<TrapReadout> {
         let o = &self.model.as_ref()?.objects[self.pick(pos)?];
         let trap = o.trap?;
         let row = usize::from(trap.kind);
@@ -1907,7 +1907,7 @@ impl AreaView {
             .filter(|n| !n.trim().is_empty())
             .or_else(|| table.as_ref().and_then(|t| t.get(row, "Label")).map(str::to_string))
             .unwrap_or_else(|| format!("traps.2da row {row}"));
-        Some(format!("Trap: {name} (detect DC {}, disarm DC {})", trap.detect_dc, trap.disarm_dc))
+        Some(TrapReadout { name, detect_dc: trap.detect_dc, disarm_dc: trap.disarm_dc })
     }
 
     /// The tile at a column and row, for the view's readout: its model's
@@ -4708,20 +4708,34 @@ fn viewport(
         // (Cut short before the map at the bottom right, where the view is
         // too narrow for both: as the map was drawn last frame.)
         let room = view.map_rect.map_or(f32::INFINITY, |m| m.left() - READOUT_GAP - at.x);
-        let mut job = egui::text::LayoutJob::simple_singleline(text, font.clone(), Color32::WHITE);
-        if let Some(trap) = trap {
-            let format = egui::TextFormat::simple(font, TRAP_COLOR);
-            job.append(&format!("   {trap}"), 0.0, format);
-        }
-        job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
-        let galley = painter.layout_job(job);
-        let bg = Rect::from_min_size(
+        let line = |text: String, color: Color32| {
+            let mut job = egui::text::LayoutJob::simple_singleline(text, font.clone(), color);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+            painter.layout_job(job)
+        };
+        let galley = line(text, Color32::WHITE);
+        let mut bg = Rect::from_min_size(
             at - egui::vec2(3.0, galley.size().y + 2.0),
             galley.size() + egui::vec2(6.0, 4.0),
         );
+        // (The trap on a line of its own above, so that the tile's name
+        // does not push it off the view; in short where the long one does
+        // not fit, cut short after that.)
+        let trap = trap.map(|t| {
+            let long = line(t.long(), TRAP_COLOR);
+            if long.elided { line(t.short(), TRAP_COLOR) } else { long }
+        });
+        if let Some(trap) = &trap {
+            let size = trap.size() + egui::vec2(6.0, 2.0);
+            bg = bg.union(Rect::from_min_size(bg.left_top() - egui::vec2(0.0, size.y), size));
+        }
         painter.rect_filled(bg, 3.0, Color32::from_black_alpha(140));
         view.readout_rect = Some(bg);
-        painter.galley(at - egui::vec2(0.0, galley.size().y), galley, Color32::WHITE);
+        let top = at - egui::vec2(0.0, galley.size().y);
+        if let Some(trap) = trap {
+            painter.galley(top - egui::vec2(0.0, trap.size().y), trap, TRAP_COLOR);
+        }
+        painter.galley(top, galley, Color32::WHITE);
     }
     walkmesh_overlay(app, ui, view);
     object_walkmesh_overlay(app, ui, view);
@@ -5540,6 +5554,27 @@ fn marker_color(kind: ObjectKind) -> Color32 {
 /// `[Trap Colors] HostileColor=255,0,0`, a trapped placeable's name in
 /// its popup `ff0101`; nwn.wiki's Colour Tokens and 1.69's notes): the
 /// Traps overlay's boxes and its name in the readout.
+/// The trap under the pointer, for its own line of the readout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrapReadout {
+    /// traps.2da's TrapName (or its label, or the row).
+    pub name: String,
+    pub detect_dc: u8,
+    pub disarm_dc: u8,
+}
+
+impl TrapReadout {
+    /// "Trap: Holy Trap, Average · detect DC 20 · disarm DC 25".
+    pub fn long(&self) -> String {
+        format!("Trap: {} · detect DC {} · disarm DC {}", self.name, self.detect_dc, self.disarm_dc)
+    }
+
+    /// Where the long line does not fit: "Trap: Holy Trap, Average · DC 20 / 25".
+    pub fn short(&self) -> String {
+        format!("Trap: {} · DC {} / {}", self.name, self.detect_dc, self.disarm_dc)
+    }
+}
+
 pub(crate) const TRAP_COLOR: Color32 = Color32::from_rgb(255, 0, 0);
 
 /// Which objects [`object_boxes`] boxes besides the markers: those of

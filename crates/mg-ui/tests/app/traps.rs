@@ -2,7 +2,8 @@
 //! doors and placeables as the game shows a trap a player has found):
 //! off at first; on, each trapped door and placeable (`TrapFlag` 1) is
 //! boxed in the game's red for a found trap, as the selection is boxed,
-//! and the readout at the view's foot names the trap under the pointer.
+//! and the readout at the view's foot names the trap under the pointer,
+//! on a line of its own that fits the view.
 //! The choice is remembered for the views opened after it.
 
 use crate::common::*;
@@ -82,21 +83,44 @@ fn traps_box_the_trapped_doors_and_placeables_in_red() {
     let trapped: Vec<_> =
         model.objects.iter().filter(|o| o.trap.is_some()).map(|o| (o.kind, o.index)).collect();
     assert_eq!(trapped, vec![(ObjectKind::Door, 0), (ObjectKind::Placeable, 0)]);
-    // The readout names the trap under the pointer.
+    // The readout names the trap under the pointer, on a line of its own
+    // above the coordinates, inside the view.
     let at = screen(&h, area, TRAPPED + Vec3::new(0.0, 0.0, 0.4));
     h.hover_at(at);
     h.run_steps(3);
     let game = h.state().game.clone().unwrap();
     let said = h.state().area_views[&area].trap_under(&game, at).expect("a trap under the pointer");
-    assert!(
-        said.starts_with("Trap: ") && said.ends_with(" (detect DC 20, disarm DC 25)"),
-        "{said}"
-    );
+    assert!(said.long().starts_with("Trap: "), "{said:?}");
+    assert!(said.long().ends_with(" · detect DC 20 · disarm DC 25"), "{said:?}");
+    assert!(said.short().ends_with(" · DC 20 / 25"), "{said:?}");
     let plain = screen(&h, area, PLAIN + Vec3::new(0.0, 0.0, 0.4));
     assert_eq!(h.state().area_views[&area].trap_under(&game, plain), None, "no trap");
+    h.hover_at(at);
+    h.run_steps(3);
+    let fits = |h: &Harness<'_, Moonglow>| {
+        let view = &h.state().area_views[&area];
+        let readout = view.readout_rect.expect("a readout");
+        assert!(readout.height() > 30.0, "two lines: {readout:?}");
+        let right = view.map_rect.map_or(view.rect.right(), |m| m.left());
+        assert!(readout.right() <= right, "{readout:?} inside the view, before {right}");
+    };
+    fits(&h);
     if let Some(dir) = &shots {
         h.render().expect("render").save(dir.join("after.png")).unwrap();
     }
+    // Narrow: the short form, still inside the view.
+    let size = h.ctx.content_rect().size();
+    h.set_size(egui::vec2(600.0, size.y));
+    settle(&mut h);
+    let at = screen(&h, area, TRAPPED + Vec3::new(0.0, 0.0, 0.4));
+    h.hover_at(at);
+    h.run_steps(3);
+    fits(&h);
+    if let Some(dir) = &shots {
+        h.render().expect("render").save(dir.join("after-narrow.png")).unwrap();
+    }
+    h.set_size(size);
+    settle(&mut h);
     // Selected, the trapped chest is boxed as the selection; the door
     // still in red.
     h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Placeable, 0)];

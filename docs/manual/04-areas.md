@@ -555,10 +555,12 @@ The overlays are:
     trapped** on the **Trap** page of its Properties). The red is the color
     that the game uses for a trap that is not your own. A selected object
     shows the yellow box of the selection.
-  - Put the pointer on a door or placeable with a trap. The line at the
-    foot of the view gives the trap in red: its name (from traps.2da),
-    its detect DC, and its disarm DC. For example: "Trap: Holy Trap,
-    Average (detect DC 20, disarm DC 25)".
+  - Put the pointer on a door or placeable with a trap. A red line above
+    the coordinates at the foot of the view gives the trap: its name (from
+    traps.2da), its detect DC, and its disarm DC. For example: "Trap: Holy
+    Trap, Average · detect DC 20 · disarm DC 25". If the view is too
+    narrow for this line, it shows a shorter line: "Trap: Holy Trap,
+    Average · DC 20 / 25".
   - When you set or remove a trap, the box changes immediately.
   - Traps is off when you first use Moonglow. The check stays as you
     leave it, for the areas that you open after.
