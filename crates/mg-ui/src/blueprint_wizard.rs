@@ -615,7 +615,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 if let Some(&(row, _)) = keys.to().and_then(|p| types.get(p)) {
                     w.base_item = Some(row);
                 }
-                let out = egui::ScrollArea::vertical().max_height(300.0).show_nested(ui, |ui| {
+                let height = crate::widgets::list_down_to_foot(ui, 200.0);
+                let out = egui::ScrollArea::vertical().max_height(height).show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for &(row, ref name) in types.iter() {
                         let r = mg_uikit::list_row(ui, w.base_item == Some(row), name);
@@ -758,7 +759,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                         std::sync::Arc::new(categories(game, module, w.kind))
                     });
                 let before = w.category;
-                let area = egui::ScrollArea::vertical().max_height(300.0);
+                let height = crate::widgets::list_down_to_foot(ui, 200.0);
+                let area = egui::ScrollArea::vertical().max_height(height);
                 category_tree(ui, area, (&nodes, w.kind), game, &mut w.category);
                 // The suggested name follows the category.
                 if w.category != before

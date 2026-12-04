@@ -344,7 +344,8 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     w.store = Some(*r);
                 }
                 let scroll = egui::ScrollArea::vertical().id_salt("store-wizard-stores");
-                let out = scroll.max_height(260.0).show_nested(ui, |ui| {
+                let height = crate::widgets::list_down_to_foot(ui, 200.0);
+                let out = scroll.max_height(height).show_nested(ui, |ui| {
                     mg_uikit::list_rows(ui);
                     for (r, label) in &found {
                         let chosen = w.store == Some(*r);

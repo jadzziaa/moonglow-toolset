@@ -3439,6 +3439,15 @@ fn escape_on(ctx: &egui::Context, layer: egui::LayerId) -> bool {
     }) && !modal_over(ctx, layer)
 }
 
+/// The height for a list that ends a wizard's page (a page scrolls in its
+/// window, so `available_height` is no measure of the room): down to the
+/// foot of what the window shows, and `least` where the window is too
+/// short for that (the page then scrolls). A taller window shows more of
+/// the list.
+pub(crate) fn list_down_to_foot(ui: &Ui, least: f32) -> f32 {
+    (ui.clip_rect().bottom() - ui.cursor().top()).max(least)
+}
+
 /// A scrolled dialog body or page (`ui`, its content) brought to the control that
 /// has just taken the focus (Tab, Shift+Tab), where the body's view cuts
 /// it: egui's Tab moves the focus but leaves the view where it was, and at

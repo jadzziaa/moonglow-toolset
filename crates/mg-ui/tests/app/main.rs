@@ -31,6 +31,7 @@ mod conversation_lines;
 mod conversation_outliner;
 mod conversation_panels;
 mod conversations;
+mod dialog_lists;
 mod dialog_looks;
 mod dialog_pattern;
 mod dialog_pictures;
