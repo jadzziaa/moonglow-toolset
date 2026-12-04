@@ -693,8 +693,13 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let kinds = if kinds != kinds_were { kinds } else { unfolded_kinds.get() };
     (view.shadows, view.creature_shadows, view.light_shadows) =
         (kinds.sun, kinds.creatures, kinds.lights);
-    view.shadows_before = shadows_before.get();
-    app.settings.shadows_before = view.shadows_before;
+    // (Each kept setting written only where this view changed it: two
+    // views open with different choices would otherwise write theirs in
+    // turn every frame.)
+    if view.shadows_before != shadows_before.get() {
+        view.shadows_before = shadows_before.get();
+        app.settings.shadows_before = view.shadows_before;
+    }
     let s = &mut app.settings;
     if (kinds.sun, kinds.creatures, kinds.lights)
         != (!s.no_shadows, !s.no_creature_shadows, !s.no_light_shadows)
@@ -703,8 +708,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             (!kinds.sun, !kinds.creatures, !kinds.lights);
     }
     s.shadow_quality = quality.get();
-    view.fog = fog;
-    app.settings.area_fog = fog;
+    if view.fog != fog {
+        view.fog = fog;
+        app.settings.area_fog = fog;
+    }
     app.settings.player_light = player_light;
     if view.fade != fade.get() {
         view.fade = fade.get();
@@ -721,8 +728,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         view.hide_overlays = !overlays;
         app.settings.hide_overlays = !overlays;
     }
-    view.grid = grid;
-    app.settings.no_area_grid = !grid;
+    if view.grid != grid {
+        view.grid = grid;
+        app.settings.no_area_grid = !grid;
+    }
     if view.minimap != minimap {
         view.minimap = minimap;
         app.settings.area_minimap = minimap;
@@ -732,11 +741,12 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     } else {
         unfolded_walks.get()
     };
-    app.settings.area_ground_walkmesh = view.walkmesh;
-    app.settings.area_object_walkmesh = view.object_walkmesh;
+    let walks = (view.walkmesh, view.object_walkmesh);
+    if walks != walks_were {
+        (app.settings.area_ground_walkmesh, app.settings.area_object_walkmesh) = walks;
+    }
     // (Whatever the checks left on is what the toggle brings back; its own
     // click, hiding all, kept what was shown.)
-    let walks = (view.walkmesh, view.object_walkmesh);
     if walks != walks_were && walks != (false, false) {
         walk_choice.set([walks.0, walks.1]);
     }

@@ -792,6 +792,24 @@ fn grid_and_fog_are_kept_for_the_next_view() {
     assert_eq!(now(&h), (true, false), "and back");
 }
 
+/// A view that shows other choices than the settings (one opened before
+/// they were changed in another) leaves the settings alone until its own
+/// header changes them: two such views would otherwise write theirs in
+/// turn every frame.
+#[test]
+fn a_view_writes_the_kept_choices_only_when_they_change() {
+    let Some((mut h, area)) = area_ui_harness("header-kept-unchanged") else { return };
+    settle(&mut h);
+    {
+        let v = h.state_mut().area_views.get_mut(&area).unwrap();
+        (v.grid, v.fog, v.walkmesh, v.object_walkmesh) = (false, true, true, true);
+    }
+    settle(&mut h);
+    let s = &h.state().settings;
+    assert!(!s.no_area_grid && !s.area_fog, "grid and fog untouched");
+    assert!(!s.area_ground_walkmesh && !s.area_object_walkmesh, "walkmeshes untouched");
+}
+
 /// What the unfolded Shadows toggle brings back after it turned the
 /// shadows off survives a new area view.
 #[test]
