@@ -12,6 +12,7 @@ mod common;
 mod own_cache;
 mod paste_height;
 
+mod alignment_guides;
 mod appearance_tab;
 mod area_header;
 mod area_input_fixes;

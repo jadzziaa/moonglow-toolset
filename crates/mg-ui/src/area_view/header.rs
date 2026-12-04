@@ -236,6 +236,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let overlays_were = overlays;
     let mut grid = view.grid;
     let mut minimap = view.minimap;
+    let mut align_guides = view.align_guides;
     let walks_were = (view.walkmesh, view.object_walkmesh);
     let (mut ground_walk, mut object_walk) = walks_were;
     let unfolded_walks = Cell::new(walks_were);
@@ -568,6 +569,12 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         overlays_pop = overlays_pop.check(row.unfolded_words(true).tip(MINIMAP_TIP));
         overlay_rows += 1;
     }
+    if shown("Alignment Guides") {
+        let row = PopCheck::new(&mut align_guides, "Alignment guides")
+            .unfolded_icon(crate::icons::ALIGN_GUIDES);
+        overlays_pop = overlays_pop.check(row.tip(GUIDES_TIP));
+        overlay_rows += 1;
+    }
     if shown("Walkmesh…") {
         let walk_button =
             KitButton::new(Some(crate::icons::WALKMESH), "Walkmesh").toggle(true).opens(false);
@@ -595,7 +602,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     // (While the switch is off, the item stays whatever its rows hidden:
     // it is the one way to turn the overlays back on.)
     if overlay_rows > 0 || !overlays_were {
-        let tip = "Grid, minimap, walkmeshes and sound ranges";
+        let tip = "Grid, minimap, alignment guides, walkmeshes and sound ranges";
         h = h.right(pop_item(form, Icon::Overlays, overlays_pop, tip));
     } else {
         drop(overlays_pop);
@@ -735,6 +742,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if view.minimap != minimap {
         view.minimap = minimap;
         app.settings.area_minimap = minimap;
+    }
+    if view.align_guides != align_guides {
+        view.align_guides = align_guides;
+        app.settings.no_alignment_guides = !align_guides;
     }
     (view.walkmesh, view.object_walkmesh) = if (ground_walk, object_walk) != walks_were {
         (ground_walk, object_walk)
@@ -1000,6 +1011,7 @@ const MINIMAP_TIP: &str = "Show the area's map in a corner: click or drag on it 
 const GROUND_TIP: &str = "The ground's walkmesh, walkable faces green (Aurora's Render AABB Nodes)";
 const OBJECTS_TIP: &str =
     "Where placeables and doors keep creatures out: placeables orange, doors blue";
+const GUIDES_TIP: &str = "Show where a placeable or door you move lines up with others";
 const RANGES_TIP: &str = "Show each placed sound's circles: full volume inside, silent outside";
 
 /// A popover's item: its icon and chevron in the compact header, its

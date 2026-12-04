@@ -3803,6 +3803,7 @@ fn glyphs() {
                         I::Animations,
                         I::Lightbulb,
                         I::SoundRanges,
+                        I::AlignGuides,
                         I::ChevronRight,
                         I::ChevronDown,
                         I::Prefab,

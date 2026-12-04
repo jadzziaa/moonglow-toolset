@@ -8,7 +8,7 @@ use mg_uikit::header::{self, Place};
 
 /// The names `Settings::hidden_area_tools` hides the header's controls
 /// by (`icons::AREA_TOOLS`), but the Show toggles' ("Show Creatures").
-const AREA_TOOLS: [&str; 30] = [
+const AREA_TOOLS: [&str; 31] = [
     "Start",
     "All",
     "None",
@@ -24,6 +24,7 @@ const AREA_TOOLS: [&str; 30] = [
     "Shaders",
     "Grid",
     "Minimap",
+    "Alignment Guides",
     "Sounds",
     "Sound Ranges",
     "Ambient",
@@ -710,9 +711,11 @@ fn the_overlays_switch_is_kept_and_stays_reachable() {
     h.state_mut().area_views.remove(&area);
     settle(&mut h);
     assert!(h.state().area_views[&area].hide_overlays, "off in a view opened after");
-    // Its four rows hidden: the button stays while the switch is off.
+    // Its five rows hidden: the button stays while the switch is off.
     h.state_mut().settings.hidden_area_tools =
-        ["Grid", "Minimap", "Walkmesh…", "Sound Ranges"].map(String::from).to_vec();
+        ["Grid", "Minimap", "Alignment Guides", "Walkmesh…", "Sound Ranges"]
+            .map(String::from)
+            .to_vec();
     settle(&mut h);
     assert!(place(&h, "Overlays").is_some(), "Overlays kept while off: {:?}", places(&h));
     area_click(&mut h, "Show overlays");

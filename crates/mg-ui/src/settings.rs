@@ -865,6 +865,9 @@ pub struct Settings {
     /// the shadows off (the sun's, the creatures', the lights'). None:
     /// all three.
     pub shadows_before: Option<[bool; 3]>,
+    /// The area header's Alignment guides switch is off (Overlays), in
+    /// views opened from now on. An older Moonglow ignores it.
+    pub no_alignment_guides: bool,
     /// The area header's Overlays switch is off (the grid, the minimap,
     /// the walkmeshes and the sound ranges not drawn, each kept as
     /// ticked), in views opened from now on. An older Moonglow ignores it.
@@ -2025,6 +2028,23 @@ mod tests {
         let mut new = Settings::default();
         new.shell_migrate();
         assert_eq!(new, Settings::default());
+    }
+
+    /// The area header's Alignment guides: on in a settings file from
+    /// before the switch (no field), in RON and JSON; turned off, kept and
+    /// read back with nothing unread.
+    #[test]
+    fn alignment_guides_read_on_from_an_old_file_and_off_back() {
+        let old: Settings = ron::from_str("(light_theme:true)").unwrap();
+        assert!(!old.no_alignment_guides);
+        let old: Settings = serde_json::from_str(r#"{"light_theme":true}"#).unwrap();
+        assert!(!old.no_alignment_guides);
+        let off = Settings { no_alignment_guides: true, ..Default::default() };
+        let text = off.saved_text();
+        assert!(text.contains("no_alignment_guides:true"), "{text}");
+        assert_eq!(Settings::read_fields(&text).unwrap(), (off.clone(), Vec::new()));
+        let json = serde_json::to_string(&off).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), off);
     }
 
     /// An older Moonglow's snapping, one value each with `None` for off:
@@ -3226,7 +3246,8 @@ mod tests {
             let kept: Vec<_> =
                 old.into_iter().filter(|(n, _)| !retired.contains(&n.as_str())).collect();
             // (Six area header fields (the walkmeshes, grid, fog and the
-            // Shadows toggle's memory) and fifteen more came after the file, Anti-aliasing, two from
+            // Shadows toggle's memory) and sixteen more came after the file, Anti-aliasing, the
+            // Alignment guides switch, two from
             // develop's Builders' asks, M5's W1's, 5.2.0's W6's Smooth
             // scrolling, W7's Colored icons, 5.5.0's six of Options › Test
             // Module, W5's Show declarations in tips and the script fields'
@@ -3244,6 +3265,7 @@ mod tests {
                 ("no_area_grid", "false"),
                 ("area_fog", "false"),
                 ("shadows_before", "None"),
+                ("no_alignment_guides", "false"),
                 ("tree_tags", "false"),
                 ("tree_extensions", "false"),
                 ("appearance_portrait", "false"),

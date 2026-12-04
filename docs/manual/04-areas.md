@@ -67,8 +67,8 @@ is in its tip) or in More:
     **Minimap**, **Walkmesh**, and **Sound ranges** show with their
     words.
   - **Fade Geometry** is a list.
-  - Animations, Grass, Tile border, Shaders, and the three Audio
-    switches are icon toggles.
+  - Animations, Grass, Tile border, Shaders, Alignment guides, and the
+    three Audio switches are icon toggles.
 
 A popover opens under its button. It stays open while you check its
 rows. To close it, click outside it, click its button again, or press
@@ -491,7 +491,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
 
 The **Overlays** popover holds what is drawn over the area.
 
-- Its switch at the top (**Show overlays**) hides all five at once. Each
+- Its switch at the top (**Show overlays**) hides all six at once. Each
   overlay keeps its check as you set it, and its row is grayed. When you
   switch it on, it shows them again as they were.
 - The switch stays as you leave it, for the areas that you open after.
@@ -520,6 +520,33 @@ The overlays are:
   - Click or drag on it to look there. The camera's target goes to that
     place, and the camera keeps its turn and distance.
   - Areas that you open later open as you left it.
+- **Alignment guides**: lines that help you put placeables and doors in
+  line. They show only while a placeable or a door moves. The guides are
+  hints only. They do not move the object, and they do not snap it.
+  - The object that moves can be one that you drag (a move, an arrow, or
+    a raise with Alt + drag), a blueprint that you are about to place from the
+    palette, or a placeable or door that you are about to paste. When you
+    drag more than one object, the guides use the first object that you
+    selected. Snap uses the same object.
+  - Moonglow compares the box of the object that moves with the boxes of
+    the placeables and doors that are near it (in 20 m) and in the view.
+    The selected objects are not compared.
+  - Moonglow measures the boxes along the facing of the object that
+    moves, not along north and east. Thus two windows on a wall that is
+    not on a world axis can line up. Two boxes line up only when they
+    face the same direction, or a quarter turn from it, to within 1°.
+  - When an edge or the middle of the box lines up with an edge or the
+    middle of the other box, a blue line shows along that edge. The line
+    goes through the two boxes. A dot shows at each end of the edge on
+    the other object. The edge is in line when it is about 4 points from
+    the other edge on the screen (from 5 mm to 10 cm).
+  - While you raise or lower the object (Alt + drag, or the blue
+    arrow), a dashed line goes from the
+    base of the object to the base of each object that stands level with
+    it (their bases are in 2 cm), with a dot on the other object.
+  - Each direction shows two guides at most, from the nearest objects.
+  - The guides are on when you first use Moonglow. The check stays as you
+    leave it, for the areas that you open after.
 - **Ground walkmesh** and **Object walkmeshes**:
   - **Ground walkmesh** shows the ground's walkmesh over the area
     (Aurora's Render AABB Nodes). Walkable faces are green, and the

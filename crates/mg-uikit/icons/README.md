@@ -27,3 +27,7 @@ Redrawn for the owner's ruling of 2 December 2026 (the properties forms'
 pages as icons alone): `class`, once a figure with chevrons beside it
 and close to `appearance`, is a shield with two rank chevrons
 (Lucide's `shield` shape with chevrons of Moonglow's own).
+
+Added for the owner's request of 3 December 2026 (the area view's
+alignment guides): `align-guides`, Lucide's `align-start-horizontal`
+shape.

@@ -40,6 +40,7 @@ use mg_set::Tileset;
 use crate::{Action, Moonglow};
 
 mod bar;
+pub mod guides;
 mod handles;
 mod header;
 pub(crate) use header::START_TIP;
@@ -720,6 +721,12 @@ pub struct AreaView {
     pub sound_ranges: bool,
     /// The header's Minimap (Overlays): the area's map in the view's corner.
     pub minimap: bool,
+    /// The header's Alignment guides (Overlays): while a placeable or
+    /// door is moved, lines where its box lines up with those near it
+    /// ([`guides`]).
+    pub align_guides: bool,
+    /// The alignment guides drawn last frame (none while nothing moves).
+    guides: Vec<guides::Guide>,
     /// The map, as last drawn ([`crate::minimap::of`]), and where it is
     /// on the screen while it is shown.
     map: Option<crate::minimap::Map>,
@@ -733,8 +740,8 @@ pub struct AreaView {
     pub readout_rect: Option<Rect>,
     pub grid: bool,
     /// The header's Overlays switch is off: the grid, the minimap, the
-    /// walkmeshes and the sound ranges are not drawn, each kept as it was
-    /// ticked ([`AreaView::overlay`]).
+    /// walkmeshes, the sound ranges and the alignment guides are not
+    /// drawn, each kept as it was ticked ([`AreaView::overlay`]).
     pub hide_overlays: bool,
     /// Which kinds of object are shown, by [`ObjectKind::index`].
     pub show: [bool; 9],
@@ -1324,6 +1331,12 @@ impl AreaView {
         clock_of(self.time)
     }
 
+    /// The alignment guides the last frame drew (`guides`): none while
+    /// nothing moves or the switch is off.
+    pub fn guides(&self) -> &[guides::Guide] {
+        &self.guides
+    }
+
     /// The boxes its last picture was drawn with (`mg_render::Scene::boxes`):
     /// for the tests.
     pub fn picture_boxes(&self) -> &[mg_render::BoxCopy] {
@@ -1498,6 +1511,8 @@ impl AreaView {
             light_shadows: true,
             shadows_before: None,
             sound_ranges: false,
+            align_guides: true,
+            guides: Vec::new(),
             minimap: false,
             map: None,
             map_rect: None,
@@ -3735,6 +3750,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
         view.light_shadows = !app.settings.no_light_shadows;
         view.sound_ranges = app.settings.sound_ranges;
         view.minimap = app.settings.area_minimap;
+        view.align_guides = !app.settings.no_alignment_guides;
         view.hide_overlays = app.settings.hide_overlays;
         view.walkmesh = app.settings.area_ground_walkmesh;
         view.object_walkmesh = app.settings.area_object_walkmesh;
@@ -4517,6 +4533,7 @@ fn viewport(
         spawn_points: (!app.settings.no_spawn_markers)
             .then_some((f32::from(height) / 10.0, f32::from(width) / 10.0)),
         door_arrows: !app.settings.no_door_arrows,
+        guides: alignment_guides(view, shown, ghost.as_ref(), ghost_box, &pasted, &paste_boxes),
         ghost_box,
         paste_boxes,
     };
@@ -4530,9 +4547,11 @@ fn viewport(
         }
         _ => start_shown(app, view, start),
     };
+    let guides = marks.guides.clone();
     overlays(ui, view, shown, start, app.object_clip.as_ref(), door_brush, marks);
     sound_range_overlay(ui, view, shown, &sound_ranges);
     view.posed = copy;
+    view.guides = guides;
     // Where the pointer is, to the centimeter (Aurora shows whole meters).
     view.pointer = view.pointer_over(ui).and_then(|p| view.ground_at(p, 0.0));
     view.readout_rect = None;
@@ -5330,6 +5349,8 @@ struct Marks {
     /// An arrow along each door's facing.
     door_arrows: bool,
     ghost_box: Option<(glam::Mat4, (Vec3, Vec3))>,
+    /// The alignment guides of what moves ([`alignment_guides`]).
+    guides: Vec<guides::Guide>,
     /// Each copy being pasted: where its model stands and its box (none
     /// where the ghost isn't drawn).
     paste_boxes: Vec<(glam::Mat4, (Vec3, Vec3))>,
@@ -5435,6 +5456,120 @@ fn object_boxes(
     markers.extend(selected);
     markers
 }
+
+/// The alignment guides of what moves now (Alignment guides, in the
+/// header's Overlays): a placeable or door dragged (moved, slid along an
+/// arrow or raised: the first selected, the one snapping moves, when
+/// several are), else the blueprint about to be placed (its ghost), else
+/// the first placeable or door being pasted. Lined up with the
+/// placeables and doors shown within [`guides::REACH`] whose middles
+/// are in the view, the selection's own left out; level marks only while
+/// it is raised. Nothing while nothing moves: the area's objects are
+/// looked at only then, each by its place before its box.
+fn alignment_guides(
+    view: &AreaView,
+    shown: &AreaModel,
+    ghost: Option<&mg_area::AreaObject>,
+    ghost_box: Option<(glam::Mat4, (Vec3, Vec3))>,
+    pasted: &[mg_area::AreaObject],
+    paste_boxes: &[(glam::Mat4, (Vec3, Vec3))],
+) -> Vec<guides::Guide> {
+    use guides::GuideBox;
+    let Some(scene) = view.scene.as_ref().filter(|_| view.overlay(view.align_guides)) else {
+        return Vec::new();
+    };
+    let lines_up = |kind: ObjectKind| matches!(kind, ObjectKind::Placeable | ObjectKind::Door);
+    let boxed = |(transform, bounds): (glam::Mat4, (Vec3, Vec3))| GuideBox { transform, bounds };
+    let dragged = match view.drag {
+        Some(Drag::Move { .. }) => Some(false),
+        Some(Drag::Slide { axis, .. }) => Some(axis == 2),
+        Some(Drag::Lift { .. }) => Some(true),
+        _ => None,
+    };
+    let mut chosen = None;
+    let mover = if let Some(level) = dragged {
+        let first = view.selection.first().and_then(|&(k, i)| view.place_in(shown, k, i));
+        chosen = Some(chosen_of(&view.selection));
+        first.filter(|&i| lines_up(shown.objects[i].kind)).map(|i| {
+            let b = boxed((shown.objects[i].model_transform(), scene.bounds(shown, i)));
+            (b, level)
+        })
+    } else if let Some(b) = ghost_box.filter(|_| ghost.is_some_and(|o| lines_up(o.kind))) {
+        Some((boxed(b), false))
+    } else {
+        let first = pasted.iter().position(|o| lines_up(o.kind));
+        first.and_then(|k| paste_boxes.get(k)).map(|&b| (boxed(b), false))
+    };
+    let Some((mover, level)) = mover else { return Vec::new() };
+    let at = mover.transform.w_axis.truncate();
+    // (Four points across the view at its distance, in meters: a meter
+    // to the camera's right, which the view does not foreshorten.)
+    let right = view.camera().map(|c| (c.target - c.eye).cross(Vec3::Z).normalize_or_zero());
+    let right = right.filter(|r| *r != Vec3::ZERO).unwrap_or(Vec3::X);
+    let across = view.screen_pos(at).zip(view.screen_pos(at + right)).map(|(a, b)| a.distance(b));
+    let tolerance = guides::tolerance(across.unwrap_or(0.0));
+    let reach = guides::REACH * guides::REACH;
+    let others = (shown.objects.iter().enumerate())
+        .filter(|(_, o)| lines_up(o.kind) && view.show[o.kind.index()])
+        .filter(|(_, o)| (o.position - at).truncate().length_squared() <= reach)
+        .filter(|(_, o)| {
+            let picked = chosen.as_ref().map(|c| &c[o.kind.index()]);
+            !picked.is_some_and(|c| c.get(o.index).copied().unwrap_or(false))
+        })
+        .filter_map(|(i, o)| {
+            let b = boxed((o.model_transform(), scene.bounds(shown, i)));
+            let (min, max) = b.bounds;
+            let middle = b.transform.transform_point3((min + max) * 0.5);
+            let seen = view.screen_pos(middle).is_some_and(|p| view.rect.contains(p));
+            seen.then_some(((o.kind, o.index), b))
+        });
+    guides::find(&mover, others, tolerance, level)
+}
+
+/// The alignment guides over the view, in `color` over the handles' dark
+/// edge (under the handles): an edge's or a middle's line through both
+/// boxes, with a dot at each end of the other's edge; a level mark a
+/// dashed line between the two bases, with a dot on the other's.
+/// `segment`: a line in the world on the screen, as `overlays` cuts it.
+fn guide_lines(
+    canvas: &mut handles::Canvas,
+    guides: &[guides::Guide],
+    color: Color32,
+    segment: &dyn Fn(Vec3, Vec3) -> Option<[Pos2; 2]>,
+) {
+    use handles::Lay;
+    for g in guides {
+        let Some([a, b]) = segment(g.line.0, g.line.1) else { continue };
+        if g.kind == guides::GuideKind::Level {
+            let (length, dash) = (a.distance(b), GUIDE_DASH);
+            let mut s = 0.0;
+            while s < length {
+                let e = (s + dash).min(length);
+                canvas.path(
+                    vec![a.lerp(b, s / length), a.lerp(b, e / length)],
+                    false,
+                    1.5,
+                    color,
+                    1.0,
+                    Lay::Back,
+                );
+                s += dash * 2.0;
+            }
+        } else {
+            canvas.path(vec![a, b], false, 1.5, color, 1.0, Lay::Back);
+        }
+        for &m in &g.marks {
+            if let Some([p, _]) = segment(m, m) {
+                canvas.dot(p, GUIDE_DOT, color, 1.0, Lay::Back);
+            }
+        }
+    }
+}
+
+/// An alignment guide's dashes (and the gaps between them) and its dots'
+/// radius, points.
+const GUIDE_DASH: f32 = 6.0;
+const GUIDE_DOT: f32 = 2.5;
 
 /// Markers for objects without models, outlines, the grid, the start
 /// location and the selection, drawn over the view.
@@ -5683,6 +5818,10 @@ fn overlays(
             line(a, b, stroke);
         }
     }
+    // The alignment guides of what moves, in the accent's dark-theme
+    // value in both themes, as the handles keep one value: the light
+    // theme's dark blue was lost on a dark area.
+    guide_lines(&mut canvas, &marks.guides, mg_uikit::Tokens::DARK.accent, &segment);
     if door_brush {
         // The door hooks: a short line across the doorway, the one the door
         // would go on bright (none with Alt, which places it freely).
