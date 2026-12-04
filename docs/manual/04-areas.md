@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T02:47:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T03:42:37Z }
 ---
 
 # Areas
@@ -785,7 +785,7 @@ has the keys ([Conversations](06-conversations.md)).
 | Q, E | Turn them left or right by the angle in the **Turn** list (15° at first), also when **Turn** is off. With Shift, turn them 90°. The turn shows immediately. It becomes one step of Undo when the keys rest, however many times you press them. Escape drops the turn before then. If you press them while you drag the selection, the turn goes with the drag: it becomes one step when you let go, and Escape drops both. |
 | G | Drop them to the ground. |
 | Shift+G | Drop them onto the placeable below. |
-| Page Up, Page Down | Move them up or down to the next flat surface: a placeable's top, a floor, the ground. This also applies to a blueprint that is about to be placed. |
+| Page Up, Page Down | Move them up or down to the next flat surface: a placeable's top, a floor, the ground. This also applies to a blueprint that is about to be placed. For a door on a door hook with other hooks above or below it, choose the next hook up or down (see Doors, below). |
 | Alt + drag | Raise or lower them. This does not apply to creatures, which stand on the ground. |
 | Ctrl, held after a drag starts | Flip the snapping for that drag. When **Snap** or **Turn** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. Ctrl that you hold before the drag starts moves the camera. |
 | Delete | Delete them. |
@@ -1639,6 +1639,18 @@ No hook is lit then. On Linux, the window manager takes Alt + click to
 move windows. There, press Alt after the mouse button, before you let go
 of the button. The Status Bar says which placement it will be: *On a
 door hook* or *Free*.
+
+Some tiles have two floors, with a doorway directly above another
+doorway. Each doorway has its own hook. Moonglow uses the hook that is
+nearest to the floor under the pointer. For example, put the pointer on
+a balcony to use the hook of the upper doorway. To use a different hook
+of the same stack, press **Page Up** for the next hook up or **Page Down**
+for the next hook down. The bright hook shows your choice, and the click
+or the drop uses it. Your choice stays while the pointer stays near the
+stack. When you move the pointer to other hooks, Moonglow uses the
+nearest hook again. If there is no hook above (or below), Page Up (or
+Page Down) does what it usually does. This also applies to a placed door
+that you drag onto a stack of hooks.
 
 When you drag a placed door, it moves freely. When it comes within reach
 of a hook, it snaps onto that hook and faces as the hook does. To keep
@@ -3462,21 +3474,6 @@ If the tileset has unsaved changes here, Moonglow keeps its own changes,
 and **Changed Outside Moonglow** asks which to keep. The choices are
 **Keep Moonglow's**, **Take the Files'**, or **Later**. **Later** puts
 the choice off. Until you choose Keep Moonglow's or Take the Files',
-the Save of the header writes nothing and asks again. If a file
-is half written, cut short, or gone, the editor keeps what it has, and
-the log says so once.
-
-The areas and the Tiles palette draw a tileset from the game data. Thus
-a tileset in the override, a development folder, or a hak is drawn again
-when that is read again. A tileset kept inside the module is drawn again
-when its `.set` there changes. That happens when it is imported, changed
-on disk in a module folder or project, written by a plugin (once the
-command of the plugin is done), or put back or put in again by Undo and
-Redo.
-
-To use the tileset, put the `.set`, palette, models, walkmeshes,
-textures, and minimap pictures in a hak (Tools › Haks › Build Hak from
-Folder…).
 the Save of the header writes nothing and asks again. If a file
 is half written, cut short, or gone, the editor keeps what it has, and
 the log says so once.
