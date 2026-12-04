@@ -166,6 +166,14 @@ fn hints(
     } else if view.pasting {
         out.push(Hint::note("Pasting"));
         out.push(Hint::keys(["Click"], "Place the copies"));
+        let doors = app
+            .object_clip
+            .as_ref()
+            .is_some_and(|c| c.objects.iter().any(|(o, _, _)| o.kind == ObjectKind::Door));
+        if doors {
+            out.push(Hint::note("Doors go on the door hooks in reach"));
+            out.push(Hint::keys([k.alt(), "Click"], "Place doors freely"));
+        }
         out.extend(turn());
         out.push(stop());
     } else if app.palette.placing_start {

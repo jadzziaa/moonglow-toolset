@@ -909,14 +909,23 @@ impl AreaModel {
     /// has a hook in each, facing opposite ways: Aurora takes the one of
     /// the tile under the pointer).
     pub fn hook_near(&self, p: Vec3, reach: f32) -> Option<&DoorHook> {
+        self.hooks_near(p, reach).next()
+    }
+
+    /// Every door hook within `reach` metres of `p`, in the order
+    /// [`AreaModel::hook_near`] prefers them: those of the tile `p` is on
+    /// first, then the nearest.
+    pub fn hooks_near(&self, p: Vec3, reach: f32) -> impl Iterator<Item = &DoorHook> {
         let tile = tile_at(self.width, self.tiles.len(), p.x, p.y);
         let on_tile = |h: &DoorHook| tile == Some(h.tile);
-        self.hooks
+        let mut near: Vec<(&DoorHook, f32)> = self
+            .hooks
             .iter()
             .map(|h| (h, (h.position - p).truncate().length()))
             .filter(|(_, d)| *d <= reach)
-            .min_by(|a, b| on_tile(b.0).cmp(&on_tile(a.0)).then(a.1.total_cmp(&b.1)))
-            .map(|(h, _)| h)
+            .collect();
+        near.sort_by(|a, b| on_tile(b.0).cmp(&on_tile(a.0)).then(a.1.total_cmp(&b.1)));
+        near.into_iter().map(|(h, _)| h)
     }
 
     /// The door hooks at `p` (within 5 cm).

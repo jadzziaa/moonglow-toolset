@@ -5784,6 +5784,10 @@ fn overlays(
             }
         }
     }
+    // (Where the pasted doors would go: the hooks they take are lit.)
+    let mut pasted_doors: Vec<(Vec3, f32)> = Vec::new();
+    let pasting_doors = view.pasting
+        && clip.is_some_and(|c| c.objects.iter().any(|(o, _, _)| o.kind == ObjectKind::Door));
     if view.pasting
         && let Some(clip) = clip
         && let Some(at) = hover.and_then(|p| view.area_point(p))
@@ -5791,6 +5795,9 @@ fn overlays(
         let stroke = Stroke::new(1.5, Color32::from_rgb(120, 230, 255));
         let places = pasted_places(view, clip, view.snapped(at));
         for (k, ((o, _, _), (p, r))) in clip.objects.iter().zip(places).enumerate() {
+            if o.kind == ObjectKind::Door {
+                pasted_doors.push((p, r));
+            }
             if o.kind.has_outline() {
                 let mut o = o.clone();
                 pose(&mut o, p, r);
@@ -5822,16 +5829,18 @@ fn overlays(
     // value in both themes, as the handles keep one value: the light
     // theme's dark blue was lost on a dark area.
     guide_lines(&mut canvas, &marks.guides, mg_uikit::Tokens::DARK.accent, &segment);
-    if door_brush {
+    if door_brush || pasting_doors {
         // The door hooks: a short line across the doorway, the one the door
-        // would go on bright (none with Alt, which places it freely).
+        // would go on bright (none with Alt, which places it freely); for
+        // a paste, those its doors take.
         let off = hooks_off(ui.ctx());
         let near = match hover.and_then(|p| door_at(view, p, off)) {
-            Some(DoorAt::Hook(h)) => Some(h),
+            Some(DoorAt::Hook(h)) if !pasting_doors => Some(h),
             _ => None,
         };
         for h in &shown.hooks {
-            let lit = near.is_some_and(|n| n.position == h.position && n.bearing == h.bearing);
+            let lit = near.is_some_and(|n| n.position == h.position && n.bearing == h.bearing)
+                || pasted_doors.contains(&(h.position, h.bearing));
             let color =
                 if lit { Color32::from_rgb(120, 255, 140) } else { Color32::from_rgb(60, 140, 80) };
             let across = Vec3::new(h.bearing.cos(), h.bearing.sin(), 0.0);
@@ -7901,11 +7910,16 @@ fn copy_selection(app: &mut Moonglow, view: &AreaView) -> Option<ObjectClip> {
 /// Where each copied object would stand with the first at `at` (the ground
 /// under the pointer), and how it would be turned: the same places around
 /// it, the same heights above the ground (outlines at their own), all
-/// turned together by Q and E ([`AreaView::paste_turn`]).
+/// turned together by Q and E ([`AreaView::paste_turn`]). A door goes on
+/// the door hook within [`DOOR_REACH`] of where it would stand, facing as
+/// the hook does, as a door placed from the palette goes ([`door_at`]);
+/// one hook to a door, and none with Alt held (`AreaView::hooks_off`).
 fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32)> {
     // (Turned by Q and E as one, about where it is put down: each led
     // round with the rest, each facing turned with it but a sound's.)
     let round = Vec2::from_angle(view.paste_turn);
+    let hooks = view.model.as_ref().filter(|_| !view.hooks_off);
+    let mut taken: Vec<Vec3> = Vec::new();
     clip.objects
         .iter()
         .map(|(o, _, lift)| {
@@ -7915,7 +7929,18 @@ fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32
                 return (xy.extend(o.position.z), r);
             }
             let ground = view.ground.as_ref().and_then(|g| g.height(xy, at.z));
-            (xy.extend(ground.unwrap_or(at.z) + lift), r)
+            let p = xy.extend(ground.unwrap_or(at.z) + lift);
+            let hook = hooks.filter(|_| o.kind == ObjectKind::Door).and_then(|m| {
+                let free = |h: &&mg_area::DoorHook| !taken.contains(&h.position);
+                m.hooks_near(p, DOOR_REACH).find(free).copied()
+            });
+            match hook {
+                Some(h) => {
+                    taken.push(h.position);
+                    (h.position, h.bearing)
+                }
+                None => (p, r),
+            }
         })
         .collect()
 }

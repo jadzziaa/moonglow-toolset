@@ -1646,6 +1646,13 @@ the door off the hook, hold Alt. Press Alt after the drag begins, because
 Alt + drag raises the selection. A door that is placed freely turns as
 any object does: with Q and E, with its ring, and with Adjust Location.
 
+A door that you paste (Ctrl+V, or a prefab) goes on the hook within 4 m
+of the place where it lands, as a door from the palette does. It faces as
+that hook does, and the hook is bright. The other objects of the paste
+keep their places around the first object. Each hook takes one door. Hold
+Alt when you click to place the pasted doors freely. If no hook is in
+reach, the door goes where it lands, turned as the original was.
+
 Aurora places doors on hooks only. In Aurora, builders moved a door off
 its hook with Adjust Location. Moonglow places doors anywhere. When a
 tile is changed (painted, replaced, Change Tileset, Resize Area),
