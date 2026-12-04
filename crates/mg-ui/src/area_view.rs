@@ -2932,6 +2932,16 @@ impl AreaView {
         true
     }
 
+    /// Whether the door hook a door goes on now (the blueprint about to be
+    /// placed, or a door dragged) has others above or below it, which Page
+    /// Up and Page Down choose ([`AreaView::step_hook`]): for the Status Bar.
+    pub fn hooks_stacked(&self) -> bool {
+        let (Some(now), Some(model)) = (self.door_hook_now(), self.model.as_ref()) else {
+            return false;
+        };
+        model.hook_stack(&now).iter().any(|h| (h.position.z - now.position.z).abs() > 0.1)
+    }
+
     /// Whether a door dragged now goes onto a hook (`Some(true)`) or
     /// freely (`Some(false)`, Alt held where one is in reach too): for the
     /// Status Bar and the tests. `None` while no lone door is moved.

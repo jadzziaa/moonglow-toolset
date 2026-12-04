@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T03:42:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T03:44:38Z }
 ---
 
 # Areas
@@ -1647,8 +1647,9 @@ a balcony to use the hook of the upper doorway. To use a different hook
 of the same stack, press **Page Up** for the next hook up or **Page Down**
 for the next hook down. The bright hook shows your choice, and the click
 or the drop uses it. Your choice stays while the pointer stays near the
-stack. When you move the pointer to other hooks, Moonglow uses the
-nearest hook again. If there is no hook above (or below), Page Up (or
+stack. When the door is at a stack of hooks, the Status Bar shows
+*Page Up / Page Down: Other door hooks here*. When you move the pointer
+to other hooks, Moonglow uses the nearest hook again. If there is no hook above (or below), Page Up (or
 Page Down) does what it usually does. This also applies to a placed door
 that you drag onto a stack of hooks.
 

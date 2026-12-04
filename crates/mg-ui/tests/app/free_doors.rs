@@ -60,6 +60,19 @@ fn bar_says(h: &mut Harness<'_, Moonglow>, start: &str) {
     }
 }
 
+/// Whether the Status Bar has "Page Up or Page Down: Other door hooks
+/// here" (`want`), waited for: a door at hooks stacked one above another.
+#[track_caller]
+fn bar_offers_stacked(h: &mut Harness<'_, Moonglow>, want: bool) {
+    const SAYS: &str = "Page Up or Page Down: Other door hooks here";
+    let started = std::time::Instant::now();
+    while h.state().status_said().iter().any(|s| s == SAYS) != want {
+        let said = h.state().status_said().to_vec();
+        assert!(started.elapsed().as_secs() < 10, "{SAYS} said: {}: {said:?}", !want);
+        h.step();
+    }
+}
+
 /// The area's view alone, written to `target/test-output/free-doors/`
 /// with `MG_SHOT` set (to look at, before and after a change).
 fn picture(h: &mut Harness<'_, Moonglow>, area: ResRef, name: &str) {
@@ -72,6 +85,17 @@ fn picture(h: &mut Harness<'_, Moonglow>, area: ResRef, name: &str) {
     let ppp = h.ctx.pixels_per_point();
     let out = mg_testkit::output_dir("free-doors");
     crop_rect(&img, rect, ppp, 0.0).save(out.join(name)).unwrap();
+}
+
+/// The whole window (its Status Bar's hints too), as [`picture`] writes
+/// the view.
+fn window_picture(h: &mut Harness<'_, Moonglow>, name: &str) {
+    if std::env::var_os("MG_SHOT").is_none() {
+        return;
+    }
+    settle(h);
+    let Ok(img) = h.render() else { return };
+    img.save(mg_testkit::output_dir("free-doors").join(name)).unwrap();
 }
 
 /// A door chosen in the palette, clicked far from every hook, is placed
@@ -112,6 +136,7 @@ fn doors_go_on_hooks_in_reach_and_freely_elsewhere() {
     // Near the east hook: on the hook, turned as it is (Q's turn left out).
     h.hover_at(screen(&h, area, NEAR_HOOK));
     bar_says(&mut h, "On a door hook");
+    bar_offers_stacked(&mut h, false);
     picture(&mut h, area, "ghost_on_hook.png");
     click(&mut h, area, NEAR_HOOK, egui::Modifiers::SHIFT);
     let placed = doors(&mut h, area);
@@ -241,7 +266,7 @@ fn ghost_hook(h: &Harness<'_, Moonglow>, area: ResRef) -> Option<mg_area::DoorHo
 /// pointer stays at that stack and is let go away from it. A placed door
 /// dragged onto the stack takes the next hook up with Page Up too.
 #[test]
-fn page_up_and_page_down_choose_among_stacked_door_hooks() {
+fn page_up_and_page_down_choose_among_stacked_door_hooks_and_the_bar_says_so() {
     let Some((mut h, area)) = area_harness_on("stacked-hooks", "trm02", Some(331)) else {
         return;
     };
@@ -266,7 +291,9 @@ fn page_up_and_page_down_choose_among_stacked_door_hooks() {
     h.hover_at(at);
     h.run_steps(3);
     assert_eq!(ghost_hook(&h, area), Some(low), "the hook of the floor under the pointer");
+    bar_offers_stacked(&mut h, true);
     picture(&mut h, area, "stacked_low.png");
+    window_picture(&mut h, "stacked_low_window.png");
     // Page Up: the one above; again: none above, it stays.
     for _ in 0..2 {
         h.key_press(egui::Key::PageUp);
@@ -299,6 +326,9 @@ fn page_up_and_page_down_choose_among_stacked_door_hooks() {
     h.run_steps(2);
     let away = ghost_hook(&h, area);
     assert!(away.is_none_or(|a| !hooks.contains(&a)), "away from the stack: {away:?}");
+    if away.is_none() {
+        bar_offers_stacked(&mut h, false);
+    }
     h.hover_at(at);
     h.run_steps(2);
     assert_eq!(ghost_hook(&h, area), Some(low), "back at the stack: the nearest again");
@@ -322,6 +352,7 @@ fn page_up_and_page_down_choose_among_stacked_door_hooks() {
     }
     let held = h.state().area_views[&area].door_drag_hooked();
     assert_eq!(held, Some(true), "held on a hook");
+    bar_offers_stacked(&mut h, true);
     h.key_press(egui::Key::PageDown);
     h.run_steps(2);
     h.drop_at(grip + egui::vec2(12.0, 0.0));

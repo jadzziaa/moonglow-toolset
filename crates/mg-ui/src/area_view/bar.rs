@@ -58,6 +58,13 @@ fn door_where(door: Option<DoorAt>, k: &HintKeys) -> Vec<Hint> {
     }
 }
 
+/// "Page Up / Page Down: Other door hooks here", where the door hook a
+/// door goes on has others stacked above or below it.
+fn stacked_hooks(view: &AreaView, k: &HintKeys) -> Option<Hint> {
+    let hint = k.either(Cmd::SurfaceAbove, Cmd::SurfaceBelow, "Other door hooks here");
+    hint.filter(|_| view.hooks_stacked())
+}
+
 /// "Esc: Stop", for a tool a right click does not drop.
 fn esc_stop() -> Hint {
     Hint::keys(["Esc"], "Stop")
@@ -210,6 +217,7 @@ fn hints(
             ]),
             Some(ObjectKind::Door) => {
                 out.extend(door_where(view.ghost_door, k));
+                out.extend(stacked_hooks(view, k));
                 out.extend([
                     Hint::keys(["Click"], "Place"),
                     Hint::keys(["Shift", "Click"], "Place more"),
@@ -292,10 +300,13 @@ fn hints(
         out.extend(readout(view));
         // A door moved alone: onto a hook in reach, or free.
         match view.door_drag_hooked() {
-            Some(true) => out.extend([
-                Hint::note("On a door hook: it faces as the hook does"),
-                Hint::new("Hold to move it freely").key(k.alt()),
-            ]),
+            Some(true) => {
+                out.extend([
+                    Hint::note("On a door hook: it faces as the hook does"),
+                    Hint::new("Hold to move it freely").key(k.alt()),
+                ]);
+                out.extend(stacked_hooks(view, k));
+            }
             Some(false) => out.push(Hint::new("Hold to keep it off door hooks").key(k.alt())),
             None => {}
         }
