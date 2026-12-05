@@ -1347,8 +1347,7 @@ impl Composed {
         let mut sum = 0.0;
         self.each_mesh_in(&self.stance(None, 0.0), &mut |mesh, places| {
             let corner = |i: u32| places.get(i as usize).copied();
-            let faces = mesh.faces.iter().map(|f| f.vertices);
-            for [a, b, c] in faces.chain(mesh.drawn.iter().copied()) {
+            for [a, b, c] in mesh.triangles() {
                 if let (Some(a), Some(b), Some(c)) = (corner(a), corner(b), corner(c)) {
                     sum += ((b - a).cross(c - a).dot(towards) * 0.5).max(0.0);
                 }
@@ -1542,8 +1541,7 @@ impl Composed {
                 let Some(mesh) = gm.model.nodes.get(m.node).and_then(|n| n.mesh()) else {
                     continue;
                 };
-                let faces = mesh.faces.iter().map(|f| f.vertices);
-                let triangles = faces.chain(mesh.drawn.iter().copied());
+                let triangles = mesh.triangles();
                 if let Some(places) = skinned_places(gm, m, nodes, to) {
                     let corner = |i: u32| places.get(i as usize).copied();
                     for tri @ [a, b, c] in triangles {
@@ -2676,6 +2674,46 @@ mod pose_tests {
             eprintln!("skipped: no GPU");
         }
         gpu
+    }
+
+    /// A flat square (two faces) facing up; with `seam`, an index list
+    /// of the same two triangles with the first's corners in another
+    /// order, as a seam split leaves one.
+    fn square(gpu: &Gpu, seam: bool) -> Composed {
+        let text = "newmodel sq\nsetsupermodel sq NULL\nclassification character\n\
+            beginmodelgeom sq\nnode dummy sq\n  parent NULL\nendnode\n\
+            node trimesh plane\n  parent sq\n  bitmap NULL\n  verts 4\n    0 0 0\n    1 0 0\n    1 1 0\n    0 1 0\n\
+            faces 2\n    0 1 2 1 0 0 0 0\n    0 2 3 1 0 0 0 0\nendnode\n\
+            endmodelgeom sq\ndonemodel sq\n";
+        let mut model = Model::read(text.as_bytes()).unwrap();
+        if seam {
+            for node in &mut model.nodes {
+                if let mg_mdl::NodeKind::Mesh(m) = &mut node.kind {
+                    m.drawn = vec![[1, 2, 0], [0, 2, 3]];
+                }
+            }
+        }
+        let model = Arc::new(model);
+        let load = |name: &str| (name == "sq").then(|| model.clone());
+        Composed::new(gpu, &Preview::model("sq"), &load).unwrap()
+    }
+
+    /// A mesh with an index list is drawn by the list alone: a ray
+    /// crosses each of its surfaces once, and it shows as much as the
+    /// same mesh without one.
+    #[test]
+    fn faces_with_an_index_list_are_counted_once() {
+        let Some(gpu) = gpu() else { return };
+        let (plain, seam) = (square(&gpu, false), square(&gpu, true));
+        let up = Vec3::new(0.25, 0.75, 1.0);
+        for c in [&plain, &seam] {
+            let stance = c.stance(None, 0.0);
+            let crossings = c.ray_crossings_in(&stance, up, Vec3::NEG_Z);
+            assert_eq!(crossings.len(), 1, "{crossings:?}");
+        }
+        let area = |c: &Composed| c.seen_area(Vec3::Z);
+        assert!((area(&plain) - 1.0).abs() < 1e-5, "{}", area(&plain));
+        assert_eq!(area(&seam), area(&plain));
     }
 
     /// What an instance draws: its place, its nodes, and whether its
