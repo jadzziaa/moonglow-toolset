@@ -1278,9 +1278,7 @@ pub(crate) fn code_edit(
                         {
                             let redo = *key == Key::Y || modifiers.shift;
                             let oh = buf.text_hash();
-                            if let Some((next_range, at, old_end, new_end)) =
-                                buf.undo.step(&mut buf.text, redo)
-                            {
+                            if let Some((next_range, at, old_end, new_end)) = buf.undo_step(redo) {
                                 buf.invalidate_hash();
                                 let nh = buf.text_hash();
                                 laid.apply_edit(&buf.text, at, old_end, new_end, oh, nh);

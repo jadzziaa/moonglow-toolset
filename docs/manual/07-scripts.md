@@ -176,6 +176,10 @@ with them, also after a restart. Every kind of window keeps its own (see
   Shift+F10 while the keyboard is on it. Ctrl+C copies the row that the
   keyboard is on. If the dock is open on a panel other than the Log,
   setting or clearing a bookmark brings Bookmarks to the front.
+  A bookmark stays on the text of its line. When you add or remove
+  lines above it (also with Undo or Redo), the bookmark moves with its
+  text. If you remove its line, the bookmark goes to the line where the
+  change is.
 - **Search Results**: what the last search found (Find In Files, Find In
   Currently Open Scripts, References). Over the lines, the panel shows
   what was searched for. The switch of the panel shows the count of the

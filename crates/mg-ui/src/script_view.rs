@@ -581,6 +581,54 @@ impl ScriptBuffer {
         self.cached_dirty.set(None);
     }
 
+    /// The editor's Undo or Redo of its own history ([`ScriptUndo::step`]),
+    /// the bookmarks following their text ([`ScriptBuffer::follow_marks`]).
+    pub(crate) fn undo_step(
+        &mut self,
+        redo: bool,
+    ) -> Option<(egui::text::CCursorRange, usize, usize, usize)> {
+        let before = line_count(&self.text);
+        let stepped = self.undo.step(&mut self.text, redo)?;
+        self.follow_marks(stepped.1, stepped.3, before);
+        Some(stepped)
+    }
+
+    /// The bookmarks (and the numbered ones) moved with their lines' text
+    /// after the text changed at byte `at`, what was put there ending at
+    /// `new_end`, the text having had `before` lines (review 5.16 SC6). A
+    /// line before the change keeps its number, and so does the line it
+    /// begins in, unless it begins at that line's start and only puts text
+    /// in: then the line's text moves down. A line taken away goes to where
+    /// the change is; the lines after it move by the lines put in less
+    /// those taken away.
+    fn follow_marks(&mut self, at: usize, new_end: usize, before: usize) {
+        if self.bookmarks.is_empty() && self.numbered.iter().all(Option::is_none) {
+            return;
+        }
+        let after = line_count(&self.text);
+        let line = self.text[..at].matches('\n').count();
+        let at_start = at == 0 || self.text.as_bytes()[at - 1] == b'\n';
+        let put = self.text[at..new_end].matches('\n').count();
+        let delta = after as isize - before as isize;
+        let taken = (put as isize - delta).max(0) as usize;
+        let moved = |b: usize| -> usize {
+            let to = if b < line || (b == line && !at_start) {
+                b as isize
+            } else if b == line && taken == 0 {
+                b as isize + delta
+            } else if b <= line + taken {
+                line as isize
+            } else {
+                b as isize + delta
+            };
+            (to.max(0) as usize).min(after.saturating_sub(1))
+        };
+        self.bookmarks = self.bookmarks.iter().map(|&b| moved(b)).collect();
+        for n in self.numbered.iter_mut().flatten() {
+            *n = moved(*n);
+        }
+    }
+
     pub(crate) fn set_text(&mut self, text: String) {
         self.text = text;
         self.undo.clear();
@@ -599,8 +647,10 @@ impl ScriptBuffer {
         let removed = self.text[bytes.clone()].to_string();
         let at_byte = bytes.start;
         let old_end = bytes.end;
+        let lines = line_count(&self.text);
         self.text.replace_range(bytes, replacement);
         let new_end = at_byte + replacement.len();
+        self.follow_marks(at_byte, new_end, lines);
         self.invalidate_hash();
         self.undo.record_edit(
             at_byte,
@@ -627,7 +677,9 @@ impl ScriptBuffer {
         let removed = self.text[bytes.clone()].to_string();
         let at_byte = bytes.start;
         let old_end = bytes.end;
+        let lines = line_count(&self.text);
         self.text.replace_range(bytes, replacement);
+        self.follow_marks(at_byte, at_byte + replacement.len(), lines);
         self.invalidate_hash();
         let inserted = replacement.to_string();
         self.undo.record_composing(at_byte, removed, inserted, before, after, time);
@@ -674,7 +726,9 @@ impl ScriptBuffer {
         }
         let removed = self.text[p..old_end].to_string();
         let inserted = next[p..new_end].to_string();
+        let lines = line_count(&self.text);
         self.text = next;
+        self.follow_marks(p, new_end, lines);
         self.invalidate_hash();
         self.undo.record_edit(p, removed, inserted, before, after, time, false);
         (p, old_end, new_end)
@@ -1107,7 +1161,7 @@ fn step_history(
     redo: bool,
 ) {
     let was = buf.text_hash();
-    let Some((range, at, old_end, new_end)) = buf.undo.step(&mut buf.text, redo) else { return };
+    let Some((range, at, old_end, new_end)) = buf.undo_step(redo) else { return };
     buf.invalidate_hash();
     let h = buf.text_hash();
     buf.follow_conversion(h);
@@ -3418,6 +3472,11 @@ fn compile_one(app: &mut Moonglow, key: ResKey, text: &str) -> Option<bool> {
     }
 }
 
+/// How many lines `text` has (one more than its line ends).
+fn line_count(text: &str) -> usize {
+    text.matches('\n').count() + 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3642,6 +3701,43 @@ mod tests {
         let job = highlight(src, &Palette::new(&style, true, Color32::WHITE));
         assert_eq!(job.text, src);
         assert!(job.sections.len() > 10);
+    }
+
+    /// Bookmarks follow their lines' text (review 5.16 SC6): lines put in
+    /// above move them down, lines taken away above move them up, a line
+    /// put in at a bookmarked line's start moves it down, one taken away
+    /// takes its bookmark to where the change is, and Undo puts them back.
+    #[test]
+    fn bookmarks_follow_their_text() {
+        use egui::text::{CCursor, CCursorRange};
+        let one = CCursorRange::one(CCursor::new(0));
+        let mut buf = ScriptBuffer::read(b"a\nb\nc\nd\ne\n", (0, 0, 0));
+        buf.bookmarks = [2, 4].into();
+        buf.numbered[1] = Some(3);
+        let marks =
+            |b: &ScriptBuffer| (b.bookmarks.iter().copied().collect::<Vec<_>>(), b.numbered[1]);
+        // Two lines put in at the top: down by two.
+        buf.replace_range_undo(0..0, "x\ny\n", one, one, 0.0, false);
+        assert_eq!(marks(&buf), (vec![4, 6], Some(5)));
+        // Typed within a bookmarked line (c, line 4): it stays.
+        let c = buf.text.find("c\n").unwrap();
+        buf.replace_range_undo(c + 1..c + 1, "cc", one, one, 0.0, false);
+        assert_eq!(marks(&buf), (vec![4, 6], Some(5)));
+        // A line put in at its start: its text moves down, and so does it.
+        buf.replace_range_undo(c..c, "new\n", one, one, 0.0, false);
+        assert_eq!(marks(&buf), (vec![5, 7], Some(6)));
+        // Two lines taken away above (x and y): up by two.
+        buf.replace_range_undo(0..4, "", one, one, 0.0, false);
+        assert_eq!(marks(&buf), (vec![3, 5], Some(4)));
+        // Undo puts each back where its text is.
+        buf.undo_step(false);
+        assert_eq!(marks(&buf), (vec![5, 7], Some(6)));
+        // The bookmarked line taken away whole: its bookmark goes to where
+        // the change is.
+        let d = buf.text.find("d\n").unwrap();
+        buf.replace_range_undo(d..d + 2, "", one, one, 0.0, false);
+        assert_eq!(marks(&buf), (vec![5, 6], Some(6)));
+        assert_eq!(buf.text.lines().nth(6), Some("e"), "{:?}", buf.text);
     }
 }
 
