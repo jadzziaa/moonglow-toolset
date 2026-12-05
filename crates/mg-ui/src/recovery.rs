@@ -596,10 +596,11 @@ impl Moonglow {
         if self.settings.no_autosave || self.recovery_dir.is_none() {
             return None;
         }
-        let ws = self.ws.as_ref()?;
+        self.ws.as_ref()?;
         // (Text typed in a script's editor is unsaved work too: it is in
-        // no command until the script is saved.)
-        if !ws.is_modified() && !self.scripts.values().any(|b| b.is_dirty()) {
+        // no command until the script is saved. An untitled script's is
+        // in no copy, so not the module's.)
+        if !self.module_edited() {
             if self.autosave.last.is_some() || self.autosave.held.is_some() {
                 self.forget_own_recovery();
             }
@@ -1336,6 +1337,49 @@ mod tests {
             find_all(&dir.join("recovery")).is_empty(),
             "stale recovery copy removed after undoing back to clean"
         );
+    }
+
+    /// An untitled script typed in is not the module's (it is in no copy):
+    /// with the module unchanged, no copy of it is made, and undone back
+    /// to what is saved, the window's own copy goes. Review 5.16: SH2.
+    #[test]
+    fn an_untitled_script_alone_makes_no_recovery_copy() {
+        let dir = mg_testkit::scratch_dir("ui-recovery-untitled-alone");
+        let mut app = changed(&dir);
+        app.ws.as_mut().unwrap().save().unwrap();
+        let key = mg_resman::ResKey::parse("untitled000", mg_core::ResType::NSS).unwrap();
+        let mut buf = crate::script_view::ScriptBuffer::read(b"void main() {}", (0, 0, 0));
+        buf.untitled = true;
+        buf.text.push_str(" // typed");
+        app.scripts.insert(key, buf);
+        let wait = Duration::from_secs(60 * u64::from(app.settings.autosave_every().max(1)) + 1);
+        let settle = |app: &Moonglow| {
+            let limit = std::time::Instant::now() + Duration::from_secs(5);
+            while app.autosave.busy.load(Ordering::Acquire) {
+                assert!(std::time::Instant::now() < limit, "autosave finished");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        let t0 = std::time::Instant::now();
+        app.autosave_tick(t0);
+        app.autosave_tick(t0 + wait);
+        settle(&app);
+        assert!(find_all(&dir.join("recovery")).is_empty(), "no copy of an unchanged module");
+        // Changed, copied, then undone back to what is saved.
+        let edit = mg_edit::Edit::SetResource {
+            key: mg_resman::ResKey::parse("hello", mg_core::ResType::NSS).unwrap(),
+            data: Some(b"// again".to_vec()),
+        };
+        app.ws.as_mut().unwrap().apply(mg_edit::Command::new("edit", vec![edit])).unwrap();
+        let t1 = t0 + wait * 2;
+        app.autosave_tick(t1);
+        app.autosave_tick(t1 + wait);
+        settle(&app);
+        assert_eq!(find_all(&dir.join("recovery")).len(), 1, "a copy of the changed module");
+        app.ws.as_mut().unwrap().undo().unwrap();
+        assert_eq!(app.autosave_tick(t1 + wait * 2), None);
+        settle(&app);
+        assert!(find_all(&dir.join("recovery")).is_empty(), "the copy goes when undone to clean");
     }
 
     /// Undone back to what is saved, the window's own copy goes, not one

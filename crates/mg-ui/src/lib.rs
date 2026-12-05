@@ -5443,20 +5443,30 @@ impl Moonglow {
     /// Whether closing the module now would lose work: unsaved edits, or a
     /// new module never saved.
     pub fn has_unsaved_work(&self) -> bool {
-        self.ws.as_ref().is_some_and(|ws| ws.is_modified() || ws.module.location.is_none())
-            || self.scripts.values().any(|b| b.module_dirty())
-            || self.talk.as_ref().is_some_and(|t| t.is_dirty() && t.editable())
-            || self.side_unsaved()
+        self.module_unsaved() || self.side_unsaved()
     }
 
     /// Whether the only unsaved work is in editors beside the module (a
     /// hak, a table or a tileset of its own file).
     fn only_side_unsaved(&self) -> bool {
-        let module =
-            self.ws.as_ref().is_some_and(|ws| ws.is_modified() || ws.module.location.is_none())
-                || self.scripts.values().any(|b| b.module_dirty())
-                || self.talk.as_ref().is_some_and(|t| t.is_dirty() && t.editable());
-        !module && self.side_unsaved()
+        !self.module_unsaved() && self.side_unsaved()
+    }
+
+    /// Whether the module itself has unsaved work: what its recovery copy
+    /// holds ([`Moonglow::module_edited`]), a new module never saved, or
+    /// an editable talk table changed.
+    fn module_unsaved(&self) -> bool {
+        self.module_edited()
+            || self.ws.as_ref().is_some_and(|ws| ws.module.location.is_none())
+            || self.talk.as_ref().is_some_and(|t| t.is_dirty() && t.editable())
+    }
+
+    /// Whether the module is changed from what is saved, as its recovery
+    /// copy holds it: edits, and text typed in its scripts' editors (an
+    /// untitled script's is not the module's).
+    pub(crate) fn module_edited(&self) -> bool {
+        self.ws.as_ref().is_some_and(|ws| ws.is_modified())
+            || self.scripts.values().any(|b| b.module_dirty())
     }
 
     /// Asks of each editor beside the module with unsaved changes whether
