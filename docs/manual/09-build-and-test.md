@@ -430,7 +430,9 @@ the manifest's data files are in the game's storage, how many are in
 Moonglow's cache, and how many are not downloaded yet. **Sync** asks the
 server for its latest manifest. Then it downloads into the cache what
 neither the storage nor the cache has, a few files at a time. It checks
-each file against its SHA-1 before it keeps it. The download runs while
+each file against its SHA-1 before it keeps it. It does not download a
+file that the manifest says is larger than 256 MiB, and the log says
+so. The download runs while
 you work. The Status Bar shows it as it shows long work: Sync NWSync
 Content, how many data files are done, and a bar. The window has
 **Cancel**. To stop a Sync, open the window again from the Build menu or
