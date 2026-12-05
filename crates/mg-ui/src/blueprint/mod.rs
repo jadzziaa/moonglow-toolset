@@ -2314,8 +2314,12 @@ impl Form<'_> {
     ) {
         self.mark_mixed(ui, label);
         if creature {
-            let dressed = self.app.thumbnails.creature(&self.root);
+            let revision = self.app.ws.as_ref().map(|ws| ws.revision());
+            let at = (self.key, self.path.clone());
+            let (dressed, fields) =
+                crate::model_view::Thumbnails::creature_of_form(ui.ctx(), at, revision, &self.root);
             let mut show = move |app: &mut Moonglow, ui: &mut Ui, row| {
+                app.thumbnails.keep_creature(dressed, &fields);
                 creature_picture(app, ui, dressed, row);
             };
             self.choice_shown(ui, "Appearance", label, choices, default, Some(&mut show));

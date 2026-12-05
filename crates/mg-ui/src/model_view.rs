@@ -2396,8 +2396,44 @@ impl Thumbnails {
     /// appearance: [`Pictured::Creature`] with this and the row.
     pub(crate) fn creature(&mut self, creature: &Struct) -> u64 {
         let id = Self::creature_id(creature);
-        self.creatures.entry(id).or_insert_with(|| creature.clone());
+        self.keep_creature(id, creature);
         id
+    }
+
+    /// `creature` kept to be pictured as [`creature`](Self::creature)
+    /// gave it `id`, where it is not yet.
+    pub(crate) fn keep_creature(&mut self, id: u64, creature: &Struct) {
+        self.creatures.entry(id).or_insert_with(|| creature.clone());
+    }
+
+    /// The id [`creature`](Self::creature) gives the creature of a form
+    /// (its document and path, `at`), with its fields, worked out once a
+    /// workspace `revision` and kept in `ctx` for the last few forms:
+    /// written out, hashed and cloned each frame its Appearance was drawn,
+    /// a creature with a full inventory took 0.6 ms a frame (debug).
+    /// They are kept to be pictured only once a row asks
+    /// ([`keep_creature`](Self::keep_creature)).
+    pub(crate) fn creature_of_form(
+        ctx: &egui::Context,
+        at: (ResKey, mg_gff::GffPath),
+        revision: Option<u64>,
+        creature: &Struct,
+    ) -> (u64, Arc<Struct>) {
+        type Kept = Vec<((ResKey, mg_gff::GffPath), Option<u64>, u64, Arc<Struct>)>;
+        let key = egui::Id::unique("creature-of-form");
+        let mut kept: Kept = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
+        if let Some((_, _, id, fields)) = kept.iter().find(|(a, r, ..)| *a == at && *r == revision)
+        {
+            return (*id, fields.clone());
+        }
+        let (id, fields) = (Self::creature_id(creature), Arc::new(creature.clone()));
+        kept.retain(|(a, ..)| *a != at);
+        kept.push((at, revision, id, fields.clone()));
+        if kept.len() > 4 {
+            kept.remove(0);
+        }
+        ctx.data_mut(|d| d.insert_temp(key, kept));
+        (id, fields)
     }
 
     /// The id [`creature`](Self::creature) gives `creature`.
@@ -3519,6 +3555,29 @@ fn advanced(time: f32, dt: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A form's creature is given the id [`Thumbnails::creature`] gives
+    /// it, worked out once a revision (the same fields kept, not written
+    /// out and cloned again), and anew at the next; it is kept to be
+    /// pictured only once a row asks.
+    #[test]
+    fn a_form_s_creature_is_worked_out_once_a_revision() {
+        let ctx = egui::Context::default();
+        let mut root = Struct::new(u32::MAX);
+        root.set("Tag", mg_gff::Value::String(b"bandit".to_vec()));
+        let at = (ResKey::parse("bandit", ResType::UTC).unwrap(), mg_gff::GffPath::default());
+        let mut t = Thumbnails::default();
+        let (id, fields) = Thumbnails::creature_of_form(&ctx, at.clone(), Some(1), &root);
+        assert_eq!(id, Thumbnails::creature_id(&root));
+        assert!(!t.has_creature(id), "not kept until a row asks");
+        let (again, kept) = Thumbnails::creature_of_form(&ctx, at.clone(), Some(1), &root);
+        assert!(again == id && Arc::ptr_eq(&fields, &kept), "kept for the revision");
+        root.set("Tag", mg_gff::Value::String(b"other".to_vec()));
+        let (changed, _) = Thumbnails::creature_of_form(&ctx, at, Some(2), &root);
+        assert_eq!(changed, Thumbnails::creature_id(&root), "anew at the next revision");
+        t.keep_creature(changed, &root);
+        assert!(t.has_creature(changed) && changed == t.creature(&root));
+    }
 
     /// An item's picture is kept by the body that wears it: an item
     /// blueprint's by the frame's, an item as it would be by the one asked
