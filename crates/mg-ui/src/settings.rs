@@ -495,7 +495,8 @@ impl Default for PaintSettings {
 }
 
 /// The fields of settings saved as RON text, each by its name with its
-/// value's text as written; `None` where the text is no struct.
+/// value's text as written, a name written twice once, with its last
+/// value; `None` where the text is no struct.
 fn fields_of(text: &str) -> Option<Vec<(String, String)>> {
     use ron::value::RawValue;
     struct Fields(Vec<(String, String)>);
@@ -511,10 +512,16 @@ fn fields_of(text: &str) -> Option<Vec<(String, String)>> {
                     self,
                     mut map: A,
                 ) -> Result<Fields, A::Error> {
-                    let mut fields = Vec::new();
+                    let mut fields: Vec<(String, String)> = Vec::new();
                     while let Some(Name(name)) = map.next_key()? {
                         let value: Box<RawValue> = map.next_value()?;
-                        fields.push((name, value.get_ron().trim().to_string()));
+                        let value = value.get_ron().trim().to_string();
+                        // (A name written twice, by hand or by a sync
+                        // conflict: the last copy, as one field.)
+                        match fields.iter_mut().find(|(n, _)| *n == name) {
+                            Some((_, was)) => *was = value,
+                            None => fields.push((name, value)),
+                        }
                     }
                     Ok(Fields(fields))
                 }
@@ -2588,6 +2595,17 @@ mod tests {
         // Cut short, or no RON.
         assert!(Settings::read_fields(&text[..text.len() / 2]).is_err());
         assert!(Settings::read_fields("not ron").is_err());
+    }
+
+    /// A setting written twice (a file changed by hand, a sync conflict)
+    /// loses none of the others: the last copy is the one read.
+    #[test]
+    fn a_setting_written_twice_keeps_the_others() {
+        let (read, _) =
+            Settings::read_fields("(light_theme:false,light_theme:true,recent:[\"/a.mod\"])")
+                .expect("it reads");
+        assert!(read.light_theme);
+        assert_eq!(read.recent, vec![PathBuf::from("/a.mod")]);
     }
 
     /// A new installation's settings differ from the defaults (an existing
