@@ -77,7 +77,6 @@ impl Form<'_> {
         Some(game.item_cost(&mg_rules::ItemValue::from_gff(item)))
     }
 
-    /// An entry's name: a whole item's own, else its blueprint's.
     /// Why the creature may not wear an item it has equipped (`entry`, of
     /// its `Equip_ItemList`), said for a builder: the game takes such an
     /// item off, into the backpack, as it loads the creature
@@ -93,6 +92,7 @@ impl Form<'_> {
         Some(game.wear_problem_text(&problem))
     }
 
+    /// An entry's name: a whole item's own, else its blueprint's.
     pub(super) fn entry_name(&self, entry: &Struct, names: &HashMap<ResRef, String>) -> String {
         let own = entry
             .locstring("LocalizedName")
