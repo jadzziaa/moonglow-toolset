@@ -2253,20 +2253,30 @@ impl AreaView {
         before: f32,
         except: &dyn Fn(usize) -> bool,
     ) -> Option<f32> {
+        (0..model.objects.len())
+            .filter(|&j| {
+                !except(j)
+                    && self.surface_kind(model, j)
+                    && Self::box_met(model, scene, ray, j, before)
+            })
+            .filter_map(|j| scene.ray_hit(model, j, ray).flatten())
+            .filter(|t| *t >= 0.0 && *t < before)
+            .min_by(f32::total_cmp)
+    }
+
+    /// Whether `ray` meets object `j`'s model box (a hair wider) before
+    /// `before`, or the object has no box: an object whose box the ray
+    /// misses need not have its meshes met.
+    fn box_met(model: &AreaModel, scene: &AreaScene, ray: &Ray, j: usize, before: f32) -> bool {
         // (A hair wider: a face on the box's side is met as without it.)
         const PAD: Vec3 = Vec3::splat(1e-3);
-        let near = |j: usize| match scene.model_bounds(model, j) {
+        match scene.model_bounds(model, j) {
             Some((min, max)) => {
                 (ray.hits_box(min - PAD, max + PAD, model.objects[j].model_transform()))
                     .is_some_and(|t| t < before)
             }
             None => true,
-        };
-        (0..model.objects.len())
-            .filter(|&j| !except(j) && self.surface_kind(model, j) && near(j))
-            .filter_map(|j| scene.ray_hit(model, j, ray).flatten())
-            .filter(|t| *t >= 0.0 && *t < before)
-            .min_by(f32::total_cmp)
+        }
     }
 
     /// The height of the first surface straight below `from`: the top of a
@@ -2294,7 +2304,9 @@ impl AreaView {
             // (From well above anything placed, straight down.)
             let top = model.objects.iter().map(|o| o.position.z).fold(0.0_f32, f32::max) + 100.0;
             let ray = Ray { origin: at.extend(top), dir: Vec3::NEG_Z };
-            for j in (0..model.objects.len()).filter(|&j| !except(j) && self.surface_kind(model, j))
+            let meets = |j| Self::box_met(model, scene, &ray, j, f32::INFINITY);
+            for j in (0..model.objects.len())
+                .filter(|&j| !except(j) && self.surface_kind(model, j) && meets(j))
             {
                 let crossings = scene.ray_crossings(model, j, &ray).unwrap_or_default();
                 let tops = crossings.into_iter().filter(|(_, n)| n.z >= mg_area::walk::FLAT);
