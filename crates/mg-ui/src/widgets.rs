@@ -809,8 +809,13 @@ impl Picker {
     fn shown(&mut self) -> &[ResRef] {
         let filter = mg_core::text::Needle::new(&self.filter);
         if self.found.as_ref().is_none_or(|(typed, _)| typed != filter.as_str()) {
-            let found =
-                self.choices.iter().filter(|r| filter.finds(&r.to_string())).copied().collect();
+            // (The name itself, not a text made of it: `to_string_lossy`
+            // only for one that is not UTF-8, as the Resources panel does.)
+            let finds = |r: &ResRef| match r.as_str() {
+                Some(s) => filter.finds(s),
+                None => filter.finds(&r.to_string_lossy()),
+            };
+            let found = self.choices.iter().filter(|r| finds(r)).copied().collect();
             self.found = Some((filter.as_str().to_string(), found));
         }
         self.found.as_ref().map_or(&[], |(_, found)| found)
