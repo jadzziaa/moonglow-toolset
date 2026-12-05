@@ -1251,8 +1251,6 @@ impl Id {
     }
 }
 
-/// The interface size in use, per cent (Options › General › Interface
-/// size; 100 where none was chosen).
 /// The interface size in use: the setting's, within the sizes offered (a
 /// settings file's 0 or 60000 would break the window) and no larger than
 /// the screen holds ([`largest_fitting_ui_scale`]).
