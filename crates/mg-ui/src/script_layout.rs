@@ -78,7 +78,8 @@ pub(crate) struct LaidOut {
     /// Widest line in display columns (tabs counted as 4), used to estimate
     /// horizontal scroll bounds before off-screen lines are shaped.
     max_cols: usize,
-    /// Widest shaped line galley seen so far in points.
+    /// Widest shaped line galley in points (of the lines there now: made
+    /// again where an edit takes the widest away).
     max_width: f32,
     /// Measured monospace column advance (`"M"`).
     char_advance: f32,
@@ -311,6 +312,9 @@ impl LaidOut {
         }
         drop(was);
         let shrank_max = self.lines[first..tail].iter().any(|l| l.cols >= self.max_cols);
+        // (And the widest shaped line, which the horizontal scroll goes by.)
+        let shrank_width =
+            self.galleys[first..tail].iter().flatten().any(|g| g.size().x >= self.max_width);
         let kept = first + fresh.len();
         if tail < self.lines.len() {
             let char_delta = char_pos as isize - self.lines[tail].char_start as isize;
@@ -331,6 +335,9 @@ impl LaidOut {
             self.max_cols = fresh_max_cols;
         } else if shrank_max {
             self.max_cols = self.lines.iter().map(|l| l.cols).max().unwrap_or(0);
+        }
+        if shrank_width {
+            self.max_width = self.galleys.iter().flatten().map(|g| g.size().x).fold(0.0, f32::max);
         }
         self.galley = None;
         self.synced_hash = Some(new_hash);
@@ -2022,6 +2029,32 @@ mod tests {
             laid.sync_full(ui, edited, now, &palette);
             assert!(laid.in_sync(edited, now));
             assert_eq!(laid.line_count(), 3);
+        });
+    }
+
+    /// The widest line taken away (Undo of a long line pasted), the width
+    /// the horizontal scroll goes by is the widest line's that stays: it
+    /// kept the long line's. Review 5.16: SC2.
+    #[test]
+    fn the_widest_line_removed_the_width_shrinks() {
+        let ctx = egui::Context::default();
+        run(&ctx, |ui| {
+            let palette = Palette::for_ui(&ScriptStyle::default(), ui);
+            let hash = crate::script_tools::hash;
+            let short = "a\nb";
+            let mut laid = LaidOut::default();
+            laid.sync_full(ui, short, hash(short), &palette);
+            let long = format!("a\n{}\nb", "x".repeat(2000));
+            laid.apply_edit(&long, 2, 2, 2003, hash(short), hash(&long));
+            assert!(laid.in_sync(&long, hash(&long)));
+            laid.ensure_line(ui, &long, 1, &palette);
+            assert!(laid.max_width > 1000.0, "the long line's width: {}", laid.max_width);
+            laid.apply_edit(short, 2, 2003, 2, hash(&long), hash(short));
+            assert!(laid.in_sync(short, hash(short)));
+            for i in 0..laid.line_count() {
+                laid.ensure_line(ui, short, i, &palette);
+            }
+            assert!(laid.max_width < 100.0, "the width after: {}", laid.max_width);
         });
     }
 
