@@ -666,7 +666,7 @@ fn icon_grid(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, numbers: &[u16]) {
         let extra = [chosen_at, refocus].into_iter().flatten();
         let extra: Vec<usize> =
             extra.filter(|i| *i < numbers.len() && !shown.contains(i)).collect();
-        for i in shown.clone().chain(extra) {
+        for i in shown.chain(extra) {
             let n = numbers[i];
             let (line, column) = (i / per, i % per);
             let at = grid.min + egui::vec2(column as f32 * step.x, line as f32 * step.y);
