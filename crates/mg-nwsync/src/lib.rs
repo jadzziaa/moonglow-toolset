@@ -78,6 +78,10 @@ pub fn sha1_hex(sha1: &Sha1) -> String {
     mg_core::sha1::hex(sha1)
 }
 
+/// How much of a data file as stored tells its resource's size: an
+/// `NSYC` header (magic, version, algorithm, and the size).
+pub const HEAD: usize = 16;
+
 /// A resource's bytes from its data as stored: a compressed buffer
 /// (`NSYC`: zstd, zlib or none), or the bytes themselves (the game's
 /// storage may keep them so).

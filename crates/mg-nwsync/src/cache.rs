@@ -131,6 +131,22 @@ impl Cache {
         }
     }
 
+    /// The first [`crate::HEAD`] bytes of a resource's data file (all of
+    /// it, where it is shorter) and its whole length, without the rest
+    /// (`None`: not here).
+    pub fn stored_head(&self, sha1: &Sha1) -> std::io::Result<Option<(Vec<u8>, u64)>> {
+        use std::io::Read as _;
+        let file = match File::open(self.data_path(sha1)) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let len = file.metadata()?.len();
+        let mut head = Vec::with_capacity(crate::HEAD);
+        file.take(crate::HEAD as u64).read_to_end(&mut head)?;
+        Ok(Some((head, len)))
+    }
+
     /// Takes a resource's data file away (one that doesn't unpack to what
     /// it is named: the next pull downloads it again).
     pub fn discard(&self, sha1: &Sha1) {

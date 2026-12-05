@@ -205,12 +205,38 @@ fn the_game_storage_is_read_and_left_as_it_was() {
         let stored = g.read(&sha1(data)).unwrap().unwrap_or_else(|| panic!("{k:?}"));
         assert_eq!(&mg_nwsync::unpack(&stored).unwrap(), data);
         assert!(g.contains(&sha1(data)));
+        let head = stored[..stored.len().min(mg_nwsync::HEAD)].to_vec();
+        assert_eq!(g.stored_head(&sha1(data)).unwrap(), Some((head, stored.len() as u64)));
     }
     assert_eq!(g.read(&sha1(b"nothing")).unwrap(), None);
+    assert_eq!(g.stored_head(&sha1(b"nothing")).unwrap(), None);
     drop(g);
     assert_eq!(snapshot(&dir), before, "the game's storage was changed");
     // (No storage: none, not an error.)
     assert!(GameStorage::open(&dir.join("nowhere")).unwrap().is_none());
+}
+
+/// The start of a data file in the game's storage and its length, read
+/// without the rest: from either shard, of a value longer than a page (on
+/// the database's overflow pages), and of one shorter than the start.
+#[test]
+fn a_data_file_s_start_is_read_alone() {
+    let dir = mg_testkit::scratch_dir("nwsync-game-head");
+    let large: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let packed = compress(&large, MAGIC_NSYC).unwrap();
+    let stored = [store(&large, MAGIC_NSYC), packed, b"short".to_vec(), Vec::new()];
+    let shas: Vec<Sha1> = (0..stored.len()).map(|i| sha1(format!("{i}").as_bytes())).collect();
+    let shards = vec![
+        vec![(shas[0], stored[0].clone()), (shas[2], stored[2].clone())],
+        vec![(shas[1], stored[1].clone()), (shas[3], stored[3].clone())],
+    ];
+    write_storage(&dir, &[], &shards);
+    let g = GameStorage::open(&dir).unwrap().unwrap();
+    for (sha, stored) in shas.iter().zip(&stored) {
+        let head = stored[..stored.len().min(mg_nwsync::HEAD)].to_vec();
+        assert_eq!(g.stored_head(sha).unwrap(), Some((head, stored.len() as u64)));
+    }
+    assert_eq!(g.stored_head(&sha1(b"none")).unwrap(), None);
 }
 
 /// The game writing while Moonglow reads: a write under way doesn't stop

@@ -299,4 +299,28 @@ impl GameStorage {
         }
         Ok(None)
     }
+
+    /// The first [`crate::HEAD`] bytes of the resource of this SHA-1 as
+    /// stored (all of it, where it is shorter) and its whole length,
+    /// without the rest: `None` where no shard holds it. (Read as an
+    /// incremental blob: SQLite reads a value whole for `substr`, the
+    /// pages of a large one too, and only its length from the row.)
+    pub fn stored_head(&self, sha1: &Sha1) -> Result<Option<(Vec<u8>, u64)>, String> {
+        let hex = sha1_hex(sha1);
+        for (path, c) in &self.shards {
+            let c = c.lock().unwrap_or_else(|e| e.into_inner());
+            let row = c
+                .query_row("select rowid from resrefs where sha1 = ?1", [&hex], |r| r.get(0))
+                .optional()
+                .map_err(|e| said(path, &e))?;
+            let Some(row) = row else { continue };
+            let blob = c
+                .blob_open(rusqlite::MAIN_DB, c"resrefs", c"data", row, true)
+                .map_err(|e| said(path, &e))?;
+            let mut head = vec![0; blob.len().min(crate::HEAD)];
+            blob.read_at_exact(&mut head, 0).map_err(|e| said(path, &e))?;
+            return Ok(Some((head, blob.len() as u64)));
+        }
+        Ok(None)
+    }
 }

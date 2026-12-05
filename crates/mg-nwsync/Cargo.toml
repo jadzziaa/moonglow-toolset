@@ -12,7 +12,7 @@ base64.workspace = true
 mg-core.workspace = true
 mg-erf.workspace = true
 mg-resman.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["blob"] }
 serde_json.workspace = true
 ureq = { workspace = true, optional = true }
 
