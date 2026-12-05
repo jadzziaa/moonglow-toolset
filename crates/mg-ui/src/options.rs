@@ -2540,7 +2540,7 @@ fn general_section(
             });
             under_label(ui, LABEL_W, |ui| {
                 ui.check_box(&mut draft.colored_icons, "Colored icons").on_hover_text(
-                    "Give each object kind its own color in the module tree, Outliner and palette.",
+                    "Give each object kind its own color in the module tree, Outliner, and palette.",
                 )
             });
             graphics_backend(ui, draft, drawing_with, passes_over);
