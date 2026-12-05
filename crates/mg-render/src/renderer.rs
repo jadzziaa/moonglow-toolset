@@ -3396,7 +3396,7 @@ impl Renderer {
             // A placeable whose `Reflection` is `default` keeps its own
             // `chrome1` over a map the texture names (the client's, read
             // with a TXI naming a gradient: `chrome1_reflection_look`).
-            Some(_) if inst.env_map_default => object.clone(),
+            Some(_) if inst.env_map_default => object,
             Some(e) => Some(e),
             None => object,
         };
