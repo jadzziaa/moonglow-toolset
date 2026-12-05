@@ -6995,9 +6995,10 @@ fn typed_to(
 
 /// The option [`typed_to`] goes to for the letters `so_far`: the rule
 /// every list keeps ([`crate::dialog_view::type_ahead`]), on the names
-/// folded (`mg_core::text::fold`), from the last where none is chosen, as
-/// `list_keys` seeds it (one letter then finds from the first; letters
-/// that differ try the last first).
+/// folded (`mg_core::text::fold`). Where none is chosen the search begins
+/// at the first row: one letter is sought after the seed, so its seed is
+/// the last row; letters that differ are sought from the seed itself, so
+/// theirs is the first.
 fn typed_row(
     names: impl Fn(usize) -> String,
     count: usize,
@@ -7006,8 +7007,13 @@ fn typed_row(
 ) -> Option<usize> {
     let fold = mg_core::text::fold;
     let texts: Vec<String> = (0..count).map(|i| fold(names(i).trim_start())).collect();
-    let from = at.unwrap_or(count.saturating_sub(1));
-    crate::dialog_view::type_ahead(&texts, from, &fold(so_far))
+    let typed = fold(so_far);
+    let one_letter = typed.chars().next().is_some_and(|first| {
+        let lower = |c: char| c.to_lowercase().collect::<String>();
+        typed.chars().all(|c| lower(c) == lower(first))
+    });
+    let from = at.unwrap_or(if one_letter { count.saturating_sub(1) } else { 0 });
+    crate::dialog_view::type_ahead(&texts, from, &typed)
 }
 
 /// Where [`Dropdown::show_menu`]'s keys are: the box (last drawn), its
@@ -7572,6 +7578,15 @@ mod tests {
         assert_eq!(typed_row(names, rows.len(), Some(0), "el"), Some(1));
         assert_eq!(typed_row(names, rows.len(), Some(2), "el"), Some(3));
         assert_eq!(typed_row(names, rows.len(), Some(0), "x"), None);
+        // None chosen: from the first row, one letter or letters that
+        // differ alike (the last is not tried first).
+        let rows = ["Abbey", "Alpha", "Abyss"];
+        let names = |i: usize| rows[i].to_string();
+        assert_eq!(typed_row(names, rows.len(), None, "ab"), Some(0), "Abbey");
+        assert_eq!(typed_row(names, rows.len(), None, "a"), Some(0));
+        assert_eq!(typed_row(names, rows.len(), None, "aa"), Some(0));
+        assert_eq!(typed_row(names, 0, None, "ab"), None);
+        assert_eq!(typed_row(names, 0, None, "a"), None);
     }
 
     /// The keys step through a palette's rows, as far as the list goes, and
