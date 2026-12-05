@@ -164,7 +164,6 @@ impl Walkmesh {
     }
 }
 
-/// The height of face `f` above `p`, if `p` is inside it (seen from above).
 /// How nearly upright a face's normal must be to count as flat, a surface
 /// to set things on: its height part at least this (about 45° of slope).
 pub const FLAT: f32 = 0.7;
@@ -176,6 +175,7 @@ fn is_flat([a, b, c]: [Vec3; 3]) -> bool {
     n.z.abs() >= FLAT
 }
 
+/// The height of face `f` above `p`, if `p` is inside it (seen from above).
 fn height_on(f: &WalkFace, p: Vec2) -> Option<f32> {
     let [a, b, c] = f.corners;
     let (a2, b2, c2) = (a.truncate(), b.truncate(), c.truncate());
