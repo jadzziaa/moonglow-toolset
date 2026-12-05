@@ -3001,31 +3001,33 @@ fn the_palette_s_item_pictures_are_kept_by_who_wears_them() {
         app.palette.filter = "nw_aarcl001".into();
         show_palette(app);
     }
-    h.run_steps(30);
+    // (Each time until the pictures asked for are made: `settle` waits
+    // for them, however many frames that takes.)
+    settle(&mut h);
     let drawn = |h: &Harness<'_, Moonglow>| h.state().thumbnails.drawn;
     let his = drawn(&h);
     assert!(his > 0, "the man's pictures");
     h.state_mut().settings.armor_on_woman = true;
-    h.run_steps(30);
+    settle(&mut h);
     let hers = drawn(&h);
     assert!(hers > his, "the woman's, made");
     h.state_mut().settings.armor_on_woman = false;
-    h.run_steps(30);
+    settle(&mut h);
     assert_eq!(drawn(&h), hers, "the man's, kept");
     h.state_mut().settings.armor_race = Some(0);
-    h.run_steps(30);
+    settle(&mut h);
     let dwarf = drawn(&h);
     assert!(dwarf > hers, "a dwarf's, made");
     h.state_mut().settings.armor_race = None;
-    h.run_steps(30);
+    settle(&mut h);
     assert_eq!(drawn(&h), dwarf, "the human's, kept");
     h.state_mut().settings.armor_phenotype = 2;
-    h.run_steps(30);
+    settle(&mut h);
     let large = drawn(&h);
     assert!(large > dwarf, "a large human's, made");
     h.state_mut().settings.armor_phenotype = 0;
     h.state_mut().settings.armor_race = Some(9999);
-    h.run_steps(30);
+    settle(&mut h);
     assert_eq!(drawn(&h), large, "a race the game lacks is shown as a human: kept ones");
 }
 

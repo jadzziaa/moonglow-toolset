@@ -690,7 +690,9 @@ fn the_preview_button_and_pop_out() {
                         true => button.scroll_to_me(),
                         false => button.click(),
                     }
-                    h.run_steps(20);
+                    // (Until the scroll to it has ended, or the panel
+                    // is shown.)
+                    settle(&mut h);
                 }
             }
             _ => h.state_mut().actions.push(mg_ui::Action::ShowPanel(Panel::Preview)),

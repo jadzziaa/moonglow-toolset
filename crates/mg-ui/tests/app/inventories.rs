@@ -746,9 +746,12 @@ fn a_held_item_s_properties_open_from_the_inventory() {
     assert!(h.query_all_by_label("Appearance").count() >= 1);
     // Its looks, but no Scale: one held has none.
     h.state_mut().blueprint_pages.insert((git, held.clone()), "Appearance");
-    settle(&mut h);
-    h.run_steps(20);
-    assert!(h.query_all_by_label("Bottom").count() >= 1, "the page's parts");
+    // (Until the page's parts are drawn.)
+    let started = std::time::Instant::now();
+    while h.query_all_by_label("Bottom").next().is_none() {
+        assert!(started.elapsed() < SETTLE_TIME, "the page's parts");
+        settle(&mut h);
+    }
     assert!(h.query_by_label("Scale: One More").is_none(), "no Scale for one held");
     // Changed there, it is changed in the chest.
     let set = Edit::SetField {

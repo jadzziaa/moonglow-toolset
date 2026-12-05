@@ -205,7 +205,13 @@ fn the_tile_tools_are_refused_while_other_tiles_show() {
     h.state_mut().area_views.get_mut(&area).unwrap().swaps.show(true);
     // Read again: gone, and said so; as they are when it is laid out anew.
     close_tab(h.state_mut(), &Tab::Area(area));
-    h.run_steps(150);
+    // (Until the closed area's scene is let go of, as a view not drawn
+    // for a while is: `area_view::let_go_of_unseen`.)
+    let started = std::time::Instant::now();
+    while h.state().area_views.get(&area).is_some_and(|v| v.holds_scene()) {
+        assert!(started.elapsed() < SETTLE_TIME, "the closed area's scene never let go of");
+        h.step();
+    }
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
     settle(&mut h);
     assert!(h.state().area_views[&area].swaps.is_empty(), "read again");
