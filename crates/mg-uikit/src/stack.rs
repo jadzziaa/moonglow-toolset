@@ -82,11 +82,6 @@ impl<P: Copy + PartialEq> StackLayout<P> {
         None
     }
 
-    /// The panels, from the first column's top.
-    pub fn panels(&self) -> impl Iterator<Item = P> + '_ {
-        self.columns.iter().flatten().flatten().copied()
-    }
-
     /// Without `p`: the sections and columns it leaves empty dropped.
     pub fn without(&self, p: P) -> Self {
         let columns = (self.columns.iter())
