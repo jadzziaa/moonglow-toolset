@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T21:40:43Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T21:56:50Z }
 ---
 
 # Blueprints
@@ -500,7 +500,9 @@ A long line is cut short. Hold the pointer on it to see all of it.
 Right-click a name to copy it (**Copy Name**), or to copy all the names,
 one on each line (**Copy All Names**). Moonglow reads the textures one
 time for each appearance that you choose. It reads them again when the
-module or the load order changes. The list is the same as the list that
+game data changes, for example when you add a hak or use **Reload
+Resources**. Like the Preview, the list shows the module's files as the
+game data has them. The list is the same as the list that
 `mg model-files` gives for the model.
 
 When the tab floats, it takes the two panels into its own window.

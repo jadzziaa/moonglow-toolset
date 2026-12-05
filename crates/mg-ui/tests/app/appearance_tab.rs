@@ -1632,4 +1632,19 @@ fn the_appearance_panel_lists_the_row_s_textures() {
         h.step();
     }
     assert_eq!(mg_ui::appearance_gallery::textures_read(h.state()), read, "read again unasked");
+    // A part-based creature: the parts of the plain body the Preview
+    // draws, the game's PLTs.
+    kind(&mut h, mg_ui::appearance_gallery::Kind::Creature);
+    h.state_mut().placeable_gallery.as_mut().unwrap().filter = "Dwarf".into();
+    settle(&mut h);
+    h.get_all_by_label("Dwarf").find(|n| n.rect().height() > 60.0).unwrap().click();
+    settle(&mut h);
+    assert_eq!(mg_ui::appearance_gallery::textures_read(h.state()), read + 1, "read for it");
+    let values: Vec<String> =
+        h.query_all_by(|n| n.value().is_some()).filter_map(|n| n.value()).collect();
+    assert!(values.iter().any(|v| v.starts_with("Textures (")), "the heading: {values:?}");
+    assert!(
+        values.iter().any(|v| v == "PLT from Game data (nwn_base)"),
+        "a part's PLT: {values:?}"
+    );
 }

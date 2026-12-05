@@ -1114,9 +1114,10 @@ impl TexturesCache {
         self.read.clone()
     }
 
-    /// Whether a row's textures are being read.
+    /// Whether a row's textures are being read (its slot still empty:
+    /// one done while the panel is not drawn waits for no frame).
     pub(crate) fn reading(&self) -> bool {
-        self.reading.is_some()
+        self.reading.as_ref().is_some_and(|s| s.lock().unwrap_or_else(|e| e.into_inner()).is_none())
     }
 
     /// How many times a row's textures were read (for the tests).
@@ -1457,6 +1458,7 @@ mod tests {
         assert_eq!((cache.started(), cache.reading()), (1, true));
         let read = mg_preview::files::Textures::default();
         *slots.borrow()[0].lock().unwrap() = Some(Ok(read.clone()));
+        assert!(!cache.reading(), "done, though not yet taken");
         assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read.clone())));
         assert!(!cache.reading(), "done");
         assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read)));
