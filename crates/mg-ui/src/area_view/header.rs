@@ -230,7 +230,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut animated = !app.settings.still_objects;
     let mut grass = !app.settings.no_grass;
     let mut tile_border = app.settings.tile_border;
-    let mut sky = app.settings.sky;
+    let mut sky = !app.settings.no_sky;
     // (An area with no skybox: Sky changes nothing, and its tip says so.)
     let has_sky = (view.model.as_ref().zip(app.game.as_deref()))
         .is_some_and(|(m, g)| m.lighting.sky_model(g, view.night).is_some());
@@ -740,7 +740,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     s.still_objects = !animated;
     s.no_grass = !grass;
     s.tile_border = tile_border;
-    s.sky = sky;
+    s.no_sky = !sky;
     if shaders != shaders_were {
         app.set_game_shaders(shaders);
     }

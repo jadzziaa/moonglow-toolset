@@ -11,12 +11,12 @@
   * **Code.** The seven `mg-lock` findings (LK1, LK3 to LK8); the Grass drag frame held to 16 ms and filed; `RowChoice` takes a table's shared list (WG3); the server options declared once (CL9); the RN3 bucket rule taken. Kept as they are, by the answers: the public code with no caller (question 12) and Ctrl+C ending `mg watch --test` (question 14).
   * **Waiting:** a test command's leftovers on Windows (no machine here).
 * **Update**: **Sky: the area view's skybox has its own switch** (the owner's request; [Areas](manual/04-areas.md)).
-  * **Sky**, in the header's Lighting (an icon in the wide row), draws the area's skybox around the view, with its horizon fade and the fog's color past everything, as the game draws it with its Enable Tile Border off. It is off by default, as Aurora draws no sky, and it is kept for every area view and the next session (`Settings::sky`).
-  * **Before**, the area view drew the skybox always, with Tile Border off too, though the manual said the edge was black. Now, with Sky and Tile Border both off, nothing is drawn past the edge and it is black, as in Aurora.
+  * **Sky**, in the header's Lighting (an icon in the wide row), draws the area's skybox around the view, with its horizon fade and the fog's color past everything, as the game draws it with its Enable Tile Border off. It is on by default (the owner's ruling: the view's look stays), and turned off it stays off for every area view and the next session (`Settings::no_sky`).
+  * **The manual was wrong**: it said that with Tile Border off the edge was black, as in Aurora, but the area view drew the skybox always. Now the sky shows unless Sky is turned off; with Sky and Tile Border both off, nothing is drawn past the edge and it is black, as in Aurora.
   * **Tile Border** still brings the sky, whether or not Sky is on: builders who use it see what they saw.
   * In an area with no skybox, Sky changes nothing, and its tooltip says so.
   * The new icon `sky` is Lucide's `cloud-sun` shape (199 icons).
-  * Tests: `the_sky_is_drawn_with_sky_or_the_tile_border` (areas.rs), `the_sky_switch_is_off_by_default_and_its_tip_says_when_there_is_no_skybox` (area_header.rs), `the_sky_is_off_by_default_and_kept` (settings). A look by hand: `look_sky` (looks.rs).
+  * Tests: `the_sky_is_drawn_with_sky_or_the_tile_border` (areas.rs), `the_sky_switch_is_on_by_default_and_its_tip_says_when_there_is_no_skybox` (area_header.rs), `the_sky_is_on_by_default_and_off_is_kept` (settings). A look by hand: `look_sky` (looks.rs).
 
 * **Update**: **List areas by name and List blueprints by name are two options** (GitHub issue 61, a builder's request for 5.17.0; the owner's ruling to split the option; mg-ui; [Main Window](manual/02-main-window.md), [Options](manual/10-options.md)).
   * **Tools › Options › General** has **List areas by name** (the module tree, the tabs of areas, Find Instance's In Area, the area transition's destinations, and the other area lists, as before) and **List blueprints by name** (the blueprint rows of the module tree) in place of **List areas and blueprints by name**. Both are off by default.

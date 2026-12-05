@@ -908,10 +908,11 @@ pub struct Settings {
     /// them (in every area view). Off by default, as Aurora draws nothing
     /// there and the area's edge shows plainest so.
     pub tile_border: bool,
-    /// The area view's Sky switch is on: the area's skybox drawn around
-    /// the view, as the game draws it, whether or not the Tile Border is
-    /// (which brings it too). Off by default, as Aurora draws no sky.
-    pub sky: bool,
+    /// The area view's Sky switch is off: the area's skybox is not drawn
+    /// around the view (in every area view) unless the Tile Border brings
+    /// it. On by default (the owner's ruling of 5 December 2026: the view
+    /// had always drawn it), though Aurora draws no sky.
+    pub no_sky: bool,
     /// The area view's Player's Light switch is on: in a dim area, the
     /// game's player's vision light at the start location
     /// ([`mg_area::player_light`]), in every area view. Off by default (the
@@ -2286,16 +2287,16 @@ mod tests {
         assert_eq!(ron, set);
     }
 
-    /// The area view's Sky: off by default and for settings saved before
-    /// it was; on, kept.
+    /// The area view's Sky: on by default and for settings saved before
+    /// it was; off, kept.
     #[test]
-    fn the_sky_is_off_by_default_and_kept() {
-        assert!(!Settings::default().sky);
+    fn the_sky_is_on_by_default_and_off_is_kept() {
+        assert!(!Settings::default().no_sky);
         let old: Settings = serde_json::from_str(r#"{"tile_border":true}"#).unwrap();
-        assert!(!old.sky);
-        let on = Settings { sky: true, ..Settings::default() };
-        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
-        assert!(back.sky);
+        assert!(!old.no_sky);
+        let off = Settings { no_sky: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(back.no_sky);
     }
 
     /// The area view's Tile Border: off by default and for settings saved
@@ -3459,7 +3460,7 @@ mod tests {
                 ("shadows_before", "None"),
                 ("no_alignment_guides", "false"),
                 ("area_traps", "false"),
-                ("sky", "false"),
+                ("no_sky", "false"),
                 ("tree_tags", "false"),
                 ("tree_extensions", "false"),
                 ("appearance_portrait", "false"),

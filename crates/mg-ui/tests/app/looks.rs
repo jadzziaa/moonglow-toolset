@@ -951,7 +951,7 @@ fn look_sky() {
     let out = mg_testkit::output_dir("screens");
     for (on, sky) in [(false, false), (false, true), (true, false)] {
         h.state_mut().settings.tile_border = on;
-        h.state_mut().settings.sky = sky;
+        h.state_mut().settings.no_sky = !sky;
         for _ in 0..200 {
             h.run_steps(1);
             let r = &h.state().viewport.as_ref().unwrap().renderer;

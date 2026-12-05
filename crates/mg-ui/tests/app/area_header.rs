@@ -911,12 +911,12 @@ fn the_status_bar_says_when_a_tileset_has_no_edge_table() {
     assert!(!warned, "{:?}", h.state().status_said());
 }
 
-/// The header's Sky switch (Lighting, unfolded in the wide row): off by
-/// default; clicked, the skybox is drawn ([`Settings::sky`], kept for
-/// every area view). Its tooltip says what it draws, and, in an area with
+/// The header's Sky switch (Lighting, unfolded in the wide row): on by
+/// default; clicked, the skybox is not drawn ([`Settings::no_sky`], kept
+/// for every area view). Its tooltip says what it draws, and, in an area with
 /// no skybox, that it changes nothing there.
 #[test]
-fn the_sky_switch_is_off_by_default_and_its_tip_says_when_there_is_no_skybox() {
+fn the_sky_switch_is_on_by_default_and_its_tip_says_when_there_is_no_skybox() {
     let skybox = |m: &mut mg_module::Module, _: &mg_rules::GameData, area: ResRef| {
         let key = ResKey::new(area, ResType::ARE);
         let mut are = m.gff(&key).unwrap().unwrap();
@@ -937,13 +937,13 @@ fn the_sky_switch_is_off_by_default_and_its_tip_says_when_there_is_no_skybox() {
     let Some((mut h, _)) = made else { return };
     h.set_size(egui::vec2(3000.0, 800.0));
     settle(&mut h);
-    assert!(!h.state().settings.sky, "off by default");
+    assert!(!h.state().settings.no_sky, "on by default");
     let sky = h.get_by_label(AREA_HEADER).get_by_label("Sky");
-    assert_eq!(sky.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
+    assert_eq!(sky.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
     assert!(tip_shown(&mut h, "Draw the area's skybox around the view, as the game does"));
     h.get_by_label(AREA_HEADER).get_by_label("Sky").click();
     settle(&mut h);
-    assert!(h.state().settings.sky, "on, as the setting");
+    assert!(h.state().settings.no_sky, "off, as the setting");
     // An area with no skybox (the harness's own): the tip says so.
     let Some((mut h, _)) = area_ui_harness("header-no-sky") else { return };
     h.set_size(egui::vec2(3000.0, 800.0));

@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:18:15Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:47:28Z }
 ---
 
 # Areas
@@ -426,8 +426,9 @@ Under it are the shadows, the fog, and how the scene is drawn.
     shows the sky also when **Sky** is off. If the area has no skybox,
     beyond them is the area's fog color, as in the game. This is so
     whatever the fog's amount is, and whether or not **Fog** is on.
-  - If it is off, Moonglow draws nothing past the edge, and the edge is
-    black, as in Aurora. If **Sky** is on, the sky shows past the edge.
+  - If it is off, Moonglow draws no tiles past the edge. The sky shows
+    past the edge while **Sky** is on. If **Sky** is off too, the edge is
+    black, as in Aurora.
   - You cannot select or paint the border tiles.
   - It is off by default, because Aurora shows the edge that way. It
     applies in every area view, and it stays as you leave it.
@@ -443,8 +444,10 @@ Under it are the shadows, the fog, and how the scene is drawn.
     **Tile border** is on.
   - In an area with no skybox, it changes nothing. Its tooltip then
     says so.
-  - It is off by default, because Aurora draws no sky. It applies in
-    every area view, and it stays as you leave it.
+  - It is on by default, as the game draws the sky, though Aurora does
+    not. To see the area as Aurora shows it, with a black edge, turn off
+    **Sky** and **Tile border**. It applies in every area view, and it
+    stays as you leave it.
 - **Shaders**: draws with the game's own shaders, as the game draws.
   Moonglow compiles them on your machine from the game and from the
   module's haks.

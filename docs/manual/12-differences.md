@@ -3,7 +3,7 @@ type: Manual Page
 title: Differences from Aurora
 description: Where Moonglow deliberately departs from Aurora.
 tags: [manual, aurora, differences]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:18:35Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:47:28Z }
 ---
 
 # Differences from Aurora
@@ -79,10 +79,10 @@ Moonglow is different, it is different on purpose:
   area. Aurora does not. The area viewer can draw it: use **Tile border**
   in the header (in its Lighting popover). It is off by default
   ([Areas](04-areas.md#the-header)).
-- **The sky**: The game draws the area's skybox. Aurora does not. The
-  area viewer can draw it: use **Sky** in the header's Lighting popover.
-  The tile border brings the sky too. It is off by default
-  ([Areas](04-areas.md#the-header)).
+- **The sky**: The game draws the area's skybox. Aurora does not.
+  Moonglow's area viewer draws it by default. To hide it, turn off
+  **Sky** in the header's Lighting popover. The tile border brings the
+  sky too ([Areas](04-areas.md#the-header)).
 - **A press on an object with a tile or a group in hand** goes to the
   object. A click selects the object, and a drag moves it. The brush stays
   chosen. Aurora's brushes take every click. A press on bare ground places
