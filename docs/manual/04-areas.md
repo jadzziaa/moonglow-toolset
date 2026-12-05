@@ -856,7 +856,7 @@ has the keys ([Conversations](06-conversations.md)).
 | G | Drop them to the ground. |
 | Shift+G | Drop them onto the placeable below. |
 | Page Up, Page Down | Move them up or down to the next flat surface: a placeable's top, a floor, the ground. This also applies to a blueprint that is about to be placed. For a door on a door hook with other hooks above or below it, choose the next hook up or down (see Doors, below). |
-| Alt + drag | Raise or lower them. This does not apply to creatures, which stand on the ground. |
+| Alt + drag | Raise or lower them. This does not apply to creatures, which stand on the ground. An object that is 0.25 m or less above the ground stands on the ground: when you drag, copy, or paste it, it goes on the ground under it. Raise it more than 0.25 m to keep it in the air. |
 | V, held during a drag | Flip the snapping for that drag. When **Snap** or **Turn** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. V also flips the snapping when you hold Shift for the handles. Ctrl during a drag moves the camera. |
 | Delete | Delete them. |
 | Escape | Select nothing. First, it drops a drag, a brush, or a paste. |
@@ -1856,7 +1856,9 @@ a group of placeables around.
   selection, and Ctrl+V in this area or in another. **Q** and **E** turn
   what you paste (a prefab too) about the place where it goes, before you
   put it down. Each copy keeps its height above the floor that the
-  original stands on. Some tiles have a higher face above the center of
+  original stands on. An original 0.25 m or less above that floor
+  stands on it, so its copy goes on the ground under it, also up and
+  down steps. Some tiles have a higher face above the center of
   the original, for example the block of a building behind a planter at
   the foot of its wall. Then the copy goes on the ground where you put it
   down. Copying leaves a line of text on the clipboard of the

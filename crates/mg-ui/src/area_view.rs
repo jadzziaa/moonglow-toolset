@@ -9906,13 +9906,26 @@ const SUNK: f32 = 1.0;
 /// the block of a building is over a planter set against its wall. (The
 /// face nearest its height was that block's, 3 to 9 m up on Medieval
 /// City 2, and a paste put the copy as far under the street.)
+///
+/// Up to [`ON_GROUND`] above that floor, it stands on it (0): a post put
+/// on the drawn treads of steps a little over their walkmesh's ramp, or
+/// left so by another program, otherwise floated as far over the gravel
+/// when copied there (the owner's report, 5.16.0).
 fn lift_over(ground: Option<&Ground>, o: &mg_area::AreaObject) -> Option<f32> {
     let floor = ground?.floor_under(o.position.truncate(), o.position.z, SUNK)?;
+    let lift = o.position.z - floor;
     Some(match o.kind {
         ObjectKind::Creature => 0.0,
-        _ => o.position.z - floor,
+        _ if lift > 0.0 && lift <= ON_GROUND => 0.0,
+        _ => lift,
     })
 }
+
+/// How high above the floor under it an object still stands on it, for
+/// a drag, a paste, the module tree's Copy and a prefab (the owner's
+/// rule, 5.16.0): higher, it keeps its height above the floor, as one
+/// raised with Alt does.
+pub(crate) const ON_GROUND: f32 = 0.25;
 
 /// An area's ground, read for an area whose view isn't open (the module
 /// tree's Copy, which carries an object's height above it): its tiles'

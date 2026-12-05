@@ -12,6 +12,7 @@ mod common;
 mod own_cache;
 mod paste_doors;
 mod paste_height;
+mod paste_steps;
 mod ruler;
 mod traps;
 
