@@ -764,11 +764,6 @@ impl DockTabs {
         self.title_width(ui) + self.tabs.iter().map(each).sum::<f32>()
     }
 
-    /// Whether the tabs show their icons alone in a bar `bar` wide.
-    pub fn icons_in(&self, ui: &Ui, bar: f32) -> bool {
-        self.form_in(ui, bar) == TabForm::Icons
-    }
-
     /// The width its tabs take side by side in a bar `bar` wide, in the
     /// form they show there (their words, closer, or their icons alone).
     pub fn tabs_width_in(&self, ui: &Ui, bar: f32) -> f32 {
