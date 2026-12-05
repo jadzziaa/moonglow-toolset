@@ -15,7 +15,7 @@ use crate::assets::Assets;
 use crate::batch::{Batcher, Bounds};
 use crate::model::{SkinVertex, Vertex};
 use crate::particles::{ParticleBlend, ParticleVertex};
-use crate::reach::{Frustum, LightGrid, ReachCache};
+use crate::reach::{BOX_EDGES, Frustum, LightGrid, ReachCache};
 use crate::scene::{Camera, Instance, Scene};
 use crate::shadow;
 use crate::texture::GpuTexture;
@@ -1399,23 +1399,6 @@ impl BoxRaw {
     }
 }
 
-/// The unit cube's edges as its corners' pairs (`box_corners`' order:
-/// bit 0 x, bit 1 y, bit 2 z).
-const CUBE_EDGES: [(usize, usize); 12] = [
-    (0, 1),
-    (1, 3),
-    (3, 2),
-    (2, 0),
-    (4, 5),
-    (5, 7),
-    (7, 6),
-    (6, 4),
-    (0, 4),
-    (1, 5),
-    (2, 6),
-    (3, 7),
-];
-
 /// The outlines' lines on the GPU, each as a box's edges are
 /// ([`box_cube_vertices`]): those of outlines not drawn in the view's last
 /// frame made (and those no longer drawn let go). Each drawn's key in
@@ -1466,8 +1449,8 @@ fn line_quads(lines: &[[glam::Vec3; 2]]) -> Vec<[[f32; 4]; 2]> {
 /// side (`line.wgsl`'s `BoxIn`'s `a` and `b`).
 fn box_cube_vertices() -> Vec<[[f32; 4]; 2]> {
     let corner = |i: usize| [(i & 1) as f32, ((i >> 1) & 1) as f32, ((i >> 2) & 1) as f32];
-    let mut out = Vec::with_capacity(CUBE_EDGES.len() * 6);
-    for (a, b) in CUBE_EDGES {
+    let mut out = Vec::with_capacity(BOX_EDGES.len() * 6);
+    for (a, b) in BOX_EDGES {
         let (a, b) = (corner(a), corner(b));
         for (end, side) in
             [(0.0, -1.0), (1.0, -1.0), (1.0, 1.0), (0.0, -1.0), (1.0, 1.0), (0.0, 1.0)]
@@ -5421,19 +5404,17 @@ impl Renderer {
                 let past_copy = d.late || d.pass == Pass::Additive;
                 if !copied && past_copy {
                     drop(pass);
-                    pass = Self::copy_framebuffer(
-                        self.copier.as_ref(),
+                    let (next, batches) = self.copy_and_draw_late(
                         gpu,
                         encoder,
                         copying,
                         (target, resolve, depth),
                         stable_targets.then_some(&mut kept_view.copy_group),
+                        &game_draws[early..],
+                        &mut game_bound,
                     );
-                    let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
-                    game_bound.new_pass();
-                    let late = &game_draws[early..];
-                    self.drawn.batches +=
-                        self.game.draw(&mut pass, late, dynamic, particles, &mut game_bound);
+                    pass = next;
+                    self.drawn.batches += batches;
                     copied = true;
                     own_lost = true;
                 }
@@ -5493,19 +5474,17 @@ impl Renderer {
             }
             if !copied {
                 drop(pass);
-                pass = Self::copy_framebuffer(
-                    self.copier.as_ref(),
+                let (next, batches) = self.copy_and_draw_late(
                     gpu,
                     encoder,
                     copying,
                     (target, resolve, depth),
                     stable_targets.then_some(&mut kept_view.copy_group),
+                    &game_draws[early..],
+                    &mut game_bound,
                 );
-                let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
-                game_bound.new_pass();
-                let late = &game_draws[early..];
-                self.drawn.batches +=
-                    self.game.draw(&mut pass, late, dynamic, particles, &mut game_bound);
+                pass = next;
+                self.drawn.batches += batches;
             }
             self.drawn.materials = materials + game_bound.materials;
             self.drawn.pipelines = pipelines + game_bound.pipelines;
@@ -5760,6 +5739,28 @@ impl Renderer {
         );
         self.line_copies = copies;
         drawn
+    }
+
+    /// Copies the picture drawn so far for the game's water to read (the
+    /// pass drawn in is ended before) and draws the game's `late` draws in
+    /// a new pass: the pass, and the batches drawn.
+    #[allow(clippy::too_many_arguments)]
+    fn copy_and_draw_late<'e>(
+        &self,
+        gpu: &Gpu,
+        encoder: &'e mut wgpu::CommandEncoder,
+        copies: Option<&crate::framebuffer::Copies>,
+        views: (&wgpu::TextureView, Option<&wgpu::TextureView>, &wgpu::TextureView),
+        cache: Option<&mut Option<wgpu::BindGroup>>,
+        late: &[crate::game::GameDraw<'_>],
+        bound: &mut crate::game::Bound3,
+    ) -> (wgpu::RenderPass<'e>, usize) {
+        let mut pass =
+            Self::copy_framebuffer(self.copier.as_ref(), gpu, encoder, copies, views, cache);
+        let (dynamic, particles) = (&self.dynamic_buffer, &self.particle_buffer);
+        bound.new_pass();
+        let batches = self.game.draw(&mut pass, late, dynamic, particles, bound);
+        (pass, batches)
     }
 
     /// Ends the scene's first pass's work: fills `copies` from what is

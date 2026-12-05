@@ -464,6 +464,23 @@ impl ReachCache {
     }
 }
 
+/// A box's twelve edges as its corners' pairs (`box_corners`' order: bit 0
+/// x, bit 1 y, bit 2 z).
+pub const BOX_EDGES: [(usize, usize); 12] = [
+    (0, 1),
+    (1, 3),
+    (3, 2),
+    (2, 0),
+    (4, 5),
+    (5, 7),
+    (7, 6),
+    (6, 4),
+    (0, 4),
+    (1, 5),
+    (2, 6),
+    (3, 7),
+];
+
 /// The eight corners of the box `min`–`max`: corner `i` takes `max`'s x
 /// where bit 0 of `i` is set, its y where bit 1 is, its z where bit 2
 /// is (so 0 is `min` and 7 `max`, and corners one bit apart share an

@@ -37,7 +37,7 @@ pub use game::{Captured, CapturedPipeline};
 pub use gpu::{Gpu, OPTIONAL_FEATURES, SAMPLE_COUNTS, headless_adapter, headless_adapter_on};
 pub use model::{GpuModel, rest_pose, rigid_extent};
 pub use pool::{MeshMemory, MeshesTogether};
-pub use reach::{Frustum, box_corners, box_of};
+pub use reach::{BOX_EDGES, Frustum, box_corners, box_of};
 #[doc(hidden)]
 pub use renderer::ViewKept;
 pub use renderer::{

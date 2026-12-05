@@ -7826,24 +7826,8 @@ fn fan(mesh: &mut egui::Mesh, points: &[Pos2], color: Color32) {
 /// The twelve edges of the box `min`–`max` placed by `t`.
 fn box_edges(t: glam::Mat4, min: Vec3, max: Vec3) -> impl Iterator<Item = (Vec3, Vec3)> {
     let c = mg_render::box_corners(min, max).map(|p| t.transform_point3(p));
-    BOX_EDGES.into_iter().map(move |(a, b)| (c[a], c[b]))
+    mg_render::BOX_EDGES.into_iter().map(move |(a, b)| (c[a], c[b]))
 }
-
-/// A box's edges by its corners (`mg_render::box_corners`).
-const BOX_EDGES: [(usize, usize); 12] = [
-    (0, 1),
-    (1, 3),
-    (3, 2),
-    (2, 0),
-    (4, 5),
-    (5, 7),
-    (7, 6),
-    (6, 4),
-    (0, 4),
-    (1, 5),
-    (2, 6),
-    (3, 7),
-];
 
 /// The farthest the game's camera stands from the player (metres; the
 /// camera as a player enters, NWScript's SetCameraFacing): the view's fog
