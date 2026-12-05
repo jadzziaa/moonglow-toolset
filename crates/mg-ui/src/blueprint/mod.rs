@@ -2290,12 +2290,12 @@ impl Form<'_> {
 
     /// A choice among 2DA rows (the field holds the row; `default` is its
     /// type when the blueprint lacks it). Long lists get a filter.
-    pub(crate) fn choice(
+    pub(crate) fn choice<'c>(
         &mut self,
         ui: &mut Ui,
         what: &str,
         label: &str,
-        choices: &[Choice],
+        choices: impl Into<crate::widgets::ChoiceRows<'c>>,
         default: FieldType,
     ) {
         self.mark_mixed(ui, label);
@@ -2304,15 +2304,16 @@ impl Form<'_> {
 
     /// A creature's or a placeable's appearance: [`choice`](Self::choice),
     /// with each appearance's picture beside the row the pointer rests on.
-    pub(crate) fn appearance_choice(
+    pub(crate) fn appearance_choice<'c>(
         &mut self,
         ui: &mut Ui,
         label: &str,
-        choices: &[Choice],
+        choices: impl Into<crate::widgets::ChoiceRows<'c>>,
         default: FieldType,
         creature: bool,
     ) {
         self.mark_mixed(ui, label);
+        let choices = choices.into();
         if creature {
             let revision = self.app.ws.as_ref().map(|ws| ws.revision());
             let at = (self.key, self.path.clone());
@@ -2331,11 +2332,11 @@ impl Form<'_> {
 
     /// [`choice`](Self::choice), with what `about` shows of a row (its
     /// picture) beside the row the pointer rests on.
-    pub(crate) fn pictured_choice(
+    pub(crate) fn pictured_choice<'c>(
         &mut self,
         ui: &mut Ui,
         (what, label): (&str, &str),
-        choices: &[Choice],
+        choices: impl Into<crate::widgets::ChoiceRows<'c>>,
         default: FieldType,
         about: Shown<'_>,
     ) {
@@ -2345,7 +2346,11 @@ impl Form<'_> {
 
     /// The loading screen (a loadscreens.2da row): its picture shows under
     /// the choice, and each one's on the row the pointer rests on.
-    pub(crate) fn load_screen(&mut self, ui: &mut Ui, choices: &[Choice]) {
+    pub(crate) fn load_screen<'c>(
+        &mut self,
+        ui: &mut Ui,
+        choices: impl Into<crate::widgets::ChoiceRows<'c>>,
+    ) {
         self.mark_mixed(ui, "LoadScreenID");
         ui.vertical(|ui| {
             self.choice_shown(
@@ -2365,15 +2370,16 @@ impl Form<'_> {
 
     /// [`choice`](Self::choice), with what `about` shows of a row beside
     /// the one the pointer rests on.
-    fn choice_shown(
+    fn choice_shown<'c>(
         &mut self,
         ui: &mut Ui,
         what: &str,
         label: &str,
-        choices: &[Choice],
+        choices: impl Into<crate::widgets::ChoiceRows<'c>>,
         default: FieldType,
         about: Option<Shown<'_>>,
     ) {
+        let choices: crate::widgets::ChoiceRows<'c> = choices.into();
         let current = self.int(label);
         let id = self.id(label);
         let app = &mut *self.app;

@@ -753,10 +753,10 @@ impl Moonglow {
 
 /// A row of a table, chosen by name (a long list has a filter); `any`
 /// names the choice of none. With no names (no game data), a number.
-pub(crate) fn row_picker(
+pub(crate) fn row_picker<'c>(
     ui: &mut Ui,
     id: &str,
-    choices: &[Choice],
+    choices: impl Into<crate::widgets::ChoiceRows<'c>>,
     row: &mut Option<usize>,
     any: Option<&str>,
 ) {
@@ -766,14 +766,15 @@ pub(crate) fn row_picker(
 /// [`row_picker`], in the order given where `ordered` (an item
 /// property's values, as the item editor's Cost Parameter has them: +2
 /// before +10).
-fn row_picker_in(
+fn row_picker_in<'c>(
     ui: &mut Ui,
     id: &str,
-    choices: &[Choice],
+    choices: impl Into<crate::widgets::ChoiceRows<'c>>,
     row: &mut Option<usize>,
     any: Option<&str>,
     ordered: bool,
 ) {
+    let choices = choices.into();
     if choices.is_empty() {
         let mut on = row.is_some() || any.is_none();
         if any.is_some() {

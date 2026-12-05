@@ -5848,7 +5848,7 @@ pub(crate) fn wheel_pick(ui: &Ui, r: &egui::Response, rows: &[i64], current: i64
 #[must_use]
 pub(crate) struct RowChoice<'a> {
     id: egui::Id,
-    choices: &'a [mg_rules::Choice],
+    choices: ChoiceRows<'a>,
     current: Option<i64>,
     width: Option<f32>,
     shown: Option<egui::WidgetText>,
@@ -5887,16 +5887,70 @@ pub(crate) fn table_choices(
     game.and_then(|g| g.choice_list(table, columns).ok()).unwrap_or_default()
 }
 
+/// The rows a list of choices shows: borrowed, or the list a table's rows
+/// make once and share ([`table_choices`], `GameData::choice_list`'s),
+/// which an open long list tells by its address, kept alive while it is
+/// told so, instead of reading every row each frame (the owner's ruling on
+/// review 5.16's WG3: 170 µs a frame at 15,000 rows).
+#[derive(Clone, Copy)]
+pub(crate) enum ChoiceRows<'a> {
+    Rows(&'a [mg_rules::Choice]),
+    Shared(&'a std::sync::Arc<Vec<mg_rules::Choice>>),
+}
+
+impl<'a> ChoiceRows<'a> {
+    pub(crate) fn is_empty(self) -> bool {
+        self.rows().is_empty()
+    }
+
+    pub(crate) fn rows(self) -> &'a [mg_rules::Choice] {
+        match self {
+            ChoiceRows::Rows(rows) => rows,
+            ChoiceRows::Shared(list) => list.as_slice(),
+        }
+    }
+}
+
+impl<'a> From<&'a [mg_rules::Choice]> for ChoiceRows<'a> {
+    fn from(rows: &'a [mg_rules::Choice]) -> Self {
+        ChoiceRows::Rows(rows)
+    }
+}
+
+impl<'a, const N: usize> From<&'a [mg_rules::Choice; N]> for ChoiceRows<'a> {
+    fn from(rows: &'a [mg_rules::Choice; N]) -> Self {
+        ChoiceRows::Rows(rows)
+    }
+}
+
+impl<'a> From<&'a Vec<mg_rules::Choice>> for ChoiceRows<'a> {
+    fn from(rows: &'a Vec<mg_rules::Choice>) -> Self {
+        ChoiceRows::Rows(rows)
+    }
+}
+
+impl<'a> From<&'a std::sync::Arc<[mg_rules::Choice]>> for ChoiceRows<'a> {
+    fn from(rows: &'a std::sync::Arc<[mg_rules::Choice]>) -> Self {
+        ChoiceRows::Rows(rows)
+    }
+}
+
+impl<'a> From<&'a std::sync::Arc<Vec<mg_rules::Choice>>> for ChoiceRows<'a> {
+    fn from(list: &'a std::sync::Arc<Vec<mg_rules::Choice>>) -> Self {
+        ChoiceRows::Shared(list)
+    }
+}
+
 /// A list of `choices` with `current` chosen (`None`: no row), its box
 /// `id`: see [`RowChoice`].
 pub(crate) fn row_choice<'a>(
     id: egui::Id,
-    choices: &'a [mg_rules::Choice],
+    choices: impl Into<ChoiceRows<'a>>,
     current: impl Into<Option<i64>>,
 ) -> RowChoice<'a> {
     RowChoice {
         id,
-        choices,
+        choices: choices.into(),
         current: current.into(),
         width: None,
         shown: None,
@@ -6005,7 +6059,7 @@ impl<'a> RowChoice<'a> {
     pub(crate) fn show_optional(self, ui: &mut Ui) -> Option<Option<i64>> {
         let RowChoice {
             id,
-            choices,
+            choices: listed,
             current,
             width,
             shown,
@@ -6018,6 +6072,7 @@ impl<'a> RowChoice<'a> {
             mut about,
             name,
         } = self;
+        let choices = listed.rows();
         let shown = shown.unwrap_or_else(|| match current {
             Some(row) => mg_rules::choice_text(choices, row).into(),
             None => unset.into(),
@@ -6170,7 +6225,7 @@ impl<'a> RowChoice<'a> {
                     // the filter changes: not sorted and searched every frame.)
                     type Kept = (ChoicesSig, bool, String, std::sync::Arc<Vec<usize>>);
                     let kept_id = open_id.with("found");
-                    let sig = choices_sig(choices);
+                    let sig = sig_of(listed);
                     let kept = ui.data(|d| d.get_temp::<Kept>(kept_id));
                     let at = match kept {
                         Some((s, ordered_name, f, at))
@@ -6183,7 +6238,7 @@ impl<'a> RowChoice<'a> {
                         }
                         _ => {
                             let at: Vec<usize> = if by_name {
-                                let order = cached_name_order(ui, choices);
+                                let order = cached_name_order(ui, listed);
                                 order.iter().copied().filter(|&i| matches(&choices[i])).collect()
                             } else {
                                 (0..choices.len()).filter(|&i| matches(&choices[i])).collect()
@@ -6279,7 +6334,7 @@ impl<'a> RowChoice<'a> {
                 });
             if nav_key || wheel_moved {
                 let rows: Vec<i64> = if by_name {
-                    let order = cached_name_order(ui, choices);
+                    let order = cached_name_order(ui, listed);
                     (none.map(|_| NO_ROW).into_iter())
                         .chain(order.iter().map(|&i| choices[i].row as i64))
                         .collect()
@@ -6335,7 +6390,42 @@ impl<'a> RowChoice<'a> {
     }
 }
 
-type ChoicesSig = (usize, u64);
+/// What tells one list of choices from another for the caches of an open
+/// list: a shared list by its address, held while it is kept (so no other
+/// list can come to that address meanwhile), and borrowed rows by a hash of
+/// every row.
+#[derive(Clone)]
+enum ChoicesSig {
+    Hashed(usize, u64),
+    Shared(std::sync::Arc<Vec<mg_rules::Choice>>),
+}
+
+impl PartialEq for ChoicesSig {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (ChoicesSig::Hashed(a, b), ChoicesSig::Hashed(c, d)) => (a, b) == (c, d),
+            (ChoicesSig::Shared(a), ChoicesSig::Shared(b)) => std::sync::Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for ChoicesSig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ChoicesSig::Hashed(len, hash) => write!(f, "Hashed({len}, {hash:x})"),
+            ChoicesSig::Shared(list) => write!(f, "Shared({:p}, {})", list.as_ptr(), list.len()),
+        }
+    }
+}
+
+/// [`ChoicesSig`] of `choices`: a shared list's without reading its rows.
+fn sig_of(choices: ChoiceRows<'_>) -> ChoicesSig {
+    match choices {
+        ChoiceRows::Shared(list) => ChoicesSig::Shared(list.clone()),
+        ChoiceRows::Rows(rows) => choices_sig(rows),
+    }
+}
 
 fn choices_sig(choices: &[mg_rules::Choice]) -> ChoicesSig {
     use std::hash::{Hash, Hasher};
@@ -6349,12 +6439,13 @@ fn choices_sig(choices: &[mg_rules::Choice]) -> ChoicesSig {
         c.row.hash(&mut h);
         c.text.hash(&mut h);
     }
-    (len, h.finish())
+    ChoicesSig::Hashed(len, h.finish())
 }
 
-fn cached_name_order(ui: &Ui, choices: &[mg_rules::Choice]) -> std::sync::Arc<Vec<usize>> {
+fn cached_name_order(ui: &Ui, listed: ChoiceRows<'_>) -> std::sync::Arc<Vec<usize>> {
     type Entry = (ChoicesSig, std::sync::Arc<Vec<usize>>);
-    let sig = choices_sig(choices);
+    let choices = listed.rows();
+    let sig = sig_of(listed);
     let cache_id = egui::Id::unique("mg-row-choice-name-order");
     if let Some(hit) = ui.data_mut(|d| {
         let lru = d.get_temp_mut_or_default::<Vec<Entry>>(cache_id);
@@ -7711,6 +7802,29 @@ mod tests {
             (0..100).map(|row| mg_rules::Choice { row, text: format!("Other {row:03}") }).collect();
         assert_ne!(base, choices_sig(&other), "another table of the same length");
         assert_eq!(base, choices_sig(&rows(None)), "the same rows");
+    }
+
+    /// A shared list (a table's, `GameData::choice_list`'s) is told by its
+    /// address, its rows not read (review 5.16's WG3), and held by the key:
+    /// another list of the same rows is another list, and a list let go
+    /// of elsewhere stays the cache's while its key is kept, so no other
+    /// can come to its address.
+    #[test]
+    fn a_shared_list_is_told_by_its_address_and_held() {
+        let rows: Vec<mg_rules::Choice> =
+            (0..15_000).map(|row| mg_rules::Choice { row, text: format!("Row {row}") }).collect();
+        let shared = std::sync::Arc::new(rows.clone());
+        let key = sig_of(ChoiceRows::from(&shared));
+        assert_eq!(key, sig_of((&shared).into()), "the same list");
+        let copy = std::sync::Arc::new(rows.clone());
+        assert_ne!(key, sig_of((&copy).into()), "another list of the same rows");
+        assert_ne!(key, sig_of((&rows).into()), "rows borrowed are hashed");
+        assert_eq!(sig_of((&rows).into()), choices_sig(&rows));
+        let weak = std::sync::Arc::downgrade(&shared);
+        drop(shared);
+        assert!(weak.upgrade().is_some(), "held while its key is kept");
+        drop(key);
+        assert!(weak.upgrade().is_none());
     }
 
     /// A range that runs backwards (the Levelup Wizard's for a class past
