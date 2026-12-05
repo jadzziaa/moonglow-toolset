@@ -78,7 +78,7 @@ pub trait Container: Send + Sync + fmt::Debug {
     /// make one: an archive's listing, a key's own file; others' names
     /// hashed. What a recording notes the layers searched by.
     fn names(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
+        use std::hash::Hash;
         let one = |k: ResKey| {
             let mut h = crate::record::Stable::default();
             k.hash(&mut h);

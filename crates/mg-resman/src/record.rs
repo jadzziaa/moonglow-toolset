@@ -23,7 +23,7 @@
 //! change between Rust releases: a caller may keep them on disk (Moonglow
 //! Viewer's gallery does) and find them again after an update.
 
-use std::hash::{Hash, Hasher};
+use std::hash::Hash;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
@@ -141,25 +141,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// FNV-1a, 64 bits: the same number in every build and Rust release for
 /// the same values (as their `Hash` writes them), unlike std's
 /// `DefaultHasher`. What a recording's numbers are made with.
-pub(crate) struct Stable(u64);
-
-impl Default for Stable {
-    fn default() -> Stable {
-        Stable(0xcbf2_9ce4_8422_2325)
-    }
-}
-
-impl Hasher for Stable {
-    fn write(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-
-    fn finish(&self) -> u64 {
-        self.0
-    }
-}
+pub(crate) type Stable = mg_core::fnv::Fnv1a;
 
 fn hash_of(value: impl Hash) -> u64 {
     let mut h = Stable::default();

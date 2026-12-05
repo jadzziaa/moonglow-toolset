@@ -181,10 +181,9 @@ impl LightSpec {
             text += &format!(" {}", s.flicker.name());
         }
         // (FNV-1a, 64 bits; 48 of them kept.)
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for b in text.bytes() {
-            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-        }
+        let mut h = mg_core::fnv::Fnv1a::new();
+        h.write(text.as_bytes());
+        let h = h.finish();
         let name = format!("{MODEL_PREFIX}{:012x}", h & 0xffff_ffff_ffff);
         ResRef::from_str(&name).expect("16 characters")
     }
@@ -856,9 +855,9 @@ mod tests {
     }
 
     fn fnv(bytes: &[u8]) -> u64 {
-        bytes
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+        let mut h = mg_core::fnv::Fnv1a::new();
+        h.write(bytes);
+        h.finish()
     }
 
     /// A steady light writes what it wrote before lights could flicker:

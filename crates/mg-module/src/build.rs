@@ -116,17 +116,15 @@ pub fn script_stamps_of(
 }
 
 #[derive(Clone, Copy)]
-struct StableHash(u64);
+struct StableHash(mg_core::fnv::Fnv1a);
 
 impl StableHash {
     fn new() -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
+        Self(mg_core::fnv::Fnv1a::new())
     }
 
     fn raw(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-        }
+        self.0.write(bytes);
     }
 
     fn u64(&mut self, v: u64) {
@@ -154,7 +152,7 @@ impl StableHash {
     }
 
     fn finish(self) -> u64 {
-        self.0
+        self.0.finish()
     }
 }
 
@@ -1604,6 +1602,23 @@ mod tests {
     }
 
     const DEEP: usize = 60000;
+
+    /// The stamps' hash by values fixed from the code as it was: a build's
+    /// stamps are kept, and a changed number reads as a changed script.
+    #[test]
+    fn the_stamp_hash_has_fixed_values() {
+        let mut h = StableHash::new();
+        h.bytes(b"ncs-bytes");
+        assert_eq!(h.finish(), 0x8fc3_fa34_718c_147e);
+        assert_eq!(StableHash::new().finish(), 0xcbf2_9ce4_8422_2325);
+        let mut h = StableHash::new();
+        h.str("");
+        assert_eq!(h.finish(), 0xa8c7_f832_281a_39c5);
+        let mut h = StableHash::new();
+        h.str("abc");
+        h.u64s(&[1, 2]);
+        assert_eq!(h.finish(), 0x28ee_ae52_3f1d_5133);
+    }
 
     #[test]
     fn persisted_build_stamps_use_fixed_fnv_1a_hash() {

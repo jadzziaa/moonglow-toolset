@@ -7,6 +7,7 @@
 
 pub mod bin;
 pub mod env_file;
+pub mod fnv;
 pub mod lang;
 pub mod locstring;
 pub mod nim;

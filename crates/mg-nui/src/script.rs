@@ -35,11 +35,9 @@ use crate::{Action, NuiError, Resources, Settings, Severity, parse, validate};
 /// and one that no longer matched would read as a script changed by hand.
 /// It guards against accidents, not against anyone.
 pub(crate) fn fingerprint(bytes: &[u8]) -> String {
-    let mut h = 0xcbf29ce484222325u64;
-    for b in bytes {
-        h = (h ^ u64::from(*b)).wrapping_mul(0x100000001b3);
-    }
-    format!("{h:016x}")
+    let mut h = mg_core::fnv::Fnv1a::new();
+    h.write(bytes);
+    format!("{:016x}", h.finish())
 }
 
 /// JSON in ASCII, anything else as `\u` escapes (surrogate pairs for what

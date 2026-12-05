@@ -1539,17 +1539,15 @@ impl Sorted for GameDraw<'_> {
 /// every compiler (the std's hashers promise no algorithm: a new one would
 /// swap which of two touching meshes wins). Nothing is found by it.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Content(u64);
+pub(crate) struct Content(mg_core::fnv::Fnv1a);
 
 impl Content {
     pub(crate) fn new() -> Content {
-        Content(0xcbf2_9ce4_8422_2325)
+        Content(mg_core::fnv::Fnv1a::new())
     }
 
     fn bytes(mut self, bytes: &[u8]) -> Content {
-        for &b in bytes {
-            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-        }
+        self.0.write(bytes);
         self
     }
 
@@ -1564,7 +1562,7 @@ impl Content {
     }
 
     pub(crate) fn value(self) -> u64 {
-        self.0
+        self.0.finish()
     }
 }
 
