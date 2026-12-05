@@ -70,20 +70,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, area: ResRef, others: &[ResRef
     crate::claims::banner(app, ui, area);
     let refused_id = egui::Id::unique(("area-refused", area));
     if let Some(why) = &held {
-        let now = ui.input(|i| i.time);
-        let refused = ui
-            .data(|d| d.get_temp::<f64>(refused_id))
-            .is_some_and(|at| now - at < crate::blueprint::VIEW_REFUSED_SHOWN);
-        let text = if refused {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-            egui::RichText::new(format!(
-                "Not changed: {why}, and the project keeps others' areas read-only."
-            ))
-            .strong()
-        } else {
-            egui::RichText::new(format!("{why}: read-only here, shown to look at."))
-        };
-        ui.colored_label(ui.visuals().warn_fg_color, text);
+        read_only_notice(ui, refused_id, why);
     }
     if viewed {
         crate::blueprint::typing_kept_out(ui, ui.available_rect_before_wrap());
@@ -102,6 +89,25 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, area: ResRef, others: &[ResRef
         _ => crate::Tab::AreasProperties(areas().collect()),
     };
     crate::blueprint::window_drawn(app, pending, &tab, &targets, pressed);
+}
+
+/// The warning line of an area held read-only: `why`, and while a change
+/// was refused a moment ago (`refused_id`'s time), that it was not made.
+fn read_only_notice(ui: &mut egui::Ui, refused_id: egui::Id, why: &str) {
+    let now = ui.input(|i| i.time);
+    let refused = ui
+        .data(|d| d.get_temp::<f64>(refused_id))
+        .is_some_and(|at| now - at < crate::blueprint::VIEW_REFUSED_SHOWN);
+    let text = if refused {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        egui::RichText::new(format!(
+            "Not changed: {why}, and the project keeps others' areas read-only."
+        ))
+        .strong()
+    } else {
+        egui::RichText::new(format!("{why}: read-only here, shown to look at."))
+    };
+    ui.colored_label(ui.visuals().warn_fg_color, text);
 }
 
 /// The window's pages (only looked at, `viewed`): where they were drawn.
@@ -2063,20 +2069,7 @@ fn together_page(app: &mut Moonglow, ui: &mut Ui, c: &mut AreaChooser, page: &st
         )
         .on_hover_text(&set.names);
         if let Some(why) = &held {
-            let now = ui.input(|i| i.time);
-            let refused = ui
-                .data(|d| d.get_temp::<f64>(refused_id))
-                .is_some_and(|at| now - at < crate::blueprint::VIEW_REFUSED_SHOWN);
-            let text = if refused {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-                egui::RichText::new(format!(
-                    "Not changed: {why}, and the project keeps others' areas read-only."
-                ))
-                .strong()
-            } else {
-                egui::RichText::new(format!("{why}: read-only here, shown to look at."))
-            };
-            ui.colored_label(ui.visuals().warn_fg_color, text);
+            read_only_notice(ui, refused_id, why);
             crate::blueprint::typing_kept_out(ui, ui.available_rect_before_wrap());
         }
         ui.add_space(4.0);
