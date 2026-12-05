@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use egui::{Color32, Shape};
 use egui_kittest::Harness;
 use mg_uikit::Theme;
