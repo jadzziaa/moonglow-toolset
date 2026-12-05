@@ -61,32 +61,55 @@ fn settings_another_window_saved_are_taken_at_once() {
     assert!(said("Another Moonglow window changed the game's folders"));
 }
 
-/// Review 5.16's SH1: what a window takes from another stays as taken
-/// while it draws (its docks' and panels' sizes, the panels hidden, the
-/// windows' sizes, the recent modules), so two windows do not save the
-/// same settings back and forth.
+/// Review 5.16's SH1: a window takes another's options, not its layout
+/// (its docks' and panels' sizes, the panels hidden, the windows' sizes,
+/// the recent modules), and what it took stays while it draws, so two
+/// windows do not save the same settings back and forth.
 #[test]
-fn settings_taken_stay_while_the_window_draws() {
+fn settings_taken_are_the_options_and_stay_while_the_window_draws() {
     let Some((mut h, _)) = area_harness("ui-settings-taken-stay") else { return };
     h.set_size(egui::vec2(1000.0, 700.0));
     settle(&mut h);
-    let mut theirs = h.state().settings.clone();
+    let mine = h.state().settings.clone();
+    let mut theirs = mine.clone();
+    theirs.light_theme = !theirs.light_theme;
+    theirs.colored_icons = !theirs.colored_icons;
+    theirs.no_smooth_scrolling = !theirs.no_smooth_scrolling;
+    theirs.tree_tags = !theirs.tree_tags;
     theirs.left_dock_width = Some(333);
-    theirs.right_dock_width = Some(444);
     theirs.bottom_dock_height = Some(222);
     theirs.module_panel_height = Some(211);
-    theirs.types_panel_height = Some(199);
     theirs.outliner_folded = !theirs.outliner_folded;
     theirs.hide_log = !theirs.hide_log;
     theirs.hide_properties = !theirs.hide_properties;
     theirs.window_sizes.push(("Probe".into(), [500, 400]));
     theirs.recent.push("/modules/theirs.mod".into());
-    h.state_mut().take_settings(theirs.clone());
+    let held = mine.taking(&mine, &theirs.saved_text()).expect("their options");
+    h.state_mut().take_settings(held.clone());
     settle(&mut h);
     for _ in 0..5 {
         h.run();
     }
-    assert_eq!(h.state().settings.saved_text(), theirs.saved_text());
+    let now = &h.state().settings;
+    assert_eq!(now.saved_text(), held.saved_text(), "what was taken stays");
+    assert_eq!(
+        (now.light_theme, now.colored_icons, now.no_smooth_scrolling, now.tree_tags),
+        (theirs.light_theme, theirs.colored_icons, theirs.no_smooth_scrolling, theirs.tree_tags),
+        "their options"
+    );
+    assert_eq!(
+        (now.left_dock_width, now.bottom_dock_height, now.module_panel_height),
+        (mine.left_dock_width, mine.bottom_dock_height, mine.module_panel_height),
+        "this window's docks"
+    );
+    assert_eq!(
+        (now.outliner_folded, now.hide_log, now.hide_properties),
+        (mine.outliner_folded, mine.hide_log, mine.hide_properties)
+    );
+    assert_eq!(
+        (now.window_sizes.len(), now.recent.len()),
+        (mine.window_sizes.len(), mine.recent.len())
+    );
 }
 
 /// `moonglow --user-dir DIR`: Options › Folders says which user folder this

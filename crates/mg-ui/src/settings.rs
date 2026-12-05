@@ -1809,16 +1809,20 @@ impl Settings {
 
     /// What a window holds once it takes in what another Moonglow saved
     /// (`there`, the settings' text in the file now; `was`, this window's
-    /// settings as it last read or saved them): each setting it changed
-    /// since `was` stays its own, every other is the file's, so an option
-    /// changed in one window shows at once in the others (the owner's
-    /// ruling on review 5.16's SH1). This run's own settings, never saved,
-    /// stay. `None` where that changes nothing here.
+    /// settings as it last read or saved them): each option (a setting of
+    /// Tools › Options) it did not change since `was` is the file's, so an
+    /// option changed in one window shows at once in the others (the
+    /// owner's ruling on review 5.16's SH1). Everything else (the docks'
+    /// and panels' sizes, the panels shown, the windows' sizes, what is
+    /// open, this run's own) stays this window's. `None` where that changes
+    /// nothing here.
     pub fn taking(&self, was: &Settings, there: &str) -> Option<Settings> {
         let merged = self.saved_over(was, there);
-        let (mut taken, _) = Settings::read_fields(&merged).ok()?;
-        taken.hidden_in_areas = self.hidden_in_areas.clone();
-        taken.user_dir_this_run = self.user_dir_this_run.clone();
+        let (merged, _) = Settings::read_fields(&merged).ok()?;
+        // (The options alone, as Options › OK takes those changed.)
+        let mut draft = crate::options::OptionsDraft::from_settings(&merged);
+        draft.opened = Some(Box::new(self.clone()));
+        let taken = draft.apply(self);
         (taken != *self).then_some(taken)
     }
 
@@ -3032,8 +3036,12 @@ mod tests {
     #[test]
     fn another_window_s_option_is_taken_at_once() {
         let started = Settings { light_theme: false, no_grass: false, ..Default::default() };
-        // The other window: the theme, saved.
-        let theirs = Settings { light_theme: true, ..started.clone() };
+        // The other window: the theme (an option), and its own layout
+        // (the log hidden, a dock's width, a module opened), saved.
+        let mut theirs = Settings { light_theme: true, ..started.clone() };
+        theirs.hide_log = !started.hide_log;
+        theirs.left_dock_width = Some(333);
+        theirs.recent = vec![PathBuf::from("/modules/theirs.mod")];
         let there = theirs.saved_text();
         // This one: the grass, not saved yet, and a run's own setting.
         let mut mine = Settings { no_grass: true, ..started.clone() };
@@ -3041,13 +3049,18 @@ mod tests {
         let held = mine.taking(&started, &there).expect("the theme changes here");
         assert!(held.light_theme && held.no_grass, "theirs taken, mine kept");
         assert_eq!(held.hidden_in_areas, mine.hidden_in_areas, "this run's own stays");
+        // (Its layout is not an option: this window keeps its own.)
+        assert_eq!(held.hide_log, started.hide_log);
+        assert_eq!((held.left_dock_width, held.recent.len()), (None, 0));
         let was = Settings::was_after_taking(&started, &mine, &held);
         assert!(was.light_theme, "what was taken is not this window's change");
         assert!(!was.no_grass, "the grass is still this window's change");
-        // Its next save writes the grass and keeps the theme.
+        // Its next save writes the grass and keeps the theme, and the other
+        // window's layout as it is in the file.
         let written: Settings =
             ron::from_str(&held.text_to_save(&(was.clone(), String::new()), Some(&there))).unwrap();
         assert!(written.light_theme && written.no_grass);
+        assert_eq!((written.hide_log, written.left_dock_width), (theirs.hide_log, Some(333)));
         // Nothing new there: nothing to take.
         assert_eq!(held.taking(&was, &there), None);
         assert_eq!(started.taking(&started, &started.saved_text()), None);

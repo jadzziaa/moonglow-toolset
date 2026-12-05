@@ -1054,6 +1054,9 @@ option changed in both is as the window that saved last has it. A window
 saves an option within a second after you change it, and the other
 window shows it at once (for example, the theme). An option that you
 changed in a window and that it did not save yet stays as you set it.
+This applies to the options of Tools › Options. Each window keeps its
+own layout: the sizes of its docks, panels, and windows, the panels it
+shows, and what is open in it.
 If the other window changes the game's folders or the language edited,
 this window reads the game's data again, as **OK** in Options does. It
 asks about unsaved work first.
