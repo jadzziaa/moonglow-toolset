@@ -197,6 +197,26 @@ impl<'a> Gatherer<'a> {
         self.model(name, 0);
     }
 
+    /// A model already read (a file opened from disk, which need not be in
+    /// the load order under its name): what it names, as [`Self::add_model`]
+    /// walks a model by its name (its textures, its emitters' chunk models,
+    /// its supermodel, and what their materials and TXI files name), but not
+    /// the model's own file, which is the caller's.
+    pub fn add_read_model(&mut self, model: &Model) {
+        self.walk(model, ResRef::cut(&model.name), 0);
+    }
+
+    /// Every texture named so far, found or not, each once, in lower case
+    /// and by name; with whether it is found nowhere (no material, image,
+    /// PLT or TXI of the name in the load order).
+    pub fn texture_names(&self) -> Vec<(String, bool)> {
+        let names = self.textures.keys().map(|r| r.to_string());
+        let mut out: Vec<(String, bool)> =
+            names.map(|r| (r.to_ascii_lowercase(), self.missed.contains(&r))).collect();
+        out.sort();
+        out
+    }
+
     /// A texture by the name something gives it, and what it names.
     pub fn add_texture(&mut self, name: &str) {
         self.texture(name, 0);
@@ -306,6 +326,14 @@ impl<'a> Gatherer<'a> {
         let Some(model) = self.data(resref, ResType::MDL).and_then(|d| Model::read(&d).ok()) else {
             return;
         };
+        self.walk(&model, Some(resref), depth);
+    }
+
+    /// What a model read names: its meshes', emitters' and lights'
+    /// textures, its emitters' chunk models and its supermodel, each
+    /// walked in turn. `resref`: the model's own, where it has one in the
+    /// load order (for `replace_tex`).
+    fn walk(&mut self, model: &Model, resref: Option<ResRef>, depth: usize) {
         for n in &model.nodes {
             match &n.kind {
                 NodeKind::Mesh(m) => {
@@ -313,7 +341,9 @@ impl<'a> Gatherer<'a> {
                         self.texture(t, 0);
                     }
                     let first = m.textures[0].as_deref();
-                    if first.is_some_and(|t| t.eq_ignore_ascii_case(mg_rules::rows::REPLACE_TEX)) {
+                    let replace =
+                        first.is_some_and(|t| t.eq_ignore_ascii_case(mg_rules::rows::REPLACE_TEX));
+                    if let Some(resref) = resref.filter(|_| replace) {
                         self.replaced.insert(resref);
                     }
                 }
@@ -832,5 +862,39 @@ mod tests {
         let names: Vec<String> = g.files().iter().map(|f| f.key.to_string()).collect();
         assert!(names.iter().any(|n| n.starts_with("mg_wood.")), "{names:?}");
         assert!(!names.iter().any(|n| n.to_lowercase().contains(DEFAULT_MATERIAL)), "{names:?}");
+    }
+
+    /// A model read from a file of its own, in no part of the load order:
+    /// its textures, its emitter's chunk model's (from a hak), the default
+    /// material left out, one found nowhere said missing, and its file not
+    /// gathered (it is not in the load order).
+    #[test]
+    fn a_model_already_read_is_walked_as_one_by_name() {
+        let key = |name: &str| ResKey::from_filename(name).unwrap();
+        let mut hak = MemContainer::new();
+        hak.insert(
+            key("mg_chunk.mdl"),
+            b"newmodel mg_chunk\nbeginmodelgeom mg_chunk\nnode trimesh a\n  parent NULL\n  bitmap mg_rock\nendnode\nendmodelgeom mg_chunk\ndonemodel mg_chunk\n"
+                .as_slice(),
+        );
+        hak.insert(key("mg_rock.tga"), &b"tga"[..]);
+        hak.insert(key("mg_wood.tga"), &b"tga"[..]);
+        let mut rm = ResMan::new();
+        rm.add(priority::HAK_USER, "hak:mg", LayerClass::Erf, hak);
+        let text = b"newmodel a_door_named_past_sixteen\nbeginmodelgeom a_door_named_past_sixteen\nnode trimesh slab\n  parent NULL\n  bitmap StandardMaterial\nendnode\nnode trimesh frame\n  parent NULL\n  bitmap MG_Wood\nendnode\nnode trimesh hinge\n  parent NULL\n  bitmap mg_gone\nendnode\nnode emitter debris\n  parent NULL\n  texture mg_puff\n  chunkName mg_chunk\nendnode\nendmodelgeom a_door_named_past_sixteen\ndonemodel a_door_named_past_sixteen\n";
+        let model = Model::read(text).unwrap();
+        let mut g = Gatherer::new(&rm);
+        g.add_read_model(&model);
+        let names = g.texture_names();
+        let want = [("mg_gone", true), ("mg_puff", true), ("mg_rock", false), ("mg_wood", false)];
+        let want: Vec<(String, bool)> = want.iter().map(|(n, m)| (n.to_string(), *m)).collect();
+        assert_eq!(names, want);
+        let files: Vec<String> = g.files().iter().map(|f| f.key.to_string()).collect();
+        assert!(files.iter().any(|f| f.starts_with("mg_chunk.")), "the chunk: {files:?}");
+        assert!(!files.iter().any(|f| f.starts_with("a_door")), "not its own: {files:?}");
+        // As by name: the same textures for the chunk walked by its name.
+        let mut by_name = Gatherer::new(&rm);
+        by_name.add_model("mg_chunk");
+        assert_eq!(by_name.texture_names(), [("mg_rock".to_string(), false)]);
     }
 }

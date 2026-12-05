@@ -2,6 +2,11 @@
 
 ## 2026-12-05
 
+* **Update**: **`mg_preview::files::Gatherer` walks a model already read** (the owner's ruling, for Moonglow Viewer's `mgv info`, which had copied the walk; mg-preview).
+  * `Gatherer::add_read_model(&Model)`: what a model read from a file names (its textures, its emitters' chunk models, its supermodel, and what their materials and TXI files name), as `add_model` walks one by its name, without gathering the model's own file. A file opened from disk need not be in the load order under its name (a name past 16 characters, say). `add_model` and `add_read_model` share one walk (`Gatherer::walk`).
+  * `Gatherer::texture_names()`: every texture named so far, found or not, in lower case and by name, with whether it is found nowhere.
+  * Test: `files.rs`' `a_model_already_read_is_walked_as_one_by_name` (a model named past 16 characters, its emitter's chunk from a hak, `StandardMaterial` left out, two textures missing, its own file not gathered).
+
 * **Update**: **`standardmaterial` is no texture** (the owner's ruling, after the Appearance Gallery's Textures list showed it missing on a stock door; mg-preview; [Blueprints](manual/05-blueprints.md)).
   * The shared walk (`mg_preview::files::Gatherer`) passes over `standardmaterial` in any case, as it passes over `null`: the default name that 3D tools write into a model's texture slots, which the game ignores. One constant, `files::DEFAULT_MATERIAL`. The Textures list and `mg model-files` no longer list it or say it is missing.
   * Moonglow Viewer's `mgv info` does not use this walk (it is its own repository, on mg-preview 5.7.0), so it still lists it; the change is to be made there.
