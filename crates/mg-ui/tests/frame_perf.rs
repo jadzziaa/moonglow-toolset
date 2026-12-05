@@ -91,6 +91,9 @@ const MARGIN: f64 = 1.25;
 /// Views known to be over the budget, by a part of their names, and the
 /// entry of `docs/deferred.md` that holds each: named, but not failed.
 const KNOWN_OVER: &[(&str, &str)] = &[
+    // A drag on Area Properties › Grass: 13.3 to 13.6 ms, 2026-12-05
+    // (review 5.16's question 15), held to GRASS_GROWN below.
+    ("grass grown again (a drag's frame)", GRASS_GROWN_ENTRY),
     // 13 to 16 ms seen whole, 21 to 28 turning, 2026-10-27.
     ("area woods (", "A dense area seen whole is still slower with the switch on"),
     // The wheel zooming over the whole of area084 (16,000 meshes drawn):
@@ -176,6 +179,13 @@ const KNOWN_OVER: &[(&str, &str)] = &[
 const TIMING: &str = "The review of November 2026's performance fixes without a timing view";
 /// The entry of `docs/deferred.md` for the largest areas' frames.
 const LARGEST: &str = "The largest areas in full view";
+/// The entry of `docs/deferred.md` for the grass grown again in a drag.
+const GRASS_GROWN_ENTRY: &str = "A drag on Area Properties › Grass grows the grass again";
+/// The most the grass grown again in a drag on Area Properties › Grass may
+/// take (its median): over the frame's budget (`GRASS_GROWN_ENTRY`), and
+/// held there so that it grows no more unseen (13.3 to 13.6 ms when it was
+/// set, 2026-12-05).
+const GRASS_GROWN: Duration = Duration::from_millis(16);
 
 const CAMPAIGN: &str = "Neverwinter Nights - Tyrants of the Moonsea.nwm";
 
@@ -3740,7 +3750,15 @@ fn grass_frames_at_144() {
         scene.update_grass(&gpu, &game, &model, &growing);
         times.push(t.elapsed());
     }
-    println!("  grown again (a drag's frame): {:.2} ms", ms(pick(times, 0.5)));
+    let grown = pick(times, 0.5);
+    println!("  grown again (a drag's frame): {:.2} ms", ms(grown));
+    r.took("grass grown again (a drag's frame)".into(), grown);
+    assert!(
+        grown <= GRASS_GROWN,
+        "the grass grown again took {:.2} ms, over its {:.2} ms (\"{GRASS_GROWN_ENTRY}\")",
+        ms(grown),
+        ms(GRASS_GROWN)
+    );
     r.end();
 }
 

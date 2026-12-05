@@ -185,6 +185,16 @@ its number, what is out of sight left out, tiles of one model posed
 once, meshes of one model drawn as instances of one draw), the
 galleries' pictures made for 2 ms a frame and kept while in sight.
 
+- **A drag on Area Properties › Grass grows the grass again** in 13.3
+  to 13.9 ms a frame (`frame_perf`'s `grass_frames_at_144`, "grown
+  again (a drag's frame)"), two frames of 144; the backlog gave 0.7 ms
+  when the test was added (2026-10-20), and the grass has been reworked
+  since. The cause was not looked for. The test names the figure as
+  known over the budget and fails past 16 ms (`GRASS_GROWN`), so it
+  grows no more unseen. Deferred because finding the cause and bringing
+  it under the frame's 6.94 ms goes beyond what was asked (the owner's
+  ruling on review 5.16's question 15: file it and give it a budget).
+  (M, the review of 5.16.0)
 - **Phase 1 of the renderer plan: seven items dropped, one held** (the
   owner's word, 2026-11-30). Nine changes were built on the branch
   `render-p1`, which is kept whole; one, the bones a skinned draw
@@ -1418,22 +1428,11 @@ File › Project. What is left:
 What [the adversarial review of 5.16.0](adversarial-review-5-16.md)
 left, none of it in the code:
 
-- **The owner's 18 questions:** each is a change a builder would see or
-  a ruling to make, so the review asked and did not do
-  ([the questions](adversarial-review-5-16.md#questions-for-the-owner),
-  each with a line to answer by). The first is of high severity:
-  `mg serve --real-user-dir` writes the served module over a module of
-  that name in the player's own `modules/` folder and deletes its
-  `.mod.bak` (`mg-module/src/server_dir.rs`). Deferred because each goes
-  beyond a review's fixes; waiting on the answers. (S to M each, the
-  review of 5.16.0)
-- **`mg-lock`'s seven findings (LK1, LK3 to LK8):** the wrong step in
-  `docs/locks.md` for an outside holder of the display, the missing 5 s
-  grace of the Rust `share`, the wait loop written four times, two dead
-  functions, a stale holder line shown, and the list the shell does not
-  trim. Deferred for a real consequence: branch `br55-lock-flakes`
-  rewrites the same files and is not merged, so a fix now would collide
-  with it. (S, the review of 5.16.0, question 13)
+- **The owner's 18 questions:** answered and done on branch
+  `ar516-rulings` (2026-12-05), each said in
+  [the report's questions](adversarial-review-5-16.md#questions-for-the-owner).
+  What one of them files is under Frames ("A drag on Area Properties ›
+  Grass grows the grass again").
 - **Not run:** the full-corpus tests (`MOONGLOW_FULL_CORPUS=1`), which
   the release runs; and nothing on Windows or macOS, where the review's
   one Windows-only change (`mg lock`'s exit status) was cross-compiled
