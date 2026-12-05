@@ -291,15 +291,8 @@ impl Store<'_> {
         let (stored, cached) = self
             .read_from(sha1)?
             .ok_or_else(|| format!("{key}: its data ({}) is not downloaded yet", sha1_hex(sha1)))?;
-        let data = unpack(&stored).and_then(|data| {
-            let got = mg_core::sha1::sha1(&data);
-            if got == *sha1 {
-                Ok(data)
-            } else {
-                Err(format!("its SHA-1 is {}, not {}", sha1_hex(&got), sha1_hex(sha1)))
-            }
-        });
-        let data = match data {
+        // (The size is said below, where a copy it disagrees with stays.)
+        let data = match crate::unpack_checked(&stored, sha1, 0) {
             Ok(data) => data,
             Err(e) if cached => {
                 self.cache.discard(sha1);
