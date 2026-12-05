@@ -519,7 +519,7 @@ fn without_skins(model: Arc<Model>, body_part: Option<&Model>) -> Arc<Model> {
             mg_mdl::MeshExtra::Skin(s) => {
                 // (Text: no bind pose is stored.)
                 let text = s.bones.is_empty() && s.inverse_bind.is_empty();
-                let bound = body_part.is_some_and(|base| bound_to_skeleton(s, &model, base));
+                let bound = body_part.is_some_and(|base| bound_to_skeleton(s, base));
                 // (A held item's weighted to nodes of its own: a bow's
                 // string, a whip's lash.)
                 let own = body_part.is_none() && own_nodes(s, &model);
@@ -563,7 +563,7 @@ fn own_nodes(skin: &mg_mdl::Skin, model: &Model) -> bool {
 /// the client, so out of place: its bones' numbers taken for the
 /// skeleton's nodes' (`pmh0`'s 0 the creature's root at its feet, 1
 /// `rootdummy`), with the part's own bind poses (`batch10_own_part_skin`).
-fn bound_to_skeleton(skin: &mg_mdl::Skin, _part: &Model, skeleton: &Model) -> bool {
+fn bound_to_skeleton(skin: &mg_mdl::Skin, skeleton: &Model) -> bool {
     let nodes = skeleton.nodes.len();
     !skin.bones.is_empty() && skin.bones.iter().all(|&b| b < nodes && b < skin.inverse_bind.len())
 }
@@ -584,7 +584,7 @@ struct Skeleton {
 fn on_skeleton(model: &Model, skeleton: &Model) -> Option<(Arc<Model>, Skeleton)> {
     let bound = |n: &mg_mdl::Node| {
         n.mesh().is_some_and(|m| match &m.extra {
-            mg_mdl::MeshExtra::Skin(s) => m.render && bound_to_skeleton(s, model, skeleton),
+            mg_mdl::MeshExtra::Skin(s) => m.render && bound_to_skeleton(s, skeleton),
             _ => false,
         })
     };
