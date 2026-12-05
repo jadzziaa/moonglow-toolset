@@ -3407,9 +3407,7 @@ fn refresh(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context) {
         };
         step(&format!("{} of its objects read again", changed.len()));
         view.read_since.extend(changed.iter().map(|(o, _)| *o));
-        if let Some(g) = &mut view.ground {
-            g.update(&game, &model);
-        }
+        // (The ground, the tiles' alone, is kept as it is.)
         if let (Some(s), Some(vp)) = (&mut view.scene, &app.viewport) {
             s.update_objects(&vp.gpu, &game, &model, &at);
         }
@@ -3468,9 +3466,7 @@ fn refresh(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context) {
             let git = ws.doc(&view.git()).cloned().unwrap_or_else(|_| Gff::new(*b"GIT "));
             let at = model.read_objects(&game, &git.root, &changed);
             step(&format!("{} of its objects read again", changed.len()));
-            if let Some(g) = &mut view.ground {
-                g.update(&game, &model);
-            }
+            // (The ground, the tiles' alone, is kept as it is.)
             if let (Some(s), Some(vp)) = (&mut view.scene, &app.viewport) {
                 s.update_objects(&vp.gpu, &game, &model, &at);
             }
