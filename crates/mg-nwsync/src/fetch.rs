@@ -39,6 +39,10 @@ pub const SIDE_LIMIT: u64 = 64 << 20;
 /// that leaves room, and [`JOBS`] of them at once are 2 GiB of memory at
 /// most, not the 8 GiB a gigabyte each would be.
 pub const UNKNOWN_SIZE_LIMIT: u64 = 256 << 20;
+/// The most a manifest may say one file is: 256 MiB, five times the
+/// largest resource seen on a persistent world's server (49.8 MB). A
+/// file said to be larger is not asked for (review 5.16 FM1).
+pub const MAX_FILE_SIZE: u32 = 256 << 20;
 /// How many data files are downloaded at once, unless told.
 pub const JOBS: usize = 8;
 /// How many times a data file is asked for before it is given up.
@@ -324,6 +328,11 @@ fn data_limit(size: u32) -> u64 {
 
 /// One data file asked for, checked and kept: the bytes received.
 fn one(fetch: &dyn Fetch, url: &str, sha: &Sha1, size: u32, cache: &Cache) -> Result<u64, String> {
+    if size > MAX_FILE_SIZE {
+        return Err(format!(
+            "the manifest says it is {size} bytes, more than the 256 MiB a file may be"
+        ));
+    }
     let hex = sha1_hex(sha);
     let path = format!("data/sha1/{}/{}/{hex}", &hex[0..2], &hex[2..4]);
     let limit = if size == 0 { UNKNOWN_SIZE_LIMIT } else { data_limit(size) };
@@ -367,6 +376,7 @@ pub fn download(
                 got = one(fetch, url, sha, *size, cache);
                 match &got {
                     Ok(_) => break,
+                    Err(_) if *size > MAX_FILE_SIZE => break,
                     Err(e) if e == "the server doesn't have it" => break,
                     Err(_) if attempt + 1 < TRIES && !stop() => {
                         std::thread::sleep(Duration::from_millis(500 << attempt));
@@ -697,20 +707,25 @@ mod tests {
             }
         }
         let cache = Cache::new(mg_testkit::scratch_dir("nwsync-fetch-tight-limit"));
-        let sha = mg_core::sha1::sha1(b"x");
-        download(
+        let (sha, other) = (mg_core::sha1::sha1(b"x"), mg_core::sha1::sha1(b"y"));
+        let done = download(
             &Limits(seen),
             "https://a.example",
-            &[(sha, u32::MAX)],
+            &[(sha, MAX_FILE_SIZE), (other, MAX_FILE_SIZE + 1)],
             &cache,
             Options::default(),
             &|_| {},
             &|| false,
         );
-        let most = u64::from(u32::MAX);
+        let most = u64::from(MAX_FILE_SIZE);
         let limits = limits.lock().unwrap().clone();
-        assert_eq!(limits.len(), 1);
+        assert_eq!(limits.len(), 1, "the file past the cap is not asked for");
         assert!(limits[0] <= most + most / 256 + (1 << 20), "{limits:?}");
+        let refused = done.failed.iter().find(|(s, _)| *s == other).expect("refused");
+        assert_eq!(
+            refused.1,
+            "the manifest says it is 268435457 bytes, more than the 256 MiB a file may be"
+        );
     }
 
     /// Every form a data file is stored in fits the limit for its size,

@@ -87,10 +87,46 @@ fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
     write_through_part(path, |w| w.write_all(data), |_, e| e)
 }
 
-/// A server's address as a file name: `https://nwsync.example.org/` is
-/// `nwsync.example.org`, a port or path kept with `_` for what a file
-/// name can't hold.
+/// A server's address as a file name, one of its own for each address
+/// (review 5.16 FM3): `https://nwsync.example.org/` is
+/// `nwsync.example.org`; the host is taken in lower case, and every byte
+/// but a lower-case letter, a digit, `.` and `-` is written `_` and its
+/// two hex digits (`http://host:4443/nw/sync` is
+/// `host_3a4443_2fnw_2fsync`), so `/`, `:` and `_` stay apart, and a
+/// path's upper case from its lower case on a file system that folds
+/// them. A name Windows refuses (a device name such as `con`, or one
+/// ending in `.`) has that character written so too.
 pub fn server_key(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    let bare = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let (host, path) = bare.find('/').map_or((bare, ""), |i| bare.split_at(i));
+    let whole = format!("{}{path}", host.to_ascii_lowercase());
+    let mut key = String::with_capacity(whole.len());
+    for b in whole.bytes() {
+        match b {
+            b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' => key.push(char::from(b)),
+            _ => key.push_str(&format!("_{b:02x}")),
+        }
+    }
+    if key.ends_with('.') {
+        key.truncate(key.len() - 1);
+        key.push_str("_2e");
+    }
+    let stem = key.split('.').next().unwrap_or_default();
+    let device = matches!(stem, "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.as_bytes()[3].is_ascii_digit());
+    if device {
+        key = format!("_{:02x}{}", key.as_bytes()[0], &key[1..]);
+    }
+    key
+}
+
+/// The file name [`server_key`] gave an address before review 5.16's FM3: `/`, `:`,
+/// `_` and the rest folded to `_`, all of it in lower case. Read only, to
+/// move a `latest/` file kept under it to the address's own name.
+fn old_server_key(url: &str) -> String {
     let url = url.trim().trim_end_matches('/');
     let bare = url.split_once("://").map_or(url, |(_, rest)| rest);
     bare.chars()
@@ -271,8 +307,18 @@ impl Cache {
     }
 
     /// The newest manifest the server named when last asked, and when.
+    ///
+    /// A file kept under the name an address had before review 5.16's FM3
+    /// ([`old_server_key`]) is moved to its own name first. That name
+    /// could be two addresses' (it folded `/`, `:` and `_`), and the file
+    /// says no address: it goes to the first that asks, and the other asks
+    /// its server again.
     pub fn latest(&self, url: &str) -> Option<(Sha1, SystemTime)> {
         let path = self.latest_path(url);
+        let old = self.root.join("latest").join(old_server_key(url));
+        if old != path && !path.exists() && old.is_file() {
+            let _ = std::fs::rename(&old, &path);
+        }
         let sha = parse_sha1(std::fs::read_to_string(&path).ok()?.trim())?;
         Some((sha, std::fs::metadata(&path).ok()?.modified().ok()?))
     }
@@ -291,8 +337,36 @@ mod tests {
     fn servers_are_file_names() {
         assert_eq!(server_key("https://nwsync.example.com"), "nwsync.example.com");
         assert_eq!(server_key("https://NWSync.Example.com/"), "nwsync.example.com");
-        assert_eq!(server_key("http://host:4443/nw/sync"), "host_4443_nw_sync");
+        assert_eq!(server_key("http://host:4443/nw/sync"), "host_3a4443_2fnw_2fsync");
         assert_eq!(server_key("host"), "host");
+        // `/`, `:` and `_` stay apart, and a path's case.
+        let keys = ["h/a_b", "h/a/b", "h/a:b", "h_a/b", "h/A_b"].map(server_key);
+        for (i, a) in keys.iter().enumerate() {
+            assert!(keys[i + 1..].iter().all(|b| b != a), "{keys:?}");
+            assert!(a.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)), "{a}");
+        }
+        // Names Windows refuses are written otherwise.
+        assert_eq!(server_key("con"), "_63on");
+        assert_eq!(server_key("COM1.example"), "_63om1.example");
+        assert_eq!(server_key("host."), "host_2e");
+        assert_eq!(server_key("console.example"), "console.example");
+    }
+
+    /// A `latest/` file kept under an address's name before review 5.16's
+    /// FM3 is moved to its own name when it is asked for.
+    #[test]
+    fn a_latest_file_under_the_old_name_is_moved() {
+        let cache = Cache::new(mg_testkit::scratch_dir("nwsync-cache-old-latest"));
+        let url = "http://host:4443/nw/sync";
+        let sha = mg_core::sha1::sha1(b"manifest");
+        let old = cache.root().join("latest/host_4443_nw_sync");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, sha1_hex(&sha)).unwrap();
+        assert_eq!(cache.latest(url).map(|l| l.0), Some(sha));
+        assert!(!old.exists());
+        assert!(cache.root().join("latest").join(server_key(url)).is_file());
+        // The other address of that old name asks its server again.
+        assert_eq!(cache.latest("http://host_4443/nw_sync"), None);
     }
 
     #[test]
