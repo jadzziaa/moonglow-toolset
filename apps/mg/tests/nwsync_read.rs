@@ -472,15 +472,11 @@ fn a_private_server_is_signed_in_to_from_the_builder_s_own_file() {
     assert!(!ok && said.contains("user or password in its address"), "{said}");
 }
 
-/// `mg plugin run` tells a plugin's `mg.nwsync.status()` what it put
-/// into the game data (API 0.11): the source, the manifest the game's
-/// storage holds and where from, its resources; no survey and nothing
-/// under way, `mg` running no Sync beside it.
-#[test]
-fn a_plugin_run_by_mg_reads_the_nwsync_status() {
-    let dir = mg_testkit::scratch_dir("mg-nwsync-plugin-status");
-    let url = "https://nwsync.example.org";
-    let folder = module_naming(&dir, url);
+/// A module folder naming `url` as its NWSync server, whose manifest
+/// (of one table) is only in the game's storage of a user folder of its
+/// own: the folder, the user folder, and the manifest.
+fn module_in_game_storage(dir: &Path, url: &str) -> (PathBuf, PathBuf, Vec<u8>) {
+    let folder = module_naming(dir, url);
     std::fs::create_dir_all(folder.join(".moonglow")).unwrap();
     std::fs::write(folder.join(".moonglow/.gitignore"), "*\n").unwrap();
     let own = format!("[nwsync]\ncache = '{}'\n", dir.join("cache").display());
@@ -501,6 +497,18 @@ fn a_plugin_run_by_mg_reads_the_nwsync_status() {
         }],
         &[vec![(entry.1, table.to_vec())]],
     );
+    (folder, user, manifest)
+}
+
+/// `mg plugin run` tells a plugin's `mg.nwsync.status()` what it put
+/// into the game data (API 0.11): the source, the manifest the game's
+/// storage holds and where from, its resources; no survey and nothing
+/// under way, `mg` running no Sync beside it.
+#[test]
+fn a_plugin_run_by_mg_reads_the_nwsync_status() {
+    let dir = mg_testkit::scratch_dir("mg-nwsync-plugin-status");
+    let url = "https://nwsync.example.org";
+    let (folder, user, manifest) = module_in_game_storage(&dir, url);
     let plugin = dir.join("status-plugin");
     std::fs::create_dir_all(&plugin).unwrap();
     std::fs::write(
@@ -523,4 +531,39 @@ fn a_plugin_run_by_mg_reads_the_nwsync_status() {
     let sha = mg_nwsync::sha1_hex(&mg_core::sha1::sha1(&manifest));
     let said = format!("{url} {sha} game_storage 1 1 nil false");
     assert_eq!(j["log"], serde_json::json!([{ "level": "info", "text": said }]), "{j}");
+}
+
+/// A `resource-saving` handler under `mg set`, with no game install,
+/// reads the NWSync status from the game's storage in `--user-dir`, as
+/// `mg plugin run` does (it was set for `mg plugin` alone).
+#[test]
+fn a_save_handler_reads_the_nwsync_status_of_the_user_dir() {
+    let dir = mg_testkit::scratch_dir("mg-nwsync-save-status");
+    let url = "https://nwsync.example.org";
+    let (folder, user, manifest) = module_in_game_storage(&dir, url);
+    let plugin = dir.join("save-plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.cfg"),
+        "[plugin]\nid = \"t.nwsync\"\nname = \"t\"\nversion = \"1.0.0\"\napi = \"0.11\"\n\
+         license = \"MIT\"\n\n[event]\nid = \"look\"\non = \"resource-saving\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("main.luau"),
+        "local mg = require(\"@moonglow\")\nmg.on(\"look\", function(ctx)\n  \
+         local s = mg.nwsync.status()\n  \
+         ctx.log:info(`status {s.manifest} {s.from}`)\nend)\n",
+    )
+    .unwrap();
+    // (No game install: the plain folder is no game.)
+    let nothing = dir.join("no-game");
+    std::fs::create_dir_all(&nothing).unwrap();
+    let (m, u, p) = (folder.to_str().unwrap(), user.to_str().unwrap(), plugin.to_str().unwrap());
+    let args = ["--root", nothing.to_str().unwrap(), "--user-dir", u, "set", m];
+    let (ok, j) =
+        crate::mg_json(&[&args[..], &["module.ifo", "Mod_Tag=X", "--plugins", p]].concat());
+    assert!(ok, "{j}");
+    let sha = mg_nwsync::sha1_hex(&mg_core::sha1::sha1(&manifest));
+    assert!(j["notes"].to_string().contains(&format!("t: status {sha} game_storage")), "{j}");
 }

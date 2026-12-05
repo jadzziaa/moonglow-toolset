@@ -2495,7 +2495,10 @@ pub(crate) fn install(cli: &Cli) -> Result<GameInstall> {
 /// The user directory `mg` was given (`--user-dir`) or finds, without
 /// the game too; none with `--no-user-dir`.
 fn user_folder(cli: &Cli) -> Option<PathBuf> {
-    (cli.user_dir.clone()).or_else(GameInstall::detect_user_dir).filter(|_| !cli.no_user_dir)
+    if cli.no_user_dir {
+        return None;
+    }
+    cli.user_dir.clone().or_else(GameInstall::detect_user_dir)
 }
 
 /// The codepage the game client reads text in, as the user directory's
@@ -2686,9 +2689,9 @@ fn remember(out: &mut Output, module: &Path, now: &mg_module::build::Remembered)
 
 fn run(cli: &Cli) -> Result<Output> {
     use serde_json::json;
-    if matches!(cli.cmd, Cmd::Plugin { .. }) {
-        let _ = plugins::USER_DIR.set(user_folder(cli));
-    }
+    // (For every command: a save handler under `mg set` reads NWSync
+    // storage as `mg plugin` does.)
+    let _ = plugins::USER_DIR.set(user_folder(cli));
     let out = match &cli.cmd {
         Cmd::Lock(_) => bail!("mg lock runs its command itself"),
         Cmd::Ls { archive, sha256 } => {

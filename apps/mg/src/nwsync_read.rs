@@ -121,11 +121,7 @@ fn settings(s: &Source) -> Result<(Settings, Vec<String>)> {
 /// The game's NWSync storage, as `mg` finds the game's user folder:
 /// `--user-dir`, else where the game keeps it (none with `--no-user-dir`).
 fn game_storage(cli: &Cli) -> Result<Option<GameStorage>> {
-    if cli.no_user_dir {
-        return Ok(None);
-    }
-    let user = cli.user_dir.clone().or_else(mg_resman::GameInstall::detect_user_dir);
-    match user {
+    match crate::user_folder(cli) {
         Some(u) => GameStorage::open(&mg_nwsync::game::dir_in(&u)).map_err(anyhow::Error::msg),
         None => Ok(None),
     }
