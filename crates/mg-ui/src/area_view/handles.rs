@@ -316,22 +316,8 @@ pub(super) fn runs(
     let mut run: Vec<Pos2> = Vec::new();
     for k in (first..first + n).map(|k| k % n) {
         match pieces[k] {
-            Some([a, b]) if joined(k) && !run.is_empty() => {
-                let _ = a;
-                run.push(b);
-            }
-            Some([a, b]) => {
-                if run.len() > 1 {
-                    out.push((std::mem::take(&mut run), false));
-                }
-                run = vec![a, b];
-            }
-            None => {
-                if run.len() > 1 {
-                    out.push((std::mem::take(&mut run), false));
-                }
-                run.clear();
-            }
+            Some([_, b]) if joined(k) && !run.is_empty() => run.push(b),
+            piece => restart_run(&mut out, &mut run, piece),
         }
     }
     if run.len() > 1 {
@@ -821,6 +807,15 @@ fn tilt_ring(
     }
 }
 
+/// Ends the run in progress (kept in `out` if it is a line, more than one
+/// point) and starts the next at `piece`, or none where it is off screen.
+fn restart_run(out: &mut Vec<(Vec<Pos2>, bool)>, run: &mut Vec<Pos2>, piece: Option<[Pos2; 2]>) {
+    if run.len() > 1 {
+        out.push((std::mem::take(run), false));
+    }
+    *run = piece.map_or_else(Vec::new, |[a, b]| vec![a, b]);
+}
+
 /// [`runs`] of an open line through `points`.
 fn runs_open(
     points: &[Vec3],
@@ -831,18 +826,7 @@ fn runs_open(
     for w in points.windows(2) {
         match segment(w[0], w[1]) {
             Some([a, b]) if run.last().is_some_and(|l| l.distance(a) < 0.01) => run.push(b),
-            Some([a, b]) => {
-                if run.len() > 1 {
-                    out.push((std::mem::take(&mut run), false));
-                }
-                run = vec![a, b];
-            }
-            None => {
-                if run.len() > 1 {
-                    out.push((std::mem::take(&mut run), false));
-                }
-                run.clear();
-            }
+            piece => restart_run(&mut out, &mut run, piece),
         }
     }
     if run.len() > 1 {
