@@ -4130,7 +4130,12 @@ pub(crate) fn text_menu<R>(
         return (None, None);
     }
     if keyed && open.lit.is_none() {
-        open.lit = Some(usize::from(undo.as_ref().is_some_and(|u| !u.can_undo && !u.can_redo)));
+        // (The first row that is on, as the rows below are drawn: Undo and
+        // Redo where given, Cut, Copy, Paste and Select All, always on.)
+        let copy = open.selected && !open.password;
+        let undo_rows = undo.as_ref().map_or(Vec::new(), |u| vec![u.can_undo, u.can_redo]);
+        let rows = undo_rows.into_iter().chain([copy && !open.read_only, copy, !open.read_only]);
+        open.lit = Some(rows.take_while(|on| !on).count());
     }
     // (Escape and the arrows stay the menu's: egui would give the keys up
     // at Escape, or move them at an arrow, before the frame's widgets.)
