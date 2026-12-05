@@ -241,10 +241,33 @@ fn exec(mut command: Command, kept: &[Kept], name: &OsString) -> ExitCode {
     let status = command.status();
     let _ = kept;
     match status {
-        Ok(s) => ExitCode::from(s.code().map_or(1, |c| c.clamp(0, 255) as u8)),
+        Ok(s) => ExitCode::from(s.code().map_or(1, status_byte)),
         Err(e) => {
             eprintln!("mg lock: {}: {e}", name.to_string_lossy());
             ExitCode::from(127)
         }
+    }
+}
+
+/// A command's exit code as `mg lock`'s own: 0 to 255 as it is, and 1
+/// for any other (on Windows a crash is a negative NTSTATUS, such as
+/// -1073741819, which is no success).
+#[cfg(any(not(unix), test))]
+fn status_byte(code: i32) -> u8 {
+    u8::try_from(code).unwrap_or(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crash_or_a_code_past_a_byte_is_a_failure() {
+        assert_eq!(status_byte(0), 0);
+        assert_eq!(status_byte(3), 3);
+        assert_eq!(status_byte(255), 255);
+        assert_eq!(status_byte(-1073741819), 1);
+        assert_eq!(status_byte(-1), 1);
+        assert_eq!(status_byte(256), 1);
     }
 }
