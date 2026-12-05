@@ -251,6 +251,9 @@ impl Moonglow {
         if self.references.reading() {
             return Some("the references being read");
         }
+        if self.gallery_textures.reading() {
+            return Some("an appearance's textures being read");
+        }
         if self.nwsync_content.running() {
             return Some("NWSync content being looked at or downloaded");
         }

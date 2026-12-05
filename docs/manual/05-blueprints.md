@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T21:40:43Z }
 ---
 
 # Blueprints
@@ -475,7 +475,33 @@ in two panels of the Right Dock:
   creature, it also shows the model type, size, movement rate, personal
   space, height, and blood color. For a placeable, it shows the sound,
   shadow size, and static. For a door, it shows the sound and whether
-  the door blocks sight.
+  the door blocks sight. Under the row, **Textures** lists the textures
+  of the model.
+
+**Textures** lists each texture that the game loads to draw the
+appearance, as the Preview draws it. The list has these textures:
+
+- The textures that the model names.
+- The textures of its supermodels and of the models that its emitters
+  throw.
+- For a creature, the textures of each part model of the plain body.
+- The textures that a material (`.mtr`) or a TXI file names.
+
+Under the name of each texture, a line gives the file type (DDS, TGA, or
+PLT) and where the file loads from: **Game data**, **Hak:** and the name
+of the hak, **Module**, or **Override folder**. If the texture has a
+material, the line also gives where `name.mtr` loads from. A texture
+that is in no part of the load order shows in red, with the words
+"Missing: found nowhere in the load order". The heading gives the count,
+for example "Textures (7, 2 missing)". A model that is found nowhere
+shows in red above the list.
+
+A long line is cut short. Hold the pointer on it to see all of it.
+Right-click a name to copy it (**Copy Name**), or to copy all the names,
+one on each line (**Copy All Names**). Moonglow reads the textures one
+time for each appearance that you choose. It reads them again when the
+module or the load order changes. The list is the same as the list that
+`mg model-files` gives for the model.
 
 When the tab floats, it takes the two panels into its own window.
 

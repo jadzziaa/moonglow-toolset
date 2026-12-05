@@ -17532,6 +17532,39 @@ fn board_appearance_gallery() {
     shoot(&mut h, &board_dir(), "board_appearance_gallery");
 }
 
+/// The Appearance panel's Textures (RulesOfOverwatch's request): the
+/// Appearance Gallery on Doors, found by "Wood Jail Door" and its picture
+/// clicked, the panel scrolled to its Textures: each texture dwc_gen_02
+/// draws, with what it is and where it loads from, those found nowhere in
+/// the error color (`appearance_textures`, 1600 by 900).
+#[test]
+#[ignore]
+fn appearance_textures() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let mut h = board_window(&root, egui::vec2(1600.0, 900.0));
+    h.state_mut().actions.push(mg_ui::Action::PlaceableGallery);
+    frames_until(&mut h, "the Appearance Gallery", |h| {
+        h.state().active_editor() == Some(&mg_ui::Tab::PlaceableGallery)
+    });
+    if let Some(g) = h.state_mut().placeable_gallery.as_mut() {
+        g.kind = mg_ui::appearance_gallery::Kind::Door;
+        g.filter = "Wood Jail Door".into();
+    }
+    frames_until(&mut h, "the door's picture", |h| {
+        h.query_all_by_label("Wood Jail Door").any(|n| n.rect().height() > 60.0)
+    });
+    h.get_all_by_label("Wood Jail Door").find(|n| n.rect().height() > 60.0).unwrap().click();
+    pictures_shown(&mut h);
+    frames_until(&mut h, "the Textures", |h| {
+        h.query_all_by(|n| n.value().is_some_and(|v| v.starts_with("Textures ("))).count() > 0
+    });
+    h.get_by(|n| n.value().as_deref() == Some("twc03_planks")).scroll_to_me();
+    settle(&mut h);
+    rest_pointer(&mut h);
+    shoot(&mut h, &board_dir(), "appearance_textures");
+}
+
 /// The Appearance Gallery tab where a builder has it (M4's U26), each
 /// opened on its own (Tools › Appearance Gallery, Placeables, a
 /// picture clicked so its panels show it): split beside an area

@@ -347,6 +347,59 @@ pub fn files(game: &GameData, preview: &Preview) -> Vec<ContentFile> {
     g.out
 }
 
+/// One texture of [`textures`]: a name the walk met, and where the load
+/// order finds what the game draws for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatheredTexture {
+    /// The name as the game reads it (cut to 16 characters, lower case).
+    pub name: String,
+    /// The image the game draws for the name (DDS or TGA as the game
+    /// picks it, else a PLT), and the label of its layer.
+    pub image: Option<(ResType, String)>,
+    /// The label of the layer of its material (`name.mtr`), where it has
+    /// one.
+    pub material: Option<String>,
+    /// Found nowhere: no MTR, image, PLT or TXI of the name.
+    pub missing: bool,
+}
+
+/// What [`textures`] lists of a preview.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Textures {
+    /// Every texture the preview's models name (with their supermodels,
+    /// the models their emitters throw, and a creature's parts), and the
+    /// textures their materials and TXIs name, by name.
+    pub textures: Vec<GatheredTexture>,
+    /// The models named and found nowhere (`name.mdl`).
+    pub missing_models: Vec<String>,
+}
+
+/// The textures the game loads to draw `preview`, as [`files`] walks it
+/// (`mg model-files`), each once.
+pub fn textures(game: &GameData, preview: &Preview) -> Textures {
+    let mut g = Gatherer::new(&game.resman);
+    g.preview(preview);
+    let rm = &game.resman;
+    let label = |i: usize| rm.layers()[i].label.clone();
+    let textures = g
+        .textures
+        .keys()
+        .map(|&r| {
+            let plt = || rm.find(&ResKey::new(r, ResType::PLT)).map(|i| (ResType::PLT, label(i)));
+            let image = rm.texture_layer(r).map(|(t, i)| (t, label(i))).or_else(plt);
+            let name = r.to_string().to_ascii_lowercase();
+            GatheredTexture {
+                image,
+                material: rm.origin(&ResKey::new(r, ResType::MTR)).map(str::to_string),
+                missing: g.missed.contains(&r.to_string()),
+                name,
+            }
+        })
+        .collect();
+    let missing_models = g.missing.iter().filter(|m| m.ends_with(".mdl")).cloned().collect();
+    Textures { textures, missing_models }
+}
+
 /// The row of a table an object's look is chosen by (a placeable's of
 /// placeables.2da, a door's of genericdoors.2da or doortypes.2da, a
 /// creature's of appearance.2da, an item's of baseitems.2da), as a 2DA of
@@ -474,6 +527,54 @@ mod tests {
         let mut g = Gatherer::new(&game.resman);
         g.preview(&Preview::model("nothing"));
         assert_eq!(g.missing(), ["nothing.mdl"]);
+    }
+
+    /// A model's textures, as the Appearance Gallery lists them: those of
+    /// its supermodel and the model its emitter throws too, each with the
+    /// layer of its image and of its material, those found nowhere marked
+    /// missing, and a model found nowhere said apart.
+    #[test]
+    fn a_model_s_textures_say_where_each_loads_from() {
+        let key = |name: &str| ResKey::from_filename(name).unwrap();
+        let model = MODEL.replace("setsupermodel mg_fog NULL", "setsupermodel mg_fog mg_base");
+        let base = MODEL
+            .replace("mg_fog", "mg_base")
+            .replace("bitmap mg_wood", "bitmap mg_stone")
+            .replace("chunkName mg_chunk", "chunkName mg_gone");
+        let mut hak = MemContainer::new();
+        hak.insert(key("mg_fog.mdl"), model.as_bytes());
+        hak.insert(key("mg_wood.mtr"), &b"texture0 mg_wood_d\ntexture1 mg_wood_n\n"[..]);
+        hak.insert(key("mg_wood_d.dds"), &b"dds"[..]);
+        hak.insert(key("mg_chunk.mdl"), MODEL.replace("mg_fog", "mg_chunk").as_bytes());
+        let mut stock = MemContainer::new();
+        stock.insert(key("mg_base.mdl"), base.as_bytes());
+        stock.insert(key("mg_stone.tga"), &b"tga"[..]);
+        stock.insert(key("fxpa_smoke.tga"), &b"tga"[..]);
+        let mut rm = ResMan::new();
+        rm.add(priority::HAK_USER, "hak:mg", LayerClass::Erf, hak);
+        rm.add(priority::KEY, "key:nwn_base", LayerClass::Key, stock);
+        let game = GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+
+        let t = textures(&game, &Preview::model("mg_fog"));
+        let rows: Vec<_> = t
+            .textures
+            .iter()
+            .map(|t| {
+                let image = t.image.as_ref().map(|(r, l)| (*r, l.as_str()));
+                (t.name.as_str(), image, t.material.as_deref(), t.missing)
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("fxpa_smoke", Some((ResType::TGA, "key:nwn_base")), None, false),
+                ("mg_stone", Some((ResType::TGA, "key:nwn_base")), None, false),
+                ("mg_wood", None, Some("hak:mg"), false),
+                ("mg_wood_d", Some((ResType::DDS, "hak:mg")), None, false),
+                ("mg_wood_n", None, None, true),
+            ]
+        );
+        assert_eq!(t.missing_models, ["mg_gone.mdl"]);
     }
 
     /// Every model of a long chain of supermodels comes with the model (a

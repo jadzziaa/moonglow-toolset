@@ -15,6 +15,7 @@
 //! ([`shown`]).
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use mg_core::ResType;
 use mg_edit::{Command, Edit, GffPath};
@@ -1025,6 +1026,12 @@ pub(crate) fn facts(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
         say(ui, "The table has no such row.");
         return;
     };
+    // (The textures read once for the row, on a thread of their own.)
+    let stamp = (app.ws.as_ref().map(|w| w.revision()), app.load_order);
+    let (ctx, at_once) = (ui.ctx().clone(), app.background_jobs);
+    let textures = app
+        .gallery_textures
+        .get((kind, row, stamp), || read_textures(game.clone(), kind, row, ctx, at_once));
     let t = mg_uikit::tokens(ui.ctx());
     egui::ScrollArea::vertical().id_salt("appearance-facts").auto_shrink([false, false]).show(
         ui,
@@ -1054,9 +1061,192 @@ pub(crate) fn facts(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                     let text = if mono { text.monospace() } else { text };
                     child.add(egui::Label::new(text).truncate());
                 }
+                textures_ui(ui, textures.as_deref());
             });
         },
     );
+}
+
+/// What the Appearance panel lists of a row's textures: what the game
+/// loads to draw the row as the Preview draws it, or why it can't be read.
+type Listed = Result<mg_preview::files::Textures, String>;
+
+/// The row (its kind and number) and what its textures were read for: the
+/// module's revision and the load order ([`Moonglow::load_order`]; not the
+/// game data's address, which Reload Resources leaves as it was).
+type TexturesKey = (Kind, usize, (Option<u64>, u64));
+
+/// The textures of the row the Appearance panel shows, read once for each
+/// row chosen (and again where the module or the load order changes), on a
+/// thread of their own.
+#[derive(Debug, Default)]
+pub struct TexturesCache {
+    key: Option<TexturesKey>,
+    /// Where the thread reading them puts what it read, while it reads.
+    reading: Option<Arc<Mutex<Option<Listed>>>>,
+    read: Option<Arc<Listed>>,
+    /// How many reads were started (for the tests: once for a row).
+    started: usize,
+}
+
+impl TexturesCache {
+    /// The textures for `key` where they are read; `start` starts reading
+    /// them where `key` is not the one asked for last (a thread's slot,
+    /// filled when it is done).
+    fn get(
+        &mut self,
+        key: TexturesKey,
+        start: impl FnOnce() -> Arc<Mutex<Option<Listed>>>,
+    ) -> Option<Arc<Listed>> {
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.read = None;
+            self.reading = Some(start());
+            self.started += 1;
+        }
+        if let Some(slot) = &self.reading {
+            let done = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(listed) = done {
+                self.read = Some(Arc::new(listed));
+                self.reading = None;
+            }
+        }
+        self.read.clone()
+    }
+
+    /// Whether a row's textures are being read.
+    pub(crate) fn reading(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// How many times a row's textures were read (for the tests).
+    #[doc(hidden)]
+    pub fn started(&self) -> usize {
+        self.started
+    }
+}
+
+/// Reads row `row`'s textures on a thread of its own; the slot is filled
+/// however the thread ends (a read that panics, or no thread to be had,
+/// says so), so the window does not wait for ever.
+fn read_textures(
+    game: Arc<mg_rules::GameData>,
+    kind: Kind,
+    row: usize,
+    ctx: egui::Context,
+    at_once: bool,
+) -> Arc<Mutex<Option<Listed>>> {
+    let slot = Arc::new(Mutex::new(None));
+    let out = slot.clone();
+    let work = move || {
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            textures_of(&game, kind, row)
+        }));
+        let listed = read.unwrap_or_else(|_| Err("The textures can't be read.".into()));
+        *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(listed);
+        crate::jobs::wake(&ctx, at_once);
+    };
+    let spawned = std::thread::Builder::new().name("moonglow gallery textures".into()).spawn(work);
+    if spawned.is_err() {
+        let no = Err("The textures can't be read: no thread to read them.".into());
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(no);
+    }
+    slot
+}
+
+/// Row `row`'s textures: what the game loads to draw it as the Preview
+/// draws it (a creature a plain body, its part models with it), as `mg
+/// model-files` walks it (supermodels, the models emitters throw, and
+/// what materials and TXIs name).
+fn textures_of(game: &mg_rules::GameData, kind: Kind, row: usize) -> Listed {
+    let none = || "The row has no model.".to_string();
+    let (restype, object) = object_of(kind.restype(), row as u32).ok_or_else(none)?;
+    let object_kind = mg_rules::ObjectKind::from_restype(restype).ok_or_else(none)?;
+    let preview = mg_preview::of_object(game, object_kind, &object, &|_| None, Default::default())
+        .ok_or_else(none)?
+        .map_err(|e| e.to_string())?;
+    Ok(mg_preview::files::textures(game, &preview))
+}
+
+/// What a texture is, in a line: its file's type and where it loads from,
+/// and its material's; missing where it is found nowhere.
+fn texture_words(t: &mg_preview::files::GatheredTexture) -> String {
+    if t.missing {
+        return "Missing: found nowhere in the load order".into();
+    }
+    let mut parts = Vec::new();
+    if let Some((restype, layer)) = &t.image {
+        let ext = restype.extension().unwrap_or("?").to_ascii_uppercase();
+        parts.push(format!("{ext} from {}", crate::images::origin_name(layer)));
+    }
+    if let Some(layer) = &t.material {
+        parts.push(format!("{}.mtr from {}", t.name, crate::images::origin_name(layer)));
+    }
+    if parts.is_empty() {
+        parts.push("TXI only".into());
+    }
+    parts.join(" · ")
+}
+
+/// The Appearance panel's Textures: a row each texture, its name in the
+/// code font (in the error color where it is missing), what it is and
+/// where it loads from under it; long lines cut, whole in their tips; a
+/// right click copies the name or every name.
+fn textures_ui(ui: &mut egui::Ui, listed: Option<&Listed>) {
+    let t = mg_uikit::tokens(ui.ctx());
+    ui.add_space(12.0);
+    let title = match listed {
+        Some(Ok(l)) => match l.textures.iter().filter(|t| t.missing).count() {
+            0 => format!("Textures ({})", l.textures.len()),
+            m => format!("Textures ({}, {m} missing)", l.textures.len()),
+        },
+        _ => "Textures".to_string(),
+    };
+    mg_uikit::section_heading(ui, title);
+    let quiet = |ui: &mut egui::Ui, words: &str, color: egui::Color32| {
+        ui.add(egui::Label::new(egui::RichText::new(words).color(color)).wrap());
+    };
+    let l = match listed {
+        None => return quiet(ui, "Reading the textures…", t.text_3),
+        Some(Err(e)) => return quiet(ui, e, t.text_3),
+        Some(Ok(l)) => l,
+    };
+    for m in &l.missing_models {
+        quiet(ui, &format!("Missing model: {m}"), t.error);
+    }
+    if l.textures.is_empty() {
+        return quiet(ui, "The model draws no textures.", t.text_3);
+    }
+    let all = || l.textures.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join("\n");
+    let mono = egui::FontId::monospace(12.0);
+    for tex in &l.textures {
+        let words = texture_words(tex);
+        let color = if tex.missing { t.error } else { t.text };
+        let name = egui::RichText::new(&tex.name).font(mono.clone()).color(color);
+        ui.add_space(4.0);
+        let name = ui.add(egui::Label::new(name).truncate().sense(egui::Sense::click()));
+        let name = name.on_hover_text(format!("{}\n{words}", tex.name));
+        mg_uikit::context_menu(&name, |ui| {
+            if ui.button("Copy Name").clicked() {
+                ui.ctx().copy_text(tex.name.clone());
+                ui.close();
+            }
+            if ui.button("Copy All Names").clicked() {
+                ui.ctx().copy_text(all());
+                ui.close();
+            }
+        });
+        let color = if tex.missing { t.error } else { t.text_3 };
+        let line = egui::Label::new(egui::RichText::new(&words).color(color)).truncate();
+        ui.add(line).on_hover_text(&words);
+    }
+}
+
+/// How many times the Appearance panel has read a row's textures (for the
+/// tests: once for a row shown, not each frame).
+#[doc(hidden)]
+pub fn textures_read(app: &Moonglow) -> usize {
+    app.gallery_textures.started()
 }
 
 /// Where the count of the Appearance panel's reads is kept (the window's
@@ -1245,5 +1435,38 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(app.creature_wizard, Some(expected));
+    }
+
+    /// A row's textures are read once for it, however many frames ask:
+    /// again for another row, or where the module or the load order
+    /// changes; what a read made is taken when it is done, and a read for
+    /// a row let go of is not shown for the next.
+    #[test]
+    fn a_row_s_textures_are_read_once_for_it() {
+        let mut cache = TexturesCache::default();
+        let slots: std::cell::RefCell<Vec<Arc<Mutex<Option<Listed>>>>> = Default::default();
+        let start = || {
+            let slot = Arc::new(Mutex::new(None));
+            slots.borrow_mut().push(slot.clone());
+            slot
+        };
+        let door = (Kind::Door, 3, (Some(1), 7));
+        for _ in 0..5 {
+            assert!(cache.get(door, start).is_none(), "nothing until it is read");
+        }
+        assert_eq!((cache.started(), cache.reading()), (1, true));
+        let read = mg_preview::files::Textures::default();
+        *slots.borrow()[0].lock().unwrap() = Some(Ok(read.clone()));
+        assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read.clone())));
+        assert!(!cache.reading(), "done");
+        assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read)));
+        assert_eq!(cache.started(), 1, "read once for the row");
+        // Another row, then the module changed: read again each time; the
+        // first row's late read is not the second's.
+        assert!(cache.get((Kind::Door, 4, (Some(1), 7)), start).is_none());
+        assert!(cache.get((Kind::Door, 4, (Some(2), 7)), start).is_none());
+        *slots.borrow()[1].lock().unwrap() = Some(Err("late".into()));
+        assert!(cache.get((Kind::Door, 4, (Some(2), 7)), start).is_none());
+        assert_eq!(cache.started(), 3);
     }
 }

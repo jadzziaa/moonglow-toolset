@@ -1530,3 +1530,106 @@ fn the_pickers_hold_from_least_to_greatest_width() {
         }
     }
 }
+
+/// Where the text `words` (a label's) is drawn.
+fn text(h: &Harness<'_, Moonglow>, words: &str) -> Option<egui::Rect> {
+    h.query_all_by(|n| n.value().as_deref() == Some(words)).next().map(|n| n.rect())
+}
+
+/// The model of the Textures test's placeable: a mesh each texture, one
+/// in a hak with its material, one in the module, one in the override
+/// folder, the game's own planks, and one found nowhere.
+const TEXTURED: &str = "newmodel mg_texfix\nsetsupermodel mg_texfix NULL\nclassification Character\n\
+    setanimationscale 1\nbeginmodelgeom mg_texfix\nnode dummy mg_texfix\n  parent NULL\nendnode\n";
+
+fn textured_model() -> String {
+    let mut m = TEXTURED.to_string();
+    for (i, t) in
+        ["mg_texhak", "mg_texmod", "mg_texown", "twc03_planks", "mg_texnone"].iter().enumerate()
+    {
+        m.push_str(&format!(
+            "node trimesh m{i}\n  parent mg_texfix\n  bitmap {t}\n  verts 3\n    0 0 0\n    \
+             1 0 0\n    0 1 0\n  faces 1\n    0 1 2 1 0 0 0 0\nendnode\n"
+        ));
+    }
+    m.push_str("endmodelgeom mg_texfix\ndonemodel mg_texfix\n");
+    m
+}
+
+/// The Appearance panel's Textures list the row chosen's textures, each
+/// with where it loads from (a hak by name with its material, the
+/// module, the override folder, the game's data) and the one found
+/// nowhere marked missing in the error color; read once for the row, not
+/// each frame. With `MG_SHOT`, `textures.png` in
+/// `target/test-output/u26-textures-pictures/`.
+#[test]
+fn the_appearance_panel_lists_the_row_s_textures() {
+    use crate::game_data_holders::{BLUE, GREEN, RED, list_haks, swatch};
+    let Some(root) = mg_testkit::nwn_root() else {
+        eprintln!("skipped: no game install");
+        return;
+    };
+    let dir = mg_testkit::scratch_dir("u26-textures");
+    let user = user_folder(&dir, &["override", "hak"]);
+    let table = "2DA V2.0\n\n Label StrRef ModelName\n0 Fixture **** mg_texfix\n";
+    std::fs::write(user.join("override/placeables.2da"), table).unwrap();
+    std::fs::write(user.join("override/mg_texfix.mdl"), textured_model()).unwrap();
+    std::fs::write(user.join("override/mg_texown.tga"), swatch(RED)).unwrap();
+    let mut hak = mg_erf::ErfWriter::new(*b"HAK ");
+    let r = ResRef::from_str("mg_texhak").unwrap();
+    hak.add(r, ResType::TGA, swatch(BLUE)).unwrap();
+    hak.add(r, ResType::MTR, b"texture0 mg_texhak\n".to_vec()).unwrap();
+    std::fs::write(user.join("hak/mg_texfix.hak"), hak.to_bytes().unwrap()).unwrap();
+    let path = sample_module(&dir);
+    list_haks(&path, &["mg_texfix"]);
+    let mut m = Module::open(&path).unwrap();
+    m.set(ResKey::from_filename("mg_texmod.tga").unwrap(), swatch(GREEN));
+    m.save().unwrap();
+    let mut app = game_app(&root, Some(user));
+    app.open_module(&path);
+    close_tab(&mut app, &Tab::ModuleProperties);
+    app.palette_dock = false;
+    app.settings.open_editors = mg_ui::OpenEditors::Tabs;
+    let mut h = harness(app, 1600.0, 900.0);
+    settle(&mut h);
+    open_gallery(&mut h);
+    kind(&mut h, mg_ui::appearance_gallery::Kind::Placeable);
+    h.get_by_label("Fixture").click();
+    settle(&mut h);
+    for (name, words) in [
+        ("mg_texhak", "TGA from Hak: mg_texfix · mg_texhak.mtr from Hak: mg_texfix"),
+        ("mg_texmod", "TGA from Module"),
+        ("mg_texnone", "Missing: found nowhere in the load order"),
+        ("mg_texown", "TGA from Override folder"),
+        ("twc03_planks", "DDS from Game data (nwn_base)"),
+    ] {
+        let name_at = text(&h, name).unwrap_or_else(|| panic!("{name}"));
+        let words_at = text(&h, words).unwrap_or_else(|| panic!("{name}: {words}"));
+        assert!(words_at.top() >= name_at.bottom() - 1.0, "{name}: {words} under it");
+    }
+    // (In sight, so it is painted, and its color read.)
+    h.get_by(|n| n.value().as_deref() == Some("mg_texnone")).scroll_to_me();
+    settle(&mut h);
+    let t = mg_uikit::tokens(&h.ctx);
+    let color = |h: &Harness<'_, Moonglow>, label: &str| {
+        let rect = text(h, label).expect(label);
+        drawn(h).into_iter().find_map(|s| match s {
+            egui::Shape::Text(s) if rect.expand(1.0).contains_rect(s.visual_bounding_rect()) => {
+                s.galley.job.sections.first().map(|f| f.format.color)
+            }
+            _ => None,
+        })
+    };
+    assert_eq!(color(&h, "mg_texnone"), Some(t.error), "missing");
+    assert_eq!(color(&h, "Missing: found nowhere in the load order"), Some(t.error));
+    assert_eq!(color(&h, "mg_texown"), Some(t.text), "found");
+    if let Some(out) = shot_dir("u26-textures-pictures") {
+        h.render().expect("render").save(out.join("textures.png")).unwrap();
+    }
+    let read = mg_ui::appearance_gallery::textures_read(h.state());
+    for i in 0..10 {
+        h.hover_at(egui::pos2(300.0 + i as f32 * 7.0, 400.0));
+        h.step();
+    }
+    assert_eq!(mg_ui::appearance_gallery::textures_read(h.state()), read, "read again unasked");
+}

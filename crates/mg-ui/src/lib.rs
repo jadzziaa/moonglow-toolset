@@ -1383,6 +1383,9 @@ pub struct Moonglow {
     pub rename: Option<references::RenameDraft>,
     /// The Placeable Gallery, while it is open.
     pub placeable_gallery: Option<appearance_gallery::Gallery>,
+    /// The textures of the row the Appearance Gallery's panel shows, read
+    /// once for it on a thread of their own.
+    pub(crate) gallery_textures: appearance_gallery::TexturesCache,
     /// The Copy window (Edit Copy, the module tree's Copy…).
     pub copy_as: Option<copy_as::CopyDraft>,
     /// The Duplicate Tags window: tags a paste or a copy put on more than
@@ -2100,6 +2103,7 @@ impl Moonglow {
             tag_cache: Default::default(),
             builder_code: None,
             placeable_gallery: None,
+            gallery_textures: Default::default(),
             script_nav: Default::default(),
             prefab_save: None,
             waypoint_tags: Default::default(),
