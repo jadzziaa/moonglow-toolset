@@ -3,7 +3,7 @@ type: Manual Page
 title: Command-line tools
 description: The mg command-line tool - archives and files, the game's resources, modules, setting fields and edit files, several areas at once, the machine's locks (mg lock), JSON output, nasher projects and NWScript in other editors.
 tags: [manual, command-line, mg]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:23:12Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
 ---
 
 # Command-line tools

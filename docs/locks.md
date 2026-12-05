@@ -3,7 +3,7 @@ type: Reference
 title: The machine's locks - quiet, the off-screen display and the GPU
 description: The protocol every program shares to keep the machine quiet for a timing run, to take turns at the off-screen display (the game client, Aurora, the display's restarts) and at the GPU devices that tests open - the lock files, their modes, the order, MOONGLOW_LOCKS_HELD, the holder line, the waits and messages, who takes what and what takes nothing - for an outside program that wants to honor it.
 tags: [locks, flock, quiet, display, gpu, tests, oracle, protocol]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T12:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
 sources:
   - id: code
     resource: "crates/mg-lock/src/{common,display,file,order,places,quiet,slots}.rs, apps/mg/src/lock.rs, crates/mg-testkit/src/{lib,joined,quiet_tests}.rs, crates/mg-testkit-gpu/src/gpu.rs, tools/locks.sh, tools/aurora/{headless,run-aurora}.sh, tools/nwclient/run-{client,server-and-client}.sh, tools/dx12/{dxc,fxc}.sh"

@@ -3,7 +3,7 @@ type: Report
 title: 'Adversarial review: 5.16.0 hygiene, complexity, performance, duplication, and dead code'
 description: 'Dated record (2026-12-05, branch adversarial-review-5-16, 9e3662c59..0c88a6fb7) of the whole-workspace adversarial review at v5.16.0: every finding with its place, the failure or the measurement that proved it, and what was done; the gates and the timing suites before and after; and the questions left for the owner, each with a line to answer by.'
 tags: [review, bugs, performance, refactoring, dead-code, duplication, testing]
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-05T13:11:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:08:47Z }
 sources:
   - id: owner
     resource: human:august
@@ -20,6 +20,9 @@ sources:
   - id: suites
     resource: crates/mg-ui/tests
     title: 'The release timing suites at 3440x1400, budget 6.94 ms: frame_perf.rs, editor_perf.rs, world_perf.rs, nui_perf.rs, each run twice under the quiet lock before and after'
+  - id: rulings
+    resource: human:august
+    title: 'The owner''s answers (2026-12-05) to the 18 questions, done on branch ar516-rulings'
   - id: tdod-haks
     resource: /home/august/Projects/tdod-module/build/hak
     title: The Domains of Dread haks (MOONGLOW_HAKS) for game_shaders_frames_at_144
@@ -52,8 +55,12 @@ it.[^commits] Nothing was pushed.
   public code and dependencies nothing uses, Clippy's stricter pass),
   from the tests that had fallen behind, and from the siblings and
   follow-ups the fixers noticed.
-- **1 finding of high severity waits on the owner** (`mg serve
+- **1 finding of high severity waited on the owner** (`mg serve
   --real-user-dir` overwrites a player's own module file: question 1).
+- **The owner answered the 18 questions on 2026-12-05**: 16 are done
+  on branch `ar516-rulings`, and 2 keep the code as it is (questions 12
+  and 14). Only a test command's leftovers on Windows wait (question
+  9).
 - **Two release timing suites could not run at v5.16.0** (their tests
   had fallen behind the interface, so the persistent-world budgets and
   most of `frames_at_144` went unchecked). Both run to the end again.
@@ -328,8 +335,8 @@ they explain: fifteen new ones, and one brought up to date.
   choice each frame): real, 170 µs of a 204 µs frame with 15,000
   choices. The proposed key (the slice's address and length) is not
   safe: a new list can come to the same address with other rows. The
-  safe key needs a change to `RowChoice` and its 25 callers: question
-  16.
+  safe key, a shared list held by its key, was ruled on (question 16)
+  and done: 8 ns against 113 µs.
 - **Did not hold**: letters typed to a list with no row chosen (every
   host keeps the row the letters went to, so the case of the dropdowns
   cannot be reached in a list); VW1's second place (`close()` was
@@ -363,7 +370,9 @@ they explain: fifteen new ones, and one brought up to date.
 
 ## Questions for the owner
 
-Each has a line to copy and answer with. Nothing here is in the code.
+The owner answered all 18 on 2026-12-05.[^rulings] Each answer, and
+what was done, is under its question: on branch `ar516-rulings`, not
+pushed.
 
 1. **MD1 (high): `mg serve --real-user-dir` writes into the player's
    own `modules/` folder.** `crates/mg-module/src/server_dir.rs:373-376,
@@ -377,6 +386,14 @@ Each has a line to copy and answer with. Nothing here is in the code.
    Moonglow's own (`<name>.moonglow.mod`), never the player's; **c**
    keep it, and say it in the manual.
    Answer: `Q1: a` (or `b`, `c`)
+
+   **Ruled `Q1: b`.** Done: the served module is `<name>.moonglow.mod`
+   in the player's `modules/` (`server_dir::served_name`); the player's
+   `<name>.mod` and `<name>.mod.bak` are never written or deleted.
+   Tests: `the_players_own_module_and_its_backup_are_never_written`
+   (`apps/mg`), and an engine test that the server loads a module whose
+   file name has a dot (`engine_resource_names`). `--real-user-dir`'s
+   help and manual chapters 09 and 11 say so.
 2. **AV4: the "on the ground" rule drops a deliberate small lift.**
    `area_view.rs:9914-9921` (`lift_over`) takes an object within 0.25 m
    of the ground as standing on it, so a lift of 0.05 to 0.25 m set on
@@ -385,20 +402,43 @@ Each has a line to copy and answer with. Nothing here is in the code.
    5.16 read their `Lift` raw. Choices: **a** keep a lift the builder
    set by hand; **b** lower the rule to 0.05 m; **c** leave it.
    Answer: `Q2: a` (or `b`, `c`)
+
+   **Ruled `Q2: a`.** Done: a lift of 0.25 m or less set by hand (Alt
+   raise, Raise, Raise or Lower to Surface, Drop onto Object, Adjust
+   Location's Z, a new object placed on a low placeable) is marked with
+   Moonglow's own field `MG_Lifted`, and the rule keeps it; Drop to
+   Ground clears the mark, and blueprints made from objects never carry
+   it. Test: `paste_steps::a_small_lift_set_by_hand_is_kept` (a mutation
+   check showed it fails without the mark). Manual chapter 04.
 3. **AV3: the Traps readout names nothing for a locked, trapped door or
    placeable** while its red box is drawn (`area_view.rs:1897`).
    Choices: **a** name it; **b** leave it.
    Answer: `Q3: a` (or `b`)
+
+   **Ruled `Q3: a`.** Done: the readout's pick takes locked objects too.
+   Test: `traps.rs` (the locked, trapped chest is named).
 4. **SC1 (medium): saving an untitled script over a script that is open
    and unsaved in another editor** replaces that editor's text silently
    and leaves two tabs of one script (`script_field.rs:584-589`).
    Choices: **a** refuse, with a message; **b** ask; **c** replace, and
    close the second tab.
    Answer: `Q4: a` (or `b`, `c`)
+
+   **Ruled `Q4: b`.** Done: Save Resource's button becomes **Replace**
+   with the warning "NAME.nss is open in another editor with changes
+   that are not saved. Replace them?"; the second press replaces that
+   editor's text and closes its tab, so one tab is left. Test:
+   `script_fields::saving_over_a_script_open_with_unsaved_changes_asks_first`.
+   Manual chapter 07.
 5. **SC6: script bookmarks do not follow their text** when lines are
    added or removed above them (`script_view.rs:257-260`). Choices:
    **a** make them follow; **b** leave it.
    Answer: `Q5: a` (or `b`)
+
+   **Ruled `Q5: a`.** Done: every edit, undo, and redo moves the
+   bookmarks below it with their lines; a bookmark on lines that are
+   removed goes to the line where they were. Test:
+   `bookmarks_follow_their_text`. Manual chapter 07.
 6. **WG1 (medium): the lists' cursor keys are written more than eight
    times and do not agree** (`list_keys.rs:84` and the copies): Page Up
    and Page Down step by 10 rows, by the page in sight, or by 15, and
@@ -406,30 +446,91 @@ Each has a line to copy and answer with. Nothing here is in the code.
    lists do. Choices: **a** the page in sight everywhere; **b** 10 rows
    everywhere; **c** leave them.
    Answer: `Q6: a` (or `b`, `c`)
+
+   **Ruled `Q6: a`.** Done: one rule in `list_keys` (`page_rows`: the
+   rows in sight less one; `step`: with no row chosen, the first row,
+   and End the last), which every list with page keys now calls. What
+   changed: from 10 rows to the page, the module tree, the Outliner's
+   objects, the resource browser, the talk table, the tileset's tiles,
+   the Open Script list, and the closed dropdowns (a page of their open
+   list); from 15 rows, the 2DA grid; the 2DA panel's choice list from 8
+   to 7 (8.5 rows in sight); the page less one where it was the whole
+   page, in the Outliner's other lists, the NUI tree, and Quick Open;
+   the Outliner's table bookmarks, a page instead of to the ends. With
+   no row chosen: the report tables, Find's lists, and Problems no
+   longer go from past the last for Up, Page Up, and Home; End in the
+   resource browser and the hak table goes to the last row (it went to
+   the first); the palettes go to the first row for Up and Page Up (they
+   went to the last). Not changed: text fields, the script editor, the
+   log's scroll, and the galleries (already a page of picture rows).
+   `PageList` is kept (question 12). The talk table's hint says "By a
+   page". Tests: `a_page_is_the_rows_in_sight_less_one`, the tree's
+   steps, and three UI tests updated to the page. Manual chapters 01,
+   02, and 05.
 7. **FM1: a cap on the size an NWSync manifest may declare for one
    file.** The largest resource seen on this machine is 49.8 MB.
    Choices: **a** 256 MiB; **b** no cap; **c** another number.
    Answer: `Q7: a` (or `b`, or `c 512`)
+
+   **Ruled `Q7: a`.** Done: `fetch::MAX_FILE_SIZE` (256 MiB): a larger
+   file is refused with the size the manifest says, and not tried again.
+   Test: exactly 256 MiB is fetched, one byte more refused. Manual
+   chapter 09.
 8. **FM3: `server_key` folds `/`, `:`, and `_` to one character**
    (`mg-nwsync/src/cache.rs:79-88`), so two repositories can share one
    `latest/` file. The fix renames the cache's files once (a builder's
    cache is fetched again, or moved over). Choices: **a** fix it, and
    move the old files over; **b** leave it.
    Answer: `Q8: a` (or `b`)
+
+   **Ruled `Q8: a`.** Done: `server_key` keeps `a-z`, `0-9`, `.`, and
+   `-`, writes every other byte as `_xx`, folds the host to lower case,
+   and escapes a trailing dot and Windows' device names; the first ask
+   for a server moves its old file to the new name (of two addresses
+   that shared one old file, the first to ask takes it and the other
+   fetches again). Tests in `cache.rs`.
 9. **VW2, the second half: processes a test command leaves behind.**
    When the command's shell has ended and its group still holds
    processes, should the next Test stop them? Choices: **a** yes;
    **b** leave them.
    Answer: `Q9: a` (or `b`)
+
+   **Ruled `Q9: a`.** Done (Unix): a test command whose shell ended with
+   processes left in its group stays the test that runs; the log says
+   so, and the next Test (or closing the window) stops the group. Test:
+   `test_command` (a unix test). On Windows a command's leftovers are
+   not seen (filed in `deferred.md`). Manual chapter 09.
 10. **VW5: a hak save whose changes could not be read back**
     (`hak_view.rs:2194-2200`): offer to unpack the hak whole again?
     Choices: **a** yes; **b** leave it.
     Answer: `Q10: a` (or `b`)
+
+    **Ruled `Q10: a`.** Done: the log says that the save's changes could
+    not be read back, the notice says that the source does not have all
+    the hak's changes, and Update Source unpacks the whole hak, as
+    saved, into the source (`hak_source::unpack_whole`), until that
+    succeeds. Tests: `the_whole_hak_is_unpacked_into_its_source`
+    (mg-module) and
+    `hak_panels::a_save_whose_changes_cannot_be_read_offers_the_whole_hak`
+    (the hak's file cut short under the editor). Manual chapter 03.
 11. **SH1, the second half: should a window show an option another
     window changed** before it is started again? It keeps the other
     window's change in the file now, and shows its own. Choices: **a**
     show it at once; **b** as it is.
     Answer: `Q11: a` (or `b`)
+
+    **Ruled `Q11: a`.** Done: each window watches the settings file (a
+    thread, once a second), takes in every setting it did not change
+    itself (`Settings::taking`), and saves a setting changed in it
+    within a second. Another game folder, user folder, or language
+    edited goes as Options › OK does (the game's data read again, after
+    the question about unsaved work), asked once while it waits or is
+    refused. Tests: `another_window_s_option_is_taken_at_once`
+    (settings), `settings_another_window_saved_are_taken_at_once`, and
+    `settings_taken_stay_while_the_window_draws` (no setting a frame
+    writes from the window's own state comes back: the docks', the
+    panels', and the windows' sizes, the panels hidden, the recent
+    modules). Manual chapter 10.
 12. **Public code with no caller in the toolset or the viewer**:
     `KeptLayout` (`mg-uikit/src/stack.rs:490-539`), `PageList`,
     `ListOutput`, and `PAGE_LIST` (`mg-uikit/src/pages.rs:323-515`),
@@ -446,6 +547,8 @@ Each has a line to copy and answer with. Nothing here is in the code.
     Choices: **a** delete them; **b** keep them for the Viewer and the
     Client.
     Answer: `Q12: a` (or `b`)
+
+    **Ruled `Q12: b`.** Kept, nothing changed.
 13. **`mg-lock`: seven findings wait for `br55-lock-flakes`**, which
     rewrites the same files and is not merged. LK1 (medium):
     `docs/locks.md:358` tells an outside holder of the display to set
@@ -458,12 +561,24 @@ Each has a line to copy and answer with. Nothing here is in the code.
     not trim spaces in the list. Choices: **a** fix them once that
     branch is merged; **b** drop them.
     Answer: `Q13: a` (or `b`)
+
+    **Ruled `Q13: a`** (`br55-lock-flakes`, `2dccb5ce7`, is in the
+    branch). Done: LK1 (`docs/locks.md` step 1: share quiet first,
+    export `quiet,display`); LK3 (the Rust share waits up to 5 s past
+    the gate); LK4 (`common::wait_for`, one loop); LK5 (the dead
+    functions removed); LK6 (`order::parse_held`, one parse); LK7 (a
+    holder line is shown only if its PID has the lock file open, else
+    the PIDs that do); LK8 (the script trims the list). Tests:
+    `past_the_gate_a_share_waits_for_a_quiet_run_ending`, a stale holder
+    line, `the_script_trims_the_held_list`.
 14. **Ctrl+C during a test run of `mg watch --test` ends the watch**
     (the CL1 follow-up, in the code: `32425471d`). Without `--serve`,
     the watch used to carry on after such a Ctrl+C, the test's server
     alone stopping. The fix for `--serve` made the rule one: Ctrl+C
     ends `mg`. Choices: **a** keep it; **b** only with `--serve`.
     Answer: `Q14: a` (or `b`)
+
+    **Ruled `Q14: a`.** Kept, nothing changed.
 15. **A drag on Area Properties › Grass takes 13.3 to 13.6 ms a frame**
     (`frame_perf.rs`, `grass_frames_at_144`, "grown again (a drag's
     frame)"), two frames of 144. The figure is printed and never
@@ -472,11 +587,25 @@ Each has a line to copy and answer with. Nothing here is in the code.
     cause was not looked for. Choices: **a** file it and give the
     figure a budget; **b** leave it a figure.
     Answer: `Q15: a` (or `b`)
+
+    **Ruled `Q15: a`.** Done: `frame_perf`'s grass drag frame has a 16
+    ms budget (`GRASS_GROWN`, with its `KNOWN_OVER` entry); measured
+    13.92 ms; filed in `deferred.md` (Frames).
 16. **WG3: give `RowChoice` the shared list** (`GameData::choice_list`'s
     `Arc`) for long 2DA lists, so that an open list is not hashed each
     frame (170 µs a frame at 15,000 rows; 25 callers in 15 files
     change). Choices: **a** do it; **b** leave it.
     Answer: `Q16: a` (or `b`)
+
+    **Ruled `Q16: a`.** Done: `row_choice` takes a table's shared list
+    (`ChoiceRows::Shared`, from the `Arc` that `table_choices` gives)
+    and tells it by its address, the key holding the `Arc` so that no
+    other list can come to that address while the key is kept; borrowed
+    rows are hashed as before. The callers that pass the `Arc` (the
+    blueprint forms' 2DA fields, Find's row lists) take it unchanged.
+    Measured (release): the key of 15,000 rows, 113 µs hashed against 8
+    ns by address. Test:
+    `a_shared_list_is_told_by_its_address_and_held`.
 17. **CL9: `mg`'s server options are declared three times**
     (`apps/mg/src/main.rs:375-432`, `439-492`, `733-794`: `serve`,
     `test`, `watch`), and their help texts have drifted (`mg test`'s
@@ -484,6 +613,10 @@ Each has a line to copy and answer with. Nothing here is in the code.
     changes the text of `--help`, which a builder sees. Choices: **a**
     one declaration, `mg serve`'s texts for all three; **b** leave it.
     Answer: `Q17: a` (or `b`)
+
+    **Ruled `Q17: a`.** Done: `serve::ServerArgs`, flattened into
+    `serve`, `test`, and `watch`, with `mg serve`'s texts. Test:
+    `the_server_options_are_declared_once`.
 18. **RN3, the case left out: a mesh with its own alpha 0 that is drawn
     all the same** (static geometry is drawn with the alpha of the first
     mesh of its bucket). The lights' floor counts it now, as it is
@@ -495,10 +628,14 @@ Each has a line to copy and answer with. Nothing here is in the code.
     **b** take the branch.
     Answer: `Q18: a` (or `b`)
 
+    **Ruled `Q18: b`.** Done: `ar516-q-rn3-bucket-rule` (`5b6ffcce4`)
+    taken by cherry-pick.
+
 ## Not done
 
-- Everything in the questions above: each changes what a builder sees
-  or types, or needs a ruling.
+- The questions above are answered and done (`ar516-rulings`), but for
+  a test command's leftovers on Windows (question 9), which wait on a
+  Windows machine (`deferred.md`).
 - The full-corpus test run (`MOONGLOW_FULL_CORPUS=1`), and any run on
   Windows or macOS (cross-compiled alone).
 
@@ -577,6 +714,28 @@ Every change of behavior is a bug's fix. Those that show:
 - A later palette Delete or Update Instances in one session reads the
   areas again (a few milliseconds on 300 areas), nothing being kept.
 
+From the owner's answers to the questions (`ar516-rulings`):
+
+- `mg serve --real-user-dir` serves `<name>.moonglow.mod`, and never
+  writes the player's own `<name>.mod` or its backup.
+- A small lift set by hand stays at the next move or copy.
+- The Traps readout names a locked, trapped door or placeable.
+- Save Resource asks (Replace) before it saves over a script open with
+  unsaved changes, and closes that script's other tab.
+- Script bookmarks move with their lines.
+- Page Up and Page Down go by the page in sight in every list, and the
+  keys from no row chosen go to the first row (End to the last).
+- A Sync refuses a file that its manifest says is larger than 256 MiB.
+- The NWSync cache's files take new names, once, by themselves.
+- The next Test stops what a test command left running (not on
+  Windows yet).
+- After a hak save whose changes could not be read back, Update Source
+  unpacks the whole hak into its source.
+- An option changed in one Moonglow window shows at once in the others.
+- `mg test` and `mg watch` show `mg serve`'s help texts for the server
+  options.
+- A sun shadow falls on a mesh drawn with its own alpha 0 too.
+
 ## Limits
 
 - The reviewers read; they did not run. Every fix was proven by a run,
@@ -603,3 +762,4 @@ Every change of behavior is a bug's fix. Those that show:
 [^commits]: `git log 9e3662c59..0c88a6fb7` on `adversarial-review-5-16`.
 [^suites]: `crates/mg-ui/tests`: `frame_perf.rs`, `editor_perf.rs`, `world_perf.rs`, `nui_perf.rs`.
 [^tdod-haks]: `MOONGLOW_HAKS=/home/august/Projects/tdod-module/build/hak`.
+[^rulings]: The owner's answers of 2026-12-05 to the 18 questions, relayed by the orchestrating session; the work is on `ar516-rulings`, from `ar516-rebased`.
