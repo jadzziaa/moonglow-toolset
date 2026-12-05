@@ -119,7 +119,7 @@ pub(crate) fn refresh_hit_points(
                 value: Some(super::integer(old, max.into(), FieldType::Short)),
             });
         }
-        let rating = challenge(game, &ws.module, creature).rating;
+        let rating = challenge(game, ws, creature).rating;
         if creature.float("ChallengeRating") != Some(rating) {
             edits.push(Edit::SetField {
                 key,
@@ -136,29 +136,67 @@ pub(crate) fn refresh_hit_points(
     }
 }
 
-/// A creature's challenge rating, its gear read from the module's item
-/// blueprints, else the game's.
-fn challenge(game: &GameData, module: &mg_module::Module, creature: &Struct) -> Challenge {
-    let item =
-        |r: mg_core::ResRef| mg_module::gff_root(Some(module), game, &ResKey::new(r, ResType::UTI));
+/// An item blueprint as it is now: the workspace's document where it has
+/// one (edited and not yet saved), else the module's copy, else the
+/// game's. What a creature wears is read through it for its challenge
+/// rating, as its Inventory page shows the item.
+pub(crate) fn item_blueprint(
+    ws: Option<&mg_edit::Workspace>,
+    game: &GameData,
+    r: ResRef,
+) -> Option<Struct> {
+    let key = ResKey::new(r, ResType::UTI);
+    if let Some(g) = ws.and_then(|ws| ws.loaded(&key)) {
+        return Some(g.root.clone());
+    }
+    mg_module::gff_root(ws.map(|ws| &ws.module), game, &key)
+}
+
+/// A creature's challenge rating, its gear read as it is now
+/// ([`item_blueprint`]).
+fn challenge(game: &GameData, ws: &mg_edit::Workspace, creature: &Struct) -> Challenge {
+    let item = |r: ResRef| item_blueprint(Some(ws), game, r);
     let mut sheet = CreatureSheet::from_gff(creature);
     sheet.gear_value = game.gear_value(creature, &item);
     game.challenge(&sheet)
 }
 
+/// The challenge rating of a form's creature as it is now, worked out once
+/// for each state of the module and the game's data and kept in `ui`'s
+/// context for the last few forms: it reads and parses every item the
+/// creature wears (and a template's INI), which Advanced's Calculated
+/// would otherwise do on every frame it is drawn.
+fn form_challenge(f: &Form<'_>, ui: &Ui) -> Option<Challenge> {
+    type Kept = Vec<((ResKey, GffPath), (u64, u64, (u64, u64)), Challenge)>;
+    let (game, ws) = (f.app.game.as_deref()?, f.app.ws.as_ref()?);
+    let at = (f.key, f.path.clone());
+    let state = (ws.identity(), ws.revision(), game.generation());
+    let id = egui::Id::unique("creature-challenge-of-form");
+    let mut kept: Kept = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    if let Some((.., c)) = kept.iter().find(|(a, s, _)| *a == at && *s == state) {
+        return Some(*c);
+    }
+    let c = challenge(game, ws, &f.root);
+    kept.retain(|(a, ..)| *a != at);
+    kept.push((at, state, c));
+    if kept.len() > 4 {
+        kept.remove(0);
+    }
+    ui.data_mut(|d| d.insert_temp(id, kept));
+    Some(c)
+}
+
 /// The stored rating as Aurora shows it (fractions below 1); under the
-/// pointer, the calculation behind it (worked out then: it reads every
-/// item the creature wears).
+/// pointer, the calculation behind it.
 fn rating_label(f: &Form<'_>, ui: &mut Ui) {
     let stored = f.root.float("ChallengeRating").unwrap_or(0.0);
     let r = ui.label(Challenge { calculated: stored, rating: stored }.text());
-    if let (Some(game), Some(ws)) = (f.app.game.as_deref(), f.app.ws.as_ref()) {
-        r.on_hover_ui(|ui| {
-            let c = challenge(game, &ws.module, &f.root);
+    r.on_hover_ui(|ui| {
+        if let Some(c) = form_challenge(f, ui) {
             ui.set_max_width(ui.spacing().tooltip_width);
             ui.label(format!("Calculated {}, rated {}", c.calculated_text(), c.text()));
-        });
-    }
+        }
+    });
 }
 
 /// The rating before it is rounded and adjusted, to two places, as
@@ -166,11 +204,10 @@ fn rating_label(f: &Form<'_>, ui: &mut Ui) {
 /// creature as it is: a builder balancing a creature on the edge of the
 /// next rating sees how near it is).
 fn calculated_label(f: &Form<'_>, ui: &mut Ui) {
-    let (Some(game), Some(ws)) = (f.app.game.as_deref(), f.app.ws.as_ref()) else {
+    let Some(c) = form_challenge(f, ui) else {
         ui.label("");
         return;
     };
-    let c = challenge(game, &ws.module, &f.root);
     ui.label(c.calculated_text())
         .on_hover_text("The rating before it is rounded and the adjustment is added.");
 }

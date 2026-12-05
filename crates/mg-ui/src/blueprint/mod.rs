@@ -23,7 +23,7 @@ use crate::widgets::{FieldTarget, LocStringEdit, VarTableEdit, commit_number, re
 use crate::{Action, Moonglow, Tab};
 
 mod creature;
-pub(crate) use creature::{with_a_body, with_its_portrait};
+pub(crate) use creature::{item_blueprint, with_a_body, with_its_portrait};
 pub use inventory::{COLUMN_STRIP, CONTENTS_LEAST, PALETTE_COLUMN, STACKS_UNDER};
 mod creature_lists;
 mod door;

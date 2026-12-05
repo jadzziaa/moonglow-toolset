@@ -234,12 +234,10 @@ impl CreatureWizard {
     }
 }
 
-/// Reads an item blueprint: the module's, else the game's.
+/// Reads an item blueprint as it is now: the workspace's edited document,
+/// else the module's, else the game's.
 fn item_reader<'a>(app: &'a Moonglow) -> impl Fn(ResRef) -> Option<mg_gff::Struct> + 'a {
-    move |r: ResRef| {
-        let module = app.ws.as_ref().map(|w| &w.module);
-        mg_module::gff_root(module, app.game.as_deref()?, &ResKey::new(r, ResType::UTI))
-    }
+    move |r: ResRef| crate::blueprint::item_blueprint(app.ws.as_ref(), app.game.as_deref()?, r)
 }
 
 /// The review: what the creature comes out as.
