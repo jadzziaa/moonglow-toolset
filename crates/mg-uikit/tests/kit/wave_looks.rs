@@ -5,11 +5,11 @@
 //! hover rim outside the tile, the compass's N.
 
 use egui::epaint::RectShape;
-use egui::{Color32, Rect, Shape, Stroke, StrokeKind, vec2};
+use egui::{Color32, CornerRadius, Rect, Shape, Stroke, StrokeKind, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use mg_uikit::tokens::contrast;
-use mg_uikit::{Icon, IconButton, Theme, Tokens};
+use mg_uikit::{Icon, IconButton, Theme, Tokens, metrics};
 
 use crate::common::{colored_texts, rects, shapes};
 
@@ -60,7 +60,8 @@ fn ground(h: &Harness<'_>, at: Rect) -> Color32 {
 }
 
 /// A focused control on `accent-fill`: one ring, 1.5 `on-fill` 1.5 inside
-/// its edge, at least 3:1 on the ground it is drawn on, in both themes.
+/// its edge (the kit's corners, stroked inside), at least 3:1 on the ground
+/// it is drawn on, in both themes.
 fn one_on_fill_ring(h: &Harness<'_>, name: &str, theme: Theme) {
     let t = theme.tokens();
     let at = h.get_by_label(name).rect();
@@ -69,19 +70,26 @@ fn one_on_fill_ring(h: &Harness<'_>, name: &str, theme: Theme) {
     let ring = &rings[0];
     assert_eq!(ring.stroke, Stroke::new(1.5, t.on_fill), "{theme:?} {name}");
     assert!((ring.rect.min - at.min).length() > 1.0, "{theme:?} {name}: inside its edge");
+    assert_eq!(ring.rect, at.shrink(1.5), "{theme:?} {name}: 1.5 inside its edge");
+    assert_eq!(ring.corner_radius, CornerRadius::same(metrics::RADIUS), "{theme:?} {name}");
+    assert_eq!(ring.stroke_kind, StrokeKind::Inside, "{theme:?} {name}");
     let under = ground(h, at);
     assert!(under == t.accent_fill || under == t.accent_fill_hover, "{theme:?} {name}: {under:?}");
     let r = contrast(t.on_fill, under);
     assert!(r >= 3.0, "{theme:?} {name}: the ring {r:.2}:1 on its ground");
 }
 
-/// A focused control off `accent-fill`: one ring, 1 px `accent`.
-fn one_accent_ring(h: &Harness<'_>, name: &str, theme: Theme) {
+/// A focused control off `accent-fill`: one ring, 1 px `accent`, `inset`
+/// inside its edge (the kit's corners, stroked inside).
+fn one_accent_ring(h: &Harness<'_>, name: &str, theme: Theme, inset: f32) {
     let t = theme.tokens();
     let at = h.get_by_label(name).rect();
     let rings = rings(h, at);
     assert_eq!(rings.len(), 1, "{theme:?} {name}: one ring, not {rings:?}");
     assert_eq!(rings[0].stroke, Stroke::new(1.0, t.accent), "{theme:?} {name}");
+    assert_eq!(rings[0].rect, at.shrink(inset), "{theme:?} {name}: {inset} inside its edge");
+    assert_eq!(rings[0].corner_radius, CornerRadius::same(metrics::RADIUS), "{theme:?} {name}");
+    assert_eq!(rings[0].stroke_kind, StrokeKind::Inside, "{theme:?} {name}");
 }
 
 /// An icon button selected (an icon toggle on) with the keyboard's focus
@@ -102,7 +110,13 @@ fn a_focused_icon_button_has_one_ring() {
         let h = focused(theme, "Undo", |ui| {
             ui.add(IconButton::new(Icon::Undo, "Undo").icon_only(true).selected(false));
         });
-        one_accent_ring(&h, "Undo", theme);
+        one_accent_ring(&h, "Undo", theme, 0.0);
+        // (A main action's fill: its icon alone on it.)
+        let h = focused(theme, "Run", move |ui| {
+            let fill = theme.tokens().accent_fill;
+            ui.add(IconButton::new(Icon::Save, "Run").icon_only(true).fill(fill));
+        });
+        one_on_fill_ring(&h, "Run", theme);
     }
 }
 
@@ -123,7 +137,7 @@ fn a_focused_kit_button_is_ringed_for_its_ground() {
         let h = focused(theme, "Cancel", |ui| {
             ui.add(KitButton::new(None, "Cancel"));
         });
-        one_accent_ring(&h, "Cancel", theme);
+        one_accent_ring(&h, "Cancel", theme, 0.0);
     }
 }
 
@@ -154,11 +168,11 @@ fn focused_pages_and_tools_are_ringed_for_their_ground() {
     };
     for theme in Theme::ALL {
         one_on_fill_ring(&focused(theme, "List on", list), "List on", theme);
-        one_accent_ring(&arrowed(theme, "List on", list), "List off", theme);
+        one_accent_ring(&arrowed(theme, "List on", list), "List off", theme, 0.5);
         one_on_fill_ring(&focused(theme, "Rail on", rail), "Rail on", theme);
-        one_accent_ring(&arrowed(theme, "Rail on", rail), "Rail off", theme);
+        one_accent_ring(&arrowed(theme, "Rail on", rail), "Rail off", theme, 0.0);
         one_on_fill_ring(&focused(theme, "Select Objects", shelf), "Select Objects", theme);
-        one_accent_ring(&focused(theme, "Paint", shelf), "Paint", theme);
+        one_accent_ring(&focused(theme, "Paint", shelf), "Paint", theme, 0.0);
     }
 }
 

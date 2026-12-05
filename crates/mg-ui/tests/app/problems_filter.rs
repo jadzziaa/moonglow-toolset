@@ -544,3 +544,32 @@ fn ctrl_f_after_verify_by_its_menu() {
     ctrl_f(&mut h);
     assert!(box_focused(&h), "the box, with the pointer over Problems");
 }
+
+/// A finding chosen while Problems has the keys is ringed as the kit's
+/// controls on `accent-fill` are: one ring, 1.5 `on-fill` 1.5 inside its
+/// row, corners of 2, stroked inside (`mg_uikit::paint_focus_ring`).
+#[test]
+fn a_chosen_finding_with_the_keys_is_ringed_on_its_fill() {
+    let (mut h, _) = problems_window("ar516-problem-ring", 1100.0);
+    let name = "Error: hello.nss, bad";
+    in_dock(&h, name).click();
+    settle(&mut h);
+    let t = mg_uikit::tokens(&h.ctx);
+    let row = in_dock(&h, name).rect();
+    let rings: Vec<egui::epaint::RectShape> = drawn(&h)
+        .into_iter()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) => Some(r),
+            _ => None,
+        })
+        .filter(|r| r.stroke.width > 0.0 && r.stroke.color.a() > 0)
+        .filter(|r| row.expand(0.6).contains_rect(r.rect))
+        .filter(|r| r.stroke.color == t.on_fill || r.stroke.color == t.accent)
+        .collect();
+    assert_eq!(rings.len(), 1, "one ring, not {rings:?}");
+    let ring = &rings[0];
+    assert_eq!(ring.stroke, egui::Stroke::new(1.5, t.on_fill));
+    assert_eq!(ring.rect, row.shrink(1.5), "1.5 inside its row");
+    assert_eq!(ring.corner_radius, egui::CornerRadius::same(2));
+    assert_eq!(ring.stroke_kind, egui::StrokeKind::Inside);
+}

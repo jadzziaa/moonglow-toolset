@@ -79,7 +79,7 @@ pub use form::{
 pub use icons::{
     Icon, IconButton, Join, Label, form_menu_button, front_lines_drawn, icon, icon_button,
     icon_label, icon_text_button, icon_text_toggle, icon_toggle, icons_drawn, joined_spacing,
-    menu_button, name_group, record_icons, say_expanded, submenu_button,
+    menu_button, name_group, paint_focus_ring, record_icons, say_expanded, submenu_button,
 };
 pub use labels::FieldLabels;
 pub use marks::{

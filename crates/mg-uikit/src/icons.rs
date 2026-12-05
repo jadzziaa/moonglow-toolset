@@ -291,9 +291,29 @@ fn paint_hued_icon_button(
 /// draws for `ButtonState::Pressed`, which a focused button is.)
 fn paint_on_fill_focus(painter: &egui::Painter, t: &Tokens, rect: Rect, focused: bool) {
     if focused {
-        let stroke = Stroke::new(1.5, t.on_fill);
-        painter.rect_stroke(rect.shrink(1.5), metrics::RADIUS, stroke, egui::StrokeKind::Inside);
+        paint_focus_ring(painter, t, rect, metrics::RADIUS, true, 0.0);
     }
+}
+
+/// The keyboard's focus ring round `rect`, its corners `radius`, stroked
+/// inside: on an `accent-fill` ground (`on_fill`), a 1.5 px `on-fill` ring
+/// 1.5 inside its edge, where `accent` hardly shows in the light theme;
+/// elsewhere a 1 px `accent` ring `inset` inside it. (A control whose
+/// box is stroked with its accent ring already, an icon button or a kit
+/// button, draws the `on_fill` ring alone here.)
+pub fn paint_focus_ring(
+    painter: &egui::Painter,
+    t: &Tokens,
+    rect: Rect,
+    radius: impl Into<egui::CornerRadius>,
+    on_fill: bool,
+    inset: f32,
+) {
+    let (ring_rect, stroke) = match on_fill {
+        true => (rect.shrink(1.5), Stroke::new(1.5, t.on_fill)),
+        false => (rect.shrink(inset), Stroke::new(1.0, t.accent)),
+    };
+    painter.rect_stroke(ring_rect, radius, stroke, egui::StrokeKind::Inside);
 }
 
 fn icon_button_ui(ui: &mut Ui, icon: Icon, tooltip: &str, on: Option<bool>) -> Response {

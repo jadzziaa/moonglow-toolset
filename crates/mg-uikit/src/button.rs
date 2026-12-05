@@ -428,12 +428,7 @@ impl egui::Widget for KitButton {
             };
             painter.rect(rect, corners, fill, outer_ring, egui::StrokeKind::Inside);
             if focused && accent_filled {
-                painter.rect_stroke(
-                    rect.shrink(1.5),
-                    corners,
-                    Stroke::new(1.5, t.on_fill),
-                    egui::StrokeKind::Inside,
-                );
+                crate::icons::paint_focus_ring(&painter, &t, rect, corners, true, 0.0);
             }
             let y = rect.center().y;
             if self.icon_only {
