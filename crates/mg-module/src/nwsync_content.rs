@@ -426,17 +426,11 @@ fn place_haks(resman: &mut ResMan, install: &GameInstall, on_disk: &OnDisk, newe
         rm.layers().iter().any(|l| l.label == label(h) && l.priority == priority::HAK_OVER_NWSYNC)
     };
     let back = on_disk.haks.iter().any(|(h, _)| !is_newer(h) && over(resman, h));
-    let stock = install.root.join("data").join("hk");
     for (hak, path) in &on_disk.haks {
         if is_newer(hak) {
             resman.move_to(&label(hak), priority::HAK_OVER_NWSYNC);
         } else if back {
-            let p = if path.parent() == Some(stock.as_path()) {
-                priority::HAK
-            } else {
-                priority::HAK_USER
-            };
-            resman.move_to(&label(hak), p);
+            resman.move_to(&label(hak), install.hak_priority(path));
         }
     }
 }

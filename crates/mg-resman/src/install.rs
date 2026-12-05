@@ -247,6 +247,15 @@ impl GameInstall {
         self.hak_dirs().into_iter().map(|d| d.join(&file)).find(|p| p.is_file())
     }
 
+    /// The load order's priority for the hak file at `path`: the
+    /// install's own (`data/hk/`) [`priority::HAK`], under the user's
+    /// ([`priority::HAK_USER`]; a Workshop item's hak counts as the
+    /// user's).
+    pub fn hak_priority(&self, path: &Path) -> u32 {
+        let stock = path.parent() == Some(self.root.join("data").join("hk").as_path());
+        if stock { priority::HAK } else { priority::HAK_USER }
+    }
+
     /// The haks in the hak folders, by the names a module names them by
     /// ([`crate::name_of_file`]), sorted and without duplicates.
     pub fn hak_names(&self) -> Vec<String> {
@@ -793,10 +802,7 @@ impl ResMan {
                 missing.push(name.to_string());
                 continue;
             };
-            // (The install's own, `data/hk/`, under the user's; a
-            // Workshop item's hak counts as the user's.)
-            let stock = path.parent() == Some(install.root.join("data").join("hk").as_path());
-            let p = if stock { priority::HAK } else { priority::HAK_USER };
+            let p = install.hak_priority(&path);
             self.add(p, format!("hak:{name}"), LayerClass::Erf, ErfContainer::open(&path)?);
         }
         Ok(missing)
@@ -806,6 +812,17 @@ impl ResMan {
 #[cfg(test)]
 mod install_tests {
     use super::*;
+
+    /// A hak of the install's own folder is under one of the user's or
+    /// anywhere else (a Workshop item's).
+    #[test]
+    fn a_stock_hak_is_under_the_users() {
+        let gi = GameInstall::new(Path::new("/game"), Some(PathBuf::from("/user")), "en");
+        assert_eq!(gi.hak_priority(Path::new("/game/data/hk/stock.hak")), priority::HAK);
+        assert_eq!(gi.hak_priority(Path::new("/user/hak/mine.hak")), priority::HAK_USER);
+        assert_eq!(gi.hak_priority(Path::new("/workshop/123/item.hak")), priority::HAK_USER);
+        assert_eq!(gi.hak_priority(Path::new("/game/data/hk/sub/deep.hak")), priority::HAK_USER);
+    }
 
     /// On Windows the game in Steam's usual folder (or a library it
     /// lists, GOG's or Beamdog's) is found without a look at any other
