@@ -199,16 +199,11 @@ pub(crate) fn open(project: &Path, target: Option<&str>) -> Result<Module> {
     let Some(target) = target else {
         return crate::open_module(project).with_context(|| project.display().to_string());
     };
-    let root = match project.file_name() {
-        Some(n) if n == "nasher.cfg" => {
-            project.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
-        }
-        _ => project,
-    };
-    if !mg_module::nasher::Package::is_package(root) {
+    let root = crate::project_root(project).ok();
+    let Some(root) = root.filter(|r| mg_module::nasher::Package::is_package(r)) else {
         anyhow::bail!("{}: --target is a nasher project's, and this is none", project.display());
-    }
-    Module::open_project(root, Some(target)).with_context(|| project.display().to_string())
+    };
+    Module::open_project(&root, Some(target)).with_context(|| project.display().to_string())
 }
 
 impl Watcher {

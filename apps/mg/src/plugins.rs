@@ -285,12 +285,6 @@ impl CliHost {
     }
 }
 
-/// A project's root, from what names it: a module folder, a nasher
-/// project's folder or its `nasher.cfg`.
-pub(crate) fn project_root(path: &Path) -> Result<PathBuf> {
-    crate::project_root(path)
-}
-
 /// What the user answered about projects' own plugins, as Moonglow keeps
 /// them in its own folder (never a project's): one that can't be read
 /// allows nothing, and is said.
@@ -314,7 +308,7 @@ fn answers(out: &mut Output) -> mg_plugin::project::Answers {
 /// in Moonglow's own folder, by the project, the plugin and its content.
 /// No ids: every one of the project's.
 pub(crate) fn allow(project: &Path, ids: &[String], deny: bool) -> Result<Output> {
-    let root = project_root(project)?;
+    let root = crate::project_root(project)?;
     let file = mg_module::project_file::ProjectFile::read(&root);
     let found: Vec<Plugin> = mg_plugin::project::discover(&root, &file)
         .into_iter()
@@ -366,7 +360,7 @@ pub(crate) fn prune() -> Result<Output> {
 /// does ([`mg_plugin::settings::tidy`]): in the project's files and in
 /// Moonglow's own of scope `user`.
 pub(crate) fn tidy(project: &Path, dirs: &[PathBuf], dry_run: bool) -> Result<Output> {
-    let root = project_root(project)?;
+    let root = crate::project_root(project)?;
     let mut plugins: Vec<Plugin> = Vec::new();
     for dir in dirs {
         for p in plugins_in(dir) {
@@ -455,7 +449,7 @@ pub(crate) fn list(dirs: &[PathBuf], project: Option<&Path>) -> Result<Output> {
         dirs.iter().flat_map(|d| plugins_in(d)).map(|p| (p, None)).collect();
     let file = match project {
         Some(path) => {
-            let root = project_root(path)?;
+            let root = crate::project_root(path)?;
             let file = mg_module::project_file::ProjectFile::read(&root);
             for line in file.errors.iter().chain(&file.warnings) {
                 out.note(line.clone());

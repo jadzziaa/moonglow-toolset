@@ -540,12 +540,7 @@ fn preloaded_core(preload: Option<&Path>, more: &[(String, String)]) -> Option<P
 /// `.mod`, folder or nasher project the builder named).
 fn project_file_of(original: &Path) -> mg_module::project_file::ProjectFile {
     use mg_module::project_file::{Place, ProjectFile};
-    let root = match original.file_name() {
-        Some(n) if n == "nasher.cfg" => original.parent().map(Path::to_path_buf),
-        _ if original.is_dir() => Some(original.to_path_buf()),
-        _ => None,
-    };
-    match root {
+    match crate::project_root(original).ok() {
         Some(root) => ProjectFile::read(&root),
         None => Place::beside(original)
             .filter(|p| p.team().is_file())
