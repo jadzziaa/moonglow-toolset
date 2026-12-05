@@ -632,10 +632,15 @@ fn check_node(l: &mut Lint, n: &Node) {
     let verts = n.verts.unwrap_or(0);
     for (line, v, t) in &n.faces {
         if v.iter().any(|&x| x < 0 || x as usize >= verts) {
+            // (A walkmesh's is kept in its place for its tree's numbers.)
+            let what = match n.ty == "aabb" && verts > 0 {
+                true => "kept with no area",
+                false => "dropped",
+            };
             l.push(
                 *line,
                 Severity::Error,
-                format!("vertex index out of range (verts {verts}): the face is dropped"),
+                format!("vertex index out of range (verts {verts}): the face is {what}"),
             );
         }
         if let Some(tv) = n.tverts

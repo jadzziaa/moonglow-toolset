@@ -455,34 +455,45 @@ fn build_mesh(raw: &RawNode<'_>, m: &mut Mesh, notes: &mut Vec<Note>) -> SourceM
         smooth: u32,
         material: u32,
     }
+    let walkmesh = raw.ty == "aabb";
     let mut dropped = 0;
-    let faces: Vec<F> = raw
-        .list("faces")
-        .iter()
-        .filter_map(|r| {
-            let n = |i: usize| r.get(i).and_then(|w| w.parse::<f32>().ok()).map(|v| v as i64);
-            let v = [n(0)?, n(1)?, n(2)?];
-            if v.iter().any(|&x| x < 0 || x as usize >= verts.len()) {
-                dropped += 1;
-                return None;
+    // A walkmesh's face past the vertices: where it is among the faces, a
+    // vertex of its own the mesh has (else the first), and its material.
+    // Its tree names its faces by number, so it is kept there with no
+    // area, after the faces are merged (it takes no part in that).
+    let mut stand_ins: Vec<(usize, usize, u32)> = Vec::new();
+    let mut faces: Vec<F> = Vec::new();
+    for r in raw.list("faces") {
+        let n = |i: usize| r.get(i).and_then(|w| w.parse::<f32>().ok()).map(|v| v as i64);
+        let (Some(a), Some(b), Some(c)) = (n(0), n(1), n(2)) else { continue };
+        let v = [a, b, c];
+        let material = n(7).unwrap_or(0).max(0) as u32;
+        let has = |x: i64| x >= 0 && (x as usize) < verts.len();
+        if !v.iter().all(|&x| has(x)) {
+            dropped += 1;
+            if walkmesh && !verts.is_empty() {
+                let on = v.into_iter().find(|&x| has(x)).unwrap_or(0) as usize;
+                stand_ins.push((faces.len() + stand_ins.len(), on, material));
             }
-            let t = [n(4).unwrap_or(0), n(5).unwrap_or(0), n(6).unwrap_or(0)];
-            Some(F {
-                v: v.map(|x| x as usize),
-                t: t.map(|x| x.max(0) as usize),
-                smooth: n(3).unwrap_or(0) as u32,
-                material: n(7).unwrap_or(0).max(0) as u32,
-            })
-        })
-        .collect();
+            continue;
+        }
+        let t = [n(4).unwrap_or(0), n(5).unwrap_or(0), n(6).unwrap_or(0)];
+        faces.push(F {
+            v: v.map(|x| x as usize),
+            t: t.map(|x| x.max(0) as usize),
+            smooth: n(3).unwrap_or(0) as u32,
+            material,
+        });
+    }
     if dropped > 0 {
+        let kept = match stand_ins.len() {
+            0 => "are left out",
+            _ => "are kept with no area, for the walkmesh's tree",
+        };
         note(
             notes,
             raw.list_line("faces"),
-            format!(
-                "{dropped} faces refer to vertices past the {} given and are left out",
-                verts.len()
-            ),
+            format!("{dropped} faces refer to vertices past the {} given and {kept}", verts.len()),
         );
     }
     // Normals per corner: from the file, else from the smoothing groups as
@@ -595,7 +606,6 @@ fn build_mesh(raw: &RawNode<'_>, m: &mut Mesh, notes: &mut Vec<Note>) -> SourceM
         let extra = if animmesh { v as u32 } else { extra_ids.get(v).copied().unwrap_or(0) };
         (mirrored, verts[v].map(flat), n.map(flat), uvs, color, tangent, extra)
     };
-    let walkmesh = raw.ty == "aabb";
     let mut index: HashMap<Key, u32> =
         if walkmesh { HashMap::new() } else { HashMap::with_capacity(verts.len()) };
     let mut face_keys: Vec<[Key; 3]> =
@@ -669,7 +679,33 @@ fn build_mesh(raw: &RawNode<'_>, m: &mut Mesh, notes: &mut Vec<Note>) -> SourceM
             a != b && b != c && a != c
         });
     }
-    SourceMesh { faces: faces.iter().map(|f| f.v.map(|v| v as u32)).collect(), vertices: verts }
+    let mut source_faces: Vec<[u32; 3]> = faces.iter().map(|f| f.v.map(|v| v as u32)).collect();
+    for &(at, on, material) in &stand_ins {
+        let v = match m.source.iter().position(|&s| s as usize == on) {
+            Some(v) => v as u32,
+            None => {
+                m.vertices.push(verts[on]);
+                m.normals.push([0.0, 0.0, 1.0]);
+                for (set, list) in tverts.iter().enumerate() {
+                    if !list.is_empty() {
+                        m.uvs[set].push(list.first().copied().unwrap_or([0.0, 0.0]));
+                    }
+                }
+                if has_colors {
+                    m.colors.push(colors.get(on).copied().unwrap_or([255; 4]));
+                }
+                if has_tangents {
+                    m.tangents.push(tangents[on]);
+                }
+                m.source.push(on as u32);
+                m.source_uv.push(0);
+                m.vertices.len() as u32 - 1
+            }
+        };
+        m.faces.insert(at, Face { vertices: [v; 3], material });
+        source_faces.insert(at, [on as u32; 3]);
+    }
+    SourceMesh { faces: source_faces, vertices: verts }
 }
 
 /// A geometry node, and a mesh's as its text gives it.
@@ -781,6 +817,11 @@ fn geometry_node(raw: &RawNode<'_>, notes: &mut Vec<Note>) -> (Node, Option<Sour
                 "animmesh" => MeshExtra::Anim(AnimMesh {
                     sample_period: num(p("sampleperiod").and_then(|v| v.first())),
                 }),
+                // (No tree where no face could be kept, for want of a
+                // vertex: it would name faces the mesh has not.)
+                "aabb" if m.vertices.is_empty() && !raw.list("faces").is_empty() => {
+                    MeshExtra::Aabb(Vec::new())
+                }
                 "aabb" => MeshExtra::Aabb(
                     raw.aabb
                         .iter()
@@ -1226,6 +1267,68 @@ pub(crate) fn read_with(data: &[u8], implicit_root: bool) -> Result<(Model, Sour
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A walkmesh's tree names its faces by number: a face naming a vertex
+    /// past `verts` is kept in its place with no area (on a vertex of its
+    /// own the mesh has), so that each leaf still names its own face, as
+    /// it does in the compiled model. Other meshes leave it out.
+    #[test]
+    fn a_walkmesh_face_past_the_vertices_keeps_the_tree_s_numbers() {
+        let text = |faces: [&str; 3], ty: &str| {
+            format!(
+                "newmodel m\nbeginmodelgeom m\nnode dummy m\nparent NULL\nendnode\n\
+                 node {ty} floor\nparent m\nverts 5\n0 0 0\n1 0 0\n0 1 0\n2 0 0\n2 1 0\n\
+                 faces 3\n{}\n{}\n{}\naabb 0 0 0 2 1 0 -1\n0 0 0 1 1 0 0\n\
+                 1 0 0 2 1 0 -1\n1 0 0 2 1 0 1\n2 0 0 2 1 0 2\nendnode\n\
+                 endmodelgeom m\ndonemodel m\n",
+                faces[0], faces[1], faces[2]
+            )
+        };
+        let faces = ["0 1 2 1 0 0 0 1", "1 3 2 1 0 0 0 2", "3 4 2 1 0 0 0 3"];
+        let corners = |m: &Mesh, f: &Face| f.vertices.map(|v| m.vertices[v as usize]);
+        let sound = read(text(faces, "aabb").as_bytes()).unwrap();
+        let sound = sound.nodes[1].mesh().unwrap();
+        for (bad, row) in [(0, "0 9 2 1 0 0 0 1"), (2, "3 9 2 1 0 0 0 3")] {
+            let mut rows = faces;
+            rows[bad] = row;
+            let (model, map) = read_mapped(text(rows, "aabb").as_bytes()).unwrap();
+            let mesh = model.nodes[1].mesh().unwrap();
+            assert_eq!(mesh.faces.len(), 3, "face {bad}");
+            let MeshExtra::Aabb(tree) = &mesh.extra else { panic!("no tree") };
+            assert!(tree.iter().all(|e| e.face < 3), "face {bad}");
+            for (i, (f, g)) in mesh.faces.iter().zip(&sound.faces).enumerate() {
+                assert_eq!(f.material, g.material, "face {bad}: face {i}'s material");
+                if i != bad {
+                    assert_eq!(corners(mesh, f), corners(sound, g), "face {bad}: face {i}");
+                }
+            }
+            let [a, b, c] = mesh.faces[bad].vertices;
+            assert!(a == b && b == c && (a as usize) < mesh.vertices.len(), "face {bad}");
+            assert!(map.notes.iter().any(|n| n.message.contains("past the 5")), "face {bad}");
+            // Compiled, it reads back as it was read.
+            let compiled =
+                crate::compile::compile(text(rows, "aabb").as_bytes(), &Default::default());
+            let back = crate::Model::read(&compiled.unwrap().binary).unwrap();
+            let back = back.nodes[1].mesh().unwrap();
+            assert_eq!(back.faces.len(), 3, "face {bad}: compiled");
+            let MeshExtra::Aabb(tree) = &back.extra else { panic!("no tree") };
+            assert!(tree.iter().all(|e| e.face < 3), "face {bad}: compiled");
+        }
+        // A mesh that is no walkmesh leaves the face out.
+        let mut rows = faces;
+        rows[0] = "0 9 2 1 0 0 0 1";
+        let model = read(text(rows, "trimesh").as_bytes()).unwrap();
+        assert_eq!(model.nodes[1].mesh().unwrap().faces.len(), 2);
+        // A walkmesh with no vertices keeps no face, and so no tree.
+        let none = text(faces, "aabb").replace("verts 5\n0 0 0\n1 0 0\n0 1 0\n2 0 0\n2 1 0\n", "");
+        let model = read(none.as_bytes()).unwrap();
+        let mesh = model.nodes[1].mesh().unwrap();
+        assert!(mesh.faces.is_empty());
+        assert_eq!(mesh.extra, MeshExtra::Aabb(Vec::new()));
+        // And the lint says what becomes of such a face.
+        let said = crate::lint::lint(&text(rows, "aabb"));
+        assert!(said.iter().any(|d| d.message.contains("the face is kept with no area")));
+    }
 
     /// A key list is as wide as its widest row and every row is filled
     /// up to it: one row of 100,000 numbers among 100,000 rows of one

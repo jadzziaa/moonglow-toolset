@@ -294,13 +294,27 @@ impl<'a> Bin<'a> {
             .collect::<Result<_, MdlError>>()?;
         // A face naming a vertex past the count is left out, as the text
         // reader leaves it out; the index list, made for the faces as they
-        // were, is then not drawn either.
-        let whole = read.len();
-        m.faces =
-            read.into_iter().filter(|f| f.vertices.iter().all(|&v| (v as usize) < count)).collect();
-        if m.faces.len() == whole {
+        // were, is then not drawn either. A walkmesh's tree names its
+        // faces by number, so there it is kept in its place with no area,
+        // on a vertex of its own the mesh has (else the first): each leaf
+        // still names its face. A walkmesh with no vertices keeps no tree.
+        let walkmesh = node_flags & flags::AABB != 0;
+        let mut sound = true;
+        m.faces = read
+            .into_iter()
+            .filter_map(|f| {
+                if f.vertices.iter().all(|&v| (v as usize) < count) {
+                    return Some(f);
+                }
+                sound = false;
+                let on = f.vertices.into_iter().find(|&v| (v as usize) < count).unwrap_or(0);
+                (walkmesh && count > 0).then_some(Face { vertices: [on; 3], ..f })
+            })
+            .collect();
+        if sound {
             m.drawn = self.drawn(n, &m.vertices, &m.faces);
         }
+        let tree_left_out = walkmesh && count == 0 && nfaces > 0;
         m.source = (0..count as u32).collect();
         m.source_uv = m.source.clone();
         m.extra = if node_flags & flags::SKIN != 0 {
@@ -320,6 +334,7 @@ impl<'a> Bin<'a> {
             // as Moonglow's compiler writes it): offset 0 is the model's
             // header, not an entry.
             MeshExtra::Aabb(match self.u32(n + 0x270)? as usize {
+                _ if tree_left_out => Vec::new(),
                 0 => Vec::new(),
                 root => self.aabb(root)?,
             })
@@ -833,6 +848,90 @@ mod tests {
             assert!(mesh.faces.is_empty(), "{indices:?}");
             assert!(mesh.drawn.is_empty(), "{indices:?}");
         }
+    }
+
+    /// A walkmesh of three faces, compiled: a tree over its faces, each
+    /// leaf naming one by number.
+    fn three_face_walkmesh() -> Vec<u8> {
+        let text = "newmodel m\nbeginmodelgeom m\nnode dummy m\nparent NULL\nendnode\n\
+                    node aabb floor\nparent m\nverts 5\n0 0 0\n1 0 0\n0 1 0\n2 0 0\n2 1 0\n\
+                    faces 3\n0 1 2 1 0 0 0 1\n1 3 2 1 0 0 0 2\n3 4 2 1 0 0 0 3\n\
+                    endnode\nendmodelgeom m\ndonemodel m\n";
+        crate::compile::compile(text.as_bytes(), &Default::default()).unwrap().binary
+    }
+
+    /// Where face `face`'s corner `corner` is in a [`three_face_walkmesh`].
+    fn corner_at(file: &[u8], face: usize, corner: usize) -> usize {
+        let at = |o: usize| u32::from_le_bytes(file[12 + o..16 + o].try_into().unwrap()) as usize;
+        let root = at(0x48);
+        let floor = at(at(root + 0x48));
+        12 + at(floor + 0x78) + 32 * face + 0x1A + 2 * corner
+    }
+
+    /// Every leaf of a walkmesh's tree names a face it has, and every face
+    /// names vertices the mesh has.
+    fn whole(mesh: &Mesh) -> Result<(), String> {
+        let MeshExtra::Aabb(tree) = &mesh.extra else { return Err("no tree".into()) };
+        let (faces, verts) = (mesh.faces.len(), mesh.vertices.len());
+        if let Some(e) = tree.iter().find(|e| e.face >= 0 && e.face as usize >= faces) {
+            return Err(format!("a leaf names face {} of {faces}", e.face));
+        }
+        if mesh.faces.iter().any(|f| f.vertices.iter().any(|&v| v as usize >= verts)) {
+            return Err("a face names a vertex past the mesh's".into());
+        }
+        Ok(())
+    }
+
+    /// A walkmesh's tree names its faces by number: a face past the
+    /// vertices is kept in its place (on one of the mesh's vertices, with
+    /// no area), so that every leaf still names its own face, and none
+    /// past the list. What the model is written as again reads back so.
+    #[test]
+    fn a_walkmesh_face_past_the_vertices_keeps_the_tree_s_numbers() {
+        let sound = read(&three_face_walkmesh()).unwrap();
+        let sound = sound.nodes[1].mesh().unwrap();
+        assert_eq!(whole(sound), Ok(()));
+        assert_eq!(sound.faces.len(), 3);
+        for bad in [0, 2] {
+            let mut file = three_face_walkmesh();
+            let at = corner_at(&file, bad, 1);
+            file[at..at + 2].copy_from_slice(&9u16.to_le_bytes());
+            let model = crate::Model::read(&file).unwrap();
+            let mesh = model.nodes[1].mesh().unwrap();
+            assert_eq!(whole(mesh), Ok(()), "face {bad}");
+            assert_eq!(mesh.faces.len(), 3, "face {bad}");
+            for (i, (f, g)) in mesh.faces.iter().zip(&sound.faces).enumerate() {
+                assert_eq!(f.material, g.material, "face {bad}: face {i}'s material");
+                if i != bad {
+                    assert_eq!(f.vertices, g.vertices, "face {bad}: face {i}");
+                }
+            }
+            let [a, b, c] = mesh.faces[bad].vertices;
+            assert!(a == b && b == c, "face {bad}: no area");
+            assert_eq!(mesh.extra, sound.extra, "face {bad}: the tree as it was");
+            // Written again, as text and compiled.
+            let text = crate::decompile(&file).unwrap();
+            let again = crate::Model::read(text.as_bytes()).unwrap();
+            assert_eq!(whole(again.nodes[1].mesh().unwrap()), Ok(()), "face {bad}: text");
+            let parts = crate::binary_write::PartNumbers::read(&file).unwrap();
+            let written = crate::binary_write::write(&model, &parts).unwrap();
+            let back = read(&written).unwrap();
+            assert_eq!(whole(back.nodes[1].mesh().unwrap()), Ok(()), "face {bad}: written");
+        }
+    }
+
+    /// A walkmesh with no vertices has no face to keep: its tree, which
+    /// names faces it has not, is left out too.
+    #[test]
+    fn a_walkmesh_without_vertices_keeps_no_tree() {
+        let mut file = three_face_walkmesh();
+        let at = |o: usize| u32::from_le_bytes(file[12 + o..16 + o].try_into().unwrap()) as usize;
+        let floor = at(at(at(0x48) + 0x48));
+        file[12 + floor + 0x230..12 + floor + 0x232].copy_from_slice(&0u16.to_le_bytes());
+        let model = crate::Model::read(&file).unwrap();
+        let mesh = model.nodes[1].mesh().unwrap();
+        assert!(mesh.vertices.is_empty() && mesh.faces.is_empty());
+        assert_eq!(mesh.extra, MeshExtra::Aabb(Vec::new()));
     }
 
     /// A compiled model is one whose first byte is zero, as the game and
