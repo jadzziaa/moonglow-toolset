@@ -4390,6 +4390,12 @@ fn cmd_pack(cli: &Cli, dir: &Path, archive: &Path, compile_models: bool) -> Resu
     let header = mg_erf::Header { file_type, ..Default::default() };
     let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)?.flatten().map(|e| e.path()).collect();
     paths.sort();
+    // (Not the archive itself, packed into its own folder before: it would
+    // go into the new one, which would grow at every run.)
+    let own = std::fs::canonicalize(archive).ok();
+    let before = paths.len();
+    paths.retain(|p| own.is_none() || std::fs::canonicalize(p).ok() != own);
+    let left_out = (paths.len() < before).then(|| path_text(archive));
     // The models kept as text, compiled (asked for): their bytes
     // in place of the files'.
     let mut compiled: std::collections::HashMap<ResKey, Vec<u8>> = Default::default();
@@ -4472,6 +4478,9 @@ fn cmd_pack(cli: &Cli, dir: &Path, archive: &Path, compile_models: bool) -> Resu
         "model_notes": said,
     }));
     out.note(format!("packed {} files", entries.len()));
+    if let Some(archive) = left_out {
+        out.note(format!("{archive} is in the folder packed: left out of itself"));
+    }
     if compile_models {
         out.note(format!("compiled {} models kept as text", made.len()));
     }
