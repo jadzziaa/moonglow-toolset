@@ -625,6 +625,105 @@ fn spell_list_header(ui: &mut Ui, prepares: bool, raised: usize) {
     });
 }
 
+/// What the two columns of a class's spell lists (the spells to choose
+/// from, and what is chosen) take of their page.
+struct SpellColumns<'a> {
+    game: &'a GameData,
+    key: ResKey,
+    which: usize,
+    in_panel_scroll: bool,
+    prepares: bool,
+    raised: usize,
+}
+
+/// One spell of the column to choose from: its `spells` row, its level and
+/// the level it is cast at, and the position `Space` acts on (if it is
+/// this one).
+struct SpellRow {
+    pos: usize,
+    row: usize,
+    l: usize,
+    cast: usize,
+    space: Option<usize>,
+}
+
+/// The column of the class's spells, to choose from: a click on one gives
+/// it to the creature (prepares one more of it). `cell` draws a spell's
+/// name and what it does, and gives its response.
+fn spell_choose_column(
+    ui: &mut Ui,
+    c: &SpellColumns<'_>,
+    shown: &[usize],
+    spells: &[(usize, String, usize)],
+    mut cell: impl FnMut(&mut Ui, &SpellRow, &str) -> egui::Response,
+) {
+    let (key, which, in_panel_scroll) = (c.key, c.which, c.in_panel_scroll);
+    let (prepares, raised) = (c.prepares, c.raised);
+    spell_list_header(ui, prepares, raised);
+    let area = egui::ScrollArea::vertical()
+        .id_salt(("utc-spell-list", key, which))
+        .auto_shrink([false, in_panel_scroll]);
+    let area = if in_panel_scroll { area.max_height(260.0) } else { area };
+    let h = mg_uikit::controls::row_height(ui);
+    // (One Tab stop: the arrows move along the spells, Space acts on
+    // the one at the cursor as a click does.)
+    let rows: Vec<&str> = shown.iter().map(|&i| spells[i].1.as_str()).collect();
+    let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
+    let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
+    let space = keys.space();
+    let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
+        keys.scroll(ui, &range);
+        for pos in range {
+            let &(row, ref name, l) = &spells[shown[pos]];
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());
+            if pos % 2 == 1 {
+                ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+            }
+            // (Prepared with metamagic: at its casting level.)
+            let cast = if prepares { l + raised } else { l };
+            let mut row_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            if raised > 0 {
+                row_ui.allocate_ui_with_layout(
+                    egui::vec2(SPELL_CAST_COL_W, h),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.label(cast.to_string());
+                    },
+                );
+            }
+            row_ui.allocate_ui_with_layout(
+                egui::vec2(SPELL_LEVEL_COL_W, h),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.label(l.to_string());
+                },
+            );
+            row_ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let r = cell(ui, &SpellRow { pos, row, l, cast, space }, name);
+                keys.row(ui, pos, &r);
+                described(r, Some(c.game), "spells", "SpellDesc", row);
+            });
+        }
+    });
+    keys.end(ui, out.inner_rect);
+}
+
+/// The column of what the class has: its heading, and `add` in a scroll
+/// area under it.
+fn assigned_spells(ui: &mut Ui, c: &SpellColumns<'_>, add: impl FnOnce(&mut Ui)) {
+    ui.strong(if c.prepares { "Prepared" } else { "Known" });
+    let area = egui::ScrollArea::vertical()
+        .id_salt(("utc-spell-assigned", c.key, c.which))
+        .auto_shrink([false, c.in_panel_scroll]);
+    let area = if c.in_panel_scroll { area.max_height(260.0) } else { area };
+    area.show_nested(ui, add);
+}
+
 /// A spell to prepare: its name and how many are prepared (`count`, of
 /// the first where several), marked where any are. (Aurora lists one cast
 /// above level 9 too, as a level no list keeps: off.)
@@ -781,105 +880,50 @@ pub(super) fn spells(f: &mut Form<'_>, ui: &mut Ui) {
         }
     }
     let in_panel_scroll = super::panel_scroll(ui);
+    let col = SpellColumns { game, key, which, in_panel_scroll, prepares, raised };
     super::list_beside(ui, |columns| {
         // The class's spells, to choose from: a click on one gives it to the
         // creature (prepares one more of it).
         let ui = &mut columns[0];
-        spell_list_header(ui, prepares, raised);
-        let area = egui::ScrollArea::vertical()
-            .id_salt(("utc-spell-list", key, which))
-            .auto_shrink([false, in_panel_scroll]);
-        let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        let h = mg_uikit::controls::row_height(ui);
-        // (One Tab stop: the arrows move along the spells, Space acts on
-        // the one at the cursor as a click does.)
-        let rows: Vec<&str> = shown.iter().map(|&i| spells[i].1.as_str()).collect();
-        let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
-        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
-        let space = keys.space();
-        let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
-            keys.scroll(ui, &range);
-            for pos in range {
-                let &(row, ref name, l) = &spells[shown[pos]];
-                let (rect, _) = ui
-                    .allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());
-                if pos % 2 == 1 {
-                    ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+        spell_choose_column(ui, &col, &shown, &spells, |ui, s, name| {
+            let SpellRow { pos, row, l, cast, space } = *s;
+            let present = present_map.get(&(cast, row)).map(Vec::as_slice).unwrap_or(&[]);
+            if prepares {
+                let (n, chosen) = (present.len(), !present.is_empty());
+                let r = prepare_button(ui, name, n, chosen, cast, "Prepare one more");
+                if r.clicked() || (space == Some(pos) && cast <= 9) {
+                    let item = spell_entry(row, metamagic);
+                    let at = lists[cast].len();
+                    let edit = insert(key, path.clone(), &slots.list(cast), at, item);
+                    change = Some(("Prepare spell", vec![edit]));
                 }
-                // (Prepared with metamagic: at its casting level.)
-                let cast = if prepares { l + raised } else { l };
-                let present = present_map.get(&(cast, row)).map(Vec::as_slice).unwrap_or(&[]);
-                let mut row_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
-                );
-                if raised > 0 {
-                    row_ui.allocate_ui_with_layout(
-                        egui::vec2(SPELL_CAST_COL_W, h),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.label(cast.to_string());
-                        },
-                    );
+                r
+            } else {
+                let mut known = !present.is_empty();
+                let r = ui.add(mg_uikit::Checkbox::new(&mut known, name).tab_stop(false));
+                if space == Some(pos) {
+                    known = !known;
                 }
-                row_ui.allocate_ui_with_layout(
-                    egui::vec2(SPELL_LEVEL_COL_W, h),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.label(l.to_string());
-                    },
-                );
-                row_ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let r = if prepares {
-                        let (n, chosen) = (present.len(), !present.is_empty());
-                        let r = prepare_button(ui, name, n, chosen, cast, "Prepare one more");
-                        if r.clicked() || (space == Some(pos) && cast <= 9) {
-                            let item = spell_entry(row, metamagic);
-                            let at = lists[cast].len();
-                            let edit = insert(key, path.clone(), &slots.list(cast), at, item);
-                            change = Some(("Prepare spell", vec![edit]));
-                        }
-                        r
+                if r.changed() || space == Some(pos) {
+                    let list = slots.list(l);
+                    change = Some(if known {
+                        let item = spell_entry(row, 0);
+                        let at = lists[l].len();
+                        ("Add known spell", vec![insert(key, path.clone(), &list, at, item)])
                     } else {
-                        let mut known = !present.is_empty();
-                        let r = ui.add(mg_uikit::Checkbox::new(&mut known, name).tab_stop(false));
-                        if space == Some(pos) {
-                            known = !known;
-                        }
-                        if r.changed() || space == Some(pos) {
-                            let list = slots.list(l);
-                            change = Some(if known {
-                                let item = spell_entry(row, 0);
-                                let at = lists[l].len();
-                                (
-                                    "Add known spell",
-                                    vec![insert(key, path.clone(), &list, at, item)],
-                                )
-                            } else {
-                                let edits = present.iter().rev();
-                                let edits = edits.map(|&i| remove(key, path.clone(), &list, i));
-                                ("Remove known spell", edits.collect())
-                            });
-                        }
-                        r
-                    };
-                    keys.row(ui, pos, &r);
-                    described(r, Some(game), "spells", "SpellDesc", row);
-                });
+                        let edits = present.iter().rev();
+                        let edits = edits.map(|&i| remove(key, path.clone(), &list, i));
+                        ("Remove known spell", edits.collect())
+                    });
+                }
+                r
             }
         });
-        keys.end(ui, out.inner_rect);
         // Those the class has, by level: how many it may have of each
         // (as Aurora's warnings count them), and a row for each spell (a
         // count of a prepared one), × to take it away.
         let ui = &mut columns[1];
-        ui.strong(if prepares { "Prepared" } else { "Known" });
-        let area = egui::ScrollArea::vertical()
-            .id_salt(("utc-spell-assigned", key, which))
-            .auto_shrink([false, in_panel_scroll]);
-        let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        area.show_nested(ui, |ui| {
+        assigned_spells(ui, &col, |ui| {
             mg_uikit::list_rows(ui);
             let warn = ui.visuals().warn_fg_color;
             for l in 0..=9 {
@@ -1249,106 +1293,54 @@ fn spells_together(f: &mut Form<'_>, ui: &mut Ui) {
     }
     let mut change: Option<(&str, lists::Outcome, &str)> = None;
     let in_panel_scroll = super::panel_scroll(ui);
+    let col = SpellColumns { game, key, which, in_panel_scroll, prepares, raised };
     super::list_beside(ui, |columns| {
         let ui = &mut columns[0];
-        spell_list_header(ui, prepares, raised);
-        let area = egui::ScrollArea::vertical()
-            .id_salt(("utc-spell-list", key, which))
-            .auto_shrink([false, in_panel_scroll]);
-        let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        let h = mg_uikit::controls::row_height(ui);
-        // (One Tab stop: the arrows move along the spells, Space acts on
-        // the one at the cursor as a click does.)
-        let rows: Vec<&str> = shown.iter().map(|&i| spells[i].1.as_str()).collect();
-        let keys_id = egui::Id::unique(("utc-spell-keys", key, which));
-        let mut keys = crate::list_keys::CheckKeys::begin(ui, keys_id, "Spells", &rows);
-        let space = keys.space();
-        let out = mg_uikit::show_rows_nested(area, ui, shown.len(), |ui, range| {
-            keys.scroll(ui, &range);
-            for pos in range {
-                let &(row, ref name, l) = &spells[shown[pos]];
-                let (rect, _) = ui
-                    .allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());
-                if pos % 2 == 1 {
-                    ui.painter().rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+        spell_choose_column(ui, &col, &shown, &spells, |ui, s, name| {
+            let SpellRow { pos, row, l, cast, space } = *s;
+            let k = (row as i64, if prepares { metamagic } else { 0 });
+            let (first_count, having) =
+                counts_map.get(&(cast.min(9), k)).copied().unwrap_or((0, 0));
+            if prepares {
+                let tip = "Prepare one more, on each";
+                let r = prepare_button(ui, name, first_count, having > 0, cast, tip);
+                if r.clicked() || (space == Some(pos) && cast <= 9) {
+                    let mut out = lists::Outcome::default();
+                    for c in &class_targets {
+                        let list = list_of(cast);
+                        let at = c.list(&list).len();
+                        let item = spell_entry(row, metamagic);
+                        out.edits.push(insert(c.key, c.path.clone(), &list, at, item));
+                        out.changed += 1;
+                    }
+                    change = Some(("Prepare spell", out, "Prepared on"));
                 }
-                let cast = if prepares { l + raised } else { l };
-                let k = (row as i64, if prepares { metamagic } else { 0 });
-                let (first_count, having) =
-                    counts_map.get(&(cast.min(9), k)).copied().unwrap_or((0, 0));
-                let mut row_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
-                );
-                if raised > 0 {
-                    row_ui.allocate_ui_with_layout(
-                        egui::vec2(SPELL_CAST_COL_W, h),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.label(cast.to_string());
-                        },
-                    );
+                r
+            } else {
+                let mut known = having == n;
+                let some = having > 0 && having < n;
+                let b = mg_uikit::Checkbox::new(&mut known, name).indeterminate(some);
+                let r = ui.add(b.tab_stop(false));
+                if space == Some(pos) {
+                    known = !known;
                 }
-                row_ui.allocate_ui_with_layout(
-                    egui::vec2(SPELL_LEVEL_COL_W, h),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.label(l.to_string());
-                    },
-                );
-                row_ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let r = if prepares {
-                        let tip = "Prepare one more, on each";
-                        let r = prepare_button(ui, name, first_count, having > 0, cast, tip);
-                        if r.clicked() || (space == Some(pos) && cast <= 9) {
-                            let mut out = lists::Outcome::default();
-                            for c in &class_targets {
-                                let list = list_of(cast);
-                                let at = c.list(&list).len();
-                                let item = spell_entry(row, metamagic);
-                                out.edits.push(insert(c.key, c.path.clone(), &list, at, item));
-                                out.changed += 1;
-                            }
-                            change = Some(("Prepare spell", out, "Prepared on"));
-                        }
-                        r
+                if r.changed() || space == Some(pos) {
+                    let list = list_of(l);
+                    let is = move |e: &Struct| spell_key(e).0 == k.0;
+                    change = Some(if known || some {
+                        let out =
+                            lists::add(&class_targets, &list, is, |_| Ok(spell_entry(row, 0)));
+                        ("Add known spell", out, "Added to")
                     } else {
-                        let mut known = having == n;
-                        let some = having > 0 && having < n;
-                        let b = mg_uikit::Checkbox::new(&mut known, name).indeterminate(some);
-                        let r = ui.add(b.tab_stop(false));
-                        if space == Some(pos) {
-                            known = !known;
-                        }
-                        if r.changed() || space == Some(pos) {
-                            let list = list_of(l);
-                            let is = move |e: &Struct| spell_key(e).0 == k.0;
-                            change = Some(if known || some {
-                                let out = lists::add(&class_targets, &list, is, |_| {
-                                    Ok(spell_entry(row, 0))
-                                });
-                                ("Add known spell", out, "Added to")
-                            } else {
-                                let out = lists::remove(&class_targets, &list, is, |_| None);
-                                ("Remove known spell", out, "Taken from")
-                            });
-                        }
-                        r
-                    };
-                    keys.row(ui, pos, &r);
-                    described(r, Some(game), "spells", "SpellDesc", row);
-                });
+                        let out = lists::remove(&class_targets, &list, is, |_| None);
+                        ("Remove known spell", out, "Taken from")
+                    });
+                }
+                r
             }
         });
-        keys.end(ui, out.inner_rect);
         let ui = &mut columns[1];
-        ui.strong(if prepares { "Prepared" } else { "Known" });
-        let area = egui::ScrollArea::vertical()
-            .id_salt(("utc-spell-assigned", key, which))
-            .auto_shrink([false, in_panel_scroll]);
-        let area = if in_panel_scroll { area.max_height(260.0) } else { area };
-        area.show_nested(ui, |ui| {
+        assigned_spells(ui, &col, |ui| {
             mg_uikit::list_rows(ui);
             let warn = ui.visuals().warn_fg_color;
             for l in 0..=9 {
