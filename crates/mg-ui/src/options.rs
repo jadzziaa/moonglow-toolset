@@ -225,14 +225,6 @@ pub struct OptionsDraft {
     pub detected: Option<GameInstall>,
 }
 
-/// Whether a word Verify leaves out is one of Options › Verify's
-/// checkboxes (a group, a check, a category of missing references, a
-/// plugin's check), not typed in its field. What only a player's own
-/// content has (`references:override`, `userpatch`, `workshop` and
-/// `local`, all three) is where a resource is found, as the field's
-/// `override` and haks are: kept in the field, where it is shown and can
-/// be taken out (it had no box, and vanished from the page while it still
-/// applied).
 /// Options › Test Module: what Test Module and Test From Here start (the
 /// game on the module, or a command of the builder's own and then the game
 /// joining the server it starts: GitHub issue 52).
@@ -356,6 +348,14 @@ fn choose_character_id() -> egui::Id {
     egui::Id::unique("options-choose-test-character")
 }
 
+/// Whether a word Verify leaves out is one of Options › Verify's
+/// checkboxes (a group, a check, a category of missing references, a
+/// plugin's check), not typed in its field. What only a player's own
+/// content has (`references:override`, `userpatch`, `workshop` and
+/// `local`, all three) is where a resource is found, as the field's
+/// `override` and haks are: kept in the field, where it is shown and can
+/// be taken out (it had no box, and vanished from the page while it still
+/// applied).
 fn verify_box(word: &str) -> bool {
     use mg_module::doctor::{Check, Group};
     use mg_module::verify::Category;
