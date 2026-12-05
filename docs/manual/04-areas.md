@@ -1766,12 +1766,14 @@ window. On those systems, let go of Alt first. Escape drops the outline,
 so that you can begin again point by point. If the rectangle is to lie
 another way, turn it after you place it, by its ring.
 
-However you click the corners, Moonglow saves a trigger as Aurora saves
-it:
+However you click the corners, Moonglow saves a trigger or an encounter
+as Aurora saves it:
 
 - Its corners run counterclockwise, seen from above, from the
-  westernmost corner.
-- The trigger itself stands at the first corner that you clicked.
+  westernmost corner. If two corners are equally far west, the corner
+  that you clicked first is the first.
+- The trigger or the encounter itself stands at the first corner that
+  you clicked.
 - Each corner is 0.025 m above the ground under it.
 
 This is important for area transitions. The game shows an area
@@ -1779,8 +1781,9 @@ transition under the pointer, and lets a player click it, only when its
 corners run that way and lie on the ground. A trigger that you draw, draw
 as a rectangle in any way, or redraw is always saved so.
 
-**Redraw Polygon** also puts the trigger itself at height 0, with every
-corner on the ground, as the Redraw Polygon of Aurora does. This is the
+**Redraw Polygon** also puts the trigger or the encounter itself at
+height 0, with every corner on the ground, as the Redraw Polygon of
+Aurora does. This is the
 cure for a transition that was raised or left off the ground. Verify's
 `transition-hidden` check finds the transitions saved clockwise. It also
 finds those left at another level, a meter or more off the ground (see
@@ -1823,21 +1826,20 @@ The Status Bar tells you what you can do where the pointer is: on a
 corner, **Drag: Move corner** and **Delete or Right Click: Remove
 corner**; on an edge, **Double Click: Add corner**.
 
-Each change is one step of Undo. Moonglow saves a trigger after each
-change as **Redraw Polygon** saves it:
+Each change is one step of Undo. Moonglow saves a trigger or an
+encounter after each change as **Redraw Polygon** saves it:
 
 - Its corners run counterclockwise, seen from above, from the
   westernmost corner. If a moved corner becomes the westernmost, it
-  becomes the first.
-- Every corner is put on the ground under it, and the trigger itself is
-  put at height 0.
-- The trigger itself stays where it is (its X and Y). Its corners are
-  relative to that position. Thus the trigger can stand away from its
-  first corner after a change.
+  becomes the first. If two corners are equally far west, the corner
+  that was first before the change stays first.
+- The trigger or the encounter itself moves to its first corner. Its
+  corners are relative to that position, as Aurora writes them.
+- Every corner is put on the ground under it, and the trigger or the
+  encounter itself is put at height 0.
 
 Thus an area transition stays visible and clickable in the game, and
-Verify's `transition-hidden` check stays clean. An encounter keeps the
-order of its corners.
+Verify's `transition-hidden` check stays clean.
 
 Moonglow does not accept a change that makes the outline cross itself.
 The game cannot tell the inside of such an outline, and it does not show

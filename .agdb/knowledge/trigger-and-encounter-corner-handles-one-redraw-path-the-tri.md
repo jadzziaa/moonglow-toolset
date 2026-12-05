@@ -1,28 +1,32 @@
 ---
 type: Decision
-title: "Trigger and encounter corner handles: one redraw path, the trigger stays put, crossing refused"
-description: "How the area view's corner handles reshape triggers and encounters (5.17.0), why the trigger's position does not move to its first corner, why a crossing outline is refused rather than warned of, and the traps met testing them."
+title: "Trigger and encounter corner handles: one redraw path, the object on its first corner, crossing refused"
+description: "How the area view's corner handles and Redraw Polygon save triggers and encounters (5.17.0): where the object stands, Aurora's order and its tie rule (measured), why a crossing outline is refused, and the traps met testing them."
 tags: []
 status: stable
-generated: { by: agdb/0.2.0, at: 2026-12-05T05:54:59Z }
-touches: ["crates/mg-ui/src/area_view.rs:redraw_outline", "crates/mg-ui/src/area_view.rs:Refused", "crates/mg-ui/src/area_view.rs:corner_at", "crates/mg-ui/src/area_view.rs:edge_at", "crates/mg-module/src/instances.rs:outline_crosses", crates/mg-ui/tests/app/trigger_corners.rs]
+generated: { by: agdb/0.2.0, at: 2026-12-05T07:23:57Z }
+touches: ["crates/mg-ui/src/area_view.rs:redraw_outline", "crates/mg-ui/src/area_view.rs:StandAt", "crates/mg-ui/src/area_view.rs:Refused", "crates/mg-ui/src/area_view.rs:edge_at", "crates/mg-module/src/instances.rs:outline_order", "crates/mg-module/src/instances.rs:outline_crosses", crates/mg-ui/tests/app/trigger_corners.rs, crates/mg-corpus-tests/tests/aurora_trigger_order.rs]
 asks:
   - Can I reshape a trigger by dragging its corners in Moonglow?
-  - "Why does a trigger's XPosition not follow its first corner after a corner edit?"
+  - Where does a trigger or encounter stand after Redraw Polygon or a corner edit?
+  - Which corner does Aurora save first when two corners have the same X?
+  - "Does Aurora order an encounter's outline the way it orders a trigger's?"
   - Why is a corner drop refused when the outline would cross itself instead of a warning?
-  - "My trigger order test fails on the first corner even though the square is drawn from the west: why?"
-fingerprint: v2-4d15488a36411814
+fingerprint: v2-623e4c143cf0b284
 created: 2026-12-05
 author: augustaugur
 ---
 ## Decided
-- Every corner edit (Move Corner, Add Corner, Remove Corner) goes through `redraw_outline`, Redraw Polygon's own writer, which now takes the step's name. So a trigger is saved in Aurora's order (`outline_order`: counterclockwise from the smallest X then Y), every corner re-grounded (not only the moved one), ZPosition 0. A corner moved west of the first becomes the first.
-- The trigger's XPosition/YPosition stay where they were; the points are relative to them. That is what `redraw_outline` (Moonglow's Redraw Polygon) does, and the brief was to do the same; only a new drawing puts the trigger at its first click. Aurora's Redraw Polygon does move the trigger: in `~/.local/share/moonglow-oracle/captures/transition-triggers/36-r2-e-redraw.mod` (against 35), area gamma's last trigger went from (24.54, 31.77, Z 5.53) to (2.00, 19.98, Z 0), (0, 0) among the new points (the new first click). Moonglow's Redraw keeps the position: a divergence older than the corner handles (the existing redraw test redraws on the same square, so it never showed), filed in docs/deferred.md as beyond the request. A corner edit has no first click; keeping the position also keeps the trigger's location for scripts while a corner is nudged. So after an edit the trigger can stand away from every corner; tests must not assert a point at (0, 0).
-- Encounters keep their corner order (Aurora's not measured) and their points are written against the encounter's own ZPosition (mg-area reads them as position + point); before this, Redraw Polygon wrote them as if ZPosition were 0.
-- A crossing outline is refused (`Refused::of`, `mg_module::instances::outline_crosses`), not allowed with a warning: the client shows and clicks a transition by the way its points run, and a crossing outline runs both ways (`outline_order` decides by signed area, meaningless then). An outline that already crosses takes every edit, so it can be untangled. A corner within 5 cm of its neighbor is refused too (drawing skips such clicks). The refusal is a red chip during the drag and a timed Status Bar note (`corner_refused`, four seconds, as `wheel_refused`).
-- Corners come first in `handle_under` (before spawn handles and rings, no Shift). An edge (`edge_at`, away from corners, and only where `press_target` picks nothing or that outline: a door or waypoint on the edge is clicked as itself, `an_object_on_an_edge_is_clicked_as_itself`) is not a Handle: a click there skips the selection logic, a double click adds a corner before Properties opens, and a right click on a corner keeps the selection (`menu_corner` stored at the click, as `menu_at`).
+- Every corner edit (Move Corner, Add Corner, Remove Corner) and Redraw Polygon go through `redraw_outline`, for triggers and encounters alike: points in Aurora's order (`outline_order`), every corner re-grounded (ground + 0.025), ZPosition 0, XPosition/YPosition moved to the first corner and the points rewritten relative to it.
+- Where the object stands (`StandAt`): Redraw Polygon puts it on the first click (Aurora's, measured); a corner edit has no click, so it goes to the first corner as saved (the owner's ruling, 2026-12-05). A corner moved west of the first becomes the first and the trigger follows it.
+- Aurora's order, measured: counterclockwise from the smallest X; of points with exactly the same X, the one CLICKED FIRST, whatever its Y. The old rule "then smallest Y" came from one case both rules fit. Evidence: `~/.local/share/moonglow-oracle/captures/encounter-redraw/01-redrawn.mod` (ENC_TWO: tie of clicks 3 and 4, starts at click 3 of the greater Y) and `04-triggers-tied.mod` (TRG_TWO the same; TRG_ONE: clicks 1 and 2 tied, starts at click 1, of the greater Y). Implementation: pick the smallest-X index in the given order BEFORE reversing a clockwise outline, then rotate to it (dropping the Y term from a min over the reversed order picks the wrong one for clockwise input). With no clicks (corner edit, Verify) the stored order stands for them, so an Aurora-saved outline keeps its first corner.
+- Encounters, measured (`encounter-redraw/00-raised` to `01-redrawn`): Redraw Polygon on encounters at ZPosition 0.5 and 2 put each at height 0 on its first click, points relative at ground + 0.025, in the triggers' order. Painted encounters are ordered too (placement-defaults). Moonglow now orders encounters in painting, Redraw, and the handles.
+- A crossing outline is refused (`Refused::of`, `outline_crosses`), not warned of: the client shows and clicks a transition by the way its points run, which a crossing outline runs both ways. An outline that already crosses takes every edit. A corner within 5 cm of its neighbor is refused too.
+- Corners come first in `handle_under`; an edge (`edge_at`) gives way where `press_target` picks another object (a waypoint on the edge is clicked as itself).
 
 ## Watch out
-- Corners drawn by clicks in a UI test land a few hundredths off, and Aurora's order compares exactly: a square's two western corners tie on X only nominally, so the first corner flips. Set the Geometry exactly with an edit (trigger_corners.rs `chosen_square`).
+- Exact ties in X are rare in Aurora (its clicks pass through a perspective projection, so a column of the screen gives slightly different X at different rows); they came only on the view's center column. In Moonglow, grid snap makes them common, which is why the tie rule matters.
+- Clicks in a UI test land a few hundredths off: set the Geometry exactly with an edit (`trigger_corners.rs` `exactly`) when a test depends on a tie.
 - `shot_dir` empties its folder on every call: take it once for several pictures.
-- `ground_at` follows the pointer's ray to the first ground it meets: a point on low ground seen past a raised tile lands on the raised tile. Pick test targets the camera sees directly.
+- `ground_at` follows the pointer's ray to the first ground it meets: a target on low ground seen past the raised tile lands on the raised tile. Pick targets the camera sees directly.
+- Aurora probe: the start location must be repainted (Paint Start Location, palette button at 1253,97) or the save fails; Redraw Polygon is in the object's right-click menu in the view.

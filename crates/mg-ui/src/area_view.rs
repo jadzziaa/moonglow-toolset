@@ -6608,7 +6608,14 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             // there to here, closed at once.
             if let Some(corners) = rectangle_to(&view.outline, at, rectangle) {
                 view.outline.clear();
-                redraw_outline(app, view, kind, index, &corners, "Redraw Polygon");
+                redraw_outline(
+                    app,
+                    view,
+                    (kind, index),
+                    &corners,
+                    StandAt::FirstClick,
+                    "Redraw Polygon",
+                );
                 view.redraw = None;
                 return;
             }
@@ -6618,7 +6625,14 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             let closing = response.double_clicked() || response.triple_clicked();
             if closing && view.outline.len() >= 3 {
                 let outline = std::mem::take(&mut view.outline);
-                redraw_outline(app, view, kind, index, &outline, "Redraw Polygon");
+                redraw_outline(
+                    app,
+                    view,
+                    (kind, index),
+                    &outline,
+                    StandAt::FirstClick,
+                    "Redraw Polygon",
+                );
                 view.redraw = None;
             }
         }
@@ -7657,7 +7671,7 @@ fn to_place(app: &Moonglow) -> bool {
 }
 
 /// Places blueprint `key` at `at` (a trigger or encounter along `outline`,
-/// standing at its first point; a trigger's points in Aurora's order,
+/// standing at its first point, its points in Aurora's order,
 /// [`mg_module::instances::outline_order`]), as Aurora does, and selects
 /// it.
 fn place(
@@ -7678,7 +7692,7 @@ fn place(
         .iter()
         .map(|p| [p.x - at.x, p.y - at.y, ground(*p).unwrap_or(p.z) + OUTLINE_LIFT])
         .collect();
-    if kind == ObjectKind::Trigger {
+    if matches!(kind, ObjectKind::Trigger | ObjectKind::Encounter) {
         relative = in_aurora_order(&relative);
     }
     let placement = Placement { position: position.to_array(), rotation };
@@ -9897,10 +9911,11 @@ fn add_spawn_point(app: &mut Moonglow, view: &AreaView, index: usize, at: Vec3) 
     app.actions.push(Action::Apply(Command::new("Add Spawn Point", vec![edit])));
 }
 
-/// An outline's points (X and Y relative to where the trigger stands) in
-/// the order Aurora saves a trigger's: counterclockwise from the point of
-/// smallest X ([`mg_module::instances::outline_order`]); the game draws an
-/// area transition whose points run clockwise not at all.
+/// An outline's points (X and Y relative to where the object stands) in
+/// the order Aurora saves a trigger's or an encounter's: counterclockwise
+/// from the point of smallest X, the earliest of equals
+/// ([`mg_module::instances::outline_order`]); the game draws an area
+/// transition whose points run clockwise not at all.
 fn in_aurora_order(points: &[[f32; 3]]) -> Vec<[f32; 3]> {
     let xy: Vec<[f32; 2]> = points.iter().map(|p| [p[0], p[1]]).collect();
     mg_module::instances::outline_order(&xy).into_iter().map(|i| points[i]).collect()
@@ -9977,7 +9992,7 @@ fn reshape(
         return;
     }
     view.corner_refused = None;
-    redraw_outline(app, view, kind, index, outline, label);
+    redraw_outline(app, view, (kind, index), outline, StandAt::FirstSaved, label);
 }
 
 /// Removes corner `corner` of the outline of the object at `object` (its
@@ -10007,45 +10022,57 @@ fn least_corners(kind: ObjectKind) -> &'static str {
     }
 }
 
-/// Replaces a trigger's or encounter's outline with `outline` (relative to
-/// where the object stands; each point on the ground plus Aurora's lift),
-/// as Aurora's Redraw Polygon does: a trigger's points in Aurora's order
-/// ([`in_aurora_order`]) and the trigger put at height 0 (its `ZPosition`,
-/// which the game adds to the points': a trigger lifted or pasted off the
-/// ground comes back down onto it), in the same step, named `label`. The
-/// object stays where it stands (its `XPosition` and `YPosition`), the
-/// points relative to it. (Aurora's Redraw Polygon puts a trigger at the
-/// new first click instead: `docs/deferred.md`, "Editing in the area
-/// view". The corner handles' edits, which have no first click, keep it
-/// too.)
-/// An encounter's points are against its own height, as they are read.
+/// Where a redrawn outline puts its object: at its first corner as given
+/// (Redraw Polygon's first click, as Aurora's puts it) or at its first
+/// corner as saved (the corner handles' edits, which have no click).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum StandAt {
+    FirstClick,
+    FirstSaved,
+}
+
+/// Replaces a trigger's or encounter's outline with `outline` (world
+/// points; each put on the ground plus Aurora's lift), as Aurora's Redraw
+/// Polygon does, in one step named `label`: the object moved to the first
+/// corner (`at`, [`StandAt`]) at height 0, its `XPosition`, `YPosition`
+/// and `ZPosition` (which the game adds to the points': an object lifted or
+/// pasted off the ground comes back down onto it), and the points relative
+/// to it in Aurora's order ([`in_aurora_order`]: counterclockwise from the
+/// point of smallest X, the earliest of equals). Triggers and encounters alike: Aurora's captures
+/// `transition-triggers/36-r2-e-redraw.mod` (a trigger) and
+/// `encounter-redraw/01-redrawn.mod` (encounters raised 0.5 m and 2 m).
 fn redraw_outline(
     app: &mut Moonglow,
     view: &AreaView,
-    kind: ObjectKind,
-    index: usize,
+    (kind, index): (ObjectKind, usize),
     outline: &[Vec3],
+    at: StandAt,
     label: &str,
 ) {
     let Some(o) = view.model.as_ref().and_then(|m| m.object(kind, index)) else { return };
+    let Some(&first) = outline.first() else { return };
     let (id, labels) = match kind {
         ObjectKind::Trigger => (3, ["PointX", "PointY", "PointZ"]),
         _ => (1, ["X", "Y", "Z"]),
     };
+    // (The first as saved stays first relative to itself: a difference
+    // rounds the same way as the values it is of.)
+    let stand = match at {
+        StandAt::FirstClick => first,
+        StandAt::FirstSaved => {
+            let xy: Vec<[f32; 2]> = outline.iter().map(|p| [p.x, p.y]).collect();
+            mg_module::instances::outline_order(&xy).first().map_or(first, |&i| outline[i])
+        }
+    };
     let lift = mg_module::instances::OUTLINE_LIFT;
-    let mut relative: Vec<[f32; 3]> = outline
+    let relative: Vec<[f32; 3]> = outline
         .iter()
         .map(|p| {
             let ground = view.ground.as_ref().and_then(|g| g.height(p.truncate(), p.z));
-            let z = ground.unwrap_or(p.z) + lift;
-            let z = if kind == ObjectKind::Trigger { z } else { z - o.position.z };
-            [p.x - o.position.x, p.y - o.position.y, z]
+            [p.x - stand.x, p.y - stand.y, ground.unwrap_or(p.z) + lift]
         })
         .collect();
-    if kind == ObjectKind::Trigger {
-        relative = in_aurora_order(&relative);
-    }
-    let points = relative
+    let points = in_aurora_order(&relative)
         .into_iter()
         .map(|c| {
             let mut s = mg_gff::Struct::new(id);
@@ -10057,10 +10084,13 @@ fn redraw_outline(
         .collect();
     let path = mg_edit::GffPath::root().item(kind.list(), index);
     let mut edits = Vec::new();
-    if kind == ObjectKind::Trigger && o.position.z != 0.0 {
-        let (key, path) = (view.git(), path.clone());
-        let value = Some(Value::Float(0.0));
-        edits.push(mg_edit::Edit::SetField { key, path, label: "ZPosition".into(), value });
+    let place = [("XPosition", o.position.x, stand.x), ("YPosition", o.position.y, stand.y)];
+    for (field, was, now) in place.into_iter().chain([("ZPosition", o.position.z, 0.0)]) {
+        if was != now {
+            let (key, path) = (view.git(), path.clone());
+            let value = Some(Value::Float(now));
+            edits.push(mg_edit::Edit::SetField { key, path, label: field.into(), value });
+        }
     }
     let value = Some(Value::List(points));
     edits.push(mg_edit::Edit::SetField { key: view.git(), path, label: "Geometry".into(), value });

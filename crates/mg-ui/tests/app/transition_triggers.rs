@@ -292,16 +292,13 @@ pub(crate) fn on_ground(h: &Harness<'_, Moonglow>, area: ResRef, t: &mg_gff::Str
     assert!(off.iter().all(|d| d.abs() < 1e-3), "{what}: off the ground by {off:?}");
 }
 
-/// Asserts trigger `t` saved in Aurora's order: counterclockwise from its
-/// point of smallest X (then Y), standing at `first` (the first click).
+/// Asserts trigger `t` saved in Aurora's order: counterclockwise from a
+/// point of smallest X, standing at `first` (the first click).
 fn in_aurora_s_order(t: &mg_gff::Struct, first: Vec3, what: &str) {
     let xy = trigger_xy(t.list("Geometry").unwrap());
     assert!(signed_area(&xy) > 0.0, "{what}: counterclockwise {xy:?}");
-    let least = xy
-        .iter()
-        .copied()
-        .fold([f32::MAX, f32::MAX], |a, b| if (b[0], b[1]) < (a[0], a[1]) { b } else { a });
-    assert_eq!(xy[0], least, "{what}: from the point of smallest X {xy:?}");
+    let least = xy.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+    assert_eq!(xy[0][0], least, "{what}: from a point of smallest X {xy:?}");
     let at = (t.float("XPosition").unwrap(), t.float("YPosition").unwrap());
     assert!((at.0 - first.x).abs() < 0.1 && (at.1 - first.y).abs() < 0.1, "{what}: at {at:?}");
     assert!(xy.iter().any(|p| p[0] == 0.0 && p[1] == 0.0), "{what}: the first click among them");
@@ -368,7 +365,9 @@ fn a_trigger_drawn_clockwise_is_saved_in_aurora_s_order() {
     }
 }
 
-/// Redraw Polygon clockwise or counterclockwise saves Aurora's order; on
+/// Redraw Polygon clockwise or counterclockwise saves Aurora's order, the
+/// trigger on the first click (as Aurora's, captures 36 and
+/// `encounter-redraw`); on
 /// a trigger at another height (`ZPosition` 2: lifted, or pasted by
 /// Aurora) it puts the trigger at height 0 with its points on the ground,
 /// in one step that undoes whole.
@@ -385,7 +384,7 @@ fn redraw_polygon_saves_aurora_s_order_and_puts_the_trigger_down() {
         }
         redraw(&mut h, field, i, inside, &c);
         let t = triggers(&mut h, field)[i].clone();
-        in_aurora_s_order(&t, corners[0], what);
+        in_aurora_s_order(&t, c[0], what);
         on_ground(&h, field, &t, what);
     }
     // Lifted 2 m, its points kept: 2 m off the ground.
@@ -404,7 +403,7 @@ fn redraw_polygon_saves_aurora_s_order_and_puts_the_trigger_down() {
     redraw(&mut h, field, i, Vec3::new(11.0, 11.0, 2.0), &c);
     let t = triggers(&mut h, field)[i].clone();
     assert_eq!(t.float("ZPosition"), Some(0.0), "at height 0, as Aurora's Redraw Polygon puts it");
-    in_aurora_s_order(&t, corners[0], "redrawn lifted");
+    in_aurora_s_order(&t, c[0], "redrawn lifted");
     on_ground(&h, field, &t, "redrawn lifted");
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Redraw Polygon"));
     undo_redo(&mut h, field, i, &lifted, &t);

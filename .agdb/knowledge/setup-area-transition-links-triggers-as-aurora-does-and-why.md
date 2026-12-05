@@ -21,7 +21,7 @@ asks:
 - A destination is the object (area, kind, index), never the tag: two triggers of one tag are two rows, and the current object is left out by identity.
 - Deliberate differences from Aurora (manual, Differences): a `WP_<tag>` already inside the trigger's box is used again; Target To Current writes the target; everything on the window's OK; Aurora's four questions are lines.
 - The game client draws a transition trigger under the pointer, and takes a click on it, only when its Geometry points run counterclockwise and lie on the ground (ZPosition + PointZ). Held by the hand-run tests in `crates/mg-corpus-tests/tests/client_render/transition_outlines.rs`. Cursor and HighlightHeight do not matter. Tab shows no transition.
-- Triggers are saved in Aurora's order (`mg_module::instances::outline_order`: counterclockwise, from the smallest X then Y, position at the first click) and put back on the ground on a move, paste or redraw (`mg_area::edit` `changes`; `outline_point_z`). Redraw Polygon sets ZPosition 0, as Aurora.
+- Triggers are saved in Aurora's order (`mg_module::instances::outline_order`: counterclockwise, from the smallest X, of equals the one clicked first (measured 2026-12-05, see the corner-handles note), position at the first click) and put back on the ground on a move, paste or redraw (`mg_area::edit` `changes`; `outline_point_z`). Redraw Polygon sets ZPosition 0, as Aurora.
 - Verify `transition-hidden`: clockwise is a fact; the height half flags only an outline wholly more than 1 m off the walkable ground and says "may".
 
 ## Tried and ruled out

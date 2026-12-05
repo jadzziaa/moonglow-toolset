@@ -909,7 +909,7 @@ fn held_list(p: &Placing<'_>, s: &mut Struct, list: &str, depth: u32) {
 /// relative to the position in X and Y, and at their own height (the
 /// ground under them plus [`OUTLINE_LIFT`]), in the order given. Aurora
 /// stands a trigger at its first click, at height 0, and saves its points
-/// in its own order ([`outline_order`]: counterclockwise, from the point
+/// in its own order ([`outline_order`]: counterclockwise, from a point
 /// of smallest X), so the stand point (0, 0) is not always the first;
 /// the area view orders a drawn outline so before it comes here.
 pub fn instance(
@@ -1544,39 +1544,38 @@ pub fn signed_area(xy: &[[f32; 2]]) -> f32 {
     (twice / 2.0) as f32
 }
 
-/// The order Aurora saves a trigger's outline in, as indices into `xy`
-/// (the points' X and Y, relative to the trigger's position, in the
-/// order clicked): counterclockwise (a clockwise drawing is reversed),
-/// starting at the point of smallest X, of those the one of smallest Y.
-/// Measured in Aurora (`transition-triggers/04-base.mod` and
-/// `05-concave.mod`, `docs/findings.md`): a concave outline is kept as
-/// drawn, and the comparison is exact (a corner clicked 2e-6 west of the
-/// first is first). The game draws an area transition only when its
-/// points run counterclockwise. An outline of fewer than three points, or
-/// with no area (all on one line), keeps the order given. Encounters' are
-/// not ordered: Aurora's was not measured, and the game draws none.
+/// The order Aurora saves a trigger's or an encounter's outline in, as
+/// indices into `xy` (the points' X and Y, relative to the object's
+/// position, in the order clicked): counterclockwise (a clockwise drawing
+/// is reversed), starting at the point of smallest X; of points with the
+/// same X, the one clicked first (whatever its Y). Measured in Aurora
+/// (`transition-triggers/04-base.mod` and `05-concave.mod`; the ties in
+/// `encounter-redraw/01-redrawn.mod` and `04-triggers-tied.mod`;
+/// `docs/findings.md`): a concave outline is kept as drawn, and the
+/// comparison is exact (a corner clicked 2e-6 west of the first is
+/// first). With no clicks (an outline reshaped), the order given stands
+/// for them. The game draws an area transition only when its points run
+/// counterclockwise. An outline of fewer than three points, or with no
+/// area (all on one line), keeps the order given.
 pub fn outline_order(xy: &[[f32; 2]]) -> Vec<usize> {
     let n = xy.len();
     let area = signed_area(xy);
     if n < 3 || area == 0.0 || !area.is_finite() {
         return (0..n).collect();
     }
+    // (`min_by` keeps the first of equals: the earliest click.)
+    let first = (0..n).min_by(|&a, &b| xy[a][0].total_cmp(&xy[b][0])).unwrap_or(0);
     let mut order: Vec<usize> = (0..n).collect();
     if area < 0.0 {
         order.reverse();
     }
-    let first = (0..n)
-        .min_by(|&a, &b| {
-            let (p, q) = (xy[order[a]], xy[order[b]]);
-            p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1]))
-        })
-        .unwrap_or(0);
-    order.rotate_left(first);
+    let at = order.iter().position(|&i| i == first).unwrap_or(0);
+    order.rotate_left(at);
     order
 }
 
 /// Whether a trigger's outline (its `Geometry`) is in [`outline_order`]
-/// already: counterclockwise from its point of smallest X. One that
+/// already: counterclockwise from a point of smallest X. One that
 /// keeps the order given (fewer than three points, no area) is.
 pub fn in_outline_order(points: &[Struct]) -> bool {
     let xy = trigger_xy(points);
@@ -1700,13 +1699,15 @@ mod tests {
         assert_eq!(w.get("MapNoteEnabled"), Some(&Value::Byte(1)));
     }
 
-    /// Aurora's eight measured drawings (`docs/findings.md`, from
-    /// `transition-triggers/04-base.mod`, `05-concave.mod`, `01-painted.mod`):
-    /// the clicks relative to the first, and the order Aurora saved them in.
+    /// Aurora's measured drawings (`docs/findings.md`, from
+    /// `transition-triggers/04-base.mod`, `05-concave.mod`, `01-painted.mod`,
+    /// and the ties in X of `encounter-redraw/01-redrawn.mod` and
+    /// `04-triggers-tied.mod`): the clicks relative to the first (rounded),
+    /// and the order Aurora saved them in.
     #[test]
     fn an_outline_is_saved_in_aurora_s_order() {
         type Case<'a> = (&'a str, &'a [[f32; 2]], &'a [usize]);
-        let cases: [Case<'_>; 8] = [
+        let cases: [Case<'_>; 11] = [
             (
                 "clockwise, from the first",
                 &[[0.0, 0.0], [1.0, 5.0], [6.0, 4.0], [5.0, 0.0]],
@@ -1732,8 +1733,27 @@ mod tests {
                 &[[0.0, 0.0], [6.0, 0.0], [6.0, 5.0], [-0.019, 5.0]],
                 &[3, 0, 1, 2],
             ),
-            // (P1 and P4 at X 0: the smaller Y, P1.)
+            // (P1 and P4 at X 0: the earlier click, P1.)
             ("a tie in X", &[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]], &[0, 1, 2, 3]),
+            // (P3 and P4 at the same X: the earlier, P3, of the greater
+            // Y: ENC_TWO and TRG_TWO.)
+            (
+                "a tie in X, counterclockwise",
+                &[[0.0, 0.0], [0.0, 4.0], [-4.0, 4.0], [-4.0, 0.0]],
+                &[2, 3, 0, 1],
+            ),
+            // (P3 and P4 again, clockwise: P3, of the smaller Y: ENC_HALF.)
+            (
+                "a tie in X, clockwise",
+                &[[0.0, 0.0], [0.0, -4.0], [-4.0, -4.0], [-4.0, 0.0]],
+                &[2, 1, 0, 3],
+            ),
+            // (P1 and P2 at X 0: P1, though P2's Y is smaller: TRG_ONE.)
+            (
+                "a tie in X with the first click",
+                &[[0.0, 0.0], [0.0, -3.45], [4.03, -3.45], [4.03, 0.0]],
+                &[0, 1, 2, 3],
+            ),
             ("a big quad", &[[0.0, 0.0], [7.776, 0.5], [7.0, 5.61], [0.3, 5.0]], &[0, 1, 2, 3]),
             (
                 "concave, kept as drawn",

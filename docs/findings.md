@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T10:21:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T07:25:00Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -4764,7 +4764,7 @@ missing. A store gets its five pages; a sound's `Priority` is recomputed; a
 placeable without `Static` gets !`Useable`; an encounter's `CreatureList`
 is sorted by CR, then resref. Triggers and encounters stand at the
 outline's first point clicked, with relative X/Y and absolute heights
-(ground + 0.025 m); a trigger's points are saved in Aurora's own order
+(ground + 0.025 m); their points are saved in Aurora's own order
 ([A trigger's outline](#a-triggers-outline-its-points-order-its-heights-and-trigger-type)).
 Everything faces north.
 
@@ -4779,11 +4779,25 @@ Everything faces north.
 the order of the clicks: a clockwise drawing is reversed (five corners
 P1…P5 clicked clockwise are saved P1 P5 P4 P3 P2, which no rotation
 gives), and the list then starts at the point of smallest X relative to
-the trigger's position (of two alike, the one of smaller Y; one case).
+the trigger's position; of two at exactly the same X, the one clicked
+first, whatever its Y (four ties: the encounters ENC_HALF and ENC_TWO,
+the triggers TRG_TWO and TRG_ONE, `encounter-redraw/`; TRG_ONE's first
+and second clicks tied, and the first, of the greater Y, starts it).
 The comparison is exact: a corner clicked 1.9e-6 west of the first is
 saved first. A concave outline is kept as drawn (no hull). The trigger
 stands at the first click, so (0, 0) is among the points but not
-always the first. Generic, trap and transition triggers alike.
+always the first. Generic, trap and transition triggers alike, and
+encounters: their outline is saved in the same order.
+
+**Redraw Polygon** puts the object at its new first click and at height
+0, the points relative to it at the ground + 0.025, triggers and
+encounters alike: gamma's pasted trigger at 5.53 m (`35` to `36`), and
+`encounter-redraw/00-raised` to `01-redrawn` (2026-12-05): ENC_HALF at
+`ZPosition` 0.5, redrawn clockwise from (18, 17), saved at (18.02,
+17.03, 0) with points (-4.04, -3.98), (0, -3.98), (0, 0), (-4.04, 0);
+ENC_TWO at 2.0, counterclockwise from (30, 13), saved at (30.03, 13.05,
+0) with points (-3.98, 3.98), (-3.98, 0), (0, 0), (0, 3.98); every point
+Z 5.025 on ground 5 m up.
 
 **Heights.** Painting, Redraw Polygon and a drag with the mouse each put
 every point at the ground (walkmesh) under it + 0.025, point by point;
@@ -4809,12 +4823,18 @@ all the same.
 - **Checked:** Aurora, `transition-triggers/01-painted.mod`,
   `04-base.mod`, `05-concave.mod` (eight drawings of known clicks),
   `06-typechange.mod`, and `24` to `48` (round two, the heights;
-  2026-11-12); `aurora_trigger_order.rs` holds every trigger of `04`,
-  `05` and `23` to Moonglow's order and its points to the ground.
+  2026-11-12); `encounter-redraw/` (`00-raised` to `01-redrawn`, the
+  encounters; `02-triggers` to `04-triggers-tied`, the tied triggers;
+  2026-12-05, the module `encprobe` with its objects written by hand);
+  `aurora_trigger_order.rs` holds every trigger of `04`, `05` and `23`
+  to Moonglow's order and its points to the ground, and the redrawn ones
+  to the position, the order (fed the clicks), and the heights.
 - **Moonglow:** the order is `mg_module::instances::outline_order`,
-  taken by placing, the Alt rectangle and Redraw Polygon
-  (`crates/mg-ui/src/area_view.rs`, `place`, `redraw_outline`); Redraw
-  Polygon puts the trigger at height 0 as Aurora's; a trigger moved (a
+  taken by placing, the Alt rectangle, Redraw Polygon and the corner
+  handles, for triggers and encounters (`crates/mg-ui/src/area_view.rs`,
+  `place`, `redraw_outline`); Redraw Polygon puts the object on its
+  first click at height 0 as Aurora's, a corner edit on its first corner
+  as saved; a trigger moved (a
   drag, the arrows, Adjust Location, Q and E, a paste) keeps its
   `ZPosition` and has each point put on the ground against it (`PointZ`
   = the ground + 0.025 − `ZPosition`, `mg_area::edit::move_edits_on`,
