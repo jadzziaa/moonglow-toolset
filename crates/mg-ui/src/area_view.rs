@@ -1800,7 +1800,12 @@ impl AreaView {
     /// it with objects posed. By the places kept as the model was shown;
     /// where an object is not at its place (the model changed since, by
     /// a reading of one object), by going through them.
-    fn place_in(&self, model: &AreaModel, kind: ObjectKind, index: usize) -> Option<usize> {
+    pub(crate) fn place_in(
+        &self,
+        model: &AreaModel,
+        kind: ObjectKind,
+        index: usize,
+    ) -> Option<usize> {
         let is = |o: &mg_area::AreaObject| o.kind == kind && o.index == index;
         let kept = self.places.get(&(kind, index)).copied();
         kept.filter(|&i| model.objects.get(i).is_some_and(is))
@@ -4664,7 +4669,8 @@ fn viewport(
         }
         view.particles_shown = frame.particles.iter().map(|b| b.vertices.len() / 4).sum();
         frame.fog = frame.fog.map(|f| view_fog(f, orbit.distance));
-        let added = view.layers.placed(scene, shown);
+        let place = |kind, index| view.place_in(shown, kind, index);
+        let added = view.layers.placed(scene, shown, &place);
         frame.instances.extend(mg_area::placed_models(&settings, &added));
         frame.instances.extend(ghost_instances);
         frame.instances.extend(paint_instances);

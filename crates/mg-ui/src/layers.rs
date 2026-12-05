@@ -243,16 +243,20 @@ impl Moonglow {
             ctx.copy_text(text);
         }
         let areas = std::mem::take(&mut self.plugins.layers.shown);
-        let declared: Vec<(Plugin, LayerDecl)> =
-            declared(self).into_iter().map(|(p, l)| (p.clone(), l.clone())).collect();
+        // (Their plugins' and their own ids, and whether they follow the
+        // edits: a plugin's whole manifest is cloned only for a layer that
+        // begins a run.)
+        let declared: Vec<(String, String, bool)> = (declared(self).into_iter())
+            .map(|(p, l)| (p.manifest.id.clone(), l.id.clone(), l.on_edits))
+            .collect();
         let layers = &mut self.plugins.layers;
         if declared.is_empty() && layers.of.is_empty() {
             return;
         }
         let views = &self.area_views;
         layers.of.retain(|(plugin, id, area), s| {
-            let keep = views.contains_key(area)
-                && declared.iter().any(|(p, l)| p.manifest.id == *plugin && l.id == *id);
+            let keep =
+                views.contains_key(area) && declared.iter().any(|(p, l, _)| p == plugin && l == id);
             if !keep {
                 s.stop();
             }
@@ -276,12 +280,12 @@ impl Moonglow {
         }
         layers.threads.retain(|t| t.strong_count() > 0);
         let Some(revision) = self.ws.as_ref().map(mg_edit::Workspace::revision) else { return };
-        let mut next: Vec<(Key, Plugin)> = Vec::new();
+        let mut next: Vec<Key> = Vec::new();
         for &area in &areas {
-            for (p, l) in &declared {
-                let key = (p.manifest.id.clone(), l.id.clone(), area);
+            for (p, l, on_edits) in &declared {
+                let key = (p.clone(), l.clone(), area);
                 let s = layers.of.entry(key.clone()).or_default();
-                if l.on_edits && s.revision.is_some_and(|r| r != revision) {
+                if *on_edits && s.revision.is_some_and(|r| r != revision) {
                     // (A drag's edits run it once, when they stop; with jobs
                     // run to their end at once, at once.)
                     let now = Instant::now();
@@ -297,7 +301,7 @@ impl Moonglow {
                     }
                 }
                 if s.stale && s.running.is_none() {
-                    next.push((key, p.clone()));
+                    next.push(key);
                 }
             }
         }
@@ -310,7 +314,9 @@ impl Moonglow {
         if self.job.is_some() || layers.holding() {
             return;
         }
-        for (key, plugin) in next {
+        for key in next {
+            let plugin = self.enabled_plugins().into_iter().find(|p| p.manifest.id == key.0);
+            let Some(plugin) = plugin.cloned() else { continue };
             if self.start_layer(&key, plugin, revision, ctx) {
                 break;
             }
@@ -440,7 +446,8 @@ impl Drawn {
     #[doc(hidden)]
     pub fn placed_for_tests(&self, view: &AreaView) -> Vec<Mat4> {
         let (Some(scene), Some(model)) = (&view.scene, &view.model) else { return Vec::new() };
-        self.placed(scene, model).into_iter().map(|(_, at)| at).collect()
+        let place = |kind, index| view.place_in(model, kind, index);
+        self.placed(scene, model, &place).into_iter().map(|(_, at)| at).collect()
     }
 
     pub(crate) fn loading(&self) -> bool {
@@ -448,18 +455,20 @@ impl Drawn {
     }
 
     /// The models drawn, where each is in the area as `shown` has its
-    /// objects.
+    /// objects (`place`: where an object of a kind and its index in its
+    /// list is in them, by the places the view keeps: a map of them all
+    /// was made again at each redraw, every frame of a drag).
     pub(crate) fn placed(
         &self,
         scene: &AreaScene,
         shown: &AreaModel,
+        place: &dyn Fn(ObjectKind, usize) -> Option<usize>,
     ) -> Vec<(Arc<Composed>, Mat4)> {
-        let at = places(shown, self.pieces.iter().map(|p| &p.entry));
         let placed = self.pieces.iter().filter_map(|p| {
             let base = match p.entry.spot {
                 Spot::At(at) => Mat4::from_translation(Vec3::from(at)),
                 Spot::On(kind, index) => {
-                    let i = *at.get(&(kind, index))?;
+                    let i = place(kind, index)?;
                     match &p.hook {
                         Some((fx, hook)) => scene.placed_hook(shown, i, fx, *hook)?,
                         None => standing(&shown.objects[i]),
@@ -501,16 +510,14 @@ fn places<'a>(
 /// the game's data changed: a few models loaded a frame.
 pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView) {
     let area = view.area;
-    if app.plugins.layers.of.is_empty() && view.layers.lines.is_empty() {
-        // (None of this area's yet: run once the area has been drawn.)
-        if declared(app).is_empty() {
-            return;
-        }
+    let declared = declared(app);
+    // (None of this area's yet: run once the area has been drawn.)
+    if declared.is_empty() && app.plugins.layers.of.is_empty() && view.layers.lines.is_empty() {
+        return;
     }
-    app.plugins.layers.shown.insert(area);
     let d = &mut view.layers;
     let mut lists: Vec<(Line, Option<List>)> = Vec::new();
-    for (p, l) in declared(app) {
+    for (p, l) in declared {
         let key = (p.manifest.id.clone(), l.id.clone());
         let Some(s) = app.plugins.layers.of.get(&(key.0.clone(), key.1.clone(), area)) else {
             ctx.request_repaint();
@@ -530,6 +537,7 @@ pub(crate) fn frame(app: &mut Moonglow, ctx: &egui::Context, view: &mut AreaView
         };
         lists.push((line, s.list.clone()));
     }
+    app.plugins.layers.shown.insert(area);
     let (Some(model), Some(scene), Some(vp), Some(game)) =
         (&view.model, view.scene.as_mut(), app.viewport.as_ref(), app.game.as_ref())
     else {
