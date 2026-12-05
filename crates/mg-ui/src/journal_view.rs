@@ -429,7 +429,6 @@ fn header(ui: &mut Ui, view: &JournalView, copy: &Seen) -> Asked {
     use crate::icons::editor as icon;
     use mg_uikit::header::{EditorHeader, Item};
     let selected = view.selected.is_some();
-    let can_add = true;
     let can_paste = matches!(
         (&view.clipboard, view.selected),
         (Some(Clip::Category(_)), _) | (Some(Clip::Entry(_)), Some(_))
@@ -437,9 +436,7 @@ fn header(ui: &mut Ui, view: &JournalView, copy: &Seen) -> Asked {
     let any = !copy.seen.is_empty();
     let header = EditorHeader::new(JOURNAL_HEADER)
         .left(
-            Item::button(icon::ADD, "Add")
-                .enabled(can_add)
-                .tip("A category, or an entry in the selected category"),
+            Item::button(icon::ADD, "Add").tip("A category, or an entry in the selected category"),
         )
         .left(Item::icon(icon::COPY, "Copy").enabled(selected).tip("Copy the selection"))
         .left(Item::icon(icon::CUT, "Cut").enabled(selected).tip("Cut the selection"))
