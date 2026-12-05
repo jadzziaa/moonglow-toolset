@@ -189,16 +189,14 @@ pub fn merge(base: &TwoDa, ours: &TwoDa, theirs: &TwoDa, prefer: Prefer) -> Merg
     }
     let mut table = TwoDa::new(columns).expect("columns of tables that were read");
     table.rows = rows;
-    table.default = if ours.default == base.default {
-        theirs.default.clone()
-    } else if theirs.default == base.default
-        || ours.default == theirs.default
-        || prefer == Prefer::Ours
-    {
-        ours.default.clone()
-    } else {
-        theirs.default.clone()
-    };
+    table.default = pick_borrow(
+        base.default.as_deref(),
+        ours.default.as_deref(),
+        theirs.default.as_deref(),
+        prefer,
+    )
+    .0
+    .map(str::to_string);
     Merged { table, conflicts }
 }
 
@@ -212,6 +210,31 @@ mod tests {
     }
 
     const BASE: &str = "  Label Name Cost\n0 a 10 1\n1 b 11 2\n2 c **** 3\n";
+
+    /// The table's default is merged as a cell is: a side that changed it
+    /// wins, both alike agree, and where both changed it the preferred
+    /// side's is taken.
+    #[test]
+    fn the_default_is_merged_as_a_cell_is() {
+        let with = |d: Option<&str>| {
+            let mut t = table(BASE);
+            t.default = d.map(str::to_string);
+            t
+        };
+        let cases = [
+            // base, ours, theirs, preferring ours, preferring theirs
+            (None, None, Some("t"), Some("t"), Some("t")),
+            (Some("b"), Some("o"), Some("b"), Some("o"), Some("o")),
+            (Some("b"), Some("x"), Some("x"), Some("x"), Some("x")),
+            (Some("b"), Some("o"), Some("t"), Some("o"), Some("t")),
+            (Some("b"), None, Some("t"), None, Some("t")),
+        ];
+        for (b, o, t, prefer_ours, prefer_theirs) in cases {
+            let merged = |p| merge(&with(b), &with(o), &with(t), p).table.default;
+            assert_eq!(merged(Prefer::Ours).as_deref(), prefer_ours, "{b:?} {o:?} {t:?}");
+            assert_eq!(merged(Prefer::Theirs).as_deref(), prefer_theirs, "{b:?} {o:?} {t:?}");
+        }
+    }
 
     #[test]
     fn a_table_differs_from_itself_in_nothing() {
