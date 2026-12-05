@@ -1696,10 +1696,7 @@ impl Moonglow {
         let Some(module) = self.ws.as_ref().map(|ws| ws.module.clone()) else { return };
         let was = self.plugins.saved.replace(module.clone());
         let resources: Vec<mg_resman::ResKey> = (module.keys())
-            .filter(|k| match (was.as_ref().and_then(|w| w.shared(k)), module.shared(k)) {
-                (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
-                _ => true,
-            })
+            .filter(|k| was.as_ref().is_none_or(|w| mg_edit::resource_differs(w, &module, k)))
             .copied()
             .collect();
         let event = mg_plugin::Event::new(mg_plugin::EventKind::ModuleSaved, resources);

@@ -112,18 +112,7 @@ pub fn edits_between(before: &Module, after: &Module) -> Vec<Edit> {
     changed.chain(gone).collect()
 }
 
-/// Whether resource `key` is another in module `b` than in `a` (or in one
-/// alone). A module made from another (a copy that work is staged on)
-/// shares what it did not set again, and what is shared is the same
-/// without its bytes being read: finding the three scripts a rename
-/// changed does not read a module of 600 MB twice.
-pub fn resource_differs(a: &Module, b: &Module, key: &ResKey) -> bool {
-    match (a.shared(key), b.shared(key)) {
-        (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(a, b) && a != b,
-        (None, None) => false,
-        _ => true,
-    }
-}
+pub use mg_module::resource_differs;
 
 /// An open module with its parsed documents and edit history.
 #[derive(Debug)]

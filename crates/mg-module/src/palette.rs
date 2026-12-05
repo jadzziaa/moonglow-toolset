@@ -20,8 +20,8 @@ use mg_core::{Codepage, ResRef, ResType, StrRef};
 use mg_gff::{Gff, Struct, Value};
 use mg_rules::GameData;
 
-use crate::Module;
 use crate::new::word_sort_key;
+use crate::{Module, resource_differs};
 
 /// A blueprint type with a palette: the nine types of placed object
 /// ([`mg_rules::ObjectKind`]), under the palettes' name.
@@ -947,16 +947,6 @@ fn restructured(
         fill(main, &mut by_id);
     }
     Ok(fresh)
-}
-
-/// Whether `module` and `before` hold different bytes for `key` (or only one
-/// holds it). Comparing `Arc` pointers avoids byte-slice scans across unchanged
-/// blueprints.
-fn resource_differs(module: &Module, before: &Module, key: &mg_resman::ResKey) -> bool {
-    match (module.shared(key), before.shared(key)) {
-        (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(a, b) && a[..] != b[..],
-        (a, b) => a.is_some() != b.is_some(),
-    }
 }
 
 /// The module's custom palette of `kind` brought up to date with what
