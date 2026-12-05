@@ -286,9 +286,9 @@ impl Walkable {
         if places.is_empty() {
             return;
         }
-        for i in 0..self.objects.len() {
-            self.unlist(i);
-        }
+        // (Every cell's entries are the objects' own, listed by them: all
+        // are listed again below, at their new places.)
+        self.cells.clear();
         for &i in places.iter().rev() {
             self.objects.remove(i);
         }

@@ -313,6 +313,23 @@ fn a_placeable_s_walkmesh_keeps_creatures_out_whatever_its_material() {
     assert_eq!(wall.by, Blocker::Object { index: DOOR });
 }
 
+/// Objects taken out let go of their walkmeshes, and those after them
+/// are found at their new places (given twice, or past the end: once or
+/// not at all).
+#[test]
+fn objects_taken_out_let_go_and_the_rest_move_down() {
+    let (g, mut w) = (ground(), walkable());
+    w.remove_objects(&[PLACEABLE, PLACEABLE, 9]);
+    let freed = w.point(&g, v2(15.2, 4.7), 0.0).unwrap();
+    assert_eq!((freed.walkable, freed.object), (true, None));
+    assert_eq!(w.point(&g, v2(15.0, 8.5), 0.0).unwrap().object, Some(WALKABLE_PWK - 1));
+    let wall = wall_of(&w, &g, Vec3::new(12.0, 1.0, 0.0), v2(12.0, 3.0));
+    assert_eq!(wall.by, Blocker::Object { index: DOOR - 1 });
+    w.remove_objects(&[0, 1]);
+    assert_eq!(w.point(&g, v2(15.0, 8.5), 0.0).unwrap().object, None);
+    assert!(w.cells.is_empty());
+}
+
 /// A walk towards a point far off, or infinitely far, ends at once: the
 /// objects it could meet are looked for among those listed, not in every
 /// cell of its box (1e5 m away, 6e8 cells of 4 m, took minutes; infinity
