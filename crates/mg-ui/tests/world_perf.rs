@@ -119,6 +119,9 @@ fn persistent_world_stays_within_budget() {
     let (mut app, took) = time(|| Moonglow::new(Some(install), Box::new(NoDialogs::default())));
     b.check("index the game", took, S(1));
     app.set_render_state(rs.clone());
+    // (The Areas group fitted, the groups under it in sight: opened out,
+    // the default, its 300 areas hide them, the Items group with them.)
+    app.settings.areas_height = mg_ui::AreasHeight::Fit;
     let ((), took) = time(|| app.open_module(&w.module));
     let ws = app.ws.as_ref().unwrap();
     let layers = app.game.as_deref().unwrap().resman.layers().len();
