@@ -712,7 +712,8 @@ own settings only at its start.
   does not compile runs no tests. `--test-filter TEXT` runs only the
   tests with that text in their name, as `mg test --filter` does. With
   `--serve`, the tests have their server, and the module served has its
-  own, apart.
+  own, apart. Ctrl+C during a test run stops the tests' server and ends
+  the command, as Ctrl+C does at all other times.
 - `--ndb` also makes the debug file (`.ndb`) of each compiled script, for
   the game's script debugger. The command puts the debug file beside the
   compiled script, and builds it into the module.

@@ -195,12 +195,14 @@ pub(crate) fn run_dir(kind: &str, module: &Path) -> Scratch {
 /// Ctrl+C stops them; otherwise Ctrl+C ends `mg`.
 static SERVING: AtomicUsize = AtomicUsize::new(0);
 /// Ctrl+C was pressed while a server ran: every running server stops,
-/// the outer one too. Cleared only when a server starts with none
-/// running.
+/// the outer one too, and `mg` ends. Never cleared: a server that
+/// starts after it (the served one of `mg watch --serve --test`, after
+/// the first tests' server) stops at once.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
-/// Whether Ctrl+C was pressed while a server ran.
-fn interrupted() -> bool {
+/// Whether Ctrl+C was pressed while a server ran: what runs servers one
+/// after another (`mg watch --test`) ends then.
+pub(crate) fn interrupted() -> bool {
     INTERRUPTED.load(Ordering::SeqCst)
 }
 
@@ -229,10 +231,8 @@ struct Serving;
 
 impl Serving {
     fn start() -> Serving {
-        // (A Ctrl+C an inner server took is the outer one's too.)
-        if SERVING.load(Ordering::SeqCst) == 0 {
-            INTERRUPTED.store(false, Ordering::SeqCst);
-        }
+        // (A Ctrl+C an inner server took is the outer one's too, and a
+        // Ctrl+C an earlier server took is the next one's.)
         SERVING.fetch_add(1, Ordering::SeqCst);
         Serving
     }
@@ -879,12 +879,26 @@ mod tests {
         assert_eq!(after_stopping(Flow::Restart), Some(End::Stopped));
         drop(outer);
         assert!(!serving());
-        // A new run (from nothing serving) starts with no Ctrl+C.
+        // With no Ctrl+C, a restart is made.
+        INTERRUPTED.store(false, Ordering::SeqCst);
         let fresh = Serving::start();
         assert!(!interrupted());
         assert_eq!(after_stopping(Flow::Restart), None);
         assert_eq!(after_stopping(Flow::Stop), Some(End::Stopped));
         drop(fresh);
+        // `mg watch --serve --test` runs its first tests before the
+        // served server starts, so with none running: a Ctrl+C then is
+        // still there when the served server starts, which stops at once.
+        {
+            let _first_tests = Serving::start();
+            INTERRUPTED.store(true, Ordering::SeqCst);
+        }
+        assert!(!serving());
+        assert!(interrupted(), "the watch is to end");
+        let served = Serving::start();
+        assert!(interrupted(), "the served server does not forget a Ctrl+C");
+        drop(served);
+        INTERRUPTED.store(false, Ordering::SeqCst);
     }
 
     fn same(a: &Path, b: &Path) -> bool {

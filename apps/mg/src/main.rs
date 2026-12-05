@@ -4658,6 +4658,15 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
         [first.text(&dev_dir), vec![format!("mg: watching {}", project.display())]].concat(),
     );
     tested(&w, &first);
+    // (A Ctrl+C during a test run stops its server and ends the watch,
+    // as it does anywhere else.)
+    let ended_by_ctrl_c = || {
+        serve::say_ended(cli.json, &serve::how(serve::End::Stopped), false);
+        Ok(Output { done: true, ..Default::default() })
+    };
+    if serve::interrupted() {
+        return ended_by_ctrl_c();
+    }
     let Some(server_dir) = server_dir else {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -4667,6 +4676,9 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
                 }
                 say(step.json(), step.text(&dev_dir));
                 tested(&w, &step);
+                if serve::interrupted() {
+                    return ended_by_ctrl_c();
+                }
             }
         }
     };
