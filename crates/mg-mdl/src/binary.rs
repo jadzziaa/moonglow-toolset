@@ -917,6 +917,20 @@ mod tests {
             let written = crate::binary_write::write(&model, &parts).unwrap();
             let back = read(&written).unwrap();
             assert_eq!(whole(back.nodes[1].mesh().unwrap()), Ok(()), "face {bad}: written");
+            // Its record's plane (normal and distance) is numbers, written
+            // either way.
+            let compiled = crate::compile::compile(text.as_bytes(), &Default::default());
+            for file in [written, compiled.unwrap().binary] {
+                let record = corner_at(&file, bad, 0) - 0x1A;
+                let plane = (0..4).map(|k| {
+                    f32::from_le_bytes(file[record + 4 * k..record + 4 * k + 4].try_into().unwrap())
+                });
+                assert!(
+                    plane.clone().all(f32::is_finite),
+                    "face {bad}: {:?}",
+                    plane.collect::<Vec<_>>()
+                );
+            }
         }
     }
 

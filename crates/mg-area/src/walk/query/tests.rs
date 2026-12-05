@@ -55,11 +55,18 @@ fn tile(material: impl Fn(usize, usize) -> u32, deck: bool) -> Walkmesh {
 }
 
 fn ground() -> Ground {
+    ground_with(None)
+}
+
+/// [`ground`] with `extra` among tile 0's faces, last.
+fn ground_with(extra: Option<WalkFace>) -> Ground {
     let block = |x: usize, y: usize| {
         if (2..4).contains(&x) && (2..4).contains(&y) { NONWALK } else { GRASS }
     };
+    let mut first = tile(block, false);
+    first.faces.extend(extra);
     let tiles = [
-        (tile(block, false), Mat4::from_translation(Vec3::new(5.0, 5.0, 0.0))),
+        (first, Mat4::from_translation(Vec3::new(5.0, 5.0, 0.0))),
         (
             tile(|_, _| GRASS, false),
             Mat4::from_rotation_translation(
@@ -790,4 +797,30 @@ fn a_query_costs_microseconds() {
     eprintln!("a step and a point: {each:.2} µs ({stopped} of {n} stopped)");
     // (Unoptimized, on a loaded machine: well under a frame's share.)
     assert!(each < 200.0, "{each} µs");
+}
+
+/// A face with no area on a vertex the faces round it share (what
+/// `mg_mdl` keeps of a walkmesh's face that names a vertex past the
+/// mesh's, for its tree's numbers) changes no point and no walk.
+#[test]
+fn a_face_with_no_area_changes_no_query() {
+    let corner = Vec3::new(-1.0, -1.0, 0.0);
+    let (plain, w) = (ground(), walkable());
+    for material in [GRASS, NONWALK] {
+        let with = ground_with(Some(WalkFace { corners: [corner; 3], material }));
+        for i in 0..=60 {
+            for j in 0..=20 {
+                let p = v2(i as f32 * 0.5, j as f32 * 0.5);
+                assert_eq!(w.point(&with, p, 0.0), w.point(&plain, p, 0.0), "{p}");
+            }
+        }
+        // Walks through the vertex, along the edges from it and round it.
+        let at = Vec3::new(4.0, 4.0, 0.0);
+        for to in [v2(1.0, 1.0), v2(7.0, 7.0), v2(4.0, 9.0), v2(9.0, 4.0), v2(1.0, 7.0)] {
+            for from in [at, Vec3::new(1.0, 1.0, 0.0), Vec3::new(3.0, 5.0, 0.0)] {
+                assert_eq!(w.segment(&with, from, to), w.segment(&plain, from, to), "{from} {to}");
+                assert_eq!(w.slide(&with, from, to, 2), w.slide(&plain, from, to, 2), "{from}");
+            }
+        }
+    }
 }

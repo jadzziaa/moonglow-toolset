@@ -1,17 +1,20 @@
 ---
 type: Decision
 title: "mg serve Ctrl+C: nested servers share one depth-counted guard"
-description: "Why serve::SERVING counts running servers and when INTERRUPTED is cleared, so Ctrl+C under mg watch --serve --test stops the outer server too."
+description: "Why serve::SERVING counts running servers and why INTERRUPTED is never cleared, so Ctrl+C under mg watch --serve --test stops the outer server too."
 tags: []
 status: stable
 generated: { by: agdb/0.2.0, at: 2026-12-05T08:35:59Z }
+verified:
+  - { by: agdb/0.2.0, at: 2026-12-05T10:26:38Z }
+  - { by: agdb/0.2.0, at: 2026-12-05T10:26:46Z }
 touches: [apps/mg/src/serve.rs]
 asks:
   - Why is SERVING a counter and not a bool in apps/mg/src/serve.rs?
   - Why does Ctrl+C under mg watch --serve --test stop the outer server too?
   - When is INTERRUPTED cleared in mg serve?
   - What happens to a Ctrl+C pressed while mg serve restarts the server?
-fingerprint: v2-d0d65e88fee3e2a9
+fingerprint: v2-db3e409c612da349
 created: 2026-12-05
 author: augustaugur
 ---
