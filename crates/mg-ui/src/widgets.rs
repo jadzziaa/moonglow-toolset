@@ -2967,6 +2967,33 @@ pub(crate) fn icon_only(icon: mg_uikit::Icon, name: &str) -> mg_uikit::IconButto
     mg_uikit::IconButton::new(icon, name).icon_only(true)
 }
 
+/// A line of a used-in list: `icon` in `text-3`, then `words`, a link
+/// (`accent`, clicked, a hand over it) where `link`, else plain text.
+pub(crate) fn icon_line(
+    ui: &mut Ui,
+    t: &mg_uikit::Tokens,
+    icon: mg_uikit::Icon,
+    words: &str,
+    link: bool,
+) -> egui::Response {
+    ui.horizontal(|ui| {
+        let size = egui::Vec2::splat(mg_uikit::metrics::ICON);
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        icon.paint(ui.painter(), rect, t.text_3);
+        match link {
+            true => {
+                let text = egui::RichText::new(words).color(t.accent);
+                let label = egui::Label::new(text).truncate().sense(egui::Sense::click());
+                let r = ui.add(label);
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, words));
+                r.on_hover_cursor(egui::CursorIcon::PointingHand)
+            }
+            false => ui.add(egui::Label::new(words).truncate()),
+        }
+    })
+    .inner
+}
+
 /// An icon button (22 px, frameless until hovered) named `name`, with
 /// `tip` (or its name) under the pointer, disabled too.
 pub(crate) fn icon_button(

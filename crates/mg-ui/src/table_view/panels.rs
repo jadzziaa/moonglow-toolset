@@ -944,30 +944,10 @@ pub(crate) fn references(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) 
                 ui.add_space(4.0);
                 ui.add(egui::Label::new(egui::RichText::new(words).color(t.text_2)).truncate());
             };
-            let line = |ui: &mut Ui, icon: Icon, words: &str, link: bool| -> egui::Response {
-                ui.horizontal(|ui| {
-                    let size = egui::Vec2::splat(mg_uikit::metrics::ICON);
-                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                    icon.paint(ui.painter(), rect, t.text_3);
-                    match link {
-                        true => {
-                            let text = egui::RichText::new(words).color(t.accent);
-                            let label = egui::Label::new(text).truncate().sense(egui::Sense::click());
-                            let r = ui.add(label);
-                            r.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Link, true, words)
-                            });
-                            r.on_hover_cursor(egui::CursorIcon::PointingHand)
-                        }
-                        false => ui.add(egui::Label::new(words).truncate()),
-                    }
-                })
-                .inner
-            };
             if !found.is_empty() {
                 group(ui, format!("In the game's tables ({})", found.len()));
                 for r in found.iter().take(LISTED) {
-                    line(ui, Icon::Table, &format!("{}.2da row {}, {}", r.table, r.row, r.column), false);
+                    crate::widgets::icon_line(ui, &t, Icon::Table, &format!("{}.2da row {}, {}", r.table, r.row, r.column), false);
                 }
                 if found.len() > LISTED {
                     note(ui, format!("and {} more", found.len() - LISTED));
@@ -983,7 +963,7 @@ pub(crate) fn references(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) 
                             .map_or(Icon::Area, crate::icons::object),
                         None => crate::browser::kind_icon(u.from.restype),
                     };
-                    if line(ui, icon, &u.place, true).on_hover_text("Go there").clicked() {
+                    if crate::widgets::icon_line(ui, &t, icon, &u.place, true).on_hover_text("Go there").clicked() {
                         go = Some(u.clone());
                     }
                 }
