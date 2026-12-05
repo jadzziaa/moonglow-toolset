@@ -667,8 +667,9 @@ pub struct Outcome {
     /// The settings it set (`ctx.settings:set`), for the host to keep.
     pub settings: Vec<SettingWrite>,
     /// The cells of the project's claims table it set
-    /// (`ctx.project:set_claim`; API 0.14), in order, which the user
-    /// agreed to: written when the handler has returned.
+    /// (`ctx.project:set_claim`; API 0.14), in the order first set, each
+    /// once with its last value, which the user agreed to: written when
+    /// the handler has returned.
     pub claims: Vec<ClaimWrite>,
     /// What a `resource-saving` handler said of the resources it was
     /// called for: warnings, and refusals.

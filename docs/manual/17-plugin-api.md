@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:10:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T08:34:00Z }
 ---
 
 # Plugin API reference
@@ -1007,7 +1007,8 @@ The job reads the change back at once: `claim(area)` and `claims()`
 give the new cell. Moonglow writes the table when the command returns,
 after the command's edits go in. It writes again only the lines of the
 rows that changed, and keeps the file's encoding and line ends. If the
-edits do not go in, Moonglow does not write the table. Undo does not
+edits do not go in, Moonglow does not write the table. A cell that the
+job sets more than once is written once, with the last value. Undo does not
 take a change to the table back, as it does not take back **Claim This
 Area**. The log says each cell that Moonglow set.
 
@@ -1072,7 +1073,8 @@ reaches files only through what the user chooses (`ctx.ui:open_file`,
 - A job has 256 MB of memory. Past that, the job fails.
 - Moonglow also holds things for a job: the tables and talk tables that
   it makes, the pictures that it has decoded, the edits that it makes,
-  and the files that it wants written. These may use 512 MB more. A call
+  the files that it wants written, and the claims-table cells that it
+  sets. These may use 512 MB more. A call
   that would go past that fails. The job then fails too, unless it
   catches the error. What the plugin no longer has (a table that it let
   go of) does not count.

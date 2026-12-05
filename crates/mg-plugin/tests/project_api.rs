@@ -361,6 +361,53 @@ fn a_command_sets_cells_of_the_claims_table() {
     assert_eq!(read.of("kz_bridge".parse().unwrap()).unwrap().holder(), None);
 }
 
+/// What a command sets of the claims table is held to the job's memory
+/// budget: large values in a few cells pass the 512 MB a job may hold
+/// (each kept as the cell to write, in the table's text and in the table
+/// read back), and the job ends. A cell set again is one cell to write,
+/// its last value (600 values of a cell were 600 cells, held and written
+/// one after another).
+#[test]
+fn the_cells_a_command_sets_are_held_to_its_budget() {
+    let big = claim_setter(
+        "plugin-set-claim-big",
+        r#"
+        local big = string.rep("x", 40 * 1024 * 1024)
+        for _, column in ipairs({ "Builder", "Status", "Date", "Tag", "World" }) do
+          ctx.project:set_claim("kz_square", column, big)
+        end
+        "#,
+    );
+    let host = Rc::new(TestHost::default());
+    host.answers.borrow_mut().push_back(Some(Answer::Yes));
+    let m = module_with("plugin-set-claim-big-module", RULES, Some(CLAIMS));
+    let r = run_command(&big, "set", Input::new(m, None), host).map(|o| o.claims.len());
+    let e = r.unwrap_err().to_string();
+    assert!(e.contains("hold more than the 512 MB a job may"), "{e}");
+    let again = claim_setter(
+        "plugin-set-claim-again",
+        r#"
+        for i = 1, 600 do
+          ctx.project:set_claim(if i % 2 == 0 then "KZ_SQUARE" else "kz_square", if i % 3 == 0 then "world" else "World", i)
+        end
+        ctx.project:set_claim("kz_gate", "Tag", nil)
+        ctx.log:info(ctx.project:claim("kz_square").World)
+        "#,
+    );
+    let host = Rc::new(TestHost::default());
+    host.answers.borrow_mut().push_back(Some(Answer::Yes));
+    let m = module_with("plugin-set-claim-again-module", RULES, Some(CLAIMS));
+    let outcome = run_command(&again, "set", Input::new(m, None), host.clone()).unwrap();
+    assert_eq!(host.log_texts(), ["600"]);
+    let cells: Vec<(String, &str, Option<&str>)> = (outcome.claims.iter())
+        .map(|c| (c.area.to_string(), c.column.as_str(), c.value.as_deref()))
+        .collect();
+    assert_eq!(
+        cells,
+        [("kz_square".to_string(), "World", Some("600")), ("kz_gate".to_string(), "Tag", None)]
+    );
+}
+
 /// A user's no ends the job; a project with no claims table, or a table
 /// with conflict markers, gives nil and the reason before anything is asked;
 /// a value that is not text, a number or nil is the plugin's error.

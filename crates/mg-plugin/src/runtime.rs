@@ -1715,7 +1715,8 @@ fn project_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
 /// written as text, nil as `****`. True, or nil and why it was refused
 /// (no table, a merge conflict in it, no row, no such column, the Area
 /// column). Only a command may call it, and the user is asked first, once
-/// a job; a no ends the job.
+/// a job; a no ends the job. A cell set again is written once, with its
+/// last value; what the cells hold counts to the job's held budget.
 fn set_claim(
     s: &Shared,
     area: &str,
@@ -1765,13 +1766,33 @@ fn set_claim(
             return fail(format!("writing the claims table {file} was not allowed"));
         }
     }
+    // (One cell to write for each cell set, its last value. Held to the
+    // job's budget: the value is kept there, in the table's text and in
+    // the table read back.)
+    let weight = |column: &str, value: &Option<String>| {
+        64 + column.len() + 3 * value.as_ref().map_or(0, String::len)
+    };
+    let mut claims = s.claims.borrow_mut();
+    let same = claims
+        .iter()
+        .position(|c| c.area == area && c.column.trim().eq_ignore_ascii_case(column.trim()));
+    let was = same.map_or(0, |i| weight(&claims[i].column, &claims[i].value));
+    let now = weight(same.map_or(column, |i| claims[i].column.as_str()), &value);
+    if now > was {
+        s.budget_held.keep(now - was)?;
+    } else {
+        s.budget_held.give_back(was - now);
+    }
     // (Read back as the table will be: `claim` and `claims` see it.)
     let mut warnings = Vec::new();
     if let Ok(table) = mg_module::claims::Claims::parse(&file, &changed, &mut warnings) {
         s.ws.borrow_mut().module.project_file.claim_table = Some(table);
     }
     *text = Some(changed);
-    s.claims.borrow_mut().push(crate::ClaimWrite { area, column: column.to_string(), value });
+    match same {
+        Some(i) => claims[i].value = value,
+        None => claims.push(crate::ClaimWrite { area, column: column.to_string(), value }),
+    }
     Ok((Some(true), None))
 }
 
