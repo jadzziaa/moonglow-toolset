@@ -4575,12 +4575,17 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
         }
         Ok(rm)
     };
-    let also = |w: &watch::Watcher| -> Result<()> {
-        // (The module built for the server, also where it was asked for.)
+    // (The module built for the server, also where it was asked for:
+    // whole, or the one that was there left as it was. Without --serve
+    // the module is built there itself.)
+    let also = || -> Result<()> {
         if let (Some(to), Some(served)) = (r#mod, &served) {
-            std::fs::copy(served, to).with_context(|| path_text(to))?;
+            let mut from = std::fs::File::open(served).with_context(|| path_text(served))?;
+            write_whole(to, |file| {
+                io::copy(&mut from, file)?;
+                Ok(())
+            })?;
         }
-        let _ = w;
         Ok(())
     };
     // With --test: the module's tests, as `mg test` runs them (in a
@@ -4643,7 +4648,7 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
     let mut rm = resman(&module)?;
     let (mut w, first) =
         watch::Watcher::start(module, project, target.as_deref(), &dev_dir, build_to, *ndb, &rm)?;
-    also(&w)?;
+    also()?;
     say(
         json!({
             "event": "watching", "project": path_text(project),
@@ -4659,7 +4664,6 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
             if let Some(step) = w.look(&rm)? {
                 if !step.rebuild.is_empty() {
                     rm = resman(w.module())?;
-                    also(&w)?;
                 }
                 say(step.json(), step.text(&dev_dir));
                 tested(&w, &step);
@@ -4706,7 +4710,7 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
         };
         say(step.json(), step.text(&dev_dir));
         tested(&w, &step);
-        if let Err(e) = also(&w) {
+        if let Err(e) = also() {
             wrong = Some(e);
             return serve::Flow::Stop;
         }
