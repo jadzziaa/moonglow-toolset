@@ -1962,7 +1962,7 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
     });
 
     let pitch = mg_uikit::row_metrics(ui).1;
-    view.page = ((shown.inner_rect.height() / pitch) as usize).saturating_sub(1).max(1);
+    view.page = crate::list_keys::page_rows(shown.inner_rect.height(), pitch);
     // A line folded over the selection (its − button, the keypad's −,
     // Collapse All) is selected in its place, as in Windows' tree control:
     // the selection stays in sight, and the keys go on from there.

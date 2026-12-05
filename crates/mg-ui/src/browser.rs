@@ -706,21 +706,10 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
     let mut entered = false;
     if keys_are(ui.ctx(), Keys::Browser) && !ui.ctx().egui_wants_keyboard_input() && count > 0 {
         use egui::Key;
-        let steps = [
-            (Key::ArrowDown, 1),
-            (Key::ArrowUp, -1),
-            (Key::PageDown, 10),
-            (Key::PageUp, -10),
-            (Key::End, isize::MAX / 2),
-            (Key::Home, isize::MIN / 2),
-        ];
-        let pressed = ui.input_mut(|i| {
-            steps.into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k))
-        });
-        if let Some((_, by)) = pressed {
-            let last = count as isize - 1;
-            let at = browser.cursor.map_or(0, |at| (at as isize).saturating_add(by));
-            browser.cursor = Some(at.clamp(0, last) as usize);
+        // (A page: the rows in sight below the bar.)
+        let page = crate::list_keys::page_rows(ui.available_height(), mg_uikit::row_metrics(ui).1);
+        if let Some(by) = crate::list_keys::take_move(ui) {
+            browser.cursor = crate::list_keys::step(browser.cursor, count, by, page);
             browser.reveal = true;
         }
         entered = browser.cursor.is_some()

@@ -1605,6 +1605,8 @@ pub(crate) fn module_tree(app: &mut Moonglow, ui: &mut Ui, fold: Option<bool>) {
         well_handle(app, ui, foot, seen, (!filter.is_empty(), view));
     }
     crate::palette_view::keys_outline(ui, rows.inner_rect, crate::palette_view::Keys::Tree);
+    let pitch = mg_uikit::row_pitch(ui);
+    crate::list_keys::keep_page(ui.ctx(), page_id("module-tree"), rows.inner_rect.height(), pitch);
 }
 
 /// `add` in the Areas group's well ([`areas_well`]) where `well`, else as
@@ -2386,13 +2388,19 @@ pub(crate) fn outliner_text(at: TreeAt, contents: &AreaContents) -> String {
     }
 }
 
-fn step(shown: &Shown<'_>, outs: &Outs, at: Option<TreeAt>, key: egui::Key) -> Step {
-    step_in(&key_rows(shown, outs), at, key)
+fn step(shown: &Shown<'_>, outs: &Outs, at: Option<TreeAt>, key: egui::Key, page: usize) -> Step {
+    step_in(&key_rows(shown, outs), at, key, page)
+}
+
+/// Where a tree `name` keeps its page as last drawn (`list_keys::keep_page`).
+pub(crate) fn page_id(name: &str) -> egui::Id {
+    egui::Id::unique(("tree-page", name))
 }
 
 /// [`step`] among `rows` ([`KeyRow`]s, in order): the module tree's or the
-/// Outliner's.
-pub(crate) fn step_in(rows: &[KeyRow], at: Option<TreeAt>, key: egui::Key) -> Step {
+/// Outliner's. Page Up and Page Down go `page` rows (the rows in sight
+/// less one, as every list's: `list_keys::page_rows`).
+pub(crate) fn step_in(rows: &[KeyRow], at: Option<TreeAt>, key: egui::Key, page: usize) -> Step {
     use egui::Key;
     let Some(first) = rows.first().map(|r| r.0) else { return Step::None };
     let last = rows[rows.len() - 1].0;
@@ -2405,9 +2413,10 @@ pub(crate) fn step_in(rows: &[KeyRow], at: Option<TreeAt>, key: egui::Key) -> St
     match (key, index.map(|i| (i, rows[i]))) {
         (Key::ArrowDown, _) => by(1),
         (Key::ArrowUp, _) => by(-1),
-        (Key::PageDown, _) => by(10),
-        (Key::PageUp, _) => by(-10),
+        (Key::PageDown, _) => by(page.max(1) as isize),
+        (Key::PageUp, _) => by(-(page.max(1) as isize)),
         (Key::Home, _) => Step::To(first),
+        // (End with no row yet: the last, as in every list.)
         (Key::End, _) => Step::To(last),
         // Right opens a row that opens, then goes to the first row in it;
         // Left closes one that is open, else goes to the row it is in.
@@ -3480,7 +3489,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     }
     // A click in the tree gives it the arrow keys (as the palette's),
     // wherever the pointer goes after until it is in an area's view: Up
-    // and Down go from row to row (Page Up and Down by ten, Home and End
+    // and Down go from row to row (Page Up and Down by a page, Home and End
     // to the ends), Right opens a group and goes into it, Left goes back
     // to the group and closes it, Enter opens the row's resource, Escape
     // hands the keys back.
@@ -3553,7 +3562,8 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
             }
             _ => {}
         }
-        match pressed.map_or(Step::None, |key| step(&shown, &outs, app.tree_cursor, key)) {
+        let page = crate::list_keys::kept_page(ui.ctx(), page_id("module-tree"), 10);
+        match pressed.map_or(Step::None, |key| step(&shown, &outs, app.tree_cursor, key, page)) {
             Step::To(at) => {
                 app.tree_cursor = Some(at);
                 app.tree_cursor_moved = true;
@@ -4133,26 +4143,36 @@ mod tests {
         let at = |r| Some(TreeAt::Resource(r));
         let outs = Outs::new();
         // Down and up, row by row, past a closed group's resources.
-        assert_eq!(step(&shown, &outs, Some(areas), Key::ArrowDown), Step::To(TreeAt::Resource(a)));
         assert_eq!(
-            step(&shown, &outs, at(b), Key::ArrowDown),
-            Step::To(TreeAt::Group("Conversations"))
-        );
-        assert_eq!(step(&shown, &outs, Some(scripts), Key::ArrowDown), Step::To(scripts));
-        assert_eq!(step(&shown, &outs, Some(areas), Key::ArrowUp), Step::To(areas));
-        assert_eq!(step(&shown, &outs, at(a), Key::End), Step::To(scripts));
-        assert_eq!(step(&shown, &outs, at(b), Key::Home), Step::To(areas));
-        assert_eq!(step(&shown, &outs, Some(areas), Key::PageDown), Step::To(scripts));
-        // Right opens a group, then goes into it; Left the other way.
-        assert_eq!(step(&shown, &outs, Some(scripts), Key::ArrowRight), Step::Fold(scripts, true));
-        assert_eq!(
-            step(&shown, &outs, Some(areas), Key::ArrowRight),
+            step(&shown, &outs, Some(areas), Key::ArrowDown, 10),
             Step::To(TreeAt::Resource(a))
         );
-        assert_eq!(step(&shown, &outs, at(b), Key::ArrowLeft), Step::To(areas));
-        assert_eq!(step(&shown, &outs, Some(areas), Key::ArrowLeft), Step::Fold(areas, false));
+        assert_eq!(
+            step(&shown, &outs, at(b), Key::ArrowDown, 10),
+            Step::To(TreeAt::Group("Conversations"))
+        );
+        assert_eq!(step(&shown, &outs, Some(scripts), Key::ArrowDown, 10), Step::To(scripts));
+        assert_eq!(step(&shown, &outs, Some(areas), Key::ArrowUp, 10), Step::To(areas));
+        assert_eq!(step(&shown, &outs, at(a), Key::End, 10), Step::To(scripts));
+        assert_eq!(step(&shown, &outs, at(b), Key::Home, 10), Step::To(areas));
+        assert_eq!(step(&shown, &outs, Some(areas), Key::PageDown, 10), Step::To(scripts));
+        // (A page of one row: as Down; the page is the rows in sight.)
+        let one = step(&shown, &outs, Some(areas), Key::PageDown, 1);
+        assert_eq!(one, Step::To(TreeAt::Resource(a)));
+        assert_eq!(step(&shown, &outs, None, Key::End, 10), Step::To(scripts), "End: the last");
+        // Right opens a group, then goes into it; Left the other way.
+        assert_eq!(
+            step(&shown, &outs, Some(scripts), Key::ArrowRight, 10),
+            Step::Fold(scripts, true)
+        );
+        assert_eq!(
+            step(&shown, &outs, Some(areas), Key::ArrowRight, 10),
+            Step::To(TreeAt::Resource(a))
+        );
+        assert_eq!(step(&shown, &outs, at(b), Key::ArrowLeft, 10), Step::To(areas));
+        assert_eq!(step(&shown, &outs, Some(areas), Key::ArrowLeft, 10), Step::Fold(areas, false));
         // Enter opens a resource, and opens or closes a group.
-        assert_eq!(step(&shown, &outs, at(a), Key::Enter), Step::Open(a));
+        assert_eq!(step(&shown, &outs, at(a), Key::Enter, 10), Step::Open(a));
         // A letter: the next row that begins with it, round the end.
         let contents = HashMap::new();
         let by = |named: &dyn Fn(&ResKey) -> Option<String>, at, typed: &str| {
@@ -4178,10 +4198,10 @@ mod tests {
         assert_eq!(by(&names, Some(areas), "shop thing, arb"), at(b));
         assert_eq!(by(&names, at(a), "shop"), at(a));
         assert_eq!(by(&names, at(a), "ss"), at(b), "the same letter: the next");
-        assert_eq!(step(&shown, &outs, Some(scripts), Key::Enter), Step::Fold(scripts, true));
+        assert_eq!(step(&shown, &outs, Some(scripts), Key::Enter, 10), Step::Fold(scripts, true));
         // A row that is gone (its group closed, a filter typed): the first.
-        assert_eq!(step(&shown, &outs, at(c), Key::ArrowDown), Step::To(areas));
-        assert_eq!(step(&Vec::new(), &outs, None, Key::ArrowDown), Step::None);
+        assert_eq!(step(&shown, &outs, at(c), Key::ArrowDown, 10), Step::To(areas));
+        assert_eq!(step(&Vec::new(), &outs, None, Key::ArrowDown, 10), Step::None);
     }
 
     /// Right opens an area out and goes into it, to a kind and to its
@@ -4198,59 +4218,59 @@ mod tests {
         let object = |i| TreeAt::Object(a.resref, Creature, i);
         // Closed: Right opens it out; Left goes to its group.
         let mut outs = Outs::new();
-        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowRight), Step::Fold(area, true));
+        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowRight, 10), Step::Fold(area, true));
         assert_eq!(
-            step(&shown, &outs, Some(area), Key::ArrowLeft),
+            step(&shown, &outs, Some(area), Key::ArrowLeft, 10),
             Step::To(TreeAt::Group("Areas"))
         );
-        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowDown), Step::To(next));
+        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowDown, 10), Step::To(next));
         // Opened out, its kinds closed.
         outs.insert(
             a.resref,
             (false, vec![(Creature, false, Arc::from([0, 2])), (Door, false, Arc::from([0]))]),
         );
-        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowRight), Step::To(creatures));
-        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowDown), Step::To(creatures));
-        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowDown), Step::To(doors));
-        assert_eq!(step(&shown, &outs, Some(doors), Key::ArrowDown), Step::To(next));
+        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowRight, 10), Step::To(creatures));
+        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowDown, 10), Step::To(creatures));
+        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowDown, 10), Step::To(doors));
+        assert_eq!(step(&shown, &outs, Some(doors), Key::ArrowDown, 10), Step::To(next));
         assert_eq!(
-            step(&shown, &outs, Some(creatures), Key::ArrowRight),
+            step(&shown, &outs, Some(creatures), Key::ArrowRight, 10),
             Step::Fold(creatures, true)
         );
-        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowLeft), Step::To(area));
-        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowLeft), Step::Fold(area, false));
+        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowLeft, 10), Step::To(area));
+        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowLeft, 10), Step::Fold(area, false));
         // A kind open: into its objects (those listed), and back.
         outs.insert(
             a.resref,
             (false, vec![(Creature, true, Arc::from([0, 2])), (Door, false, Arc::from([0]))]),
         );
-        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowRight), Step::To(object(0)));
-        assert_eq!(step(&shown, &outs, Some(object(0)), Key::ArrowDown), Step::To(object(2)));
-        assert_eq!(step(&shown, &outs, Some(object(2)), Key::ArrowDown), Step::To(doors));
-        assert_eq!(step(&shown, &outs, Some(object(2)), Key::ArrowRight), Step::None);
-        assert_eq!(step(&shown, &outs, Some(object(2)), Key::ArrowLeft), Step::To(creatures));
+        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowRight, 10), Step::To(object(0)));
+        assert_eq!(step(&shown, &outs, Some(object(0)), Key::ArrowDown, 10), Step::To(object(2)));
+        assert_eq!(step(&shown, &outs, Some(object(2)), Key::ArrowDown, 10), Step::To(doors));
+        assert_eq!(step(&shown, &outs, Some(object(2)), Key::ArrowRight, 10), Step::None);
+        assert_eq!(step(&shown, &outs, Some(object(2)), Key::ArrowLeft, 10), Step::To(creatures));
         assert_eq!(
-            step(&shown, &outs, Some(creatures), Key::ArrowLeft),
+            step(&shown, &outs, Some(creatures), Key::ArrowLeft, 10),
             Step::Fold(creatures, false)
         );
         // Enter goes to an object in its area, and opens or closes a kind.
         assert_eq!(
-            step(&shown, &outs, Some(object(2)), Key::Enter),
+            step(&shown, &outs, Some(object(2)), Key::Enter, 10),
             Step::Go(a.resref, Creature, 2)
         );
-        assert_eq!(step(&shown, &outs, Some(doors), Key::Enter), Step::Fold(doors, true));
-        assert_eq!(step(&shown, &outs, Some(area), Key::Enter), Step::Open(a));
+        assert_eq!(step(&shown, &outs, Some(doors), Key::Enter, 10), Step::Fold(doors, true));
+        assert_eq!(step(&shown, &outs, Some(area), Key::Enter, 10), Step::Open(a));
         // The area the module starts in: its Start Location row first, a
         // row the keys go through as a kind's, Enter going to it.
         let start = TreeAt::Start(a.resref);
         outs.get_mut(&a.resref).unwrap().0 = true;
-        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowRight), Step::To(start));
-        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowDown), Step::To(start));
-        assert_eq!(step(&shown, &outs, Some(start), Key::ArrowDown), Step::To(creatures));
-        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowUp), Step::To(start));
-        assert_eq!(step(&shown, &outs, Some(start), Key::ArrowRight), Step::None);
-        assert_eq!(step(&shown, &outs, Some(start), Key::ArrowLeft), Step::To(area));
-        assert_eq!(step(&shown, &outs, Some(start), Key::Enter), Step::GoStart(a.resref));
+        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowRight, 10), Step::To(start));
+        assert_eq!(step(&shown, &outs, Some(area), Key::ArrowDown, 10), Step::To(start));
+        assert_eq!(step(&shown, &outs, Some(start), Key::ArrowDown, 10), Step::To(creatures));
+        assert_eq!(step(&shown, &outs, Some(creatures), Key::ArrowUp, 10), Step::To(start));
+        assert_eq!(step(&shown, &outs, Some(start), Key::ArrowRight, 10), Step::None);
+        assert_eq!(step(&shown, &outs, Some(start), Key::ArrowLeft, 10), Step::To(area));
+        assert_eq!(step(&shown, &outs, Some(start), Key::Enter, 10), Step::GoStart(a.resref));
     }
 
     /// An area opened out and the placed objects of a kind open, for the

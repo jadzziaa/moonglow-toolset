@@ -907,7 +907,7 @@ fn module_s_table(app: &mut Moonglow, ui: &mut Ui, name: Option<String>, focus: 
 /// What the Status Bar shows beside a talk table (M4's U17, the Talk
 /// board's): its lines and, only looked at, so ("112228 lines,
 /// read-only"); and the list's keys, fixed today: Up / Down Choose line,
-/// Page Up / Page Down By ten, Enter To its text, Double Click To its text
+/// Page Up / Page Down By a page, Enter To its text, Double Click To its text
 /// (always), Esc Leave list: the keys while the list has them and nothing
 /// is typed, none while a modal, a dialog or a menu is in front.
 pub(crate) fn shown(app: &Moonglow, ctx: &egui::Context, which: Which) -> crate::shell::Shown {
@@ -929,7 +929,7 @@ pub(crate) fn shown(app: &Moonglow, ctx: &egui::Context, which: Which) -> crate:
     let keys = super::list_has_keys(app, ctx, which) && !ctx.egui_wants_keyboard_input();
     if keys {
         hints.push(Hint::either(["Up", "Down"], "Choose line"));
-        hints.push(Hint::either(["Page Up", "Page Down"], "By ten"));
+        hints.push(Hint::either(["Page Up", "Page Down"], "By a page"));
         hints.push(Hint::keys(["Enter"], "To its text"));
     }
     hints.push(Hint::keys(["Double Click"], "To its text"));

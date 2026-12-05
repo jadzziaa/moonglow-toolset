@@ -412,20 +412,10 @@ fn choice_list(
         let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
         use egui::Key;
-        let page = LIST_ROWS as usize;
-        let keys = [Key::ArrowDown, Key::ArrowUp, Key::PageDown, Key::PageUp, Key::Home, Key::End];
-        let pressed =
-            ui.input_mut(|i| keys.into_iter().find(|k| i.consume_key(egui::Modifiers::NONE, *k)));
-        let last = rows.len() - 1;
-        let to = match pressed {
-            Some(Key::ArrowDown) => Some((cursor + 1).min(last)),
-            Some(Key::ArrowUp) => Some(cursor.saturating_sub(1)),
-            Some(Key::PageDown) => Some((cursor + page).min(last)),
-            Some(Key::PageUp) => Some(cursor.saturating_sub(page)),
-            Some(Key::Home) => Some(0),
-            Some(Key::End) => Some(last),
-            _ => None,
-        };
+        // (A page: the rows in sight less one, `list_keys::page_rows`.)
+        let page = crate::list_keys::page_rows(LIST_ROWS, 1.0);
+        let to = crate::list_keys::take_move(ui)
+            .and_then(|m| crate::list_keys::step(Some(cursor), rows.len(), m, page));
         let choose = ui.input_mut(|i| {
             i.consume_key(egui::Modifiers::NONE, Key::Space)
                 || i.consume_key(egui::Modifiers::NONE, Key::Enter)

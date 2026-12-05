@@ -642,11 +642,11 @@ impl<K: Clone + PartialEq> FlatList<K> {
         ctx.request_repaint();
         let at = self.cursor.as_ref().and_then(|c| self.rows.iter().position(|(k, _)| k == c));
         let Some(at) = at else {
-            // (No row: the first, or from Up, End and Page Up the last. A
-            // cursor whose row is no longer drawn was moved to the nearest
-            // one as the rows were drawn: [`FlatList::end`].)
-            let up = matches!(key, egui::Key::ArrowUp | egui::Key::End | egui::Key::PageUp);
-            let to = if up { self.rows.len() - 1 } else { 0 };
+            // (No row: the first, or from End the last, as in every list:
+            // `list_keys::step`. A cursor whose row is no longer drawn was
+            // moved to the nearest one as the rows were drawn:
+            // [`FlatList::end`].)
+            let to = if key == egui::Key::End { self.rows.len() - 1 } else { 0 };
             if key != egui::Key::Enter {
                 self.cursor = Some(self.rows[to].0.clone());
                 self.reveal = true;
@@ -2990,12 +2990,17 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                 }
             }
             Some(row) => listed.step(row, key),
-            // Nothing to start from: the first row, or the last.
+            // Nothing to start from: the first row, or from End the last,
+            // as in every list (`list_keys::step`).
             None => {
                 let mut showing = (0..listed.rows.len()).filter(|r| listed.shows(*r));
                 let to = match key {
-                    egui::Key::ArrowDown | egui::Key::Home | egui::Key::PageDown => showing.next(),
-                    egui::Key::ArrowUp | egui::Key::End | egui::Key::PageUp => showing.next_back(),
+                    egui::Key::End => showing.next_back(),
+                    egui::Key::ArrowDown
+                    | egui::Key::ArrowUp
+                    | egui::Key::Home
+                    | egui::Key::PageDown
+                    | egui::Key::PageUp => showing.next(),
                     _ => None,
                 };
                 to.map_or(Step::Stay, Step::To)

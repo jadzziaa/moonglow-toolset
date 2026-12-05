@@ -655,6 +655,13 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
     }
     crate::widgets::home_and_end(ui, &mut rows);
     crate::palette_view::keys_outline(ui, rows.inner_rect, Keys::Outliner);
+    let pitch = mg_uikit::row_pitch(ui);
+    crate::list_keys::keep_page(
+        ui.ctx(),
+        tree::page_id("outliner"),
+        rows.inner_rect.height(),
+        pitch,
+    );
     // An eye clicked: its kind shown or hidden, in every view.
     if let Some(kind) = keys.eye {
         crate::area_view::show_kind(app, area, kind, !shown[kind.index()]);
@@ -749,7 +756,9 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
             }
             ctx.request_repaint();
         }
-        match pressed.map_or(Step::None, |key| tree::step_in(&listed, app.outliner.cursor, key)) {
+        let page = crate::list_keys::kept_page(&ctx, tree::page_id("outliner"), 10);
+        let cursor = app.outliner.cursor;
+        match pressed.map_or(Step::None, |key| tree::step_in(&listed, cursor, key, page)) {
             Step::To(at) => {
                 app.outliner.cursor = Some(at);
                 app.outliner.cursor_moved = true;
@@ -953,15 +962,12 @@ fn bookmarks(app: &mut Moonglow, ui: &mut Ui, key: ResKey, window: bool) {
         }
         // (The rows listed: the group's, then its bookmarks' while open.)
         let last = if open { rows.len() } else { 0 };
-        let page = ((shown.inner_rect.height() / mg_uikit::row_pitch(ui)) as usize).max(1);
+        let page = crate::list_keys::page_rows(shown.inner_rect.height(), mg_uikit::row_pitch(ui));
         let at = cursor.unwrap_or(0).min(last);
         let to = match pressed {
-            Some(Key::ArrowDown) => Some((at + 1).min(last)),
-            Some(Key::ArrowUp) => Some(at.saturating_sub(1)),
-            Some(Key::PageDown) => Some((at + page).min(last)),
-            Some(Key::PageUp) => Some(at.saturating_sub(page)),
-            Some(Key::Home) => Some(0),
-            Some(Key::End) => Some(last),
+            // (The six keys of a list: `list_keys::step`.)
+            Some(k) if crate::list_keys::Move::of(k).is_some() => crate::list_keys::Move::of(k)
+                .and_then(|m| crate::list_keys::step(cursor, last + 1, m, page)),
             Some(Key::ArrowRight) if at == 0 && !open && !rows.is_empty() => {
                 app.outliner.marks_fold = Some((owner, true));
                 Some(0)
@@ -1251,16 +1257,15 @@ fn tileset(app: &mut Moonglow, ui: &mut Ui, id: u32, window: bool) {
             cursor = None;
         }
         let last = rows.len().saturating_sub(1);
-        let page = ((shown.inner_rect.height() / mg_uikit::row_pitch(ui)) as usize).max(1);
+        let page = crate::list_keys::page_rows(shown.inner_rect.height(), mg_uikit::row_pitch(ui));
         let at_row = cursor.unwrap_or(0).min(last);
         let row = rows.get(at_row).copied();
         let to = match (pressed, row) {
-            (Some(Key::ArrowDown), _) => Some((at_row + 1).min(last)),
-            (Some(Key::ArrowUp), _) => Some(at_row.saturating_sub(1)),
-            (Some(Key::PageDown), _) => Some((at_row + page).min(last)),
-            (Some(Key::PageUp), _) => Some(at_row.saturating_sub(page)),
-            (Some(Key::Home), _) => Some(0),
-            (Some(Key::End), _) => Some(last),
+            // (The six keys of a list: `list_keys::step`.)
+            (Some(k), _) if crate::list_keys::Move::of(k).is_some() => {
+                crate::list_keys::Move::of(k)
+                    .and_then(|m| crate::list_keys::step(cursor, last + 1, m, page))
+            }
             (Some(Key::ArrowRight), Some(OutlineRow::Group(g))) if counts[g] > 0 => match open[g] {
                 false => toggled_now(app, at, g, true),
                 true => return_at(at_row + 1),
@@ -1440,15 +1445,12 @@ fn hak(app: &mut Moonglow, ui: &mut Ui, id: u32, window: bool) {
             cursor = None;
         }
         let last = types.len().saturating_sub(1);
-        let page = ((rows.inner_rect.height() / mg_uikit::row_pitch(ui)) as usize).max(1);
+        let page = crate::list_keys::page_rows(rows.inner_rect.height(), mg_uikit::row_pitch(ui));
         let at_row = cursor.unwrap_or(0).min(last);
         let to = match pressed {
-            Some(Key::ArrowDown) => Some((at_row + 1).min(last)),
-            Some(Key::ArrowUp) => Some(at_row.saturating_sub(1)),
-            Some(Key::PageDown) => Some((at_row + page).min(last)),
-            Some(Key::PageUp) => Some(at_row.saturating_sub(page)),
-            Some(Key::Home) => Some(0),
-            Some(Key::End) => Some(last),
+            // (The six keys of a list: `list_keys::step`.)
+            Some(k) if crate::list_keys::Move::of(k).is_some() => crate::list_keys::Move::of(k)
+                .and_then(|m| crate::list_keys::step(cursor, last + 1, m, page)),
             Some(Key::Enter) => {
                 go = Some(at_row);
                 Some(at_row)
@@ -1577,15 +1579,12 @@ fn factions(app: &mut Moonglow, ui: &mut Ui, window: bool) {
             crate::palette_view::give_arrows(&ctx, false);
         }
         let last = names.len().saturating_sub(1);
-        let page = ((rows.inner_rect.height() / mg_uikit::row_pitch(ui)) as usize).max(1);
+        let page = crate::list_keys::page_rows(rows.inner_rect.height(), mg_uikit::row_pitch(ui));
         let at = (chosen as usize).min(last);
         let to = match pressed {
-            Some(Key::ArrowDown) => Some((at + 1).min(last)),
-            Some(Key::ArrowUp) => Some(at.saturating_sub(1)),
-            Some(Key::PageDown) => Some((at + page).min(last)),
-            Some(Key::PageUp) => Some(at.saturating_sub(page)),
-            Some(Key::Home) => Some(0),
-            Some(Key::End) => Some(last),
+            // (The six keys of a list: `list_keys::step`.)
+            Some(k) if crate::list_keys::Move::of(k).is_some() => crate::list_keys::Move::of(k)
+                .and_then(|m| crate::list_keys::step(Some(at), last + 1, m, page)),
             _ => None,
         };
         // Letters go to the faction whose name begins with them (the names
@@ -1772,15 +1771,17 @@ fn columns(app: &mut Moonglow, ui: &mut Ui, id: u32, window: bool) {
         let pressed = consume_one_of(ui, &SIDE_KEYS);
         let last = if marks_open { marks.len() } else { 0 };
         let b = b.min(last);
+        // (A page: the rows of the pane in sight, `list_keys::page_rows`.)
+        let page = crate::list_keys::page_rows(ui.clip_rect().height(), mg_uikit::row_pitch(ui));
         // (Where the keys go: Some(Ok(row)) among the bookmarks, Some(Err(c))
         // to column c.)
         let to: Option<Result<usize, usize>> = match pressed {
-            Some(Key::ArrowDown | Key::PageDown) if b < last => {
-                Some(Ok(if pressed == Some(Key::PageDown) { last } else { b + 1 }))
-            }
+            Some(Key::ArrowDown) if b < last => Some(Ok(b + 1)),
+            Some(Key::PageDown) if b < last => Some(Ok((b + page).min(last))),
             Some(Key::ArrowDown) if !names.is_empty() => Some(Err(0)),
             Some(Key::ArrowUp) => Some(Ok(b.saturating_sub(1))),
-            Some(Key::PageUp | Key::Home) => Some(Ok(0)),
+            Some(Key::PageUp) => Some(Ok(b.saturating_sub(page))),
+            Some(Key::Home) => Some(Ok(0)),
             Some(Key::End) if !names.is_empty() => Some(Err(names.len() - 1)),
             Some(Key::ArrowRight) if b == 0 && !marks.is_empty() => match marks_open {
                 true => Some(Ok(1)),
@@ -1843,15 +1844,12 @@ fn columns(app: &mut Moonglow, ui: &mut Ui, id: u32, window: bool) {
             cursor = None;
         }
         let last = names.len().saturating_sub(1);
-        let page = ((rows.inner_rect.height() / mg_uikit::row_pitch(ui)) as usize).max(1);
+        let page = crate::list_keys::page_rows(rows.inner_rect.height(), mg_uikit::row_pitch(ui));
         let at = cursor.unwrap_or(0).min(last);
         let to = match pressed {
-            Some(Key::ArrowDown) => Some((at + 1).min(last)),
-            Some(Key::ArrowUp) => Some(at.saturating_sub(1)),
-            Some(Key::PageDown) => Some((at + page).min(last)),
-            Some(Key::PageUp) => Some(at.saturating_sub(page)),
-            Some(Key::Home) => Some(0),
-            Some(Key::End) => Some(last),
+            // (The six keys of a list: `list_keys::step`.)
+            Some(k) if crate::list_keys::Move::of(k).is_some() => crate::list_keys::Move::of(k)
+                .and_then(|m| crate::list_keys::step(cursor, last + 1, m, page)),
             Some(Key::Enter) => {
                 go = Some(at);
                 Some(at)

@@ -1618,23 +1618,12 @@ fn table(app: &mut Moonglow, ui: &mut Ui, d: &mut HakDoc) -> RowAsked {
     let mut asked = RowAsked::default();
     if has && !ctx.egui_wants_keyboard_input() && !rows.is_empty() && d.rename.is_none() {
         use egui::Key;
-        let last = rows.len() as isize - 1;
-        let page = ((ui.available_height() / mg_uikit::row_metrics(ui).1) as isize - 1).max(1);
-        let steps = [
-            (Key::ArrowDown, 1),
-            (Key::ArrowUp, -1),
-            (Key::PageDown, page),
-            (Key::PageUp, -page),
-            (Key::End, isize::MAX / 2),
-            (Key::Home, isize::MIN / 2),
-        ];
-        let pressed = ui.input_mut(|i| {
-            steps.into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k))
-        });
-        if let Some((_, by)) = pressed {
+        let seen = ui.available_height() - look::HEADER_HIGH;
+        let page = crate::list_keys::page_rows(seen, mg_uikit::row_metrics(ui).1);
+        if let Some(by) = crate::list_keys::take_move(ui) {
             let items = d.hak.items();
             let at = d.anchor.and_then(|a| rows.iter().position(|&r| items[r].key == a));
-            let to = at.map_or(0, |at| (at as isize).saturating_add(by).clamp(0, last)) as usize;
+            let to = crate::list_keys::step(at, rows.len(), by, page).unwrap_or(0);
             let key = items[rows[to]].key;
             d.choose(key);
         }

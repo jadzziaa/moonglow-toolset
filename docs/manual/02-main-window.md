@@ -998,7 +998,7 @@ again. (The same click in the palette gives the keys to the palette.) A
 thin outline shows which pane has the keys.
 
 - Up and Down go from row to row.
-- Page Up and Page Down go by ten rows.
+- Page Up and Page Down go by a page: the rows in sight, less one.
 - Home and End go to the first row and the last row.
 - Right opens a row that opens (a group, an area out to what is placed
   in it, a kind of object there). Then Right goes to the first row in it.
@@ -1136,8 +1136,8 @@ acts on all of those selected.
 A click on a row gives the Outliner the arrow keys, as in the module
 tree:
 
-- Up and Down go from row to row. Page Up and Page Down go by ten rows,
-  and Home and End go to the ends.
+- Up and Down go from row to row. Page Up and Page Down go by a page
+  (the rows in sight, less one), and Home and End go to the ends.
 - Right and Left open and close a kind.
 - Enter goes to the object: it selects the object and moves the camera
   to it.

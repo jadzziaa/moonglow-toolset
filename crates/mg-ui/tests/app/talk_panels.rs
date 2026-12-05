@@ -797,7 +797,7 @@ fn string_drawn(h: &Harness<'_, Moonglow>) -> bool {
 
 /// The Status Bar beside a talk table (the Talk board's): its lines ("30
 /// lines"; the game's "40 lines, read-only"), and the list's keys while it
-/// has them: Up / Down Choose line, Page Up / Page Down By ten, Enter To
+/// has them: Up / Down Choose line, Page Up / Page Down By a page, Enter To
 /// its text, Double Click To its text (always), Esc Leave list, each doing
 /// what it says; typing in String, Double Click alone; a menu open, none.
 /// The game's table has the same: none says what it cannot do.
@@ -807,7 +807,7 @@ fn a_talk_table_s_hints_are_as_bound() {
     open_own(&mut h);
     let all = [
         "Up or Down: Choose line",
-        "Page Up or Page Down: By ten",
+        "Page Up or Page Down: By a page",
         "Enter: To its text",
         "Double Click: To its text",
         "Esc: Leave list",
@@ -822,7 +822,8 @@ fn a_talk_table_s_hints_are_as_bound() {
     assert_eq!(chosen(&h), Some(1), "Down: Choose line");
     h.key_press(egui::Key::PageDown);
     settle(&mut h);
-    assert_eq!(chosen(&h), Some(11), "Page Down: By ten");
+    // (The 30 lines all in sight: a page on is the last.)
+    assert_eq!(chosen(&h), Some(29), "Page Down: By a page");
     h.key_press(egui::Key::Enter);
     settle(&mut h);
     assert!(h.ctx.egui_wants_keyboard_input(), "Enter: To its text");

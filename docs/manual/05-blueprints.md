@@ -1223,8 +1223,8 @@ Shared parts:
     rows as with a short one.
   - The lists take the arrow keys when you click them or reach them
     with Tab. Up and Down choose the row before and after. Page Up and
-    Page Down go ten rows away. Home and End go to the first and the
-    last row.
+    Page Down go one page away: the rows that the open list shows, less
+    one. Home and End go to the first and the last row.
   - Every other dropdown takes the arrow keys in the same way: a
     creature's Alignment, the Mouse cursor, and the Text bubble. Also
     the dropdowns of Options, Module Properties, the conversation, NUI,

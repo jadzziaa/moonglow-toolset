@@ -97,6 +97,49 @@ pub(crate) fn step(at: Option<usize>, count: usize, by: Move, page: usize) -> Op
     })
 }
 
+impl Move {
+    /// What `key` does in a list, if it is one of the six.
+    pub(crate) fn of(key: Key) -> Option<Move> {
+        KEYS.iter().find(|(k, _)| *k == key).map(|(_, m)| *m)
+    }
+}
+
+/// The first of the six keys pressed this frame, not taken.
+pub(crate) fn pressed_move(i: &egui::InputState) -> Option<Move> {
+    KEYS.into_iter().find(|(k, _)| i.key_pressed(*k)).map(|(_, m)| m)
+}
+
+/// The first of the six keys pressed this frame with no modifier, taken
+/// (egui has no other use of it then).
+pub(crate) fn take_move(ui: &Ui) -> Option<Move> {
+    ui.input_mut(|i| KEYS.into_iter().find(|(k, _)| i.consume_key(Modifiers::NONE, *k)))
+        .map(|(_, m)| m)
+}
+
+/// The rows Page Up and Page Down move in a list `seen` points tall in
+/// sight, its rows `pitch` apart: the rows in sight less one (as Windows'
+/// lists, the row at the edge stays in sight), at least one. Every list's
+/// page keys go by it (the owner's ruling on review 5.16's WG1).
+pub(crate) fn page_rows(seen: f32, pitch: f32) -> usize {
+    if pitch.is_nan() || pitch <= 0.0 || !seen.is_finite() {
+        return 1;
+    }
+    ((seen / pitch).floor() as usize).saturating_sub(1).max(1)
+}
+
+/// The page of the list `id` as it was last drawn ([`keep_page`]), for a
+/// list whose keys are read before its rows are drawn; `fallback` before
+/// it was ever drawn.
+pub(crate) fn kept_page(ctx: &egui::Context, id: Id, fallback: usize) -> usize {
+    ctx.data(|d| d.get_temp::<usize>(id.with("page"))).unwrap_or(fallback)
+}
+
+/// Keeps the page of the list `id`, `seen` points tall in sight with its
+/// rows `pitch` apart ([`page_rows`]), for [`kept_page`].
+pub(crate) fn keep_page(ctx: &egui::Context, id: Id, seen: f32, pitch: f32) {
+    ctx.data_mut(|d| d.insert_temp(id.with("page"), page_rows(seen, pitch)));
+}
+
 /// A list's keys for a frame.
 pub(crate) struct ListKeys {
     id: Id,
@@ -157,7 +200,7 @@ impl ListKeys {
         if !own || ui.ctx().dragged_id().is_some() {
             return keys;
         }
-        let page = ui.data(|d| d.get_temp::<usize>(id.with("page"))).unwrap_or(8);
+        let page = kept_page(ui.ctx(), id, 8);
         let allowed = if handed { FROM_FIELD } else { KEYS.len() };
         let mut cursor = at;
         for (key, by) in KEYS[..allowed].iter().copied() {
@@ -243,7 +286,7 @@ impl ListKeys {
         if !ui.memory(|m| m.has_focus(self.id)) || ui.ctx().dragged_id().is_some() {
             return self;
         }
-        let page = ui.data(|d| d.get_temp::<usize>(self.id.with("page"))).unwrap_or(8);
+        let page = kept_page(ui.ctx(), self.id, 8);
         let mut cursor = self.to.or(self.at);
         for (key, by) in KEYS {
             if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key)) {
@@ -308,8 +351,7 @@ impl ListKeys {
             ui.painter().rect_stroke(shown, 2.0, ring(ui), egui::StrokeKind::Inside);
         }
         if self.pitch > 0.0 {
-            let rows = (shown.height() / self.pitch).floor() as usize;
-            ui.data_mut(|d| d.insert_temp(self.id.with("page"), rows.saturating_sub(1).max(1)));
+            keep_page(ui.ctx(), self.id, shown.height(), self.pitch);
         }
     }
 }
@@ -611,6 +653,24 @@ mod tests {
         assert_eq!(fold_step(&rows, 2, false), Some(Folded::To(0)), "up from a row");
         assert_eq!(fold_step(&rows, 2, true), None);
         assert_eq!(fold_step(&rows, 3, false), None, "a folded top branch: nowhere up");
+    }
+
+    /// Every list's page (review 5.16's WG1): the rows in sight less one,
+    /// at least one, whatever the height; the six keys and no others.
+    #[test]
+    fn a_page_is_the_rows_in_sight_less_one() {
+        assert_eq!(page_rows(240.0, 24.0), 9);
+        assert_eq!(page_rows(250.0, 24.0), 9, "a row cut off is not in sight");
+        assert_eq!(page_rows(24.0, 24.0), 1);
+        assert_eq!(page_rows(0.0, 24.0), 1);
+        assert_eq!(page_rows(-30.0, 24.0), 1);
+        assert_eq!(page_rows(240.0, 0.0), 1);
+        assert_eq!(page_rows(f32::INFINITY, 24.0), 1);
+        assert_eq!(page_rows(f32::NAN, 24.0), 1);
+        assert_eq!(Move::of(Key::PageDown), Some(Move::PageDown));
+        assert_eq!(Move::of(Key::End), Some(Move::End));
+        assert_eq!(Move::of(Key::ArrowLeft), None);
+        assert_eq!(Move::of(Key::Enter), None);
     }
 
     #[test]

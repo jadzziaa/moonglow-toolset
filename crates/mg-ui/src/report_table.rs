@@ -345,25 +345,11 @@ fn show_in(
     // The keys: the row chosen moved, its action, its words copied.
     if has && !order.is_empty() {
         use egui::Key;
-        let last = order.len() as isize - 1;
-        let page = (((ui.available_height() - look::HEADER_HIGH) / pitch) as isize - 1).max(1);
-        let steps = [
-            (Key::ArrowDown, 1),
-            (Key::ArrowUp, -1),
-            (Key::PageDown, page),
-            (Key::PageUp, -page),
-            (Key::End, isize::MAX / 2),
-            (Key::Home, isize::MIN / 2),
-        ];
-        let pressed = ui.input_mut(|i| {
-            steps.into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k))
-        });
-        if let Some((_, by)) = pressed {
+        let seen = ui.available_height() - look::HEADER_HIGH;
+        let page = crate::list_keys::page_rows(seen, pitch);
+        if let Some(by) = crate::list_keys::take_move(ui) {
             let at = table.selected.and_then(|s| order.iter().position(|r| *r == s));
-            // (From none chosen: Down, Page Down and End as from before the
-            // first row, the others as from past the last.)
-            let from = at.map_or(if by > 0 { -1 } else { last + 1 }, |at| at as isize);
-            let to = from.saturating_add(by).clamp(0, last) as usize;
+            let to = crate::list_keys::step(at, order.len(), by, page).unwrap_or(0);
             table.selected = Some(order[to]);
         }
         if let Some(s) = table.selected {

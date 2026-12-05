@@ -2377,6 +2377,12 @@ impl<T> PartialEq for Same<T> {
 /// for the table as it is and the Find as it is typed (a large table's
 /// every cell was looked through at each frame), and again when either
 /// changes.
+/// Where the grid of table `doc` keeps its page, the rows in sight
+/// (`list_keys::keep_page`), for Page Up and Page Down.
+fn grid_page_id(doc: &TableDoc) -> egui::Id {
+    egui::Id::unique(("table-grid-page", doc.id))
+}
+
 fn shown_rows(doc: &mut TableDoc) -> Arc<Vec<usize>> {
     let within = Same(doc.within.clone());
     let description = doc.description();
@@ -2656,22 +2662,14 @@ pub(crate) fn keys_in(
     use egui::Key;
     let none = egui::Modifiers::NONE;
     let pressed = |ui: &mut Ui, m: egui::Modifiers, k: Key| ui.input_mut(|i| i.consume_key(m, k));
-    let last = rows.len() as isize - 1;
     // (Shift held: the selection reaches to where the keys go.)
     let shift = ui.input(|i| i.modifiers.shift);
     let mut to = None;
-    for (key, by) in [
-        (Key::ArrowDown, 1),
-        (Key::ArrowUp, -1),
-        (Key::PageDown, 15),
-        (Key::PageUp, -15),
-        (Key::End, isize::MAX / 2),
-        (Key::Home, isize::MIN / 2),
-    ] {
-        if pressed(ui, none, key) {
-            let next = (place as isize).saturating_add(by).clamp(0, last) as usize;
-            to = Some((rows[next], column));
-        }
+    // (A page: the rows in sight as the grid was last drawn.)
+    let page = crate::list_keys::kept_page(ui.ctx(), grid_page_id(doc), 15);
+    if let Some(by) = crate::list_keys::take_move(ui) {
+        let next = crate::list_keys::step(Some(place), rows.len(), by, page).unwrap_or(place);
+        to = Some((rows[next], column));
     }
     let (mut tab, mut back_tab) = (false, false);
     if pressed(ui, egui::Modifiers::SHIFT, Key::Tab) {
@@ -3019,6 +3017,7 @@ pub(crate) fn grid_in(
     let number_w = look::number_width(ui, doc.edit.table().len());
     let view_width = (ui.available_width() - number_w).max(0.0);
     let rows_height = (ui.available_height() - look::HEADER_HIGH - bar).max(row_height);
+    crate::list_keys::keep_page(ui.ctx(), grid_page_id(doc), rows_height, pitch);
     let scroll_edge = std::mem::take(&mut doc.edge_scroll);
     let mut target_x =
         (dragging && scroll_edge.x != 0.0).then_some((scroll_x + scroll_edge.x).max(0.0));

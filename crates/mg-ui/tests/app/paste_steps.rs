@@ -249,7 +249,7 @@ fn a_small_lift_set_by_hand_is_kept() {
     h.key_press(egui::Key::G);
     h.run_steps(3);
     settle(&mut h);
-    assert_eq!(lifted(&mut h)[0], false, "on the ground, not marked");
+    assert!(!lifted(&mut h)[0], "on the ground, not marked");
     let lift = drag_to(&mut h, Vec3::new(14.5, 12.5, 4.0));
     assert!(lift.abs() < 0.01, "on the ground still: {lift}");
 }

@@ -1593,7 +1593,7 @@ fn popover(ui: &Ui, qo: &mut QuickOpen, found: &Found, anchor: Rect) -> Option<H
     let width = anchor.width().max(want).min(room);
     let outer = width + around.x + bar;
     let left = anchor.left().min(window.right() - EDGE - outer).max(window.left() + EDGE);
-    qo.page = ((height / ROW).floor() as usize).max(1);
+    qo.page = crate::list_keys::page_rows(height, ROW);
     let mut chosen = None;
     let selected = qo.selected;
     let reveal = std::mem::take(&mut qo.reveal);

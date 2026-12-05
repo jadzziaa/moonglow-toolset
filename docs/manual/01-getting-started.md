@@ -166,7 +166,10 @@ Go to resource or command (Quick Open).
    You can use the tileset list with the keyboard as well as with the
    mouse. These are the keys of a list box:
    - **Up**, **Down**, **Home**, **End**, **Page Up**, and **Page Down**
-     move the choice.
+     move the choice. **Page Up** and **Page Down** go by a page: the rows
+     in sight, less one. This is the same in every list of Moonglow. If
+     no row is chosen, these keys choose the first row, and **End**
+     chooses the last row.
    - If you type the first letters of a tileset, the choice goes to it.
    - At first the name field has the keyboard. **Down** in the name field
      moves on into the list.

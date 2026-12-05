@@ -932,19 +932,9 @@ fn keyed(app: &mut Moonglow, ui: &mut Ui, rows: &[Row], has: bool, line: f32) ->
         return None;
     }
     let problem_rows = || rows.iter().enumerate().filter(|(_, r)| matches!(r, Row::Problem { .. }));
-    let page = ((ui.available_height() / line) as isize - 1).max(1);
+    let page = crate::list_keys::page_rows(ui.available_height(), line);
     let now = selected_row(&app.problems, rows);
-    let steps = [
-        (Key::ArrowDown, 1isize),
-        (Key::ArrowUp, -1),
-        (Key::PageDown, page),
-        (Key::PageUp, -page),
-        (Key::End, isize::MAX / 2),
-        (Key::Home, isize::MIN / 2),
-    ];
-    let pressed =
-        ui.input_mut(|i| steps.into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k)));
-    if let Some((_, by)) = pressed {
+    if let Some(by) = crate::list_keys::take_move(ui) {
         // (By findings, the headings passed over: the place among the
         // findings is worked out on the rows made for this revision, only
         // as a key is pressed.)
@@ -952,11 +942,8 @@ fn keyed(app: &mut Moonglow, ui: &mut Ui, rows: &[Row], has: bool, line: f32) ->
         if all.is_empty() {
             return None;
         }
-        let last = all.len() as isize - 1;
-        let from = now
-            .and_then(|r| all.iter().position(|x| *x == r))
-            .map_or(if by > 0 { -1 } else { last + 1 }, |x| x as isize);
-        let to = all[from.saturating_add(by).clamp(0, last) as usize];
+        let from = now.and_then(|r| all.iter().position(|x| *x == r));
+        let to = all[crate::list_keys::step(from, all.len(), by, page).unwrap_or(0)];
         if let Row::Problem { set, at } = rows[to] {
             app.problems.selected = Some((app.problems.sets[set].source.clone(), at));
             app.problems.scroll_to = true;

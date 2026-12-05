@@ -521,8 +521,8 @@ fn lines(app: &mut Moonglow, ui: &mut Ui) {
 }
 
 /// How many rows a page is in `ui`'s room.
-fn list_page(ui: &Ui) -> isize {
-    ((ui.available_height() / mg_uikit::row_pitch(ui)) as isize - 1).max(1)
+fn list_page(ui: &Ui) -> usize {
+    crate::list_keys::page_rows(ui.available_height(), mg_uikit::row_pitch(ui))
 }
 
 /// The arrows on a list of `len` rows (Up, Down, Page Up, Page Down, Home,
@@ -532,29 +532,14 @@ fn list_keys(
     ui: &mut Ui,
     len: usize,
     current: &mut Option<usize>,
-    page: isize,
+    page: usize,
 ) -> Option<Option<usize>> {
     use egui::Key;
     if len == 0 {
         return None;
     }
-    let last = len as isize - 1;
-    let steps = [
-        (Key::ArrowDown, 1),
-        (Key::ArrowUp, -1),
-        (Key::PageDown, page),
-        (Key::PageUp, -page),
-        (Key::End, isize::MAX / 2),
-        (Key::Home, isize::MIN / 2),
-    ];
-    let pressed =
-        ui.input_mut(|i| steps.into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k)));
-    if let Some((_, by)) = pressed {
-        // (From none: Down and Page Down and End as from before the first,
-        // the others as from past the last.)
-        let from = current.map_or(if by > 0 { -1 } else { last + 1 }, |at| at as isize);
-        let to = from.saturating_add(by).clamp(0, last) as usize;
-        *current = Some(to);
+    if let Some(by) = crate::list_keys::take_move(ui) {
+        *current = crate::list_keys::step(*current, len, by, page);
         return Some(None);
     }
     let at = (*current)?;
@@ -896,7 +881,7 @@ fn strings(ui: &mut Ui, d: &mut crate::bulk::TextReplace) -> Option<usize> {
     let has = report_table::has_keys(ui.ctx(), Keys::SearchResults);
     let line = ui.spacing().interact_size.y;
     let tall = line + ui.text_style_height(&egui::TextStyle::Body) + 4.0;
-    let page = ((ui.available_height() / tall) as isize - 1).max(1);
+    let page = crate::list_keys::page_rows(ui.available_height(), tall);
     let mut current = d.current;
     let mut go = None;
     let mut tick = None;

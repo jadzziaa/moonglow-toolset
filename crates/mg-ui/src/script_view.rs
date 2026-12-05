@@ -3866,12 +3866,15 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
             let typing = !w.filter.is_empty() && ui.memory(|m| m.has_focus(name_id));
             let (mut moved, mut widen): (isize, bool) = (0, false);
             let far = isize::MAX / 4;
+            // (A page: the rows in sight as the list was last drawn.)
+            let page_id = egui::Id::unique("open-script-list");
+            let page = crate::list_keys::kept_page(ui.ctx(), page_id, 10) as isize;
             let mut keys = vec![
                 (egui::Key::ArrowDown, 1),
                 (egui::Key::ArrowUp, -1),
-                (egui::Key::PageDown, 10),
+                (egui::Key::PageDown, page),
             ];
-            keys.push((egui::Key::PageUp, -10));
+            keys.push((egui::Key::PageUp, -page));
             if !typing {
                 keys.extend([(egui::Key::End, far), (egui::Key::Home, -far)]);
             }
@@ -3971,6 +3974,7 @@ fn open_script_ui(app: &mut Moonglow, ctx: &egui::Context) {
             };
             let (row, pitch) = mg_uikit::row_metrics(ui);
             let height = ui.available_height().max(3.0 * row);
+            crate::list_keys::keep_page(ui.ctx(), page_id, height, pitch);
             let mut list = egui::ScrollArea::vertical().auto_shrink(false).max_height(height);
             if moved != 0 {
                 let above = (height / 2.0 - pitch).max(0.0);

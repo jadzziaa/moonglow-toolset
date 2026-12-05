@@ -1440,23 +1440,14 @@ fn list(app: &mut Moonglow, ui: &mut Ui, which: Which) {
     let mut to_text = false;
     if has && !ui.ctx().egui_wants_keyboard_input() && !rows.is_empty() {
         use egui::Key;
-        let last = rows.len() as isize - 1;
-        let steps = [
-            (Key::ArrowDown, 1),
-            (Key::ArrowUp, -1),
-            (Key::PageDown, 10),
-            (Key::PageUp, -10),
-            (Key::End, isize::MAX / 2),
-            (Key::Home, isize::MIN / 2),
-        ];
-        let pressed = ui.input_mut(|i| {
-            steps.into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k))
-        });
-        if let Some((_, by)) = pressed {
+        // (A page: the rows in sight under the header.)
+        let seen = ui.available_height() - crate::table_view::look::HEADER_HIGH;
+        let page = crate::list_keys::page_rows(seen, pitch);
+        if let Some(by) = crate::list_keys::take_move(ui) {
             // (Looked for only as a key is pressed: a hundred thousand
             // rows each frame.)
             let at = v.selected.and_then(|s| rows.iter().position(|r| *r == s));
-            let to = at.map_or(0, |at| (at as isize).saturating_add(by).clamp(0, last)) as usize;
+            let to = crate::list_keys::step(at, rows.len(), by, page).unwrap_or(0);
             v.selected = Some(rows[to]);
             // (Into view, if it is not among the lines drawn.)
             let seen: Option<(usize, usize)> = ui.data(|d| d.get_temp(seen_id));

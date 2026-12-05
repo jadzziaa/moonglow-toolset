@@ -1908,22 +1908,12 @@ fn tile_table(app: &mut Moonglow, ui: &mut Ui, d: &mut TilesetDoc, t: &Tileset) 
     let tokens = mg_uikit::tokens(&ctx);
     mg_uikit::name_group(ui, TILES_TABLE);
     if has && !ctx.egui_wants_keyboard_input() && !rows.is_empty() {
-        use egui::Key;
-        let last = rows.len() as isize - 1;
-        let steps = [
-            (Key::ArrowDown, 1),
-            (Key::ArrowUp, -1),
-            (Key::PageDown, 10),
-            (Key::PageUp, -10),
-            (Key::End, isize::MAX / 2),
-            (Key::Home, isize::MIN / 2),
-        ];
-        let pressed = ui.input_mut(|i| {
-            steps.into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k))
-        });
-        if let Some((_, by)) = pressed {
+        // (A page: the rows in sight under the header.)
+        let seen = ui.available_height() - look::HEADER_HIGH;
+        let page = crate::list_keys::page_rows(seen, mg_uikit::row_metrics(ui).1);
+        if let Some(by) = crate::list_keys::take_move(ui) {
             let at = d.tile.and_then(|s| rows.iter().position(|r| *r == s));
-            let to = at.map_or(0, |at| (at as isize).saturating_add(by).clamp(0, last)) as usize;
+            let to = crate::list_keys::step(at, rows.len(), by, page).unwrap_or(0);
             d.tile = Some(rows[to]);
         }
     }

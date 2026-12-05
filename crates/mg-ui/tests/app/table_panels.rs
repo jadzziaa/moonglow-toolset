@@ -1412,7 +1412,8 @@ fn a_long_list_is_one_list_with_its_keys() {
     assert_eq!(cell(&h, id, (0, 1)).as_deref(), Some("150"), "letters went to V150");
     key(&mut h, egui::Key::PageDown);
     key(&mut h, egui::Key::Enter);
-    assert_eq!(cell(&h, id, (0, 1)).as_deref(), Some("158"), "a page on");
+    // (8.5 rows in sight: a page is 7, as in every list.)
+    assert_eq!(cell(&h, id, (0, 1)).as_deref(), Some("157"), "a page on");
     key(&mut h, egui::Key::Home);
     key(&mut h, egui::Key::Enter);
     assert_eq!(cell(&h, id, (0, 1)), None, "Home: none");

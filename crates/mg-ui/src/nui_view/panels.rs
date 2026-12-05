@@ -1131,7 +1131,7 @@ fn keys(
         }
         let at = selected_at(controls);
         let last = controls.len() - 1;
-        let page = ((high / mg_uikit::row_pitch(ui)) as usize).max(1);
+        let page = crate::list_keys::page_rows(high, mg_uikit::row_pitch(ui));
         let from = at.unwrap_or(0);
         let branch = |c: usize| matches!(&rows[controls[c]], Row::Control { branch: true, .. });
         let parent = |c: usize| {
@@ -1162,10 +1162,9 @@ fn keys(
             None
         };
         to = to.or(match pressed {
-            Some(Key::PageDown) => Some((from + page).min(last)),
-            Some(Key::PageUp) => Some(from.saturating_sub(page)),
-            Some(Key::Home) => Some(0),
-            Some(Key::End) => Some(last),
+            // (A list's keys: `list_keys::step`.)
+            Some(k) if crate::list_keys::Move::of(k).is_some() => crate::list_keys::Move::of(k)
+                .and_then(|m| crate::list_keys::step(at, controls.len(), m, page)),
             Some(Key::Enter) if at.is_some_and(branch) => {
                 let path = path_of(controls, from);
                 if !state.collapsed.remove(&path) {

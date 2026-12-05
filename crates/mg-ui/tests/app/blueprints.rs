@@ -4449,7 +4449,8 @@ fn the_keys_leave_a_color_past_the_list_or_show_the_one_they_go_to() {
             (Key::PageDown, v),
             (Key::End, v),
             (Key::ArrowUp, 175),
-            (Key::PageUp, 166),
+            // (A page: the rows of the list open, less one.)
+            (Key::PageUp, 170),
             (Key::Home, 0),
         ] {
             assert_eq!(keyed(&mut h, &shown, label, k), Some(i64::from(to)), "{label} {k:?}");

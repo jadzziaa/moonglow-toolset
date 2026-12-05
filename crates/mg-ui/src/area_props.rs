@@ -2366,26 +2366,11 @@ fn checklist(ui: &mut Ui, c: &mut AreaChooser, areas: &Listed, shown: &[usize]) 
         && !shown.is_empty()
     {
         use egui::Key;
-        let last = shown.len() - 1;
-        let now = at.unwrap_or(0);
-        let to = ui.input(|i| {
-            let page = lines.saturating_sub(1).max(1);
-            if i.key_pressed(Key::ArrowDown) {
-                Some(if at.is_none() { 0 } else { (now + 1).min(last) })
-            } else if i.key_pressed(Key::ArrowUp) {
-                Some(now.saturating_sub(1))
-            } else if i.key_pressed(Key::PageDown) {
-                Some((now + page).min(last))
-            } else if i.key_pressed(Key::PageUp) {
-                Some(now.saturating_sub(page))
-            } else if i.key_pressed(Key::Home) {
-                Some(0)
-            } else if i.key_pressed(Key::End) {
-                Some(last)
-            } else {
-                None
-            }
-        });
+        // (A page: the lines in sight less one, `list_keys::page_rows`.)
+        let page = lines.saturating_sub(1).max(1);
+        let to = ui
+            .input(crate::list_keys::pressed_move)
+            .and_then(|m| crate::list_keys::step(at, shown.len(), m, page));
         if let Some(to) = to {
             c.cursor = Some(areas[shown[to]].0);
             moved = Some(to);

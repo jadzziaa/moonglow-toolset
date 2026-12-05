@@ -6383,34 +6383,18 @@ fn cached_name_order(ui: &Ui, choices: &[mg_rules::Choice]) -> std::sync::Arc<Ve
 /// The arrow keys on a list of choices, as in Aurora: with the list's
 /// button `r` in focus (clicked, or reached with Tab), Up and Down choose
 /// the row before and after `current` among `rows` (in the order the list
-/// shows them), Page Up and Page Down ten away, Home and End the first
-/// and last. The row chosen so.
+/// shows them), Page Up and Page Down a page away (the rows its list shows
+/// open, less one, as every list's: `list_keys::page_rows`), Home and End
+/// the first and last. The row chosen so.
 pub(crate) fn arrow_pick(ui: &Ui, r: &egui::Response, rows: &[i64], current: i64) -> Option<i64> {
     if !hold_arrows(ui, r) || rows.is_empty() {
         return None;
     }
-    let last = rows.len() as i64 - 1;
-    let at = rows.iter().position(|&row| row == current).map(|a| a as i64);
-    let to = ui.input(|i| {
-        let key = |k| i.key_pressed(k) && i.modifiers.is_none();
-        let step = |by: i64| Some(at.map_or(0, |a| (a + by).clamp(0, last)));
-        if key(egui::Key::ArrowDown) {
-            step(1)
-        } else if key(egui::Key::ArrowUp) {
-            step(-1)
-        } else if key(egui::Key::PageDown) {
-            step(10)
-        } else if key(egui::Key::PageUp) {
-            step(-10)
-        } else if key(egui::Key::Home) {
-            Some(0)
-        } else if key(egui::Key::End) {
-            Some(last)
-        } else {
-            None
-        }
-    })?;
-    rows.get(to as usize).copied().filter(|&row| row != current)
+    let at = rows.iter().position(|&row| row == current);
+    let by = ui.input(|i| i.modifiers.is_none().then(|| crate::list_keys::pressed_move(i)))??;
+    let page = crate::list_keys::page_rows(ui.spacing().combo_height, mg_uikit::row_pitch(ui));
+    let to = crate::list_keys::step(at, rows.len(), by, page)?;
+    rows.get(to).copied().filter(|&row| row != current)
 }
 
 /// A list of choices' box `r` takes the keyboard when clicked, and the
