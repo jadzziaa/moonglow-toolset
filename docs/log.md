@@ -2,6 +2,13 @@
 
 ## 2026-12-04
 
+* **Fix**: **Challenge ratings match Aurora's for the epic undead and the 92 stock creatures that differed; Advanced shows the calculated value** (a builder's report for 5.16.0; mg-rules, mg-ui; [Blueprints](manual/05-blueprints.md), [the note](research/notes_creature_cr.md)).
+  * **The walk rate** is the creature's `WalkRate` (Statistics › Movement Rate), a creaturespeed.2da row. Only the `Default` row, or no field, takes the appearance's. The earlier probes set `MovementRate`, which Aurora does not read. This fixes the dragon familiars, the mummy warrior, the golem, the formian queen, the basilisk, and the old man.
+  * **Templates raise the hit die.** Each `TemplateList` entry's `tmlt_<NAME>.ini` gives `NEWHD` (12 for the lich and vampire, 15 for the paragon), and the expected hit points take the larger of it and the class's die. This fixes the demilich (31 to 24), the summoned lich 30 (30 to 23), and the alhoon (21 to 18).
+  * **Item values** take a property's own `CostTable` where it is not 0, as Aurora does. This fixes the Black Blade of Disaster (34 to 39).
+  * **Advanced › Challenge Rating › Calculated** shows the value before rounding and the adjustment, with two decimal places, as Aurora's field does.
+  * Tests: `aurora_creatures.rs`'s `stock_and_epic_challenge_ratings_match_aurora` (6668 creatures built in Aurora: every stock blueprint, probes, and the 92 with one term taken out) and `calculated_ratings_match_aurora_s_creature_properties` (166 values read in Aurora's Creature Properties); `creature_challenge.rs`'s `advanced_shows_the_calculated_rating_as_aurora_does`; unit tests in `challenge.rs`. The 4204 earlier probes still match.
+  * Deferred: Aurora raises the hit points to one a level as Creature Properties open ([Deferred](deferred.md)).
 * **Update**: **V, not F, flips the snapping during a drag; F is Focus Selection alone again** (the owner's decision for 5.15.2; mg-ui; [Areas](manual/04-areas.md#selecting-and-arranging-objects)).
   * **V held during a drag** flips **Snap** and **Turn** for that drag, as F did in 5.15.1: a move, a turn, a tilt, a scale, an arrow, the start location, a spawn point, a blueprint dragged in, and a paint stroke. It also works with Shift held, for the handles. It does not work with Ctrl held, because Ctrl+V pastes. The Status Bar says "V: Snap", "V: Move freely", and while V is held "V: Snapping" or "V: Free".
   * **F is Focus Selection alone.** The gate that made Focus Selection do nothing during a snapping drag is removed: V is not Focus Selection's key, so the gate has no use.

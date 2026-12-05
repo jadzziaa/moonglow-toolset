@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:22:46Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T01:06:23Z }
 ---
 
 # Blueprints
@@ -1384,10 +1384,33 @@ A creature's editor has these pages:
   Feats page (see below).
 - **Special Abilities**.
 - **Inventory**.
-- Scripts, Advanced, Variables, Visuals, and Comments.
+- **Advanced**: the blueprint's ResRef, treasure model, corpse decay
+  time, perception range, subrace, deity, variables, the check boxes,
+  and **Challenge Rating**:
+  - **Calculated**: the rating before Moonglow rounds it and adds the
+    adjustment, with two decimal places, as Aurora shows it. Use it to
+    see how near a creature is to the next rating. You cannot edit it.
+  - **Adjustment**: a number that Moonglow adds to the rating.
+  - **Challenge rating**: the rating that the creature gets. The Basic
+    page shows the same rating.
+- Scripts, Variables, Visuals, and Comments.
 
 Moonglow calculates the creature's hit points and challenge rating
-again with every change, as Aurora does on OK.
+again with every change, as Aurora does on OK. The challenge rating
+uses the same calculation as Aurora. These are some of its parts:
+
+- The hit points count against the hit dice of the classes. A template
+  that Aurora's **Apply Template** gave the creature (a lich, a vampire)
+  can make the hit die larger. For example, a lich has a d12.
+- The speed is the creature's **Movement rate** (Statistics page). If
+  the movement rate is **Default**, the speed of the appearance is used.
+- The value of each item that the creature wears is added.
+
+Aurora's Creature Properties gives a creature at least one base hit
+point for each level when it opens. A wizard of level 30 with 20 base
+hit points gets 30, and the rating changes. Moonglow does not change
+the hit points. Thus, for such a creature, Aurora's **Calculated**
+value is different until you give the creature the same hit points.
 
 **Tools › Options › General › Set a creature's portrait with its
 appearance** is off unless you turn it on. When it is on, an appearance

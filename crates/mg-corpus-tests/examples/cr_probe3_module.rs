@@ -510,7 +510,8 @@ fn main() {
     let sweep: Vec<String> = arg.split(',').filter(|a| !a.is_empty()).map(str::to_owned).collect();
     // Each of the named stock blueprints with one thing taken out, to see
     // which term holds a difference.
-    let strip: [(&str, fn(&mut Struct)); 12] = [
+    type Strip = (&'static str, fn(&mut Struct));
+    let strip: [Strip; 12] = [
         ("as_is", |_| {}),
         ("no_gear", |s| s.set("Equip_ItemList", Value::List(Vec::new()))),
         ("no_feats", |s| s.set("FeatList", Value::List(Vec::new()))),

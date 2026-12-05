@@ -156,9 +156,23 @@ fn rating_label(f: &Form<'_>, ui: &mut Ui) {
         r.on_hover_ui(|ui| {
             let c = challenge(game, &ws.module, &f.root);
             ui.set_max_width(ui.spacing().tooltip_width);
-            ui.label(format!("Calculated {:.2}, rated {}", c.calculated, c.text()));
+            ui.label(format!("Calculated {}, rated {}", c.calculated_text(), c.text()));
         });
     }
+}
+
+/// The rating before it is rounded and adjusted, to two places, as
+/// Aurora's Creature Properties shows it on Advanced (worked out from the
+/// creature as it is: a builder balancing a creature on the edge of the
+/// next rating sees how near it is).
+fn calculated_label(f: &Form<'_>, ui: &mut Ui) {
+    let (Some(game), Some(ws)) = (f.app.game.as_deref(), f.app.ws.as_ref()) else {
+        ui.label("");
+        return;
+    };
+    let c = challenge(game, &ws.module, &f.root);
+    ui.label(c.calculated_text())
+        .on_hover_text("The rating before it is rounded and the adjustment is added.");
 }
 
 /// The Basic page's sections, in order (the Creature board's): down the
@@ -1235,6 +1249,11 @@ fn advanced(f: &mut Form<'_>, ui: &mut Ui) {
             ui.add_space(crate::widgets::SECTION_GAP);
             crate::widgets::section_heading(ui, "Challenge Rating");
             super::form_grid(ui, ("utc-cr", f.key)).spacing([12.0, 4.0]).show(ui, |ui| {
+                // (Aurora's order: what is calculated, the adjustment, and
+                // the rating they make.)
+                crate::widgets::field_label(ui, "Calculated");
+                calculated_label(f, ui);
+                ui.end_row();
                 crate::widgets::field_label(ui, "Adjustment");
                 // The rating is recalculated with it (`refresh_hit_points`).
                 let adjust = f.int("CRAdjust");

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:10:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T01:06:23Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -863,6 +863,16 @@ Nothing open.
     The item's icon grid (`item.rs`) has no Tab stop where the icon
     chosen is not among the base item's numbers and cell 0 is out of
     view.
+- **Aurora raises a creature's hit points to one a level as its
+  Creature Properties open** (a wizard 30 with 20 base hit points shows
+  30 on Statistics, and its challenge rating counts 30). Moonglow keeps
+  the stored hit points and rates them as Build does, so such a creature
+  can rate one lower in Moonglow's Creature Properties than in Aurora's.
+  Deferred for its unintended consequences: a form that changes the file
+  as it opens marks the blueprint changed and rewrites a field the
+  builder did not touch. Doing it waits on the owner's word.
+  ([the note](research/notes_creature_cr.md#what-creature-properties-shows),
+  the epic undead report, 2026-12-04)
 
 ## Remappable keys
 
