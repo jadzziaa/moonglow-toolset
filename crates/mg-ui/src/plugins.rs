@@ -2126,21 +2126,7 @@ impl Moonglow {
                 let cmd = Command::new(outcome.label, outcome.edits);
                 match self.apply_or_ask(cmd.clone(), Some(crate::Action::FinishPluginApply)) {
                     Ok(true) => {
-                        self.write_plugin_claims(&claims, name, title, console);
-                        // (Its haks go with its step of Undo.)
-                        if !written.is_empty()
-                            && let Some(step) = self.ws.as_ref().and_then(|w| w.last_step())
-                        {
-                            self.plugins.hak_steps.push((step, std::mem::take(&mut written)));
-                        }
-                        say(
-                            self,
-                            Level::Info,
-                            format!(
-                                "{name}: {title} changed {n} resource{} (Edit › Undo takes it back)",
-                                if n == 1 { "" } else { "s" }
-                            ),
-                        )
+                        self.plugin_edits_went_in(&claims, &mut written, n, name, title, console)
                     }
                     Ok(false) => {
                         // Held for the Protected Area prompt: keep haks and
@@ -2160,16 +2146,8 @@ impl Moonglow {
                     }
                     Err(e) => {
                         say(self, Level::Error, format!("{name}: {title}: {e}"));
-                        if self.take_haks_back(&mut written, name, title, console) {
-                            self.reload_resources(false);
-                        }
-                        if self.plugins.last_set.take().is_some() {
-                            say(
-                                self,
-                                Level::Info,
-                                format!("{name}: {title}: what it set is not kept"),
-                            );
-                        }
+                        let set = self.plugins.last_set.take().is_some();
+                        self.plugin_edits_kept_out(&mut written, set, name, title, console);
                     }
                 }
             }
@@ -2248,24 +2226,9 @@ impl Moonglow {
         };
         match self.apply_or_ask(pending.cmd.clone(), Some(crate::Action::FinishPluginApply)) {
             Ok(true) => {
-                let claims = std::mem::take(&mut pending.claims);
-                self.write_plugin_claims(&claims, &pending.name, &pending.title, console);
-                if !pending.written.is_empty()
-                    && let Some(step) = self.ws.as_ref().and_then(|w| w.last_step())
-                {
-                    self.plugins.hak_steps.push((step, std::mem::take(&mut pending.written)));
-                }
-                let n = pending.resources;
-                say(
-                    self,
-                    Level::Info,
-                    format!(
-                        "{}: {} changed {n} resource{} (Edit › Undo takes it back)",
-                        pending.name,
-                        pending.title,
-                        if n == 1 { "" } else { "s" }
-                    ),
-                );
+                let (n, name, title) = (pending.resources, &pending.name, &pending.title);
+                let written = &mut pending.written;
+                self.plugin_edits_went_in(&pending.claims, written, n, name, title, console);
                 if let Some(p) = &pending.plugin {
                     self.plugins.stale_panels(&p.manifest.id);
                     if let Some(set) = pending.settings {
@@ -2278,17 +2241,9 @@ impl Moonglow {
             }
             Err(e) => {
                 say(self, Level::Error, format!("{}: {}: {e}", pending.name, pending.title));
-                if self.take_haks_back(&mut pending.written, &pending.name, &pending.title, console)
-                {
-                    self.reload_resources(false);
-                }
-                if pending.settings.is_some() {
-                    say(
-                        self,
-                        Level::Info,
-                        format!("{}: {}: what it set is not kept", pending.name, pending.title),
-                    );
-                }
+                let set = pending.settings.is_some();
+                let (name, title) = (&pending.name, &pending.title);
+                self.plugin_edits_kept_out(&mut pending.written, set, name, title, console);
             }
         }
     }
@@ -2309,16 +2264,59 @@ impl Moonglow {
     /// prompt when cancelled or when the module is closed.
     pub(crate) fn cancel_pending_plugin_apply(&mut self) {
         let Some(mut pending) = self.plugins.pending_apply.take() else { return };
-        let console = pending.console;
-        if self.take_haks_back(&mut pending.written, &pending.name, &pending.title, console) {
+        let set = pending.settings.is_some();
+        let (name, title) = (&pending.name, &pending.title);
+        self.plugin_edits_kept_out(&mut pending.written, set, name, title, pending.console);
+    }
+
+    /// A plugin run's edits went in (at once, or after the Protected Area
+    /// window): the claims table's cells it set are written, its haks go
+    /// with its step of Undo, and the log says it changed `n` resources.
+    fn plugin_edits_went_in(
+        &mut self,
+        claims: &[mg_plugin::ClaimWrite],
+        written: &mut Vec<mg_plugin::HakWritten>,
+        n: usize,
+        name: &str,
+        title: &str,
+        console: bool,
+    ) {
+        self.write_plugin_claims(claims, name, title, console);
+        // (Its haks go with its step of Undo.)
+        if !written.is_empty()
+            && let Some(step) = self.ws.as_ref().and_then(|w| w.last_step())
+        {
+            self.plugins.hak_steps.push((step, std::mem::take(written)));
+        }
+        let s = if n == 1 { "" } else { "s" };
+        let text = format!("{name}: {title} changed {n} resource{s} (Edit › Undo takes it back)");
+        if console {
+            self.plugins.console_output.push((Level::Info, text.clone()));
+        }
+        self.log.said(Level::Info, text);
+    }
+
+    /// A plugin run's edits did not go in (they failed, or the Protected
+    /// Area window was called off): its haks are taken back (and read
+    /// again where one changed), and the log says what it `set` is not
+    /// kept.
+    fn plugin_edits_kept_out(
+        &mut self,
+        written: &mut Vec<mg_plugin::HakWritten>,
+        set: bool,
+        name: &str,
+        title: &str,
+        console: bool,
+    ) {
+        if self.take_haks_back(written, name, title, console) {
             self.reload_resources(false);
         }
-        if pending.settings.is_some() {
-            let text = format!("{}: {}: what it set is not kept", pending.name, pending.title);
+        if set {
+            let text = format!("{name}: {title}: what it set is not kept");
             if console {
                 self.plugins.console_output.push((Level::Info, text.clone()));
             }
-            self.log.info(text);
+            self.log.said(Level::Info, text);
         }
     }
 }
@@ -3748,6 +3746,127 @@ mod tests {
         assert!(held(shown[1]), "{shown:?}");
         assert!(app.job.is_none());
         app.cancel_pending_plugin_apply();
+    }
+
+    /// A window with a module open, its console shown.
+    fn applying_app() -> Moonglow {
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.ws = Some(mg_edit::Workspace::new(mg_module::Module::new()));
+        app
+    }
+
+    /// A command that goes in: one resource added.
+    fn goes_in() -> Command {
+        let key = mg_resman::ResKey::new(
+            mg_core::ResRef::from_str("note").unwrap(),
+            mg_core::ResType::TXT,
+        );
+        Command::new("Apply", vec![mg_edit::Edit::SetResource { key, data: Some(b"x".to_vec()) }])
+    }
+
+    /// A command that fails: a field of a resource the module has not.
+    fn fails() -> (Command, String) {
+        let key = mg_resman::ResKey::new(
+            mg_core::ResRef::from_str("gone").unwrap(),
+            mg_core::ResType::UTC,
+        );
+        let edit = mg_edit::Edit::SetField {
+            key,
+            path: mg_edit::GffPath::root(),
+            label: "Tag".into(),
+            value: None,
+        };
+        (Command::new("Apply", vec![edit]), mg_edit::EditError::NoResource(key).to_string())
+    }
+
+    /// A run held for the Protected Area window, its command `cmd`, and a
+    /// setting it set.
+    fn held(cmd: Command) -> PendingPluginApply {
+        PendingPluginApply {
+            plugin: None,
+            name: "First".into(),
+            title: "Apply".into(),
+            console: true,
+            cmd,
+            resources: 1,
+            written: Vec::new(),
+            settings: Some(vec![("n".into(), None)]),
+            claims: Vec::new(),
+        }
+    }
+
+    /// A run's outcome of `cmd`, with a setting it set.
+    fn outcome(cmd: Command) -> Outcome {
+        Outcome {
+            label: cmd.label.clone(),
+            edits: cmd.edits.clone(),
+            haks: Vec::new(),
+            folders: Vec::new(),
+            settings: vec![("n".into(), None)],
+            claims: Vec::new(),
+            said: Vec::new(),
+        }
+    }
+
+    /// Lines said, each with its level.
+    type Lines = Vec<(Level, String)>;
+
+    /// What the log and the console said last, `n` lines of each.
+    fn last_said(app: &Moonglow, n: usize) -> (Lines, Lines) {
+        let tail = |all: &[(Level, String)]| all[all.len().saturating_sub(n)..].to_vec();
+        (tail(&app.log.entries), tail(&app.plugins.console_output))
+    }
+
+    const CHANGED: &str = "First: Apply changed 1 resource (Edit › Undo takes it back)";
+    const NOT_KEPT: &str = "First: Apply: what it set is not kept";
+
+    /// A run's edits that go in say what they changed, in the log and the
+    /// console, whether they went in at once or after the Protected Area
+    /// window; held, the run is let go of.
+    #[test]
+    fn a_run_s_edits_that_go_in_say_what_they_changed() {
+        let changed = vec![(Level::Info, CHANGED.to_string())];
+        let mut app = applying_app();
+        let ran = Ok(outcome(goes_in()));
+        let held_back =
+            app.plugin_finished(None, "First", "Apply…", true, false, ran, &Logged::default());
+        assert!(!held_back);
+        assert_eq!(last_said(&app, 1), (changed.clone(), changed.clone()), "at once");
+        let mut app = applying_app();
+        app.plugins.pending_apply = Some(held(goes_in()));
+        app.finish_plugin_apply();
+        assert!(!app.held_for_protected());
+        assert_eq!(last_said(&app, 1), (changed.clone(), changed), "after the window");
+    }
+
+    /// A run's edits that fail say why and that what it set is not kept,
+    /// at once or after the Protected Area window; a held run called off
+    /// says only that what it set is not kept.
+    #[test]
+    fn a_run_s_edits_that_fail_or_are_called_off_keep_nothing() {
+        let (cmd, e) = fails();
+        let failed =
+            vec![(Level::Error, format!("First: Apply: {e}")), (Level::Info, NOT_KEPT.to_string())];
+        let mut app = applying_app();
+        let ran = Ok(outcome(cmd.clone()));
+        let held_back =
+            app.plugin_finished(None, "First", "Apply…", true, false, ran, &Logged::default());
+        assert!(!held_back);
+        assert_eq!(last_said(&app, 2), (failed.clone(), failed.clone()), "at once");
+        assert!(app.plugins.last_set.is_none(), "not kept");
+        let mut app = applying_app();
+        app.plugins.pending_apply = Some(held(cmd));
+        app.finish_plugin_apply();
+        assert!(!app.held_for_protected());
+        assert_eq!(last_said(&app, 2), (failed.clone(), failed), "after the window");
+        let mut app = applying_app();
+        app.plugins.pending_apply = Some(held(goes_in()));
+        let before = app.log.entries.len();
+        app.cancel_pending_plugin_apply();
+        assert!(!app.held_for_protected());
+        let not_kept = vec![(Level::Info, NOT_KEPT.to_string())];
+        assert_eq!(app.log.entries.len(), before + 1, "{:?}", app.log.entries);
+        assert_eq!(last_said(&app, 1), (not_kept.clone(), not_kept), "called off");
     }
 
     /// A number field whose value lies outside its limits (one kept from
