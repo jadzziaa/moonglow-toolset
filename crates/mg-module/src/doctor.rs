@@ -847,6 +847,43 @@ impl Cache {
 }
 
 /// Whether a layer holds custom content (the user's or the module's).
+/// The custom resources Verify looks at (tilesets, 2DAs, materials,
+/// models, shaders, and DDS textures), each with the index of the layer
+/// that gives it: those the load order takes from a custom layer that is
+/// not left out. The layers below the last such layer (the game's own,
+/// tens of thousands of names) can give none, and are not read.
+fn custom_resources(layers: &[Layer], skip: &Skip) -> BTreeMap<ResKey, usize> {
+    let kept = |layer: &Layer| {
+        layer.label != crate::bake::PENDING_LABEL && is_custom(layer) && !skip.source(&layer.label)
+    };
+    let mut custom: BTreeMap<ResKey, usize> = BTreeMap::new();
+    let Some(last) = layers.iter().rposition(kept) else { return custom };
+    let mut seen: HashSet<ResKey> = HashSet::new();
+    for (i, layer) in layers[..=last].iter().enumerate() {
+        if layer.label == crate::bake::PENDING_LABEL {
+            continue;
+        }
+        let keep_layer = kept(layer);
+        for key in layer.container.keys() {
+            if !matches!(
+                key.restype,
+                ResType::SET
+                    | ResType::TWODA
+                    | ResType::MTR
+                    | ResType::MDL
+                    | ResType::SHD
+                    | ResType::DDS
+            ) {
+                continue;
+            }
+            if seen.insert(key) && keep_layer && !skip.resource(&key) {
+                custom.insert(key, i);
+            }
+        }
+    }
+    custom
+}
+
 fn is_custom(layer: &Layer) -> bool {
     matches!(
         layer.priority,
@@ -1075,33 +1112,7 @@ pub fn examine_groups(
         models: HashMap::new(),
         models_read: ModelsRead::default(),
     };
-    let custom = timings.time("the custom resources", || {
-        let mut custom: BTreeMap<ResKey, usize> = BTreeMap::new();
-        let mut seen: HashSet<ResKey> = HashSet::new();
-        for (i, layer) in layers.iter().enumerate() {
-            if layer.label == crate::bake::PENDING_LABEL {
-                continue;
-            }
-            let keep_layer = is_custom(layer) && !skip.source(&layer.label);
-            for key in layer.container.keys() {
-                if !matches!(
-                    key.restype,
-                    ResType::SET
-                        | ResType::TWODA
-                        | ResType::MTR
-                        | ResType::MDL
-                        | ResType::SHD
-                        | ResType::DDS
-                ) {
-                    continue;
-                }
-                if seen.insert(key) && keep_layer && !skip.resource(&key) {
-                    custom.insert(key, i);
-                }
-            }
-        }
-        custom
-    });
+    let custom = timings.time("the custom resources", || custom_resources(layers, skip));
     if runs(&[ErfSize]) {
         timings.time("archives' sizes", || {
             for layer in layers.iter().filter(|l| is_custom(l)) {
@@ -4802,6 +4813,80 @@ mod tests {
         rm.add(priority::KEY, "game", LayerClass::Key, game);
         rm.add(priority::HAK_USER, "my.hak", LayerClass::Erf, h);
         rm
+    }
+
+    /// The custom resources, read down to the last custom layer, are
+    /// those a walk of every layer finds: a layer above the custom ones
+    /// still hides its names, and the layers below give none.
+    #[test]
+    fn the_custom_resources_stop_at_the_last_custom_layer() {
+        fn every_layer(layers: &[Layer], skip: &Skip) -> BTreeMap<ResKey, usize> {
+            let mut custom = BTreeMap::new();
+            let mut seen = HashSet::new();
+            for (i, layer) in layers.iter().enumerate() {
+                if layer.label == crate::bake::PENDING_LABEL {
+                    continue;
+                }
+                let keep_layer = is_custom(layer) && !skip.source(&layer.label);
+                for key in layer.container.keys() {
+                    if !matches!(
+                        key.restype,
+                        ResType::SET
+                            | ResType::TWODA
+                            | ResType::MTR
+                            | ResType::MDL
+                            | ResType::SHD
+                            | ResType::DDS
+                    ) {
+                        continue;
+                    }
+                    if seen.insert(key) && keep_layer && !skip.resource(&key) {
+                        custom.insert(key, i);
+                    }
+                }
+            }
+            custom
+        }
+        let layer = |names: &[(&str, ResType)]| {
+            let mut c = MemContainer::new();
+            for (n, t) in names {
+                c.insert(key(n, *t), b"x".to_vec());
+            }
+            c
+        };
+        let mut rm = ResMan::new();
+        rm.add(priority::TEMP, "temp", LayerClass::Directory, layer(&[("hidden", ResType::MDL)]));
+        rm.add(
+            priority::HAK_USER,
+            "hak:mine",
+            LayerClass::Erf,
+            layer(&[("hidden", ResType::MDL), ("mine", ResType::TWODA), ("x", ResType::NSS)]),
+        );
+        rm.add(priority::HAK, "hak:stock", LayerClass::Erf, layer(&[("stock", ResType::MDL)]));
+        rm.add(
+            priority::OVERRIDE,
+            "override",
+            LayerClass::Directory,
+            layer(&[("over", ResType::DDS), ("mine", ResType::TWODA), ("left", ResType::MTR)]),
+        );
+        rm.add(priority::MUSIC, "music", LayerClass::Directory, layer(&[("low", ResType::SET)]));
+        rm.add(
+            priority::KEY,
+            "game",
+            LayerClass::Key,
+            layer(&[("over", ResType::DDS), ("base", ResType::MDL)]),
+        );
+        let layers = rm.layers();
+        assert_eq!(layers.last().unwrap().priority, priority::KEY);
+        let skips: [&[&str]; 5] =
+            [&[], &["override"], &["hak:mine"], &["hak:mine", "override"], &["mine.2da"]];
+        for skip in skips {
+            let skip = Skip::parse(skip).unwrap();
+            assert_eq!(custom_resources(layers, &skip), every_layer(layers, &skip), "{skip:?}");
+        }
+        let found = custom_resources(layers, &Skip::default());
+        let names: Vec<String> = found.keys().map(|k| k.resref.to_string()).collect();
+        assert_eq!(names, ["left", "mine", "over"]);
     }
 
     fn checks(f: &[Finding]) -> Vec<(&str, String)> {
