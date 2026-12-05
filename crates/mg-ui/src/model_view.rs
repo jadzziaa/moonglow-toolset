@@ -256,13 +256,16 @@ pub(crate) const UNSEEN_AFTER: f64 = 2.0;
 /// panels): its camera, animation, play and lights as left, its targets
 /// let go of as every unseen view's.
 pub(crate) fn let_go_of_unseen(app: &mut Moonglow, now: f64) {
-    let Some(vp) = app.viewport.as_mut() else { return };
+    // (With no GPU too: without one, every view was kept for the session.)
+    let mut vp = app.viewport.as_mut();
     let mut unseen = Vec::new();
     for (source, view) in app.model_views.iter_mut() {
         if view.last_frame.is_some_and(|t| now - t <= UNSEEN_AFTER) {
             continue;
         }
-        if view.targets.is_some() {
+        if view.targets.is_some()
+            && let Some(vp) = vp.as_deref_mut()
+        {
             view.let_go_of_targets(vp);
         }
         // (Not drawn yet: opened this frame. A hak's too, unseen since: its
@@ -1655,6 +1658,8 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
             egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                 ui.colored_label(ui.visuals().error_fg_color, e);
             });
+            // (Shown: let go of as any other once unseen.)
+            view.last_frame = Some(ui.input(|i| i.time));
             app.model_views.insert(key, view);
             return false;
         }
@@ -1839,6 +1844,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
     let shaders = app.game_shaders();
     let Some(vp) = app.viewport.as_mut() else {
         ui.label("No GPU.");
+        view.last_frame = Some(ui.input(|i| i.time));
         app.model_views.insert(key, view);
         return false;
     };

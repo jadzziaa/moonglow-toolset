@@ -1804,3 +1804,37 @@ fn the_gallery_s_preview_stays_whole_as_it_turns() {
     inside(&h, &source, "framed");
     swept(&mut h, &source, "the gallery's plank");
 }
+
+/// A Preview's view that draws no picture (no GPU, or a model that cannot
+/// be read: a placeable of a row placeables.2da does not have) is let go
+/// of as every other once its blueprint is chosen no more: its last frame
+/// was never set, and without a GPU none was let go of, kept for the
+/// session.
+#[test]
+fn a_preview_drawn_with_no_picture_goes_once_unchosen() {
+    let Some(root) = mg_testkit::nwn_root() else { return };
+    let dir = mg_testkit::scratch_dir("ui-preview-no-picture");
+    let path = sample_module(&dir);
+    let game = game_data(&root);
+    let chest = game.resman.get_named("plc_chest1", ResType::UTP).unwrap();
+    let mut gff = mg_gff::Gff::read(&chest).unwrap();
+    gff.root.set("Appearance", mg_gff::Value::Dword(60_000));
+    let broken = ResKey::parse("zz_no_row", ResType::UTP).unwrap();
+    let mut m = mg_module::Module::open(&path).unwrap();
+    m.set_gff(broken, &gff).unwrap();
+    m.save().unwrap();
+    let mut app = game_app(&root, None);
+    app.open_module(&path);
+    let mut h = harness(app, 1400.0, 900.0);
+    settle(&mut h);
+    for key in [ResKey::parse("nw_bandit001", ResType::UTC).unwrap(), broken] {
+        h.state_mut().palette.selected = Some(key);
+        show(&mut h, Panel::Preview);
+        assert!(model_view_of(&h, key), "{key}: its view");
+        h.state_mut().palette.selected = None;
+        // (Longer than a view unseen is kept, by the window's clock.)
+        advance_clock(&mut h, 3.0);
+        settle(&mut h);
+        assert!(!model_view_of(&h, key), "{key}: let go of, no longer chosen");
+    }
+}
