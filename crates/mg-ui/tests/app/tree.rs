@@ -326,6 +326,53 @@ fn the_module_tree_by_the_keyboard() {
 
 /// Expand All and Collapse All open and close every group of the module
 /// tree at once.
+/// Page Down and Page Up move the module tree's cursor by the rows in
+/// sight less one, as every list's do (review 5.16 WG1).
+#[test]
+fn the_module_tree_s_page_keys_move_a_page() {
+    use mg_ui::TreeAt;
+    let dir = mg_testkit::scratch_dir("ui-tree-page");
+    let path = sample_module(&dir);
+    let mut m = Module::open(&path).unwrap();
+    for i in 0..120 {
+        let key = ResKey::parse(&format!("s{i:03}"), ResType::NSS).unwrap();
+        m.set(key, b"void main() { }\n".to_vec());
+    }
+    m.save().unwrap();
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = harness(app, 1200.0, 800.0);
+    unfold_left_dock(&mut h);
+    h.run();
+    let key = |h: &mut Harness<'_, Moonglow>, key: egui::Key| {
+        h.key_press(key);
+        h.run();
+        h.run();
+    };
+    let at = |h: &Harness<'_, Moonglow>| h.state().tree_cursor;
+    h.get_by_label("start").click();
+    h.run();
+    key(&mut h, egui::Key::S);
+    assert_eq!(at(&h), Some(TreeAt::Group("Scripts")));
+    for _ in 0..2 {
+        if matches!(at(&h), Some(TreeAt::Group(_))) {
+            key(&mut h, egui::Key::ArrowRight);
+        }
+    }
+    let hello = ResKey::parse("hello", ResType::NSS).unwrap();
+    assert_eq!(at(&h), Some(TreeAt::Resource(hello)), "the first script");
+    key(&mut h, egui::Key::PageDown);
+    let script = match at(&h) {
+        Some(TreeAt::Resource(k)) => k.resref.to_string(),
+        other => panic!("{other:?}"),
+    };
+    let n: usize = script[1..].parse().unwrap();
+    assert!(n >= 5, "a page down: {script}");
+    key(&mut h, egui::Key::PageUp);
+    assert_eq!(at(&h), Some(TreeAt::Resource(hello)), "and a page back up");
+}
+
 #[test]
 fn the_module_tree_s_groups_open_and_close_together() {
     let Some((mut h, area)) = area_ui_harness("fold-tree") else { return };

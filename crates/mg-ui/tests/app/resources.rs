@@ -2410,6 +2410,15 @@ fn the_resource_browser_s_filter_and_list_take_the_keys() {
     h.run_steps(2);
     h.key_press(egui::Key::Home);
     h.run_steps(2);
+    // Page Down: the rows in sight less one, or the last row (review 5.16
+    // WG1).
+    h.key_press(egui::Key::PageDown);
+    h.run_steps(2);
+    let page = h.state().browser.cursor.unwrap();
+    assert!(page >= 3, "a page down: row {page}");
+    h.key_press(egui::Key::PageUp);
+    h.run_steps(2);
+    assert_eq!(h.state().browser.cursor, Some(0), "and a page back up");
     h.key_press(egui::Key::ArrowDown);
     h.run_steps(2);
     assert_eq!(h.state().browser.cursor, Some(1));

@@ -2567,6 +2567,14 @@ fn open_script_opens_the_scripts_selected_together() {
     h.key_press(egui::Key::End);
     h.run_steps(2);
     assert_eq!(selected(&h), ["s6"]);
+    // Page Up and Page Down: the rows in sight less one, here every one
+    // (review 5.16 WG1).
+    h.key_press(egui::Key::PageUp);
+    h.run_steps(2);
+    assert_eq!(selected(&h), ["hello"], "a page up");
+    h.key_press(egui::Key::PageDown);
+    h.run_steps(2);
+    assert_eq!(selected(&h), ["s6"], "a page down");
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Home);
     h.run_steps(2);
     assert_eq!(selected(&h), all);

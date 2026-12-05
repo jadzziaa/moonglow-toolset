@@ -516,6 +516,17 @@ fn the_outliner_lays_out_its_rows_in_sight_alone() {
     settle(&mut h);
     let rows = h.get_by_label(tv::TILES_TABLE).query_all_by_label_contains("Tile ").count();
     assert!(rows > 5 && rows < 60, "{rows} of the table's rows laid out");
+    // Page Down and Page Up: the rows in sight less one (review 5.16 WG1).
+    click_pos(&h, tile_row(&h, 0).center());
+    settle(&mut h);
+    assert_eq!(doc(&h).tile, Some(0));
+    h.key_press(egui::Key::PageDown);
+    settle(&mut h);
+    let page = doc(&h).tile.unwrap();
+    assert!(page >= 5 && page < rows, "a page down: tile {page} of {rows} in sight");
+    h.key_press(egui::Key::PageUp);
+    settle(&mut h);
+    assert_eq!(doc(&h).tile, Some(0), "and a page back up");
 }
 
 /// The tile table's keys are the active editor's: a click on a row gives
