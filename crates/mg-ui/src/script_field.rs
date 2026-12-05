@@ -454,8 +454,10 @@ pub(crate) struct Untitled {
 }
 
 /// [`Moonglow::script_names`] kept: the names, and the workspace's
-/// identity, revision and resman's layer count they were made for.
-pub(crate) type NamesKept = ((u64, u64, usize), std::sync::Arc<Vec<ResRef>>);
+/// identity and revision, the resman's layer count and the load order's
+/// changes ([`Moonglow::load_order`]: Reload Resources reads a hak again
+/// in place) they were made for.
+pub(crate) type NamesKept = ((u64, u64, usize, u64), std::sync::Arc<Vec<ResRef>>);
 
 impl Moonglow {
     /// The drop lists' names: the module's scripts and its haks' (`.nss`),
@@ -466,6 +468,7 @@ impl Moonglow {
             self.ws.as_ref().map_or(0, |ws| ws.identity()),
             self.ws.as_ref().map_or(0, |ws| ws.revision()),
             layers,
+            self.load_order,
         );
         if let Some((s, names)) = &self.script_names
             && *s == stamp
@@ -983,5 +986,30 @@ mod tests {
         assert!(!app.scripts.contains_key(&key));
         let said = "Could not read nw_c2_default1.nss from the game";
         assert!(app.log.entries.iter().any(|(_, m)| m == said), "{:?}", app.log.entries);
+    }
+
+    /// Reload Resources reads a hak again in place (as many layers as
+    /// before, the module unchanged): the drop lists take its scripts as
+    /// they are now. Review 5.16: SC3.
+    #[test]
+    fn the_script_names_follow_a_hak_read_again() {
+        use mg_resman::{LayerClass, MemContainer, ResMan, priority};
+        let hak = |name: &str| {
+            let mut layer = MemContainer::new();
+            layer.insert(ResKey::parse(name, ResType::NSS).unwrap(), b"void main() {}".to_vec());
+            let mut rm = ResMan::new();
+            rm.add(priority::HAK, "hak:h", LayerClass::Erf, layer);
+            mg_rules::GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH))
+        };
+        let (mut app, _) = three_creatures("ui-sf-names-reload");
+        app.game = Some(std::sync::Arc::new(hak("old_one")));
+        let names = |app: &mut Moonglow| -> Vec<String> {
+            app.script_names().iter().map(ToString::to_string).collect()
+        };
+        assert_eq!(names(&mut app), ["old_one"]);
+        // (Read again: the same layers, in place.)
+        std::sync::Arc::get_mut(app.game.as_mut().unwrap()).unwrap().resman = hak("new_one").resman;
+        app.load_order_changed();
+        assert_eq!(names(&mut app), ["new_one"]);
     }
 }
