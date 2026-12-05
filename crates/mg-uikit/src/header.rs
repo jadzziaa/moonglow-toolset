@@ -665,7 +665,8 @@ pub struct HeaderOutput<R> {
     /// Where each item went, by its name, in the row's order (separators
     /// left out); after a popover unfolded into the row, its switch's and
     /// rows' names, after a joined group its buttons', each in the
-    /// group's place.
+    /// group's place. Filled only while [`record_headers`] is on (tests):
+    /// empty otherwise.
     pub places: Vec<(String, Place)>,
     /// The names of the buttons clicked (on the row or in More) and of
     /// the action rows chosen in its popovers.
@@ -690,7 +691,8 @@ impl<R> HeaderOutput<R> {
         self.clicked.iter().any(|c| c == name)
     }
 
-    /// Where the item named `name` went.
+    /// Where the item named `name` went, while [`record_headers`] is on
+    /// (tests): `None` otherwise, [`HeaderOutput::places`] being empty.
     pub fn place(&self, name: &str) -> Option<Place> {
         self.places.iter().find(|(n, _)| n == name).map(|(_, p)| *p)
     }

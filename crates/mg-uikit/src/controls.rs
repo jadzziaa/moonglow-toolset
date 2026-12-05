@@ -625,7 +625,7 @@ pub fn code_frame() -> egui::Frame {
 /// A slider in the theme (the mock's `.slider`): egui's [`egui::Slider`]
 /// (its drag, keys, value field and accessible value are egui's), drawn in
 /// a scope where its rail is an `inset` well, the part up to its thumb
-/// `accent-fill`, and its thumb ringed in `text-2` and filled
+/// `accent-fill`, and its thumb ringed in `slider-thumb-ring` (none in dark) and filled
 /// `slider-thumb`, at rest, under the pointer or held (M4's U25: at rest it
 /// had been the rail's color, egui filling both alike); [read only](read_only), quiet in
 /// `text-3` and the same under the pointer. `slider(ui, Slider::new(&mut v, 0..=100))`
@@ -1146,7 +1146,7 @@ fn focused_field_border(ctx: &egui::Context, t: &Tokens, style: &Style) {
     let selection = style.visuals.selection.stroke.color;
     let fills = [style.visuals.text_edit_bg_color(), style.visuals.panel_fill];
     // Path 1 (no pointer press/click/release this pass): `read_response`
-    // has zero side effects on focus or `used_ids` in egui 0.36 and yields
+    // has zero side effects on focus or `used_ids` in egui 0.37 and yields
     // the exact layer and outer rect of the focused TextEdit (including empty
     // fields and first-frame AccessKit/Tab focus).
     let pointer_acted =
