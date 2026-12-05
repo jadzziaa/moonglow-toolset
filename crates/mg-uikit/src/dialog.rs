@@ -23,7 +23,7 @@ pub const EMPTY_BUTTON_ROOM: f32 = 4.0;
 /// The widest its sentence runs before it wraps.
 pub const EMPTY_WIDEST: f32 = 420.0;
 /// Its icon's side (`.empty .ic`: 32 px, `.ic-xl`).
-pub const EMPTY_ICON: f32 = 32.0;
+pub const EMPTY_ICON: f32 = metrics::ICON_LARGE;
 
 /// A pane or an editor with nothing in it (`.empty`): its kind's icon
 /// large in `text-3`, what it is in `text-2`, a sentence in `text-3`
