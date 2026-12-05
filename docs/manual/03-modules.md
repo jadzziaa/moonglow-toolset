@@ -1874,7 +1874,9 @@ A command is its text, or a table of these keys:
   them;
 - `writes = false`: it writes none of the module's files, as for a
   submit. The haks stay open while it runs;
-- `input = true`: it reads what you type (see step 4 below).
+- `input = true`: it reads what you type (see step 4 below);
+- `view_picture = true`: it gets a picture of the area view (see
+  [A picture of the area view](#a-picture-of-the-area-view) below).
 
 The commands are also in **Quick Open**, under Project. They are in
 **Tools › Options › Keyboard** under Project Commands. There, the keys that
@@ -1916,13 +1918,18 @@ When you choose a command, Moonglow does these steps:
      says so.
    - A command with `writes = false` leaves the haks open, so the open
      areas are not drawn again after it.
+   - While the haks are closed, each area view keeps the picture that it
+     had. Moonglow does not draw the area again without the haks (an area
+     on a hak's tileset would show only its grid). It reads the areas again
+     after the command.
 4. **It runs the command** in the project's folder, by the system's shell:
    `sh -c` on Linux and macOS, and `cmd /S /C` on Windows. Thus a text
    that begins with a quoted program (`"%MOONGLOW_MG%" tlk-alloc "my
    module"`) runs as written.
    - It sets `MOONGLOW_PROJECT` (the
      folder), `MOONGLOW_BUILDER` (your code, where you have one), and
-     `MOONGLOW_MG`.
+     `MOONGLOW_MG`. A command with `view_picture = true` can also get
+     `MOONGLOW_VIEW_PNG` ([below](#a-picture-of-the-area-view)).
    - `MOONGLOW_MG` is the whole path of the `mg` that came with Moonglow
      (`mg.exe` in its folder on Windows, whose installer does not put it
      on `PATH`). It is for a script that runs `mg`, for example a Git
@@ -1973,6 +1980,44 @@ When you choose a command, Moonglow does these steps:
 The menu is there but off for a module without commands (a `.mod`, or a
 project whose `moonglow.toml` names none). A command without a text for
 this system is there but off.
+
+#### A picture of the area view
+
+A command with `view_picture = true` gets a picture of the area view.
+For example, a submit script can attach the picture to the pull request
+that it opens:
+
+```toml
+[commands]
+submit = { run = "bin/submit", writes = false, view_picture = true }
+```
+
+- Before the command runs, Moonglow writes the area view that you looked
+  at last to a PNG file. The picture is the view as Moonglow drew it: the
+  camera, the objects, the lighting, and the selection boxes. Moonglow
+  writes it before it closes the haks.
+- If the view is not fully drawn yet (its models or textures are still
+  being read, for example just after you open the area or after an
+  update), the command waits until it is. After 20 seconds, the command
+  runs without the picture, and the log shows a warning. Thus a picture
+  never shows a half-drawn view.
+- The picture has the pixel size of the view. If the view is wider than
+  1,920 pixels, Moonglow makes the picture smaller, with the same shape.
+- `MOONGLOW_VIEW_PNG` is the whole path of the file. The file is in
+  Moonglow's own scratch folder (in its cache folder). Moonglow writes the
+  same file again for each command, and removes the folder after a week.
+- If no area view is open, `MOONGLOW_VIEW_PNG` is not set. This is also
+  so if the view's tab was behind another tab for some time, because
+  Moonglow then lets go of the picture. Show the area's tab before you run
+  the command.
+- If Moonglow cannot get the picture, the log shows a warning, and the
+  command runs without `MOONGLOW_VIEW_PNG`.
+- A command without `view_picture = true` never gets `MOONGLOW_VIEW_PNG`.
+
+To find out if the command got a picture:
+- On Linux and macOS (`sh`): `if [ -n "${MOONGLOW_VIEW_PNG:-}" ]; then
+  …; fi`.
+- On Windows (`cmd`): `if defined MOONGLOW_VIEW_PNG ( … )`.
 
 #### A command as the module opens
 

@@ -429,6 +429,10 @@ pub struct ProjectCommand {
     /// question it asks answered there). Else its input is closed, so a
     /// question it asks has its answer empty at once rather than waiting.
     pub input: bool,
+    /// Whether it is given a picture of the area view (`view_picture =
+    /// true`): Moonglow writes the view shown last to a PNG before it
+    /// runs, and names the file in `MOONGLOW_VIEW_PNG`.
+    pub view_picture: bool,
 }
 
 /// `[nwsync] upload`: the command Build › Publish to NWSync runs to send
@@ -960,12 +964,20 @@ impl<'a> Reader<'a> {
             return None;
         }
         let label = label_of(&name);
-        let mut c =
-            ProjectCommand { label, name, run: None, writes: true, key: None, input: false };
+        let mut c = ProjectCommand {
+            label,
+            name,
+            run: None,
+            writes: true,
+            key: None,
+            input: false,
+            view_picture: false,
+        };
         match value.get_ref() {
             DeValue::String(s) => c.run = Some(s.to_string()),
             DeValue::Table(t) => {
                 let (label, writes, key, name) = (&mut c.label, &mut c.writes, &mut c.key, &c.name);
+                let view_picture = &mut c.view_picture;
                 c.run = self.run_table(t, &mut c.input, |r, e| match e.0.get_ref().as_ref() {
                     "label" => {
                         if let Some(l) = r.text(e).filter(|l| !l.trim().is_empty()) {
@@ -977,6 +989,10 @@ impl<'a> Reader<'a> {
                         _ => r.warn(e.1.span().start, "writes is true or false"),
                     },
                     "key" => *key = r.text(e).filter(|k| !k.trim().is_empty()),
+                    "view_picture" => match e.1.get_ref() {
+                        DeValue::Boolean(b) => *view_picture = *b,
+                        _ => r.warn(e.1.span().start, "view_picture is true or false"),
+                    },
                     _ => r.unknown(&format!("commands.{name}"), e),
                 });
             }
@@ -3348,7 +3364,9 @@ keeper_variable = "tdod_store"
              only_windows = { windows = \"x.cmd\" }\n\"two words\" = \"x\"\nbad = 3\nempty = \"\"\n\
              review = { run = \"bin/review\", writes = false, key = \"Ctrl+Shift+R\" }\n\
              odd = { run = \"x\", writes = \"no\" }\n\
-             ask = { run = \"bin/ask\", input = true }\nodder = { run = \"x\", input = 1 }\n",
+             ask = { run = \"bin/ask\", input = true }\nodder = { run = \"x\", input = 1 }\n\
+             shot = { run = \"bin/shot\", view_picture = true }\n\
+             blurry = { run = \"x\", view_picture = \"yes\" }\n",
         );
         assert_eq!(
             p.warnings,
@@ -3358,8 +3376,12 @@ keeper_variable = "tdod_store"
                  label = \"…\" }",
                 "moonglow.toml:10: writes is true or false",
                 "moonglow.toml:12: input is true or false",
+                "moonglow.toml:14: view_picture is true or false",
             ]
         );
+        let shot = p.commands.iter().find(|c| c.name == "shot").unwrap();
+        assert!(shot.view_picture);
+        assert!(p.commands.iter().filter(|c| c.name != "shot").all(|c| !c.view_picture));
         let ask = p.commands.iter().find(|c| c.name == "ask").unwrap();
         assert!(ask.input);
         assert!(p.commands.iter().filter(|c| c.name != "ask").all(|c| !c.input), "closed");
@@ -3385,6 +3407,8 @@ keeper_variable = "tdod_store"
                 ("odd", "Odd", Some("x")),
                 ("ask", "Ask", Some("bin/ask")),
                 ("odder", "Odder", Some("x")),
+                ("shot", "Shot", Some("bin/shot")),
+                ("blurry", "Blurry", Some("x")),
             ]
         );
         // What was allowed is never read from the project's files, the

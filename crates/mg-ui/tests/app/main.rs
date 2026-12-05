@@ -123,6 +123,7 @@ mod tree;
 mod trigger_corners;
 mod typed_text;
 mod updates;
+mod view_picture;
 mod welcome;
 mod window_pane_sizes;
 mod windows;

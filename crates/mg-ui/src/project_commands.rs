@@ -122,7 +122,26 @@ pub(crate) struct CommandsState {
     /// The project's `[commands] on_open`, to run once the module that
     /// was opened with it has finished opening.
     pub(crate) on_open: Option<String>,
+    /// A command with `view_picture` waiting for the area view to be
+    /// drawn whole ([`view_wait_frame`]).
+    view_wait: Option<ViewWait>,
 }
+
+/// A command waiting for the area view's picture: its name, since when,
+/// whether the wait was given up (it runs without the picture), and
+/// whether it was asked to run (once).
+#[derive(Debug)]
+struct ViewWait {
+    name: String,
+    since: std::time::Instant,
+    given_up: bool,
+    asked: bool,
+}
+
+/// How long a command with `view_picture` waits for the area view to be
+/// drawn whole (its models and textures read) before it runs without
+/// the picture.
+pub(crate) const VIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// What a line of a command's output is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,7 +285,59 @@ pub(crate) fn run(app: &mut Moonglow, name: &str) {
         app.project_commands.ask = Some(ask);
         return;
     }
-    start(app, &c.label, &text, &root, (c.writes, c.input));
+    // (A picture of a view still being drawn would be a half-drawn one:
+    // waited for, `view_wait_frame`.)
+    let waited = app.project_commands.view_wait.take_if(|w| w.name == c.name && w.asked);
+    let view_picture = match waited {
+        Some(w) => !w.given_up,
+        None if c.view_picture && view_still_drawn(app) => {
+            let since = std::time::Instant::now();
+            let wait = ViewWait { name: c.name, since, given_up: false, asked: false };
+            app.project_commands.view_wait = Some(wait);
+            return;
+        }
+        None => c.view_picture,
+    };
+    start(app, &c.label, &text, &root, (c.writes, c.input, view_picture));
+}
+
+impl Moonglow {
+    /// Whether a project's command waits for the area view to be drawn
+    /// whole before it runs (`view_picture`): for the tests.
+    #[doc(hidden)]
+    pub fn command_waits_for_view(&self) -> bool {
+        self.project_commands.view_wait.is_some()
+    }
+}
+
+/// Whether the area view shown last is open and still being drawn
+/// ([`crate::area_view::AreaView::being_drawn`]).
+fn view_still_drawn(app: &Moonglow) -> bool {
+    let view = crate::commands::shown_area(app).and_then(|a| app.area_views.get(&a));
+    view.is_some_and(crate::area_view::AreaView::being_drawn)
+}
+
+/// A command waiting for the area view to be drawn whole runs once it
+/// is, or once it has waited [`VIEW_WAIT`], without the picture then
+/// (said in the log): never with a picture of a view half drawn.
+pub(crate) fn view_wait_frame(app: &mut Moonglow, ctx: &egui::Context) {
+    let drawing = view_still_drawn(app);
+    let Some(wait) = app.project_commands.view_wait.as_mut().filter(|w| !w.asked) else { return };
+    if drawing && wait.since.elapsed() < VIEW_WAIT {
+        crate::jobs::repaint_in(ctx, 0.25);
+        return;
+    }
+    wait.given_up = drawing;
+    wait.asked = true;
+    let name = wait.name.clone();
+    if drawing {
+        app.log.warn(format!(
+            "{name}: the area view was still being drawn after {} seconds; it runs without its \
+             picture",
+            VIEW_WAIT.as_secs()
+        ));
+    }
+    app.actions.push(crate::Action::ProjectCommand(name));
 }
 
 /// The project's `[commands] on_open`, once its module has finished
@@ -590,7 +661,13 @@ pub(crate) struct Run {
 /// Runs a project's command as a job (the window takes nothing else
 /// meanwhile), the module's files let go (its haks only where it
 /// `writes`), and reads them again after.
-fn start(app: &mut Moonglow, label: &str, text: &str, root: &Path, (writes, input): (bool, bool)) {
+fn start(
+    app: &mut Moonglow,
+    label: &str,
+    text: &str,
+    root: &Path,
+    (writes, input, view_picture): (bool, bool, bool),
+) {
     let mut command = shell(text, root, input);
     command.env("MOONGLOW_PROJECT", root);
     if let Some(code) =
@@ -598,10 +675,14 @@ fn start(app: &mut Moonglow, label: &str, text: &str, root: &Path, (writes, inpu
     {
         command.env("MOONGLOW_BUILDER", code);
     }
-    // (Another job under way: said, and nothing let go.)
-    if app.job.is_none() {
+    // (Another job under way: said, nothing let go, and no picture.)
+    let picture = if app.job.is_none() {
         app.log.info(format!("{label}: {text} (in {})", root.display()));
-    }
+        view_picture.then(|| write_view_picture(app, label)).flatten()
+    } else {
+        None
+    };
+    set_view_png(&mut command, picture.as_deref());
     let run = Run {
         label: label.to_string(),
         steps: vec![Step { note: None, command }],
@@ -610,6 +691,69 @@ fn start(app: &mut Moonglow, label: &str, text: &str, root: &Path, (writes, inpu
         let_go: Some(writes),
     };
     run_steps(app, run, |_, _, _| {});
+}
+
+/// The widest picture of the area view a command is given
+/// (`view_picture = true`), pixels: a wider view's is made smaller, its
+/// shape kept.
+pub(crate) const VIEW_PICTURE_WIDTH: u32 = 1920;
+
+/// The size a view's picture of `width` by `height` pixels is written
+/// at: its own, at most [`VIEW_PICTURE_WIDTH`] wide.
+pub(crate) fn view_picture_size(width: u32, height: u32) -> (u32, u32) {
+    if width <= VIEW_PICTURE_WIDTH {
+        return (width, height);
+    }
+    let h = (u64::from(height) * u64::from(VIEW_PICTURE_WIDTH)).div_ceil(u64::from(width));
+    (VIEW_PICTURE_WIDTH, u32::try_from(h).unwrap_or(u32::MAX).max(1))
+}
+
+/// The file a command's picture of the area view is written to: one,
+/// written again for each command, in Moonglow's own scratch folder for
+/// this run (private, and taken away a week after).
+fn view_picture_path() -> std::io::Result<PathBuf> {
+    Ok(mg_module::build::own_scratch_dir()?.join("view.png"))
+}
+
+/// Writes the picture of the area view shown last, as it was drawn, to
+/// [`view_picture_path`]: its path, or None where no area view is open
+/// (or none drawn), or where it failed, which is logged as a warning (the
+/// command runs without it).
+fn write_view_picture(app: &mut Moonglow, label: &str) -> Option<PathBuf> {
+    let read = (app.viewport.as_ref())
+        .zip(crate::commands::shown_area(app).and_then(|a| app.area_views.get(&a)))
+        .and_then(|(vp, view)| view.read_picture(&vp.gpu));
+    let written = read?.and_then(|picture| {
+        let (w, h) = view_picture_size(picture.width, picture.height);
+        let picture = if (w, h) == (picture.width, picture.height) {
+            picture
+        } else {
+            mg_image::adjust::resize(&picture, w, h)
+        };
+        let png = mg_image::png::write_rgba(w, h, &picture.data)?;
+        let path = view_picture_path().map_err(|e| e.to_string())?;
+        std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
+    });
+    match written {
+        Ok(path) => Some(path),
+        Err(e) => {
+            app.log
+                .warn(format!("{label}: no picture of the area view ({e}); it runs without one"));
+            None
+        }
+    }
+}
+
+/// Names the picture of the area view in `MOONGLOW_VIEW_PNG`, or leaves
+/// it unset: never a value Moonglow's own environment had. (Unset, not
+/// empty: `if defined` is then the test in `cmd`, and `-n` in `sh`,
+/// with no empty value to tell apart.)
+fn set_view_png(command: &mut Command, picture: Option<&Path>) {
+    match picture {
+        Some(path) => command.env("MOONGLOW_VIEW_PNG", path),
+        None => command.env_remove("MOONGLOW_VIEW_PNG"),
+    };
 }
 
 /// Runs `run`'s programs in turn as a job, each after the one before
@@ -803,6 +947,7 @@ fn ended_with(app: &mut Moonglow, said: String) {
 /// again (on a thread of their own, as the watch's are).
 fn reopened(app: &mut Moonglow, released: bool) {
     take_output(app);
+    app.hold_areas_end();
     if released {
         app.sync_haks();
     }
@@ -1148,6 +1293,42 @@ mod mg_tests {
         app.apply_options(draft);
         assert!(app.ws.is_some(), "opened again");
         assert!(app.project_commands.on_open.is_none());
+    }
+
+    /// A view's picture is written at its own size up to 1920 pixels
+    /// wide, a wider one made smaller with its shape kept.
+    #[test]
+    fn a_view_picture_is_at_most_1920_wide() {
+        assert_eq!(view_picture_size(1000, 700), (1000, 700));
+        assert_eq!(view_picture_size(1920, 1200), (1920, 1200));
+        assert_eq!(view_picture_size(3840, 2160), (1920, 1080));
+        assert_eq!(view_picture_size(2560, 1081), (1920, 811));
+        assert_eq!(view_picture_size(100_000, 1), (1920, 1));
+    }
+
+    /// `MOONGLOW_VIEW_PNG` names the picture where there is one, and is
+    /// unset where there is none, even when Moonglow's own environment
+    /// has it; on the shell of the system the test runs on.
+    #[test]
+    fn the_view_picture_is_named_or_unset() {
+        let dir = mg_testkit::scratch_dir("project-command-view-png");
+        let picture = dir.join("view one.png");
+        #[cfg(windows)]
+        let text = "if defined MOONGLOW_VIEW_PNG (echo [%MOONGLOW_VIEW_PNG%]) else (echo unset)";
+        #[cfg(not(windows))]
+        let text = "if [ -n \"${MOONGLOW_VIEW_PNG+set}\" ]; then echo \"[$MOONGLOW_VIEW_PNG]\"; \
+                    else echo unset; fi";
+        let said = |picture: Option<&Path>| {
+            let mut command = shell(text, &dir, false);
+            // (As if Moonglow had been started with one.)
+            command.env("MOONGLOW_VIEW_PNG", "inherited.png");
+            set_view_png(&mut command, picture);
+            let out = command.output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        assert_eq!(said(Some(&picture)), format!("[{}]", picture.display()));
+        assert_eq!(said(None), "unset");
     }
 
     /// A command allowed from the menu is asked about again before it

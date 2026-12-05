@@ -1857,6 +1857,12 @@ pub struct Moonglow {
     /// Jobs run while the window keeps drawing (the application turns
     /// this on); off, starting a job waits for it, as tests want.
     pub background_jobs: bool,
+    /// The area views keep the picture they have, not drawn again, while
+    /// a project's command holds the module's haks closed
+    /// (`release_haks`): drawn without them, an area on a hak's tileset
+    /// showed its grid alone until the command ended. Read again when the
+    /// haks are opened again (`hold_areas_end`).
+    pub(crate) areas_held: bool,
     /// How long the window waits for what reads the game data on a thread
     /// to let go of it ([`RELEASE_WAIT`]; the tests' own).
     #[doc(hidden)]
@@ -2278,6 +2284,7 @@ impl Moonglow {
             quick_open: Default::default(),
             job: None,
             background_jobs: false,
+            areas_held: false,
             release_wait: RELEASE_WAIT,
             modules_opened: 0,
         }
@@ -2656,6 +2663,7 @@ impl Moonglow {
         updates::frame(self, ui.ctx());
         self.next_plugin_event();
         project_commands::on_open_frame(self);
+        project_commands::view_wait_frame(self, ui.ctx());
         self.panels_frame(ui.ctx());
         self.layers_frame(ui.ctx());
         // (Before the Top Bar's menus and buttons, which are drawn before
@@ -7780,11 +7788,18 @@ impl Moonglow {
     /// The 3D views' targets let go of, with egui's textures that show
     /// them (which held them on the GPU after the views were gone).
     fn let_go_of_view_targets(&mut self) {
+        self.let_go_of_area_targets();
         let Some(vp) = &mut self.viewport else { return };
-        for view in self.area_views.values_mut() {
+        for view in self.model_views.values_mut() {
             view.let_go_of_targets(vp);
         }
-        for view in self.model_views.values_mut() {
+    }
+
+    /// The area views' pictures' targets let go of (not while they are
+    /// held: [`Moonglow::areas_held`]).
+    fn let_go_of_area_targets(&mut self) {
+        let Some(vp) = self.viewport.as_mut().filter(|_| !self.areas_held) else { return };
+        for view in self.area_views.values_mut() {
             view.let_go_of_targets(vp);
         }
     }
@@ -7811,8 +7826,10 @@ impl Moonglow {
         self.let_go_of_view_targets();
         self.model_views.clear();
         self.forget_drawn_textures();
-        for view in self.area_views.values_mut() {
-            view.reload();
+        if !self.areas_held {
+            for view in self.area_views.values_mut() {
+                view.reload();
+            }
         }
         self.load_order_changed();
     }
@@ -7825,8 +7842,10 @@ impl Moonglow {
         if let Some(vp) = self.viewport.as_mut() {
             vp.renderer.clear_textures();
         }
-        for view in self.area_views.values_mut() {
-            view.redraw_picture();
+        if !self.areas_held {
+            for view in self.area_views.values_mut() {
+                view.redraw_picture();
+            }
         }
     }
 
@@ -7981,8 +8000,32 @@ impl Moonglow {
         };
         remove_layers(&mut game.resman, is_hak_layer);
         self.haks_layered.clear();
+        // (The window takes nothing while the command runs: the area views
+        // keep what they show, read again after.)
+        self.areas_held = true;
         self.game_data_changed();
         true
+    }
+
+    /// Whether the area views are held ([`Moonglow::areas_held`]): for
+    /// the tests.
+    #[doc(hidden)]
+    pub fn areas_held_for_tests(&self) -> bool {
+        self.areas_held
+    }
+
+    /// The area views held while a command had the haks closed
+    /// ([`Moonglow::areas_held`]) let go of their pictures and read the
+    /// area again, as the game data's change had them do.
+    pub(crate) fn hold_areas_end(&mut self) {
+        if !std::mem::take(&mut self.areas_held) {
+            return;
+        }
+        self.let_go_of_area_targets();
+        for view in self.area_views.values_mut() {
+            view.redraw_picture();
+            view.reload();
+        }
     }
 
     /// Layers the module's haks as Module Properties lists them, when the

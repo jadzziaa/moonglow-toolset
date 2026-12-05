@@ -914,6 +914,9 @@ pub struct AreaView {
     /// while that stays as it is, the picture is kept, and drawn anew only
     /// as the animations step ([`AreaView::animation_step`]).
     drawn: Option<(Drawn, f64)>,
+    /// Its picture, drawn last, waits for textures, programs or shadow
+    /// volumes still being made ([`AreaView::drawn_whole`]).
+    waits: bool,
     /// How many times the picture has been drawn.
     pub pictures: u64,
     /// How long the GPU takes over the pictures, where it can say
@@ -1331,6 +1334,39 @@ impl AreaView {
         self.drawn = None;
     }
 
+    /// Whether its picture was drawn whole: drawn, nothing of it waiting
+    /// (models read, textures and the game's programs ready). A picture
+    /// of it for a command waits for this (`project_commands::run`).
+    pub(crate) fn drawn_whole(&self) -> bool {
+        self.drawn.is_some() && self.targets.is_some() && !self.waits && !self.reading()
+    }
+
+    /// Whether its picture is being drawn: the area being read, or its
+    /// targets held and its picture not yet drawn whole. (A view behind
+    /// another tab, its targets let go of, is drawn no more.)
+    pub(crate) fn being_drawn(&self) -> bool {
+        self.reading() || self.targets.is_some() && !self.drawn_whole()
+    }
+
+    /// Its picture as it was drawn last (camera, objects, lighting, and
+    /// the boxes and outlines drawn in it), read back from its targets:
+    /// rows top first, opaque. None where none is drawn whole (its targets
+    /// let go of, not drawn into yet, or drawn with something still
+    /// waiting: [`AreaView::drawn_whole`]); `Err` where the GPU failed to
+    /// give it back.
+    pub(crate) fn read_picture(
+        &self,
+        gpu: &mg_render::Gpu,
+    ) -> Option<Result<mg_image::Rgba, String>> {
+        let (targets, _) = self.targets.as_ref().filter(|_| self.drawn_whole())?;
+        Some(gpu.try_read_rgba(&targets.color).map(|mut picture| {
+            // (The scene's alpha is not what the window shows: it puts the
+            // picture down opaque.)
+            picture.data.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+            picture
+        }))
+    }
+
     /// The size its picture is drawn at, pixels, while its targets are held.
     pub fn picture_size(&self) -> Option<(u32, u32)> {
         self.targets.as_ref().map(|(t, _)| t.size)
@@ -1413,7 +1449,8 @@ pub(crate) fn let_go_of_unseen(app: &mut Moonglow, now: f64) {
     let Some(vp) = app.viewport.as_mut() else { return };
     let after = crate::model_view::UNSEEN_AFTER;
     for (area, view) in app.area_views.iter_mut() {
-        if view.last_frame.is_some_and(|t| now - t <= after) {
+        // (Held, the picture is all they show: `Moonglow::areas_held`.)
+        if app.areas_held || view.last_frame.is_some_and(|t| now - t <= after) {
             continue;
         }
         if view.targets.is_some() {
@@ -1611,6 +1648,7 @@ impl AreaView {
             set_name: None,
             targets: None,
             drawn: None,
+            waits: false,
             pictures: 0,
             gpu_timer: None,
             gpu_ms_given: None,
@@ -4656,11 +4694,15 @@ fn viewport(
     let read_all = vp.renderer.drawn.textures_pending > 0
         && vp.renderer.textures_still_read() == 0
         && vp.renderer.textures_read() != view.textures_drawn;
-    let kept = !follows
-        && !read_all
-        && view.targets.as_ref().is_some_and(|(t, _)| t.size == (w, h))
-        && view.drawn.as_ref().is_some_and(|(was, _)| *was == from)
-        && since.is_some_and(|s| (0.0..view.animation_step()).contains(&s));
+    // (While a command holds the haks closed, the picture drawn with them,
+    // at the size it has: `Moonglow::areas_held`.)
+    let held = app.areas_held && view.targets.is_some() && view.drawn.is_some();
+    let kept = held
+        || !follows
+            && !read_all
+            && view.targets.as_ref().is_some_and(|(t, _)| t.size == (w, h))
+            && view.drawn.as_ref().is_some_and(|(was, _)| *was == from)
+            && since.is_some_and(|s| (0.0..view.animation_step()).contains(&s));
     // (Textures read apart since the picture was drawn: shown at the next
     // step, a frame asked for then.)
     if kept
@@ -4683,7 +4725,9 @@ fn viewport(
     } else {
         Vec::new()
     };
-    vp.size_targets(&mut view.targets, w, h);
+    if !held {
+        vp.size_targets(&mut view.targets, w, h);
+    }
     let (targets, id) = view.targets.as_ref().expect("made above");
     if !kept {
         let scene = view.scene.as_ref().expect("checked above");
@@ -4780,6 +4824,11 @@ fn viewport(
     // (What the picture still waits for: drawn again when it comes.)
     let drawn = &vp.renderer.drawn;
     let pending = drawn.textures_pending > 0 || drawn.game_pending > 0 || drawn.volumes_pending > 0;
+    // (The renderer's count is of the picture drawn last, which is this
+    // view's only where it drew this frame.)
+    if !kept {
+        view.waits = pending;
+    }
     let watch_failed = view.watching.read(vp, &view.area.to_string());
     let response = ui.add(
         egui::Image::new(egui::load::SizedTexture::new(*id, size))
