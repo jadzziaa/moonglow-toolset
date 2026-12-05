@@ -45,11 +45,16 @@ struct Incoming {
 }
 
 /// The test command running: the shell, what comes from it, and the game
-/// to start once its server answers.
+/// to start once its server answers. Kept after the shell ends while the
+/// wait for its server goes on: a command that starts its server in the
+/// background and returns (`docker compose up -d`) still has the game
+/// join it.
 pub(crate) struct Running {
     child: Child,
     incoming: Arc<Mutex<Incoming>>,
     join: Option<Join>,
+    /// Whether the shell's end was said.
+    ended: bool,
 }
 
 impl Drop for Running {
@@ -89,7 +94,10 @@ fn read_lines(
 /// port and of the module.
 pub(crate) fn stop_last(app: &mut Moonglow) {
     if let Some(old) = app.test_command.take() {
-        app.log.info("Test Module: the last test's command stopped");
+        // (One that had ended, its server still awaited: nothing to stop.)
+        if !old.ended {
+            app.log.info("Test Module: the last test's command stopped");
+        }
         drop(old);
     }
 }
@@ -133,14 +141,15 @@ pub(crate) fn start(
     if join.is_none() {
         app.minimize_requested = app.settings.minimize_on_test;
     }
-    app.test_command = Some(Running { child, incoming, join });
+    app.test_command = Some(Running { child, incoming, join, ended: false });
 }
 
 /// Each frame: the command's lines into the log, the game started once its
 /// server answered (or said that none did), and how the command ended.
 pub(crate) fn tick(app: &mut Moonglow, ctx: &egui::Context) {
     let Some(running) = &mut app.test_command else { return };
-    let ended = running.child.try_wait().ok().flatten();
+    // (Its end said once, while its server is still awaited.)
+    let ended = running.child.try_wait().ok().flatten().filter(|_| !running.ended);
     if ended.is_some() {
         // (Its last lines first: its pipes close as it ends.)
         std::thread::sleep(Duration::from_millis(50));
@@ -193,6 +202,9 @@ pub(crate) fn tick(app: &mut Moonglow, ctx: &egui::Context) {
             }
             None => app.log.warn("Test Module: the command was stopped"),
         }
+        running.ended = true;
+    }
+    if running.ended && running.join.is_none() {
         app.test_command = None;
         return;
     }

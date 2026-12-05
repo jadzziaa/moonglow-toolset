@@ -3599,6 +3599,74 @@ fn test_module_runs_a_command_of_the_builders_own() {
     );
 }
 
+/// Then start the game, with a command that ends before its server
+/// answers (one that starts the server in the background and returns, as
+/// `docker compose up -d` does): its end is said, and the game still joins
+/// once the server answers (a stand-in answering only after a second).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_that_ends_first_still_joins_its_server() {
+    use mg_ui::settings::TestStarts;
+    use std::time::{Duration, Instant};
+    let _games = TEST_GAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = mg_testkit::scratch_dir("ui-test-command-ends-first");
+    let (root, user) = (dir.join("root"), dir.join("user"));
+    let client = root.join("bin/linux-x86/nwmain-linux");
+    for d in [client.parent().unwrap(), &user.join("modules")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let Some(truth) = true_program() else { return };
+    std::fs::copy(&truth, &client).unwrap();
+    let file = user.join("modules/My Module.mod");
+    std::fs::copy(sample_module(&dir), &file).unwrap();
+    let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap().to_string();
+    let mut app = game_app_with(&root, Some(user.clone()), NoDialogs::default());
+    app.settings.no_last_area = true;
+    app.settings.test_starts = TestStarts::Command;
+    app.settings.test_command = "true".into();
+    app.settings.test_joins = true;
+    (app.settings.test_address, app.settings.test_password) = (address.clone(), "pw".into());
+    app.open_module(&file);
+    let mut h = window_harness(app);
+    h.run_steps(2);
+    let from = h.state().log.entries.len();
+    // (Asked before then, it says nothing: the server is not up yet.)
+    let up_at = Instant::now() + Duration::from_secs(1);
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        while let Ok((_, from)) = server.recv_from(&mut buf) {
+            if Instant::now() >= up_at {
+                let _ = server.send_to(b"BNER\x00\x00\x00\x00\x04Test", from);
+            }
+        }
+    });
+    h.state_mut().actions.push(mg_ui::Action::TestModule);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let log = loop {
+        h.run_steps(1);
+        let log = &h.state().log.entries[from..];
+        if log.iter().any(|(_, m)| m.starts_with("Test Module: the game joins ")) {
+            break log.to_vec();
+        }
+        assert!(Instant::now() < deadline, "the game never joined: {log:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let ended = log.iter().position(|(_, m)| m == "Test Module: the command ended");
+    let joins = log.iter().position(|(_, m)| m.starts_with("Test Module: the game joins "));
+    assert!(ended.is_some_and(|e| Some(e) < joins), "its end said first: {log:?}");
+    assert_eq!(
+        log.iter().filter(|(_, m)| m == "Test Module: the command ended").count(),
+        1,
+        "said once: {log:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while mg_ui::test_module::game_running() {
+        assert!(Instant::now() < deadline, "the stand-in game never ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// A program on `PATH`.
 #[cfg(target_os = "linux")]
 fn which(name: &str) -> Option<std::path::PathBuf> {
