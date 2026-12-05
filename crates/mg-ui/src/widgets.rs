@@ -3786,15 +3786,7 @@ pub(crate) fn text_menus_begin(ctx: &egui::Context) {
                 repeat: false,
                 modifiers: Modifiers::COMMAND,
             }),
-            TextAction::Paste => {
-                let came = asked_paste(ctx, text_paste_id());
-                let waiting = (ctx.data(|d| d.get_temp::<PasteAsked>(paste_ids().0)))
-                    .is_some_and(|a| a.id == text_paste_id());
-                if came.is_none() && waiting {
-                    keep_text_menus(ctx, m.clone());
-                }
-                came.map(Event::Paste)
-            }
+            TextAction::Paste => asked_paste(ctx, text_paste_id()).map(Event::Paste),
             TextAction::Undo | TextAction::Redo => None,
         };
         // (A paste still on its way stays pending until the text comes.)
