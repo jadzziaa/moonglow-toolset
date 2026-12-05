@@ -8345,6 +8345,44 @@ fn moonglow_s_own_water_draws_a_lost_ripple_in_its_gray() {
     assert!(p[2] > 150 && p[0] < 40, "fswater's picture: {p:?}");
 }
 
+/// Moonglow's own water draws a texture's gray under a name of its own
+/// (the texture's name and a mark): drawing it counts as drawing the
+/// texture, which is not let go of while the water is on screen.
+#[test]
+fn moonglow_s_own_water_keeps_its_texture_while_drawn() {
+    let Some(gpu) = gpu() else { return };
+    let mut assets = clip_space_assets();
+    let water = "bumpmaptexture shinywater\nproceduretype arturo\ndistort 1\n";
+    let blue = mg_image::Rgba { width: 8, height: 8, data: [0, 0, 255, 200].repeat(64) };
+    let dds = mg_image::encode::compress(&blue, mg_image::Format::Bc3, true, false);
+    assets.textures.insert("pool".into(), dds);
+    assets.txis.insert("pool".into(), mg_image::txi::Txi::parse(water.as_bytes()));
+    let camera = Camera {
+        eye: Vec3::new(0.0, -10.0, 1.0),
+        target: Vec3::new(0.0, 0.0, 1.0),
+        fov_y: 0.8,
+        near: 0.1,
+        far: 100.0,
+    };
+    let scene = Scene {
+        instances: vec![standing_quad(&gpu, "pool", Vec3::new(0.0, 0.0, 1.0), 3.0)],
+        background: [0.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    let mut r = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, 1);
+    r.game_shaders = false;
+    r.set_stale_textures_kept(0);
+    let first = r.render_image(&gpu, &assets, &scene, &camera, 32, 32);
+    // Frames of the water for 40 s of the clock, one every 10 s.
+    for _ in 0..4 {
+        r.age_textures(std::time::Duration::from_secs(10));
+        let img = r.render_image(&gpu, &assets, &scene, &camera, 32, 32);
+        assert_eq!(img.data, first.data, "drawn as at first");
+    }
+    let memory = r.texture_memory();
+    assert_eq!((memory.let_go, memory.stale), (0, 0), "the water's texture is drawn: {memory:?}");
+}
+
 /// An authored `vsparticle` and `fsparticle` that show the game's soft
 /// particles' fade (`sqr(clamp((sceneDepth − its depth) · particleSoftness,
 /// 0, 1))`, the scene's depth from `texFBDepth`): the particle's color

@@ -154,15 +154,7 @@ impl Renderer {
     /// When each texture of `cache` a material binds was last drawn (by
     /// its materials: a texture's own stamp is in its entry).
     fn last_drawn<'a>(&self, cache: &'a Cache) -> HashMap<&'a str, u32> {
-        let mut last: HashMap<&str, u32> = HashMap::new();
-        for (key, &i) in &cache.materials {
-            let at = self.kept.materials.get(i as usize).copied().unwrap_or(0);
-            for name in key.0.iter().flatten().chain([&key.1]) {
-                let e = last.entry(name.as_str()).or_default();
-                *e = (*e).max(at);
-            }
-        }
-        last
+        last_drawn_in(cache, &self.kept.materials)
     }
 
     fn stale(&self, by_material: Option<u32>, e: &super::TextureEntry) -> bool {
@@ -240,14 +232,7 @@ impl Renderer {
 fn let_go_in(cache: &mut Cache, gone: &HashSet<String>, drawn_at: &[u32]) -> HashSet<u32> {
     // Preserve material-draw timestamps on retained textures before dropping
     // any materials referencing them.
-    let mut last: HashMap<&str, u32> = HashMap::new();
-    for (key, &i) in &cache.materials {
-        let at = drawn_at.get(i as usize).copied().unwrap_or(0);
-        for name in key.0.iter().flatten().chain([&key.1]) {
-            let e = last.entry(name.as_str()).or_default();
-            *e = (*e).max(at);
-        }
-    }
+    let last = last_drawn_in(cache, drawn_at);
     for (name, entry) in &cache.textures {
         if !gone.contains(name.as_str())
             && let (Some(e), Some(&at)) = (entry, last.get(name.as_str()))
@@ -262,7 +247,7 @@ fn let_go_in(cache: &mut Cache, gone: &HashSet<String>, drawn_at: &[u32]) -> Has
         }
     }
     let binds_gone = |key: &super::MaterialKey| {
-        key.0.iter().flatten().chain([&key.1]).any(|n| gone.contains(n.as_str()))
+        key.0.iter().flatten().chain([&key.1]).any(|n| gone.contains(texture_of(n)))
     };
     let mats: HashSet<u32> =
         cache.materials.iter().filter(|(key, _)| binds_gone(key)).map(|(_, &i)| i).collect();
@@ -276,6 +261,27 @@ fn let_go_in(cache: &mut Cache, gone: &HashSet<String>, drawn_at: &[u32]) -> Has
         cache.surfaces_prev.retain(|_, list| !list.iter().any(surface_gone));
     }
     mats
+}
+
+/// When each texture of `cache` a material binds was last drawn, by its
+/// materials (`drawn_at`: when each was last drawn, [`Kept::materials`]).
+fn last_drawn_in<'a>(cache: &'a Cache, drawn_at: &[u32]) -> HashMap<&'a str, u32> {
+    let mut last: HashMap<&str, u32> = HashMap::new();
+    for (key, &i) in &cache.materials {
+        let at = drawn_at.get(i as usize).copied().unwrap_or(0);
+        for name in key.0.iter().flatten().chain([&key.1]) {
+            let e = last.entry(texture_of(name)).or_default();
+            *e = (*e).max(at);
+        }
+    }
+    last
+}
+
+/// The texture a material key's name binds: a texture's gray, as
+/// Moonglow's own water draws it, is under the texture's name and
+/// [`super::LOST_SUFFIX`], and kept in the texture's entry.
+fn texture_of(name: &str) -> &str {
+    name.strip_suffix(super::LOST_SUFFIX).unwrap_or(name)
 }
 
 #[cfg(test)]
