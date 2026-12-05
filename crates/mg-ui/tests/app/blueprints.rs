@@ -265,6 +265,37 @@ fn a_part_based_appearance_brings_a_body() {
     assert_eq!(c.integer("BodyPart_Torso"), None);
 }
 
+/// The pointer resting on a creature's Appearance list shows the creature
+/// as it is in the appearance chosen, drawn (its fields kept to be
+/// pictured once the row asks, not written out each frame).
+#[test]
+fn a_creature_s_appearance_list_shows_it_in_the_appearance() {
+    let Some((mut h, _)) = area_harness("ui-bp-creature-appearance") else { return };
+    h.set_size(egui::vec2(1600.0, 1000.0));
+    let key = ResKey::parse("bandit_look", ResType::UTC).unwrap();
+    let game = h.state().game.clone().unwrap();
+    let data = game.resman.get_named("nw_bandit001", ResType::UTC).unwrap().into_owned();
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new(
+        "copy",
+        vec![mg_edit::Edit::SetResource { key, data: Some(data) }],
+    )));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(key)));
+    settle(&mut h);
+    assert_eq!(h.state().thumbnails.creature_pictures(), (0, 0), "none before");
+    let combo = egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox);
+    let line = h.get_by_label("Gallery…").rect().center().y;
+    let at = (h.query_all(combo).map(|n| n.rect().center()))
+        .find(|c| (c.y - line).abs() < 6.0)
+        .expect("the Appearance dropdown");
+    h.hover_at(at);
+    let started = std::time::Instant::now();
+    while h.state().thumbnails.creature_pictures().0 == 0 {
+        h.run_steps(5);
+        assert!(started.elapsed().as_secs() < 60, "never drawn");
+    }
+    assert_eq!(h.state().thumbnails.creature_pictures().1, 0, "drawn with something to draw");
+}
+
 /// Picks appearance `name` in a creature's Basic page's Appearance
 /// dropdown (the one beside Gallery…).
 fn pick_appearance(h: &mut Harness<'_, Moonglow>, name: &str) {
