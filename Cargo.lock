@@ -2710,7 +2710,6 @@ dependencies = [
  "mg-script",
  "mg-serve",
  "mg-set",
- "mg-ssf",
  "mg-testkit",
  "mg-tlk",
  "mg-ui",
