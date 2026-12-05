@@ -75,9 +75,9 @@ pub(crate) struct AreaNames {
 }
 
 /// What the groups' lists were made for ([`Groups::shape`]): the
-/// workspace's revision, how many resources the module has, areas and
-/// blueprints by name, and how their rows say what they are.
-type Shape = (u64, usize, bool, Says);
+/// workspace's revision, how many resources the module has, areas by
+/// name and blueprints by name, and how their rows say what they are.
+type Shape = (u64, usize, (bool, bool), Says);
 
 /// What the Filter finds, kept from frame to frame: it was looked for
 /// again every frame (each resource's name lowered, every placed object of
@@ -2510,6 +2510,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     // The object selected is still to be gone to, next frame.
     let mut object_waits = false;
     let by_name = app.settings.area_names;
+    let blueprints_by_name = app.settings.blueprints_by_name();
     let tags = app.settings.tree_tags;
     let says =
         Says { resrefs: app.settings.name_resrefs, tags, extensions: app.settings.tree_extensions };
@@ -2538,7 +2539,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     // What the groups list: made when the module or the options that
     // shape the lists change (a module can hold thousands of a kind, and
     // every group was gathered, named and sorted each frame, open or not).
-    let shape = (revision, ws.module.len(), by_name, says);
+    let shape = (revision, ws.module.len(), (by_name, blueprints_by_name), says);
     if app.area_names.groups.as_ref().is_none_or(|g| g.shape != shape) {
         let game = app.game.as_deref();
         let mut lists = Vec::with_capacity(GROUPS.len());
@@ -2549,7 +2550,9 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
             // Areas and blueprints by name (Options › General): named, and
             // in the names' order (one without a name by its ResRef).
             let blueprints = types.iter().all(|t| mg_area::ObjectKind::from_restype(*t).is_some());
-            let named = types == &[ResType::ARE] || blueprints;
+            // (Areas by Options › General's List areas by name, blueprints
+            // by its List blueprints by name: issue 61.)
+            let named = (types == &[ResType::ARE] && by_name) || (blueprints && blueprints_by_name);
             // (A ResRef two of the group's files share: theirs said with
             // their extensions, whatever is shown.)
             let mut refs: HashMap<ResRef, usize> = HashMap::new();
@@ -2561,9 +2564,9 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
             // (What the rows are made from: their words are made when first
             // wanted, [`Rows`].)
             let mut read: HashMap<ResKey, (Option<String>, Option<String>)> = HashMap::new();
-            if (by_name && named) || (tags && blueprints) {
+            if named || (tags && blueprints) {
                 for k in &keys {
-                    let name = (by_name && named).then(|| {
+                    let name = named.then(|| {
                         if k.restype == ResType::ARE {
                             app.area_names.name(ws, game, k.resref)
                         } else {
@@ -2581,7 +2584,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                     }
                 }
             }
-            if by_name && named {
+            if named {
                 // (By the name drawn: tags and extensions leave the order.
                 // A space it begins with is kept, as Aurora sorts: builders
                 // put one there to have an area listed first, #54.)
@@ -4367,7 +4370,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut kept = AreaNames::default();
-        let mut shape = (1, 3, true, Says::default());
+        let mut shape = (1, 3, (true, true), Says::default());
         let typed = ["gate", "GOBLIN", "gate wp", "b", "bandit", "nothing", "gate open", "a"];
         for typed in typed {
             let filter = Needle::new(typed);

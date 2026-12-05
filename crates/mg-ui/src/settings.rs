@@ -1273,10 +1273,17 @@ pub struct Settings {
     /// (`mg_uikit::hues`); off, all in one gray, as the redesign drew them
     /// (5.2.0, a builder's ask).
     pub colored_icons: bool,
-    /// Options > General: Show areas by name: the module tree lists areas
-    /// (and their tabs are titled) by their names rather than their
-    /// ResRefs.
+    /// Options > General: List areas by name: the module tree lists areas
+    /// (and their tabs and the area lists are titled) by their names
+    /// rather than their ResRefs.
     pub area_names: bool,
+    /// Options > General: List blueprints by name: the module tree lists
+    /// blueprints by their names rather than their ResRefs. Split from
+    /// [`Settings::area_names`] (GitHub issue 61): unset (a file saved
+    /// before, or the defaults), it follows that, so a builder who listed
+    /// both by name still does ([`Settings::blueprints_by_name`]). Options
+    /// saves it only where it differs from that.
+    pub blueprint_names: Option<bool>,
     /// Options > General: a blueprint's Category list is in alphabetical
     /// order, rather than in the palette's (Palette › Categories…).
     pub categories_by_name: bool,
@@ -1644,6 +1651,12 @@ impl Settings {
     /// Settings read with an older Moonglow's snapping (one value each,
     /// `None` for off) taken into [`Settings::snapping`]: a value saved
     /// is on at it, `None` off at the default value.
+    /// Whether the module tree lists blueprints by name
+    /// ([`Settings::blueprint_names`]; unset, as areas are).
+    pub fn blueprints_by_name(&self) -> bool {
+        self.blueprint_names.unwrap_or(self.area_names)
+    }
+
     fn old_snapping(mut self) -> Settings {
         if let Some(grid) = self.snap_grid.take() {
             self.snapping.set_grid(grid);
@@ -2078,6 +2091,27 @@ mod tests {
         let (read, unread) = Settings::read_fields("(snap_grid:Some(50),ui_scale:\"x\")").unwrap();
         assert_eq!(unread.len(), 1, "{unread:?}");
         assert_eq!((read.snapping.grid, read.snapping.grid_on), (50, true));
+    }
+
+    /// List areas and blueprints by name, split in two (GitHub issue 61): a
+    /// file saved before keeps what it asked for, both by name or both by
+    /// ResRef; one saved after reads each as saved.
+    #[test]
+    fn the_old_names_option_carries_over_to_both() {
+        let cases = [
+            ("(area_names:true)", (true, true)),
+            ("(area_names:false)", (false, false)),
+            ("()", (false, false)),
+            ("(area_names:true,blueprint_names:Some(false))", (true, false)),
+            ("(area_names:false,blueprint_names:Some(true))", (false, true)),
+        ];
+        for (saved, want) in cases {
+            let (read, unread) = Settings::read_fields(saved).expect("reads");
+            assert!(unread.is_empty(), "{saved}: {unread:?}");
+            assert_eq!((read.area_names, read.blueprints_by_name()), want, "{saved}");
+            let (back, _) = Settings::read_fields(&read.saved_text()).unwrap();
+            assert_eq!(back, read, "{saved}: written and read back");
+        }
     }
 
     /// Legacy Tile Properties window placement and size: read from an older
@@ -3276,6 +3310,7 @@ mod tests {
                 ("appearance_portrait", "false"),
                 ("no_smooth_scrolling", "false"),
                 ("colored_icons", "false"),
+                ("blueprint_names", "None"),
                 ("test_starts", "Game"),
                 ("test_command", "\"\""),
                 ("test_joins", "false"),

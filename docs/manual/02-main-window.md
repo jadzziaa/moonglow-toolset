@@ -718,15 +718,17 @@ shorter. But the name is never cut below half the row. Past that, the
 marks are cut too.)
 
 Resources are listed by their ResRefs, as in Aurora. **Tools › Options
-› General › List areas and blueprints by name** changes this:
+› General › List areas by name** changes this for areas, and **List
+blueprints by name** for blueprints. Each option works alone:
 
-- Areas and blueprints are listed by their names instead. They are in
+- Those resources are listed by their names instead. They are in
   the order of the names, with case and accents aside. So `Árboles`
   stands beside `arboles`, as polytonic Greek `Ἀθῆναι` stands beside
   `Αθηναι` and Russian `ёлка` beside `елка`. A space at the start of a
   name is kept, as in Aurora, so a name written with one is listed
   first. An area or a blueprint without a name keeps its ResRef.
-- The tabs of areas have the names of the areas as their titles.
+- With areas by name, the tabs of areas have the names of the areas as
+  their titles.
 - The filter finds either the name or the ResRef.
 - If the pointer rests on a row, it shows the name, the name of the file
   with its extension, and the tag, where tags are shown.

@@ -434,11 +434,15 @@ window:
   option is off, the tree stays where it is, and marks only the area in
   front, as Aurora's tree does. Show in Module Tree, on a tab's menu,
   goes to the resource either way.
-- **List areas and blueprints by name** in the module tree, not by
-  ResRef, and **Show ResRefs beside names**. In the tree, the ResRef
-  shows dimmed after the name. In the palettes, it shows as
-  `Name (resref)`. Areas are listed by name in Find Instance's In Area,
-  and in the area transition's destinations too.
+- **List areas by name** (off): areas are listed by name, not by
+  ResRef, in the module tree, in the tabs of areas, in Find Instance's
+  In Area, and in the area transition's destinations.
+- **List blueprints by name** (off): blueprints are listed by name, not
+  by ResRef, in the module tree. The two options are independent. A
+  settings file from before 5.17 that had the old option **List areas
+  and blueprints by name** set turns on both.
+- **Show ResRefs beside names**. In the tree, the ResRef shows dimmed
+  after the name. In the palettes, it shows as `Name (resref)`.
 - **Show tags beside names in the module tree** (off): a blueprint's tag
   shows dimmed after what the blueprint is listed by. Where both show,
   the tag comes after the blueprint's dimmed ResRef, with a dot between

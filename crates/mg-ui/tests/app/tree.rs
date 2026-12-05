@@ -623,7 +623,7 @@ fn the_module_tree_lists_what_is_placed_in_an_area() {
     assert_eq!(h.query_all_by_label("NW_WAYPOINT001").count(), 1);
 }
 
-/// Options › General › Show areas by name: the tree lists areas by their
+/// Options › General › List areas by name: the tree lists areas by their
 /// names (an unnamed one by its ResRef), in the names' order; the filter
 /// finds a name or a ResRef, and a renamed area shows its new name at once.
 #[test]
@@ -791,7 +791,7 @@ fn the_module_tree_shows_placed_objects_tags_when_asked() {
     assert!(row.right() <= dock.right() + 1.0, "the row past the dock: {row:?} {dock:?}");
 }
 
-/// List areas and blueprints by name: a blueprint is listed by its name
+/// List blueprints by name (here through List areas by name, which it follows when unset): a blueprint is listed by its name
 /// (a creature by its first and last names), with its ResRef in
 /// parentheses when asked for; one without a name keeps its ResRef.
 #[test]
@@ -851,6 +851,42 @@ fn blueprints_are_listed_by_name_when_asked() {
     (h.state_mut().settings.area_names, h.state_mut().settings.name_resrefs) = (false, false);
     h.run();
     h.get_by_label("creature007.utc (GUARD_HENT)");
+}
+
+/// The two options alone (GitHub issue 61): List areas by name names the
+/// areas and leaves the blueprints by ResRef; List blueprints by name the
+/// reverse.
+#[test]
+fn areas_and_blueprints_are_listed_by_name_each_alone() {
+    let dir = mg_testkit::scratch_dir("ui-names-alone");
+    let path = creatures_module(&dir);
+    let mut m = mg_module::Module::open(&path).unwrap();
+    let mut are = Gff::new(*b"ARE ");
+    let name = LocString::from_text(Language::ENGLISH, Gender::Male, "The Docks");
+    are.root.set("Name", mg_gff::Value::LocString(name));
+    m.set(ResKey::parse("area467", ResType::ARE).unwrap(), are.to_bytes().unwrap());
+    m.save().unwrap();
+    let mut app = app_with(Vec::new());
+    app.open_module(&path);
+    let mut h = window_harness(app);
+    // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
+    unfold_left_dock(&mut h);
+    h.run();
+    // Open the groups (the filter opens every group with a match).
+    filter_anew(&mut h, "e");
+    let rows = |h: &Harness<'_, Moonglow>, label: &str| {
+        h.get_by_label("Module Tree Rows").query_by_label(label).is_some()
+    };
+    (h.state_mut().settings.area_names, h.state_mut().settings.blueprint_names) =
+        (true, Some(false));
+    h.run();
+    assert!(rows(&h, "The Docks") && !rows(&h, "area467"), "areas by name");
+    assert!(rows(&h, "creature007.utc") && !rows(&h, "Hent Fynolds"), "blueprints by ResRef");
+    (h.state_mut().settings.area_names, h.state_mut().settings.blueprint_names) =
+        (false, Some(true));
+    h.run();
+    assert!(rows(&h, "area467") && !rows(&h, "The Docks"), "areas by ResRef");
+    assert!(rows(&h, "Hent Fynolds") && !rows(&h, "creature007.utc"), "blueprints by name");
 }
 
 /// The tree's sample module with three creatures (M5's W1): `creature007`

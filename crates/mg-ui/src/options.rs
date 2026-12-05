@@ -80,6 +80,7 @@ pub struct OptionsDraft {
     pub missing_feats: MissingFeats,
     pub ask_before_delete: bool,
     pub area_names: bool,
+    pub blueprint_names: bool,
     pub categories_by_name: bool,
     pub drag_windows_anywhere: bool,
     pub last_area: bool,
@@ -403,6 +404,7 @@ impl OptionsDraft {
             missing_feats: s.missing_feats,
             ask_before_delete: !s.delete_without_asking,
             area_names: s.area_names,
+            blueprint_names: s.blueprints_by_name(),
             categories_by_name: s.categories_by_name,
             drag_windows_anywhere: s.drag_windows_anywhere,
             last_area: !s.no_last_area,
@@ -547,6 +549,7 @@ impl OptionsDraft {
             missing_feats,
             delete_without_asking,
             area_names,
+            blueprint_names,
             categories_by_name,
             drag_windows_anywhere,
             no_last_area,
@@ -669,6 +672,9 @@ impl OptionsDraft {
             missing_feats: self.missing_feats,
             delete_without_asking: !self.ask_before_delete,
             area_names: self.area_names,
+            // (Unset while it matches the areas', as a file saved before.)
+            blueprint_names: (self.blueprint_names != self.area_names)
+                .then_some(self.blueprint_names),
             categories_by_name: self.categories_by_name,
             drag_windows_anywhere: self.drag_windows_anywhere,
             no_last_area: !self.last_area,
@@ -2446,8 +2452,11 @@ fn general_section(
             );
             ui.check_box(&mut draft.tree_follows_tabs, "Show the tab chosen in the module tree")
                 .on_hover_text("Mark the tab in front's resource in the module tree");
-            ui.check_box(&mut draft.area_names, "List areas and blueprints by name")
-                .on_hover_text("List them in the module tree by name rather than ResRef");
+            ui.check_box(&mut draft.area_names, "List areas by name").on_hover_text(
+                "List areas by name rather than ResRef in the module tree, tabs, and area lists",
+            );
+            ui.check_box(&mut draft.blueprint_names, "List blueprints by name")
+                .on_hover_text("List blueprints in the module tree by name rather than ResRef");
             ui.check_box(&mut draft.name_resrefs, "Show ResRefs beside names").on_hover_text(
                 "Show a ResRef after each name, dimmed in the module tree, Name (resref) in \
                      the palettes",
@@ -2899,6 +2908,13 @@ mod tests {
         assert!(t.no_symbol_tips && !OptionsDraft::from_settings(&t).symbol_tips, "and kept");
         assert!(t.build_on_save && t.minimize_on_test && t.auto_compile && t.debug_info);
         assert!(t.area_names && !s.area_names, "areas by ResRef unless asked");
+        assert!(!t.blueprints_by_name() && !s.blueprints_by_name(), "areas alone");
+        // (Each alone: blueprints by name, areas by ResRef.)
+        let mut e = OptionsDraft::from_settings(&s);
+        e.blueprint_names = true;
+        let u = e.apply(&s);
+        assert!(!u.area_names && u.blueprints_by_name(), "blueprints alone");
+        assert!(OptionsDraft::from_settings(&u).blueprint_names, "and kept");
         assert!(t.categories_by_name && !s.categories_by_name, "the palette's order unless asked");
         assert!(t.drag_windows_anywhere && !s.drag_windows_anywhere, "by the tab bar unless asked");
         assert_eq!((t.ui_scale, s.ui_scale), (Some(125), None), "the usual size unless asked");
