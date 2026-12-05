@@ -925,17 +925,7 @@ impl PageScroll {
                 }
                 let r = child.min_rect();
                 // (The group's bounds: the part of the page in sight.)
-                let seen = r.intersect(viewport_screen);
-                let seen =
-                    if seen.is_positive() { seen } else { Rect::from_min_size(r.min, Vec2::ZERO) };
-                ui.ctx().accesskit_node_builder(child.unique_id(), |node| {
-                    node.set_bounds(egui::accesskit::Rect {
-                        x0: seen.min.x.into(),
-                        y0: seen.min.y.into(),
-                        x1: seen.max.x.into(),
-                        y1: seen.max.y.into(),
-                    });
-                });
+                set_seen_bounds(ui, child.unique_id(), r, viewport_screen);
                 let (was, _) = kept.widths[i];
                 kept.widths[i] = (r.width(), was);
                 if (r.width() - was).abs() < 0.5 {
@@ -1147,17 +1137,7 @@ impl PageScroll {
                     focus_moved = Some(i);
                 }
                 let r = child.min_rect();
-                let seen = r.intersect(viewport_screen);
-                let seen =
-                    if seen.is_positive() { seen } else { Rect::from_min_size(r.min, Vec2::ZERO) };
-                ui.ctx().accesskit_node_builder(child.unique_id(), |node| {
-                    node.set_bounds(egui::accesskit::Rect {
-                        x0: seen.min.x.into(),
-                        y0: seen.min.y.into(),
-                        x1: seen.max.x.into(),
-                        y1: seen.max.y.into(),
-                    });
-                });
+                set_seen_bounds(ui, child.unique_id(), r, viewport_screen);
                 let measured = r.height().max(PAGE_BAR).round();
                 drawn[i] = Some(Rect::from_min_size(r.min, vec2(column_w, measured)));
                 // (What places the pages: what a page measures, or for one
@@ -1342,6 +1322,21 @@ impl ColumnLayout {
             foot,
         }
     }
+}
+
+/// The accessibility bounds of the group `id` drawn in `r`: the part of
+/// it in `viewport` (a point at its corner where none is in sight).
+fn set_seen_bounds(ui: &Ui, id: egui::Id, r: Rect, viewport: Rect) {
+    let seen = r.intersect(viewport);
+    let seen = if seen.is_positive() { seen } else { Rect::from_min_size(r.min, Vec2::ZERO) };
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_bounds(egui::accesskit::Rect {
+            x0: seen.min.x.into(),
+            y0: seen.min.y.into(),
+            x1: seen.max.x.into(),
+            y1: seen.max.y.into(),
+        });
+    });
 }
 
 /// The page with the keyboard after a pass: where it came this pass,
