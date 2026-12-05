@@ -1433,6 +1433,14 @@ left, none of it in the code:
   [the report's questions](adversarial-review-5-16.md#questions-for-the-owner).
   What one of them files is under Frames ("A drag on Area Properties ›
   Grass grows the grass again").
+- **A test command's leftovers on Windows** (review 5.16's VW2): on
+  Linux and macOS the next test stops what a test command left running
+  after its shell ended (its process group). On Windows a command has no
+  group, and once `cmd` has ended, `taskkill /T` finds nothing under it;
+  a job object made for the command would hold its tree. Deferred for a
+  real consequence: the job object changes how every project command
+  starts on Windows, and none of it can be run or checked on this
+  machine. Waiting on a Windows machine. (S to M)
 - **Not run:** the full-corpus tests (`MOONGLOW_FULL_CORPUS=1`), which
   the release runs; and nothing on Windows or macOS, where the review's
   one Windows-only change (`mg lock`'s exit status) was cross-compiled

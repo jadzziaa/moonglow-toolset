@@ -491,22 +491,9 @@ impl Incoming {
 /// (`taskkill /T /F`). Then the shell is waited for.
 pub(crate) fn stop(child: &mut Child) {
     #[cfg(unix)]
-    {
-        use rustix::process::{Pid, Signal, kill_process_group, test_kill_process_group};
-        use std::time::{Duration, Instant};
-        if let Some(group) = i32::try_from(child.id()).ok().and_then(Pid::from_raw) {
-            let _ = kill_process_group(group, Signal::TERM);
-            let until = Instant::now() + Duration::from_secs(2);
-            // (The shell is waited for meanwhile: a group is there while
-            // a process of it is, its leader's end not yet waited for
-            // too.)
-            while test_kill_process_group(group).is_ok() && Instant::now() < until {
-                let _ = child.try_wait();
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            let _ = kill_process_group(group, Signal::KILL);
-        }
-    }
+    stop_group(child.id(), &mut || {
+        let _ = child.try_wait();
+    });
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -518,6 +505,48 @@ pub(crate) fn stop(child: &mut Child) {
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Whether the process group led by the shell of PID `shell` (a command's,
+/// [`shell`]) still holds processes: those the command left behind after
+/// its shell ended. (No new process is given a PID that a group still
+/// uses, as POSIX has it, so the group is the command's while it is
+/// there.) Not on Windows,
+/// where a command has no group.
+pub(crate) fn group_running(shell: u32) -> bool {
+    #[cfg(unix)]
+    {
+        use rustix::process::{Pid, test_kill_process_group};
+        i32::try_from(shell)
+            .ok()
+            .and_then(Pid::from_raw)
+            .is_some_and(|g| test_kill_process_group(g).is_ok())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = shell;
+        false
+    }
+}
+
+/// Stops the process group led by the shell of PID `shell` ([`shell`]):
+/// asked to end, then killed past 2 s; `meanwhile` is run as it waits (the
+/// shell's end waited for, where it is still a child).
+#[cfg(unix)]
+pub(crate) fn stop_group(shell: u32, meanwhile: &mut dyn FnMut()) {
+    use rustix::process::{Pid, Signal, kill_process_group, test_kill_process_group};
+    use std::time::{Duration, Instant};
+    if let Some(group) = i32::try_from(shell).ok().and_then(Pid::from_raw) {
+        let _ = kill_process_group(group, Signal::TERM);
+        let until = Instant::now() + Duration::from_secs(2);
+        // (The shell is waited for meanwhile: a group is there while a
+        // process of it is, its leader's end not yet waited for too.)
+        while test_kill_process_group(group).is_ok() && Instant::now() < until {
+            meanwhile();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = kill_process_group(group, Signal::KILL);
+    }
 }
 
 /// How a command ended.

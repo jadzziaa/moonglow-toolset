@@ -10,6 +10,9 @@
 //! how it ended is said. It runs until it ends, the next test (which stops
 //! it first, so that a server of the old module lets go of the port), or
 //! Moonglow closes (which stops it too: a test's server is not left behind).
+//! What the command left running when its shell ended (its process group,
+//! on Linux and macOS) is stopped by the next test and by Moonglow closing
+//! too (the owner's ruling on review 5.16's VW2).
 //! With Then start the game, a thread asks the address for a server
 //! (`mg_serve::answers`) for up to [`JOIN_WITHIN`] and the game is
 //! started connected to it once one answers.
@@ -55,6 +58,17 @@ pub(crate) struct Running {
     join: Option<Join>,
     /// Whether the shell's end was said.
     ended: bool,
+    /// Whether it was said that the command left processes running.
+    left: bool,
+}
+
+impl Running {
+    /// Whether processes the command started are running after its shell
+    /// ended (its group's: [`crate::project_commands::group_running`]).
+    fn leftovers(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
+            && crate::project_commands::group_running(self.child.id())
+    }
 }
 
 impl Drop for Running {
@@ -63,6 +77,9 @@ impl Drop for Running {
     fn drop(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
             crate::project_commands::stop(&mut self.child);
+        } else if self.leftovers() {
+            #[cfg(unix)]
+            crate::project_commands::stop_group(self.child.id(), &mut || {});
         }
     }
 }
@@ -93,10 +110,13 @@ fn read_lines(
 /// stopped first, and what it started, so that its server lets go of the
 /// port and of the module.
 pub(crate) fn stop_last(app: &mut Moonglow) {
-    if let Some(old) = app.test_command.take() {
-        // (One that had ended, its server still awaited: nothing to stop.)
+    if let Some(mut old) = app.test_command.take() {
+        // (One that had ended, its server still awaited, and nothing left
+        // running: nothing to stop.)
         if !old.ended {
             app.log.info("Test Module: the last test's command stopped");
+        } else if old.leftovers() {
+            app.log.info("Test Module: what the last test's command left running stopped");
         }
         drop(old);
     }
@@ -141,7 +161,7 @@ pub(crate) fn start(
     if join.is_none() {
         app.minimize_requested = app.settings.minimize_on_test;
     }
-    app.test_command = Some(Running { child, incoming, join, ended: false });
+    app.test_command = Some(Running { child, incoming, join, ended: false, left: false });
 }
 
 /// Each frame: the command's lines into the log, the game started once its
@@ -204,9 +224,60 @@ pub(crate) fn tick(app: &mut Moonglow, ctx: &egui::Context) {
         }
         running.ended = true;
     }
-    if running.ended && running.join.is_none() {
+    // (What it left running is kept for the next test to stop, looked at
+    // each second until it ends by itself.)
+    let left = running.ended && running.leftovers();
+    if left && !running.left {
+        running.left = true;
+        app.log.info(
+            "Test Module: the command ended and left processes running: the next test stops them",
+        );
+    }
+    if running.ended && running.join.is_none() && !left {
         app.test_command = None;
         return;
     }
-    ctx.request_repaint_after(Duration::from_millis(250));
+    let every = if running.join.is_none() { 1000 } else { 250 };
+    ctx.request_repaint_after(Duration::from_millis(every));
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use rustix::process::{Pid, test_kill_process};
+    use std::io::BufRead as _;
+    use std::time::Instant;
+
+    /// What a test command left running when its shell ended (a server
+    /// started in the background) is stopped with it when the next test
+    /// lets it go (the owner's ruling on review 5.16's VW2); a command that
+    /// left nothing has no leftovers.
+    #[test]
+    fn what_a_test_command_left_running_is_stopped_by_the_next_test() {
+        let shell = crate::project_commands::shell;
+        let mut child =
+            shell("sleep 60 > /dev/null 2>&1 & echo $!", Path::new("."), false).spawn().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let sleeper = Pid::from_raw(line.trim().parse().unwrap()).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let incoming = Arc::new(Mutex::new(Incoming::default()));
+        let mut running = Running { child, incoming, join: None, ended: true, left: false };
+        assert!(running.leftovers(), "the shell ended, its sleep running");
+        drop(running);
+        let until = Instant::now() + Duration::from_secs(10);
+        while test_kill_process(sleeper).is_ok() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(test_kill_process(sleeper).is_err(), "stopped with the command");
+        // Nothing left: no leftovers.
+        let mut child = shell("true", Path::new("."), false).spawn().unwrap();
+        child.wait().unwrap();
+        let incoming = Arc::new(Mutex::new(Incoming::default()));
+        let mut running = Running { child, incoming, join: None, ended: true, left: false };
+        assert!(!running.leftovers());
+    }
 }

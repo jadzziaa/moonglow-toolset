@@ -1075,7 +1075,11 @@ output comes in as warnings. The log says how the command ended. The
 command runs until it ends, until the next test of either kind (your
 command again, or the game's), or until Moonglow closes. The next test
 stops the command first, and what the command started, so that its
-server lets go of the port. Closing Moonglow stops it too.
+server lets go of the port. Closing Moonglow stops it too. If the
+command ends and leaves programs running (for example a server that it
+starts in the background), the log says so. The next test, or closing
+Moonglow, stops these programs too. On Windows, Moonglow cannot find
+these programs after the command ends, and it leaves them.
 
 With **Then start the game, joining the server**, Moonglow then waits
 for a server to answer at **Server address**. The address is
