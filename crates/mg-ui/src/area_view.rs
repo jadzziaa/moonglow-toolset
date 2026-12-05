@@ -2182,11 +2182,7 @@ impl AreaView {
         let along = (ground - ray.origin).length() / ray.dir.length().max(1e-6);
         // The nearest placeable or door the ray meets before the ground,
         // low enough to stand on.
-        let on = (0..model.objects.len())
-            .filter(|&j| self.surface_kind(model, j))
-            .filter_map(|j| scene.ray_hit(model, j, &ray).flatten())
-            .filter(|t| *t >= 0.0 && *t < along)
-            .min_by(f32::total_cmp)
+        let on = (self.surface_hit(model, scene, &ray, along, &|_| false))
             .map(|t| ray.origin + ray.dir * t)
             .filter(|p| {
                 let below = self.ground.as_ref().and_then(|g| g.height(p.truncate(), p.z));
@@ -2244,17 +2240,42 @@ impl AreaView {
         matches!(k, ObjectKind::Placeable | ObjectKind::Door) && self.show[k.index()]
     }
 
+    /// How far along `ray` (from 0, before `before`) it first meets the
+    /// model of a placeable or door shown (not those `except` names). An
+    /// object whose box the ray misses there is passed by without its
+    /// meshes being met (with 5,000 placeables, a point each frame took
+    /// 1.8 ms, debug).
+    fn surface_hit(
+        &self,
+        model: &AreaModel,
+        scene: &AreaScene,
+        ray: &Ray,
+        before: f32,
+        except: &dyn Fn(usize) -> bool,
+    ) -> Option<f32> {
+        // (A hair wider: a face on the box's side is met as without it.)
+        const PAD: Vec3 = Vec3::splat(1e-3);
+        let near = |j: usize| match scene.model_bounds(model, j) {
+            Some((min, max)) => {
+                (ray.hits_box(min - PAD, max + PAD, model.objects[j].model_transform()))
+                    .is_some_and(|t| t < before)
+            }
+            None => true,
+        };
+        (0..model.objects.len())
+            .filter(|&j| !except(j) && self.surface_kind(model, j) && near(j))
+            .filter_map(|j| scene.ray_hit(model, j, ray).flatten())
+            .filter(|t| *t >= 0.0 && *t < before)
+            .min_by(f32::total_cmp)
+    }
+
     /// The height of the first surface straight below `from`: the top of a
     /// placeable or door there (their models; not those `except` names),
     /// else the ground.
     fn surface_below(&self, from: Vec3, except: &dyn Fn(usize) -> bool) -> Option<f32> {
         let (model, scene) = (self.model.as_ref()?, self.scene.as_ref()?);
         let ray = Ray { origin: from, dir: Vec3::NEG_Z };
-        let on_object = (0..model.objects.len())
-            .filter(|&j| !except(j) && self.surface_kind(model, j))
-            .filter_map(|j| scene.ray_hit(model, j, &ray).flatten())
-            .filter(|t| *t >= 0.0)
-            .min_by(f32::total_cmp);
+        let on_object = self.surface_hit(model, scene, &ray, f32::INFINITY, except);
         let on_ground = self.ground.as_ref().and_then(|g| g.hit(&ray)).map(|p| from.z - p.z);
         let t = match (on_object, on_ground) {
             (Some(a), Some(b)) => a.min(b),

@@ -112,11 +112,7 @@ impl AreaView {
         let along = ground
             .map_or(f32::INFINITY, |g| (g - ray.origin).length() / ray.dir.length().max(1e-6));
         let on = match (self.model.as_ref(), self.scene.as_ref()) {
-            (Some(model), Some(scene)) => (0..model.objects.len())
-                .filter(|&j| self.surface_kind(model, j))
-                .filter_map(|j| scene.ray_hit(model, j, &ray).flatten())
-                .filter(|t| *t >= 0.0 && *t < along)
-                .min_by(f32::total_cmp)
+            (Some(model), Some(scene)) => (self.surface_hit(model, scene, &ray, along, &|_| false))
                 .map(|t| ray.origin + ray.dir * t),
             _ => None,
         };
