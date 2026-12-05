@@ -397,6 +397,10 @@ pub fn survey_until(
         Some(c) => {
             let chunk = rest.len().div_ceil(8).max(1);
             std::thread::scope(|s| {
+                // (Every thread started before the first is waited for: a
+                // lazy iterator, as clippy's strict pass proposes, would
+                // start and wait for each in turn.)
+                #[allow(clippy::needless_collect)]
                 let parts: Vec<_> = rest
                     .chunks(chunk)
                     .map(|part| {
