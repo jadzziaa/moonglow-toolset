@@ -1015,9 +1015,10 @@ fn fix_all(app: &mut Moonglow) -> Arc<FixAll> {
 pub const REMOVE: &str = "Remove from Problems";
 
 /// The source whose job runs now (Build Module's, Verify Module's): what
-/// it found is not known yet.
+/// it found is not known yet. (Both are the window's job, read as it
+/// is, not the Status Bar's line made of it.)
 fn running(app: &Moonglow) -> Option<Source> {
-    match app.job_shown()?.title.as_str() {
+    match app.job.as_ref()?.title.as_str() {
         "Build Module" => Some(Source::Build),
         "Verify Module" => Some(Source::Verify),
         _ => None,
