@@ -188,11 +188,15 @@ fn a_project_is_served_and_started_again_when_it_is_built_again() {
     let p = project.to_str().unwrap();
     let dm = "dm-of-the-watch";
     let s = served.to_str().unwrap();
-    let mut child = mg(&root, &["watch", p, "--serve", "--dir", s, "--dm-password", dm])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    // (--mod: the module built for the server, also copied there.)
+    let copy = dir.join("copy.mod");
+    let c = copy.to_str().unwrap();
+    let mut child =
+        mg(&root, &["watch", p, "--serve", "--dir", s, "--dm-password", dm, "--mod", c])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
     let out = child.stdout.take().unwrap();
     let mut typed = child.stdin.take().unwrap();
     let (send, events) = channel();
@@ -205,6 +209,13 @@ fn a_project_is_served_and_started_again_when_it_is_built_again() {
     });
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         next(&events, "watching");
+        let tag = || {
+            let m = mg_module::Module::open(&copy).unwrap();
+            let info = m.gff(&mg_resman::ResKey::parse("module", mg_core::ResType::IFO).unwrap());
+            let info = info.unwrap().unwrap();
+            String::from_utf8_lossy(info.root.string("Mod_Tag").unwrap_or_default()).into_owned()
+        };
+        assert_ne!(tag(), "WATCHED", "the copy of the first build");
         let started = next(&events, "started");
         // The DM password given, the others random ones: printed, and
         // what the server was started with.
@@ -265,6 +276,7 @@ fn a_project_is_served_and_started_again_when_it_is_built_again() {
         carried(&again["pid"]);
         next(&events, "ready");
         assert!(!dev.join(format!("{script}.ncs")).exists(), "the module has it now");
+        assert_eq!(tag(), "WATCHED", "the copy of the module built again");
 
         // Told to stop, it stops the server and ends well.
         typed.write_all(b"/quit\n").unwrap();
