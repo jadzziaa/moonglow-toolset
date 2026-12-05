@@ -71,6 +71,37 @@ pub(crate) struct Passwords {
     pub admin_password: Option<String>,
 }
 
+/// The server's options, declared once for `mg serve`, `mg test` and `mg
+/// watch` (with `mg serve`'s help texts: review 5.16 CL9).
+#[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
+pub(crate) struct ServerArgs {
+    /// The server's user directory (its vault, database, logs and
+    /// settings). Default: one of Moonglow's in the temporary folder,
+    /// the same for each run of this module.
+    #[arg(long)]
+    pub dir: Option<PathBuf>,
+    /// Take the module's haks and talk table from disk, as though its
+    /// project named no NWSync server ([nwsync] source).
+    #[arg(long)]
+    pub no_nwsync: bool,
+    /// Give the server no link to your development folder (the found
+    /// user folder's, or --user-dir's).
+    #[arg(long)]
+    pub no_development: bool,
+    /// A file of NAME=value lines added to the server's environment
+    /// (NWNX's settings, say); may be given more than once.
+    #[arg(long)]
+    pub env: Vec<PathBuf>,
+    /// A library loaded into the server (LD_PRELOAD; Linux).
+    #[arg(long)]
+    pub preload: Option<PathBuf>,
+    #[command(flatten)]
+    pub nwnx: NwnxArgs,
+    /// More arguments for nwserver, after `--`.
+    #[arg(last = true)]
+    pub server_args: Vec<String>,
+}
+
 /// `--nwnx DIR` and `--no-nwnx`, as `mg serve`, `mg test` and `mg watch
 /// --serve` take them: whose NWNX the server runs with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]

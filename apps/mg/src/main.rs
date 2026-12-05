@@ -376,23 +376,10 @@ enum Cmd {
         /// A .mod, a module folder or a nasher project (packed for the
         /// server, which loads an archive only).
         module: PathBuf,
-        /// The server's user directory (its vault, database, logs and
-        /// settings). Default: one of Moonglow's in the temporary folder,
-        /// the same for each run of this module.
-        #[arg(long)]
-        dir: Option<PathBuf>,
         /// Allow --dir to be your own NWN folder (the module is served
         /// there as NAME.moonglow.mod, never over your own).
         #[arg(long)]
         real_user_dir: bool,
-        /// Take the module's haks and talk table from disk, as though its
-        /// project named no NWSync server ([nwsync] source).
-        #[arg(long)]
-        no_nwsync: bool,
-        /// Give the server no link to your development folder (the found
-        /// user folder's, or --user-dir's).
-        #[arg(long)]
-        no_development: bool,
         /// The port (default: a free one).
         #[arg(long)]
         port: Option<u16>,
@@ -404,15 +391,6 @@ enum Cmd {
         name: String,
         #[command(flatten)]
         passwords: serve::Passwords,
-        /// A file of NAME=value lines added to the server's environment
-        /// (NWNX's settings, say); may be given more than once.
-        #[arg(long)]
-        env: Vec<PathBuf>,
-        /// A library loaded into the server (LD_PRELOAD; Linux).
-        #[arg(long)]
-        preload: Option<PathBuf>,
-        #[command(flatten)]
-        nwnx: serve::NwnxArgs,
         /// Mark the log lines containing this text (an event of their own
         /// with --json); may be given more than once.
         #[arg(long)]
@@ -427,9 +405,8 @@ enum Cmd {
         /// Start the server again when the module's file changes.
         #[arg(long)]
         restart_on_change: bool,
-        /// More arguments for nwserver, after `--`.
-        #[arg(last = true)]
-        server_args: Vec<String>,
+        #[command(flatten)]
+        server: serve::ServerArgs,
     },
     /// Run a module's NWScript tests in the game's server: its scripts
     /// named test_*, each with a main(), that include "mg_test" and call
@@ -468,28 +445,8 @@ enum Cmd {
         /// Print the assertion include (mg_test.nss) and do nothing else.
         #[arg(long)]
         include: bool,
-        /// The server's user directory (default: a scratch one).
-        #[arg(long)]
-        dir: Option<PathBuf>,
-        /// Take the module's haks and talk table from disk, as though its
-        /// project named no NWSync server ([nwsync] source).
-        #[arg(long)]
-        no_nwsync: bool,
-        /// Give the server no link to your development folder (the found
-        /// user folder's, or --user-dir's).
-        #[arg(long)]
-        no_development: bool,
-        /// A file of NAME=value lines for the server's environment.
-        #[arg(long)]
-        env: Vec<PathBuf>,
-        /// A library loaded into the server (LD_PRELOAD; Linux).
-        #[arg(long)]
-        preload: Option<PathBuf>,
         #[command(flatten)]
-        nwnx: serve::NwnxArgs,
-        /// More arguments for nwserver, after `--`.
-        #[arg(last = true)]
-        server_args: Vec<String>,
+        server: serve::ServerArgs,
     },
     /// What differs between two 2DA tables, by row number and column
     /// name. With --base (the table both were made from), the two merged:
@@ -760,18 +717,6 @@ enum Cmd {
         /// Run the module in the server too, as `mg serve` does.
         #[arg(long)]
         serve: bool,
-        /// With --serve or --test: the haks and talk table from disk, as
-        /// though the project named no NWSync server ([nwsync] source).
-        #[arg(long)]
-        no_nwsync: bool,
-        /// With --serve or --test: give the server no link to your
-        /// development folder.
-        #[arg(long)]
-        no_development: bool,
-        /// With --serve: the server's user directory (default: a scratch
-        /// one).
-        #[arg(long)]
-        dir: Option<PathBuf>,
         /// With --serve: the port (default: a free one).
         #[arg(long)]
         port: Option<u16>,
@@ -779,19 +724,8 @@ enum Cmd {
         // kept when the server is started again.)
         #[command(flatten)]
         passwords: serve::Passwords,
-        /// With --serve or --test: a file of NAME=value lines for the
-        /// server's environment.
-        #[arg(long)]
-        env: Vec<PathBuf>,
-        /// With --serve or --test: a library loaded into the server
-        /// (LD_PRELOAD).
-        #[arg(long)]
-        preload: Option<PathBuf>,
         #[command(flatten)]
-        nwnx: serve::NwnxArgs,
-        /// With --serve: more arguments for nwserver, after `--`.
-        #[arg(last = true)]
-        server_args: Vec<String>,
+        server: serve::ServerArgs,
     },
     /// An NWScript language server (the Language Server Protocol on standard
     /// input and output) for VS Code, Neovim and other editors: errors as you
@@ -3234,22 +3168,17 @@ fn run(cli: &Cli) -> Result<Output> {
         }
         Cmd::Serve {
             module,
-            dir,
             real_user_dir,
-            no_nwsync,
-            no_development,
             port,
             public,
             name,
             passwords,
-            env,
-            preload,
-            nwnx,
             marker,
             until,
             timeout,
             restart_on_change,
-            server_args,
+            server:
+                serve::ServerArgs { dir, no_nwsync, no_development, env, preload, nwnx, server_args },
         } => {
             use std::io::IsTerminal;
             let gi = install(cli)?;
@@ -3322,13 +3251,8 @@ fn run(cli: &Cli) -> Result<Output> {
             junit,
             log,
             include,
-            dir,
-            no_nwsync,
-            no_development,
-            env,
-            preload,
-            nwnx,
-            server_args,
+            server:
+                serve::ServerArgs { dir, no_nwsync, no_development, env, preload, nwnx, server_args },
         } => {
             if *include {
                 print!("{}", mg_module::testing::INCLUDE);
@@ -4520,15 +4444,10 @@ fn cmd_watch(cli: &Cli) -> Result<Output> {
         r#mod,
         ndb,
         serve,
-        no_nwsync,
-        no_development,
-        dir,
         port,
         passwords,
-        env,
-        preload,
-        nwnx,
-        server_args,
+        server:
+            serve::ServerArgs { dir, no_nwsync, no_development, env, preload, nwnx, server_args },
     } = &cli.cmd
     else {
         unreachable!()
@@ -6787,4 +6706,24 @@ mod tests {
         assert_eq!(codepage_with(&cli, &m, None), first);
         assert_eq!(CODEPAGES_READ.load(SeqCst), read);
     }
+}
+
+/// `mg serve`, `mg test` and `mg watch` declare the server's options once
+/// (`serve::ServerArgs`): each option's help is the same in all three
+/// (review 5.16 CL9).
+#[cfg(test)]
+#[test]
+fn the_server_options_are_declared_once() {
+    let cli = <Cli as clap::CommandFactory>::command();
+    let help = |cmd: &str, arg: &str| {
+        let sub = cli.find_subcommand(cmd).expect(cmd);
+        let found = sub.get_arguments().find(|a| a.get_id() == arg);
+        found.and_then(|a| a.get_help()).map(|h| h.to_string()).expect(arg)
+    };
+    for arg in ["dir", "no_nwsync", "no_development", "env", "preload", "nwnx", "server_args"] {
+        let serve = help("serve", arg);
+        assert_eq!(help("test", arg), serve, "{arg}");
+        assert_eq!(help("watch", arg), serve, "{arg}");
+    }
+    assert!(help("test", "env").contains("may be given more than once"));
 }
