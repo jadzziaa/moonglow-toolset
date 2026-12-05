@@ -160,6 +160,11 @@ pub struct Workspace {
     saved: Module,
     /// What the edits being run touched, until the revision moves.
     touching: Vec<Touched>,
+    /// While a command runs, the module's data each resource it replaced
+    /// held before (`None`: it had none): a command that fails gives them
+    /// back, as a document written back part way through it
+    /// ([`Workspace::write_back`], [`Edit::SetResource`]) is.
+    replaced: Option<HashMap<ResKey, Option<std::sync::Arc<[u8]>>>>,
     /// What each of the last revisions touched ([`Workspace::touched_since`]),
     /// by the revision it made; `None` where that is not known (the module
     /// changed outside the edit history: [`Workspace::derive`],
@@ -267,6 +272,7 @@ impl Workspace {
             identity: first,
             rewrites: HashMap::new(),
             touching: Vec::new(),
+            replaced: None,
             touched: std::collections::VecDeque::new(),
             last_touched: HashMap::new(),
             outside: 0,
@@ -661,6 +667,7 @@ impl Workspace {
         let saved_edited = self.edited.clone();
         let saved_rewrites = self.rewrites.clone();
         let saved_touching_len = self.touching.len();
+        self.replaced = Some(HashMap::new());
         let mut inverses: Vec<Vec<Edit>> = Vec::with_capacity(cmd.edits.len());
         for e in &cmd.edits {
             match self.run_edit(e) {
@@ -669,6 +676,36 @@ impl Workspace {
                     for inv in inverses.into_iter().rev().flatten() {
                         let _ = self.run_edit(&inv);
                     }
+                    // (The inverses bring the documents back, but a
+                    // document written back into the module on the way
+                    // left the module holding part of the command: its
+                    // data goes back as it was, the very bytes, and a
+                    // document that was not edited before is read from
+                    // them again.)
+                    for (key, data) in self.replaced.take().unwrap_or_default() {
+                        if saved_edited.contains(&key) {
+                            // (Its edits not yet flushed are in the data
+                            // the inverses gave back, where the document
+                            // was replaced: read before it goes.)
+                            let _ = self.doc_mut(&key);
+                        }
+                        let same = match (self.module.shared(&key), &data) {
+                            (Some(cur), Some(old)) => std::sync::Arc::ptr_eq(cur, old),
+                            (None, None) => true,
+                            _ => false,
+                        };
+                        if !same {
+                            match data {
+                                Some(old) => self.module.set(key, old),
+                                None => {
+                                    self.module.remove(&key);
+                                }
+                            }
+                        }
+                        if !saved_edited.contains(&key) {
+                            self.docs.remove(&key);
+                        }
+                    }
                     self.edited = saved_edited;
                     self.rewrites = saved_rewrites;
                     self.touching.truncate(saved_touching_len);
@@ -676,6 +713,7 @@ impl Workspace {
                 }
             }
         }
+        self.replaced = None;
         for e in &cmd.edits {
             if let Edit::SetResource { key, data: None } = e {
                 self.forget_saved_copies(|k| k != key);
@@ -696,12 +734,7 @@ impl Workspace {
                 self.docs.remove(key);
                 self.touch(key, &GffPath::root(), "", true);
                 let old = self.module.get(key).map(<[u8]>::to_vec);
-                match data {
-                    Some(d) => self.module.set(*key, d.clone()),
-                    None => {
-                        self.module.remove(key);
-                    }
-                }
+                self.replace(key, data.as_ref().map(|d| d[..].into()));
                 self.rewritten(key);
                 Ok(vec![Edit::SetResource { key: *key, data: old }])
             }
@@ -904,22 +937,40 @@ impl Workspace {
             let saved = saved.expect("matched above");
             let current = self.module.shared(key);
             if !current.is_some_and(|c| std::sync::Arc::ptr_eq(c, saved) || c[..] == saved[..]) {
-                self.module.set(*key, saved.to_vec());
+                let saved = saved.to_vec();
+                self.replace(key, Some(saved.into()));
             }
         } else {
             match self.module.shared(key) {
                 Some(cur) if cur[..] == bytes[..] => {}
                 Some(cur) if saved.is_some_and(|s| std::sync::Arc::ptr_eq(cur, s)) => {
-                    self.module.set(*key, bytes);
+                    self.replace(key, Some(bytes.into()));
                 }
                 Some(cur) if Gff::read(cur).is_ok_and(|g| g == *gff) => {}
                 _ => {
-                    self.module.set(*key, bytes);
+                    self.replace(key, Some(bytes.into()));
                 }
             }
         }
         self.edited.remove(key);
         Ok(())
+    }
+
+    /// Sets or takes out (`None`) a resource's data in the module,
+    /// keeping what it held before while a command runs
+    /// ([`Workspace::replaced`]).
+    fn replace(&mut self, key: &ResKey, data: Option<std::sync::Arc<[u8]>>) {
+        if let Some(replaced) = &mut self.replaced
+            && !replaced.contains_key(key)
+        {
+            replaced.insert(*key, self.module.shared(key).cloned());
+        }
+        match data {
+            Some(d) => self.module.set(*key, d),
+            None => {
+                self.module.remove(key);
+            }
+        }
     }
 
     fn parsed_saved(&self, key: &ResKey) -> Option<std::sync::Arc<Gff>> {
@@ -1749,6 +1800,72 @@ mod tests {
         assert!(err.is_err());
         assert_eq!(*ws.doc(&k).unwrap(), before);
         assert!(ws.can_undo().is_none());
+        // A root field taken out that is not the last writes the document
+        // back into the module part way through the command: the failure
+        // gives the module its bytes back too, and a save writes nothing.
+        let bytes = ws.module.get(&k).unwrap().to_vec();
+        let differed = ws.differs_from_saved(&k);
+        let err = ws.apply(Command::new(
+            "Written back, then bad",
+            vec![
+                Edit::SetField {
+                    key: k,
+                    path: GffPath::root(),
+                    label: "A".into(),
+                    value: Some(Value::Int(1)),
+                },
+                Edit::SetField {
+                    key: k,
+                    path: GffPath::root(),
+                    label: "Creature List".into(),
+                    value: None,
+                },
+                Edit::RemoveItem {
+                    key: k,
+                    path: GffPath::root(),
+                    list: "No Such List".into(),
+                    index: 0,
+                },
+            ],
+        ));
+        assert!(err.is_err());
+        assert_eq!(*ws.doc(&k).unwrap(), before);
+        assert_eq!(ws.differs_from_saved(&k), differed);
+        assert_eq!(ws.unflushed(), 0);
+        ws.flush().unwrap();
+        assert_eq!(Gff::read(ws.module.get(&k).unwrap()).unwrap(), before);
+        assert_eq!(ws.module.get(&k).unwrap(), &bytes[..]);
+        // The same for a document edited and not yet flushed, replaced
+        // whole on the way: its edits stay, to be flushed.
+        let set_a = Edit::SetField {
+            key: k,
+            path: GffPath::root(),
+            label: "A".into(),
+            value: Some(Value::Int(1)),
+        };
+        ws.apply(Command::new("A", vec![set_a])).unwrap();
+        let edited = ws.doc(&k).unwrap().clone();
+        let err = ws.apply(Command::new(
+            "Replaced, then bad",
+            vec![
+                Edit::SetResource { key: k, data: Some(Gff::new(*b"GIT ").to_bytes().unwrap()) },
+                Edit::RemoveItem {
+                    key: k,
+                    path: GffPath::root(),
+                    list: "No Such List".into(),
+                    index: 0,
+                },
+            ],
+        ));
+        assert!(err.is_err());
+        assert_eq!(ws.module.get(&k).unwrap(), &bytes[..]);
+        assert_eq!(*ws.doc(&k).unwrap(), edited);
+        assert_eq!(ws.unflushed(), 1);
+        ws.flush().unwrap();
+        assert_eq!(Gff::read(ws.module.get(&k).unwrap()).unwrap(), edited);
+        ws.undo().unwrap();
+        ws.flush().unwrap();
+        assert_eq!(ws.module.get(&k).unwrap(), &bytes[..]);
         // An item for a list the struct has not, at a place an empty list
         // has not, or under a label no field can have: refused, and no
         // empty list is left behind (a long label was a panic).
