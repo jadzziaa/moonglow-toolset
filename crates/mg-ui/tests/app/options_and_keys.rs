@@ -51,12 +51,42 @@ fn settings_another_window_saved_are_taken_at_once() {
     moved.no_grass = !moved.no_grass;
     h.state_mut().take_settings(moved.clone());
     assert_eq!(h.state().settings.no_grass, moved.no_grass, "the others at once");
+    // (Taken again before the reload, as at the next save: asked once.)
+    h.state_mut().take_settings(moved.clone());
     assert!(matches!(h.state().actions.as_slice(), [mg_ui::Action::ApplyOptions(_)]));
     h.run();
     assert_eq!(h.state().settings.game_root.as_deref(), Some(dir.as_path()));
     assert_eq!(h.state().install.as_ref().map(|i| i.root.clone()), Some(dir));
     let said = |t: &str| h.state().log.entries.iter().any(|(_, m)| m.contains(t));
     assert!(said("Another Moonglow window changed the game's folders"));
+}
+
+/// Review 5.16's SH1: what a window takes from another stays as taken
+/// while it draws (its docks' and panels' sizes, the panels hidden, the
+/// windows' sizes, the recent modules), so two windows do not save the
+/// same settings back and forth.
+#[test]
+fn settings_taken_stay_while_the_window_draws() {
+    let Some((mut h, _)) = area_harness("ui-settings-taken-stay") else { return };
+    h.set_size(egui::vec2(1000.0, 700.0));
+    settle(&mut h);
+    let mut theirs = h.state().settings.clone();
+    theirs.left_dock_width = Some(333);
+    theirs.right_dock_width = Some(444);
+    theirs.bottom_dock_height = Some(222);
+    theirs.module_panel_height = Some(211);
+    theirs.types_panel_height = Some(199);
+    theirs.outliner_folded = !theirs.outliner_folded;
+    theirs.hide_log = !theirs.hide_log;
+    theirs.hide_properties = !theirs.hide_properties;
+    theirs.window_sizes.push(("Probe".into(), [500, 400]));
+    theirs.recent.push("/modules/theirs.mod".into());
+    h.state_mut().take_settings(theirs.clone());
+    settle(&mut h);
+    for _ in 0..5 {
+        h.run();
+    }
+    assert_eq!(h.state().settings.saved_text(), theirs.saved_text());
 }
 
 /// `moonglow --user-dir DIR`: Options › Folders says which user folder this

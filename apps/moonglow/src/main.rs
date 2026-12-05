@@ -171,7 +171,7 @@ impl App {
     /// ruling on review 5.16's SH1): what another saved is taken in once
     /// the file changes, and a setting changed here is saved within
     /// [`SAVE_SOON`], so each window shows the others' options at once.
-    fn share_settings(&mut self, frame: &mut eframe::Frame) {
+    fn share_settings(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         use std::sync::atomic::Ordering;
         if self.file_changed.swap(false, Ordering::Relaxed)
             && let Some(there) = (self.settings_file.as_deref())
@@ -180,12 +180,18 @@ impl App {
         {
             self.take(&there);
         }
-        if self.last_save.elapsed() >= SAVE_SOON
-            && self.moonglow.settings != self.saved.0
-            && let Some(storage) = frame.storage_mut()
-        {
-            eframe::App::save(self, storage);
-            storage.flush();
+        if self.moonglow.settings == self.saved.0 {
+            return;
+        }
+        let since = self.last_save.elapsed();
+        match frame.storage_mut() {
+            Some(storage) if since >= SAVE_SOON => {
+                eframe::App::save(self, storage);
+                storage.flush();
+            }
+            // (Changed within a second of the last save: drawn again then,
+            // nothing else happening in the window meanwhile.)
+            _ => ctx.request_repaint_after(SAVE_SOON.saturating_sub(since)),
         }
     }
 
@@ -230,7 +236,7 @@ fn watch_settings(
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.share_settings(frame);
+        self.share_settings(ui.ctx(), frame);
         // Closing the window asks about unsaved work like File > Exit.
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.moonglow.quit_requested {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);

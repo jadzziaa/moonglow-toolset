@@ -1519,6 +1519,10 @@ pub struct Moonglow {
     /// the OK of looks alone): once an OK, never while it is open, never
     /// at Cancel, Escape or its ×. For the tests.
     pub(crate) options_applied: usize,
+    /// The game's folders and language another window saved, last asked
+    /// to be read ([`Moonglow::take_settings`]): asked once, not again at
+    /// each save while the reload waits or was refused.
+    game_taken: Option<GameSettings>,
     /// The pass in which an area view last had something in hand (a
     /// brush, a paste, a drag, a terrain tool): Escape is its then.
     pub(crate) area_tool_at: u64,
@@ -2159,6 +2163,7 @@ impl Moonglow {
             picked: HashMap::new(),
             viewed: HashMap::new(),
             options_applied: 0,
+            game_taken: None,
             area_tool_at: 0,
             load_order: 0,
             tlk_generation: 0,
@@ -8807,6 +8812,9 @@ impl Moonglow {
     pub fn take_settings(&mut self, new: Settings) {
         let mut draft = OptionsDraft::from_settings(&new);
         if draft.moves_game(&self.settings) || new.edit_language != self.settings.edit_language {
+            let game = game_settings(&new);
+            let asked = self.game_taken.as_ref() == Some(&game);
+            self.game_taken = Some(game);
             let now = &self.settings;
             let held = Settings {
                 game_root: now.game_root.clone(),
@@ -8819,12 +8827,16 @@ impl Moonglow {
             };
             draft.opened = Some(Box::new(held.clone()));
             self.settings = held;
+            if asked {
+                return;
+            }
             self.log.info(
                 "Another Moonglow window changed the game's folders or the language edited: \
                  this window reads the game again",
             );
             self.actions.push(Action::ApplyOptions(Box::new(draft)));
         } else {
+            self.game_taken = None;
             self.settings = new;
         }
         self.options_applied += 1;
@@ -9406,6 +9418,21 @@ fn drawn_with_changed(was: &mg_resman::MemContainer, module: &Module) -> bool {
             (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
             _ => true,
         })
+}
+
+/// The settings that make another game install or language edited, as
+/// [`Moonglow::take_settings`] tells them apart.
+type GameSettings = (Option<PathBuf>, Option<PathBuf>, bool, bool, bool, Option<u32>);
+
+fn game_settings(s: &Settings) -> GameSettings {
+    (
+        s.game_root.clone(),
+        s.user_dir.clone(),
+        s.read_workshop,
+        s.read_userpatch,
+        s.no_nwn_aliases,
+        s.edit_language,
+    )
 }
 
 #[cfg(test)]
