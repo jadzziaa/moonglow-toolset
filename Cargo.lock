@@ -3193,7 +3193,6 @@ dependencies = [
  "mg-tlk",
  "mg-uikit",
  "mg-update",
- "notify",
  "png",
  "ron",
  "rustix 1.1.5",
