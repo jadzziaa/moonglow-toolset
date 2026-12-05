@@ -1493,12 +1493,6 @@ impl Moonglow {
         self.plugin_commands_cached().to_vec()
     }
 
-    /// The enabled plugins' commands that are in right-click menus.
-    #[allow(dead_code)]
-    pub(crate) fn plugin_menu_commands(&self) -> Vec<PluginCommand> {
-        self.plugin_menu_commands_cached().to_vec()
-    }
-
     /// What is selected in the window, for a command chosen from the
     /// Plugins menu, Quick Open or a key: the objects selected in
     /// the area view shown last, else the blueprints selected in the
