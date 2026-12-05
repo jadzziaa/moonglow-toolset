@@ -2116,7 +2116,6 @@ impl ProjectFile {
             .collect()
     }
 
-    /// The claims table's file, where the project names one.
     /// The source folder of the hak named `hak` (its file name, `.hak`
     /// or not; any case), and the target that packs it where `[haks]`
     /// names one: `None` where the project does not link the hak.
@@ -2165,6 +2164,7 @@ impl ProjectFile {
         crate::write_replacing(&file, text.as_bytes())
     }
 
+    /// The claims table's file, where the project names one.
     pub fn claims_path(&self) -> Option<PathBuf> {
         let root = self.path.as_deref()?.parent()?;
         self.claims.path_in(root)
