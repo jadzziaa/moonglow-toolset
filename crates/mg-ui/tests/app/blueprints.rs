@@ -577,6 +577,34 @@ fn a_short_row_list_goes_to_what_is_typed() {
     assert_eq!(index(&mut h), Some(0), "Very Easy");
 }
 
+/// An encounter's Unique box keeps the type `SingleSpawn` has in the file
+/// (an INT written by another tool stays an INT), as it does when several
+/// encounters are edited together.
+#[test]
+fn an_encounter_s_unique_box_keeps_the_field_s_type() {
+    let Some((mut h, key)) = blueprint_harness("nw_verminbeet", "encounter_int", ResType::UTE)
+    else {
+        return;
+    };
+    settle(&mut h);
+    let path = mg_edit::GffPath::root().item("CreatureList", 0);
+    let int = vec![mg_edit::Edit::SetField {
+        key,
+        path,
+        label: "SingleSpawn".into(),
+        value: Some(mg_gff::Value::Int(0)),
+    }];
+    h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("int", int)));
+    settle(&mut h);
+    page(&mut h, "Creature List");
+    settle(&mut h);
+    let list = in_page(&h, "Creature List");
+    list.get_all_by_role(egui::accesskit::Role::CheckBox).next().expect("a Unique box").click();
+    settle(&mut h);
+    let first = field(&mut h, &key).list("CreatureList").unwrap()[0].clone();
+    assert_eq!(first.get("SingleSpawn"), Some(&mg_gff::Value::Int(1)));
+}
+
 #[test]
 fn encounter_editor_lists_creatures_and_respawns() {
     let Some((mut h, key)) = blueprint_harness("nw_verminbeet", "encounter_copy", ResType::UTE)

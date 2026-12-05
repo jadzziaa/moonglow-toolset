@@ -263,13 +263,15 @@ fn creatures(f: &mut Form<'_>, ui: &mut Ui) {
         )));
     }
     if let Some((i, v)) = unique {
+        // (The field's type kept, as for several encounters at once.)
+        let old = list.get(i).and_then(|c| c.get("SingleSpawn"));
         f.app.actions.push(Action::Apply(Command::new(
             "Unique creature",
             vec![Edit::SetField {
                 key,
                 path: path.item("CreatureList", i),
                 label: "SingleSpawn".into(),
-                value: Some(Value::Byte(u8::from(v))),
+                value: Some(lists::like(old, i64::from(v), Value::Byte(0))),
             }],
         )));
     }
