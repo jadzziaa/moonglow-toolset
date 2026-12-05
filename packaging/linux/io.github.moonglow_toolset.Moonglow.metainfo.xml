@@ -45,6 +45,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.16.0" date="2026-12-04">
+      <description>
+        <p>A Traps overlay shows trapped doors and placeables, and Problems
+        has a filter. Challenge ratings agree with Aurora's for all stock
+        creatures, and the creature editor shows the calculated value.
+        Objects a little above the ground stay on the ground when you drag
+        or paste them.</p>
+      </description>
+    </release>
     <release version="5.15.2" date="2026-12-04">
       <description>
         <p>Hold V, not F, during a drag to turn snapping on or off. It also
