@@ -33,6 +33,7 @@ use mg_module::doctor::Severity;
 
 use crate::Moonglow;
 use crate::row_copy::{self, Asked as RowCopy};
+use crate::text::count;
 
 /// The accessible name of Problems' body (its rows, or the words saying
 /// what fills it): apart from the panel's tab and switch, which share its
@@ -563,14 +564,6 @@ pub(crate) fn save_as(app: &mut Moonglow, source: &Source) {
     match mg_module::write_replacing(&path, app.problems.saved_text(source).as_bytes()) {
         Ok(()) => app.log.info(format!("Saved Problems to {}", path.display())),
         Err(e) => app.log.error(format!("Could not write {}: {e}", path.display())),
-    }
-}
-
-/// "1 error", "3 warnings".
-pub(crate) fn count(n: usize, what: &str) -> String {
-    match n {
-        1 => format!("1 {what}"),
-        n => format!("{n} {what}s"),
     }
 }
 

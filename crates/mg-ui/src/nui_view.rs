@@ -19,6 +19,7 @@
 //! set when the field is left (a drag: when let go; `fields`), a source
 //! page's text likewise, and text that doesn't read as JSON is kept in the
 //! module as typed, where Undo takes it back.
+use crate::text::count;
 use crate::{Action, Moonglow, Tab, widgets};
 use egui::Ui;
 use mg_core::ResType;
@@ -3016,11 +3017,6 @@ pub(crate) fn stale_windows(module: &mg_module::Module) -> Vec<String> {
             (!mg_nui::is_current(module, &name, &window, &settings)).then_some(name)
         })
         .collect()
-}
-
-/// "1 error", "2 errors".
-fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 /// A property's row in Properties (the board's form): its label in its

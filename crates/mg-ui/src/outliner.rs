@@ -1167,7 +1167,7 @@ fn tileset(app: &mut Moonglow, ui: &mut Ui, id: u32, window: bool) {
                     let mut tree_row = mg_uikit::TreeRow::new(name)
                         .icon(icon)
                         .count(counts[g])
-                        .label(crate::problems::count(counts[g], word))
+                        .label(crate::text::count(counts[g], word))
                         .selected(marked);
                     if counts[g] == 0 {
                         tree_row = tree_row.dim();
@@ -1402,7 +1402,7 @@ fn hak(app: &mut Moonglow, ui: &mut Ui, id: u32, window: bool) {
         let ui = &mut rows_ui;
         for (n, (t, count)) in types.iter().enumerate().take(last).skip(first) {
             let words = format!(".{t}");
-            let said = format!("{words}, {}", crate::problems::count(*count, "resource"));
+            let said = format!("{words}, {}", crate::text::count(*count, "resource"));
             let r = mg_uikit::TreeRow::new(words.as_str())
                 .kind_icon(crate::browser::kind_icon(*t))
                 .count(*count)

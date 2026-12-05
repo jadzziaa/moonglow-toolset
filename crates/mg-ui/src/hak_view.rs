@@ -131,7 +131,7 @@ pub(crate) struct Facts {
 impl Facts {
     /// "2706 resources, 183.8 MB" (the board's).
     pub(crate) fn words(&self) -> String {
-        format!("{}, {}", crate::problems::count(self.count, "resource"), size(self.size))
+        format!("{}, {}", crate::text::count(self.count, "resource"), size(self.size))
     }
 }
 

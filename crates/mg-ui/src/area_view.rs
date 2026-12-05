@@ -10414,7 +10414,7 @@ pub(crate) fn resources_used(view: &AreaView) -> Vec<(&'static str, String)> {
             ("Object models", u.object_models.to_string()),
             ("Meshes", u.meshes.to_string()),
             ("Triangles", u.triangles.to_string()),
-            ("Model memory", format!("{:.1} MB", u.buffer_bytes as f64 / 1048576.0)),
+            ("Model memory", crate::text::megabytes(u.buffer_bytes)),
             ("Textures", u.textures.to_string()),
         ]);
     }
