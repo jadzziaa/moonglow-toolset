@@ -1,4 +1,4 @@
-// mg_test: assertions for `mg test` (Moonglow Toolset). Marker format 2.
+// mg_test: assertions for `mg test` (Moonglow Toolset). Marker format 3.
 //
 // A test is a script named test_*, with a main(), that includes this file
 // and calls the functions below. `mg test MODULE` runs every one of them in
@@ -14,10 +14,17 @@
 //
 //     MG_TEST FAIL [test_name] <name> :: <detail>
 //
+// A test may say when it has made its last assertion (format 3), and
+// `mg test` then stops as soon as every test has, rather than at the end of
+// --settle:
+//
+//     MG_TEST PENDING <test_name>     one more part that asserts later
+//     MG_TEST FINISHED <test_name>    a part, or the test, is through
+//
 // A module that runs its tests itself (`mg test --driver none`) calls
 // TestsDone() when the last one is through; its lines name no test.
 
-const int MG_TEST_FORMAT = 2;
+const int MG_TEST_FORMAT = 3;
 
 // The name the following assertions of this test are grouped under ("" for
 // none), its delayed ones too.
@@ -37,6 +44,20 @@ int AssertEqualFloat(float fActual, float fExpected, string sName, float fWithin
 
 // Passes if oObject is a valid object.
 int AssertValid(object oObject, string sName);
+
+// This test will make assertions after its main() has returned (in a
+// DelayCommand, an AssignCommand): one more part for `mg test` to wait
+// for. Call it in main(), once for each part (each walker sent off), and
+// TestFinished() when that part has made its last assertion.
+void TestPending();
+
+// This test (or one of its pending parts) has made its last assertion. A
+// test is through when it has returned and called TestFinished() once (at
+// the end of main()), and once more for each TestPending(); `mg test`
+// stops when every test is through. A test that never calls it is waited
+// for until --settle runs out, as before, and a pending part that never
+// calls it fails then.
+void TestFinished();
 
 // All tests are through: `mg test` stops the server. Only for a module
 // that runs its tests itself; `mg test`'s own driver says it.
@@ -121,6 +142,16 @@ int AssertEqualFloat(float fActual, float fExpected, string sName, float fWithin
 int AssertValid(object oObject, string sName)
 {
     return Assert(GetIsObjectValid(oObject), sName, "not a valid object");
+}
+
+void TestPending()
+{
+    WriteTimestampedLogEntry("MG_TEST PENDING " + MgTestScript());
+}
+
+void TestFinished()
+{
+    WriteTimestampedLogEntry("MG_TEST FINISHED " + MgTestScript());
 }
 
 void TestsDone()

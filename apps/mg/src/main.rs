@@ -430,7 +430,8 @@ enum Cmd {
         #[arg(long, default_value = "mg", value_parser = ["mg", "none"])]
         driver: String,
         /// Seconds to wait after the last test was started, for what tests
-        /// assert later (DelayCommand).
+        /// assert later (DelayCommand). The run stops before then once
+        /// every test has called TestFinished().
         #[arg(long, default_value_t = 0.0)]
         settle: f32,
         /// Give up after this many seconds.

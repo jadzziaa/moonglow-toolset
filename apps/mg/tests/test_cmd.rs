@@ -269,7 +269,7 @@ void main()
     let (c, t, served) = (chess.to_str().unwrap(), tests.to_str().unwrap(), dir.join("served"));
     let args = [c, "--tests", t, "--dir", served.to_str().unwrap(), "--settle", "2"];
     let (ok, r) = mg(&root, &user, &args);
-    assert!(!ok && r["done"] == true && r["format"] == 2, "{r}");
+    assert!(!ok && r["done"] == true && r["format"] == 3, "{r}");
     let scripts: Vec<&str> =
         r["tests"].as_array().unwrap().iter().map(|t| t["script"].as_str().unwrap()).collect();
     assert_eq!(scripts, ["test_later", "test_other", "test_plain"], "none outside a test: {r}");
@@ -305,6 +305,76 @@ void main()
         text.contains("FAIL  test_later (1 of 6)\n        timing: later: got 1, expected 2"),
         "{text}"
     );
+}
+
+/// Format 3: tests that say when they are finished (`TestFinished()`, one
+/// for each `TestPending()`) end the run as soon as all have, well before
+/// `--settle` runs out, and a part that asserts later (3 s on, in a
+/// `DelayCommand`) is still waited for and counted. A part that never
+/// says it is finished fails its test when `--settle` runs out.
+#[test]
+fn the_run_ends_when_every_test_has_said_it_is_finished() {
+    const WALK: &str = r#"#include "mg_test"
+void Arrive()
+{
+    Pass("arrives");
+    TestFinished();
+}
+void main()
+{
+    Pass("sets off");
+    TestPending();
+    DelayCommand(3.0, Arrive());
+    TestFinished();
+}
+"#;
+    const QUICK: &str = "#include \"mg_test\"\nvoid main() { Pass(\"fine\"); TestFinished(); }\n";
+    const NEVER: &str =
+        "#include \"mg_test\"\nvoid main() { Pass(\"sets off\"); TestPending(); }\n";
+    let root = mg_testkit::corpus!();
+    if mg_serve::server_binary(&root).is_none() {
+        return;
+    }
+    let _alone = mg_testkit::engine::timed_turn();
+    let dir = mg_testkit::scratch_dir("mg-test-finished");
+    let user = dir.join("user");
+    std::fs::create_dir_all(&user).unwrap();
+    let chess = dir.join("chess.mod");
+    std::fs::copy(root.join("data/mod/Neverwinter Chess.mod"), &chess).unwrap();
+    let c = chess.to_str().unwrap();
+    let folder = |name: &str, files: &[(&str, &str)]| {
+        let tests = dir.join(name);
+        std::fs::create_dir_all(&tests).unwrap();
+        for (file, text) in files {
+            std::fs::write(tests.join(file), text).unwrap();
+        }
+        tests
+    };
+
+    // Through early: the late part counted, the run well short of 60 s.
+    let tests = folder("finished", &[("test_walk.nss", WALK), ("test_quick.nss", QUICK)]);
+    let served = dir.join("served");
+    let args = [c, "--tests", tests.to_str().unwrap(), "--dir", served.to_str().unwrap()];
+    let started = std::time::Instant::now();
+    let (ok, r) = mg(&root, &user, &[&args[..], &["--settle", "60"]].concat());
+    let took = started.elapsed().as_secs_f64();
+    assert!(ok && r["done"] == true && r["passed"] == 3, "{r}");
+    let walk = r["tests"].as_array().unwrap().iter().find(|t| t["script"] == "test_walk");
+    let cases = walk.unwrap()["cases"].as_array().unwrap();
+    assert!(cases.iter().any(|c| c["name"] == "arrives" && c["delayed"] == true), "{r}");
+    assert!(took < 40.0, "over before --settle: {took:.1} s");
+    let seconds = r["seconds"].as_f64().unwrap();
+    assert!(seconds > 3.0, "the late part waited for: {seconds:.1} s");
+
+    // Never finished: the run waits out --settle, and the test fails.
+    let tests = folder("never", &[("test_never.nss", NEVER)]);
+    let args = [c, "--tests", tests.to_str().unwrap(), "--dir", served.to_str().unwrap()];
+    let (ok, r) = mg(&root, &user, &[&args[..], &["--settle", "3"]].concat());
+    assert!(!ok && r["done"] == true && r["failed"] == 1, "{r}");
+    let case = &r["tests"][0]["cases"][1];
+    assert_eq!(case["name"], "TestFinished()", "{r}");
+    assert!(case["detail"].as_str().unwrap().starts_with("2 of 2 parts"), "{r}");
+    assert!(case["detail"].as_str().unwrap().contains("before --settle ran out"), "{r}");
 }
 
 /// Every file under a folder, with what it holds.

@@ -2,6 +2,11 @@
 
 ## 2026-12-05
 
+* **Update**: **`mg test` stops when every test has said that it is finished** (The Domains of Dread's ruling R1268 A; mg-module, mg; [Command Line](manual/11-command-line.md#testing-scripts-in-the-server)).
+  * **Format 3 of `mg_test`.** `TestPending()` says that one more part of a test asserts later (a walker sent off); `TestFinished()` says that a part, or the test, has made its last assertion. A test is finished when its `main()` has returned and it has called `TestFinished()` once, and once more for each `TestPending()`. When every test of the run is finished, the run stops, before `--settle` runs out.
+  * **No flag, and no late assertion lost.** A test that calls neither is waited for until `--settle` runs out, as before (the server cannot see what a test has queued). A pending part never finished fails its test when `--settle` runs out (the case `TestFinished()`); an assertion made after a test is finished fails, since the run may have stopped before it. A module with its own `mg_test.nss` (format 2) keeps the full wait. `--driver none` is unchanged.
+  * Tests: `testing.rs`' `the_run_is_over_when_every_test_has_said_it_is_finished` and `a_part_never_finished_and_a_case_after_the_finish_fail`; `test_cmd.rs`' `the_run_ends_when_every_test_has_said_it_is_finished` (in the server: a part that asserts 3 s on is counted and the run ends well before `--settle 60`; a part never finished fails at `--settle 3`).
+
 * **Update**: **The Status Bar says when a tileset has no edge table** (the owner's word, after The Domains of Dread's kz_market showed nothing past its edge; [Areas](manual/04-areas.md)).
   * With Tile Border on, an area whose tileset has no `<tileset>_edge.2da` shows a count in the warning color, for example *tkc02 has no edge table (tkc02_edge.2da)*. Its tooltip says that the game draws nothing past the edge without the table either. Thus a builder can tell a tileset with no table from a fault of the view.
   * `mg_area::AreaModel::edge_table_missing`: the tileset found, its edge table not. A missing tileset is said as before, not as this.

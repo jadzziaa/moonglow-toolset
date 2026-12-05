@@ -579,6 +579,8 @@ void main()
 | `AssertValid(oObject, sName)` | Passes if the object is valid. |
 | `Pass(sName)`, `Fail(sName, sDetail = "")` | Gives a result of your own. |
 | `Describe(sGroup)` | Gives a name that the results after it are grouped under. |
+| `TestPending()` | Says that one more part of the test asserts later. Call it in `main()`, once for each part. |
+| `TestFinished()` | Says that the test, or one of its parts, has made its last assertion. |
 
 - **Your module is not changed.** The tests run in a copy in a scratch
   folder. In the copy, a driver becomes the module's OnModuleLoad script.
@@ -606,8 +608,9 @@ void main()
 - `--filter TEXT` runs the tests with that text in their name (`*` for
   any run of characters). `--tests FOLDER` adds the scripts of a folder
   to the copy. `--settle SECONDS` waits that long after the last test,
-  for what tests assert later (`DelayCommand`). `--timeout SECONDS` (120)
-  gives up after that time.
+  for what tests assert later (`DelayCommand`). The run stops before
+  then when each test has said that it is finished (see below).
+  `--timeout SECONDS` (120) gives up after that time.
 - The result is one line for each test, the failures with what the test
   got and expected, and a failing exit status if a test failed or did
   not run to its end. `--json` gives the same as fields (`tests`, each
@@ -621,7 +624,39 @@ void main()
   the copy). The command refuses your own NWN folder as `--dir`, before
   it writes anything there.
 
-What the include writes to the log is its format 2 (`MG_TEST_FORMAT`):
+**Stop when the tests are finished.** The server cannot see what a test
+has queued. Thus, a test must say when it has made its last assertion.
+Call `TestFinished()` at the end of `main()`. For each part that asserts
+later (for example, each walker that you send off), call `TestPending()`
+in `main()`, and call `TestFinished()` when that part has made its last
+assertion:
+
+```c
+#include "mg_test"
+void Arrive()
+{
+    Assert(GetArea(OBJECT_SELF) == GetObjectByTag("INN"), "the walker arrives");
+    TestFinished();
+}
+void main()
+{
+    TestPending();
+    DelayCommand(30.0, Arrive());
+    TestFinished();
+}
+```
+
+A test is finished when its `main()` has returned and it has called
+`TestFinished()` once, and once more for each `TestPending()`. When each
+test is finished, the run stops. It does not wait for `--settle`. A test
+that does not call `TestFinished()` is waited for until `--settle` runs
+out, as before, so that no late assertion is lost. A part that is pending
+when `--settle` runs out fails its test (the case `TestFinished()`). An
+assertion that a test makes after it is finished fails, because the run
+may have stopped before it. A module with its own older `mg_test.nss`
+keeps the full wait.
+
+What the include writes to the log is its format 3 (`MG_TEST_FORMAT`):
 `MG_TEST PASS name` and `MG_TEST FAIL name :: detail`. An assertion can
 be made after the `main()` of its test has returned, in a `DelayCommand`,
 or in an `AssignCommand` inside one. Such an assertion names its test
@@ -629,7 +664,8 @@ first: `MG_TEST FAIL [test_name] name :: detail`. The server still runs
 it as the test that queued it. The result reports it under that test,
 after other tests have run (in `--json`, the case has
 `"delayed": true`). `Describe()` holds only for the test that called it,
-also for the delayed assertions of that test. Under `--driver none`, the
+also for the delayed assertions of that test. Format 3 adds
+`MG_TEST PENDING test_name` and `MG_TEST FINISHED test_name`. Under `--driver none`, the
 lines name no test, as in format 1. What is asserted while no test runs
 goes under "(outside a test)".
 

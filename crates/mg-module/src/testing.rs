@@ -15,7 +15,7 @@ pub const INCLUDE_NAME: &str = "mg_test";
 /// it writes.)
 pub const INCLUDE: &str = include_str!("mg_test.nss");
 /// The format of the lines the include and the driver write.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 /// The driver script put into the scratch copy.
 pub const DRIVER_NAME: &str = "mg_test_run";
 /// What every line of a test run has in the log.
@@ -172,11 +172,30 @@ pub struct Test {
     /// Why it did not run to its end (out of instructions, a script that
     /// isn't there), with what the server logged meanwhile.
     pub error: Option<String>,
+    /// Its `TestPending()` and `TestFinished()` calls (format 3).
+    pub pending: u32,
+    pub finished: u32,
+    /// The driver's run of it has ended (its `main()` returned, or it
+    /// stopped inside).
+    pub ended: bool,
 }
 
 impl Test {
     pub fn failed(&self) -> usize {
         self.cases.iter().filter(|c| !c.ok).count()
+    }
+
+    /// It has said it made its last assertion (format 3): it has returned
+    /// and called `TestFinished()` once for its `main()` and once more for
+    /// each `TestPending()`.
+    pub fn said_finished(&self) -> bool {
+        self.ended && self.finished > self.pending
+    }
+
+    /// Nothing more will come of it: it has said it is finished, or it
+    /// did not run to its end.
+    pub fn through(&self) -> bool {
+        self.error.is_some() || self.said_finished()
     }
 }
 
@@ -186,8 +205,11 @@ pub struct Report {
     pub tests: Vec<Test>,
     /// The format the module's lines are in (`BEGIN`), if it said.
     pub format: Option<u32>,
-    /// The run said it was done.
+    /// The run said it was done, or every test said it was through
+    /// ([`Test::through`]: the run is over before `--settle` ends).
     pub done: bool,
+    /// How many tests the driver runs (`BEGIN`, format 3).
+    pub expected: Option<usize>,
     /// The tests that say when their `main()` has returned
     /// ([`returning`]): one of them that ends without saying so stopped
     /// inside.
@@ -275,7 +297,20 @@ impl Report {
         let said = line[at + MARK.len()..].trim();
         let (word, rest) = said.split_once(' ').unwrap_or((said, ""));
         match word {
-            "BEGIN" => self.format = rest.split(' ').next().and_then(|n| n.parse().ok()),
+            "BEGIN" => {
+                let mut words = rest.split(' ');
+                self.format = words.next().and_then(|n| n.parse().ok());
+                self.expected = words.next().and_then(|n| n.parse().ok());
+            }
+            "PENDING" | "FINISHED" if self.format >= Some(3) => {
+                if let Some(i) = self.tests.iter().position(|t| t.script.eq_ignore_ascii_case(rest))
+                {
+                    match word {
+                        "PENDING" => self.tests[i].pending += 1,
+                        _ => self.tests[i].finished += 1,
+                    }
+                }
+            }
             "RUN" => {
                 self.unfinished();
                 let i = self.test(rest);
@@ -288,7 +323,10 @@ impl Report {
                 }
             }
             "END" => {
-                if self.running.as_ref().is_some_and(|(i, _)| self.tests[*i].script == rest) {
+                if let Some((i, _)) =
+                    self.running.as_ref().filter(|(i, _)| self.tests[*i].script == rest)
+                {
+                    self.tests[*i].ended = true;
                     // (The script that ran it went on, but its own main()
                     // never returned: it stopped inside.)
                     match self.returns.iter().any(|r| r == rest) && !self.returned {
@@ -310,20 +348,60 @@ impl Report {
                     (None, Some((i, _))) => (*i, name, false),
                     (None, None) => (self.test(OUTSIDE), name, false),
                 };
+                // (After its test said it was finished: the run may have
+                // been over without it, so it fails.)
+                let after = self.tests[i].said_finished();
                 self.tests[i].cases.push(Case {
                     name: name.to_string(),
-                    ok: word == "PASS",
-                    detail: detail.to_string(),
+                    ok: word == "PASS" && !after,
+                    detail: match after {
+                        true => format!("made after its test called TestFinished() {detail}")
+                            .trim_end()
+                            .to_string(),
+                        false => detail.to_string(),
+                    },
                     delayed,
                 });
             }
             "DONE" => {
                 self.unfinished();
+                self.still_pending();
                 self.done = true;
             }
             _ => {}
         }
+        // (Every test the driver runs through: over early.)
+        if !self.done
+            && self.format >= Some(3)
+            && self.expected.is_some_and(|n| {
+                let tests = self.tests.iter().filter(|t| t.script != OUTSIDE);
+                n > 0 && tests.clone().count() == n && tests.clone().all(Test::through)
+            })
+        {
+            self.done = true;
+        }
         self.done
+    }
+
+    /// A test with pending parts whose parts (its `main()` and each
+    /// pending one) did not all call `TestFinished()` by the end of the run
+    /// fails. A test that said nothing is not held to it.
+    fn still_pending(&mut self) {
+        for t in &mut self.tests {
+            if t.error.is_none() && t.pending > 0 && t.finished <= t.pending {
+                let (parts, left) = (t.pending + 1, t.pending + 1 - t.finished);
+                t.cases.push(Case {
+                    name: "TestFinished()".into(),
+                    ok: false,
+                    detail: format!(
+                        "{left} of {parts} parts (main() and each TestPending()) did not call \
+                         TestFinished() before --settle ran out"
+                    ),
+                    delayed: true,
+                });
+                t.finished = parts;
+            }
+        }
     }
 
     /// The run is over without having said so (a timeout, a server that
@@ -331,6 +409,7 @@ impl Report {
     /// `expected` that never began did not run.
     pub fn close(&mut self, expected: &[ResKey]) {
         self.unfinished();
+        self.still_pending();
         for t in expected {
             let name = t.resref.to_lowercase().to_string();
             if !self.tests.iter().any(|x| x.script == name) {
@@ -495,7 +574,7 @@ mod tests {
     #[test]
     fn the_driver_runs_each_test_and_the_module_s_own_script() {
         let d = driver(&[key("test_a"), key("test_b")], Some("x2_mod_def_load"), 2.0);
-        assert!(d.contains("MG_TEST BEGIN 2 2"));
+        assert!(d.contains("MG_TEST BEGIN 3 2"));
         assert!(d.contains("SetLocalString(GetModule(), \"MG_TEST_DRIVER\", \"mg_test_run\");"));
         assert!(d.contains("DelayCommand(0.50, MgTestRun(\"test_a\"));"));
         assert!(d.contains("DelayCommand(0.55, MgTestRun(\"test_b\"));"));
@@ -667,5 +746,93 @@ mod tests {
         let d = String::from_utf8(m.get(&key(DRIVER_NAME)).unwrap().to_vec()).unwrap();
         assert!(!d.contains("ExecuteScript(\"mg_test_run\""));
         assert_eq!(m.get(&key(INCLUDE_NAME)).unwrap(), b"// ours");
+    }
+
+    /// Format 3: the run is over once every test has said it is through
+    /// (returned and called TestFinished() once, and once more for each
+    /// TestPending()); a test that says nothing is waited for, as before.
+    #[test]
+    fn the_run_is_over_when_every_test_has_said_it_is_finished() {
+        let read = |lines: &[&str]| {
+            let mut r = Report::default();
+            let done: Vec<bool> = lines.iter().map(|l| r.line(l)).collect();
+            (r, done)
+        };
+        // Two tests: one through at once, one with a part that asserts later.
+        let (r, done) = read(&[
+            "MG_TEST BEGIN 3 2",
+            "MG_TEST RUN test_a",
+            "MG_TEST PASS now",
+            "MG_TEST FINISHED test_a",
+            "MG_TEST END test_a",
+            "MG_TEST RUN test_b",
+            "MG_TEST PENDING test_b",
+            "MG_TEST FINISHED test_b",
+            "MG_TEST END test_b",
+            "MG_TEST PASS [test_b] arrives",
+            "MG_TEST FINISHED test_b",
+        ]);
+        let mut over = [false; 11];
+        over[10] = true;
+        assert_eq!(done, over, "not at main()'s own TestFinished(): the part waited for");
+        assert!(r.ok() && r.tests[1].cases[0].delayed, "{r:?}");
+        // One that says nothing: over only at DONE, its late case counted.
+        let (r, done) = read(&[
+            "MG_TEST BEGIN 3 2",
+            "MG_TEST RUN test_a",
+            "MG_TEST FINISHED test_a",
+            "MG_TEST END test_a",
+            "MG_TEST RUN test_old",
+            "MG_TEST END test_old",
+            "MG_TEST PASS [test_old] later",
+            "MG_TEST DONE",
+        ]);
+        assert_eq!(done.iter().filter(|d| **d).count(), 1, "only DONE: {done:?}");
+        assert_eq!(r.tests[1].cases.len(), 1, "the late case kept");
+        // A test that stopped inside is through: it holds nothing up.
+        let mut r = Report { returns: vec!["test_bad".into()], ..Default::default() };
+        for line in ["MG_TEST BEGIN 3 2", "MG_TEST RUN test_bad", "MG_TEST END test_bad"] {
+            assert!(!r.line(line));
+        }
+        assert!(r.tests[0].error.is_some());
+        r.line("MG_TEST RUN test_a");
+        r.line("MG_TEST FINISHED test_a");
+        assert!(r.line("MG_TEST END test_a"), "over: the other said it is finished");
+    }
+
+    /// A pending part that never calls TestFinished() fails its test when
+    /// --settle runs out (DONE, or the run cut short); a case made after its
+    /// test said it was finished fails.
+    #[test]
+    fn a_part_never_finished_and_a_case_after_the_finish_fail() {
+        let mut r = Report::default();
+        for line in [
+            "MG_TEST BEGIN 3 2",
+            "MG_TEST RUN test_a",
+            "MG_TEST PENDING test_a",
+            "MG_TEST PENDING test_a",
+            "MG_TEST END test_a",
+            "MG_TEST FINISHED test_a",
+            "MG_TEST RUN test_b",
+            "MG_TEST FINISHED test_b",
+            "MG_TEST END test_b",
+            "MG_TEST PASS [test_b] too late",
+        ] {
+            assert!(!r.line(line), "{line}");
+        }
+        assert!(r.line("MG_TEST DONE"));
+        let a = &r.tests[0];
+        assert_eq!(a.failed(), 1, "{a:?}");
+        assert!(a.cases[0].detail.starts_with("2 of 3 parts"), "{a:?}");
+        let b = &r.tests[1];
+        assert!(!b.cases[0].ok && b.cases[0].detail.contains("after its test called"), "{b:?}");
+        // Cut short (a timeout): the same.
+        let mut r = Report::default();
+        for line in ["MG_TEST BEGIN 3 1", "MG_TEST RUN test_a", "MG_TEST PENDING test_a"] {
+            r.line(line);
+        }
+        r.line("MG_TEST END test_a");
+        r.close(&[key("test_a")]);
+        assert_eq!(r.tests[0].failed(), 1);
     }
 }
