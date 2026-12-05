@@ -1800,6 +1800,20 @@ impl Settings {
         }
     }
 
+    /// The text a window saves for these settings: `saved` is what it
+    /// last saved (the settings and their text), `there` what is in the
+    /// settings file now, if anything is. Where the file is there, what
+    /// changed here since then goes over it ([`Settings::saved_over`]),
+    /// even where the file is as this window wrote it: what it took into
+    /// the file from another window at its last save is not in its own
+    /// settings, and would be put back otherwise.
+    pub fn text_to_save(&self, saved: &(Settings, String), there: Option<&str>) -> String {
+        match there {
+            Some(there) => self.saved_over(&saved.0, there),
+            None => self.saved_text(),
+        }
+    }
+
     /// The settings the desktop app starts with: those kept under `key`
     /// in eframe's settings file (`app.ron`: a RON map of keys to RON
     /// text), read before eframe opens it (the graphics backend is needed
@@ -2933,6 +2947,39 @@ mod tests {
         assert!(said.starts_with("The saved settings could not be read ("), "{said}");
         assert_eq!(copies().len(), 2);
         assert_eq!(std::fs::read(read.kept.unwrap()).unwrap(), as_it_was[..as_it_was.len() / 2]);
+    }
+
+    /// A window that took another window's change into the file keeps it
+    /// there at its next saves, with nothing changed of its own (it wrote
+    /// its own older value back, and the two windows swapped the setting
+    /// every half minute). Review 5.16: SH1.
+    #[test]
+    fn a_change_merged_from_another_window_stays_at_the_next_saves() {
+        let started = Settings { light_theme: false, ..Default::default() };
+        let text = started.saved_text();
+        // Both windows read the same file.
+        let mut a = (started.clone(), (started.clone(), text.clone()));
+        let mut b = (started.clone(), (started.clone(), text.clone()));
+        let mut file = text;
+        let save = |(now, saved): &mut (Settings, (Settings, String)), file: &mut String| {
+            let written = now.text_to_save(saved, Some(file.as_str()));
+            *saved = (now.clone(), written.clone());
+            *file = written;
+        };
+        b.0.light_theme = true;
+        save(&mut b, &mut file);
+        for at in ["first", "second", "third"] {
+            save(&mut a, &mut file);
+            let read: Settings = ron::from_str(&file).unwrap();
+            assert!(read.light_theme, "the other window's theme at this window's {at} save");
+        }
+        // And this window's own change still goes over it.
+        a.0.no_grass = true;
+        save(&mut a, &mut file);
+        let read: Settings = ron::from_str(&file).unwrap();
+        assert!(read.light_theme && read.no_grass);
+        // With no file there, the settings as they are.
+        assert_eq!(a.0.text_to_save(&a.1, None), a.0.saved_text());
     }
 
     /// Two Moonglows share one settings file: a window saves the settings

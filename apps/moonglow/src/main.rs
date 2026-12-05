@@ -207,19 +207,16 @@ impl eframe::App for App {
     }
 
     /// Saves the settings. The file is this window's and any other
-    /// Moonglow's that runs beside it, each writing it whole: where
-    /// another has written it since this one did, the settings changed
-    /// here since then go over what is there, and the rest stay as that
-    /// window saved them (`Settings::saved_over`), where this one would
-    /// have put its own older ones back.
+    /// Moonglow's that runs beside it, each writing it whole: the
+    /// settings changed here since this window last saved go over what is
+    /// there, and the rest stay as the file has them
+    /// (`Settings::text_to_save`), where this one would have put its own
+    /// older ones back.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let settings = &self.moonglow.settings;
         let there = (self.settings_file.as_deref())
             .and_then(|f| Settings::text_in_eframe_file(f, SETTINGS_KEY));
-        let text = match there {
-            Some(there) if there != self.saved.1 => settings.saved_over(&self.saved.0, &there),
-            _ => settings.saved_text(),
-        };
+        let text = settings.text_to_save(&self.saved, there.as_deref());
         storage.set_string(SETTINGS_KEY, text.clone());
         self.saved = (settings.clone(), text);
     }
