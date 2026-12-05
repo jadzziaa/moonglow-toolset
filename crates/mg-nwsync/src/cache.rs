@@ -22,7 +22,10 @@
 //!
 //! Content is named by its SHA-1, so one cache serves every server.
 
+use std::fs::File;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use crate::{Sha1, parse_sha1, sha1_hex};
@@ -47,30 +50,41 @@ pub(crate) fn into_place(part: &Path, path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Writes `data` to `path` through a file beside it, on the disk before
-/// it is moved into place, so that a download cut off or a crash leaves
-/// no half file under the name.
-fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+/// Writes a file through a part file beside it (`.{name}.{pid}-{n}.part`,
+/// which [`crate::prune`] knows by its dot and `.part`), on the disk
+/// before it is moved into place, so that a write cut off or a crash
+/// leaves no half file under the name. `io` says an error of a file.
+pub(crate) fn write_through_part<E>(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<(), E>,
+    io: impl Fn(&Path, std::io::Error) -> E,
+) -> Result<(), E> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
     // (A number of its own for each write: two threads of one process
     // may write the same file.)
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let part = path.with_file_name(format!(".{name}.{}-{n}.part", std::process::id()));
-    let written = (|| {
-        use std::io::Write as _;
-        let mut f = std::fs::File::create(&part)?;
-        f.write_all(data)?;
-        f.sync_all()
+    let made = (|| {
+        let file = File::create(&part).map_err(|e| io(&part, e))?;
+        let mut w = BufWriter::with_capacity(1 << 20, file);
+        write(&mut w)?;
+        let file = w.into_inner().map_err(|e| io(&part, e.into_error()))?;
+        file.sync_all().map_err(|e| io(&part, e))?;
+        drop(file);
+        into_place(&part, path).map_err(|e| io(path, e))
     })();
-    if let Err(e) = written {
+    if made.is_err() {
         let _ = std::fs::remove_file(&part);
-        return Err(e);
     }
-    into_place(&part, path)
+    made
+}
+
+/// Writes `data` to `path` through a part file ([`write_through_part`]).
+fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    write_through_part(path, |w| w.write_all(data), |_, e| e)
 }
 
 /// A server's address as a file name: `https://nwsync.example.org/` is

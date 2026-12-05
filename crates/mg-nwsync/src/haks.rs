@@ -24,7 +24,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::io::{BufWriter, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -372,31 +372,9 @@ fn header() -> mg_erf::Header {
     mg_erf::Header { file_type: *b"HAK ", ..Default::default() }
 }
 
-/// Writes a file through a part file beside it, moved into place once
-/// whole.
-fn write_through_part(
-    path: &Path,
-    write: impl FnOnce(&mut BufWriter<std::fs::File>) -> Result<(), String>,
-) -> Result<(), String> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let part = path.with_file_name(format!(".{name}.{}-{n}.part", std::process::id()));
-    let made = (|| {
-        let file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
-        let mut w = BufWriter::with_capacity(1 << 20, file);
-        write(&mut w)?;
-        let file = w.into_inner().map_err(|e| format!("{}: {}", part.display(), e.error()))?;
-        file.sync_all().map_err(|e| format!("{}: {e}", part.display()))?;
-        drop(file);
-        crate::cache::into_place(&part, path).map_err(|e| format!("{}: {e}", path.display()))
-    })();
-    if made.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    made
+/// What an error of a file says.
+fn said(path: &Path, e: std::io::Error) -> String {
+    format!("{}: {e}", path.display())
 }
 
 /// Writes a planned hak into the cache, unless the cache has it already:
@@ -411,19 +389,23 @@ pub fn write_hak(
     if path.is_file() {
         return Ok((path, false));
     }
-    write_through_part(&path, |w| {
-        let layout = hak.layout();
-        mg_erf::write_streamed(w, &header(), &layout, |i| {
-            if stop() {
-                return Err(std::io::Error::other("canceled"));
-            }
-            let (key, sha, size) = &hak.resources[i];
-            let bytes = store.bytes(key, sha, *size).map_err(std::io::Error::other)?;
-            progress(bytes.len() as u64);
-            Ok(Cow::Owned(bytes))
-        })
-        .map_err(|e| format!("hak {}: {e}", hak.name))
-    })?;
+    crate::cache::write_through_part(
+        &path,
+        |w| {
+            let layout = hak.layout();
+            mg_erf::write_streamed(w, &header(), &layout, |i| {
+                if stop() {
+                    return Err(std::io::Error::other("canceled"));
+                }
+                let (key, sha, size) = &hak.resources[i];
+                let bytes = store.bytes(key, sha, *size).map_err(std::io::Error::other)?;
+                progress(bytes.len() as u64);
+                Ok(Cow::Owned(bytes))
+            })
+            .map_err(|e| format!("hak {}: {e}", hak.name))
+        },
+        said,
+    )?;
     Ok((path, true))
 }
 
@@ -441,7 +423,11 @@ pub fn write_file(
         return Ok(path);
     }
     let bytes = store.bytes(key, sha1, size)?;
-    write_through_part(&path, |w| w.write_all(&bytes).map_err(|e| e.to_string()))?;
+    crate::cache::write_through_part(
+        &path,
+        |w| w.write_all(&bytes).map_err(|e| e.to_string()),
+        said,
+    )?;
     Ok(path)
 }
 
