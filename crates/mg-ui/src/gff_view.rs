@@ -462,7 +462,9 @@ impl ItemsInSight {
             while self.open.get(self.next_open).is_some_and(|&o| o < self.at) {
                 self.next_open += 1;
             }
-            let open_at = self.open.get(self.next_open).copied().unwrap_or(self.len);
+            // (Kept from the last frame: past the end of a list that shrank
+            // since, the end.)
+            let open_at = self.open.get(self.next_open).copied().unwrap_or(self.len).min(self.len);
             // (Open, as last drawn: drawn.)
             if open_at == self.at {
                 self.at += 1;
@@ -572,6 +574,47 @@ mod tests {
         let (drawn, _) = frame(&ctx, false, false);
         assert!(drawn.contains(&1) && drawn.contains(&2_000), "{drawn:?}");
         assert!(drawn.len() < 20, "{drawn:?}");
+    }
+
+    /// A list that shrank while an item far down was open (item 2,500 of
+    /// 3,000 kept open, then 100 items after an Undo or a reload): as tall
+    /// as its 100 items, no blank room past its end, no item past it drawn
+    /// (review 5.16's ED7).
+    #[test]
+    fn a_list_that_shrank_past_an_open_item_is_as_tall_as_its_items() {
+        let ctx = egui::Context::default();
+        let list = egui::Id::unique("a shrunk list");
+        ctx.data_mut(|d| {
+            d.insert_temp(list.with("open items"), std::sync::Arc::new(vec![2_500usize]))
+        });
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 300.0),
+            )),
+            ..Default::default()
+        };
+        let (mut drawn, mut height) = (Vec::new(), 0.0);
+        let out = ctx.run_ui(input, |ui| {
+            egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                let top = ui.cursor().min.y;
+                let mut items = ItemsInSight::new(ui, list, 100);
+                while let Some(i) = items.next(ui) {
+                    let shown = egui::CollapsingHeader::new(format!("[{i}]"))
+                        .id_salt((list, i))
+                        .show(ui, |ui| ui.label("a field"));
+                    items.drawn(i, shown.openness > 0.0);
+                    drawn.push(i);
+                }
+                items.end(ui);
+                height = ui.cursor().min.y - top;
+            });
+        });
+        { out }.textures_delta.clear();
+        assert!(drawn.iter().all(|i| *i < 100), "{drawn:?}");
+        let style = ctx.global_style();
+        let step = style.spacing.interact_size.y + style.spacing.item_spacing.y;
+        assert!(height <= 100.0 * step + 1.0, "its 100 items' room: {height} of {}", 100.0 * step);
     }
 
     #[test]
