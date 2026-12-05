@@ -244,9 +244,6 @@ impl GameData {
     /// A rating below 1 as a fraction: the first fractionalcr.2da row whose
     /// `Min` it reaches gives 1 / `Denominator`.
     fn fraction(&self, value: f32) -> f32 {
-        if value >= 1.0 {
-            return value;
-        }
         let Ok(t) = self.table("fractionalcr") else { return 0.125 };
         let mut denominator = 8;
         for row in 0..t.len() {
