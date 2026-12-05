@@ -1187,6 +1187,48 @@ fn the_panels_are_never_taller_where_wider() {
     }
 }
 
+/// The seam between the Faction and Reaction sections dragged far up
+/// stops at the Faction panel's own least height (132, not the kit's
+/// 80), and the share kept is the height drawn: the column grown later
+/// sizes the section from that (review 5.16's UK1).
+#[test]
+fn a_seam_dragged_far_up_keeps_the_section_s_own_least() {
+    let mut h = opened(Mode::Tabs, "ui-uk1-faction-seam", 1600.0, Tab::Factions, 0);
+    h.state_mut().faction_view.advanced = true;
+    settle(&mut h);
+    let dock = right_dock_rect(&h);
+    // (The seams across the Right Dock: a widget sensing a drag alone, which
+    // has no AccessKit node, 3 points either side of its 1 point line.)
+    let seam = |h: &Harness<'_, Moonglow>| {
+        h.ctx
+            .viewport(|v| {
+                (v.prev_pass.widgets.layers())
+                    .flat_map(|(_, w)| w.iter())
+                    .filter(|w| w.sense == egui::Sense::DRAG)
+                    .map(|w| w.rect)
+                    .filter(|r| r.width() >= dock.width() - 2.0 && r.height() < 10.0)
+                    .filter(|r| dock.contains(r.center()))
+                    .min_by(|a, b| a.top().total_cmp(&b.top()))
+            })
+            .expect("the seam between Faction and Reaction")
+    };
+    let from = seam(&h).center();
+    drag(&mut h, from, from - egui::vec2(0.0, 250.0));
+    settle(&mut h);
+    // (The Faction section: from the dock's top to the line.)
+    let line = seam(&h).top() + 3.0;
+    let upper = line - dock.top();
+    assert!((upper - 132.0).abs() <= 1.0, "the drag stops at the Faction panel's least: {upper}");
+    // (Faction, Reaction and Reactions, each its share kept by the drag, a
+    // 1 point line between each two.)
+    let shares = h.state().settings.dock_layouts["factions"].shares.clone();
+    assert_eq!(shares.len(), 3, "the three sections' shares kept: {shares:?}");
+    let room = dock.height() - 2.0;
+    let sum: f32 = shares.iter().map(|s| f32::from(*s)).sum();
+    let kept = f32::from(shares[0]) / sum * room;
+    assert!(kept >= 132.0 - 1.0, "the share kept is the height drawn: {kept} for {upper}");
+}
+
 /// The cases the window comes to rest in: the panels stacked, behind one
 /// another (a tab bar shared under 1400 points, the other's tab in front),
 /// the Right Dock folded, both docks closed, floating in a pane of its own

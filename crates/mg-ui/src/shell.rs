@@ -5967,7 +5967,12 @@ fn section_seams(
     // shown while nothing is selected.)
     let fixed =
         |i: usize| crate::tool_sections::is_tools(&sections[i + 1]) && shut(app, &sections[i]);
-    let Some(drag) = mg_uikit::stack::stack_seams(ui, rects, salt, fixed) else { return };
+    // (Each section's own least, as `section_rects` lays them out: a drag
+    // stops where the section is drawn, and the share kept is that.)
+    let leasts: Vec<f32> = sections.iter().map(|s| section_least(app, s, stack.editor)).collect();
+    let Some(drag) = mg_uikit::stack::stack_seams_least(ui, rects, &leasts, salt, fixed) else {
+        return;
+    };
     let (i, now) = (drag.index, drag.heights);
     // (The seam over a tool's section: its share of the column, kept for
     // the run, as the Properties sections' seams keep theirs.)
