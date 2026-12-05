@@ -3,26 +3,26 @@ type: Report
 title: 'Adversarial review: 5.16.0 hygiene, complexity, performance, duplication, and dead code'
 description: 'Dated record (2026-12-05, branch adversarial-review-5-16, 9e3662c59..0c88a6fb7) of the whole-workspace adversarial review at v5.16.0: every finding with its place, the failure or the measurement that proved it, and what was done; the gates and the timing suites before and after; and the questions left for the owner, each with a line to answer by.'
 tags: [review, bugs, performance, refactoring, dead-code, duplication, testing]
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-05T13:03:41Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-05T13:11:37Z }
 sources:
   - id: owner
     resource: human:august
     title: 'The ask (2026-12-05): an adversarial code review of the whole workspace as of v5.16.0: code hygiene, needless complexity, performance, deduplication, dead code, and the correctness bugs met on the way; every finding verified'
   - id: commits
     resource: git log 9e3662c59..0c88a6fb7 on branch adversarial-review-5-16
-    title: '135 commits (166 files changed, 5069 insertions(+), 1750 deletions(-))'
+    title: 135 commits (166 files changed, 5069 insertions(+), 1750 deletions(-))
   - id: review-5-1
     resource: adversarial-review-5-1.md
     title: 'The review before this one (v5.1.0, 2026-11-23): its findings are not repeated here, and its fixes were checked for holding'
   - id: review-2026-11
     resource: review-2026-11/index.md
-    title: 'The code review of 9 November 2026 (3.18.1), with what became of each finding'
+    title: The code review of 9 November 2026 (3.18.1), with what became of each finding
   - id: suites
     resource: crates/mg-ui/tests
     title: 'The release timing suites at 3440x1400, budget 6.94 ms: frame_perf.rs, editor_perf.rs, world_perf.rs, nui_perf.rs, each run twice under the quiet lock before and after'
   - id: tdod-haks
     resource: /home/august/Projects/tdod-module/build/hak
-    title: 'The Domains of Dread haks (MOONGLOW_HAKS) for game_shaders_frames_at_144'
+    title: The Domains of Dread haks (MOONGLOW_HAKS) for game_shaders_frames_at_144
 ---
 
 # Adversarial review: 5.16.0 hygiene, complexity, performance, duplication, and dead code
@@ -582,7 +582,16 @@ Every change of behavior is a bug's fix. Those that show:
 - The reviewers read; they did not run. Every fix was proven by a run,
   but a part a reviewer read thinly has findings nobody made. Code that
   has not changed since v5.1.0 was read only where a changed region led
-  into it; files new since then were read whole.
+  into it, and parts of what did change were not read at all: each
+  reviewer's report says what it read whole, what by the diff, and what
+  not. Not read, among others: in `apps/mg`, `cmd_areas`,
+  `cmd_import`, `cmd_minimap`, `cmd_find*`, and `verify`; in the
+  area view, `bar.rs`, `tools.rs`, the terrain and paint modes, the
+  outliner, Area Properties, grass, the minimap, and prefabs, and most
+  of `area_view.rs`'s changed lines outside the regions the findings
+  name; `script_view.rs`'s compile functions; in `mg-uikit`,
+  `dock.rs` and `svg.rs`; in `mg-shader`, `assemble.rs`,
+  `layout.rs`, and `reflect.rs`.
 - The timing figures are from one machine (the development machine,
   Radeon RX 9070 XT, RADV), with other sessions' work shut out by the
   quiet lock. The noise between two runs of one tree is about 5% at the
