@@ -44,8 +44,6 @@
 //! # });
 //! ```
 
-use std::ops::Range;
-
 use egui::{Color32, Rect, Response, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use crate::icons::{ButtonState, Icon};
@@ -360,13 +358,6 @@ impl PageList {
         self
     }
 
-    /// The pages in view on the scroll beside it (marked, the page at the
-    /// top aside): [`PageScroll::seen`].
-    pub fn in_view(mut self, pages: Range<usize>) -> Self {
-        self.in_view = pages.collect();
-        self
-    }
-
     /// The pages in view on the scroll beside it, each named (marked, the
     /// page at the top aside): [`Seen::pages_in_view`], which in columns
     /// need not follow one another.
@@ -559,11 +550,8 @@ impl PageBar {
 pub struct Seen {
     /// The page at the top of the scroll.
     pub top: usize,
-    /// The pages in view, in part or whole: from the first to the last
-    /// (in columns, [`PageScroll::columns`], some between them may be out
-    /// of view: [`Seen::pages_in_view`]).
-    pub in_view: Range<usize>,
-    /// The pages in view, in part or whole, in order.
+    /// The pages in view, in part or whole, in order (in columns,
+    /// [`PageScroll::columns`], they need not follow one another).
     pub pages_in_view: Vec<usize>,
 }
 
@@ -1027,8 +1015,7 @@ impl PageScroll {
             y += h;
         }
         let first = first.unwrap_or(top);
-        let seen =
-            Seen { top, in_view: first..last + 1, pages_in_view: (first..last + 1).collect() };
+        let seen = Seen { top, pages_in_view: (first..last + 1).collect() };
         if seen != kept.seen || new_anchor != kept.anchor {
             ui.ctx().request_repaint();
         }
@@ -1249,9 +1236,7 @@ impl PageScroll {
         };
         let new_anchor = (top, at - layout.tops[top]);
         let pages_in_view: Vec<usize> = (0..n).filter(|&p| in_view(p)).collect();
-        let first = pages_in_view.first().copied().unwrap_or(top);
-        let last = pages_in_view.last().copied().unwrap_or(top);
-        let seen = Seen { top, in_view: first..last + 1, pages_in_view };
+        let seen = Seen { top, pages_in_view };
         if seen != kept.seen
             || (new_anchor.0 != kept.anchor.0)
             || (new_anchor.1 - kept.anchor.1).abs() > 0.5
@@ -1616,7 +1601,8 @@ mod tests {
             .build_ui(move |ui| {
                 crate::apply(ui.ctx(), crate::Theme::Dark);
                 let names = ["One", "Two", "Three", "Four", "Five", "Six"];
-                let seen = PageScroll::seen(ui.ctx(), "form").map(|s| s.in_view).unwrap_or(0..0);
+                let seen =
+                    PageScroll::seen(ui.ctx(), "form").map(|s| s.pages_in_view).unwrap_or_default();
                 let mut top = page.get();
                 let mut room = ui.available_rect_before_wrap();
                 if extras {
@@ -1638,7 +1624,7 @@ mod tests {
                     egui::UiBuilder::new()
                         .max_rect(Rect::from_min_size(room.min, vec2(PAGE_LIST, room.height()))),
                 );
-                let mut list = PageList::new("form-list").in_view(seen);
+                let mut list = PageList::new("form-list").pages_in_view(seen);
                 let mut scroll = PageScroll::new("form");
                 for n in names {
                     list = list.page(Icon::Info, n);
@@ -1684,7 +1670,7 @@ mod tests {
         let seen = PageScroll::seen(&h.ctx, "form").unwrap();
         assert_eq!(
             seen,
-            Seen { top: 0, in_view: 0..3, pages_in_view: vec![0, 1, 2] },
+            Seen { top: 0, pages_in_view: vec![0, 1, 2] },
             "300 high: three of 120 in view"
         );
         let _ = h.get_by_label(PAGES);
