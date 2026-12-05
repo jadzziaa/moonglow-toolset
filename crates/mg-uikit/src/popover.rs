@@ -1103,16 +1103,12 @@ fn title_row(
     ui.add_space(TITLE_MARGIN);
 }
 
-/// Paints a master switch (`.switch`): its track `raised-hover`, or
-/// `accent-fill` while on, its 10 px knob 2 px in, `text-2` at the left
-/// while off, `on-fill` at the right while on; an `accent` ring while it
-/// has the keyboard's focus.
-pub fn paint_switch(ui: &Ui, rect: Rect, on: bool, response: &Response) {
-    paint_switch_with(ui.painter(), &ui.tokens(), rect, on, true, response);
-}
-
-/// [`paint_switch`] with `painter`, disabled (`accent-fill-off` or
-/// `raised`, its knob `on-fill-off` or `text-off`) where not `enabled`.
+/// Paints a master switch (`.switch`) with `painter`: its track
+/// `raised-hover`, or `accent-fill` while on, its 10 px knob 2 px in,
+/// `text-2` at the left while off, `on-fill` at the right while on; an
+/// `accent` ring while it has the keyboard's focus. Disabled
+/// (`accent-fill-off` or `raised`, its knob `on-fill-off` or `text-off`)
+/// where not `enabled`.
 fn paint_switch_with(
     painter: &egui::Painter,
     t: &crate::tokens::Tokens,

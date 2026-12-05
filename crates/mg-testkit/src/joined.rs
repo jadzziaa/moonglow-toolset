@@ -225,12 +225,6 @@ impl Joined {
             .unwrap_or_default()
     }
 
-    /// The client's log (the game's engine log of the client).
-    pub fn client_log(&self) -> String {
-        std::fs::read_to_string(client_dir(&self.scratch).join("logs/nwengineLog.txt"))
-            .unwrap_or_default()
-    }
-
     /// Waits until the server's log has a line containing `line`, or
     /// `patience` passes; whether it came.
     pub fn wait_for(&self, line: &str, patience: Duration) -> bool {

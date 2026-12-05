@@ -66,17 +66,8 @@ pub struct AreaInfo {
     pub listed: bool,
 }
 
-/// An area's [`AreaInfo`] from its ARE's root, its name read by `named`.
-pub fn info_of(
-    resref: ResRef,
-    are: &Struct,
-    named: crate::query::Namer<'_>,
-    listed: bool,
-) -> AreaInfo {
-    info_of_in(resref, are, named, Codepage::WINDOWS_1252, listed)
-}
-
-/// [`info_of`] decoding `Tag` bytes in `codepage`.
+/// An area's [`AreaInfo`] from its ARE's root, its name read by `named`,
+/// decoding `Tag` bytes in `codepage`.
 pub fn info_of_in(
     resref: ResRef,
     are: &Struct,
@@ -107,12 +98,8 @@ pub fn list_in(m: &Module, game: mg_core::Codepage) -> Vec<AreaInfo> {
 }
 
 /// [`list`] with names read by `named` (`mg_rules::shown`, with the game's
-/// data: as the module tree shows them).
-pub fn list_named(m: &Module, named: crate::query::Namer<'_>) -> Vec<AreaInfo> {
-    list_named_in(m, named, Codepage::WINDOWS_1252)
-}
-
-/// [`list_named`] decoding non-localized `Tag` bytes in `codepage`.
+/// data: as the module tree shows them), decoding non-localized `Tag`
+/// bytes in `codepage`.
 pub fn list_named_in(
     m: &Module,
     named: crate::query::Namer<'_>,

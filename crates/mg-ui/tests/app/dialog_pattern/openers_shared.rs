@@ -225,7 +225,7 @@ fn a_job_under_way(h: &mut Harness<'static, Moonglow>) {
 
 // -- a plugin's questions --------------------------------------------------
 
-/// The heading of a plugin's question asked by `ask_for_tests`.
+/// The heading of a plugin's question asked by `ask_for_tests_late`.
 const QUESTION: &str = "Plugin Question";
 
 thread_local! {
@@ -545,7 +545,7 @@ pub(crate) fn openers() -> Vec<Opener> {
         // (A running job asks for a frame every 50 ms, its clock and
         // spinner: `.job()` waits for its window to be still, not to rest.)
         Opener::new("jobs.rs:window#1", "Held", module, a_job_under_way).job(),
-        // A plugin's questions, in the job's window (`ask_for_tests`).
+        // A plugin's questions, in the job's window (`ask_for_tests_late`).
         Opener::new("jobs.rs:window#1 Message", QUESTION, module, |h| ask(h, message()))
             .job()
             .enter_does("answered OK (yes), and closed", |h| {

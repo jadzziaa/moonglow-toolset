@@ -483,12 +483,6 @@ impl GameData {
         &self.tlk
     }
 
-    /// Shared handle to `dialog.tlk` so tests can build fresh [`GameData`]
-    /// instances without re-parsing all 112k talk-table entries.
-    pub fn tlk_arc(&self) -> Arc<Tlk> {
-        Arc::clone(&self.tlk)
-    }
-
     /// Forgets cached tables (call after the resource stack changes, e.g.
     /// when a module's haks change).
     pub fn invalidate(&self) {

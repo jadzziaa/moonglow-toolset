@@ -573,7 +573,7 @@ impl Ask {
 }
 
 /// What a plugin's question was answered with, once it was (`None` inside:
-/// closed, or called off): [`Moonglow::ask_for_tests`].
+/// closed, or called off): [`Moonglow::ask_for_tests_late`].
 #[doc(hidden)]
 pub type Answered = Arc<Mutex<Option<Option<Answer>>>>;
 
@@ -625,13 +625,7 @@ impl Moonglow {
     /// A plugin's question asked in the job's window, as a running
     /// plugin's thread asks it, by a job of its own: for the tests of the
     /// dialog pattern (M4's U27), which hold each kind of question to it.
-    #[doc(hidden)]
-    pub fn ask_for_tests(&mut self, question: Question) -> Answered {
-        self.ask_for_tests_late(question, Duration::ZERO, Duration::ZERO)
-    }
-
-    /// [`Moonglow::ask_for_tests`], the job's thread asking `late` after
-    /// it starts and ending `ends_late` after it is answered (as a slow
+    /// The job's thread asks `late` after it starts and ending `ends_late` after it is answered (as a slow
     /// machine's thread does: Windows CI's asked after the dialog tests
     /// had looked, and once ended after they had looked for the window to
     /// go).

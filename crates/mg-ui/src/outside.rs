@@ -213,12 +213,6 @@ impl Moonglow {
         module || self.outside.content.as_ref().is_some_and(Watch::pending)
     }
 
-    /// Whether the module's files are told of by the system (not walked
-    /// for every few seconds).
-    pub fn outside_told(&self) -> bool {
-        self.outside.watch.as_ref().is_some_and(Watch::told)
-    }
-
     /// Begins a look at the module's files on a thread of its own: what is
     /// known of them is taken now (their bytes are shared, not copied), and
     /// [`Moonglow::take_looked`] takes what the thread found when it is
