@@ -110,6 +110,10 @@ pub struct HakDoc {
     /// What saves changed that the hak's source did not take (its update
     /// failed): Update Source tries again, and the next save takes it too.
     pub(crate) source_pending: Option<mg_module::hak_source::Changes>,
+    /// A save's changes could not be read back, so the source did not
+    /// take them: Update Source unpacks the whole hak into it again
+    /// (review 5.16's VW5).
+    pub(crate) source_whole: bool,
 }
 
 /// The rows shown, in the table's order, with the Find (folded), the
@@ -413,6 +417,7 @@ impl HakDoc {
             scrolled_to: None,
             scrolled_order: None,
             source_pending: None,
+            source_whole: false,
         }
     }
 
@@ -1393,7 +1398,7 @@ fn header(ui: &mut Ui, d: &mut HakDoc, in_game: bool, source: &HakSource) -> Hea
         .right(
             Item::button(Icon::Update, UPDATE_SOURCE)
                 .in_more()
-                .enabled(source.linked.is_some() && d.source_pending.is_some())
+                .enabled(source.linked.is_some() && (d.source_pending.is_some() || d.source_whole))
                 .tip("Update Source: take what the last saves changed into the source again"),
         )
         .right(
@@ -1929,7 +1934,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, id: u32) {
     if in_game {
         lines.push(GAME_NOTICE.to_string());
     }
-    if source.linked.is_some() && app.haks[i].source_pending.is_some() {
+    if source.linked.is_some() && app.haks[i].source_whole {
+        lines.push(SOURCE_WHOLE_NOTICE.to_string());
+    } else if source.linked.is_some() && app.haks[i].source_pending.is_some() {
         lines.push(SOURCE_NOTICE.to_string());
     }
     let facts = app.haks[i].facts();
@@ -2070,6 +2077,7 @@ pub(crate) fn view(app: &mut Moonglow, ctx: &egui::Context, id: u32, key: ResKey
 }
 
 /// The notice of a source the last saves did not reach.
+pub const SOURCE_WHOLE_NOTICE: &str = "The hak's source does not have all the hak's changes: Update Source (More) unpacks the whole hak into it again.";
 pub const SOURCE_NOTICE: &str = "The hak's source was not updated: Update Source (More) tries again, and the next Save does too.";
 
 /// The hak's source as the header shows it: the folder that the open
@@ -2133,6 +2141,10 @@ pub(crate) struct SourceOutcome {
     changes: Option<mg_module::hak_source::Changes>,
     /// What it did; `None` where there was nothing to take.
     result: Result<Option<mg_module::hak_source::Updated>, String>,
+    /// The save's changes could not be read back (`result` says why).
+    unread: bool,
+    /// The whole hak was unpacked into the source ([`update_source`]).
+    whole: bool,
 }
 
 impl SourceOutcome {
@@ -2149,9 +2161,13 @@ fn update_with(
 ) -> SourceOutcome {
     match changes {
         // (Nothing changed: the source is not even read.)
-        Ok(changes) if changes.is_empty() => {
-            SourceOutcome { packed: link.packed.clone(), changes: None, result: Ok(None) }
-        }
+        Ok(changes) if changes.is_empty() => SourceOutcome {
+            packed: link.packed.clone(),
+            changes: None,
+            result: Ok(None),
+            unread: false,
+            whole: false,
+        },
         Ok(changes) => {
             let result = mg_module::hak_source::update(
                 &link.root,
@@ -2163,14 +2179,24 @@ fn update_with(
                 packed: link.packed.clone(),
                 changes: Some(changes),
                 result: result.map(Some),
+                unread: false,
+                whole: false,
             }
         }
-        Err(e) => SourceOutcome { packed: link.packed.clone(), changes: None, result: Err(e) },
+        Err(e) => SourceOutcome {
+            packed: link.packed.clone(),
+            changes: None,
+            result: Err(e),
+            unread: true,
+            whole: false,
+        },
     }
 }
 
 /// Says what an update of hak `id`'s source did. Where it failed, what it
-/// was to take is kept for Update Source and the next save.
+/// was to take is kept for Update Source and the next save; where the
+/// save's changes could not be read back, Update Source unpacks the whole
+/// hak again, until that succeeds.
 fn source_done(app: &mut Moonglow, id: u32, outcome: SourceOutcome) {
     let name = &outcome.packed;
     // (Closed meanwhile: said all the same.)
@@ -2180,6 +2206,9 @@ fn source_done(app: &mut Moonglow, id: u32, outcome: SourceOutcome) {
         Ok(Some(done)) => {
             if let Some(d) = d {
                 d.source_pending = None;
+                if outcome.whole {
+                    d.source_whole = false;
+                }
             }
             for w in &done.warnings {
                 app.log.warn(format!("{name}'s source: {w}"));
@@ -2191,9 +2220,24 @@ fn source_done(app: &mut Moonglow, id: u32, outcome: SourceOutcome) {
                 done.report.removed.len()
             ));
         }
+        Err(e) if outcome.unread => {
+            if let Some(d) = d {
+                d.source_whole = true;
+            }
+            app.log.error(format!(
+                "Could not read back what the save changed for {name}'s source: {e}. \
+                 Update Source (More) unpacks the whole hak into it again."
+            ));
+        }
         Err(e) => {
             if let Some(d) = d.filter(|_| outcome.changes.is_some()) {
                 d.source_pending = outcome.changes;
+            }
+            if outcome.whole {
+                app.log.error(format!(
+                    "Could not unpack {name} into its source: {e}. Update Source (More) tries again."
+                ));
+                return;
             }
             app.log.error(format!(
                 "Could not update {name}'s source: {e}. Update Source (More) tries again."
@@ -2265,10 +2309,34 @@ pub(crate) fn link_source(app: &mut Moonglow, i: usize) {
 }
 
 /// Update Source (More): what the last saves changed and the source did
-/// not take, taken again, as a job.
+/// not take, taken again, as a job; after a save whose changes could not
+/// be read back, the whole hak as saved, unpacked into the source.
 pub(crate) fn update_source(app: &mut Moonglow, i: usize) {
     let id = app.haks[i].id;
-    let link = app.haks[i].hak.path.as_deref().and_then(|p| source_link(app, p));
+    let path = app.haks[i].hak.path.clone();
+    let link = path.as_deref().and_then(|p| source_link(app, p));
+    if app.haks[i].source_whole
+        && let (Some(link), Some(path)) = (link.as_ref(), path)
+    {
+        let (root, target, packed) = (link.root.clone(), link.target.clone(), link.packed.clone());
+        app.start_job_apart(
+            UPDATE_SOURCE,
+            move |cx| {
+                cx.progress.say(format!("Unpacking {packed} into {}", root.display()));
+                let result =
+                    mg_module::hak_source::unpack_whole(&root, target.as_deref(), &packed, &path);
+                SourceOutcome {
+                    packed,
+                    changes: None,
+                    result: result.map(Some),
+                    unread: false,
+                    whole: true,
+                }
+            },
+            move |app, outcome| source_done(app, id, outcome),
+        );
+        return;
+    }
     let (Some(link), Some(changes)) = (link, app.haks[i].source_pending.clone()) else {
         app.log.info("Update Source: the source has what the hak's saves changed");
         return;

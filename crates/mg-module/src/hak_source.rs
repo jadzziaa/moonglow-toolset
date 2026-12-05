@@ -80,6 +80,33 @@ pub fn update(
     Ok(Updated { target: project.target.clone(), report, taken, warnings: project.warnings })
 }
 
+/// Unpacks the whole hak at `hak` into the source at `root` (into
+/// `target`, by default the target that packs a file named `packed`): the
+/// source becomes the hak, as `nasher unpack --removeDeleted` makes it.
+/// For a save whose changes could not be read back, so [`update`] has
+/// nothing to take (the owner's ruling on review 5.16's VW5).
+pub fn unpack_whole(
+    root: &Path,
+    target: Option<&str>,
+    packed: &str,
+    hak: &Path,
+) -> Result<Updated, String> {
+    use mg_resman::Container as _;
+    let shown = |e: crate::ModuleError| e.to_string();
+    let archive =
+        mg_resman::ErfContainer::open(hak).map_err(|e| format!("{}: {e}", hak.display()))?;
+    let mut keys: Vec<ResKey> = archive.keys().collect();
+    keys.sort();
+    let mut saved = Resources::default();
+    for key in keys {
+        let bytes = archive.read_anywhere(&key).map_err(|e| format!("{key}: {e}"))?;
+        saved.insert(key, bytes.into_owned().into());
+    }
+    let (mut project, current) = Project::open_packing(root, target, packed).map_err(shown)?;
+    let (report, taken) = project.unpack(&current, &saved, None).map_err(shown)?;
+    Ok(Updated { target: project.target.clone(), report, taken, warnings: project.warnings })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +187,35 @@ mod tests {
         // A target named is taken as named.
         let e = update(&root, Some("nope"), "cep_custom.hak", &changes).unwrap_err();
         assert!(e.contains("no target \"nope\""), "{e}");
+    }
+
+    /// The whole hak unpacked into its source (a save whose changes could
+    /// not be read back, review 5.16's VW5): the source becomes the hak,
+    /// a file it has of no resource of the hak's taken away, the module's
+    /// own files left.
+    #[test]
+    fn the_whole_hak_is_unpacked_into_its_source() {
+        let root = mg_testkit::scratch_dir("hak-source-whole");
+        std::fs::write(root.join("nasher.cfg"), CFG).unwrap();
+        std::fs::create_dir_all(root.join("hak")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("hak/a.2da"), "a old").unwrap();
+        std::fs::write(root.join("hak/gone.2da"), "not the hak's").unwrap();
+        std::fs::write(root.join("src/m.nss"), "void main() {}").unwrap();
+        let path = root.join("cep_custom.hak");
+        let mut hak = Hak::new();
+        hak.add_sources(vec![(key("a.2da"), bytes("a saved")), (key("b.2da"), bytes("b saved"))])
+            .unwrap();
+        hak.save(Some(&path)).unwrap();
+        let done = unpack_whole(&root, None, "cep_custom.hak", &path).unwrap();
+        assert_eq!((done.target.as_str(), done.taken), ("cep", 2));
+        let read = |p: &str| std::fs::read_to_string(root.join(p)).ok();
+        assert_eq!(read("hak/a.2da").as_deref(), Some("a saved"));
+        assert_eq!(read("hak/b.2da").as_deref(), Some("b saved"));
+        assert_eq!(read("hak/gone.2da"), None, "the source is the hak");
+        assert_eq!(read("src/m.nss").as_deref(), Some("void main() {}"), "the module's left");
+        let e = unpack_whole(&root, None, "cep_custom.hak", &root.join("none.hak")).unwrap_err();
+        assert!(e.contains("none.hak"), "{e}");
     }
 
     /// The changes of two saves as one, for a source the first did not

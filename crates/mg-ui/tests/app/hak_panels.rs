@@ -1671,6 +1671,62 @@ fn a_linked_hak_s_save_updates_its_source() {
     assert!(h.query_by_label_contains(hv::SOURCE_NOTICE).is_none());
 }
 
+/// Review 5.16's VW5: a save whose changes cannot be read back (the hak's
+/// file cut short under the editor) is written all the same; the source
+/// takes nothing, and that is said, in the log and the notice. Update
+/// Source then unpacks the whole hak into it: what the hak no longer has
+/// goes from the source too.
+#[test]
+fn a_save_whose_changes_cannot_be_read_offers_the_whole_hak() {
+    use mg_module::hak_edit::{Source, key_for};
+    let dir = project_folder("ui-hak-source-whole", &[]);
+    let source = dir.join("source");
+    std::fs::create_dir_all(source.join("hak")).unwrap();
+    std::fs::write(source.join("nasher.cfg"), HAK_PROJECT).unwrap();
+    for n in ["a", "c"] {
+        std::fs::write(source.join(format!("hak/{n}.2da")), format!("{n} packed")).unwrap();
+    }
+    let path = packed_hak("ui-hak-source-whole-haks");
+    let dialogs = NoDialogs { folders: vec![source.clone()], ..Default::default() };
+    let mut app = Moonglow::new(None, Box::new(dialogs));
+    app.settings.no_last_area = true;
+    app.open_module(&dir);
+    let id = hv::open_at(&mut app, &path).unwrap();
+    let mut h = harness(app, 1400.0, 900.0);
+    settle(&mut h);
+    let logged = |h: &Harness<'_, Moonglow>, text: &str| {
+        h.state().log.entries.iter().any(|(_, m)| m.contains(text))
+    };
+    let read = |p: &str| std::fs::read_to_string(source.join(p)).ok();
+    hak_tool(&mut h, hv::LINK_SOURCE).click();
+    settle(&mut h);
+
+    // a replaced, c taken out; the archive the editor reads is cut short,
+    // so what c was cannot be read (a, all new, is written all the same).
+    let key = |n: &str| key_for(n).unwrap();
+    let edited = Source::Bytes(std::sync::Arc::from(&b"a edited"[..]));
+    doc_mut(&mut h, id).hak.add_sources(vec![(key("a.2da"), edited)]).unwrap();
+    doc_mut(&mut h, id).hak.remove(&[key("c.2da")]);
+    settle(&mut h);
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(0).unwrap();
+    hak_tool(&mut h, hv::SAVE).click();
+    settle(&mut h);
+    assert!(!doc(&h, id).hak.is_dirty(), "the hak is saved all the same");
+    assert!(logged(&h, "Could not read back what the save changed for cep_custom.hak's source"));
+    assert_eq!(read("hak/a.2da").as_deref(), Some("a packed"), "the source took nothing");
+    h.get_by_label_contains(hv::SOURCE_WHOLE_NOTICE);
+    assert!(h.query_by_label_contains(hv::SOURCE_NOTICE).is_none());
+
+    // Update Source unpacks the whole hak: the source is the hak.
+    hak_tool(&mut h, hv::UPDATE_SOURCE).click();
+    settle(&mut h);
+    assert_eq!(read("hak/a.2da").as_deref(), Some("a edited"));
+    assert_eq!(read("hak/c.2da"), None, "what the hak no longer has goes");
+    assert!(logged(&h, "Updated cep_custom.hak's source (target cep): 1 files written, 1 removed"));
+    assert!(h.query_by_label_contains(hv::SOURCE_WHOLE_NOTICE).is_none());
+    assert!(hak_tool(&mut h, hv::UPDATE_SOURCE).accesskit_node().is_disabled(), "nothing left");
+}
+
 /// A hak `cep_custom.hak` in a scratch folder of its own, with `a.2da`
 /// and `c.2da` ("a packed", "c packed"); its path.
 fn packed_hak(name: &str) -> std::path::PathBuf {

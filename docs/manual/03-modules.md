@@ -2948,6 +2948,14 @@ whose project file has the link.
   what the failed update did not. **OK** does not close the tab then.
   If you close the hak, what the source did not take is lost: use
   `mg update-project` with `--base`, or update the source by hand.
+- If Moonglow cannot read back what the save changed (for example,
+  another program changed the hak's file on disk), the hak stays saved
+  and the source takes nothing. The log and the notice say so. Then
+  **Update Source** unpacks the whole hak, as saved, into the source:
+  the source gets each resource of the hak, and Moonglow removes the
+  source's files of resources that are not in the hak. Files that the
+  source changed after the last save are replaced. The notice stays
+  until this unpack succeeds.
 - Undo does not take a source update back. Use your version control.
 - A hak that has no link saves as before.
 
