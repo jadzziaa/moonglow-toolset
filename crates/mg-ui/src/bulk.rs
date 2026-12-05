@@ -175,6 +175,9 @@ impl Moonglow {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let each = unread.len().div_ceil(threads).max(1);
         let read: Vec<_> = std::thread::scope(|s| {
+            // (Collected on purpose: every reader starts before the first
+            // is waited for.)
+            #[allow(clippy::needless_collect)]
             let readers: Vec<_> = (unread.chunks(each))
                 .map(|some| {
                     s.spawn(move || {
