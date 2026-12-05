@@ -3014,75 +3014,73 @@ impl Moonglow {
         if !trace::on() {
             return;
         }
-        if trace::on() {
-            trace::changed_key(
-                "graphics",
-                &(self.render_info.as_deref(), self.graphics_choice.as_deref()),
-                || {
-                    let info = self.render_info.as_deref().unwrap_or("none");
-                    match &self.graphics_choice {
-                        Some(why) => format!("{info}; taken by {why}"),
-                        None => info.to_string(),
-                    }
-                },
-            );
-            let s = &self.settings;
-            let settings_key = (
-                s.game_root.as_deref(),
-                s.user_dir.as_deref(),
-                s.user_dir_this_run.as_deref(),
-                s.no_last_area,
+        trace::changed_key(
+            "graphics",
+            &(self.render_info.as_deref(), self.graphics_choice.as_deref()),
+            || {
+                let info = self.render_info.as_deref().unwrap_or("none");
+                match &self.graphics_choice {
+                    Some(why) => format!("{info}; taken by {why}"),
+                    None => info.to_string(),
+                }
+            },
+        );
+        let s = &self.settings;
+        let settings_key = (
+            s.game_root.as_deref(),
+            s.user_dir.as_deref(),
+            s.user_dir_this_run.as_deref(),
+            s.no_last_area,
+            s.area_names,
+            s.ui_scale,
+            s.still_objects,
+            s.unlit_areas,
+            &s.plugins_enabled,
+            self.install.as_ref().map(|i| i.root.as_path()),
+        );
+        trace::changed_key("settings", &settings_key, || {
+            format!(
+                "game {:?}, user folder {:?} (this run {:?}), last area {}, areas by name \
+                     {}, scale {:?}, still objects {}, unlit {}, plugins {:?}; install {:?}",
+                s.game_root,
+                s.user_dir,
+                s.user_dir_this_run,
+                !s.no_last_area,
                 s.area_names,
                 s.ui_scale,
                 s.still_objects,
                 s.unlit_areas,
-                &s.plugins_enabled,
-                self.install.as_ref().map(|i| i.root.as_path()),
-            );
-            trace::changed_key("settings", &settings_key, || {
-                format!(
-                    "game {:?}, user folder {:?} (this run {:?}), last area {}, areas by name \
-                     {}, scale {:?}, still objects {}, unlit {}, plugins {:?}; install {:?}",
-                    s.game_root,
-                    s.user_dir,
-                    s.user_dir_this_run,
-                    !s.no_last_area,
-                    s.area_names,
-                    s.ui_scale,
-                    s.still_objects,
-                    s.unlit_areas,
-                    s.plugins_enabled,
-                    self.install.as_ref().map(|i| i.root.clone()),
-                )
-            });
-            let r = ui.ctx().content_rect();
-            let window_key = (
-                [r.min.x.to_bits(), r.min.y.to_bits(), r.max.x.to_bits(), r.max.y.to_bits()],
-                ui.ctx().pixels_per_point().to_bits(),
-                ui.ctx().zoom_factor().to_bits(),
-                self.tree_width.map(f32::to_bits),
-                self.dock_width.map(f32::to_bits),
-                self.job.as_ref().map(|j| j.title.as_str()),
+                s.plugins_enabled,
+                self.install.as_ref().map(|i| i.root.clone()),
+            )
+        });
+        let r = ui.ctx().content_rect();
+        let window_key = (
+            [r.min.x.to_bits(), r.min.y.to_bits(), r.max.x.to_bits(), r.max.y.to_bits()],
+            ui.ctx().pixels_per_point().to_bits(),
+            ui.ctx().zoom_factor().to_bits(),
+            self.tree_width.map(f32::to_bits),
+            self.dock_width.map(f32::to_bits),
+            self.job.as_ref().map(|j| j.title.as_str()),
+            self.module_path(),
+            self.game.is_some(),
+            self.viewport.is_some(),
+        );
+        trace::changed_key("window", &window_key, || {
+            format!(
+                "{:?}, {} points per pixel, zoom {}; tree {:?} wide, panes {:?} wide; job \
+                     {:?}; module {:?}; game data {}; 3D viewport {}",
+                ui.ctx().content_rect(),
+                ui.ctx().pixels_per_point(),
+                ui.ctx().zoom_factor(),
+                self.tree_width,
+                self.dock_width,
+                self.job.as_ref().map(|j| j.title.clone()),
                 self.module_path(),
                 self.game.is_some(),
                 self.viewport.is_some(),
-            );
-            trace::changed_key("window", &window_key, || {
-                format!(
-                    "{:?}, {} points per pixel, zoom {}; tree {:?} wide, panes {:?} wide; job \
-                     {:?}; module {:?}; game data {}; 3D viewport {}",
-                    ui.ctx().content_rect(),
-                    ui.ctx().pixels_per_point(),
-                    ui.ctx().zoom_factor(),
-                    self.tree_width,
-                    self.dock_width,
-                    self.job.as_ref().map(|j| j.title.clone()),
-                    self.module_path(),
-                    self.game.is_some(),
-                    self.viewport.is_some(),
-                )
-            });
-        }
+            )
+        });
     }
 
     /// The panes and their tabs, for the debug log: each pane's surface
