@@ -65,9 +65,8 @@ pub struct Watch {
     /// A burst of changes being heard, not yet said ([`Watch::hearing`]).
     hearing: Arc<std::sync::atomic::AtomicBool>,
     stop: Arc<std::sync::atomic::AtomicBool>,
-    /// Whether the system tells of changes (else they are walked for).
-    told: bool,
-    /// The system's watch, ended with this one.
+    /// The system's watch, ended with this one (none: changes are walked
+    /// for).
     _system: Option<notify::RecommendedWatcher>,
 }
 
@@ -343,7 +342,7 @@ impl Watch {
             // (No thread: looked at every time, as before.)
             stop.store(true, Ordering::Relaxed);
         }
-        Watch { paths, heard, hearing, stop, told: is_told, _system: system }
+        Watch { paths, heard, hearing, stop, _system: system }
     }
 
     /// What it heard since it was last asked, if anything changed.
@@ -367,11 +366,6 @@ impl Watch {
     /// The folders and files it looks at.
     pub fn paths(&self) -> &[PathBuf] {
         &self.paths
-    }
-
-    /// Whether the system tells of changes (else they are walked for).
-    pub fn told(&self) -> bool {
-        self.told
     }
 
     /// Whether it has no thread (none to be had): looked at each time.
@@ -518,7 +512,10 @@ mod tests {
         let user = dir.join(".moonglow/user.toml");
         let paths = vec![dir.clone(), user.clone()];
         let watch = Watch::start(paths.clone(), true, Duration::from_millis(40), false, None);
-        assert!(watch.told, "inotify, FSEvents or ReadDirectoryChangesW watches the folder");
+        assert!(
+            watch._system.is_some(),
+            "inotify, FSEvents or ReadDirectoryChangesW watches the folder"
+        );
         let first = heard(&watch).expect("looked at once, at the start");
         assert!(first.all);
         // (Windows' ReadDirectoryChangesW and macOS's FSEvents may still
@@ -572,7 +569,7 @@ mod tests {
 
         // Walking: all, after a change, and only then.
         let watch = Watch::start(paths, true, Duration::from_millis(40), true, None);
-        assert!(!watch.told);
+        assert!(watch._system.is_none());
         assert!(heard(&watch).expect("at the start").all);
         std::thread::sleep(Duration::from_millis(300));
         assert!(watch.take().is_none(), "nothing changed: nothing said");
@@ -594,7 +591,10 @@ mod tests {
         let dir = mg_testkit::scratch_dir("watch-hearing");
         std::fs::create_dir_all(dir.join("src")).unwrap();
         let watch = Watch::start(vec![dir.clone()], true, Duration::from_millis(40), false, None);
-        assert!(watch.told, "inotify, FSEvents or ReadDirectoryChangesW watches the folder");
+        assert!(
+            watch._system.is_some(),
+            "inotify, FSEvents or ReadDirectoryChangesW watches the folder"
+        );
         heard(&watch).expect("looked at once, at the start");
         // (FSEvents may still tell of the folder made before the watch
         // began a while after: waited out, with a deadline.)
@@ -642,7 +642,7 @@ mod tests {
         std::fs::write(dir.join("my.hak"), "ERF").unwrap();
         let paths = vec![dir.join("override"), dir.join("my.hak")];
         let watch = Watch::start(paths, false, Duration::from_millis(40), false, None);
-        assert!(watch.told);
+        assert!(watch._system.is_some());
         assert!(heard(&watch).is_some());
         // (Late news of the set-up, which macOS's FSEvents can give after
         // the watch has started, taken first.)
@@ -694,7 +694,7 @@ mod tests {
             false,
             None,
         );
-        assert!(watch.told);
+        assert!(watch._system.is_some());
         std::thread::sleep(Duration::from_millis(600));
         let _ = watch.take();
         std::fs::write(existing.join("live.2da"), "2DA V2.0\r\n").unwrap();
