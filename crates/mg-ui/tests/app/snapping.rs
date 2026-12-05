@@ -31,7 +31,7 @@ fn target(h: &Harness<'_, Moonglow>, area: ResRef) -> glam::Vec3 {
 }
 
 /// V pressed (`down`) or let go, with `modifiers` held.
-fn v_key(h: &mut Harness<'_, Moonglow>, down: bool, modifiers: egui::Modifiers) {
+pub(crate) fn v_key(h: &mut Harness<'_, Moonglow>, down: bool, modifiers: egui::Modifiers) {
     h.event(egui::Event::Key {
         key: egui::Key::V,
         physical_key: Some(egui::Key::V),

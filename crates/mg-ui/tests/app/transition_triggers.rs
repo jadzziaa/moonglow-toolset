@@ -231,7 +231,7 @@ pub(crate) fn harness(name: &str) -> Option<(Harness<'static, Moonglow>, ResRef,
 /// [`harness`] with tiles `raised` of the first area and `raised_second`
 /// of the second a height step up (tile `i` at column `i % 4`, row
 /// `i / 4`: 10 m squares).
-fn two_areas(
+pub(crate) fn two_areas(
     name: &str,
     raised: &'static [usize],
     raised_second: &'static [usize],
@@ -264,7 +264,7 @@ fn two_areas(
 
 /// Trigger `t`'s points, each where the game takes it: its position plus
 /// the point (X and Y), and `ZPosition` + `PointZ`.
-fn points(t: &mg_gff::Struct) -> Vec<Vec3> {
+pub(crate) fn points(t: &mg_gff::Struct) -> Vec<Vec3> {
     let f = |s: &mg_gff::Struct, l: &str| s.float(l).unwrap_or(0.0);
     let at = Vec3::new(f(t, "XPosition"), f(t, "YPosition"), f(t, "ZPosition"));
     let geometry = t.list("Geometry").unwrap_or(&[]);
@@ -287,7 +287,7 @@ fn off_ground(h: &Harness<'_, Moonglow>, area: ResRef, t: &mg_gff::Struct) -> Ve
 }
 
 /// Asserts trigger `t`'s points all on the ground of `area`.
-fn on_ground(h: &Harness<'_, Moonglow>, area: ResRef, t: &mg_gff::Struct, what: &str) {
+pub(crate) fn on_ground(h: &Harness<'_, Moonglow>, area: ResRef, t: &mg_gff::Struct, what: &str) {
     let off = off_ground(h, area, t);
     assert!(off.iter().all(|d| d.abs() < 1e-3), "{what}: off the ground by {off:?}");
 }

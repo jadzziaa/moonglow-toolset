@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-04T06:08:02Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T05:48:13Z }
 ---
 
 # Areas
@@ -858,7 +858,9 @@ has the keys ([Conversations](06-conversations.md)).
 | Page Up, Page Down | Move them up or down to the next flat surface: a placeable's top, a floor, the ground. This also applies to a blueprint that is about to be placed. For a door on a door hook with other hooks above or below it, choose the next hook up or down (see Doors, below). |
 | Alt + drag | Raise or lower them. This does not apply to creatures, which stand on the ground. An object that is 0.25 m or less above the ground stands on the ground: when you drag, copy, or paste it, it goes on the ground under it. Raise it more than 0.25 m to keep it in the air. |
 | V, held during a drag | Flip the snapping for that drag. When **Snap** or **Turn** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. V also flips the snapping when you hold Shift for the handles. Ctrl during a drag moves the camera. |
-| Delete | Delete them. |
+| Delete | Delete them. With the pointer on a corner of a selected trigger or encounter, Delete removes that corner (see [Reshaping a trigger or an encounter](#reshaping-a-trigger-or-an-encounter)). |
+| Drag a corner of a selected trigger or encounter | Move that corner over the ground. |
+| Double-click an edge of a selected trigger or encounter | Add a corner there. |
 | Escape | Select nothing. First, it drops a drag, a brush, or a paste. |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste, in this area or in another. The copies follow the pointer, and each copy is outlined by the box of its model. Q and E turn them together before the click puts them down. |
 | Double-click | Open the object's Properties in the Properties panel of the Right Dock, with the object selected ([Blueprints](05-blueprints.md#instances)). On overlapping triggers and encounters, with one of them already selected, it opens the Properties of that one, and Moonglow takes back the cycling of the first click. A double-click on a row in the module tree or the Outliner focuses the camera on the object instead. A triple-click there opens its Properties in a tab or window. |
@@ -892,6 +894,8 @@ too.
   Lower**, **Tilt (Y Rotation)**, **Tilt (Z Rotation)**, **Scale**.
   - On an encounter's spawn point, the chip says **Turn Spawn Point**
     and **Move Spawn Point**.
+  - On a corner of a selected trigger or encounter, the chip says **Move
+    Corner**.
   - On the start location's marker, the chip says **Turn Start
     Location** and **Move Start Location**, and the marker's ring and
     arrow are lit and thicker.
@@ -1541,7 +1545,8 @@ The menu has these items:
     Blueprint…**) is not locked.
 - Doors: **Reverse Door**, **Initial State** (open or closed, locked).
   Placeables: **Initial State** (open, active…). Sounds: **Mute** or
-  **Turn On**. Triggers and encounters: **Redraw Polygon**. Encounters:
+  **Turn On**. Triggers and encounters: **Redraw Polygon**, and **Remove
+  Corner** when you right-click a corner of a selected one. Encounters:
   **Add Spawn Point** (at the point that you right-clicked).
 - **Conversation**, **Inventory** (creatures, placeables with an
   inventory, stores).
@@ -1793,6 +1798,54 @@ brush, a tile's height, Change Tileset), Moonglow leaves the trigger as
 it was, as Aurora does. For an area transition, run Verify then. Verify
 says which transitions are left at another level, where the game can
 hide them.
+
+### Reshaping a trigger or an encounter
+
+Select a trigger or an encounter to change its shape. A small square
+handle shows at each corner of its outline. The handles do not show on a
+locked object or in a read-only area.
+
+- **Move a corner:** drag its handle. The corner moves over the ground
+  and stays 0.025 m above the ground under it. The drag snaps to the grid
+  of **Snap**, as other drags do. Hold V to flip the snapping for the
+  drag.
+- **Add a corner:** double-click an edge. The new corner goes on the
+  edge, at the point nearest the pointer. When the pointer is on an
+  edge, a small hollow ring shows where the corner goes.
+- **Remove a corner:** right-click its handle and choose **Remove
+  Corner**. Or put the pointer on the handle and press Delete. A trigger
+  or an encounter keeps at least three corners. At three corners, **Remove
+  Corner** is off, and Delete does nothing. The Status Bar tells you why.
+
+The Status Bar tells you what you can do where the pointer is: on a
+corner, **Drag: Move corner** and **Delete or Right Click: Remove
+corner**; on an edge, **Double Click: Add corner**.
+
+Each change is one step of Undo. Moonglow saves a trigger after each
+change as **Redraw Polygon** saves it:
+
+- Its corners run counterclockwise, seen from above, from the
+  westernmost corner. If a moved corner becomes the westernmost, it
+  becomes the first.
+- Every corner is put on the ground under it, and the trigger itself is
+  put at height 0.
+- The trigger itself stays where it is (its X and Y). Its corners are
+  relative to that position. Thus the trigger can stand away from its
+  first corner after a change.
+
+Thus an area transition stays visible and clickable in the game, and
+Verify's `transition-hidden` check stays clean. An encounter keeps the
+order of its corners.
+
+Moonglow does not accept a change that makes the outline cross itself.
+The game cannot tell the inside of such an outline, and it does not show
+or click an area transition correctly. While you drag a corner to such
+a place, a red chip beside it says **Crosses itself**. When you release
+the corner, it goes back, and the Status Bar says why. The same applies
+when the removal of a corner would make the outline cross itself, and
+when a corner would be less than 5 cm from the next corner. An outline
+that already crosses itself accepts every change, so that you can
+untangle it.
 
 **Edit › Find Instance…** opens the Bottom Dock on **Search Results**.
 The search form is the header of the panel. It has these fields:

@@ -465,7 +465,11 @@ fn a_chip_names_the_handle_under_the_pointer() {
 
 /// Presses at the first of `path` (window points) and leads the pointer
 /// along the rest, `modifiers` held: a drag under way, not let go.
-fn drag_along(h: &mut Harness<'_, Moonglow>, path: &[egui::Pos2], modifiers: egui::Modifiers) {
+pub(crate) fn drag_along(
+    h: &mut Harness<'_, Moonglow>,
+    path: &[egui::Pos2],
+    modifiers: egui::Modifiers,
+) {
     h.event(egui::Event::ModifiersChanged(modifiers));
     h.hover_at(path[0]);
     h.run_steps(1);
@@ -495,7 +499,7 @@ fn drop_drag(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
 
 /// The readout chips over the view: each its words, its chip's fill and
 /// its strip's color.
-fn chips(h: &Harness<'_, Moonglow>) -> Vec<(String, egui::Color32, egui::Color32)> {
+pub(crate) fn chips(h: &Harness<'_, Moonglow>) -> Vec<(String, egui::Color32, egui::Color32)> {
     let shapes = over_view(h);
     let rects: Vec<(egui::Rect, egui::Color32)> = shapes
         .iter()

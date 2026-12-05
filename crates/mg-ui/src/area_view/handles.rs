@@ -405,6 +405,7 @@ impl Lit {
             Drag::Scale { .. } => Lit::Scaling,
             Drag::FaceSpawn { object, point, .. } => Lit::One(Handle::SpawnTip(object, point)),
             Drag::MoveSpawn { object, point, .. } => Lit::One(Handle::SpawnFoot(object, point)),
+            Drag::MoveCorner { object, corner, .. } => Lit::One(Handle::Corner(object, corner)),
             Drag::Start { turn: true, .. } => Lit::One(Handle::StartTip),
             Drag::Start { turn: false, .. } => Lit::One(Handle::StartBody),
             _ => return None,
@@ -775,9 +776,10 @@ fn wedge(
     canvas.add(Layer::Fill, Shape::mesh(mesh));
 }
 
-/// A hollow dot where a drag began: a ring of radius `r`, 1.5 points over
-/// its edge, at [`START`].
-fn hollow_dot(canvas: &mut Canvas, c: Pos2, r: f32, color: Color32) {
+/// A hollow dot where a drag began, or where a double click puts a corner
+/// on an outline's edge: a ring of radius `r`, 1.5 points over its edge,
+/// at [`START`].
+pub(super) fn hollow_dot(canvas: &mut Canvas, c: Pos2, r: f32, color: Color32) {
     let dark = canvas.edge(START);
     canvas.add(Layer::TopEdge, Shape::circle_stroke(c, r, Stroke::new(3.5, dark)));
     let stroke = Stroke::new(1.5, color.gamma_multiply(START));

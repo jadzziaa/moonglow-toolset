@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T01:06:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T06:05:00Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -373,6 +373,20 @@ Nothing open.
   was asked (the Outliner's Start Location row left it as it was); what
   Aurora does with its start marker hidden is unchecked. Size: S.
   (Interface's review of the Outliner's Start Location row, 2026-12-02.)
+- **Redraw Polygon keeps the trigger where it stood; Aurora's moves it
+  to the new first click:** Aurora's capture
+  `transition-triggers/36-r2-e-redraw.mod` (against `35`) shows a
+  trigger redrawn elsewhere put at its new first click, (0, 0) among its
+  points, at height 0. Moonglow's `redraw_outline` keeps `XPosition`
+  and `YPosition` and writes the points relative to them, so the saved
+  outline is the same in the world and only the trigger's own position
+  differs (what `GetLocation` of the trigger returns). The corner
+  handles of 5.17.0 write through `redraw_outline` and keep the
+  position too (a corner edit has no first click). Deferred as going
+  beyond what was asked (the corner handles' brief was to do as
+  `redraw_outline` does); changing Redraw Polygon to put the trigger at
+  the first click is the fix if it is wanted. Size: S. (The corner
+  handles, 2026-12-05.)
 
 ## Rendering: creatures, particles, water and shaders
 

@@ -120,6 +120,7 @@ mod tool_sections;
 mod transition_setup;
 mod transition_triggers;
 mod tree;
+mod trigger_corners;
 mod typed_text;
 mod updates;
 mod welcome;
