@@ -2132,13 +2132,11 @@ impl Moonglow {
                 }
             }
             Ok(outcome) => {
-                let mut resources = Vec::new();
-                for e in &outcome.edits {
-                    if !resources.contains(e.key()) {
-                        resources.push(*e.key());
-                    }
-                }
-                let n = resources.len();
+                // (Counted in a set: a command's edits can be tens of
+                // thousands, on the window's thread.)
+                let n = (outcome.edits.iter().map(|e| *e.key()))
+                    .collect::<std::collections::HashSet<_>>()
+                    .len();
                 let claims = outcome.claims;
                 let cmd = Command::new(outcome.label, outcome.edits);
                 match self.apply_or_ask(cmd.clone(), Some(crate::Action::FinishPluginApply)) {
