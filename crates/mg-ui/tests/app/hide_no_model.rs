@@ -95,6 +95,10 @@ fn the_gallery_hides_the_rows_with_no_model() {
     shown.sort();
     assert_eq!(shown, ["Gone", "OS_RESERVED", "Wood"], "the current one kept, Gone");
     assert_eq!(count(&h), "5 appearances, 2 hidden");
+    let header = |h: &Harness<'_, Moonglow>, said: &str| {
+        h.query_all_by(|n| n.value().as_deref() == Some(said)).next().is_some()
+    };
+    assert!(header(&h, "5 appearances, 2 hidden (genericdoors.2da)"), "the header's count");
     // Given to the selection, none: no current one, so Gone goes too.
     h.get_by_label("Use the Selection").click();
     settle(&mut h);
