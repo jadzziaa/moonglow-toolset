@@ -14,6 +14,7 @@ use mg_edit::{Command, Edit};
 use mg_resman::ResKey;
 
 use crate::Moonglow;
+use crate::text::count;
 
 /// The objects placed from blueprints about to be deleted.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -239,11 +240,6 @@ fn the_module_s(app: &Moonglow, keys: &[ResKey]) -> Vec<ResKey> {
     keys.sort();
     keys.dedup();
     keys
-}
-
-/// `n` of `one`, in the plural where it is not 1: `1 instance`, `3 areas`.
-fn count(n: usize, one: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
 impl Moonglow {

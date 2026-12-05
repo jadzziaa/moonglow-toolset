@@ -213,6 +213,18 @@ pub(crate) fn some_of(names: &[impl AsRef<str>], room: usize) -> String {
     format!("{} and {} more", all()[..shown].join(", "), names.len() - shown)
 }
 
+/// `n` of `one`, in the plural where it is not 1: "1 data file", "3
+/// areas".
+pub(crate) fn count(n: usize, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+}
+
+/// A size in binary megabytes (of 1,048,576 bytes), to one place:
+/// "12.3 MB".
+pub(crate) fn megabytes(n: u64) -> String {
+    format!("{:.1} MB", n as f64 / 1_048_576.0)
+}
+
 /// Text for an editor: CRLF line ends shown as plain newlines (a `\r`
 /// the field kept would be a stop of the caret no one sees, and End put
 /// what is typed after it). Returns whether the original used CRLF. What

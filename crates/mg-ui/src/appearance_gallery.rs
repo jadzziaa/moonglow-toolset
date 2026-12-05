@@ -60,7 +60,7 @@ impl Kind {
             Kind::Creature => "creature",
             Kind::Door => "door",
         };
-        if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+        crate::text::count(n, one)
     }
 
     /// Its table, and the columns its rows are named by.

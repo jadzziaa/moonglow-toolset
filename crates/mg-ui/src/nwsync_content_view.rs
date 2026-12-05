@@ -35,6 +35,7 @@ use mg_nwsync::{Settings, Survey};
 use mg_resman::GameInstall;
 
 use crate::Moonglow;
+use crate::text::{count, megabytes};
 
 /// What the Status Bar calls a Sync under way.
 pub const SYNC_TITLE: &str = "Sync NWSync Content";
@@ -476,11 +477,11 @@ fn synced(app: &mut Moonglow, p: Pulled) {
     let d = &p.downloaded;
     let left = p.before.missing.len() - d.files;
     let line = format!(
-        "{}{} of {} downloaded ({:.1} MB){}",
+        "{}{} of {} downloaded ({}){}",
         if d.stopped { "Canceled: " } else { "" },
         count(d.files, "data file"),
         p.before.missing.len(),
-        d.received as f64 / 1_048_576.0,
+        megabytes(d.received),
         if left == 0 { String::new() } else { format!(", {left} still to download") }
     );
     let mut said = line.chars();
@@ -529,11 +530,6 @@ pub(crate) fn remount(app: &mut Moonglow) {
     app.reload_custom_tlk();
 }
 
-/// `n` of `what`: "1 data file", "3 data files".
-fn count(n: usize, what: &str) -> String {
-    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
-}
-
 /// A number with its thousands apart: 218,936.
 fn thousands(n: usize) -> String {
     let digits = n.to_string();
@@ -545,10 +541,6 @@ fn thousands(n: usize) -> String {
         out.push(c);
     }
     out
-}
-
-fn megabytes(n: u64) -> String {
-    format!("{:.1} MB", n as f64 / 1_048_576.0)
 }
 
 pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {

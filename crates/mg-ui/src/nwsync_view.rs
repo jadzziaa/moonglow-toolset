@@ -17,6 +17,7 @@ use mg_module::project_file::ProjectFile;
 
 use crate::Moonglow;
 use crate::project_commands::run_steps;
+use crate::text::{count, megabytes};
 
 /// The Publish to NWSync window.
 #[derive(Debug, Default)]
@@ -186,11 +187,6 @@ pub(crate) fn open(app: &mut Moonglow) {
     });
 }
 
-/// `n` of `what`: "1 manifest", "3 manifests".
-fn count(n: usize, what: &str) -> String {
-    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
-}
-
 /// The repository folder chosen, or why there is none (said in the
 /// window).
 fn folder(p: &mut Publish) -> Option<PathBuf> {
@@ -320,10 +316,10 @@ fn start_pruning(app: &mut Moonglow) {
             match r {
                 Ok(pruned) => {
                     app.log.info(format!(
-                        "NWSync repository: {}removed {} ({:.1} MB)",
+                        "NWSync repository: {}removed {} ({})",
                         if pruned.stopped { "canceled; " } else { "" },
                         count(pruned.removed.len(), "unused data file"),
-                        pruned.removed_bytes as f64 / 1048576.0
+                        megabytes(pruned.removed_bytes)
                     ));
                     for (sha, m) in &pruned.missing {
                         app.log.warn(format!(
@@ -417,12 +413,12 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
                     }
                 });
                 ui.weak(format!(
-                    "{} files, {:.1} MB ({:.1} MB compressed; {} written now){}. Serve the folder \
+                    "{} files, {} ({} compressed; {} written now){}. Serve the folder \
                      with a web server (Upload sends it) and start nwserver with -nwsyncurl and \
                      its address (-nwsynchash {} to pin this manifest).",
                     w.files,
-                    w.bytes as f64 / 1048576.0,
-                    w.on_disk as f64 / 1048576.0,
+                    megabytes(w.bytes),
+                    megabytes(w.on_disk),
                     w.new_files,
                     match w.origins {
                         Some(1) => ", with its origins file of 1 hak or file".to_string(),
@@ -435,11 +431,11 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
             if let Some(r) = &p.pruned {
                 ui.separator();
                 ui.label(format!(
-                    "{}. {} {} ({:.1} MB); {} kept as written in the last two weeks.",
+                    "{}. {} {} ({}); {} kept as written in the last two weeks.",
                     count(r.manifests, "manifest"),
                     if r.stopped { "Canceled: by then it had removed" } else { "Removed" },
                     count(r.removed.len(), "unused data file"),
-                    r.removed_bytes as f64 / 1048576.0,
+                    megabytes(r.removed_bytes),
                     r.kept_young
                 ));
                 if !r.missing.is_empty() {
