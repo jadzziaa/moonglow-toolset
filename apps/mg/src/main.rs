@@ -4396,6 +4396,12 @@ fn cmd_pack(cli: &Cli, dir: &Path, archive: &Path, compile_models: bool) -> Resu
     let before = paths.len();
     paths.retain(|p| own.is_none() || std::fs::canonicalize(p).ok() != own);
     let left_out = (paths.len() < before).then(|| path_text(archive));
+    // (Nor the file it is written as before it takes the archive's place,
+    // which a crash may have left there: `write_whole` writes over it.)
+    let mut writing = archive.file_name().unwrap_or_default().to_os_string();
+    writing.push(".moonglow-tmp");
+    let writing = std::fs::canonicalize(archive.with_file_name(writing)).ok();
+    paths.retain(|p| writing.is_none() || std::fs::canonicalize(p).ok() != writing);
     // The models kept as text, compiled (asked for): their bytes
     // in place of the files'.
     let mut compiled: std::collections::HashMap<ResKey, Vec<u8>> = Default::default();
