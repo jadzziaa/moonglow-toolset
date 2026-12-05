@@ -17,6 +17,7 @@ use mg_2da::{TwoDa, overlong_rows};
 use mg_core::{Codepage, ResRef, ResType};
 use mg_gff::{GffPath, Step, Struct, Value};
 use mg_resman::{Layer, LayerClass, ResKey, ResMan, priority};
+use mg_rules::appearance::ItemWithoutModel;
 use mg_set::Tileset;
 pub use mg_shader::ProgramCache;
 use mg_shader::{Assembled, Preamble, Stage, assemble, program_stage};
@@ -923,6 +924,14 @@ struct Doctor<'a> {
     /// or it is the game's own), read once a run: shared by the doctors
     /// beside this one, which look at the module's objects on other cores.
     models_read: ModelsRead,
+    /// Item blueprints this doctor has judged in front of
+    /// [`Doctor::items_read`].
+    items: HashMap<ResRef, Option<ItemWithoutModel>>,
+    /// Why the game can't make each item blueprint a creature blueprint
+    /// names (`None`: it can, or the blueprint is not there), judged once a
+    /// run: shared by the doctors beside this one, which look at the other
+    /// creatures that carry it.
+    items_read: ItemsRead,
 }
 
 /// [`Doctor::tables_read`].
@@ -930,6 +939,9 @@ type TablesRead = std::sync::Arc<std::sync::Mutex<HashMap<String, Option<std::sy
 
 /// [`Doctor::models_read`].
 type ModelsRead = std::sync::Arc<std::sync::Mutex<HashMap<ResKey, Option<String>>>>;
+
+/// [`Doctor::items_read`].
+type ItemsRead = std::sync::Arc<std::sync::Mutex<HashMap<ResRef, Option<ItemWithoutModel>>>>;
 
 /// Nothing left out.
 static NOTHING: Skip = Skip::NONE;
@@ -949,6 +961,8 @@ impl<'a> Doctor<'a> {
             tables_read: self.tables_read.clone(),
             models: HashMap::new(),
             models_read: self.models_read.clone(),
+            items: HashMap::new(),
+            items_read: self.items_read.clone(),
         }
     }
 
@@ -1052,6 +1066,32 @@ impl<'a> Doctor<'a> {
         why
     }
 
+    /// Why the game can't make the item blueprint `resref` (the load
+    /// order's), as `judge` says: `None` where it can, or where the
+    /// blueprint is not there (another check's). Read and judged once a
+    /// run, however many creatures carry it.
+    fn item_judged(
+        &mut self,
+        resref: ResRef,
+        judge: impl Fn(&Struct) -> Option<ItemWithoutModel>,
+    ) -> Option<ItemWithoutModel> {
+        if let Some(known) = self.items.get(&resref) {
+            return known.clone();
+        }
+        let known = self.items_read.lock().ok().and_then(|read| read.get(&resref).cloned());
+        if let Some(known) = known {
+            self.items.insert(resref, known.clone());
+            return known;
+        }
+        let read = self.rm.get(&ResKey::new(resref, ResType::UTI)).ok();
+        let why = read.and_then(|d| mg_gff::Gff::read(&d).ok()).and_then(|item| judge(&item.root));
+        if let Ok(mut read) = self.items_read.lock() {
+            read.insert(resref, why.clone());
+        }
+        self.items.insert(resref, why.clone());
+        why
+    }
+
     /// Whether a 2DA row exists: within the table and with something in the
     /// given column.
     fn row_has(&mut self, table: &str, row: i64, column: &str) -> bool {
@@ -1111,6 +1151,8 @@ pub fn examine_groups(
         tables_read: TablesRead::default(),
         models: HashMap::new(),
         models_read: ModelsRead::default(),
+        items: HashMap::new(),
+        items_read: ItemsRead::default(),
     };
     let custom = timings.time("the custom resources", || custom_resources(layers, skip));
     if runs(&[ErfSize]) {
@@ -1163,6 +1205,8 @@ pub fn examine_groups(
                 tables_read: tables_read.clone(),
                 models: HashMap::new(),
                 models_read: ModelsRead::default(),
+                items: HashMap::new(),
+                items_read: ItemsRead::default(),
             };
             let source = &layers[layer].label;
             match key.restype {
@@ -1606,6 +1650,8 @@ pub fn examine_tileset(resman: &ResMan, key: ResKey, data: &[u8]) -> Vec<Finding
         tables_read: TablesRead::default(),
         models: HashMap::new(),
         models_read: ModelsRead::default(),
+        items: HashMap::new(),
+        items_read: ItemsRead::default(),
     };
     tileset_data(&mut d, "tileset", key, data);
     d.out
@@ -3420,6 +3466,7 @@ struct OfOne {
 struct KeptOnce<'a> {
     tables: HashMap<String, Option<std::sync::Arc<TwoDa>>>,
     models: HashMap<ResKey, Option<String>>,
+    items: HashMap<ResRef, Option<ItemWithoutModel>>,
     replaced: HashMap<String, bool>,
     choices: HashMap<String, crate::var_desc::Choices>,
     lookup: Option<crate::var_desc::ModuleLookup<'a>>,
@@ -3501,6 +3548,7 @@ fn resources_once(
             let mut w = beside.beside();
             w.tables = std::mem::take(&mut kept.tables);
             w.models = std::mem::take(&mut kept.models);
+            w.items = std::mem::take(&mut kept.items);
             // (Timed where it runs.)
             let mut run = |o: Once, check: &mut dyn FnMut()| {
                 if asked(o, t) {
@@ -3549,6 +3597,7 @@ fn resources_once(
             run(Once::Read, &mut || variables_read(&mut w, module, key, &gff, variables, reads));
             kept.tables = std::mem::take(&mut w.tables);
             kept.models = std::mem::take(&mut w.models);
+            kept.items = std::mem::take(&mut w.items);
             Some(OfOne { key, first, after: w.out, unlisted, tags, learned: w.learned, took })
         })
         .collect();
@@ -3682,18 +3731,15 @@ fn items_without_model(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) {
                     // (A placed creature's entry is the item; a blueprint's
                     // names the item's blueprint, the load order's.)
                     let by_name = entry.resref(reference).filter(|r| !r.is_empty());
-                    let (field, item, item_name) = match (entry.get("BaseItem"), by_name) {
-                        (Some(_), _) => ("BaseItem", None, name(entry)),
+                    let (field, problem, item_name) = match (entry.get("BaseItem"), by_name) {
+                        (Some(_), _) => ("BaseItem", judge(entry), name(entry)),
+                        // (A blueprint that isn't there is another check's.)
                         (None, Some(r)) => {
-                            let read = rm.get(&ResKey::new(r, ResType::UTI)).ok();
-                            let item = read.and_then(|d| mg_gff::Gff::read(&d).ok());
-                            // (A blueprint that isn't there is another check's.)
-                            let Some(item) = item else { continue };
-                            (reference, Some(item.root), Some(r.to_string()))
+                            (reference, d.item_judged(r, &judge), Some(r.to_string()))
                         }
                         _ => continue,
                     };
-                    let Some(problem) = judge(item.as_ref().unwrap_or(entry)) else { continue };
+                    let Some(problem) = problem else { continue };
                     let item_name = item_name.unwrap_or_else(|| format!("#{}", i + 1));
                     let message = format!(
                         "{who} {verb} the item {item_name}: {problem}. The game can't make it, \
@@ -5157,6 +5203,8 @@ mod tests {
             tables_read: TablesRead::default(),
             models: HashMap::new(),
             models_read: ModelsRead::default(),
+            items: HashMap::new(),
+            items_read: ItemsRead::default(),
         };
         let (mut one, mut two) = (d.beside(), d.beside());
         let first = one.table_shared("placeables").unwrap();
