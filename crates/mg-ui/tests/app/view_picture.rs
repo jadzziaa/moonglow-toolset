@@ -185,7 +185,7 @@ fn builder_haks_project(
     std::fs::write(dir.join("moonglow.toml"), rules).unwrap();
     let mut app = Moonglow::new(Some(install), Box::new(NoDialogs::default()));
     app.settings.no_last_area = true;
-    app.settings.game_shaders = Some(false);
+    app.settings.game_shaders = Some(chosen_game_shaders());
     app.set_render_state(rs.clone());
     app.open_module(&dir);
     app.actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
@@ -200,9 +200,20 @@ fn builder_haks_project(
 #[cfg(unix)]
 #[test]
 fn a_command_s_closed_haks_leave_the_view_as_it_was() {
+    for on in [false, true] {
+        with_game_shaders(on, || closed_haks_leave_the_view(on));
+    }
+}
+
+/// [`a_command_s_closed_haks_leave_the_view_as_it_was`] with the game's
+/// shaders (`on`) or Moonglow's.
+#[cfg(unix)]
+fn closed_haks_leave_the_view(on: bool) {
     let rules = "[commands]\nhold = { run = \"cp \\\"$MOONGLOW_VIEW_PNG\\\" seen.png; while [ ! -f \
                  go ]; do sleep 0.05; done; rm go\", view_picture = true }\n";
-    let Some((mut app, rs, area, dir)) = builder_haks_project("view-picture-haks", rules) else {
+    let Some((mut app, rs, area, dir)) =
+        builder_haks_project(&format!("view-picture-haks-{on}"), rules)
+    else {
         return;
     };
     let project = std::fs::canonicalize(&dir).unwrap().display().to_string();
@@ -212,7 +223,7 @@ fn a_command_s_closed_haks_leave_the_view_as_it_was() {
     app.background_jobs = true;
     let mut h = area_gpu_harness(app, rs, AREA_HARNESS_WIDTH, 800.0);
     settle(&mut h);
-    let out = mg_testkit::test_output().join("view-picture");
+    let out = mg_testkit::test_output().join(format!("view-picture-{on}"));
     std::fs::create_dir_all(&out).unwrap();
     let before = h.render().expect("render");
     before.save(out.join("haks-before.png")).unwrap();
@@ -260,25 +271,56 @@ fn a_command_s_closed_haks_leave_the_view_as_it_was() {
     // Read again with the haks open again: drawn as before.
     assert!(!h.state().areas_held_for_tests());
     let again = middle(&after);
-    assert!(was.iter().zip(&again).all(|(a, b)| a.abs_diff(*b) <= 3), "{was:?} then {again:?}");
+    // (With the game's shaders, an area read again is drawn brighter than
+    // when it was first opened, the hold or not: in docs/deferred.md.)
+    let same = |a: &[u64; 3], b: &[u64; 3], by| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= by);
+    assert!(again.iter().sum::<u64>() > 60, "{again:?}");
+    assert!(on || same(&was, &again, 3), "{was:?} then {again:?}");
+    // A second command at once, the views read again since: it is given
+    // the area as before (waited for if need be), not its grid alone.
+    let first = mg_image::png::read_picture(&std::fs::read(dir.join("seen.png")).unwrap(), 1 << 26);
+    let first = first.unwrap();
+    std::fs::remove_file(dir.join("seen.png")).unwrap();
+    h.state_mut().actions.push(mg_ui::Action::ProjectCommand("hold".into()));
+    h.step();
+    let started = std::time::Instant::now();
+    while !dir.join("seen.png").exists() {
+        assert!(started.elapsed().as_secs() < 60, "{:?}", h.state().log.entries);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.step();
+    }
+    std::fs::write(dir.join("go"), "").unwrap();
+    until_idle(&mut h);
+    let second =
+        mg_image::png::read_picture(&std::fs::read(dir.join("seen.png")).unwrap(), 1 << 26);
+    let mean = |p: &mg_image::Rgba| {
+        let sum: u64 =
+            p.data.as_chunks::<4>().0.iter().map(|q| u64::from(q[0]) + u64::from(q[1])).sum();
+        sum / (p.data.len() as u64 / 4)
+    };
+    let second = second.unwrap();
+    assert_eq!((first.width, first.height), (second.width, second.height));
+    assert!(mean(&second) > 40, "{}", mean(&second));
+    assert!(
+        on || mean(&first).abs_diff(mean(&second)) <= 4,
+        "{} then {}",
+        mean(&first),
+        mean(&second)
+    );
     let seen = std::fs::read(dir.join("seen.png")).expect("the command was given a picture");
     std::fs::write(out.join("haks-seen.png"), seen).unwrap();
 }
 
-/// A command run while the area view is still being drawn (its tab just
-/// opened, its models and textures read beside the window) waits until
-/// the view is drawn whole, then runs with a picture of it: never one of
-/// a view half drawn.
-#[test]
-fn a_command_waits_for_the_view_to_be_drawn_whole() {
-    let Some((app, rs, area)) =
-        area_app("view-picture-wait", "ttr01", None, 4, None, &|_, _, _| {})
-    else {
-        return;
-    };
+/// The area's module as a project folder with `submit` (allowed, with
+/// `view_picture`), jobs and reading beside the window as the
+/// application has them, its area's tab just opened (the view being
+/// drawn) and `submit` asked for: it waits. The harness, the area and
+/// the folder its script writes to.
+fn waiting_harness(name: &str) -> Option<(Harness<'static, Moonglow>, ResRef, std::path::PathBuf)> {
+    let (app, rs, area) = area_app(name, "ttr01", None, 4, None, &|_, _, _| {})?;
     let mut m = app.ws.as_ref().unwrap().module.clone();
-    let dir = mg_testkit::scratch_dir("ui-view-picture-wait-project");
-    let seen = mg_testkit::scratch_dir("ui-view-picture-wait-seen");
+    let dir = mg_testkit::scratch_dir(&format!("ui-{name}-project"));
+    let seen = mg_testkit::scratch_dir(&format!("ui-{name}-seen"));
     m.save_as(&mg_module::ModuleLocation::Folder(dir.clone())).unwrap();
     let (unix, windows) = script(&seen);
     std::fs::write(
@@ -295,7 +337,6 @@ fn a_command_waits_for_the_view_to_be_drawn_whole() {
     app.settings.allowed_commands.push((project, "submit".into(), text));
     app.actions.clear();
     app.settings.no_last_area = true;
-    // (The view read beside the window, as the application has it.)
     app.background_jobs = true;
     app.open_module(&dir);
     let mut h = area_gpu_harness(app, rs, AREA_HARNESS_WIDTH, 800.0);
@@ -308,19 +349,46 @@ fn a_command_waits_for_the_view_to_be_drawn_whole() {
     h.state_mut().actions.push(mg_ui::Action::ProjectCommand("submit".into()));
     h.step();
     assert!(h.state().command_waits_for_view(), "{:?}", h.state().log.entries);
-    let started = std::time::Instant::now();
-    while !seen.join("seen.txt").exists() || h.state().busy() {
-        assert!(started.elapsed().as_secs() < 60, "{:?}", h.state().log.entries);
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        h.step();
+    Some((h, area, seen))
+}
+
+/// A command run while the area view is still being drawn (its tab just
+/// opened, its models and textures read beside the window) waits until
+/// the view is drawn whole, then runs with a picture of it: never one of
+/// a view half drawn. With Moonglow's shaders and the game's.
+#[test]
+fn a_command_waits_for_the_view_to_be_drawn_whole() {
+    for on in [false, true] {
+        with_game_shaders(on, || {
+            let name = format!("view-picture-wait-{on}");
+            let Some((mut h, area, seen)) = waiting_harness(&name) else { return };
+            let started = std::time::Instant::now();
+            while !seen.join("seen.txt").exists() || h.state().busy() {
+                assert!(started.elapsed().as_secs() < 60, "{:?}", h.state().log.entries);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                h.step();
+            }
+            assert!(!h.state().command_waits_for_view());
+            let named = std::fs::read_to_string(seen.join("seen.txt")).unwrap();
+            assert!(named.trim().ends_with("view.png"), "{named}: {:?}", h.state().log.entries);
+            let png = std::fs::read(seen.join("seen.png")).unwrap();
+            let picture = mg_image::png::read_picture(&png, 1 << 26).unwrap();
+            let size = h.state().area_views[&area].picture_size();
+            assert_eq!(Some((picture.width, picture.height)), size);
+            let colors: std::collections::HashSet<[u8; 3]> =
+                picture.data.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect();
+            assert!(colors.len() > 500, "{} colors", colors.len());
+        });
     }
+}
+
+/// A command waiting for the view when its module closes is forgotten
+/// with it: it never runs in the next one.
+#[test]
+fn a_waiting_command_goes_with_its_module() {
+    let Some((mut h, _, seen)) = waiting_harness("view-picture-closed") else { return };
+    h.state_mut().close();
     assert!(!h.state().command_waits_for_view());
-    let named = std::fs::read_to_string(seen.join("seen.txt")).unwrap();
-    assert!(named.trim().ends_with("view.png"), "{named}");
-    let png = std::fs::read(seen.join("seen.png")).unwrap();
-    let picture = mg_image::png::read_picture(&png, 1 << 26).unwrap();
-    assert_eq!(Some((picture.width, picture.height)), h.state().area_views[&area].picture_size());
-    let colors: std::collections::HashSet<[u8; 3]> =
-        picture.data.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect();
-    assert!(colors.len() > 500, "{} colors", colors.len());
+    h.run_steps(5);
+    assert!(!seen.join("seen.txt").exists(), "{:?}", h.state().log.entries);
 }

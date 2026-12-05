@@ -5671,6 +5671,7 @@ impl Moonglow {
         // the old one, and what it sets now shows nowhere.)
         self.plugins.statuses = Default::default();
         self.project_commands.on_open = None;
+        self.project_commands.forget_view_wait();
         *self.hak_places.borrow_mut() = None;
         // (Quick Open's build of the load order gives up; with no game data
         // there is nothing of it to keep.)

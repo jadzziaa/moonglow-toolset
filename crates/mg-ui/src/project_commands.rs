@@ -301,6 +301,14 @@ pub(crate) fn run(app: &mut Moonglow, name: &str) {
     start(app, &c.label, &text, &root, (c.writes, c.input, view_picture));
 }
 
+impl CommandsState {
+    /// The command waiting for the area view forgotten (its module
+    /// closed): not run in the next one.
+    pub(crate) fn forget_view_wait(&mut self) {
+        self.view_wait = None;
+    }
+}
+
 impl Moonglow {
     /// Whether a project's command waits for the area view to be drawn
     /// whole before it runs (`view_picture`): for the tests.
@@ -321,6 +329,11 @@ fn view_still_drawn(app: &Moonglow) -> bool {
 /// is, or once it has waited [`VIEW_WAIT`], without the picture then
 /// (said in the log): never with a picture of a view half drawn.
 pub(crate) fn view_wait_frame(app: &mut Moonglow, ctx: &egui::Context) {
+    // (Held with no job left, one whose end was never heard, a thread
+    // that stopped: the views are read again all the same.)
+    if app.areas_held && !app.busy() {
+        app.hold_areas_end();
+    }
     let drawing = view_still_drawn(app);
     let Some(wait) = app.project_commands.view_wait.as_mut().filter(|w| !w.asked) else { return };
     if drawing && wait.since.elapsed() < VIEW_WAIT {

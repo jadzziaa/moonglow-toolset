@@ -762,6 +762,16 @@ Nothing open.
   the limits with the limiter at 60 would be needed, and none has been
   run. (S, waits on a client run) (from
   [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
+- **With the game's shaders, an area read again is drawn brighter than
+  when it was first opened:** a 4 by 4 area on a hak's cobbled tileset
+  measured a mean of (64, 59, 59) as first drawn and (83, 76, 73) after
+  the haks were closed and opened again (Moonglow's own shaders: the
+  same both times), with or without the views held while a command runs
+  (`view_picture.rs`' `a_command_s_closed_haks_leave_the_view_as_it_was`,
+  which allows for it). Which of the two the client matches is not
+  known. Found while testing the area-view picture; outside that
+  request, so deferred as beyond what was asked. (M, needs a client
+  comparison)
 
 ## Models and textures
 
@@ -1356,6 +1366,12 @@ File › Project. What is left:
   (`a_quoted_program_with_a_quoted_argument_runs_as_typed`) was
   compiled here for `x86_64-pc-windows-gnu`, not run: CI runs it. Not
   on a builder's machine with a real update script. (S, needs Windows)
+- **`view_picture` on Windows:** `MOONGLOW_VIEW_PNG` unset with no
+  picture, tested by `if defined` in `cmd`
+  (`the_view_picture_is_named_or_unset`, and the UI tests' `windows`
+  scripts in `view_picture.rs`), was run on Linux only; CI's Windows run
+  takes the same tests. Not run with a builder's PowerShell submit. (S,
+  needs Windows)
 
 ## Release and packaging
 
