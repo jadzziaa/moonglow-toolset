@@ -964,17 +964,6 @@ impl AreaScene {
         // them is of about their size: that of the models not built yet.)
         let _together = gpu.meshes_together(self.unbuilt_extent(area, models));
         let load = |name: &str| models.load(name);
-        // (A model that is read and then breaks what builds it is left out,
-        // as a missing one is: the toolset carries on.)
-        // (`None`: it broke; `Some(None)`: not found, or not readable.)
-        let built = |name: &str| -> Option<Option<Loaded>> {
-            mg_render::guard::guarded(name, || {
-                let model = load(name)?;
-                let anims = anim::animations_scaled(&model, &load);
-                Some(Loaded::new(name, Arc::new(GpuModel::new(gpu, model)), anims))
-            })
-        };
-        let loaded = |name: &str| built(name).flatten();
         self.tiles = (area.tiles.iter())
             .map(|t| self.tile_model(gpu, models, t.model.as_deref()?))
             .collect();
@@ -985,7 +974,7 @@ impl AreaScene {
             area.objects.iter().map(|o| shown(gpu, object_cache, o, &load)).unzip();
         let needs_flame = area.tiles.iter().any(|t| t.source_lights.iter().any(|&s| s > 0));
         if needs_flame && self.flame.is_none() {
-            self.flame = Some(loaded("fx_flame01"));
+            self.flame = Some(build_tile(gpu, models, "fx_flame01").flatten());
         }
         self.load_chunks(gpu, models);
     }
