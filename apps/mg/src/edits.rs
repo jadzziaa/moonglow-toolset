@@ -294,9 +294,6 @@ pub(crate) fn run(
     run_with_before_save(ws, cmd, dry_run, lines, show, codepage, guard, gi, || Ok(()), || {})
 }
 
-/// Like [`run`], running `before_save` right after `guard.before` accepts
-/// and before palettes/module saving, and invoking `rollback` if `before_save`,
-/// palette updates, or saving fails.
 /// Distinct resource keys touched by `edits` in first-seen order.
 pub(crate) fn unique_keys(edits: &[Edit]) -> Vec<ResKey> {
     let mut resources: Vec<ResKey> = Vec::new();
@@ -308,6 +305,9 @@ pub(crate) fn unique_keys(edits: &[Edit]) -> Vec<ResKey> {
     resources
 }
 
+/// Like [`run`], running `before_save` right after `guard.before` accepts
+/// and before palettes/module saving, and invoking `rollback` if `before_save`,
+/// palette updates, or saving fails.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_with_before_save(
     mut ws: Workspace,
