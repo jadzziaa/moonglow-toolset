@@ -1037,6 +1037,7 @@ mod tests {
             },
             grass: Vec::new(),
             border: Vec::new(),
+            edge_table_missing: false,
             problems: Vec::new(),
         };
         g.update(&empty, &area);

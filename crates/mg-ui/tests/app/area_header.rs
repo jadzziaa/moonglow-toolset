@@ -868,3 +868,43 @@ fn the_alignment_guides_check_is_kept() {
     assert!(h.state().area_views[&area].align_guides, "checked again");
     assert!(!h.state().settings.no_alignment_guides, "and in the settings");
 }
+
+/// With Tile Border on, an area whose tileset has no edge table
+/// (`tzz01`, a copy of Rural's `.set` kept in the module, with no
+/// `tzz01_edge.2da`) has the Status Bar say so, naming the table; with it
+/// off, or on a tileset with its table (Rural), nothing is said.
+#[test]
+fn the_status_bar_says_when_a_tileset_has_no_edge_table() {
+    let scratch = |m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef| {
+        let ttr = game.resman.get(&ResKey::parse("ttr01", ResType::SET).unwrap()).unwrap();
+        let set = String::from_utf8_lossy(&ttr).replace("Name=ttr01", "Name=tzz01");
+        m.set(ResKey::parse("tzz01", ResType::SET).unwrap(), set.into_bytes());
+        let key = ResKey::new(area, ResType::ARE);
+        let mut are = m.gff(&key).unwrap().unwrap();
+        are.root.set("Tileset", mg_gff::Value::ResRef(b"tzz01".to_vec()));
+        m.set_gff(key, &are).unwrap();
+    };
+    let said =
+        |h: &Harness<'_, Moonglow>, text: &str| h.state().status_said().iter().any(|s| s == text);
+    const NOTE: &str = "tzz01 has no edge table (tzz01_edge.2da)";
+    let Some((mut h, area)) = area_ui_harness_with("edge-note", "ttr01", None, 4, None, &scratch)
+    else {
+        return;
+    };
+    {
+        let m = h.state().area_views[&area].model.as_ref().unwrap();
+        assert!(m.edge_table_missing, "{:?} {:?}", m.tileset, m.problems);
+    }
+    h.run_steps(2);
+    assert!(!said(&h, NOTE), "Tile Border off: {:?}", h.state().status_said());
+    h.state_mut().settings.tile_border = true;
+    h.run_steps(2);
+    assert!(said(&h, NOTE), "{:?}", h.state().status_said());
+    // Rural has its table: nothing said.
+    let Some((mut h, area)) = area_ui_harness("edge-note-rural") else { return };
+    assert!(!h.state().area_views[&area].model.as_ref().unwrap().edge_table_missing);
+    h.state_mut().settings.tile_border = true;
+    h.run_steps(2);
+    let warned = h.state().status_said().iter().any(|s| s.contains("has no edge table"));
+    assert!(!warned, "{:?}", h.state().status_said());
+}

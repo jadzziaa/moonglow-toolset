@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T05:48:13Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:02:41Z }
 ---
 
 # Areas
@@ -409,6 +409,11 @@ Under it are the shadows, the fog, and how the scene is drawn.
   - Moonglow draws the tileset's edge tiles (`<tileset>_edge.2da`),
     darkened. It draws them five deep beyond each edge tile, and five by
     five beyond each corner.
+  - If the tileset has no edge table, there is nothing to draw past the
+    edge, in Moonglow and in the game. The Status Bar then shows, for
+    example, *tkc02 has no edge table (tkc02_edge.2da)*. This is a fault
+    of the tileset, not of the view. To correct it, add the table to the
+    tileset's hak.
   - Each edge tile continues the side of the area's edge tile: its two
     corners' terrains, and the road, stream, or wall that crosses it.
     Thus grass continues as grass and water as water, and a road runs

@@ -559,7 +559,8 @@ fn tile_problems(tiles: &[AreaTile], tileset: Option<&Tileset>) -> Vec<String> {
 
 /// The tile border of `tiles` (an area `size` tiles, of the tileset
 /// `tileset` named `name`, `step` its height step): [`border::border`]
-/// with the tileset's edge table; none without the tileset or its table.
+/// with the tileset's edge table; none without the tileset or its table,
+/// and whether the tileset was found without its table.
 fn tiles_border(
     game: &GameData,
     tileset: Option<&Tileset>,
@@ -567,12 +568,13 @@ fn tiles_border(
     tiles: &[AreaTile],
     size: (u32, u32),
     step: f32,
-) -> Vec<border::BorderTile> {
+) -> (Vec<border::BorderTile>, bool) {
     match (tileset, name) {
-        (Some(set), Some(name)) => (game.table(&border::edge_table(&name.to_string())))
-            .map(|t| border::border(set, &border::edge_rows(&t), tiles, size, step))
-            .unwrap_or_default(),
-        _ => Vec::new(),
+        (Some(set), Some(name)) => match game.table(&border::edge_table(&name.to_string())) {
+            Ok(t) => (border::border(set, &border::edge_rows(&t), tiles, size, step), false),
+            Err(_) => (Vec::new(), true),
+        },
+        _ => (Vec::new(), false),
     }
 }
 
@@ -786,6 +788,10 @@ pub struct AreaModel {
     /// What the game client draws past the area's edge, the tile border
     /// ([`border`]): none where the tileset has no edge table.
     pub border: Vec<border::BorderTile>,
+    /// Whether the tileset was found without its edge table
+    /// (`<tileset>_edge.2da`): the tile border is empty then, and the
+    /// Status Bar says so while it is shown.
+    pub edge_table_missing: bool,
     /// What could not be read: a missing tileset, unknown tiles.
     pub problems: Vec<String>,
 }
@@ -834,7 +840,8 @@ impl AreaModel {
             });
         }
         let hooks = tiles_hooks(&tiles, tileset);
-        let border = tiles_border(game, tileset, tileset_ref, &tiles, (width, height), step);
+        let (border, edge_table_missing) =
+            tiles_border(game, tileset, tileset_ref, &tiles, (width, height), step);
         let mut counts = [0usize; ObjectKind::ALL.len()];
         let objects = (area.objects.into_iter())
             .map(|o| {
@@ -854,6 +861,7 @@ impl AreaModel {
             lighting: area.lighting.settled(tileset),
             grass: area.grass.growing(tileset),
             border,
+            edge_table_missing,
             problems,
         }
     }
@@ -908,7 +916,7 @@ impl AreaModel {
         self.problems.splice(at..at + gone, now);
         self.hooks = tiles_hooks(&self.tiles, tileset);
         let size = (self.width, self.height);
-        self.border =
+        (self.border, self.edge_table_missing) =
             tiles_border(game, tileset, self.tileset, &self.tiles, size, self.height_step);
         changed
     }

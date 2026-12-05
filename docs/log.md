@@ -2,6 +2,11 @@
 
 ## 2026-12-05
 
+* **Update**: **The Status Bar says when a tileset has no edge table** (the owner's word, after The Domains of Dread's kz_market showed nothing past its edge; [Areas](manual/04-areas.md)).
+  * With Tile Border on, an area whose tileset has no `<tileset>_edge.2da` shows a count in the warning color, for example *tkc02 has no edge table (tkc02_edge.2da)*. Its tooltip says that the game draws nothing past the edge without the table either. Thus a builder can tell a tileset with no table from a fault of the view.
+  * `mg_area::AreaModel::edge_table_missing`: the tileset found, its edge table not. A missing tileset is said as before, not as this.
+  * Test: `the_status_bar_says_when_a_tileset_has_no_edge_table` (area_header.rs; a copy of Rural's `.set` kept in the module).
+
 * **Update**: **List areas by name and List blueprints by name are two options** (GitHub issue 61, a builder's request for 5.17.0; the owner's ruling to split the option; mg-ui; [Main Window](manual/02-main-window.md), [Options](manual/10-options.md)).
   * **Tools › Options › General** has **List areas by name** (the module tree, the tabs of areas, Find Instance's In Area, the area transition's destinations, and the other area lists, as before) and **List blueprints by name** (the blueprint rows of the module tree) in place of **List areas and blueprints by name**. Both are off by default.
   * **Settings carry over.** `blueprint_names` is new and optional: a settings file without it (saved before) lists blueprints as it lists areas, so the old option on turns on both. Options › OK saves it only where it differs from **List areas by name**.

@@ -3459,6 +3459,7 @@ mod tests {
                 model: "keep_border".into(),
                 transform: Mat4::IDENTITY,
             }],
+            edge_table_missing: false,
             problems: Vec::new(),
         };
         scene.settle(&area);

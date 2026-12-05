@@ -29,6 +29,21 @@ pub(crate) fn status(app: &Moonglow, view: &AreaView, ctx: &egui::Context) -> Sh
     if let Some(m) = &view.model {
         let n = m.objects.iter().filter(|o| view.show[o.kind.index()]).count();
         counts.push(Count::new(format!("{} by {} tiles", m.width, m.height)));
+        // (The Tile Border on and nothing to draw: the tileset has no edge
+        // table, which is the tileset's to give, not a fault of the view.)
+        if app.settings.tile_border
+            && m.edge_table_missing
+            && let Some(set) = m.tileset
+        {
+            let table = mg_area::border::edge_table(&set.to_string());
+            counts.push(Count {
+                text: format!("{set} has no edge table ({table}.2da)"),
+                tip: Some(
+                    "Without this table, the game draws nothing past the area's edge either".into(),
+                ),
+                warn: true,
+            });
+        }
         counts.push(Count::new(format!("{n} objects")));
     }
     Shown { hints, counts, note: None }

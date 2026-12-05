@@ -412,6 +412,7 @@ mod tests {
             lighting: crate::Lighting::fields(&empty, &empty),
             grass: Vec::new(),
             border: Vec::new(),
+            edge_table_missing: false,
             problems: Vec::new(),
         };
         let make_outline = |kind: ObjectKind, index: usize, z: f32| -> AreaObject {
