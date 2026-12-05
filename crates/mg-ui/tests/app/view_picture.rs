@@ -121,6 +121,7 @@ fn a_command_is_given_the_area_view_as_drawn() {
 /// 4 by 4 tiles on the tileset of the project's first area file (from a
 /// hak), and `rules` as its moonglow.toml; the app on it, its area's tab
 /// asked for, and the area. None, said, without the project or its haks.
+#[cfg(unix)]
 fn builder_haks_project(
     name: &str,
     rules: &str,
