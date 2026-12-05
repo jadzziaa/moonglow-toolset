@@ -109,7 +109,9 @@ fn label_in(seen: &[Seen], at: &Seen, row: egui::Rangef) -> Option<Id> {
             }
             break;
         }
-        if gap > BETWEEN {
+        // (Gone no further left, an input at most a point wide at the
+        // edge: it would be found again and again.)
+        if gap > BETWEEN || w.rect.left() >= left {
             break;
         }
         left = w.rect.left();
@@ -131,7 +133,8 @@ fn label_in(seen: &[Seen], at: &Seen, row: egui::Rangef) -> Option<Id> {
         if w.label {
             return (gap <= UNDER).then_some(w.id);
         }
-        if gap > UNDER {
+        // (Gone no higher, an input at most a point tall at the edge.)
+        if gap > UNDER || w.rect.top() >= top {
             return None;
         }
         top = w.rect.top();
@@ -209,5 +212,61 @@ impl egui::Plugin for FieldLabels {
                 n.push_labelled_by(label.accesskit_id());
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen(id: &str, x: egui::Rangef, y: egui::Rangef, label: bool) -> Seen {
+        let rect = Rect::from_x_y_ranges(x, y);
+        Seen {
+            layer: LayerId::background(),
+            rect,
+            shown: Some(rect),
+            clipped: false,
+            id: Id::unique(id),
+            label,
+            unnamed: !label,
+        }
+    }
+
+    /// `label_in` on a thread of its own, given a second to answer.
+    fn label_in_time(seen: Vec<Seen>, at: usize) -> Result<Option<Id>, &'static str> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let at = &seen[at];
+            let _ = tx.send(label_in(&seen, at, at.rect.y_range()));
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(1)).map_err(|_| "label_in never ended")
+    }
+
+    /// An input at most 1 point wide (or tall) at the field's own left
+    /// edge (or top) ends both walks: neither stops on it, passing it
+    /// over again and again (review 5.16's UK3).
+    #[test]
+    fn a_hairline_input_beside_the_field_ends_the_walks() {
+        let r = egui::Rangef::new;
+        let field = seen("field", r(100.0, 200.0), r(10.0, 30.0), false);
+        let thin = seen("thin", r(100.2, 101.0), r(10.0, 30.0), false);
+        assert_eq!(label_in_time(vec![field, thin], 0), Ok(None), "the walk leftward");
+        let field = seen("field", r(100.0, 200.0), r(10.0, 30.0), false);
+        let flat = seen("flat", r(100.0, 200.0), r(10.2, 11.0), false);
+        assert_eq!(label_in_time(vec![field, flat], 0), Ok(None), "the walk upward");
+    }
+
+    /// A label beside the field, across another field of its row, and a
+    /// label over it: each names it.
+    #[test]
+    fn a_label_beside_or_over_the_field_names_it() {
+        let r = egui::Rangef::new;
+        let field = seen("field", r(100.0, 200.0), r(10.0, 30.0), false);
+        let other = seen("other", r(60.0, 90.0), r(10.0, 30.0), false);
+        let label = seen("label", r(0.0, 50.0), r(12.0, 28.0), true);
+        assert_eq!(label_in_time(vec![field, other, label], 0), Ok(Some(Id::unique("label"))));
+        let field = seen("field", r(100.0, 200.0), r(40.0, 60.0), false);
+        let over = seen("over", r(100.0, 150.0), r(20.0, 34.0), true);
+        assert_eq!(label_in_time(vec![field, over], 0), Ok(Some(Id::unique("over"))));
     }
 }
