@@ -272,6 +272,12 @@ const NAMES: [&str; 30] = [
     "frameend",
 ];
 
+/// The inverse of `m`, where it has one: not of a place scaled to
+/// nothing (glam's would be of infinities and NaNs).
+fn inverse_of(m: Mat4) -> Option<Mat4> {
+    (m.determinant() != 0.0).then(|| m.inverse()).filter(|i| i.is_finite())
+}
+
 #[derive(Debug, Clone)]
 struct Particle {
     /// World space, or the emitter's space for inheriting emitters (an
@@ -301,12 +307,12 @@ struct EmitterSim {
     /// none), by its place in [`NAMES`]; and the start and end colors.
     rest: [Option<f32>; NAMES.len()],
     colors: [Option<Vec3>; 2],
-    /// Where the emitter was at the last update (a looping Single
-    /// emitter's particle goes with it).
+    /// Where the emitter was at the last update whose place has an
+    /// inverse (a looping Single emitter's particle goes with it).
     last_world: Option<Mat4>,
-    /// Where the emitter was in its model at the last update (an
-    /// `inherit_local` emitter's particles stay where they are in the
-    /// model).
+    /// Where the emitter was in its model at the last update whose place
+    /// there has an inverse (an `inherit_local` emitter's particles stay
+    /// where they are in the model).
     last_node: Option<Mat4>,
     particles: Vec<Particle>,
     /// Fractional particles owed.
@@ -551,36 +557,49 @@ impl Particles {
             // moved back by as much. `inherit`'s go with it. A still
             // emitter's are left as they are.)
             let local = em.flags & 0x100 != 0 && em.flags & 0x40 == 0;
-            if local && let Some(last) = e.last_node.filter(|last| *last != node_pose) {
-                let back = node_pose.inverse() * last;
-                // (A looping Single emitter's particle stays at it.)
-                for q in e.particles.iter_mut().filter(|q| q.life >= 0.0) {
-                    q.pos = back.transform_point3(q.pos);
-                    q.origin = back.transform_point3(q.origin);
-                    q.vel = back.transform_vector3(q.vel);
+            // (A place scaled to nothing, a scale key of 0, has no
+            // inverse: particles are not moved by it, and the last place
+            // that has one stays the last, the space they are kept in.)
+            let node_inverse = inverse_of(node_pose);
+            if let Some(inverse) = node_inverse {
+                if local && let Some(last) = e.last_node.filter(|last| *last != node_pose) {
+                    let back = inverse * last;
+                    // (A looping Single emitter's particle stays at it.)
+                    for q in e.particles.iter_mut().filter(|q| q.life >= 0.0) {
+                        q.pos = back.transform_point3(q.pos);
+                        q.origin = back.transform_point3(q.origin);
+                        q.vel = back.transform_vector3(q.vel);
+                    }
                 }
+                e.last_node = Some(node_pose);
             }
-            e.last_node = Some(node_pose);
+            let world_inverse = inverse_of(world);
+            let space = world_inverse.or_else(|| e.last_world.and_then(inverse_of));
             // (A looping Single emitter's particle never dies: it goes
             // with its emitter where that moved, an object dragged or
             // turned in the area; it stayed where it was born until the
             // area was read again.)
-            if let Some(last) = e.last_world.filter(|last| !inherit && *last != world) {
-                let moved = world * last.inverse();
-                for q in e.particles.iter_mut().filter(|q| q.life < 0.0) {
-                    q.pos = moved.transform_point3(q.pos);
-                    q.origin = moved.transform_point3(q.origin);
-                    q.vel = moved.transform_vector3(q.vel);
+            if world_inverse.is_some() {
+                if let Some(last) = e.last_world.filter(|last| !inherit && *last != world)
+                    && let Some(last_inverse) = inverse_of(last)
+                {
+                    let moved = world * last_inverse;
+                    for q in e.particles.iter_mut().filter(|q| q.life < 0.0) {
+                        q.pos = moved.transform_point3(q.pos);
+                        q.origin = moved.transform_point3(q.origin);
+                        q.vel = moved.transform_vector3(q.vel);
+                    }
                 }
+                e.last_world = Some(world);
             }
-            e.last_world = Some(world);
             let bounce = (em.flags & 0x10 != 0 && !inherit).then(|| p(P::BounceCo, 0.0));
             let life = p(P::LifeExp, 1.0);
             // (Down is the world's: particles kept in the emitter's own
             // space fall its way, not along the emitter's axis. A waterfall's
             // emitter points down the fall, and its water rose.)
             let down = Vec3::new(0.0, 0.0, -9.8 * p(P::Mass, 0.0));
-            let gravity = if inherit { world.inverse().transform_vector3(down) } else { down };
+            let space = space.unwrap_or(Mat4::IDENTITY);
+            let gravity = if inherit { space.transform_vector3(down) } else { down };
             let target_world = e.target.map(|t| {
                 transform.transform_point3(pose.get(t).map_or(Vec3::ZERO, |m| m.w_axis.truncate()))
             });
@@ -636,7 +655,7 @@ impl Particles {
             // Point to point: aim at the reference child.
             let p2p = em.flags & 0x1 != 0 && target_world.is_some();
             let bezier_path = em.flags & 0x2 != 0;
-            let to_space = |w: Vec3| if inherit { world.inverse().transform_point3(w) } else { w };
+            let to_space = |w: Vec3| if inherit { space.transform_point3(w) } else { w };
             let target = target_world.map(to_space);
             let z_axis = if inherit {
                 Vec3::Z
@@ -2022,6 +2041,37 @@ mod tests {
         for piece in v.chunks(6) {
             assert_eq!(piece[0].uv, [0.0, 0.5]);
             assert!((piece[2].uv[1] - (0.5 + 0.5 * 0.769)).abs() < 1e-3, "{:?}", piece[2].uv);
+        }
+    }
+
+    /// An inheriting emitter whose node an animation scales to 0 for a
+    /// frame (a scale key of 0) keeps its particles finite: they are not
+    /// moved back by the inverse of a flat place, nor given its gravity.
+    #[test]
+    fn an_inheriting_emitter_scaled_to_nothing_keeps_its_particles_finite() {
+        for flags in [0x100, 0x40, 0x140] {
+            let mut m = fountain_with(
+                "Normal",
+                &[("lifeexp", 5.0), ("velocity", 1.0), ("birthrate", 20.0), ("mass", 1.0)],
+            );
+            let NodeKind::Emitter(em) = &mut m.nodes[1].kind else { unreachable!() };
+            em.flags = flags;
+            let rest = crate::rest_pose(&m);
+            let mut flat = rest.clone();
+            flat[1] = Mat4::from_scale(Vec3::ZERO);
+            let mut p = Particles::new(&m);
+            for _ in 0..5 {
+                p.update(&m, None, 0.0, 0.1, &rest, Mat4::IDENTITY);
+            }
+            p.stop();
+            p.update(&m, None, 0.0, 0.1, &flat, Mat4::IDENTITY);
+            p.update(&m, None, 0.0, 0.1, &rest, Mat4::IDENTITY);
+            let eye = Mat4::look_at_rh(Vec3::new(0.0, -5.0, 1.0), Vec3::ZERO, Vec3::Z);
+            let b = p.batches(&m, None, 0.0, &rest, Mat4::IDENTITY, eye);
+            assert!(!b.is_empty() && !b[0].vertices.is_empty(), "{flags:#x}: particles drawn");
+            for v in b.iter().flat_map(|b| &b.vertices) {
+                assert!(v.pos.iter().all(|c| c.is_finite()), "{flags:#x}: {:?}", v.pos);
+            }
         }
     }
 
