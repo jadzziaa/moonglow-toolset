@@ -1811,7 +1811,9 @@ locked object or in a read-only area.
   drag.
 - **Add a corner:** double-click an edge. The new corner goes on the
   edge, at the point nearest the pointer. When the pointer is on an
-  edge, a small hollow ring shows where the corner goes.
+  edge, a small hollow ring shows where the corner goes. Where an object
+  stands on the edge, such as a door or a waypoint, a click or a
+  double-click goes to that object.
 - **Remove a corner:** right-click its handle and choose **Remove
   Corner**. Or put the pointer on the handle and press Delete. A trigger
   or an encounter keeps at least three corners. At three corners, **Remove

@@ -217,6 +217,8 @@ fn a_corner_dragged_moves_on_the_ground() {
 fn a_double_click_on_an_edge_adds_a_corner() {
     let Some((mut h, area, i)) = chosen_square("tc-add") else { return };
     let before = triggers(&mut h, area)[i].clone();
+    let shown = h.state().right_dock_shows();
+    assert_ne!(shown, Some(mg_ui::Panel::Properties), "Properties not in front before");
     let at = on_screen(&h, area, 4.5, 2.0);
     h.hover_at(at);
     h.run_steps(2);
@@ -235,6 +237,7 @@ fn a_double_click_on_an_edge_adds_a_corner() {
     saved_as_aurora(&h, area, &t, "a corner added");
     let selection = &h.state().area_views[&area].selection;
     assert_eq!(selection, &[(ObjectKind::Trigger, i)], "still selected");
+    assert_eq!(h.state().right_dock_shows(), shown, "the Properties panel not brought up");
     undo_redo(&mut h, area, i, "Add Corner", (&before, &t));
 }
 
@@ -399,4 +402,59 @@ fn an_encounter_s_corner_dragged() {
     h.state_mut().actions.push(mg_ui::Action::Undo);
     settle(&mut h);
     assert_eq!(encounter(&mut h), before, "undone whole");
+}
+
+/// A waypoint standing on the selected trigger's edge is clicked as
+/// itself (the edge takes no press where another object is picked): a
+/// click selects it, a double click shows its Properties, and no corner
+/// is added.
+#[test]
+fn an_object_on_an_edge_is_clicked_as_itself() {
+    use mg_module::instances::{Placement, Placing, instance};
+    let Some((mut h, area, i)) = chosen_square("tc-on-edge") else { return };
+    let git = ResKey::new(area, ResType::GIT);
+    {
+        let app = h.state_mut();
+        let game = app.game.as_deref().unwrap();
+        let key = ResKey::parse("nw_waypoint001", ResType::UTW).unwrap();
+        let blueprint = Gff::read(&game.resman.get(&key).unwrap()).unwrap().root;
+        let none = |_: ResRef| None;
+        let placing = Placing { game, item: &none };
+        let at = Placement { position: [4.5, 2.0, 0.0], rotation: 0.0 };
+        let waypoint = instance(&placing, ResType::UTW, &blueprint, at, &[]).unwrap();
+        let edit = mg_edit::Edit::InsertItem {
+            key: git,
+            path: mg_edit::GffPath::root(),
+            list: "WaypointList".into(),
+            index: 0,
+            item: waypoint,
+        };
+        app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new("Setup", vec![edit])));
+    }
+    settle(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Trigger, i)];
+    h.run_steps(3);
+    let before = triggers(&mut h, area)[i].clone();
+    let at = screen(&h, area, Vec3::new(4.5, 2.0, 0.6));
+    h.hover_at(at);
+    h.run_steps(2);
+    let said = h.state().status_said();
+    assert!(!said.iter().any(|w| w.contains("Add corner")), "the edge not offered: {said:?}");
+    press(&h, at, true, egui::Modifiers::NONE);
+    press(&h, at, false, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let selection = h.state().area_views[&area].selection.clone();
+    assert_eq!(selection, [(ObjectKind::Waypoint, 0)], "the click selects the waypoint");
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Trigger, i)];
+    h.run_steps(3);
+    for _ in 0..2 {
+        press(&h, at, true, egui::Modifiers::NONE);
+        press(&h, at, false, egui::Modifiers::NONE);
+    }
+    h.run_steps(3);
+    settle(&mut h);
+    assert_eq!(triggers(&mut h, area)[i], before, "no corner added");
+    assert_eq!(h.state().right_dock_shows(), Some(mg_ui::Panel::Properties), "its Properties");
+    let selection = &h.state().area_views[&area].selection;
+    assert!(selection.contains(&(ObjectKind::Waypoint, 0)), "the waypoint selected: {selection:?}");
 }

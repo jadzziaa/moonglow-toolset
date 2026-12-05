@@ -2705,7 +2705,9 @@ impl AreaView {
     /// outline, away from its corners (which [`corner_at`](Self::corner_at)
     /// takes): its object's place in the model, the place a corner put on
     /// it takes in the outline (after the edge's first corner), and the
-    /// point of the edge nearest the ground under the pointer.
+    /// point of the edge nearest the ground under the pointer. Not where
+    /// another object is picked at `pos` (a door or waypoint on the edge
+    /// is clicked as itself): only on that outline or nothing.
     pub(crate) fn edge_at(&self, pos: Pos2) -> Option<(usize, usize, Vec3)> {
         use mg_module::instances::nearest_on_edge;
         if self.corner_at(pos).is_some() {
@@ -2719,16 +2721,22 @@ impl AreaView {
                 let (sa, sb) = (self.screen_pos(a)?, self.screen_pos(b)?);
                 let t = nearest_on_edge(xy(sa), xy(sb), xy(pos));
                 let d = sa.lerp(sb, t).distance(pos);
-                // (Along the edge on the ground: the screen's measure is
-                // not the ground's, seen at a slant.)
-                let t = match self.ground_at(pos, a.z) {
-                    Some(g) => nearest_on_edge([a.x, a.y], [b.x, b.y], [g.x, g.y]),
-                    None => t,
-                };
-                (d <= RING_REACH).then_some((d, i, k + 1, a.lerp(b, t)))
+                (d <= RING_REACH).then_some((d, i, k, t))
             })
         });
-        edges.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i, k, p)| (i, k, p))
+        let (_, i, k, t) = edges.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        if self.press_target(&self.pick_all(pos)).is_some_and(|p| p != i) {
+            return None;
+        }
+        let o = &self.model.as_ref()?.objects[i];
+        let (a, b) = (o.outline[k], o.outline[(k + 1) % o.outline.len()]);
+        // (Along the edge on the ground: the screen's measure is not the
+        // ground's, seen at a slant.)
+        let t = match self.ground_at(pos, a.z) {
+            Some(g) => nearest_on_edge([a.x, a.y], [b.x, b.y], [g.x, g.y]),
+            None => t,
+        };
+        Some((i, k + 1, a.lerp(b, t)))
     }
 
     /// The handle a primary press at `pos` would take, as the press reads
