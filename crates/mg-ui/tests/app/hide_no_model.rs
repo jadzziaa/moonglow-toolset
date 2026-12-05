@@ -185,3 +185,32 @@ fn a_door_s_appearance_lists_hide_the_rows_with_no_model() {
     open_list(&mut h, "Gone");
     assert!(rows_starting(&h, &["USER"]).iter().any(|r| r.starts_with("USER")), "USER shown");
 }
+
+/// Every row with no model, none current: the gallery says so, and its
+/// Show Rows with No Model turns the check box off and shows them all.
+#[test]
+fn a_gallery_with_every_row_hidden_offers_to_show_them() {
+    let dir = mg_testkit::scratch_dir("hide-no-model-every-row");
+    let user = user_folder(&dir, &["override"]);
+    let generic = "2DA V2.0\n\n Label Name ModelName\n0 Empty **** ****\n\
+                   1 Gone **** mg_none_door\n2 Mine **** USER\n";
+    std::fs::write(user.join("override/genericdoors.2da"), generic).unwrap();
+    let Some((mut h, key)) =
+        blueprint_harness_with("nw_door_strong", "hide_every_row", ResType::UTD, Some(user))
+    else {
+        return;
+    };
+    set_door(&mut h, key, 0, 1);
+    gallery_in_tabs(&mut h, key);
+    // Given to the selection (none): no current row, so every row goes.
+    h.get_by_label("Use the Selection").click();
+    settle(&mut h);
+    assert!(cells(&h).is_empty(), "{:?}", cells(&h));
+    h.get_by_label("No doors with a model in genericdoors.2da");
+    h.get_by_label("Show Rows with No Model").click();
+    settle(&mut h);
+    assert!(h.state().settings.show_rows_without_model, "the check box off");
+    let mut shown = cells(&h);
+    shown.sort();
+    assert_eq!(shown, ["Empty", "Gone", "Mine"]);
+}
