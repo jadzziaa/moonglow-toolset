@@ -1092,23 +1092,39 @@ impl Form<'_> {
 
     /// An Appearance list's rows (`choices`, of an object of `kind`), each
     /// with no model to draw marked so after its name
-    /// ([`mg_rules::GameData::appearance_choices`]).
+    /// ([`mg_rules::GameData::appearance_choices`]); those whose row has no
+    /// model left out while the Appearance Gallery's Hide rows with no
+    /// model is on, the object's own appearance kept
+    /// ([`crate::appearance_gallery::shown_rows`]). A door's list is
+    /// doortypes.2da's, whose row 0 (the generic door) is never left out.
     pub(crate) fn appearance_rows(
         &self,
         ctx: &egui::Context,
         kind: mg_rules::ObjectKind,
         choices: &std::sync::Arc<Vec<Choice>>,
     ) -> std::sync::Arc<Vec<Choice>> {
-        match self.app.game.as_deref() {
-            Some(game) => kept_for(
-                ctx,
-                egui::Id::unique(("appearance-rows", kind)),
-                choices,
-                &self.app.load_order,
-                || game.appearance_choices(kind, choices),
-            ),
-            None => choices.clone(),
-        }
+        let Some(game) = self.app.game.as_deref() else { return choices.clone() };
+        let marked = kept_for(
+            ctx,
+            egui::Id::unique(("appearance-rows", kind)),
+            choices,
+            &self.app.load_order,
+            || game.appearance_choices(kind, choices),
+        );
+        let field = match kind {
+            mg_rules::ObjectKind::Creature => "Appearance_Type",
+            _ => "Appearance",
+        };
+        let object = |row: usize| {
+            let generic = kind == mg_rules::ObjectKind::Door && row == 0;
+            let mut object = Struct::new(0);
+            object.set(field, Value::Int(row as i32));
+            (!generic).then_some((kind, object))
+        };
+        let kept = [Some(self.int(field)), None];
+        let ids =
+            (egui::Id::unique(("appearance-rows-without", kind)), self.id("appearance-shown"));
+        crate::appearance_gallery::shown_rows(self.app, ctx, ids, &marked, kept, object).0
     }
 
     /// An item's Properties, from the inventory that holds it (item `index`

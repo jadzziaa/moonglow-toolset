@@ -861,14 +861,30 @@ fn door_editor_sets_appearance_lock_and_transition() {
     let generic = {
         let game = h.state().game.as_deref().unwrap();
         let cols = mg_rules::ChoiceColumns { name: Some("Name"), label: Some("Label") };
-        game.choices("genericdoors", cols).unwrap()
+        // (Those with a model: Hide rows with no model, on by default,
+        // leaves the others out of the list.)
+        let door = |row: usize| {
+            let mut s = mg_gff::Struct::new(0);
+            s.set("Appearance", mg_gff::Value::Int(0));
+            s.set("GenericType_New", mg_gff::Value::Int(row as i32));
+            s
+        };
+        let mut all = game.choices("genericdoors", cols).unwrap();
+        let kind = mg_rules::ObjectKind::Door;
+        all.retain(|c| c.row == 0 || game.appearance_row_problem(kind, &door(c.row)).is_none());
+        all
     };
     assert_eq!(field(&mut h, &key).integer("Appearance"), Some(0));
     h.get_by_value(&generic[0].text).click();
     h.run();
     // (A long list, by name, laid out where in sight: the row found by
-    // the filter.)
-    type_into_hint(&mut h, "Filter", &generic[1].text);
+    // the filter, where the list is long enough to have one.)
+    if h.query_by(list_filter).is_some() {
+        type_into_hint(&mut h, "Filter", &generic[1].text);
+    } else {
+        h.get_by_label(&generic[1].text).scroll_to_me();
+        h.run();
+    }
     h.get_by_label(&generic[1].text).click();
     h.run();
     let s = field(&mut h, &key);
@@ -971,6 +987,9 @@ fn a_placeable_s_appearance_without_a_model_is_said() {
     let path = sample_module(&dir);
     let mut app = game_app(&root, None);
     app.set_render_state(rs.clone());
+    // (The lists and the gallery show the rows with no model, to mark
+    // them: Hide rows with no model off.)
+    app.settings.show_rows_without_model = true;
     // The game's placeables.2da in the module, with a row more: a model
     // no one has.
     let (chest, row) = {

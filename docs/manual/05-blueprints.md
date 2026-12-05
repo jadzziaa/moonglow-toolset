@@ -457,12 +457,23 @@ The Appearance Gallery is a tab. Its header holds:
 - **Find**.
 - The size slider.
 - The count: "838 appearances (appearance.2da)", or "12 of 838" while
-  Find narrows it.
+  Find narrows it. When rows are hidden, the count says how many, as in
+  "485 appearances, 212 hidden (genericdoors.2da)".
+- **Hide rows with no model**: on, the tab does not show the rows that
+  have no model to draw (see "An appearance with no model" below). Such
+  a row names no model, is reserved (`USER`), or names a model that is
+  not in the game, its haks, the module, or the override. The label of
+  the row has no effect: a row labeled `OS_RESERVED` whose model is
+  there stays. The row of the object that the tab gives appearances to
+  stays too, and so does the placeable that you took to place. This
+  check box is on by default, and Moonglow keeps your setting. The
+  Appearance lists in Properties use the same setting.
 
-If the tab is narrow, the slider and the count go into the header's
-**…** (More). Under the header, a line says what a click does. Where the
-tab was opened for one object, the line has **Use the Selection**. For
-example, with a placeable selected in the area and the Placeables shown,
+If the tab is narrow, the slider, the count, and the check box go into
+the header's **…** (More). Under the header, a line says what a click
+does. Where the tab was opened for one object, the line has **Use the
+Selection**. For example, with a placeable selected in the area and the
+Placeables shown,
 the line says: "A click takes a placeable to place. Right click gives it
 to the 1 placeable selected." If Find leaves no appearance, the line
 says "No appearance matches."
@@ -557,7 +568,10 @@ says. You can dock it beside the area or maximize it.
 - You can choose here a model that the palettes do not offer.
 - A picture framed in red and marked **No model** is a row with no
   model to draw (see "An appearance with no model" below). When the
-  pointer rests on it, a tooltip says why.
+  pointer rests on it, a tooltip says why. With **Hide rows with no
+  model** on, you see such a picture only for the current appearance.
+  If every row of the table has no model, the tab says so and gives
+  **Show Rows with No Model**.
 
 **Down** in Find gives the arrow keys to the pictures, with the cursor
 on the first picture shown. Enter or Space takes the picture, as a click
@@ -1367,7 +1381,14 @@ Shared parts:
     cannot be read, with the reason: "Unreadable model: plc_crate9
     (placeables.2da row 451, ModelName) is there and can't be read: …".
   - The Appearance lists mark each such row "(no model)" after its
-    name, so you see it before you choose it. The palette's Gallery
+    name, so you see it before you choose it. While **Hide rows with no
+    model** in the Appearance Gallery's header is on (the default), the
+    lists do not show these rows. This applies to a placeable's, a
+    creature's, and a waypoint's Appearance type, and a door's
+    Appearance type and Generic appearance. The object's current
+    appearance stays in the list, with its mark. A door's generic type
+    (`doortypes.2da` row 0) always stays. A creature that is a body of
+    parts stays when only a part's model is missing. The palette's Gallery
     marks a blueprint whose appearance has no model with **No model** in
     a red frame where its picture would be.
 

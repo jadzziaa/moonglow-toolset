@@ -56,6 +56,7 @@ mod gpu_memory;
 mod hak_closing;
 mod hak_panels;
 mod handles;
+mod hide_no_model;
 mod icon_tips;
 mod inventories;
 mod inventory_keys;

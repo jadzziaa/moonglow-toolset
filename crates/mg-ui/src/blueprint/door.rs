@@ -75,10 +75,27 @@ fn door_types(f: &Form<'_>, ui: &Ui) -> std::sync::Arc<Vec<Choice>> {
     })
 }
 
+/// The Generic Appearance list's rows (genericdoors.2da's), those with no
+/// model left out while the Appearance Gallery's Hide rows with no model is
+/// on, the door's own kept ([`crate::appearance_gallery::shown_rows`]).
+fn generic_doors(f: &Form<'_>, ui: &Ui) -> std::sync::Arc<Vec<Choice>> {
+    let all = f.choices("genericdoors", Some("Name"), Some("Label"));
+    let current = f.int(mg_rules::rows::generic_door_field(&f.root));
+    let object = |row: usize| {
+        let mut object = mg_gff::Struct::new(0);
+        object.set("Appearance", mg_gff::Value::Int(0));
+        object.set("GenericType_New", mg_gff::Value::Int(row as i32));
+        Some((mg_rules::ObjectKind::Door, object))
+    };
+    let ids = (egui::Id::unique("generic-doors-without"), f.id("generic-doors-shown"));
+    crate::appearance_gallery::shown_rows(f.app, ui.ctx(), ids, &all, [Some(current), None], object)
+        .0
+}
+
 fn basic(f: &mut Form<'_>, ui: &mut Ui) {
     let types = door_types(f, ui);
     let types = f.appearance_rows(ui.ctx(), mg_rules::ObjectKind::Door, &types);
-    let generic = f.choices("genericdoors", Some("Name"), Some("Label"));
+    let generic = generic_doors(f, ui);
     super::form_grid(ui, ("utd-basic", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
         f.name_and_tag(ui, "LocName");
         // (Each door's picture beside the row the pointer rests on; the

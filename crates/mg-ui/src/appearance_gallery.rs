@@ -110,11 +110,18 @@ impl Kind {
     /// Why row `row` has no model to draw, if it has none
     /// ([`mg_rules::appearance`], as the Properties and Verify say it).
     fn problem(self, game: &mg_rules::GameData, row: usize) -> Option<String> {
+        let (kind, object) = self.row_object(row);
+        game.appearance_problem(kind, &object).map(|p| p.to_string())
+    }
+
+    /// An object of row `row`: its kind and the fields that give it the
+    /// row.
+    fn row_object(self, row: usize) -> (mg_area::ObjectKind, mg_gff::Struct) {
         let mut object = mg_gff::Struct::default();
         for (label, value) in self.fields(row as i64) {
             object.set(label, value);
         }
-        game.appearance_problem(self.object(), &object).map(|p| p.to_string())
+        (self.object(), object)
     }
 
     /// The wizard a double click starts with the appearance.
@@ -230,6 +237,10 @@ pub(crate) struct Drawn {
     /// appearances", "12 of 838 appearances").
     pub(crate) count: String,
     pub(crate) grid: Option<egui::Id>,
+    /// The rows kept though they have no model: the current appearance
+    /// and the one taken to place (the header's count, drawn before they
+    /// are known, goes by the last frame's).
+    pub(crate) kept: [Option<i64>; 2],
 }
 
 /// What a click on a picture does, as the gallery is: the hint strip's
@@ -296,12 +307,24 @@ struct Clicked {
 struct Rows {
     name: &'static str,
     table: std::sync::Arc<mg_2da::TwoDa>,
+    /// The rows shown: the table's, less those hidden.
     all: std::sync::Arc<Vec<mg_rules::Choice>>,
+    /// How many rows Hide rows with no model leaves out ([`shown_rows`]).
+    hidden: usize,
     found: std::sync::Arc<Vec<usize>>,
 }
 
 impl Rows {
-    fn of(app: &Moonglow, ctx: &egui::Context, kind: Kind, filter: &str) -> Option<Rows> {
+    /// The kind's rows, those with no model left out (Hide rows with no
+    /// model) but `kept`: the current appearance and the one taken to
+    /// place.
+    fn of(
+        app: &Moonglow,
+        ctx: &egui::Context,
+        kind: Kind,
+        filter: &str,
+        kept: [Option<i64>; 2],
+    ) -> Option<Rows> {
         let game = app.game.as_deref()?;
         let (name, cols) = kind.table();
         let table = game.table(name).ok()?;
@@ -311,8 +334,12 @@ impl Rows {
         if kind == Kind::Creature {
             all = crate::blueprint::by_name_kept(ctx, "gallery", &all);
         }
+        let id = egui::Id::unique(("appearance-gallery-rows", kind));
+        let object = |row: usize| Some(kind.row_object(row));
+        let (all, hidden) =
+            shown_rows(app, ctx, (id.with("without"), id.with("shown")), &all, kept, object);
         let found = crate::blueprint::found_kept(ctx, "gallery", &all, filter);
-        Some(Rows { name, table, all, found })
+        Some(Rows { name, table, all, hidden, found })
     }
 
     fn row(&self, i: usize) -> &mg_rules::Choice {
@@ -332,14 +359,62 @@ impl Rows {
 
 /// The count the header and the Status Bar show: "838 appearances
 /// (appearance.2da)", "12 of 838 appearances (appearance.2da)" while Find
-/// leaves some out.
+/// leaves some out, and how many have no model and are hidden: "485
+/// appearances, 212 hidden (genericdoors.2da)".
 fn count_words(rows: &Rows, table: bool) -> String {
-    let (found, all) = (rows.found.len(), rows.all.len());
-    let words = match found == all {
+    let (found, shown, hidden) = (rows.found.len(), rows.all.len(), rows.hidden);
+    let all = shown + hidden;
+    let mut words = match found == shown {
         true => format!("{all} appearances"),
         false => format!("{found} of {all} appearances"),
     };
+    if hidden > 0 {
+        words.push_str(&format!(", {hidden} hidden"));
+    }
     if table { format!("{words} ({}.2da)", rows.name) } else { words }
+}
+
+/// `choices` (a list of a table's rows) less the rows with no model of
+/// their own ([`mg_rules::GameData::appearance_row_problem`] of the object
+/// `object` makes of a row; `None`: never hidden), but those in `kept`
+/// (the current value), and how many were left out: what the Appearance
+/// Gallery and the Properties' appearance lists show while Hide rows with
+/// no model is on (`Settings::show_rows_without_model` off). Which rows
+/// have no model is found once for the list and the load order, the list
+/// without them once for those and `kept`: not each frame. `ids`: what
+/// each is kept under (the first one list's, shared by the windows that
+/// show it; the second a window's own, as its `kept` is).
+pub(crate) fn shown_rows(
+    app: &Moonglow,
+    ctx: &egui::Context,
+    ids: (egui::Id, egui::Id),
+    choices: &std::sync::Arc<Vec<mg_rules::Choice>>,
+    kept: [Option<i64>; 2],
+    object: impl Fn(usize) -> Option<(mg_area::ObjectKind, mg_gff::Struct)>,
+) -> (std::sync::Arc<Vec<mg_rules::Choice>>, usize) {
+    use std::sync::Arc;
+    let Some(game) = app.game.as_deref() else { return (choices.clone(), 0) };
+    if app.settings.show_rows_without_model {
+        return (choices.clone(), 0);
+    }
+    let load_order = app.load_order;
+    let without = crate::blueprint::kept_for(ctx, ids.0, choices, &load_order, || {
+        let rows = choices.iter().filter(|c| {
+            object(c.row).is_some_and(|(k, o)| game.appearance_row_problem(k, &o).is_some())
+        });
+        Arc::new(rows.map(|c| c.row).collect::<std::collections::HashSet<usize>>())
+    });
+    if without.is_empty() {
+        return (choices.clone(), 0);
+    }
+    let key = (Arc::as_ptr(&without) as usize, load_order, kept);
+    let shown = crate::blueprint::kept_for(ctx, ids.1, choices, &key, || {
+        let keep =
+            |c: &&mg_rules::Choice| !without.contains(&c.row) || kept.contains(&Some(c.row as i64));
+        Arc::new(choices.iter().filter(keep).cloned().collect::<Vec<_>>())
+    });
+    let hidden = choices.len() - shown.len();
+    (shown, hidden)
 }
 
 /// The grid: the kind's rows found, as pictures, opening at `current` (the
@@ -379,18 +454,30 @@ fn grid(
         .keys_allowed(keys)
         .name(kind.name());
     if count == 0 {
-        let what = match rows.all.is_empty() {
-            true => format!("No {} in {name}.2da", kind.name().to_lowercase()),
-            false => format!("No {} found", kind.name().to_lowercase()),
+        let things = kind.name().to_lowercase();
+        let (what, why, button) = match (rows.all.is_empty(), rows.hidden > 0) {
+            (true, true) => (
+                format!("No {things} with a model in {name}.2da"),
+                Some("Every row's model is missing."),
+                Some("Show Rows with No Model"),
+            ),
+            (true, false) => (format!("No {things} in {name}.2da"), None, None),
+            (false, _) => {
+                (format!("No {things} found"), Some("No appearance matches."), Some("Clear Find"))
+            }
         };
         let mut empty = mg_uikit::dialog::EmptyState::new(icon, what);
-        if !rows.all.is_empty() {
-            empty = empty
-                .why("No appearance matches.")
-                .button(mg_uikit::KitButton::new(None, "Clear Find"));
+        if let Some(why) = why {
+            empty = empty.why(why);
+        }
+        if let Some(button) = button {
+            empty = empty.button(mg_uikit::KitButton::new(None, button));
         }
         if empty.show(ui).first().is_some_and(egui::Response::clicked) {
-            state.filter.clear();
+            match rows.all.is_empty() {
+                true => app.settings.show_rows_without_model = true,
+                false => state.filter.clear(),
+            }
         }
         return pick;
     }
@@ -625,13 +712,31 @@ fn header(app: &mut Moonglow, ui: &mut egui::Ui, state: &mut Gallery, count: &st
     let words = |ui: &mut egui::Ui| {
         ui.add(egui::Label::new(egui::RichText::new(count).color(color)).truncate());
     };
+    // Hide rows with no model (Options keep it; the Properties' appearance
+    // lists follow it too).
+    let hide = Cell::new(!app.settings.show_rows_without_model);
+    let hide_width = {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let s = ui.spacing();
+        let (icon, gap) = (s.icon_width, s.icon_spacing);
+        let text = ui.fonts_mut(|f| f.layout_no_wrap(HIDE.into(), font, color)).size().x;
+        (icon + gap + text).ceil() + 2.0
+    };
+    let check = |ui: &mut egui::Ui| {
+        let mut on = hide.get();
+        ui.checkbox(&mut on, HIDE).on_hover_text(HIDE_TIP);
+        hide.set(on);
+    };
     EditorHeader::new(HEADER)
         .left(Item::custom(KIND, switch_width, switch).more(switch_width, switch).primary())
         .left(Item::custom("Find", FIND_WIDTH, find).more(FIND_WIDTH, find).primary())
         .right(Item::custom(SIZE, SLIDER_WIDTH, slider).more(SLIDER_WIDTH, slider))
         .right(Item::separator())
         .right(Item::custom(COUNT, count_width, words).more(count_width, words))
+        .right(Item::separator())
+        .right(Item::custom(HIDE, hide_width, check).more(hide_width, check))
         .show(ui);
+    app.settings.show_rows_without_model = !hide.get();
     state.filter = filter.into_inner();
     state.down |= down.get();
     if let Some(s) = moved.get() {
@@ -650,6 +755,11 @@ const KIND: &str = "Kind";
 /// The size slider's and the count's names in the header's record.
 const SIZE: &str = "Picture size";
 const COUNT: &str = "Count";
+/// The header's check box that hides the rows with no model, and its
+/// tooltip.
+pub const HIDE: &str = "Hide rows with no model";
+const HIDE_TIP: &str =
+    "Leaves out rows whose model is missing, here and in the Properties' appearance lists.";
 /// Find's width and the slider's (the board's 180 and 120).
 const FIND_WIDTH: f32 = 180.0;
 const SLIDER_WIDTH: f32 = 120.0;
@@ -736,19 +846,10 @@ fn hint_strip(ui: &mut egui::Ui, kind: Kind, mode: Mode, words: (String, usize))
 pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     let mut state = app.placeable_gallery.take().unwrap_or_default();
     let ctx = ui.ctx().clone();
-    let rows = Rows::of(app, &ctx, state.kind, &state.filter);
+    let rows = Rows::of(app, &ctx, state.kind, &state.filter, state.drawn.kept);
     let count = rows.as_ref().map_or(String::new(), |r| count_words(r, true));
     header(app, ui, &mut state, &count);
-    // (The kind or Find changed in the header: the rows as they are now.)
-    let rows = Rows::of(app, &ctx, state.kind, &state.filter);
     let kind = state.kind;
-    // (Down out of Find: the grid has the keys, its cursor on the first
-    // picture shown.)
-    let found = rows.as_ref().map_or(0, |r| r.found.len());
-    if std::mem::take(&mut state.down) && found > 0 {
-        (state.entry, state.top) = (Some((0, found)), true);
-        ctx.memory_mut(|m| m.request_focus(grid_id(kind)));
-    }
     // The one object it was opened for, as it is now.
     let one = state.target.clone().and_then(|(key, path)| {
         let Moonglow { ws: Some(ws), thumbnails, .. } = app else { return None };
@@ -771,6 +872,18 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         (None, Some((_, _, now, dressed, _))) => (*now, *dressed),
         _ => (None, None),
     };
+    let taking = app.palette.placing_appearance.as_ref().map(|a| a.row as i64);
+    // (The kind, Find or Hide rows with no model changed in the header:
+    // the rows as they are now, the current appearance kept.)
+    let kept = [current, taking];
+    let rows = Rows::of(app, &ctx, kind, &state.filter, kept);
+    // (Down out of Find: the grid has the keys, its cursor on the first
+    // picture shown.)
+    let found = rows.as_ref().map_or(0, |r| r.found.len());
+    if std::mem::take(&mut state.down) && found > 0 {
+        (state.entry, state.top) = (Some((0, found)), true);
+        ctx.memory_mut(|m| m.request_focus(grid_id(kind)));
+    }
     // (Nothing to give where every object it is given to has it: the
     // first's alone was looked at, and a click on its appearance did
     // nothing for the others selected with it.)
@@ -793,7 +906,6 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if hint_strip(ui, kind, mode, words) {
         state.target = None;
     }
-    let taking = app.palette.placing_appearance.as_ref().map(|a| a.row as i64);
     let clicked = match &rows {
         Some(rows) => {
             grid(app, ui, &mut state, rows, (current, taking), dressed, places && chosen.is_some())
@@ -824,6 +936,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         mode,
         count: rows.as_ref().map_or(String::new(), |r| count_words(r, false)),
         grid: Some(grid_id(kind)),
+        kept,
     };
     // A double click: a blueprint of it, by its kind's wizard, its
     // Properties opened after (as a palette's blueprint opens them).

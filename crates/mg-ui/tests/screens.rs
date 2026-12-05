@@ -4330,6 +4330,47 @@ fn gallery_far_appearance() {
     shoot(&mut h, &dir, "gallery-far-appearance");
 }
 
+/// The Appearance Gallery's Doors (the game's genericdoors.2da) with Hide
+/// rows with no model on, as by default: the check box and the count of
+/// those hidden in the header (`gallery-hide-no-model`), then off
+/// (`gallery-show-no-model`).
+#[test]
+#[ignore]
+fn gallery_hide_no_model() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let install = GameInstall::new(&root, None, "en");
+    let mut app = Moonglow::new(Some(install), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.palette_dock = false;
+    app.settings.open_editors = mg_ui::OpenEditors::Tabs;
+    app.actions.push(mg_ui::Action::PlaceableGallery);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 760.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    let rest = |h: &mut Harness<'_, Moonglow>| {
+        for _ in 0..400 {
+            if h.try_run().is_ok() {
+                break;
+            }
+        }
+    };
+    rest(&mut h);
+    let g = h.state_mut().placeable_gallery.get_or_insert_with(Default::default);
+    (g.kind, g.filter) = (mg_ui::appearance_gallery::Kind::Door, String::new());
+    rest(&mut h);
+    shoot(&mut h, &dir, "gallery-hide-no-model");
+    h.state_mut().settings.show_rows_without_model = true;
+    rest(&mut h);
+    shoot(&mut h, &dir, "gallery-show-no-model");
+}
+
 /// A game blueprint viewed: its Tag field clicked and typed in (nothing
 /// taken), and a store's inventory viewed, its Find typed in (taken).
 #[test]

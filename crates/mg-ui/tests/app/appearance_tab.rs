@@ -66,7 +66,7 @@ fn the_gallery_s_hints_are_those_of_the_state_at_hand() {
     let wizard = "Double Click: Creature Wizard with it";
     let (take, drag) = ("Click: Take to place", "Drag: Place in an area");
     says(&mut h, &[give, wizard], &[take, drag]);
-    let count = said(&h).into_iter().find(|s| s.ends_with(" appearances"));
+    let count = said(&h).into_iter().find(|s| s.contains(" appearances"));
     let count = count.expect("the count at the Status Bar's right");
     let n: usize = count.split(' ').next().unwrap().parse().unwrap();
     assert!(n > 500, "appearance.2da's rows: {count}");
@@ -84,7 +84,7 @@ fn the_gallery_s_hints_are_those_of_the_state_at_hand() {
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::ModuleProperties));
     settle(&mut h);
     says(&mut h, &[], &[give, take, drag, "Double Click: Door Wizard with it"]);
-    assert!(!said(&h).iter().any(|s| s.ends_with(" appearances")), "{:?}", said(&h));
+    assert!(!said(&h).iter().any(|s| s.contains(" appearances")), "{:?}", said(&h));
 }
 
 /// The tab comes to rest for each kind, filtered, scrolled, a picture
@@ -217,6 +217,9 @@ fn of_five_thousand_appearances_the_pictures_in_sight_are_asked_for() {
         return;
     };
     h.set_size(egui::vec2(1600.0, 900.0));
+    // (None of the 5,000 has its model: shown, as Hide rows with no model
+    // off shows them.)
+    h.state_mut().settings.show_rows_without_model = true;
     open_gallery(&mut h);
     let check = |h: &mut Harness<'_, Moonglow>, at: &str| {
         h.step();
@@ -617,10 +620,11 @@ fn the_status_bar_s_count_is_the_header_s() {
     gallery_in_tabs(&mut h, key);
     over(&mut h, "Creatures");
     let both = |h: &Harness<'_, Moonglow>| {
-        let bar = said(h).into_iter().find(|s| s.ends_with(" appearances")).expect("its count");
+        let bar = said(h).into_iter().find(|s| s.contains(" appearances")).expect("its count");
         let header = h
             .query_all_by(|n| {
-                n.value().is_some_and(|l| l.ends_with(" appearances (appearance.2da)"))
+                n.value()
+                    .is_some_and(|l| l.contains(" appearances") && l.ends_with(" (appearance.2da)"))
             })
             .next()
             .expect("the header's count")
@@ -644,7 +648,7 @@ fn the_status_bar_s_count_is_the_header_s() {
 /// window, its Preview and Appearance panels in the Right Dock; the
 /// blueprint's window put narrow over the Left Dock, clear of the
 /// gallery.
-fn gallery_in_tabs(h: &mut Harness<'_, Moonglow>, key: ResKey) {
+pub(crate) fn gallery_in_tabs(h: &mut Harness<'_, Moonglow>, key: ResKey) {
     h.set_size(egui::vec2(1600.0, 900.0));
     h.state_mut().settings.open_editors = mg_ui::OpenEditors::Tabs;
     settle(h);

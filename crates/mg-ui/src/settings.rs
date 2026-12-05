@@ -1206,6 +1206,13 @@ pub struct Settings {
     /// How large the galleries' pictures are, points (their slider's;
     /// `None`: the usual size).
     pub gallery_tile: Option<u16>,
+    /// The Appearance Gallery's Hide rows with no model is off: the gallery
+    /// and the Properties' appearance lists show the rows whose model the
+    /// game, the haks and the module lack (RulesOfOverwatch's request).
+    /// Hidden by default. Written only when true: an older Moonglow
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub show_rows_without_model: bool,
     /// How large Tile Properties' variants' pictures are, points (their
     /// slider's; `None`: the usual size).
     pub tile_variant_side: Option<u16>,
@@ -3272,6 +3279,23 @@ mod tests {
         (t.script_style.background, t.script_style.indent_tabs) = (Some([9, 9, 9]), true);
         t.no_live_check = true;
         let back: Settings = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
+    }
+
+    /// Hide rows with no model is on for settings saved before it was
+    /// (and by default), not written while on, and kept off once turned
+    /// off, across a write and a read.
+    #[test]
+    fn rows_without_model_are_hidden_unless_said() {
+        let s: Settings = serde_json::from_str(r#"{"recent":["a.mod"]}"#).unwrap();
+        assert!(!s.show_rows_without_model, "hidden for a file saved before");
+        assert!(!Settings::default().show_rows_without_model, "hidden by default");
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(!text.contains("show_rows_without_model"), "not written while hidden");
+        let mut t = s;
+        t.show_rows_without_model = true;
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert!(back.show_rows_without_model, "shown, as it was left");
         assert_eq!(back, t);
     }
 

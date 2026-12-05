@@ -1,0 +1,183 @@
+//! Hide rows with no model (RulesOfOverwatch's request): the Appearance
+//! Gallery's header check box, on by default, leaves out the rows whose
+//! model is not there (none named, `USER`, or not in the load order), not
+//! those named "reserved"; the current appearance stays; the count says
+//! how many are hidden; the Properties' appearance lists follow it.
+
+use crate::appearance_tab::gallery_in_tabs;
+use crate::common::*;
+use mg_ui::appearance_gallery::{HIDE, Kind};
+
+/// A user folder whose override has a genericdoors.2da and a doortypes.2da
+/// of our own: a row with a model the game has (`Wood`, `Real`), one named
+/// reserved with that model (`OS_RESERVED`), one naming none (`Empty`),
+/// one whose model no one has (`Gone`) and a reserved one (`USER`).
+fn user_with_doors(name: &str) -> Option<std::path::PathBuf> {
+    let root = mg_testkit::nwn_root()?;
+    // (A door model the game has, from its own genericdoors.2da.)
+    let model = {
+        let app = game_app(&root, None);
+        let game = app.game.as_deref().unwrap();
+        let table = game.table("genericdoors").unwrap();
+        (0..table.len())
+            .filter_map(|r| table.get(r, "ModelName"))
+            .map(str::to_ascii_lowercase)
+            .find(|m| ResKey::parse(m, ResType::MDL).is_some_and(|k| game.resman.contains(&k)))
+            .expect("a door model in the game")
+    };
+    let dir = mg_testkit::scratch_dir(name);
+    let user = user_folder(&dir, &["override"]);
+    let generic = format!(
+        "2DA V2.0\n\n Label Name ModelName\n0 Wood **** {model}\n1 OS_RESERVED **** {model}\n\
+         2 Empty **** ****\n3 Gone **** mg_none_door\n4 Mine **** USER\n"
+    );
+    let types = format!(
+        "2DA V2.0\n\n Label StringRefGame Model TileSet\n0 Generic **** **** ****\n\
+         1 Real **** {model} ****\n2 USER **** USER ****\n3 Gone **** mg_none_door ****\n"
+    );
+    std::fs::write(user.join("override/genericdoors.2da"), generic).unwrap();
+    std::fs::write(user.join("override/doortypes.2da"), types).unwrap();
+    Some(user)
+}
+
+/// The door blueprint's fields set: its door type and generic door.
+fn set_door(h: &mut Harness<'_, Moonglow>, key: ResKey, appearance: u32, generic: u32) {
+    let edits = [("Appearance", appearance), ("GenericType_New", generic)].map(|(label, v)| {
+        mg_edit::Edit::SetField {
+            key,
+            path: mg_edit::GffPath::root(),
+            label: label.into(),
+            value: Some(mg_gff::Value::Dword(v)),
+        }
+    });
+    let command = mg_edit::Command::new("door", edits.to_vec());
+    h.state_mut().actions.push(mg_ui::Action::Apply(command));
+    settle(h);
+}
+
+/// The gallery's pictures by name.
+fn cells(h: &Harness<'_, Moonglow>) -> Vec<String> {
+    let names = ["Wood", "OS_RESERVED", "Empty", "Gone", "Mine"];
+    h.query_all_by(|n| {
+        n.role() == egui::accesskit::Role::Button
+            && n.label().is_some_and(|l| names.contains(&l.as_str()))
+    })
+    .filter_map(|n| n.accesskit_node().label())
+    .collect()
+}
+
+/// The count, as the Status Bar says it (the header's, without the
+/// table's name: the header puts it in More where the tab is narrow).
+fn count(h: &Harness<'_, Moonglow>) -> String {
+    let said = h.state().status_said().to_vec();
+    said.iter().find(|s| s.contains(" appearances")).cloned().unwrap_or_else(|| panic!("{said:?}"))
+}
+
+/// Gallery… for a door whose generic door has a model no one has: that
+/// row is shown, the other rows with no model hidden, the reserved row
+/// with a model kept; given to the selection (none), it goes too; the
+/// check box off shows every row; Options keep it.
+#[test]
+fn the_gallery_hides_the_rows_with_no_model() {
+    let Some(user) = user_with_doors("hide-no-model-gallery") else { return };
+    let Some((mut h, key)) =
+        blueprint_harness_with("nw_door_strong", "hide_gallery", ResType::UTD, Some(user))
+    else {
+        return;
+    };
+    assert!(!h.state().settings.show_rows_without_model, "hidden by default");
+    set_door(&mut h, key, 0, 3);
+    // (A tab of the main window, wide: the check box in the header, not
+    // in its More.)
+    gallery_in_tabs(&mut h, key);
+    assert_eq!(h.state().placeable_gallery.as_ref().map(|g| g.kind), Some(Kind::Door));
+    let mut shown = cells(&h);
+    shown.sort();
+    assert_eq!(shown, ["Gone", "OS_RESERVED", "Wood"], "the current one kept, Gone");
+    assert_eq!(count(&h), "5 appearances, 2 hidden");
+    // Given to the selection, none: no current one, so Gone goes too.
+    h.get_by_label("Use the Selection").click();
+    settle(&mut h);
+    let mut shown = cells(&h);
+    shown.sort();
+    assert_eq!(shown, ["OS_RESERVED", "Wood"], "a reserved row with a model stays");
+    assert_eq!(count(&h), "5 appearances, 3 hidden");
+    // The check box off: every row, and Options keep it.
+    h.get_by_label(HIDE).click();
+    settle(&mut h);
+    assert!(h.state().settings.show_rows_without_model, "kept in the settings");
+    assert_eq!(cells(&h).len(), 5, "every row: {:?}", cells(&h));
+    assert_eq!(count(&h), "5 appearances");
+    h.get_by_label(HIDE).click();
+    settle(&mut h);
+    assert!(!h.state().settings.show_rows_without_model);
+    assert_eq!(cells(&h).len(), 2);
+}
+
+/// The open dropdown's rows starting so.
+fn rows_starting(h: &Harness<'_, Moonglow>, words: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = h
+        .query_all_by(|n| n.label().is_some_and(|l| words.iter().any(|w| l.starts_with(w))))
+        .filter(|n| n.accesskit_node().role() != egui::accesskit::Role::ComboBox)
+        .filter_map(|n| n.accesskit_node().label())
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The dropdown whose value starts with `value` opened.
+fn open_list(h: &mut Harness<'_, Moonglow>, value: &str) {
+    let combo = egui_kittest::kittest::by().role(egui::accesskit::Role::ComboBox);
+    let at = h
+        .query_all(combo)
+        .find(|n| n.accesskit_node().value().is_some_and(|v| v.starts_with(value)))
+        .map(|n| n.rect().center())
+        .unwrap_or_else(|| panic!("a dropdown showing {value}"));
+    h.hover_at(at);
+    press(h, at, true, egui::Modifiers::NONE);
+    press(h, at, false, egui::Modifiers::NONE);
+    h.run_steps(3);
+}
+
+/// A door's Appearance Type list (doortypes.2da) and Generic Appearance
+/// list (genericdoors.2da, the gallery's rows) leave out the rows with no
+/// model, as the gallery does, the door's own kept; the generic door type
+/// stays; the check box off, they show every row.
+#[test]
+fn a_door_s_appearance_lists_hide_the_rows_with_no_model() {
+    let Some(user) = user_with_doors("hide-no-model-lists") else { return };
+    let Some((mut h, key)) =
+        blueprint_harness_with("nw_door_strong", "hide_lists", ResType::UTD, Some(user))
+    else {
+        return;
+    };
+    let no_model = mg_rules::appearance::NO_MODEL;
+    // The door type, Gone (no model): kept, marked; USER gone.
+    set_door(&mut h, key, 3, 0);
+    open_list(&mut h, "Gone");
+    let types = ["Generic", "Real", "USER", "Gone"];
+    assert_eq!(
+        rows_starting(&h, &types),
+        ["Generic".to_string(), format!("Gone{no_model}"), "Real".into()]
+    );
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    // The generic door's list (the type 0): Wood's, the gallery's rows.
+    set_door(&mut h, key, 0, 0);
+    open_list(&mut h, "Wood");
+    let generic = ["Wood", "OS_RESERVED", "Empty", "Gone", "Mine"];
+    assert_eq!(rows_starting(&h, &generic), ["OS_RESERVED", "Wood"]);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    // Shown again: every row.
+    h.state_mut().settings.show_rows_without_model = true;
+    settle(&mut h);
+    open_list(&mut h, "Wood");
+    assert_eq!(rows_starting(&h, &generic).len(), 5, "{:?}", rows_starting(&h, &generic));
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    set_door(&mut h, key, 3, 0);
+    open_list(&mut h, "Gone");
+    assert!(rows_starting(&h, &["USER"]).iter().any(|r| r.starts_with("USER")), "USER shown");
+}
