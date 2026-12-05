@@ -37,9 +37,14 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub use crate::common::{SAY_EVERY, WAIT, wait_limit};
-use crate::common::{holder_line, minutes, say};
+use crate::common::{holder_line, minutes, say, wait_for};
 use crate::file::FileLock;
+use crate::order::held_by_ancestors;
 const POLL: Duration = Duration::from_millis(100);
+/// How long an ordinary run past the gate waits for the lock: a quiet run
+/// just ending can have given back the gate and not yet the lock (the
+/// script's `flock -s -w 5`).
+const GRACE: Duration = Duration::from_secs(5);
 
 /// The folder of the machine's quiet lock, beside the GPU slots':
 /// `$XDG_STATE_HOME/moonglow/locks`, else `~/.local/state/moonglow/locks`
@@ -52,14 +57,13 @@ pub fn folder() -> Option<PathBuf> {
 /// Whether `MOONGLOW_LOCKS_HELD` (a comma list) names `quiet`: an ancestor
 /// of this process holds the quiet lock, shared or alone.
 pub fn held_by_ancestor() -> bool {
-    std::env::var("MOONGLOW_LOCKS_HELD").is_ok_and(|v| v.split(',').any(|l| l.trim() == "quiet"))
+    held_by_ancestors().iter().any(|l| l == "quiet")
 }
 
 /// Whether an ancestor holds the quiet lock alone: `MOONGLOW_LOCKS_HELD`
 /// names `quiet-alone` too.
 fn held_alone_by_ancestor() -> bool {
-    std::env::var("MOONGLOW_LOCKS_HELD")
-        .is_ok_and(|v| v.split(',').any(|l| l.trim() == "quiet-alone"))
+    held_by_ancestors().iter().any(|l| l == "quiet-alone")
 }
 
 /// What [`hold`] and `tools/locks.sh hold quiet` say, refusing, where an
@@ -71,9 +75,7 @@ pub const NOT_ALONE: &str = "an ancestor shares the quiet lock (MOONGLOW_LOCKS_H
 /// process or its ancestor): `MOONGLOW_LOCKS_HELD`'s with `quiet`, and with
 /// `quiet-alone` where this process holds it alone ([`hold`]).
 pub fn held_list() -> Vec<String> {
-    let mut held: Vec<String> = std::env::var("MOONGLOW_LOCKS_HELD")
-        .map(|v| v.split(',').map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
-        .unwrap_or_default();
+    let mut held = held_by_ancestors();
     let alone = matches!(
         HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref(),
         Some(Held::Alone(_))
@@ -114,39 +116,12 @@ fn open(path: &Path) -> Result<File, String> {
         .map_err(|e| format!("cannot open {}: {e}", path.display()))
 }
 
-/// The quiet holder's line in `quiet.lock`, or "someone".
+/// Who keeps the machine quiet: the quiet holder's line in `quiet.lock`
+/// while that run holds the gate still, else the gate's holders' PIDs (a
+/// quiet run waiting for the lock has not written its line yet), or
+/// "someone".
 fn holder(dir: &Path) -> String {
-    std::fs::read_to_string(dir.join("quiet.lock"))
-        .ok()
-        .and_then(|t| t.lines().next().map(String::from))
-        .filter(|l| !l.is_empty())
-        .unwrap_or_else(|| "someone".into())
-}
-
-/// Tries `lock` until it takes or `wait` has passed since `start`; while it
-/// waits, `say` is given `line()` at once and every `every`.
-fn wait_for(
-    start: Instant,
-    wait: Duration,
-    every: Duration,
-    next: &mut Duration,
-    say: &mut dyn FnMut(&str),
-    line: &dyn Fn() -> String,
-    lock: &mut dyn FnMut() -> Result<bool, String>,
-) -> Result<bool, String> {
-    loop {
-        if lock()? {
-            return Ok(true);
-        }
-        if start.elapsed() >= wait {
-            return Ok(false);
-        }
-        if start.elapsed() >= *next {
-            *next = start.elapsed() + every;
-            say(&line());
-        }
-        std::thread::sleep(POLL);
-    }
+    crate::common::holder(&dir.join("quiet.lock"), &dir.join("quiet.gate"), "someone")
 }
 
 fn tried(r: Result<(), TryLockError>, path: &Path) -> Result<bool, String> {
@@ -183,13 +158,20 @@ pub fn share_in(
         if !tried(gate.try_lock_shared(), &gate_path)? {
             return Ok(false);
         }
-        // (Past the gate, no quiet run holds the lock: one would hold the
-        // gate too. Shared at once, then the gate given back.)
-        let took = tried(lock.try_lock_shared(), &lock_path);
+        // (Past the gate, a quiet run holds the lock only while it ends: it
+        // has given back the gate and not yet the lock. Shared within
+        // [`GRACE`], then the gate given back.)
+        let past = Instant::now();
+        let took = loop {
+            match tried(lock.try_lock_shared(), &lock_path) {
+                Ok(false) if past.elapsed() < GRACE => std::thread::sleep(POLL),
+                took => break took,
+            }
+        };
         let _ = gate.unlock();
         took
     };
-    match wait_for(start, wait, every, &mut next, say, &line, &mut both)? {
+    match wait_for(start, wait, POLL, every, &mut next, say, &line, &mut both)? {
         true => Ok(FileLock::taken(lock)),
         false => Err(refusal_shared(wait)),
     }
@@ -240,7 +222,7 @@ pub fn hold_in(
     let other = || {
         format!("waiting for a quiet run to end: held by {}; up to {}", holder(dir), minutes(wait))
     };
-    let took = wait_for(start, wait, every, &mut next, say, &other, &mut || {
+    let took = wait_for(start, wait, POLL, every, &mut next, say, &other, &mut || {
         tried(gate.try_lock(), &gate_path)
     })?;
     if !took {
@@ -258,7 +240,7 @@ pub fn hold_in(
         };
         format!("waiting for the machine to be quiet ({runs}); up to {}", minutes(wait))
     };
-    let took = wait_for(start, wait, every, &mut next, say, &busy, &mut || {
+    let took = wait_for(start, wait, POLL, every, &mut next, say, &busy, &mut || {
         tried(lock.try_lock(), &lock_path)
     })?;
     if !took {
@@ -503,6 +485,26 @@ mod tests {
 
     /// A quiet run excludes ordinary runs and another quiet run, each told
     /// whose it is, and they take it once it ends.
+    /// Past the gate, an ordinary run waits up to [`super::GRACE`] for a
+    /// quiet run that has given back the gate and not yet the lock, even
+    /// with no wait of its own (as the script's `flock -s -w 5` does).
+    #[test]
+    fn past_the_gate_a_share_waits_for_a_quiet_run_ending() {
+        let dir = scratch("grace");
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = std::fs::File::create(dir.join("quiet.lock")).unwrap();
+        lock.lock().unwrap();
+        let ending = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(lock);
+        });
+        let start = std::time::Instant::now();
+        let shared = share_in(&dir, Duration::ZERO, Duration::from_secs(1), &mut |_| {});
+        assert!(shared.is_ok(), "{shared:?}");
+        assert!(start.elapsed() >= Duration::from_millis(400), "{:?}", start.elapsed());
+        ending.join().unwrap();
+    }
+
     #[test]
     fn a_quiet_run_keeps_the_others_waiting() {
         let dir = scratch("alone");

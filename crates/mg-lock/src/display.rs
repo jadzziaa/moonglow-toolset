@@ -28,7 +28,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub use crate::common::{SAY_EVERY, WAIT, wait_limit};
-use crate::common::{holder_line, minutes, say};
+use crate::common::{holder_line, minutes, say, wait_for};
 use crate::file::FileLock;
 
 /// The oracle's folder: `MOONGLOW_ORACLE`, else
@@ -41,12 +41,6 @@ fn oracle() -> Option<PathBuf> {
 /// The lock's folder, `locks` in the oracle's.
 pub fn folder() -> Option<PathBuf> {
     oracle().map(|o| o.join("locks"))
-}
-
-/// Whether `MOONGLOW_LOCKS_HELD` (a comma list) names the display: an
-/// ancestor of this process holds it.
-pub fn held_by_ancestor() -> bool {
-    std::env::var("MOONGLOW_LOCKS_HELD").is_ok_and(|v| v.split(',').any(|l| l.trim() == "display"))
 }
 
 /// Tells a script about to be started that the display is held (by this
@@ -91,32 +85,19 @@ pub fn take_in(
         .write(true)
         .open(&path)
         .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    let start = Instant::now();
+    let line = || {
+        let holder = crate::common::holder(&path, &path, "someone");
+        format!("waiting for the off-screen display: held by {holder}; up to {}", minutes(wait))
+    };
+    let mut once = || match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", path.display())),
+    };
+    let poll = Duration::from_millis(200);
     let mut next = Duration::ZERO;
-    loop {
-        match file.try_lock() {
-            Ok(()) => break,
-            Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(e)) => {
-                return Err(format!("cannot lock {}: {e}", path.display()));
-            }
-        }
-        if start.elapsed() >= wait {
-            return Err(refusal(wait));
-        }
-        if start.elapsed() >= next && !wait.is_zero() {
-            next = start.elapsed() + every;
-            let holder = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|t| t.lines().next().map(String::from))
-                .filter(|l| !l.is_empty())
-                .unwrap_or_else(|| "someone".into());
-            say(&format!(
-                "waiting for the off-screen display: held by {holder}; up to {}",
-                minutes(wait)
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(200));
+    if !wait_for(Instant::now(), wait, poll, every, &mut next, say, &line, &mut once)? {
+        return Err(refusal(wait));
     }
     // (Written through this descriptor from its start: the holder's line is
     // the file's only line.)

@@ -390,3 +390,25 @@ fn the_docs_shell_examples_honor_the_quiet_lock() {
     assert_eq!(under("quiet,quiet-alone"), Some(0));
     assert_eq!(under("display,quiet"), Some(2));
 }
+
+/// The script reads `MOONGLOW_LOCKS_HELD` as `mg_lock::order` does, its
+/// entries trimmed: `quiet` held with a space after the comma is held.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_script_trims_the_held_list() {
+    let held = |list: &str, name: &str| {
+        Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                ". {} && mg_lock_held_by_ancestor {name}",
+                root().join("tools/locks.sh").display()
+            ))
+            .env("MOONGLOW_LOCKS_HELD", list)
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(held("display, quiet", "quiet"));
+    assert!(held(" quiet ,display", "display"));
+    assert!(!held("quiet-alone", "quiet"));
+}

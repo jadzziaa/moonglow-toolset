@@ -74,12 +74,7 @@ impl Hold {
             .get_envs()
             .find(|(k, _)| *k == "MOONGLOW_LOCKS_HELD")
             .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
-        let mut held: Vec<String> = match own {
-            Some(list) => {
-                list.split(',').map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
-            }
-            None => Vec::new(),
-        };
+        let mut held = own.map(|list| mg_lock::order::parse_held(&list)).unwrap_or_default();
         for lock in crate::quiet::held_list().into_iter().chain(["gpu".to_string()]) {
             if !held.contains(&lock) {
                 held.push(lock);
@@ -101,13 +96,6 @@ thread_local! {
 struct Held {
     _slot: Option<Slot>,
     taken: Taken,
-}
-
-/// Whether the calling thread's test holds a place on the GPU now. The
-/// display lock (`mg_testkit::display`) is never taken while it does: the
-/// order of the machine's locks is the display, then the GPU.
-pub fn holding() -> bool {
-    HELD.with(|held| held.borrow().is_some())
 }
 
 /// Takes a place on the GPU for the rest of the calling test, waiting while
@@ -175,7 +163,7 @@ mod tests {
     fn hold_marks_the_thread_so_the_display_is_refused_after_it() {
         assert!(!mg_lock::order::gpu_held());
         super::hold();
-        assert!(super::holding() && mg_lock::order::gpu_held());
+        assert!(mg_lock::order::gpu_held());
         let why = std::panic::catch_unwind(mg_lock::display::try_hold).unwrap_err();
         let why = (why.downcast_ref::<String>().cloned())
             .or_else(|| why.downcast_ref::<&str>().map(|s| s.to_string()))

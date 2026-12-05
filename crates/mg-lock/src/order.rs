@@ -86,9 +86,13 @@ fn placed(entry: &str) -> Option<(&str, u32)> {
 
 /// The locks `MOONGLOW_LOCKS_HELD` names: what an ancestor holds.
 pub fn held_by_ancestors() -> Vec<String> {
-    std::env::var("MOONGLOW_LOCKS_HELD")
-        .map(|v| v.split(',').map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
-        .unwrap_or_default()
+    std::env::var("MOONGLOW_LOCKS_HELD").map(|v| parse_held(&v)).unwrap_or_default()
+}
+
+/// The locks a `MOONGLOW_LOCKS_HELD` list names, its entries trimmed and
+/// the empty ones passed over: the one reading of the list.
+pub fn parse_held(list: &str) -> Vec<String> {
+    list.split(',').map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
 }
 
 /// What to do about a lock, given what is held.

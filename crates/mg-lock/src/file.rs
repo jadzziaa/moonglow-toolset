@@ -12,7 +12,7 @@ use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::common::{holder_line, minutes};
+use crate::common::{holder_line, minutes, wait_for};
 
 const POLL: Duration = Duration::from_millis(200);
 
@@ -100,30 +100,22 @@ pub fn take(
             path.display()
         )
     })?;
-    let start = Instant::now();
+    let line = || {
+        format!(
+            "waiting for {name} ({}): held by {}; up to {}",
+            path.display(),
+            holders(path),
+            minutes(opts.wait)
+        )
+    };
+    let mut once = || match if opts.alone { file.try_lock() } else { file.try_lock_shared() } {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", path.display())),
+    };
     let mut next = Duration::ZERO;
-    loop {
-        let tried = if opts.alone { file.try_lock() } else { file.try_lock_shared() };
-        match tried {
-            Ok(()) => break,
-            Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(e)) => {
-                return Err(format!("cannot lock {}: {e}", path.display()));
-            }
-        }
-        if start.elapsed() >= opts.wait {
-            return Err(refusal(name, path, opts.wait));
-        }
-        if start.elapsed() >= next {
-            next = start.elapsed() + opts.every;
-            say(&format!(
-                "waiting for {name} ({}): held by {}; up to {}",
-                path.display(),
-                holders(path),
-                minutes(opts.wait)
-            ));
-        }
-        std::thread::sleep(POLL);
+    if !wait_for(Instant::now(), opts.wait, POLL, opts.every, &mut next, say, &line, &mut once)? {
+        return Err(refusal(name, path, opts.wait));
     }
     let mut lock = FileLock { file };
     if opts.holder_line && opts.alone {

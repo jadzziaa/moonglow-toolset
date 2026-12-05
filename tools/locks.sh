@@ -57,7 +57,9 @@ mg_oracle_dir() {
 
 # Whether an ancestor holds the lock named $1 (MOONGLOW_LOCKS_HELD).
 mg_lock_held_by_ancestor() {
-  case ",${MOONGLOW_LOCKS_HELD:-}," in
+  # (Spaces taken out: the list is read as mg_lock::order reads it.)
+  local held=${MOONGLOW_LOCKS_HELD:-}
+  case ",${held// /}," in
     *",$1,"*) return 0 ;;
     *) return 1 ;;
   esac
@@ -139,6 +141,25 @@ mg_flock_by() {
     flock "$mode" -w "$chunk" "$fd" && return 0
   done
   flock "$mode" -n "$fd"
+}
+
+# Who holds lock file $1, for a waiting line: its holder's line where the
+# process the line names has the file open still (a line left by a holder
+# that has ended is not a holder), else "someone" (mg_lock::common::holder).
+mg_lock_holder() {
+  local file=$1 line pid fd
+  line=$(head -n 1 "$file" 2>/dev/null)
+  pid=${line#PID }
+  pid=${pid%%,*}
+  if [[ $pid =~ ^[0-9]+$ ]]; then
+    for fd in /proc/"$pid"/fd/*; do
+      if [[ "$fd" -ef "$file" ]]; then
+        printf '%s\n' "$line"
+        return 0
+      fi
+    done
+  fi
+  echo someone
 }
 
 # Who holds the quiet lock, from /proc/locks: "1 run holds it: PID 1234",
@@ -264,10 +285,9 @@ mg_lock_display() {
   MG_DISPLAY_LOCK_FD=17
   exec 17>>"$file" || { echo "cannot open $file" >&2; exit 2; }
   deadline=$(($(date +%s) + wait))
-  # (The holder's line is read each time the wait is said: "someone" where
-  # the file has none yet.)
+  # (The holder's line is read each time the wait is said: mg_lock_holder.)
   if ! mg_flock_by "$MG_DISPLAY_LOCK_FD" -x "$deadline" \
-    'waiting for the off-screen display: held by $(h=$(head -n 1 "$file" 2>/dev/null); echo "${h:-someone}"); up to $mins'; then
+    'waiting for the off-screen display: held by $(mg_lock_holder "$file"); up to $mins'; then
     echo "the off-screen display is still held after $mins: nothing was run" >&2
     exit 2
   fi

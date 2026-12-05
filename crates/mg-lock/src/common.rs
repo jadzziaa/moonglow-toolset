@@ -2,8 +2,9 @@
 //! waiting lines and the holder's line.
 
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a run waits by default (`MOONGLOW_LOCK_WAIT` sets it).
 pub const WAIT: Duration = Duration::from_secs(30 * 60);
@@ -34,6 +35,66 @@ pub fn minutes(d: Duration) -> String {
 /// would otherwise be hidden until the test ended.
 pub fn say(line: &str) {
     let _ = io::stderr().write_all(format!("{line}\n").as_bytes());
+}
+
+/// The one wait of every lock: tries `take` until it takes or `wait` has
+/// passed since `start`, every `poll`. While it waits (never with no
+/// wait), `say` is given `line()` once `next` has passed, and again every
+/// `every` after (`next` is kept by the caller, for a wait in two steps).
+#[allow(clippy::too_many_arguments)]
+pub fn wait_for(
+    start: Instant,
+    wait: Duration,
+    poll: Duration,
+    every: Duration,
+    next: &mut Duration,
+    say: &mut dyn FnMut(&str),
+    line: &dyn Fn() -> String,
+    take: &mut dyn FnMut() -> Result<bool, String>,
+) -> Result<bool, String> {
+    loop {
+        if take()? {
+            return Ok(true);
+        }
+        if start.elapsed() >= wait {
+            return Ok(false);
+        }
+        if start.elapsed() >= *next {
+            *next = start.elapsed() + every;
+            say(&line());
+        }
+        std::thread::sleep(poll);
+    }
+}
+
+/// Who holds lock file `lock`, for a waiting line: the holder's line in
+/// `line_file` where the process it names has `lock` open still, else the
+/// holders' PIDs from /proc/locks ("PID 1234", "PIDs 1234, 5678"), else
+/// `nobody`: a line left by a holder that has ended is never shown as a
+/// holder. (A shell holder takes its lock through `flock`, whose own PID
+/// /proc/locks gives, so the line's process is asked for its descriptor,
+/// not looked for there.) Where /proc can't be read (not Linux), the line
+/// as it is.
+pub fn holder(line_file: &Path, lock: &Path, nobody: &str) -> String {
+    let line = std::fs::read_to_string(line_file)
+        .ok()
+        .and_then(|t| t.lines().next().map(String::from))
+        .filter(|l| !l.is_empty());
+    let pid_of = |l: &str| {
+        l.strip_prefix("PID ").and_then(|r| r.split(',').next()).and_then(|p| p.parse().ok())
+    };
+    match line {
+        Some(l) if !cfg!(target_os = "linux") => l,
+        Some(l) if pid_of(&l).is_some_and(|p: u32| crate::slots::has_file_open(p, lock)) => l,
+        _ => {
+            let pids = crate::slots::lock_holders(&[PathBuf::from(lock)]);
+            if pids.is_empty() {
+                return nobody.to_string();
+            }
+            let words: Vec<String> = pids.iter().map(u32::to_string).collect();
+            format!("PID{} {}", if pids.len() == 1 { "" } else { "s" }, words.join(", "))
+        }
+    }
 }
 
 /// The holder's line written into a lock file:
@@ -72,5 +133,26 @@ mod tests {
         let line = holder_line();
         assert!(line.starts_with(&format!("PID {}, started ", std::process::id())), "{line}");
         assert!(line.contains(", in "), "{line}");
+    }
+
+    /// A holder's line is shown only while the process it names holds the
+    /// lock: a line left behind by a holder that has ended gives the PIDs
+    /// that hold it now, or the word for nobody.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stale_holder_line_is_not_shown_as_a_holder() {
+        let dir = std::env::temp_dir().join(format!("mg-lock-holder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("display.lock");
+        std::fs::write(&path, "PID 1, started 09:00:00, gone, in /\n").unwrap();
+        assert_eq!(holder(&path, &path, "someone"), "someone", "held by nobody");
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.lock().unwrap();
+        let me = std::process::id();
+        assert_eq!(holder(&path, &path, "someone"), format!("PID {me}"), "a stale line");
+        std::fs::write(&path, format!("PID {me}, started 09:00:00, here, in /\n")).unwrap();
+        assert!(holder(&path, &path, "someone").ends_with("here, in /"));
+        drop(file);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

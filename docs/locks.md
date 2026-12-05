@@ -54,7 +54,7 @@ for the moment it takes the lock.
 
 * Both kinds wait up to `MOONGLOW_LOCK_WAIT` seconds (default 1800; `0` refuses at once), saying so on **stderr** at once and every 5 minutes. With `0`, an ordinary run is refused at once at the gate; past the gate it still waits a moment, up to 5 s, for a quiet run that is just ending (it has given back the gate and not yet the lock).
 * The PIDs a line names come from `/proc/locks` on Linux, which names a file by its inode and by the file system's device. `stat` does not always give that device: btrfs gives a subvolume's own (on the development machine's `/home`, `stat` says 0:55 and `/proc/locks` 0:35 for the same file). So the inode picks the candidates, and a PID counts only where it has a descriptor of its own on the file (`/proc/PID/fd`). Only the words come of it, never who gets the lock.
-* An ordinary run: `waiting for a quiet run to end: held by <holder line>; up to 30 min`; past the wait, `the machine is still kept quiet after 30 min: nothing was run`.
+* An ordinary run: `waiting for a quiet run to end: held by <holder line>; up to 30 min` (the holder line only while the run it names holds the gate; else the gate's holders' PIDs, or `someone`); past the wait, `the machine is still kept quiet after 30 min: nothing was run`.
 * A quiet run: `waiting for the machine to be quiet (2 runs hold it: PIDs 1234, 5678); up to 30 min` (PIDs from `/proc/locks` on Linux, else `other runs hold it`), or the ordinary run's line while another quiet run holds it; past the wait, `the machine is still busy after 30 min: nothing was run`.
 * A script refuses with exit status 2; a test panics with the refusal.
 
@@ -122,7 +122,7 @@ every descriptor above 2 in the process that launches it
 ### Waiting and refusing
 
 * Wait up to `MOONGLOW_LOCK_WAIT` seconds (default 1800; `0` refuses at once).
-* While waiting, on **stderr**: `waiting for the off-screen display: held by <holder line>; up to 30 min`, repeated every 5 minutes.
+* While waiting, on **stderr**: `waiting for the off-screen display: held by <holder line>; up to 30 min`, repeated every 5 minutes. A line left by a holder that has ended is not shown: the waiter says the PIDs that hold the file, or `someone`.
 * Past the wait: `the off-screen display is still held after 30 min: nothing was run`, exit status 2. (A wait under a minute set by hand says seconds; `0` says `0 min`.)
 
 ### Held by an ancestor
@@ -355,7 +355,7 @@ Moonglow's test binaries needs nothing more: they share it themselves.
 
 **The display.**
 
-1. Open `display.lock` for append (not truncating), `flock -x -w SECONDS`, write your holder line over the file, keep the descriptor open for your run, export `MOONGLOW_LOCKS_HELD=display` to what you start.
+1. Share the quiet lock first (the ordinary run above), then open `display.lock` for append (not truncating), `flock -x -w SECONDS`, write your holder line over the file, keep the descriptor open for your run, and export `MOONGLOW_LOCKS_HELD=quiet,display` to what you start. Never `display` alone: a test binary under it must share the quiet lock, which comes before the display, and it refuses ("quiet comes before display").
 2. Take it before restarting or checking the display, and read the display's number only inside the hold. Keep your existing checks.
 3. Keep the descriptor out of anything that must outlive you.
 4. If you run Moonglow's test suites, nothing else is needed: they take the quiet lock, the display and the slots themselves.

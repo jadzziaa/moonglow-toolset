@@ -20,4 +20,4 @@
 pub mod gpu;
 pub use mg_lock::{places, quiet, slots};
 
-pub use gpu::{alone, hold, holding, open, release};
+pub use gpu::{alone, hold, open, release};

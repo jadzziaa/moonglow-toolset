@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::{Duration, Instant};
 
+use crate::common::wait_for;
+
 /// How long a taker waits before it says so, and how often it repeats it.
 pub const SAY_AFTER: Duration = Duration::from_secs(10);
 pub const SAY_EVERY: Duration = Duration::from_secs(60);
@@ -145,20 +147,24 @@ pub fn take_in(
     every: Duration,
     say: &mut dyn FnMut(&str),
 ) -> Result<Slot, TakeError> {
-    let start = Instant::now();
+    let (mut slot, mut failed) = (None, None);
+    let line = || format!("waiting for a GPU slot ({})", held_words(dir, n));
+    let mut once = || match try_take_in(dir, n) {
+        Ok(taken) => {
+            slot = taken;
+            Ok(slot.is_some())
+        }
+        Err(e) => {
+            failed = Some(e);
+            Err(String::new())
+        }
+    };
     let mut next = first;
-    loop {
-        if let Some(slot) = try_take_in(dir, n)? {
-            return Ok(slot);
-        }
-        if start.elapsed() >= wait {
-            return Err(TakeError::Refused(refusal(wait, &held_words(dir, n))));
-        }
-        if start.elapsed() >= next {
-            next = start.elapsed() + every;
-            say(&format!("waiting for a GPU slot ({})", held_words(dir, n)));
-        }
-        std::thread::sleep(POLL);
+    let took = wait_for(Instant::now(), wait, POLL, every, &mut next, say, &line, &mut once);
+    match (took, slot, failed) {
+        (_, _, Some(e)) => Err(TakeError::Io(e)),
+        (_, Some(slot), _) => Ok(slot),
+        _ => Err(TakeError::Refused(refusal(wait, &held_words(dir, n)))),
     }
 }
 
@@ -198,6 +204,21 @@ pub fn lock_holders(paths: &[PathBuf]) -> Vec<u32> {
     {
         let _ = paths;
         Vec::new()
+    }
+}
+
+/// Whether process `pid` has a descriptor open on `path` (false where it
+/// can't be told: not Linux, or no such file).
+pub(crate) fn has_file_open(pid: u32, path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).is_ok_and(|m| has_open(pid, &[(m.dev(), m.ino())]))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (pid, path);
+        false
     }
 }
 
