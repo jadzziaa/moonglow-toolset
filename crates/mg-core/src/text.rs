@@ -117,14 +117,8 @@ impl Needle {
 
     /// Whether every word is in one of `fields` (each already [`fold`]ed):
     /// a row found by its name, its ResRef and its tag together.
-    pub fn finds_in(&self, fields: &[&str]) -> bool {
-        self.words.iter().all(|w| fields.iter().any(|f| self.holds(f, w)))
-    }
-
-    /// Same as [`Self::finds_in`] over owned `String` slices without
-    /// constructing an intermediate `&[&str]` slice.
-    pub fn finds_in_strings(&self, fields: &[String]) -> bool {
-        self.words.iter().all(|w| fields.iter().any(|f| self.holds(f, w)))
+    pub fn finds_in<S: AsRef<str>>(&self, fields: &[S]) -> bool {
+        self.words.iter().all(|w| fields.iter().any(|f| self.holds(f.as_ref(), w)))
     }
 
     fn holds(&self, field: &str, word: &str) -> bool {

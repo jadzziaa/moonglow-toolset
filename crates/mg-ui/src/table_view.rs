@@ -2465,7 +2465,7 @@ fn row_matches(
             fields.extend(kind.and_then(|k| k.named(v)).map(|n| mg_core::text::fold(&n)));
         }
     }
-    needle.finds_in_strings(fields)
+    needle.finds_in(fields)
 }
 
 fn rows_found(doc: &TableDoc) -> Vec<usize> {
