@@ -4088,3 +4088,218 @@ fn the_tree_s_delete_of_a_blueprint_placed_nowhere_is_as_before() {
     settle(&mut h);
     assert!(!h.state().ws.as_ref().unwrap().module.contains(&lone));
 }
+
+/// Delete Category, on a category's menu in the Custom palette: only for
+/// one the builder made. An empty one goes at once; one the module's
+/// blueprints are in asks first, how many and where they go (the first
+/// category left in its group), and Cancel changes nothing. One step to
+/// undo: the skeleton and every blueprint as they were, byte for byte,
+/// and a save after Undo writes the custom palette as it was.
+#[test]
+fn delete_category_takes_the_builder_s_own() {
+    use mg_module::palette::{self, BlueprintKind, Palette};
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-palette-delete-category");
+    let path = sample_module(&dir);
+    std::fs::write(dir.join("palette_kinds.toml"), "").unwrap();
+    let mut app = game_app(&root, None);
+    app.open_module(&path);
+    let kind = BlueprintKind::Waypoint;
+    let skeleton_key = kind.skeleton_key();
+    let custom_key = kind.custom_key();
+    let game = app.game.as_deref().unwrap();
+    let cp = game.codepage();
+    // The game's categories, with a group of the builder's: Ruins (empty),
+    // Shrines (two waypoints) and Camps.
+    let mut skeleton = palette::skeleton(&app.ws.as_ref().unwrap().module, game, kind).unwrap();
+    let game_ids = Palette::read(&skeleton).ids();
+    let group = palette::add_group(&mut skeleton, &[], "Mine", cp).unwrap();
+    let (_, ruins) = palette::add_category(&mut skeleton, &group, "Ruins", cp).unwrap();
+    let (_, shrines) = palette::add_category(&mut skeleton, &group, "Shrines", cp).unwrap();
+    let (_, camps) = palette::add_category(&mut skeleton, &group, "Camps", cp).unwrap();
+    let mut edits = vec![mg_edit::Edit::SetResource {
+        key: skeleton_key,
+        data: Some(skeleton.to_bytes().unwrap()),
+    }];
+    let waypoint = game.resman.get_named("nw_waypoint001", ResType::UTW).unwrap().into_owned();
+    let mut blueprints = Vec::new();
+    for (resref, name) in [("mg_altar", "Altar"), ("mg_idol", "Idol")] {
+        let mut g = Gff::read(&waypoint).unwrap();
+        let key = ResKey::parse(resref, ResType::UTW).unwrap();
+        g.root.set("TemplateResRef", mg_gff::Value::resref(key.resref));
+        let ls = LocString::from_text(Language::ENGLISH, Gender::Male, name);
+        g.root.set("LocalizedName", mg_gff::Value::LocString(ls));
+        g.root.set("PaletteID", mg_gff::Value::Byte(shrines));
+        edits.push(mg_edit::Edit::SetResource { key, data: Some(g.to_bytes().unwrap()) });
+        blueprints.push(key);
+    }
+    app.ws.as_mut().unwrap().apply(mg_edit::Command::new("setup", edits)).unwrap();
+    show_palette(&mut app);
+    app.palette.kind = kind;
+    app.palette.tiles = false;
+    app.palette.custom = true;
+    let mut h = harness(app, 1800.0, 900.0);
+    settle(&mut h);
+    // Saved: the custom palette written with the builder's categories.
+    h.state_mut().actions.push(mg_ui::Action::Save);
+    settle(&mut h);
+    let bytes = |h: &Harness<'_, Moonglow>, key: &ResKey| {
+        h.state().ws.as_ref().unwrap().module.get(key).map(<[u8]>::to_vec)
+    };
+    let on_disk = |key: &ResKey| Module::open(&path).unwrap().get(key).map(<[u8]>::to_vec);
+    let saved_palette = on_disk(&custom_key).expect("the custom palette saved");
+    let before: Vec<_> = [skeleton_key].iter().chain(&blueprints).map(|k| bytes(&h, k)).collect();
+    let now = |h: &Harness<'_, Moonglow>| {
+        [skeleton_key].iter().chain(&blueprints).map(|k| bytes(h, k)).collect::<Vec<_>>()
+    };
+    let ids = |h: &Harness<'_, Moonglow>| {
+        let ws = h.state().ws.as_ref().unwrap();
+        Palette::read(&ws.module.gff(&skeleton_key).unwrap().unwrap()).ids()
+    };
+
+    let search = search_rect(&h, "Search name, tag, resref");
+    let below = |n: &egui_kittest::Node<'_>| (n.rect().top() - search.bottom()).abs();
+    let expand = |h: &mut Harness<'_, Moonglow>| {
+        let all = h
+            .get_all_by_label("Expand All")
+            .filter(|n| n.accesskit_node().bounding_box().is_some())
+            .min_by(|a, b| below(a).total_cmp(&below(b)));
+        all.expect("Expand All").click();
+        settle(h);
+    };
+    expand(&mut h);
+    const DELETE: &str = "Delete Category";
+    let menu = |h: &mut Harness<'_, Moonglow>, row: &str| {
+        let Some((label, _)) = headers(h, row).into_iter().next() else {
+            let all: Vec<_> = h
+                .query_all_by_label_contains(" (")
+                .filter_map(|n| n.accesskit_node().label())
+                .collect();
+            panic!("no row {row}: {all:?}");
+        };
+        palette_row(h, &label).click_secondary();
+        h.run();
+    };
+    let dismiss = |h: &mut Harness<'_, Moonglow>| {
+        h.key_press(egui::Key::Escape);
+        settle(h);
+    };
+
+    // The game's: not offered.
+    let game_row = {
+        let ws = h.state().ws.as_ref().unwrap();
+        let game = h.state().game.as_deref().unwrap();
+        let first = Palette::read(&palette::skeleton(&ws.module, game, kind).unwrap());
+        let mut names = Vec::new();
+        fn walk(
+            n: &[mg_module::palette::PaletteNode],
+            out: &mut Vec<(u8, mg_module::palette::PaletteName)>,
+        ) {
+            for n in n {
+                if let Some(id) = n.id {
+                    out.push((id, n.name.clone()));
+                }
+                walk(&n.children, out);
+            }
+        }
+        walk(&first.nodes, &mut names);
+        let (_, name) = names.into_iter().find(|(id, _)| game_ids.contains(id)).unwrap();
+        name.text(game)
+    };
+    menu(&mut h, &game_row);
+    assert!(h.query_by_label("Add Category…").is_some(), "the menu is up");
+    assert!(h.query_by_label(DELETE).is_none(), "not for the game's category {game_row}");
+    dismiss(&mut h);
+
+    // An empty one of the builder's: gone at once, one step to undo.
+    menu(&mut h, "Ruins");
+    h.get_by_label(DELETE).click();
+    settle(&mut h);
+    assert!(h.state().palette_category_delete.is_none(), "nothing to ask");
+    assert!(!ids(&h).contains(&ruins));
+    assert!(headers(&h, "Ruins").is_empty(), "the row is gone");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Delete category Mine › Ruins"));
+    h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+    settle(&mut h);
+    assert_eq!(now(&h), before, "undone as it was");
+
+    // One with blueprints: asked first; Cancel changes nothing.
+    let undo_label =
+        |h: &Harness<'_, Moonglow>| h.state().ws.as_ref().unwrap().can_undo().map(str::to_string);
+    let last = undo_label(&h);
+    menu(&mut h, "Shrines");
+    h.get_by_label(DELETE).click();
+    settle(&mut h);
+    let q = h.state().palette_category_delete.clone().expect("asked");
+    assert_eq!((q.id, q.blueprints, q.to), (shrines, 2, Some(ruins)), "to its group's first");
+    assert!(q.choices.iter().all(|c| c.0 != shrines));
+    h.get_by_label("Delete the category Mine › Shrines?");
+    h.get_by_label("2 of the module's blueprints are in it. They move to:");
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+    assert!(h.state().palette_category_delete.is_none());
+    assert_eq!(now(&h), before, "Cancel changes nothing");
+    assert_eq!(undo_label(&h), last, "no step");
+
+    // Delete: they move to Ruins, as one step.
+    menu(&mut h, "Shrines");
+    h.get_by_label(DELETE).click();
+    settle(&mut h);
+    h.get_by_label("Delete").click();
+    settle(&mut h);
+    assert!(h.state().palette_category_delete.is_none());
+    assert!(!ids(&h).contains(&shrines) && ids(&h).contains(&camps));
+    for key in &blueprints {
+        let ws = h.state().ws.as_ref().unwrap();
+        let g = ws.module.gff(key).unwrap().unwrap();
+        assert_eq!(g.root.integer("PaletteID"), Some(i64::from(ruins)), "{key} moved");
+    }
+    assert!(headers(&h, "Ruins (2)").len() == 1, "Ruins holds them");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Delete category Mine › Shrines"));
+    // Undo: the skeleton and the blueprints as they were, byte for byte;
+    // a save leaves the custom palette as it was. Redo deletes again.
+    h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+    settle(&mut h);
+    assert_eq!(now(&h), before);
+    assert!(headers(&h, "Shrines (2)").len() == 1);
+    h.state_mut().actions.push(mg_ui::Action::Save);
+    settle(&mut h);
+    assert_eq!(on_disk(&custom_key), Some(saved_palette));
+    h.state_mut().ws.as_mut().unwrap().redo().unwrap();
+    settle(&mut h);
+    assert!(!ids(&h).contains(&shrines));
+    assert!(headers(&h, "Ruins (2)").len() == 1);
+    // Saved: the custom palette has no Shrines, and its entries in Ruins.
+    h.state_mut().actions.push(mg_ui::Action::Save);
+    settle(&mut h);
+    fn find(n: &[mg_module::palette::PaletteNode], out: &mut Vec<(u8, Vec<String>)>) {
+        for n in n {
+            if let Some(id) = n.id {
+                out.push((id, n.blueprints.iter().map(|b| b.resref.to_string()).collect()));
+            }
+            find(&n.children, out);
+        }
+    }
+    let written = || {
+        let g = Module::open(&path).unwrap().gff(&custom_key).unwrap().unwrap();
+        let mut found = Vec::new();
+        find(&Palette::read(&g).nodes, &mut found);
+        found
+    };
+    let in_category = |found: &[(u8, Vec<String>)], id: u8| {
+        found.iter().find(|(c, _)| *c == id).map(|(_, b)| b.clone())
+    };
+    let both = Some(vec!["mg_altar".to_string(), "mg_idol".to_string()]);
+    let found = written();
+    assert_eq!(in_category(&found, shrines), None, "no Shrines in the palette");
+    assert_eq!(in_category(&found, ruins), both);
+    // Undone after the save, and saved: the entries back in Shrines.
+    h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+    settle(&mut h);
+    assert_eq!(now(&h), before);
+    h.state_mut().actions.push(mg_ui::Action::Save);
+    settle(&mut h);
+    let found = written();
+    assert_eq!(in_category(&found, shrines), both);
+    assert_eq!(in_category(&found, ruins), Some(Vec::new()));
+}

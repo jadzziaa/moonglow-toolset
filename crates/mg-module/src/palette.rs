@@ -193,6 +193,26 @@ pub fn remove_category(skeleton: &mut Gff, path: &[usize]) -> Result<Vec<u8>, St
     Ok(Palette::read(&holder).ids())
 }
 
+/// The categories of `own`, a module's skeleton, that `base` (the
+/// skeleton the game and the module's haks give) lacks: those the builder
+/// made, which Delete Category takes. In the order `own` has them.
+pub fn builders_categories(own: &Gff, base: Option<&Gff>) -> Vec<u8> {
+    let theirs = base.map(|b| Palette::read(b).ids()).unwrap_or_default();
+    Palette::read(own).ids().into_iter().filter(|id| !theirs.contains(id)).collect()
+}
+
+/// The skeleton of `kind` the game and the module's haks give, the
+/// module's own aside: what [`builders_categories`] compares a module's
+/// with.
+pub fn game_skeleton(game: &GameData, kind: BlueprintKind) -> Option<Gff> {
+    elsewhere_gff(game, &kind.skeleton_key())
+}
+
+/// Where the category `id` is in `skeleton`.
+pub fn skeleton_path(skeleton: &Gff, id: u8) -> Option<NodePath> {
+    category_path(skeleton.root.list("MAIN")?, id, &mut Vec::new())
+}
+
 /// Moves the group or category at `from` into the group at `parent`
 /// (empty: the top), before what is at `index` there now (past the end:
 /// last). Returns where it is afterwards. A group can't go into itself.
@@ -1500,6 +1520,23 @@ mod tests {
         );
         g.root.set("NEXT_USEABLE_ID", Value::Byte(7));
         g
+    }
+
+    /// Delete Category's: the categories the module's skeleton has and
+    /// the game's lacks, and where one is.
+    #[test]
+    fn the_builder_s_categories_are_those_the_game_lacks() {
+        let game = a_skeleton();
+        let mut own = game.clone();
+        let (_, ruins) = add_category(&mut own, &[], "Ruins", Codepage::WINDOWS_1252).unwrap();
+        let (_, abyss) = add_category(&mut own, &[1], "Abyss", Codepage::WINDOWS_1252).unwrap();
+        assert_eq!(builders_categories(&own, Some(&game)), [abyss, ruins]);
+        assert_eq!(builders_categories(&game, Some(&game)), Vec::<u8>::new());
+        assert_eq!(builders_categories(&own, None), Palette::read(&own).ids(), "no game's");
+        assert_eq!(skeleton_path(&own, abyss), Some(vec![1, 2]));
+        assert_eq!(skeleton_path(&own, ruins), Some(vec![3]));
+        assert_eq!(skeleton_path(&own, 6), Some(vec![2]));
+        assert_eq!(skeleton_path(&own, 200), None);
     }
 
     #[test]

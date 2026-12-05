@@ -1813,6 +1813,9 @@ fn add_category(ui: &mut egui::Ui) -> bool {
 enum Pick {
     /// Palette Categories, for a new one there.
     AddCategory(Place),
+    /// A category the builder made, deleted (asked first where the
+    /// module's blueprints are in it: [`crate::palette_categories::delete`]).
+    DeleteCategory(u8),
     Edit(ResKey),
     /// One of the game's, opened to look at.
     View(ResKey),
@@ -2836,6 +2839,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         open_changed: false,
         new: app.ws.is_some().then_some(new_label.as_str()),
         add: app.ws.is_some() && custom && !brush,
+        module: app.ws.as_ref().map(|w| &w.module),
         top: &palette.nodes,
         found: found.as_deref(),
         arrived: std::mem::take(&mut view.arrived),
@@ -3128,6 +3132,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             Pick::RemoveEntry(key) => remove_entry(app, kind, key.resref),
             Pick::New => crate::commands::Id::new_blueprint(kind).run(app, ui.ctx()),
             Pick::AddCategory(at) => crate::palette_categories::add_at(app, kind, &at),
+            Pick::DeleteCategory(id) => crate::palette_categories::delete(app, kind, id, None),
             Pick::Preview(key) => app.actions.push(Action::OpenTab(Tab::Model(key))),
             Pick::Replace(key, own) => match app.palette.area {
                 Some(area) => {
@@ -3274,6 +3279,9 @@ struct Tree<'a> {
     /// Whether it offers Add Category…: the custom palette of an open
     /// module, not the brush's.
     add: bool,
+    /// The open module, for the categories Delete Category takes (read as
+    /// a menu is up).
+    module: Option<&'a mg_module::Module>,
     /// The nodes at the top, which the paths lead from.
     top: &'a [PaletteNode],
     /// The blueprints the search finds (`None`: no search).
@@ -3669,6 +3677,20 @@ impl Tree<'_> {
             }
             if add {
                 added = add_category(ui);
+            }
+            // (Only a category the builder made, as Edit and Delete are
+            // only for the module's blueprints.)
+            let theirs = |m| crate::palette_categories::builders(m, self.game, kind);
+            if add
+                && let Some(id) = node.id
+                && self.module.is_some_and(|m| theirs(m).contains(&id))
+                && ui
+                    .button("Delete Category")
+                    .on_hover_text("Delete this category of the module's")
+                    .clicked()
+            {
+                self.picks.push(Pick::DeleteCategory(id));
+                ui.close();
             }
             let mut keys = Vec::new();
             all_under(node, kind, &mut keys);

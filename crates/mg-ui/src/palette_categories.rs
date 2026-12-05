@@ -697,6 +697,151 @@ fn remove(app: &mut Moonglow, w: &mut PaletteCategories, path: &[usize]) -> Resu
     Ok(false)
 }
 
+/// The categories of `kind` the builder made, which Delete Category
+/// takes: those of the module's own skeleton that the skeleton the game
+/// and the haks give lacks (none without a skeleton of the module's).
+pub(crate) fn builders(
+    module: &mg_module::Module,
+    game: &mg_rules::GameData,
+    kind: BlueprintKind,
+) -> Vec<u8> {
+    let Some(Ok(own)) = module.gff(&kind.skeleton_key()) else { return Vec::new() };
+    palette::builders_categories(&own, palette::game_skeleton(game, kind).as_ref())
+}
+
+/// The Delete Category question: the category holds the module's
+/// blueprints, which move to the category chosen.
+#[derive(Debug, Clone)]
+pub struct DeleteCategory {
+    pub kind: BlueprintKind,
+    /// The category, and its name with its groups.
+    pub id: u8,
+    pub name: String,
+    pub blueprints: usize,
+    /// The categories left, each with its name with its groups.
+    pub choices: Vec<(u8, String)>,
+    /// Where the blueprints go: at first, the first category left in its
+    /// group, else the first category left.
+    pub to: Option<u8>,
+}
+
+/// The palette's Delete Category: takes the builder's category `id` of
+/// `kind` out of the module's skeleton, as one step to undo. Where the
+/// module's blueprints are in it, they move to `to`; with `to` not given,
+/// it asks first ([`DeleteCategory`]). (A category holds no other: a
+/// group is no category, and Palette Categories removes those.)
+pub(crate) fn delete(app: &mut Moonglow, kind: BlueprintKind, id: u8, to: Option<u8>) {
+    if let Some(w) = &app.palette_categories {
+        if w.changed {
+            let label = w.kind.label();
+            app.log.warn(format!("Palette Categories has changes to {label}: OK or Cancel it"));
+            return;
+        }
+        // (Its list would be the one before the delete.)
+        app.palette_categories = None;
+    }
+    match deleted(app, kind, id, to) {
+        Ok(Deleted::Done(command)) => app.actions.push(Action::Apply(command)),
+        Ok(Deleted::Ask(question)) => app.palette_category_delete = Some(question),
+        Err(e) => app.log.error(format!("Delete Category: {e}")),
+    }
+}
+
+enum Deleted {
+    Done(mg_edit::Command),
+    Ask(DeleteCategory),
+}
+
+fn deleted(
+    app: &mut Moonglow,
+    kind: BlueprintKind,
+    id: u8,
+    to: Option<u8>,
+) -> Result<Deleted, String> {
+    let (Some(ws), Some(game)) = (app.ws.as_mut(), app.game.as_deref()) else {
+        return Err("no module is open".into());
+    };
+    ws.flush().map_err(|e| e.to_string())?;
+    if !builders(&ws.module, game, kind).contains(&id) {
+        return Err("only a category of the module's own can be deleted".into());
+    }
+    let key = kind.skeleton_key();
+    let skeleton = palette::skeleton(&ws.module, game, kind)?;
+    let path = palette::skeleton_path(&skeleton, id).ok_or("there is no such category")?;
+    let mut without = skeleton.clone();
+    let ids = palette::remove_category(&mut without, &path)?;
+    let blueprints: Vec<ResKey> =
+        palette::blueprints_of(&ws.module, kind, &ids).into_iter().map(|(k, _)| k).collect();
+    let pending = Pending::default();
+    let named = categories(app, &pending, &skeleton);
+    let name = named.iter().find(|c| c.0 == id).map_or_else(String::new, |c| c.1.clone());
+    let choices = categories(app, &pending, &without);
+    let mut edits = vec![mg_edit::Edit::SetResource {
+        key,
+        data: Some(without.to_bytes().map_err(|e| e.to_string())?),
+    }];
+    if !blueprints.is_empty() {
+        let Some(to) = to else {
+            if choices.is_empty() {
+                return Err(
+                    "the module's blueprints are in it, and there is no other category".into()
+                );
+            }
+            // (Its group's first category left, as the group holds no
+            // blueprints: else the first.)
+            let (_, group) = path.split_last().expect("a path");
+            let siblings = match group {
+                [] => without.root.list("MAIN"),
+                g => node(&without, g).and_then(|n| n.list("LIST")),
+            };
+            let sibling = siblings.unwrap_or(&[]).iter().find_map(|n| n.integer("ID"));
+            let sibling = sibling.and_then(|i| u8::try_from(i).ok());
+            let to = sibling.filter(|s| choices.iter().any(|c| c.0 == *s)).or(Some(choices[0].0));
+            let n = blueprints.len();
+            return Ok(Deleted::Ask(DeleteCategory { kind, id, name, blueprints: n, choices, to }));
+        };
+        if !choices.iter().any(|c| c.0 == to) {
+            return Err("the category they were to go to is no more".into());
+        }
+        edits.extend(blueprints.into_iter().map(|blueprint| mg_edit::Edit::SetField {
+            key: blueprint,
+            path: mg_edit::GffPath::root(),
+            label: kind.palette_field().to_string(),
+            value: Some(mg_gff::Value::Byte(to)),
+        }));
+    }
+    Ok(Deleted::Done(mg_edit::Command::new(format!("Delete category {name}"), edits)))
+}
+
+/// The Delete Category question, when it is asked.
+pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
+    let Some(mut q) = app.palette_category_delete.take() else { return };
+    let footed = crate::widgets::modal(ctx, "Delete Category").show_foot(ctx, |ui| {
+        ui.set_max_width(460.0);
+        ui.label(format!("Delete the category {}?", q.name));
+        let n = q.blueprints;
+        let s = if n == 1 { " is" } else { "s are" };
+        ui.label(format!("{n} of the module's blueprint{s} in it. They move to:"));
+        let shown = q.to.and_then(|id| q.choices.iter().find(|c| c.0 == id)).map(|c| &c.1);
+        crate::widgets::dropdown("palette-category-delete-to")
+            .width(320.0)
+            .selected_text(shown.map_or("choose a category", |s| s.as_str()))
+            .show_ui(ui, |ui| {
+                mg_uikit::list_rows(ui);
+                for (id, name) in &q.choices {
+                    ui.selectable_value(&mut q.to, Some(*id), name);
+                }
+            });
+        ui.weak("Edit › Undo brings back the category, and the blueprints to it.");
+        ((), crate::widgets::Foot::new().main("Delete", q.to.is_some()).cancel())
+    });
+    match footed {
+        Some(f) if f.pressed.main() => delete(app, q.kind, q.id, q.to),
+        Some(f) if f.pressed.cancelled() => {}
+        _ => app.palette_category_delete = Some(q),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

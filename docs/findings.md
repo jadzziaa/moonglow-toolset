@@ -5051,6 +5051,19 @@ hasn't) is left out by Refresh Palette, and put in the first category
   `wave1/refresh-items.mod`, `wave1/pal2-refresh2.mod`,
   `wave1/pal2-newcat.mod` and `wave1/pal2-saveas.mod`.
 
+Aurora has no command that adds, renames, or deletes a palette category:
+its only palette category dialog is Select Category
+(`TdlgPaletteChooser`), and a skeleton is changed outside it. So a
+category deleted from a module's skeleton leaves its blueprints as said
+above: out of a Refresh Palette, and into the first category at an Edit
+and OK. Moonglow's Delete Category (on the Custom palette's menu, for a
+category the module added) asks instead where the module's blueprints
+go, so that none leaves the palette.
+
+- **Checked:** the Aurora form inventory
+  (`docs/parity/aurora-ui-inventory.md`, decoded from Aurora's forms).
+- **Moonglow:** `crates/mg-ui/src/palette_categories.rs` (`delete`).
+
 ### Build › Compile › Encounters
 
 Each `CreatureList` entry's `CR` and `Appearance` are refreshed from its

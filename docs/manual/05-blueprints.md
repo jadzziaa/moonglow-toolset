@@ -200,6 +200,22 @@ category, in that group, or at the top. Type its name, then click
 **Add Category** and OK. A project's own groups (Group by) do not offer
 this command.
 
+**Delete Category** is on the right-click menu of a category that the
+module added (a category of the module's own list that the game and the
+haks do not have). The game's categories do not show this command. If
+none of the module's blueprints are in the category, Moonglow deletes it
+immediately. If blueprints are in it, Moonglow asks first. The question
+tells how many blueprints move, and the category that they move to. A
+group holds no blueprints, thus they cannot go to the group of the
+category. At first, Moonglow chooses the first other category of that
+group (or the first category of the list, if the group has no other).
+You can choose a different category. Click **Delete** to move the
+blueprints there and delete the category. Click **Cancel** to change
+nothing. Undo puts back the category and the category of each
+blueprint, as one step. To delete a group, use **Remove** in the
+Categories window (below). If the Categories window has changes, click
+OK or Cancel there first.
+
 **Categories…** (under **More**) edits the categories that the
 blueprints of the type shown go in. Its commands are **Add Category**,
 **Add Group** (a branch that holds categories), **Rename**, and
