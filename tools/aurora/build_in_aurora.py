@@ -12,6 +12,8 @@ folder for a picture of each step and the log, to see where a run
 went wrong. Dialogs are found by their titles and their controls by the
 positions in Aurora's forms (uiinv/forms.json: TDLGWELCOME,
 TDLGMODULESELECT, TDLGVERIFYMODULE), checked with OCR (tesseract).
+With MOONGLOW_BUILD_COMPILE=creature, Compile > Creature CR is ticked
+instead of Scripts.
 """
 
 import os
@@ -28,6 +30,10 @@ ORACLE = os.environ.get("MOONGLOW_ORACLE", os.path.expanduser("~/.local/share/mo
 MODULES = os.path.join(ORACLE, "userdir", "modules")
 SHOTS = None
 STEP = [0]
+# MOONGLOW_BUILD_COMPILE=creature: Compile > Creature CR alone, instead of
+# Scripts (the challenge rating captures).
+CREATURE_CR = os.environ.get("MOONGLOW_BUILD_COMPILE") == "creature"
+
 
 
 def log(*a):
@@ -245,8 +251,8 @@ def build():
     set_box("Spell", False)
     comp = set_box("Compile", True)
     col = comp[3] + 16 if comp else None
-    set_box("Scripts", True, col)
-    set_box("Creature", False, col)
+    set_box("Scripts", not CREATURE_CR, col)
+    set_box("Creature", CREATURE_CR, col)
     set_box("Encounters", False, col)
     set_box("Palettes", False, col)
     shot("filters")

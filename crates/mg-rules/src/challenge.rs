@@ -43,6 +43,13 @@ pub struct Challenge {
 }
 
 impl Challenge {
+    /// The rating before rounding as Aurora's Creature Properties shows it
+    /// (Advanced › Challenge Rating › Calculated): two places, the
+    /// single-precision value rounded (18.125 is 18.12, 23.375 23.38).
+    pub fn calculated_text(&self) -> String {
+        format!("{:.2}", self.calculated)
+    }
+
     /// The rating as the toolset writes it: a whole number or "1/2" etc.
     pub fn text(&self) -> String {
         if self.rating >= 1.0 || self.rating <= 0.0 {
@@ -80,14 +87,17 @@ impl GameData {
         add(f64::from(c.natural_ac.clamp(0, 255)) * W10);
         add(f64::from(c.gear_value) / (l * 20000.0 + 100000.0) * W20 * l);
 
-        // Hit points against the classes' average, times speed.
+        // Hit points against the classes' average, times speed. Each class's
+        // hit die is at least the largest of its templates' (a lich's d12).
         let classes_2da = table("classes");
+        let template_die = c.templates.iter().map(|&t| self.template_hit_die(t)).fold(0, i32::max);
         let mut expected: i64 = 0;
         for &(class, lvl) in &classes {
             let die = classes_2da
                 .as_ref()
                 .and_then(|t| t.get_int(class as usize, "HitDie"))
                 .unwrap_or(0)
+                .max(template_die)
                 .max(0);
             let dice = u64::from(lvl) * (u64::from(die.unsigned_abs()) + 1);
             let sum = expected as f64 + dice as f64 / 2.0;
@@ -186,10 +196,12 @@ impl GameData {
         let Ok(speed) = self.table("creaturespeed") else { return (0.0, 1.0) };
         let walk = |row: usize| speed.get_float(row, "WALKRATE");
         let pc = walk(0).unwrap_or(0.0);
-        // Aurora's calculation reads the creaturespeed.2da row of its
-        // movement rate and, for the Default row, the appearance's; but
-        // the rate it reads is always Default: every `MovementRate` rates
-        // the same (`creature-cr-terms.mod`), only the appearance counts.
+        // The creaturespeed.2da row of its `WalkRate`; for the row labeled
+        // `Default` (or none given), the appearance's `MOVERATE` row.
+        let own = c.walk_rate.map(|r| r as usize);
+        if let Some(row) = own.filter(|&r| speed.get(r, "Label") != Some("Default")) {
+            return (walk(row).unwrap_or(0.0), pc);
+        }
         let moverate = self
             .table("appearance")
             .ok()
@@ -198,6 +210,35 @@ impl GameData {
             .find(|&r| moverate.is_some() && speed.get(r, "2DAName") == moverate.as_deref())
             .and_then(walk);
         (rate.unwrap_or(0.0), pc)
+    }
+
+    /// A creature template's hit die (crtemplates.2da row `template`):
+    /// `NEWHD` in its `tmlt_<NAME>.ini`, under `[NAME]`; 0 where it has
+    /// none (the half-fiend's is empty).
+    pub fn template_hit_die(&self, template: u16) -> i32 {
+        let Some(name) = self
+            .table("crtemplates")
+            .ok()
+            .and_then(|t| t.get(usize::from(template), "NAME").map(str::to_owned))
+        else {
+            return 0;
+        };
+        let Ok(resref) = mg_core::ResRef::from_str(&format!("tmlt_{name}")) else { return 0 };
+        let key = mg_resman::ResKey::new(resref, mg_core::ResType::INI);
+        let Ok(bytes) = self.resman.get(&key) else { return 0 };
+        let text = String::from_utf8_lossy(&bytes);
+        let mut section = false;
+        for line in text.lines().map(str::trim) {
+            if let Some(head) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                section = head.eq_ignore_ascii_case(&name);
+            } else if section
+                && let Some((key, value)) = line.split_once('=')
+                && key.trim().eq_ignore_ascii_case("NEWHD")
+            {
+                return value.trim().parse().unwrap_or(0);
+            }
+        }
+        0
     }
 
     /// A rating below 1 as a fraction: the first fractionalcr.2da row whose
@@ -236,15 +277,126 @@ impl GameData {
                 continue;
             }
             let value = if entry.get("BaseItem").is_some() {
-                Some(self.item_cost(&crate::ItemValue::from_gff(entry)))
+                Some(self.item_cost_in_aurora(&crate::ItemValue::from_gff(entry)))
             } else {
                 entry
                     .resref("EquippedRes")
                     .and_then(item)
-                    .map(|i| self.item_cost(&crate::ItemValue::from_gff(&i)))
+                    .map(|i| self.item_cost_in_aurora(&crate::ItemValue::from_gff(&i)))
             };
             total = total.saturating_add(value.unwrap_or(0));
         }
         total
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mg_core::{Language, ResType};
+    use mg_gff::{Struct, Value};
+    use mg_resman::{LayerClass, MemContainer, ResKey, ResMan, priority};
+
+    use super::*;
+
+    /// Tables for a wizard (d4) and an undead (d12), two walk rates and
+    /// the Default row, two templates (one with a hit die, one with
+    /// none) and a third whose file is missing.
+    fn game() -> GameData {
+        let mut mem = MemContainer::new();
+        for (name, body) in [
+            ("classes", "Label HitDie SavingThrowTable\n0 Wizard 4 ****\n1 Undead 12 ****\n"),
+            ("appearance", "LABEL MOVERATE\n0 Human NORM\n"),
+            (
+                "creaturespeed",
+                "Label 2DAName WALKRATE\n0 PC_Movement PLAYER 2.00\n1 Normal NORM 1.75\n\
+                 2 Fast FAST 2.25\n3 Default DEFAULT 0.00\n",
+            ),
+            ("crtemplates", "NAME STRREF\n0 Lich 5571\n1 HalfFiend 5638\n2 Nothing 1\n"),
+        ] {
+            let text = format!("2DA V2.0\n\n{body}");
+            mem.insert(ResKey::parse(name, ResType::TWODA).unwrap(), text.as_bytes());
+        }
+        let ini = |name: &str, text: &str| {
+            (ResKey::parse(name, ResType::INI).unwrap(), text.replace('\n', "\r\n"))
+        };
+        for (key, text) in [
+            ini("tmlt_lich", "[LICH]\nINT=2\nNEWHD=12\nBONUSAC=5\n"),
+            ini("tmlt_halffiend", "[HALFFIEND]\nNEWHD=\n"),
+        ] {
+            mem.insert(key, text.as_bytes());
+        }
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "mem", LayerClass::Key, mem);
+        GameData::new(rm, mg_tlk::Tlk::new(Language::ENGLISH))
+    }
+
+    fn creature(class: i32, walk: Option<i32>, templates: &[u16]) -> CreatureSheet {
+        let mut c = Struct::new(0);
+        let mut entry = Struct::new(2);
+        entry.set("Class", Value::Int(class));
+        entry.set("ClassLevel", Value::Short(10));
+        c.set("ClassList", Value::List(vec![entry]));
+        c.set("HitPoints", Value::Short(100));
+        if let Some(w) = walk {
+            c.set("WalkRate", Value::Int(w));
+        }
+        let list = templates
+            .iter()
+            .map(|&t| {
+                let mut s = Struct::new(5);
+                s.set("TemplateID", Value::Word(t));
+                s
+            })
+            .collect();
+        c.set("TemplateList", Value::List(list));
+        CreatureSheet::from_gff(&c)
+    }
+
+    /// A template's hit die is `NEWHD` in its `tmlt_<NAME>.ini`; empty, a
+    /// missing file or a row past the table is 0.
+    #[test]
+    fn a_template_s_hit_die_is_its_ini_s_newhd() {
+        let game = game();
+        assert_eq!(game.template_hit_die(0), 12);
+        assert_eq!(game.template_hit_die(1), 0);
+        assert_eq!(game.template_hit_die(2), 0);
+        assert_eq!(game.template_hit_die(40), 0);
+    }
+
+    /// A lich wizard's expected hit points are of a d12, as an undead's
+    /// are (Aurora's demilich: 24.12, not 31.16); a template without a hit
+    /// die changes nothing, and none raises a d12 class's.
+    #[test]
+    fn a_template_s_hit_die_raises_the_class_s() {
+        let game = game();
+        let calc = |class, t: &[u16]| game.challenge(&creature(class, None, t)).calculated;
+        assert_ne!(calc(0, &[0]), calc(0, &[]));
+        assert_eq!(calc(0, &[0]), calc(1, &[]));
+        assert_eq!(calc(0, &[1]), calc(0, &[]));
+        assert_eq!(calc(0, &[1, 0]), calc(1, &[]));
+        assert_eq!(calc(1, &[0]), calc(1, &[]));
+    }
+
+    /// The walk rate is the `WalkRate` row's; the row labeled Default,
+    /// and no field, take the appearance's (a golem with Very Fast walks
+    /// so, whatever its appearance's `MOVERATE`).
+    #[test]
+    fn the_walk_rate_is_the_creature_s_unless_default() {
+        let game = game();
+        let calc = |walk| game.challenge(&creature(0, walk, &[])).calculated;
+        assert_eq!(calc(Some(3)), calc(None));
+        assert_eq!(calc(Some(3)), calc(Some(1)), "Default: the appearance's NORM");
+        assert!(calc(Some(2)) > calc(Some(1)), "Fast walks faster than Normal");
+    }
+
+    /// Two places, the single-precision value rounded as Aurora shows it.
+    #[test]
+    fn the_calculated_value_shows_two_places() {
+        let shown = |v: f32| Challenge { calculated: v, rating: 0.0 }.calculated_text();
+        assert_eq!(shown(18.125), "18.12");
+        assert_eq!(shown(23.375), "23.38");
+        assert_eq!(shown(4.165), "4.16");
+        assert_eq!(shown(28.268_496), "28.27");
+        assert_eq!(shown(0.190_294_12), "0.19");
     }
 }

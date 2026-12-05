@@ -71,6 +71,12 @@ pub struct CreatureSheet {
     /// What the creature's gear is worth, in gold (the challenge rating's
     /// wealth term; the caller resolves the items).
     pub gear_value: u32,
+    /// `WalkRate`: the creaturespeed.2da row of its walking speed (the
+    /// Default row: the appearance's); `None` where the field is missing.
+    pub walk_rate: Option<u32>,
+    /// `TemplateList`: the crtemplates.2da rows of the templates applied
+    /// to it (Aurora's Apply Template).
+    pub templates: Vec<u16>,
 }
 
 /// The editor's Statistics page.
@@ -175,6 +181,13 @@ impl CreatureSheet {
                 .collect(),
             cr_adjust: crate::held(int("CRAdjust"), i32::MIN, i32::MAX),
             gear_value: 0,
+            walk_rate: s.integer("WalkRate").map(crate::row),
+            templates: s
+                .list("TemplateList")
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|t| u16::try_from(t.integer("TemplateID")?).ok())
+                .collect(),
         }
     }
 }
