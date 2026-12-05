@@ -271,7 +271,7 @@ pub(crate) fn run(app: &mut Moonglow, name: &str) {
         return;
     };
     if !allowed(app, &root, &c.name, &text) {
-        let (writes, input) = (c.writes, c.input);
+        let (writes, input) = (c.lets_haks_go(), c.input);
         let ask = Ask {
             name: c.name,
             label: c.label,
@@ -298,7 +298,7 @@ pub(crate) fn run(app: &mut Moonglow, name: &str) {
         }
         None => c.view_picture,
     };
-    start(app, &c.label, &text, &root, (c.writes, c.input, view_picture));
+    start(app, &c.label, &text, &root, (c.lets_haks_go(), c.input, view_picture));
 }
 
 impl CommandsState {
@@ -387,7 +387,7 @@ pub(crate) fn on_open_frame(app: &mut Moonglow) {
         app.actions.push(crate::Action::ProjectCommand(c.name));
         return;
     }
-    let (writes, input) = (c.writes, c.input);
+    let (writes, input) = (c.lets_haks_go(), c.input);
     app.project_commands.ask = Some(Ask {
         name: c.name,
         label: c.label,
@@ -1175,8 +1175,11 @@ pub(crate) fn has_output(app: &Moonglow) -> bool {
 /// What File › Project's entry for a command says on hover.
 pub(crate) fn tip(c: &ProjectCommand) -> String {
     match &c.run {
-        Some(run) if !c.writes => {
-            format!("Saves the module and runs {run} in the project's folder, the haks kept open")
+        Some(run) if !c.lets_haks_go() => {
+            format!(
+                "Saves the module, runs {run} in the project's folder with the haks open, and \
+                 reads its files again"
+            )
         }
         Some(run) => format!(
             "Saves the module, runs {run} in the project's folder, and reads its files again"

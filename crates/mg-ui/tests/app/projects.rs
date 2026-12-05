@@ -2833,6 +2833,65 @@ fn a_project_s_command_that_writes_nothing_keeps_the_haks_open() {
     assert_eq!(ws.module.haks().unwrap(), ["mg_cmd_writes"]);
 }
 
+/// A command that keeps the haks open (`releases_haks = false`, an update
+/// by git that merges others' work into the module's files) still writes
+/// the module's files: they are read again after it, and the haks follow a
+/// hak list it changed. Seen from the command: the hak open while it ran.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_that_keeps_the_haks_open_has_the_module_read_again() {
+    let root = mg_testkit::corpus!();
+    let text = "ls -l /proc/$PPID/fd | grep -c mg_cmd_keep.hak; cp ../next.ifo module.ifo";
+    let rules = format!("[commands]\nupdate = {{ run = \"{text}\", releases_haks = false }}\n");
+    let dir = project_folder("ui-project-commands-keep-haks", &[("moonglow.toml", &rules)]);
+    let user = dir.parent().unwrap().join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    for (hak, label) in [("mg_cmd_keep", "one"), ("mg_cmd_next", "two")] {
+        let mut erf = mg_erf::ErfWriter::new(*b"HAK ");
+        let table = format!("2DA V2.0\n\n   Label\n0  {label}\n").into_bytes();
+        erf.add(mg_core::ResRef::from_str("mg_cmd").unwrap(), ResType::TWODA, table).unwrap();
+        std::fs::write(user.join(format!("hak/{hak}.hak")), erf.to_bytes().unwrap()).unwrap();
+    }
+    let listing = |hak: &str| {
+        let mut listed = mg_gff::Struct::new(8);
+        listed.set("Mod_Hak", mg_gff::Value::String(hak.as_bytes().to_vec()));
+        mg_gff::Value::List(vec![listed])
+    };
+    let mut m = Module::open(&dir).unwrap();
+    let mut ifo = m.info().unwrap();
+    // (What the command writes: the hak list a merge brought.)
+    ifo.root.set("Mod_HakList", listing("mg_cmd_next"));
+    std::fs::write(dir.parent().unwrap().join("next.ifo"), ifo.to_bytes().unwrap()).unwrap();
+    ifo.root.set("Mod_HakList", listing("mg_cmd_keep"));
+    m.set_info(&ifo).unwrap();
+    m.save().unwrap();
+    let mut app = game_app(&root, Some(user));
+    app.settings.no_last_area = true;
+    let project = std::fs::canonicalize(&dir).unwrap().display().to_string();
+    app.settings.allowed_commands.push((project, "update".into(), text.into()));
+    app.open_module(&dir);
+    let mut h = harness(app, 1000.0, 700.0);
+    h.run();
+    let label = |h: &Harness<'_, Moonglow>| {
+        let key = ResKey::parse("mg_cmd", ResType::TWODA).unwrap();
+        let game = h.state().game.as_ref().unwrap();
+        let text = String::from_utf8_lossy(&game.resman.get(&key).unwrap()).into_owned();
+        ["one", "two"].into_iter().find(|l| text.contains(&format!("0  {l}")))
+    };
+    assert_eq!(label(&h), Some("one"));
+    h.state_mut().actions.push(mg_ui::Action::ProjectCommand("update".into()));
+    h.run();
+    h.run();
+    assert!(logged(&h, "Update: done"), "{:?}", h.state().log.entries);
+    let seen: Vec<&str> =
+        h.state().log.entries.iter().filter_map(|(_, m)| m.strip_prefix("  ")).collect();
+    assert_eq!(seen.last().copied(), Some("1"), "the hak open while it ran: {seen:?}");
+    // The module read again, and the game data has the haks it lists now.
+    let ws = h.state().ws.as_ref().unwrap();
+    assert_eq!(ws.module.haks().unwrap(), ["mg_cmd_next"]);
+    assert_eq!(label(&h), Some("two"), "{:?}", h.state().log.entries);
+}
+
 /// Frames until the job running is over (or a test has hung). (Its
 /// tests run commands through `sh`.)
 #[cfg(unix)]

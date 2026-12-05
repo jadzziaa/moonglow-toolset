@@ -420,7 +420,14 @@ pub struct ProjectCommand {
     pub run: Option<String>,
     /// Whether it may write the module's files (`writes = false`: it
     /// writes none, as a submit, so the haks stay open while it runs).
+    /// The module's files are read again after it either way.
     pub writes: bool,
+    /// Whether the module's haks are closed while it runs, so that it may
+    /// write over them (`releases_haks = false`: kept open, as a command
+    /// that changes the module's files but no hak, an update by git, has
+    /// them). The module's files are read again after it either way, and
+    /// the haks follow a changed hak list then.
+    pub releases_haks: bool,
     /// The keys it asks for (`key = "Ctrl+Shift+U"`), as a plugin's
     /// command does: the builder's own in Options › Keyboard win.
     pub key: Option<String>,
@@ -433,6 +440,15 @@ pub struct ProjectCommand {
     /// true`): Moonglow writes the view shown last to a PNG before it
     /// runs, and names the file in `MOONGLOW_VIEW_PNG`.
     pub view_picture: bool,
+}
+
+impl ProjectCommand {
+    /// Whether the module's haks are closed while it runs: not for one
+    /// that writes none of the module's files (`writes = false`) nor one
+    /// that keeps them open (`releases_haks = false`).
+    pub fn lets_haks_go(&self) -> bool {
+        self.writes && self.releases_haks
+    }
 }
 
 /// `[nwsync] upload`: the command Build › Publish to NWSync runs to send
@@ -969,6 +985,7 @@ impl<'a> Reader<'a> {
             name,
             run: None,
             writes: true,
+            releases_haks: true,
             key: None,
             input: false,
             view_picture: false,
@@ -977,7 +994,7 @@ impl<'a> Reader<'a> {
             DeValue::String(s) => c.run = Some(s.to_string()),
             DeValue::Table(t) => {
                 let (label, writes, key, name) = (&mut c.label, &mut c.writes, &mut c.key, &c.name);
-                let view_picture = &mut c.view_picture;
+                let (view_picture, releases_haks) = (&mut c.view_picture, &mut c.releases_haks);
                 c.run = self.run_table(t, &mut c.input, |r, e| match e.0.get_ref().as_ref() {
                     "label" => {
                         if let Some(l) = r.text(e).filter(|l| !l.trim().is_empty()) {
@@ -989,6 +1006,10 @@ impl<'a> Reader<'a> {
                         _ => r.warn(e.1.span().start, "writes is true or false"),
                     },
                     "key" => *key = r.text(e).filter(|k| !k.trim().is_empty()),
+                    "releases_haks" => match e.1.get_ref() {
+                        DeValue::Boolean(b) => *releases_haks = *b,
+                        _ => r.warn(e.1.span().start, "releases_haks is true or false"),
+                    },
                     "view_picture" => match e.1.get_ref() {
                         DeValue::Boolean(b) => *view_picture = *b,
                         _ => r.warn(e.1.span().start, "view_picture is true or false"),
@@ -3425,6 +3446,33 @@ keeper_variable = "tdod_store"
                 p.warnings
             );
         }
+    }
+
+    /// `releases_haks = false` keeps the haks open for a command that
+    /// still writes the module's files; `writes = false` keeps them open
+    /// too; a bad value is warned of and leaves the default.
+    #[test]
+    fn releases_haks_is_read_apart_from_writes() {
+        let p = read(
+            "[commands]\nupdate = \"bin/update\"\n\
+             merge = { run = \"bin/update\", releases_haks = false }\n\
+             submit = { run = \"bin/submit\", writes = false }\n\
+             library = { run = \"bin/library\", releases_haks = true }\n\
+             odd = { run = \"x\", releases_haks = \"no\" }\n",
+        );
+        assert_eq!(p.warnings, ["moonglow.toml:6: releases_haks is true or false"]);
+        let got: Vec<(&str, bool, bool)> =
+            p.commands.iter().map(|c| (&*c.name, c.writes, c.lets_haks_go())).collect();
+        assert_eq!(
+            got,
+            [
+                ("update", true, true),
+                ("merge", true, false),
+                ("submit", false, false),
+                ("library", true, true),
+                ("odd", true, true),
+            ]
+        );
     }
 
     /// `[commands] on_open` (plugin API 0.13's request) names a command;

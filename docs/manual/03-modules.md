@@ -1872,8 +1872,16 @@ A command is its text, or a table of these keys:
   the file (`run_tests` as Run tests);
 - `key`: the keys that it asks for, as Tools › Options › Keyboard writes
   them;
+- `releases_haks = false`: the haks stay open while it runs. Use it for
+  a command that changes the module's files but no hak, for example an
+  update that merges the work of others with git. Moonglow reads the
+  module's files again after the command, as for every command. If the
+  command changed the hak list in `module.ifo`, Moonglow then opens the
+  haks that the list names. Without this key, the haks are closed while
+  the command runs, so that it can write over them;
 - `writes = false`: it writes none of the module's files, as for a
-  submit. The haks stay open while it runs;
+  submit. The haks stay open while it runs, as with
+  `releases_haks = false`;
 - `input = true`: it reads what you type (see step 4 below);
 - `view_picture = true`: it gets a picture of the area view (see
   [A picture of the area view](#a-picture-of-the-area-view) below).
@@ -1916,8 +1924,8 @@ When you choose a command, Moonglow does these steps:
    - Moonglow keeps no other file of the project open.
    - If the game data is still in use, the haks stay open, and the log
      says so.
-   - A command with `writes = false` leaves the haks open, so the open
-     areas are not drawn again after it.
+   - A command with `writes = false` or `releases_haks = false` leaves
+     the haks open, so the open areas are not drawn again after it.
    - While the haks are closed, each area view keeps the picture that it
      had. Moonglow does not draw the area again without the haks (an area
      on a hak's tileset would show only its grid). It reads the areas again
