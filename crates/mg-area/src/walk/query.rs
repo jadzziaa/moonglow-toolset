@@ -558,29 +558,42 @@ impl Walkable {
         let d = b - a;
         let mut best: Option<(f32, Vec2, usize)> = None;
         let mut seen = Vec::new();
-        for y in lo.1..=hi.1 {
-            for x in lo.0..=hi.0 {
-                for &i in self.cells.get(&(x, y)).map_or(&[][..], Vec::as_slice) {
-                    if seen.contains(&i) {
+        // (The cells of the walk's box that list objects, in the order a
+        // pass over the box meets them: those listed where the box has
+        // more cells than are listed, as a walk towards a far or infinite
+        // point has.)
+        let span = |l: i32, h: i32| i64::from(h) - i64::from(l) + 1;
+        let listed: Vec<(i32, i32)> =
+            if span(lo.0, hi.0).saturating_mul(span(lo.1, hi.1)) > self.cells.len() as i64 {
+                let mut listed: Vec<(i32, i32)> = (self.cells.keys().copied())
+                    .filter(|&(x, y)| (lo.0..=hi.0).contains(&x) && (lo.1..=hi.1).contains(&y))
+                    .collect();
+                listed.sort_unstable_by_key(|&(x, y)| (y, x));
+                listed
+            } else {
+                (lo.1..=hi.1).flat_map(|y| (lo.0..=hi.0).map(move |x| (x, y))).collect()
+            };
+        for (x, y) in listed {
+            for &i in self.cells.get(&(x, y)).map_or(&[][..], Vec::as_slice) {
+                if seen.contains(&i) {
+                    continue;
+                }
+                seen.push(i);
+                let Some(o) = &self.objects[i] else { continue };
+                // (Deep in it: walked out of freely. Within STOP_SHORT of
+                // its edge: on its wall, stopped at once going further in.)
+                let t = if o.covers(a) {
+                    if o.deep(a) || self.object_normal(i, a, d).is_none() {
                         continue;
                     }
-                    seen.push(i);
-                    let Some(o) = &self.objects[i] else { continue };
-                    // (Deep in it: walked out of freely. Within STOP_SHORT of
-                    // its edge: on its wall, stopped at once going further in.)
-                    let t = if o.covers(a) {
-                        if o.deep(a) || self.object_normal(i, a, d).is_none() {
-                            continue;
-                        }
-                        Some(0.0)
-                    } else {
-                        o.entry(a, d)
-                    };
-                    if let Some(t) = t
-                        && best.is_none_or(|(bt, _, _)| t < bt)
-                    {
-                        best = Some((t, Vec2::ZERO, i));
-                    }
+                    Some(0.0)
+                } else {
+                    o.entry(a, d)
+                };
+                if let Some(t) = t
+                    && best.is_none_or(|(bt, _, _)| t < bt)
+                {
+                    best = Some((t, Vec2::ZERO, i));
                 }
             }
         }

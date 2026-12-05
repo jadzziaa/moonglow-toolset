@@ -313,6 +313,33 @@ fn a_placeable_s_walkmesh_keeps_creatures_out_whatever_its_material() {
     assert_eq!(wall.by, Blocker::Object { index: DOOR });
 }
 
+/// A walk towards a point far off, or infinitely far, ends at once: the
+/// objects it could meet are looked for among those listed, not in every
+/// cell of its box (1e5 m away, 6e8 cells of 4 m, took minutes; infinity
+/// 4e12).
+#[test]
+fn a_walk_towards_a_far_point_ends_at_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (g, w) = (ground(), walkable());
+        for to in [Vec2::splat(1e5), Vec2::INFINITY, Vec2::NEG_INFINITY, v2(15.0, 1e3)] {
+            let walk = w.segment(&g, Vec3::new(15.0, 1.0, 0.0), to);
+            let _ = tx.send((to, walk));
+        }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut walks = Vec::new();
+    while walks.len() < 4 {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        walks.push(rx.recv_timeout(left).expect("the walks end"));
+    }
+    // (Straight north from under the placeable, past the area's edge: the
+    // placeable, listed in a cell of the walk's box, stops it.)
+    let (_, north) = &walks[3];
+    let wall = north.wall.expect("the placeable");
+    assert_eq!(wall.by, Blocker::Object { index: PLACEABLE });
+}
+
 #[test]
 fn a_walk_on_a_bridge_keeps_to_it_and_one_under_it_passes() {
     let (g, w) = (ground(), walkable());
