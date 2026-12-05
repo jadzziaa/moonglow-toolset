@@ -268,17 +268,7 @@ pub(crate) fn prepare(
     progress: bool,
     no_nwsync: bool,
 ) -> Result<(String, Vec<String>)> {
-    let last = std::sync::Mutex::new(Instant::now() - Duration::from_secs(60));
-    let said = |p: mg_nwsync::haks::Progress| {
-        if !progress || p.of_bytes == 0 {
-            return;
-        }
-        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
-        if last.elapsed() >= Duration::from_secs(3) {
-            *last = Instant::now();
-            eprintln!("{}", crate::nwsync_read::hak_progress(&p));
-        }
-    };
+    let said = crate::nwsync_read::hak_progress_printer(progress);
     let (name, notes) = mg_module::server_dir::prepare(gi, module, dir, project, &said, no_nwsync)?;
     // (The note of a module folder beside the .mod is the module's, as
     // `open_module` says it: once with the output, not at every restart
