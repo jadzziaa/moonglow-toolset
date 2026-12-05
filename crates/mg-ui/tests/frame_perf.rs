@@ -1022,10 +1022,16 @@ fn pages_scrolled(h: &mut App<'_>, r: &mut Report, what: &str, key: ResKey) {
     let rect = rect_of(h.state(), &tab).expect("the blueprint's window");
     let pages = mg_ui::blueprint::pages(key.restype);
     let at = |h: &App<'_>| h.state().blueprint_pages.get(&(key, mg_edit::GffPath::root())).copied();
-    // (Over the pages, in their left margin beside the list, the
-    // window's own margin before it: a list on a page takes the wheel
-    // over it.)
-    let over = egui::pos2(rect.left() + mg_uikit::pages::PAGE_LIST + 12.0, rect.center().y);
+    // (Over the pages, in their left margin just past the rail of page
+    // icons: a list on a page takes the wheel over it, and the fields
+    // start a few points further in. Found by the rail drawn, not by a
+    // width: past the old page list's 150 points, the pointer was on the
+    // fields and the Feats list held the wheel.)
+    let rail = (h.query_all_by_label(mg_uikit::pages::PAGES))
+        .map(|n| n.rect())
+        .find(|r| rect.contains(r.center()))
+        .expect("the window's rail of pages");
+    let over = egui::pos2(rail.right() + 4.0, rect.center().y);
     // (Enough frames to reach the last page, at 120 points a frame.)
     let mut f = frames(h, rect, Pointer::Down(over, 120.0), 4, |_, _| {});
     let mut more = 0;
