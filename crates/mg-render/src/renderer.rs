@@ -3851,7 +3851,8 @@ impl Renderer {
         // out beside the meshes' draws, below.)
         // (Planned for a map, or for the stencil volumes.)
         let for_volumes = self.shadow_volumes;
-        let light_plan =
+        // (Its floor set once the sun's plan has walked the receivers.)
+        let mut light_plan =
             crate::shadow::light_plan(scene, camera, for_volumes, self.cap_creature_light_shadows);
         // (Whether there may be shadows: what they fall on is drawn first
         // where there are, and among the rest where there aren't.)
@@ -3985,10 +3986,10 @@ impl Renderer {
         // draws where there are many (every mesh of a large area tried, a
         // twentieth of its frame).
         let aspect = size.0 as f32 / size.1.max(1) as f32;
-        let shadow_plan = std::thread::scope(|threads| {
+        let plan = || crate::shadow::plan_and_receivers(scene, camera, aspect, for_volumes);
+        let (shadow_plan, receivers) = std::thread::scope(|threads| {
             let apart = scene.instances.len() >= PLAN_APART && scene.shadows.is_some();
-            let planning = apart
-                .then(|| threads.spawn(|| crate::shadow::plan(scene, camera, aspect, for_volumes)));
+            let planning = apart.then(|| threads.spawn(plan));
             for (instance, (inst, is_sky, fade_color)) in all.enumerate() {
                 // (Only where the frame has shadows: else the solid draws keep
                 // their order.) Grass too, as the client darkens it; it isn't
@@ -4604,9 +4605,15 @@ impl Renderer {
             }
             match planning {
                 Some(p) => p.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
-                None => crate::shadow::plan(scene, camera, aspect, for_volumes),
+                None => plan(),
             }
         });
+        // (The lights' shadows' floor from the receivers the sun's plan
+        // walked, else walked for here: one rule and one walk.)
+        if let Some(light_plan) = &mut light_plan {
+            let receivers = receivers.unwrap_or_else(|| crate::shadow::receivers(scene));
+            light_plan.floor = crate::shadow::floor_of(receivers);
+        }
         self.lights = lights;
         self.chosen = chosen;
         self.light_set = light_set;

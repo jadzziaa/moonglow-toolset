@@ -309,14 +309,42 @@ type Met<'a> = (Caster<'a>, (Vec3, Vec3), Option<&'a [Mat4]>);
 /// volumes' (else the map's), which cast no skinned mesh, as the game's
 /// cast none, and end a tile's volumes at its box's bottom
 /// ([`Caster::bottom`], which the map reads nothing of).
+#[cfg(test)]
 pub(crate) fn plan<'a>(
     scene: &'a Scene,
     camera: &Camera,
     aspect: f32,
     volumes: bool,
 ) -> Option<Plan<'a>> {
+    plan_and_receivers(scene, camera, aspect, volumes).0
+}
+
+/// [`plan`], and the box around what receives the lights' shadows
+/// ([`receivers`]) where it walked the scene's meshes (the sun's
+/// shadows asked for): the lights' shadows' floor is taken from it
+/// ([`floor_of`]) rather than walked for again.
+pub(crate) fn plan_and_receivers<'a>(
+    scene: &'a Scene,
+    camera: &Camera,
+    aspect: f32,
+    volumes: bool,
+) -> (Option<Plan<'a>>, Option<(Vec3, Vec3)>) {
+    let Some(shadows) = scene.shadows.filter(|s| s.opacity > 0.0) else {
+        return (None, None);
+    };
+    let (plan, receivers) = plan_walked(scene, camera, aspect, volumes, shadows);
+    (plan, Some(receivers))
+}
+
+/// [`plan_and_receivers`] with the sun's shadows asked for.
+fn plan_walked<'a>(
+    scene: &'a Scene,
+    camera: &Camera,
+    aspect: f32,
+    volumes: bool,
+    shadows: SunShadows,
+) -> (Option<Plan<'a>>, (Vec3, Vec3)) {
     let skins = !volumes;
-    let shadows = scene.shadows.filter(|s| s.opacity > 0.0)?;
     // (Each with its box, and a skinned one's pose: its bones are worked
     // out once it is known to cast into the map's region.)
     let mut casters: Vec<Met<'a>> = Vec::new();
@@ -324,8 +352,9 @@ pub(crate) fn plan<'a>(
     // (The box around what receives them: of boxes known to be somewhere,
     // so taken as it goes, as [`crate::reach::box_of`] each mesh cost a
     // large area's frame a fifth of a millisecond; no box where none
-    // receives.)
+    // receives. The lights', [`receives_on`], beside it.)
     let mut receivers = crate::reach::NO_BOX;
+    let mut lit = crate::reach::NO_BOX;
     let somewhere = |(min, max): (Vec3, Vec3)| min.is_finite() && max.is_finite();
     for inst in &scene.instances {
         let pose: &[Mat4] = inst.pose.as_deref().unwrap_or(&inst.model.rest);
@@ -338,12 +367,6 @@ pub(crate) fn plan<'a>(
             let replaced = inst.state.as_ref().and_then(|s| s.meshes.get(j));
             let alpha = replaced.and_then(|r| r.alpha).unwrap_or(mesh.material.alpha);
             let world = node(mesh.node);
-            if alpha <= 0.0 {
-                if track_bottom {
-                    tile_bottom = tile_bottom.min(world_box(world, mesh).0.z);
-                }
-                continue;
-            }
             let bounds = world_box(world, mesh);
             if track_bottom {
                 tile_bottom = tile_bottom.min(bounds.0.z);
@@ -355,11 +378,16 @@ pub(crate) fn plan<'a>(
             if !somewhere(bounds) {
                 continue;
             }
-            // (One left out, Fade Geometry's, casts but isn't drawn to
-            // receive.)
-            let hidden = replaced.is_some_and(|r| r.hidden);
-            if inst.receives_shadows && inst.opacity >= 1.0 && !hidden {
-                receivers = (receivers.0.min(bounds.0), receivers.1.max(bounds.1));
+            if receives_whole(inst, j) {
+                if alpha > 0.0 {
+                    receivers = (receivers.0.min(bounds.0), receivers.1.max(bounds.1));
+                }
+                if receives_on(inst, j) {
+                    lit = (lit.0.min(bounds.0), lit.1.max(bounds.1));
+                }
+            }
+            if alpha <= 0.0 {
+                continue;
             }
             let skinned = mesh.skin.is_some();
             if casts(inst, mesh, alpha) && (skins || !skinned) {
@@ -391,14 +419,18 @@ pub(crate) fn plan<'a>(
             }
         }
     }
-    let receivers =
-        Some(receivers).filter(|(min, max)| !casters.is_empty() && min.cmple(*max).all())?;
-    let region = seen(camera, aspect, receivers)?;
+    let walked = lit;
+    let Some(receivers) =
+        Some(receivers).filter(|(min, max)| !casters.is_empty() && min.cmple(*max).all())
+    else {
+        return (None, walked);
+    };
+    let Some(region) = seen(camera, aspect, receivers) else { return (None, walked) };
     let view = light_view(scene.area.direction);
     let to_light = |(min, max): (Vec3, Vec3)| {
         crate::reach::box_of(crate::box_corners(min, max).map(|c| view.transform_point3(c)))
     };
-    let (lo, mut hi) = to_light(region)?;
+    let Some((lo, mut hi)) = to_light(region) else { return (None, walked) };
     // The casters whose shadows can fall on what is seen: across the
     // light, over the region; the box reaching back to the farthest
     // towards the light.
@@ -416,7 +448,7 @@ pub(crate) fn plan<'a>(
         kept.push(caster);
     }
     if kept.is_empty() {
-        return None;
+        return (None, walked);
     }
     // (Square texels, the box's corner on a texel's: the map stays still
     // under a camera turning or moving across it by less than its size.)
@@ -429,7 +461,7 @@ pub(crate) fn plan<'a>(
     let (near, far) = (-hi.z - 1.0, -lo.z + 1.0);
     let projection = Mat4::orthographic_rh(left, left + side, bottom, bottom + side, near, far);
     in_drawing_order(&mut kept);
-    Some(Plan {
+    let plan = Plan {
         light: projection * view,
         casters: kept,
         bones,
@@ -437,7 +469,8 @@ pub(crate) fn plan<'a>(
         shadows,
         direction: scene.area.direction,
         floor: receivers.0.z,
-    })
+    };
+    (Some(plan), walked)
 }
 
 /// The lights' shadows of a frame: per map (a creature and a casting light
@@ -461,7 +494,9 @@ pub(crate) struct LightPlan<'a> {
     /// where it is not one of them).
     pub(crate) fade_index: Vec<u32>,
     /// The height of the lowest of what receives shadows: no shadow falls
-    /// below it ([`bins`]).
+    /// below it ([`bins`]). Minus infinity (nothing cut) until the caller
+    /// sets it ([`floor_of`]), from the sun's plan's walk where it made
+    /// one ([`plan_and_receivers`]), else from [`receivers`].
     pub(crate) floor: f32,
 }
 
@@ -732,25 +767,63 @@ pub(crate) fn light_plan<'a>(
         return None;
     }
     (plan.fades, plan.fade_index) = Fades::of(scene, &cast_from);
-    plan.floor = receivers_floor(scene);
     Some(plan)
 }
 
-/// The height of the lowest mesh that receives shadows in `scene` (as it
-/// is posed), minus infinity where none does.
-fn receivers_floor(scene: &Scene) -> f32 {
-    let mut floor = f32::INFINITY;
-    for inst in scene.instances.iter().filter(|i| i.receives_shadows) {
+/// Whether mesh `j` of `inst` may be drawn among what the shadows fall
+/// on, before they are laid, whatever its alpha: of an instance that
+/// receives them, drawn whole (one drawn see-through is drawn after
+/// them, darkened by none), and not left out (Fade Geometry's). The
+/// sun's map's region takes those of a mesh `alpha` over 0 of their own.
+fn receives_whole(inst: &Instance, j: usize) -> bool {
+    inst.receives_shadows
+        && inst.opacity >= 1.0
+        && !inst.state.as_ref().and_then(|s| s.meshes.get(j)).is_some_and(|r| r.hidden)
+}
+
+/// Whether mesh `j` of `inst` is drawn among what the shadows fall on,
+/// before they are laid, as the renderer draws it ([`receives_whole`]),
+/// not wholly see-through by the alpha it is drawn with: its bucket's
+/// first mesh's ([`crate::model::GpuMesh::bucket`]), as static geometry
+/// is drawn. What the lights' shadows' floor is the lowest of: a mesh
+/// of `alpha` 0 of its own drawn so is under it.
+fn receives_on(inst: &Instance, j: usize) -> bool {
+    if !receives_whole(inst, j) {
+        return false;
+    }
+    let Some(mesh) = inst.model.meshes.get(j) else { return false };
+    let lead = mesh.bucket;
+    let material = inst.model.meshes.get(lead).map_or(1.0, |m| m.material.alpha);
+    let replaced = inst.state.as_ref().and_then(|s| s.meshes.get(lead));
+    replaced.and_then(|r| r.alpha).unwrap_or(material) > 0.0
+}
+
+/// The box around what receives the lights' shadows in `scene` (as it
+/// is posed: [`receives_on`], of the meshes known to be somewhere),
+/// `NO_BOX` where nothing does. The one walk where the sun's plan made
+/// none ([`plan_and_receivers`]).
+pub(crate) fn receivers(scene: &Scene) -> (Vec3, Vec3) {
+    let mut receivers = crate::reach::NO_BOX;
+    for inst in scene.instances.iter().filter(|i| i.receives_shadows && i.opacity >= 1.0) {
         let pose: &[Mat4] = inst.pose.as_deref().unwrap_or(&inst.model.rest);
-        for mesh in &inst.model.meshes {
+        for (j, mesh) in inst.model.meshes.iter().enumerate() {
+            if !receives_on(inst, j) {
+                continue;
+            }
             let world = inst.transform * pose.get(mesh.node).copied().unwrap_or(Mat4::IDENTITY);
-            let low = world_box(world, mesh).0.z;
-            if low.is_finite() {
-                floor = floor.min(low);
+            let (min, max) = world_box(world, mesh);
+            if min.is_finite() && max.is_finite() {
+                receivers = (receivers.0.min(min), receivers.1.max(max));
             }
         }
     }
-    if floor.is_finite() { floor } else { f32::NEG_INFINITY }
+    receivers
+}
+
+/// The lights' shadows' floor ([`LightPlan::floor`]) of the box around
+/// what receives them: its bottom, minus infinity where nothing does.
+pub(crate) fn floor_of((min, max): (Vec3, Vec3)) -> f32 {
+    if min.cmple(max).all() { min.z } else { f32::NEG_INFINITY }
 }
 
 /// The frame's values the darkening pass reads (`darken_source`).
@@ -2750,6 +2823,104 @@ mod tests {
             // (Nor a light's shadow of it.)
             assert!(light_plan(&scene, &camera, MAP, false).is_none(), "at {place}");
         }
+    }
+
+    /// The sun's and the lights' shadows take the same lowest receiver:
+    /// a receiving instance drawn see-through (opacity under 1), drawn
+    /// after the shadows are laid and so darkened by none, lowers neither.
+    #[test]
+    fn the_sun_and_the_lights_take_one_floor() {
+        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let model = |m| std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(m)));
+        let mut caster = crate::probe::quad("rigid", 1.0, 1.0, [1.0; 3], false);
+        for n in &mut caster.nodes {
+            if let mg_mdl::NodeKind::Mesh(mesh) = &mut n.kind {
+                mesh.shadow = true;
+            }
+        }
+        let (ground, caster) =
+            (model(crate::probe::quad("ground", 4.0, 0.0, [1.0; 3], false)), model(caster));
+        let at = |x: f32, z: f32| Mat4::from_translation(Vec3::new(x, 0.0, z));
+        let tile = |x: f32, z: f32| Instance {
+            receives_shadows: true,
+            ..Instance::new(ground.clone(), at(x, z))
+        };
+        let scene = Scene {
+            instances: vec![
+                tile(0.0, 0.0),
+                Instance { opacity: 0.5, ..tile(0.0, -3.0) },
+                Instance {
+                    casts_light_shadows: true,
+                    ..Instance::new(caster.clone(), at(0.0, 0.5))
+                },
+            ],
+            area: crate::AreaLight {
+                ambient: Vec3::splat(0.2),
+                diffuse: Vec3::splat(0.6),
+                direction: Vec3::new(0.3, 0.2, 1.0),
+            },
+            shadows: Some(SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+            light_shadows: Some(SunShadows { opacity: 0.5, fade_limit: 45.0 }),
+            lights: vec![
+                PointLight::new(Vec3::new(3.0, 0.0, 3.0), Vec3::ONE, 10.0, false, 4)
+                    .casting(true, 10.0, 0.0, 10.0),
+            ],
+            ..Default::default()
+        };
+        let camera = Camera {
+            eye: Vec3::new(0.0, -8.0, 10.0),
+            target: Vec3::ZERO,
+            fov_y: 0.8,
+            near: 0.1,
+            far: 100.0,
+        };
+        let (sun, walked) = plan_and_receivers(&scene, &camera, 1.5, MAP);
+        let sun = sun.expect("a plan");
+        assert!(light_plan(&scene, &camera, MAP, false).is_some());
+        assert_eq!(sun.floor, 0.0);
+        assert_eq!(walked, Some(receivers(&scene)), "one rule for the walk and the sun's plan");
+        assert_eq!(floor_of(receivers(&scene)), sun.floor, "the lights' floor");
+        // (Without the sun's shadows, the same floor walked for alone.)
+        let night = Scene { shadows: None, ..scene };
+        assert_eq!(plan_and_receivers(&night, &camera, 1.5, MAP).1, None);
+        assert_eq!(floor_of(receivers(&night)), 0.0);
+        // (Nothing receiving: nothing cut.)
+        let bare = Scene { instances: vec![night.instances[2].clone()], ..night };
+        assert_eq!(floor_of(receivers(&bare)), f32::NEG_INFINITY);
+    }
+
+    /// A receiver's mesh is drawn with its bucket's first mesh's alpha
+    /// ([`crate::model::GpuMesh::bucket`]): one wholly see-through of its
+    /// own after a solid one of the same texture is drawn, and takes the
+    /// lights' shadows; one left out (Fade Geometry's) does not.
+    #[test]
+    fn a_receiver_s_mesh_receives_as_it_is_drawn() {
+        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let mut two = crate::probe::quad("two", 1.0, 0.0, [1.0; 3], false);
+        let mesh_node = two.nodes.iter().position(|n| matches!(n.kind, mg_mdl::NodeKind::Mesh(_)));
+        let mesh_node = mesh_node.expect("a mesh");
+        let mut second = two.nodes[mesh_node].clone();
+        second.name = "second".into();
+        two.nodes.push(second);
+        let mut model = crate::GpuModel::new(&gpu, std::sync::Arc::new(two));
+        assert_eq!(model.meshes.len(), 2);
+        model.meshes[1].bucket = 0;
+        model.meshes[1].material.alpha = 0.0;
+        let inst = Instance {
+            receives_shadows: true,
+            ..Instance::new(std::sync::Arc::new(model), Mat4::IDENTITY)
+        };
+        assert!(receives_on(&inst, 1), "drawn with its bucket's alpha");
+        assert!(receives_whole(&inst, 1));
+        assert!(!receives_on(&Instance { opacity: 0.5, ..inst.clone() }, 0));
+        assert!(!receives_on(&Instance { receives_shadows: false, ..inst.clone() }, 0));
+        let mut state = crate::scene::MeshState::new(&inst.model);
+        state.meshes[0].hidden = true;
+        let faded = Instance { state: Some(std::sync::Arc::new(state.clone())), ..inst.clone() };
+        assert!(!receives_on(&faded, 0) && receives_on(&faded, 1), "left out alone");
+        state.meshes[0] = crate::scene::MeshOverride { alpha: Some(0.0), ..Default::default() };
+        let gone = Instance { state: Some(std::sync::Arc::new(state)), ..inst.clone() };
+        assert!(!receives_on(&gone, 0) && !receives_on(&gone, 1), "its bucket gone");
     }
 
     /// The light's view looks down along the light: a point towards the
