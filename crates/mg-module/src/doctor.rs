@@ -3735,7 +3735,7 @@ fn items_without_model(d: &mut Doctor, key: ResKey, gff: &mg_gff::Gff) {
                         (Some(_), _) => ("BaseItem", judge(entry), name(entry)),
                         // (A blueprint that isn't there is another check's.)
                         (None, Some(r)) => {
-                            (reference, d.item_judged(r, &judge), Some(r.to_string()))
+                            (reference, d.item_judged(r, judge), Some(r.to_string()))
                         }
                         _ => continue,
                     };
