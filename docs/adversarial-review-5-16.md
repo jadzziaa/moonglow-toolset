@@ -465,8 +465,11 @@ pushed.
    log's scroll, and the galleries (already a page of picture rows).
    `PageList` is kept (question 12). The talk table's hint says "By a
    page". Tests: `a_page_is_the_rows_in_sight_less_one`, the tree's
-   steps, and three UI tests updated to the page. Manual chapters 01,
-   02, and 05.
+   steps, three UI tests updated to the page, and page keys added to
+   the module tree's, the resource browser's, the tileset tiles', and
+   Open Script's tests. With `page_rows` forced to one row, 12 UI tests
+   fail; the hak table, the report tables, Problems, and the NUI tree
+   have no page test of their own. Manual chapters 01, 02, and 05.
 7. **FM1: a cap on the size an NWSync manifest may declare for one
    file.** The largest resource seen on this machine is 49.8 MB.
    Choices: **a** 256 MiB; **b** no cap; **c** another number.
@@ -520,17 +523,22 @@ pushed.
     Answer: `Q11: a` (or `b`)
 
     **Ruled `Q11: a`.** Done: each window watches the settings file (a
-    thread, once a second), takes in every setting it did not change
-    itself (`Settings::taking`), and saves a setting changed in it
-    within a second. Another game folder, user folder, or language
+    thread, once a second), takes in every option of Tools › Options
+    that it did not change itself (`Settings::taking`, through
+    `OptionsDraft::apply` as Options › OK), and saves a setting changed
+    in it within a second. Each window keeps its own layout (the docks',
+    panels', and windows' sizes, the panels shown, what is open), which
+    is not an option. Another game folder, user folder, or language
     edited goes as Options › OK does (the game's data read again, after
     the question about unsaved work), asked once while it waits or is
     refused. Tests: `another_window_s_option_is_taken_at_once`
     (settings), `settings_another_window_saved_are_taken_at_once`, and
-    `settings_taken_stay_while_the_window_draws` (no setting a frame
-    writes from the window's own state comes back: the docks', the
-    panels', and the windows' sizes, the panels hidden, the recent
-    modules). Manual chapter 10.
+    `settings_taken_are_the_options_and_stay_while_the_window_draws`.
+    The window's watch and take were run once on the off-screen
+    display: Light theme set in the settings file from outside, and the
+    open window took it within a second and was drawn light. (The
+    off-screen display shows a window's new frames only after an input,
+    a theme set in the window itself too.) Manual chapter 10.
 12. **Public code with no caller in the toolset or the viewer**:
     `KeptLayout` (`mg-uikit/src/stack.rs:490-539`), `PageList`,
     `ListOutput`, and `PAGE_LIST` (`mg-uikit/src/pages.rs:323-515`),
@@ -601,8 +609,13 @@ pushed.
     (`ChoiceRows::Shared`, from the `Arc` that `table_choices` gives)
     and tells it by its address, the key holding the `Arc` so that no
     other list can come to that address while the key is kept; borrowed
-    rows are hashed as before. The callers that pass the `Arc` (the
-    blueprint forms' 2DA fields, Find's row lists) take it unchanged.
+    rows are hashed as before. A type check (the slice conversions taken
+    away) showed which callers pass the `Arc`: the blueprint forms' 2DA
+    fields (the appearances, races, phenotypes, packages, and the
+    others), Area Properties' lists, and Find's row lists. Lists made in
+    the frame stay hashed: the 2DA panel's row choice (made of the open
+    table each frame while open), the sound sets filtered by gender and
+    type, a variable's offered values, and the short fixed lists.
     Measured (release): the key of 15,000 rows, 113 µs hashed against 8
     ns by address. Test:
     `a_shared_list_is_told_by_its_address_and_held`.
@@ -731,7 +744,8 @@ From the owner's answers to the questions (`ar516-rulings`):
   Windows yet).
 - After a hak save whose changes could not be read back, Update Source
   unpacks the whole hak into its source.
-- An option changed in one Moonglow window shows at once in the others.
+- An option changed in one Moonglow window shows at once in the others
+  (each window keeps its own layout).
 - `mg test` and `mg watch` show `mg serve`'s help texts for the server
   options.
 - A sun shadow falls on a mesh drawn with its own alpha 0 too.
