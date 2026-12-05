@@ -956,11 +956,7 @@ fn sources_read(
     edited: Option<(ResKey, &[u8])>,
 ) -> std::collections::HashSet<ResKey> {
     let script = |name: &str| {
-        let name = name.trim();
-        let name =
-            name.len().checked_sub(4).filter(|&at| name.is_char_boundary(at)).map_or(name, |at| {
-                if name[at..].eq_ignore_ascii_case(".nss") { &name[..at] } else { name }
-            });
+        let name = mg_core::text::strip_suffix_ascii_ci(name.trim(), ".nss");
         mg_core::ResRef::from_str(name).ok().map(|r| ResKey::new(r.to_lowercase(), ResType::NSS))
     };
     let mut needed: std::collections::HashSet<ResKey> = names.iter().copied().collect();

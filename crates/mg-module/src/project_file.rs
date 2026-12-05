@@ -2122,12 +2122,7 @@ impl ProjectFile {
     /// names one: `None` where the project does not link the hak.
     pub fn hak_source(&self, hak: &str) -> Option<(PathBuf, Option<String>)> {
         let root = self.path.as_deref()?.parent()?;
-        let name = hak.trim();
-        let name = name
-            .len()
-            .checked_sub(4)
-            .filter(|&n| name.is_char_boundary(n) && name[n..].eq_ignore_ascii_case(".hak"))
-            .map_or(name, |n| &name[..n]);
+        let name = mg_core::text::strip_suffix_ascii_ci(hak.trim(), ".hak");
         let link = self.haks.get(&name.to_ascii_lowercase())?;
         let dir = match link.path.as_str() {
             "" | "." => root.to_path_buf(),
