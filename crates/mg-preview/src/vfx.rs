@@ -194,7 +194,12 @@ pub fn progfx(game: &GameData, row: u32) -> Option<ProgFx> {
 /// item's Light property gives one ([`crate::item_light`]); where it is
 /// on its target is the caller's.
 pub fn light(game: &GameData, effect: &VisualEffect) -> Option<(String, String, bool)> {
-    let row = effect.progfx[1]? as usize;
+    progfx_light(game, effect.progfx[1]? as usize)
+}
+
+/// [`light`] of `progfx.2da` row `row`: its model, its animation and
+/// whether it casts shadows, where the row is a light (type 4).
+pub(crate) fn progfx_light(game: &GameData, row: usize) -> Option<(String, String, bool)> {
     let t = game.table("progfx").ok()?;
     (cell_int(&t, row, "Type") == Some(4)).then_some(())?;
     Some((

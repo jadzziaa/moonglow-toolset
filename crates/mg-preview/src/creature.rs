@@ -445,15 +445,14 @@ pub fn item_light(game: &GameData, light: crate::LightProperty) -> Option<crate:
     let step = usize::from(light.brightness).checked_sub(1).filter(|s| *s < 4)?;
     let effect = LIGHT_EFFECTS.get(usize::from(light.color))? + step;
     let effects = game.table("visualeffects").ok()?;
+    // (The effect's row read for its progfx row alone: unlike
+    // [`crate::vfx::row`], one without a `Label` gives its light too.)
     let progfx = usize::try_from(cell_int(&effects, effect, "ProgFX_Duration")?).ok()?;
-    let rows = game.table("progfx").ok()?;
-    if cell_int(&rows, progfx, "Type") != Some(4) {
-        return None;
-    }
+    let (model, animation, shadows) = crate::vfx::progfx_light(game, progfx)?;
     Some(crate::EffectLight {
-        model: cell(&rows, progfx, "Param7")?.to_ascii_lowercase(),
-        animation: cell(&rows, progfx, "Param1")?.to_string(),
-        shadows: cell_int(&rows, progfx, "Param3").is_some_and(|v| v != 0),
+        model,
+        animation,
+        shadows,
         attach: Some(CREATURE_LIGHT_NODE.into()),
         offset: CREATURE_LIGHT_OFFSET,
     })
