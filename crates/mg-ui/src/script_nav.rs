@@ -115,6 +115,53 @@ fn source<'a>(
     }
 }
 
+/// Search Results' rows of `refs`: each reference's script, line (from
+/// 0) and the line's text. Each file is read once and its lines walked
+/// forward as the references go (they come sorted by file, then place;
+/// one before the last starts the walk again): read again and counted
+/// from its start at each reference, 2,000 uses in a large include took
+/// seconds.
+fn reference_hits(
+    refs: &[mg_script::analysis::Location],
+    src: &mut impl FnMut(&str) -> Option<Arc<str>>,
+) -> Vec<crate::search_results::Hit> {
+    // (The file read, how far its lines are walked: the place, the line
+    // there and where that line starts.)
+    let mut file: Option<(&str, Option<Arc<str>>)> = None;
+    let (mut at, mut line, mut line_start) = (0, 0, 0);
+    let mut hits = Vec::new();
+    for r in refs {
+        if file.as_ref().is_none_or(|(name, _)| *name != r.file) {
+            file = Some((&r.file, src(&r.file)));
+            (at, line, line_start) = (0, 0, 0);
+        }
+        let Some((_, Some(text))) = &file else { continue };
+        let Some(k) = tools::nss(&r.file) else { continue };
+        let start = r.span.start;
+        if text.get(..start).is_none() {
+            continue;
+        }
+        if start < at {
+            (at, line, line_start) = (0, 0, 0);
+        }
+        let bytes = text.as_bytes();
+        for (i, b) in bytes[at..start].iter().enumerate() {
+            if *b == b'\n' {
+                line += 1;
+                line_start = at + i + 1;
+            }
+        }
+        at = start;
+        let end = bytes[line_start..]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(text.len(), |e| line_start + e);
+        let shown = text.get(line_start..end).unwrap_or("").trim().to_string();
+        hits.push(crate::search_results::Hit::Line { script: k, line, text: shown });
+    }
+    hits
+}
+
 /// `text` with `new` at each of `spans` (byte ranges, in order), each of
 /// which holds `old`; `None` where one does not (it overlaps the one
 /// before, lies past the text's end or inside a character, or holds
@@ -272,21 +319,12 @@ impl Moonglow {
     pub fn show_references(&mut self, d: &Declaration, from: Option<ResKey>) {
         self.sync_nav();
         let files = self.module_scripts();
-        let mut hits = Vec::new();
-        {
+        let mut hits = {
             let Moonglow { scripts, ws, game, script_nav, .. } = self;
             let mut src = source(scripts, ws.as_ref(), game.as_deref());
             let refs = script_nav.index.references(d, &files, &mut src);
-            for r in &refs {
-                let (Some(k), Some(text)) = (tools::nss(&r.file), src(&r.file)) else { continue };
-                if text.get(..r.span.start).is_none() {
-                    continue;
-                }
-                let line = mg_core::text::line_of(text.as_bytes(), r.span.start) - 1;
-                let shown = text.lines().nth(line).unwrap_or("").trim().to_string();
-                hits.push(crate::search_results::Hit::Line { script: k, line, text: shown });
-            }
-        }
+            reference_hits(&refs, &mut src)
+        };
         let n = hits.len();
         hits.truncate(tools::MAX_RESULTS);
         let cut = tools::results_cut(n);
@@ -557,5 +595,55 @@ pub(crate) fn rename_window(app: &mut Moonglow, ctx: &egui::Context) {
         app.rename_symbol(&decl, &new);
     } else if open && !cancel {
         app.script_nav.rename = Some((decl, name));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::search_results::Hit;
+    use mg_script::analysis::Location;
+
+    /// The rows of references, as reading each file again and counting
+    /// its lines from the start gave them: CRLF and characters of two
+    /// bytes, the last line, a file of its own, one out of order, and one
+    /// past a file's end (left out).
+    #[test]
+    fn references_are_listed_by_their_lines() {
+        let a = "int X = 1;\r\nvoid f() {\n  // é X\n  X;\n}\nX";
+        let b = "X";
+        let mut src = |name: &str| match name {
+            "a" => Some(Arc::from(a)),
+            "b" => Some(Arc::from(b)),
+            _ => None,
+        };
+        let at = |file: &str, start: usize| Location { file: file.into(), span: start..start + 1 };
+        let x = |text: &str, n: usize| text.match_indices('X').nth(n).unwrap().0;
+        let refs = [
+            at("a", x(a, 0)),
+            at("a", x(a, 1)),
+            at("a", x(a, 2)),
+            at("a", x(a, 3)),
+            at("a", x(a, 1)),
+            at("a", 999),
+            at("b", 0),
+            at("gone", 0),
+        ];
+        let hit = |file: &str, line: usize, text: &str| Hit::Line {
+            script: tools::nss(file).unwrap(),
+            line,
+            text: text.into(),
+        };
+        assert_eq!(
+            reference_hits(&refs, &mut src),
+            [
+                hit("a", 0, "int X = 1;"),
+                hit("a", 2, "// é X"),
+                hit("a", 3, "X;"),
+                hit("a", 5, "X"),
+                hit("a", 2, "// é X"),
+                hit("b", 0, "X"),
+            ]
+        );
     }
 }
