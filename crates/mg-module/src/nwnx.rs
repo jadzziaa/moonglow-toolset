@@ -486,7 +486,8 @@ pub fn script_use(module: &crate::Module) -> ScriptUse {
         let Some(src) = module.get(&key) else { continue };
         let name = key.resref.to_string();
         let mut calls = false;
-        for inc in mg_script::lex::includes(src) {
+        let toks = mg_script::lex::tokenize(src);
+        for inc in mg_script::lex::includes_in(src, &toks) {
             let inc = String::from_utf8_lossy(&src[inc.name]).to_ascii_lowercase();
             if inc.starts_with("nwnx") {
                 calls = true;
@@ -496,7 +497,7 @@ pub fn script_use(module: &crate::Module) -> ScriptUse {
                 }
             }
         }
-        calls |= calls_nwnx(src);
+        calls |= calls_nwnx(src, &toks);
         if calls {
             out.calling.push(name);
         }
@@ -504,9 +505,9 @@ pub fn script_use(module: &crate::Module) -> ScriptUse {
     out
 }
 
-/// Whether a source calls `NWNXCall` (outside its comments).
-fn calls_nwnx(src: &[u8]) -> bool {
-    let toks = mg_script::lex::tokenize(src);
+/// Whether a source, split into `toks`, calls `NWNXCall` (outside its
+/// comments).
+fn calls_nwnx(src: &[u8], toks: &[mg_script::lex::Token]) -> bool {
     toks.iter().any(|t| t.kind.is_significant() && &src[t.span.clone()] == b"NWNXCall")
 }
 
