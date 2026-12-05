@@ -40,9 +40,11 @@ pub const REBASE: f32 = 3600.0;
 
 /// How many whole rounds of a loop one step hears the events of, at
 /// most: a loop far shorter than the step (a hak's model can give any
-/// length above zero) would otherwise repeat its events thousands of
-/// times.
-const LOOP_ROUNDS_HEARD: usize = 16;
+/// length above zero) would otherwise repeat its events without end.
+/// It is far above what a real loop and a long step come to (a loop of
+/// a second stepped by a quarter of an hour is 900 rounds, and each
+/// event of each is heard: `mg-area`'s `a_time_kept_for_days_stays_fine`).
+const LOOP_ROUNDS_HEARD: usize = 4096;
 
 /// What follows an animation played once ([`Mode::Once`]).
 #[derive(Debug, Clone, PartialEq)]
