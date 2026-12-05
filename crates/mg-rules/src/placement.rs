@@ -18,6 +18,17 @@ use crate::ObjectKind;
 /// saves). A nasher project keeps it out of its files (`mg_module::locks`).
 pub const LOCKED: &str = "MG_Locked";
 
+/// The field Moonglow marks an object with whose small height above the
+/// floor under it the builder set by hand (Alt + drag, Page Up and Page
+/// Down, Drop onto Object, Adjust Location's Z, placed onto an object): a
+/// byte the game and Aurora don't read (Aurora drops it when it saves).
+/// Up to 0.25 m above the floor, an object without it stands on the floor
+/// when it is dragged, copied or pasted; one with it keeps its height
+/// (review 5.16 AV4). It is set only where it changes that (a lift over 0
+/// and up to 0.25 m), and taken away where a hand puts it elsewhere. A
+/// nasher project keeps it in its files, as it does [`OUTLINE_COLOR`].
+pub const LIFTED: &str = "MG_Lifted";
+
 /// The field Moonglow keeps a placed encounter's own outline color in
 /// (Properties › Basic › Outline color): a DWORD 0x00BBGGRR, as an area's
 /// lighting colors are stored, which the game and Aurora don't read

@@ -321,6 +321,9 @@ pub struct Object {
     pub spawn_points: Vec<(Vec3, f32)>,
     /// Locked in the area editor ([`LOCKED`]).
     pub locked: bool,
+    /// Its small height above the floor set by hand
+    /// ([`mg_rules::placement::LIFTED`]).
+    pub lifted: bool,
     /// Its outline's own color, red, green and blue (an encounter's:
     /// [`mg_rules::placement::OUTLINE_COLOR`]); `None`, its kind's.
     pub outline_color: Option<[u8; 3]>,
@@ -381,6 +384,7 @@ impl Object {
             conversation: None,
             spawn_points: Vec::new(),
             locked: false,
+            lifted: false,
             outline_color: None,
             state: 0,
             key: None,
@@ -455,6 +459,7 @@ impl Object {
             conversation: s.resref("Conversation").filter(|r| !r.is_empty()),
             spawn_points: points,
             locked: s.integer(LOCKED).is_some_and(|v| v != 0),
+            lifted: s.integer(mg_rules::placement::LIFTED).is_some_and(|v| v != 0),
             outline_color: mg_rules::placement::outline_color(s),
             state: mg_preview::saved_state(kind, s),
             key: None,

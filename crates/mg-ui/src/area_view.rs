@@ -1850,6 +1850,12 @@ impl AreaView {
 
     /// The object under the pointer.
     pub fn pick(&self, pos: Pos2) -> Option<usize> {
+        // (Locked objects can't be picked: a click passes them by.)
+        self.pick_by(pos, &|o| !o.locked)
+    }
+
+    /// The nearest object shown under `pos` that `keep` takes.
+    fn pick_by(&self, pos: Pos2, keep: &dyn Fn(&mg_area::AreaObject) -> bool) -> Option<usize> {
         let (model, scene, ray) = (self.model.as_ref()?, self.scene.as_ref()?, self.ray(pos)?);
         // (By the models themselves: a click through the empty part of a
         // wide box reaches what is behind it.)
@@ -1858,8 +1864,7 @@ impl AreaView {
             &ray,
             &|i| scene.bounds(model, i),
             &|i| scene.ray_hit(model, i, &ray),
-            // (Locked objects can't be picked: a click passes them by.)
-            &|o| self.show[o.kind.index()] && !o.locked,
+            &|o| self.show[o.kind.index()] && keep(o),
         )
     }
 
@@ -1916,9 +1921,10 @@ impl AreaView {
     /// readout (Traps): its name (traps.2da's `TrapName`, else its
     /// `Label`, else its row) and its detect and disarm DCs: "Trap: Holy
     /// Trap, Average (detect DC 20, disarm DC 25)". `None` where the
-    /// object there has no trap.
+    /// object there has no trap. A locked object, which a click passes by,
+    /// is named too: its red box is drawn (review 5.16 AV3).
     pub fn trap_under(&self, game: &mg_rules::GameData, pos: Pos2) -> Option<TrapReadout> {
-        let o = &self.model.as_ref()?.objects[self.pick(pos)?];
+        let o = &self.model.as_ref()?.objects[self.pick_by(pos, &|_| true)?];
         let trap = o.trap?;
         let row = usize::from(trap.kind);
         let table = game.table("traps").ok();
@@ -7289,7 +7295,10 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
                 if !matches!(drag, Drag::Turn { .. } | Drag::Spin { .. }) {
                     view.key_turn = None;
                 }
-                commit_moves(app, view, &moved, label);
+                match label {
+                    "Raise" => commit_hand_moves(app, view, &moved, label),
+                    _ => commit_moves(app, view, &moved, label),
+                }
             }
             None => {}
         }
@@ -7666,6 +7675,13 @@ fn append_object(
     what: String,
     by: &'static str,
 ) -> bool {
+    // (Put down onto an object, or stepped by Page Up and Page Down: a
+    // small height set by hand, marked so: review 5.16 AV4.)
+    let mut item = item;
+    let at = ["XPosition", "YPosition", "ZPosition"].map(|l| item.float(l).unwrap_or(0.0));
+    if hand_lifted(view.ground.as_ref(), kind, Vec3::from(at)) {
+        item.set(mg_area::LIFTED, mg_gff::Value::Byte(1));
+    }
     let Some(ws) = app.ws.as_mut() else { return false };
     let git = view.git();
     let index = ws.doc(&git).ok().and_then(|g| g.root.list(kind.list())).map_or(0, <[_]>::len);
@@ -8023,9 +8039,51 @@ fn raise(o: &mut Orbit, by: f32) {
 /// One command that puts each object (by its position in the model) where
 /// the drag left it.
 fn commit_moves(app: &mut Moonglow, view: &AreaView, moved: &[(usize, Vec3, f32)], label: &str) {
-    if let Some(command) = moves_command(app, view, moved, label) {
+    if let Some(command) = moves_command(app, view, moved, label, false) {
         app.actions.push(Action::Apply(command));
     }
+}
+
+/// [`commit_moves`] for a height set by hand (Alt + drag, Page Up and
+/// Page Down, Drop onto Object, Drop to Ground): each object's small lift
+/// is marked so ([`hand_lift_edit`]).
+fn commit_hand_moves(
+    app: &mut Moonglow,
+    view: &AreaView,
+    moved: &[(usize, Vec3, f32)],
+    label: &str,
+) {
+    if let Some(command) = moves_command(app, view, moved, label, true) {
+        app.actions.push(Action::Apply(command));
+    }
+}
+
+/// The edit that marks object `o`, standing at `to` with its height set
+/// by hand, as lifted so ([`mg_area::LIFTED`]): where its height above
+/// the floor under it is over 0 and up to [`ON_GROUND`], which a drag or
+/// a copy would otherwise put on the floor; the mark taken away where it
+/// is anywhere else. `None` where the mark is as it should be already.
+pub(crate) fn hand_lift_edit(
+    ground: Option<&Ground>,
+    git: ResKey,
+    o: &mg_area::AreaObject,
+    to: Vec3,
+) -> Option<mg_edit::Edit> {
+    let want = hand_lifted(Some(ground?), o.kind, to);
+    (want != o.lifted).then(|| mg_edit::Edit::SetField {
+        key: git,
+        path: mg_edit::GffPath::root().item(o.kind.list(), o.index),
+        label: mg_area::LIFTED.into(),
+        value: want.then_some(mg_gff::Value::Byte(1)),
+    })
+}
+
+/// Whether an object of `kind` standing at `to`, its height set by hand,
+/// is marked lifted ([`mg_area::LIFTED`]): it is over 0 and up to
+/// [`ON_GROUND`] above the floor under it.
+fn hand_lifted(ground: Option<&Ground>, kind: ObjectKind, to: Vec3) -> bool {
+    let lift = ground.and_then(|g| g.floor_under(to.truncate(), to.z, SUNK)).map(|f| to.z - f);
+    lifts(kind) && lift.is_some_and(|l| l > 0.0 && l <= ON_GROUND)
 }
 
 /// The command that stands each object (by its place in the model) where
@@ -8035,6 +8093,7 @@ fn moves_command(
     view: &AreaView,
     moved: &[(usize, Vec3, f32)],
     label: &str,
+    hand: bool,
 ) -> Option<Command> {
     let (Some(model), Some(ws)) = (&view.model, app.ws.as_mut()) else { return None };
     let git = view.git();
@@ -8046,6 +8105,9 @@ fn moves_command(
         let o = &model.objects[i];
         let Some(s) = doc.root.list(o.kind.list()).and_then(|l| l.get(o.index)) else { continue };
         edits.extend(mg_area::edit::move_edits_on(git, o, s, position, rotation, Some(&on)));
+        if hand {
+            edits.extend(hand_lift_edit(view.ground.as_ref(), git, o, position));
+        }
     }
     (!edits.is_empty()).then(|| Command::new(label, edits))
 }
@@ -8696,7 +8758,7 @@ fn commit_key_turn(app: &mut Moonglow, view: &mut AreaView, now: bool) {
     let selected = std::mem::replace(&mut view.selection, k.selection);
     let moved = view.turned(k.by);
     view.selection = selected;
-    if let Some(command) = moves_command(app, view, &moved, "Rotate") {
+    if let Some(command) = moves_command(app, view, &moved, "Rotate", false) {
         if !now {
             app.actions.push(Action::Apply(command));
         } else if let Err(e) = app.apply(command) {
@@ -8819,7 +8881,7 @@ fn drop_to_ground(app: &mut Moonglow, view: &AreaView) {
             ((z - o.position.z).abs() > 1e-4).then_some((i, xy.extend(z), o.rotation))
         })
         .collect();
-    commit_moves(app, view, &moved, "Drop to Ground");
+    commit_hand_moves(app, view, &moved, "Drop to Ground");
 }
 
 /// How far above an object Drop onto Object looks for a surface, meters:
@@ -8853,7 +8915,7 @@ fn drop_onto_objects(app: &mut Moonglow, view: &AreaView) {
             ))
         })
         .collect();
-    commit_moves(app, view, &moved, "Drop onto Object");
+    commit_hand_moves(app, view, &moved, "Drop onto Object");
 }
 
 /// How near a surface an object counts as standing on it, meters (what
@@ -8900,7 +8962,7 @@ fn step_to_surface(app: &mut Moonglow, view: &AreaView, up: bool) {
         .map(|(o, &i)| (i, o.position + Vec3::Z * by, o.rotation))
         .collect();
     let label = if up { "Raise to Surface" } else { "Lower to Surface" };
-    commit_moves(app, view, &moved, label);
+    commit_hand_moves(app, view, &moved, label);
 }
 
 /// Page Up and Page Down while placing: the blueprint about to be placed
@@ -10282,13 +10344,16 @@ const SUNK: f32 = 1.0;
 /// Up to [`ON_GROUND`] above that floor, it stands on it (0): a post put
 /// on the drawn treads of steps a little over their walkmesh's ramp, or
 /// left so by another program, otherwise floated as far over the gravel
-/// when copied there (the owner's report, 5.16.0).
+/// when copied there (the owner's report, 5.16.0). Not one whose height
+/// was set so by hand ([`mg_area::LIFTED`], [`hand_lift_edit`]): it keeps
+/// it (the owner's ruling on review 5.16's AV4).
 fn lift_over(ground: Option<&Ground>, o: &mg_area::AreaObject) -> Option<f32> {
     let floor = ground?.floor_under(o.position.truncate(), o.position.z, SUNK)?;
     let lift = o.position.z - floor;
     Some(match o.kind {
         ObjectKind::Creature => 0.0,
-        _ if lift > 0.0 && lift <= ON_GROUND => 0.0,
+        // (Unless its height was set so by hand: review 5.16 AV4.)
+        _ if lift > 0.0 && lift <= ON_GROUND && !o.lifted => 0.0,
         _ => lift,
     })
 }

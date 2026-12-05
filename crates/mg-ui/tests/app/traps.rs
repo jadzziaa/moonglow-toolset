@@ -95,6 +95,21 @@ fn traps_box_the_trapped_doors_and_placeables_in_red() {
     assert!(said.short().ends_with(" · DC 20 / 25"), "{said:?}");
     let plain = screen(&h, area, PLAIN + Vec3::new(0.0, 0.0, 0.4));
     assert_eq!(h.state().area_views[&area].trap_under(&game, plain), None, "no trap");
+    // A locked chest, which a click passes by, is named all the same: its
+    // red box is drawn (review 5.16 AV3).
+    {
+        let model = h.state_mut().area_views.get_mut(&area).unwrap().model.as_mut().unwrap();
+        let chest = (model.objects.iter_mut())
+            .find(|o| o.kind == ObjectKind::Placeable && o.trap.is_some())
+            .unwrap();
+        chest.locked = true;
+    }
+    assert_eq!(h.state().area_views[&area].pick(at), None, "a click passes it by");
+    assert_eq!(h.state().area_views[&area].trap_under(&game, at), Some(said.clone()), "locked");
+    {
+        let model = h.state_mut().area_views.get_mut(&area).unwrap().model.as_mut().unwrap();
+        model.objects.iter_mut().for_each(|o| o.locked = false);
+    }
     h.hover_at(at);
     h.run_steps(3);
     let fits = |h: &Harness<'_, Moonglow>| {

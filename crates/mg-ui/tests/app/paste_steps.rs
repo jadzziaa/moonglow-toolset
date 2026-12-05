@@ -188,3 +188,68 @@ fn up_to_a_quarter_meter_stands_on_the_ground_and_higher_keeps_its_lift() {
         }
     }
 }
+
+/// The owner's ruling on review 5.16's AV4: a small height above the
+/// floor set by hand is kept. A post raised 0.1 m with Adjust Location's
+/// Z is marked so (`MG_Lifted`): a paste and a drag keep its 0.1 m, up and
+/// down the steps. Drop to Ground puts it on the floor and takes the mark
+/// away, and a drag then keeps it on the floor.
+#[test]
+fn a_small_lift_set_by_hand_is_kept() {
+    let at: &'static [Vec3] = Box::leak(Box::new([Vec3::new(15.0, 13.0, 4.0)]));
+    let Some((mut h, area)) = harness("paste-steps-hand-lift", at) else { return };
+    let lifted = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
+        let list = git.root.list("Placeable List").unwrap();
+        list.iter().map(|p| p.byte(mg_area::LIFTED) == Some(1)).collect::<Vec<_>>()
+    };
+    {
+        let app = h.state_mut();
+        app.adjust = mg_ui::area_tools::adjust(&app.area_views[&area]);
+        let a = app.adjust.as_mut().unwrap();
+        a.position.z = 4.1;
+        a.changed[2] = true;
+    }
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    settle(&mut h);
+    assert!((placeables(&mut h, area)[0].z - 4.1).abs() < 1e-4);
+    assert_eq!(lifted(&mut h), [true], "marked lifted by hand");
+    // Pasted on the street and on the steps: 0.1 m above the face.
+    copy(&mut h, area);
+    for x in [11.0f32, 12.7] {
+        let to = Vec3::new(x, 12.0, face(&h, area, Vec2::new(x, 12.0)));
+        paste(&mut h, area, to, None);
+        let q = *placeables(&mut h, area).last().unwrap();
+        let f = face(&h, area, q.truncate());
+        assert!((q.z - f - 0.1).abs() < 0.01, "pasted at {to}: {q}, face {f}");
+    }
+    assert_eq!(lifted(&mut h), [true, true, true], "the copies keep the mark");
+    // Dragged up the steps onto the street: 0.1 m above it.
+    let drag_to = |h: &mut Harness<'_, Moonglow>, to: Vec3| {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection = vec![(ObjectKind::Placeable, 0)];
+        settle(h);
+        let from = placeables(h, area)[0];
+        let (a, b) = (screen(h, area, from), screen(h, area, to));
+        drag(h, a, b);
+        settle(h);
+        let q = placeables(h, area)[0];
+        assert!((q.truncate() - from.truncate()).length() > 1.0, "moved: {from} to {q}");
+        q.z - face(h, area, q.truncate())
+    };
+    let lift = drag_to(&mut h, Vec3::new(11.0, 13.0, 5.0));
+    assert!((lift - 0.1).abs() < 0.01, "dragged: {lift}");
+    // Drop to Ground (G): on the floor, the mark taken away.
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Placeable, 0)];
+    let middle = h.state().area_views[&area].rect.center();
+    h.hover_at(middle);
+    h.key_press(egui::Key::G);
+    h.run_steps(3);
+    settle(&mut h);
+    assert_eq!(lifted(&mut h)[0], false, "on the ground, not marked");
+    let lift = drag_to(&mut h, Vec3::new(14.5, 12.5, 4.0));
+    assert!(lift.abs() < 0.01, "on the ground still: {lift}");
+}

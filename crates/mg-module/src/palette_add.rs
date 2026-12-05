@@ -154,7 +154,11 @@ pub fn copy_resref_named(
 fn placement_fields(t: ResType) -> Vec<&'static str> {
     let Some(kind) = ObjectKind::from_restype(t) else { return Vec::new() };
     let mut out = crate::placement::fields_of(kind);
-    out.extend([mg_rules::placement::LOCKED, mg_rules::placement::OUTLINE_COLOR]);
+    out.extend([
+        mg_rules::placement::LOCKED,
+        mg_rules::placement::OUTLINE_COLOR,
+        mg_rules::placement::LIFTED,
+    ]);
     match kind {
         ObjectKind::Sound => out.push("GeneratedType"),
         ObjectKind::Encounter => out.push("SpawnPointList"),

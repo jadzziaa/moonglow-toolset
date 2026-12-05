@@ -301,6 +301,9 @@ pub struct AreaObject {
     /// Its outline's own color, red, green and blue ([`OUTLINE_COLOR`],
     /// an encounter's); `None`, its kind's.
     pub outline_color: Option<[u8; 3]>,
+    /// Its small height above the floor set by hand ([`LIFTED`]): kept
+    /// when it is dragged, copied or pasted.
+    pub lifted: bool,
     /// A door's or placeable's `AnimationState` (a door: 0 closed, 1 and 2
     /// open one way or the other).
     pub state: u8,
@@ -323,6 +326,10 @@ pub use mg_rules::placement::LOCKED;
 /// The field Moonglow keeps a placed encounter's own outline color in
 /// (a DWORD 0x00BBGGRR the game and Aurora don't read).
 pub use mg_rules::placement::OUTLINE_COLOR;
+
+/// The field Moonglow marks an object with whose small height above the
+/// floor the builder set by hand (a byte the game and Aurora don't read).
+pub use mg_rules::placement::LIFTED;
 
 impl AreaObject {
     /// Reads the object `index` of the GIT list of `kind`: its values
@@ -355,6 +362,7 @@ impl AreaObject {
             spawn_points,
             spawn_facings,
             locked: o.locked,
+            lifted: o.lifted,
             outline_color: o.outline_color,
             state: o.state,
             laid: o.laid,
@@ -766,6 +774,7 @@ pub const PLACED_ONLY: &[&str] = &[
     "Tag",
     LOCKED,
     OUTLINE_COLOR,
+    LIFTED,
 ];
 
 /// An area as the editor shows it.

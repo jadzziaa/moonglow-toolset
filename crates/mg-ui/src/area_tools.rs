@@ -805,6 +805,10 @@ fn apply_location(app: &mut Moonglow, a: &AdjustLocation) {
         }
         let rotation = if a.changed[3] { a.bearing.to_radians() } else { o.rotation };
         edits.extend(mg_area::edit::move_edits_on(git, o, s, p, rotation, Some(&on)));
+        // (Its Z typed in is a height set by hand: review 5.16 AV4.)
+        if a.changed[2] {
+            edits.extend(crate::area_view::hand_lift_edit(view.ground(), git, o, p));
+        }
         if (a.visual_changed.any() || a.speed_changed) && o.takes_visual_transform() {
             // (What wasn't changed here, each its own: a speed alone
             // changed leaves the object's transform as it was, and editing
