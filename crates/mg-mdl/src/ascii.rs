@@ -456,7 +456,7 @@ fn build_mesh(raw: &RawNode<'_>, m: &mut Mesh, notes: &mut Vec<Note>) -> SourceM
         material: u32,
     }
     let walkmesh = raw.ty == "aabb";
-    let mut dropped = 0;
+    let (mut dropped, mut short) = (0, 0);
     // A walkmesh's face past the vertices: where it is among the faces, a
     // vertex of its own the mesh has (else the first), and its material.
     // Its tree names its faces by number, so it is kept there with no
@@ -465,10 +465,19 @@ fn build_mesh(raw: &RawNode<'_>, m: &mut Mesh, notes: &mut Vec<Note>) -> SourceM
     let mut faces: Vec<F> = Vec::new();
     for r in raw.list("faces") {
         let n = |i: usize| r.get(i).and_then(|w| w.parse::<f32>().ok()).map(|v| v as i64);
-        let (Some(a), Some(b), Some(c)) = (n(0), n(1), n(2)) else { continue };
-        let v = [a, b, c];
         let material = n(7).unwrap_or(0).max(0) as u32;
         let has = |x: i64| x >= 0 && (x as usize) < verts.len();
+        // (A row of fewer than three vertices is no face either, and keeps
+        // its place on a walkmesh as one past the vertices does.)
+        let (Some(a), Some(b), Some(c)) = (n(0), n(1), n(2)) else {
+            short += 1;
+            if walkmesh && !verts.is_empty() {
+                let on = (0..3).filter_map(n).find(|&x| has(x)).unwrap_or(0) as usize;
+                stand_ins.push((faces.len() + stand_ins.len(), on, material));
+            }
+            continue;
+        };
+        let v = [a, b, c];
         if !v.iter().all(|&x| has(x)) {
             dropped += 1;
             if walkmesh && !verts.is_empty() {
@@ -485,15 +494,22 @@ fn build_mesh(raw: &RawNode<'_>, m: &mut Mesh, notes: &mut Vec<Note>) -> SourceM
             material,
         });
     }
+    let kept = match stand_ins.len() {
+        0 => "are left out",
+        _ => "are kept with no area, for the walkmesh's tree",
+    };
     if dropped > 0 {
-        let kept = match stand_ins.len() {
-            0 => "are left out",
-            _ => "are kept with no area, for the walkmesh's tree",
-        };
         note(
             notes,
             raw.list_line("faces"),
             format!("{dropped} faces refer to vertices past the {} given and {kept}", verts.len()),
+        );
+    }
+    if short > 0 {
+        note(
+            notes,
+            raw.list_line("faces"),
+            format!("{short} face rows have fewer than three vertices and {kept}"),
         );
     }
     // Normals per corner: from the file, else from the smoothing groups as
@@ -1328,6 +1344,67 @@ mod tests {
         // And the lint says what becomes of such a face.
         let said = crate::lint::lint(&text(rows, "aabb"));
         assert!(said.iter().any(|d| d.message.contains("the face is kept with no area")));
+    }
+
+    /// A walkmesh's face row with fewer than three vertices (or one that
+    /// is no number) keeps its place as one past the vertices does, so
+    /// the tree's leaves still name their own faces, and a note says so.
+    /// Other meshes leave it out, with a note too.
+    #[test]
+    fn a_short_walkmesh_face_row_keeps_the_tree_s_numbers() {
+        let text = |faces: [&str; 3], ty: &str| {
+            format!(
+                "newmodel m\nbeginmodelgeom m\nnode dummy m\nparent NULL\nendnode\n\
+                 node {ty} floor\nparent m\nverts 5\n0 0 0\n1 0 0\n0 1 0\n2 0 0\n2 1 0\n\
+                 faces 3\n{}\n{}\n{}\naabb 0 0 0 2 1 0 -1\n0 0 0 1 1 0 0\n\
+                 1 0 0 2 1 0 -1\n1 0 0 2 1 0 1\n2 0 0 2 1 0 2\nendnode\n\
+                 endmodelgeom m\ndonemodel m\n",
+                faces[0], faces[1], faces[2]
+            )
+        };
+        let faces = ["0 1 2 1 0 0 0 1", "1 3 2 1 0 0 0 2", "3 4 2 1 0 0 0 3"];
+        let corners = |m: &Mesh, f: &Face| f.vertices.map(|v| m.vertices[v as usize]);
+        let sound = read(text(faces, "aabb").as_bytes()).unwrap();
+        let sound = sound.nodes[1].mesh().unwrap();
+        for (bad, row) in [(0, "0 1"), (1, "1 3 x 1 0 0 0 2"), (2, "3")] {
+            let mut rows = faces;
+            rows[bad] = row;
+            let (model, map) = read_mapped(text(rows, "aabb").as_bytes()).unwrap();
+            let mesh = model.nodes[1].mesh().unwrap();
+            assert_eq!(mesh.faces.len(), 3, "face {bad}");
+            let MeshExtra::Aabb(tree) = &mesh.extra else { panic!("no tree") };
+            assert!(tree.iter().all(|e| e.face < 3), "face {bad}");
+            for (i, (f, g)) in mesh.faces.iter().zip(&sound.faces).enumerate() {
+                if i != bad {
+                    assert_eq!(corners(mesh, f), corners(sound, g), "face {bad}: face {i}");
+                    assert_eq!(f.material, g.material, "face {bad}: face {i}'s material");
+                }
+            }
+            let [a, b, c] = mesh.faces[bad].vertices;
+            assert!(a == b && b == c && (a as usize) < mesh.vertices.len(), "face {bad}");
+            assert!(
+                map.notes.iter().any(|n| n.message.contains("fewer than three vertices")),
+                "face {bad}: {:?}",
+                map.notes
+            );
+            // Compiled, it reads back as it was read.
+            let compiled =
+                crate::compile::compile(text(rows, "aabb").as_bytes(), &Default::default());
+            let back = crate::Model::read(&compiled.unwrap().binary).unwrap();
+            let back = back.nodes[1].mesh().unwrap();
+            assert_eq!(back.faces.len(), 3, "face {bad}: compiled");
+            // And the lint says what becomes of it.
+            let said = crate::lint::lint(&text(rows, "aabb"));
+            assert!(said.iter().any(|d| d.message.contains("the face is kept with no area")));
+        }
+        // A mesh that is no walkmesh leaves the row out, and says so.
+        let mut rows = faces;
+        rows[0] = "0 1";
+        let (model, map) = read_mapped(text(rows, "trimesh").as_bytes()).unwrap();
+        assert_eq!(model.nodes[1].mesh().unwrap().faces.len(), 2);
+        assert!(map.notes.iter().any(|n| n.message.contains("fewer than three vertices")));
+        let said = crate::lint::lint(&text(rows, "trimesh"));
+        assert!(said.iter().any(|d| d.message.contains("the face is dropped")));
     }
 
     /// A key list is as wide as its widest row and every row is filled
