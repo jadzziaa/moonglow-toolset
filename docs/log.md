@@ -2,6 +2,11 @@
 
 ## 2026-12-05
 
+* **Update**: **`standardmaterial` is no texture** (the owner's ruling, after the Appearance Gallery's Textures list showed it missing on a stock door; mg-preview; [Blueprints](manual/05-blueprints.md)).
+  * The shared walk (`mg_preview::files::Gatherer`) passes over `standardmaterial` in any case, as it passes over `null`: the default name that 3D tools write into a model's texture slots, which the game ignores. One constant, `files::DEFAULT_MATERIAL`. The Textures list and `mg model-files` no longer list it or say it is missing.
+  * Moonglow Viewer's `mgv info` does not use this walk (it is its own repository, on mg-preview 5.7.0), so it still lists it; the change is to be made there.
+  * Test: `files.rs`' `the_default_material_name_is_no_texture` (mixed case, neither found nor missing, the real texture kept; fails without the change).
+
 * **Feature**: **The Appearance Gallery's Appearance panel lists the textures of the model** (RulesOfOverwatch's request, the owner's ruling "as recommended"; mg-preview, mg-ui; [Blueprints](manual/05-blueprints.md#the-appearance-gallery)).
   * **Textures**, under the row's facts: each texture the game loads to draw the appearance as the Preview draws it (a creature as the plain body, with its part models), with the file type and where it loads from (game data, a hak by name, the module, the override folder), and its material's `.mtr` and where that loads from. A texture found nowhere is in the error color; a model found nowhere is said above the list. Long lines are cut, whole in their tips; a right-click copies a name or all of them.
   * **One walk.** The list is `mg_preview::files::textures`, on `Gatherer`, the walk of `mg model-files`: supermodels, the models that emitters throw, and what materials and TXIs name come with the model. For `dwc_gen_02` (Wood Jail Door) the panel and `mg model-files` give the same 7 textures, with `fxpa_cloud02` and `standardmaterial` missing; `mgv info` says the same two are missing (it leaves out `plc_rck`, which the model's emitter's chunk names).

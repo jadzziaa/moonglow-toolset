@@ -237,7 +237,8 @@ impl<'a> Gatherer<'a> {
     /// of the name), its TXI and what that names.
     fn texture(&mut self, name: &str, depth: u8) {
         let Some(resref) = ResRef::cut(name) else { return };
-        if name.eq_ignore_ascii_case("null") || depth > 4 {
+        let ignored = ["null", DEFAULT_MATERIAL].iter().any(|n| name.eq_ignore_ascii_case(n));
+        if ignored || depth > 4 {
             return;
         }
         // (Once: every model of a tileset names the same few textures,
@@ -337,6 +338,11 @@ impl<'a> Gatherer<'a> {
         }
     }
 }
+
+/// The default material name that 3D tools (3ds Max, Blender's exporters)
+/// write into a model's texture slots; the game ignores it, so it is no
+/// texture: never counted, nor said missing (the owner's ruling, 5.17).
+pub const DEFAULT_MATERIAL: &str = "standardmaterial";
 
 /// The files the game loads to draw `preview`, each once, a model first
 /// and what it names after it: those the load order has (what is named
@@ -802,5 +808,29 @@ mod tests {
         p_bad.base.env_map = Some("missing_part_env".into());
         g.preview(&p_bad);
         assert_eq!(g.missing(), ["nope_env", "missing_part_env"]);
+    }
+
+    /// `standardmaterial`, the default name 3D tools write, in any case,
+    /// is no texture: neither found nor said missing; the model's real
+    /// texture still is.
+    #[test]
+    fn the_default_material_name_is_no_texture() {
+        let key = |name: &str| ResKey::from_filename(name).unwrap();
+        let mut hak = MemContainer::new();
+        hak.insert(
+            key("mg_door.mdl"),
+            b"newmodel mg_door\nbeginmodelgeom mg_door\nnode trimesh a\n  parent NULL\n  bitmap StandardMaterial\nendnode\nnode trimesh b\n  parent NULL\n  bitmap mg_wood\nendnode\nnode trimesh c\n  parent NULL\n  bitmap STANDARDMATERIAL\nendnode\nendmodelgeom mg_door\ndonemodel mg_door\n"
+                .as_slice(),
+        );
+        hak.insert(key("mg_wood.tga"), &b"tga"[..]);
+        let mut rm = ResMan::new();
+        rm.add(priority::HAK_USER, "hak:mg", LayerClass::Erf, hak);
+        let game = GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+        let mut g = Gatherer::new(&game.resman);
+        g.preview(&Preview::model("mg_door"));
+        assert!(g.missing().is_empty(), "{:?}", g.missing());
+        let names: Vec<String> = g.files().iter().map(|f| f.key.to_string()).collect();
+        assert!(names.iter().any(|n| n.starts_with("mg_wood.")), "{names:?}");
+        assert!(!names.iter().any(|n| n.to_lowercase().contains(DEFAULT_MATERIAL)), "{names:?}");
     }
 }

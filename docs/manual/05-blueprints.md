@@ -487,6 +487,10 @@ appearance, as the Preview draws it. The list has these textures:
 - For a creature, the textures of each part model of the plain body.
 - The textures that a material (`.mtr`) or a TXI file names.
 
+The list does not include `standardmaterial`, in any case of letters.
+3D tools write this default name into a model, and the game ignores it.
+`mg model-files` also leaves it out.
+
 Under the name of each texture, a line gives the file type (DDS, TGA, or
 PLT) and where the file loads from: **Game data**, **Hak:** and the name
 of the hak, **Module**, or **Override folder**. If the texture has a
