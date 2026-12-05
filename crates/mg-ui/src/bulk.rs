@@ -118,43 +118,80 @@ pub(crate) fn placed_label(area: ResRef, git: &Struct, kind: ObjectKind, index: 
     format!("{area} › {} {tag} ({r})", kind.name())
 }
 
+/// The objects of `area` (its GIT's root `git`) placed from the
+/// blueprints `wanted` names, and the items of them its objects hold, as
+/// Update Instances lists them.
+fn affected_in(area: ResRef, git: &Struct, wanted: &HashSet<ResKey>) -> Vec<Affected> {
+    let mut objects = Vec::new();
+    let of = |t: ResType, r: ResRef| wanted.contains(&ResKey::new(r, t));
+    for (kind, index) in placed_from(git, &of) {
+        let list = kind.list();
+        let label = placed_label(area, git, kind, index);
+        objects.push(Affected { area, list, index, held: Vec::new(), label, on: true });
+    }
+    // Items of these blueprints that the area's objects hold: in chests,
+    // creatures' packs and hands, stores, and bags.
+    let of_item = |r: ResRef| wanted.contains(&ResKey::new(r, ResType::UTI));
+    for (held, r, tag) in held_items(git, &of_item) {
+        let (list, index) = held[0];
+        let holder = git.list(list).and_then(|l| l.get(index));
+        let holder_tag = holder
+            .map(|s| crate::text::decode(s.string("Tag").unwrap_or_default()))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| format!("#{}", index + 1));
+        let tag = if tag.is_empty() { r.to_string() } else { tag };
+        let how =
+            if held.iter().any(|(l, _)| *l == "Equip_ItemList") { "equipped" } else { "held" };
+        let label = format!("{area} › {} {holder_tag} › {how} item {tag} ({r})", kind_name(list));
+        objects.push(Affected { area, list, index, held, label, on: true });
+    }
+    objects
+}
+
 impl Moonglow {
     /// Opens Update Instances for `blueprints` (the module's): what it
     /// would change, in every area. Logs it when nothing is placed from
     /// them.
     pub fn update_instances_of(&mut self, blueprints: Vec<ResKey>) {
-        let Some(ws) = self.ws.as_mut() else { return };
+        let Some(ws) = self.ws.as_ref() else { return };
         let wanted: HashSet<ResKey> = blueprints.iter().copied().collect();
-        let mut objects = Vec::new();
-        for area in mg_module::areas::every(&ws.module) {
-            let Ok(git) = ws.doc(&ResKey::new(area, ResType::GIT)) else { continue };
-            let of = |t: ResType, r: ResRef| wanted.contains(&ResKey::new(r, t));
-            for (kind, index) in placed_from(&git.root, &of) {
-                let list = kind.list();
-                let label = placed_label(area, &git.root, kind, index);
-                objects.push(Affected { area, list, index, held: Vec::new(), label, on: true });
-            }
-            // Items of these blueprints that the area's objects hold: in
-            // chests, creatures' packs and hands, stores, and bags.
-            let of_item = |r: ResRef| wanted.contains(&ResKey::new(r, ResType::UTI));
-            for (held, r, tag) in held_items(&git.root, &of_item) {
-                let (list, index) = held[0];
-                let holder = git.root.list(list).and_then(|l| l.get(index));
-                let holder_tag = holder
-                    .map(|s| crate::text::decode(s.string("Tag").unwrap_or_default()))
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| format!("#{}", index + 1));
-                let tag = if tag.is_empty() { r.to_string() } else { tag };
-                let how = if held.iter().any(|(l, _)| *l == "Equip_ItemList") {
-                    "equipped"
-                } else {
-                    "held"
-                };
-                let label =
-                    format!("{area} › {} {holder_tag} › {how} item {tag} ({r})", kind_name(list));
-                objects.push(Affected { area, list, index, held, label, on: true });
+        // (An area the workspace has read is taken as it is there, edited;
+        // the others are read from the module's copy, their instance lists
+        // alone, in parallel, and not kept, as the palette's Delete reads
+        // them: Apply reads the areas it changes. Every area read whole and
+        // kept held a persistent world's objects for the session.)
+        let mut by_area = Vec::new();
+        let mut unread: Vec<(usize, ResRef, &[u8])> = Vec::new();
+        for (at, area) in mg_module::areas::every(&ws.module).into_iter().enumerate() {
+            let key = ResKey::new(area, ResType::GIT);
+            match (ws.loaded(&key), ws.module.get(&key)) {
+                (Some(g), _) => by_area.push((at, affected_in(area, &g.root, &wanted))),
+                (None, Some(data)) => unread.push((at, area, data)),
+                (None, None) => {}
             }
         }
+        let lists = ObjectKind::ALL.map(ObjectKind::list);
+        let (lists, wanted) = (&lists, &wanted);
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let each = unread.len().div_ceil(threads).max(1);
+        let read: Vec<_> = std::thread::scope(|s| {
+            let readers: Vec<_> = (unread.chunks(each))
+                .map(|some| {
+                    s.spawn(move || {
+                        (some.iter())
+                            .filter_map(|&(at, area, data)| {
+                                let g = mg_gff::Gff::read_lists(data, lists).ok()?;
+                                Some((at, affected_in(area, &g.root, wanted)))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            readers.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+        });
+        by_area.extend(read);
+        by_area.sort_by_key(|(at, _)| *at);
+        let objects: Vec<Affected> = by_area.into_iter().flat_map(|(_, o)| o).collect();
         let names: Vec<String> = blueprints.iter().map(ResKey::to_string).collect();
         if objects.is_empty() {
             let names = crate::text::some_of(&names, 7);
@@ -726,5 +763,99 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A module of `areas` areas of `creatures` guards each (five torches
+    /// apiece) and a waypoint, with a special waypoint and a special torch
+    /// in the guards' packs in the areas `special` names.
+    fn module(areas: usize, creatures: usize, special: &[usize]) -> mg_module::Module {
+        use mg_gff::{Gff, Value};
+        let r = |s: &str| ResRef::from_str(s).unwrap();
+        let mut m = mg_module::Module::new();
+        let mut info = Gff::new(*b"IFO ");
+        let mut list = Vec::new();
+        for i in 0..areas {
+            let area = r(&format!("area{i:03}"));
+            let mut entry = Struct::new(6);
+            entry.set("Area_Name", Value::resref(area));
+            list.push(entry);
+            m.set(ResKey::new(area, ResType::ARE), Gff::new(*b"ARE ").to_bytes().unwrap());
+            let mut git = Gff::new(*b"GIT ");
+            let torch = if special.contains(&i) { "mg_torch" } else { "nw_it_torch001" };
+            let mut placed = Vec::new();
+            for c in 0..creatures {
+                let mut s = Struct::new(4);
+                s.set("TemplateResRef", Value::resref(r("nw_guard")));
+                s.set("Tag", Value::String(format!("GUARD{c}").into_bytes()));
+                let items = (0..5)
+                    .map(|k| {
+                        let mut item = Struct::new(k);
+                        let res = if c == 0 && k == 0 { torch } else { "nw_it_torch001" };
+                        item.set("TemplateResRef", Value::resref(r(res)));
+                        item
+                    })
+                    .collect();
+                s.set("ItemList", Value::List(items));
+                placed.push(s);
+            }
+            git.root.set("Creature List", Value::List(placed));
+            let wp = if special.contains(&i) { "mg_post" } else { "nw_waypoint001" };
+            let mut w = Struct::new(5);
+            w.set("TemplateResRef", Value::resref(r(wp)));
+            w.set("Tag", Value::String(format!("WP{i}").into_bytes()));
+            git.root.set("WaypointList", Value::List(vec![w]));
+            m.set(ResKey::new(area, ResType::GIT), git.to_bytes().unwrap());
+        }
+        info.root.set("Mod_Area_list", Value::List(list));
+        m.set(mg_module::Module::info_key(), info.to_bytes().unwrap());
+        m
+    }
+
+    fn git(i: usize) -> ResKey {
+        ResKey::parse(&format!("area{i:03}"), ResType::GIT).unwrap()
+    }
+
+    /// Update Instances lists the objects placed from its blueprints, and
+    /// the items of them that objects hold, without keeping every area's
+    /// objects in the workspace (as the palette's Delete since BP3), and an
+    /// area the workspace has read is taken as it is there, edited.
+    #[test]
+    fn instances_to_update_are_found_without_keeping_every_area() {
+        use mg_gff::Value;
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.ws = Some(mg_edit::Workspace::new(module(40, 3, &[7, 30])));
+        let ws = app.ws.as_mut().unwrap();
+        // Area 3 read, and its waypoint made one of the blueprint's, not yet
+        // written into the module.
+        ws.doc(&git(3)).unwrap();
+        let post = mg_edit::Edit::SetField {
+            key: git(3),
+            path: GffPath::root().item("WaypointList", 0),
+            label: "TemplateResRef".into(),
+            value: Some(Value::resref(ResRef::from_str("mg_post").unwrap())),
+        };
+        ws.apply(Command::new("post", vec![post])).unwrap();
+        let keys = [
+            ResKey::parse("mg_post", ResType::UTW).unwrap(),
+            ResKey::parse("mg_torch", ResType::UTI).unwrap(),
+        ];
+        app.update_instances_of(keys.to_vec());
+        let draft = app.update_draft.as_ref().expect("listed");
+        let labels: Vec<&str> = draft.objects.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "area003 › waypoint WP3 (mg_post)",
+                "area007 › waypoint WP7 (mg_post)",
+                "area007 › creature GUARD0 › held item mg_torch (mg_torch)",
+                "area030 › waypoint WP30 (mg_post)",
+                "area030 › creature GUARD0 › held item mg_torch (mg_torch)",
+            ]
+        );
+        let areas: Vec<ResRef> = draft.listed_at.iter().map(|(a, _)| *a).collect();
+        assert_eq!(areas, [3, 7, 30].map(|i| git(i).resref));
+        let ws = app.ws.as_ref().unwrap();
+        assert!(ws.loaded(&git(3)).is_some());
+        assert!((0..40).filter(|&i| i != 3).all(|i| ws.loaded(&git(i)).is_none()), "not kept");
     }
 }
