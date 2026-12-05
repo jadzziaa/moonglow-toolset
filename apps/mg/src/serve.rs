@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -190,10 +190,19 @@ pub(crate) fn run_dir(kind: &str, module: &Path) -> Scratch {
     Scratch { dir: parent.join(name), _held: None }
 }
 
-/// A server is running (Ctrl+C stops it; otherwise Ctrl+C ends `mg`).
-static SERVING: AtomicBool = AtomicBool::new(false);
-/// Ctrl+C was pressed while a server ran.
+/// How many servers are running, one inside another (`mg watch --serve
+/// --test` runs the tests' server inside the served one): while any is,
+/// Ctrl+C stops them; otherwise Ctrl+C ends `mg`.
+static SERVING: AtomicUsize = AtomicUsize::new(0);
+/// Ctrl+C was pressed while a server ran: every running server stops,
+/// the outer one too. Cleared only when a server starts with none
+/// running.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether Ctrl+C was pressed while a server ran.
+fn interrupted() -> bool {
+    INTERRUPTED.load(Ordering::SeqCst)
+}
 
 /// Catches Ctrl+C (and the terminal closing, and a TERM), once for the
 /// process: while a server runs, it is stopped as `/quit` stops it, with
@@ -205,7 +214,7 @@ fn catch_interrupt() -> bool {
     static CAUGHT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CAUGHT.get_or_init(|| {
         ctrlc::set_handler(|| {
-            if SERVING.load(Ordering::SeqCst) {
+            if SERVING.load(Ordering::SeqCst) > 0 {
                 INTERRUPTED.store(true, Ordering::SeqCst);
             } else {
                 std::process::exit(130);
@@ -215,20 +224,32 @@ fn catch_interrupt() -> bool {
     })
 }
 
-/// [`SERVING`] for as long as it lives.
+/// One more in [`SERVING`] for as long as it lives.
 struct Serving;
 
 impl Serving {
     fn start() -> Serving {
-        INTERRUPTED.store(false, Ordering::SeqCst);
-        SERVING.store(true, Ordering::SeqCst);
+        // (A Ctrl+C an inner server took is the outer one's too.)
+        if SERVING.load(Ordering::SeqCst) == 0 {
+            INTERRUPTED.store(false, Ordering::SeqCst);
+        }
+        SERVING.fetch_add(1, Ordering::SeqCst);
         Serving
     }
 }
 
 impl Drop for Serving {
     fn drop(&mut self) {
-        SERVING.store(false, Ordering::SeqCst);
+        SERVING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// What a run whose server has stopped ends with: none where it is to
+/// start again, unless Ctrl+C was pressed (while it stopped, say).
+fn after_stopping(flow: Flow) -> Option<End> {
+    match flow {
+        Flow::Restart if !interrupted() => None,
+        _ => Some(End::Stopped),
     }
 }
 
@@ -710,7 +731,7 @@ pub(crate) fn serve(
                 events.push(Event::Note("stopping the server: it runs without NWNX".into()));
                 flow = Flow::Stop;
             }
-            if INTERRUPTED.swap(false, Ordering::SeqCst) {
+            if interrupted() {
                 events.push(Event::Note("Ctrl+C: stopping the server".into()));
                 flow = Flow::Stop;
             }
@@ -761,9 +782,9 @@ pub(crate) fn serve(
         if heard.nwnx_failed {
             return Ok(End::Nwnx);
         }
-        match std::mem::replace(&mut flow, Flow::Continue) {
-            Flow::Restart => continue,
-            _ => return Ok(End::Stopped),
+        match after_stopping(std::mem::replace(&mut flow, Flow::Continue)) {
+            None => continue,
+            Some(end) => return Ok(end),
         }
     }
 }
@@ -846,6 +867,40 @@ mod tests {
     use mg_core::ResType;
     use mg_module::ModuleLocation;
     use mg_resman::ResKey;
+
+    /// Ctrl+C under nested servers (`mg watch --serve --test` runs the
+    /// tests' server inside the served one) and across a restart: one
+    /// test, since the guard is process-wide.
+    #[test]
+    fn ctrl_c_is_kept_for_the_outer_server_and_across_a_restart() {
+        let serving = || SERVING.load(Ordering::SeqCst) > 0;
+        // A nested guard ending keeps the outer one serving.
+        let outer = Serving::start();
+        {
+            let _inner = Serving::start();
+        }
+        assert!(serving(), "the outer server still runs");
+        // A Ctrl+C the inner server took is still there for the outer one.
+        {
+            let _inner = Serving::start();
+            INTERRUPTED.store(true, Ordering::SeqCst);
+        }
+        assert!(interrupted(), "the outer server is to stop too");
+        // Another nested start (the next test run) does not forget it.
+        let again = Serving::start();
+        assert!(interrupted(), "a nested start does not forget a Ctrl+C");
+        drop(again);
+        // A restart asked for then is not made.
+        assert_eq!(after_stopping(Flow::Restart), Some(End::Stopped));
+        drop(outer);
+        assert!(!serving());
+        // A new run (from nothing serving) starts with no Ctrl+C.
+        let fresh = Serving::start();
+        assert!(!interrupted());
+        assert_eq!(after_stopping(Flow::Restart), None);
+        assert_eq!(after_stopping(Flow::Stop), Some(End::Stopped));
+        drop(fresh);
+    }
 
     fn same(a: &Path, b: &Path) -> bool {
         std::fs::canonicalize(a)
