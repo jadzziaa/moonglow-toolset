@@ -213,7 +213,7 @@ impl Claims {
                 cells: cells.clone(),
             });
         }
-        Ok(Claims { columns: table.names.clone(), rows })
+        Ok(Claims { columns: table.names, rows })
     }
 }
 
@@ -448,7 +448,7 @@ pub fn decode(bytes: &[u8]) -> (std::borrow::Cow<'_, str>, bool) {
 /// The table at `path` (none: empty) made over by `f`, in its own
 /// encoding, written whole through a temporary file: the team's table is
 /// never left cut short.
-fn rewrite(path: &Path, f: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
+pub fn rewrite(path: &Path, f: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -589,11 +589,6 @@ pub fn merged(text: &str, area: ResRef, tag: &str, date: &str) -> Result<String,
             table.with_new_row(&set)
         }
     }
-}
-
-/// [`merged`] on the table at `path`, today.
-pub fn write_merged(path: &Path, area: ResRef, tag: &str) -> Result<(), String> {
-    rewrite(path, |text| merged(text, area, tag, &mg_core::time::today()))
 }
 
 /// The text of a table with no rows yet.

@@ -31,28 +31,6 @@ pub(crate) enum Action {
     Merged,
 }
 
-/// The claims table's text as it is (none yet: empty, UTF-8), plus whether
-/// it read as valid UTF-8 (`false`: Windows-1252).
-fn table_text(table: &Path) -> Result<(String, bool)> {
-    match std::fs::read(table) {
-        Ok(bytes) => {
-            let (text, utf8) = claims::decode(&bytes);
-            Ok((text.into_owned(), utf8))
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((String::new(), true)),
-        Err(e) => bail!("{}: {e}", table.display()),
-    }
-}
-
-fn write_table(table: &Path, text: String, utf8: bool) -> Result<()> {
-    let bytes =
-        if utf8 { text.into_bytes() } else { mg_core::Codepage::WINDOWS_1252.encode_lossy(&text) };
-    if let Some(dir) = table.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)?;
-    }
-    crate::write_bytes_whole(table, &bytes)
-}
-
 pub(crate) fn run(
     project: &Path,
     action: Action,
@@ -104,12 +82,11 @@ pub(crate) fn run(
             };
             // All of them or none: every change is applied in memory before a single atomic write.
             let today = mg_core::time::today();
-            let (mut tried, utf8) = table_text(&table)?;
-            for area in &areas {
-                tried = claims::change(&tried, *area, how, &today, force)
-                    .map_err(anyhow::Error::msg)?;
-            }
-            write_table(&table, tried, utf8)?;
+            claims::rewrite(&table, |t| {
+                (areas.iter())
+                    .try_fold(t.to_string(), |t, a| claims::change(&t, *a, how, &today, force))
+            })
+            .map_err(anyhow::Error::msg)?;
             for area in &areas {
                 out.line(format!("{area}: {done}"));
             }
@@ -127,11 +104,11 @@ pub(crate) fn run(
                 tags.push(tag.into_owned());
             }
             let today = mg_core::time::today();
-            let (mut tried, utf8) = table_text(&table)?;
-            for (area, tag) in areas.iter().zip(&tags) {
-                tried = claims::merged(&tried, *area, tag, &today).map_err(anyhow::Error::msg)?;
-            }
-            write_table(&table, tried, utf8)?;
+            claims::rewrite(&table, |t| {
+                (areas.iter().zip(&tags))
+                    .try_fold(t.to_string(), |t, (a, tag)| claims::merged(&t, *a, tag, &today))
+            })
+            .map_err(anyhow::Error::msg)?;
             for (area, tag) in areas.iter().zip(&tags) {
                 out.line(format!("{area}: merged, as {tag}"));
             }
