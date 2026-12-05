@@ -731,17 +731,21 @@ pub struct DeleteCategory {
 /// it asks first ([`DeleteCategory`]). (A category holds no other: a
 /// group is no category, and Palette Categories removes those.)
 pub(crate) fn delete(app: &mut Moonglow, kind: BlueprintKind, id: u8, to: Option<u8>) {
-    if let Some(w) = &app.palette_categories {
-        if w.changed {
-            let label = w.kind.label();
-            app.log.warn(format!("Palette Categories has changes to {label}: OK or Cancel it"));
-            return;
-        }
-        // (Its list would be the one before the delete.)
-        app.palette_categories = None;
+    // (Palette Categories on this kind: its OK would put back its list.)
+    let up = app.palette_categories.as_ref().filter(|w| w.kind == kind).map(|w| w.changed);
+    if up == Some(true) {
+        let label = kind.label();
+        app.log.warn(format!("Palette Categories has changes to {label}: OK or Cancel it"));
+        return;
     }
     match deleted(app, kind, id, to) {
-        Ok(Deleted::Done(command)) => app.actions.push(Action::Apply(command)),
+        Ok(Deleted::Done(command)) => {
+            // (Its list would be the one before the delete.)
+            if up.is_some() {
+                app.palette_categories = None;
+            }
+            app.actions.push(Action::Apply(command));
+        }
         Ok(Deleted::Ask(question)) => app.palette_category_delete = Some(question),
         Err(e) => app.log.error(format!("Delete Category: {e}")),
     }

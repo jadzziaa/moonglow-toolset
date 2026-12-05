@@ -366,6 +366,18 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   (the request was the placed instances). (S) (Interface's second look
   at the palette's Delete with instances, 2026-12-02)
 
+- **A category emptied after a save keeps an empty `LIST` in the custom
+  palette.** Delete Category with blueprints, a save, Undo and a save
+  again give the same entries in the same categories, but the category
+  that held them for a while is written with an empty `LIST`, where the
+  first save wrote none (`palette.rs`'s `updated` drops only the lists
+  that the palette or the file as last saved never had). The game reads
+  both the same. Undo before a save leaves the file byte for byte as it
+  was. Deferred as going beyond what was asked: it is the save's
+  general rule for a category that loses its entries, not Delete
+  Category's, and changing it changes what every save writes. (S)
+  (RulesOfOverwatch's Delete Category, 2026-12-05)
+
 ## Custom content data (2DAs and talk tables)
 
 Nothing open.
