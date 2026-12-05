@@ -289,6 +289,13 @@ pub fn unlink_development(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The name a module named `name` is served under in a server's folder:
+/// `name` itself in a folder of Moonglow's, `NAME.moonglow` in the player's
+/// own (`--real-user-dir`), never the name of a module of theirs.
+pub fn served_name(name: &str, players: bool) -> String {
+    if players { format!("{name}.moonglow") } else { name.to_string() }
+}
+
 /// Saves a module's copy for a server as an archive at `to`, keeping no
 /// backup of the copy it takes the place of. (A `.bak` there that this
 /// save did not make is somebody's, and stays.)
@@ -326,9 +333,12 @@ pub fn prepare(
     no_nwsync: bool,
 ) -> Result<(String, Vec<String>)> {
     let mut notes = Vec::new();
-    let name = module_name(module);
-    // (`--real-user-dir`: none of the player's own files is replaced.)
+    // (`--real-user-dir`: none of the player's own files is replaced. The
+    // module is served under a name of Moonglow's own, `NAME.moonglow`, so
+    // the player's own `NAME.mod` and its `.mod.bak` are never written or
+    // taken away: review 5.16 MD1.)
     let players = is_players(gi, dir);
+    let name = served_name(&module_name(module), players);
     for sub in ["modules", "hak", "tlk"] {
         std::fs::create_dir_all(dir.join(sub))
             .with_context(|| dir.join(sub).display().to_string())?;

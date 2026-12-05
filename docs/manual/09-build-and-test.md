@@ -608,7 +608,8 @@ the game:
   cache does. Where the system has no hard links, the haks are links or
   copies. With `mg serve --dir YOUR_NWN_FOLDER --real-user-dir`, Moonglow
   never replaces a file of your own there (a file that is not a link
-  that Moonglow made). If the manifest's file would replace such a file,
+  that Moonglow made). The module goes into your `modules` folder as
+  `NAME.moonglow.mod`, never over your own `NAME.mod`. If the manifest's file would replace such a file,
   the run stops, and it says so. Moonglow never writes into your own
   `hak` folder, or into the game's NWSync storage. The server's folder
   has your `development` folder as a link, as `test-user` has it. Thus

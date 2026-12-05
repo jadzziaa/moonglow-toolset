@@ -1300,6 +1300,52 @@ mod tests {
         assert_eq!(std::fs::read(&theirs).unwrap(), b"the player's");
     }
 
+    /// `--real-user-dir`: the module is served under a name of Moonglow's
+    /// own (`NAME.moonglow.mod`), so the player's own `NAME.mod` and its
+    /// `.mod.bak` stay as they were, at a second run too, and for the
+    /// player's own module served from their `modules` (review 5.16 MD1).
+    #[test]
+    fn the_players_own_module_and_its_backup_are_never_written() {
+        let Some(root) = mg_testkit::nwn_root() else { return };
+        let dir = mg_testkit::scratch_dir("mg-serve-real-dir-module");
+        let user = dir.join("user");
+        std::fs::create_dir_all(user.join("modules")).unwrap();
+        let gi = GameInstall::new(&root, Some(user.clone()), "en");
+        let (theirs, backup) = (user.join("modules/mine.mod"), user.join("modules/mine.mod.bak"));
+        let chess = std::fs::read(root.join("data/mod/Neverwinter Chess.mod")).unwrap();
+        std::fs::write(&theirs, &chess).unwrap();
+        std::fs::write(&backup, b"the player's backup").unwrap();
+        // A project of the same name: compiled and saved as Moonglow's copy.
+        let project = dir.join("mine");
+        let mut m = mg_module::Module::new();
+        m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+        m.save_as(&ModuleLocation::Project { root: project.clone(), target: "default".into() })
+            .unwrap();
+        for _ in 0..2 {
+            let (name, _) = prepare(&gi, &project, &user, None, false, false).unwrap();
+            assert_eq!(name, format!("{}.moonglow", module_name(&project)));
+            assert!(user.join(format!("modules/{name}.mod")).is_file());
+        }
+        // An archive of the same name, and the player's own module itself.
+        let archive = dir.join("elsewhere/mine.mod");
+        std::fs::create_dir_all(archive.parent().unwrap()).unwrap();
+        let mut other = mg_module::Module::open(&theirs).unwrap();
+        other.save_as(&ModuleLocation::Archive(archive.clone())).unwrap();
+        for module in [&archive, &theirs] {
+            let (name, _) = prepare(&gi, module, &user, None, false, false).unwrap();
+            assert_eq!(name, "mine.moonglow");
+        }
+        assert!(std::fs::read(&theirs).unwrap() == chess);
+        assert_eq!(std::fs::read(&backup).unwrap(), b"the player's backup");
+        assert!(
+            std::fs::read(user.join("modules/mine.moonglow.mod")).unwrap() == chess,
+            "the player's own module served as a copy"
+        );
+        // In a folder of Moonglow's, the module keeps its name.
+        let (name, _) = prepare(&gi, &archive, &dir.join("server"), None, false, false).unwrap();
+        assert_eq!(name, "mine");
+    }
+
     /// The player's own folder is refused without an install too (`mg
     /// nwsync-haks --out` with no game found): the user folder `mg` was
     /// given.

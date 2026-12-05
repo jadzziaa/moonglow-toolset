@@ -411,7 +411,10 @@ If the project keeps several, the command uses the game's language.
   your NWN folder, which it only reads. `--dir FOLDER` names another
   folder. The command refuses your own NWN folder without
   `--real-user-dir`. With `--real-user-dir`, it never replaces a file of
-  yours there (a file that is not a link that Moonglow made). If the
+  yours there (a file that is not a link that Moonglow made). The server
+  gets the module under a name of Moonglow's own, `NAME.moonglow.mod` in
+  your `modules` folder. Your own `NAME.mod` and `NAME.mod.bak` stay as
+  they are. If the
   module's NWSync content would replace such a file, the run stops and
   says so. The server's `development` folder is a link to yours (the user
   folder that `--user-dir` names, or the one that `mg` finds), as the

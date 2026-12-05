@@ -99,3 +99,25 @@ fn the_engine_takes_any_resource_name_of_sixteen_bytes() {
     wanted.sort();
     assert_eq!(listed, wanted, "{}", run.log);
 }
+
+/// A module's file name may hold a dot: `mg serve --real-user-dir` serves
+/// the module as `NAME.moonglow.mod`, a name of Moonglow's own beside the
+/// player's `NAME.mod` (review 5.16 MD1), and the server loads it by that
+/// name.
+#[test]
+fn the_engine_loads_a_module_whose_file_name_has_a_dot() {
+    let root = corpus!();
+    if server_binary(&root).is_none() {
+        eprintln!("skipped: no nwserver for this platform");
+        return;
+    }
+    let _ = oracle_tool!("nwn_script_comp");
+    let dir = scratch_dir("engine_module_dot");
+    let probe = "void main()\n{\n    WriteTimestampedLogEntry(\"MG_DOT_LOADED\");\n}\n";
+    probe_module(&root, &dir, "mg_dot", probe, &[], &[]);
+    let modules = dir.join("modules");
+    std::fs::rename(modules.join("mg_dot.mod"), modules.join("mg_dot.moonglow.mod")).unwrap();
+    let run = run_server(&root, &dir, "mg_dot.moonglow", "MG_DOT_LOADED", Duration::from_secs(120))
+        .unwrap();
+    assert!(run.finished, "{}", &run.log[run.log.len().saturating_sub(3000)..]);
+}

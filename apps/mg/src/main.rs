@@ -381,7 +381,8 @@ enum Cmd {
         /// the same for each run of this module.
         #[arg(long)]
         dir: Option<PathBuf>,
-        /// Allow --dir to be your own NWN folder.
+        /// Allow --dir to be your own NWN folder (the module is served
+        /// there as NAME.moonglow.mod, never over your own).
         #[arg(long)]
         real_user_dir: bool,
         /// Take the module's haks and talk table from disk, as though its
