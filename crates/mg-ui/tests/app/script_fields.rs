@@ -318,6 +318,64 @@ fn edit_on_an_empty_field_writes_a_new_script_and_fills_the_field() {
     assert_eq!(event(&mut h, "Mod_OnAcquirItem"), "mg_second");
 }
 
+/// An untitled script saved under the name of a script open in another
+/// editor with unsaved changes: Save Resource asks first (its button says
+/// Replace), and the open script keeps its text until the second press;
+/// then one tab of it is left, the one saved (review 5.16 SC1).
+#[test]
+fn saving_over_a_script_open_with_unsaved_changes_asks_first() {
+    let Some(mut h) = script_harness("script-fields-save-over-open") else { return };
+    let save_as = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        script_click(h, "Save");
+        settle(h);
+        h.state_mut().script_picker.as_mut().expect("Save Resource").name = name.into();
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        settle(h);
+    };
+    // A script of the module's, open with changes not saved.
+    in_row(&h, "Events", "OnAcquireItem", "Edit").click();
+    settle(&mut h);
+    let first = h.state().untitled_scripts()[0];
+    h.state_mut().scripts_mut_for_test(first, "void main() { }\n");
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(first)));
+    settle(&mut h);
+    save_as(&mut h, "mg_open");
+    let open = ResKey::parse("mg_open", ResType::NSS).unwrap();
+    // Another untitled script (the first's window closed: it stood over
+    // the field), then the first opened again and changed.
+    // (The field emptied again: Undo of its filling.)
+    close_tab(h.state_mut(), &Tab::Script(open));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::ModuleProperties));
+    settle(&mut h);
+    page(&mut h, "Events");
+    in_row(&h, "Events", "OnAcquireItem", "Edit").click();
+    settle(&mut h);
+    let second = h.state().untitled_scripts()[0];
+    h.state_mut().scripts_mut_for_test(second, "void main() { int theirs; }\n");
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(open)));
+    settle(&mut h);
+    h.state_mut().scripts_mut_for_test(open, "void main() { int mine; }\n");
+    // The second saved under its name.
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Script(second)));
+    settle(&mut h);
+    save_as(&mut h, "mg_open");
+    let p = h.state().script_picker.as_ref().expect("asked, still open");
+    assert_eq!(p.confirm.map(|r| r.to_string()).as_deref(), Some("mg_open"));
+    assert!(h.query_by_label("Replace").is_some(), "the button says Replace");
+    assert!(h.query_by_label_contains("changes that are not saved").is_some());
+    assert!(h.state().script_text(open).unwrap().contains("mine"), "kept until replaced");
+    // Replace: one tab of it, the one saved.
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert!(h.state().script_picker.is_none());
+    assert!(h.state().untitled_scripts().is_empty());
+    assert!(h.state().script_text(open).unwrap().contains("theirs"), "replaced");
+    let tabs = h.state().dock.iter_all_tabs().filter(|(_, t)| **t == Tab::Script(open)).count();
+    assert_eq!(tabs, 1, "one tab of it");
+}
+
 /// Edit beside a game script's name warns (Aurora's words), then opens
 /// it to be edited, not the module's until saved; Never warn again turns
 /// Options' setting off, and with it on again the warning is back. A

@@ -376,6 +376,10 @@ pub struct ScriptPicker {
     listed_for: Option<(ScriptsShown, usize, String)>,
     /// The name's text selected as it opens.
     select_name: bool,
+    /// A name of a script open with unsaved changes in another editor,
+    /// asked about: Save Resource's button then says Replace, and a second
+    /// press replaces them (review 5.16 SC1).
+    pub confirm: Option<ResRef>,
 }
 
 impl ScriptPicker {
@@ -539,6 +543,7 @@ impl Moonglow {
             listed: Vec::new(),
             listed_for: None,
             select_name: true,
+            confirm: None,
         });
     }
 
@@ -614,7 +619,13 @@ impl Moonglow {
             self.log.error(e.to_string());
             return;
         }
-        self.scripts.insert(key, buffer);
+        // (The script open in another editor gives way: one tab of it,
+        // the one saved. Its unsaved changes were asked about.)
+        if self.scripts.insert(key, buffer).is_some()
+            && let Some(path) = self.dock.find_tab(&Tab::Script(key))
+        {
+            self.dock.remove_tab(path);
+        }
         for (_, tab) in self.dock.iter_all_tabs_mut() {
             if *tab == Tab::Script(untitled) {
                 *tab = Tab::Script(key);
@@ -743,6 +754,16 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
     let name = ResRef::from_str(p.name.trim()).ok().filter(|r| !r.is_empty());
     let taken =
         name.is_some_and(|n| module.is_some_and(|m| m.contains(&ResKey::new(n, ResType::NSS))));
+    // (A script of this name open in another editor with unsaved changes:
+    // asked first, the button saying Replace once asked.)
+    let unsaved = |app: &Moonglow, r: ResRef| {
+        let b = app.scripts.get(&ResKey::new(r, ResType::NSS));
+        b.is_some_and(|b| !b.untitled && b.is_dirty())
+    };
+    if p.confirm.is_some() && p.confirm != name.or(p.selected) {
+        p.confirm = None;
+    }
+    let button = if saving && p.confirm.is_some() { "Replace" } else { button };
     let mut chosen: Option<ResRef> = None;
     let footed = crate::widgets::modal(ctx, title).id(egui::Id::unique("script-picker")).show_foot(
         ctx,
@@ -899,7 +920,15 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
                     },
                 );
             });
-            if saving && taken {
+            if let Some(r) = p.confirm.filter(|_| saving) {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!(
+                        "{r}.nss is open in another editor with changes that are not saved. \
+                         Replace them?"
+                    ),
+                );
+            } else if saving && taken {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
                     "The module has a script of this name: Save replaces it.",
@@ -918,6 +947,10 @@ fn picker_window(app: &mut Moonglow, ctx: &egui::Context) {
     match (chosen, &p.purpose) {
         (Some(r), Purpose::Select(id)) => {
             app.picked.insert(*id, r);
+        }
+        (Some(r), Purpose::Save { .. }) if p.confirm != Some(r) && unsaved(app, r) => {
+            p.confirm = Some(r);
+            app.script_picker = Some(p);
         }
         (Some(r), Purpose::Save { untitled, then, close }) => {
             app.save_untitled_as(*untitled, r, *then, *close);

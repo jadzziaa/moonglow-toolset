@@ -734,6 +734,10 @@ The parts of a script field work like this:
   the field as it is, and the log says so. The module's Save leaves out a
   script with no title. If you close such a script with text typed, it
   asks Save, Don't Save, or Cancel. Its Save asks the name first.
+  If you give it the name of a script that is open in another editor
+  with changes that are not saved, **Save Resource** asks first. Its
+  button changes to **Replace**. Click Replace to save over that script.
+  The other editor then closes, so the script has one tab.
 - **Edit on a game's or a hak's script** first warns that, when you save
   it, the module's own copy is used in its place. For a game script, the
   warning uses Aurora's words. For a hak's script, it names the hak.
