@@ -45,6 +45,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.17.0" date="2026-12-05">
+      <description>
+        <p>Corner handles change the shape of triggers and encounters in
+        the area view. A Sky button shows or hides the area's skybox.
+        Areas and blueprints have separate options to list them by name.
+        This release also has the fixes from a full review of the code.</p>
+      </description>
+    </release>
     <release version="5.16.0" date="2026-12-04">
       <description>
         <p>A Traps overlay shows trapped doors and placeables, and Problems
