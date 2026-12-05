@@ -285,14 +285,22 @@ impl<'a> Bin<'a> {
             }
         }
         let (faces, nfaces) = self.array(n + 0x78, 32)?;
-        m.faces = (0..nfaces)
+        let read: Vec<Face> = (0..nfaces)
             .map(|i| {
                 let f = faces + i * 32;
                 let v = [self.u16(f + 0x1A)?, self.u16(f + 0x1C)?, self.u16(f + 0x1E)?];
                 Ok(Face { vertices: v.map(u32::from), material: self.u32(f + 0x10)? })
             })
             .collect::<Result<_, MdlError>>()?;
-        m.drawn = self.drawn(n, &m.vertices, &m.faces);
+        // A face naming a vertex past the count is left out, as the text
+        // reader leaves it out; the index list, made for the faces as they
+        // were, is then not drawn either.
+        let whole = read.len();
+        m.faces =
+            read.into_iter().filter(|f| f.vertices.iter().all(|&v| (v as usize) < count)).collect();
+        if m.faces.len() == whole {
+            m.drawn = self.drawn(n, &m.vertices, &m.faces);
+        }
         m.source = (0..count as u32).collect();
         m.source_uv = m.source.clone();
         m.extra = if node_flags & flags::SKIN != 0 {
@@ -351,7 +359,9 @@ impl<'a> Bin<'a> {
                 && faces.iter().zip(drawn).all(|(f, d)| {
                     (0..3).all(|k| {
                         d[k] == f.vertices[k]
-                            || vertices[d[k] as usize] == vertices[f.vertices[k] as usize]
+                            || vertices
+                                .get(d[k] as usize)
+                                .is_some_and(|v| vertices.get(f.vertices[k] as usize) == Some(v))
                     })
                 });
             sound.then(|| drawn.to_vec())
@@ -803,6 +813,25 @@ mod tests {
         // that doesn't start with the faces, part of a triangle.
         for bad in [&[0, 1, 2, 2, 1, 3][..], &[2, 1, 0, 0, 1, 2], &[0, 1, 2, 2, 1]] {
             assert!(mesh(&with_index_list(bad)).drawn.is_empty(), "{bad:?}");
+        }
+    }
+
+    /// A face that names a vertex past the mesh's count is left out, as
+    /// the text reader leaves it out; it never panics the reader, with an
+    /// index list (sound or not) beside it or without one.
+    #[test]
+    fn a_face_past_the_vertices_is_left_out() {
+        for indices in [&[0, 1, 2][..], &[0, 1, 5], &[0, 1, 2, 2, 1, 0], &[]] {
+            let mut file = Out(if indices.is_empty() {
+                compiled_by_the_game()
+            } else {
+                with_index_list(indices)
+            });
+            file.u16(12 + 0x480 + 0x1E, 5);
+            let model = crate::Model::read(&file.0).unwrap();
+            let mesh = model.nodes[1].mesh().unwrap();
+            assert!(mesh.faces.is_empty(), "{indices:?}");
+            assert!(mesh.drawn.is_empty(), "{indices:?}");
         }
     }
 
