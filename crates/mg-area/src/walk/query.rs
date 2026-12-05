@@ -411,21 +411,30 @@ impl Walkable {
             .collect();
         tiles.sort_unstable();
         tiles.dedup();
+        let faces = tiles.into_iter().flat_map(|i| {
+            let tile = ground.tiles.get(i).and_then(Option::as_ref);
+            tile.into_iter().flat_map(move |tile| faces_near(tile, i, p))
+        });
+        self.nearest(faces.filter(|f| f.contains(p)), p, near)
+    }
+
+    /// Of `faces`, the one nearest the height `height` at `at`: a
+    /// walkable one of two as near (within 0.1 mm), else the first.
+    fn nearest(
+        &self,
+        faces: impl IntoIterator<Item = Face>,
+        at: Vec2,
+        height: f32,
+    ) -> Option<Face> {
         let mut best: Option<(f32, bool, Face)> = None;
-        for i in tiles {
-            let Some(tile) = ground.tiles.get(i).and_then(Option::as_ref) else { continue };
-            for f in faces_near(tile, i, p) {
-                if !f.contains(p) {
-                    continue;
-                }
-                let dz = (f.height(p) - near).abs();
-                let walks = self.walks(f.material);
-                let better = best.as_ref().is_none_or(|(bz, bw, _)| {
-                    dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
-                });
-                if better {
-                    best = Some((dz, walks, f));
-                }
+        for f in faces {
+            let dz = (f.height(at) - height).abs();
+            let walks = self.walks(f.material);
+            let better = best.as_ref().is_none_or(|(bz, bw, _)| {
+                dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
+            });
+            if better {
+                best = Some((dz, walks, f));
             }
         }
         best.map(|(_, _, f)| f)
@@ -622,25 +631,13 @@ impl Walkable {
         if beyond == ground.tile_at(inside) {
             return None;
         }
-        let height = f.height(p);
-        let mut best: Option<(f32, bool, Face)> = None;
-        for i in beyond.into_iter().chain(ground.overhangs.iter().copied()) {
-            if i == f.tile {
-                continue;
-            }
-            let Some(tile) = ground.tiles.get(i).and_then(Option::as_ref) else { continue };
-            for g in faces_near(tile, i, out).filter(|g| g.contains(out)) {
-                let dz = (g.height(out) - height).abs();
-                let walks = self.walks(g.material);
-                let better = best.as_ref().is_none_or(|(bz, bw, _)| {
-                    dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
-                });
-                if better {
-                    best = Some((dz, walks, g));
-                }
-            }
-        }
-        best.map(|(_, _, g)| g)
+        let faces = (beyond.into_iter().chain(ground.overhangs.iter().copied()))
+            .filter(|&i| i != f.tile)
+            .flat_map(|i| {
+                let tile = ground.tiles.get(i).and_then(Option::as_ref);
+                tile.into_iter().flat_map(move |tile| faces_near(tile, i, out))
+            });
+        self.nearest(faces.filter(|g| g.contains(out)), out, f.height(p))
     }
 
     /// The faces that go on from `face` round `v` (across its edges that
@@ -753,18 +750,7 @@ impl Walkable {
                 );
             }
         }
-        let mut best: Option<(f32, bool, Face)> = None;
-        for f in found {
-            let dz = (f.height(at) - height).abs();
-            let walks = self.walks(f.material);
-            let better = best.as_ref().is_none_or(|(bz, bw, _)| {
-                dz < bz - 1e-4 || ((dz - bz).abs() <= 1e-4 && walks && !bw)
-            });
-            if better {
-                best = Some((dz, walks, f));
-            }
-        }
-        best.map(|(_, _, f)| f)
+        self.nearest(found, at, height)
     }
 
     /// A walk from `from` towards `to` that slides along the walls it
