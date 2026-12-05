@@ -244,7 +244,7 @@ impl FaceGrid {
         let mut next = grid.starts.clone();
         grid.faces = vec![0; grid.starts[side * side] as usize];
         for (i, f) in w.faces.iter().enumerate() {
-            for c in cells(f, &grid).collect::<Vec<_>>() {
+            for c in cells(f, &grid) {
                 grid.faces[next[c] as usize] = i as u32;
                 next[c] += 1;
             }

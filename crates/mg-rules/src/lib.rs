@@ -207,6 +207,9 @@ fn differing(mine: &[mg_tlk::TlkEntry], theirs: &[mg_tlk::TlkEntry]) -> Vec<u32>
     }
     let step = len.div_ceil(threads);
     std::thread::scope(|scope| {
+        // (Every part is started before the first is waited for: they run
+        // side by side.)
+        #[allow(clippy::needless_collect)]
         let parts: Vec<_> = (0..len)
             .step_by(step)
             .map(|from| scope.spawn(move || of(from, (from + step).min(len))))
