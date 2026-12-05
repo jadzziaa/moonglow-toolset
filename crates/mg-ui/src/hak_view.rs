@@ -669,7 +669,7 @@ pub(crate) fn follow_all(app: &mut Moonglow, ctx: &egui::Context) {
     }
     // (The views of models of haks closed since go.)
     let haks = &app.haks;
-    app.model_views.retain(|s, _| match s {
+    crate::model_view::retain_views(&mut app.model_views, app.viewport.as_mut(), |s| match s {
         crate::model_view::Source::Hak { hak, .. } => haks.iter().any(|d| d.id == *hak),
         _ => true,
     });

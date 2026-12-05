@@ -283,6 +283,23 @@ pub(crate) fn let_go_of_unseen(app: &mut Moonglow, now: f64) {
     }
 }
 
+/// Removes the model views `keep` leaves out, each letting go of its
+/// targets first: egui's binding of the texture its picture was shown in
+/// held that on the GPU otherwise, for the session.
+pub(crate) fn retain_views(
+    views: &mut HashMap<Source, ModelView>,
+    mut vp: Option<&mut Viewport3d>,
+    mut keep: impl FnMut(&Source) -> bool,
+) {
+    views.retain(|source, view| {
+        let kept = keep(source);
+        if !kept && let Some(vp) = vp.as_deref_mut() {
+            view.let_go_of_targets(vp);
+        }
+        kept
+    });
+}
+
 /// What the open tabs show in a model view (a Properties window's page
 /// shows its object, the first of several; a Model tab its model), and
 /// whether a tile's tab is open (it shows its tile's model, whichever that
@@ -369,6 +386,13 @@ impl ModelView {
     /// Whether its picture's targets are held.
     pub fn holds_targets(&self) -> bool {
         self.targets.is_some()
+    }
+
+    /// The egui texture its picture is shown in, where it holds targets,
+    /// for tests.
+    #[doc(hidden)]
+    pub fn texture_id(&self) -> Option<egui::TextureId> {
+        self.targets.as_ref().map(|(_, id)| *id)
     }
 }
 
