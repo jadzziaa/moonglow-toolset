@@ -61,23 +61,55 @@ pub struct DeleteDraft {
 /// areas read-only here apart. Items held by placed objects are not
 /// among them.
 pub(crate) fn find(app: &mut Moonglow, blueprints: &[ResKey]) -> Found {
-    let Some(ws) = app.ws.as_mut() else { return Found::default() };
+    let Some(ws) = app.ws.as_ref() else { return Found::default() };
     let wanted: HashSet<ResKey> = blueprints.iter().copied().collect();
     let of = |t: ResType, r: ResRef| wanted.contains(&ResKey::new(r, t));
-    let mut by_area = Vec::new();
-    for area in mg_module::areas::every(&ws.module) {
-        let Ok(git) = ws.doc(&ResKey::new(area, ResType::GIT)) else { continue };
-        let objects = mg_module::instances::placed_from(&git.root, &of);
-        if objects.is_empty() {
-            continue;
-        }
+    // (Each area's found with its place in the module's order of areas.)
+    let in_area = |at: usize, area: ResRef, git: &mg_gff::Struct| {
+        let objects = mg_module::instances::placed_from(git, &of);
         let labels: Vec<String> = (objects.iter())
-            .map(|&(kind, index)| crate::bulk::placed_label(area, &git.root, kind, index))
+            .map(|&(kind, index)| crate::bulk::placed_label(area, git, kind, index))
             .collect();
-        by_area.push((area, objects, labels));
+        (at, area, objects, labels)
+    };
+    // (An area the workspace has read is taken as it is there, edited; the
+    // others are read from the module's copy, their instance lists alone,
+    // and not kept: a persistent world's 300 areas read whole and kept
+    // took 30 ms and held every area's objects for the session.)
+    let mut by_area = Vec::new();
+    let mut unread: Vec<(usize, ResRef, &[u8])> = Vec::new();
+    for (at, area) in mg_module::areas::every(&ws.module).into_iter().enumerate() {
+        let key = ResKey::new(area, ResType::GIT);
+        match (ws.loaded(&key), ws.module.get(&key)) {
+            (Some(g), _) => by_area.push(in_area(at, area, &g.root)),
+            (None, Some(data)) => unread.push((at, area, data)),
+            (None, None) => {}
+        }
     }
+    let lists = ObjectKind::ALL.map(ObjectKind::list);
+    let (lists, in_area) = (&lists, &in_area);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let each = unread.len().div_ceil(threads).max(1);
+    let read: Vec<_> = std::thread::scope(|s| {
+        let readers: Vec<_> = (unread.chunks(each))
+            .map(|some| {
+                s.spawn(move || {
+                    (some.iter())
+                        .filter_map(|&(at, area, data)| {
+                            let g = mg_gff::Gff::read_lists(data, lists).ok()?;
+                            Some(in_area(at, area, &g.root))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        readers.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+    });
+    by_area.extend(read);
+    by_area.retain(|(_, _, objects, _)| !objects.is_empty());
+    by_area.sort_by_key(|(at, ..)| *at);
     let mut found = Found::default();
-    for (area, objects, labels) in by_area {
+    for (_, area, objects, labels) in by_area {
         match crate::claims::read_only(app, area) {
             Some(why) => found.kept.push((area, why, objects.len())),
             None => {
@@ -317,5 +349,94 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &Context) {
         app.delete_blueprints_now(&draft.blueprints, with_instances);
     } else if !f.pressed.cancelled() {
         app.palette_delete = Some(draft);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mg_gff::{Gff, Struct, Value};
+
+    use super::*;
+
+    /// A module of `areas` areas, each with `creatures` creatures placed
+    /// from `nw_guard` (each holding a few items) and a waypoint from
+    /// `nw_waypoint001`.
+    fn module(areas: usize, creatures: usize) -> mg_module::Module {
+        let r = |s: &str| ResRef::from_str(s).unwrap();
+        let mut m = mg_module::Module::new();
+        let mut info = Gff::new(*b"IFO ");
+        let mut list = Vec::new();
+        for i in 0..areas {
+            let area = r(&format!("area{i:03}"));
+            let mut entry = Struct::new(6);
+            entry.set("Area_Name", Value::resref(area));
+            list.push(entry);
+            m.set(ResKey::new(area, ResType::ARE), Gff::new(*b"ARE ").to_bytes().unwrap());
+            let mut git = Gff::new(*b"GIT ");
+            let mut placed = Vec::new();
+            for c in 0..creatures {
+                let mut s = Struct::new(4);
+                s.set("TemplateResRef", Value::resref(r("nw_guard")));
+                s.set("Tag", Value::String(format!("GUARD{c}").into_bytes()));
+                let items = (0..5)
+                    .map(|k| {
+                        let mut item = Struct::new(k);
+                        item.set("InventoryRes", Value::resref(r("nw_it_torch001")));
+                        item
+                    })
+                    .collect();
+                s.set("ItemList", Value::List(items));
+                placed.push(s);
+            }
+            git.root.set("Creature List", Value::List(placed));
+            let mut wp = Struct::new(5);
+            wp.set("TemplateResRef", Value::resref(r("nw_waypoint001")));
+            wp.set("Tag", Value::String(format!("WP{i}").into_bytes()));
+            git.root.set("WaypointList", Value::List(vec![wp]));
+            m.set(ResKey::new(area, ResType::GIT), git.to_bytes().unwrap());
+        }
+        info.root.set("Mod_Area_list", Value::List(list));
+        m.set(mg_module::Module::info_key(), info.to_bytes().unwrap());
+        m
+    }
+
+    fn app_on(m: mg_module::Module) -> Moonglow {
+        let mut app = Moonglow::new(None, Box::new(crate::NoDialogs::default()));
+        app.ws = Some(mg_edit::Workspace::new(m));
+        app
+    }
+
+    fn git(i: usize) -> ResKey {
+        ResKey::parse(&format!("area{i:03}"), ResType::GIT).unwrap()
+    }
+
+    /// A palette Delete finds the objects placed from its blueprints
+    /// without keeping every area's objects in the workspace (the review's
+    /// BP3, as B21 for Setup Area Transition), and an area the workspace
+    /// has read is taken as it is there, edited.
+    #[test]
+    fn instances_are_found_without_keeping_every_area() {
+        let mut app = app_on(module(40, 2));
+        let ws = app.ws.as_mut().unwrap();
+        // Area 3 read, and its waypoint made another's, not yet written
+        // into the module.
+        ws.doc(&git(3)).unwrap();
+        let other = mg_edit::Edit::SetField {
+            key: git(3),
+            path: mg_edit::GffPath::root().item("WaypointList", 0),
+            label: "TemplateResRef".into(),
+            value: Some(Value::resref(ResRef::from_str("nw_other").unwrap())),
+        };
+        ws.apply(Command::new("other", vec![other])).unwrap();
+        let waypoint = ResKey::parse("nw_waypoint001", ResType::UTW).unwrap();
+        let found = find(&mut app, &[waypoint]);
+        assert_eq!(found.removed(), 39, "every area's waypoint but area 3's");
+        assert!(found.placed.iter().all(|(a, _)| *a != git(3).resref));
+        assert_eq!(found.labels[0], "area000 › waypoint WP0 (nw_waypoint001)");
+        let ws = app.ws.as_ref().unwrap();
+        assert!(ws.loaded(&git(3)).is_some());
+        assert!((0..40).filter(|&i| i != 3).all(|i| ws.loaded(&git(i)).is_none()), "not kept");
+        let guard = ResKey::parse("nw_guard", ResType::UTC).unwrap();
+        assert_eq!(find(&mut app, &[guard]).removed(), 80);
     }
 }
