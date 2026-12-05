@@ -2506,6 +2506,8 @@ fn the_sky_under_a_camera_higher_than_the_game_s() {
     let mut app = game_app(&root, None);
     app.set_render_state(rs.clone());
     app.settings.no_last_area = true;
+    // (The sky drawn: the header's Sky on.)
+    app.settings.sky = true;
     app.open_module(&root.join("data/nwm/Chapter1.nwm"));
     let area = ResRef::from_str("map_m1q1a").unwrap();
     app.actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));

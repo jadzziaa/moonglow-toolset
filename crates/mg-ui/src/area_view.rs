@@ -4381,6 +4381,7 @@ fn viewport(
         creature_shadows: view.creature_shadows,
         light_shadows: view.light_shadows,
         border: app.settings.tile_border,
+        sky: app.settings.sky,
         show: view.show,
         animate: !app.settings.still_objects,
         fade: view.fade.now(view.tile_mode || crate::terrain_mode::active(app, view).is_some()),

@@ -230,6 +230,11 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut animated = !app.settings.still_objects;
     let mut grass = !app.settings.no_grass;
     let mut tile_border = app.settings.tile_border;
+    let mut sky = app.settings.sky;
+    // (An area with no skybox: Sky changes nothing, and its tip says so.)
+    let has_sky = (view.model.as_ref().zip(app.game.as_deref()))
+        .is_some_and(|(m, g)| m.lighting.sky_model(g, view.night).is_some());
+    let sky_tip = if has_sky { SKY_TIP } else { NO_SKY_TIP };
     let shaders_were = app.game_shaders();
     let mut shaders = shaders_were;
     let mut overlays = !view.hide_overlays;
@@ -535,6 +540,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             &mut tile_border,
             TILE_BORDER_TIP,
         ),
+        ("Sky", "Sky", crate::icons::SKY, &mut sky, sky_tip),
         ("Shaders", "Shaders", crate::icons::SHADERS, &mut shaders, SHADERS_TIP),
     ];
     let mut first = true;
@@ -734,6 +740,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     s.still_objects = !animated;
     s.no_grass = !grass;
     s.tile_border = tile_border;
+    s.sky = sky;
     if shaders != shaders_were {
         app.set_game_shaders(shaders);
     }
@@ -1015,6 +1022,8 @@ const ANIMATIONS_TIP: &str =
 const GRASS_TIP: &str = "Draw the tileset's and the area's own grass, in every area view";
 const TILE_BORDER_TIP: &str =
     "Draw the tileset's edge tiles past the area's edge, as the game does";
+const SKY_TIP: &str = "Draw the area's skybox around the view, as the game does";
+const NO_SKY_TIP: &str = "This area has no skybox, so Sky changes nothing here";
 const SHADERS_TIP: &str =
     "Draw with the game's own shaders. Off, with Moonglow's own (every 3D view).";
 const MINIMAP_TIP: &str = "Show the area's map in a corner: click or drag on it to look there";

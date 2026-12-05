@@ -117,6 +117,10 @@ pub struct View {
     /// draws it ([`crate::border`]), the fog's color past it; else nothing
     /// is, as in Aurora.
     pub border: bool,
+    /// The area's skybox (and its horizon fade) is drawn around the camera,
+    /// as the game draws it; else not, as in Aurora. The tile border
+    /// brings it too ([`View::border`]). [`View::of`] draws it.
+    pub sky: bool,
     /// How far the game's camera stands from the player it looks at,
     /// metres, as the client keeps it: the distance a script's
     /// `SetCameraFacing(direction, distance, pitch)` gives (or the
@@ -173,6 +177,7 @@ impl View {
             creature_shadows: true,
             light_shadows: true,
             border: false,
+            sky: true,
             camera: GAME_CAMERA,
             ground: 0.0,
             player: None,
@@ -2448,11 +2453,14 @@ impl AreaScene {
             }
         }
         let fog = view.fog.then(|| fog_from(l, view.night, view.camera));
+        // The skybox, with Sky or the tile border on.
+        let sky = self.sky[usize::from(view.night)].clone().filter(|_| view.sky || view.border);
         // What lies past everything drawn: the fog's color, as the client
         // clears to it (an area without a skybox shows it past its tile
         // border, whatever its fog amount: `notes_tile_border.md`), where
-        // the fog or the tile border is shown; else black, as in Aurora.
-        let background = if view.fog || view.border {
+        // the fog, the tile border or a skybox is shown; else black, as in
+        // Aurora.
+        let background = if view.fog || view.border || sky.is_some() {
             self::fog(l, view.night).color.to_array()
         } else {
             [0.0; 3]
@@ -2467,15 +2475,12 @@ impl AreaScene {
             particles: Vec::new(),
             env_map: l.env_map.clone(),
             // (On the ground where the camera looks: `View::ground`.)
-            sky: self.sky[usize::from(view.night)]
-                .clone()
-                .map(|m| Instance::new(m, sky_ground(view))),
             // Over a sky, the fade in the fog's colour (whether or not the
             // fog is shown).
-            sky_fade: self.sky[usize::from(view.night)]
-                .as_ref()
+            sky_fade: (sky.as_ref())
                 .and(self.sky_fade.clone())
                 .map(|m| (Instance::new(m, sky_ground(view)), self::fog(l, view.night).color)),
+            sky: sky.map(|m| Instance::new(m, sky_ground(view))),
             lines: Vec::new(),
             line_shapes: Vec::new(),
             fills: Vec::new(),
@@ -3028,6 +3033,7 @@ mod tests {
             creature_shadows: true,
             light_shadows: false,
             border: false,
+            sky: true,
             camera: GAME_CAMERA,
             ground: 0.0,
             player: None,
@@ -3185,6 +3191,7 @@ mod tests {
             creature_shadows: false,
             light_shadows: false,
             border: false,
+            sky: true,
             camera: GAME_CAMERA,
             ground: 0.0,
             player: None,
@@ -3319,6 +3326,7 @@ mod tests {
             creature_shadows: true,
             light_shadows: false,
             border: false,
+            sky: true,
             camera: GAME_CAMERA,
             ground: 0.0,
             player: None,
@@ -3392,6 +3400,7 @@ mod tests {
             creature_shadows: true,
             light_shadows: true,
             border: false,
+            sky: true,
             camera: GAME_CAMERA,
             ground: 0.0,
             player: None,

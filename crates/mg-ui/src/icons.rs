@@ -41,6 +41,8 @@ icons! {
     PLAYER_LIGHT = User;
     /// The area view's Tile Border (what the game draws past the edge).
     TILE_BORDER = TileBorder;
+    /// The area view's Sky (the area's skybox): a sun behind a cloud.
+    SKY = Sky;
     /// The area view's Shadows switch (and the model view's Shadow).
     SHADOWS = Shadow;
     GRID = Grid;
@@ -184,7 +186,7 @@ pub(crate) struct Tools {
 /// Header, the header's right-click menu), by the names the retired area
 /// toolbar gave them, kept so that a stored list keeps its meaning
 /// (`area_view::header`); the objects' filters are [`area_tool_kind`]'s.
-pub(crate) const AREA_TOOLS: [&str; 33] = [
+pub(crate) const AREA_TOOLS: [&str; 34] = [
     "Start",
     "All",
     "None",
@@ -197,6 +199,7 @@ pub(crate) const AREA_TOOLS: [&str; 33] = [
     "Animations",
     "Grass",
     "Tile Border",
+    "Sky",
     "Shaders",
     "Grid",
     "Minimap",

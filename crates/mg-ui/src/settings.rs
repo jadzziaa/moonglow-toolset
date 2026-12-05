@@ -908,6 +908,10 @@ pub struct Settings {
     /// them (in every area view). Off by default, as Aurora draws nothing
     /// there and the area's edge shows plainest so.
     pub tile_border: bool,
+    /// The area view's Sky switch is on: the area's skybox drawn around
+    /// the view, as the game draws it, whether or not the Tile Border is
+    /// (which brings it too). Off by default, as Aurora draws no sky.
+    pub sky: bool,
     /// The area view's Player's Light switch is on: in a dim area, the
     /// game's player's vision light at the start location
     /// ([`mg_area::player_light`]), in every area view. Off by default (the
@@ -2282,6 +2286,18 @@ mod tests {
         assert_eq!(ron, set);
     }
 
+    /// The area view's Sky: off by default and for settings saved before
+    /// it was; on, kept.
+    #[test]
+    fn the_sky_is_off_by_default_and_kept() {
+        assert!(!Settings::default().sky);
+        let old: Settings = serde_json::from_str(r#"{"tile_border":true}"#).unwrap();
+        assert!(!old.sky);
+        let on = Settings { sky: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.sky);
+    }
+
     /// The area view's Tile Border: off by default and for settings saved
     /// before it was; on, kept.
     #[test]
@@ -3423,7 +3439,7 @@ mod tests {
                 old.into_iter().filter(|(n, _)| !retired.contains(&n.as_str())).collect();
             // (Six area header fields (the walkmeshes, grid, fog and the
             // Shadows toggle's memory) and sixteen more came after the file, Anti-aliasing, the
-            // Alignment guides switch, two from
+            // Alignment guides switch, the Sky switch, two from
             // develop's Builders' asks, M5's W1's, 5.2.0's W6's Smooth
             // scrolling, W7's Colored icons, 5.5.0's six of Options › Test
             // Module, W5's Show declarations in tips and the script fields'
@@ -3443,6 +3459,7 @@ mod tests {
                 ("shadows_before", "None"),
                 ("no_alignment_guides", "false"),
                 ("area_traps", "false"),
+                ("sky", "false"),
                 ("tree_tags", "false"),
                 ("tree_extensions", "false"),
                 ("appearance_portrait", "false"),

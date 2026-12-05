@@ -8,7 +8,7 @@ use mg_uikit::header::{self, Place};
 
 /// The names `Settings::hidden_area_tools` hides the header's controls
 /// by (`icons::AREA_TOOLS`), but the Show toggles' ("Show Creatures").
-const AREA_TOOLS: [&str; 31] = [
+const AREA_TOOLS: [&str; 32] = [
     "Start",
     "All",
     "None",
@@ -21,6 +21,7 @@ const AREA_TOOLS: [&str; 31] = [
     "Animations",
     "Grass",
     "Tile Border",
+    "Sky",
     "Shaders",
     "Grid",
     "Minimap",
@@ -111,7 +112,7 @@ fn held_names(h: &Harness<'_, Moonglow>) -> Vec<String> {
 
 /// The controls inside the popovers, menus and held menus: each found by
 /// [`area_tool`] (which opens what holds it) at the widths it is tried at.
-const IN_POPOVERS: [&str; 23] = [
+const IN_POPOVERS: [&str; 24] = [
     "Show Creatures",
     "Show Start",
     "All",
@@ -127,6 +128,7 @@ const IN_POPOVERS: [&str; 23] = [
     "Animations",
     "Grass",
     "Tile border",
+    "Sky",
     "Shaders",
     "Show overlays",
     "Grid",
@@ -455,7 +457,7 @@ fn the_overlays_switch_hides_its_five_and_gives_them_back() {
 /// The wide row (section 5.3, WideArea): the three popovers unfolded into
 /// it; Day, Night, Lighting, Shadows, Fog, Grid, Minimap, Walkmesh and
 /// Sound ranges with their words, Fade Geometry a combo box, and
-/// Animations, Grass, Tile border, Shaders and the three Audio switches
+/// Animations, Grass, Tile border, Sky, Shaders and the three Audio switches
 /// icon toggles.
 #[test]
 fn the_wide_row_unfolds_the_popovers_with_their_words() {
@@ -484,8 +486,8 @@ fn the_wide_row_unfolds_the_popovers_with_their_words() {
     ] {
         assert!(width(&h, name) > icon + 10.0, "{name} with its words: {}", width(&h, name));
     }
-    for name in ["Animations", "Grass", "Tile border", "Shaders", "Play Sounds", "Ambient", "Music"]
-    {
+    let icons = ["Animations", "Grass", "Tile border", "Sky", "Shaders", "Play Sounds", "Ambient"];
+    for name in icons.into_iter().chain(["Music"]) {
         assert!(width(&h, name) <= icon, "{name} an icon: {}", width(&h, name));
     }
     let fade = h.get_by_label(AREA_HEADER).get_by_label("Fade Geometry");
@@ -907,4 +909,44 @@ fn the_status_bar_says_when_a_tileset_has_no_edge_table() {
     h.run_steps(2);
     let warned = h.state().status_said().iter().any(|s| s.contains("has no edge table"));
     assert!(!warned, "{:?}", h.state().status_said());
+}
+
+/// The header's Sky switch (Lighting, unfolded in the wide row): off by
+/// default; clicked, the skybox is drawn ([`Settings::sky`], kept for
+/// every area view). Its tooltip says what it draws, and, in an area with
+/// no skybox, that it changes nothing there.
+#[test]
+fn the_sky_switch_is_off_by_default_and_its_tip_says_when_there_is_no_skybox() {
+    let skybox = |m: &mut mg_module::Module, _: &mg_rules::GameData, area: ResRef| {
+        let key = ResKey::new(area, ResType::ARE);
+        let mut are = m.gff(&key).unwrap().unwrap();
+        are.root.set("SkyBox", mg_gff::Value::Byte(1));
+        m.set_gff(key, &are).unwrap();
+    };
+    let tip_shown = |h: &mut Harness<'_, Moonglow>, tip: &str| {
+        h.get_by_label(AREA_HEADER).get_by_label("Sky").hover();
+        for _ in 0..120 {
+            h.step();
+            if h.query_by_label(tip).is_some() {
+                return true;
+            }
+        }
+        false
+    };
+    let made = area_ui_harness_with("header-sky", "ttr01", None, 4, None, &skybox);
+    let Some((mut h, _)) = made else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    assert!(!h.state().settings.sky, "off by default");
+    let sky = h.get_by_label(AREA_HEADER).get_by_label("Sky");
+    assert_eq!(sky.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
+    assert!(tip_shown(&mut h, "Draw the area's skybox around the view, as the game does"));
+    h.get_by_label(AREA_HEADER).get_by_label("Sky").click();
+    settle(&mut h);
+    assert!(h.state().settings.sky, "on, as the setting");
+    // An area with no skybox (the harness's own): the tip says so.
+    let Some((mut h, _)) = area_ui_harness("header-no-sky") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    assert!(tip_shown(&mut h, "This area has no skybox, so Sky changes nothing here"));
 }

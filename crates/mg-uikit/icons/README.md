@@ -34,3 +34,6 @@ shape.
 
 Added for the owner's request of 3 December 2026 (the area view's Ruler):
 `ruler`, Lucide's `ruler` shape.
+
+Added for the owner's request of 5 December 2026 (the area view's Sky):
+`sky`, Lucide's `cloud-sun` shape.

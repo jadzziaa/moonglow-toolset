@@ -922,3 +922,46 @@ fn look_plt_creatures() {
     let name = if on { "on.png" } else { "off.png" };
     h.render().expect("render").save(dir.join(name)).unwrap();
 }
+
+/// The area view of an area with a skybox (Grass_Clear) from a low
+/// camera: Sky and Tile Border both off (black past the edge, as in
+/// Aurora), Sky alone on (the skybox, its fade in the fog's color), and
+/// Tile Border alone on (the border and the sky it brings), with the
+/// game's shaders. Writes `sky-border-<on>-sky-<on>.png` to
+/// `target/test-output/screens/`; run by hand.
+#[test]
+#[ignore]
+fn look_sky() {
+    use glam::Vec3;
+    let sky = |m: &mut mg_module::Module, _: &mg_rules::GameData, area: ResRef| {
+        let key = ResKey::new(area, ResType::ARE);
+        let mut are = m.gff(&key).unwrap().unwrap();
+        are.root.set("SkyBox", mg_gff::Value::Byte(1));
+        m.set_gff(key, &are).unwrap();
+    };
+    let Some((mut h, area)) = area_harness_with("sky", "ttr01", None, 4, None, &sky) else {
+        return;
+    };
+    h.state_mut().set_game_shaders(true);
+    {
+        let o = h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut().unwrap();
+        (o.target, o.yaw, o.pitch, o.distance) =
+            (Vec3::new(20.0, 30.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.2, 30.0);
+    }
+    let out = mg_testkit::output_dir("screens");
+    for (on, sky) in [(false, false), (false, true), (true, false)] {
+        h.state_mut().settings.tile_border = on;
+        h.state_mut().settings.sky = sky;
+        for _ in 0..200 {
+            h.run_steps(1);
+            let r = &h.state().viewport.as_ref().unwrap().renderer;
+            if r.drawn.game_pending == 0 && r.drawn.textures_pending == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run_steps(4);
+        let name = format!("sky-border-{on}-sky-{sky}.png");
+        h.render().expect("render").save(out.join(name)).unwrap();
+    }
+}

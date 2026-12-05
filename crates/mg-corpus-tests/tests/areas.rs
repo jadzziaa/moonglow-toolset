@@ -622,6 +622,47 @@ fn the_sky_stands_on_the_ground_the_camera_looks_at() {
     assert!(differs(&field_sky, &left_at_0) > 2.0, "{}", differs(&field_sky, &left_at_0));
 }
 
+/// The area view's Sky (`View::sky`): a skybox is drawn with it on or
+/// with the tile border on, with its fade and the fog's color past
+/// everything; with both off, none, and black, as in Aurora. An area
+/// with no skybox draws none either way, black past its edge.
+#[test]
+fn the_sky_is_drawn_with_sky_or_the_tile_border() {
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    let root = corpus!();
+    let Some(gpu) = gpu() else { return };
+    let game = shared_game(&root);
+    let mut rng = fastrand::Rng::with_seed(6);
+    let mut m = new_module(&game, "Sky switch", &mut rng).unwrap();
+    let tileset = ResRef::from_str("ttr01").unwrap();
+    let spec = AreaSpec { name: "Sky".into(), tileset, width: 3, height: 3 };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let mut are = m.gff(&ResKey::new(area, ResType::ARE)).unwrap().unwrap();
+    let objects = m.gff(&ResKey::new(area, ResType::GIT)).unwrap().unwrap();
+    let set = mg_area::tileset(&game, tileset).unwrap();
+    let bare = AreaModel::read(&game, &are.root, &objects.root, Some(&set));
+    are.root.set("SkyBox", mg_gff::Value::Byte(1));
+    let model = AreaModel::read(&game, &are.root, &objects.root, Some(&set));
+    let fog = mg_area::fog(&model.lighting, View::of(&model).night).color.to_array();
+    let loaded = AreaScene::new(&gpu, &game, &model);
+    let scene = |sky: bool, border: bool| {
+        loaded.scene(&model, &View { fog: false, sky, border, ..View::of(&model) })
+    };
+    for (sky, border) in [(true, false), (false, true), (true, true)] {
+        let s = scene(sky, border);
+        assert!(s.sky.is_some() && s.sky_fade.is_some(), "sky {sky}, border {border}");
+        assert_eq!(s.background, fog, "sky {sky}, border {border}: the fog's color past it");
+    }
+    let off = scene(false, false);
+    assert!(off.sky.is_none() && off.sky_fade.is_none(), "neither: no sky");
+    assert_eq!(off.background, [0.0; 3], "neither: black");
+    // No skybox: Sky changes nothing.
+    let loaded = AreaScene::new(&gpu, &game, &bare);
+    let s = loaded.scene(&bare, &View { fog: false, sky: true, border: false, ..View::of(&bare) });
+    assert!(s.sky.is_none());
+    assert_eq!(s.background, [0.0; 3], "no skybox: black past the edge");
+}
+
 /// Fade Geometry: a tile's fading meshes (`tilefade` 1: an interior's
 /// upper walls) are given no alpha, so they aren't drawn; the others stay,
 /// the black strips of `tilefade` 4 too, as Aurora draws them (its Fade

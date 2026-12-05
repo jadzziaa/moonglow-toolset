@@ -1058,6 +1058,7 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "Animations",
             "Grass",
             "Tile border",
+            "Sky",
             "Shaders",
         ],
     ),
