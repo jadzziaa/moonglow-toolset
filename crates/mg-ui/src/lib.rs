@@ -8799,6 +8799,37 @@ impl Moonglow {
             || settings.install() != self.settings.install()
     }
 
+    /// Settings another Moonglow window saved, taken in at once
+    /// ([`Settings::taking`], the owner's ruling on review 5.16's SH1).
+    /// Those that make another game install, or another language edited,
+    /// go as Options › OK takes them (the game's data read again, after
+    /// asking about unsaved work); the others are held at once.
+    pub fn take_settings(&mut self, new: Settings) {
+        let mut draft = OptionsDraft::from_settings(&new);
+        if draft.moves_game(&self.settings) || new.edit_language != self.settings.edit_language {
+            let now = &self.settings;
+            let held = Settings {
+                game_root: now.game_root.clone(),
+                user_dir: now.user_dir.clone(),
+                read_workshop: now.read_workshop,
+                read_userpatch: now.read_userpatch,
+                no_nwn_aliases: now.no_nwn_aliases,
+                edit_language: now.edit_language,
+                ..new
+            };
+            draft.opened = Some(Box::new(held.clone()));
+            self.settings = held;
+            self.log.info(
+                "Another Moonglow window changed the game's folders or the language edited: \
+                 this window reads the game again",
+            );
+            self.actions.push(Action::ApplyOptions(Box::new(draft)));
+        } else {
+            self.settings = new;
+        }
+        self.options_applied += 1;
+    }
+
     /// Options › OK. The module stays open: only another game or user
     /// folder has the game's data read again, and then the module is opened
     /// again from its file (the caller has asked about unsaved work).

@@ -1807,6 +1807,31 @@ impl Settings {
         }
     }
 
+    /// What a window holds once it takes in what another Moonglow saved
+    /// (`there`, the settings' text in the file now; `was`, this window's
+    /// settings as it last read or saved them): each setting it changed
+    /// since `was` stays its own, every other is the file's, so an option
+    /// changed in one window shows at once in the others (the owner's
+    /// ruling on review 5.16's SH1). This run's own settings, never saved,
+    /// stay. `None` where that changes nothing here.
+    pub fn taking(&self, was: &Settings, there: &str) -> Option<Settings> {
+        let merged = self.saved_over(was, there);
+        let (mut taken, _) = Settings::read_fields(&merged).ok()?;
+        taken.hidden_in_areas = self.hidden_in_areas.clone();
+        taken.user_dir_this_run = self.user_dir_this_run.clone();
+        (taken != *self).then_some(taken)
+    }
+
+    /// What a window that took settings in ([`Settings::taking`]) counts
+    /// its own changes from: `was` for each setting it had changed
+    /// (`before`, what it held then), what it holds now (`held`) for every
+    /// other, so its next save keeps what it took and still writes its
+    /// own changes.
+    pub fn was_after_taking(was: &Settings, before: &Settings, held: &Settings) -> Settings {
+        let text = was.saved_over(before, &held.saved_text());
+        Settings::read_fields(&text).map_or_else(|_| held.clone(), |(s, _)| s)
+    }
+
     /// The text a window saves for these settings: `saved` is what it
     /// last saved (the settings and their text), `there` what is in the
     /// settings file now, if anything is. Where the file is there, what
@@ -2998,6 +3023,41 @@ mod tests {
         assert!(read.light_theme && read.no_grass);
         // With no file there, the settings as they are.
         assert_eq!(a.0.text_to_save(&a.1, None), a.0.saved_text());
+    }
+
+    /// An option another window saved shows here at once: each setting
+    /// this window did not change is taken from the file, its own unsaved
+    /// change stays and is still saved after, and what it took is not
+    /// written back over the other window's. Review 5.16: SH1.
+    #[test]
+    fn another_window_s_option_is_taken_at_once() {
+        let started = Settings { light_theme: false, no_grass: false, ..Default::default() };
+        // The other window: the theme, saved.
+        let theirs = Settings { light_theme: true, ..started.clone() };
+        let there = theirs.saved_text();
+        // This one: the grass, not saved yet, and a run's own setting.
+        let mut mine = Settings { no_grass: true, ..started.clone() };
+        mine.hidden_in_areas = vec!["Triggers".into()];
+        let held = mine.taking(&started, &there).expect("the theme changes here");
+        assert!(held.light_theme && held.no_grass, "theirs taken, mine kept");
+        assert_eq!(held.hidden_in_areas, mine.hidden_in_areas, "this run's own stays");
+        let was = Settings::was_after_taking(&started, &mine, &held);
+        assert!(was.light_theme, "what was taken is not this window's change");
+        assert!(!was.no_grass, "the grass is still this window's change");
+        // Its next save writes the grass and keeps the theme.
+        let written: Settings =
+            ron::from_str(&held.text_to_save(&(was.clone(), String::new()), Some(&there))).unwrap();
+        assert!(written.light_theme && written.no_grass);
+        // Nothing new there: nothing to take.
+        assert_eq!(held.taking(&was, &there), None);
+        assert_eq!(started.taking(&started, &started.saved_text()), None);
+        // What is there does not read: nothing taken.
+        assert_eq!(started.taking(&started, "(light_theme:tr"), None);
+        // The same setting changed here too: this window's stays.
+        let mut dark = started.clone();
+        dark.light_theme = false;
+        let was_light = Settings { light_theme: true, ..started.clone() };
+        assert_eq!(dark.taking(&was_light, &there), None);
     }
 
     /// Two Moonglows share one settings file: a window saves the settings

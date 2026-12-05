@@ -1051,4 +1051,9 @@ Two Moonglows open at once share the file. Each saves the options that
 you changed in it, and leaves the others as the other window saved
 them. Thus an option set in one window is not put back by the other. An
 option changed in both is as the window that saved last has it. A window
-shows an option changed in the other only when it is started again.
+saves an option within a second after you change it, and the other
+window shows it at once (for example, the theme). An option that you
+changed in a window and that it did not save yet stays as you set it.
+If the other window changes the game's folders or the language edited,
+this window reads the game's data again, as **OK** in Options does. It
+asks about unsaved work first.

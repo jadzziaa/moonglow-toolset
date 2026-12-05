@@ -108,6 +108,13 @@ struct App {
     /// since is kept, but for the settings changed here ([`App::save`]).
     settings_file: Option<std::path::PathBuf>,
     saved: (Settings, String),
+    /// The settings' text in the file as this window last took it in or
+    /// wrote it, and whether the file changed since (the watch's,
+    /// [`watch_settings`]): another window's option shows here at once.
+    seen: Option<String>,
+    file_changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// When this window last saved its settings ([`SAVE_SOON`]).
+    last_save: std::time::Instant,
     /// What is left for `main` once the window has closed (Restart with
     /// …, Restart Now; an update to install).
     again: std::sync::Arc<std::sync::Mutex<Closing>>,
@@ -159,8 +166,71 @@ fn at_least(window: egui::ViewportBuilder) -> egui::ViewportBuilder {
     }
 }
 
+impl App {
+    /// Shares the settings with the other Moonglows running (the owner's
+    /// ruling on review 5.16's SH1): what another saved is taken in once
+    /// the file changes, and a setting changed here is saved within
+    /// [`SAVE_SOON`], so each window shows the others' options at once.
+    fn share_settings(&mut self, frame: &mut eframe::Frame) {
+        use std::sync::atomic::Ordering;
+        if self.file_changed.swap(false, Ordering::Relaxed)
+            && let Some(there) = (self.settings_file.as_deref())
+                .and_then(|f| Settings::text_in_eframe_file(f, SETTINGS_KEY))
+            && self.seen.as_deref() != Some(there.as_str())
+        {
+            self.take(&there);
+        }
+        if self.last_save.elapsed() >= SAVE_SOON
+            && self.moonglow.settings != self.saved.0
+            && let Some(storage) = frame.storage_mut()
+        {
+            eframe::App::save(self, storage);
+            storage.flush();
+        }
+    }
+
+    /// Takes in the settings' text `there` (the file's): each setting this
+    /// window has not changed since it last read or saved them is the
+    /// file's (`Settings::taking`), and counted as not changed here.
+    fn take(&mut self, there: &str) {
+        self.seen = Some(there.to_string());
+        let before = self.moonglow.settings.clone();
+        let Some(taken) = before.taking(&self.saved.0, there) else { return };
+        self.moonglow.take_settings(taken);
+        self.saved.0 = Settings::was_after_taking(&self.saved.0, &before, &self.moonglow.settings);
+    }
+}
+
+/// How soon a setting changed in this window is saved, for the other
+/// windows to show it.
+const SAVE_SOON: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Looks at the settings file once a second, on a thread of its own, and
+/// marks it changed (another Moonglow, or this one, saved it), waking the
+/// window: the window itself is not drawn while nothing happens in it.
+fn watch_settings(
+    file: std::path::PathBuf,
+    ctx: egui::Context,
+    changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    let stamp = move || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let mut last = stamp();
+    let _ = std::thread::Builder::new().name("settings-watch".into()).spawn(move || {
+        loop {
+            std::thread::sleep(SAVE_SOON);
+            let now = stamp();
+            if now != last {
+                last = now;
+                changed.store(true, std::sync::atomic::Ordering::Relaxed);
+                ctx.request_repaint();
+            }
+        }
+    });
+}
+
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.share_settings(frame);
         // Closing the window asks about unsaved work like File > Exit.
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.moonglow.quit_requested {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -218,7 +288,10 @@ impl eframe::App for App {
             .and_then(|f| Settings::text_in_eframe_file(f, SETTINGS_KEY));
         let text = settings.text_to_save(&self.saved, there.as_deref());
         storage.set_string(SETTINGS_KEY, text.clone());
-        self.saved = (settings.clone(), text);
+        self.saved = (settings.clone(), text.clone());
+        self.last_save = std::time::Instant::now();
+        // (What it took into the file from another window: held here too.)
+        self.take(&text);
     }
 }
 
@@ -799,12 +872,19 @@ fn main() -> eframe::Result<()> {
             if let Some(path) = &line.module {
                 moonglow.actions.push(mg_ui::Action::OpenModule(path.clone()));
             }
+            let watched = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            if let Some(file) = &app_file {
+                watch_settings(file.clone(), cc.egui_ctx.clone(), watched.clone());
+            }
             Ok(Box::new(App {
                 moonglow,
                 title: String::new(),
                 again: asked_again,
-                settings_file: app_file,
+                settings_file: app_file.clone(),
                 saved: as_read,
+                seen: None,
+                file_changed: watched,
+                last_save: std::time::Instant::now(),
             }))
         }),
     );
