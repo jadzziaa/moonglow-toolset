@@ -126,7 +126,6 @@ pub fn join_command(
     c
 }
 
-/// The player's own characters, for the quick start's character: each
 /// How the game joins Test Module's local server: with `chosen`, the
 /// project's character, where Options › Test Module's quick start is `on`
 /// and the file is there, else at the character list; and what the Log
@@ -165,6 +164,7 @@ pub fn quick_start_join(on: bool, chosen: Option<&Path>) -> (Join, Option<(crate
     (Join::CharacterList, Some(said))
 }
 
+/// The player's own characters, for the quick start's character: each
 /// `.bic` of the user folder's `localvault` (read, never written) with the
 /// name it carries (first and last, in English), else its file's name;
 /// in the order of their names.
