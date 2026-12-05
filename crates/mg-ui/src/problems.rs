@@ -126,12 +126,23 @@ impl Filter {
 
     /// Whether it shows `p`, its words already made a needle.
     fn shows(&self, needle: &mg_core::text::Needle, p: &Problem) -> bool {
-        let hidden = match p.severity {
+        !self.hides_kind(p) && (needle.is_empty() || needle.finds_in(&folded(p)))
+    }
+
+    /// Whether it shows `s`'s finding `at`: [`Filter::shows`], by the
+    /// fields the set folded as it was set.
+    fn shows_in(&self, needle: &mg_core::text::Needle, s: &Set, at: usize) -> bool {
+        let Some(p) = s.problems.get(at) else { return false };
+        !self.hides_kind(p)
+            && (needle.is_empty() || s.folded.get(at).is_some_and(|f| needle.finds_in(f)))
+    }
+
+    /// Whether it hides `p`'s kind (errors, warnings).
+    fn hides_kind(&self, p: &Problem) -> bool {
+        match p.severity {
             Severity::Error => self.hide_errors,
             _ => self.hide_warnings,
-        };
-        use mg_core::text::fold;
-        !hidden && needle.finds_in(&[&fold(&p.message), &fold(&p.check), &fold(&p.at)])
+        }
     }
 
     /// What it is, in words: `"chest", warnings hidden` (a saved file's
@@ -186,6 +197,16 @@ pub struct Set {
     pub checked: Option<u64>,
     /// Its errors, counted as it was set.
     errors: usize,
+    /// Each finding's fields the filter's words are found in, folded as
+    /// it was set ([`folded`]), not at each keystroke.
+    folded: Vec<[String; 3]>,
+}
+
+/// A finding's fields the filter's words are found in (its message, its
+/// check id, its place), folded.
+fn folded(p: &Problem) -> [String; 3] {
+    use mg_core::text::fold;
+    [fold(&p.message), fold(&p.check), fold(&p.at)]
 }
 
 impl Set {
@@ -285,7 +306,8 @@ impl Problems {
         // (Errors first: they are what stops the game.)
         problems.sort_by_key(|p| p.severity != Severity::Error);
         let errors = problems.iter().filter(|p| p.severity == Severity::Error).count();
-        let set = Set { source, problems, stale: None, checked, errors };
+        let folded = problems.iter().map(folded).collect();
+        let set = Set { source, problems, stale: None, checked, errors, folded };
         if self.selected.as_ref().is_some_and(|(s, _)| *s == set.source) {
             self.selected = None;
         }
@@ -327,11 +349,14 @@ impl Problems {
         let chosen = (self.selected.as_ref())
             .filter(|(s, _)| s == source)
             .and_then(|(_, at)| set.problems.get(*at).cloned());
-        let before = set.problems.len();
-        set.problems.retain(|p| keep(p));
-        if set.problems.len() == before {
+        let kept: Vec<bool> = set.problems.iter().map(&keep).collect();
+        if kept.iter().all(|k| *k) {
             return;
         }
+        let mut each = kept.iter();
+        set.problems.retain(|_| *each.next().unwrap_or(&true));
+        let mut each = kept.iter();
+        set.folded.retain(|_| *each.next().unwrap_or(&true));
         set.errors = set.problems.iter().filter(|p| p.severity == Severity::Error).count();
         if self.selected.as_ref().is_some_and(|(s, _)| s == source) {
             self.selected = (chosen.and_then(|c| set.problems.iter().position(|p| *p == c)))
@@ -395,7 +420,9 @@ impl Problems {
     /// `s`'s findings the filter shows, in the order listed.
     fn shown<'a>(&'a self, s: &'a Set) -> impl Iterator<Item = &'a Problem> + 'a {
         let needle = mg_core::text::Needle::new(&self.filter.text);
-        s.problems.iter().filter(move |p| self.filter.shows(&needle, p))
+        (s.problems.iter().enumerate())
+            .filter(move |(at, _)| self.filter.shows_in(&needle, s, *at))
+            .map(|(_, p)| p)
     }
 
     /// Whether the filter shows `p`.
@@ -473,7 +500,7 @@ impl Problems {
             let before = l.rows.len();
             l.rows.extend(
                 (s.problems.iter().enumerate())
-                    .filter(|(_, p)| self.filter.shows(&needle, p))
+                    .filter(|(at, _)| self.filter.shows_in(&needle, s, *at))
                     .map(|(at, _)| Row::Problem { set, at }),
             );
             let shown = l.rows.len() - before;
