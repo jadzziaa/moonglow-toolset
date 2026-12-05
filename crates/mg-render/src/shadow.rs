@@ -131,9 +131,6 @@ pub(crate) fn casts(inst: &Instance, mesh: &GpuMesh, alpha: f32) -> bool {
     inst.casts_shadows && mesh_casts(inst, mesh, alpha)
 }
 
-/// [`casts`] but for the instance's own switch: what a mesh of an instance
-/// that casts the lights' shadows ([`Instance::casts_light_shadows`],
-/// which the scene's maker sets alone) casts from a light.
 /// Whether an object made of `parts` has a mesh that casts the lights'
 /// shadows at High, where skins cast none ([`light_plan`]'s casters).
 fn casts_rigid(parts: &[&Instance]) -> bool {
@@ -153,6 +150,9 @@ fn casts_rigid(parts: &[&Instance]) -> bool {
     })
 }
 
+/// [`casts`] but for the instance's own switch: what a mesh of an instance
+/// that casts the lights' shadows ([`Instance::casts_light_shadows`],
+/// which the scene's maker sets alone) casts from a light.
 fn mesh_casts(inst: &Instance, mesh: &GpuMesh, alpha: f32) -> bool {
     !inst.unlit
         && !inst.grass
