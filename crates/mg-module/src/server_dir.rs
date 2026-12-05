@@ -89,7 +89,8 @@ struct Placing {
 /// What stops a file of the player's own folder being replaced.
 fn players_file(to: &Path) -> anyhow::Error {
     anyhow::anyhow!(
-        "{} is a file of your own NWN folder, which Moonglow doesn't replace: move it away, or          serve from a folder of Moonglow's (leave out --dir and --real-user-dir)",
+        "{} is a file of your own NWN folder, which Moonglow doesn't replace: move it away, or \
+         serve from a folder of Moonglow's (leave out --dir and --real-user-dir)",
         to.display()
     )
 }

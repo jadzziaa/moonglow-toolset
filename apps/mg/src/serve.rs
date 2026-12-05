@@ -1229,6 +1229,7 @@ mod tests {
         set_time(&theirs, CAME - 60);
         let e = prepare(&gi, &folder, &user, None, false, false).unwrap_err();
         assert!(format!("{e:#}").contains("a file of your own NWN folder"), "{e:#}");
+        assert!(!format!("{e:#}").contains("  "), "{e:#}");
         assert_eq!(std::fs::read(&theirs).unwrap(), b"the player's");
         // A hak of their own, newer: theirs, used as it is.
         set_time(&theirs, CAME + 60);
