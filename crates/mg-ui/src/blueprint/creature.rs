@@ -191,12 +191,14 @@ fn form_challenge(f: &Form<'_>, ui: &Ui) -> Option<Challenge> {
 fn rating_label(f: &Form<'_>, ui: &mut Ui) {
     let stored = f.root.float("ChallengeRating").unwrap_or(0.0);
     let r = ui.label(Challenge { calculated: stored, rating: stored }.text());
-    r.on_hover_ui(|ui| {
-        if let Some(c) = form_challenge(f, ui) {
-            ui.set_max_width(ui.spacing().tooltip_width);
-            ui.label(format!("Calculated {}, rated {}", c.calculated_text(), c.text()));
-        }
-    });
+    if f.app.game.is_some() && f.app.ws.is_some() {
+        r.on_hover_ui(|ui| {
+            if let Some(c) = form_challenge(f, ui) {
+                ui.set_max_width(ui.spacing().tooltip_width);
+                ui.label(format!("Calculated {}, rated {}", c.calculated_text(), c.text()));
+            }
+        });
+    }
 }
 
 /// The rating before it is rounded and adjusted, to two places, as
