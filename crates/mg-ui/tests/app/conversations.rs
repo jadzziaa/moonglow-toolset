@@ -2834,3 +2834,147 @@ fn next_and_previous_bookmark_go_round_the_conversation() {
     h.run();
     assert_eq!(step(&mut h, true), Some(2), "Previous from a line not bookmarked: the last");
 }
+
+/// A frame of the window drawn by hand, as kittest's steps wrap it
+/// (`egui_kittest`'s `AppKind::run_ui`: the same ids), with `events`: for
+/// a frame without AccessKit, which kittest's own steps refuse.
+fn frame_without_accesskit(
+    h: &mut Harness<'_, Moonglow>,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let ctx = h.ctx.clone();
+    let size = ctx.content_rect().size();
+    let time = ctx.input(|i| i.time) + 1.0 / 60.0;
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        time: Some(time),
+        events,
+        ..Default::default()
+    };
+    let app = h.state_mut();
+    let out = ctx.run_ui(input, |ui| {
+        ui.scope_builder(egui::UiBuilder::new(), |ui| {
+            egui::Frame::central_panel(ui.style())
+                .outer_margin(8.0)
+                .inner_margin(0.0)
+                .show(ui, |ui| app.ui(ui));
+        });
+    });
+    assert!(out.platform_output.accesskit_update.is_none(), "drawn without AccessKit");
+    // (Nothing draws them: the window is not rendered.)
+    let mut out = out;
+    out.textures_delta.clear();
+    out
+}
+
+/// Frames drawn by hand without AccessKit until the window comes to rest
+/// (no frame asked for at once, nothing under way), within ten seconds;
+/// the last frame's output.
+fn rest_without_accesskit(
+    h: &mut Harness<'_, Moonglow>,
+    mut events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let started = std::time::Instant::now();
+    let mut n = 0;
+    loop {
+        let out = frame_without_accesskit(h, std::mem::take(&mut events));
+        n += 1;
+        let again = (out.viewport_output.get(&egui::ViewportId::ROOT))
+            .is_some_and(|v| v.repaint_delay == std::time::Duration::ZERO);
+        if n >= 3 && !again && h.state().under_way().is_none() {
+            return out;
+        }
+        assert!(started.elapsed().as_secs() < 10, "the window never came to rest");
+    }
+}
+
+/// The words of each line painted in `out`, where, and the clip they
+/// were painted in.
+fn lines_painted(out: &egui::FullOutput) -> Vec<(String, egui::Rect, egui::Rect)> {
+    (out.shapes.iter())
+        .filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().contains("Line ") => {
+                let rect = egui::Rect::from_min_size(t.pos, t.galley.size());
+                Some((t.galley.text().to_string(), rect, c.clip_rect))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The conversation tree as drawn without a screen reader (the rows out
+/// of sight passed over by their height, not drawn: AccessKit off, as a
+/// builder without one has it; every app test runs with it on otherwise):
+/// in a conversation of 2,000 lines, a line far down chosen (Go To's
+/// reveal) is scrolled into the tree and drawn there, a few rows alone
+/// drawn; a click on a row in sight chooses that row; a line far up
+/// chosen again is revealed as well (review 5.16's ED3).
+#[test]
+fn the_tree_without_a_screen_reader_reveals_and_chooses_its_rows() {
+    use mg_module::dialog::{Parent, add_node, new_dialog};
+    use mg_ui::dialog_view::Row;
+    let mut g = new_dialog();
+    for i in 0..2_000 {
+        add_node(&mut g, Parent::Root, &format!("Line {i:04}."));
+    }
+    let (mut h, keys) = crate::conversation_outliner::window_with(
+        Mode::Tabs,
+        "ui-dialog-culled",
+        &["talk"],
+        &g,
+        egui::vec2(1600.0, 900.0),
+        Vec::new(),
+    );
+    let key = keys[0];
+    let tab = Tab::Dialog(key);
+    let tree = (h.state().dock.iter_leaves())
+        .find(|(_, l)| l.tabs.contains(&tab))
+        .expect("the conversation's group")
+        .1
+        .rect;
+    h.ctx.disable_accesskit();
+    let reveal = |h: &mut Harness<'_, Moonglow>, pos: usize| {
+        let view = h.state_mut().dialog_views.get_mut(&key).unwrap();
+        view.selected = Some(Row { parent: Parent::Root, pos });
+        view.reveal = true;
+        let out = rest_without_accesskit(h, Vec::new());
+        // (The tree's own: the Node panel beside it says the chosen line.)
+        let painted: Vec<(String, egui::Rect, egui::Rect)> = (lines_painted(&out).into_iter())
+            .filter(|(_, r, _)| tree.x_range().contains(r.center().x))
+            .collect();
+        let words = format!("Line {pos:04}.");
+        let found = (painted.iter()).find(|(t, _, _)| t.contains(&words));
+        let (_, at, clip) = *found.unwrap_or_else(|| panic!("{words} drawn: {painted:?}"));
+        assert!(tree.contains_rect(at), "{words} at {at:?}, in the tree {tree:?}");
+        // (Within the scroll's clip too: not under the tree's header.)
+        assert!(clip.contains_rect(at), "{words} at {at:?}, in the tree's clip {clip:?}");
+        assert!(painted.len() < 100, "the rows in sight alone drawn: {}", painted.len());
+        assert!(!h.state().dialog_views[&key].reveal, "{words} revealed");
+        (painted, at)
+    };
+    let (painted, _) = reveal(&mut h, 1_500);
+    // A click on another row in sight, above the chosen one.
+    let (words, rect, _) = (painted.iter())
+        .find(|(t, r, clip)| t.contains("Line 1495.") && clip.contains_rect(*r))
+        .cloned()
+        .expect("Line 1495 in sight");
+    let at = rect.center();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    rest_without_accesskit(
+        &mut h,
+        vec![egui::Event::PointerMoved(at), button(true), button(false)],
+    );
+    assert_eq!(
+        h.state().dialog_views[&key].selected,
+        Some(Row { parent: Parent::Root, pos: 1_495 }),
+        "a click on {words:?} chooses it"
+    );
+    // Back up the tree: a line above the rows in sight revealed too.
+    reveal(&mut h, 20);
+    h.ctx.enable_accesskit();
+}
