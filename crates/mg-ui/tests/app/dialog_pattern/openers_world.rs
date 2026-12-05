@@ -1,7 +1,7 @@
 //! Openers for the dialogs of the area view and its tools: Resize, Rotate and
 //! Change Tileset, Adjust Location, Edit Areas Together, Create Set, Bake
-//! Walkmesh, Select a Color, Custom Light, Save as Prefab and Palette
-//! Categories. (Find Instance and Resources Used are the Bottom Dock's
+//! Walkmesh, Select a Color, Custom Light, Save as Prefab, Palette
+//! Categories and Delete Category. (Find Instance and Resources Used are the Bottom Dock's
 //! since M4's U28: `search_results.rs`, `dock_reports.rs`.)
 
 use super::Opener;
@@ -93,6 +93,48 @@ fn palette() -> Option<Harness<'static, Moonglow>> {
     app.palette.kind = BlueprintKind::Placeable;
     app.palette.tiles = false;
     app.palette.custom = true;
+    h.run();
+    Some(h)
+}
+
+/// [`palette`]'s, with a group of the builder's: Ruins (empty) and
+/// Shrines, which holds the module's chest (Delete Category's question).
+fn palette_shrines() -> Option<Harness<'static, Moonglow>> {
+    use mg_module::palette::{self, BlueprintKind};
+    let (mut h, key) = blueprint_harness("plc_chest1", "u27_delcat", ResType::UTP)?;
+    h.run();
+    let app = h.state_mut();
+    close_tab(app, &Tab::Blueprint(key));
+    let kind = BlueprintKind::Placeable;
+    let game = app.game.as_deref().unwrap();
+    let cp = game.codepage();
+    let ws = app.ws.as_mut().unwrap();
+    let mut skeleton = palette::skeleton(&ws.module, game, kind).unwrap();
+    let group = palette::add_group(&mut skeleton, &[], "Mine", cp).unwrap();
+    let (_, ruins) = palette::add_category(&mut skeleton, &group, "Ruins", cp).unwrap();
+    let (_, shrines) = palette::add_category(&mut skeleton, &group, "Shrines", cp).unwrap();
+    let mut chest = ws.module.gff(&key).unwrap().unwrap();
+    chest.root.set("PaletteID", mg_gff::Value::Byte(shrines));
+    let edits = vec![
+        mg_edit::Edit::SetResource {
+            key: kind.skeleton_key(),
+            data: Some(skeleton.to_bytes().unwrap()),
+        },
+        mg_edit::Edit::SetResource { key, data: Some(chest.to_bytes().unwrap()) },
+    ];
+    ws.apply(mg_edit::Command::new("setup", edits)).unwrap();
+    show_palette(app);
+    app.palette.kind = kind;
+    app.palette.tiles = false;
+    app.palette.custom = true;
+    app.palette_category_delete = Some(mg_ui::palette_categories::DeleteCategory {
+        kind,
+        id: shrines,
+        name: "Mine › Shrines".into(),
+        blueprints: 1,
+        choices: vec![(ruins, "Mine › Ruins".into())],
+        to: None,
+    });
     h.run();
     Some(h)
 }
@@ -218,6 +260,24 @@ pub(crate) fn openers() -> Vec<Opener> {
                 settle(h);
             },
         ),
+        // (Asked as the category's menu asks it, its blueprints counted:
+        // `palettes.rs`' `delete_category_takes_the_builder_s_own` drives the
+        // menu.)
+        Opener::new(
+            "palette_categories.rs:delete_window#1",
+            "Delete Category",
+            palette_shrines,
+            |h| {
+                if let Some(q) = h.state_mut().palette_category_delete.as_mut() {
+                    q.to = q.choices.first().map(|c| c.0);
+                }
+                settle(h);
+            },
+        )
+        .off(|h| {
+            h.state_mut().palette_category_delete.as_mut().unwrap().to = None;
+            settle(h);
+        }),
     ]
 }
 
