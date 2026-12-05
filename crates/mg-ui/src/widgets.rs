@@ -6924,17 +6924,14 @@ fn combo_looks<R>(ui: &mut Ui, show: impl FnOnce(&mut Ui) -> R) -> R {
     r
 }
 
-/// How long letters typed to a list go together, seconds: after a rest,
-/// what is typed begins anew.
-const TYPED_REST: f64 = 1.0;
-
 /// Letters typed to a list whose box `r` has the keys or whose list is
 /// open: the option (of `count`, named by `names`, `at` the one chosen)
-/// whose name begins with what was typed, case aside, as lists take
-/// letters on every desktop (a builder's report: a long one could only
-/// be scrolled through). The same letter again goes to the next that
-/// begins with it; what is typed after a rest of [`TYPED_REST`] begins
-/// anew. The letters are taken: nothing else reads them.
+/// whose name begins with what was typed, case and accents aside, as lists
+/// take letters on every desktop (a builder's report: a long one could
+/// only be scrolled through). The same letter again goes to the next that
+/// begins with it; what is typed after a rest of
+/// [`crate::dialog_view::TYPE_AHEAD`] begins anew. The letters are taken:
+/// nothing else reads them.
 fn typed_to(
     ui: &mut Ui,
     r: &egui::Response,
@@ -6964,25 +6961,29 @@ fn typed_to(
     let now = ui.input(|i| i.time);
     let (mut so_far, last): (String, f64) =
         ui.data(|d| d.get_temp(id)).unwrap_or((String::new(), f64::MIN));
-    if now - last > TYPED_REST {
+    if now - last > crate::dialog_view::TYPE_AHEAD {
         so_far.clear();
     }
-    so_far.push_str(&typed.to_lowercase());
+    so_far.push_str(&typed);
     ui.data_mut(|d| d.insert_temp(id, (so_far.clone(), now)));
-    let begins = |i: usize, with: &str| names(i).trim_start().to_lowercase().starts_with(with);
-    // (One letter typed again and again: the next with it, round.)
-    let mut letters = so_far.chars();
-    let first = letters.next()?;
-    let repeated = letters.all(|c| c == first);
-    let (with, from) = if repeated {
-        (first.to_string(), at.map_or(0, |a| a + 1))
-    } else {
-        (so_far.clone(), at.unwrap_or(0))
-    };
-    let order = (0..count).map(|k| (from + k) % count);
-    let found = order.clone().find(|&i| begins(i, &with));
-    // (Typed on past what begins with it: from the first again.)
-    found.or_else(|| (0..count).find(|&i| begins(i, &so_far)))
+    typed_row(names, count, at, &so_far)
+}
+
+/// The option [`typed_to`] goes to for the letters `so_far`: the rule
+/// every list keeps ([`crate::dialog_view::type_ahead`]), on the names
+/// folded (`mg_core::text::fold`), from the last where none is chosen, as
+/// `list_keys` seeds it (one letter then finds from the first; letters
+/// that differ try the last first).
+fn typed_row(
+    names: impl Fn(usize) -> String,
+    count: usize,
+    at: Option<usize>,
+    so_far: &str,
+) -> Option<usize> {
+    let fold = mg_core::text::fold;
+    let texts: Vec<String> = (0..count).map(|i| fold(names(i).trim_start())).collect();
+    let from = at.unwrap_or(count.saturating_sub(1));
+    crate::dialog_view::type_ahead(&texts, from, &fold(so_far))
 }
 
 /// Where [`Dropdown::show_menu`]'s keys are: the box (last drawn), its
@@ -7532,6 +7533,22 @@ mod tests {
         assert_eq!(state.unclamped_offset(), egui::Vec2::ZERO);
     }
     use super::*;
+
+    /// A dropdown's letters typed find a name as every other list does,
+    /// accents folded: "e" goes to "Élan"; the same letter again to the
+    /// next that begins with it, round; letters together to the first
+    /// from the one chosen that begins with them all (review 5.16's WG2).
+    #[test]
+    fn a_dropdown_s_letters_find_names_with_accents_folded() {
+        let rows = ["Alpha", "Élan", "Echo", "elm"];
+        let names = |i: usize| rows[i].to_string();
+        assert_eq!(typed_row(names, rows.len(), None, "e"), Some(1), "Élan");
+        assert_eq!(typed_row(names, rows.len(), Some(1), "e"), Some(2));
+        assert_eq!(typed_row(names, rows.len(), Some(3), "ee"), Some(1), "round");
+        assert_eq!(typed_row(names, rows.len(), Some(0), "el"), Some(1));
+        assert_eq!(typed_row(names, rows.len(), Some(2), "el"), Some(3));
+        assert_eq!(typed_row(names, rows.len(), Some(0), "x"), None);
+    }
 
     /// The keys step through a palette's rows, as far as the list goes, and
     /// a color past its last is a step of its own after it, so a key leaves
