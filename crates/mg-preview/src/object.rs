@@ -37,6 +37,16 @@ pub const PLACEABLE_DEFAULT_ENV_MAP: &str = "chrome1";
 /// `program_choice_in_the_client` with `MG_LYING_ENVD=1
 /// MG_REFLECTION=default`): [`Part::env_map_default`].
 pub fn placeable(game: &GameData, utp: &Struct) -> Result<Preview, PreviewError> {
+    placeable_with(game, utp, None)
+}
+
+/// [`placeable`], taking [`placeable_light`] from `remembered` once it
+/// has been read there.
+pub(crate) fn placeable_with(
+    game: &GameData,
+    utp: &Struct,
+    remembered: Option<&crate::Remembered>,
+) -> Result<Preview, PreviewError> {
     let table = game.table("placeables")?;
     let (r, model) = appearance(game, ObjectKind::Placeable, utp)?;
     let mut base = Part::new(model.unwrap_or_default());
@@ -61,7 +71,10 @@ pub fn placeable(game: &GameData, utp: &Struct) -> Result<Preview, PreviewError>
             ),
             color: Vec3::new(ch("RED"), ch("GREEN"), ch("BLUE")),
             on: illuminated,
-            ..placeable_light(game)
+            ..match remembered {
+                Some(r) => *r.placeable_light.get_or_init(|| placeable_light(game)),
+                None => placeable_light(game),
+            }
         });
     }
     let idle = state_idle(ObjectKind::Placeable, saved_state(ObjectKind::Placeable, utp));

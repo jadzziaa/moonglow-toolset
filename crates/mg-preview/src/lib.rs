@@ -489,7 +489,7 @@ pub(crate) fn of_object_with(
             Shown::Alone { female } => item_on(game, object, female),
             Shown::Placed => item_placed(game, object),
         },
-        K::Placeable => placeable(game, object),
+        K::Placeable => object::placeable_with(game, object, remembered),
         K::Waypoint => waypoint(game, object),
         K::Store => store(game),
         K::Sound => sound(game, object),
@@ -605,6 +605,8 @@ pub struct Remembered {
     helmets: std::cell::RefCell<std::collections::HashMap<String, BTreeMap<String, String>>>,
     /// [`Lookup::bitmaps`]' answers.
     bitmaps: std::cell::RefCell<std::collections::HashMap<String, Vec<String>>>,
+    /// [`placeable_light`]'s answer: the same for every lit placeable.
+    placeable_light: std::cell::OnceCell<PreviewLight>,
 }
 
 /// Resources the builders look up.
