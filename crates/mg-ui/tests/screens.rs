@@ -21892,3 +21892,66 @@ fn follow_transition() {
         shoot(&mut h, &dir, "area-transition-page-list");
     }
 }
+
+/// A project's names for nested fields, lists, and rows (`[fields.<type>]`
+/// with paths and row names), before (no project file) and after: a
+/// creature's Classes section renamed with its columns, Special Abilities
+/// hidden (off the page list, said under the first page), and a
+/// placeable's mouse cursor (in MiscVisuals) renamed on its Visuals page
+/// (`project-fields-nested-{before,after}-{creature-basic,creature-classes,placeable-visuals}.png`).
+#[test]
+#[ignore]
+fn project_fields_nested() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    for (when, fields) in [
+        ("before", ""),
+        (
+            "after",
+            "[fields.creature]\n\
+             ClassList = { label = \"Paths\", tooltip = \"The paths the creature walks.\" }\n\
+             \"ClassList/Class\" = { label = \"Path\" }\n\
+             \"ClassList/ClassLevel\" = { label = \"Steps\" }\n\
+             SpecAbilityList = { hidden = true }\n\
+             [fields.placeable]\n\
+             \"MiscVisuals/MouseCursor\" = { label = \"Pointer\", tooltip = \"The cursor over it.\" }\n",
+        ),
+    ] {
+        let project = mg_testkit::scratch_dir(&format!("screens-project-nested-{when}")).join("p");
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        let game = app.game.as_deref().unwrap();
+        let creature = ResKey::parse("nw_bandit001", ResType::UTC).unwrap();
+        let placeable = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
+        let mut m = mg_module::Module::new();
+        m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+        for key in [creature, placeable] {
+            m.set(key, game.resman.get(&key).unwrap().into_owned());
+        }
+        m.save_as(&mg_module::ModuleLocation::Folder(project.clone())).unwrap();
+        std::fs::write(project.join("moonglow.toml"), fields).unwrap();
+        app.settings.no_last_area = true;
+        app.open_module(&project);
+        for (key, pages) in [
+            (creature, &[("Basic", "creature-basic"), ("Classes", "creature-classes")][..]),
+            (placeable, &[("Visuals", "placeable-visuals")][..]),
+        ] {
+            app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
+            // (Tall: the note under Basic, and the Visuals page's last
+            // rows, in sight.)
+            let mut h = Harness::builder()
+                .with_size(egui::vec2(1000.0, 1400.0))
+                .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+            h.run();
+            place(&mut h, &mg_ui::Tab::Blueprint(key), (10.0, 40.0), (980.0, 1340.0));
+            for (page, name) in pages {
+                h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
+                shoot(&mut h, &dir, &format!("project-fields-nested-{when}-{name}"));
+            }
+            app = h.into_state();
+        }
+    }
+}

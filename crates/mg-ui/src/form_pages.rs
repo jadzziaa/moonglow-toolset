@@ -38,13 +38,27 @@ pub(crate) fn list(
     pages: &[&str],
     top: &mut usize,
 ) -> Listed {
+    let titles: Vec<String> = pages.iter().map(|p| p.to_string()).collect();
+    list_titled(ui, id, name, pages, &titles, top)
+}
+
+/// [`list`] with each page shown by its title (a project's name for it),
+/// its icon by its page.
+pub(crate) fn list_titled(
+    ui: &mut Ui,
+    id: egui::Id,
+    name: &str,
+    pages: &[&str],
+    titles: &[String],
+    top: &mut usize,
+) -> Listed {
     let room = ui.available_rect_before_wrap();
     let left = Rect::from_min_size(room.min, vec2(PAGE_RAIL, room.height()));
     let mut list_ui = ui.new_child(UiBuilder::new().id_salt("form-pages-list").max_rect(left));
     let seen = PageScroll::seen(ui.ctx(), id).map(|s| s.pages_in_view).unwrap_or_default();
     let mut rail = PageRail::new(id.with("rail")).name(name).pages_in_view(seen);
-    for p in pages {
-        rail = rail.page(crate::properties_panel::page_icon(p), *p);
+    for (p, title) in pages.iter().zip(titles) {
+        rail = rail.page(crate::properties_panel::page_icon(p), title.as_str());
     }
     let chosen = rail.show(&mut list_ui, top).changed;
     let right = Rect::from_min_max(pos2(left.right(), room.top()), room.max);
@@ -87,6 +101,20 @@ pub(crate) fn scroll(
     bring: bool,
     columns: usize,
 ) -> PageScroll {
+    let titles: Vec<String> = pages.iter().map(|p| p.to_string()).collect();
+    scroll_titled(id, pages, &titles, sideways, bring, columns)
+}
+
+/// [`scroll`] with each page headed by its title (a project's name for
+/// it), its icon by its page.
+pub(crate) fn scroll_titled(
+    id: egui::Id,
+    pages: &[&str],
+    titles: &[String],
+    sideways: bool,
+    bring: bool,
+    columns: usize,
+) -> PageScroll {
     // (No more columns than pages: a waypoint's five in five, not six with
     // one empty; and fewer than four, one page across, as `page_columns`.)
     let columns = match columns.min(pages.len()) {
@@ -95,8 +123,8 @@ pub(crate) fn scroll(
     };
     let mut scroll =
         PageScroll::new(id).sideways(sideways && columns == 1).bring(bring).columns(columns);
-    for p in pages {
-        scroll = scroll.page(crate::properties_panel::page_icon(p), *p);
+    for (p, title) in pages.iter().zip(titles) {
+        scroll = scroll.page(crate::properties_panel::page_icon(p), title.as_str());
     }
     scroll
 }

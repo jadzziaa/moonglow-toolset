@@ -1688,6 +1688,8 @@ fn var_body(
         (VAR_NAME_WIDTH * part, VAR_VALUE_WIDTH * part)
     };
     let mut editing = false;
+    // (Named as the project names them, for a door, placeable or creature.)
+    let columns = crate::project_fields::var_columns(app, &edit.target);
     egui::ScrollArea::vertical()
         .max_height(tall)
         .auto_shrink([false, in_panel_scroll])
@@ -1696,9 +1698,9 @@ fn var_body(
             mg_uikit::table_rows(ui);
             let rule = mg_uikit::metrics::TABLE_RULE;
             egui::Grid::new("vars").num_columns(4).spacing([8.0, rule]).show(ui, |ui| {
-                ui.strong("Name");
-                ui.strong("Type");
-                ui.strong("Value");
+                for c in &columns {
+                    c.column(ui);
+                }
                 ui.end_row();
                 let mut remove = None;
                 let mut picked = None;
