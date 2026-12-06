@@ -146,7 +146,9 @@ fn pages(
         .collect();
     let others = others.as_slice();
     let several = !others.is_empty();
-    let pages: &[&'static str] = if several { &SHARED_PAGES } else { &PAGES };
+    let pages = if several { SHARED_PAGES.to_vec() } else { PAGES.to_vec() };
+    let area_owner = Some(mg_module::var_desc::Owner::Area);
+    let pages = &crate::blueprint::project_vars::with_page(app, pages, area_owner)[..];
     // (Several areas keep a page of their own, each set of them its own: a
     // path no document has.)
     let set: Vec<ResRef> = std::iter::once(area).chain(others.iter().copied()).collect();
@@ -336,6 +338,7 @@ fn page_body(app: &mut Moonglow, ui: &mut Ui, page: &str, on: Shared<'_>) {
             "Events" => events(&mut f, ui),
             "Advanced" => advanced(&mut f, ui),
             "Variables" => variables_page(&mut f, ui),
+            crate::blueprint::project_vars::PAGE => project_variables_page(&mut f, ui),
             _ => f.memo(ui, "Comments", "Comments"),
         }
     })
@@ -1431,6 +1434,21 @@ fn variables_page(f: &mut Form<'_>, ui: &mut Ui) {
     crate::widgets::variables_page(f.app, ui, target.clone(), &moved[0].1, locked);
 }
 
+/// The Project Variables page: the areas' described variables as fields,
+/// set in their GITs, where the game reads them (those still in an ARE
+/// moved there first, as the Variables page moves them).
+fn project_variables_page(f: &mut Form<'_>, ui: &mut Ui) {
+    let cached = variables_moved(f, ui);
+    let Some((target, moved)) = cached.1.as_ref() else { return };
+    if move_variables(f, moved) {
+        ui.weak("Moving the variables from the ARE to the GIT…");
+        return;
+    }
+    let target = target.clone();
+    drop(cached);
+    f.project_variables(ui, target, mg_module::var_desc::Owner::Area);
+}
+
 /// What [`AreaChooser::run`]'s length was worked out for: the step on top
 /// of the history, its depth, the steps kept, whether they are the ticks'.
 type RunKey = (Option<u64>, usize, usize, bool);
@@ -1924,17 +1942,19 @@ pub(crate) fn together_panel(
     c.typing = false;
     let whole = ui.available_rect_before_wrap();
     let mut rail = mg_uikit::pages::PageRail::new("areas-together-pages");
-    for p in TOGETHER_PAGES {
-        rail = rail.page(crate::properties_panel::page_icon(p), p);
+    let area_owner = Some(mg_module::var_desc::Owner::Area);
+    let pages = crate::blueprint::project_vars::with_page(app, TOGETHER_PAGES.to_vec(), area_owner);
+    for p in &pages {
+        rail = rail.page(crate::properties_panel::page_icon(p), *p);
     }
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(whole));
-    let mut at = c.page.min(TOGETHER_PAGES.len() - 1);
+    let mut at = c.page.min(pages.len() - 1);
     rail.show(&mut left, &mut at);
     c.page = at;
     let room = whole.with_min_x(whole.left() + mg_uikit::pages::PAGE_RAIL + 1.0);
     let mut body = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("page"));
     body.set_clip_rect(room.intersect(ui.clip_rect()));
-    match TOGETHER_PAGES[at] {
+    match pages[at] {
         // (On a scroll of its own where the room is too low for the
         // filters and a few rows of the list, the least window's: the list
         // then a few rows high below them.)

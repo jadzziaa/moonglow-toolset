@@ -37,6 +37,7 @@ mod inventory_together;
 mod item;
 pub(crate) mod picker;
 mod placeable;
+pub(crate) mod project_vars;
 mod replacements;
 mod scale;
 pub(crate) mod situated;
@@ -3275,6 +3276,7 @@ pub(crate) fn edit_many(
     // Multi-selection edits all targets' lists together.
     let pages: Vec<&str> =
         if path.0.is_empty() { pages(restype).to_vec() } else { instance_pages(restype) };
+    let pages = project_vars::with_page(app, pages, project_vars::owner_of(restype));
     let page_key = (key, path.clone());
     let asked = app.blueprint_pages.get(&page_key).copied();
     let page = asked.or_else(|| app.open_tabs.page(&tab, &pages)).unwrap_or(pages[0]);
@@ -3697,6 +3699,12 @@ fn page_ui(form: &mut Form<'_>, ui: &mut Ui, restype: ResType, page: &str) {
     match restype {
         // (Every kind's, drawn alike.)
         _ if page == "Variables" => form.variables_page(ui),
+        _ if page == project_vars::PAGE => {
+            if let Some(owner) = project_vars::owner_of(restype) {
+                let target = form.target("VarTable");
+                form.project_variables(ui, target, owner);
+            }
+        }
         ResType::UTW => waypoint::page(form, ui, page),
         ResType::UTS => sound::page(form, ui, page),
         ResType::UTT => trigger::page(form, ui, page),

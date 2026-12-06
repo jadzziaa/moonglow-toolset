@@ -3,13 +3,13 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T08:34:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T15:01:48Z }
 ---
 
 # Plugin API reference
 
 This chapter lists everything that a plugin's code can use, for plugin
-API 0.14. The API is experimental. A later release may change it. The
+API 0.15. The API is experimental. A later release may change it. The
 API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists each change.
 [Writing plugins](16-writing-plugins.md) tells how plugins work and how
@@ -31,7 +31,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.14"`. |
+| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.15"`. |
 | `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, in the same way as a command's handler, with what happened as `ctx.event`. This gives `ctx.event.name`, and what the event is about. The handler may return what Undo calls its change. |
@@ -69,7 +69,7 @@ of the module's project, as the Variables window and `mg vars` read them
 (since Moonglow 2.13.0). `mg.vars.describe(name)` is the description of a
 variable with that name. It is the description of that exact name. If
 there is none, it is the description of the first pattern that takes the
-name. `mg.vars.describe(name)` is the description of a variable with that name. It is the description of that exact name. If there is none, it is the description of the first pattern that takes the name. Both the name and the pattern match only in their own case, as the game tells names apart. `mg.vars.describe(name)` is nil where no description names
+name. Both the name and the pattern match only in their own case, as the game tells names apart. `mg.vars.describe(name)` is nil where no description names
 the variable. `mg.vars.described()` is every description, in the file's
 order. A description is a table:
 
@@ -78,7 +78,7 @@ order. A description is a table:
 | `name` | The name that it describes, or its pattern (`tdod_rental_*`). |
 | `pattern` | Whether it is a pattern. |
 | `file`, `line` | Where the description is written: `variables.toml` (or the own file of a `.mod`, `krezk.variables.toml`), and its line. |
-| `type` | `"int"`, `"float"`, `"string"`, `"object"`, or `"location"`. Nil for any type. |
+| `type` | `"int"`, `"bool"` (since API 0.15: an Int of 0 or 1), `"float"`, `"string"`, `"object"`, or `"location"`. Nil for any type. |
 | `on` | What the variable goes on: a list of kinds (`"placeable"`, `"area"`, `"module"`…). Empty for anything. |
 | `help` | Its help, or nil. |
 | `values` | Its values, each `{ value, note }`. These are the values written, the constants of a script, and the rows of a table. They are read as the Variables window reads them (from the project's scripts and tables, the module's, and the game's). |
@@ -89,6 +89,10 @@ order. A description is a table:
 | `runtime` | The scripts set it while the server runs. It is never kept in a file. |
 | `requires` | The variables that it needs beside it on the same object: a list of names. Empty for none. |
 | `default` | The value that the scripts use where it is not set, as text, or nil. |
+| `form` | The variable has a field on the Project Variables page of Properties (since API 0.15). |
+| `tag` | For a String that is a tag: the kind of object whose tag it is (`"waypoint"`, `"area"`…), or nil (since API 0.15). |
+| `resref` | For a String that names a resource: the resource type, as its file ends (`"dlg"`, `"nss"`…), or nil (since API 0.15). |
+| `label` | The name of its field on the Project Variables page, or nil for the variable's own name (since API 0.15). |
 
 ### `mg.nwsync`
 

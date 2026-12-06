@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Modules
-description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
+description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T13:35:24Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T15:01:48Z }
 ---
 
 # Modules
@@ -1712,12 +1712,31 @@ help = "A test's hook: the next d20 rolled (the tests set it on the module)"
 variable = "tdod_rental_term"
 is = "long"
 require = "tdod_rental_price"
+
+[breakable]
+type = "bool"                   # an Int of 0 or 1: a check box
+on = ["placeable"]
+form = true                     # a field on the Project Variables page
+label = "Breakable"             # the field's name
+default = 1
+
+[return_point]
+type = "string"
+on = ["placeable"]
+form = true
+tag = "waypoint"                # the tag of one of the module's waypoints
+
+[open_dialog]
+type = "string"
+on = ["placeable"]
+form = true
+resref = "dlg"                  # the name of a conversation
 ```
 
 | Key | What it says | Without it |
 | --- | --- | --- |
 | `[name]` | A variable of that name (in its case), up to 1024 characters. That is what Aurora's Variables window takes. The game reads longer names. A glob (`["tdod_rental_*"]`, in quotes, with `*`, `?`, `[abc]`, and `{a,b}` alternatives) describes every variable that it names and that has no description of its own. A glob can be as long as it needs. | |
-| `type` | `"int"`, `"float"`, `"string"`, `"object"`, or `"location"`. | Any type (the log says so). |
+| `type` | `"int"`, `"bool"`, `"float"`, `"string"`, `"object"`, or `"location"`. A bool is an Int of 0 (false) or 1 (true), as the game keeps it. A bool has no `values`, `min`, or `max`, and its `default` is 0 or 1. | Any type (the log says so). |
 | `on` | What the variable goes on: `module`, `area`, `creature`, `door`, `encounter`, `item`, `placeable`, `sound`, `store`, `trigger`, `waypoint`. This applies to blueprints, placed objects, and the items that they hold alike. | Anything. |
 | `values` | The values that it takes: `["herb", "ore"]`, or each value with what it means, `{ forge = "Smithing" }`. | Any. |
 | `constants`, `prefix` | Its values are a script's constants whose names begin with the prefix (`constants = "tdod_kind_inc"`, `prefix = "TDOD_KIND_"`). The script is the project's script of that name (in any folder of the project), else the module's, else the game's. | |
@@ -1725,6 +1744,10 @@ require = "tdod_rental_price"
 | `other = true` | A value that is not listed is correct too. The list is a help. | Only the listed values. |
 | `min`, `max` | An Int's or a Float's range. | Any. |
 | `help` | A line of help, shown with the variable. | |
+| `form = true` | The variable is a field on the **Project Variables** page of Properties (below). It is for one variable with an Int, bool, Float, or String type. A pattern names no single variable, so `form` on a pattern is a note in the log and Moonglow ignores it. `form` on a `runtime` variable, an Object, a Location, or a variable without a type is a note too. | Only on the Variables page. |
+| `label` | The name of the field on the Project Variables page (`label = "Breakable"`). | The variable's name. |
+| `tag = "waypoint"` | A String that is the tag of one of the module's objects of that kind: `area`, `creature`, `door`, `encounter`, `item`, `placeable`, `sound`, `store`, `trigger`, or `waypoint`. Its field lists those tags. | Any text. |
+| `resref = "dlg"` | A String that is the name of a resource of that type, as its file ends (`dlg`, `nss`, `utc`...). Its field has the **…** button that opens the resource picker for that type. A `tag` and a `resref` together, or either one with `values`, `constants`, or `table`, is a note. Moonglow then keeps the first that applies, in this order: the values, `tag`, `resref`. | Any text. |
 | `runtime = true` | The scripts set the variable while the server runs (their state, or a test's hook), and it is never kept in a file. No `undescribed` says it, the Variables window does not offer it, and Verify says where one is kept. | Kept in the module's files. |
 | `requires` | The variables that it needs beside it, on the same object (`requires = ["tdod_rental_door"]`). If it is set without them, it does nothing that the scripts want. | Not needed. |
 | `default` | The value that the scripts take where the variable is not set (for an Int or a Float, a number). A row with that name in the Variables window takes it as its value. | |
@@ -1761,16 +1784,58 @@ list in place. The window is the one that the Advanced page's
 - The window's OK (or, on the page, leaving the field) writes it all the
   same, as you have it.
 
+**On the Project Variables page**: an object, a blueprint, an area, or the
+module has this page when the project describes a variable with
+`form = true` that goes on it. A variable without `on` goes on every
+kind of object, as the Variables window offers it everywhere. The page
+is on the rail after the Variables page. The page is not there when no
+such variable goes on the object.
+- Each variable is one row, in the order of the file. The row's name is
+  the variable's `label`, or else its name. Hold the pointer over the
+  name to read the variable's description and its `help`.
+- The field depends on the description:
+  - A bool has a check box.
+  - A variable with `values`, `constants`, or `table` has a list of its
+    values, as the Variables page offers them.
+  - An Int or a Float has a number box. The range (`1 to 60`) is beside
+    it, and the box keeps the number in that range.
+  - A `tag` variable has a text box and a list of the module's tags of
+    that kind. You can type a tag that is not in the list.
+  - A `resref` variable has a resource box with **…**, which opens the
+    resource picker for its type.
+  - A String without one of these has a text box.
+- A variable that the object does not have is **Not set**. Its field
+  shows the `default` (or nothing) in gray. The scripts take the
+  default where the variable is not set.
+- When you set a value, Moonglow adds the variable with its described
+  type. **Clear** removes the variable from the object.
+- Each change is one step of Undo. Undo names the step after the field
+  ("Undo Breakable", "Undo Clear Breakable").
+- If the object has the name as another type (a String where the file
+  says bool), the row says so, and the field shows Not set. When you set
+  the field, Moonglow replaces that variable with one of the described
+  type.
+- When you edit several objects together, the field shows the first
+  object's value. A "≠" mark before it shows that the objects do not all
+  have the same value there. What you set goes to each object, and each
+  object keeps its other variables.
+- An area's variables are in its GIT, where the game reads them. The
+  page sets them there.
+- The Variables page still lists every variable, also those that the
+  Project Variables page shows.
+
 **Verify Module** (and `mg verify`) compares every variable of the module
 with the descriptions:
 
 | Check | Finds | |
 | --- | --- | --- |
 | `var-type` | A described variable of another type. The scripts read that type's empty value. | An error: Verify fails. |
-| `var-value` | A value that is none of its values, out of its range, or no row of its table. A value in another case is named, because the scripts compare values as written. | A warning. |
+| `var-value` | A value that is none of its values, out of its range, or no row of its table. A bool that is not 0 or 1. A value in another case is named, because the scripts compare values as written. | A warning. |
 | `var-object` | A variable on a kind of object other than what its description says. | A warning. |
 | `var-name` | A described name in another case. Also (with `undescribed`) a variable named as the project's variables are, that is described nowhere. | A warning. |
 | `var-requires` | A variable set without one that it needs beside it on the same object: its `requires`, or a rule's `require` where its value is the rule's `is`. | A warning. |
+| `var-tag` | A `tag` variable whose tag no object of that kind in the module has. `GetObjectByTag` finds nothing. If an object of another kind has the tag, the check names it. An empty value is not set, and the check says nothing about it. | A warning. |
+| `var-resref` | A `resref` variable that names a resource that the module, its haks, and the game do not have. For a script (`nss` or `ncs`), its source or its compiled script is enough. | A warning. |
 | `var-script` | A variable kept in a file as a type other than the type that every one of the module's scripts reads (or sets) it as. The check uses the variable's name written out (`GetLocalInt(oPC, "tdod_lit")`), not a name that a script builds. The script reads that type's empty value. The check names the script and line. A variable described with a type is compared with that type instead (`var-type`). This check runs with no `variables.toml` too. | A warning. |
 | `var-runtime` | A variable described as the scripts' own (`runtime = true`) that is kept in the module. It is there from the start, on every server. (A test's hook set in this way fixes every roll.) A glob of the scripts' can take a variable whose name is near a name of its own entry, or near a name that a builder's glob takes. Then the check gives that name or glob, as `var-name` does. Examples: `tdod_lore_txt`, which `["tdod_lore_*"]` takes: `tdod_lore_text?`; `tdod_rentl_term`: `tdod_rental_*?`. Verify's **Remove the variable** removes it. | An error: Verify fails. |
 
@@ -2207,6 +2272,9 @@ end of the tab's header. The header shows the module's name.
   window.
 - **Variables**: the module's variables. They are listed in place and
   you edit them there, as you do on a blueprint's Variables page
+  ([Described variables](#described-variables)).
+- **Project Variables**: the module's described variables as fields,
+  when the project's `variables.toml` gives the module one
   ([Described variables](#described-variables)).
 - **Description**: the module's description.
 - **Custom Content**: the haks the module uses, with the highest
