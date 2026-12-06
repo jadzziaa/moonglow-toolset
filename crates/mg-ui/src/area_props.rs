@@ -328,6 +328,7 @@ fn page_body(app: &mut Moonglow, ui: &mut Ui, page: &str, on: Shared<'_>) {
             root: root.clone(),
             together: Default::default(),
             own_tab: false,
+            hidden: Vec::new(),
         };
         match page {
             "Basic" => basic(&mut f, ui),
@@ -1086,8 +1087,16 @@ fn audio(
         Some("Description"),
         Some("Label"),
     );
-    let mut f =
-        Form { app, key: git, path, also, root, together: Default::default(), own_tab: false };
+    let mut f = Form {
+        app,
+        key: git,
+        path,
+        also,
+        root,
+        together: Default::default(),
+        own_tab: false,
+        hidden: Vec::new(),
+    };
     // (Narrower than its longest label and a choice: each label over its
     // field.)
     fields(ui, ("are-audio", git), 440.0, |ui, grid| {

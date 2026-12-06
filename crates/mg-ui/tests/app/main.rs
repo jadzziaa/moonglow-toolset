@@ -84,6 +84,7 @@ mod plugin_layers;
 mod plugins;
 mod preview_panel;
 mod problems_filter;
+mod project_fields;
 mod projects;
 mod properties_panel;
 mod quick_open;

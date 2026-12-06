@@ -42,6 +42,10 @@
 //! name = "Tables"
 //! names = ["table", "desk"]           # whole words of a name, case and accents ignored
 //! resrefs = ["dd_*_tbl*"]             # or ResRef patterns
+//!
+//! [fields.door]                       # Properties' fields of doors, by GFF label
+//! Fort = { label = "Armor class", tooltip = "The door's armor class." }
+//! Hardness = { hidden = true }        # not drawn (the value is kept)
 //! ```
 //!
 //! And in `.moonglow/user.toml`, the builder's own:
@@ -804,6 +808,9 @@ pub struct ProjectFile {
     /// `[palette.*]`: the palettes' groupings of Moonglow's own, with
     /// their `from` files' lists ([`crate::palette_groups`]).
     pub palette: std::sync::Arc<crate::palette_groups::Groupings>,
+    /// `[fields.*]`: the project's names, tips, and hidden fields of the
+    /// door, placeable, and creature Properties ([`FieldRules`]).
+    pub fields: std::sync::Arc<FieldRules>,
     /// What was not understood, which leaves the rest as it reads:
     /// `moonglow.toml:12: "colour" is not a key of [store]`.
     pub warnings: Vec<String>,
@@ -1707,6 +1714,7 @@ impl ProjectFile {
                 ("palette", false) => {
                     std::sync::Arc::make_mut(&mut self.palette).read(&mut r, entry)
                 }
+                ("fields", false) => std::sync::Arc::make_mut(&mut self.fields).read(&mut r, entry),
                 ("commands", false) => {
                     let mut on_open = None;
                     for e in r.section(entry) {
@@ -1895,7 +1903,8 @@ impl ProjectFile {
                 }
                 (
                     "make_static" | "tags" | "store" | "resrefs" | "used" | "claims" | "commands"
-                    | "pack" | "talk" | "palette" | "bake" | "tilesets" | "haks" | "verify",
+                    | "pack" | "talk" | "palette" | "bake" | "tilesets" | "haks" | "verify"
+                    | "fields",
                     true,
                 ) => r.warn(
                     key.span().start,
@@ -2679,6 +2688,279 @@ fn tag_pattern_problem(pattern: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The object types `[fields.<type>]` names, with their blueprints'
+/// resource types: each applies to the blueprint and to an object of it
+/// placed in an area, which have the same Properties.
+pub const FIELD_TYPES: [(&str, ResType); 3] =
+    [("door", ResType::UTD), ("placeable", ResType::UTP), ("creature", ResType::UTC)];
+
+/// What the project says of one Properties field (`Fort = { label =
+/// "Armor class", tooltip = "…", hidden = true }`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FieldRule {
+    /// The name shown for the field (and the name of a change to it).
+    pub label: Option<String>,
+    /// A tip shown on the field's name.
+    pub tooltip: Option<String>,
+    /// Not drawn in Properties. Its value stays in the file.
+    pub hidden: bool,
+}
+
+/// `[fields.<type>]`: what the project says of the door, placeable, and
+/// creature Properties' fields, by type and GFF label.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FieldRules {
+    by_type: std::collections::BTreeMap<ResType, std::collections::BTreeMap<String, FieldRule>>,
+}
+
+impl FieldRules {
+    /// What the project says of the field `label` of an object of type
+    /// `restype` (a blueprint's resource type), if anything.
+    pub fn get(&self, restype: ResType, label: &str) -> Option<&FieldRule> {
+        self.by_type.get(&restype)?.get(label)
+    }
+
+    /// The name the project gives the field `label` of a `restype`, if any.
+    pub fn label(&self, restype: ResType, label: &str) -> Option<&str> {
+        self.get(restype, label)?.label.as_deref()
+    }
+
+    /// Whether the project hides the field `label` of a `restype`.
+    pub fn is_hidden(&self, restype: ResType, label: &str) -> bool {
+        self.get(restype, label).is_some_and(|r| r.hidden)
+    }
+
+    /// Whether the project says nothing of any field.
+    pub fn is_empty(&self) -> bool {
+        self.by_type.is_empty()
+    }
+
+    /// Sets what is said of a field.
+    pub fn set(&mut self, restype: ResType, label: &str, rule: FieldRule) {
+        self.by_type.entry(restype).or_default().insert(label.to_string(), rule);
+    }
+
+    /// Reads `[fields]`: a table for each type, of a table for each field.
+    pub(crate) fn read(&mut self, r: &mut Reader, entry: Entry) {
+        let types = FIELD_TYPES.map(|(n, _)| n).join(", ");
+        for t in r.section(entry) {
+            let name = t.0.get_ref().as_ref();
+            let Some(&(_, restype)) = FIELD_TYPES.iter().find(|(n, _)| *n == name) else {
+                r.warn(t.0.span().start, format!("[fields.{name}]: the types are {types}"));
+                continue;
+            };
+            let known = known_fields(restype);
+            for e in r.section(t) {
+                let label = e.0.get_ref().as_ref();
+                if !known.contains(&label) {
+                    let message = match known.iter().find(|k| k.eq_ignore_ascii_case(label)) {
+                        Some(k) => format!(
+                            "[fields.{name}] {label}: the field is {k} (GFF labels are \
+                             case-sensitive)"
+                        ),
+                        None => format!(
+                            "[fields.{name}] {label} is not a field that Properties shows for a \
+                             {name}"
+                        ),
+                    };
+                    r.warn(e.0.span().start, message);
+                    continue;
+                }
+                let DeValue::Table(keys) = e.1.get_ref() else {
+                    let message = format!(
+                        "[fields.{name}] {label} is to be a table: {{ label = \"…\", tooltip = \
+                         \"…\", hidden = true }}"
+                    );
+                    r.warn(e.1.span().start, message);
+                    continue;
+                };
+                let mut rule = FieldRule::default();
+                for k in in_order(keys) {
+                    let at = k.1.span().start;
+                    let what = k.0.get_ref().as_ref();
+                    match what {
+                        "label" | "tooltip" => {
+                            let Some(text) = r.text(k) else { continue };
+                            let text = text.trim().to_string();
+                            if text.is_empty() {
+                                r.warn(at, format!("[fields.{name}] {label}: {what} is empty"));
+                            } else if what == "label" {
+                                rule.label = Some(text);
+                            } else {
+                                rule.tooltip = Some(text);
+                            }
+                        }
+                        "hidden" => match k.1.get_ref() {
+                            DeValue::Boolean(b) => rule.hidden = *b,
+                            _ => r.warn(
+                                at,
+                                format!("[fields.{name}] {label}: hidden is true or false"),
+                            ),
+                        },
+                        _ => r.warn(
+                            k.0.span().start,
+                            format!(
+                                "[fields.{name}] {label}: \"{what}\" is not a key (label, \
+                                 tooltip, hidden)"
+                            ),
+                        ),
+                    }
+                }
+                self.set(restype, label, rule);
+            }
+        }
+    }
+}
+
+/// The fields a door's, a placeable's or a creature's Properties show, by
+/// GFF label: those `[fields.<type>]` can name. Each is a row the form
+/// draws with the project's name (Moonglow's UI tests hold the forms to
+/// these lists, both ways).
+pub fn known_fields(restype: ResType) -> &'static [&'static str] {
+    match restype {
+        ResType::UTD => DOOR_FIELDS,
+        ResType::UTP => PLACEABLE_FIELDS,
+        ResType::UTC => CREATURE_FIELDS,
+        _ => &[],
+    }
+}
+
+/// A door's and a placeable's Lock and Trap pages, durability and
+/// Advanced rows (`situated.rs` in Moonglow's UI).
+macro_rules! situated_fields {
+    ($($own:literal),* $(,)?) => {
+        &[
+            "LocName", "Tag", "Appearance", "PaletteID",
+            "HP", "Hardness", "Fort", "Ref", "Will", "Plot",
+            "Locked", "Lockable", "KeyRequired", "AutoRemoveKey", "OpenLockDC", "CloseLockDC",
+            "KeyName",
+            "TrapFlag", "TrapType", "TrapDisarmable", "TrapDetectable", "TrapOneShot", "DisarmDC",
+            "TrapDetectDC", "OnDisarm", "OnTrapTriggered",
+            "OnClosed", "OnDamaged", "OnDeath", "OnHeartbeat", "OnLock", "OnOpen",
+            "OnMeleeAttacked", "OnSpellCastAt", "OnUnlock", "OnUserDefined",
+            "TemplateResRef", "Faction", "Conversation", "PortraitId", "AnimationState",
+            "Interruptable", "VarTable", "Description", "Comment",
+            $($own),*
+        ]
+    };
+}
+
+const DOOR_FIELDS: &[&str] = situated_fields!(
+    "GenericType_New",
+    "LinkedTo",
+    "LinkedToFlags",
+    "LoadScreenID",
+    "OnClick",
+    "OnFailToOpen",
+);
+
+const PLACEABLE_FIELDS: &[&str] = situated_fields!(
+    "Static",
+    "Useable",
+    "HasInventory",
+    "BodyBag",
+    "LightState",
+    "OnClick",
+    "OnInvDisturbed",
+    "OnUsed",
+);
+
+const CREATURE_FIELDS: &[&str] = &[
+    // Basic
+    "FirstName",
+    "LastName",
+    "Tag",
+    "Race",
+    "Appearance_Type",
+    "Phenotype",
+    "Gender",
+    "SoundSetFile",
+    "ChallengeRating",
+    "PaletteID",
+    "FactionID",
+    "PortraitId",
+    "Conversation",
+    "Interruptable",
+    "Description",
+    // Statistics
+    "Str",
+    "Dex",
+    "Con",
+    "Int",
+    "Wis",
+    "Cha",
+    "NaturalAC",
+    "HitPoints",
+    "WalkRate",
+    "fortbonus",
+    "refbonus",
+    "willbonus",
+    // Appearance
+    "Wings_New",
+    "Tail_New",
+    "Color_Skin",
+    "Color_Hair",
+    "Color_Tattoo1",
+    "Color_Tattoo2",
+    "Appearance_Head",
+    "BodyPart_Neck",
+    "BodyPart_Torso",
+    "BodyPart_Pelvis",
+    "BodyPart_Belt",
+    "BodyPart_RShoul",
+    "BodyPart_LShoul",
+    "BodyPart_RBicep",
+    "BodyPart_LBicep",
+    "BodyPart_RFArm",
+    "BodyPart_LFArm",
+    "BodyPart_RHand",
+    "BodyPart_LHand",
+    "BodyPart_RThigh",
+    "BodyPart_LThigh",
+    "BodyPart_RShin",
+    "BodyPart_LShin",
+    "ArmorPart_RFoot",
+    "BodyPart_LFoot",
+    // Classes
+    "GoodEvil",
+    "LawfulChaotic",
+    "FamiliarType",
+    "FamiliarName",
+    "CompanionType",
+    "CompanionName",
+    "StartingPackage",
+    // Scripts
+    "ScriptOnBlocked",
+    "ScriptEndRound",
+    "ScriptDialogue",
+    "ScriptDamaged",
+    "ScriptDeath",
+    "ScriptDisturbed",
+    "ScriptHeartbeat",
+    "ScriptOnNotice",
+    "ScriptAttacked",
+    "ScriptRested",
+    "ScriptSpawn",
+    "ScriptSpellAt",
+    "ScriptUserDefine",
+    // Advanced
+    "TemplateResRef",
+    "BodyBag",
+    "DecayTime",
+    "PerceptionRange",
+    "Subrace",
+    "Deity",
+    "VarTable",
+    "Lootable",
+    "Disarmable",
+    "Plot",
+    "NoPermDeath",
+    "IsImmortal",
+    "CRAdjust",
+    // Comments
+    "Comment",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2917,6 +3199,15 @@ keeper_variable = "tdod_store"
         assert_eq!((p.warnings.len(), p.errors.len()), (0, 0), "{:?} {:?}", p.warnings, p.errors);
         assert!(p.store.is_some() && !p.tags.unique.is_empty());
         assert!(!p.tags.unique_in_area.is_empty());
+        assert_eq!(p.fields.label(ResType::UTD, "Fort"), Some("Armor class"));
+        // And its Field names' example.
+        let section = &text[text.find("### Field names").expect("the section")..];
+        let start = section.find("```toml\n").expect("its example") + 8;
+        let example = &section[start..start + section[start..].find("```").unwrap()];
+        let p = read(example);
+        assert_eq!((p.warnings.len(), p.errors.len()), (0, 0), "{:?} {:?}", p.warnings, p.errors);
+        assert!(p.fields.is_hidden(ResType::UTD, "Will"));
+        assert_eq!(p.fields.label(ResType::UTC, "Subrace"), Some("Bloodline"));
     }
 
     #[test]
@@ -4170,5 +4461,121 @@ keeper_variable = "tdod_store"
         assert!(p.warnings.is_empty(), "{:?}", p.warnings);
         assert_eq!(p.lights.hak.as_deref(), Some("TDOD"));
         assert_eq!(p.bake.hak.as_deref(), Some("BAKE"));
+    }
+
+    /// `[fields.<type>]`: a door's fields renamed, explained, or hidden,
+    /// by GFF label, for the blueprint and the placed object alike; the
+    /// other types' fields are their own.
+    #[test]
+    fn fields_rename_explain_and_hide_by_gff_label() {
+        let mut p = ProjectFile::default();
+        p.apply(
+            FILE_NAME,
+            "[fields.door]\n\
+             Fort = { label = \" Armor class \", tooltip = \"The door's armor class.\" }\n\
+             Ref = { label = \"Damage class\" }\n\
+             Hardness = { hidden = true }\n\
+             [fields.creature.Plot]\n\
+             hidden = true\n",
+            false,
+        );
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        let fields = &p.fields;
+        let fort = fields.get(ResType::UTD, "Fort").unwrap();
+        assert_eq!(fort.label.as_deref(), Some("Armor class"));
+        assert_eq!(fort.tooltip.as_deref(), Some("The door's armor class."));
+        assert!(!fort.hidden);
+        assert_eq!(fields.label(ResType::UTD, "Ref"), Some("Damage class"));
+        assert_eq!(fields.get(ResType::UTD, "Ref").unwrap().tooltip, None);
+        assert!(fields.is_hidden(ResType::UTD, "Hardness"));
+        assert!(fields.is_hidden(ResType::UTC, "Plot"));
+        // (A door's rules are not a placeable's, nor its Plot a creature's.)
+        assert_eq!(fields.get(ResType::UTP, "Fort"), None);
+        assert!(!fields.is_hidden(ResType::UTD, "Plot"));
+        assert_eq!(fields.label(ResType::UTD, "Will"), None);
+        assert!(!fields.is_empty());
+        assert!(ProjectFile::default().fields.is_empty());
+    }
+
+    /// What `[fields]` cannot use is a note with its line, and the rest is
+    /// read: a type that is none of the three, a field the type's
+    /// Properties do not show (a label's case told), a key it does not
+    /// know, a value of the wrong kind, an empty name; and the section in
+    /// the builder's own file, as every team section.
+    #[test]
+    fn fields_that_cannot_be_used_are_notes() {
+        let mut p = ProjectFile::default();
+        p.apply(
+            FILE_NAME,
+            "[fields.item]\n\
+             Cost = { hidden = true }\n\
+             [fields.door]\n\
+             fort = { hidden = true }\n\
+             Cost = { hidden = true }\n\
+             Ref = { colour = \"red\", hidden = \"yes\" }\n\
+             Will = \"Armor class\"\n\
+             Hardness = { label = \" \", tooltip = 3 }\n\
+             Plot = { hidden = true }\n",
+            false,
+        );
+        let said = p.warnings.join("\n");
+        for line in [
+            format!("{FILE_NAME}:1: [fields.item]: the types are door, placeable, creature"),
+            format!("{FILE_NAME}:4: [fields.door] fort: the field is Fort (GFF labels are"),
+            format!(
+                "{FILE_NAME}:5: [fields.door] Cost is not a field that Properties shows for a door"
+            ),
+            format!(
+                "{FILE_NAME}:6: [fields.door] Ref: \"colour\" is not a key (label, tooltip, hidden)"
+            ),
+            format!("{FILE_NAME}:6: [fields.door] Ref: hidden is true or false"),
+            format!("{FILE_NAME}:7: [fields.door] Will is to be a table"),
+            format!("{FILE_NAME}:8: [fields.door] Hardness: label is empty"),
+            format!("{FILE_NAME}:8: tooltip is to be text in quotes"),
+        ] {
+            assert!(said.contains(&line), "{line}\n{said}");
+        }
+        assert_eq!(p.warnings.len(), 8, "{said}");
+        // (What could be read is.)
+        assert!(p.fields.is_hidden(ResType::UTD, "Plot"));
+        assert_eq!(p.fields.get(ResType::UTD, "Hardness"), Some(&FieldRule::default()));
+        assert_eq!(p.fields.get(ResType::UTD, "Fort"), None);
+        // The builder's own file is not the team's.
+        let mut p = ProjectFile::default();
+        p.apply(USER_FILE, "[fields.door]\nFort = { hidden = true }\n", true);
+        assert!(p.fields.is_empty());
+        assert!(p.warnings[0].contains("[fields] is the team's"), "{:?}", p.warnings);
+    }
+
+    /// Beside a module kept in one file (`krezk.mod`), its own
+    /// `krezk.moonglow.toml` names its fields too, as it groups its
+    /// palettes: they are the team's words, which run nothing.
+    #[test]
+    fn fields_are_read_beside_a_mod() {
+        let dir = mg_testkit::scratch_dir("mg-pf-fields-beside");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("krezk.moonglow.toml"),
+            "[fields.placeable]\nUseable = { label = \"Can be used\" }\n",
+        )
+        .unwrap();
+        let p = ProjectFile::read_at(&Place::beside(&dir.join("krezk.mod")).unwrap());
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert_eq!(p.fields.label(ResType::UTP, "Useable"), Some("Can be used"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The fields each type's Properties show are named once each, and the
+    /// three types' lists are their own.
+    #[test]
+    fn the_known_fields_are_each_named_once() {
+        for (name, restype) in FIELD_TYPES {
+            let known = known_fields(restype);
+            let mut sorted = known.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            assert_eq!(sorted.len(), known.len(), "{name}: a field named twice");
+        }
+        assert!(known_fields(ResType::UTI).is_empty());
     }
 }

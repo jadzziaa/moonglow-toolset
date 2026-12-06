@@ -1754,3 +1754,41 @@ fn the_seam_over_preview_and_properties_stays_as_the_selection_changes() {
     settle(&mut h);
     assert_eq!(lower(&h), selected, "and as one was selected again");
 }
+
+/// A placed door takes the project's `[fields.door]` as its blueprint
+/// does: two doors edited together in the panel show the project's name
+/// and not a hidden field, and a change is named by the project's name.
+#[test]
+fn placed_doors_show_the_project_s_field_names() {
+    let Some((mut h, area)) = props_area("props-fields", Mode::Floating, 1600.0) else { return };
+    let mut rules = mg_module::project_file::FieldRules::default();
+    let rule = |label: Option<&str>, hidden| mg_module::project_file::FieldRule {
+        label: label.map(str::to_string),
+        tooltip: None,
+        hidden,
+    };
+    rules.set(ResType::UTD, "Fort", rule(Some("Armor class"), false));
+    rules.set(ResType::UTD, "Hardness", rule(None, true));
+    h.state_mut().ws.as_mut().unwrap().module.project_file.fields = std::sync::Arc::new(rules);
+    select(&mut h, area, &[(ObjectKind::Door, 0), (ObjectKind::Door, 1)]);
+    let doors = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
+        git.root.list(ObjectKind::Door.list()).unwrap().to_vec()
+    };
+    let shown = |h: &Harness<'_, Moonglow>, text: &str| {
+        h.query_all_by_label(text).count() + h.query_all_by_value(text).count() > 0
+    };
+    assert!(shown(&h, "Armor class"), "the project's name");
+    assert!(!shown(&h, "Fortitude save") && !shown(&h, "Hardness"), "nor the hidden");
+    assert!(h.query_all_by_value("1 field hidden by the project: Hardness").next().is_some());
+    let before = doors(&mut h);
+    h.get_by_label("Armor class: One More").click();
+    settle(&mut h);
+    let now = doors(&mut h);
+    for (b, n) in before.iter().zip(&now) {
+        assert_eq!(n.integer("Fort"), b.integer("Fort").map(|f| f + 1), "both doors");
+        assert_eq!(n.integer("Hardness"), b.integer("Hardness"), "the hidden kept");
+    }
+    assert_eq!(undo_label(&h).as_deref(), Some("Armor class"));
+}

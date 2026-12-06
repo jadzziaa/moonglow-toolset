@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Blueprints
-description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
+description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T05:35:11Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T14:08:41Z }
 ---
 
 # Blueprints
@@ -1471,6 +1471,39 @@ Shared parts:
     parts stays when only a part's model is missing. The palette's Gallery
     marks a blueprint whose appearance has no model with **No model** in
     a red frame where its picture would be.
+
+### The project's names for fields
+
+A team can give its own names to the fields of the door, placeable, and
+creature editors. It can also give a field a tooltip, or hide a field.
+The team writes these in the project file, in `[fields.door]`,
+`[fields.placeable]`, and `[fields.creature]`
+([Field names](03-modules.md#field-names)). For example, a team whose
+doors use Fortitude as their armor class names the field "Armor class".
+
+- The project's name replaces Moonglow's name on the field's row. The
+  name applies to the blueprint and to each object of that type that is
+  placed in an area. It applies in the editor's window or tab, in the
+  Properties panel, and when you edit several objects together.
+- A long name wraps in the column of names.
+- If the project gives a tooltip, hold the pointer over the name to read
+  it.
+- **Edit › Undo** and **Redo** name a change by the project's name
+  ("Undo Armor class"). A preset that sets several fields keeps its own
+  name (the creature's **Alignment** list).
+- A hidden field is not drawn. Its value stays in the file, as it was.
+  Copy, paste, and save keep it. **Load Script Set** does not change a
+  hidden script. Verify does not report a hidden field that has a value.
+- Under each page that has hidden fields, a note gives their number and
+  their names in Moonglow ("2 fields hidden by the project: Hardness and
+  Will save"). Hold the pointer over the note to read why.
+- When the project hides all the fields of a section (for example, all
+  six ability scores), the section and its heading are not drawn. When
+  it hides all the fields of a page, the page stays on the rail and
+  shows only the note.
+- **Advanced › Edit GFF** shows every field. It shows the project's name
+  after the GFF label, and "hidden in Properties" after a hidden field's
+  label. The read-only view of a resource does the same.
 
 ### Creatures
 

@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Modules
-description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
+description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T04:38:32Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T13:32:35Z }
 ---
 
 # Modules
@@ -1220,6 +1220,10 @@ name = "Tables"
 types = ["utp"]
 names = ["table", "desk", "dining table"]
 resrefs = ["dd_*_tbl*"]
+
+[fields.door]                       # the door editor's fields (below)
+Fort = { label = "Armor class", tooltip = "The door's armor class against attacks." }
+Hardness = { hidden = true }
 ```
 
 Moonglow matches names by globs, and case is not important. `*` matches
@@ -1274,6 +1278,7 @@ characters. `{a,b}` matches either alternative.
 | `[plugins] folder` | The folder of the project's own plugins, from the project's root, inside the project ([A project's own plugins](15-plugins.md#a-projects-own-plugins)). | `plugins` |
 | `[plugins."<plugin id>"]` | The values of a plugin's settings of scope `project`, by setting. The id is in quotes because it has dots in it. The Plugins tab's Settings… and the plugin itself write the values here, and keep the rest of the file as it is written. | The settings' defaults. |
 | `[palette.<id>]` | A [palette grouping](#palette-groupings): another way for the palettes to show their blueprints (Group by). You can have any number of them. | The palettes show their blueprints only by category. |
+| `[fields.<type>]` | The team's [names, tooltips, and hidden fields](#field-names) for the door, placeable, and creature editors (`door`, `placeable`, `creature`), by GFF label. | Moonglow's names. Every field shows. |
 
 See [Make Placeables Static](04-areas.md#static-placeables-many-at-once),
 [Duplicate tags](04-areas.md#duplicate-tags), [Setup
@@ -1436,6 +1441,66 @@ The `from` file holds groups by name. Each group is a list of ResRefs.
 "Tables" = ["dd_n2e_table2", "dd_vil_tbl01"]
 "Animals" = ["dd_cat01.utp", "dd_wolf01.utc"]
 ```
+
+### Field names
+
+A team can give its own names to the fields of the door, placeable, and
+creature editors, give a field a tooltip, or hide a field. For example,
+a team whose doors use Fortitude as their armor class can name that
+field "Armor class". The editors then show the team's words
+([The project's names for fields](05-blueprints.md#the-projects-names-for-fields)).
+
+- Each type has its table: `[fields.door]`, `[fields.placeable]`, and
+  `[fields.creature]`. A table applies to the blueprints of its type and
+  to the objects of that type that are placed in areas.
+- In a table, the key is the field's GFF label, as **Advanced › Edit
+  GFF** shows it (`Fort`, `OpenLockDC`). Case is important.
+- The value is a table with one or more of these keys:
+
+| Key | What it does | Without it |
+| --- | --- | --- |
+| `label` | The name that the editor shows for the field. **Undo** and **Redo** name a change by it. | Moonglow's name. |
+| `tooltip` | A tooltip on the field's name. | No tooltip. |
+| `hidden` | `true`: the editor does not draw the field. The value stays in the file. Copy, paste, and save keep it. Verify does not report a hidden field that has a value. | `false`: the field shows. |
+
+```toml
+[fields.door]
+Fort     = { label = "Armor class", tooltip = "The door's armor class against attacks." }
+Ref      = { label = "Damage class" }
+Hardness = { hidden = true }
+Will     = { hidden = true }
+
+[fields.creature.Subrace]           # a table of its own is the same
+label = "Bloodline"
+```
+
+The fields that a table can name are the fields that the editor draws as
+rows. These include the names, the tag, the appearance, the category, the
+lock, trap, and transition fields, the scripts, the Advanced page's
+fields, the description, and the comment. A creature's also include its
+statistics, its colors and body parts, its alignment, and its
+associates. The fields of a list (classes, skills, feats, spells, the
+inventory), the Visuals page, the scale, and the tint are not fields that
+a table can name.
+- Some rows set two fields. The table names the first field, and the
+  row's name, tooltip, and visibility apply to both: `HP` (with
+  `CurrentHP`), a creature's `HitPoints` (with `CurrentHitPoints`), and a
+  door's `GenericType_New` (with the older `GenericType`).
+- A creature's alignment presets show while one of `GoodEvil` or
+  `LawfulChaotic` shows.
+
+Moonglow reads these tables beside a `.mod` too
+(`krezk.moonglow.toml`), as it reads palette groupings. They are words
+that the team shows, and they run nothing. In `.moonglow/user.toml`
+they are not read, because they are the team's.
+
+Moonglow says what it cannot use, by file and line, in the log and in
+`mg verify`'s notes, and reads the rest:
+- A type that is not `door`, `placeable`, or `creature`.
+- A GFF label that the type's editor does not show. If only the case is
+  wrong, the note gives the correct label.
+- A key that is not `label`, `tooltip`, or `hidden`, a value of the wrong
+  kind, or an empty name.
 
 A blueprint goes under every group whose words, patterns, or list take
 it. It goes under **Other** where no group takes it.

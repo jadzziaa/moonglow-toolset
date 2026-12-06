@@ -21176,3 +21176,59 @@ fn plugin_status_line() {
     }
     shoot(&mut h, &dir, "plugin-status-line");
 }
+
+/// A project's own names for a door's fields (`[fields.door]` in its
+/// `moonglow.toml`): Fortitude and Reflex renamed, with a tip, Hardness and
+/// Will hidden, and Open lock DC renamed on the Lock page; in a wide window
+/// and in a narrow one (a long name wrapping there) (`project-fields-door-basic.png`,
+/// `project-fields-door-lock.png`, `project-fields-door-narrow.png`).
+#[test]
+#[ignore]
+fn project_fields_door() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let project = mg_testkit::scratch_dir("screens-project-fields").join("project");
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    let game = app.game.as_deref().unwrap();
+    let key = ResKey::parse("nw_door_ttr_01", ResType::UTD).unwrap();
+    let data = game.resman.get(&key).unwrap().into_owned();
+    let mut m = mg_module::Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    m.set(key, data);
+    m.save_as(&mg_module::ModuleLocation::Folder(project.clone())).unwrap();
+    std::fs::write(
+        project.join("moonglow.toml"),
+        "[fields.door]\n\
+         Fort = { label = \"Armor class\", tooltip = \"The door's armor class against attacks.\" }\n\
+         Ref = { label = \"Damage class against piercing and slashing\" }\n\
+         Hardness = { hidden = true }\n\
+         Will = { hidden = true }\n\
+         OpenLockDC = { label = \"Lock difficulty\" }\n",
+    )
+    .unwrap();
+    app.settings.no_last_area = true;
+    app.open_module(&project);
+    app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
+    for (width, pages, suffix) in
+        [(1000.0, &["Basic", "Lock"][..], ""), (480.0, &["Basic"][..], "-narrow")]
+    {
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(width, 760.0))
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        if !suffix.is_empty() {
+            h.run();
+            place(&mut h, &mg_ui::Tab::Blueprint(key), (10.0, 40.0), (width - 20.0, 680.0));
+        }
+        for page in pages {
+            h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
+            let name = match suffix {
+                "" => format!("project-fields-door-{}", page.to_lowercase()),
+                _ => format!("project-fields-door{suffix}"),
+            };
+            shoot(&mut h, &dir, &name);
+        }
+        app = h.into_state();
+    }
+}

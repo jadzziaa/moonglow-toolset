@@ -954,6 +954,7 @@ pub(crate) fn entry_panel(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>)
                             root: entry,
                             together: Default::default(),
                             own_tab: false,
+                            hidden: Vec::new(),
                         };
                         // (F6: its Text takes the keyboard, as it is drawn.)
                         if focus {
@@ -1026,6 +1027,7 @@ pub(crate) fn category_panel(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Ta
                             root,
                             together: Default::default(),
                             own_tab: false,
+                            hidden: Vec::new(),
                         };
                         // (F6: its Name takes the keyboard, as it is drawn.)
                         if focus {

@@ -153,6 +153,7 @@ fn pages(app: &mut Moonglow, ui: &mut Ui) {
             root: root.clone(),
             together: Default::default(),
             own_tab: false,
+            hidden: Vec::new(),
         };
         match page {
             Page::Basic => basic(&mut f, ui),

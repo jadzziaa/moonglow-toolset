@@ -62,8 +62,16 @@ pub(super) fn page(f: &mut Form<'_>, ui: &mut Ui, page: &str) {
             super::tint::section(f, ui);
             super::visuals::page(f, ui, true);
         }
-        "Description" => f.locstring_memo(ui, "Description", "Description"),
-        _ => f.memo(ui, "Comments", "Comment"),
+        "Description" => {
+            if let Some(shown) = f.field("Description", "Description") {
+                f.locstring_memo(ui, &shown.name, "Description");
+            }
+        }
+        _ => {
+            if let Some(shown) = f.field("Comments", "Comment") {
+                f.memo(ui, &shown.name, "Comment");
+            }
+        }
     }
 }
 
@@ -72,31 +80,31 @@ fn basic(f: &mut Form<'_>, ui: &mut Ui) {
     let appearances = f.appearance_rows(ui.ctx(), mg_rules::ObjectKind::Placeable, &appearances);
     super::form_grid(ui, ("utp-basic", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
         f.name_and_tag(ui, "LocName");
-        crate::widgets::field_label(ui, "Appearance type");
-        super::row(ui, |ui| {
-            f.appearance_choice(ui, "Appearance", &appearances, FieldType::Dword, false);
-            f.gallery_button(ui, crate::appearance_gallery::Kind::Placeable);
+        f.row(ui, "Appearance type", "Appearance", |f, ui, _| {
+            super::row(ui, |ui| {
+                f.appearance_choice(ui, "Appearance", &appearances, FieldType::Dword, false);
+                f.gallery_button(ui, crate::appearance_gallery::Kind::Placeable);
+            });
         });
-        ui.end_row();
         f.model_warning(ui, mg_rules::ObjectKind::Placeable);
         super::scale::row(f, ui);
         ui.end_row();
-        crate::widgets::field_label(ui, "Category");
-        f.category(ui, BlueprintKind::Placeable);
-        ui.end_row();
+        f.row(ui, "Category", "PaletteID", |f, ui, _| f.category(ui, BlueprintKind::Placeable));
         // A static placeable is scenery: it cannot be used or hold items.
         // Ticked, its visual transform goes too, as in Aurora: the game
         // draws a static placeable without one.
-        crate::widgets::field_label(ui, "");
-        let fixed =
-            f.check_taking(ui, "Static", "Static", &mg_module::areas::VISUAL_TRANSFORM_FIELDS);
-        ui.end_row();
-        crate::widgets::field_label(ui, "");
-        f.check_if(ui, !fixed, "Useable", "Useable");
-        ui.end_row();
-        crate::widgets::field_label(ui, "");
-        let has = f.check_if(ui, !fixed, "Has inventory", "HasInventory");
-        ui.end_row();
+        let fixed = match f.field("Static", "Static") {
+            Some(_) => {
+                crate::widgets::field_label(ui, "");
+                let gone = &mg_module::areas::VISUAL_TRANSFORM_FIELDS;
+                let fixed = f.check_taking(ui, "Static", "Static", gone);
+                ui.end_row();
+                fixed
+            }
+            None => f.int("Static") != 0,
+        };
+        f.check_row_if(ui, !fixed, "Useable", "Useable");
+        let has = f.check_row_if(ui, !fixed, "Has inventory", "HasInventory");
         // (Inventory… on a row of its own, as the boards draw it.)
         crate::widgets::field_label(ui, "");
         ui.vertical(|ui| {
@@ -126,9 +134,11 @@ fn basic(f: &mut Form<'_>, ui: &mut Ui) {
 fn advanced(f: &mut Form<'_>, ui: &mut Ui) {
     let bags = f.choices("bodybag", Some("Name"), Some("LABEL"));
     let has = f.int("HasInventory") != 0;
-    ui.add_enabled_ui(has, |ui| ui.label("Treasure model"));
-    ui.add_enabled_ui(has, |ui| f.choice(ui, "Treasure model", "BodyBag", &bags, FieldType::Byte));
-    ui.end_row();
+    if let Some(shown) = f.field("Treasure model", "BodyBag") {
+        ui.add_enabled_ui(has, |ui| shown.label(ui));
+        ui.add_enabled_ui(has, |ui| f.choice(ui, &shown.name, "BodyBag", &bags, FieldType::Byte));
+        ui.end_row();
+    }
     illumination(f, ui);
 }
 
@@ -144,11 +154,14 @@ fn illumination(f: &mut Form<'_>, ui: &mut Ui) {
     use mg_rules::placeables::{LIGHT_STATE, has_light, illuminated};
     let appearance = f.int("Appearance");
     let lit = f.app.game.as_deref().is_some_and(|g| has_light(g, appearance));
+    let Some(shown) = f.field("Illuminated", LIGHT_STATE) else { return };
     crate::widgets::field_label(ui, "");
     f.mark_mixed(ui, LIGHT_STATE);
     let mut on = illuminated(&f.root);
-    let r = ui.check_box(&mut on, "Illuminated");
-    let r = if lit {
+    let r = ui.check_box(&mut on, shown.name.as_str());
+    let r = if let Some(tip) = &shown.tip {
+        r.on_hover_text(tip)
+    } else if lit {
         r.on_hover_text(
             "Whether the placeable's light (placeables.2da LightColor) is on when the game loads it",
         )
@@ -156,7 +169,7 @@ fn illumination(f: &mut Form<'_>, ui: &mut Ui) {
         r.on_hover_text("Its appearance has no light, so this is kept for when its row gains one")
     };
     if r.changed() {
-        f.set_int("Illumination", LIGHT_STATE, i64::from(on), FieldType::Byte);
+        f.set_int(&shown.name, LIGHT_STATE, i64::from(on), FieldType::Byte);
     }
     ui.end_row();
 }

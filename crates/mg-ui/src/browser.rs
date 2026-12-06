@@ -2502,7 +2502,8 @@ pub(crate) fn resource_ui(app: &mut Moonglow, ui: &mut Ui, key: ResKey, layer: O
     }
     match &viewed.content {
         Content::Gff(g) => {
-            let names = crate::ro_gff::Names { game: app.game.as_deref(), factions: &[] };
+            let fields = app.ws.as_ref().map(|ws| &*ws.module.project_file.fields);
+            let names = crate::ro_gff::Names { game: app.game.as_deref(), factions: &[], fields };
             crate::ro_gff::ui(ui, g, names, ("resource", key, layer));
         }
         Content::Error(e) => {

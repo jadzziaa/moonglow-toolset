@@ -570,3 +570,53 @@ fn verify_says_what_verify_run_finds() {
     let stopped = mg_module::verify::run(asked(tlk), &mut Timings::default(), &mut |_| false);
     assert!(stopped.is_none());
 }
+
+/// A project's `[fields]` (its names, tips, and hidden fields of the door,
+/// placeable, and creature Properties): what it cannot use is a note of
+/// Verify's, with its line; a field it hides that holds a value is no
+/// finding (the owner's ruling 63-1b): the value is the game's, kept.
+#[test]
+fn verify_notes_what_project_fields_cannot_use_and_not_a_hidden_value() {
+    let root = mg_testkit::corpus!();
+    let chess = root.join("data/mod/Neverwinter Chess.mod");
+    let dir = mg_testkit::scratch_dir("mg-verify-project-fields").join("chess");
+    let mut m = Module::open(&chess).unwrap();
+    // A door blueprint whose hidden Hardness and Will hold values.
+    let mut door = mg_gff::Gff::new(*b"UTD ");
+    door.root.set("TemplateResRef", Value::ResRef(b"stout_door".to_vec()));
+    door.root.set("Hardness", Value::Byte(12));
+    door.root.set("Will", Value::Byte(4));
+    m.set_gff(ResKey::new(ResRef::from_str("stout_door").unwrap(), ResType::UTD), &door).unwrap();
+    m.save_as(&ModuleLocation::Folder(dir.clone())).unwrap();
+    let verify = || {
+        let out = crate::mg_on(&root, None).args(["verify", "--json"]).arg(&dir).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let before = verify();
+    std::fs::write(
+        dir.join("moonglow.toml"),
+        "[fields.door]\n\
+         Hardness = { hidden = true }\n\
+         Will = { hidden = true, label = \"Spirit\" }\n\
+         Fort = { label = \"Armor class\", colour = \"red\" }\n\
+         OpenLockDc = { label = \"Lock difficulty\" }\n\
+         [fields.item]\n\
+         Cost = { hidden = true }\n",
+    )
+    .unwrap();
+    let json = verify();
+    let notes = json["notes"].to_string();
+    for note in [
+        "moonglow.toml:4: [fields.door] Fort: \\\"colour\\\" is not a key (label, tooltip, hidden)",
+        "moonglow.toml:5: [fields.door] OpenLockDc: the field is OpenLockDC",
+        "moonglow.toml:6: [fields.item]: the types are door, placeable, creature",
+    ] {
+        assert!(notes.contains(note), "{note}\n{notes}");
+    }
+    // The hidden fields that hold values: nothing found of them, the
+    // findings as they were without the project's file.
+    assert_eq!(json["findings"], before["findings"], "{json}");
+    assert!(!json["findings"].to_string().contains("Hardness"), "{json}");
+    assert!(!notes.contains("Hardness") && !notes.contains("Spirit"), "{notes}");
+}

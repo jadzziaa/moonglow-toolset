@@ -28,6 +28,7 @@ pub(super) const BYTE_MAX: i64 = 250;
 /// detectable, one shot, the DCs and the trap scripts.
 pub(super) fn trap(f: &mut Form<'_>, ui: &mut Ui) {
     let trapped = f.check(ui, "Is trapped", "TrapFlag");
+    // (Hidden by the project, the rest follow the value it keeps.)
     ui.separator();
     let traps = f.choices("traps", Some("TrapName"), Some("Label"));
     let row = f.int("TrapType");
@@ -42,18 +43,23 @@ pub(super) fn trap(f: &mut Form<'_>, ui: &mut Ui) {
     };
     ui.add_enabled_ui(trapped, |ui| {
         super::form_grid(ui, ("trap", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-            crate::widgets::field_label(ui, "Trap type");
-            f.choice(ui, "Trap type", "TrapType", &traps, FieldType::Byte);
-            ui.end_row();
-            crate::widgets::field_label(ui, "Detect DC mod. when set by Rogue");
-            ui.label(cell("DetectDCMod"));
-            ui.end_row();
-            crate::widgets::field_label(ui, "Disarm DC mod. when set by Rogue");
-            ui.label(cell("DisarmDCMod"));
-            ui.end_row();
-            crate::widgets::field_label(ui, "Set DC");
-            ui.label(cell("SetDC"));
-            ui.end_row();
+            let mut typed = false;
+            f.row(ui, "Trap type", "TrapType", |f, ui, name| {
+                f.choice(ui, name, "TrapType", &traps, FieldType::Byte);
+                typed = true;
+            });
+            // (What traps.2da says of the type: with its row, or not at all.)
+            if typed {
+                crate::widgets::field_label(ui, "Detect DC mod. when set by Rogue");
+                ui.label(cell("DetectDCMod"));
+                ui.end_row();
+                crate::widgets::field_label(ui, "Disarm DC mod. when set by Rogue");
+                ui.label(cell("DisarmDCMod"));
+                ui.end_row();
+                crate::widgets::field_label(ui, "Set DC");
+                ui.label(cell("SetDC"));
+                ui.end_row();
+            }
             // (One under another in a narrow room, the Properties panel's,
             // or a column of pages side by side, M4's U10.)
             let checks = [
@@ -63,11 +69,9 @@ pub(super) fn trap(f: &mut Form<'_>, ui: &mut Ui) {
             ];
             if super::narrow(ui) || super::room_right(ui) < TRAP_CHECKS_ROW {
                 for (text, label) in checks {
-                    crate::widgets::field_label(ui, "");
-                    f.check(ui, text, label);
-                    ui.end_row();
+                    f.check_row(ui, text, label);
                 }
-            } else {
+            } else if checks.iter().any(|(t, l)| f.field(t, l).is_some()) {
                 crate::widgets::field_label(ui, "");
                 super::row(ui, |ui| {
                     for (text, label) in checks {
@@ -75,19 +79,19 @@ pub(super) fn trap(f: &mut Form<'_>, ui: &mut Ui) {
                     }
                 });
                 ui.end_row();
+            } else {
+                // (Each hidden: said in the page's note.)
+                checks.iter().for_each(|(t, l)| _ = f.field(t, l));
             }
-            crate::widgets::field_label(ui, "Disarm DC");
-            f.spin(ui, "Disarm DC", "DisarmDC", 0..=BYTE_MAX);
-            ui.end_row();
-            crate::widgets::field_label(ui, "Detection DC");
-            f.spin(ui, "Detection DC", "TrapDetectDC", 0..=BYTE_MAX);
-            ui.end_row();
-            crate::widgets::field_label(ui, "OnDisarm");
-            f.script(ui, "OnDisarm", "OnDisarm");
-            ui.end_row();
-            crate::widgets::field_label(ui, "OnTrapTriggered");
-            f.script(ui, "OnTrapTriggered", "OnTrapTriggered");
-            ui.end_row();
+            f.row(ui, "Disarm DC", "DisarmDC", |f, ui, name| {
+                f.spin(ui, name, "DisarmDC", 0..=BYTE_MAX);
+            });
+            f.row(ui, "Detection DC", "TrapDetectDC", |f, ui, name| {
+                f.spin(ui, name, "TrapDetectDC", 0..=BYTE_MAX);
+            });
+            for event in ["OnDisarm", "OnTrapTriggered"] {
+                f.row(ui, event, event, |f, ui, name| f.script(ui, name, event));
+            }
         });
     });
 }
@@ -98,8 +102,9 @@ pub(super) fn scripts(f: &mut Form<'_>, ui: &mut Ui, events: &[(&str, &str)]) {
     let avail = ui.available_width();
     if narrow && avail < 210.0 {
         for (label, field) in events {
-            crate::widgets::field_label(ui, *label);
-            f.script(ui, label, field);
+            let Some(shown) = f.field(label, field) else { continue };
+            shown.label(ui);
+            f.script(ui, &shown.name, field);
             ui.add_space(4.0);
         }
         f.script_set_buttons(ui, events);
@@ -109,16 +114,18 @@ pub(super) fn scripts(f: &mut Form<'_>, ui: &mut Ui, events: &[(&str, &str)]) {
     let spacing = if narrow { [6.0, 4.0] } else { [12.0, 4.0] };
     egui::Grid::new(("scripts", f.key)).num_columns(2).spacing(spacing).show(ui, |ui| {
         for (label, field) in events {
+            let Some(shown) = f.field(label, field) else { continue };
             if narrow {
                 ui.scope(|ui| {
                     ui.set_max_width(label_cap);
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    crate::widgets::field_label(ui, *label).on_hover_text(*label);
+                    let tip = shown.tip.clone().unwrap_or_else(|| shown.name.clone());
+                    crate::widgets::field_label(ui, shown.name.as_str()).on_hover_text(tip);
                 });
             } else {
-                crate::widgets::field_label(ui, *label);
+                shown.label(ui);
             }
-            f.script(ui, label, field);
+            f.script(ui, &shown.name, field);
             ui.end_row();
         }
     });
@@ -512,7 +519,8 @@ pub(super) fn portrait(f: &mut Form<'_>, ui: &mut Ui) {
         {
             fields.push(("Portrait", Value::resref(r)));
         }
-        f.set_fields("Portrait", fields);
+        let what = f.field_name("Portrait", "PortraitId").into_owned();
+        f.set_fields(&what, fields);
     }
 }
 
@@ -1193,20 +1201,18 @@ fn apply_transition(f: &mut Form<'_>, plan: mg_edit::transition::Plan) {
 pub(super) fn transition(f: &mut Form<'_>, ui: &mut Ui) {
     let loadscreens = f.choices("loadscreens", Some("StrRef"), Some("Label"));
     super::form_grid(ui, ("utt-transition", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-        crate::widgets::field_label(ui, "Destination tag");
-        f.text(ui, "Destination tag", "LinkedTo", 32);
-        ui.end_row();
-        crate::widgets::field_label(ui, "Destination is a");
-        let flags = f.int("LinkedToFlags");
-        f.mark_mixed(ui, "LinkedToFlags");
-        super::row(ui, |ui| {
-            for (text, v) in [("Door", 1), ("Waypoint", 2), ("None", 0)] {
-                if ui.radio_button(flags == v, text).clicked() && flags != v {
-                    f.set_int("Destination type", "LinkedToFlags", v, FieldType::Byte);
+        f.row(ui, "Destination tag", "LinkedTo", |f, ui, name| f.text(ui, name, "LinkedTo", 32));
+        f.row(ui, "Destination is a", "LinkedToFlags", |f, ui, name| {
+            let flags = f.int("LinkedToFlags");
+            f.mark_mixed(ui, "LinkedToFlags");
+            super::row(ui, |ui| {
+                for (text, v) in [("Door", 1), ("Waypoint", 2), ("None", 0)] {
+                    if ui.radio_button(flags == v, text).clicked() && flags != v {
+                        f.set_int(name, "LinkedToFlags", v, FieldType::Byte);
+                    }
                 }
-            }
+            });
         });
-        ui.end_row();
         crate::widgets::field_label(ui, "");
         // Aurora's Setup Area Transition: a door, trigger or waypoint in
         // an area, picked on its map or from its lists (gathered as the
@@ -1233,9 +1239,7 @@ pub(super) fn transition(f: &mut Form<'_>, ui: &mut Ui) {
         }
         setup_transition(f, ui, pick_id);
         ui.end_row();
-        crate::widgets::field_label(ui, "Loading screen");
-        f.load_screen(ui, &loadscreens);
-        ui.end_row();
+        f.row(ui, "Loading screen", "LoadScreenID", |f, ui, _| f.load_screen(ui, &loadscreens));
     });
 }
 
@@ -1274,45 +1278,32 @@ pub(super) fn lock(f: &mut Form<'_>, ui: &mut Ui) {
     f.check(ui, "Automatically remove key after use", "AutoRemoveKey");
     ui.separator();
     super::form_grid(ui, ("lock", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-        crate::widgets::field_label(ui, "Open lock DC");
-        f.spin(ui, "Open lock DC", "OpenLockDC", 0..=BYTE_MAX);
-        ui.end_row();
-        crate::widgets::field_label(ui, "Close lock DC");
-        f.spin(ui, "Close lock DC", "CloseLockDC", 0..=BYTE_MAX);
-        ui.end_row();
-        crate::widgets::field_label(ui, "Key tag");
-        f.text(ui, "Key tag", "KeyName", 32);
-        ui.end_row();
+        for (text, label) in [("Open lock DC", "OpenLockDC"), ("Close lock DC", "CloseLockDC")] {
+            f.row(ui, text, label, |f, ui, name| f.spin(ui, name, label, 0..=BYTE_MAX));
+        }
+        f.row(ui, "Key tag", "KeyName", |f, ui, name| f.text(ui, name, "KeyName", 32));
     });
 }
 
 /// Hit points, hardness, saves and plot (`TfraSituatedBasic`), as grid rows.
 pub(super) fn durability(f: &mut Form<'_>, ui: &mut Ui) {
-    crate::widgets::field_label(ui, "Hit points");
-    // The blueprint's current hit points follow its maximum.
-    f.mark_mixed(ui, "HP");
-    if let Some(v) = spin_number(ui, f.int("HP"), 1..=10_000) {
-        f.set_many(
-            "Hit points",
-            &[("HP", v, FieldType::Short), ("CurrentHP", v, FieldType::Short)],
-        );
+    // (The row's field is HP: the blueprint's current hit points,
+    // CurrentHP, follow its maximum, and are hidden or named with it.)
+    f.row(ui, "Hit points", "HP", |f, ui, name| {
+        f.mark_mixed(ui, "HP");
+        if let Some(v) = spin_number(ui, f.int("HP"), 1..=10_000) {
+            f.set_many(name, &[("HP", v, FieldType::Short), ("CurrentHP", v, FieldType::Short)]);
+        }
+    });
+    for (text, label) in [
+        ("Hardness", "Hardness"),
+        ("Fortitude save", "Fort"),
+        ("Reflex save", "Ref"),
+        ("Will save", "Will"),
+    ] {
+        f.row(ui, text, label, |f, ui, name| f.spin(ui, name, label, 0..=BYTE_MAX));
     }
-    ui.end_row();
-    crate::widgets::field_label(ui, "Hardness");
-    f.spin(ui, "Hardness", "Hardness", 0..=BYTE_MAX);
-    ui.end_row();
-    crate::widgets::field_label(ui, "Fortitude save");
-    f.spin(ui, "Fortitude save", "Fort", 0..=BYTE_MAX);
-    ui.end_row();
-    crate::widgets::field_label(ui, "Reflex save");
-    f.spin(ui, "Reflex save", "Ref", 0..=BYTE_MAX);
-    ui.end_row();
-    crate::widgets::field_label(ui, "Will save");
-    f.spin(ui, "Will save", "Will", 0..=BYTE_MAX);
-    ui.end_row();
-    crate::widgets::field_label(ui, "");
-    f.check(ui, "Plot", "Plot");
-    ui.end_row();
+    f.check_row(ui, "Plot", "Plot");
 }
 
 /// The Advanced page (`TfraSituatedAdvanced`): blueprint resref, faction,
@@ -1329,33 +1320,26 @@ pub(super) fn advanced(
         .map(|(row, text)| Choice { row: *row as usize, text: (*text).into() })
         .collect();
     super::form_grid(ui, ("situated-advanced", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-        crate::widgets::field_label(ui, "Blueprint ResRef");
-        f.blueprint_resref(ui);
-        ui.end_row();
-        crate::widgets::field_label(ui, "Belongs to faction");
-        faction(f, ui, "Faction", "Faction");
-        ui.end_row();
-        crate::widgets::field_label(ui, "Conversation");
-        f.conversation(ui);
-        ui.end_row();
-        crate::widgets::field_label(ui, "Portrait");
-        portrait(f, ui);
-        ui.end_row();
-        crate::widgets::field_label(ui, "Initial state");
-        f.choice(ui, "Initial state", "AnimationState", &states, FieldType::Byte);
-        ui.end_row();
-        crate::widgets::field_label(ui, "");
+        f.row(ui, "Blueprint ResRef", "TemplateResRef", |f, ui, _| f.blueprint_resref(ui));
+        f.row(ui, "Belongs to faction", "Faction", |f, ui, name| faction(f, ui, name, "Faction"));
+        f.row(ui, "Conversation", "Conversation", |f, ui, _| f.conversation(ui));
+        f.row(ui, "Portrait", "PortraitId", |f, ui, _| portrait(f, ui));
+        f.row(ui, "Initial state", "AnimationState", |f, ui, name| {
+            f.choice(ui, name, "AnimationState", &states, FieldType::Byte);
+        });
         // Aurora's No Interrupt is the inverse of Interruptable.
-        f.mark_mixed(ui, "Interruptable");
-        let mut no_interrupt = f.root.integer("Interruptable").unwrap_or(1) == 0;
-        if ui.check_box(&mut no_interrupt, "No interrupt").changed() {
-            f.set_int("No interrupt", "Interruptable", i64::from(!no_interrupt), FieldType::Byte);
+        if let Some(shown) = f.field("No interrupt", "Interruptable") {
+            crate::widgets::field_label(ui, "");
+            f.mark_mixed(ui, "Interruptable");
+            let mut no_interrupt = f.root.integer("Interruptable").unwrap_or(1) == 0;
+            let r = shown.tipped(ui.check_box(&mut no_interrupt, shown.name.as_str()));
+            if r.changed() {
+                f.set_int(&shown.name, "Interruptable", i64::from(!no_interrupt), FieldType::Byte);
+            }
+            ui.end_row();
         }
-        ui.end_row();
         extra(f, ui);
-        crate::widgets::field_label(ui, "Variables");
-        f.variables(ui);
-        ui.end_row();
+        f.row(ui, "Variables", "VarTable", |f, ui, _| f.variables(ui));
         crate::widgets::field_label(ui, "");
         f.update_instances(ui);
         ui.end_row();

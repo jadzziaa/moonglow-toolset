@@ -97,6 +97,7 @@ pub mod plugins;
 pub mod prefabs;
 pub mod problems;
 mod project_commands;
+pub mod project_fields;
 pub mod properties_panel;
 pub mod quick_open;
 pub mod recovery;

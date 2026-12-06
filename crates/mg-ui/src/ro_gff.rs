@@ -148,6 +148,9 @@ fn locate<'a>(root: &'a Struct, path: &[Step]) -> Option<(Node<'a>, &'a Struct, 
 pub(crate) struct Names<'a> {
     pub(crate) game: Option<&'a mg_rules::GameData>,
     pub(crate) factions: &'a [String],
+    /// The open project's names for door, placeable, and creature fields
+    /// (`[fields.<type>]`), shown beside their GFF labels.
+    pub(crate) fields: Option<&'a mg_module::project_file::FieldRules>,
 }
 
 /// A row's meaning: a number's row label or string (or what is missing),
@@ -376,6 +379,7 @@ pub(crate) fn ui(
                     .entry(row.path.clone())
                     .or_insert_with(|| meaning_of(names, &file_type, &node, parent, &labels))
                     .clone();
+                let mut project = None;
                 let (name, kind, value, folds) = match &node {
                     Node::Field(f) => {
                         let kind = match &f.value {
@@ -383,7 +387,17 @@ pub(crate) fn ui(
                             v => v.field_type().json_name().to_string(),
                         };
                         let folds = matches!(f.value, Value::Struct(_) | Value::List(_));
-                        (f.label.to_string_lossy(), kind, value_words(&f.value), folds)
+                        let label = f.label.to_string_lossy();
+                        // (A blueprint's own fields, or a placed object's.)
+                        let named = match labels.as_slice() {
+                            [] => crate::project_fields::struct_type(&file_type, None),
+                            [list] => crate::project_fields::struct_type(&file_type, Some(list)),
+                            _ => None,
+                        };
+                        project = names
+                            .fields
+                            .and_then(|p| crate::project_fields::beside_label(p, named, &label));
+                        (label, kind, value_words(&f.value), folds)
                     }
                     Node::Item { index, item, .. } => {
                         let fields = counted(item.fields.len(), "field", "fields");
@@ -423,7 +437,21 @@ pub(crate) fn ui(
                 };
                 let name_x = x + 25.0;
                 let name_room = rect.left() + name_w - 8.0 - name_x;
-                let name_g = text(&name, &mono, t.text, name_room);
+                // (The project's name after the GFF label, quieter.)
+                let name_g = match &project {
+                    None => text(&name, &mono, t.text, name_room),
+                    Some(p) => {
+                        let mut job = egui::text::LayoutJob::default();
+                        job.append(&name, 0.0, egui::TextFormat::simple(mono.clone(), t.text));
+                        job.append(p, 8.0, egui::TextFormat::simple(body.clone(), t.text_2));
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(name_room.max(0.0));
+                        ui.fonts_mut(|f| f.layout_job(job))
+                    }
+                };
+                let name = match &project {
+                    Some(p) => format!("{name} ({p})"),
+                    None => name,
+                };
                 let mid = |g: &egui::Galley| rect.center().y - g.size().y / 2.0;
                 p.galley(egui::pos2(name_x, mid(&name_g)), name_g.clone(), t.text);
                 let type_x = rect.left() + name_w;
