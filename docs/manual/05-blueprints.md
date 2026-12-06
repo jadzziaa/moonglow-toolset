@@ -509,10 +509,14 @@ in two panels of the Right Dock:
 appearance, as the Preview draws it. The list has these textures:
 
 - The textures that the model names.
-- The textures of its supermodels and of the models that its emitters
-  throw.
+- The textures of the models that its emitters throw.
 - For a creature, the textures of each part model of the plain body.
 - The textures that a material (`.mtr`) or a TXI file names.
+
+The list does not include the textures of the model's supermodels. The
+game uses a supermodel for its animations and its skeleton, and does not
+draw the meshes of the supermodel. For example, `a_ba` names 39
+textures, and the game has files for only 2 of them.
 
 The list does not include `standardmaterial`, in any case of letters.
 3D tools write this default name into a model, and the game ignores it.

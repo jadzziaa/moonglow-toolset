@@ -311,7 +311,7 @@ enum Cmd {
         /// Which of each hak's resources the module reaches (its areas'
         /// tilesets and tiles, its objects' and blueprints' models, parts,
         /// portraits and sounds, its scripts and what they name, and the
-        /// textures, materials and supermodels of every model), and which
+        /// textures, materials and supermodels' files of every model), and which
         /// nothing reaches: a line a hak, used of all and bytes used of
         /// all. With --json, each resource used with the module resource
         /// that reached it first, and those unused. The manual's Modules

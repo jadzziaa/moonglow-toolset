@@ -2396,7 +2396,9 @@ in turn:
   texture. This is also true where the cloak lies in an area.
 - **A model's own files**: walkmeshes, textures (the DDS or TGA that the
   game picks, and a PLT), materials and TXIs and what they name, its
-  emitters' models, and its supermodels.
+  emitters' models, and the models of its supermodels. The textures of
+  a supermodel are not followed, because the game does not draw the
+  meshes of a supermodel.
 - **The scripts that the game runs from its 2DAs**, as the module sees
   them (for example, a hak's `spells.2da` over the game's). These are a
   spell's impact script, the three scripts of an area of effect

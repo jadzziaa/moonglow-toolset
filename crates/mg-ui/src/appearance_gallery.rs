@@ -1270,8 +1270,8 @@ fn read_textures(
 
 /// Row `row`'s textures: what the game loads to draw it as the Preview
 /// draws it (a creature a plain body, its part models with it), as `mg
-/// model-files` walks it (supermodels, the models emitters throw, and
-/// what materials and TXIs name).
+/// model-files` walks it (the models emitters throw and what materials
+/// and TXIs name; supermodels' files, not their textures).
 fn textures_of(game: &mg_rules::GameData, kind: Kind, row: usize) -> Listed {
     let none = || "The row has no model.".to_string();
     let (restype, object) = object_of(kind.restype(), row as u32).ok_or_else(none)?;

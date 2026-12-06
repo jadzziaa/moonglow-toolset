@@ -1,7 +1,7 @@
 ---
 type: Decision
 title: "Appearance Gallery Textures: the model-files walk, read once per row"
-description: "The Appearance panel's Textures list is mg_preview::files::textures on Gatherer (mg model-files' walk, with supermodels, emitter chunks, creature parts), not replaceable::uses (one model only, as the tile views' model_textures uses it); read on a thread, cached per (kind, row, ws revision, load_order) in Moonglow::gallery_textures; test gotchas: a Label's text is the accesskit value, RichText color is the galley section's, not fallback_color."
+description: "The Appearance panel's Textures list is mg_preview::files::textures on Gatherer (mg model-files' walk: supermodels' files only, emitter chunks, creature parts), not replaceable::uses (one model only, as the tile views' model_textures uses it); read on a thread, cached per (kind, row, ws revision, load_order) in Moonglow::gallery_textures; test gotchas: a Label's text is the accesskit value, RichText color is the galley section's, not fallback_color."
 tags: []
 status: stable
 generated: { by: agdb/0.2.0, at: 2026-12-05T21:44:54Z }

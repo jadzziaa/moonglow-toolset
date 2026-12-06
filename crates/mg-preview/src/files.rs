@@ -45,6 +45,9 @@ pub struct Gatherer<'a> {
     /// The models gathered that draw a mesh with `replace_tex`, which a
     /// tile of one draws with its replacement texture.
     replaced: BTreeSet<ResRef>,
+    /// The models walked for what they draw with: a model already gathered
+    /// as a supermodel's file is still walked when it is drawn itself.
+    walked: BTreeSet<ResRef>,
 }
 
 impl<'a> Gatherer<'a> {
@@ -57,6 +60,7 @@ impl<'a> Gatherer<'a> {
             missed: HashSet::new(),
             textures: BTreeMap::new(),
             replaced: BTreeSet::new(),
+            walked: BTreeSet::new(),
         }
     }
 
@@ -200,7 +204,8 @@ impl<'a> Gatherer<'a> {
     /// A model already read (a file opened from disk, which need not be in
     /// the load order under its name): what it names, as [`Self::add_model`]
     /// walks a model by its name (its textures, its emitters' chunk models,
-    /// its supermodel, and what their materials and TXI files name), but not
+    /// what their materials and TXI files name, and its supermodel chain's
+    /// files, not their textures), but not
     /// the model's own file, which is the caller's.
     pub fn add_read_model(&mut self, model: &Model) {
         self.walk(model, ResRef::cut(&model.name), 0);
@@ -305,15 +310,14 @@ impl<'a> Gatherer<'a> {
 
     /// A model: its file, its walkmeshes (a placeable's `.pwk`, a door's
     /// `.dwk`, a tile's `.wok`), its textures, the models its emitters
-    /// throw, and the model its animations come from: each once, so a
+    /// throw, and the files of the models its animations come from
+    /// ([`Self::supermodel`]): each once, so a
     /// chain that loops ends, however long a chain of supermodels is (a
     /// builder's skeleton has 23; the walk stopped at 9, leaving out the
     /// rest), to [`mg_mdl::SUPERMODEL_CHAIN_LIMIT`].
     fn model(&mut self, name: &str, depth: usize) {
         let Some(resref) = ResRef::cut(name) else { return };
-        if depth > mg_mdl::SUPERMODEL_CHAIN_LIMIT
-            || self.seen.contains(&ResKey::new(resref, ResType::MDL))
-        {
+        if depth > mg_mdl::SUPERMODEL_CHAIN_LIMIT || !self.walked.insert(resref) {
             return;
         }
         if !self.add(resref, ResType::MDL) {
@@ -330,8 +334,8 @@ impl<'a> Gatherer<'a> {
     }
 
     /// What a model read names: its meshes', emitters' and lights'
-    /// textures, its emitters' chunk models and its supermodel, each
-    /// walked in turn. `resref`: the model's own, where it has one in the
+    /// textures and its emitters' chunk models, each walked in turn, and
+    /// its supermodel chain's files. `resref`: the model's own, where it has one in the
     /// load order (for `replace_tex`).
     fn walk(&mut self, model: &Model, resref: Option<ResRef>, depth: usize) {
         for n in &model.nodes {
@@ -363,8 +367,30 @@ impl<'a> Gatherer<'a> {
                 _ => {}
             }
         }
-        if let Some(sup) = model.supermodel.as_deref().filter(|s| !s.eq_ignore_ascii_case("null")) {
-            self.model(sup, depth + 1);
+        self.supermodel(model, depth + 1);
+    }
+
+    /// The model's supermodel chain: each link's file, and nothing it
+    /// names. The engine takes a supermodel's animations and skeleton, not
+    /// its meshes (stock `a_ba` names 39 textures, 37 of them in no game
+    /// file), so a link's textures, emitters' models and walkmeshes are no
+    /// file the model draws with.
+    fn supermodel(&mut self, model: &Model, depth: usize) {
+        let Some(sup) = model.supermodel.as_deref().filter(|s| !s.eq_ignore_ascii_case("null"))
+        else {
+            return;
+        };
+        let Some(resref) = ResRef::cut(sup) else { return };
+        let key = ResKey::new(resref, ResType::MDL);
+        if depth > mg_mdl::SUPERMODEL_CHAIN_LIMIT || self.seen.contains(&key) {
+            return;
+        }
+        if !self.add(resref, ResType::MDL) {
+            self.miss(key.to_string());
+            return;
+        }
+        if let Some(link) = self.data(resref, ResType::MDL).and_then(|d| Model::read(&d).ok()) {
+            self.supermodel(&link, depth + 1);
         }
     }
 }
@@ -402,8 +428,9 @@ pub struct GatheredTexture {
 /// What [`textures`] lists of a preview.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Textures {
-    /// Every texture the preview's models name (with their supermodels,
-    /// the models their emitters throw, and a creature's parts), and the
+    /// Every texture the preview's models draw with (theirs, the models
+    /// their emitters throw, and a creature's parts; not their
+    /// supermodels', which the engine does not draw), and the
     /// textures their materials and TXIs name, by name.
     pub textures: Vec<GatheredTexture>,
     /// The models named and found nowhere (`name.mdl`).
@@ -566,9 +593,10 @@ mod tests {
     }
 
     /// A model's textures, as the Appearance Gallery lists them: those of
-    /// its supermodel and the model its emitter throws too, each with the
-    /// layer of its image and of its material, those found nowhere marked
-    /// missing, and a model found nowhere said apart.
+    /// the model its emitter throws too, not its supermodel's, each with
+    /// the layer of its image and of its material, those found nowhere
+    /// marked missing, and a model found nowhere (a link of its supermodel
+    /// chain) said apart.
     #[test]
     fn a_model_s_textures_say_where_each_loads_from() {
         let key = |name: &str| ResKey::from_filename(name).unwrap();
@@ -576,7 +604,8 @@ mod tests {
         let base = MODEL
             .replace("mg_fog", "mg_base")
             .replace("bitmap mg_wood", "bitmap mg_stone")
-            .replace("chunkName mg_chunk", "chunkName mg_gone");
+            .replace("chunkName mg_chunk", "chunkName mg_gone")
+            .replace("setsupermodel mg_base NULL", "setsupermodel mg_base mg_lost");
         let mut hak = MemContainer::new();
         hak.insert(key("mg_fog.mdl"), model.as_bytes());
         hak.insert(key("mg_wood.mtr"), &b"texture0 mg_wood_d\ntexture1 mg_wood_n\n"[..]);
@@ -604,13 +633,52 @@ mod tests {
             rows,
             [
                 ("fxpa_smoke", Some((ResType::TGA, "key:nwn_base")), None, false),
-                ("mg_stone", Some((ResType::TGA, "key:nwn_base")), None, false),
                 ("mg_wood", None, Some("hak:mg"), false),
                 ("mg_wood_d", Some((ResType::DDS, "hak:mg")), None, false),
                 ("mg_wood_n", None, None, true),
             ]
         );
-        assert_eq!(t.missing_models, ["mg_gone.mdl"]);
+        assert_eq!(t.missing_models, ["mg_lost.mdl"]);
+    }
+
+    /// A supermodel chain brings its links' files and nothing they name:
+    /// the engine takes a supermodel's animations, not its meshes, so its
+    /// textures, its emitters' models and its walkmesh are left out. A
+    /// model met first as a supermodel and then drawn itself (a creature
+    /// beside the one whose supermodel it is) still brings what it draws
+    /// with.
+    #[test]
+    fn a_supermodel_brings_its_file_and_not_its_textures() {
+        let key = |name: &str| ResKey::from_filename(name).unwrap();
+        let model = MODEL.replace("setsupermodel mg_fog NULL", "setsupermodel mg_fog mg_base");
+        let base = MODEL
+            .replace("mg_fog", "mg_base")
+            .replace("bitmap mg_wood", "bitmap mg_stone")
+            .replace("texture fxpa_smoke", "texture mg_spark")
+            .replace("chunkName mg_chunk", "chunkName mg_rock");
+        let mut hak = MemContainer::new();
+        hak.insert(key("mg_fog.mdl"), model.as_bytes());
+        hak.insert(key("mg_base.mdl"), base.as_bytes());
+        hak.insert(key("mg_base.pwk"), &b"pwk"[..]);
+        hak.insert(key("mg_stone.tga"), &b"tga"[..]);
+        hak.insert(key("mg_rock.mdl"), MODEL.replace("mg_fog", "mg_rock").as_bytes());
+        let mut rm = ResMan::new();
+        rm.add(priority::HAK_USER, "hak:mg", LayerClass::Erf, hak);
+        let game = GameData::new(rm, mg_tlk::Tlk::new(mg_core::Language::ENGLISH));
+
+        let mut g = Gatherer::new(&game.resman);
+        g.add_model("mg_fog");
+        let names: Vec<_> = g.texture_names().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["fxpa_smoke", "mg_wood"]);
+        let files: Vec<_> = g.out.iter().map(|f| f.key.to_string()).collect();
+        assert_eq!(files, ["mg_fog.mdl", "mg_base.mdl"]);
+
+        g.add_model("mg_base");
+        let names: Vec<_> = g.texture_names().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["fxpa_smoke", "mg_spark", "mg_stone", "mg_wood"]);
+        let files: Vec<_> = g.out.iter().map(|f| f.key.to_string()).collect();
+        assert!(files.contains(&"mg_base.pwk".to_string()), "{files:?}");
+        assert!(files.contains(&"mg_rock.mdl".to_string()), "{files:?}");
     }
 
     /// Every model of a long chain of supermodels comes with the model (a

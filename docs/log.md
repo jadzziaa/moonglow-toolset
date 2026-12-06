@@ -1,5 +1,13 @@
 # Update log
 
+## 2026-12-06
+
+* **Fix**: **A supermodel's textures are no longer a model's** (reported by a builder's library check, after Moonglow Viewer 0.7.0's `mgv info` took the shared walk; mg-preview, mg-ui, apps/mg; [Blueprints](manual/05-blueprints.md), [Modules](manual/03-modules.md)).
+  * **The cause**: the shared walk (`mg_preview::files::Gatherer`) followed a model's supermodel with the whole walk of a model, so the supermodel's meshes', emitters', and lights' textures and its emitters' models were gathered as the model's. The engine takes a supermodel's animations and skeleton and draws none of its meshes: stock `a_ba` names 39 textures and the game has files of 2; Moonglow's renderer, checked against the client, reads supermodels for animations only (`mg-render`'s `anim.rs`). Stock `c_ghast` (supermodel `c_ghoul`, then `a_ba`) listed 54 textures where it draws with one.
+  * **The fix**: a supermodel chain brings each link's model file and nothing that a link names (`Gatherer::supermodel`): no textures, no emitters' models, no walkmeshes. A model gathered first as a supermodel's file is still walked in full when it is drawn itself (`Gatherer::walked`, apart from the files seen).
+  * **What changes**: `mg model-files` and Export Files keep the supermodels' models and leave out their textures; the Appearance Gallery's Textures list and `Gatherer::texture_names` (Moonglow Viewer's `mgv info`) list what the model draws with; `mg haks` no longer counts a hak's texture as reached when only a supermodel names it.
+  * Tests: `files.rs`' `a_supermodel_brings_its_file_and_not_its_textures` (a supermodel's texture, emitter texture, chunk model, and walkmesh left out; the same model drawn later brings them) and `a_model_s_textures_say_where_each_loads_from` (now without the supermodel's texture, a missing link of the chain said); `json.rs`' `module_and_model_commands_answer_in_json` (stock `c_ghast`: `c_ghoul.mdl` and `a_ba.mdl`, no texture of either, nothing missing).
+
 ## 2026-12-05
 
 * **Update**: **Windows' title bars are a step above their bodies** (Requested by a builder, Theus: "can we get the title bars of windows to be a different color than the background?"; the owner's ruling "raised step"; mg-uikit, mg-ui, the vendored egui_dock; [UI redesign proposal](ui-redesign-proposal.md)).

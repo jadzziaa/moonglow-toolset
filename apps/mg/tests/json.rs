@@ -120,6 +120,19 @@ fn module_and_model_commands_answer_in_json() {
     // cloud texture the game has none of.)
     let missing = files["missing"].as_array().unwrap();
     assert!(missing.iter().all(|m| !names.contains(&m.as_str().unwrap())), "{missing:?}");
+    // A creature's supermodel chain (the ghast's animations come from the
+    // ghoul's, the ghoul's from a_ba): the links' models, not their
+    // textures, which the engine does not draw (a_ba names belt_g and
+    // 36 more the game has no file of).
+    let ghast = ok(&["model-files", "c_ghast", &at("ghast"), "--dry-run"]);
+    let names: Vec<&str> =
+        ghast["files"].as_array().unwrap().iter().map(|f| f["file"].as_str().unwrap()).collect();
+    for model in ["c_ghast.mdl", "c_ghoul.mdl", "a_ba.mdl"] {
+        assert!(names.contains(&model), "{model}: {names:?}");
+    }
+    assert!(names.iter().any(|n| n.starts_with("c_ghast.")), "{names:?}");
+    assert!(!names.iter().any(|n| n.starts_with("c_ghoul.") && *n != "c_ghoul.mdl"), "{names:?}");
+    assert_eq!(ghast["missing"], serde_json::json!([]));
     // A blueprint's: the blueprint itself first, then its row of
     // placeables.2da, a 2DA of that row as it is numbered there.
     let chest = ok(&["model-files", "plc_chest1.utp", &at("chest")]);
