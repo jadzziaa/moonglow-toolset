@@ -147,7 +147,7 @@ const IN_POPOVERS: [&str; 28] = [
 /// row, as an icon or in More (`header_holds`: drawn inside the row,
 /// clear of More, or inside More's popover, scrolled to) at every window
 /// width from 420 to 1600 and every 40 to 3000 (an unfolded popover's
-/// parts each, Shadows, Fade Geometry, Walkmesh and every row, inside the
+/// parts each, Shadows, the arrows, Walkmesh and every row, inside the
 /// row and clear of each other), and at 420 with the Left Dock unfolded
 /// beside it, in both modes (the area is docked in both); and the
 /// controls of its popovers are found in what holds them (a popover, More,
@@ -1163,6 +1163,14 @@ fn the_wide_row_s_arrows_hang_what_the_row_does_not_show() {
     assert_eq!(h.state().area_views[&area].shadows, !sun, "a kind of shadow changes");
     let fade = h.get_by_label("Fade Geometry");
     assert_eq!(fade.accesskit_node().role(), egui::accesskit::Role::ComboBox);
+    // (A combo box's list opened inside the arrow's popover: a choice
+    // changes the setting, and the popover stays open.)
+    fade.click();
+    h.run_steps(3);
+    h.get_by_label("Always").click();
+    h.run_steps(3);
+    assert_eq!(h.state().settings.fade_geometry, 2, "Fade Geometry: Always");
+    assert_eq!(header_open(&h).as_deref(), Some("Lighting"), "the arrow's popover open");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert_eq!(header_open(&h), None, "Escape closes it");
@@ -1179,6 +1187,12 @@ fn the_wide_row_s_arrows_hang_what_the_row_does_not_show() {
     h.get_by_label("Object walkmeshes").click();
     h.run_steps(3);
     assert_eq!(h.state().area_views[&area].object_walkmesh, !objects, "a walkmesh changes");
+    h.get_by_label("Subdivide grid").click();
+    h.run_steps(3);
+    h.get_by_label("2 m").click();
+    h.run_steps(3);
+    assert_eq!(h.state().area_views[&area].grid_squares, 5, "Subdivide: 2 m squares");
+    assert_eq!(header_open(&h).as_deref(), Some("Overlays"), "the arrow's popover open");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     // The switch off: the arrow's rows grayed, kept.

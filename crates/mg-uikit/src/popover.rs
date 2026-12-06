@@ -201,9 +201,10 @@ impl<'a> PopCheck<'a> {
     }
 
     /// With `icon` on its toggle where it is unfolded into a header, and
-    /// none on its row in the popover (the Main board's Overlays rows:
-    /// Grid, Minimap and Sound ranges have their icons on the WideArea
-    /// board's toggles alone). [`PopCheck::icon`] wins where both are given.
+    /// none on its row in the popover (the area's Overlays rows: Minimap,
+    /// Alignment guides, Traps and Sound ranges have their icons on the
+    /// wide row's toggles alone). [`PopCheck::icon`] wins where both are
+    /// given.
     pub fn unfolded_icon(mut self, icon: Icon) -> Self {
         self.unfolded_icon = Some(icon);
         self
@@ -237,7 +238,7 @@ impl<'a> PopCheck<'a> {
     }
 
     /// Unfolded into a header, its toggle shows its words beside its icon
-    /// (section 5.3: Grid, Minimap carry their words; Grass is an icon).
+    /// (the wide area header's Fog carries its words; Grass is an icon).
     /// A row without an icon (or an unfolded one) always shows its words.
     pub fn unfolded_words(mut self, words: bool) -> Self {
         self.unfolded_words = words;
