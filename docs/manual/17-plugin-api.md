@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Plugin API reference
-description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
+description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T15:01:48Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:33:48Z }
 ---
 
 # Plugin API reference
@@ -368,6 +368,16 @@ field's text is its label and the value that it is given,
 panel whose color field follows the selected placeable and sets its
 tint.
 
+A panel with `place = "properties"` in its manifest is a **page of
+Properties** (since API 0.15), for the kinds of object that its `for`
+names. Its handler gets what the Properties show as `ctx.selection`,
+and the first of them as `ctx.open` (with `together` for several
+objects edited together). It runs as a panel with `refresh = "edits"`
+runs, and also when the page shows other objects. The commands of its
+fields and buttons run on what the page shows, with the same `ctx.open`.
+An error, or a run past 250 milliseconds, shows in place of the page's
+elements.
+
 ### Layers
 
 A **layer** (since API 0.12) adds models to an area's view. Its handler
@@ -427,7 +437,7 @@ user means, and a plugin reads the whole module anyway.
 | --- | --- |
 | `ctx.selection` | What the command is run on: a list of entries (below), from 1. From a right-click menu (for a command whose manifest says what it is `for`), it is what the menu was opened on. That can be: the objects selected in the area view (a right-click on an object selects it, as for every command of that menu); the blueprints chosen in a palette (Ctrl+click chooses several); the object or blueprint of a row of the module tree (or of each of the rows chosen); an area; the tiles selected in an area's view (since API 0.5); every blueprint of a palette's category, or every resource of a group of the module tree (since 0.5); what a Properties window edits (from its tab's menu; since 0.5); the open script (from the script editor's menu; since 0.5); or what a row of Find References or of Advanced Search is on (the checked rows, if the row is one of them; since 0.5). From the Plugins menu, Quick Open, or a key, it is what is chosen in the pane that was clicked last. That pane is the module tree, a palette, or an area's view (its objects, or in tile mode its tiles; since 0.5). An editor can bring a panel to the docks of the main window, or to the panes of its own window where it floats. Such a panel counts as that editor's pane. The Palette panel and the Preview panel count as the palette's pane. The other panels of an area count as the area's view. A press in a panel of an editor with no pane of its own leaves the pane as it was. If nothing is chosen there, it is the objects selected in the area view in front. If there are none, it is the blueprints selected in the palette. Else it is none. It is empty in a check and in the handler of an event. |
 | `ctx.values` | The values of the fields of the panel that the command was run from (the command of a button, a list item, or a field; since API 0.9), by field id, as the values of a form come back. A value is text, a number, true or false, the text of a choice, or a color as `"#rrggbb"`. It is an empty table for a command run from anywhere else (a menu, a key, a fix, `mg plugin run`), and in every other handler. |
-| `ctx.open` | The area or the editor in front (in the middle of the window, or in the pane with the focus), as an entry. It is nil if there is none. An area's view and its Properties are the area. The Properties section of the Right Dock beside it is the area too (what that section shows is `ctx.selection`). The Properties of an object or of a blueprint are the object or the blueprint. Another editor is its resource, with its type as `kind` (`"nss"`, `"dlg"`). The resource browser can open a copy as one layer has it (an overridden copy, read-only). Such a copy is that resource, with its type as `kind`, and its `layer`. If several things are edited together in one Properties window, it is the first, with `together` that lists them all (since API 0.5). |
+| `ctx.open` | The area or the editor in front (in the middle of the window, or in the pane with the focus), as an entry. It is nil if there is none. An area's view and its Properties are the area. The Properties section of the Right Dock beside it is the area too (what that section shows is `ctx.selection`), except for a page of Properties that a plugin adds (since API 0.15), whose `ctx.open` is the object that the page shows. The Properties of an object or of a blueprint are the object or the blueprint. Another editor is its resource, with its type as `kind` (`"nss"`, `"dlg"`). The resource browser can open a copy as one layer has it (an overridden copy, read-only). Such a copy is that resource, with its type as `kind`, and its `layer`. If several things are edited together in one Properties window, it is the first, with `together` that lists them all (since API 0.5). |
 
 An entry:
 

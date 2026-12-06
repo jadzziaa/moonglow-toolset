@@ -805,9 +805,12 @@ impl Moonglow {
             }
             Tab::Blueprints(keys) => keys.iter().all(|k| module.contains(k)),
             Tab::AreasProperties(areas) => areas.iter().all(area),
-            // (A plugin's panel, while its plugin runs.)
+            // (A plugin's panel, while its plugin runs, and a pane: not a
+            // page of Properties.)
             Tab::PluginPanel { plugin, panel } => self.enabled_plugins().iter().any(|p| {
-                p.manifest.id == *plugin && p.manifest.panels.iter().any(|d| d.id == *panel)
+                p.manifest.id == *plugin
+                    && (p.manifest.panels.iter())
+                        .any(|d| d.id == *panel && d.place == mg_plugin::PanelPlace::Dock)
             }),
             // (Found again when the record is read: `read_open_tabs`.)
             Tab::Instance { area: a, .. } | Tab::InstanceModel { area: a, .. } => area(a),

@@ -1,7 +1,7 @@
 ---
 type: Manual Page
 title: Blueprints
-description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page), the wizards, Update Instances, and instances in the Properties panel.
+description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
 generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:08:41Z }
 ---
@@ -1607,6 +1607,34 @@ bool, and each placeable then has a **Breakable** check box.
   the "≠" mark and shows the first object's value. What you set goes to
   each object.
 
+
+### Pages that plugins add
+
+A plugin can add a page to the Properties of some kinds of object
+(since plugin API 0.15). For example, the example plugin `lock-notes`
+adds a **Lock Notes** page to doors and placeables. The page shows the
+lock of the door or the placeable, and a note for its scripts.
+
+- The page comes after the Variables page (and after the Project
+  Variables page) on the rail. Its button on the rail has the plugin
+  mark. The page is in the editor's window or tab, and in the
+  Properties panel (also in the wide layout, as one more section).
+- The first line of the page says which plugin the page is from. Its
+  **Refresh** draws the page again.
+- Moonglow draws the page again after each change of the module. When
+  you edit several objects together, the page gets all of them.
+- A field or a button of the page runs a command of the plugin. Each
+  command is one step of Undo. The **Cancel** of the window does not
+  take back the change that a command made: use Undo.
+- When the plugin's code fails, or it takes more than 250 milliseconds,
+  the page shows the error in place of its contents. The other pages
+  are not changed.
+- If two pages have the same name, Moonglow adds the plugin's name in
+  parentheses to the second page's name (`Notes (Field notes)`).
+- Plugins › Panels does not show these pages.
+
+[Writing plugins](16-writing-plugins.md#a-page-of-properties) tells how
+to write a page.
 ### Creatures
 
 A creature's editor has these pages:

@@ -21632,6 +21632,7 @@ fn plugin_status_line() {
             command: "say".into(),
             selected: Vec::new(),
             values: Default::default(),
+            open: None,
         });
         settle(&mut h);
     }
@@ -21953,5 +21954,147 @@ fn project_fields_nested() {
             }
             app = h.into_state();
         }
+    }
+}
+
+/// Issue 63, part 2: a plugin's panel as a page of Properties (the example
+/// `lock-notes`, `place = "properties"`): a door blueprint's window before
+/// the plugin is enabled (`plugin-page-before.png`), with its Lock Notes
+/// page after Variables (`plugin-page.png`), the window narrow
+/// (`plugin-page-narrow.png`) and wide, its pages in columns
+/// (`plugin-page-wide.png`); a failing page's error in its place
+/// (`plugin-page-error.png`); and a placed door's Properties in the Right
+/// Dock, the page alone (`plugin-page-dock.png`) and on the wide layout's
+/// one scroll (`plugin-page-dock-wide.png`).
+#[test]
+#[ignore]
+fn plugin_page_door() {
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let install = GameInstall::new(&root, None, "en");
+    let scratch = mg_testkit::scratch_dir("screens-plugin-page");
+    // The module: a locked door blueprint of its own, and one placed.
+    let game = mg_rules::GameData::open(&install).unwrap();
+    let mut rng = fastrand::Rng::with_seed(63);
+    let mut m = new_module(&game, "Cellar", &mut rng).unwrap();
+    let spec = AreaSpec {
+        name: "Cellar".into(),
+        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+        width: 2,
+        height: 2,
+    };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let mut door =
+        mg_gff::Gff::read(&game.resman.get_named("nw_door_ttr_01", ResType::UTD).unwrap()).unwrap();
+    door.root.set("Locked", mg_gff::Value::Byte(1));
+    door.root.set("KeyRequired", mg_gff::Value::Byte(1));
+    door.root.set("KeyName", mg_gff::Value::String(b"cellar_key".to_vec()));
+    door.root.set("OpenLockDC", mg_gff::Value::Byte(25));
+    door.root.set("CloseLockDC", mg_gff::Value::Byte(15));
+    let mut note = mg_gff::Struct::new(0);
+    note.set("Name", mg_gff::Value::String(b"lock_note".to_vec()));
+    note.set("Type", mg_gff::Value::Dword(3));
+    note.set("Value", mg_gff::Value::String(b"Only the innkeeper has the key".to_vec()));
+    door.root.set("VarTable", mg_gff::Value::List(vec![note]));
+    let key = ResKey::parse("nw_door_ttr_01", ResType::UTD).unwrap();
+    m.set_gff(key, &door).unwrap();
+    let none = |_: mg_core::ResRef| None;
+    let placing = mg_module::instances::Placing { game: &game, item: &none };
+    let at = mg_module::instances::Placement { position: [10.0, 10.0, 0.0], rotation: 0.0 };
+    let placed =
+        mg_module::instances::instance(&placing, ResType::UTD, &door.root, at, &[]).unwrap();
+    let git = ResKey::new(area, ResType::GIT);
+    let mut g = m.gff(&git).unwrap().unwrap();
+    g.root.set("Door List", mg_gff::Value::List(vec![placed]));
+    m.set_gff(git, &g).unwrap();
+    let path = scratch.join("cellar.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    // The plugins: a copy of the example, and a page whose code fails.
+    let plugins = scratch.join("plugins");
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/plugins/examples/lock-notes");
+    std::fs::create_dir_all(plugins.join("lock-notes")).unwrap();
+    for file in ["plugin.cfg", "main.luau"] {
+        std::fs::copy(example.join(file), plugins.join("lock-notes").join(file)).unwrap();
+    }
+    std::fs::create_dir_all(plugins.join("broken")).unwrap();
+    std::fs::write(
+        plugins.join("broken/plugin.cfg"),
+        "[plugin]\nid = \"test.broken\"\nname = \"Broken lock\"\nversion = \"1\"\napi = \"0.15\"\n\
+         license = \"MIT\"\ndescription = \"A page whose code fails\"\n\n[panel]\nid = \"broken\"\n\
+         title = \"Broken\"\nplace = \"properties\"\nfor = \"door\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugins.join("broken/main.luau"),
+        "local mg = require(\"@moonglow\")\nmg.panel(\"broken\", function(ctx)\n    \
+         local lock = nil\n    return { lock.dc }\nend)\n",
+    )
+    .unwrap();
+    let app_on = |tab: mg_ui::Tab, page: Option<&'static str>, enabled: &[&str], size| {
+        let mut app = Moonglow::new(Some(install.clone()), Box::new(NoDialogs::default()));
+        app.settings.no_last_area = true;
+        app.settings.open_editors = mg_ui::OpenEditors::Floating;
+        app.open_module(&path);
+        app.plugin_dir = Some(plugins.clone());
+        app.load_plugins();
+        for id in ["example.lock-notes", "test.broken"] {
+            app.enable_plugin(id, enabled.contains(&id));
+        }
+        if let Some(page) = page {
+            app.blueprint_pages.insert((key, GffPath::root()), page);
+        }
+        app.actions.push(mg_ui::Action::OpenTab(tab));
+        let mut h = Harness::builder()
+            .with_size(size)
+            .with_step_dt(1.0 / 60.0)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        settle(&mut h);
+        h.run_steps(4);
+        settle(&mut h);
+        h
+    };
+    let tab = mg_ui::Tab::Blueprint(key);
+    let size = egui::vec2(1000.0, 760.0);
+    let mut h = app_on(tab.clone(), Some("Variables"), &[], size);
+    shoot(&mut h, &dir, "plugin-page-before");
+    let mut h = app_on(tab.clone(), Some("Lock Notes"), &["example.lock-notes"], size);
+    shoot(&mut h, &dir, "plugin-page");
+    place(&mut h, &tab, (10.0, 40.0), (460.0, 680.0));
+    h.state_mut().blueprint_pages.insert((key, GffPath::root()), "Lock Notes");
+    settle(&mut h);
+    shoot(&mut h, &dir, "plugin-page-narrow");
+    let wide = egui::vec2(2400.0, 900.0);
+    let mut h = app_on(tab.clone(), Some("Lock Notes"), &["example.lock-notes"], wide);
+    place(&mut h, &tab, (10.0, 40.0), (2380.0, 840.0));
+    h.state_mut().blueprint_pages.insert((key, GffPath::root()), "Lock Notes");
+    settle(&mut h);
+    shoot(&mut h, &dir, "plugin-page-wide");
+    let both = ["example.lock-notes", "test.broken"];
+    let mut h = app_on(tab.clone(), Some("Broken"), &both, size);
+    shoot(&mut h, &dir, "plugin-page-error");
+    // The Right Dock's Properties of the placed door.
+    for (size, name) in [
+        (egui::vec2(1600.0, 900.0), "plugin-page-dock"),
+        (egui::vec2(3440.0, 1440.0), "plugin-page-dock-wide"),
+    ] {
+        let mut h = app_on(mg_ui::Tab::Area(area), None, &["example.lock-notes"], size);
+        h.state_mut().area_views.get_mut(&area).unwrap().selection =
+            vec![(mg_area::ObjectKind::Door, 0)];
+        settle(&mut h);
+        h.run_steps(4);
+        if let Some(button) = h.query_by_label("Pages").and_then(|p| p.query_by_label("Lock Notes"))
+        {
+            button.click();
+        } else {
+            println!("{name}: no Lock Notes on the Right Dock's rail");
+        }
+        settle(&mut h);
+        h.run_steps(4);
+        settle(&mut h);
+        shoot(&mut h, &dir, name);
     }
 }

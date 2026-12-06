@@ -74,6 +74,7 @@ fn every_example_registers_what_it_declares() {
             "example.creature-sheet",
             "example.hello",
             "example.house-rules",
+            "example.lock-notes",
             "example.module-overview",
             "example.pick-tint",
             "example.set-local",
@@ -357,6 +358,27 @@ fn pick_tint_asks_for_a_color_and_sets_it() {
     let vars = g.root.list("Placeable List").unwrap()[0].list("VarTable").unwrap();
     assert_eq!(vars.len(), 1, "replaced");
     assert_eq!(vars[0].string("Value"), Some(&b"#ff0000"[..]));
+}
+
+/// A page of Properties (API 0.15), the example `lock-notes`: a door's
+/// and a placeable's, its own tests passing (the lock of the first of what
+/// Properties shows, its note in a field whose command sets it on each).
+#[test]
+fn lock_notes_is_a_page_of_doors_and_placeables() {
+    use mg_plugin::{PanelPlace, Target};
+    use mg_rules::ObjectKind;
+    let plugin = example("lock-notes");
+    assert_eq!(plugin.manifest.api, "0.15");
+    let page = &plugin.manifest.panels[0];
+    assert_eq!(page.place, PanelPlace::Properties);
+    for kind in [ObjectKind::Door, ObjectKind::Placeable] {
+        assert!(page.page_of(Target::Placed(kind)) && page.page_of(Target::Blueprint(kind)));
+    }
+    assert!(!page.page_of(Target::Placed(ObjectKind::Creature)));
+    let results = mg_plugin::run_tests(&plugin, None, &|_, _| Ok(None));
+    assert_eq!(results.len(), 8, "{results:#?}");
+    assert!(results.iter().all(|r| r.passed()), "{results:#?}");
+    assert!(mg_plugin::test_faults(&plugin).is_empty());
 }
 
 /// A panel's fields (API 0.9), the example `tint-panel`: its own tests

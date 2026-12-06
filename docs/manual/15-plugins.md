@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Plugins
-description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels, checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
+description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:23:02Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:44:30Z }
 ---
 
 # Plugins
@@ -468,6 +468,18 @@ happens once you stop, not while you drag or type. The code of the plugin
 runs beside the window. Thus a panel never slows the window down: while
 the plugin draws, the panel shows what it showed before. A panel goes
 when its plugin is disabled.
+
+### Pages of Properties
+
+Since plugin API 0.15, a plugin can show a panel as a page of the
+Properties of some kinds of object, in place of a tab of its own. For
+example, the `lock-notes` example adds a **Lock Notes** page to doors and
+placeables. The page comes after the Variables page on the rail, and its
+button has the plugin mark. Such a panel is not in Plugins › Panels. The
+page is drawn again after each change of the module, and it shows what
+the Properties show (each of the objects that you edit together). If the
+plugin fails, the page shows the error, and the other pages work as
+before. See [Pages that plugins add](05-blueprints.md#pages-that-plugins-add).
 
 ## Layers
 

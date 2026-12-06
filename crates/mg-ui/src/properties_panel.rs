@@ -205,7 +205,19 @@ pub(crate) fn pop_out(app: &mut Moonglow, tab: Tab) {
 /// Description; the others' by the same set).
 pub(crate) fn page_icon(page: &str) -> mg_uikit::Icon {
     use mg_uikit::Icon;
-    match page {
+    match builtin_icon(page) {
+        Some(icon) => icon,
+        // (A plugin's page carries the plugin mark.)
+        None if crate::plugin_pages::is_plugin_page(page) => Icon::Plugin,
+        None => Icon::Properties,
+    }
+}
+
+/// The icon of a page of Moonglow's own forms, by its name; `None` for
+/// another name.
+pub(crate) fn builtin_icon(page: &str) -> Option<mg_uikit::Icon> {
+    use mg_uikit::Icon;
+    Some(match page {
         "Basic" | "General" => Icon::Info,
         "Statistics" => Icon::Statistics,
         "Appearance" => Icon::Appearance,
@@ -237,8 +249,8 @@ pub(crate) fn page_icon(page: &str) -> mg_uikit::Icon {
         "Audio" => Icon::Sound,
         // (Edit Areas Together's own, M4's U29.)
         "Areas" => Icon::Area,
-        _ => Icon::Properties,
-    }
+        _ => return None,
+    })
 }
 
 /// The panel's body (module comment), drawn for `editor` (the active
@@ -323,6 +335,8 @@ pub(crate) fn panel(
     let owner = crate::blueprint::project_vars::owner_of(restype);
     let pages = crate::blueprint::project_vars::with_page(app, pages, owner);
     let (pages, titles, hidden_pages) = crate::blueprint::project_pages(app, restype, &pages);
+    let (pages, titles) =
+        crate::plugin_pages::with_titled_pages(app, pages, titles, restype, true);
     let mut page = app.panel_pages.get(&restype).copied().filter(|p| pages.contains(p));
     let mut at = page.and_then(|p| pages.iter().position(|q| *q == p)).unwrap_or(0);
     let whole = ui.available_rect_before_wrap();

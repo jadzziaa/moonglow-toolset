@@ -227,7 +227,7 @@ impl Moonglow {
         if self.thumbnails.waiting() > 0 {
             return Some("pictures to make");
         }
-        if (self.plugins.panels.values()).any(|p| p.drawing() || p.waiting()) {
+        if self.plugins.panels_under_way() {
             return Some("a plugin's panel being drawn");
         }
         if self.plugins.layers.under_way() || self.area_views.values().any(|v| v.layers.loading()) {

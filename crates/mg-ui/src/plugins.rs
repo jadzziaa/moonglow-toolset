@@ -141,6 +141,12 @@ pub struct Plugins {
     /// The open panels (API 0.6), by plugin and panel id: what each
     /// showed last, and its render under way.
     pub panels: std::collections::HashMap<(String, String), crate::plugin_kinds::PanelState>,
+    /// The panels shown as pages of Properties (API 0.15), by plugin,
+    /// panel and the objects or blueprints the page shows: each as a
+    /// pane's, and the pass it was last drawn in (one not drawn since the
+    /// pass before is forgotten).
+    pub pages:
+        std::collections::HashMap<crate::plugin_kinds::PageKey, crate::plugin_kinds::PageState>,
     /// What the layers add to the areas' views.
     pub layers: crate::layers::Layers,
     /// Text a command copied, until the next frame puts it on the
@@ -511,6 +517,7 @@ pub(crate) fn run_on(command: &PluginCommand, selected: Vec<mg_plugin::Selected>
         command: command.command.clone(),
         selected,
         values: Default::default(),
+        open: None,
     }
 }
 
@@ -1657,11 +1664,26 @@ impl Moonglow {
         selected: Vec<mg_plugin::Selected>,
         values: BTreeMap<String, serde_json::Value>,
     ) {
-        let selection = mg_plugin::Selection {
-            selected,
-            open: self.plugin_open(),
-            together: self.plugin_together(),
+        self.run_plugin_command_open(plugin, command, selected, values, None);
+    }
+
+    /// [`run_plugin_command_with`](Self::run_plugin_command_with) from a
+    /// page of Properties (API 0.15): `open`, what the page shows (the
+    /// first, and each of several), is the command's `ctx.open` in place
+    /// of what is in front.
+    pub fn run_plugin_command_open(
+        &mut self,
+        plugin: &str,
+        command: &str,
+        selected: Vec<mg_plugin::Selected>,
+        values: BTreeMap<String, serde_json::Value>,
+        open: Option<(mg_plugin::Selected, Vec<mg_plugin::Selected>)>,
+    ) {
+        let (open, together) = match open {
+            Some((first, together)) => (Some(first), together),
+            None => (self.plugin_open(), self.plugin_together()),
         };
+        let selection = mg_plugin::Selection { selected, open, together };
         let found = self.enabled_plugins().into_iter().find(|p| p.manifest.id == plugin).cloned();
         let Some(plugin) = found else {
             self.log.error(format!("The plugin {plugin} is not enabled"));

@@ -113,6 +113,103 @@ fn a_manifest_declares_the_kinds_of_0_6() {
     }
 }
 
+/// A panel can be a page of Properties (API 0.15): `place` and `for`, each
+/// held to what it takes.
+#[test]
+fn a_panel_can_be_a_page_of_properties() {
+    use mg_plugin::{PanelPlace, Target};
+    use mg_rules::ObjectKind;
+    let head = HEAD.replace("\"0.6\"", "\"0.15\"");
+    let m = Manifest::parse(&format!(
+        "{head}\n[panel]\nid = \"lock\"\ntitle = \"Lock Notes\"\nplace = \"properties\"\n\
+         for = \"door, placed placeable\"\n\
+         \n[panel]\nid = \"all\"\ntitle = \"All\"\nplace = \"properties\"\n\
+         \n[panel]\nid = \"pane\"\ntitle = \"Pane\"\nplace = \"dock\"\n"
+    ))
+    .unwrap();
+    let (lock, all, pane) = (&m.panels[0], &m.panels[1], &m.panels[2]);
+    assert_eq!(lock.place, PanelPlace::Properties);
+    assert_eq!(
+        lock.targets,
+        [Target::Object(ObjectKind::Door), Target::Placed(ObjectKind::Placeable)]
+    );
+    // A door's, placed or a blueprint; a placed placeable's alone.
+    assert!(lock.page_of(Target::Placed(ObjectKind::Door)));
+    assert!(lock.page_of(Target::Blueprint(ObjectKind::Door)));
+    assert!(lock.page_of(Target::Placed(ObjectKind::Placeable)));
+    assert!(!lock.page_of(Target::Blueprint(ObjectKind::Placeable)));
+    assert!(!lock.page_of(Target::Placed(ObjectKind::Creature)));
+    // No `for`: every kind's.
+    assert!(all.page_of(Target::Blueprint(ObjectKind::Creature)));
+    // A pane is nobody's page.
+    assert_eq!(pane.place, PanelPlace::Dock);
+    assert!(!pane.page_of(Target::Placed(ObjectKind::Door)));
+
+    for (section, why) in [
+        ("[panel]\nid = \"x\"\ntitle = \"X\"\nplace = \"window\"\n", "\"dock\" or \"properties\""),
+        ("[panel]\nid = \"x\"\ntitle = \"X\"\nfor = \"door\"\n", "only a panel with place"),
+        (
+            "[panel]\nid = \"x\"\ntitle = \"X\"\nplace = \"dock\"\nfor = \"door\"\n",
+            "only a panel with place",
+        ),
+        (
+            "[panel]\nid = \"x\"\ntitle = \"X\"\nplace = \"properties\"\nfor = \"gate\"\n",
+            "a panel is for",
+        ),
+        (
+            "[panel]\nid = \"x\"\ntitle = \"X\"\nplace = \"properties\"\nfor = \"area\"\n",
+            "a Properties page is for kinds of object",
+        ),
+        (
+            "[panel]\nid = \"x\"\ntitle = \"X\"\nplace = \"properties\"\nfor = \"tile\"\n",
+            "a Properties page is for kinds of object",
+        ),
+        (
+            "[panel]\nid = \"x\"\ntitle = \"X\"\nplace = \"properties\"\nfor = \"door, door\"\n",
+            "for door twice",
+        ),
+    ] {
+        let e = Manifest::parse(&format!("{head}\n{section}")).unwrap_err();
+        assert!(e.contains(why), "{section}: {e}");
+    }
+    // Under an earlier API, refused, saying so.
+    let early = HEAD.replace("\"0.6\"", "\"0.14\"");
+    let e = Manifest::parse(&format!(
+        "{early}\n[panel]\nid = \"x\"\ntitle = \"X\"\nplace = \"properties\"\n"
+    ))
+    .unwrap_err();
+    assert!(e.contains("which is plugin API 0.15"), "{e}");
+}
+
+/// A page's render gets what Properties shows: `ctx.selection` the
+/// objects, `ctx.open` the first, with `together` where they are several.
+#[test]
+fn a_page_s_render_gets_what_properties_shows() {
+    let p = written(
+        "kinds-panel-page",
+        "[panel]\nid = \"view\"\ntitle = \"View\"\n",
+        r#"mg.panel("view", function(ctx)
+    local out = { "selected " .. #ctx.selection }
+    if ctx.open then
+        table.insert(out, "open " .. ctx.open.resource)
+        table.insert(out, "together " .. (ctx.open.together and #ctx.open.together or 0))
+    end
+    return out
+end)
+"#,
+    );
+    let (guard, captain) =
+        (Selected::Blueprint(key("guard.utc")), Selected::Blueprint(key("captain.utc")));
+    let selection = mg_plugin::Selection {
+        selected: vec![guard.clone(), captain.clone()],
+        open: Some(guard.clone()),
+        together: vec![guard, captain],
+    };
+    let input = Input { selection, ..input() };
+    let shown = run_panel(&p, "view", input, Rc::new(TestHost::with_page_defaults())).unwrap();
+    assert_eq!(shown.texts(), ["selected 2", "open guard.utc", "together 2"]);
+}
+
 /// What the code registers is held to what the manifest declares, for the
 /// new kinds as for the others.
 #[test]

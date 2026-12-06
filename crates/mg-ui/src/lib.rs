@@ -94,6 +94,7 @@ pub mod palette_view;
 pub mod param_sets;
 pub mod plugin_events;
 pub mod plugin_kinds;
+mod plugin_pages;
 pub mod plugins;
 pub mod prefabs;
 pub mod problems;
@@ -444,6 +445,10 @@ pub enum Action {
         /// The values of the fields of the panel it is run from, by field
         /// id (`ctx.values`; API 0.9): empty from anywhere else.
         values: std::collections::BTreeMap<String, serde_json::Value>,
+        /// From a page of Properties (API 0.15): its `ctx.open`, what the
+        /// page shows (the first, and each of several edited together),
+        /// not what is in front. `None` from anywhere else.
+        open: Option<(mg_plugin::Selected, Vec<mg_plugin::Selected>)>,
     },
     /// Runs a plugin's exporter, importer or wizard (API 0.6), or shows
     /// its panel (or, shown, closes it).
@@ -6683,8 +6688,8 @@ impl Moonglow {
                 _ => self.export_minimaps(areas, notes),
             },
             Action::StaticPlaceables(areas) => self.static_placeables(&areas),
-            Action::RunPluginCommand { plugin, command, selected, values } => {
-                self.run_plugin_command_with(&plugin, &command, selected, values);
+            Action::RunPluginCommand { plugin, command, selected, values, open } => {
+                self.run_plugin_command_open(&plugin, &command, selected, values, open);
             }
             Action::RunPluginEntry { kind, plugin, id } => {
                 self.run_plugin_entry(kind, &plugin, &id);
@@ -8500,6 +8505,7 @@ impl Moonglow {
                 command: asks.command.clone(),
                 selected,
                 values: Default::default(),
+                open: None,
             });
             return;
         }

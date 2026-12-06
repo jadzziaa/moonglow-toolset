@@ -1,0 +1,95 @@
+{
+  "__data_type": "GIT ",
+  "Door List": {
+    "type": "list",
+    "value": [
+      {
+        "__struct_id": 8,
+        "Tag": {
+          "type": "cexostring",
+          "value": "CELLAR_DOOR"
+        },
+        "TemplateResRef": {
+          "type": "resref",
+          "value": "door_cellar"
+        },
+        "Locked": {
+          "type": "byte",
+          "value": 1
+        },
+        "KeyRequired": {
+          "type": "byte",
+          "value": 1
+        },
+        "KeyName": {
+          "type": "cexostring",
+          "value": "cellar_key"
+        },
+        "OpenLockDC": {
+          "type": "byte",
+          "value": 25
+        },
+        "CloseLockDC": {
+          "type": "byte",
+          "value": 15
+        },
+        "VarTable": {
+          "type": "list",
+          "value": [
+            {
+              "__struct_id": 0,
+              "Name": {
+                "type": "cexostring",
+                "value": "lock_note"
+              },
+              "Type": {
+                "type": "dword",
+                "value": 3
+              },
+              "Value": {
+                "type": "cexostring",
+                "value": "Only the innkeeper has the key"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "Placeable List": {
+    "type": "list",
+    "value": [
+      {
+        "__struct_id": 9,
+        "Tag": {
+          "type": "cexostring",
+          "value": "CHEST"
+        },
+        "TemplateResRef": {
+          "type": "resref",
+          "value": "plc_chest"
+        },
+        "Locked": {
+          "type": "byte",
+          "value": 0
+        },
+        "KeyRequired": {
+          "type": "byte",
+          "value": 0
+        },
+        "KeyName": {
+          "type": "cexostring",
+          "value": ""
+        },
+        "OpenLockDC": {
+          "type": "byte",
+          "value": 18
+        },
+        "CloseLockDC": {
+          "type": "byte",
+          "value": 0
+        }
+      }
+    ]
+  }
+}

@@ -1404,7 +1404,14 @@ fn run_after(app: &mut Moonglow, ui: &Ui, after: AfterText) {
             if app.ws.is_some() {
                 let selected = app.plugin_selection();
                 let values = Default::default();
-                app.actions.push(Action::RunPluginCommand { plugin, command, selected, values });
+                let open = None;
+                app.actions.push(Action::RunPluginCommand {
+                    plugin,
+                    command,
+                    selected,
+                    values,
+                    open,
+                });
             }
         }
         AfterText::Project(name) => app.actions.push(Action::ProjectCommand(name)),

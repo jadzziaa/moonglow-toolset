@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Writing plugins
-description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels, checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
+description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels (and panels as pages of Properties), checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T15:01:48Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:33:48Z }
 ---
 
 # Writing plugins
@@ -345,7 +345,9 @@ importers](#exporters-and-importers)):
 | `id` | Needed. The id that the code registers the panel under (`mg.panel`). |
 | `title` | Needed. The panel's name in Plugins › Panels, and the title of its tab (or of its window). |
 | `hint` | What the panel's tooltip says. |
-| `refresh` | When Moonglow draws the panel again, besides when the panel opens, when you use its Refresh, and after a job of the plugin's. Moonglow can draw it again on `"edits"` (each change of the module), on `"selection"` (each change of what is selected), or on both (`"edits, selection"`). If you leave it out, on neither. |
+| `refresh` | When Moonglow draws the panel again, besides when the panel opens, when you use its Refresh, and after a job of the plugin's. Moonglow can draw it again on `"edits"` (each change of the module), on `"selection"` (each change of what is selected), or on both (`"edits, selection"`). If you leave it out, on neither. A page of Properties does not use `refresh`: Moonglow draws it again after each edit and when it shows another object. |
+| `place` | Where the panel is (since API 0.15): `"dock"` (a tab or a window of its own, which Plugins › Panels opens; this is the default) or `"properties"` (a page of Properties, [A page of Properties](#a-page-of-properties)). Another value is an error. |
+| `for` | For a panel with `place = "properties"` (since API 0.15): the kinds of object whose Properties have the page, as the `for` of a command names them (`"door, placeable"`; `"placed door"` for placed doors only; `"door blueprint"` for door blueprints only). If you leave it out, every kind of object has the page. An area, a tile, or a resource type is an error. `for` on a panel without `place = "properties"` is an error too, because a tab of its own is not for a kind of object. |
 
 `[layer]`, once for each layer (since API 0.12; [Layers](#layers)):
 
@@ -1089,6 +1091,50 @@ value is still the text. A test of a command gives it the panel's
 values with `values = { tint =
 "#ff8000" }`.
 
+
+### A page of Properties
+
+A panel can be a page of Properties (since API 0.15). Give it
+`place = "properties"`, and with `for` the kinds of object that have
+the page. The page comes after the Variables page (and after the Project
+Variables page) on the rail, in the editor's window and in the
+Properties panel of the Right Dock. The example `lock-notes` has
+
+```ini
+[panel]
+id = "lock"
+title = "Lock Notes"
+hint = "The lock of the door or placeable, and its note"
+place = "properties"
+for = "door, placeable"
+```
+
+The handler is the handler of a panel (`mg.panel`), and it returns the
+same elements. These are the differences:
+
+- `ctx.selection` is what the Properties show: the object or the
+  blueprint, or each of the objects that you edit together.
+  `ctx.open` is the first, with `together` when there are several.
+  This is so in the Properties panel of the Right Dock too, where
+  `ctx.open` is otherwise the area.
+- Moonglow runs the handler when the page is shown, when the page shows
+  other objects, when you use its Refresh, after a job of its plugin's,
+  and after each change of the module (as `refresh = "edits"` does).
+- A command of a field or a button runs on what the page shows, with
+  the same `ctx.open`, and with the fields' values in `ctx.values`.
+  Each command is one step of Undo. The Cancel of the window does not
+  take it back.
+- When the handler fails, or runs out of its 250 milliseconds, the page
+  shows the error in place of the elements. The other pages work as
+  before.
+- Plugins › Panels does not show the panel, and the panel has no tab of
+  its own.
+
+The page's name on the rail is the panel's `title`. If another page of
+the form has that name (one of Moonglow's own pages, or a page of
+another plugin), Moonglow adds the plugin's name in parentheses. A
+plugin's own tests hold a page as they hold a panel: `select` gives
+what the Properties show.
 ## Layers
 
 A layer adds models to an area's view (since API 0.12). It shows what a
