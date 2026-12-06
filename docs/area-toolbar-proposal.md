@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: 'The area toolbar: Lighting and Overlays consolidated'
-description: The owner's request on 5.19.0 to recover room on the area header's wide row - Player's light into a Lighting dropdown, and the overlays an icon-only group like the Show toggles - with the header measured at 1280 to 3440 (what it holds, what it needs, what folds), the options for each choice with a recommendation, the room each saves (about 655 px of the 2063 px the wide row needs with the recommended set, which keeps the row whole at 2560 with an object selected), what the kit and the tests must change, and eight questions for the owner's ruling.
+description: The owner's request on 5.19.0 to recover room on the area header's wide row - Player's light into a Lighting dropdown, and the overlays an icon-only group like the Show toggles - with the header measured at 1280 to 3440 (what it holds, what it needs, what folds), the options for each choice with a recommendation, the room each saves, what the kit and the tests must change, eight questions, and the owner's ruling of 2026-12-06 (every recommendation, 1A to 8A), built and measured - the wide row needs 1405 px in place of 2066 and is whole at 2560 with an object selected (65 px to spare).
 tags: [proposal, ui, area-view, header, toolbar, overlays, lighting]
-status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T15:17:25Z }
+status: stable
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
   - id: request
@@ -31,6 +31,12 @@ sources:
   - id: style
     resource: docs/style-guide.md
     title: Interface text style guide
+  - id: ruling
+    resource: human:august (relayed by the orchestrating session, 2026-12-06)
+    title: 'Toolbar: 1A 2A 3A 4A 5A 6A 7A 8A'
+  - id: measure-after
+    resource: crates/mg-ui/tests/screens.rs area_header_toolbar_widths and area_header_arrows, run 2026-12-06 on the built change (branch toolbar-consolidate; target/toolbar-after/)
+    title: The header measured again after the build, at the same nine window widths
 ---
 
 # The area toolbar: Lighting and Overlays consolidated
@@ -50,8 +56,9 @@ This document reads the request as three changes:
 3. An overlay with settings (Grid's Subdivide, Walkmesh's two kinds)
    keeps them.
 
-It does not build them. It measures the header, gives the options, and
-asks eight questions (section 9).
+It measures the header, gives the options, and asks eight questions
+(section 9). The owner chose every recommendation, and the change is
+built: section 10 has the ruling and the measured numbers after it.
 
 ## 2. What the measurement shows first
 
@@ -384,8 +391,8 @@ keeps them as buttons whatever room it has").[^header]
 
 ## 8. What the build changes
 
-This section is for the build that follows a ruling. Nothing here is
-built.
+This section was written for the build that follows a ruling. It is
+built (section 10).
 
 - **mg-uikit, `Popover`.** A wide-row arrow after the master switch
   (`Popover::unfolded_arrow` or similar), joined to the switch, or an
@@ -459,6 +466,109 @@ Answer line (copy, change what differs):
 Toolbar: 1A 2A 3A 4A 5A 6A 7A 8A
 ```
 
+## 10. The owner's ruling (2026-12-06)
+
+The owner answered:[^ruling]
+
+```
+Toolbar: 1A 2A 3A 4A 5A 6A 7A 8A
+```
+
+Every recommendation. The change is built on the branch
+`toolbar-consolidate`.
+
+### 10.1 What was built
+
+- **Lighting (1A, 2A).** An arrow of 16 px is joined to the Lighting
+  switch by a 1 px seam: `[L Lighting|v]`. It hangs the rows that the
+  row does not show, under the popover's title: the three kinds of
+  shadows and Quality, then Player's light and Fade Geometry (the order
+  of the folded popover). Player's light and Fade Geometry left the row.
+  The kinds of shadows are in the arrow as option A said, beside the
+  Shadows toggle's held menu.
+- **Overlays (3A, 4A, 5A).** The master switch, the arrow joined to it,
+  a gap of 4 px, then the six overlays in today's order as one joined
+  group of icons: `[O|v] [G|M|A|T|W|R]`. The arrow hangs Subdivide,
+  Ground walkmesh, and Object walkmeshes, grayed while the switch is off.
+  Grid and Walkmesh keep their held and right-click menus, now on 22 px
+  icons with no chevron.
+- **Tooltips (6A).** The icons alone say "Name: what it does", with the
+  texts of section 5.2. The Lighting icons (Animations, Grass, Tile
+  border, Sky, Shaders) and the three Audio icons of the wide row have
+  the same form. The rows of the folded popovers keep their tips. The
+  style guide has the rule for an icon alone.
+- **Narrow widths (7A) and folding (8A).** Unchanged: Compact and Words
+  keep their popovers as they were, and a short wide row folds from the
+  right end.
+- **The switch hidden.** The arrow alone is the title's icon and a
+  chevron (36 px). Where every row an arrow would hang is hidden, there
+  is no arrow.
+- **The kit.** `Popover::unfolded_arrow`, `Popover::join_unfolded`,
+  `Popover::unfolded_only_joined` (a part of the caller's that joins the
+  group, told its corners by `JoinedAt`), `Popover::switch_tip`,
+  `PopCheck::unfolded_tip`, `Popover::show_unfolded_with_arrow` (the
+  editor header opens the arrow as its own popover: named as the
+  popover, opened by the keyboard, closed by Escape, one open at a
+  time), and `popover::arrow_segment`.
+
+### 10.2 Measured after
+
+The same test and the same cases as section 3 (`area_header_toolbar_widths`):[^measure-after]
+
+| Window | Selection | Form | Row | Needed | Slack | Folded |
+|---|---|---|---|---|---|---|
+| 1280 | none | Compact | 947 | 587 | 360 | all (icons) |
+| 1600 | none | Words | 992 | 978 | 14 | all (words) |
+| 1920 | none | Words | 1312 | 978 | 334 | all (words) |
+| 2560 | none | Unfolds | 1872 | 1405 | 467 | none |
+| 2560 | one | Unfolds | 1470 | 1405 | 65 | none |
+| 3000 | none | Unfolds | 2311 | 1405 | 906 | none |
+| 3440 | none | Unfolds | 2751 | 1405 | 1346 | none |
+| 3440 | one | Unfolds | 2350 | 1405 | 945 | none |
+
+Section 6 in measured numbers:
+
+| Change | Before | Estimated | Measured | Saved |
+|---|---|---|---|---|
+| Lighting | 593 | 401 | 401 | 192 |
+| Overlays | 643 | 180 | 180 | 463 |
+| Whole row (needed) | 2066 | about 1408 | 1405 | 661 |
+
+- The wide row is whole at every wide window, with or without a
+  selection. With a selection it would unfold from a window of 2495,
+  under the 2560 where the wide row begins. The row no longer changes
+  form when the builder clicks an object.
+- From 1280 to 1920 nothing changed, as 7A says.
+- In `widths.txt`, the line named Lighting (and Overlays) is now the
+  arrow, 16 px, named as its popover.
+
+The pictures after are in `target/toolbar-after/`, with the same names
+as the pictures before in `target/toolbar-proposal/`, and the two
+arrows open, dark and light (`lighting-arrow-*.png`,
+`overlays-arrow-*.png`).
+
+### 10.3 Tests
+
+- `area_header.rs`: `the_wide_row_unfolds_the_popovers_and_joins_the_overlays`
+  (the words, the icons, each arrow joined by 1 px, the six joined in
+  order 4 px after the arrow, Player's light and Fade Geometry not on the
+  row), `the_wide_row_s_arrows_hang_what_the_row_does_not_show`,
+  `the_wide_row_s_arrows_open_by_the_keyboard`,
+  `each_overlay_icon_toggles_and_names_itself_in_its_tip`,
+  `grid_and_walkmesh_held_menus_change_their_settings` (a right click and
+  a hold), `the_wide_row_stays_whole_at_2560_with_and_without_a_selection`,
+  `the_lighting_arrow_alone_and_gone`, `an_arrow_open_as_the_row_folds`;
+  the sweep `the_area_header_holds_every_control_from_420_to_1600` finds
+  every popover control at every width it tries, 2560 with a selection
+  too.
+- `common.rs`: `open_area_tool` opens an unfolded Lighting or Overlays by
+  its arrow; `header_holds` checks an unfolded popover's parts beside its
+  arrow.
+- mg-uikit's `header_arrow.rs`: the arrow's rows, the keyboard, the
+  rows following the switch, no arrow where none is asked or it would
+  hang nothing, the arrow alone, the joined icons, and a popover unfolded
+  by itself.
+
 [^request]: The owner's request on 5.19.0, relayed by the orchestrating session.
 [^measure]: `area_header_toolbar_widths`, run 2026-12-06; `widths.txt`.
 [^kit]: `crates/mg-uikit/src/header.rs`, `popover.rs`, `shell.rs`, `icons/icons.json`.
@@ -467,3 +577,5 @@ Toolbar: 1A 2A 3A 4A 5A 6A 7A 8A
 [^tests]: `crates/mg-ui/tests/app/area_header.rs`, `common.rs`; how they reach the header's controls: the agdb note `area-header-m4-u3`.[^agdb-header]
 [^agdb-header]: `.agdb/knowledge/area-header-m4-u3-how-tests-reach-its-controls-and-what-the.md`.
 [^redesign]: `docs/ui-redesign-proposal.md` 5.3; `docs/ui-redesign-moves.md`.
+[^ruling]: The owner's ruling, relayed by the orchestrating session, 2026-12-06.
+[^measure-after]: `area_header_toolbar_widths` and `area_header_arrows`, run 2026-12-06 on the built change; `target/toolbar-after/widths.txt`.

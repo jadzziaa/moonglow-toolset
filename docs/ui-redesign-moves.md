@@ -3,7 +3,7 @@ type: Checklist
 title: 'Where every control goes: today''s screens and their homes in the UI redesign'
 description: The checklist implementation of the UI redesign works from - every control of today's Moonglow Toolset and Moonglow Viewer screens, grouped by screen as the three "Where Things Moved" boards group them, with its home in the redesign, what is new and what the mockups do not draw.
 tags: [ui-redesign, mapping, checklist, toolset, viewer]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-25T00:11:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
 status: stable
 stale_after: 2027-06-01T00:00:00Z
 sources:
@@ -85,7 +85,7 @@ Every control of today's screens and its home in the mockups, by the names the c
 
 #### At 3440 by 1440
 
-- The three popovers unfold into the header row. Day, Night, Lighting, Shadows, Fog, Grid, Minimap, Walkmesh and Sound Ranges carry their words. Fade Geometry is a combo. Animations, Grass, Tile Border, Shaders and the three Audio switches are icon toggles. ✓ M4 U3 (those that fit, from the left; the Overlays switch shows as an icon toggle in the row)
+- The three popovers unfold into the header row. Day, Night, Lighting, Shadows and Fog carry their words. An arrow joined to the Lighting switch hangs the kinds of shadows and their quality, Player's light and Fade Geometry. Animations, Grass, Tile Border, Sky, Shaders and the three Audio switches are icon toggles. The Overlays switch is an icon toggle with an arrow joined to it (Subdivide, Ground walkmesh, Object walkmeshes), then the six overlays (Grid, Minimap, Alignment Guides, Traps, Walkmesh, Sound Ranges) one joined group of icons; Grid and Walkmesh keep their held menus. ✓ M4 U3 (those that fit, from the left; the Overlays switch shows as an icon toggle in the row) ✓ the owner's ruling on [the area toolbar](area-toolbar-proposal.md), 2026-12-06 (before it, Player's light, Grid, Minimap, Walkmesh and Sound Ranges carried their words and Fade Geometry was a combo on the row; now the row is whole in a window 2560 wide, an object selected or not)
 - The Right Dock stands two columns wide (Palette, Properties), a script is open in a second editor group, and the Log is open in the Bottom Dock. (M3 T14: the two columns are built with the Palette and the Preview, where the dock is wider than 560 in a window from 2560, 741 at first there; the Properties column is M4's area editor, S2. The Left Dock 320 and the Module panel 760 high there at first ✓ M3 T14.) ✓ M4 U6 (Palette and Preview as tabs in the first column, Properties in the second; the seam between them dragged, kept for the editor's kind, each column at least 280)
 
 ### Script Editor

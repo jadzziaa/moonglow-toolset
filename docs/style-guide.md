@@ -4,7 +4,7 @@ title: Interface text style guide
 description: How Moonglow's interface text is written - which text takes title case and which sentence case, how tooltips are kept short, and the spelling - for every change that adds or changes a label, a heading, a tooltip or a message.
 tags: [style, interface, text, guide]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T05:37:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
 sources:
   - id: owner
     resource: conversation with the owner, 2026-11-08
@@ -12,6 +12,9 @@ sources:
   - id: owner-2026-12-03
     resource: conversation with the owner, 2026-12-03
     title: 'No contractions and the serial comma in all text (house style); ASD-STE100 for the manual and release notes'
+  - id: toolbar-ruling
+    resource: docs/area-toolbar-proposal.md (the owner's ruling, 2026-12-06)
+    title: 'Toolbar 6A: an icon alone has the tooltip "Name: what it does"'
 ---
 
 # Interface text style guide
@@ -79,6 +82,16 @@ sentence: about twelve words, never more than two sentences.
 
 A long explanation that a builder needs belongs under the field as a
 weak note, or in the manual, not in a tooltip.
+
+**An icon alone** (a toggle or a button with no words beside it) shows
+its tooltip in place of its name, so the tooltip begins with the name
+and a colon, then says what it does: **Grid: show the tile grid. Hold
+or right-click to subdivide it.**; **Night: show the area at night
+(off: by day)**. A builder who scans the icons finds the name first.
+Where there is nothing more to say than the name, the name alone is
+the tooltip (**Show Creatures**). The same control drawn with its words
+(a popover's row) keeps a tooltip that begins with what it does. The
+owner's ruling on the area toolbar, 2026-12-06.
 
 ## Words
 

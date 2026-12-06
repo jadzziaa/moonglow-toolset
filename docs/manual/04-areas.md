@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T05:14:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
 ---
 
 # Areas
@@ -60,26 +60,46 @@ is in its tip) or in More:
 - Under 490 points, **Together** and **Onto Objects** move into More.
 - On a wide screen (a window from 2560 points wide), the popovers unfold
   into the row where it has room. They unfold from the left, and only
-  those that fit unfold. An area editor about 1700 points wide has room for all three popovers.
-  In the unfolded row:
+  those that fit unfold. An area editor about 1410 points wide has room
+  for all three popovers. Thus in a window 2560 points wide, all three
+  unfold. They stay unfolded when you select an object and the Right
+  Dock shows two columns. In the unfolded row:
   - **Day** and **Night** are side by side.
-  - **Lighting**, **Shadows**, **Fog**, **Player's light**, **Grid**,
-    **Minimap**, **Alignment guides**, **Traps**, **Walkmesh**, and
-    **Sound ranges** show with their words.
-  - **Fade Geometry** is a list.
+  - **Lighting**, **Shadows**, and **Fog** show with their words.
+  - An arrow is attached to the right side of **Lighting**. Click the
+    arrow to open the Lighting controls that are not on the row: the
+    kinds of shadows and their quality, **Player's light**, and **Fade
+    Geometry**.
   - Animations, Grass, Tile border, Sky, Shaders, and the three Audio
     switches are icon toggles.
+  - The Overlays switch is an icon, with an arrow attached to its right
+    side. Click the arrow to open **Subdivide**, **Ground walkmesh**, and
+    **Object walkmeshes**.
+  - After the arrow, the six overlays are one group of icons, in this
+    order: **Grid**, **Minimap**, **Alignment guides**, **Traps**,
+    **Walkmesh**, and **Sound ranges**. Put the pointer on an icon to
+    see its name and what it does.
+  - Hold or right-click **Grid** to choose its squares. Hold or
+    right-click **Walkmesh** to choose its walkmeshes.
+  - If the row becomes too short (for example, when you make a dock
+    wider), the popovers fold back into their buttons from the right end
+    of the row: first Audio, then Overlays, then Lighting.
+  - If you hide the Lighting switch, the arrow is an icon with a
+    chevron. If you hide all the controls that an arrow holds, the arrow
+    does not show.
 
 A popover opens under its button. It stays open while you check its
 rows. To close it, click outside it, click its button again, or press
 **Escape**. That Escape does nothing else: what you hold in the view
 stays in hand, and Moonglow does not press the Cancel of a window. The
-header yields to its width: first it gives up its words, then its
-controls, into its More.
+two arrows of the wide row open and close in the same way. To open an
+arrow with the keyboard, move the focus to it with **Tab** and press
+**Enter**. The header yields to its width: first it gives up its words,
+then its controls, into its More.
 
 To get the list of the header's controls, **Right-click** the header
-anywhere on it. The exceptions are the wide row's **Shadows** and
-**Walkmesh**, which open their own lists. The list shows each control
+anywhere on it. The exceptions are the wide row's **Shadows**,
+**Grid**, and **Walkmesh**, which open their own lists. The list shows each control
 with a check mark. Uncheck a control to hide it. Moonglow then hides it
 from the row, from its popover, and from the wide row alike. **Tools ›
 Options › Area › Header** has the same list. **Show All** checks all of
@@ -216,6 +236,8 @@ Under it are the shadows, the fog, and how the scene is drawn.
   and another click turns them on again as they were. Moonglow
   remembers what they were for the areas that you open after. If you hold the
   toggle a moment or right-click it, it shows the kinds to choose from.
+  The arrow at the right side of **Lighting** also holds the kinds and
+  the quality.
   - **Sun and moon shadows**: by day the sun's shadows, and at night the
     moon's.
     - They fall away from the sun, to the south-west. The game's sun
@@ -302,6 +324,8 @@ Under it are the shadows, the fog, and how the scene is drawn.
 - **Player's light**: in a dim area, the light that the game's player
   carries. Moonglow gives it to the module's start location. Thus the
   area looks about the start as it looks to a player who arrives there.
+  - In the wide row, it is not on the row. Click the arrow at the right
+    side of **Lighting** to find it.
   - In the game, every player carries a vision light. In a dim area, it
     is much of the light there is. In a dark area, it is nearly all of
     it.
@@ -332,7 +356,9 @@ Under it are the shadows, the fog, and how the scene is drawn.
   game to show a character behind them: roofs, upper walls, and trees'
   crowns. The black caps and strips under and beside these parts stay,
   as in Aurora. Use it to see and place what is under them. It is
-  Aurora's Environment › Fade Geometry. The choices are:
+  Aurora's Environment › Fade Geometry. In the wide row, it is not on
+  the row: click the arrow at the right side of **Lighting** to find it.
+  The choices are:
   - **Never**;
   - **Object Mode Only**: while you work on objects. This is not while
     Select Tiles is on or a terrain brush is chosen;
@@ -539,8 +565,9 @@ The overlays are:
   - The list shows the side of the squares: **10 m** (no subdivision),
     **5 m**, **2.5 m**, **2 m**, and **1 m**. The default is 10 m.
   - Subdivide is gray while **Grid** is off. It keeps its value.
-  - When the header is wide, **Grid** is a button on the header. Hold
-    it, or right-click it, to choose the squares.
+  - When the header is wide, **Grid** is an icon on the header. Hold
+    it, or right-click it, to choose the squares. The arrow at the right
+    side of the Overlays switch also holds **Subdivide**.
   - When the grid is subdivided, the tile lines are stronger and the
     lines of the squares are fainter. Thus you can still count tiles.
   - The squares lie flat at the ground level of each tile, as the tile
@@ -616,7 +643,9 @@ The overlays are:
     of their faces is. The game goes round a placeable's walkmesh of
     Dirt as it goes round one of Nonwalk.
   - The walkmeshes of the selection are brighter.
-  - In the wide row, they are one **Walkmesh** toggle. A click hides the
+  - In the wide row, the arrow at the right side of the Overlays switch
+    holds the two check boxes. On the row, they are one **Walkmesh**
+    toggle (an icon). A click hides the
     walkmeshes that are shown. If none is shown, a click shows the
     walkmeshes that you chose last (the ground's at first). If you hold
     it or right-click it, it shows the two to choose from. Each time
