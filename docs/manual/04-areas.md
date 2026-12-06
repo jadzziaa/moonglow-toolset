@@ -1423,7 +1423,7 @@ The menu has these items:
     above the list says how many objects have the tag. Each line gives
     the object's kind and area, and where it stands if two are in the
     same area. The first line is the object that the game takes,
-    marked **(the Game's)**. The game takes the object that it loads
+    marked **(the game's)**. The game takes the object that it loads
     last: the one placed later, or the one in the area that comes later
     in the module's list of areas (see [Duplicate tags](#duplicate-tags)).
     An area that the list does not name is not loaded by the game, so its

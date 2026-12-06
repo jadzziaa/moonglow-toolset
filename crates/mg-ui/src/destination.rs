@@ -191,7 +191,7 @@ fn lines(links: &Links, objects: &[&Linked], with_tag: bool, games: Option<Place
                 line = format!("{line} at {:.0}, {:.0}", at[0], at[1]);
             }
             if games == Some(p) {
-                line.push_str(" (the Game's)");
+                line.push_str(" (the game's)");
             }
             line
         })
@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(
             lines(&links, &objects, false, Some(a.object)),
             [
-                "Waypoint in Courtyard at 18, 20 (the Game's)",
+                "Waypoint in Courtyard at 18, 20 (the game's)",
                 "Waypoint in Courtyard at 26, 20",
                 "Waypoint in road"
             ]
