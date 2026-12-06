@@ -32,7 +32,7 @@ const KEPT: &[(&str, usize, &str)] = &[
     ("minimap.rs", 2, "the minimap's frame over the 3D view"),
     ("browser.rs", 2, "its tests"),
     ("options.rs", 4, "its tests"),
-    ("script_layout.rs", 4, "its tests"),
+    ("script_layout.rs", 5, "its tests"),
     ("paint_mode.rs", 2, "the brush's circle and eraser over the 3D view"),
     ("plugins.rs", 1, "a plugin choice's color swatch (data)"),
     ("terrain_mode.rs", 5, "the tile cursors over the 3D view"),
