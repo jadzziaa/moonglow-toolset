@@ -15,7 +15,7 @@ use mg_gff::{Gff, Value};
 use mg_module::palette::{
     BlueprintKind, Palette, PaletteBlueprint, PaletteNode, update_custom_palette,
 };
-use mg_module::palette_groups::{Grouped, Grouping};
+use mg_module::palette_groups::{Chosen, Filtered, Grouped, Grouping, Sorted};
 use mg_resman::ResKey;
 
 use crate::palette_categories::Place;
@@ -189,6 +189,16 @@ pub struct PaletteView {
     own: Option<((u64, BlueprintKind), Arc<std::collections::HashSet<ResRef>>)>,
     /// Each palette grouped as Group by asks (`grouped`), and what for.
     grouped: HashMap<(BlueprintKind, bool), (GroupedFor, Arc<Grouped>)>,
+    /// Each palette's Filter: its groupings' sorts and what passes, kept
+    /// until the palette, the rules or the groups chosen change.
+    filters: HashMap<(BlueprintKind, bool), FilterCache>,
+    /// The search's blueprints among those the Filter lets through, and
+    /// what they were found from (the two sets, by their places).
+    #[allow(clippy::type_complexity)]
+    narrowed: Option<NarrowedSet>,
+    /// Filter's popover was open last frame: its counts are worked out
+    /// while it is, a filter chosen or not.
+    filter_asked: bool,
     pub selected: Option<ResKey>,
     /// The hovered blueprint's thumbnail, once rendered.
     thumb: Option<(ResKey, Option<egui::TextureId>)>,
@@ -1223,6 +1233,9 @@ impl Default for PaletteView {
             made: HashMap::new(),
             own: None,
             grouped: HashMap::new(),
+            filters: HashMap::new(),
+            narrowed: None,
+            filter_asked: false,
             selected: None,
             thumb: None,
             hover_since: None,
@@ -2084,6 +2097,241 @@ fn tileset_shown(app: &Moonglow, view: &mut PaletteView) -> Option<String> {
     })
 }
 
+/// The Filter's action that takes every group chosen out.
+const CLEAR_FILTER: &str = "Clear Filter";
+
+/// The groups `chosen` as words: "Kind: Tables or Seats and Size:
+/// Large" (a grouping by its title, where it is one of `offered`).
+fn filter_said(offered: &[&Grouping], chosen: &[Chosen]) -> String {
+    let mut said: Vec<(String, Vec<&str>)> = Vec::new();
+    for c in chosen {
+        let title = offered.iter().find(|g| c.of(g)).map_or(c.grouping.as_str(), |g| &g.title);
+        match said.iter_mut().find(|(t, _)| t == title) {
+            Some((_, groups)) => groups.push(&c.group),
+            None => said.push((title.to_string(), vec![&c.group])),
+        }
+    }
+    let said: Vec<String> =
+        said.iter().map(|(t, groups)| format!("{t}: {}", groups.join(" or "))).collect();
+    said.join(" and ")
+}
+
+/// The Filter row under Group by: Filter (how many groups are chosen),
+/// whose popover lists each grouping offered with its groups and Other,
+/// each with what choosing it would leave, then Clear Filter; and a chip
+/// for each group chosen, whose cross takes it out (one that names no
+/// group now grayed). What is chosen is kept in the settings, per type.
+/// Whether the popover is open.
+fn filter_row(
+    app: &mut Moonglow,
+    ui: &mut egui::Ui,
+    ext: &str,
+    offered: &[&Grouping],
+    filter: Option<&FilterResult>,
+    chosen: &[Chosen],
+) -> bool {
+    use mg_module::palette_groups::OTHER;
+    use mg_uikit::popover::{PopAction, PopCheck, Popover};
+    let mut specs: Vec<String> = chosen.iter().map(Chosen::spec).collect();
+    let mut open = false;
+    ui.horizontal_wrapped(|ui| {
+        let words = match chosen.len() {
+            0 => "Filter".to_string(),
+            n => format!("Filter ({n})"),
+        };
+        let button = mg_uikit::icon_text_button(ui, mg_uikit::Icon::Filter, &words)
+            .on_hover_text("Show only the blueprints in the groups you choose");
+        // Each grouping's groups and Other: chosen or not, and its count.
+        let mut rows: Vec<(usize, String, bool, Option<usize>)> = Vec::new();
+        for (gi, g) in offered.iter().enumerate() {
+            let names = g.groups.iter().map(|x| x.name.as_str()).chain(std::iter::once(OTHER));
+            for (at, name) in names.enumerate() {
+                let on = chosen.iter().any(|c| c.of(g) && (c.group.eq_ignore_ascii_case(name)));
+                let count = filter.and_then(|r| r.filtered.counts.get(gi)?.get(at).copied());
+                rows.push((gi, name.to_string(), on, count));
+            }
+        }
+        let mut values: Vec<bool> = rows.iter().map(|r| r.2).collect();
+        let labels: Vec<String> = (rows.iter())
+            .map(|(_, name, _, count)| match count {
+                Some(n) => format!("{name}  {n}"),
+                None => name.clone(),
+            })
+            .collect();
+        let mut pop = Popover::new("Palette filter").title(Some(mg_uikit::Icon::Filter), "Filter");
+        let mut last = None;
+        for ((r, v), label) in rows.iter().zip(values.iter_mut()).zip(&labels) {
+            if last != Some(r.0) {
+                pop = pop.heading(offered[r.0].title.clone());
+                last = Some(r.0);
+            }
+            let name = format!("{}: {}", offered[r.0].title, r.1);
+            pop = pop.check(PopCheck::new(v, label.clone()).name(name));
+        }
+        let clear = PopAction::new(CLEAR_FILTER).enabled(!chosen.is_empty());
+        pop = pop.separator().action(clear);
+        let out = pop.show(ui, &button);
+        open = out.open;
+        if out.clicked(CLEAR_FILTER) {
+            specs.clear();
+        } else if out.changed {
+            for (r, v) in rows.iter().zip(&values) {
+                if *v == r.2 {
+                    continue;
+                }
+                let g = offered[r.0];
+                let spec = format!("{}/{}", g.id, r.1);
+                if *v {
+                    specs.push(spec);
+                } else {
+                    specs.retain(|s| {
+                        Chosen::parse(s)
+                            .is_none_or(|c| !(c.of(g) && c.group.eq_ignore_ascii_case(&r.1)))
+                    });
+                }
+            }
+        }
+        // The chips, in the order chosen.
+        let stale = filter.map(|r| r.filtered.stale.as_slice()).unwrap_or_default();
+        for (i, c) in chosen.iter().enumerate() {
+            let title = offered.iter().find(|g| c.of(g)).map_or(c.grouping.as_str(), |g| &g.title);
+            let words = format!("{title}: {}", c.group);
+            let gone = stale.get(i).copied().unwrap_or(false);
+            let close = format!("Remove {words} from the filter");
+            // (A chip whole on its line: one that does not fit goes to the
+            // next.)
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let text = ui.fonts_mut(|f| {
+                f.layout_no_wrap(words.clone(), font, egui::Color32::WHITE).size().x
+            });
+            let s = ui.spacing();
+            let wide =
+                text + mg_uikit::metrics::ICON_SMALL + s.icon_spacing + 2.0 * s.button_padding.x;
+            if wide > ui.available_size_before_wrap().x {
+                ui.end_row();
+            }
+            let chip = ui
+                .scope(|ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    if gone {
+                        ui.visuals_mut().override_text_color = Some(ui.visuals().weak_text_color());
+                    }
+                    crate::widgets::text_then_icon(ui, &words, mg_uikit::Icon::Close, &close)
+                })
+                .inner;
+            let chip = match gone {
+                true => chip.on_hover_text("No such group now: it matches nothing"),
+                false => chip.on_hover_text("Take this group out of the filter"),
+            };
+            if chip.clicked() {
+                let spec = c.spec();
+                specs.retain(|s| *s != spec);
+            }
+        }
+    });
+    if specs.iter().ne(chosen.iter().map(Chosen::spec).collect::<Vec<_>>().iter()) {
+        match specs.is_empty() {
+            true => app.settings.palette_filter.remove(ext),
+            false => app.settings.palette_filter.insert(ext.to_string(), specs),
+        };
+        ui.ctx().request_repaint();
+    }
+    open
+}
+
+/// A palette's Filter, as worked out ([`filtered_for`]).
+#[derive(Debug)]
+struct FilterResult {
+    /// Each group's count and what passes.
+    filtered: Filtered,
+    /// The blueprints that pass.
+    passing: Arc<std::collections::HashSet<ResRef>>,
+    /// How many blueprints the palette has.
+    total: usize,
+}
+
+/// What a palette's Filter was worked out from, and what it found.
+/// The search's blueprints, those the filter lets through, and the two
+/// together.
+type NarrowedSet = (
+    Arc<std::collections::HashSet<ResRef>>,
+    Arc<std::collections::HashSet<ResRef>>,
+    Arc<std::collections::HashSet<ResRef>>,
+);
+
+#[derive(Debug, Default)]
+struct FilterCache {
+    palette: Option<Arc<Palette>>,
+    fingerprint: u64,
+    /// Each grouping offered (by its id), its sort of the palette's
+    /// blueprints: made again only when the palette or the rules change.
+    sorts: Vec<(String, Arc<Sorted>)>,
+    /// The palette's blueprints, in its order.
+    resrefs: Arc<[ResRef]>,
+    chosen: Vec<Chosen>,
+    result: Option<Arc<FilterResult>>,
+}
+
+/// The Filter of `palette` (of `kind`, Custom or not): the groups
+/// `chosen` of the groupings `offered`, OR within a grouping and AND
+/// across them (`palette_groups::filter`). The groupings' sorts are made
+/// when the palette or the rules change, and what passes when the groups
+/// chosen do; nothing as the list is drawn.
+#[allow(clippy::too_many_arguments)]
+fn filtered_for(
+    view: &mut PaletteView,
+    palette: &Arc<Palette>,
+    kind: BlueprintKind,
+    custom: bool,
+    fingerprint: u64,
+    offered: &[&Grouping],
+    chosen: &[Chosen],
+    game: &mg_rules::GameData,
+) -> Arc<FilterResult> {
+    let c = view.filters.entry((kind, custom)).or_default();
+    let ids: Vec<&str> = offered.iter().map(|g| g.id.as_str()).collect();
+    let same = c.palette.as_ref().is_some_and(|p| Arc::ptr_eq(p, palette))
+        && c.fingerprint == fingerprint
+        && c.sorts.iter().map(|(id, _)| id.as_str()).eq(ids.iter().copied());
+    if !same {
+        let started = std::time::Instant::now();
+        let all = mg_module::palette_groups::entries(palette);
+        let names: Vec<String> = all.iter().map(|(_, b)| b.name.text(game)).collect();
+        let keyed: Vec<(ResRef, &str)> =
+            all.iter().zip(&names).map(|((_, b), n)| (b.resref, n.as_str())).collect();
+        c.sorts = offered.iter().map(|g| (g.id.clone(), Arc::new(g.sort(kind, &keyed)))).collect();
+        c.resrefs = keyed.iter().map(|(r, _)| *r).collect();
+        c.palette = Some(palette.clone());
+        c.fingerprint = fingerprint;
+        c.result = None;
+        crate::trace::changed("palette-filter-sorted", || {
+            format!(
+                "{kind:?}: {} blueprints by {} groupings in {:?}",
+                keyed.len(),
+                offered.len(),
+                started.elapsed()
+            )
+        });
+    }
+    if let Some(r) = c.result.as_ref().filter(|_| c.chosen == chosen) {
+        return r.clone();
+    }
+    let started = std::time::Instant::now();
+    let pairs: Vec<(&Grouping, &Sorted)> =
+        offered.iter().copied().zip(c.sorts.iter().map(|(_, s)| s.as_ref())).collect();
+    let n = c.resrefs.len();
+    let filtered = mg_module::palette_groups::filter(&pairs, n, chosen);
+    let passing: std::collections::HashSet<ResRef> =
+        (c.resrefs.iter().zip(&filtered.pass)).filter(|(_, p)| **p).map(|(r, _)| *r).collect();
+    let result = Arc::new(FilterResult { filtered, passing: Arc::new(passing), total: n });
+    crate::trace::changed("palette-filter-chosen", || {
+        format!("{kind:?}: {} of {n} pass in {:?}", result.filtered.left, started.elapsed())
+    });
+    c.chosen = chosen.to_vec();
+    c.result = Some(result.clone());
+    result
+}
+
 pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if app.game.is_none() {
         ui.label("No game data.");
@@ -2456,6 +2704,39 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         (app.ws.as_ref().map(|ws| ws.module.project_file.palette.clone())).unwrap_or_default();
     let ext = kind.restype().extension().unwrap_or_default();
     let offered: Vec<&Grouping> = groupings.offered(kind).collect();
+    // Filter (drawn under Group by): the groups chosen of the groupings
+    // offered here, what passes (worked out when the palette, the rules or
+    // the groups chosen change, never as the list is drawn), and the
+    // search's blueprints among them. The list then shows those alone, as
+    // it shows a search's.
+    let chosen: Vec<Chosen> = (app.settings.palette_filter.get(ext).into_iter().flatten())
+        .filter_map(|s| Chosen::parse(s))
+        .collect();
+    let filtering = !chosen.is_empty() && !offered.is_empty();
+    let filter = (filtering || (view.filter_asked && !offered.is_empty())).then(|| {
+        let game = app.game.as_deref().expect("checked");
+        let print = groupings.fingerprint;
+        filtered_for(&mut view, &palette, kind, custom, print, &offered, &chosen, game)
+    });
+    let found = match (filter.as_ref().filter(|_| filtering), found) {
+        (Some(r), Some(f)) => {
+            // (The sets it was made of are held, so a freed set's address,
+            // taken again by a new search, never brings back this one.)
+            Some(match &view.narrowed {
+                Some((s, p, both)) if Arc::ptr_eq(s, &f) && Arc::ptr_eq(p, &r.passing) => {
+                    both.clone()
+                }
+                _ => {
+                    let both: Arc<std::collections::HashSet<ResRef>> =
+                        Arc::new(f.intersection(&r.passing).copied().collect());
+                    view.narrowed = Some((f.clone(), r.passing.clone(), both.clone()));
+                    both
+                }
+            })
+        }
+        (Some(r), None) => Some(r.passing.clone()),
+        (None, f) => f,
+    };
     // (In the narrow dock Expand All and Collapse All end the Group by
     // row, which is drawn there whether the project offers groupings or
     // not, as Narrow draws it: Category alone, grayed, where it offers
@@ -2480,23 +2761,28 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         {
             view.fold = fold_keys(ui, &app.keymap);
         }
-        let items = found.as_ref().map_or_else(
-            || match &view.palette_total {
-                Some((p, n)) if Arc::ptr_eq(p, &palette) => *n,
-                _ => {
-                    fn count(nodes: &[mg_module::palette::PaletteNode]) -> usize {
-                        nodes.iter().map(|n| n.blueprints.len() + count(&n.children)).sum()
-                    }
-                    let n = count(&palette.nodes);
-                    view.palette_total = Some((palette.clone(), n));
-                    n
+        let total = |view: &mut PaletteView| match &view.palette_total {
+            Some((p, n)) if Arc::ptr_eq(p, &palette) => *n,
+            _ => {
+                fn count(nodes: &[mg_module::palette::PaletteNode]) -> usize {
+                    nodes.iter().map(|n| n.blueprints.len() + count(&n.children)).sum()
                 }
-            },
-            |f| f.len(),
-        );
-        ui.weak(format!("{items} item{}", if items == 1 { "" } else { "s" })).on_hover_text(
-            if searching { "Blueprints found" } else { "Blueprints in this palette" },
-        );
+                let n = count(&palette.nodes);
+                view.palette_total = Some((palette.clone(), n));
+                n
+            }
+        };
+        let items = found.as_ref().map_or_else(|| total(&mut view), |f| f.len());
+        let s = if items == 1 { "" } else { "s" };
+        // (Filtered, not searched: how many of the palette's pass.)
+        let (said, tip) = match (filtering && !searching, &filter) {
+            (true, Some(r)) => {
+                (format!("{items} of {} item{s}", r.total), "Blueprints the filter lets through")
+            }
+            _ if searching => (format!("{items} item{s}"), "Blueprints found"),
+            _ => (format!("{items} item{s}"), "Blueprints in this palette"),
+        };
+        ui.weak(said).on_hover_text(tip);
         ui.separator();
         // List or Gallery: names, or pictures in their place for the types
         // that have them (the others are lists, whichever is chosen).
@@ -2675,6 +2961,10 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             }
         });
     }
+    if !offered.is_empty() {
+        let asked = filter_row(app, ui, ext, &offered, filter.as_deref(), &chosen);
+        view.filter_asked = asked;
+    }
     let game = app.game.as_deref().expect("checked");
     let grouping = by.map(|i| offered[i]);
     let grouped = grouping.map(|g| {
@@ -2842,6 +3132,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         module: app.ws.as_ref().map(|w| &w.module),
         top: &palette.nodes,
         found: found.as_deref(),
+        searching,
+        filtered: filtering,
         arrived: std::mem::take(&mut view.arrived),
         tags: &tags,
         favorites: app
@@ -2896,6 +3188,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if let Some(room) = brush_room {
         scroll = scroll.max_height((ui.available_height() - room).max(66.0));
     }
+    let mut clear_filter = false;
     let mut list = scroll.show(ui, |ui| {
         // A row is one line: a name too long for the pane is cut short
         // (the pointer over it shows it whole, and its ResRef, tag and
@@ -2905,6 +3198,13 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             // (Rows 22 apart; a gallery's pictures keep their gaps.)
             mg_uikit::list_rows(ui);
+        }
+        // (Filtered to nothing: what it asked for, and the way back.)
+        if filtering && !searching && found.as_ref().is_some_and(|f| f.is_empty()) {
+            ui.weak(format!("No blueprints in {}.", filter_said(&offered, &chosen)));
+            if ui.button(CLEAR_FILTER).clicked() {
+                clear_filter = true;
+            }
         }
         if find.is_empty() {
             tree.remembered(ui, "Favorites", &app.settings.palette_favorites, &palette);
@@ -2932,6 +3232,10 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             });
         }
     });
+    if clear_filter {
+        app.settings.palette_filter.remove(ext);
+    }
+
     // (Home and End scroll the list where the keys are not the palette's:
     // where they are, they move its cursor, below.)
     if pressed.is_none() && !keys_are(ui.ctx(), Keys::Palette) {
@@ -3284,8 +3588,15 @@ struct Tree<'a> {
     module: Option<&'a mg_module::Module>,
     /// The nodes at the top, which the paths lead from.
     top: &'a [PaletteNode],
-    /// The blueprints the search finds (`None`: no search).
+    /// The blueprints the list shows (`None`: all): those the search
+    /// finds, among those the Filter lets through.
     found: Option<&'a std::collections::HashSet<ResRef>>,
+    /// A search is typed: every category with a match opens, apart from
+    /// those left open.
+    searching: bool,
+    /// The Filter has groups chosen: a group or category counts what it
+    /// shows, and Favorites and Recent hold only what passes.
+    filtered: bool,
     /// Those the search finds since the module changed: their categories
     /// open this frame (`PaletteView::arrived`).
     arrived: std::collections::HashSet<ResRef>,
@@ -3417,7 +3728,7 @@ impl Tree<'_> {
     /// A category drawn open or closed: kept so for the next start, but
     /// for what a search opened (it closes again).
     fn remember(&mut self, key: String, open: bool) {
-        if self.found.is_some() || self.open.contains(&key) == open {
+        if self.searching || self.open.contains(&key) == open {
             return;
         }
         if open {
@@ -3515,11 +3826,13 @@ impl Tree<'_> {
         parent: Option<usize>,
         meta_idx: &mut usize,
     ) {
-        let searching = self.found.is_some();
+        let searching = self.searching;
+        // (Searched or filtered: the blueprints found alone.)
+        let narrowed = self.found.is_some();
         let node_meta = self.meta[*meta_idx];
         let end = *meta_idx + node_meta.subtree_len as usize;
         // (Empty, under Hide empty categories: left out, searched or not.)
-        if (self.hide_empty && node_meta.total == 0) || (searching && node_meta.shown == 0) {
+        if (self.hide_empty && node_meta.total == 0) || (narrowed && node_meta.shown == 0) {
             *meta_idx = end;
             return;
         }
@@ -3554,10 +3867,12 @@ impl Tree<'_> {
         let within = self.cursor_in(&branch).flatten();
         let behind = ui.painter().add(egui::Shape::Noop);
         // (A group counts every blueprint in it, in its categories too.)
-        let count = if self.grouping.is_some() && path.len() == 1 {
-            node_meta.total as usize
-        } else {
-            node.blueprints.len()
+        // (Filtered: what it shows.)
+        let count = match (self.grouping.is_some() && path.len() == 1, self.filtered) {
+            (true, false) => node_meta.total as usize,
+            (true, true) => node_meta.shown as usize,
+            (false, false) => node.blueprints.len(),
+            (false, true) => node_meta.picks as usize,
         };
         let header_rect = egui::Rect::from_min_size(
             ui.cursor().min,
@@ -3605,7 +3920,7 @@ impl Tree<'_> {
                     p.push(i);
                     self.node(ui, child, &p, listing, meta_idx);
                 }
-                if searching {
+                if narrowed {
                     let from = node_meta.picks_from as usize;
                     let picks = self.found_at.get(from..from + node_meta.picks as usize);
                     let rows: Vec<&PaletteBlueprint> = (picks.unwrap_or_default().iter())
@@ -4057,6 +4372,13 @@ impl Tree<'_> {
         let kept = crate::blueprint::kept_for(ui.ctx(), id, palette, &list.to_vec(), || {
             Arc::new(remembered_in(palette, kind, list))
         });
+        // (Filtered: those that pass alone.)
+        let kept: Arc<Vec<PaletteBlueprint>> = match self.found.filter(|_| self.filtered) {
+            Some(pass) => {
+                Arc::new(kept.iter().filter(|b| pass.contains(&b.resref)).cloned().collect())
+            }
+            None => kept,
+        };
         if kept.is_empty() {
             return;
         }

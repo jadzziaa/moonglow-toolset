@@ -3,8 +3,8 @@ type: Proposal
 title: 'A combined palette filter: a design'
 description: How a builder could narrow the palette by groups from more than one grouping at once (Kind = Tables and Property = Large, or a Property filter on top of Group by Kind) - the control (a Filter button with a popover and chips under Group by), AND across groupings and OR within one, Other as a value, where the filter is kept, a filtered-out selection, the cost on TDoD's 31,346 placeables, mg find --palette-group given several times, the cases the owner will meet, and the questions for the owner, each with a recommendation and a one-word answer.
 tags: [proposal, palettes, blueprints, project-file, tdod]
-status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T05:30:00Z }
+status: stable
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T05:51:50Z }
 sources:
   - id: owner
     resource: human:august
@@ -17,6 +17,9 @@ sources:
   - id: manual
     resource: manual/05-blueprints.md
     title: 'Blueprints: "Grouped another way (Group by)", "Favorites and Recent"'
+  - id: ruling
+    resource: human:august
+    title: 'The owner''s ruling, relayed by the orchestrator on 6 December 2026: "Filter: 1A 2A 3A 4A 5A 6A 7A 8A"'
   - id: prototype
     resource: crates/mg-ui/tests/screens.rs (palette_combined_filter), crates/mg-ui/src/palette_view.rs (prototype_filter), branch palette-filter
     title: The prototype that drew the pictures (not for merge)
@@ -27,8 +30,19 @@ sources:
 The owner wants a builder to narrow the palette by groups from more than one grouping at
 once.[^owner] For example, Kind = Tables and Property = Large, or Property as a filter on top
 of Group by Kind. This proposal gives the design and a recommendation for each question.
-Nothing is built until the owner rules. A prototype drew the pictures. It is on the branch
-`palette-filter`, and it is not for merge.
+A prototype drew the design's pictures; it was not merged.
+
+## The owner's ruling (2026-12-06)
+
+**Every question as recommended** ("Filter: 1A 2A 3A 4A 5A 6A 7A 8A").[^ruling] Built on the
+branch `palette-filter-build`: the manual's [Only some groups
+(Filter)](manual/05-blueprints.md#only-some-groups-filter) and `mg find` on the [command
+line](manual/11-command-line.md) say how it works now.
+
+Measured on TDoD's 31,346 placeables, a release build under the quiet lock
+(`palette_filter_timing`): the first frame of a filtered palette, its two groupings' sorts made,
+117 ms; a change of the groups chosen, 2.0 ms (median of 20, at most 3.7 ms); a frame with
+nothing changed, 0.5 ms.
 
 ## What holds today
 
@@ -126,12 +140,11 @@ that no Kind rule takes, which is useful when the lists are maintained.
 - For each grouping in the filter: one `Grouping::sort`, kept until the palette or the
   rules change (the fingerprint, as the `Grouped` cache does).
 - A change of the filter: a union and an intersection of sets, one per grouping (31,346
-  entries: well under a millisecond), then the palette pruned and grouped again.
-- **Estimate, not measured:** the grouping of TDoD's 14,665 placeables took a few
-  hundredths of a second (the Group by section of the manual). Two sorts over 31,346
-  placeables should take under 0.1 s, once per change. A measurement on TDoD, under the
-  quiet lock, is part of the build.
-- The prototype does all of this every frame. The build will not.
+  entries: well under a millisecond). The build does not prune the palette: it gives the
+  list the blueprints that pass, as the search does, so every path stays the same.
+- Measured since (the ruling above): 117 ms for the sorts, once per palette or rules
+  change; 2.0 ms for a change of the groups chosen.
+- The prototype did all of this every frame. The build does not.
 
 ### The command line
 
@@ -143,7 +156,8 @@ mg find tdod.mod --palette-group Kind/Tables --palette-group Kind/Seats       # 
 mg find tdod.mod --palette-group Kind/Other                                    # Other
 ```
 
-Groupings are named by id or title, as today. The JSON output is unchanged.
+Groupings are named by id or title, as today. The JSON output keeps its fields and adds
+`groups`, with each group chosen.
 
 ## Pictures
 
@@ -177,4 +191,5 @@ Answer line: `Filter: 1A 2A 3A 4A 5A 6A 7A 8A`
 
 [^owner]: The owner, through TDoD, 5 December 2026.
 [^groupings]: [Palettes grouped more than one way](palette-groupings-proposal.md).
+[^ruling]: The owner's ruling, relayed by the orchestrator on 6 December 2026.
 [^code]: `palette_groups.rs` and `palette_view.rs`, read on 5 December 2026 at 5.18.0.

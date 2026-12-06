@@ -22,6 +22,14 @@ names = ["zzqqxx"]
 [palette.role]
 title = "Role"
 types = ["uti"]
+
+[palette.ends]
+title = "Ends"
+types = ["utp"]
+
+[[palette.ends.group]]
+name = "One"
+resrefs = ["*1"]
 "#;
 
 /// Chess as a module folder with the groupings beside it.
@@ -92,7 +100,7 @@ fn find_lists_a_palette_group_s_blueprints() {
     let out =
         crate::mg_on(&root, None).arg("find").arg(&dir).args(["--palette-group", "x/y"]).output();
     let said = String::from_utf8_lossy(&out.unwrap().stderr).into_owned();
-    assert!(said.contains("the project's are kind (Kind), role (Role)"), "{said}");
+    assert!(said.contains("the project's are kind (Kind), role (Role), ends (Ends)"), "{said}");
     // A module with no custom palette file: its own blueprints are listed
     // from the custom palette the pane shows then, as Build's Palettes
     // would make it (TDoD's tdod_* blueprints, 2026-11-03).
@@ -154,4 +162,57 @@ fn verify_notes_an_empty_group_and_a_list_naming_what_is_nowhere() {
     assert!(
         !json["findings"].as_array().unwrap().iter().any(|f| f["check"] == "palette-group-empty")
     );
+}
+
+/// `--palette-group` given several times, as the palette's Filter: OR
+/// within a grouping, AND across groupings, Other among them.
+#[test]
+fn find_takes_several_palette_groups() {
+    let root = mg_testkit::corpus!();
+    let dir = project(&root, "mg-find-palette-groups");
+    let find = |groups: &[&str]| {
+        let mut cmd = crate::mg_on(&root, None);
+        cmd.args(["--json", "find"]).arg(&dir);
+        for g in groups {
+            cmd.args(["--palette-group", g]);
+        }
+        let (ok, json) = crate::json_out(&mut cmd);
+        assert!(ok, "{json}");
+        let mut found: Vec<String> = (json["found"].as_array().unwrap().iter())
+            .map(|f| format!("{}:{}", f["palette"], f["resref"].as_str().unwrap()))
+            .collect();
+        found.sort();
+        (found, json)
+    };
+    let (chests, _) = find(&["kind/Containers"]);
+    let (ones, _) = find(&["ends/One"]);
+    // AND across groupings: the chests whose ResRef ends in 1.
+    let (both, json) = find(&["kind/Containers", "Ends/one"]);
+    let expected: Vec<String> = chests.iter().filter(|c| ones.contains(c)).cloned().collect();
+    assert!(!both.is_empty(), "plc_chest1 at least: {json}");
+    assert_eq!(both, expected);
+    assert!(both.len() < chests.len(), "narrower than the chests: {both:?}");
+    let groups = json["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 2, "{json}");
+    assert_eq!(
+        (groups[1]["grouping"].as_str(), groups[1]["group"].as_str()),
+        (Some("ends"), Some("One"))
+    );
+    // OR within one: Dreams has none, so the chests alone.
+    let (either, _) = find(&["kind/Containers", "kind/Dreams"]);
+    assert_eq!(either, chests);
+    // Other among them: the placeables ending in 1 that are not chests.
+    let (other, _) = find(&["kind/Other", "ends/One"]);
+    assert!(other.iter().all(|o| ones.contains(o) && !chests.contains(o)), "{other:?}");
+    assert_eq!(other.len() + both.len(), ones.len());
+    // What it says: "N found in Kind › Containers or Dreams and Ends › One".
+    let out = crate::mg_on(&root, None)
+        .arg("find")
+        .arg(&dir)
+        .args(["--palette-group", "kind/Containers", "--palette-group", "kind/Dreams"])
+        .args(["--palette-group", "ends/One"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("found in Kind › Containers or Dreams and Ends › One"), "{said}");
 }

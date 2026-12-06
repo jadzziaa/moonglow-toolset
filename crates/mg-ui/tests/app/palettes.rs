@@ -3597,6 +3597,274 @@ fn the_palette_groups_blueprints_by_the_project_s_groupings() {
     h.query_all_by_label("Edit Copy…").next().expect("and Edit Copy");
 }
 
+/// Two groupings for the Filter: Kind (the chests, the barrels, and
+/// plc_chest1 in a group of its own as well) and Ends
+/// (the ResRefs ending in 1).
+const FILTERED: &str = r#"
+[palette.kind]
+types = ["utp"]
+[[palette.kind.group]]
+name = "Chests"
+names = ["chest"]
+[[palette.kind.group]]
+name = "Barrels"
+names = ["barrel"]
+[[palette.kind.group]]
+name = "Firsts"
+resrefs = ["plc_chest1"]
+[palette.ends]
+title = "Ends"
+types = ["utp"]
+[[palette.ends.group]]
+name = "One"
+resrefs = ["*1"]
+"#;
+
+/// Filter (the owner's ruling of 6 December 2026, "1A 2A 3A 4A 5A 6A 7A
+/// 8A"): groups chosen in its popover narrow the palette, OR within a
+/// grouping and AND across them; the toolbar says how many of the
+/// palette's pass; the search and the keys work within what passes;
+/// Favorites hold what passes alone; a chip's cross takes its group out;
+/// Group by counts what each group shows, and a blueprint shows under
+/// each of its groups; a group that is gone matches nothing, and the list
+/// says so, with Clear Filter; the selection stays when its row is
+/// filtered out.
+#[test]
+fn the_palette_s_filter_narrows_by_groups_of_several_groupings() {
+    use mg_module::palette::BlueprintKind;
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-palette-filter");
+    let path = sample_module(&dir);
+    std::fs::write(dir.join("sample.moonglow.toml"), FILTERED).unwrap();
+    let mut app = game_app(&root, None);
+    app.open_module(&path);
+    assert!(app.ws.as_ref().unwrap().module.project_file.warnings.is_empty());
+    show_palette(&mut app);
+    app.palette.kind = BlueprintKind::Placeable;
+    (app.palette.tiles, app.palette.custom) = (false, false);
+    app.palette.filter.clear();
+    app.settings.name_resrefs = true;
+    app.settings.palette_favorites = vec!["utp:plc_chest1".into(), "utp:plc_chest2".into()];
+    let mut h = harness(app, 900.0, 1000.0);
+    settle(&mut h);
+    let chosen = |h: &Harness<'_, Moonglow>| h.state().settings.palette_filter.get("utp").cloned();
+    // "N of M items" (filtered) or "N items": N and M.
+    let items = |h: &Harness<'_, Moonglow>| -> (usize, Option<usize>) {
+        let label = h
+            .query_all_by_label_contains(" item")
+            .filter_map(|n| n.accesskit_node().label().or_else(|| n.accesskit_node().value()))
+            .find(|l| l.ends_with(" items") || l.ends_with(" item"))
+            .expect("the toolbar's count");
+        let words: Vec<&str> = label.split_whitespace().collect();
+        let n = words[0].parse().unwrap();
+        (n, (words[1] == "of").then(|| words[2].parse().unwrap()))
+    };
+    let (all, none) = items(&h);
+    assert_eq!(none, None, "no filter yet");
+    assert_eq!(headers(&h, "Favorites (").first().map(|x| x.0.as_str()), Some("Favorites (2)"));
+
+    // Kind: Chests, chosen in Filter's popover.
+    h.get_by_label("Filter").click();
+    settle(&mut h);
+    h.get_by_label("Kind: Chests").click();
+    settle(&mut h);
+    assert_eq!(chosen(&h), Some(vec!["kind/Chests".to_string()]));
+    let (chests, of) = items(&h);
+    assert_eq!(of, Some(all));
+    assert!(chests > 2 && chests < all, "{chests} of {all}");
+    // OR within Kind: the barrels as well.
+    h.get_by_label("Kind: Barrels").click();
+    settle(&mut h);
+    let (either, _) = items(&h);
+    assert!(either > chests, "{either} against {chests}");
+    h.get_by_label("Kind: Barrels").click();
+    // AND across groupings: the chests ending in 1.
+    h.get_by_label("Ends: One").click();
+    settle(&mut h);
+    assert_eq!(chosen(&h), Some(vec!["kind/Chests".to_string(), "ends/One".to_string()]));
+    let (both, _) = items(&h);
+    assert!(both > 0 && both < chests, "{both} of the {chests} chests");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.get_by_label("Filter (2)");
+    // Favorites: plc_chest1 alone passes.
+    assert_eq!(headers(&h, "Favorites (").first().map(|x| x.0.as_str()), Some("Favorites (1)"));
+
+    // The search within it: every row shown a chest ending in 1.
+    h.state_mut().palette.filter = "chest".into();
+    settle(&mut h);
+    let rows = |h: &Harness<'_, Moonglow>| -> Vec<String> {
+        let mut rows: Vec<(String, f32)> = h
+            .query_all_by_label_contains("(plc_")
+            .filter_map(|n| Some((n.accesskit_node().label()?, n.rect().top())))
+            .collect();
+        rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+        rows.into_iter().map(|r| r.0).collect()
+    };
+    let shown = rows(&h);
+    assert!(!shown.is_empty());
+    assert!(
+        shown.iter().all(|r| r.to_lowercase().contains("chest") && r.ends_with("1)")),
+        "{shown:?}"
+    );
+    // The keys go from row to row of those alone.
+    h.get_by_label(&shown[0]).click();
+    settle(&mut h);
+    for _ in 0..3 {
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        let at = h.state().palette.selected.expect("a blueprint selected");
+        assert!(at.resref.to_string().ends_with('1'), "{at:?}");
+    }
+    h.state_mut().palette.filter.clear();
+    settle(&mut h);
+
+    // A chip's cross takes its group out.
+    h.get_by_label("Remove Ends: One from the filter").click();
+    settle(&mut h);
+    assert_eq!(chosen(&h), Some(vec!["kind/Chests".to_string()]));
+    assert_eq!(items(&h).0, chests);
+
+    // Group by Kind with Ends: One on top: Chests counts what it shows.
+    {
+        let s = &mut h.state_mut().settings;
+        s.palette_group_by.insert("utp".into(), "kind".into());
+        s.palette_filter.insert("utp".into(), vec!["ends/One".into()]);
+    }
+    settle(&mut h);
+    let counted = headers(&h, "Chests (").first().map(|x| x.0.clone()).unwrap_or_default();
+    assert_eq!(counted, format!("Chests ({both})"));
+    // The same grouping in both (ruling 4A): with Kind: Chests chosen,
+    // plc_chest1 shows under Firsts too, a group not chosen.
+    h.state_mut().settings.palette_filter.insert("utp".into(), vec!["kind/Chests".into()]);
+    settle(&mut h);
+    let firsts = headers(&h, "Firsts (").first().map(|x| x.0.clone());
+    assert_eq!(firsts.as_deref(), Some("Firsts (1)"));
+    h.state_mut().settings.palette_group_by.clear();
+
+    // A group gone since: nothing passes, and the list says why. What
+    // was selected stays selected, its row out of sight.
+    let selected = h.state().palette.selected;
+    assert!(selected.is_some());
+    h.state_mut().settings.palette_filter.insert("utp".into(), vec!["kind/Desks".into()]);
+    settle(&mut h);
+    assert_eq!(items(&h), (0, Some(all)));
+    assert_eq!(h.state().palette.selected, selected, "the selection kept");
+    h.get_by_label("No blueprints in Kind: Desks.");
+    h.get_by_label("Clear Filter").click();
+    settle(&mut h);
+    assert_eq!(chosen(&h), None);
+    assert_eq!(items(&h), (all, None));
+}
+
+/// How long a Filter change takes in the pane, on TDoD's placeables
+/// where `MOONGLOW_HAKS` has `tdod_blueprints.hak` (else the game's),
+/// with `palette_combined_filter`'s two groupings: the first frame of a
+/// palette filtered (its sorts made), a change of the groups chosen, and
+/// a frame with nothing changed. A timing: run it alone, under the quiet
+/// lock (`tools/locks.sh hold quiet -- cargo test -p mg-ui --release
+/// --test app palette_filter_timing -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn palette_filter_timing() {
+    use mg_module::palette::BlueprintKind;
+    use mg_schema::{ExoString, StructExt, ifo};
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-palette-filter-timing");
+    let user = dir.join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    let tdod = (mg_testkit::builder_hak_dirs().into_iter())
+        .map(|d| d.join("tdod_blueprints.hak"))
+        .find(|h| h.is_file());
+    let mut m = mg_module::Module::new();
+    let mut info = mg_gff::Gff::new(*b"IFO ");
+    if let Some(hak) = &tdod {
+        mg_testkit::link_or_copy(hak, &user.join("hak/tdod_blueprints.hak")).unwrap();
+        let mut item = ifo::MOD_HAK_LIST.new_item();
+        item.write(&ifo::mod_hak_list::MOD_HAK, ExoString::from("tdod_blueprints"));
+        info.root.set(ifo::MOD_HAK_LIST.label, mg_gff::Value::List(vec![item]));
+    }
+    m.set_info(&info).unwrap();
+    let path = dir.join("kinds.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    let words = r"^.*?:\s*(.*?)\s*(?:,\s*after\b.*?)?\s*(?:\(|\[|$)";
+    let kinds = [
+        ("Plants", "plant bush fern flower flowers ivy tree grass shrub weed"),
+        ("Containers", "chest barrel barrels crate crates box sack basket urn"),
+        ("Food", "food bread cheese meat fish fruit apple ham pie"),
+        ("Lights", "lamp lantern candle candles torch brazier chandelier"),
+        ("Seats", "chair chairs stool bench throne"),
+        ("Tables", "table tables desk counter"),
+        ("Beds", "bed beds cot bedroll"),
+    ];
+    let sizes = [
+        ("Large", "large big huge long tall"),
+        ("Small", "small tiny short"),
+        ("Broken", "broken ruined damaged rotten"),
+    ];
+    let mut toml = String::new();
+    for (id, groups) in [("kind", &kinds[..]), ("property", &sizes[..])] {
+        toml += &format!("[palette.{id}]\ntypes = [\"utp\"]\nwords_of = '{words}'\n");
+        for (name, names) in groups {
+            let names: Vec<String> = names.split(' ').map(|n| format!("\"{n}\"")).collect();
+            toml += &format!(
+                "[[palette.{id}.group]]\nname = \"{name}\"\nnames = [{}]\n",
+                names.join(", ")
+            );
+        }
+    }
+    std::fs::write(dir.join("kinds.moonglow.toml"), toml).unwrap();
+    let mut app = game_app(&root, Some(user));
+    app.open_module(&path);
+    assert!(app.ws.as_ref().unwrap().module.project_file.warnings.is_empty());
+    show_palette(&mut app);
+    app.palette.kind = BlueprintKind::Placeable;
+    (app.palette.tiles, app.palette.custom) = (false, false);
+    app.palette.filter.clear();
+    let mut h = harness(app, 1400.0, 1000.0);
+    settle(&mut h);
+    let frame = |h: &mut Harness<'_, Moonglow>, chosen: &[&str]| {
+        let specs: Vec<String> = chosen.iter().map(|s| s.to_string()).collect();
+        h.state_mut().settings.palette_filter.insert("utp".into(), specs);
+        let started = std::time::Instant::now();
+        h.step();
+        started.elapsed()
+    };
+    let first = frame(&mut h, &["kind/Tables"]);
+    settle(&mut h);
+    let picks = [
+        &["kind/Tables", "property/Large"][..],
+        &["kind/Seats"],
+        &["kind/Containers", "kind/Food", "property/Small"],
+        &["property/Other"],
+    ];
+    let mut changes = Vec::new();
+    for round in 0..5 {
+        for p in picks {
+            changes.push(frame(&mut h, p));
+            settle(&mut h);
+        }
+        let _ = round;
+    }
+    let mut still = Vec::new();
+    for _ in 0..20 {
+        let started = std::time::Instant::now();
+        h.step();
+        still.push(started.elapsed());
+    }
+    changes.sort();
+    still.sort();
+    let total = h.state().palette.filter.len();
+    let _ = total;
+    eprintln!(
+        "TIMING tdod={} first(sorts+filter)={first:?} change median={:?} max={:?} still median={:?}",
+        tdod.is_some(),
+        changes[changes.len() / 2],
+        changes.last().unwrap(),
+        still[still.len() / 2],
+    );
+}
+
 /// Raise/Lower is offered where the tileset's palette lists it, whatever
 /// its SET says, as Aurora offers it: dag01's palette lists it though the
 /// SET says `HasHeightTransition=0`, tdm01's doesn't, and a builder's

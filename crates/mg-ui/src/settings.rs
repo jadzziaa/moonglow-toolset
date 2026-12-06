@@ -1208,6 +1208,12 @@ pub struct Settings {
     /// The palette types (extensions) whose groups list their blueprints
     /// in one list, Then by Category off (on unless said).
     pub palette_flat: Vec<String>,
+    /// Each palette type's Filter, by its extension (`utp`): the groups
+    /// chosen, each a grouping and a group (`kind/Tables`, `kind/Other`;
+    /// `mg_module::palette_groups::Chosen`). One that names no group now
+    /// stays, and matches nothing. Written only where a type has one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub palette_filter: std::collections::BTreeMap<String, Vec<String>>,
     /// How large the galleries' pictures are, points (their slider's;
     /// `None`: the usual size).
     pub gallery_tile: Option<u16>,
@@ -3308,6 +3314,19 @@ mod tests {
         let back: Settings = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
         assert!(back.show_rows_without_model, "shown, as it was left");
         assert_eq!(back, t);
+    }
+
+    /// Each palette type's Filter is kept for the next start, written
+    /// only where a type has one (a file saved before reads as none).
+    #[test]
+    fn the_palette_s_filter_is_kept_per_type() {
+        let s: Settings = serde_json::from_str(r#"{"recent":["a.mod"]}"#).unwrap();
+        assert!(s.palette_filter.is_empty());
+        assert!(!serde_json::to_string(&s).unwrap().contains("palette_filter"));
+        let mut t = s;
+        t.palette_filter.insert("utp".into(), vec!["kind/Tables".into(), "size/Large".into()]);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert_eq!(back.palette_filter, t.palette_filter);
     }
 
     /// Each recent module keeps the time it was opened; the times of those

@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T21:56:50Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T05:35:11Z }
 ---
 
 # Blueprints
@@ -70,6 +70,9 @@ from the top:
   grayed. In the very narrow pane, the two arrows that open and close
   every category are at the end of the Group by row. They are not at the
   start of the toolbar.
+- **Filter**: this is under Group by, where the project groups the
+  palette another way. It shows only the blueprints of the groups that
+  you choose ([below](#only-some-groups-filter)).
 
 - **Standard**: the game's blueprints and the blueprints of the
   module's haks, in the game's categories.
@@ -137,6 +140,63 @@ placeables of a large module's palette take a few hundredths of a
 second. `mg find
 --palette-group Kind/Tables` lists the blueprints of a group on the
 [command line](11-command-line.md).
+
+### Only some groups (Filter)
+
+**Filter** shows only the blueprints of the groups that you choose. You
+can choose groups from more than one grouping. For example, choose
+Kind: Tables and Property: Large to see the large tables. Filter is
+under Group by. It shows where the project has a grouping for the type
+shown.
+
+1. Click **Filter**. A list opens. It has each grouping of the palette,
+   with its groups and **Other**.
+2. Click the groups that you want. Each group shows how many blueprints
+   you see if you choose it.
+3. Click outside the list to close it.
+
+The palette then shows:
+
+- **The blueprints in one of the groups you chose in each grouping.**
+  Two groups of one grouping (Tables and Seats) show the blueprints of
+  both. Groups of two groupings (Tables and Large) show the blueprints
+  that are in both.
+- **Other** is a group that you can choose. Kind: Other shows the
+  blueprints that no group of Kind takes.
+- **A chip for each group that you chose**, after Filter. Its cross takes
+  the group out. **Filter** shows how many groups you chose, for example
+  **Filter (2)**. **Clear Filter**, at the end of the list, takes them all
+  out.
+- **The count**: the toolbar shows how many blueprints you see, of all
+  the blueprints of the palette (`25 of 31346 items`). Each category and
+  group counts the blueprints that it shows.
+
+Filter works with the rest of the palette:
+
+- **Group by** puts what the filter lets through in its groups. A
+  blueprint that is in two groups shows under both, also when you chose
+  only one of them in the filter.
+- **The search** looks only in what the filter lets through.
+- **The Gallery**, the arrow keys, the right-click menu, and drag work
+  as without the filter.
+- **Favorites** and **Recent** show only the blueprints that the filter
+  lets through.
+- If the filter hides the blueprint that you are placing, you can still
+  place it.
+- Each type has its own filter. The Standard and Custom palettes of a
+  type use the same one. Moonglow keeps it for the next start.
+- If a group that you chose is no longer in the project (a change to
+  the rules or the list renamed it or took it out), its chip shows
+  grayed. That group matches no blueprint. If it is the only group of
+  its grouping that you chose, the palette is empty, and the list says
+  which groups you chose. **Clear Filter** is under that message.
+
+Moonglow sorts the blueprints into groups when the palette or the
+project's rules change. When you change the filter, Moonglow uses those
+groups again. With TDoD's 31,346 placeables, a change of the filter takes
+about two thousandths of a second. `mg find` with more than one
+`--palette-group` lists the same blueprints on the [command
+line](11-command-line.md).
 
 ### Custom palettes and categories
 

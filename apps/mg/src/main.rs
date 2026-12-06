@@ -1197,9 +1197,12 @@ enum Cmd {
         /// group takes; the grouping by its id or its title. Those of the
         /// standard palettes (the game's and the haks') and the module's
         /// custom ones it is offered in; --type, --name and --resref narrow
-        /// them.
+        /// them. Given several times, as the palette's Filter: in one of the
+        /// groups of a grouping (`kind/Tables --palette-group kind/Seats`),
+        /// and in every grouping named (`kind/Tables --palette-group
+        /// size/Large`).
         #[arg(long = "palette-group", conflicts_with_all = ["tag", "area", "placed", "fields"])]
-        palette_group: Option<String>,
+        palette_group: Vec<String>,
     },
     /// Find a module's blueprints, placed objects, areas and the rest by
     /// what they hold: variables, item properties, classes, feats, spells,
@@ -4147,7 +4150,7 @@ fn run(cli: &Cli) -> Result<Output> {
             out
         }
         Cmd::Minimap { .. } => cmd_minimap(cli)?,
-        Cmd::Find { palette_group: Some(_), .. } => cmd_find_palette(cli)?,
+        Cmd::Find { palette_group, .. } if !palette_group.is_empty() => cmd_find_palette(cli)?,
         Cmd::Find { .. } => cmd_find(cli)?,
         Cmd::Nwsync { .. } => cmd_nwsync(cli)?,
         Cmd::NwsyncStatus { source, online } => nwsync_read::status(cli, source, *online)?,
@@ -5269,7 +5272,7 @@ fn cmd_minimap(cli: &Cli) -> Result<Output> {
 }
 
 fn cmd_find_palette(cli: &Cli) -> Result<Output> {
-    let Cmd::Find { module, types, name, resref, palette_group: Some(spec), .. } = &cli.cmd else {
+    let Cmd::Find { module, types, name, resref, palette_group: specs, .. } = &cli.cmd else {
         unreachable!()
     };
     let m = crate::open_module(module)?;
@@ -5281,7 +5284,8 @@ fn cmd_find_palette(cli: &Cli) -> Result<Output> {
     let mut notes = Output::default();
     let game = game_data_if_any(cli, &m, &mut notes)
         .context("a palette group's blueprints are read from the palettes, with the game's data")?;
-    let mut out = palette_group_found(&m, &game, spec, &types, name.as_deref(), resref.as_deref())?;
+    let mut out =
+        palette_group_found(&m, &game, specs, &types, name.as_deref(), resref.as_deref())?;
     out.notes.splice(0..0, notes.notes);
     project_file_notes(&m, &mut out);
     Ok(out)
@@ -5673,17 +5677,19 @@ fn stamp_json(s: &mg_module::stamp::Stamp) -> serde_json::Value {
 /// `mg find --palette-group GROUPING/GROUP`: the group's blueprints in
 /// the standard palettes (the game's and the haks') and the module's
 /// custom ones the grouping is offered in, as the palette pane's Group by
-/// shows them, each with its palette, Tag, name and category.
+/// shows them, each with its palette, Tag, name and category. Given
+/// several, as the pane's Filter: in one of the groups named of each
+/// grouping named (OR within a grouping, AND across them).
 fn palette_group_found(
     m: &Module,
     game: &mg_rules::GameData,
-    spec: &str,
+    specs: &[String],
     types: &[ResType],
     name: Option<&str>,
     resref: Option<&str>,
 ) -> Result<Output> {
-    use mg_module::palette::{BlueprintKind, Palette, PaletteName};
-    use mg_module::palette_groups::{OTHER, members};
+    use mg_module::palette::{BlueprintKind, Palette, PaletteName, PaletteNode};
+    use mg_module::palette_groups::{Chosen, Grouping, OTHER, filter};
     let groupings = &m.project_file.palette;
     let all = || -> String {
         let all: Vec<String> =
@@ -5693,23 +5699,46 @@ fn palette_group_found(
             false => format!("the project's are {}", all.join(", ")),
         }
     };
-    let (which, group) = spec.split_once('/').with_context(|| {
-        format!("--palette-group {spec}: a grouping and one of its groups, kind/Tables")
-    })?;
-    let Some(g) = groupings.find(which) else {
-        bail!("--palette-group {spec}: there is no grouping {which:?}: {}", all());
+    // Each spec checked: its grouping and its group (or Other), named by
+    // the grouping's id and the group's own name from here on.
+    let mut chosen: Vec<(&Grouping, Option<usize>)> = Vec::new();
+    for spec in specs {
+        let (which, group) = spec.split_once('/').with_context(|| {
+            format!("--palette-group {spec}: a grouping and one of its groups, kind/Tables")
+        })?;
+        let Some(g) = groupings.find(which) else {
+            bail!("--palette-group {spec}: there is no grouping {which:?}: {}", all());
+        };
+        let at = match group.trim() {
+            o if o.eq_ignore_ascii_case(OTHER) => None,
+            named => Some(g.group(named).with_context(|| {
+                let names: Vec<&str> = g.groups.iter().map(|x| x.name.as_str()).collect();
+                format!(
+                    "--palette-group {spec}: {} has no group {named:?}: its groups are {}, and \
+                     {OTHER}",
+                    g.title,
+                    names.join(", ")
+                )
+            })?),
+        };
+        if !chosen.iter().any(|(h, a)| h.id == g.id && *a == at) {
+            chosen.push((g, at));
+        }
+    }
+    // The groupings named, in the order first named.
+    let mut named: Vec<&Grouping> = Vec::new();
+    for (g, _) in &chosen {
+        if !named.iter().any(|h| h.id == g.id) {
+            named.push(g);
+        }
+    }
+    let group_name = |g: &Grouping, at: Option<usize>| -> String {
+        at.map_or(OTHER.to_string(), |i| g.groups[i].name.clone())
     };
-    let at = match group.trim() {
-        o if o.eq_ignore_ascii_case(OTHER) => None,
-        named => Some(g.group(named).with_context(|| {
-            let names: Vec<&str> = g.groups.iter().map(|x| x.name.as_str()).collect();
-            format!(
-                "--palette-group {spec}: {} has no group {named:?}: its groups are {}, and {OTHER}",
-                g.title,
-                names.join(", ")
-            )
-        })?),
-    };
+    let as_chosen: Vec<Chosen> = chosen
+        .iter()
+        .map(|(g, at)| Chosen { grouping: g.id.clone(), group: group_name(g, *at) })
+        .collect();
     let text = |n: &PaletteName| n.text(game);
     let tag = |key: &ResKey| -> String {
         let data =
@@ -5720,14 +5749,39 @@ fn palette_group_found(
             })
             .unwrap_or_default()
     };
+    // A palette's blueprints in its order (as `palette_groups::entries`
+    // lists them), each with its name and category.
+    fn walk(
+        nodes: &[PaletteNode],
+        path: &str,
+        name: &dyn Fn(&PaletteName) -> String,
+        out: &mut Vec<(mg_core::ResRef, String, String)>,
+    ) {
+        for n in nodes {
+            let here = match path {
+                "" => name(&n.name),
+                _ => format!("{path} / {}", name(&n.name)),
+            };
+            out.extend(n.blueprints.iter().map(|b| (b.resref, name(&b.name), here.clone())));
+            walk(&n.children, &here, name, out);
+        }
+    }
     let mut json = Vec::new();
     let mut out = Output::default();
     for kind in BlueprintKind::ALL {
         let ext = kind.restype().extension().unwrap_or_default();
-        if !g.offered(kind) || (!types.is_empty() && !types.contains(&kind.restype())) {
+        if !named.iter().all(|g| g.offered(kind))
+            || (!types.is_empty() && !types.contains(&kind.restype()))
+        {
             continue;
         }
-        if at.is_some_and(|i| !g.group_offered(&g.groups[i], kind)) {
+        // (Each grouping named needs one of its groups named offered here.)
+        let offered = |g: &Grouping| {
+            chosen.iter().any(|(h, at)| {
+                h.id == g.id && at.is_none_or(|i| g.group_offered(&g.groups[i], kind))
+            })
+        };
+        if !named.iter().all(|g| offered(g)) {
             continue;
         }
         let standard =
@@ -5742,37 +5796,64 @@ fn palette_group_found(
         };
         for (source, palette) in [("standard", standard), ("custom", custom)] {
             let Some(palette) = palette else { continue };
-            for b in members(&Palette::read(&palette), kind, g, at, &text) {
-                let folded = mg_core::text::fold(&b.name);
+            let mut entries = Vec::new();
+            walk(&Palette::read(&palette).nodes, "", &text, &mut entries);
+            let keyed: Vec<(mg_core::ResRef, &str)> =
+                entries.iter().map(|(r, n, _)| (*r, n.as_str())).collect();
+            let sorts: Vec<_> = named.iter().map(|g| g.sort(kind, &keyed)).collect();
+            let pairs: Vec<_> = named.iter().copied().zip(&sorts).collect();
+            let passed = filter(&pairs, entries.len(), &as_chosen);
+            for ((b_resref, b_name, category), _) in
+                entries.iter().zip(&passed.pass).filter(|(_, p)| **p)
+            {
+                let folded = mg_core::text::fold(b_name);
                 let named = name.is_none_or(|n| {
                     n.split_whitespace().all(|w| folded.contains(&mg_core::text::fold(w)))
                 });
-                let refd = resref.is_none_or(|r| mg_module::query::glob(r, &b.resref.to_string()));
+                let refd = resref.is_none_or(|r| mg_module::query::glob(r, &b_resref.to_string()));
                 if !named || !refd {
                     continue;
                 }
-                let key = ResKey::new(b.resref, kind.restype());
+                let key = ResKey::new(*b_resref, kind.restype());
                 let t = tag(&key);
-                let r = b.resref.to_lowercase().to_string();
-                out.line(format!("{source}\t{ext}\t{r}\t{t}\t{}\t{}", b.name, b.category));
+                let r = b_resref.to_lowercase().to_string();
+                out.line(format!("{source}\t{ext}\t{r}\t{t}\t{b_name}\t{category}"));
                 json.push(serde_json::json!({
                     "kind": "blueprint",
                     "type": ext,
                     "resref": r,
                     "tag": t,
-                    "name": b.name,
+                    "name": b_name,
                     "palette": source,
-                    "category": b.category,
+                    "category": category,
                 }));
             }
         }
     }
-    let group_name = at.map_or(OTHER, |i| g.groups[i].name.as_str());
-    out.note(format!("{} found in {} › {group_name}", json.len(), g.title));
+    // "Kind › Tables or Seats and Size › Large".
+    let said: Vec<String> = named
+        .iter()
+        .map(|g| {
+            let groups: Vec<String> = (chosen.iter().filter(|(h, _)| h.id == g.id))
+                .map(|(g, at)| group_name(g, *at))
+                .collect();
+            format!("{} › {}", g.title, groups.join(" or "))
+        })
+        .collect();
+    out.note(format!("{} found in {}", json.len(), said.join(" and ")));
+    let (g, at) = chosen[0];
     out.json = serde_json::json!({
         "grouping": g.id,
         "title": g.title,
-        "group": group_name,
+        "group": group_name(g, at),
+        "groups": chosen
+            .iter()
+            .map(|(g, at)| serde_json::json!({
+                "grouping": g.id,
+                "title": g.title,
+                "group": group_name(g, *at),
+            }))
+            .collect::<Vec<_>>(),
         "found": json,
     });
     Ok(out)

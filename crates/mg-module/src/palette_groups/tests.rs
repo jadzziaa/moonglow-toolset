@@ -488,3 +488,106 @@ fn a_grouping_s_groups_are_ordered_by_name_when_asked() {
     );
     assert_eq!(names(&m), ["Tables", "beds", "Dishes", "Animals"]);
 }
+
+/// The groupings of the combined filter's tests: Kind (two groups) and
+/// Size (two groups), over five placeables.
+const KIND_AND_SIZE: &str = r#"
+[palette.kind]
+[[palette.kind.group]]
+name = "Tables"
+names = ["table"]
+[[palette.kind.group]]
+name = "Seats"
+names = ["chair", "bench"]
+
+[palette.size]
+title = "Size"
+[[palette.size.group]]
+name = "Large"
+names = ["large"]
+[[palette.size.group]]
+name = "Small"
+names = ["small"]
+"#;
+
+const FIVE: [(&str, &str); 5] = [
+    ("a", "Large Table"),
+    ("b", "Small Table"),
+    ("c", "Large Bench"),
+    ("d", "Chair"),
+    ("e", "Barrel"),
+];
+
+/// [`filter`] over [`FIVE`] by `chosen` (`kind/Tables` and so on): the
+/// ResRefs that pass, and what it said.
+fn filtered(chosen: &[&str]) -> (Vec<&'static str>, Filtered) {
+    let p = read(KIND_AND_SIZE);
+    let keyed: Vec<(ResRef, &str)> =
+        FIVE.iter().map(|(r, n)| (ResRef::from_str(r).unwrap(), *n)).collect();
+    let sorts: Vec<Sorted> =
+        p.palette.list.iter().map(|g| g.sort(BlueprintKind::Placeable, &keyed)).collect();
+    let pairs: Vec<(&Grouping, &Sorted)> = p.palette.list.iter().zip(&sorts).collect();
+    let chosen: Vec<Chosen> = chosen.iter().map(|c| Chosen::parse(c).unwrap()).collect();
+    let f = filter(&pairs, FIVE.len(), &chosen);
+    let passed = FIVE.iter().zip(&f.pass).filter(|(_, p)| **p).map(|((r, _), _)| *r).collect();
+    (passed, f)
+}
+
+#[test]
+fn the_filter_is_or_within_a_grouping_and_and_across_them() {
+    // Nothing chosen: everything.
+    assert_eq!(filtered(&[]).0, ["a", "b", "c", "d", "e"]);
+    // One group; two of one grouping (OR).
+    assert_eq!(filtered(&["kind/Tables"]).0, ["a", "b"]);
+    assert_eq!(filtered(&["kind/Tables", "kind/Seats"]).0, ["a", "b", "c", "d"]);
+    // Two groupings (AND), by id or by title, case aside.
+    assert_eq!(filtered(&["kind/Tables", "size/Large"]).0, ["a"]);
+    assert_eq!(filtered(&["Kind/tables", "SIZE/large"]).0, ["a"]);
+    assert_eq!(filtered(&["kind/Tables", "kind/Seats", "Size/Large"]).0, ["a", "c"]);
+    // Other: what no group of the grouping takes.
+    assert_eq!(filtered(&["kind/Other"]).0, ["e"]);
+    assert_eq!(filtered(&["size/Other", "kind/Seats"]).0, ["d"]);
+    let (_, f) = filtered(&["kind/Tables", "size/Large"]);
+    assert_eq!(f.left, 1);
+    assert_eq!(f.stale, [false, false]);
+}
+
+#[test]
+fn each_group_counts_what_choosing_it_would_leave() {
+    // Kind's counts under Size: Large; Size's under Kind: Tables.
+    let (_, f) = filtered(&["kind/Tables", "size/Large"]);
+    assert_eq!(f.counts[0], [1, 1, 0], "Tables, Seats, Other among the large");
+    assert_eq!(f.counts[1], [1, 1, 0], "Large, Small, Other among the tables");
+    // Nothing chosen: each group's whole count.
+    let (_, f) = filtered(&[]);
+    assert_eq!(f.counts[0], [2, 2, 1]);
+    assert_eq!(f.counts[1], [2, 1, 2]);
+}
+
+#[test]
+fn a_group_chosen_that_is_gone_matches_nothing() {
+    // A group renamed: alone in its grouping, nothing passes; beside a
+    // group that is there, that group's.
+    let (passed, f) = filtered(&["kind/Desks"]);
+    assert!(passed.is_empty());
+    assert_eq!(f.stale, [true]);
+    let (passed, f) = filtered(&["kind/Desks", "kind/Seats"]);
+    assert_eq!(passed, ["c", "d"]);
+    assert_eq!(f.stale, [true, false]);
+    // A grouping taken out: nothing passes.
+    let (passed, f) = filtered(&["theme/Tavern", "kind/Seats"]);
+    assert!(passed.is_empty());
+    assert_eq!(f.stale, [true, false]);
+}
+
+#[test]
+fn a_chosen_group_is_read_from_its_spec() {
+    let c = Chosen::parse("kind/Tables").unwrap();
+    assert_eq!((c.grouping.as_str(), c.group.as_str()), ("kind", "Tables"));
+    assert_eq!(c.spec(), "kind/Tables");
+    // A group's name may hold a slash; the grouping is before the first.
+    assert_eq!(Chosen::parse("kind/Cups/Mugs").unwrap().group, "Cups/Mugs");
+    assert_eq!(Chosen::parse("kind"), None);
+    assert_eq!(Chosen::parse("/Tables"), None);
+    assert_eq!(Chosen::parse("kind/ "), None);
+}

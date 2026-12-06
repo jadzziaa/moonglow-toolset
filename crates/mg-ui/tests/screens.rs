@@ -12060,6 +12060,144 @@ names = ["bed", "beds", "cot", "bedroll"]
     eprintln!("{} (TDoD's: {})", dir.display(), tdod.is_some());
 }
 
+/// The placeables palette's Filter (`target/test-output/screens-palette-filter/`):
+/// `palette_grouped_by_kind`'s project with a second grouping
+/// (`[palette.property]`, authored here). Kind: Tables and Property:
+/// Large with Group by on Category, its popover open, in both themes; in
+/// a pane under 300 points wide; Group by Kind with Property: Large
+/// (`palette-filter-grouped`); and a group that is gone, which matches
+/// nothing (`palette-filter-stale`).
+#[test]
+#[ignore]
+fn palette_combined_filter() {
+    use mg_schema::{ExoString, StructExt, ifo};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-palette-filter");
+    let user = dir.join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    let tdod = (mg_testkit::builder_hak_dirs().into_iter())
+        .map(|d| d.join("tdod_blueprints.hak"))
+        .find(|h| h.is_file());
+    let mut m = mg_module::Module::new();
+    let mut info = mg_gff::Gff::new(*b"IFO ");
+    if let Some(hak) = &tdod {
+        let to = user.join("hak/tdod_blueprints.hak");
+        let _ = std::fs::remove_file(&to);
+        mg_testkit::link_or_copy(hak, &to).unwrap();
+        let mut item = ifo::MOD_HAK_LIST.new_item();
+        item.write(&ifo::mod_hak_list::MOD_HAK, ExoString::from("tdod_blueprints"));
+        info.root.set(ifo::MOD_HAK_LIST.label, mg_gff::Value::List(vec![item]));
+    }
+    m.set_info(&info).unwrap();
+    let path = dir.join("kinds.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    std::fs::write(
+        dir.join("kinds.moonglow.toml"),
+        r#"[palette.kind]
+types = ["utp"]
+words_of = '^.*?:\s*(.*?)\s*(?:,\s*after\b.*?)?\s*(?:\(|\[|$)'
+[[palette.kind.group]]
+name = "Plants"
+names = ["plant", "bush", "fern", "flower", "flowers", "ivy", "tree", "grass", "shrub", "weed"]
+[[palette.kind.group]]
+name = "Containers"
+names = ["chest", "barrel", "barrels", "crate", "crates", "box", "sack", "basket", "urn"]
+[[palette.kind.group]]
+name = "Food"
+names = ["food", "bread", "cheese", "meat", "fish", "fruit", "apple", "ham", "pie"]
+[[palette.kind.group]]
+name = "Lights"
+names = ["lamp", "lantern", "candle", "candles", "torch", "brazier", "chandelier"]
+[[palette.kind.group]]
+name = "Seats"
+names = ["chair", "chairs", "stool", "bench", "throne"]
+[[palette.kind.group]]
+name = "Tables"
+names = ["table", "tables", "desk", "counter"]
+[[palette.kind.group]]
+name = "Beds"
+names = ["bed", "beds", "cot", "bedroll"]
+
+[palette.property]
+types = ["utp"]
+words_of = '^.*?:\s*(.*?)\s*(?:,\s*after\b.*?)?\s*(?:\(|\[|$)'
+[[palette.property.group]]
+name = "Large"
+names = ["large", "big", "huge", "long", "tall"]
+[[palette.property.group]]
+name = "Small"
+names = ["small", "tiny", "short"]
+[[palette.property.group]]
+name = "Broken"
+names = ["broken", "ruined", "damaged", "rotten"]
+[[palette.property.group]]
+name = "Lit"
+names = ["lit", "burning", "fire", "glowing"]
+[[palette.property.group]]
+name = "Open"
+names = ["open", "opened"]
+"#,
+    )
+    .unwrap();
+    let mut app = Moonglow::new(
+        Some(GameInstall::new(&root, Some(user), "en")),
+        Box::new(NoDialogs::default()),
+    );
+    app.open_module(&path);
+    app.palette_dock = true;
+    show_palette(&mut app);
+    app.palette.kind = mg_module::palette::BlueprintKind::Placeable;
+    (app.palette.tiles, app.palette.custom) = (false, false);
+    app.palette.filter.clear();
+    app.settings.palette_gallery = false;
+    let chosen = |specs: &[&str]| specs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    app.settings.palette_filter.insert("utp".into(), chosen(&["kind/Tables", "property/Large"]));
+    let mut held = Some(app);
+    for light in [false, true] {
+        let theme = if light { "light" } else { "dark" };
+        let mut app = held.take().expect("the window");
+        app.settings.light_theme = light;
+        app.settings.right_dock_width = Some(380);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1400.0, 1000.0))
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.run_steps(8);
+        shoot_in(&mut h, &dir, &format!("palette-filter-{theme}"), light);
+        h.get_by_label("Filter (2)").click();
+        h.run_steps(4);
+        shoot_in(&mut h, &dir, &format!("palette-filter-open-{theme}"), light);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        if light {
+            // A pane under 300 points: the chips wrap under Filter.
+            h.state_mut().settings.right_dock_width = Some(270);
+            h.run_steps(8);
+            shoot_in(&mut h, &dir, "palette-filter-narrow", light);
+            h.state_mut().settings.right_dock_width = Some(380);
+            // Group by Kind, Property: Large on top of it.
+            let s = &mut h.state_mut().settings;
+            s.palette_group_by.insert("utp".into(), "kind".into());
+            s.palette_filter.insert("utp".into(), chosen(&["property/Large"]));
+            h.run_steps(8);
+            shoot_in(&mut h, &dir, "palette-filter-grouped", light);
+            // A group renamed since: its chip grayed, nothing shown.
+            let s = &mut h.state_mut().settings;
+            s.palette_group_by.remove("utp");
+            s.palette_filter.insert("utp".into(), chosen(&["property/Huge"]));
+            h.run_steps(8);
+            shoot_in(&mut h, &dir, "palette-filter-stale", light);
+            h.state_mut()
+                .settings
+                .palette_filter
+                .insert("utp".into(), chosen(&["kind/Tables", "property/Large"]));
+        }
+        held = Some(h.into_state());
+    }
+    eprintln!("{} (TDoD's: {})", dir.display(), tdod.is_some());
+}
+
 /// The theme's second round (`target/test-output/screens-theme-rows/`): a
 /// game blueprint viewed (its check boxes read only, one under the
 /// pointer), a script's editor with the keys (no frame around the code)

@@ -272,6 +272,106 @@ pub struct Sorted {
     pub other: Vec<usize>,
 }
 
+/// A group chosen in the combined filter: a grouping (its id, or its
+/// title) and one of its groups, or [`OTHER`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Chosen {
+    pub grouping: String,
+    pub group: String,
+}
+
+impl Chosen {
+    /// `kind/Tables`: a grouping, a slash and a group (or Other). The
+    /// grouping is the part before the first slash, so a group's name
+    /// may hold one.
+    pub fn parse(spec: &str) -> Option<Chosen> {
+        let (grouping, group) = spec.split_once('/')?;
+        let (grouping, group) = (grouping.trim(), group.trim());
+        (!grouping.is_empty() && !group.is_empty())
+            .then(|| Chosen { grouping: grouping.into(), group: group.into() })
+    }
+
+    /// As [`Chosen::parse`] reads it: `kind/Tables`.
+    pub fn spec(&self) -> String {
+        format!("{}/{}", self.grouping, self.group)
+    }
+
+    /// Whether it is of `g`: by its id, or its title (case ignored).
+    pub fn of(&self, g: &Grouping) -> bool {
+        self.grouping == g.id
+            || self.grouping.eq_ignore_ascii_case(&g.id)
+            || self.grouping.eq_ignore_ascii_case(&g.title)
+    }
+}
+
+/// What the combined filter lets through ([`filter`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Filtered {
+    /// For each entry, whether it passes.
+    pub pass: Vec<bool>,
+    /// How many pass.
+    pub left: usize,
+    /// For each grouping given, in order: each of its groups' count, then
+    /// Other's. A count is of the entries in the group that pass the
+    /// other groupings' choices: what choosing it alone in its grouping
+    /// would leave.
+    pub counts: Vec<Vec<usize>>,
+    /// For each group chosen, in order: it names no group now (a grouping
+    /// or a group renamed or taken out). It matches nothing.
+    pub stale: Vec<bool>,
+}
+
+/// The combined filter over `n` entries, each grouping (with its
+/// [`Grouping::sort`] of them) one of `sorted`: an entry passes where,
+/// in each grouping with a group chosen, it is in one of those chosen
+/// (OR within a grouping, AND across them). A group chosen that names no
+/// group of the groupings given matches nothing: alone in its grouping,
+/// nothing passes, so the palette never shows more than was chosen.
+pub fn filter(sorted: &[(&Grouping, &Sorted)], n: usize, chosen: &[Chosen]) -> Filtered {
+    let mut stale = vec![true; chosen.len()];
+    // What each grouping lets through: all, where none of its groups is
+    // chosen.
+    let mut allowed: Vec<Option<Vec<bool>>> = vec![None; sorted.len()];
+    for (c, chose) in chosen.iter().enumerate() {
+        let Some(gi) = sorted.iter().position(|(g, _)| chose.of(g)) else { continue };
+        let (g, s) = sorted[gi];
+        let allow = allowed[gi].get_or_insert_with(|| vec![false; n]);
+        let members = match chose.group.eq_ignore_ascii_case(OTHER) {
+            true => Some(&s.other),
+            false => g.group(&chose.group).and_then(|i| s.groups.get(i)),
+        };
+        if let Some(members) = members {
+            stale[c] = false;
+            members.iter().filter(|&&i| i < n).for_each(|&i| allow[i] = true);
+        }
+    }
+    // A chosen grouping that is not among those given (not offered in
+    // this palette, or taken out) lets nothing through.
+    let foreign = chosen.iter().any(|c| !sorted.iter().any(|(g, _)| c.of(g)));
+    // How many groupings each entry fails.
+    let fails: Vec<u32> = (0..n)
+        .map(|i| {
+            let failed = allowed.iter().filter(|a| a.as_ref().is_some_and(|a| !a[i])).count();
+            failed as u32 + u32::from(foreign)
+        })
+        .collect();
+    let pass: Vec<bool> = fails.iter().map(|&f| f == 0).collect();
+    let left = pass.iter().filter(|p| **p).count();
+    let counts = sorted
+        .iter()
+        .enumerate()
+        .map(|(gi, (_, s))| {
+            let but = |i: usize| {
+                let own = allowed[gi].as_ref().is_some_and(|a| !a[i]);
+                fails[i] == u32::from(own)
+            };
+            let count = |m: &Vec<usize>| m.iter().filter(|&&i| i < n && but(i)).count();
+            s.groups.iter().chain(std::iter::once(&s.other)).map(count).collect()
+        })
+        .collect();
+    Filtered { pass, left, counts, stale }
+}
+
 impl Groupings {
     /// The grouping of an id or a title (case ignored).
     pub fn find(&self, name: &str) -> Option<&Grouping> {
