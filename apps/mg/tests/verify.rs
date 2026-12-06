@@ -573,7 +573,8 @@ fn verify_says_what_verify_run_finds() {
 
 /// A project's `[fields]` (its names, tips, and hidden fields of the door,
 /// placeable, and creature Properties): what it cannot use is a note of
-/// Verify's, with its line; a field it hides that holds a value is no
+/// Verify's, with its line (a path that is no field's, a row a type does
+/// not have, a column that cannot be hidden among them); a field it hides that holds a value is no
 /// finding (the owner's ruling 63-1b): the value is the game's, kept.
 #[test]
 fn verify_notes_what_project_fields_cannot_use_and_not_a_hidden_value() {
@@ -601,6 +602,9 @@ fn verify_notes_what_project_fields_cannot_use_and_not_a_hidden_value() {
          Will = { hidden = true, label = \"Spirit\" }\n\
          Fort = { label = \"Armor class\", colour = \"red\" }\n\
          OpenLockDc = { label = \"Lock difficulty\" }\n\
+         \"MiscVisuals/Cursor\" = { label = \"Pointer\" }\n\
+         \"row:Size\" = { hidden = true }\n\
+         \"VarTable/Name\" = { hidden = true }\n\
          [fields.item]\n\
          Cost = { hidden = true }\n",
     )
@@ -610,7 +614,13 @@ fn verify_notes_what_project_fields_cannot_use_and_not_a_hidden_value() {
     for note in [
         "moonglow.toml:4: [fields.door] Fort: \\\"colour\\\" is not a key (label, tooltip, hidden)",
         "moonglow.toml:5: [fields.door] OpenLockDc: the field is OpenLockDC",
-        "moonglow.toml:6: [fields.item]: the types are door, placeable, creature",
+        "moonglow.toml:6: [fields.door] MiscVisuals/Cursor is not a field that Properties shows \
+         for a door",
+        "moonglow.toml:7: [fields.door] row:Size is not a row of a door's Properties (its rows: \
+         row:Highlight color, row:Text bubble)",
+        "moonglow.toml:8: [fields.door] VarTable/Name: this column cannot be hidden (a variable is \
+         known by its name). Its label and tooltip apply.",
+        "moonglow.toml:9: [fields.item]: the types are door, placeable, creature",
     ] {
         assert!(notes.contains(note), "{note}\n{notes}");
     }

@@ -108,24 +108,27 @@ fn cursor_name(v: i64) -> String {
 /// The page: everything (`full`), or only `MiscVisuals` (triggers).
 pub(super) fn page(f: &mut Form<'_>, ui: &mut Ui, full: bool) {
     if full {
-        crate::widgets::section_heading(ui, "Texture Replacements");
-        f.mixed_line(ui, "TextureReplace");
-        ui.weak("A texture of the object's models drawn with another (not PLT textures).");
-        super::replacements::textures(f, ui);
-        ui.add_space(crate::widgets::SECTION_GAP);
-        crate::widgets::section_heading(ui, "Animation Replacements");
-        f.mixed_line(ui, "AnimationReplace");
-        ui.weak("An animation of the object's model played as another.");
-        super::replacements::animations(f, ui);
-        ui.add_space(crate::widgets::SECTION_GAP);
-        crate::widgets::section_heading(ui, "Shader Parameters");
-        f.mixed_line(ui, "Material");
-        ui.weak(
-            "Values a material's shader reads (uniforms): only an MTR that names its own \
-             shaders (customshadervs, customshaderfs) gets them.",
-        );
-        shader_params(f, ui);
-        ui.separator();
+        if f.list_heading(ui, "Texture Replacements", "TextureReplace") {
+            f.mixed_line(ui, "TextureReplace");
+            ui.weak("A texture of the object's models drawn with another (not PLT textures).");
+            super::replacements::textures(f, ui);
+            ui.add_space(crate::widgets::SECTION_GAP);
+        }
+        if f.list_heading(ui, "Animation Replacements", "AnimationReplace") {
+            f.mixed_line(ui, "AnimationReplace");
+            ui.weak("An animation of the object's model played as another.");
+            super::replacements::animations(f, ui);
+            ui.add_space(crate::widgets::SECTION_GAP);
+        }
+        if f.list_heading(ui, "Shader Parameters", "Material") {
+            f.mixed_line(ui, "Material");
+            ui.weak(
+                "Values a material's shader reads (uniforms): only an MTR that names its own \
+                 shaders (customshadervs, customshaderfs) gets them.",
+            );
+            shader_params(f, ui);
+            ui.separator();
+        }
     }
     misc(f, ui);
 }
@@ -379,128 +382,144 @@ fn misc(f: &mut Form<'_>, ui: &mut Ui) {
     let rgb = ["HiliteColorR", "HiliteColorG", "HiliteColorB"].map(|l| s.float(l).unwrap_or(-1.0));
     super::form_grid(ui, f.id("MiscVisuals")).spacing([12.0, 6.0]).show(ui, |ui| {
         // The highlight color: -1 each for the game's.
-        crate::widgets::field_label(ui, "Highlight color");
-        f.mark_mixed_in(ui, "MiscVisuals", &["HiliteColorR", "HiliteColorG", "HiliteColorB"]);
-        super::row(ui, |ui| {
-            let custom = rgb.iter().all(|c| *c >= 0.0);
-            let mut on = custom;
-            if ui.check_box(&mut on, "Own color").changed() {
-                let v = if on { [1.0, 1.0, 1.0] } else { [-1.0; 3] };
-                set_highlight(f, v);
-            }
-            if custom {
-                let pending_id = f.id("HiliteColor").with("pending");
-                let pending: Option<[f32; 3]> = ui.data(|d| d.get_temp(pending_id));
-                let mut c = pending.unwrap_or(rgb);
-                let (picked, open) = ui
-                    .push_id(f.id("HiliteColor"), |ui| {
-                        let popup = ui.auto_id_with("popup");
-                        let changed = crate::color_button::edit_rgb(ui, &mut c).changed();
-                        (changed, egui::Popup::is_id_open(ui.ctx(), popup))
-                    })
-                    .inner;
-                if picked {
-                    ui.data_mut(|d| d.insert_temp(pending_id, c));
+        if let Some(shown) = f.field("Highlight color", "row:Highlight color") {
+            shown.label(ui);
+            let what = shown.name.as_str();
+            f.mark_mixed_in(ui, "MiscVisuals", &["HiliteColorR", "HiliteColorG", "HiliteColorB"]);
+            super::row(ui, |ui| {
+                let custom = rgb.iter().all(|c| *c >= 0.0);
+                let mut on = custom;
+                if ui.check_box(&mut on, "Own color").changed() {
+                    let v = if on { [1.0, 1.0, 1.0] } else { [-1.0; 3] };
+                    set_highlight(f, what, v);
                 }
-                if !open && let Some(v) = ui.data(|d| d.get_temp::<[f32; 3]>(pending_id)) {
-                    ui.data_mut(|d| d.remove::<[f32; 3]>(pending_id));
-                    if v != rgb {
-                        set_highlight(f, v);
+                if custom {
+                    let pending_id = f.id("HiliteColor").with("pending");
+                    let pending: Option<[f32; 3]> = ui.data(|d| d.get_temp(pending_id));
+                    let mut c = pending.unwrap_or(rgb);
+                    let (picked, open) = ui
+                        .push_id(f.id("HiliteColor"), |ui| {
+                            let popup = ui.auto_id_with("popup");
+                            let changed = crate::color_button::edit_rgb(ui, &mut c).changed();
+                            (changed, egui::Popup::is_id_open(ui.ctx(), popup))
+                        })
+                        .inner;
+                    if picked {
+                        ui.data_mut(|d| d.insert_temp(pending_id, c));
                     }
-                }
-            }
-        });
-        ui.end_row();
-
-        crate::widgets::field_label(ui, "Mouse cursor");
-        f.mark_mixed_in(ui, "MiscVisuals", &["MouseCursor"]);
-        let current = int("MouseCursor", -1);
-        let mut pick = current;
-        let cursors = || {
-            let custom = (0..100).map(|n| 93 + 2 * n);
-            std::iter::once(-1).chain(CURSORS.iter().map(|c| c.0)).chain(custom).collect()
-        };
-        crate::widgets::dropdown(f.id("MouseCursor"))
-            .selected_text(cursor_name(current))
-            .show_with(ui, &mut pick, cursors, |ui, pick| {
-                ui.selectable_value(pick, -1, cursor_name(-1));
-                for (v, n) in CURSORS {
-                    ui.selectable_value(pick, v, n);
-                }
-                for n in 0..100 {
-                    ui.selectable_value(pick, 93 + 2 * n, format!("Custom {n:02}"));
-                }
-            });
-        if pick != current {
-            f.set_misc("Mouse cursor", &[("MouseCursor", Value::Int(pick as i32))]);
-        }
-        ui.end_row();
-
-        crate::widgets::field_label(ui, "Text bubble");
-        f.mark_mixed_in(ui, "MiscVisuals", &["TextBubbleType", "TextBubbleText"]);
-        super::row(ui, |ui| {
-            let mode = int("TextBubbleType", 0);
-            let mut pick = mode;
-            let modes: Vec<i64> = (0..BUBBLE_MODES.len() as i64).collect();
-            crate::widgets::dropdown(f.id("TextBubbleType"))
-                .selected_text(BUBBLE_MODES.get(mode as usize).copied().unwrap_or("?"))
-                .show(ui, &mut pick, &modes, |m| BUBBLE_MODES[*m as usize]);
-            if pick != mode {
-                f.set_misc("Text bubble", &[("TextBubbleType", Value::Int(pick as i32))]);
-            }
-            if mode != 0 {
-                let current = decode(s.string("TextBubbleText").unwrap_or_default());
-                let id = f.id("TextBubbleText");
-                if let Some(v) = commit_text(f.app, ui, id, &current, false, 200.0) {
-                    f.set_misc("Text bubble", &[("TextBubbleText", Value::String(encode(&v)))]);
-                }
-                let cur_shown = crate::text::to_editor(&current).0;
-                f.hold_command(ui, id, false, |form, buf| {
-                    if buf == cur_shown {
-                        return None;
-                    }
-                    let v = crate::text::with_line_ends(buf, &current);
-                    Some(form.misc_command(
-                        "Text bubble",
-                        &[("TextBubbleText", Value::String(encode(&v)))],
-                    ))
-                });
-            }
-        });
-        ui.end_row();
-
-        // What shows on mouse-over and Tab: -1 for the game's choice.
-        crate::widgets::field_label(ui, "Shown");
-        f.mark_mixed_in(ui, "MiscVisuals", &["UiDiscoverMask"]);
-        ui.vertical(|ui| {
-            let mask = int("UiDiscoverMask", -1);
-            let mut default = mask < 0;
-            if ui.check_box(&mut default, "As the game decides").changed() {
-                let v = if default { -1 } else { DEFAULT_DISCOVERY };
-                f.set_misc("Shown", &[("UiDiscoverMask", Value::Int(v as i32))]);
-            }
-            if !default {
-                ui.horizontal_wrapped(|ui| {
-                    for (bit, n) in DISCOVERY {
-                        let mut on = mask & bit != 0;
-                        if ui.check_box(&mut on, n).changed() {
-                            let v = if on { mask | bit } else { mask & !bit };
-                            f.set_misc("Shown", &[("UiDiscoverMask", Value::Int(v as i32))]);
+                    if !open && let Some(v) = ui.data(|d| d.get_temp::<[f32; 3]>(pending_id)) {
+                        ui.data_mut(|d| d.remove::<[f32; 3]>(pending_id));
+                        if v != rgb {
+                            set_highlight(f, what, v);
                         }
                     }
-                });
-            }
-        });
-        ui.end_row();
+                }
+            });
+            ui.end_row();
+        }
 
-        crate::widgets::field_label(ui, "Visible distance");
+        if let Some(shown) = f.field("Mouse cursor", "MiscVisuals/MouseCursor") {
+            shown.label(ui);
+            f.mark_mixed_in(ui, "MiscVisuals", &["MouseCursor"]);
+            let current = int("MouseCursor", -1);
+            let mut pick = current;
+            let cursors = || {
+                let custom = (0..100).map(|n| 93 + 2 * n);
+                std::iter::once(-1).chain(CURSORS.iter().map(|c| c.0)).chain(custom).collect()
+            };
+            crate::widgets::dropdown(f.id("MouseCursor"))
+                .selected_text(cursor_name(current))
+                .show_with(ui, &mut pick, cursors, |ui, pick| {
+                    ui.selectable_value(pick, -1, cursor_name(-1));
+                    for (v, n) in CURSORS {
+                        ui.selectable_value(pick, v, n);
+                    }
+                    for n in 0..100 {
+                        ui.selectable_value(pick, 93 + 2 * n, format!("Custom {n:02}"));
+                    }
+                });
+            if pick != current {
+                f.set_misc(&shown.name, &[("MouseCursor", Value::Int(pick as i32))]);
+            }
+            ui.end_row();
+        }
+
+        if let Some(shown) = f.field("Text bubble", "row:Text bubble") {
+            shown.label(ui);
+            let what = shown.name.as_str();
+            f.mark_mixed_in(ui, "MiscVisuals", &["TextBubbleType", "TextBubbleText"]);
+            super::row(ui, |ui| {
+                let mode = int("TextBubbleType", 0);
+                let mut pick = mode;
+                let modes: Vec<i64> = (0..BUBBLE_MODES.len() as i64).collect();
+                crate::widgets::dropdown(f.id("TextBubbleType"))
+                    .selected_text(BUBBLE_MODES.get(mode as usize).copied().unwrap_or("?"))
+                    .show(ui, &mut pick, &modes, |m| BUBBLE_MODES[*m as usize]);
+                if pick != mode {
+                    f.set_misc(what, &[("TextBubbleType", Value::Int(pick as i32))]);
+                }
+                if mode != 0 {
+                    let current = decode(s.string("TextBubbleText").unwrap_or_default());
+                    let id = f.id("TextBubbleText");
+                    if let Some(v) = commit_text(f.app, ui, id, &current, false, 200.0) {
+                        f.set_misc(what, &[("TextBubbleText", Value::String(encode(&v)))]);
+                    }
+                    let cur_shown = crate::text::to_editor(&current).0;
+                    f.hold_command(ui, id, false, |form, buf| {
+                        if buf == cur_shown {
+                            return None;
+                        }
+                        let v = crate::text::with_line_ends(buf, &current);
+                        Some(
+                            form.misc_command(
+                                what,
+                                &[("TextBubbleText", Value::String(encode(&v)))],
+                            ),
+                        )
+                    });
+                }
+            });
+            ui.end_row();
+        }
+
+        // What shows on mouse-over and Tab: -1 for the game's choice.
+        if let Some(shown) = f.field("Shown", "MiscVisuals/UiDiscoverMask") {
+            shown.label(ui);
+            let what = shown.name.as_str();
+            f.mark_mixed_in(ui, "MiscVisuals", &["UiDiscoverMask"]);
+            ui.vertical(|ui| {
+                let mask = int("UiDiscoverMask", -1);
+                let mut default = mask < 0;
+                if ui.check_box(&mut default, "As the game decides").changed() {
+                    let v = if default { -1 } else { DEFAULT_DISCOVERY };
+                    f.set_misc(what, &[("UiDiscoverMask", Value::Int(v as i32))]);
+                }
+                if !default {
+                    ui.horizontal_wrapped(|ui| {
+                        for (bit, n) in DISCOVERY {
+                            let mut on = mask & bit != 0;
+                            if ui.check_box(&mut on, n).changed() {
+                                let v = if on { mask | bit } else { mask & !bit };
+                                f.set_misc(what, &[("UiDiscoverMask", Value::Int(v as i32))]);
+                            }
+                        }
+                    });
+                }
+            });
+            ui.end_row();
+        }
+
+        let Some(shown) = f.field("Visible distance", "MiscVisuals/VisibleDistance") else {
+            return;
+        };
+        shown.label(ui);
         f.mark_mixed_in(ui, "MiscVisuals", &["VisibleDistance"]);
         super::row(ui, |ui| {
             let v = s.float("VisibleDistance").unwrap_or(DEFAULT_DISTANCE);
             if let Some(n) = crate::widgets::drag_number(ui, v, |d| {
                 d.range(0.0..=1000.0).speed(0.5).max_decimals(1).suffix(" m")
             }) {
-                f.set_misc("Visible distance", &[("VisibleDistance", Value::Float(n))]);
+                f.set_misc(&shown.name, &[("VisibleDistance", Value::Float(n))]);
             }
             ui.weak(format!("the game's default is {DEFAULT_DISTANCE} m"));
         });
@@ -508,9 +527,9 @@ fn misc(f: &mut Form<'_>, ui: &mut Ui) {
     });
 }
 
-fn set_highlight(f: &mut Form<'_>, rgb: [f32; 3]) {
+fn set_highlight(f: &mut Form<'_>, what: &str, rgb: [f32; 3]) {
     f.set_misc(
-        "Highlight color",
+        what,
         &[
             ("HiliteColorR", Value::Float(rgb[0])),
             ("HiliteColorG", Value::Float(rgb[1])),

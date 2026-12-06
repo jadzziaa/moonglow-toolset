@@ -29,20 +29,31 @@ pub(super) fn offered(f: &Form<'_>) -> bool {
     }
 }
 
-/// The field with its label, where the object has it ([`offered`]).
-pub(super) fn row(f: &mut Form<'_>, ui: &mut Ui) {
+/// The field with its label, where the object has it ([`offered`]) and
+/// the project shows it (`row:Scale`): whether it was drawn (the grid's
+/// row to be ended).
+pub(super) fn row(f: &mut Form<'_>, ui: &mut Ui) -> bool {
+    // (A creature's blueprint has the row's key, which only a placed
+    // creature draws.)
+    f.known(ROW);
     if !offered(f) {
-        return;
+        return false;
     }
+    let Some(shown) = f.field("Scale", ROW) else { return false };
     let all_static = f.list_targets().iter().all(|t| is_static(&t.at));
-    crate::widgets::field_label(ui, "Scale");
-    ui.add_enabled_ui(!all_static, |ui| field(f, ui));
+    shown.label(ui);
+    ui.add_enabled_ui(!all_static, |ui| field(f, ui, &shown.name));
+    true
 }
+
+/// The row's key in `[fields]`: it sets ScaleX, ScaleY, and ScaleZ (or
+/// the older VisualTransform's), so it is a row of several fields.
+const ROW: &str = "row:Scale";
 
 /// The slider (the area's view shows a placed object's scale as it is
 /// dragged) and the number, set on each of the objects edited together, the
 /// rest of its own transform left. A static placeable takes none.
-fn field(f: &mut Form<'_>, ui: &mut Ui) {
+fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str) {
     let targets = f.list_targets();
     let current = mg_area::edit::scale_of(&f.root);
     f.mark_if(ui, "Scale", targets.iter().any(|t| mg_area::edit::scale_of(&t.at) != current));
@@ -105,7 +116,7 @@ fn field(f: &mut Form<'_>, ui: &mut Ui) {
             value,
         }));
     }
-    f.apply_each("Scale", out, "Set on");
+    f.apply_each(what, out, "Set on");
 }
 
 /// What the page says of the scale: a creature's blueprint has none, a
@@ -115,6 +126,10 @@ pub(super) fn note(f: &mut Form<'_>, ui: &mut Ui) {
     let weak = |ui: &mut Ui, text: String| {
         ui.add(egui::Label::new(egui::RichText::new(text).weak()).wrap());
     };
+    // (Hidden by the project: nothing said of it.)
+    if f.field_rule(ROW).is_some_and(|r| r.hidden) {
+        return;
+    }
     if f.restype() == ResType::UTC && !f.is_instance() {
         weak(
             ui,

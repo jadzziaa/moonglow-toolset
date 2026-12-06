@@ -689,8 +689,7 @@ fn appearance_fields(f: &mut Form<'_>, ui: &mut Ui, game: &GameData, prefix: Opt
         ] {
             f.row(ui, text, label, |f, ui, name| f.palette_color(ui, game, name, label, palette));
         }
-        if f.is_instance() {
-            super::scale::row(f, ui);
+        if super::scale::row(f, ui) {
             ui.end_row();
         }
     });
@@ -804,21 +803,23 @@ fn classes(f: &mut Form<'_>, ui: &mut Ui) {
         });
         ui.add_space(mg_uikit::form::SECTIONS_GAP);
     }
-    crate::widgets::section_heading(ui, "Classes");
-    if f.several() {
-        classes_together(f, ui, &all, &domains, &schools, &class_int);
-    } else {
-        class_list(f, ui, &list, &all, &domains, &schools, &class_int);
+    if f.list_heading(ui, "Classes", "ClassList") {
+        let cols = ClassColumns::of(f);
+        if f.several() {
+            classes_together(f, ui, &cols, &all, &domains, &schools, &class_int);
+        } else {
+            class_list(f, ui, &cols, &list, &all, &domains, &schools, &class_int);
+        }
+        if ui
+            .add_enabled(!f.several(), egui::Button::new("Levelup Wizard…"))
+            .on_hover_text("Level the creature up by its classes' packages")
+            .on_disabled_hover_text("It levels one creature up at a time")
+            .clicked()
+        {
+            crate::levelup_view::open(f.app, key, base);
+        }
+        ui.add_space(mg_uikit::form::SECTIONS_GAP);
     }
-    if ui
-        .add_enabled(!f.several(), egui::Button::new("Levelup Wizard…"))
-        .on_hover_text("Level the creature up by its classes' packages")
-        .on_disabled_hover_text("It levels one creature up at a time")
-        .clicked()
-    {
-        crate::levelup_view::open(f.app, key, base);
-    }
-    ui.add_space(mg_uikit::form::SECTIONS_GAP);
     crate::widgets::section_heading(ui, "Associates");
     associates(f, ui, &list, &class_int);
     if let Some(shown) = f.field("Default package for autolevelup", "StartingPackage") {
@@ -829,11 +830,67 @@ fn classes(f: &mut Form<'_>, ui: &mut Ui) {
     }
 }
 
+/// The Classes list's columns as the project shows them: the class (its
+/// rows' "Class 1", which the project cannot hide), the level, a cleric's
+/// domains (`row:Domains`: Domain1 and Domain2), and a wizard's school.
+struct ClassColumns {
+    class: FieldShown,
+    level: Option<FieldShown>,
+    domains: Option<FieldShown>,
+    school: Option<FieldShown>,
+}
+
+impl ClassColumns {
+    fn of(f: &mut Form<'_>) -> ClassColumns {
+        ClassColumns {
+            class: f.column_kept("Class", "ClassList/Class"),
+            level: f.column("Level", "ClassList/ClassLevel"),
+            domains: f.field("Domains", "row:Domains"),
+            school: f.column("School", "ClassList/School"),
+        }
+    }
+
+    /// Row `i`'s label: "Class 1", with the project's tip.
+    fn row_label(&self, ui: &mut Ui, i: usize) {
+        let r = ui.label(format!("{} {}", self.class.name, i + 1));
+        self.class.tipped(r);
+    }
+
+    /// The name of row `i`'s level: "Class 1 level".
+    fn level_name(&self, i: usize) -> String {
+        let level = self.level.as_ref().map_or("level".into(), |l| l.name.to_lowercase());
+        format!("{} {} {level}", self.class.name, i + 1)
+    }
+
+    /// The name of a change to a column, `own` where the project gives it
+    /// none ("Class level"; Undo's).
+    fn what<'a>(shown: Option<&'a FieldShown>, own: &'a str) -> &'a str {
+        shown.filter(|s| s.renamed).map_or(own, |s| s.name.as_str())
+    }
+
+    /// The header over the level column, in a wide grid of rows: where a
+    /// project renames or explains it, else none (the rows' names say it).
+    fn header(&self, ui: &mut Ui, rows: usize) {
+        let Some(level) = self.level.as_ref().filter(|l| l.renamed || l.tip.is_some()) else {
+            return;
+        };
+        if rows == 0 {
+            return;
+        }
+        ui.label("");
+        ui.label("");
+        level.column(ui);
+        ui.end_row();
+    }
+}
+
 /// One creature's classes: each with its level, a cleric's domains, a
 /// wizard's school; Add Class.
+#[allow(clippy::too_many_arguments)]
 fn class_list(
     f: &mut Form<'_>,
     ui: &mut Ui,
+    cols: &ClassColumns,
     list: &[Struct],
     all: &[Choice],
     domains: &[Choice],
@@ -853,9 +910,12 @@ fn class_list(
     let grid =
         egui::Grid::new(("utc-classes", key, narrow)).num_columns(if narrow { 2 } else { 4 });
     grid.spacing([12.0, 6.0]).show(ui, |ui| {
+        if !narrow {
+            cols.header(ui, list.len());
+        }
         for (i, c) in list.iter().enumerate() {
             let path = base.clone().item("ClassList", i);
-            ui.label(format!("Class {}", i + 1));
+            cols.row_label(ui, i);
             let class = c.integer("Class").unwrap_or(0);
             if let Some(v) = situated::pick(ui, picks, &format!("class{i}"), all, class) {
                 // By the rule several creatures' classes are changed by
@@ -866,7 +926,7 @@ fn class_list(
                         let out = lists::change_class(&this, class, to);
                         refused = out.left.first().map(|why| format!("Class not changed: {why}"));
                         if !out.edits.is_empty() {
-                            edits.push(("Class", out.edits));
+                            edits.push((ClassColumns::what(Some(&cols.class), "Class"), out.edits));
                         }
                     }
                     Err(_) => refused = Some(format!("Class not changed: row {v} is no class")),
@@ -875,12 +935,16 @@ fn class_list(
             let level = c.integer("ClassLevel").unwrap_or(1);
             let mut row_edits: Vec<(&str, Vec<Edit>)> = Vec::new();
             let mut level_and_remove = |ui: &mut Ui| {
-                crate::widgets::name_number_field(ui, &format!("Class {} level", i + 1));
-                if let Some(v) = spin_number(ui, level, 1..=60) {
-                    row_edits.push((
-                        "Class level",
-                        vec![set(key, &path, "ClassLevel", Value::Short(v as i16))],
-                    ));
+                if let Some(shown) = &cols.level {
+                    crate::widgets::name_number_field(ui, &cols.level_name(i));
+                    let r = ui.scope(|ui| spin_number(ui, level, 1..=60));
+                    shown.tipped(r.response);
+                    if let Some(v) = r.inner {
+                        row_edits.push((
+                            ClassColumns::what(Some(shown), "Class level"),
+                            vec![set(key, &path, "ClassLevel", Value::Short(v as i16))],
+                        ));
+                    }
                 }
                 if ui.add_enabled(list.len() > 1, egui::Button::new("Remove").small()).clicked() {
                     row_edits.push((
@@ -902,31 +966,39 @@ fn class_list(
             // PickSchool); the game reads them (engine_ee_fields.rs). On a
             // row of their own, under the class: beside it, the second
             // domain was at a narrow window's edge.
-            if class_int(class, "PickDomains") == Some(1) {
-                ui.label("Domains");
+            if class_int(class, "PickDomains") == Some(1)
+                && let Some(shown) = &cols.domains
+            {
+                shown.label(ui);
                 super::row(ui, |ui| {
                     for (n, label) in ["Domain1", "Domain2"].into_iter().enumerate() {
                         let name = format!("class{i}-domain{n}");
                         if let Some(v) = optional_pick(ui, picks, &name, domains, c.integer(label))
                         {
                             match byte_row(v, "domains.2da") {
-                                Ok(row) => {
-                                    edits.push(("Domain", vec![set(key, &path, label, row)]))
-                                }
+                                Ok(row) => edits.push((
+                                    ClassColumns::what(Some(shown), "Domain"),
+                                    vec![set(key, &path, label, row)],
+                                )),
                                 Err(why) => refused = Some(why),
                             }
                         }
                     }
                 });
                 ui.end_row();
-            } else if class_int(class, "PickSchool") == Some(1) {
-                ui.label("School");
+            } else if class_int(class, "PickSchool") == Some(1)
+                && let Some(shown) = &cols.school
+            {
+                shown.label(ui);
                 let current = c.integer("School");
                 if let Some(v) =
                     optional_pick(ui, picks, &format!("class{i}-school"), schools, current)
                 {
                     match byte_row(v, "spellschools.2da") {
-                        Ok(row) => edits.push(("School", vec![set(key, &path, "School", row)])),
+                        Ok(row) => edits.push((
+                            ClassColumns::what(Some(shown), "School"),
+                            vec![set(key, &path, "School", row)],
+                        )),
                         Err(why) => refused = Some(why),
                     }
                 }
@@ -963,6 +1035,7 @@ fn class_list(
 fn classes_together(
     f: &mut Form<'_>,
     ui: &mut Ui,
+    cols: &ClassColumns,
     all: &[Choice],
     domains: &[Choice],
     schools: &[Choice],
@@ -980,13 +1053,17 @@ fn classes_together(
     let grid =
         egui::Grid::new(("utc-classes", key, narrow)).num_columns(if narrow { 2 } else { 4 });
     grid.spacing([12.0, 6.0]).show(ui, |ui| {
+        if !narrow {
+            cols.header(ui, merged.len());
+        }
         for (i, m) in merged.iter().enumerate() {
             let class = m.key;
             let is = move |e: &Struct| lists::class(e) == Some(class);
             let c = &m.entry;
-            ui.label(format!("Class {}", i + 1));
+            cols.row_label(ui, i);
             if let Some(v) = situated::pick(ui, picks, &format!("class{i}"), all, class) {
-                change = Some(("Class", lists::change_class(&targets, class, v as i32), "Set on"));
+                let what = ClassColumns::what(Some(&cols.class), "Class");
+                change = Some((what, lists::change_class(&targets, class, v as i32), "Set on"));
             }
             let level = c.integer("ClassLevel").unwrap_or(1);
             let level_of = |e: &Struct| e.integer("ClassLevel");
@@ -996,13 +1073,16 @@ fn classes_together(
                 ui.label("");
             }
             super::row(ui, |ui| {
+                let Some(shown) = &cols.level else { return };
                 f.mark_if(ui, &format!("ClassLevel#{class}"), differs);
-                crate::widgets::name_number_field(ui, &format!("Class {} level", i + 1));
-                if let Some(v) = spin_number(ui, level, 1..=60) {
+                crate::widgets::name_number_field(ui, &cols.level_name(i));
+                let r = ui.scope(|ui| spin_number(ui, level, 1..=60));
+                shown.tipped(r.response);
+                if let Some(v) = r.inner {
                     let out = lists::set(&targets, "ClassList", is, &["ClassLevel"], |e, l| {
                         Some(lists::like(e.get(l), v, Value::Short(0)))
                     });
-                    change = Some(("Class level", out, "Set on"));
+                    change = Some((ClassColumns::what(Some(shown), "Class level"), out, "Set on"));
                 }
             });
             if narrow {
@@ -1036,8 +1116,10 @@ fn classes_together(
                 f.mark_if(ui, &format!("{label}#{class}"), differs);
                 if let Some(v) = optional_pick(ui, picks, name, choices, c.integer(label)) {
                     let (what, table) = match label {
-                        "School" => ("School", "spellschools.2da"),
-                        _ => ("Domain", "domains.2da"),
+                        "School" => {
+                            (ClassColumns::what(cols.school.as_ref(), "School"), "spellschools.2da")
+                        }
+                        _ => (ClassColumns::what(cols.domains.as_ref(), "Domain"), "domains.2da"),
                     };
                     match byte_row(v, table) {
                         Ok(row) => {
@@ -1050,16 +1132,20 @@ fn classes_together(
                     }
                 }
             };
-            if class_int(class, "PickDomains") == Some(1) {
-                ui.label("Domains");
+            if class_int(class, "PickDomains") == Some(1)
+                && let Some(shown) = &cols.domains
+            {
+                shown.label(ui);
                 super::row(ui, |ui| {
                     for (n, label) in ["Domain1", "Domain2"].into_iter().enumerate() {
                         picked(ui, &format!("class{i}-domain{n}"), label, domains);
                     }
                 });
                 ui.end_row();
-            } else if class_int(class, "PickSchool") == Some(1) {
-                ui.label("School");
+            } else if class_int(class, "PickSchool") == Some(1)
+                && let Some(shown) = &cols.school
+            {
+                shown.label(ui);
                 picked(ui, &format!("class{i}-school"), "School", schools);
                 ui.end_row();
             }
@@ -1196,6 +1282,9 @@ fn set(key: ResKey, path: &GffPath, label: &str, value: Value) -> Edit {
 /// and a rank typed is set on each.
 fn skills(f: &mut Form<'_>, ui: &mut Ui) {
     let key = f.key;
+    // (The page is the list, titled by the project's name for it.)
+    f.known("SkillList");
+    let rank_column = f.column_kept("Rank", "SkillList/Rank");
     let skills = f.choices("skills", Some("Name"), Some("Label"));
     let described_by = f.app.game.clone();
     let targets = f.list_targets();
@@ -1223,7 +1312,7 @@ fn skills(f: &mut Form<'_>, ui: &mut Ui) {
                     .spacing([24.0, mg_uikit::metrics::TABLE_RULE])
                     .show(ui, |ui| {
                         ui.strong("Skill");
-                        ui.strong("Rank");
+                        rank_column.column(ui);
                         ui.end_row();
                         for s in skills.iter().skip(half * per).take(per) {
                             let r = ui.label(&s.text);
@@ -1261,7 +1350,8 @@ fn skills(f: &mut Form<'_>, ui: &mut Ui) {
         // (The list is indexed by skill: missing entries up to it are
         // added.)
         let out = lists::set_skill_rank(&targets, row, v as u8);
-        f.apply_each("Skill rank", out, "Set on");
+        let what = if rank_column.renamed { rank_column.name.as_str() } else { "Skill rank" };
+        f.apply_each(what, out, "Set on");
     }
 }
 

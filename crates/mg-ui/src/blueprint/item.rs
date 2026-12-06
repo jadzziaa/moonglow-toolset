@@ -1068,7 +1068,7 @@ fn appearance(f: &mut Form<'_>, ui: &mut Ui, game: &GameData) {
         }
     }
     if super::scale::offered(f) {
-        super::row(ui, |ui| super::scale::row(f, ui));
+        super::row(ui, |ui| _ = super::scale::row(f, ui));
         super::scale::note(f, ui);
     }
     let load_order = f.app.load_order;

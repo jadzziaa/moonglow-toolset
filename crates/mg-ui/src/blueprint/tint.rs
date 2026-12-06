@@ -17,15 +17,22 @@ use mg_rules::tint;
 use super::Form;
 use crate::Action;
 
-/// The section.
+/// The section's key in `[fields]`: it sets several locals, so it is
+/// named as a row of several fields.
+const ROW: &str = "row:Tint";
+
+/// The section, where the project shows it ([`ROW`]).
 pub(super) fn section(f: &mut Form<'_>, ui: &mut Ui) {
+    // (Its key is the placeable's, drawn or not.)
+    f.known(ROW);
     let Some(game) = f.app.game.clone() else { return };
     let materials = tintable(ui, &game, f.app.load_order, &f.root);
     let tints = tint::of_object(&f.root);
     if materials.is_empty() && tints.is_empty() {
         return;
     }
-    crate::widgets::section_heading(ui, "Tint");
+    let Some(heading) = f.section_shown("Tint", ROW) else { return };
+    heading.heading(ui);
     ui.weak(
         "The color The Domains of Dread's scripts give the placeable's fabric as the module \
          loads (its tdod_tint variables): the whole object's, and a material's own over it.",
@@ -75,7 +82,7 @@ pub(super) fn section(f: &mut Form<'_>, ui: &mut Ui) {
     });
     ui.add_space(crate::widgets::SECTION_GAP);
     if let Some((local, value)) = set {
-        let what = if value.is_some() { "Tint" } else { "Clear tint" };
+        let what = if value.is_some() { heading.name.as_str() } else { "Clear tint" };
         set_local(f, what, &local, value.as_deref());
     }
     // (While it is picked, the area views draw it: `var_preview`.)

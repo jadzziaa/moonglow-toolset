@@ -25,6 +25,21 @@ fn project_harness(
     fields: &str,
     height: f32,
 ) -> Option<(Harness<'static, Moonglow>, ResKey, std::path::PathBuf)> {
+    project_harness_with(name, &[copy], t, fields, height, |_| {})
+        .map(|(h, keys, path)| (h, keys[0], path))
+}
+
+/// [`project_harness`] with each copy (`copies`, opened together where
+/// there are several) changed by `change` first.
+fn project_harness_with(
+    name: &str,
+    copies: &[&str],
+    t: ResType,
+    fields: &str,
+    height: f32,
+    change: impl Fn(&mut mg_gff::Struct),
+) -> Option<(Harness<'static, Moonglow>, Vec<ResKey>, std::path::PathBuf)> {
+    let copy = copies[0];
     let Some(root) = mg_testkit::nwn_root() else {
         eprintln!("skipped: no game install");
         return None;
@@ -38,16 +53,23 @@ fn project_harness(
     let said = &app.ws.as_ref().unwrap().module.project_file.warnings;
     assert!(said.is_empty(), "{said:?}");
     let game = app.game.as_deref().unwrap();
-    let data = game.resman.get_named(name, t).unwrap().into_owned();
-    let key = ResKey::parse(copy, t).unwrap();
-    app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new(
-        "copy",
-        vec![mg_edit::Edit::SetResource { key, data: Some(data) }],
-    )));
-    app.actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(key)));
+    let mut gff = mg_gff::Gff::read(&game.resman.get_named(name, t).unwrap()).unwrap();
+    change(&mut gff.root);
+    let data = gff.to_bytes().unwrap();
+    let keys: Vec<ResKey> = copies.iter().map(|c| ResKey::parse(c, t).unwrap()).collect();
+    let edits = keys
+        .iter()
+        .map(|&key| mg_edit::Edit::SetResource { key, data: Some(data.clone()) })
+        .collect();
+    app.actions.push(mg_ui::Action::Apply(mg_edit::Command::new("copy", edits)));
+    let tab = match keys.len() {
+        1 => Tab::Blueprint(keys[0]),
+        _ => Tab::Blueprints(keys.clone()),
+    };
+    app.actions.push(mg_ui::Action::OpenTab(tab));
     close_tab(&mut app, &Tab::ModuleProperties);
     app.palette_dock = false;
-    Some((harness(app, 1000.0, height), key, path))
+    Some((harness(app, 1000.0, height), keys, path))
 }
 
 /// The renamed fields show the project's names, a tip on the name where
@@ -168,12 +190,38 @@ fn the_forms_draw_the_fields_the_project_can_name() {
         "Area Transition",
         "Scripts",
         "Advanced",
+        "Variables",
+        "Visuals",
         "Description",
         "Comments",
     ];
-    let placeable = ["Basic", "Lock", "Trap", "Scripts", "Advanced", "Description", "Comments"];
-    let creature =
-        ["Basic", "Statistics", "Appearance", "Classes", "Scripts", "Advanced", "Comments"];
+    let placeable = [
+        "Basic",
+        "Inventory",
+        "Lock",
+        "Trap",
+        "Scripts",
+        "Advanced",
+        "Variables",
+        "Visuals",
+        "Description",
+        "Comments",
+    ];
+    let creature = [
+        "Basic",
+        "Statistics",
+        "Appearance",
+        "Classes",
+        "Skills",
+        "Feats",
+        "Special Abilities",
+        "Inventory",
+        "Scripts",
+        "Advanced",
+        "Variables",
+        "Visuals",
+        "Comments",
+    ];
     for (name, t, pages) in [
         ("nw_door_ttr_01", ResType::UTD, &door[..]),
         ("plc_chest1", ResType::UTP, &placeable[..]),
@@ -235,4 +283,164 @@ fn a_preset_is_named_by_its_own_name() {
     settle(&mut h);
     assert_ne!(field(&mut h, &key).integer("GoodEvil"), before.integer("GoodEvil"));
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Alignment"));
+}
+
+/// A creature's Classes as a team names them: the section's title and tip,
+/// the class column in each row's name, the level column's heading with
+/// its tip; Special Abilities hidden, its page off the list and said in
+/// the note under the first page; Undo by the level column's name.
+const CLASS_FIELDS: &str = "[fields.creature]\n\
+    ClassList = { label = \"Paths\", tooltip = \"The paths the creature walks.\" }\n\
+    \"ClassList/Class\" = { label = \"Path\" }\n\
+    \"ClassList/ClassLevel\" = { label = \"Steps\", tooltip = \"How far along the path.\" }\n\
+    SpecAbilityList = { hidden = true }\n";
+
+/// Whether `text` is shown: a label's words are its node's value, and the
+/// field it names has them as its label.
+fn shown(h: &Harness<'_, Moonglow>, text: &str) -> bool {
+    h.query_all_by_label(text).count() + h.query_all_by_value(text).count() > 0
+}
+
+/// The rectangle of the label (a node of role Label) that reads `text`.
+fn label_rect(h: &Harness<'_, Moonglow>, text: &str) -> egui::Rect {
+    let is_label =
+        |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == egui::accesskit::Role::Label;
+    h.get_all_by_value(text).find(is_label).unwrap_or_else(|| panic!("the label {text}")).rect()
+}
+
+#[test]
+fn a_list_s_section_and_columns_take_the_project_s_names_and_a_hidden_page_goes() {
+    let Some((mut h, key, _)) =
+        project_harness("nw_bandit001", "classes_named", ResType::UTC, CLASS_FIELDS, 1200.0)
+    else {
+        return;
+    };
+    settle(&mut h);
+    // The page is off the list, and the note under the first page says so.
+    assert!(page_row(&h, "Special Abilities").is_none(), "the hidden page listed");
+    let note = "1 page hidden by the project: Special Abilities";
+    assert!(h.query_all_by_value(note).next().is_some(), "the note");
+    page(&mut h, "Classes");
+    assert!(shown(&h, "Paths"), "the section's title");
+    assert!(shown(&h, "Path 1"), "the class column's name");
+    assert!(shown(&h, "Steps"), "the level column's heading");
+    assert!(!shown(&h, "Class 1"), "Moonglow's name for the column");
+    let rect = label_rect(&h, "Paths");
+    assert_eq!(tip_at(&mut h, rect).as_deref(), Some("The paths the creature walks."));
+    let rect = label_rect(&h, "Steps");
+    assert_eq!(tip_at(&mut h, rect).as_deref(), Some("How far along the path."));
+    // A change to the level is named by the column's name.
+    let before = field(&mut h, &key);
+    let level = |s: &mg_gff::Struct| s.list("ClassList").unwrap()[0].integer("ClassLevel");
+    h.get_by_label("Path 1 steps: One More").click();
+    settle(&mut h);
+    assert_eq!(level(&field(&mut h, &key)), level(&before).map(|l| l + 1));
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Steps"));
+}
+
+/// Two creatures edited together show the list's names as one does.
+#[test]
+fn objects_edited_together_show_the_list_s_names() {
+    let Some((mut h, keys, _)) = project_harness_with(
+        "nw_bandit001",
+        &["classes_a", "classes_b"],
+        ResType::UTC,
+        CLASS_FIELDS,
+        1200.0,
+        |_| {},
+    ) else {
+        return;
+    };
+    settle(&mut h);
+    assert_eq!(keys.len(), 2);
+    assert!(page_row(&h, "Special Abilities").is_none(), "the hidden page listed");
+    page(&mut h, "Classes");
+    for name in ["Paths", "Path 1", "Steps"] {
+        assert!(shown(&h, name), "{name} shown");
+    }
+    assert!(!shown(&h, "Class 1"), "Moonglow's name for the column");
+}
+
+/// A placeable's fields in a struct and its rows of several fields as a
+/// team names them: the cursor (in MiscVisuals) renamed with a tip, the
+/// texture replacements' section renamed, Scale explained, and Tint
+/// hidden (said in the page's note).
+const VISUAL_FIELDS: &str = "[fields.placeable]\n\
+    \"MiscVisuals/MouseCursor\" = { label = \"Pointer\", tooltip = \"The cursor over it.\" }\n\
+    TextureReplace = { label = \"Swapped textures\" }\n\
+    \"row:Scale\" = { tooltip = \"Its size as the game draws it.\" }\n\
+    \"row:Tint\" = { hidden = true }\n";
+
+/// The placeable given a tint's local (the Tint section shows for it,
+/// where the project does not hide it) and a cursor (its MiscVisuals).
+fn tinted(root: &mut mg_gff::Struct) {
+    use mg_gff::{Struct, Value};
+    let mut var = Struct::new(0);
+    var.set("Name", Value::String(b"tdod_tint".to_vec()));
+    var.set("Type", Value::Dword(3));
+    var.set("Value", Value::String(b"#808080".to_vec()));
+    root.set("VarTable", Value::List(vec![var]));
+    let mut misc = Struct::new(8);
+    misc.set("MouseCursor", Value::Int(25));
+    root.set("MiscVisuals", Value::Struct(misc));
+}
+
+#[test]
+fn a_struct_s_field_and_rows_of_several_fields_take_the_project_s_names() {
+    let Some((mut h, keys, _)) = project_harness_with(
+        "plc_chest1",
+        &["visuals_named"],
+        ResType::UTP,
+        VISUAL_FIELDS,
+        1200.0,
+        tinted,
+    ) else {
+        return;
+    };
+    let key = keys[0];
+    settle(&mut h);
+    // Scale, on Basic: the project's tip on Moonglow's name.
+    let rect = label_rect(&h, "Scale");
+    assert_eq!(tip_at(&mut h, rect).as_deref(), Some("Its size as the game draws it."));
+    page(&mut h, "Visuals");
+    assert!(shown(&h, "Pointer"), "the cursor's name");
+    assert!(!shown(&h, "Mouse cursor"), "Moonglow's name for the cursor");
+    assert!(shown(&h, "Swapped textures"), "the section's title");
+    assert!(!shown(&h, "Texture Replacements"), "Moonglow's title");
+    let rect = label_rect(&h, "Pointer");
+    assert_eq!(tip_at(&mut h, rect).as_deref(), Some("The cursor over it."));
+    // Tint hidden: its rows not drawn, the note under the page.
+    assert!(!shown(&h, "Whole object"), "the Tint section");
+    let note = "1 section hidden by the project: Tint";
+    assert!(h.query_all_by_value(note).next().is_some(), "the note");
+    // The local the section sets is kept.
+    let vars = field(&mut h, &key);
+    assert_eq!(vars.list("VarTable").map(<[_]>::len), Some(1));
+}
+
+/// Edit GFF shows the project's name beside a field in a struct.
+#[test]
+fn the_gff_view_shows_the_project_s_name_beside_a_nested_field() {
+    let Some((mut h, keys, _)) = project_harness_with(
+        "plc_chest1",
+        &["visuals_gff"],
+        ResType::UTP,
+        VISUAL_FIELDS,
+        1000.0,
+        tinted,
+    ) else {
+        return;
+    };
+    let key = keys[0];
+    // (The GFF view's alone: the Properties window shows the name too.)
+    close_tab(h.state_mut(), &Tab::Blueprint(key));
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Gff(key)));
+    settle(&mut h);
+    assert!(!shown(&h, "Pointer"), "folded");
+    h.get_by_label("1 fields").scroll_to_me();
+    settle(&mut h);
+    h.get_by_label("1 fields").click();
+    settle(&mut h);
+    assert!(shown(&h, "MouseCursor"), "the field");
+    assert!(shown(&h, "Pointer"), "the project's name beside it");
 }

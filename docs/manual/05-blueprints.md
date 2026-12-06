@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T14:08:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:08:41Z }
 ---
 
 # Blueprints
@@ -1480,6 +1480,9 @@ The team writes these in the project file, in `[fields.door]`,
 `[fields.placeable]`, and `[fields.creature]`
 ([Field names](03-modules.md#field-names)). For example, a team whose
 doors use Fortitude as their armor class names the field "Armor class".
+The same keys name a field in a struct (the Visuals page's mouse
+cursor), a list (its page or section), a list's column, and a row of
+several fields (the scale, the tint).
 
 - The project's name replaces Moonglow's name on the field's row. The
   name applies to the blueprint and to each object of that type that is
@@ -1488,22 +1491,34 @@ doors use Fortitude as their armor class names the field "Armor class".
 - A long name wraps in the column of names.
 - If the project gives a tooltip, hold the pointer over the name to read
   it.
+- A list's name is the title of its page (on the rail and over the
+  page) or of its section. A column's name is its heading. In the
+  Classes list, the class column's name is in each row's name ("Path 1"
+  for "Class 1"), and a project name for the level gives the level
+  column a heading.
 - **Edit › Undo** and **Redo** name a change by the project's name
-  ("Undo Armor class"). A preset that sets several fields keeps its own
-  name (the creature's **Alignment** list).
+  ("Undo Armor class"), also a change to a column or to a row of several
+  fields. A preset that sets several fields keeps its own name (the
+  creature's **Alignment** list). A change that adds or removes an entry
+  keeps its own name (**Add class**).
 - A hidden field is not drawn. Its value stays in the file, as it was.
   Copy, paste, and save keep it. **Load Script Set** does not change a
   hidden script. Verify does not report a hidden field that has a value.
-- Under each page that has hidden fields, a note gives their number and
-  their names in Moonglow ("2 fields hidden by the project: Hardness and
-  Will save"). Hold the pointer over the note to read why.
+- Under each page that has hidden fields, columns, or sections, a note
+  gives their number and their names in Moonglow ("2 fields hidden by
+  the project: Hardness and Will save"). Hold the pointer over the note
+  to read why.
+- A hidden list's section is not drawn. A page that is a hidden list is
+  not on the rail. The note under the first page names it ("1 page
+  hidden by the project: Special Abilities").
 - When the project hides all the fields of a section (for example, all
   six ability scores), the section and its heading are not drawn. When
-  it hides all the fields of a page, the page stays on the rail and
-  shows only the note.
+  it hides all the fields of a page that is not a list, the page stays
+  on the rail and shows only the note.
 - **Advanced › Edit GFF** shows every field. It shows the project's name
   after the GFF label, and "hidden in Properties" after a hidden field's
-  label. The read-only view of a resource does the same.
+  label. It does this for a field in a struct and for a list's column in
+  each entry too. The read-only view of a resource does the same.
 
 ### Creatures
 

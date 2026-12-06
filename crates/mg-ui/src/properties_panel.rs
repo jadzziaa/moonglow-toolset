@@ -319,13 +319,14 @@ pub(crate) fn panel(
     }
     let restype = kind.restype();
     let pages = crate::blueprint::instance_pages(restype);
+    let (pages, titles, hidden_pages) = crate::blueprint::project_pages(app, restype, &pages);
     let mut page = app.panel_pages.get(&restype).copied().filter(|p| pages.contains(p));
     let mut at = page.and_then(|p| pages.iter().position(|q| *q == p)).unwrap_or(0);
     let whole = ui.available_rect_before_wrap();
     // The rail at the left, the whole height.
     let mut rail = mg_uikit::pages::PageRail::new(("properties-pages", area));
-    for p in &pages {
-        rail = rail.page(page_icon(p), *p);
+    for (p, title) in pages.iter().zip(&titles) {
+        rail = rail.page(page_icon(p), title.as_str());
     }
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(whole));
     let was = at;
@@ -375,6 +376,7 @@ pub(crate) fn panel(
     let all = one_scroll.then(|| crate::blueprint::AllPages {
         id: egui::Id::unique(("properties-scroll", restype)),
         pages: &pages,
+        titles: &titles,
         top: &mut top,
         bring,
         panel: true,
@@ -388,7 +390,8 @@ pub(crate) fn panel(
         page,
         held,
         is_viewed,
-        heading: Some((page, readout)),
+        heading: Some((&titles[at], readout)),
+        hidden_pages,
         all,
     };
     // (Its fields' ids follow their objects as a window's do, should an

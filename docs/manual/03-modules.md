@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T13:32:35Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:08:41Z }
 ---
 
 # Modules
@@ -1479,15 +1479,96 @@ rows. These include the names, the tag, the appearance, the category, the
 lock, trap, and transition fields, the scripts, the Advanced page's
 fields, the description, and the comment. A creature's also include its
 statistics, its colors and body parts, its alignment, and its
-associates. The fields of a list (classes, skills, feats, spells, the
-inventory), the Visuals page, the scale, and the tint are not fields that
-a table can name.
+associates. A table can also name a field in a struct, a list and its
+columns, and a row of several fields (see the next section).
 - Some rows set two fields. The table names the first field, and the
   row's name, tooltip, and visibility apply to both: `HP` (with
   `CurrentHP`), a creature's `HitPoints` (with `CurrentHitPoints`), and a
   door's `GenericType_New` (with the older `GenericType`).
 - A creature's alignment presets show while one of `GoodEvil` or
   `LawfulChaotic` shows.
+
+#### Fields in a struct, lists, and rows of several fields
+
+A key can also be a path or a row name. Put the key in quotes, because
+it has a slash or a colon.
+
+- **A field in a struct.** Write the struct's label, a slash, and the
+  field's label, as **Edit GFF** shows them: `"MiscVisuals/MouseCursor"`.
+- **A list.** Write the list's label: `ClassList`. The `label` is the
+  title of the list's page or section. `hidden = true` hides that page
+  or section. The entries stay in the file. Copy and paste keep them.
+- **A column of a list.** Write the list's label, a slash, and the
+  column's label: `"ClassList/Class"`. Do not write an entry number.
+  The key applies to the column in every entry. The `label` is the
+  column's heading, and the `tooltip` is on the heading.
+- **A row of several fields.** Some rows set more than one field, and no
+  one field is the row. Such a row has a row name: `row:` and the row's
+  name in Moonglow, as in `"row:Scale"`.
+
+```toml
+[fields.creature]
+ClassList                = { label = "Paths", tooltip = "The paths that the creature walks." }
+"ClassList/Class"        = { label = "Path" }
+"ClassList/ClassLevel"   = { label = "Steps" }
+SpecAbilityList          = { hidden = true }
+
+[fields.placeable]
+"MiscVisuals/MouseCursor" = { label = "Pointer" }
+"row:Tint"                = { hidden = true }
+```
+
+A row is named by a path when it shows one field. A row that shows two
+or more fields gets a row name, because its key cannot be one of its
+fields: the highlight color has a red, a green, and a blue field, and the
+scale has three fields (or the older `VisualTransform`). A row that
+keeps a second field in step (`HP` with `CurrentHP`) keeps the key of
+its first field, as the list above says.
+
+These are the paths, lists, and row names that each type's editor shows.
+Some columns cannot be hidden. Without them, you cannot add an entry
+correctly, or the list has no use. For these columns, `hidden = true`
+gives a note, and the `label` and `tooltip` apply.
+
+| Key | Types | What it names |
+| --- | --- | --- |
+| `ClassList` | creature | The **Classes** section on the Classes page. |
+| `ClassList/Class` | creature | The class in each row ("Class 1"). It cannot be hidden. |
+| `ClassList/ClassLevel` | creature | The class's level. With a project name, the column has a heading. |
+| `row:Domains` | creature | A cleric's two domains (`Domain1` and `Domain2`). |
+| `ClassList/School` | creature | A wizard's school. |
+| `SkillList` | creature | The **Skills** page. |
+| `SkillList/Rank` | creature | The **Rank** column. It cannot be hidden: hide `SkillList`. |
+| `FeatList` | creature | The **Feats** page. |
+| `SpecAbilityList` | creature | The **Special Abilities** page and its table. |
+| `SpecAbilityList/Spell` | creature | The **Ability** column. It cannot be hidden. |
+| `SpecAbilityList/SpellCasterLevel` | creature | The **Caster Level** column. |
+| `SpecAbilityList/SpellFlags` | creature | The **Ready** column. |
+| `Equip_ItemList` | creature | The **Equipment** section on the Inventory page. |
+| `ItemList` | placeable, creature | A placeable's **Inventory** page. A creature's **Backpack** section. |
+| `VarTable` | door, placeable, creature | The **Variables** page, and the **Variables…** row on the Advanced page. |
+| `VarTable/Name` | door, placeable, creature | The **Name** column. It cannot be hidden. |
+| `VarTable/Type` | door, placeable, creature | The **Type** column. It cannot be hidden. |
+| `VarTable/Value` | door, placeable, creature | The **Value** column. It cannot be hidden: hide `VarTable`. |
+| `TextureReplace` | door, placeable, creature | The **Texture Replacements** section on the Visuals page. |
+| `AnimationReplace` | door, placeable, creature | The **Animation Replacements** section. |
+| `Material` | door, placeable, creature | The **Shader Parameters** section. |
+| `row:Highlight color` | door, placeable, creature | The **Highlight color** row (`HiliteColorR`, `G`, and `B`). |
+| `MiscVisuals/MouseCursor` | door, placeable, creature | The **Mouse cursor** row. |
+| `row:Text bubble` | door, placeable, creature | The **Text bubble** row (`TextBubbleType` and `TextBubbleText`). |
+| `MiscVisuals/UiDiscoverMask` | door, placeable, creature | The **Shown** row. |
+| `MiscVisuals/VisibleDistance` | door, placeable, creature | The **Visible distance** row. |
+| `row:Scale` | placeable, creature | The **Scale** row (a creature's only when it is placed). |
+| `row:Tint` | placeable | The **Tint** section on the Visuals page. |
+
+A page is hidden only when the project hides all of its lists. A
+creature's Inventory page goes when the project hides both
+`Equip_ItemList` and `ItemList`. Moonglow always shows one page.
+
+These are not names that a table can give: the spells of a class (their
+lists are in each class's entry), the columns of the Feats page and of
+the inventory, and the columns of the texture, animation, and shader
+tables.
 
 Moonglow reads these tables beside a `.mod` too
 (`krezk.moonglow.toml`), as it reads palette groupings. They are words
@@ -1497,8 +1578,13 @@ they are not read, because they are the team's.
 Moonglow says what it cannot use, by file and line, in the log and in
 `mg verify`'s notes, and reads the rest:
 - A type that is not `door`, `placeable`, or `creature`.
-- A GFF label that the type's editor does not show. If only the case is
-  wrong, the note gives the correct label.
+- A GFF label, path, or row name that the type's editor does not show.
+  If only the case is wrong, the note gives the correct key.
+- A path with an entry number (`"ClassList/0/Class"`). The note gives
+  the column's path.
+- A path written with dots and without quotes (`MiscVisuals.MouseCursor`).
+  TOML reads it as a table in a table. The note gives the path to write.
+- `hidden = true` on a column that cannot be hidden.
 - A key that is not `label`, `tooltip`, or `hidden`, a value of the wrong
   kind, or an empty name.
 
