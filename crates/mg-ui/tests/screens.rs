@@ -6712,6 +6712,191 @@ fn area_header_held_menus() {
     }
 }
 
+/// The area header's toolbar at common window widths, for the toolbar
+/// proposal (`docs/area-toolbar-proposal.md`; the owner's request on
+/// 5.19.0: Player's light into a Lighting dropdown, the overlays an icon
+/// group). At each width, the docks as the window gives them (and at
+/// 2560 and 3440 also with one object selected, the Right Dock in two
+/// columns): the row's width, where each item went, each part's width,
+/// and the room left between the groups, written to `widths.txt`; the
+/// row cropped (the whole row, and the right group at twice the size,
+/// split where it is long, to read on a phone), dark, and 3440 light.
+/// In `target/test-output/screens-toolbar/`.
+#[test]
+#[ignore]
+fn area_header_toolbar_widths() {
+    use std::fmt::Write as _;
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-toolbar");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    let mut recorded = false;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1920.0, 1000.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(
+            move |ui, app: &mut Moonglow| {
+                if !recorded {
+                    recorded = true;
+                    mg_uikit::header::record_headers(ui.ctx());
+                }
+                app.ui(ui)
+            },
+            app,
+        );
+    themed(&mut h);
+    h.run_steps(3);
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(15);
+    let header = "Area header";
+    let mut report = String::new();
+    // (A part's rectangle on the row, by its name.)
+    let rect_of = |h: &Harness<'_, Moonglow>, name: &str| -> Option<egui::Rect> {
+        let node = h.get_by_label(header);
+        node.query_all_by_label(name).next().map(|n| n.rect())
+    };
+    let cases: [(f32, bool); 9] = [
+        (1280.0, false),
+        (1600.0, false),
+        (1920.0, false),
+        (2560.0, false),
+        (2560.0, true),
+        (3000.0, false),
+        (3440.0, false),
+        (3440.0, true),
+        (6000.0, false),
+    ];
+    for (width, selected) in cases {
+        {
+            let view = h.state_mut().area_views.get_mut(&area).unwrap();
+            view.selection =
+                if selected { vec![(mg_area::ObjectKind::Placeable, 0)] } else { Vec::new() };
+        }
+        h.set_size(egui::vec2(width, 1000.0));
+        h.run_steps(12);
+        let record = mg_uikit::header::records(&h.ctx, header).into_iter().next().expect("drawn");
+        let row = record.row;
+        let mut parts: Vec<(String, mg_uikit::header::Place, Option<egui::Rect>)> = Vec::new();
+        for (name, place) in &record.places {
+            let on_row =
+                !matches!(place, mg_uikit::header::Place::More | mg_uikit::header::Place::Cut);
+            parts.push((name.clone(), *place, on_row.then(|| rect_of(&h, name)).flatten()));
+        }
+        // (The room between the groups: the widest gap between parts on
+        // the row, less the header's gap.)
+        // (Parts inside items, counted too: Day | Night is one item named
+        // Night, Snap and Turn each a toggle and a combo box.)
+        for name in ["Day", "Snap grid", "Turn angle"] {
+            if let Some(r) = rect_of(&h, name) {
+                parts.push((format!("({name})"), mg_uikit::header::Place::Row, Some(r)));
+            }
+        }
+        let mut spans: Vec<egui::Rect> = parts.iter().filter_map(|p| p.2).collect();
+        spans.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        let (mut gap, mut gap_at) = (0.0f32, row.left());
+        for pair in spans.windows(2) {
+            let g = pair[1].left() - pair[0].right();
+            if g > gap {
+                (gap, gap_at) = (g, pair[1].left());
+            }
+        }
+        let more = record.more.map_or(0.0, |r| r.width());
+        let sel = if selected { " (one selected)" } else { "" };
+        writeln!(
+            report,
+            "== window {width}{sel}: row {:.0} wide, slack {:.0}, More {:.0}",
+            row.width(),
+            (gap - mg_uikit::header::HEADER_GAP).max(0.0),
+            more
+        )
+        .unwrap();
+        for (name, place, rect) in &parts {
+            let w = rect.map_or(String::from("-"), |r| format!("{:.0}", r.width()));
+            let x = rect.map_or(String::from("-"), |r| format!("{:.0}", r.left() - row.left()));
+            writeln!(report, "  {name:<28} {place:<9?} w {w:>4} x {x:>5}").unwrap();
+        }
+        // Pictures (not of the measuring-only 6000).
+        if width > 3500.0 {
+            continue;
+        }
+        let tag = format!("{}{}", width as u32, if selected { "-selected" } else { "" });
+        let shots: &[bool] = if width == 3440.0 && !selected { &[false, true] } else { &[false] };
+        for &light in shots {
+            h.state_mut().settings.light_theme = light;
+            h.run_steps(3);
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / width;
+            let theme = if light { "light" } else { "dark" };
+            let y = ((row.top() - 2.0) * ppp).max(0.0) as u32;
+            let hh = ((row.height() + 4.0) * ppp) as u32;
+            let x0 = (row.left() * ppp).max(0.0) as u32;
+            let full_w = ((row.width() * ppp) as u32).min(image.width() - x0);
+            let whole = image::imageops::crop_imm(&image, x0, y, full_w, hh).to_image();
+            whole.save(dir.join(format!("{tag}-row-{theme}.png"))).unwrap();
+            // The right group, from the room between the groups to the
+            // row's end, twice the size, in pieces of at most 560 points
+            // stacked (a phone's width at twice the size).
+            let from = ((gap_at - 4.0).max(row.left()) * ppp) as u32;
+            let right_w = ((row.right() * ppp) as u32).min(image.width()).saturating_sub(from);
+            let piece = (560.0 * ppp) as u32;
+            let count = right_w.div_ceil(piece).max(1);
+            let mut stacked =
+                image::RgbaImage::new(piece.min(right_w), hh * count + 4 * (count - 1));
+            for i in 0..count {
+                let px = from + i * piece;
+                let pw = piece.min(from + right_w - px);
+                let part = image::imageops::crop_imm(&image, px, y, pw, hh).to_image();
+                image::imageops::replace(&mut stacked, &part, 0, i64::from(i * (hh + 4)));
+            }
+            let big = image::imageops::resize(
+                &stacked,
+                stacked.width() * 2,
+                stacked.height() * 2,
+                image::imageops::Nearest,
+            );
+            big.save(dir.join(format!("{tag}-right-{theme}.png"))).unwrap();
+        }
+        h.state_mut().settings.light_theme = light();
+    }
+    // The least row on which each popover unfolds (the window widened
+    // from 2560 in steps of 2): what the kit needs, measured.
+    {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection = Vec::new();
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    let mut width = 2560.0;
+    while width <= 3000.0 && seen.len() < 3 {
+        h.set_size(egui::vec2(width, 1000.0));
+        h.run_steps(4);
+        let record = mg_uikit::header::records(&h.ctx, header).into_iter().next().expect("drawn");
+        for name in ["Lighting", "Overlays", "Audio"] {
+            let unfolded = (record.places.iter())
+                .any(|(n, p)| n == name && *p == mg_uikit::header::Place::Unfolded);
+            if unfolded && !seen.contains(&name) {
+                seen.push(name);
+                writeln!(
+                    report,
+                    "== all up to {name} unfolded from window {width} (row {:.0})",
+                    record.row.width()
+                )
+                .unwrap();
+            }
+        }
+        width += 2.0;
+    }
+    std::fs::write(dir.join("widths.txt"), &report).unwrap();
+    println!("{report}");
+}
+
 /// The View menu: its panes ticked, the tick drawn in the room its row
 /// leaves for it, and its submenus' chevrons.
 #[test]
