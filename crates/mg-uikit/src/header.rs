@@ -1258,9 +1258,22 @@ impl<'a> EditorHeader<'a> {
                                 responses.push((name, response));
                             }
                             Kind::Popover { popover, .. } if form == Place::Unfolded => {
-                                let p = popover.enabled(enabled).show_unfolded(&mut child);
+                                let (p, arrow) = popover
+                                    .enabled(enabled)
+                                    .show_unfolded_with_arrow(&mut child, is_open);
                                 changed |= p.changed;
                                 out_clicked.extend(p.clicked);
+                                // (Its arrow opens the rows the row does not
+                                // show as the header's other popovers open:
+                                // named as the popover, one open at a time.)
+                                if let Some(arrow) = arrow {
+                                    let response = arrow.response;
+                                    toggle_open(&mut open, &name, &response);
+                                    if open.as_deref() == Some(name.as_str()) {
+                                        hung = Some((arrow.popover, response.rect));
+                                    }
+                                    responses.push((name, response));
+                                }
                             }
                             Kind::Popover { popover, .. } => {
                                 let Some(b) = button else { continue };

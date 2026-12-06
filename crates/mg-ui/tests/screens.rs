@@ -6897,6 +6897,78 @@ fn area_header_toolbar_widths() {
     println!("{report}");
 }
 
+/// The wide row's two arrows open (the owner's ruling on the area
+/// toolbar, 2026-12-06): Lighting's and Overlays' popovers of the rows
+/// that the row does not show, each cropped with its arrow and the row
+/// around it at twice the size, dark and light, in a window 3440 wide.
+/// In `target/test-output/screens-arrows/`.
+#[test]
+#[ignore]
+fn area_header_arrows() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-arrows");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    let mut recorded = false;
+    let width = 3440.0;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(width, 1000.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(
+            move |ui, app: &mut Moonglow| {
+                if !recorded {
+                    recorded = true;
+                    mg_uikit::header::record_headers(ui.ctx());
+                }
+                app.ui(ui)
+            },
+            app,
+        );
+    themed(&mut h);
+    h.run_steps(3);
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(15);
+    let header = "Area header";
+    for (arrow, name) in [("Lighting", "lighting"), ("Overlays", "overlays")] {
+        let at = h.get_by_label(header).get_by_label(arrow).rect();
+        h.get_by_label(header).get_by_label(arrow).click();
+        h.run_steps(3);
+        // (The pointer off the arrow, so that it is not drawn over it.)
+        h.event(egui::Event::PointerMoved(egui::pos2(20.0, 900.0)));
+        h.run_steps(6);
+        let record = mg_uikit::header::records(&h.ctx, header).into_iter().next().expect("drawn");
+        let popover = record.popover.expect("the arrow's popover");
+        // (From the switch before the arrow to the popover's far edge.)
+        let around = popover.union(at).union(at.translate(egui::vec2(-120.0, 0.0)));
+        for light in [false, true] {
+            h.state_mut().settings.light_theme = light;
+            h.run_steps(3);
+            let image = h.render().expect("render");
+            let ppp = image.width() as f32 / width;
+            let x = ((around.left() - 12.0) * ppp).max(0.0) as u32;
+            let y = ((record.row.top() - 2.0) * ppp).max(0.0) as u32;
+            let w = (((around.width() + 24.0) * ppp) as u32).min(image.width() - x);
+            let hh = (((around.bottom() - record.row.top() + 12.0) * ppp) as u32)
+                .min(image.height() - y);
+            let part = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+            let big = image::imageops::resize(&part, w * 2, hh * 2, image::imageops::Nearest);
+            let theme = if light { "light" } else { "dark" };
+            big.save(dir.join(format!("{name}-arrow-{theme}.png"))).unwrap();
+        }
+        h.state_mut().settings.light_theme = light();
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+    }
+}
+
 /// The View menu: its panes ticked, the tick drawn in the room its row
 /// leaves for it, and its submenus' chevrons.
 #[test]

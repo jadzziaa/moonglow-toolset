@@ -917,9 +917,12 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
                 let rows = h.query_all_by_label(group).nth(nth);
                 let Some(row) = rows else { panic!("no group {group}") };
                 let mut shown: Vec<String> = Vec::new();
+                // (An unfolded popover's arrow is named as the popover: it
+                // and the popover's parts each.)
                 if row.query_by_label(name).is_some() {
                     shown.push(name.to_string());
-                } else if place == Some(Place::Unfolded) {
+                }
+                if place == Some(Place::Unfolded) {
                     let after = rec.places.iter().skip_while(|(n, _)| n != name).skip(1);
                     // (Up to the next item that is not a row: another
                     // popover unfolded beside it has no node of its own.)
@@ -929,7 +932,7 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
                         .map(|(n, _)| n.clone());
                     shown.extend(parts);
                     assert!(!shown.is_empty(), "none of {name}'s rows is shown on {group}'s row");
-                } else {
+                } else if shown.is_empty() {
                     panic!("{name} is not shown on {group}'s row ({place:?})")
                 }
                 for part in shown {
@@ -1023,7 +1026,9 @@ pub(crate) const AREA_TOOLS: &str = "Area tools";
 /// controls it holds (by their accessible names): the compact header's
 /// Show popover, the full header's All or None menu, Lighting, Overlays,
 /// Audio; and the unfolded row's Shadows and Walkmesh toggles, whose
-/// held menus hold the rows their popovers had.
+/// held menus hold the rows their popovers had. On the wide row, the
+/// arrows named Lighting and Overlays hang the rows that the row does
+/// not show (the owner's ruling on the area toolbar, 2026-12-06).
 const AREA_HOLDERS: [(&str, &[&str]); 8] = [
     (
         "Show",
@@ -1181,6 +1186,13 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
             }
             Some(Place::Unfolded) if holder == "Shadows" || holder == "Walkmesh" => {
                 h.get_by_label(AREA_HEADER).get_by_label(holder).click_secondary();
+            }
+            // (Unfolded, its arrow, named as the popover, where it has one.)
+            Some(Place::Unfolded) if holder == "Lighting" || holder == "Overlays" => {
+                let Some(arrow) = h.get_by_label(AREA_HEADER).query_by_label(holder) else {
+                    continue;
+                };
+                arrow.click();
             }
             Some(Place::More) => {
                 open_more(h);

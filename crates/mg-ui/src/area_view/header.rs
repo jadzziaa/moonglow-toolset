@@ -30,7 +30,7 @@ use mg_area::ObjectKind;
 use mg_core::ResType;
 use mg_resman::ResKey;
 use mg_uikit::header::{EditorHeader, Item, Joined};
-use mg_uikit::popover::{PopAction, PopCheck, Popover};
+use mg_uikit::popover::{JoinedAt, PopAction, PopCheck, Popover};
 use mg_uikit::{Icon, KitButton, metrics};
 
 use super::{AreaView, Fade, copy_selection, held_menu, share_shown};
@@ -497,9 +497,13 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             h = h.right(item);
         }
     }
+    // (On the wide row, an arrow joined to its switch hangs what the row
+    // does not show: the kinds of shadows and their quality, Player's
+    // light and Fade Geometry; the owner's ruling 1A and 2A.)
     let mut lighting = Popover::new("Lighting")
         .title(Some(crate::icons::LIGHTING), "Lighting")
-        .rows_follow_switch(false);
+        .rows_follow_switch(false)
+        .unfolded_arrow(LIGHTING_ARROW_TIP);
     let mut lighting_rows = 0;
     if shown("Lighting") {
         lighting = lighting.switch(&mut lit, USE_LIGHTING).switch_words("Lighting");
@@ -542,23 +546,18 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if shown("Player's Light") {
         let row = PopCheck::new(&mut player_light, "Player's light")
             .icon(crate::icons::PLAYER_LIGHT)
-            .unfolded_words(true)
             .tip(PLAYER_LIGHT_TIP);
-        lighting = lighting.check(row);
+        lighting = lighting.check(row).folded_only();
         lighting_rows += 1;
     }
     if shown("Fade Geometry") {
         let value = &fade;
-        let full = lead + fade_width;
-        lighting = lighting.custom_unfolded(
-            "Fade Geometry",
-            move |ui| {
+        lighting = lighting
+            .custom(move |ui| {
                 ui.label("Fade geometry");
                 fade_combo(ui, value, fade_width);
-            },
-            full,
-            move |ui| fade_combo(ui, value, fade_width),
-        );
+            })
+            .folded_only();
         lighting_rows += 1;
     }
     let scene = [
@@ -583,7 +582,8 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             lighting = lighting.separator().folded_only();
             first = false;
         }
-        lighting = lighting.check(PopCheck::new(value, words).icon(icon).tip(tip));
+        let row = PopCheck::new(value, words).icon(icon).tip(tip.0).unfolded_tip(tip.1);
+        lighting = lighting.check(row);
         lighting_rows += 1;
     }
     if lighting_rows > 0 {
@@ -592,43 +592,46 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     } else {
         drop(lighting);
     }
+    // (On the wide row, the switch and an arrow joined to it, then the six
+    // overlays as one joined group of icons; the arrow hangs Subdivide and
+    // the walkmeshes, which Grid's and Walkmesh's held menus also have:
+    // the owner's ruling 3A, 4A and 5A.)
     let mut overlays_pop = Popover::new("Overlays")
         .title(Some(Icon::Overlays), "Overlays")
-        .switch(&mut overlays, SHOW_OVERLAYS);
+        .switch(&mut overlays, SHOW_OVERLAYS)
+        .switch_tip(OVERLAYS_TIP)
+        .unfolded_arrow(OVERLAYS_ARROW_TIP)
+        .join_unfolded();
     let mut overlay_rows = 0;
     if shown("Grid") {
-        let grid_button =
-            KitButton::new(Some(crate::icons::GRID), "Grid").toggle(true).opens(false);
-        let grid_width = grid_button.width(ui);
         let (unfolded, sq, own) = (&unfolded_grid, &squares, &own_menu);
         overlays_pop = overlays_pop
             .check(PopCheck::new(&mut grid, "Grid").tip("Display grid"))
             .folded_only()
             .custom(move |ui| subdivide_row(ui, sq, grid_was))
             .folded_only()
-            .unfolded_only("Grid", grid_width, move |ui| grid_toggle(ui, unfolded, sq, own));
+            .unfolded_only_joined("Grid", move |ui, at| grid_toggle(ui, at, unfolded, sq, own));
         overlay_rows += 1;
     }
-    if shown("Minimap") {
-        let row = PopCheck::new(&mut minimap, "Minimap").unfolded_icon(crate::icons::MINIMAP);
-        overlays_pop = overlays_pop.check(row.unfolded_words(true).tip(MINIMAP_TIP));
-        overlay_rows += 1;
-    }
-    if shown("Alignment Guides") {
-        let row = PopCheck::new(&mut align_guides, "Alignment guides")
-            .unfolded_icon(crate::icons::ALIGN_GUIDES);
-        overlays_pop = overlays_pop.check(row.unfolded_words(true).tip(GUIDES_TIP));
-        overlay_rows += 1;
-    }
-    if shown("Traps") {
-        let row = PopCheck::new(&mut traps, "Traps").unfolded_icon(crate::icons::TRAPS);
-        overlays_pop = overlays_pop.check(row.unfolded_words(true).tip(TRAPS_TIP));
-        overlay_rows += 1;
+    let icon_rows = [
+        ("Minimap", "Minimap", crate::icons::MINIMAP, &mut minimap, MINIMAP_TIP),
+        (
+            "Alignment Guides",
+            "Alignment guides",
+            crate::icons::ALIGN_GUIDES,
+            &mut align_guides,
+            GUIDES_TIP,
+        ),
+        ("Traps", "Traps", crate::icons::TRAPS, &mut traps, TRAPS_TIP),
+    ];
+    for (name, words, icon, value, (tip, icon_tip)) in icon_rows {
+        if shown(name) {
+            let row = PopCheck::new(value, words).unfolded_icon(icon).tip(tip);
+            overlays_pop = overlays_pop.check(row.unfolded_tip(icon_tip));
+            overlay_rows += 1;
+        }
     }
     if shown("Walkmesh…") {
-        let walk_button =
-            KitButton::new(Some(crate::icons::WALKMESH), "Walkmesh").toggle(true).opens(false);
-        let walk_width = walk_button.width(ui);
         let (unfolded, own, choice) = (&unfolded_walks, &own_menu, &walk_choice);
         overlays_pop = overlays_pop
             .separator()
@@ -637,16 +640,18 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             .folded_only()
             .check(PopCheck::new(&mut object_walk, "Object walkmeshes").tip(OBJECTS_TIP))
             .folded_only()
-            .unfolded_only("Walkmesh", walk_width, move |ui| {
-                walkmesh_toggle(ui, unfolded, choice, own);
+            .unfolded_only_joined("Walkmesh", move |ui, at| {
+                walkmesh_toggle(ui, at, unfolded, choice, own);
             });
         overlay_rows += 1;
     }
     if shown("Sound Ranges") {
+        let (tip, icon_tip) = RANGES_TIP;
         let row = PopCheck::new(&mut sound_ranges, "Sound ranges")
-            .unfolded_icon(crate::icons::SOUND_RANGES);
-        overlays_pop =
-            overlays_pop.separator().folded_only().check(row.unfolded_words(true).tip(RANGES_TIP));
+            .unfolded_icon(crate::icons::SOUND_RANGES)
+            .tip(tip)
+            .unfolded_tip(icon_tip);
+        overlays_pop = overlays_pop.separator().folded_only().check(row);
         overlay_rows += 1;
     }
     // (While the switch is off, the item stays whatever its rows hidden:
@@ -661,18 +666,20 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut audio_rows = 0;
     if shown("Sounds") {
         let row = PopCheck::new(&mut placed, "Sounds").name("Play Sounds");
-        audio =
-            audio.check(row.icon(crate::icons::SOUNDS).tip("Play placed sound objects in area"));
+        let row = row.icon(crate::icons::SOUNDS).tip("Play placed sound objects in area");
+        audio = audio.check(row.unfolded_tip("Sounds: play the area's placed sound objects"));
         audio_rows += 1;
     }
     if shown("Ambient") {
         let row = PopCheck::new(&mut ambient, "Ambient").icon(crate::icons::AMBIENT);
-        audio = audio.check(row.tip("Play ambient sound in area"));
+        let row = row.tip("Play ambient sound in area");
+        audio = audio.check(row.unfolded_tip("Ambient: play the area's ambient sound"));
         audio_rows += 1;
     }
     if shown("Music") {
         let row = PopCheck::new(&mut music, "Music").icon(crate::icons::MUSIC);
-        audio = audio.check(row.tip("Play ambient music in area"));
+        let row = row.tip("Play ambient music in area");
+        audio = audio.check(row.unfolded_tip("Music: play the area's ambient music"));
         audio_rows += 1;
     }
     if audio_rows > 0 {
@@ -1060,23 +1067,59 @@ const LIGHTS_TIP: &str = "Without sun or moon, creatures, doors and dynamic plac
 const LIGHTS_OFF_TIP: &str = "Check Creature shadows first: creatures cast these";
 const PLAYER_LIGHT_TIP: &str =
     "Light the start location as the game lights the player in a dim area";
-const ANIMATIONS_TIP: &str =
-    "Play placed objects' animations, in every area view. Off, they hold still.";
-const GRASS_TIP: &str = "Draw the tileset's and the area's own grass, in every area view";
-const TILE_BORDER_TIP: &str =
-    "Draw the tileset's edge tiles past the area's edge, as the game does";
-const SKY_TIP: &str = "Draw the area's skybox around the view, as the game does";
-const NO_SKY_TIP: &str = "This area has no skybox, so Sky changes nothing here";
-const SHADERS_TIP: &str =
-    "Draw with the game's own shaders. Off, with Moonglow's own (every 3D view).";
-const MINIMAP_TIP: &str = "Show the area's map in a corner: click or drag on it to look there";
+// (Each pair: the popover row's tip beside its words, and the tip of its
+// icon alone on the wide row, which names it first: the style guide.)
+const ANIMATIONS_TIP: (&str, &str) = (
+    "Play placed objects' animations, in every area view. Off, they hold still.",
+    "Animations: play placed objects' animations in every area view. Off, they hold still.",
+);
+const GRASS_TIP: (&str, &str) = (
+    "Draw the tileset's and the area's own grass, in every area view",
+    "Grass: draw the tileset's and the area's own grass, in every area view",
+);
+const TILE_BORDER_TIP: (&str, &str) = (
+    "Draw the tileset's edge tiles past the area's edge, as the game does",
+    "Tile border: draw the tileset's edge tiles past the area's edge",
+);
+const SKY_TIP: (&str, &str) = (
+    "Draw the area's skybox around the view, as the game does",
+    "Sky: draw the area's skybox around the view, as the game does",
+);
+const NO_SKY_TIP: (&str, &str) = (
+    "This area has no skybox, so Sky changes nothing here",
+    "Sky: this area has no skybox, so Sky changes nothing here",
+);
+const SHADERS_TIP: (&str, &str) = (
+    "Draw with the game's own shaders. Off, with Moonglow's own (every 3D view).",
+    "Shaders: draw with the game's own shaders. Off, with Moonglow's own.",
+);
+const MINIMAP_TIP: (&str, &str) = (
+    "Show the area's map in a corner: click or drag on it to look there",
+    "Minimap: the area's map in a corner. Click it to look there.",
+);
 const GROUND_TIP: &str = "The ground's walkmesh, walkable faces green (Aurora's Render AABB Nodes)";
 const OBJECTS_TIP: &str =
     "Where placeables and doors keep creatures out: placeables orange, doors blue";
-const TRAPS_TIP: &str =
-    "Outline trapped doors and placeables in red, as the game shows a found trap";
-const GUIDES_TIP: &str = "Show where a placeable or door you move lines up with others";
-const RANGES_TIP: &str = "Show each placed sound's circles: full volume inside, silent outside";
+const TRAPS_TIP: (&str, &str) = (
+    "Outline trapped doors and placeables in red, as the game shows a found trap",
+    "Traps: outline trapped doors and placeables in red",
+);
+const GUIDES_TIP: (&str, &str) = (
+    "Show where a placeable or door you move lines up with others",
+    "Alignment guides: show where a moved object lines up",
+);
+const RANGES_TIP: (&str, &str) = (
+    "Show each placed sound's circles: full volume inside, silent outside",
+    "Sound ranges: show each placed sound's circles",
+);
+/// The wide row's arrows and the Overlays switch's icon (the proposal's
+/// section 5.2).
+const LIGHTING_ARROW_TIP: &str = "More lighting: the player's light, fade geometry, and shadows";
+const OVERLAYS_ARROW_TIP: &str = "Overlay settings: grid squares and which walkmeshes";
+const OVERLAYS_TIP: &str = "Overlays: show or hide every overlay at once";
+const GRID_TIP: &str = "Grid: show the tile grid. Hold or right-click to subdivide it.";
+const WALKMESH_TIP: &str =
+    "Walkmesh: show the walkmeshes chosen last. Hold or right-click to choose.";
 
 /// A popover's item: its icon and chevron in the compact header, its
 /// words in the full one, and its rows unfolded into the row where it has
@@ -1281,13 +1324,17 @@ fn subdivide_row(ui: &mut Ui, squares: &Cell<u8>, grid: bool) {
 
 /// The unfolded row's Grid toggle (WideArea): a click shows or hides the
 /// grid; held, or right-clicked, the grid and its squares to choose from.
-fn grid_toggle(ui: &mut Ui, grid: &Cell<bool>, squares: &Cell<u8>, own_menu: &Cell<bool>) {
+fn grid_toggle(
+    ui: &mut Ui,
+    at: JoinedAt,
+    grid: &Cell<bool>,
+    squares: &Cell<u8>,
+    own_menu: &Cell<bool>,
+) {
     let mut on = grid.get();
-    let button = KitButton::new(Some(crate::icons::GRID), "Grid")
-        .toggle(on)
-        .opens(false)
-        .tip("Display grid. Hold or right-click to divide its tiles into smaller squares.");
-    let r = ui.add(button);
+    let button =
+        KitButton::new(Some(crate::icons::GRID), "Grid").toggle(on).icon_only(true).tip(GRID_TIP);
+    let r = ui.add(at.on(button));
     own_menu.set(own_menu.get() || r.secondary_clicked());
     let (clicked, menu) = held_menu(ui, &r);
     if clicked {
@@ -1322,6 +1369,7 @@ const GROUND_ALONE: [bool; 2] = [true, false];
 /// and the objects'.
 fn walkmesh_toggle(
     ui: &mut Ui,
+    at: JoinedAt,
     walks: &Cell<(bool, bool)>,
     choice: &Cell<[bool; 2]>,
     own_menu: &Cell<bool>,
@@ -1330,9 +1378,9 @@ fn walkmesh_toggle(
     let on = ground || objects;
     let button = KitButton::new(Some(crate::icons::WALKMESH), "Walkmesh")
         .toggle(on)
-        .opens(false)
-        .tip("Show the walkmeshes chosen last. Hold or right-click to choose which walkmeshes.");
-    let r = ui.add(button);
+        .icon_only(true)
+        .tip(WALKMESH_TIP);
+    let r = ui.add(at.on(button));
     own_menu.set(own_menu.get() || r.secondary_clicked());
     let (clicked, menu) = held_menu(ui, &r);
     if clicked {
