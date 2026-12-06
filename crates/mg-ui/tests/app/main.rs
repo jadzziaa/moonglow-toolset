@@ -33,6 +33,7 @@ mod conversation_outliner;
 mod conversation_panels;
 mod conversations;
 mod creature_challenge;
+mod destination;
 mod dialog_lists;
 mod dialog_looks;
 mod dialog_pattern;

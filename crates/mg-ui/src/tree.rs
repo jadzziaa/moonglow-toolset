@@ -921,6 +921,7 @@ pub(crate) fn contents_ui(
             } else if fold == Some(true) {
                 header = header.open(Some(true));
             }
+            let links = keys.links.as_deref();
             let (clicked, hovered) = (&mut keys.clicked, &mut keys.hovered);
             let (picked, together) = (&mut keys.picked, &mut keys.together);
             let (shown_header, eye) = header.show_eyed(ui, |ui| {
@@ -1086,6 +1087,19 @@ pub(crate) fn contents_ui(
                                 *go = Some((area, *kind, index, asked));
                                 *together = several;
                                 ui.close();
+                            }
+                            // (Go to Destination, Go to What Leads Here:
+                            // after Find in Palette, as the area view's
+                            // menu has them; one object at a time.)
+                            if asked == Asked::FindInPalette
+                                && let Some(links) = links
+                                && let Some(to) = crate::destination::menu_items(
+                                    ui,
+                                    links,
+                                    mg_edit::transition::Placed::new(area, *kind, index),
+                                )
+                            {
+                                *go = Some((to.area, to.kind, to.index, Asked::Go));
                             }
                         }
                     });
@@ -1272,6 +1286,19 @@ pub(crate) struct ContentKeys {
     pub(crate) start_eye: bool,
     /// Whether the Start Location row was listed.
     pub(crate) start_listed: bool,
+    /// The module's transitions, for an object's Go to Destination and
+    /// Go to What Leads Here (read while a menu is open: [`menu_links`]).
+    pub(crate) links: Option<std::sync::Arc<crate::destination::Links>>,
+}
+
+/// The module's transitions where a menu is open (an object row's may be
+/// it), else nothing: read only once the module changes, and not for
+/// every frame of a tree's rows.
+pub(crate) fn menu_links(
+    app: &mut Moonglow,
+    ui: &Ui,
+) -> Option<std::sync::Arc<crate::destination::Links>> {
+    if egui::Popup::is_any_open(ui.ctx()) { crate::destination::links(app) } else { None }
 }
 
 /// The gap between rows (taken off a block of rows left out, which is
@@ -2510,6 +2537,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     // that row asked.
     let start_area = crate::area_view::start_area(app);
     let mut start_asked = None;
+    let links = menu_links(app, ui);
     let Some(ws) = &app.ws else { return };
     let revision = ws.revision();
     // Areas opened out whose contents are to be read (after the tree is
@@ -3045,6 +3073,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                                     picked: None,
                                     together: false,
                                     listed: Vec::new(),
+                                    links: links.clone(),
                                     ..Default::default()
                                 };
                                 let found = found_of(k.resref);

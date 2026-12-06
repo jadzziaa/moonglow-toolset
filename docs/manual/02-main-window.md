@@ -1128,9 +1128,11 @@ you asked to see that object.
 Double-click a row to go to the object in the area, which focuses the
 camera on it. Click a third time to open its Properties, as Properties in
 its menu does. Right-click a row for the menu of a placed object in the
-module tree: Go To, Adjust Location…, Preview, Find in Palette, Copy,
-Delete, Export as Blueprint…, the commands of the plugins, Variables…,
-and Properties. If you right-click one of the selected rows, the menu
+module tree: Go To, Adjust Location…, Preview, Find in Palette, Go to
+Destination and Go to What Leads Here (on doors, triggers, and
+waypoints, see [Areas](04-areas.md#selecting-and-arranging-objects)),
+Copy, Delete, Export as Blueprint…, the commands of the plugins,
+Variables…, and Properties. If you right-click one of the selected rows, the menu
 acts on all of those selected.
 
 A click on a row gives the Outliner the arrow keys, as in the module

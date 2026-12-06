@@ -2084,6 +2084,21 @@ editors").
 trigger's Area Transition page. It sets up where the object leads, as
 Aurora's does.
 
+**Go To**, beside **Destination tag**, goes to the object that the
+transition leads to. It is only on the page of a placed door or trigger.
+A blueprint is in no area, so its page does not have it.
+
+- It finds the object as Go to Destination in the area view's menu does
+  ([Areas](04-areas.md#selecting-and-arranging-objects)): a door for
+  **Door**, else a waypoint, with the tag letter for letter.
+- The area of the object opens in its view, or comes to the front. The
+  object is selected and framed.
+- If more than one object has the tag, Go To opens the same list as the
+  menu, with the object that the game takes first.
+- If no object has the tag, or the tag is empty, Go To is gray.
+- If you edit several objects together and their destination tags or
+  types are different, Go To is gray. There is not one place to go to.
+
 - Choose the **Target area**.
 - Then click the destination on the area's map
   ([Minimaps](04-areas.md#minimaps)). The map shows a door as a blue
