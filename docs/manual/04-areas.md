@@ -1383,6 +1383,9 @@ The menu has these items:
     transition to a trigger goes to that waypoint.
   - Tags are compared as the game compares them: letter for letter, and
     `WP_GATE` is not `wp_gate`.
+  - The object itself is never its own destination. Thus, two doors with
+    the same tag that both name that tag lead to each other, as Setup
+    Area Transition sets them up.
   - The area of the object opens in its view, or comes to the front if
     its view is open. The object is selected, and the camera frames it,
     as Find Instance does. If the object is in the same area, the view

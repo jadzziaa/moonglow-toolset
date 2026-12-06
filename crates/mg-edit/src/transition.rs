@@ -249,16 +249,21 @@ pub fn game_loads(object: &Placed, areas: &[ResRef]) -> bool {
 /// The objects of `all` a transition with `linked` and `flags` leads to
 /// ([`leads_to`]; tags compared as the game compares them, byte for byte),
 /// in [`game_order`]: the first is the one the game takes, where
-/// [`game_loads`] its area.
+/// [`game_loads`] its area. The objects `except` (the one that links, the
+/// ones edited) are never their own destination, as Setup Area Transition
+/// never lists the object it is set up from.
 pub fn destinations<'a>(
     linked: &[u8],
     flags: i64,
     all: &'a [Linked],
     areas: &[ResRef],
+    except: &[Placed],
 ) -> Vec<&'a Linked> {
     let Some((kind, tag)) = leads_to(linked, flags) else { return Vec::new() };
-    let mut out: Vec<&Linked> =
-        all.iter().filter(|o| o.object.kind == kind && o.tag == tag).collect();
+    let mut out: Vec<&Linked> = all
+        .iter()
+        .filter(|o| o.object.kind == kind && o.tag == tag && !except.contains(&o.object))
+        .collect();
     out.sort_by(|a, b| game_order(&a.object, &b.object, areas));
     out
 }
@@ -269,8 +274,9 @@ pub fn destination<'a>(
     flags: i64,
     all: &'a [Linked],
     areas: &[ResRef],
+    except: &[Placed],
 ) -> Option<&'a Linked> {
-    destinations(linked, flags, all, areas)
+    destinations(linked, flags, all, areas, except)
         .into_iter()
         .next()
         .filter(|o| game_loads(&o.object, areas))
@@ -286,7 +292,7 @@ pub fn leading_to<'a>(to: &Linked, all: &'a [Linked], areas: &[ResRef]) -> Vec<&
         .iter()
         .filter(|o| o.leads() && leads_to(&o.linked, o.flags) == Some((kind, &tag)))
         .filter(|o| {
-            destination(&o.linked, o.flags, all, areas).is_some_and(|d| {
+            destination(&o.linked, o.flags, all, areas, &[o.object]).is_some_and(|d| {
                 if to.object.kind == ObjectKind::Trigger {
                     d.tag == tag
                 } else {
@@ -1132,14 +1138,21 @@ mod tests {
             ("inn", Waypoint, "wp_yard", "", 0),
         ]);
         let areas = [area("inn"), area("road"), area("yard")];
-        let to = |o: &Linked| destinations(&o.linked, o.flags, &all, &areas);
+        let to = |o: &Linked| destinations(&o.linked, o.flags, &all, &areas, &[o.object]);
         assert_eq!(to(&all[0]), [&all[1]], "a door, not the waypoint of its tag");
         assert_eq!(to(&all[4]), [&all[5]], "a trigger's waypoint, not the trigger");
         assert!(to(&all[3]).is_empty(), "WP_YARD is not wp_yard");
+        // (Two doors of one tag naming it: each leads to the other, never
+        // to itself.)
+        let pair = linked(&[("inn", Door, "TWIN", "TWIN", 1), ("road", Door, "TWIN", "TWIN", 1)]);
+        let of = |o: &Linked| destinations(&o.linked, o.flags, &pair, &areas, &[o.object]);
+        assert_eq!(of(&pair[0]), [&pair[1]]);
+        assert_eq!(of(&pair[1]), [&pair[0]]);
+        assert_eq!(leading_to(&pair[0], &pair, &areas), [&pair[1]]);
         assert_eq!(leads_to(b"X", 0), Some((Waypoint, b"X".as_slice())), "flags 0: a waypoint");
         assert_eq!(leads_to(b"", 1), None);
-        assert!(destinations(b"", 2, &all, &areas).is_empty());
-        assert_eq!(destination(&all[4].linked, 2, &all, &areas), Some(&all[5]));
+        assert!(destinations(b"", 2, &all, &areas, &[]).is_empty());
+        assert_eq!(destination(&all[4].linked, 2, &all, &areas, &[]), Some(&all[5]));
         assert_eq!(led_to_as(Trigger, b"GATE"), Some((Waypoint, b"WP_GATE".to_vec())));
         assert_eq!(led_to_as(ObjectKind::Creature, b"GATE"), None);
         assert_eq!(led_to_as(Door, b""), None);
@@ -1161,7 +1174,7 @@ mod tests {
             ("gone", Waypoint, "WP_X", "", 0),
         ]);
         let places = |areas: &[ResRef]| -> Vec<Placed> {
-            destinations(b"WP_X", 2, &all, areas).iter().map(|o| o.object).collect()
+            destinations(b"WP_X", 2, &all, areas, &[]).iter().map(|o| o.object).collect()
         };
         let at = |a: &str, i| Placed::new(area(a), Waypoint, i);
         // (Zulu listed before alpha: alpha's are loaded later.)
@@ -1170,12 +1183,15 @@ mod tests {
             places(&listed),
             [at("alpha", 1), at("alpha", 0), at("zulu", 1), at("zulu", 0), at("gone", 0)]
         );
-        assert_eq!(destination(b"WP_X", 2, &all, &listed).map(|o| o.object), Some(at("alpha", 1)));
+        assert_eq!(
+            destination(b"WP_X", 2, &all, &listed, &[]).map(|o| o.object),
+            Some(at("alpha", 1))
+        );
         assert_eq!(places(&[])[0], at("zulu", 1), "no list: by ResRef");
         // (Only the area the game does not load has one.)
         let only_gone = linked(&[("gone", Waypoint, "WP_Y", "", 0)]);
-        assert!(destination(b"WP_Y", 2, &only_gone, &listed).is_none());
-        assert_eq!(destinations(b"WP_Y", 2, &only_gone, &listed).len(), 1, "listed still");
+        assert!(destination(b"WP_Y", 2, &only_gone, &listed, &[]).is_none());
+        assert_eq!(destinations(b"WP_Y", 2, &only_gone, &listed, &[]).len(), 1, "listed still");
     }
 
     /// The way back: the doors and triggers whose destination the game

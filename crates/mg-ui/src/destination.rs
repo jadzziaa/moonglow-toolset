@@ -94,7 +94,7 @@ impl Links {
     /// The objects `object` leads to, the game's first.
     pub(crate) fn destinations(&self, object: Placed) -> Vec<&Linked> {
         let Some(o) = self.get(object).filter(|o| o.leads()) else { return Vec::new() };
-        transition::destinations(&o.linked, o.flags, &self.all, &self.areas)
+        transition::destinations(&o.linked, o.flags, &self.all, &self.areas, &[object])
     }
 
     /// The doors and triggers that lead to `object`.
@@ -282,7 +282,8 @@ pub(crate) fn menu_items(ui: &mut egui::Ui, links: &Links, object: Placed) -> Op
     if let Some(o) = links.get(object).filter(|o| o.leads()) {
         let found = links.destinations(object);
         let games =
-            transition::destination(&o.linked, o.flags, &links.all, &links.areas).map(|d| d.object);
+            transition::destination(&o.linked, o.flags, &links.all, &links.areas, &[object])
+                .map(|d| d.object);
         let none = no_destination(&o.linked, o.flags);
         let note = destinations_note(&found);
         to = to.or(item(ui, "Go to Destination", &found, none, |ui| {
@@ -305,20 +306,21 @@ pub(crate) fn menu_items(ui: &mut egui::Ui, links: &Links, object: Placed) -> Op
 /// leads to, a list of them to pick from where several have the tag (as
 /// the menus' submenu), off where none has. `differs`: objects edited
 /// together with different destination tags, which have no one place to
-/// go to.
+/// go to (`off`: why). `except`: the objects edited, never their own
+/// destination.
 pub(crate) fn go_to_button(
     ui: &mut egui::Ui,
     links: &Links,
     linked: &[u8],
     flags: i64,
-    differs: bool,
+    off: Option<&str>,
+    except: &[Placed],
 ) -> Option<Placed> {
-    if differs {
-        let b = ui.add_enabled(false, egui::Button::new("Go To"));
-        b.on_disabled_hover_text("The objects have different destination tags");
+    if let Some(why) = off {
+        ui.add_enabled(false, egui::Button::new("Go To")).on_disabled_hover_text(why);
         return None;
     }
-    let found = transition::destinations(linked, flags, &links.all, &links.areas);
+    let found = transition::destinations(linked, flags, &links.all, &links.areas, except);
     match found.as_slice() {
         [] => {
             let b = ui.add_enabled(false, egui::Button::new("Go To"));
@@ -335,8 +337,8 @@ pub(crate) fn go_to_button(
         }
         _ => {
             let b = ui.button("Go To").on_hover_text("Pick which of them to go to");
-            let games =
-                transition::destination(linked, flags, &links.all, &links.areas).map(|d| d.object);
+            let games = transition::destination(linked, flags, &links.all, &links.areas, except)
+                .map(|d| d.object);
             let note = destinations_note(&found);
             egui::Popup::menu(&b)
                 .style(mg_uikit::menu_style)

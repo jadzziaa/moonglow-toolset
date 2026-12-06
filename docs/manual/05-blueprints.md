@@ -2011,6 +2011,8 @@ A blueprint is in no area, so its page does not have it.
 - If no object has the tag, or the tag is empty, Go To is gray.
 - If you edit several objects together and their destination tags or
   types are different, Go To is gray. There is not one place to go to.
+  Go To is also gray for more than 64 objects together, because Moonglow
+  does not compare that many.
 
 - Choose the **Target area**.
 - Then click the destination on the area's map

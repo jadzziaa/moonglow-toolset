@@ -1228,11 +1228,21 @@ pub(super) fn transition(f: &mut Form<'_>, ui: &mut Ui) {
 /// where several have the tag. Objects edited together with different
 /// destination tags or types have no one place to go to: it is off.
 fn go_to_destination(f: &mut Form<'_>, ui: &mut Ui) {
-    let differs = f.differs("LinkedTo") || f.differs("LinkedToFlags");
+    // (Past the number of objects compared for a mixed field, they are not
+    // known to agree.)
+    let off = if f.also.len() > super::MIXED_LIMIT {
+        Some("Too many objects to compare their destination tags")
+    } else if f.differs("LinkedTo") || f.differs("LinkedToFlags") {
+        Some("The objects have different destination tags")
+    } else {
+        None
+    };
+    let editing: Vec<Placed> = f.targets().filter_map(|(k, p)| Placed::of(&k, p)).collect();
     let linked = f.root.string("LinkedTo").unwrap_or_default().to_vec();
     let flags = f.root.integer("LinkedToFlags").unwrap_or(0);
     let Some(links) = crate::destination::links(f.app) else { return };
-    if let Some(to) = crate::destination::go_to_button(ui, &links, &linked, flags, differs) {
+    let to = crate::destination::go_to_button(ui, &links, &linked, flags, off, &editing);
+    if let Some(to) = to {
         crate::destination::go(f.app, to);
     }
 }
@@ -1263,7 +1273,8 @@ fn now_leads_to<'d>(
     }
     let all: Vec<Linked> = destinations.iter().filter(open).map(|d| d.link.clone()).collect();
     let areas = f.app.ws.as_ref().and_then(|ws| ws.module.areas().ok()).unwrap_or_default();
-    let to = mg_edit::transition::destinations(linked, flags, &all, &areas).first()?.object;
+    let to =
+        mg_edit::transition::destinations(linked, flags, &all, &areas, editing).first()?.object;
     destinations.iter().find(|d| d.object == to)
 }
 
