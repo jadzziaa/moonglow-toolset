@@ -45,6 +45,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.19.0" date="2026-12-06">
+      <description>
+        <p>The palette can be narrowed by groups of several groupings at
+        once. The area grid can be divided into smaller squares. Verify's
+        leave-outs take wildcards, and a project can list them in
+        moonglow.toml. The title bars of dialogs and floating windows are
+        a step lighter than their bodies. The Textures list no longer
+        shows the textures of a model's supermodels.</p>
+      </description>
+    </release>
     <release version="5.18.0" date="2026-12-05">
       <description>
         <p>The Appearance Gallery lists the textures of a model and hides
