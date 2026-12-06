@@ -118,6 +118,17 @@ impl TagIndex {
         self.places(tag).len()
     }
 
+    /// The tags of the objects `keep` takes (a kind's: a tag picker's
+    /// list), each once.
+    pub fn tags_where(&self, keep: impl Fn(Tagged) -> bool) -> Vec<&[u8]> {
+        let mut out: Vec<&[u8]> = (self.by_tag.iter())
+            .filter(|(_, places)| places.iter().any(|p| keep(*p)))
+            .map(|(tag, _)| tag.as_slice())
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     /// The objects with the tag in one area (the area itself among them).
     pub fn count_in(&self, tag: &[u8], area: ResRef) -> usize {
         self.places(tag).iter().filter(|p| p.area() == area).count()
@@ -212,6 +223,15 @@ impl TagView<'_> {
 
     pub fn count_in(&self, tag: &[u8], area: ResRef) -> usize {
         self.base.count_in(tag, area) + self.overlay.count_in(tag, area)
+    }
+
+    /// [`TagIndex::tags_where`] of both, sorted, each tag once.
+    pub fn tags_where(&self, keep: impl Fn(Tagged) -> bool) -> Vec<&[u8]> {
+        let mut out = self.base.tags_where(&keep);
+        out.extend(self.overlay.tags_where(&keep));
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// Materializes a standalone [`TagIndex`] with places ordered identically

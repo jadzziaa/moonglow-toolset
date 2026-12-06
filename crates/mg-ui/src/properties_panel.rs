@@ -218,6 +218,7 @@ pub(crate) fn page_icon(page: &str) -> mg_uikit::Icon {
         "Scripts" => Icon::Script,
         "Advanced" => Icon::Advanced,
         "Variables" => Icon::Variables,
+        crate::blueprint::project_vars::PAGE => Icon::ProjectVariables,
         "Visuals" => Icon::Visuals,
         "Description" => Icon::Description,
         "Comments" => Icon::Comment,
@@ -319,6 +320,8 @@ pub(crate) fn panel(
     }
     let restype = kind.restype();
     let pages = crate::blueprint::instance_pages(restype);
+    let owner = crate::blueprint::project_vars::owner_of(restype);
+    let pages = crate::blueprint::project_vars::with_page(app, pages, owner);
     let mut page = app.panel_pages.get(&restype).copied().filter(|p| pages.contains(p));
     let mut at = page.and_then(|p| pages.iter().position(|q| *q == p)).unwrap_or(0);
     let whole = ui.available_rect_before_wrap();
@@ -518,6 +521,10 @@ mod tests {
         forms.push(("Module".into(), crate::module_props::PAGES.iter().map(|p| p.1).collect()));
         forms.push(("Area".into(), crate::area_props::PAGES.to_vec()));
         forms.push(("Areas together".into(), crate::area_props::TOGETHER_PAGES.to_vec()));
+        // (Each with the project's page, where one of its variables goes.)
+        for (_, pages) in &mut forms {
+            pages.push(crate::blueprint::project_vars::PAGE);
+        }
         forms
     }
 

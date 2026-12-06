@@ -37,3 +37,7 @@ Added for the owner's request of 3 December 2026 (the area view's Ruler):
 
 Added for the owner's request of 5 December 2026 (the area view's Sky):
 `sky`, Lucide's `cloud-sun` shape.
+
+Added for the Project Variables page of Properties (issue 63, part 3):
+`project-variables` (Moonglow's own: the `variables` braces with two
+lines of fields between them).

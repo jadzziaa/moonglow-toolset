@@ -49,6 +49,20 @@
 //! variable = "tdod_kind"
 //! is = "merchant"
 //! require = "tdod_store"
+//!
+//! [breakable]
+//! type = "bool"                   # an Int of 0 or 1: a check box
+//! form = true                     # a field of Properties › Project Variables
+//! label = "Breakable"             # the field's name (else the variable's)
+//!
+//! [return_point]
+//! type = "string"
+//! tag = "waypoint"                # the tag of one of the module's waypoints
+//! form = true
+//!
+//! [chat_dialog]
+//! type = "string"
+//! resref = "dlg"                  # the name of a conversation (a resource)
 //! ```
 
 use std::cell::RefCell;
@@ -156,6 +170,15 @@ impl Owner {
         }
     }
 
+    /// Whether an object with a tag is of this kind (an area's own tag:
+    /// [`Owner::Area`]).
+    pub fn is_of(self, t: crate::tags::Tagged) -> bool {
+        match t {
+            crate::tags::Tagged::Area(_) => self == Owner::Area,
+            crate::tags::Tagged::Object { kind, .. } => self == Owner::of_kind(kind),
+        }
+    }
+
     /// What the struct a path in a resource of type `t` leads to is,
     /// by the lists the path goes through (`Placeable List`, `ItemList`),
     /// as [`variables_of`] walks them.
@@ -222,6 +245,21 @@ pub struct Described {
     /// `default`: the value the scripts take where it isn't set; the
     /// Variables window gives it a row named so.
     pub default: Option<String>,
+    /// `form = true`: a field of its own on the Project Variables page of
+    /// Properties (of one variable, never a pattern).
+    pub form: bool,
+    /// `type = "bool"`: an Int of 0 (false) or 1 (true), a check box
+    /// (`var_type` is Int).
+    pub boolean: bool,
+    /// `tag = "waypoint"`: a String that is the tag of one of the module's
+    /// objects of that kind (`var-tag`).
+    pub tag: Option<Owner>,
+    /// `resref = "dlg"`: a String that names a resource of that type
+    /// (`var-resref`).
+    pub resref: Option<ResType>,
+    /// `label`: the field's name on the Project Variables page (else the
+    /// variable's own).
+    pub label: Option<String>,
 }
 
 /// A rule between variables (`[[rules]]`, as a table's description has
@@ -257,6 +295,8 @@ impl PartialEq for Described {
             && (&self.source, self.other, self.min, self.max, self.runtime)
                 == (&o.source, o.other, o.min, o.max, o.runtime)
             && (&self.requires, &self.default) == (&o.requires, &o.default)
+            && (self.form, self.boolean, self.tag, self.resref, &self.label)
+                == (o.form, o.boolean, o.tag, o.resref, &o.label)
     }
 }
 
@@ -399,6 +439,20 @@ impl Described {
         !self.values.is_empty() || self.source.is_some()
     }
 
+    /// Its type as the file writes it: `bool`, `int`, `string`...
+    pub fn type_word(&self) -> Option<String> {
+        match self.var_type {
+            Some(_) if self.boolean => Some("bool".into()),
+            t => t.map(|t| type_label(t).to_ascii_lowercase()),
+        }
+    }
+
+    /// The name its field on the Project Variables page has: its `label`,
+    /// else its own.
+    pub fn field_name(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.name)
+    }
+
     /// Its values: those written, then its script's constants or its
     /// table's rows.
     pub fn choices(&self, lookup: &dyn Lookup) -> Choices {
@@ -481,6 +535,9 @@ impl Described {
     /// range and its values; none where it is right, or where its values
     /// could not be read.
     pub fn value_problem(&self, value: &str, choices: &Choices) -> Option<String> {
+        if self.boolean && !matches!(whole(value), Some(0 | 1)) {
+            return Some(format!("{value} is neither 0 nor 1: a bool is 0 (false) or 1 (true)"));
+        }
         let number = match self.var_type {
             Some(VarType::Int) => whole(value).map(|v| v as f64),
             Some(VarType::Float) => value.trim().parse::<f64>().ok(),
@@ -541,9 +598,16 @@ impl Described {
     /// What it is, for people: "a String, on a placeable".
     pub fn words(&self) -> String {
         let mut s = match self.var_type {
+            Some(_) if self.boolean => "a bool (an Int of 0 or 1)".to_string(),
             Some(t) => format!("{} {}", article(t), type_label(t)),
             None => "a variable of any type".to_string(),
         };
+        if let Some(kind) = self.tag {
+            s.push_str(&format!(", the tag of {} {}", article_of(kind.name()), kind.name()));
+        }
+        if let Some(t) = self.resref {
+            s.push_str(&format!(", the name of a {} resource", t.extension().unwrap_or("?")));
+        }
         match (self.min, self.max) {
             (Some(a), Some(b)) => s.push_str(&format!(", {a} to {b}")),
             (Some(a), None) => s.push_str(&format!(", at least {a}")),
@@ -582,7 +646,7 @@ fn article(t: VarType) -> &'static str {
     if t == VarType::Int { "an" } else { "a" }
 }
 
-fn article_of(word: &str) -> &'static str {
+pub fn article_of(word: &str) -> &'static str {
     if word.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
 }
 
@@ -1060,6 +1124,11 @@ fn described(r: &mut Reader, name: &str, at: usize, t: &DeTable) -> Option<Descr
         runtime: false,
         requires: Vec::new(),
         default: None,
+        form: false,
+        boolean: false,
+        tag: None,
+        resref: None,
+        label: None,
     };
     let (mut script, mut prefix, mut table, mut column) = (None, None, None, None);
     for e in in_order(t) {
@@ -1070,11 +1139,16 @@ fn described(r: &mut Reader, name: &str, at: usize, t: &DeTable) -> Option<Descr
                 if let Some(t) = r.text(e) {
                     match VarType::from_name(&t) {
                         Some(t) => d.var_type = Some(t),
+                        // (Kept as an Int, as the game keeps it.)
+                        None if t.trim().eq_ignore_ascii_case("bool") => {
+                            d.var_type = Some(VarType::Int);
+                            d.boolean = true;
+                        }
                         None => r.warn(
                             at,
                             format!(
-                                "type \"{t}\": \"int\", \"float\", \"string\", \"object\" or \
-                                 \"location\""
+                                "type \"{t}\": \"int\", \"bool\", \"float\", \"string\", \
+                                 \"object\" or \"location\""
                             ),
                         ),
                     }
@@ -1104,6 +1178,42 @@ fn described(r: &mut Reader, name: &str, at: usize, t: &DeTable) -> Option<Descr
                 _ => r.warn(at, "on is to be a list: [\"placeable\", \"creature\"]"),
             },
             "help" => d.help = r.text(e).filter(|h| !h.trim().is_empty()),
+            "label" => d.label = r.text(e).filter(|h| !h.trim().is_empty()),
+            "form" => match v.get_ref() {
+                DeValue::Boolean(b) => d.form = *b,
+                _ => r.warn(at, "form is true or false"),
+            },
+            "tag" => {
+                if let Some(t) = r.text(e) {
+                    match Owner::from_name(&t).filter(|o| *o != Owner::Module) {
+                        Some(o) => d.tag = Some(o),
+                        None => r.warn(
+                            at,
+                            format!(
+                                "tag \"{t}\": the kind of object whose tag it is: {}",
+                                or_list(
+                                    &Owner::ALL[1..].iter().map(|o| o.name()).collect::<Vec<_>>()
+                                )
+                            ),
+                        ),
+                    }
+                }
+            }
+            "resref" => {
+                if let Some(t) = r.text(e) {
+                    let ext = t.trim().trim_start_matches('.');
+                    match ResType::from_extension(&ext.to_ascii_lowercase()) {
+                        Some(t) => d.resref = Some(t),
+                        None => r.warn(
+                            at,
+                            format!(
+                                "resref \"{ext}\": a resource type, as its file ends (\"dlg\", \
+                                 \"nss\", \"utc\"...)"
+                            ),
+                        ),
+                    }
+                }
+            }
             "values" => match v.get_ref() {
                 DeValue::Array(items) => {
                     for item in items.iter() {
@@ -1257,6 +1367,7 @@ fn described(r: &mut Reader, name: &str, at: usize, t: &DeTable) -> Option<Descr
         }
         _ => {}
     }
+    typed_notes(r, line_at, &mut d);
     // (One the scripts alone set is described for people: no type is
     // checked, as none is found in a file.)
     if d.var_type.is_none() && !d.runtime {
@@ -1266,6 +1377,63 @@ fn described(r: &mut Reader, name: &str, at: usize, t: &DeTable) -> Option<Descr
         );
     }
     Some(d)
+}
+
+/// What a description's `type = "bool"`, `tag`, `resref` and `form` say
+/// against the rest of it: a note each, and what can't hold dropped.
+fn typed_notes(r: &mut Reader, at: usize, d: &mut Described) {
+    let name = d.name.clone();
+    if d.boolean {
+        if d.has_list() || d.min.is_some() || d.max.is_some() {
+            r.warn(at, format!("{name}: a bool is 0 or 1: it has no values, min or max"));
+            d.values.clear();
+            d.source = None;
+            (d.min, d.max) = (None, None);
+        }
+        if d.default.as_deref().is_some_and(|v| !matches!(whole(v), Some(0 | 1))) {
+            r.warn(at, format!("{name}: a bool's default is 0 or 1"));
+            d.default = None;
+        }
+    }
+    let string = d.var_type == Some(VarType::String);
+    if !string && (d.tag.is_some() || d.resref.is_some()) {
+        let key = if d.tag.is_some() { "tag" } else { "resref" };
+        r.warn(at, format!("{name}: {key} is for a string (type = \"string\")"));
+        (d.tag, d.resref) = (None, None);
+    }
+    if d.tag.is_some() && d.resref.is_some() {
+        r.warn(at, format!("{name}: a tag or a resource's name, not both (tag, resref)"));
+        d.resref = None;
+    }
+    if (d.tag.is_some() || d.resref.is_some()) && d.has_list() {
+        let key = if d.tag.is_some() { "tag" } else { "resref" };
+        r.warn(
+            at,
+            format!("{name}: its values are listed (values, constants, table): {key} is left out"),
+        );
+        (d.tag, d.resref) = (None, None);
+    }
+    if !d.form {
+        return;
+    }
+    let why = if d.is_pattern() {
+        Some("a pattern names no single variable to show".to_string())
+    } else if d.runtime {
+        Some("the scripts alone set it (runtime = true)".to_string())
+    } else {
+        match d.var_type {
+            None => Some("it has no type".to_string()),
+            Some(t @ (VarType::Object | VarType::Location)) => {
+                let word = type_label(t).to_ascii_lowercase();
+                Some(format!("{} {word} has no field", article_of(&word)))
+            }
+            _ => None,
+        }
+    };
+    if let Some(why) = why {
+        r.warn(at, format!("{name}: form = true is left out: {why}"));
+        d.form = false;
+    }
 }
 
 /// The scripts and tables a module's description names: the module's
@@ -2068,7 +2236,7 @@ on = ["creature", "placeable"]
             [
                 "variables.toml:1: undescribed is to be a list of names: [\"tdod_*\"]",
                 "variables.toml:2: \"colour\" is neither a variable ([colour]) nor undescribed = [...] or [[rules]]",
-                "variables.toml:4: type \"integer\": \"int\", \"float\", \"string\", \"object\" or \"location\"",
+                "variables.toml:4: type \"integer\": \"int\", \"bool\", \"float\", \"string\", \"object\" or \"location\"",
                 "variables.toml:5: on: module, area, creature, door, encounter, item, placeable, sound, \
                  store, trigger or waypoint, not house",
                 "variables.toml:6: \"size\" is not a key of a variable's ([a])",
@@ -2088,6 +2256,97 @@ on = ["creature", "placeable"]
         let mut v = Variables::default();
         let e = v.apply(FILE_NAME, "[a]\ntype = \"int\n", &mut Vec::new()).unwrap_err();
         assert!(e.starts_with("variables.toml:2: "), "{e}");
+    }
+
+    /// Issue 63, part 3: a field of its own on the Project Variables page
+    /// (`form`), a bool (an Int, 0 or 1), a tag of an object of a kind, a
+    /// resource's name of a type, and the field's name.
+    #[test]
+    fn a_variable_s_field_is_read() {
+        let (v, w) = read(
+            "[breakable]\ntype = \"bool\"\nform = true\nlabel = \"Breakable\"\ndefault = 1\n\
+             help = \"Whether it breaks\"\n\
+             [return_point]\ntype = \"string\"\ntag = \"waypoint\"\nform = true\n\
+             [home]\ntype = \"string\"\ntag = \"Area\"\n\
+             [chat_dialog]\ntype = \"string\"\nresref = \".DLG\"\n\
+             [respawn_minutes]\ntype = \"int\"\nmin = 1\nmax = 60\n",
+        );
+        assert_eq!(w, Vec::<String>::new());
+        let b = v.describe("breakable").unwrap();
+        assert_eq!((b.var_type, b.boolean, b.form), (Some(VarType::Int), true, true));
+        assert_eq!((b.field_name(), b.type_word().as_deref()), ("Breakable", Some("bool")));
+        assert_eq!(b.default.as_deref(), Some("1"));
+        assert_eq!(b.words(), "a bool (an Int of 0 or 1), 1 where it isn't set");
+        let r = v.describe("return_point").unwrap();
+        assert_eq!((r.tag, r.form, r.field_name()), (Some(Owner::Waypoint), true, "return_point"));
+        assert_eq!(r.words(), "a String, the tag of a waypoint");
+        assert_eq!(v.describe("home").unwrap().tag, Some(Owner::Area));
+        let c = v.describe("chat_dialog").unwrap();
+        assert_eq!((c.resref, c.form), (Some(ResType::DLG), false));
+        assert_eq!(c.words(), "a String, the name of a dlg resource");
+        let n = v.describe("respawn_minutes").unwrap();
+        assert_eq!((n.boolean, n.type_word().as_deref()), (false, Some("int")));
+        // (A change of `form` or `label` alone is a change of the file.)
+        let (again, _) = read("[breakable]\ntype = \"bool\"\nlabel = \"Breakable\"\n");
+        let (formed, _) =
+            read("[breakable]\ntype = \"bool\"\nlabel = \"Breakable\"\nform = true\n");
+        assert_ne!(again, formed);
+        // A bool's value: 0 or 1, and nothing else (Verify's var-value).
+        let none = Choices::default();
+        assert_eq!(b.value_problem("1", &none), None);
+        assert_eq!(b.value_problem("0", &none), None);
+        assert_eq!(
+            b.value_problem("2", &none).as_deref(),
+            Some("2 is neither 0 nor 1: a bool is 0 (false) or 1 (true)")
+        );
+    }
+
+    /// What a field's keys can't be together with the rest is a note, and
+    /// left out: a pattern names no single variable to show.
+    #[test]
+    fn a_field_s_keys_that_cannot_hold_are_notes() {
+        let (v, w) = read(
+            "[\"rent_*\"]\ntype = \"string\"\nform = true\n\
+             [state]\ntype = \"int\"\nruntime = true\nform = true\n\
+             [anything]\nform = true\n\
+             [target]\ntype = \"object\"\nform = true\n\
+             [flag]\ntype = \"bool\"\nmax = 3\nvalues = [0, 1]\ndefault = 2\n\
+             [count]\ntype = \"int\"\ntag = \"door\"\n\
+             [both]\ntype = \"string\"\ntag = \"door\"\nresref = \"dlg\"\n\
+             [listed]\ntype = \"string\"\nresref = \"dlg\"\nvalues = [\"a\"]\n\
+             [bad]\ntype = \"string\"\ntag = \"module\"\nresref = \"zzz\"\nform = 1\n",
+        );
+        assert_eq!(
+            w,
+            [
+                "variables.toml:1: rent_*: form = true is left out: a pattern names no single \
+                 variable to show",
+                "variables.toml:4: state: form = true is left out: the scripts alone set it \
+                 (runtime = true)",
+                "variables.toml:8: anything: form = true is left out: it has no type",
+                "variables.toml:8: anything has no type: its type isn't checked (type = \"int\", \
+                 \"string\"...)",
+                "variables.toml:10: target: form = true is left out: an object has no field",
+                "variables.toml:13: flag: a bool is 0 or 1: it has no values, min or max",
+                "variables.toml:13: flag: a bool's default is 0 or 1",
+                "variables.toml:18: count: tag is for a string (type = \"string\")",
+                "variables.toml:21: both: a tag or a resource's name, not both (tag, resref)",
+                "variables.toml:25: listed: its values are listed (values, constants, table): \
+                 resref is left out",
+                "variables.toml:31: tag \"module\": the kind of object whose tag it is: area, \
+                 creature, door, encounter, item, placeable, sound, store, trigger or waypoint",
+                "variables.toml:32: resref \"zzz\": a resource type, as its file ends (\"dlg\", \
+                 \"nss\", \"utc\"...)",
+                "variables.toml:33: form is true or false",
+            ]
+        );
+        assert!(!v.describe("rent_x").unwrap().form);
+        let flag = v.describe("flag").unwrap();
+        assert!(flag.values.is_empty() && flag.max.is_none() && flag.default.is_none());
+        assert_eq!(v.describe("both").unwrap().tag, Some(Owner::Door));
+        assert!(v.describe("both").unwrap().resref.is_none());
+        assert!(v.describe("listed").unwrap().resref.is_none());
+        assert!(v.describe("count").unwrap().tag.is_none());
     }
 
     #[test]

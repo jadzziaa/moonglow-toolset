@@ -130,6 +130,7 @@
 "prefab": "<rect x=\"3\" y=\"3\" width=\"8\" height=\"8\" rx=\"1\"/><rect x=\"13\" y=\"13\" width=\"8\" height=\"8\" rx=\"1\"/><path d=\"M13 7h3.5A1.5 1.5 0 0 1 18 8.5V11\"/><path d=\"M11 17H7.5A1.5 1.5 0 0 1 6 15.5V13\"/>",
 "print": "<path d=\"M6 9V2h12v7\"/><path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><rect x=\"6\" y=\"14\" width=\"12\" height=\"8\"/>",
 "problems": "<circle cx=\"12\" cy=\"12\" r=\"9.5\"/><path d=\"M12 8v4.5\"/><path d=\"M12 16h.01\"/>",
+"project-variables": "<path d=\"M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1\"/><path d=\"M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1\"/><path d=\"M9 9.5h6\"/><path d=\"M9 14.5h4\"/>",
 "properties": "<path d=\"M21 4h-7\"/><path d=\"M10 4H3\"/><path d=\"M21 12h-9\"/><path d=\"M8 12H3\"/><path d=\"M21 20h-5\"/><path d=\"M12 20H3\"/><path d=\"M14 2v4\"/><path d=\"M8 10v4\"/><path d=\"M16 18v4\"/>",
 "raise": "<path d=\"M2 21h20\"/><path d=\"M4 21c1.5-4.5 4.5-7 8-7s6.5 2.5 8 7\"/><path d=\"M12 11V3\"/><path d=\"M8.5 6.5L12 3l3.5 3.5\"/>",
 "redo": "<path d=\"M15 14l5-5-5-5\"/><path d=\"M20 9H9.5a5.5 5.5 0 0 0 0 11H13\"/>",

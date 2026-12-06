@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Blueprints
-description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields), the wizards, Update Instances, and instances in the Properties panel.
+description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T14:08:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T15:01:48Z }
 ---
 
 # Blueprints
@@ -1125,6 +1125,11 @@ Shared parts:
     you typed in. A variable added or deleted, or a set added, is set
     immediately. Each is one step of Undo, as the window's OK sets it.
   - Area Properties and Module Properties have the page too.
+  - When the project describes variables as fields, the **Project
+    Variables** page comes after the Variables page. It shows each of
+    those variables as a field of its own: a check box, a list of
+    values, a number in its range, a tag, a resource, or text. See [The
+    project's variables as fields](#the-projects-variables-as-fields).
   - The variables are listed by name, with upper and lower case alike.
     A new variable goes at the bottom. Moonglow saves them in the order
     they were made.
@@ -1504,6 +1509,34 @@ doors use Fortitude as their armor class names the field "Armor class".
 - **Advanced › Edit GFF** shows every field. It shows the project's name
   after the GFF label, and "hidden in Properties" after a hidden field's
   label. The read-only view of a resource does the same.
+
+### The project's variables as fields
+
+A team can show some of its local variables as fields of their own, on
+the **Project Variables** page of Properties. The team writes
+`form = true` on each such variable in its `variables.toml`
+([Described variables](03-modules.md#described-variables)). For
+example, a team whose placeables can break describes `breakable` as a
+bool, and each placeable then has a **Breakable** check box.
+
+- The page comes after the Variables page on the rail. It is there only
+  when a variable with `form = true` goes on that kind of object. The
+  page is in the editor's window or tab, in the Properties panel (also
+  in the wide layout, as one more section), in Area Properties, in Edit
+  Areas Together, and in Module Properties.
+- The fields are in the order of the file. A field's name is the
+  variable's `label`, or else its name. Its tooltip is the description
+  and the `help`.
+- A bool has a check box. A variable with values has a list. A number
+  has a box that keeps it in its range. A `tag` variable has a list of
+  the module's tags of its kind. A `resref` variable has the resource
+  picker for its type. Other text has a text box.
+- A variable that the object does not have shows **Not set**, and its
+  default in gray. A value that you set adds the variable. **Clear**
+  removes it. Each is one step of Undo, named after the field.
+- When you edit several objects together, a field where they differ has
+  the "≠" mark and shows the first object's value. What you set goes to
+  each object.
 
 ### Creatures
 
