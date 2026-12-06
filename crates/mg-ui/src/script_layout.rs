@@ -23,24 +23,30 @@ fn fonts_id() -> egui::Id {
     egui::Id::unique("script-layout-fonts")
 }
 
-/// Counts the times egui made its fonts again (its font atlas full, or the
-/// text options changed): a galley laid out before is drawn from the old
-/// atlas's places, wrong, and the editors' kept lines are laid out again.
+/// Numbers each font atlas egui makes: a galley laid out before is drawn
+/// from the old atlas's places, wrong, and what keeps galleys lays them out
+/// again. egui makes its fonts again when its atlas is full or the text
+/// options change, and another context (a test's next harness, given the
+/// same window) has fonts of its own. The numbers are the process's, never
+/// a context's count, so two contexts never share one.
 /// Called once a frame (a tiny text egui keeps laid out while it is asked
 /// for: another galley for it is another font atlas).
 pub(crate) fn watch_fonts(ctx: &egui::Context) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let fresh = || NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let probe = ctx
         .fonts_mut(|f| f.layout_no_wrap("0".into(), egui::FontId::monospace(10.0), Color32::WHITE));
     ctx.data_mut(|d| {
-        let (held, made) = d.get_temp_mut_or_insert_with(fonts_id(), || (probe.clone(), 0_u64));
+        let (held, made) = d.get_temp_mut_or_insert_with(fonts_id(), || (probe.clone(), fresh()));
         if !Arc::ptr_eq(held, &probe) {
             *held = probe;
-            *made += 1;
+            *made = fresh();
         }
     });
 }
 
-/// How many times egui has made its fonts again ([`watch_fonts`]).
+/// The number of the font atlas that galleys are laid out in now
+/// ([`watch_fonts`]; 0 before it first runs).
 pub(crate) fn fonts_made(ctx: &egui::Context) -> u64 {
     ctx.data(|d| d.get_temp::<(Arc<Galley>, u64)>(fonts_id()).map_or(0, |(_, made)| made))
 }
@@ -2306,5 +2312,29 @@ mod tests {
         ctx.all_styles_mut(|s| s.visuals.text_options.max_texture_side /= 2);
         run(&ctx, |_| {});
         assert!(!Arc::ptr_eq(&first, &frame(&ctx)), "laid out again");
+    }
+
+    /// Another context (a test's next harness given the same window) has
+    /// its own font atlas: what was laid out in the first is laid out
+    /// again, where it was drawn from the first atlas's places (garbled).
+    #[test]
+    fn another_context_lays_the_lines_out_again() {
+        let palette = Palette::new(&ScriptStyle::default(), true, Color32::WHITE);
+        let mut laid = LaidOut::default();
+        let mut frame = |ctx: &egui::Context| {
+            let mut out = None;
+            run(ctx, |ui| {
+                watch_fonts(ui.ctx());
+                laid.begin(ui, &palette);
+                out = Some(laid.text(ui, "void main()\n{\n}\n", &palette));
+            });
+            out.unwrap()
+        };
+        let (one, two) = (egui::Context::default(), egui::Context::default());
+        let first = frame(&one);
+        assert!(Arc::ptr_eq(&first, &frame(&one)), "kept");
+        let again = frame(&two);
+        assert_ne!(fonts_made(&one), fonts_made(&two), "each context's atlas its own number");
+        assert!(!Arc::ptr_eq(&first, &again), "laid out again in the other");
     }
 }
