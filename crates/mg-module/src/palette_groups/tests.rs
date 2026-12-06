@@ -32,8 +32,8 @@ fn read(source: &str) -> ProjectFile {
 }
 
 fn sorted_names(g: &Grouping, kind: BlueprintKind, entries: &[(&str, &str)]) -> Vec<Vec<String>> {
-    let keyed: Vec<(ResRef, &str)> =
-        entries.iter().map(|(r, n)| (ResRef::from_str(r).unwrap(), *n)).collect();
+    let keyed: Vec<Keyed> =
+        entries.iter().map(|(r, n)| (ResRef::from_str(r).unwrap(), *n, None)).collect();
     let s = g.sort(kind, &keyed);
     let names = |at: &[usize]| at.iter().map(|&i| entries[i].0.to_string()).collect();
     s.groups.iter().map(|m| names(m)).chain(std::iter::once(names(&s.other))).collect()
@@ -249,7 +249,7 @@ fn every_cut_of_a_from_file_reads_without_a_panic() {
         let mut g = rules.clone();
         let mut warnings = Vec::new();
         read_list("palette_kinds.toml", &full[..end], &mut g, &mut warnings);
-        let _ = g.sort(BlueprintKind::Placeable, &[(ResRef::from_str("x").unwrap(), "A: x")]);
+        let _ = g.sort(BlueprintKind::Placeable, &[(ResRef::from_str("x").unwrap(), "A: x", None)]);
     }
     let mut g = rules.clone();
     let mut warnings = Vec::new();
@@ -261,7 +261,7 @@ fn every_cut_of_a_from_file_reads_without_a_panic() {
     for end in (0..=KIND.len()).filter(|&i| KIND.is_char_boundary(i)) {
         let p = read(&KIND[..end]);
         for g in &p.palette.list {
-            let _ = g.sort(BlueprintKind::Item, &[(ResRef::from_str("x").unwrap(), "x")]);
+            let _ = g.sort(BlueprintKind::Item, &[(ResRef::from_str("x").unwrap(), "x", None)]);
         }
     }
 }
@@ -282,6 +282,7 @@ fn node(
                 resref: ResRef::from_str(r).unwrap(),
                 name: PaletteName::Text(n.as_bytes().to_vec()),
                 cr: None,
+                source: None,
                 faction: None,
             })
             .collect(),
@@ -382,9 +383,9 @@ fn two_groupings_each_with_its_own_list() {
     let titles = |k: BlueprintKind| -> Vec<&str> {
         p.palette.offered(k).map(|g| g.title.as_str()).collect()
     };
-    assert_eq!(titles(BlueprintKind::Item), ["Kind", "Role"]);
-    assert_eq!(titles(BlueprintKind::Placeable), ["Kind"]);
-    assert_eq!(titles(BlueprintKind::Door), Vec::<&str>::new(), "doors: Category alone");
+    assert_eq!(titles(BlueprintKind::Item), ["Kind", "Role", "Source"]);
+    assert_eq!(titles(BlueprintKind::Placeable), ["Kind", "Source"]);
+    assert_eq!(titles(BlueprintKind::Door), ["Source"], "doors: the built-in Source alone");
     let (kind, role) = (&p.palette.list[0], &p.palette.list[1]);
     let entries = [("dd_x", "A table"), ("dd_pie", "Pie"), ("dd_sword", "Sword")];
     let s = sorted_names(kind, BlueprintKind::Item, &entries);
@@ -522,8 +523,8 @@ const FIVE: [(&str, &str); 5] = [
 /// ResRefs that pass, and what it said.
 fn filtered(chosen: &[&str]) -> (Vec<&'static str>, Filtered) {
     let p = read(KIND_AND_SIZE);
-    let keyed: Vec<(ResRef, &str)> =
-        FIVE.iter().map(|(r, n)| (ResRef::from_str(r).unwrap(), *n)).collect();
+    let keyed: Vec<Keyed> =
+        FIVE.iter().map(|(r, n)| (ResRef::from_str(r).unwrap(), *n, None)).collect();
     let sorts: Vec<Sorted> =
         p.palette.list.iter().map(|g| g.sort(BlueprintKind::Placeable, &keyed)).collect();
     let pairs: Vec<(&Grouping, &Sorted)> = p.palette.list.iter().zip(&sorts).collect();
@@ -590,4 +591,91 @@ fn a_chosen_group_is_read_from_its_spec() {
     assert_eq!(Chosen::parse("kind"), None);
     assert_eq!(Chosen::parse("/Tables"), None);
     assert_eq!(Chosen::parse("kind/ "), None);
+}
+
+/// The built-in Source grouping, in every project, after the project's
+/// own: its groups by where a blueprint comes from, Other for one that
+/// is nowhere; found by its id or title, and a project's grouping of
+/// that name in its place.
+#[test]
+fn the_source_grouping_groups_by_where_a_blueprint_comes_from() {
+    use crate::palette::Source;
+    let none = Groupings::default();
+    let offered: Vec<&str> =
+        none.offered(BlueprintKind::Placeable).map(|g| g.id.as_str()).collect();
+    assert_eq!(offered, ["source"], "no project file");
+    let p = read(KIND_AND_SIZE);
+    let ids: Vec<&str> =
+        p.palette.offered(BlueprintKind::Placeable).map(|g| g.id.as_str()).collect();
+    assert_eq!(ids.last(), Some(&"source"), "{ids:?}");
+    assert!(p.palette.list.iter().all(|g| !g.by_source), "the project's own list");
+    let g = p.palette.find("Source").unwrap();
+    assert_eq!((g.id.as_str(), g.title.as_str(), g.by_source), ("source", "Source", true));
+    let groups: Vec<&str> = g.groups.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(groups, ["Game", "Haks", "Module", "Override"]);
+    let r = |s: &str| ResRef::from_str(s).unwrap();
+    let keyed: Vec<Keyed> = vec![
+        (r("a"), "A table", Some(Source::Game)),
+        (r("b"), "B table", Some(Source::Module)),
+        (r("c"), "C chair", None),
+        (r("d"), "D chair", Some(Source::Hak)),
+        (r("e"), "E lamp", Some(Source::Game)),
+        (r("f"), "F lamp", Some(Source::Override)),
+    ];
+    let sorted = g.sort(BlueprintKind::Item, &keyed);
+    assert_eq!(sorted.groups, [vec![0, 4], vec![3], vec![1], vec![5]]);
+    assert_eq!(sorted.other, [2]);
+    // The Filter: Source:Game and a project's grouping together (AND),
+    // two of Source's groups (OR).
+    let pick = |specs: &[&str]| -> Vec<usize> {
+        let groupings: Vec<&Grouping> = p.palette.offered(BlueprintKind::Placeable).collect();
+        let sorts: Vec<Sorted> =
+            groupings.iter().map(|g| g.sort(BlueprintKind::Placeable, &keyed)).collect();
+        let pairs: Vec<(&Grouping, &Sorted)> = groupings.iter().copied().zip(&sorts).collect();
+        let chosen: Vec<Chosen> = specs.iter().map(|c| Chosen::parse(c).unwrap()).collect();
+        let f = filter(&pairs, keyed.len(), &chosen);
+        assert!(f.stale.iter().all(|s| !s), "{specs:?}");
+        (0..keyed.len()).filter(|i| f.pass[*i]).collect()
+    };
+    assert_eq!(pick(&["source/Game"]), [0, 4]);
+    assert_eq!(pick(&["Source/Game", "source/Haks"]), [0, 3, 4]);
+    assert_eq!(pick(&["source/Other"]), [2]);
+    assert_eq!(pick(&["source/Game", "kind/Tables"]), [0]);
+    // A project's grouping of the name is the one of that name.
+    let own =
+        read("[palette.source]\ntitle = \"Origin\"\n[[palette.source.group]]\nname = \"X\"\n");
+    let found = own.palette.find("source").unwrap();
+    assert!(!found.by_source && found.title == "Origin");
+    assert_eq!(own.palette.offered(BlueprintKind::Item).count(), 1);
+    let titled = read("[palette.from]\ntitle = \"Source\"\n");
+    assert!(!titled.palette.find("Source").unwrap().by_source);
+    assert_eq!(titled.palette.offered(BlueprintKind::Item).count(), 1);
+}
+
+/// `[palette] stock`: "show" (and left out), "mark" and "hide", in any
+/// case; anything else, and a table of the name, a warning that leaves
+/// the blueprints shown; the groupings beside it read as before.
+#[test]
+fn stock_is_read_beside_the_groupings() {
+    assert_eq!(read(KIND_AND_SIZE).palette.stock, Stock::Show);
+    for (word, want) in [("show", Stock::Show), ("mark", Stock::Mark), ("Hide", Stock::Hide)] {
+        let p = read(&format!("[palette]\nstock = \"{word}\"\n{KIND_AND_SIZE}"));
+        assert_eq!(p.palette.stock, want, "{word}");
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert_eq!(p.palette.list.len(), read(KIND_AND_SIZE).palette.list.len());
+    }
+    let bad = read("[palette]\nstock = \"hidden\"\n");
+    assert_eq!(bad.palette.stock, Stock::Show);
+    assert_eq!(bad.palette.problems.len(), 1, "{:?}", bad.palette.problems);
+    assert!(
+        bad.palette.problems[0].contains("\"hidden\" is none of"),
+        "{:?}",
+        bad.palette.problems
+    );
+    assert_eq!(bad.warnings, bad.palette.problems);
+    let number = read("[palette]\nstock = 1\n");
+    assert!(number.palette.problems[0].contains("not text"), "{:?}", number.palette.problems);
+    let table = read("[palette.stock]\ntitle = \"Stock\"\n");
+    assert!(table.palette.list.is_empty());
+    assert!(table.palette.problems[0].contains("is no grouping"), "{:?}", table.palette.problems);
 }

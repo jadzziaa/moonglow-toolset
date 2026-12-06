@@ -23,6 +23,7 @@ fn many() -> Palette {
             name: PaletteName::Text(format!("Thing {i:04}").into_bytes()),
             cr: None,
             faction: None,
+            source: None,
         })
         .collect();
     let node = PaletteNode {
@@ -737,6 +738,7 @@ fn game_things() -> Palette {
             name: PaletteName::Text(r.as_bytes().to_vec()),
             cr: None,
             faction: None,
+            source: None,
         })
         .to_vec();
     let node = PaletteNode {
@@ -848,6 +850,7 @@ fn the_enlargement_is_at_its_own_size_from_its_first_frame() {
             name: PaletteName::Text(r.as_bytes().to_vec()),
             cr: None,
             faction: None,
+            source: None,
         };
         let mut all: Vec<PaletteBlueprint> =
             (0..pads).map(|i| one(&format!("mg_pad_{i:03}"))).collect();

@@ -94,6 +94,7 @@ pub enum Check {
     PaletteRules,
     PaletteGroupEmpty,
     PaletteListMissing,
+    StockBlueprint,
     BakeRules,
     BakeRowPending,
     BakeUnused,
@@ -102,7 +103,7 @@ pub enum Check {
 macro_rules! check_table {
     ($(($variant:ident, $id:expr, $group:ident, $about:expr),)+) => {
         impl Check {
-            pub const ALL: [Check; 58] = [$(Check::$variant),+];
+            pub const ALL: [Check; 59] = [$(Check::$variant),+];
 
             pub fn id(self) -> &'static str {
                 match self {
@@ -450,6 +451,15 @@ check_table! {
         Module,
         "a blueprint a palette grouping's from file lists is in the module, its haks or \
          the game, of a type the group is offered in"
+    ),
+    (
+        StockBlueprint,
+        "stock-blueprint",
+        Objects,
+        "where the project hides the game's own blueprints from its palettes \
+         (moonglow.toml's [palette] stock = \"hide\"), no object of its areas is placed \
+         from one (its TemplateResRef, a store's ResRef, names a blueprint the game's own \
+         files give, not the module, a hak or the override)"
     ),
     (
         BakeRules,
@@ -1709,6 +1719,65 @@ pub fn talk_range(module: &Module, table: Option<&mg_tlk::Tlk>, skip: &Skip) -> 
     out
 }
 
+/// Objects of the module's areas placed from the game's own blueprints
+/// (`stock-blueprint`), where the project hides those from its palettes
+/// (`[palette] stock = "hide"`): each with its area and its place there.
+/// Where a blueprint comes from is the palette's [`Source`] of it: the
+/// module where it has the file, else the load order's layer that gives
+/// it. Every tool says the same (Verify, `mg verify`).
+///
+/// [`Source`]: crate::palette::Source
+pub fn stock_blueprints(module: &Module, resman: &ResMan, skip: &Skip) -> Vec<Finding> {
+    use crate::palette::Source;
+    use crate::palette_groups::Stock;
+    let mut out = Vec::new();
+    if module.project_file.palette.stock != Stock::Hide
+        || skip.check(Check::StockBlueprint)
+        || skip.source("module")
+    {
+        return out;
+    }
+    let q = crate::query::Query { placed: Some(true), ..Default::default() };
+    // (Each blueprint's source once.)
+    let mut game: HashMap<ResKey, bool> = HashMap::new();
+    for f in crate::query::find(module, &q) {
+        let (Some(resref), Some((area, index))) = (f.resref, f.placed) else { continue };
+        if resref.is_empty() {
+            continue;
+        }
+        let blueprint = ResKey::new(resref, f.restype);
+        let stock = *game
+            .entry(blueprint)
+            .or_insert_with(|| Source::of(&blueprint, Some(module), resman) == Some(Source::Game));
+        let git = ResKey::new(area, ResType::GIT);
+        if !stock || skip.resource(&git) {
+            continue;
+        }
+        let kind = mg_rules::ObjectKind::from_restype(f.restype)
+            .map_or_else(|| "object".to_string(), |k| format!("{k:?}").to_lowercase());
+        let ext = f.restype.extension().unwrap_or_default();
+        let called = match (f.name.trim(), f.tag.trim()) {
+            ("", "") => String::new(),
+            ("", tag) => format!(" ({tag})"),
+            (name, _) => format!(" ({name})"),
+        };
+        out.push(Finding {
+            severity: Severity::Warning,
+            check: Cow::Borrowed(Check::StockBlueprint.id()),
+            source: "module".into(),
+            resource: git,
+            at: format!("{kind} {index} in {area}"),
+            message: format!(
+                "the {kind}{called} is placed from {resref}.{ext}, one of the game's own \
+                 blueprints, which the project hides from its palettes ([palette] stock = \
+                 \"hide\" in moonglow.toml): a blueprint of the module or a hak in its place \
+                 keeps it the project's"
+            ),
+        });
+    }
+    out
+}
+
 /// The project's palette groupings (`[palette.*]`,
 /// [`crate::palette_groups`]), held to the palettes they are offered in:
 /// what of their rules and lists wasn't understood (`palette-rules`), a
@@ -1774,7 +1843,8 @@ pub fn palette_groups(
         let mut filled = vec![false; g.groups.len()];
         for kind in BlueprintKind::ALL.into_iter().filter(|k| empty && g.offered(*k)) {
             let listed = palettes.entry(kind).or_insert_with(|| read(kind));
-            let keyed: Vec<(ResRef, &str)> = listed.iter().map(|(r, n)| (*r, n.as_str())).collect();
+            let keyed: Vec<crate::palette_groups::Keyed> =
+                listed.iter().map(|(r, n)| (*r, n.as_str(), None)).collect();
             for (i, members) in g.sort(kind, &keyed).groups.iter().enumerate() {
                 filled[i] |= !members.is_empty();
             }
@@ -7583,6 +7653,68 @@ Top=Road\nBottom=Road\n[GROUPS]\nCount=0\n";
         assert!(other.iter().any(|f| f.message.contains("you (code zz) have none")), "{other:?}");
         let skip = Skip::parse(&["talk-range"]).unwrap();
         assert!(talk_range(&m, Some(&t), &skip).is_empty());
+    }
+
+    /// With `[palette] stock = "hide"`, each object placed from one of
+    /// the game's blueprints is said, with its area and place; not one
+    /// placed from the module's or a hak's (nor the module's copy of a
+    /// game's blueprint), nor anything without "hide", nor when skipped.
+    #[test]
+    fn objects_placed_from_the_game_s_blueprints_are_said_where_the_project_hides_them() {
+        use mg_gff::{Gff, Struct, Value};
+        let mut game = MemContainer::new();
+        for r in ["plc_chest1", "plc_barrel", "nw_guard"] {
+            game.insert(key(r, if r == "nw_guard" { ResType::UTC } else { ResType::UTP }), vec![0]);
+        }
+        let mut hak = MemContainer::new();
+        hak.insert(key("hak_table", ResType::UTP), vec![0]);
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "game", LayerClass::Key, game);
+        rm.add(priority::HAK, "hak:a", LayerClass::Erf, hak);
+        let mut m = Module::new();
+        let mut ifo = Gff::new(*b"IFO ");
+        let mut a = Struct::new(6);
+        a.set("Area_Name", Value::ResRef(b"inn".to_vec()));
+        ifo.root.set("Mod_Area_list", Value::List(vec![a]));
+        m.set_info(&ifo).unwrap();
+        // (The module's own copy of the barrel.)
+        m.set(key("plc_barrel", ResType::UTP), vec![0]);
+        let placed = |template: &str, tag: &str| {
+            let mut s = Struct::new(9);
+            s.set("TemplateResRef", Value::resref(ResRef::from_str(template).unwrap()));
+            s.set("Tag", Value::String(tag.as_bytes().to_vec()));
+            s
+        };
+        let mut git = Gff::new(*b"GIT ");
+        git.root.set(
+            "Placeable List",
+            Value::List(vec![
+                placed("hak_table", "TABLE"),
+                placed("plc_chest1", "CHEST"),
+                placed("plc_barrel", "BARREL"),
+            ]),
+        );
+        git.root.set("Creature List", Value::List(vec![placed("nw_guard", "GUARD")]));
+        m.set_gff(key("inn", ResType::GIT), &git).unwrap();
+        assert!(stock_blueprints(&m, &rm, &Skip::default()).is_empty(), "shown: nothing said");
+        m.project_file.apply("moonglow.toml", "[palette]\nstock = \"mark\"\n", false);
+        assert!(stock_blueprints(&m, &rm, &Skip::default()).is_empty(), "marked: nothing said");
+        m.project_file.apply("moonglow.toml", "[palette]\nstock = \"hide\"\n", false);
+        let f = stock_blueprints(&m, &rm, &Skip::default());
+        let said: Vec<(&str, &str)> = f.iter().map(|f| (f.check.as_ref(), f.at.as_str())).collect();
+        assert_eq!(
+            said,
+            [("stock-blueprint", "creature 0 in inn"), ("stock-blueprint", "placeable 1 in inn")]
+        );
+        assert!(
+            f.iter()
+                .all(|f| f.severity == Severity::Warning && f.resource == key("inn", ResType::GIT))
+        );
+        assert!(f[1].message.contains("(CHEST) is placed from plc_chest1.utp"), "{}", f[1].message);
+        assert_eq!(Check::from_id("stock-blueprint").map(Check::group), Some(Group::Objects));
+        for skip in [&["stock-blueprint"][..], &["objects"], &["inn.git"]] {
+            assert!(stock_blueprints(&m, &rm, &Skip::parse(skip).unwrap()).is_empty(), "{skip:?}");
+        }
     }
 
     /// A palette grouping's rules not understood, a group no blueprint of

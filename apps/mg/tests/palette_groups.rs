@@ -100,7 +100,10 @@ fn find_lists_a_palette_group_s_blueprints() {
     let out =
         crate::mg_on(&root, None).arg("find").arg(&dir).args(["--palette-group", "x/y"]).output();
     let said = String::from_utf8_lossy(&out.unwrap().stderr).into_owned();
-    assert!(said.contains("the project's are kind (Kind), role (Role), ends (Ends)"), "{said}");
+    assert!(
+        said.contains("the groupings are kind (Kind), role (Role), ends (Ends), source (Source)"),
+        "{said}"
+    );
     // A module with no custom palette file: its own blueprints are listed
     // from the custom palette the pane shows then, as Build's Palettes
     // would make it (TDoD's tdod_* blueprints, 2026-11-03).
@@ -215,4 +218,89 @@ fn find_takes_several_palette_groups() {
         .unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(said.contains("found in Kind › Containers or Dreams and Ends › One"), "{said}");
+}
+
+/// The built-in Source grouping, in every project: `Source:Game` (or
+/// `source/Game`) lists the game's own blueprints, each with its source,
+/// in the standard palettes; `Source:Module` the module's own, in the
+/// custom one. And `[palette] stock = "hide"`: `mg verify` warns of each
+/// object placed from one of the game's blueprints (Chess's door), not
+/// once it is skipped; an unknown value of stock is a note.
+#[test]
+fn find_and_verify_know_the_game_s_blueprints() {
+    let root = mg_testkit::corpus!();
+    let dir = project(&root, "mg-palette-source");
+    let find = |group: &str, more: &[&str]| {
+        crate::json_out(
+            crate::mg_on(&root, None)
+                .args(["--json", "find"])
+                .arg(&dir)
+                .args(["--palette-group", group])
+                .args(more),
+        )
+    };
+    let (ok, game) = find("Source:Game", &["--type", "utp"]);
+    assert!(ok, "{game}");
+    let found = game["found"].as_array().unwrap();
+    assert!(found.len() > 100, "the game's placeables: {}", found.len());
+    assert!(found.iter().all(|f| f["source"] == "Game" && f["palette"] == "standard"), "{game}");
+    assert!(found.iter().any(|f| f["resref"] == "plc_chest1"));
+    let (_, slash) = find("source/Game", &["--type", "utp"]);
+    assert_eq!(slash["found"].as_array().unwrap().len(), found.len());
+    // The module's own chest, in the custom palette.
+    let chest = crate::mg_on(&root, None).args(["cat", "plc_chest1.utp"]).output().unwrap();
+    std::fs::write(dir.join("my_own_chest.utp"), &chest.stdout).unwrap();
+    let _ = std::fs::remove_file(dir.join("placeablepalcus.itp"));
+    let (ok, module) = find("Source:Module", &["--resref", "my_*"]);
+    assert!(ok, "{module}");
+    let mine = module["found"].as_array().unwrap();
+    assert_eq!(mine.len(), 1, "{module}");
+    assert_eq!(
+        (mine[0]["source"].as_str(), mine[0]["palette"].as_str()),
+        (Some("Module"), Some("custom"))
+    );
+    let (_, none) = find("Source:Haks", &[]);
+    assert!(none["found"].as_array().unwrap().is_empty(), "Chess has no hak: {none}");
+
+    // Verify, with the game's blueprints hidden.
+    let toml = std::fs::read_to_string(dir.join("moonglow.toml")).unwrap();
+    let verify = |skip: &[&str]| -> Vec<serde_json::Value> {
+        let mut cmd = crate::mg_on(&root, None);
+        cmd.args(["verify", "--json"]).arg(&dir);
+        for s in skip {
+            cmd.args(["--skip", s]);
+        }
+        let out = cmd.output().unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        json["findings"].as_array().unwrap().clone()
+    };
+    let of = |findings: &[serde_json::Value], check: &str| -> Vec<String> {
+        (findings.iter().filter(|f| f["check"] == check))
+            .map(|f| format!("{} | {}", f["at"].as_str().unwrap(), f["message"].as_str().unwrap()))
+            .collect()
+    };
+    assert!(of(&verify(&[]), "stock-blueprint").is_empty(), "shown: nothing said");
+    std::fs::write(dir.join("moonglow.toml"), format!("[palette]\nstock = \"hide\"\n{toml}"))
+        .unwrap();
+    let said = of(&verify(&[]), "stock-blueprint");
+    assert!(
+        said.iter()
+            .any(|s| s.starts_with("door 0 in chess | ") && s.contains("nw_door_ttr_05.utd")),
+        "{said:?}"
+    );
+    assert!(of(&verify(&["stock-blueprint"]), "stock-blueprint").is_empty());
+    std::fs::write(dir.join("moonglow.toml"), format!("[palette]\nstock = \"off\"\n{toml}"))
+        .unwrap();
+    let findings = verify(&[]);
+    assert!(of(&findings, "stock-blueprint").is_empty(), "shown");
+    let notes = of(&findings, "palette-rules");
+    assert_eq!(
+        notes.iter().filter(|n| n.contains("palette stock \"off\"")).count(),
+        1,
+        "{notes:?}"
+    );
+    let checks = crate::mg().args(["--json", "checks"]).output().unwrap();
+    let checks: serde_json::Value = serde_json::from_slice(&checks.stdout).unwrap();
+    let check = checks["checks"].as_array().unwrap().iter().find(|c| c["id"] == "stock-blueprint");
+    assert!(check.is_some_and(|c| c["group"] == "objects"), "{checks}");
 }

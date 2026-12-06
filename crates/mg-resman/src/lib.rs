@@ -167,6 +167,16 @@ pub struct Layer {
     pub fingerprint: u64,
 }
 
+impl Layer {
+    /// Whether it is the game's own: the base game's KEY/BIF archives, or
+    /// a layer at or under the patch's priority (the install's `data/`
+    /// loose files). Every reader that tells the game's files from the
+    /// rest asks this (a preview's files, a palette blueprint's source).
+    pub fn is_stock(&self) -> bool {
+        self.class == LayerClass::Key || self.priority <= priority::PATCH
+    }
+}
+
 /// What tells one source of resources from every other the process
 /// makes: a number of its own, never given again, held while the source
 /// is. What is kept of a source by its number (the renderer's textures)

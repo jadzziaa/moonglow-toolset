@@ -10,7 +10,7 @@ use mg_gff::Struct;
 use mg_image::mtr::Mtr;
 use mg_image::txi::Txi;
 use mg_mdl::{Model, NodeKind};
-use mg_resman::{LayerClass, ResKey, ResMan, priority};
+use mg_resman::{ResKey, ResMan};
 use mg_rules::{GameData, ObjectKind};
 
 use crate::Preview;
@@ -239,8 +239,11 @@ impl<'a> Gatherer<'a> {
         let Some(i) = self.rm.find(&key) else { return false };
         if self.seen.insert(key) {
             let layer = &self.rm.layers()[i];
-            let stock = layer.class == LayerClass::Key || layer.priority <= priority::PATCH;
-            self.out.push(ContentFile { key, origin: layer.label.clone(), stock });
+            self.out.push(ContentFile {
+                key,
+                origin: layer.label.clone(),
+                stock: layer.is_stock(),
+            });
         }
         true
     }
@@ -524,7 +527,7 @@ pub fn look_row(game: &GameData, kind: ObjectKind, object: &Struct) -> Option<Lo
 
 #[cfg(test)]
 mod tests {
-    use mg_resman::MemContainer;
+    use mg_resman::{LayerClass, MemContainer, priority};
 
     use super::*;
 

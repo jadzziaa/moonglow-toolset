@@ -59,20 +59,21 @@ from the top:
     space that is left.
   - **New…** makes a blueprint.
   - **More** contains **Categories…** and **Refresh Palette**. For
-    placeables, it also contains **All Appearances…**.
+    placeables, it also contains **All Appearances…**. If the project
+    hides the game's blueprints, it also contains **Show the Game's
+    Blueprints** ([below](#the-games-own-blueprints-stock)).
 
   If less than 60 points are left for the slider (a Right Dock under
   about 370 points), the slider takes a row of its own under the other
   items.
 - **Group by** and **Then by Category**: these are under the toolbar.
-  They show where the project groups the palette another way (below),
-  where the Gallery is on, and in a very narrow pane. Where the project offers no other grouping, **Category** shows
-  grayed. In the very narrow pane, the two arrows that open and close
-  every category are at the end of the Group by row. They are not at the
-  start of the toolbar.
-- **Filter**: this is under Group by, where the project groups the
-  palette another way. It shows only the blueprints of the groups that
-  you choose ([below](#only-some-groups-filter)).
+  Group by offers the palette's categories, the built-in **Source**
+  ([below](#where-a-blueprint-comes-from-source)), and each grouping of
+  the project (below). In the very narrow pane, the two arrows that open
+  and close every category are at the end of the Group by row. They are
+  not at the start of the toolbar.
+- **Filter**: this is under Group by. It shows only the blueprints of
+  the groups that you choose ([below](#only-some-groups-filter)).
 
 - **Standard**: the game's blueprints and the blueprints of the
   module's haks, in the game's categories.
@@ -96,9 +97,9 @@ blueprint, and it does not change a palette file. This is a
 file](03-modules.md#palette-groupings) (`[palette.*]` in
 `moonglow.toml`), and the team shares them.
 
-If the project has a grouping for the type shown, **Group by** is above
-the list. In it you choose **Category** (the palette as it is) or a
-grouping, by its title. When the palette is grouped:
+**Group by** is above the list. In it you choose **Category** (the
+palette as it is), **Source**, or a grouping of the project, by its
+title. When the palette is grouped:
 
 - **Each group** is a branch of the list. The groups are in the order
   that the project file gives them. If the grouping says
@@ -141,13 +142,66 @@ second. `mg find
 --palette-group Kind/Tables` lists the blueprints of a group on the
 [command line](11-command-line.md).
 
+### Where a blueprint comes from (Source)
+
+**Source** is a grouping that every project has. You do not write rules
+for it. It puts each blueprint in the group of the place that gives the
+game its file:
+
+- **Game**: the game's own files (its archives and its patch).
+- **Haks**: a hak of the module, or the content that a server publishes
+  for NWSync.
+- **Module**: the module. A blueprint of the module that has the ResRef
+  of a game's blueprint is the module's.
+- **Override**: a folder over the game's files: the override folder, a
+  Steam Workshop item, or the development folder.
+- **Other**: a blueprint that no file gives (a palette entry of a
+  blueprint that no longer exists).
+
+Group by and Filter offer Source in every palette. Use **Source: Haks**
+in the Filter to see only your haks' blueprints, or **Source: Game** to
+find the game's blueprints in a custom palette. If the project has a
+grouping with the id `source` or the title Source, that grouping takes
+the name, and Moonglow does not offer the built-in one. `mg find
+--palette-group Source:Game` lists the same blueprints on the [command
+line](11-command-line.md).
+
+### The game's own blueprints (stock)
+
+A project can mark the game's blueprints, or hide them, so that builders
+use the project's own blueprints. Set `stock` in the `[palette]` table of
+the [project file](03-modules.md#palette-groupings):
+
+- `stock = "show"`: the palettes show the game's blueprints as any
+  other. This is the default.
+- `stock = "mark"`: a small **game** mark is after the name of each of
+  the game's blueprints in the list. In the Gallery, the mark is at the
+  top left of the picture.
+- `stock = "hide"`: the palettes do not show the game's blueprints. The
+  search does not find them, and Filter and Group by do not count them.
+  A category that only the game's blueprints filled is not shown. Under
+  Group by, the palette says **The game's blueprints are hidden**.
+
+When the project hides them, **More › Show the Game's Blueprints** shows
+them again until you close Moonglow. Click it again to hide them. The
+setting of the project does not change. **Find in Palette** on an object
+placed from a game's blueprint also shows them, and the Log says so.
+
+Hiding changes only the palette. The objects that are already placed do
+not change. The blueprint pickers in the editors (the creatures of an
+encounter, the items of a store) still show the game's blueprints,
+because those lists refer to blueprints that already exist, and a
+reference to a game's blueprint must stay possible to see and keep.
+Verify warns about each object that is placed from a game's blueprint
+(`stock-blueprint`, [Verify](09-build-and-test.md#verify-module)).
+
 ### Only some groups (Filter)
 
 **Filter** shows only the blueprints of the groups that you choose. You
 can choose groups from more than one grouping. For example, choose
 Kind: Tables and Property: Large to see the large tables. Filter is
-under Group by. It shows where the project has a grouping for the type
-shown.
+under Group by. It offers Source in every palette, and each grouping of
+the project for the type shown.
 
 1. Click **Filter**. A list opens. It has each grouping of the palette,
    with its groups and **Other**.

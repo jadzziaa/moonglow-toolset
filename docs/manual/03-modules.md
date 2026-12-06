@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T13:32:35Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T13:35:24Z }
 ---
 
 # Modules
@@ -1210,6 +1210,9 @@ folder = "plugins"                  # the project's own plugins (as without it)
 [plugins."tdod.rules"]              # a plugin's settings the team shares
 claims = "data/claims.toml"
 
+[palette]
+stock = "mark"                      # mark the game's blueprints ("show", "mark", "hide")
+
 [palette.kind]                      # a palette grouping (below)
 title = "Kind"
 types = ["utc", "uti", "utp"]
@@ -1277,7 +1280,8 @@ characters. `{a,b}` matches either alternative.
 | `[nwnx] env` | A file of `NAME=value` lines for the server (NWNX's settings: `NWNX_CORE_SKIP_ALL=y`, `NWNX_UTIL_SKIP=n`…), from the project's root. Moonglow adds `LD_PRELOAD` and `NWNX_CORE_LOAD_PATH` itself. It can also be in `.moonglow/user.toml`, where it has priority. | NWNX's own defaults (every plugin loads). |
 | `[plugins] folder` | The folder of the project's own plugins, from the project's root, inside the project ([A project's own plugins](15-plugins.md#a-projects-own-plugins)). | `plugins` |
 | `[plugins."<plugin id>"]` | The values of a plugin's settings of scope `project`, by setting. The id is in quotes because it has dots in it. The Plugins tab's Settings… and the plugin itself write the values here, and keep the rest of the file as it is written. | The settings' defaults. |
-| `[palette.<id>]` | A [palette grouping](#palette-groupings): another way for the palettes to show their blueprints (Group by). You can have any number of them. | The palettes show their blueprints only by category. |
+| `[palette.<id>]` | A [palette grouping](#palette-groupings): another way for the palettes to show their blueprints (Group by). You can have any number of them. | The palettes show their blueprints only by category and by Source. |
+| `[palette] stock` | What the palettes do with the game's own blueprints: `"show"`, `"mark"` (a **game** mark beside each), or `"hide"` (left out of the palettes and their search). With `"hide"`, Verify warns about objects placed from them (`stock-blueprint`). See [The game's own blueprints](05-blueprints.md#the-games-own-blueprints-stock). | `"show"` |
 | `[fields.<type>]` | The team's [names, tooltips, and hidden fields](#field-names) for the door, placeable, and creature editors (`door`, `placeable`, `creature`), by GFF label. | Moonglow's names. Every field shows. |
 
 See [Make Placeables Static](04-areas.md#static-placeables-many-at-once),
@@ -1520,6 +1524,26 @@ Verify also notes these:
 `mg find MODULE --palette-group Kind/Tables` lists a group's blueprints
 (`Kind/Other` lists those of no group), with the palette and category
 that each is in.
+
+Every project also has the built-in **Source** grouping (Game, Haks,
+Module, Override). You do not write it. Do not give a grouping the id
+`source` or the title Source, unless you want yours in its place.
+
+The plain `[palette]` table holds one key, `stock`, beside the
+groupings. Its value tells the palettes what to do with the game's own
+blueprints:
+
+```toml
+[palette]
+stock = "hide"      # "show" (the default), "mark", or "hide"
+```
+
+`"mark"` puts a **game** mark beside each of the game's blueprints.
+`"hide"` leaves them out of the palettes, and Verify then warns about
+each object placed from one (`stock-blueprint`). Another value is a note
+of Verify (`palette-rules`), and the palettes show the blueprints. Do not
+use `stock` as the id of a grouping: `[palette.stock]` is a note too.
+See [The game's own blueprints](05-blueprints.md#the-games-own-blueprints-stock).
 
 A module can have no custom palette file (a nasher project's `src` often
 has none). Then Moonglow compares the groupings with what the palette
