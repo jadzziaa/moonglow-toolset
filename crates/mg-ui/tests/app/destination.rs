@@ -184,7 +184,7 @@ fn go_to_destination_lists_duplicates_and_is_off_with_none() {
     let lines = submenu_items(&mut h, "Go to Destination", "Waypoint in yard at 20, 20");
     assert_eq!(
         lines,
-        ["Waypoint in yard at 30, 20 (the Game's)", "Waypoint in yard at 20, 20"],
+        ["Waypoint in yard at 30, 20 (the game's)", "Waypoint in yard at 20, 20"],
         "{lines:?}"
     );
     assert!(h.query_by_label("2 waypoints have the tag WP_TWICE").is_some());
@@ -310,7 +310,7 @@ fn the_area_transition_page_s_go_to() {
     open(&mut h, Tab::Instance { area, path: door_path(2) }, (git, door_path(2)));
     h.get_all_by_label("Go To").last().unwrap().click();
     until(&mut h, "the list", |h| h.query_by_label("2 waypoints have the tag WP_TWICE").is_some());
-    popup_item(&h, "Waypoint in yard at 30, 20 (the Game's)").click();
+    popup_item(&h, "Waypoint in yard at 30, 20 (the game's)").click();
     until(&mut h, "the later WP_TWICE selected", |h| {
         h.state().area_views.get(&yard).is_some_and(|v| v.selection == [(ObjectKind::Waypoint, 2)])
     });
