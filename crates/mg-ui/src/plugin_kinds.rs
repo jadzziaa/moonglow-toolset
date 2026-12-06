@@ -174,12 +174,32 @@ impl PanelState {
 pub type PageKey = (String, String, Vec<Selected>);
 
 /// A page of Properties as the window has it: its panel's state, as a
-/// pane's, and the pass it was last drawn in.
-#[derive(Debug, Default)]
+/// pane's, and the pass and the time it was last drawn in.
+#[derive(Debug)]
 pub struct PageState {
     pub panel: PanelState,
     pub(crate) drawn_in: u64,
+    pub(crate) drawn_at: Instant,
 }
+
+impl Default for PageState {
+    fn default() -> PageState {
+        PageState { panel: PanelState::default(), drawn_in: 0, drawn_at: Instant::now() }
+    }
+}
+
+impl PageState {
+    /// Whether it was drawn in the pass before `pass` (or in it): in
+    /// sight, to be kept up to date.
+    pub(crate) fn shown(&self, pass: u64) -> bool {
+        self.drawn_in + 1 >= pass
+    }
+}
+
+/// How long a page out of sight (scrolled away on one scroll, its window
+/// behind another tab) keeps what it showed: shown again within it, it
+/// draws that at once, and again only if the module changed.
+pub const PAGE_KEPT: Duration = Duration::from_secs(30);
 
 /// Whose state a panel's is: a pane's (by plugin and panel id), or a
 /// page's of Properties.
@@ -280,8 +300,9 @@ impl crate::plugins::Plugins {
     /// or a page shown waits for its first.
     pub(crate) fn panels_under_way(&self) -> bool {
         let busy = |p: &PanelState| p.drawing() || p.waiting();
+        let pass = self.pages_pass;
         self.panels.values().any(busy)
-            || self.pages.values().any(|p| busy(&p.panel) || p.panel.stale)
+            || (self.pages.values()).any(|p| p.shown(pass) && (busy(&p.panel) || p.panel.stale))
     }
 }
 
@@ -493,15 +514,19 @@ impl Moonglow {
             }
             keep
         });
-        // (So are the pages not drawn in the pass before: their Properties
-        // closed, another page shown, or other objects.)
+        // (So are the pages not drawn for a while: their Properties closed,
+        // or showing other objects. One out of sight for a moment keeps
+        // what it showed, its render under way stopped.)
         let pass = ctx.cumulative_pass_nr();
+        self.plugins.pages_pass = pass;
         self.plugins.pages.retain(|_, page| {
-            let keep = page.drawn_in + 1 >= pass;
-            if !keep && let Some((_, stop)) = &page.panel.running {
+            let shown = page.shown(pass);
+            if !shown && let Some((_, stop)) = &page.panel.running {
                 stop.store(true, Ordering::Relaxed);
+                page.panel.running = None;
+                page.panel.stale = true;
             }
-            keep
+            shown || page.drawn_at.elapsed() < PAGE_KEPT
         });
         if self.ws.is_none() {
             return;
@@ -517,7 +542,11 @@ impl Moonglow {
                 due.push(of);
             }
         }
-        let pages: Vec<PageKey> = self.plugins.pages.keys().cloned().collect();
+        // (Those in sight.)
+        let pages: Vec<PageKey> = (self.plugins.pages.iter())
+            .filter(|(_, p)| p.shown(pass))
+            .map(|(k, _)| k.clone())
+            .collect();
         for key in pages {
             if self.panel_decl(&key.0, &key.1).is_none() {
                 continue;

@@ -1631,6 +1631,9 @@ lock of the door or the placeable, and a note for its scripts.
   are not changed.
 - If two pages have the same name, Moonglow adds the plugin's name in
   parentheses to the second page's name (`Notes (Field notes)`).
+- An item that an inventory holds has no pages from plugins.
+- On a blueprint of the game's, the page is read-only, as the other
+  pages are.
 - Plugins › Panels does not show these pages.
 
 [Writing plugins](16-writing-plugins.md#a-page-of-properties) tells how

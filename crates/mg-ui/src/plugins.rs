@@ -143,10 +143,12 @@ pub struct Plugins {
     pub panels: std::collections::HashMap<(String, String), crate::plugin_kinds::PanelState>,
     /// The panels shown as pages of Properties (API 0.15), by plugin,
     /// panel and the objects or blueprints the page shows: each as a
-    /// pane's, and the pass it was last drawn in (one not drawn since the
-    /// pass before is forgotten).
+    /// pane's, and when it was last drawn (one out of sight keeps what it
+    /// showed for `plugin_kinds::PAGE_KEPT`, then is forgotten).
     pub pages:
         std::collections::HashMap<crate::plugin_kinds::PageKey, crate::plugin_kinds::PageState>,
+    /// The pass the pages were last looked at in (`panels_frame`).
+    pub(crate) pages_pass: u64,
     /// What the layers add to the areas' views.
     pub layers: crate::layers::Layers,
     /// Text a command copied, until the next frame puts it on the

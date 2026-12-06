@@ -336,7 +336,7 @@ pub(crate) fn panel(
     let pages = crate::blueprint::project_vars::with_page(app, pages, owner);
     let (pages, titles, hidden_pages) = crate::blueprint::project_pages(app, restype, &pages);
     let (pages, titles) =
-        crate::plugin_pages::with_titled_pages(app, pages, titles, restype, true);
+        crate::plugin_pages::with_titled_pages(app, pages, titles, restype, &paths[0]);
     let mut page = app.panel_pages.get(&restype).copied().filter(|p| pages.contains(p));
     let mut at = page.and_then(|p| pages.iter().position(|q| *q == p)).unwrap_or(0);
     let whole = ui.available_rect_before_wrap();

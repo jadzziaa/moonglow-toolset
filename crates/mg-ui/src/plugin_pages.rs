@@ -17,6 +17,7 @@ use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 use mg_core::ResType;
+use mg_edit::GffPath;
 use mg_plugin::{Selected, Target};
 
 use crate::Moonglow;
@@ -58,28 +59,39 @@ pub(crate) fn is_plugin_page(page: &str) -> bool {
     names().lock().unwrap_or_else(|e| e.into_inner()).contains(page)
 }
 
-/// What the Properties of `restype` are, as a plugin's `for` names it: a
-/// placed object's or a blueprint's.
-fn target(restype: ResType, placed: bool) -> Option<Target> {
+/// What the Properties of `restype` at `path` are, as a plugin's `for`
+/// names it: a blueprint's (the root), or a placed object's (an item of
+/// an area's list). An item held in an inventory (a deeper path) is
+/// neither: `ctx.selection` could only name its holder, so it has no
+/// plugin page.
+fn target(restype: ResType, path: &GffPath) -> Option<Target> {
     let kind = mg_rules::ObjectKind::from_restype(restype)?;
-    Some(if placed { Target::Placed(kind) } else { Target::Blueprint(kind) })
+    match path.0.as_slice() {
+        [] => Some(Target::Blueprint(kind)),
+        [mg_edit::Step::Item(..)] => Some(Target::Placed(kind)),
+        _ => None,
+    }
 }
 
-/// The plugin pages of the Properties of `restype` (`placed`: an object's,
-/// else a blueprint's), in the enabled plugins' order and each one's
-/// order, named apart from `pages` (the form's own) and from each other.
+/// The plugin pages of the Properties of `restype` at `path` ([`target`]),
+/// in the enabled plugins' order and each one's order, named apart from
+/// `pages` (the form's own) and from each other.
 pub(crate) fn of(
     app: &Moonglow,
     restype: ResType,
-    placed: bool,
+    path: &GffPath,
     pages: &[&str],
 ) -> Vec<PluginPage> {
-    let Some(what) = target(restype, placed) else { return Vec::new() };
+    let Some(what) = target(restype, path) else { return Vec::new() };
+    // (Named apart from every page of the form, those the project hides
+    // too: a page is named alike wherever its name is looked up.)
+    let own = own_pages(app, restype, path);
     let mut out: Vec<PluginPage> = Vec::new();
     for p in app.enabled_plugins() {
         for d in p.manifest.panels.iter().filter(|d| d.page_of(what)) {
             let taken = |n: &str| {
                 pages.contains(&n)
+                    || own.contains(&n)
                     || out.iter().any(|o| o.name == n)
                     || crate::properties_panel::builtin_icon(n).is_some()
             };
@@ -108,9 +120,9 @@ pub(crate) fn with_pages(
     app: &Moonglow,
     mut pages: Vec<&'static str>,
     restype: ResType,
-    placed: bool,
+    path: &GffPath,
 ) -> Vec<&'static str> {
-    let added = of(app, restype, placed, &pages);
+    let added = of(app, restype, path, &pages);
     if added.is_empty() {
         return pages;
     }
@@ -128,34 +140,39 @@ pub(crate) fn with_titled_pages(
     pages: Vec<&'static str>,
     titles: Vec<String>,
     restype: ResType,
-    placed: bool,
+    path: &GffPath,
 ) -> (Vec<&'static str>, Vec<String>) {
     let old: Vec<(&str, String)> = pages.iter().copied().zip(titles).collect();
-    let pages = with_pages(app, pages, restype, placed);
+    let pages = with_pages(app, pages, restype, path);
     let titles = (pages.iter())
         .map(|p| old.iter().find(|(o, _)| o == p).map_or_else(|| p.to_string(), |(_, t)| t.clone()))
         .collect();
     (pages, titles)
 }
 
-/// The plugin page named `page` of the Properties of `restype`, if it is
-/// one.
+/// Every page of the Properties of `restype` at `path` of Moonglow's own
+/// and the project's variables, before the project hides any.
+fn own_pages(app: &Moonglow, restype: ResType, path: &GffPath) -> Vec<&'static str> {
+    let own = match path.0.is_empty() {
+        false => crate::blueprint::instance_pages(restype),
+        true => crate::blueprint::pages(restype).to_vec(),
+    };
+    let owner = crate::blueprint::project_vars::owner_of(restype);
+    crate::blueprint::project_vars::with_page(app, own, owner)
+}
+
+/// The plugin page named `page` of the Properties of `restype` at `path`,
+/// if it is one.
 pub(crate) fn named(
     app: &Moonglow,
     restype: ResType,
-    placed: bool,
+    path: &GffPath,
     page: &str,
 ) -> Option<PluginPage> {
     if !is_plugin_page(page) {
         return None;
     }
-    let own = match placed {
-        true => crate::blueprint::instance_pages(restype),
-        false => crate::blueprint::pages(restype).to_vec(),
-    };
-    let owner = crate::blueprint::project_vars::owner_of(restype);
-    let own = crate::blueprint::project_vars::with_page(app, own, owner);
-    of(app, restype, placed, &own).into_iter().find(|p| p.name == page)
+    of(app, restype, path, &[]).into_iter().find(|p| p.name == page)
 }
 
 /// A plugin page drawn, for what its Properties show (`on`: the object or
@@ -166,6 +183,7 @@ pub(crate) fn page_ui(app: &mut Moonglow, ui: &mut egui::Ui, page: &PluginPage, 
     let pass = ui.ctx().cumulative_pass_nr();
     let state = app.plugins.pages.entry(key.clone()).or_default();
     state.drawn_in = pass;
+    state.drawn_at = std::time::Instant::now();
     let state = &mut state.panel;
     // (Wrapped: in a narrow dock its Refresh goes under the words.)
     ui.horizontal_wrapped(|ui| {

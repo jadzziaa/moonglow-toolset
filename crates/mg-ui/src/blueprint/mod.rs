@@ -3345,7 +3345,7 @@ pub(crate) fn edit_many(
     let pages = project_vars::with_page(app, pages, project_vars::owner_of(restype));
     let (pages, titles, hidden_pages) = project_pages(app, restype, &pages);
     let (pages, titles) =
-        crate::plugin_pages::with_titled_pages(app, pages, titles, restype, !path.0.is_empty());
+        crate::plugin_pages::with_titled_pages(app, pages, titles, restype, &path);
     let page_key = (key, path.clone());
     let asked = app.blueprint_pages.get(&page_key).copied();
     let page = asked.or_else(|| app.open_tabs.page(&tab, &pages)).unwrap_or(pages[0]);
@@ -3809,9 +3809,7 @@ fn page_ui(form: &mut Form<'_>, ui: &mut Ui, restype: ResType, page: &str) {
                 form.project_variables(ui, target, owner);
             }
         }
-        _ if let Some(p) =
-            crate::plugin_pages::named(form.app, restype, form.is_instance(), page) =>
-        {
+        _ if let Some(p) = crate::plugin_pages::named(form.app, restype, &form.path, page) => {
             let on = form.targets().map(|(k, p)| crate::plugins::selected_at(k, p)).collect();
             crate::plugin_pages::page_ui(form.app, ui, &p, on);
         }

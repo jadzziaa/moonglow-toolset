@@ -476,3 +476,99 @@ fn the_wide_layout_s_scroll_has_the_page() {
     let headings = h.query_all_by_label("Probe").count();
     assert!(headings >= 2, "the rail's button and the page's heading: {headings}");
 }
+
+/// A page out of sight keeps what it showed: another page shown and this
+/// one again, it is not run again; an edit made meanwhile (not the
+/// plugin's) has it run again when it is back, and shown it follows each
+/// edit, showing the door's new key.
+#[test]
+fn a_page_follows_edits_and_keeps_what_it_showed_out_of_sight() {
+    let Some((mut h, area)) = door_area("ui-pp-kept", 1600.0) else { return };
+    let git = ResKey::new(area, ResType::GIT);
+    let path = GffPath::root().item("Door List", 0);
+    let drawn = |h: &Harness<'_, Moonglow>| {
+        (h.state().plugins.pages.iter())
+            .find(|(k, _)| k.1 == "lock")
+            .map_or(0, |(_, p)| p.panel.drawn)
+    };
+    let key = |h: &mut Harness<'_, Moonglow>, tag: &str| {
+        let edit = Edit::SetField {
+            key: git,
+            path: path.clone(),
+            label: "KeyName".into(),
+            value: Some(text(tag)),
+        };
+        h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("Key", vec![edit])));
+        settle(h);
+        h.run_steps(2);
+        settle(h);
+    };
+    dock_page(&mut h, "Lock Notes");
+    let first = drawn(&h);
+    assert!(first >= 1);
+    key(&mut h, "cellar_key");
+    assert!(shows(&h, "cellar_key"), "drawn again after an edit");
+    let after = drawn(&h);
+    assert!(after > first);
+    // Another page, and back: kept, not run again.
+    dock_page(&mut h, "Basic");
+    dock_page(&mut h, "Lock Notes");
+    assert_eq!(drawn(&h), after, "kept while out of sight");
+    assert!(shows(&h, "cellar_key"));
+    // An edit while it is out of sight: run again when it is back.
+    dock_page(&mut h, "Basic");
+    key(&mut h, "attic_key");
+    assert_eq!(drawn(&h), after, "not run out of sight");
+    dock_page(&mut h, "Lock Notes");
+    assert!(shows(&h, "attic_key"));
+}
+
+/// An item held in a placeable's inventory has no plugin page (its
+/// `ctx.selection` could only name the holder); the placeable has.
+#[test]
+fn a_held_item_has_no_plugin_page() {
+    let Some((mut h, area)) = door_area("ui-pp-held", 1600.0) else { return };
+    let git = ResKey::new(area, ResType::GIT);
+    let mut item = mg_gff::Struct::new(0);
+    item.set("Tag", text("RUSTY_KEY"));
+    item.set("BaseItem", Value::Int(0));
+    let mut chest = mg_gff::Struct::new(9);
+    chest.set("Tag", text("CHEST"));
+    chest.set("HasInventory", Value::Byte(1));
+    chest.set("ItemList", Value::List(vec![item]));
+    let insert = Edit::InsertItem {
+        key: git,
+        path: GffPath::root(),
+        list: "Placeable List".into(),
+        index: 0,
+        item: chest,
+    };
+    h.state_mut().actions.push(mg_ui::Action::Apply(Command::new("A chest", vec![insert])));
+    settle(&mut h);
+    let everywhere = written(
+        "ui-pp-held",
+        &[(
+            "all",
+            "[panel]\nid = \"all\"\ntitle = \"Everywhere\"\nplace = \"properties\"\n",
+            "mg.panel(\"all\", function(ctx) return { \"here\" } end)\n",
+        )],
+    );
+    let app = h.state_mut();
+    app.plugin_dir = Some(everywhere);
+    app.load_plugins();
+    app.enable_plugin("test.all", true);
+    let chest = GffPath::root().item("Placeable List", 0);
+    for (path, has) in [(chest.clone(), true), (chest.item("ItemList", 0), false)] {
+        h.state_mut()
+            .actions
+            .push(mg_ui::Action::OpenTab(Tab::Instance { area, path: path.clone() }));
+        settle(&mut h);
+        h.run_steps(3);
+        settle(&mut h);
+        let tab = Tab::Instance { area, path: path.clone() };
+        assert!(h.state().dock.find_tab(&tab).is_some(), "{path:?} open");
+        assert_eq!(h.query_by_label("Everywhere").is_some(), has, "{path:?}");
+        h.state_mut().actions.push(mg_ui::Action::CloseTab(tab));
+        settle(&mut h);
+    }
+}
