@@ -50,11 +50,17 @@ fn verify_fails_on_errors_and_names_them_in_json() {
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(json["errors"], 0);
-        assert_eq!(json["skipped"], serde_json::json!({ "objects": null, "tilesets": null }));
+        assert_eq!(
+            json["skipped"],
+            serde_json::json!({ "objects": { "from": ["--skip"] }, "tilesets": { "from": ["--skip"] } })
+        );
     }
     // So is its check alone, or the resource it is in.
     let resource = f["resource"].as_str().unwrap().to_string();
-    for skip in ["object-row", resource.as_str()] {
+    for (skip, said) in [
+        ("object-row", serde_json::json!({ "from": ["--skip"] })),
+        (resource.as_str(), serde_json::json!({ "from": ["--skip"], "matched": [resource] })),
+    ] {
         let out = crate::mg_on(&root, None)
             .args(["verify", "--json", "--skip", skip])
             .arg(&broken)
@@ -62,7 +68,7 @@ fn verify_fails_on_errors_and_names_them_in_json() {
             .unwrap();
         assert!(out.status.success(), "{skip}: {}", String::from_utf8_lossy(&out.stderr));
         let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(json["skipped"], serde_json::json!({ skip: null }));
+        assert_eq!(json["skipped"], serde_json::json!({ skip: said }));
     }
     // `--timings` says how long each part took, on stderr; the report is
     // the same.
@@ -79,6 +85,89 @@ fn verify_fails_on_errors_and_names_them_in_json() {
     let wrong = crate::mg().args(["verify", "--skip", "tiles"]).arg(&broken).output().unwrap();
     let said = String::from_utf8_lossy(&wrong.stderr);
     assert!(said.contains("a group (references, tilesets") && said.contains("hak:NAME"), "{said}");
+}
+
+/// Globs in `--skip` and the project's `[verify] skip` (GitHub issue
+/// 62): a glob leaves out the resources it matches (it did nothing
+/// before); the JSON says what each word matched and where it was given,
+/// the summary line how many; a word that leaves nothing out is warned
+/// of; one that can't be read is refused.
+#[test]
+fn verify_skip_takes_globs_and_the_projects_words() {
+    let root = mg_testkit::corpus!();
+    let chess = root.join("data/mod/Neverwinter Chess.mod");
+    let dir = mg_testkit::scratch_dir("mg-verify-skip-globs");
+    let mut m = Module::open(&chess).unwrap();
+    let git = ResKey::new(ResRef::from_str("chess").unwrap(), ResType::GIT);
+    let mut g = m.gff(&git).unwrap().unwrap();
+    let mut p = Struct::new(9);
+    p.set("Appearance", Value::Dword(60_000));
+    g.root.set("Placeable List", Value::List(vec![p]));
+    m.set_gff(git, &g).unwrap();
+    let broken = dir.join("broken.mod");
+    m.save_as(&ModuleLocation::Archive(broken.clone())).unwrap();
+    let verify = |args: &[&str]| {
+        crate::mg_on(&root, None).arg("verify").args(args).arg(&broken).output().unwrap()
+    };
+    // A glob: the finding in chess.git is left out, and what it matched said.
+    let out = verify(&["--json", "--skip", "CHES?.{git,are}", "--skip", "nothing_*.mdl,tilesets"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["errors"], 0);
+    let matched = json["skipped"]["ches?.{git,are}"]["matched"].as_array().unwrap();
+    let mut names: Vec<String> =
+        matched.iter().map(|n| n.as_str().unwrap().to_ascii_lowercase()).collect();
+    names.sort();
+    assert_eq!(names, ["chess.are", "chess.git"]);
+    assert_eq!(json["skipped"]["ches?.{git,are}"]["from"], serde_json::json!(["--skip"]));
+    assert_eq!(
+        json["skipped"]["nothing_*.mdl"],
+        serde_json::json!({ "from": ["--skip"], "matched": [] })
+    );
+    assert_eq!(json["skipped"]["tilesets"], serde_json::json!({ "from": ["--skip"] }));
+    let notes = json["notes"].to_string();
+    assert!(
+        notes.contains("warning: nothing_*.mdl (from --skip) leaves nothing out: no resource"),
+        "{notes}"
+    );
+    // The text summary: each word, how many resources, from where; the
+    // warning on stderr.
+    let out = verify(&["--skip", "ches?.{git,are}", "--skip", "nothing_*.mdl"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("left out\tches?.{git,are} (2 resources, from --skip): not checked"),
+        "{text}"
+    );
+    assert!(text.contains("left out\tnothing_*.mdl (0 resources, from --skip): not checked"));
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("nothing_*.mdl (from --skip) leaves nothing out"), "{said}");
+    // The project's `[verify] skip` too, with --skip's: a word in both is
+    // said once, from both; a project glob that matches nothing warns.
+    std::fs::write(
+        dir.join("broken.moonglow.toml"),
+        "[verify]\nskip = [\"chess.*\", \"gone_*.2da\"]\n",
+    )
+    .unwrap();
+    let out = verify(&["--json"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["errors"], 0);
+    assert_eq!(json["skipped"]["chess.*"]["from"], serde_json::json!(["project"]));
+    assert!(json["notes"].to_string().contains("gone_*.2da (from the project) leaves nothing out"));
+    let out = verify(&["--json", "--skip", "CHESS.*"]);
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["skipped"]["chess.*"]["from"], serde_json::json!(["project", "--skip"]));
+    assert_eq!(json["skipped"].as_object().unwrap().len(), 2, "{}", json["skipped"]);
+    std::fs::remove_file(dir.join("broken.moonglow.toml")).unwrap();
+    // Refused, with why: a glob that can't be read, one on a hak.
+    let wrong = verify(&["--skip", "[tz.set"]);
+    assert!(!wrong.status.success());
+    let said = String::from_utf8_lossy(&wrong.stderr);
+    assert!(said.contains("[tz.set: missing ']'"), "{said}");
+    let wrong = verify(&["--skip", "cep2_*.hak"]);
+    let said = String::from_utf8_lossy(&wrong.stderr);
+    assert!(said.contains("only a resource's name takes a glob"), "{said}");
 }
 
 /// Variables in an area's ARE, which the game does not read (it reads an
@@ -372,6 +461,15 @@ fn verify_unused_says_a_script_once_and_counts_what_runs_it() {
         ]
     );
     let json = used(&["--remove", "mg_compiled"]);
+    assert_eq!(json["scripts"], serde_json::json!(["mg_ai_*"]));
+    // The glob rule Verify's leave-outs take (GitHub issue 62): sets and
+    // alternatives too, whatever the case.
+    used(&["--add", "MG_{both,s[o-p]urce}"]);
+    assert_eq!(
+        unused(),
+        [("mg_caller.nss".into(), s("source")), ("mg_compiled.ncs".into(), s("compiled"))]
+    );
+    let json = used(&["--remove", "MG_{both,s[o-p]urce}"]);
     assert_eq!(json["scripts"], serde_json::json!(["mg_ai_*"]));
     // Where it is used: by the game's table, or by the project file.
     let refs = |name: &str| {

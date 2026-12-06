@@ -918,7 +918,7 @@ fn a_plugin_s_checks_run_with_verify() {
     assert!(
         log.iter().any(|(_, m)| m.starts_with("Verify: ")
             && verify_summary(m)
-                .ends_with("; left out, not checked (Options › Verify): Plugins' checks")),
+                .ends_with("; left out, not checked: Plugins' checks (from Options)")),
         "{log:#?}"
     );
     // One plugin's check left out, by its id: the other plugin's runs.
@@ -934,8 +934,34 @@ fn a_plugin_s_checks_run_with_verify() {
     assert!(
         log.iter().any(|(_, m)| m.starts_with("Verify: ")
             && verify_summary(m).ends_with(
-                "; left out, not checked (Options › Verify): example.tag-conventions/tag-case"
+                "; left out, not checked: example.tag-conventions/tag-case (from Options)"
             )),
+        "{log:#?}"
+    );
+    // The project's `[verify] skip` with Options' (GitHub issue 62): a word
+    // in both said once, from both; a glob that leaves nothing out warned
+    // of in the log.
+    log_in_front(&mut h);
+    h.get_by_label("Clear Log").click();
+    h.run();
+    let project = vec!["example.tag-conventions/tag-case".into(), "nothing_*.mdl".into()];
+    h.state_mut().ws.as_mut().unwrap().module.project_file.verify_skip = project;
+    h.state_mut().actions.push(mg_ui::Action::Verify);
+    h.run();
+    let log = &h.state().log.entries;
+    assert!(!log.iter().any(|(_, m)| m.contains("gate_guard")), "{log:#?}");
+    assert!(
+        log.iter().any(|(_, m)| m.starts_with("Verify: ")
+            && verify_summary(m).ends_with(
+                "; left out, not checked: example.tag-conventions/tag-case (from the project \
+                 and Options), nothing_*.mdl (0 resources, from the project)"
+            )),
+        "{log:#?}"
+    );
+    assert!(
+        log.iter().any(|(_, m)| m.starts_with(
+            "Verify: nothing_*.mdl (from the project) leaves nothing out: no resource"
+        )),
         "{log:#?}"
     );
 }

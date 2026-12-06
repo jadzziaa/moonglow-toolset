@@ -6324,7 +6324,19 @@ impl Moonglow {
                             .collect::<Vec<_>>()
                     })
                     .collect();
-                // And the project's.
+                // What Verify's Also leave out is found among, and the
+                // project's own leave-outs.
+                if let Some(ws) = &self.ws {
+                    draft.verify_found.project = ws.module.project_file.verify_skip.clone();
+                    draft.verify_found.resources = self.game.as_ref().map(|g| {
+                        let rm = &g.resman;
+                        std::sync::Arc::new((
+                            mg_module::doctor::custom_keys(rm),
+                            mg_module::doctor::custom_labels(rm),
+                        ))
+                    });
+                }
+                // And the project's commands.
                 let project = project_commands::commands(self).map(|(_, c)| c);
                 project_commands::register_keys(&mut draft.keymap, &project.unwrap_or_default());
                 draft.project_commands = project_commands::key_rows(self);
@@ -8633,8 +8645,13 @@ impl Moonglow {
             .filter(|p| !p.manifest.checks.is_empty())
             .map(|p| (p.clone(), self.plugin_settings(p)))
             .collect();
-        // What is left out (Options › Verify).
-        let skip = mg_module::doctor::Skip::read(&self.settings.verify_skip);
+        // What is left out: Options › Verify's and the project's
+        // (`[verify] skip`).
+        let mut skip = mg_module::doctor::Skip::read(&self.settings.verify_skip);
+        if let Some(ws) = &self.ws {
+            let project = &ws.module.project_file.verify_skip;
+            skip.extend(project, mg_module::doctor::Given::Project);
+        }
         // (The shader programs that compiled kept where the views keep
         // theirs, and what was found of the haks' models beside them.)
         let cache = (self.shader_cache_dir.as_deref())
@@ -8645,6 +8662,12 @@ impl Moonglow {
             move |job| {
                 use mg_module::doctor::Group;
                 let game = job.game.as_deref()?;
+                // (Each resource word found among the module's and its
+                // custom content's resources; one that leaves nothing out
+                // is said.)
+                let mut skip = skip.clone();
+                skip.resolve(&game.resman);
+                let unmatched = skip.unmatched_warnings();
                 // (A project's scripts compiled, in a copy, for the
                 // references: its compiled scripts are build output. A
                 // group left out isn't checked.)
@@ -8694,12 +8717,15 @@ impl Moonglow {
                     mg_edit::fix::attach_on(&job.module, Some(&game.resman), findings, &theirs);
                 let fixes = found.iter().filter_map(|f| f.fix.as_ref());
                 let guard = mg_edit::fix::Guard::new(&job.module, fixes);
-                Some((missing, found, said, left, guard))
+                Some((missing, found, said, left, unmatched, guard))
             },
             |app, made| {
-                let Some((missing, found, said, left, guard)) = made else { return };
+                let Some((missing, found, said, left, unmatched, guard)) = made else { return };
                 for (level, text) in said {
                     app.log.said(level, text);
+                }
+                for w in unmatched {
+                    app.log.warn(format!("Verify: {w}"));
                 }
                 // (The last Verify's fixes alone are offered.)
                 app.log.fixes.clear();
@@ -9287,7 +9313,7 @@ fn left_out(left: &[String]) -> String {
     if left.is_empty() {
         return String::new();
     }
-    format!("; left out, not checked (Options › Verify): {}", left.join(", "))
+    format!("; left out, not checked: {}", left.join(", "))
 }
 
 /// How a line of Verify's report is said.

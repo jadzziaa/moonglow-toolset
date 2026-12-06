@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T04:38:32Z }
 ---
 
 # Options
@@ -818,16 +818,30 @@ a plugin that is not enabled now stays listed there too, so that you can
 check it again.
 **Also leave out** takes these, separated by commas: haks
 (`tdod_tiles01.hak`), the `override` or `development` folder, resources
-(a tileset, `ttr01.set`, with its tiles' models, a 2DA, or a model), and
-what only your own content has (`references:override`,
-`references:userpatch`, `references:workshop`, or all three as
-`references:local`: see [Game Content](#game-content)). If a word is
-none of these, Moonglow says so under the field, and does not keep it.
+(a tileset, `ttr01.set`, with its tiles' models, a 2DA, or a model),
+globs of resources (`ashto_*.mdl`, `[tz]cn01.set`), and what only your
+own content has (`references:override`, `references:userpatch`,
+`references:workshop`, or all three as `references:local`: see [Game
+Content](#game-content)). A glob matches the whole name of a resource,
+with its extension, and case is not important. It takes `*`, `?`,
+`[abc]`, `[a-z]`, `[!abc]`, and `{a,b}` ([Build, verify and
+test](09-build-and-test.md#verify-module) tells what each one matches).
+If a word is none of these, Moonglow says so under the field, and does
+not keep it. This includes a glob in a hak's name, and a glob that
+Moonglow cannot read (`[tz.set`), with the reason. When a module is
+open, the field shows under it how many resources each resource and
+glob matches (`[tz]cn01.set: 2 resources`). If a word leaves nothing
+out (no resource of the module matches it, or the module has no such
+hak), the field gives a warning. Moonglow keeps the word, because your
+list can name content of another module. The project file's `[verify]
+skip` also leaves things out, for the whole team
+([The project file](03-modules.md#the-project-file-moonglowtoml)).
+The field shows those words too, with "from the project".
 What you typed there shows there again the next time Options opens, so
 that you can take it out. Verify does not check what is left out at
 all. Thus leaving out the tilesets and models of a module with many haks
 makes Verify much quicker. After a Verify, the log's summary line names
-what it left out, not checked. This is so that a module is not taken to be clean for what was not looked at. `mg verify --skip` does the same from a
+what it left out, not checked, with where each thing was given. This is so that a module is not taken to be clean for what was not looked at. `mg verify --skip` does the same from a
 terminal.
 
 ## Test Module

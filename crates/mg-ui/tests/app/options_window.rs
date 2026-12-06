@@ -627,6 +627,61 @@ fn verify_s_words_without_a_box_stay_in_its_field() {
     assert!(saved.contains("verify_skip:[\"tilesets\",\"tdod_tiles01.hak\"]"), "{saved}");
 }
 
+/// Options › Verify's Also leave out takes globs (GitHub issue 62): under
+/// the field, what each resource word matched among the module's
+/// resources, a word that leaves nothing out warned of, a glob that can't
+/// be read said with why, and the project's `[verify] skip` with them; a
+/// glob's `{a,b}` stays one word through OK and the settings.
+#[test]
+fn verify_s_field_says_what_each_glob_matched() {
+    use mg_core::{ResRef, ResType};
+    let mut h = harness(app_in(Mode::Tabs, Vec::new()), 1600.0, 900.0);
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
+    settle(&mut h);
+    page_row(&h, "Verify").click();
+    settle(&mut h);
+    let key = |n: &str, t| mg_resman::ResKey::new(ResRef::from_str(n).unwrap(), t);
+    let found = &mut h.state_mut().options.as_mut().unwrap().verify_found;
+    found.resources = Some(std::sync::Arc::new((
+        vec![
+            key("ashto_256", ResType::MDL),
+            key("ashto_257", ResType::MDL),
+            key("tcn01", ResType::SET),
+            key("zcn01", ResType::SET),
+            key("helm_271", ResType::MDL),
+        ],
+        vec!["hak:cep2_core7".to_string()],
+    )));
+    found.project = vec!["tilesets".into(), "helm_27?.mdl".into(), "gone_*.2da".into()];
+    verify_field(&h).click();
+    settle(&mut h);
+    h.event(egui::Event::Text(
+        "ASHTO_25?.mdl, [tz]cn01.set nothing_*.mdl {helm,ashto}_27*.mdl [tz.set".into(),
+    ));
+    settle(&mut h);
+    for line in [
+        "ashto_25?.mdl: 2 resources",
+        "[tz]cn01.set: 2 resources",
+        "{helm,ashto}_27*.mdl: 1 resource",
+        "helm_27?.mdl: 1 resource (from the project)",
+        "nothing_*.mdl (from Options) leaves nothing out: no resource of the module or its \
+         custom content matches it",
+        "gone_*.2da (from the project) leaves nothing out: no resource of the module or its \
+         custom content matches it",
+        "The project also leaves out: tilesets",
+        "Not kept: not a glob Verify can read: [tz.set: missing ']'",
+    ] {
+        assert!(h.query_by_label(line).is_some(), "{line}");
+    }
+    h.get_by_label("Options header").get_by_label("OK").click();
+    settle(&mut h);
+    assert_eq!(
+        h.state().settings.verify_skip,
+        ["ASHTO_25?.mdl", "[tz]cn01.set", "nothing_*.mdl", "{helm,ashto}_27*.mdl"]
+    );
+}
+
 /// Options › Test Module (GitHub issue 52): the game by default, and its
 /// command's fields only once A command of my own is chosen; the address
 /// and password only with Then start the game. Set by OK, trimmed.

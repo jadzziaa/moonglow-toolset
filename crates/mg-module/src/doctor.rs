@@ -547,7 +547,11 @@ impl Group {
 /// (`references:creatures`: Build Module's Missing Resources' categories),
 /// what a hak or folder holds (`hak:tdod_tiles01` or `tdod_tiles01.hak`,
 /// `override`, `development`) and one resource (a tileset, `ttr01.set`,
-/// with its tiles' models; a 2DA; a model). What is left out is not
+/// with its tiles' models; a 2DA; a model) or the resources a glob matches
+/// on their whole name (`ashto_*.mdl`, `[tz]cn01.set`: the glob rule of
+/// [`crate::project_file::Patterns`], `[used]`'s), found with
+/// [`Skip::resolve`]. Each word keeps where it was given ([`Given`]: the
+/// project's `[verify] skip`, Options, `--skip`). What is left out is not
 /// checked where that can be told beforehand (a group's checks, a check's
 /// costly part, a hak's or a resource's own checks: [`examine_groups`],
 /// and Verify's missing references and plugins), so nothing is counted of
@@ -564,8 +568,49 @@ pub struct Skip {
     /// Layers' labels, in lower case: `hak:tdod_tiles01`, `override`.
     sources: BTreeSet<String>,
     resources: BTreeSet<ResKey>,
-    /// The words, as read, in their order, once each.
+    /// The words, as read, in their order, once each...
     words: Vec<String>,
+    /// ...where each was given...
+    given: Vec<Vec<Given>>,
+    /// The words that name resources, exactly or by a glob, in their order.
+    resource_words: Vec<String>,
+    /// The globs among them.
+    globs: Vec<String>,
+    /// What each resource word matched, by [`Skip::resolve`] (none before).
+    matched: Option<BTreeMap<String, Vec<ResKey>>>,
+    /// The hak words that name no hak of the module, by [`Skip::resolve`].
+    absent_haks: BTreeSet<String>,
+}
+
+/// Where a word of what Verify leaves out was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Given {
+    /// The project's `[verify] skip` (moonglow.toml).
+    Project,
+    /// Options › Verify.
+    Options,
+    /// `mg verify --skip`.
+    Command,
+}
+
+impl Given {
+    /// As `mg verify --json` says it: `project`, `options`, `--skip`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Given::Project => "project",
+            Given::Options => "options",
+            Given::Command => "--skip",
+        }
+    }
+
+    /// As a summary says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Given::Project => "the project",
+            Given::Options => "Options",
+            Given::Command => "--skip",
+        }
+    }
 }
 
 impl Skip {
@@ -578,6 +623,11 @@ impl Skip {
         sources: BTreeSet::new(),
         resources: BTreeSet::new(),
         words: Vec::new(),
+        given: Vec::new(),
+        resource_words: Vec::new(),
+        globs: Vec::new(),
+        matched: None,
+        absent_haks: BTreeSet::new(),
     };
 
     /// The words `mg verify --skip` takes beside groups and checks, for its
@@ -587,7 +637,32 @@ impl Skip {
          placeables, items, sounds, triggers, waypoints, stores, conversations, encounters, \
          areas, module, scripts, other), references:override, references:userpatch, \
          references:workshop or references:local (what only the player's own content has), a hak (hak:NAME or NAME.hak), override, development, \
-         or a resource (ttr01.set, appearance.2da, a model's name.mdl)";
+         or a resource (ttr01.set, appearance.2da, a model's name.mdl) or resources by a glob on \
+         their whole name (ashto_*.mdl, [tz]cn01.set, c_horse_pack?.mdl, {a,b}*.2da)";
+
+    /// The words of a list as typed (Options' field, `--skip`): separated
+    /// by commas or spaces, but not within a glob's `{a,b}`.
+    pub fn split(text: &str) -> Vec<String> {
+        let (mut words, mut word, mut depth) = (Vec::new(), String::new(), 0usize);
+        for c in text.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth == 0 && (c == ',' || c.is_whitespace()) {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            } else {
+                word.push(c);
+            }
+        }
+        if !word.is_empty() {
+            words.push(word);
+        }
+        words
+    }
 
     /// Whole groups left out.
     pub fn groups(groups: &[Group]) -> Skip {
@@ -598,30 +673,62 @@ impl Skip {
         skip
     }
 
-    /// Words read; or the first that isn't one.
+    /// Words read, given with `--skip`; or the first that isn't one.
     pub fn parse<S: AsRef<str>>(words: &[S]) -> Result<Skip, String> {
         let mut skip = Skip::default();
         for w in words {
-            skip.add(w.as_ref())?;
+            skip.add_given(w.as_ref(), Given::Command)?;
         }
         Ok(skip)
     }
 
-    /// Words read, passing over those that aren't (a setting written by a
-    /// later version).
+    /// Words read, given in Options, passing over those that aren't (a
+    /// setting written by a later version).
     pub fn read<S: AsRef<str>>(words: &[S]) -> Skip {
         let mut skip = Skip::default();
-        for w in words {
-            let _ = skip.add(w.as_ref());
-        }
+        skip.extend(words, Given::Options);
         skip
     }
 
-    /// One word more left out; an empty one is nothing.
+    /// Words more, given in one place, passing over those that aren't
+    /// (the project file says those as it is read).
+    pub fn extend<S: AsRef<str>>(&mut self, words: &[S], given: Given) {
+        for w in words {
+            let _ = self.add_given(w.as_ref(), given);
+        }
+    }
+
+    /// One word more left out, given with `--skip`; an empty one is
+    /// nothing.
     pub fn add(&mut self, word: &str) -> Result<(), String> {
+        self.add_given(word, Given::Command)
+    }
+
+    /// One word more left out, given in one place; an empty one is
+    /// nothing, and one given before is said once, with both places.
+    pub fn add_given(&mut self, word: &str, given: Given) -> Result<(), String> {
         let word = word.trim().to_ascii_lowercase();
-        if word.is_empty() || self.words.contains(&word) {
+        if word.is_empty() {
             return Ok(());
+        }
+        if let Some(i) = self.words.iter().position(|w| *w == word) {
+            if !self.given[i].contains(&given) {
+                self.given[i].push(given);
+                self.given[i].sort();
+            }
+            return Ok(());
+        }
+        self.add_word(&word)?;
+        self.words.push(word);
+        self.given.push(vec![given]);
+        Ok(())
+    }
+
+    /// Takes a word (in lower case, not taken before) in.
+    fn add_word(&mut self, word: &str) -> Result<(), String> {
+        let word = word.to_string();
+        if crate::nasher::glob::has_magic(&word) {
+            return self.add_glob(word);
         }
         if let Some(g) = Group::from_id(&word) {
             self.groups.insert(g);
@@ -638,7 +745,6 @@ impl Skip {
             };
             if !locals.is_empty() {
                 self.locals.extend(locals);
-                self.words.push(word);
                 return Ok(());
             }
             let c = crate::verify::Category::from_id(c)
@@ -655,13 +761,139 @@ impl Skip {
             ResKey::from_filename(&word).filter(|k| k.restype != ResType::INVALID)
         {
             self.resources.insert(key);
+            self.resource_words.push(word);
         } else {
             return Err(format!("not something Verify can leave out: {word} (one of: {})", {
                 Skip::WORDS
             }));
         }
-        self.words.push(word);
         Ok(())
+    }
+
+    /// A glob, which only a resource's whole name takes (`ashto_*.mdl`):
+    /// one in a group's, a check's, a category's or a hak's word is
+    /// refused, as is one that can't be read (an unclosed `[`).
+    fn add_glob(&mut self, word: String) -> Result<(), String> {
+        if word.contains('/') || word.contains(':') || word.ends_with(".hak") {
+            return Err(format!(
+                "{word}: only a resource's name takes a glob (ashto_*.mdl); a group, a check, \
+                 references:CATEGORY and a hak are named in full"
+            ));
+        }
+        let Some((_, ext)) = word.rsplit_once('.').filter(|(s, e)| !s.is_empty() && !e.is_empty())
+        else {
+            return Err(format!(
+                "{word}: a glob is matched on a resource's whole name, with its extension \
+                 (ashto_*.mdl, *.set)"
+            ));
+        };
+        let ext_read = word.contains('{')
+            || crate::nasher::glob::has_magic(ext)
+            || ResType::from_extension(ext).is_some_and(|t| t != ResType::INVALID);
+        if !ext_read {
+            return Err(format!("{word}: .{ext} is not a resource type"));
+        }
+        crate::project_file::Patterns::new(&[&word])
+            .map_err(|e| format!("not a glob Verify can read: {e}"))?;
+        self.resource_words.push(word.clone());
+        self.globs.push(word);
+        Ok(())
+    }
+
+    /// Finds what each resource word names among the resources of the
+    /// module and its custom content (every type; the game's own are never
+    /// checked), and which hak words name no hak of the module: each
+    /// resource a glob matches is left out from then on.
+    pub fn resolve(&mut self, rm: &ResMan) {
+        self.resolve_in(&custom_keys(rm), &custom_labels(rm));
+    }
+
+    /// [`Skip::resolve`] over these resources and layers' labels
+    /// (`hak:tdod_tiles01`). Each glob is compiled once, and a resource
+    /// is tried against all of them at once.
+    pub fn resolve_in(&mut self, keys: &[ResKey], labels: &[String]) {
+        let globs: Vec<&str> = self.globs.iter().map(String::as_str).collect();
+        let patterns = crate::project_file::Patterns::new(&globs).unwrap_or_default();
+        let exact: HashMap<ResKey, &str> = (self.resource_words.iter())
+            .filter(|w| !self.globs.contains(w))
+            .filter_map(|w| Some((ResKey::from_filename(w)?, w.as_str())))
+            .collect();
+        let mut matched: BTreeMap<String, Vec<ResKey>> =
+            self.resource_words.iter().map(|w| (w.clone(), Vec::new())).collect();
+        let mut found = Vec::new();
+        for key in keys {
+            if let Some(w) = exact.get(key) {
+                matched.get_mut(*w).expect("a word").push(*key);
+            }
+            if patterns.is_empty() {
+                continue;
+            }
+            let name = key.to_string().to_ascii_lowercase();
+            for i in patterns.hits(&name) {
+                matched.get_mut(&self.globs[i]).expect("a glob").push(*key);
+                found.push(*key);
+            }
+        }
+        for list in matched.values_mut() {
+            list.sort();
+            list.dedup();
+        }
+        self.resources.extend(found);
+        self.matched = Some(matched);
+        self.absent_haks = (self.sources.iter())
+            .filter(|s| s.starts_with("hak:") && !labels.contains(s))
+            .cloned()
+            .collect();
+    }
+
+    /// Where a word was given (none: it isn't one of these words).
+    pub fn given(&self, word: &str) -> &[Given] {
+        self.words.iter().position(|w| w == word).map_or(&[], |i| &self.given[i])
+    }
+
+    /// What a resource word matched, by [`Skip::resolve`] (none: not
+    /// resolved, or not a resource word).
+    pub fn matched(&self, word: &str) -> Option<&[ResKey]> {
+        self.matched.as_ref()?.get(word).map(Vec::as_slice)
+    }
+
+    /// Whether a word is a glob.
+    pub fn is_glob(&self, word: &str) -> bool {
+        self.globs.iter().any(|g| g == word)
+    }
+
+    /// The words that leave nothing out, by [`Skip::resolve`]: a resource
+    /// word no resource matches, a hak the module doesn't have. Each with
+    /// why, as a warning says it.
+    pub fn unmatched(&self) -> Vec<(String, &'static str)> {
+        let Some(matched) = &self.matched else { return Vec::new() };
+        (self.words.iter())
+            .filter_map(|w| {
+                let hak = w.strip_suffix(".hak").or_else(|| w.strip_prefix("hak:"));
+                let why = if matched.get(w).is_some_and(Vec::is_empty) {
+                    "no resource of the module or its custom content matches it"
+                } else if hak.is_some_and(|h| self.absent_haks.contains(&format!("hak:{h}"))) {
+                    "the module has no such hak"
+                } else {
+                    return None;
+                };
+                Some((w.clone(), why))
+            })
+            .collect()
+    }
+
+    /// The warnings of [`Skip::unmatched`]: `ashto_*.mdl (from --skip)
+    /// leaves nothing out: no resource ... matches it`.
+    pub fn unmatched_warnings(&self) -> Vec<String> {
+        (self.unmatched().into_iter())
+            .map(|(w, why)| format!("{w} ({}) leaves nothing out: {why}", self.from(&w)))
+            .collect()
+    }
+
+    /// `from Options and the project`: where a word was given, said.
+    pub fn from(&self, word: &str) -> String {
+        let names: Vec<&str> = self.given(word).iter().map(|g| g.name()).collect();
+        format!("from {}", names.join(" and "))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -733,11 +965,33 @@ impl Skip {
     }
 
     /// What the report's summary names: a group by its title, the rest by
-    /// its word.
+    /// its word; with how many resources a resource word left out (once
+    /// resolved) and where it was given: `ashto_*.mdl (36 resources, from
+    /// --skip)`.
     pub fn named(&self) -> Vec<String> {
         (self.words.iter())
-            .map(|w| Group::from_id(w).map_or_else(|| w.clone(), |g| g.title().to_string()))
+            .map(|w| {
+                let name = Group::from_id(w).map_or_else(|| w.clone(), |g| g.title().to_string());
+                format!("{name}{}", self.about(w))
+            })
             .collect()
+    }
+
+    /// What follows a word in a summary: ` (36 resources, from --skip)`,
+    /// how many resources a resource word left out (once resolved) and
+    /// where it was given; empty where neither is known.
+    pub fn about(&self, word: &str) -> String {
+        let mut said = Vec::new();
+        if let Some(m) = self.matched(word) {
+            said.push(match m.len() {
+                1 => "1 resource".to_string(),
+                n => format!("{n} resources"),
+            });
+        }
+        if !self.given(word).is_empty() {
+            said.push(self.from(word));
+        }
+        if said.is_empty() { String::new() } else { format!(" ({})", said.join(", ")) }
     }
 }
 
@@ -883,6 +1137,26 @@ fn custom_resources(layers: &[Layer], skip: &Skip) -> BTreeMap<ResKey, usize> {
         }
     }
     custom
+}
+
+/// Every resource of the module and its custom content (haks, override,
+/// development...), each once: what a word of [`Skip`] can name.
+pub fn custom_keys(rm: &ResMan) -> Vec<ResKey> {
+    let mut seen = HashSet::new();
+    (rm.layers().iter())
+        .filter(|l| l.label != crate::bake::PENDING_LABEL && is_custom(l))
+        .flat_map(|l| l.container.keys())
+        .filter(|k| seen.insert(*k))
+        .collect()
+}
+
+/// The labels of the layers of custom content, in lower case
+/// (`hak:tdod_tiles01`): what a hak word of [`Skip`] can name.
+pub fn custom_labels(rm: &ResMan) -> Vec<String> {
+    (rm.layers().iter())
+        .filter(|l| l.label != crate::bake::PENDING_LABEL && is_custom(l))
+        .map(|l| l.label.to_ascii_lowercase())
+        .collect()
 }
 
 fn is_custom(layer: &Layer) -> bool {
@@ -5460,7 +5734,7 @@ mod tests {
         let mut missing = Vec::new();
         let skip = Skip::groups(&[Group::Models, Group::Tilesets]);
         skip.leave_out(&mut missing, &mut findings);
-        assert_eq!(skip.named(), ["Models and materials", "Tilesets"]);
+        assert_eq!(skip.named(), ["Models and materials (from --skip)", "Tilesets (from --skip)"]);
         assert_eq!(checks(&findings), [("2da-row", String::new())]);
     }
 
@@ -5818,7 +6092,7 @@ endmodelgeom fx\ndonemodel fx\n";
         assert!(skip.source("hak:tdod_tiles01") && skip.source("hak:tdod_tiles02"));
         assert!(skip.source("override") && !skip.source("module") && !skip.source("hak:other"));
         assert!(skip.resource(&key("ttr01", ResType::SET)));
-        assert_eq!(skip.named()[0], "Tilesets");
+        assert_eq!(skip.named()[0], "Tilesets (from --skip)");
         let finding = |check: &'static str, source: &str, resource: ResKey| Finding {
             severity: Severity::Error,
             check: check.into(),
@@ -5882,6 +6156,128 @@ endmodelgeom fx\ndonemodel fx\n";
         assert!(Skip::parse(&["hak:"]).is_err());
         // The settings' words pass over what isn't one.
         assert_eq!(Skip::read(&["tilesetz", "2das"]).words(), ["2das"]);
+    }
+
+    /// Globs on a resource's whole name (GitHub issue 62): each syntax
+    /// element, whatever the case, never across the extension; exact names
+    /// as before; a glob in a word that isn't a resource's, or one that
+    /// can't be read, refused with why.
+    #[test]
+    fn skip_globs_match_whole_names_and_say_what_they_matched() {
+        let keys = [
+            key("ashto_256", ResType::MDL),
+            key("ASHTO_257", ResType::MDL),
+            key("ashto_256", ResType::MTR),
+            key("tcn01", ResType::SET),
+            key("zcn01", ResType::SET),
+            key("xcn01", ResType::SET),
+            key("c_horse_pack1", ResType::MDL),
+            key("c_horse_pack12", ResType::MDL),
+            key("helm_271", ResType::MDL),
+            key("helm_272", ResType::MDL),
+            key("appearance", ResType::TWODA),
+            key("pfe14_pelvis156", ResType::MDL),
+        ];
+        let labels = ["hak:cep2_core7".to_string(), "override".to_string()];
+        let matched = |word: &str| {
+            let mut skip = Skip::parse(&[word]).unwrap();
+            skip.resolve_in(&keys, &labels);
+            let m = skip.matched(&word.to_ascii_lowercase()).unwrap().to_vec();
+            m.iter().map(|k| k.to_string().to_ascii_lowercase()).collect::<Vec<_>>()
+        };
+        assert_eq!(matched("ashto_*.mdl"), ["ashto_256.mdl", "ashto_257.mdl"]);
+        assert_eq!(matched("ASHTO_25?.MDL"), ["ashto_256.mdl", "ashto_257.mdl"]);
+        assert_eq!(matched("[tz]cn01.set"), ["tcn01.set", "zcn01.set"]);
+        assert_eq!(matched("[s-u]cn01.set"), ["tcn01.set"]);
+        assert_eq!(matched("[!tz]cn01.set"), ["xcn01.set"]);
+        assert_eq!(matched("c_horse_pack?.mdl"), ["c_horse_pack1.mdl"]);
+        assert_eq!(matched("helm_27[13].mdl"), ["helm_271.mdl"]);
+        assert_eq!(
+            matched("{helm_27,ashto_25}*.mdl"),
+            ["ashto_256.mdl", "ashto_257.mdl", "helm_271.mdl", "helm_272.mdl"]
+        );
+        assert_eq!(matched("ashto_256.{mdl,mtr}"), ["ashto_256.mdl", "ashto_256.mtr"]);
+        assert_eq!(matched("pfe1[47]_pelvis156.mdl"), ["pfe14_pelvis156.mdl"]);
+        // (`*.set` can't reach past the dot into a model.)
+        assert_eq!(matched("*.set"), ["tcn01.set", "xcn01.set", "zcn01.set"]);
+        // An exact name, as before, with what it matched.
+        assert_eq!(matched("Appearance.2da"), ["appearance.2da"]);
+        let mut skip =
+            Skip::parse(&["ashto_*.mdl", "nothing_*.mdl", "gone.2da", "tilesets"]).unwrap();
+        assert!(!skip.resource(&key("ashto_256", ResType::MDL)), "not before it is resolved");
+        skip.resolve_in(&keys, &labels);
+        assert!(skip.resource(&key("ashto_256", ResType::MDL)));
+        assert!(skip.resource(&key("ashto_257", ResType::MDL)));
+        assert!(!skip.resource(&key("ashto_256", ResType::MTR)));
+        assert!(skip.is_glob("ashto_*.mdl") && !skip.is_glob("gone.2da"));
+        assert_eq!(skip.matched("tilesets"), None, "a group matches no resources");
+        assert_eq!(
+            skip.unmatched_warnings(),
+            [
+                "nothing_*.mdl (from --skip) leaves nothing out: no resource of the module or \
+                 its custom content matches it",
+                "gone.2da (from --skip) leaves nothing out: no resource of the module or its \
+                 custom content matches it",
+            ]
+        );
+        assert_eq!(
+            skip.named(),
+            [
+                "ashto_*.mdl (2 resources, from --skip)",
+                "nothing_*.mdl (0 resources, from --skip)",
+                "gone.2da (0 resources, from --skip)",
+                "Tilesets (from --skip)",
+            ]
+        );
+        // A hak the module doesn't have warns too.
+        let mut skip = Skip::parse(&["cep2_core7.hak", "hak:cep2_core9"]).unwrap();
+        skip.resolve_in(&keys, &labels);
+        assert_eq!(
+            skip.unmatched_warnings(),
+            ["hak:cep2_core9 (from --skip) leaves nothing out: the module has no such hak"]
+        );
+        // Refused, with why: a glob where a resource's whole name isn't, an
+        // extension that isn't a type, one that can't be read.
+        let refused = |word: &str| Skip::parse(&[word]).unwrap_err();
+        assert!(refused("ashto_*").contains("with its extension"), "{}", refused("ashto_*"));
+        assert!(refused("cep2_*.hak").contains("only a resource's name takes a glob"));
+        assert!(refused("hak:cep*").contains("only a resource's name takes a glob"));
+        assert!(refused("references:*").contains("only a resource's name takes a glob"));
+        assert!(refused("example.*/x").contains("only a resource's name takes a glob"));
+        assert!(refused("ashto_*.sett").contains(".sett is not a resource type"));
+        let unclosed = refused("[tz.set");
+        assert!(unclosed.contains("[tz.set") && unclosed.contains("missing ']'"), "{unclosed}");
+        assert!(refused("{a,{b}}.set").contains("nested"), "{}", refused("{a,{b}}.set"));
+        // A word given twice is said once, with both places.
+        let mut skip = Skip::read(&["ashto_*.mdl"]);
+        skip.extend(&["ASHTO_*.MDL", "tilesets"], Given::Project);
+        assert_eq!(skip.words(), ["ashto_*.mdl", "tilesets"]);
+        assert_eq!(skip.given("ashto_*.mdl"), [Given::Project, Given::Options]);
+        assert_eq!(skip.from("ashto_*.mdl"), "from the project and Options");
+    }
+
+    /// The words of a list as typed: commas or spaces, but a glob's
+    /// `{a,b}` stays one word.
+    #[test]
+    fn skip_words_split_outside_braces() {
+        assert_eq!(
+            Skip::split("tilesets, {helm,ashto}_*.mdl  ttr01.set,,x.{mdl,mtr}"),
+            ["tilesets", "{helm,ashto}_*.mdl", "ttr01.set", "x.{mdl,mtr}"]
+        );
+        assert_eq!(Skip::split(" "), Vec::<String>::new());
+        assert_eq!(Skip::split("{a,b"), ["{a,b"], "unclosed: one word, refused as a glob");
+    }
+
+    /// Patterns: one regular expression tried first, then which matched.
+    #[test]
+    fn patterns_say_each_glob_a_name_matches() {
+        let p = crate::project_file::Patterns::new(&["a*", "*b", "c?"]).unwrap();
+        assert_eq!(p.hits("ab").collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(p.hits("CX").collect::<Vec<_>>(), [2]);
+        assert_eq!(p.hits("zz").count(), 0);
+        assert_eq!(p.matching("xb"), Some("*b"));
+        let one = crate::project_file::Patterns::new(&["ai_*"]).unwrap();
+        assert_eq!(one.matching("AI_FIGHT"), Some("ai_*"));
     }
 
     /// The resources are examined in parallel, and the findings are as one

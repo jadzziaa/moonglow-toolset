@@ -311,7 +311,7 @@ fn verify_says_which_music_and_sounds_the_game_plays_nothing_of() {
     // Left out, it isn't checked: nothing of it, and the JSON says so.
     let skipped = verify_with(&root, &path, &["--skip", "sound-silent"]);
     assert_eq!(silent(&skipped), []);
-    assert_eq!(skipped["skipped"], serde_json::json!({ "sound-silent": null }));
+    assert_eq!(skipped["skipped"], serde_json::json!({ "sound-silent": { "from": ["--skip"] } }));
     let skipped = verify_with(&root, &path, &["--skip", "objects"]);
     assert_eq!(silent(&skipped), []);
 }

@@ -149,11 +149,18 @@ pub const USER_DIR: &str = ".moonglow";
 pub const USER_FILE: &str = "user.toml";
 
 /// Names matched by globs (`TDOD_START_*`, `lamp_[0-9]*`, `{a,b}_*`),
-/// whatever their case.
+/// whatever their case: `*` any run, `?` one character, `[abc]`, `[a-z]`
+/// and `[!...]` sets, `{a,b}` alternatives, each on the whole name. The one
+/// glob rule of `[used]`, `[make_static]`, `[tilesets] hidden` and what
+/// Verify leaves out ([`crate::doctor::Skip`]).
 #[derive(Debug, Clone, Default)]
 pub struct Patterns {
     pub globs: Vec<String>,
     regexes: Vec<Regex>,
+    /// All of them in one: a name most match none of is tried once, not
+    /// once a glob (Verify's leave-outs over a module's tens of thousands
+    /// of resources).
+    any: Option<Regex>,
 }
 
 impl PartialEq for Patterns {
@@ -167,10 +174,16 @@ impl Patterns {
     /// said, and left out.
     pub fn new(globs: &[&str]) -> Result<Patterns, String> {
         let mut p = Patterns::default();
+        let mut bodies = Vec::new();
         for g in globs {
             let rx = crate::nasher::glob::to_regex(g, true)?;
             p.regexes.push(Regex::new(&rx).map_err(|e| format!("{g}: {e}"))?);
             p.globs.push(g.to_string());
+            // (Each is `^(?i)...$`: the parts between, joined.)
+            bodies.push(format!("(?:{})", &rx["^(?i)".len()..rx.len() - 1]));
+        }
+        if p.globs.len() > 1 {
+            p.any = Regex::new(&format!("^(?i)(?:{})$", bodies.join("|"))).ok();
         }
         Ok(p)
     }
@@ -181,7 +194,15 @@ impl Patterns {
 
     /// The glob a name matches first.
     pub fn matching(&self, name: &str) -> Option<&str> {
-        self.regexes.iter().position(|r| r.is_match(name)).map(|i| self.globs[i].as_str())
+        self.hits(name).next().map(|i| self.globs[i].as_str())
+    }
+
+    /// The indices of the globs a name matches, in their order.
+    pub fn hits<'a>(&'a self, name: &'a str) -> impl Iterator<Item = usize> + 'a {
+        let maybe = self.any.as_ref().is_none_or(|any| any.is_match(name));
+        (self.regexes.iter().enumerate())
+            .filter(move |(_, r)| maybe && r.is_match(name))
+            .map(|(i, _)| i)
     }
 
     pub fn matches(&self, name: &str) -> bool {
@@ -698,6 +719,10 @@ pub struct ProjectFile {
     pub store: Option<StoreRules>,
     /// `[used]`: what the Unused report counts as used.
     pub used: UsedRules,
+    /// `[verify] skip`: what Verify leaves out for the whole team, the
+    /// words of Options › Verify's Also leave out and `mg verify --skip`
+    /// ([`crate::doctor::Skip`]), in lower case; besides the builder's own.
+    pub verify_skip: Vec<String>,
     /// `[tilesets] hidden`: the tilesets (resrefs, globs) the Area Wizard
     /// and Change Tileset leave out of their lists, unless the builder
     /// shows them; they stay in the game's load order, and an area on one
@@ -942,6 +967,31 @@ impl<'a> Reader<'a> {
         }
         let globs: Vec<&str> = globs.iter().map(String::as_str).collect();
         Some(Patterns::new(&globs).expect("each read"))
+    }
+
+    /// `[verify] skip`: a list of what Verify leaves out
+    /// ([`crate::doctor::Skip`]'s words and globs); a word Verify can't
+    /// read is said, with its line, and left out.
+    fn skip_words(&mut self, (key, value): Entry) -> Vec<String> {
+        let DeValue::Array(items) = value.get_ref() else {
+            let message = format!(
+                "{} is to be a list of what Verify leaves out: [\"tilesets\", \"ashto_*.mdl\"]",
+                key.get_ref()
+            );
+            self.warn(value.span().start, message);
+            return Vec::new();
+        };
+        let mut words = Vec::new();
+        for item in items.iter() {
+            match item.get_ref() {
+                DeValue::String(s) => match crate::doctor::Skip::parse(&[s.as_ref()]) {
+                    Ok(skip) => words.extend(skip.words().iter().cloned()),
+                    Err(e) => self.warn(item.span().start, e),
+                },
+                _ => self.warn(item.span().start, format!("{}: not text", key.get_ref())),
+            }
+        }
+        words
     }
 
     /// A command's table: its `run` for this system (`windows` or `unix`
@@ -1630,6 +1680,14 @@ impl ProjectFile {
                         }
                     }
                 }
+                ("verify", false) => {
+                    for e in r.section(entry) {
+                        match e.0.get_ref().as_ref() {
+                            "skip" => self.verify_skip = r.skip_words(e),
+                            _ => r.unknown(section, e),
+                        }
+                    }
+                }
                 ("tilesets", false) => {
                     for e in r.section(entry) {
                         match e.0.get_ref().as_ref() {
@@ -1837,7 +1895,7 @@ impl ProjectFile {
                 }
                 (
                     "make_static" | "tags" | "store" | "resrefs" | "used" | "claims" | "commands"
-                    | "pack" | "talk" | "palette" | "bake" | "tilesets" | "haks",
+                    | "pack" | "talk" | "palette" | "bake" | "tilesets" | "haks" | "verify",
                     true,
                 ) => r.warn(
                     key.span().start,
@@ -3875,6 +3933,56 @@ keeper_variable = "tdod_store"
         assert_eq!(
             p.warnings,
             [".moonglow/user.toml:1: [used] is the team's: it goes in moonglow.toml"]
+        );
+    }
+
+    /// `[used]` takes the glob rule Verify's leave-outs take: sets, ranges,
+    /// `[!...]` and `{a,b}` too.
+    #[test]
+    fn used_takes_sets_and_alternatives() {
+        let p =
+            read("[used]\nscripts = [\"{ai,on}_[a-c]*\", \"x_[!0-9]\"]\nblueprints = [\"[\"]\n");
+        assert_eq!(p.warnings, ["moonglow.toml:3: [: missing ']'"]);
+        let rr = |s| ResRef::from_str(s).unwrap();
+        let u = &p.used;
+        assert_eq!(u.marking(rr("AI_Bash"), ResType::NCS), Some("{ai,on}_[a-c]*"));
+        assert_eq!(u.marking(rr("on_combat"), ResType::NSS), Some("{ai,on}_[a-c]*"));
+        assert_eq!(u.marking(rr("ai_fight"), ResType::NSS), None);
+        assert_eq!(u.marking(rr("x_a"), ResType::NSS), Some("x_[!0-9]"));
+        assert_eq!(u.marking(rr("x_1"), ResType::NSS), None);
+        assert!(u.blueprints.is_empty());
+    }
+
+    /// `[verify] skip`: Verify's words and globs, in lower case; a word it
+    /// can't read is said with its line, the rest kept; the team's file
+    /// alone.
+    #[test]
+    fn verify_skip_reads_words_and_globs() {
+        let p = read(
+            "[verify]\nskip = [\n  \"Tilesets\",\n  \"ashto_*.mdl\",\n  \"[tz\",\n  \"tiles\",\n  \
+             \"{a,b}.2da\",\n  3,\n]\nother = 1\n",
+        );
+        assert_eq!(p.verify_skip, ["tilesets", "ashto_*.mdl", "{a,b}.2da"]);
+        assert_eq!(p.warnings.len(), 4, "{:?}", p.warnings);
+        assert!(
+            p.warnings[0].starts_with("moonglow.toml:5: [tz: a glob is matched"),
+            "{:?}",
+            p.warnings
+        );
+        assert!(
+            p.warnings[1].starts_with("moonglow.toml:6: not something Verify can leave out: tiles")
+        );
+        assert_eq!(p.warnings[2], "moonglow.toml:8: skip: not text");
+        assert_eq!(p.warnings[3], "moonglow.toml:10: \"other\" is not a key of [verify]");
+        let p = read("[verify]\nskip = \"tilesets\"\n");
+        assert!(p.verify_skip.is_empty());
+        assert!(p.warnings[0].contains("skip is to be a list"), "{:?}", p.warnings);
+        let mut p = ProjectFile::default();
+        p.apply(".moonglow/user.toml", "[verify]\nskip = [\"tilesets\"]\n", true);
+        assert!(p.verify_skip.is_empty());
+        assert_eq!(
+            p.warnings,
+            [".moonglow/user.toml:1: [verify] is the team's: it goes in moonglow.toml"]
         );
     }
 

@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T04:38:32Z }
 ---
 
 # Build, verify and test
@@ -162,7 +162,10 @@ The **Counted as Used** button is on the Build Module heading in
 Problems. The button is shown where the build was asked for its Unused results. It
 opens what `[used]` names, with **Remove** beside each name. It also has
 the kind, a field, and **Add**, for a name or a glob of a script, a
-conversation, or a blueprint (`j_ai_*`, where `*` is any letters). Enter
+conversation, or a blueprint (`j_ai_*`, where `*` is any letters). A
+glob follows the same rule as Verify's leave-outs: `*`, `?`, `[abc]`,
+`[a-z]`, `[!abc]`, and `{a,b}`, and case is not important
+([Verify](#verify-module)). Enter
 adds too. Aurora never reads or writes the file, so the marks stay when
 the module is saved in Aurora. `mg used` does the same from the command
 line.
@@ -722,8 +725,12 @@ button is beside the finding. Problems comes to the front when Verify
 found anything. You can leave some of the check out (for example, a
 hak's tileset errors that you are not going to fix). To do this, uncheck
 its group, or one of its checks, in **Options › Verify**. Or name the
-hak or the tileset there. The summary line says what was left out, not
-checked. Verify writes no file of its own. If it found anything, its
+hak, the tileset, or a glob of resources there. The project file's
+`[verify] skip` leaves things out for the whole team, together with
+your Options. The summary line says what was left out, not checked. It
+gives each thing with the count of resources that it left out and where
+it was given (`ashto_*.mdl (36 resources, from the project and
+Options)`). If a thing leaves nothing out, the log gives a warning. Verify writes no file of its own. If it found anything, its
 summary line says that the findings are in Problems. There, a
 right-click copies or saves them (the heading's **Save These Findings
 As…**). To see only some findings, use the filter at the top of
@@ -879,12 +886,41 @@ commas. WHAT can be one of these:
 - a hak (`tdod_tiles01.hak` or `hak:tdod_tiles01`);
 - the `override` or `development` folder;
 - one resource: a tileset (`ttr01.set`, with its tiles' models), a 2DA,
-  or a model.
+  or a model;
+- the resources that a glob matches (`ashto_*.mdl`, `[tz]cn01.set`,
+  `c_horse_pack?.mdl`). A glob matches the whole name of a resource,
+  with its extension. Thus `*.set` does not match a model. Case is not
+  important. `*` matches any letters (also none), and `?` matches one
+  letter. `[abc]` matches one of the letters in the brackets, `[a-z]`
+  matches one letter in the range, and `[!abc]` matches one letter that
+  is not in the brackets. `{a,b}` matches one of the alternatives
+  (`{helm,ashto}_*.mdl`). This is the same rule as the project file's
+  `[used]`. Only a resource takes a glob. A group, a check, a category
+  of references, and a hak are named in full. The command refuses a glob
+  in such a word, and a glob that it cannot read (`[tz.set`, where the
+  `]` is missing).
 
+The project file can also give these things, in `[verify] skip`
+([The project file](03-modules.md#the-project-file-moonglowtoml)).
+Verify leaves out what the project gives and what `--skip` gives, both.
 Verify does not check what is left out. This makes a Verify of a module
-with many haks much quicker. The JSON's `skipped` names each thing left
-out (`"tilesets": null`: not checked). `mg verify --timings` says how
-long each part of the check took.
+with many haks much quicker.
+
+The JSON's `skipped` has an entry for each thing left out. The entry's
+`from` says where it was given: `project`, `--skip`, or both (`"from":
+["project", "--skip"]`). For a resource and for a glob, the entry's
+`matched` lists the resources that it left out (`"ashto_*.mdl":
+{"from": ["--skip"], "matched": ["ashto_256.mdl", "ashto_257.mdl"]}`).
+Verify finds them among the resources of the module and its custom
+content (haks, override, development). The text output has a line for
+each thing left out, with the count of resources and where it was given
+(`left out\tashto_*.mdl (2 resources, from --skip): not checked`). If a
+resource, a glob, or a hak leaves nothing out, the command gives a
+warning (`nothing_*.mdl (from --skip) leaves nothing out: no resource of
+the module or its custom content matches it`). This is on stderr, or in
+the JSON's `notes`. It is a warning, not an error, because a team's list
+can name content that one module does not have. `mg verify --timings`
+says how long each part of the check took.
 
 A finding's `fix` in the JSON is the fix that the finding offers, as an
 edit file that `mg apply` takes. `mg verify --fix CHECK` makes the fixes

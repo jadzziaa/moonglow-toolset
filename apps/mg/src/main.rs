@@ -188,9 +188,13 @@ enum Cmd {
         /// checks` lists them; a plugin's as its findings name it), a
         /// category of missing references (references:creatures, as Build
         /// Module's Missing Resources has them), a hak (hak:NAME or
-        /// NAME.hak), override, development, or one resource (a tileset,
-        /// ttr01.set, with its tiles' models; a 2DA; a model).
-        #[arg(long, value_name = "WHAT", value_parser = verify_skip, value_delimiter = ',')]
+        /// NAME.hak), override, development, one resource (a tileset,
+        /// ttr01.set, with its tiles' models; a 2DA; a model), or the
+        /// resources a glob matches on their whole name, whatever the case
+        /// (ashto_*.mdl, [tz]cn01.set, c_horse_pack?.mdl, {a,b}.2da: the
+        /// glob rule of moonglow.toml's [used]). Added to the project's
+        /// [verify] skip. A word that leaves nothing out is warned of.
+        #[arg(long, value_name = "WHAT", value_parser = verify_skip)]
         skip: Vec<String>,
         /// Make the fixes of this check's findings and save (repeatable):
         /// a check's id, as a finding's "check" with --json says it
@@ -2850,7 +2854,9 @@ fn run(cli: &Cli) -> Result<Output> {
             let plugins = plugins::Chosen { dirs: plugins, project: *allow_project_plugins };
             let mut times = mg_module::doctor::Timings::default();
             let started = std::time::Instant::now();
-            let skip = mg_module::doctor::Skip::parse(skip).map_err(|e| anyhow::anyhow!(e))?;
+            let words: Vec<String> =
+                skip.iter().flat_map(|w| mg_module::doctor::Skip::split(w)).collect();
+            let skip = mg_module::doctor::Skip::parse(&words).map_err(|e| anyhow::anyhow!(e))?;
             let out = verify(&install(cli)?, module, *unused, &plugins, &skip, &fixes, &mut times);
             if *timings {
                 times.add("in all", started.elapsed());
@@ -5900,10 +5906,11 @@ fn resman_with(
     Ok(rm)
 }
 
-/// A word of `mg verify --skip`: something Verify can leave out.
-fn verify_skip(word: &str) -> std::result::Result<String, String> {
-    mg_module::doctor::Skip::parse(&[word])?;
-    Ok(word.to_string())
+/// A value of `mg verify --skip`: things Verify can leave out, separated
+/// by commas (not within a glob's `{a,b}`).
+fn verify_skip(words: &str) -> std::result::Result<String, String> {
+    mg_module::doctor::Skip::parse(&mg_module::doctor::Skip::split(words))?;
+    Ok(words.to_string())
 }
 
 /// `mg verify --fix`: the checks whose findings' fixes to make, and
@@ -6035,6 +6042,14 @@ fn verify(
     let mut out = Output::default();
     project_file_notes(&m, &mut out);
     let rm = times.time("the game and the haks", || module_resman(gi, &m, &mut out))?;
+    // What is left out: --skip's and the project's (`[verify] skip`), each
+    // resource word found among the module's and its custom content's
+    // resources; one that leaves nothing out is said.
+    let mut skip = skip.clone();
+    skip.extend(&m.project_file.verify_skip, mg_module::doctor::Given::Project);
+    times.time("what is left out", || skip.resolve(&rm));
+    skip.unmatched_warnings().into_iter().for_each(|w| out.note(format!("warning: {w}")));
+    let skip = &skip;
     // A project's compiled scripts are build output (its tree holds only
     // sources): those its build compiles are compiled here, in memory, as
     // the window compiles them as it opens it, so a script reference is
@@ -6169,8 +6184,16 @@ fn verify(
             "files": u.script.map(|s| s.id()),
             "names": u.files().iter().map(ToString::to_string).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
-        // (What is left out isn't checked: null, nothing is counted of it.)
-        "skipped": skip.words().iter().map(|w| (w.clone(), serde_json::Value::Null)).collect::<serde_json::Map<_, _>>(),
+        // (What is left out isn't checked, nothing is counted of it: where
+        // each word was given, and the resources a resource word matched.)
+        "skipped": skip.words().iter().map(|w| {
+            let mut said = serde_json::Map::new();
+            said.insert("from".into(), skip.given(w).iter().map(|g| g.id()).collect());
+            if let Some(m) = skip.matched(w) {
+                said.insert("matched".into(), m.iter().map(|k| k.to_string()).collect());
+            }
+            (w.clone(), serde_json::Value::Object(said))
+        }).collect::<serde_json::Map<_, _>>(),
     });
     if !made.is_null()
         && let serde_json::Value::Object(o) = &mut out.json
@@ -6208,7 +6231,7 @@ fn verify(
     out.line(format!("{} content problems", findings.len()));
     fix_lines.into_iter().for_each(|l| out.line(l));
     for w in skip.words() {
-        out.line(format!("left out\t{w}: not checked"));
+        out.line(format!("left out\t{w}{}: not checked", skip.about(w)));
     }
     if show_unused {
         for u in &unused {

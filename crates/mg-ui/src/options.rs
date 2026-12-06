@@ -183,6 +183,9 @@ pub struct OptionsDraft {
     pub verify_skip: Vec<String>,
     /// ...and the rest, as typed: haks, folders and resources.
     pub verify_more: String,
+    /// What the field's resource words and haks are found among, and the
+    /// project's own words (`[verify] skip`), for what each matched.
+    pub verify_found: VerifyFound,
     pub merchant_signs: bool,
     pub shadow_quality: crate::settings::ShadowQuality,
     pub texture_limit: Option<u16>,
@@ -365,12 +368,79 @@ fn verify_box(word: &str) -> bool {
         || word.contains('/')
 }
 
-/// The words of Options › Verify's field: separated by commas or spaces.
+/// The words of Options › Verify's field: separated by commas or spaces
+/// (not within a glob's `{a,b}`).
 fn verify_words(text: &str) -> Vec<String> {
-    (text.split(|c: char| c == ',' || c.is_whitespace()))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
+    mg_module::doctor::Skip::split(text)
+}
+
+/// What Options › Verify finds the words of Also leave out among: the
+/// open module's resources and custom layers (none without one), and the
+/// project's `[verify] skip`, which apply with them. What each word
+/// matched is worked out again only when the field changes. Not a
+/// setting: drafts compare equal whatever it holds.
+#[derive(Debug, Clone, Default)]
+pub struct VerifyFound {
+    /// The module's and its custom content's resources, and the custom
+    /// layers' labels ([`mg_module::doctor::custom_keys`]); none: no
+    /// module open, nothing is said of matches.
+    pub resources: Option<std::sync::Arc<(Vec<mg_resman::ResKey>, Vec<String>)>>,
+    /// The project's `[verify] skip`.
+    pub project: Vec<String>,
+    /// The field's text the lines were worked out for, and the lines
+    /// (whether each warns).
+    shown: Option<(String, Vec<(bool, String)>)>,
+}
+
+impl PartialEq for VerifyFound {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for VerifyFound {}
+
+impl VerifyFound {
+    /// The lines under the field: each resource word with how many
+    /// resources it matched, a word that leaves nothing out warned of,
+    /// and the project's other words.
+    fn lines(&mut self, text: &str) -> &[(bool, String)] {
+        use mg_module::doctor::{Given, Skip};
+        if self.shown.as_ref().is_none_or(|(t, _)| t != text) {
+            let mut skip = Skip::default();
+            skip.extend(&self.project, Given::Project);
+            skip.extend(&verify_words(text), Given::Options);
+            let mut lines = Vec::new();
+            if let Some(found) = &self.resources {
+                skip.resolve_in(&found.0, &found.1);
+                for w in skip.words() {
+                    let Some(m) = skip.matched(w) else { continue };
+                    let from = match skip.given(w) {
+                        [Given::Options] => String::new(),
+                        _ => format!(" ({})", skip.from(w)),
+                    };
+                    let n = match m.len() {
+                        1 => "1 resource".to_string(),
+                        n => format!("{n} resources"),
+                    };
+                    if !m.is_empty() {
+                        lines.push((false, format!("{w}: {n}{from}")));
+                    }
+                }
+                lines.extend(skip.unmatched_warnings().into_iter().map(|w| (true, w)));
+            }
+            let theirs: Vec<&str> = (skip.words().iter())
+                .filter(|w| skip.given(w).contains(&Given::Project))
+                .filter(|w| skip.matched(w).is_none())
+                .map(String::as_str)
+                .collect();
+            if !theirs.is_empty() {
+                lines.push((false, format!("The project also leaves out: {}", theirs.join(", "))));
+            }
+            self.shown = Some((text.to_string(), lines));
+        }
+        &self.shown.as_ref().expect("worked out").1
+    }
 }
 
 fn text(p: &Option<PathBuf>) -> String {
@@ -391,6 +461,7 @@ impl OptionsDraft {
             plugin_commands: Vec::new(),
             project_commands: Vec::new(),
             plugin_checks: Vec::new(),
+            verify_found: VerifyFound::default(),
             recording: None,
             detected: None,
             game_root: text(&s.game_root),
@@ -1981,19 +2052,34 @@ fn verify(ui: &mut Ui, draft: &mut OptionsDraft) {
             .desired_width(f32::INFINITY),
     )
     .on_hover_text(
-        "Haks, override or development, resources (ttr01.set, a 2DA, a model) or \
-         references:override, separated by commas",
+        "Haks, override or development, resources by name or glob (ttr01.set, ashto_*.mdl), \
+         or references:override, separated by commas",
     );
-    let wrong: Vec<String> = (verify_words(&draft.verify_more).into_iter())
-        .filter(|w| mg_module::doctor::Skip::parse(&[w]).is_err())
-        .collect();
+    // (A glob that can't be read says why; another word, which.)
+    let (mut wrong, mut globs) = (Vec::new(), Vec::new());
+    for w in verify_words(&draft.verify_more) {
+        if let Err(why) = mg_module::doctor::Skip::parse(&[&w]) {
+            if w.contains(['*', '?', '[', '{']) { globs.push(why) } else { wrong.push(w) }
+        }
+    }
     if !wrong.is_empty() {
         ui.colored_label(
             ui.visuals().warn_fg_color,
             format!("Not something Verify can leave out (not kept): {}", wrong.join(", ")),
         );
     }
-    ui.weak("What is left out isn't checked, which is quicker; the log's summary line names it.");
+    for why in globs {
+        ui.colored_label(ui.visuals().warn_fg_color, format!("Not kept: {why}"));
+    }
+    let warn = ui.visuals().warn_fg_color;
+    for (warns, line) in draft.verify_found.lines(&draft.verify_more) {
+        if *warns {
+            ui.colored_label(warn, line.as_str());
+        } else {
+            ui.label(line.as_str());
+        }
+    }
+    ui.weak("What is left out is not checked, which is quicker. The log's summary line names it.");
 }
 
 /// Options › Keyboard: each command's keys, to add to (the next key
