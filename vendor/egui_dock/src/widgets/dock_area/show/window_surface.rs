@@ -6,7 +6,7 @@ use egui::{
 use crate::{
     DockArea, NodeIndex, Style, SurfaceIndex, TabViewer,
     dock_area::{state::State, tab_removal::TabRemoval},
-    utils::{fade_visuals, rect_set_size_centered},
+    utils::{fade_dock_style, fade_visuals, rect_set_size_centered},
 };
 
 impl<Tab> DockArea<'_, Tab> {
@@ -18,6 +18,20 @@ impl<Tab> DockArea<'_, Tab> {
         state: &mut State,
         fade_style: Option<(&Style, f32, SurfaceIndex)>,
     ) {
+        // Moonglow's patch: `DockArea::window_style`. The window is drawn
+        // in it, and faded from it where the others are faded.
+        let faded_window;
+        let fade_style = match (&self.window_style, fade_style) {
+            (Some(window), Some((_, factor, surface))) => {
+                let mut style = window.clone();
+                fade_dock_style(&mut style, factor);
+                faded_window = style;
+                Some((&faded_window, factor, surface))
+            }
+            (_, fade) => fade,
+        };
+        let kept_style = self.window_style.clone().map(|window| self.style.replace(window));
+
         // Construct egui window
         let id = egui::Id::unique(format!("window {surf_index:?}"));
         let bounds = self.window_bounds.unwrap();
@@ -127,6 +141,10 @@ impl<Tab> DockArea<'_, Tab> {
 
         if !open {
             self.to_remove.push(TabRemoval::Window(surf_index));
+        }
+        // (Moonglow's patch: `DockArea::window_style`, the main style back.)
+        if let Some(kept) = kept_style {
+            self.style = kept;
         }
     }
 

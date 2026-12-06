@@ -1,7 +1,8 @@
 //! The dialog pattern's looks and keys beyond each dialog's footer (M4,
 //! U27): the main action's accent fill as drawn, the job window's progress
 //! words in Light, the Creature Wizard's step list, nothing under a dialog
-//! taking keys or clicks, and the Tab order of a floating window's bar.
+//! taking keys or clicks, the Tab order of a floating window's bar, and
+//! windows' title bars in `title-bar` (a builder's request).
 
 use crate::common::*;
 use mg_uikit::tokens::contrast;
@@ -497,6 +498,70 @@ fn a_floating_window_s_bar_is_tabbed_left_to_right() {
         h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Tab);
         settle(&mut h);
         assert_eq!(focused(&h).expect("a stop").0, want, "Shift+Tab back");
+    }
+}
+
+/// A window's title bar is `title-bar`, a step above its body (Theus's
+/// request, the owner's ruling "raised step"), measured in the picture
+/// drawn, Dark and Light: About's title row beside its Close, and a
+/// floating window's tab bar beside its Minimize, where a docked group's
+/// bar keeps `bar`; the Close, Maximize, and Close Window hovered there are
+/// `raised-hover`, not the bar's own color.
+#[test]
+fn a_window_s_title_bar_is_a_step_above_its_body() {
+    if no_adapter() {
+        return;
+    }
+    mg_testkit::gpu::hold();
+    let _shared_rs = with_shared_renderer();
+    for light in [false, true] {
+        let theme = if light { "light" } else { "dark" };
+        // A dialog's title row.
+        let mut app = app_with(Vec::new());
+        app.settings.light_theme = light;
+        let mut h = harness(app, 1280.0, 720.0);
+        settle(&mut h);
+        h.state_mut().about = true;
+        settle(&mut h);
+        let t = mg_uikit::tokens(&h.ctx);
+        let close = h.get_by_label(mg_uikit::window::CLOSE_NAME).rect();
+        let (img, ppp) = picture(&mut h);
+        // (The docked group's bar, at its right end before Split Editor.)
+        let (_, main) = h.state().dock.iter_leaves().next().expect("the docked group");
+        let at = egui::pos2(main.rect.right() - 40.0, main.rect.top() + 6.0);
+        assert_eq!(pixel(&img, at, ppp), t.bar, "{theme}: the docked group's bar");
+        let row = pixel(&img, egui::pos2(close.left() - 6.0, close.center().y), ppp);
+        assert_eq!(row, t.title_bar, "{theme}: About's title row");
+        h.get_by_label(mg_uikit::window::CLOSE_NAME).hover();
+        settle(&mut h);
+        let (img, ppp) = picture(&mut h);
+        let hovered = pixel(&img, egui::pos2(close.left() + 3.0, close.center().y), ppp);
+        assert_eq!(hovered, t.raised_hover, "{theme}: About's Close hovered");
+
+        // A floating window's tab bar, and the docked group's.
+        let Some((mut h, _)) = blueprint_harness("plc_chest1", "u27_title", ResType::UTP) else {
+            return;
+        };
+        h.state_mut().settings.light_theme = light;
+        settle(&mut h);
+        let t = mg_uikit::tokens(&h.ctx);
+        let minimize = h.get_by_label("Minimize").rect();
+        let maximize = h.get_by_label("Maximize").rect();
+        let (img, ppp) = picture(&mut h);
+        let bar = pixel(&img, egui::pos2(minimize.left() - 4.0, minimize.center().y), ppp);
+        assert_eq!(bar, t.title_bar, "{theme}: the floating window's tab bar");
+        h.get_by_label("Maximize").hover();
+        settle(&mut h);
+        let (img, ppp) = picture(&mut h);
+        let hovered = pixel(&img, egui::pos2(maximize.left() + 3.0, maximize.center().y), ppp);
+        assert_eq!(hovered, t.raised_hover, "{theme}: Maximize hovered");
+        let close = h.get_by_label("Close Window").rect();
+        h.get_by_label("Close Window").hover();
+        settle(&mut h);
+        let (img, ppp) = picture(&mut h);
+        // (The Close is painted in egui_dock's close all, a little inside it.)
+        let at = egui::pos2(close.center().x - 8.0, close.center().y - 8.0);
+        assert_eq!(pixel(&img, at, ppp), t.raised_hover, "{theme}: Close Window hovered");
     }
 }
 

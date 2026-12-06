@@ -5,7 +5,8 @@
 //! theme (the mockup spec, section 12).
 //!
 //! Three surface levels ([`Tokens::base`] behind, [`Tokens::panel`] the
-//! bodies, [`Tokens::bar`] the bars), [`Tokens::raised`] for controls,
+//! bodies, [`Tokens::bar`] the bars), [`Tokens::title_bar`] for windows'
+//! title bars, [`Tokens::raised`] for controls,
 //! [`Tokens::inset`] for wells, 1 px lines, one accent. Every text token
 //! meets 4.5:1 on the surfaces it is used on in both themes but
 //! [`Tokens::text_off`] (disabled); the exceptions the mockups document are
@@ -22,6 +23,9 @@ const fn hex(rgb: u32) -> Color32 {
 const fn rgba(r: u8, g: u8, b: u8, alpha: f32) -> Color32 {
     Color32::from_rgba_unmultiplied_const(r, g, b, (alpha * 255.0 + 0.5) as u8)
 }
+
+/// `raised`'s two values (dark, light), which [`Tokens::title_bar`] shares.
+const RAISED: (Color32, Color32) = (hex(0x30353c), hex(0xc9ced5));
 
 macro_rules! tokens {
     ($( $(#[doc = $doc:literal])* $name:ident: $css:literal = $dark:expr, $light:expr; )*) => {
@@ -57,8 +61,12 @@ tokens! {
     panel: "panel" = hex(0x1e2125), hex(0xe4e7eb);
     /// The top bar, tab bars, editor headers, the status bar; table headers.
     bar: "bar" = hex(0x262a2f), hex(0xd8dce1);
+    /// A window's title bar: dialogs' title rows, floating windows' tab
+    /// bars and their tabs behind (`raised`'s values, a step above the
+    /// body where `bar` is hardly one).
+    title_bar: "title-bar" = RAISED.0, RAISED.1;
     /// Buttons, combo boxes, toggles that are off.
-    raised: "raised" = hex(0x30353c), hex(0xc9ced5);
+    raised: "raised" = RAISED.0, RAISED.1;
     /// The same, hovered.
     raised_hover: "raised-hover" = hex(0x3b414a), hex(0xbcc2ca);
     /// Text fields, list wells, the code editor.
@@ -266,6 +274,15 @@ tokens! {
     mdl_comment: "mdl-comment" = hex(0x6a9955), hex(0x008000);
 }
 
+impl Tokens {
+    /// These tokens for the controls on a window's title bar
+    /// ([`Tokens::title_bar`]): `raised` is the bar's own fill there, so a
+    /// button hovered on it takes `raised-hover`.
+    pub const fn on_title_bar(self) -> Tokens {
+        Tokens { raised: self.raised_hover, ..self }
+    }
+}
+
 impl Default for Tokens {
     fn default() -> Self {
         Self::DARK
@@ -306,6 +323,7 @@ mod tests {
                 ("text", t.text, "panel", t.panel),
                 ("text", t.text, "bar", t.bar),
                 ("text", t.text, "raised", t.raised),
+                ("text", t.text, "title-bar", t.title_bar),
                 ("text", t.text, "raised-hover", t.raised_hover),
                 ("text", t.text, "inset", t.inset),
                 ("text", t.text, "base", t.base),
@@ -314,6 +332,7 @@ mod tests {
                 ("text-2", t.text_2, "panel", t.panel),
                 ("text-2", t.text_2, "bar", t.bar),
                 ("text-2", t.text_2, "raised", t.raised),
+                ("text-2", t.text_2, "title-bar", t.title_bar),
                 ("text-2", t.text_2, "inset", t.inset),
                 ("text-3", t.text_3, "panel", t.panel),
                 ("text-3", t.text_3, "bar", t.bar),
@@ -321,6 +340,7 @@ mod tests {
                 ("text-3", t.text_3, "inset", t.inset),
                 ("accent", t.accent, "panel", t.panel),
                 ("accent", t.accent, "bar", t.bar),
+                ("accent", t.accent, "title-bar", t.title_bar),
                 ("error", t.error, "panel", t.panel),
                 ("error", t.error, "bar", t.bar),
                 ("warn", t.warn, "panel", t.panel),
@@ -355,7 +375,12 @@ mod tests {
         for (theme, t) in [("dark", Tokens::DARK), ("light", Tokens::LIGHT)] {
             // Disabled text is exempt, and is under 4.5:1 (that is how it
             // reads as disabled).
-            for (bg, b) in [("panel", t.panel), ("raised", t.raised), ("bar", t.bar)] {
+            for (bg, b) in [
+                ("panel", t.panel),
+                ("raised", t.raised),
+                ("bar", t.bar),
+                ("title-bar", t.title_bar),
+            ] {
                 let r = contrast(t.text_off, b);
                 assert!((2.0..4.5).contains(&r), "{theme}: text-off on {bg} is {r:.2}:1");
             }
@@ -365,7 +390,7 @@ mod tests {
             assert!(r >= 3.0, "{theme}: text-3 on raised is {r:.2}:1");
             // The ring that carries the modified dot, as a graphic.
             if t.select_ring != Color32::TRANSPARENT {
-                for b in [t.bar, t.panel] {
+                for b in [t.bar, t.title_bar, t.panel] {
                     assert!(contrast(t.select_ring, b) >= 3.0, "{theme}: the dot's ring");
                 }
             }
@@ -379,7 +404,29 @@ mod tests {
         // on the dark bar it stands alone.
         assert!(contrast(Tokens::LIGHT.select, Tokens::LIGHT.bar) < 3.0);
         assert!(contrast(Tokens::DARK.select, Tokens::DARK.bar) >= 4.5);
+        // So too on a floating window's title bar, where its tabs behind
+        // carry the dot.
+        assert!(contrast(Tokens::LIGHT.select, Tokens::LIGHT.title_bar) < 3.0);
+        assert!(contrast(Tokens::DARK.select, Tokens::DARK.title_bar) >= 4.5);
         assert_eq!(Tokens::DARK.select_ring, Color32::TRANSPARENT);
+    }
+
+    /// A window's title bar is `raised`'s color, a step further from the
+    /// body than `bar` (which is hardly one: 1.1:1), and the buttons on
+    /// it hover in `raised-hover`, a step above it again.
+    #[test]
+    fn the_title_bar_is_a_step_above_the_body() {
+        for (theme, t) in [("dark", Tokens::DARK), ("light", Tokens::LIGHT)] {
+            assert_eq!(t.title_bar, t.raised, "{theme}");
+            let bar = contrast(t.bar, t.panel);
+            let title = contrast(t.title_bar, t.panel);
+            assert!(title > bar, "{theme}: title-bar {title:.2}:1, bar {bar:.2}:1 on panel");
+            assert!(title >= 1.2, "{theme}: title-bar on panel is {title:.2}:1");
+            let on = t.on_title_bar();
+            assert_eq!(on.raised, t.raised_hover, "{theme}");
+            assert_ne!(on.raised, t.title_bar, "{theme}: a hovered button would vanish");
+            assert_eq!(Tokens { raised: t.raised, ..on }, t, "{theme}: only raised changes");
+        }
     }
 
     /// The ratio itself, against known values.

@@ -1505,7 +1505,9 @@ fn paint_window_bar_button(
 ) {
     use egui_dock::WindowBarButton;
     use mg_uikit::icons::{ButtonState, Icon, paint_icon_button};
-    let t = mg_uikit::tokens(ui.ctx());
+    // (On the bar's `title-bar`, which is `raised`'s color: hovered
+    // `raised-hover`.)
+    let t = mg_uikit::tokens(ui.ctx()).on_title_bar();
     let side = mg_uikit::metrics::ICON_BUTTON;
     let enabled = ui.is_enabled();
     let state = ButtonState::of(response);

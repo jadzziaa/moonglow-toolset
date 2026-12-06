@@ -92,10 +92,11 @@ pub fn title_row_width_with(ui: &Ui, title: &str, close: bool, fold: bool) -> f3
 }
 
 /// A dialog's title row in `rect` (its window's whole width and
-/// [`metrics::TITLE_ROW`] high, at its top): the `bar` fill, a `line`
-/// under it, `title` at the left in the body's face, cut short with an
+/// [`metrics::TITLE_ROW`] high, at its top): the `title-bar` fill, a
+/// `line` under it, `title` at the left in the body's face, cut short with an
 /// ellipsis where the row is narrower, and, where `close` gives its tip,
-/// a Close button at the right ([`CLOSE_NAME`], an icon button). The row
+/// a Close button at the right ([`CLOSE_NAME`], an icon button, hovered
+/// in `raised-hover`: [`crate::Tokens::on_title_bar`]). The row
 /// takes no drag of its own: the window is moved by it (egui moves a
 /// window with no title bar by any part not taken; keep the body's
 /// drags from it to move it by the row alone). Without the theme
@@ -117,9 +118,9 @@ pub fn title_row_with(
     close: Option<&str>,
     fold: Option<bool>,
 ) -> TitleRow {
-    let t = ui.tokens();
+    let t = ui.tokens().on_title_bar();
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, t.bar);
+    painter.rect_filled(rect, 0.0, t.title_bar);
     let px = 1.0 / ui.ctx().pixels_per_point();
     painter.hline(rect.x_range(), rect.bottom() - px / 2.0, Stroke::new(px, t.line));
     let button = Vec2::splat(metrics::ICON_BUTTON);

@@ -11,12 +11,16 @@
    theme); and a tree's indent guides (the Conversation board's --guide,
    M4's U15: its light value made as far from the light panel); and a
    table's cells chosen together (the Table board's `.c.rng`, M4's U16:
-   its light value made as far from the light panel). */
+   its light value made as far from the light panel); and a window's title
+   bar (dialogs' title rows, floating windows' tab bars: a builder's
+   request, ruled "raised step" on 2026-12-05), --raised's values. */
 
 .mg {
   --base: #15171a;
   --panel: #1e2125;
   --bar: #262a2f;
+  /* A window's title bar (a builder's request, 2026-12-05): --raised's. */
+  --title-bar: var(--raised);
   --raised: #30353c;
   --raised-hover: #3b414a;
   --inset: #131518;
@@ -112,6 +116,7 @@
   --base: #c4c9d0;
   --panel: #e4e7eb;
   --bar: #d8dce1;
+  --title-bar: var(--raised);
   --raised: #c9ced5;
   --raised-hover: #bcc2ca;
   --inset: #f4f5f7;

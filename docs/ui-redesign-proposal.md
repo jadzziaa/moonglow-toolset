@@ -97,7 +97,8 @@ All colors are named tokens on one root; the theme is the set of values. Dark is
 |---|---|---|---|
 | `--base` | `#15171a` | `#c4c9d0` | behind the docks, the 3D view's surround |
 | `--panel` | `#1e2125` | `#e4e7eb` | dock and editor bodies |
-| `--bar` | `#262a2f` | `#d8dce1` | top bar, tab bars, editor headers, status bar |
+| `--bar` | `#262a2f` | `#d8dce1` | top bar, docked tab bars, editor headers, status bar |
+| `--title-bar` | `#30353c` | `#c9ced5` | a window's title bar: dialogs' title rows, floating windows' tab bars and their tabs behind (`--raised`'s values; the buttons on it hover `--raised-hover`; added 2026-12-05 at a builder's request) |
 | `--raised` | `#30353c` | `#c9ced5` | buttons, combo boxes, toggles that are off |
 | `--raised-hover` | `#3b414a` | `#bcc2ca` | the same, hovered; also the scroll thumb |
 | `--inset` | `#131518` | `#f4f5f7` | text fields, list wells, the code editor |

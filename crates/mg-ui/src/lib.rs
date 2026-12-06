@@ -2831,6 +2831,9 @@ impl Moonglow {
                 // end for Split Editor; the windows' keep both.)
                 DockArea::new(&mut dock)
                     .style(mg_uikit::dock::doc_tabs_style(ui))
+                    // (A floating window's bars in `title-bar`, a step
+                    // above its body; the docked ones keep `bar`.)
+                    .window_style(mg_uikit::dock::window_style(ui))
                     .show_close_buttons(false)
                     .main_surface_end_room(tabs::SPLIT_ROOM)
                     // (A window's tabs end before Maximize, and a window
@@ -4567,7 +4570,9 @@ impl Moonglow {
                 toggle = Some(tab.clone());
             }
             if let Some(pop_at) = pop_at {
-                let pop_btn = mg_uikit::IconButton::new(icons::POP_IN, "Pop In").icon_only(true);
+                let pop_btn = mg_uikit::IconButton::new(icons::POP_IN, "Pop In")
+                    .icon_only(true)
+                    .on_title_bar();
                 let popped = ui
                     .scope_builder(egui::UiBuilder::new().layer_id(layer).max_rect(pop_at), |ui| {
                         ui.set_clip_rect(pop_at.expand(1.0));
@@ -4580,7 +4585,9 @@ impl Moonglow {
                     pop_in = Some(tab.clone());
                 }
             }
-            let min_btn = mg_uikit::IconButton::new(icons::MINIMIZE, "Minimize").icon_only(true);
+            let min_btn = mg_uikit::IconButton::new(icons::MINIMIZE, "Minimize")
+                .icon_only(true)
+                .on_title_bar();
             let minimized = ui
                 .scope_builder(egui::UiBuilder::new().layer_id(layer).max_rect(min_at), |ui| {
                     ui.set_clip_rect(min_at.expand(1.0));
@@ -4599,7 +4606,7 @@ impl Moonglow {
             };
             // (Registered after the bar: it takes its clicks.)
             let icon = if maximized { icons::RESTORE } else { icons::MAXIMIZE };
-            let button = mg_uikit::IconButton::new(icon, label).icon_only(true);
+            let button = mg_uikit::IconButton::new(icon, label).icon_only(true).on_title_bar();
             let pressed = ui
                 .scope_builder(egui::UiBuilder::new().layer_id(layer).max_rect(at), |ui| {
                     // (Its window's own layer, over the main window: not

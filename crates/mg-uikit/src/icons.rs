@@ -456,6 +456,7 @@ pub struct IconButton {
     join: Option<Join>,
     framed: bool,
     hued: bool,
+    title_bar: bool,
 }
 
 impl IconButton {
@@ -478,6 +479,7 @@ impl IconButton {
             join: None,
             framed: false,
             hued: false,
+            title_bar: false,
         }
     }
 
@@ -486,6 +488,14 @@ impl IconButton {
     /// not while it is selected (`on-fill` then), nor read-only.
     pub fn kind_hue(mut self) -> Self {
         self.hued = true;
+        self
+    }
+
+    /// On a window's title bar (`title-bar`, which is `raised`'s color):
+    /// an icon alone hovered there takes `raised-hover`
+    /// ([`crate::Tokens::on_title_bar`]).
+    pub fn on_title_bar(mut self) -> Self {
+        self.title_bar = true;
         self
     }
 
@@ -794,6 +804,7 @@ impl egui::Widget for IconButton {
                 });
                 if ui.is_rect_visible(rect) {
                     let tokens = ui.tokens();
+                    let tokens = if self.title_bar { tokens.on_title_bar() } else { tokens };
                     let on = self.selected == Some(true);
                     if crate::controls::is_read_only(ui) {
                         // (Quiet, as a read-only form's controls: nothing

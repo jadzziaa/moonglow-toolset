@@ -1,6 +1,6 @@
 # egui_dock, patched for Moonglow
 
-egui_dock 0.22.0 as published on crates.io, with seven additions, in
+egui_dock 0.22.0 as published on crates.io, with eight additions, in
 `src/widgets/dock_area/mod.rs`, `src/widgets/dock_area/show/leaf.rs`,
 `src/widgets/dock_area/show/window_surface.rs`, `src/widgets/dock_area/show/mod.rs`,
 `src/widgets/dock_area/show/separator.rs`,
@@ -105,6 +105,21 @@ chip in its Status Bar (the owner's ruling of 2026-11-28,
 the dock state instead would lose its tabs to everything that looks for
 a tab in the dock (opening a resource already open, the session, the
 editors' own state).
+
+The eighth is `DockArea::window_style(style)`: the `Style` the windows'
+surfaces are drawn in (their tab bars, tabs, and buttons), where the main
+surface keeps the `DockArea`'s own (`show/window_surface.rs` puts it in
+place of the main style while a window is drawn, and back after). While
+a tab is dragged over a window, the other windows are faded from this
+style as egui_dock fades them from its own (`fade_dock_style`, the same
+factor). Without the call nothing changes.
+
+Why: a builder asked for windows' title bars to differ from their bodies
+(the owner's ruling of 2026-12-05, "raised step"): Moonglow draws a
+floating window's tab bar and the tabs behind in `title-bar`, a step
+above the body, and the docked groups' bars in `bar`, which is hardly
+one. egui_dock has one style for every surface of a `DockArea`, and the
+editor area's groups and its floating windows are one `DockArea`.
 
 The first six were ported from 0.21.1 to 0.22.0 (egui 0.37) as they were. Two things
 moved with egui_dock's own changes: a window is made with the frame's

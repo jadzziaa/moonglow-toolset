@@ -178,6 +178,32 @@ pub fn doc_tabs_style(ui: &egui::Ui) -> Style {
     s
 }
 
+/// [`doc_tabs_style`] for the floating windows' surfaces (the vendored
+/// egui_dock's `DockArea::window_style`, which the application calls):
+/// their tab bars and the tabs behind in `title-bar`, a step above the
+/// body, hovered `raised-hover`; the buttons on the bar hovered
+/// `raised-hover` too (`raised` is the bar's own color). The tab in
+/// front keeps `panel`, joined to the body under it.
+pub fn window_style(ui: &egui::Ui) -> Style {
+    let t = ui.tokens();
+    let mut s = doc_tabs_style(ui);
+    s.tab_bar.bg_fill = t.title_bar;
+    s.tab.inactive.bg_fill = t.title_bar;
+    s.tab.inactive_with_kb_focus.bg_fill = t.title_bar;
+    s.tab.hovered.bg_fill = t.raised_hover;
+    let b = &mut s.buttons;
+    for fill in [
+        &mut b.close_tab_bg_fill,
+        &mut b.add_tab_bg_fill,
+        &mut b.close_all_tabs_bg_fill,
+        &mut b.collapse_tabs_bg_fill,
+        &mut b.minimize_window_bg_fill,
+    ] {
+        *fill = t.raised_hover;
+    }
+    s
+}
+
 /// The room egui_dock gives a tab's title at each side (its `tab_title`'s
 /// spacing), which [`doc_tab_title`] takes off the tab's padding.
 pub const DOCK_TITLE_SPACING: f32 = 8.0;
@@ -420,6 +446,42 @@ mod tests {
         }
         assert_eq!(front_line(&Tokens::DARK, true), Tokens::DARK.accent);
         assert_eq!(front_line(&Tokens::LIGHT, false), Tokens::LIGHT.line_soft);
+    }
+
+    /// A floating window's bars are `title-bar`, docked ones keep `bar`;
+    /// the tab in front is the body's `panel` in both, and nothing hovered
+    /// on a window's bar takes the bar's own color.
+    #[test]
+    fn floating_windows_bars_are_title_bars() {
+        let ctx = egui::Context::default();
+        for theme in [crate::Theme::Light, crate::Theme::Dark] {
+            crate::apply(&ctx, theme);
+            let t = theme.tokens();
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let docked = doc_tabs_style(ui);
+                let s = window_style(ui);
+                assert_eq!(docked.tab_bar.bg_fill, t.bar, "{theme:?}");
+                assert_eq!(docked.tab.inactive.bg_fill, t.bar, "{theme:?}");
+                assert_eq!(s.tab_bar.bg_fill, t.title_bar, "{theme:?}");
+                assert_eq!(s.tab.inactive.bg_fill, t.title_bar, "{theme:?}");
+                assert_eq!(s.tab.inactive_with_kb_focus.bg_fill, t.title_bar, "{theme:?}");
+                assert_eq!(s.tab.active.bg_fill, t.panel, "{theme:?}");
+                assert_eq!(s.tab.focused.bg_fill, t.panel, "{theme:?}");
+                for hovered in [
+                    s.tab.hovered.bg_fill,
+                    s.buttons.close_tab_bg_fill,
+                    s.buttons.close_all_tabs_bg_fill,
+                    s.buttons.collapse_tabs_bg_fill,
+                ] {
+                    assert_ne!(hovered, t.title_bar, "{theme:?}");
+                    assert_eq!(hovered, t.raised_hover, "{theme:?}");
+                }
+                // The rest is the docked style's.
+                assert_eq!(s.tab_bar.height, docked.tab_bar.height);
+                assert_eq!(s.overlay.button_color, docked.overlay.button_color);
+            });
+            out.textures_delta.clear();
+        }
     }
 
     /// A document tab's title holds the room of its other parts: the tab

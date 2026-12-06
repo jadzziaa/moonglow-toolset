@@ -36,6 +36,8 @@ pub struct DockArea<'tree, Tab> {
     // (Moonglow's patch: `DockArea::window_end_room`, `window_min_width`.)
     window_end_room: Option<f32>,
     window_min_width: Option<f32>,
+    // (Moonglow's patch: `DockArea::window_style`.)
+    window_style: Option<Style>,
     show_secondary_button_hint: bool,
     secondary_button_modifiers: Modifiers,
     secondary_button_on_modifier: bool,
@@ -79,6 +81,7 @@ impl<'tree, Tab> DockArea<'tree, Tab> {
             main_surface_end_room: None,
             window_end_room: None,
             window_min_width: None,
+            window_style: None,
             show_secondary_button_hint: true,
             secondary_button_modifiers: Modifiers::SHIFT,
             secondary_button_on_modifier: true,
@@ -262,6 +265,15 @@ impl<'tree, Tab> DockArea<'tree, Tab> {
     #[inline(always)]
     pub fn window_min_width(mut self, width: f32) -> Self {
         self.window_min_width = Some(width.max(0.0));
+        self
+    }
+
+    /// (Moonglow's patch.) The look and feel of the windows' surfaces (their
+    /// tab bars, tabs, and buttons), faded as the others are while a tab is
+    /// dragged over one. By default the [`DockArea`]'s own [`Style`].
+    #[inline(always)]
+    pub fn window_style(mut self, style: Style) -> Self {
+        self.window_style = Some(style);
         self
     }
 }
