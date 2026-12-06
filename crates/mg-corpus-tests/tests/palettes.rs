@@ -36,6 +36,28 @@ fn standard_palettes_read() {
     }
 }
 
+/// The game's standard palettes' blueprints come from the game: their
+/// source is Game (the Source grouping's), but where a folder over the
+/// game's files (the user's override) has one of its own; none is a
+/// hak's or a module's, with no module open.
+#[test]
+fn the_game_s_blueprints_carry_the_game_source() {
+    use mg_module::palette::Source;
+    let root = corpus!();
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    for kind in BlueprintKind::ALL {
+        let data = game.resman.get_named(&format!("{}palstd", kind.name()), ResType::ITP).unwrap();
+        let mut p = Palette::read(&Gff::read(&data).unwrap());
+        p.find_sources(kind, None, &game.resman);
+        let all = p.blueprints();
+        let count = |s: Option<Source>| all.iter().filter(|(_, b)| b.source == s).count();
+        let stock = count(Some(Source::Game));
+        eprintln!("{}: {stock} of {} the game's", kind.name(), all.len());
+        assert!(stock * 100 >= all.len() * 95, "{}: {stock} of {}", kind.name(), all.len());
+        assert_eq!(count(Some(Source::Hak)) + count(Some(Source::Module)), 0, "{}", kind.name());
+    }
+}
+
 #[test]
 fn custom_palettes_rebuild_like_aurora() {
     let root = corpus!();

@@ -12395,6 +12395,132 @@ names = ["bed", "beds", "cot", "bedroll"]
     eprintln!("{} (TDoD's: {})", dir.display(), tdod.is_some());
 }
 
+/// The placeables palette by where each blueprint comes from
+/// (`target/test-output/screens-palette-source/`), on a module of a few
+/// placeables of its own and a hak of two more, made here from the game's
+/// chest: the Custom palette with the Source filter on Module and Haks,
+/// its popover open (`palette-source-filter`, `-open`), the Standard one
+/// grouped by Source (`palette-source-grouped`); then the project's
+/// `[palette] stock = "mark"`, the game's blueprints marked in the list
+/// and the Gallery (`palette-stock-mark`, `-gallery`), and `"hide"`,
+/// the Standard palette without them and the More menu open
+/// (`palette-stock-hide`).
+#[test]
+#[ignore]
+fn palette_by_source() {
+    use mg_core::ResRef;
+    use mg_gff::{Gff, Value};
+    use mg_module::palette::BlueprintKind;
+    use mg_schema::{ExoString, StructExt, ifo};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-palette-source");
+    let user = dir.join("user");
+    let _ = std::fs::remove_dir_all(&user);
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    let mut app = Moonglow::new(
+        Some(GameInstall::new(&root, Some(user.clone()), "en")),
+        Box::new(NoDialogs::default()),
+    );
+    let game = app.game.clone().unwrap();
+    let chest = game.resman.get_named("plc_chest1", ResType::UTP).unwrap().to_vec();
+    let named = |resref: &str, name: &str| {
+        let mut g = Gff::read(&chest).unwrap();
+        let text =
+            mg_core::LocString::from_text(mg_core::Language::ENGLISH, mg_core::Gender::Male, name);
+        g.root.set("LocName", Value::LocString(text));
+        g.root.set("TemplateResRef", Value::resref(ResRef::from_str(resref).unwrap()));
+        g.to_bytes().unwrap()
+    };
+    let mut hak = mg_erf::ErfWriter::new(*b"HAK ");
+    for (r, n) in [("hk_crate", "Supply Crate"), ("hk_coffer", "Iron Coffer")] {
+        hak.add(ResRef::from_str(r).unwrap(), ResType::UTP, named(r, n)).unwrap();
+    }
+    std::fs::write(user.join("hak/mg_props.hak"), hak.to_bytes().unwrap()).unwrap();
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = mg_module::new::new_module(&game, "Sources", &mut rng).unwrap();
+    for (r, n) in [("my_chest", "Oak Chest"), ("my_strongbox", "Strongbox"), ("my_trunk", "Trunk")]
+    {
+        m.set(ResKey::parse(r, ResType::UTP).unwrap(), named(r, n));
+    }
+    // (No custom palette file: Moonglow makes it of the module's and its
+    // hak's blueprints.)
+    m.remove(&BlueprintKind::Placeable.custom_key());
+    let mut info = m.info().unwrap();
+    let mut item = ifo::MOD_HAK_LIST.new_item();
+    item.write(&ifo::mod_hak_list::MOD_HAK, ExoString::from("mg_props"));
+    info.root.set(ifo::MOD_HAK_LIST.label, Value::List(vec![item]));
+    m.set_info(&info).unwrap();
+    let path = dir.join("sources.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    // (Let go of, so the window can put the module's hak over it.)
+    drop(game);
+    let toml = dir.join("sources.moonglow.toml");
+    let _ = std::fs::remove_file(&toml);
+    app.open_module(&path);
+    app.palette_dock = true;
+    show_palette(&mut app);
+    app.palette.kind = BlueprintKind::Placeable;
+    (app.palette.tiles, app.palette.custom) = (false, true);
+    app.palette.filter.clear();
+    app.settings.palette_gallery = false;
+    app.settings.right_dock_width = Some(380);
+    let chosen = |specs: &[&str]| specs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    app.settings.palette_filter.insert("utp".into(), chosen(&["source/Module", "source/Haks"]));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 1000.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    settle(&mut h);
+    h.run_steps(8);
+    shoot(&mut h, &dir, "palette-source-filter");
+    if let Some(n) = h.query_by_label("Filter (2)") {
+        n.click();
+        h.run_steps(4);
+        shoot(&mut h, &dir, "palette-source-filter-open");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+    }
+    h.state_mut().settings.palette_filter.clear();
+    h.state_mut().palette.custom = false;
+    h.state_mut().settings.palette_group_by.insert("utp".into(), "source".into());
+    h.run_steps(8);
+    shoot(&mut h, &dir, "palette-source-grouped");
+    h.state_mut().settings.palette_group_by.clear();
+    let stock = |h: &mut Harness<'_, Moonglow>, word: &str| {
+        std::fs::write(&toml, format!("[palette]\nstock = \"{word}\"\n")).unwrap();
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        ws.module.project_file.apply(
+            "moonglow.toml",
+            &format!("[palette]\nstock = \"{word}\"\n"),
+            false,
+        );
+        h.run_steps(8);
+    };
+    stock(&mut h, "mark");
+    // (A search opens the categories with a match.)
+    h.state_mut().palette.filter = "chest".into();
+    h.run_steps(8);
+    shoot(&mut h, &dir, "palette-stock-mark");
+    h.state_mut().settings.palette_gallery = true;
+    // (Until the pictures are made.)
+    for _ in 0..40 {
+        h.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    settle(&mut h);
+    shoot(&mut h, &dir, "palette-stock-mark-gallery");
+    h.state_mut().settings.palette_gallery = false;
+    h.state_mut().palette.filter.clear();
+    stock(&mut h, "hide");
+    if let Some(n) = h.query_by_label("More") {
+        n.click();
+        h.run_steps(4);
+    }
+    shoot(&mut h, &dir, "palette-stock-hide");
+    eprintln!("{}", dir.display());
+}
+
 /// The placeables palette's Filter (`target/test-output/screens-palette-filter/`):
 /// `palette_grouped_by_kind`'s project with a second grouping
 /// (`[palette.property]`, authored here). Kind: Tables and Property:

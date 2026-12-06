@@ -3556,20 +3556,14 @@ fn the_palette_groups_blueprints_by_the_project_s_groupings() {
     assert!(open(&h).iter().any(|k| k == "utp/standard/@kind/Treasure"), "{:?}", open(&h));
     assert!(!open(&h).iter().any(|k| k.starts_with("utp/standard/0")), "no category's");
 
-    // Each palette type its own: the doors have no grouping (no Group
-    // by; in the narrow dock, Narrow's row with Category alone, grayed);
+    // Each palette type its own: the doors have none of the project's
+    // groupings (Group by offers Category and the built-in Source alone);
     // the waypoints are by Category until asked.
     h.state_mut().palette.kind = BlueprintKind::Door;
     settle(&mut h);
-    // (Narrow, the row is there, its one choice grayed; wide, no row.)
     let rows: Vec<bool> =
         h.query_all_by_value("Category").map(|n| n.accesskit_node().is_disabled()).collect();
-    match palette_types(&h)
-        .is_some_and(|n| n.accesskit_node().role() == egui::accesskit::Role::ComboBox)
-    {
-        true => assert_eq!(rows, [true], "no grouping among the doors: Category alone, grayed"),
-        false => assert!(rows.is_empty(), "no grouping among the doors: no Group by"),
-    }
+    assert_eq!(rows, [false], "among the doors, Group by has Source to offer");
     h.state_mut().palette.kind = BlueprintKind::Waypoint;
     h.state_mut().palette.custom = true;
     settle(&mut h);

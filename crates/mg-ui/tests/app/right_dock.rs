@@ -55,7 +55,13 @@ fn top_row(h: &Harness<'_, Moonglow>) -> egui::Rect {
 
 fn top_node(h: &Harness<'_, Moonglow>) -> Option<(egui::Rect, Option<String>)> {
     let dock = right_dock_rect(h);
-    let list_top = dock.top() + 140.0;
+    // (Under the header, and under the Filter row where it is drawn: every
+    // blueprint palette offers the built-in Source grouping.)
+    let filter = (h.query_all_by(|n| n.label().is_some_and(|l| l.starts_with("Filter"))))
+        .filter(|n| dock.contains(n.rect().center()))
+        .map(|n| n.rect().bottom())
+        .fold(f32::MIN, f32::max);
+    let list_top = (dock.top() + 140.0).max(filter);
     h.query_all_by(|n| n.role() == egui::accesskit::Role::Button)
         .filter(|n| dock.contains(n.rect().center()) && n.rect().top() > list_top)
         .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))

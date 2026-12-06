@@ -319,6 +319,11 @@ pub fn run(
     findings.extend(doctor::talk_range(module, asked.custom_tlk, skip));
     // (The walkmesh bake's rules, rows and leftovers.)
     findings.extend(doctor::bake(module, resman, asked.codepage, skip));
+    // (The objects placed from the game's blueprints, where the project
+    // hides them.)
+    findings.extend(
+        timings.time("stock blueprints", || doctor::stock_blueprints(module, resman, skip)),
+    );
     // (The palettes' groupings, held to the palettes.)
     findings.extend(timings.time("palette groupings", || {
         doctor::palette_groups(module, resman, asked.palette_name, skip)
