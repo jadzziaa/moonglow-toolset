@@ -53,6 +53,7 @@ mod gallery_creature;
 mod gallery_keys;
 mod game_data_holders;
 mod gpu_memory;
+mod grid;
 mod hak_closing;
 mod hak_panels;
 mod handles;

@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:47:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T05:14:52Z }
 ---
 
 # Areas
@@ -535,6 +535,23 @@ The overlays are:
     well.
   - Areas that you open later open with **Grid** as you left it. It is
     on at first.
+- **Subdivide**: divides each tile of the grid into smaller squares.
+  - The list shows the side of the squares: **10 m** (no subdivision),
+    **5 m**, **2.5 m**, **2 m**, and **1 m**. The default is 10 m.
+  - Subdivide is gray while **Grid** is off. It keeps its value.
+  - When the header is wide, **Grid** is a button on the header. Hold
+    it, or right-click it, to choose the squares.
+  - When the grid is subdivided, the tile lines are stronger and the
+    lines of the squares are fainter. Thus you can still count tiles.
+  - The squares lie flat at the ground level of each tile, as the tile
+    lines do. Moonglow does not draw them at the area's foot.
+  - Where the squares are less than about 14 pixels apart on the screen,
+    their lines fade. Below about 6 pixels, Moonglow does not draw them.
+    Thus a far view does not become gray with lines.
+  - As the grid turns red near the ground, the squares fade out. In fog,
+    they fade as the tile lines do.
+  - Areas that you open later open with **Subdivide** as you left it.
+  - Aurora has no subdivisions.
 - **Minimap**: the area's map, in the bottom right corner of the view,
   as the game's map draws it ([Minimaps](#minimaps)).
   - It shows where the camera looks, as a white dot with a wedge in the
@@ -1295,7 +1312,22 @@ moves the view**. **Escape** drops the drag, and nothing moves.
   its snapping on or off. Both are off at first. The list beside each
   button keeps its value when the snapping is off.
 - **Snap** moves objects to a grid when you drag, place, or paste them.
-  Its list has 0.25, 0.5, 1, 2.5, and 5 m. The default is 1 m.
+  Its list has 0.25, 0.5, 1, 2, 2.5, and 5 m. The default is 1 m.
+- The Snap grid starts at the area's corner, as the drawn grid does.
+  A Snap value reaches every line of the drawn squares when it divides
+  the side of the squares into equal steps. The tooltip of the list
+  tells you these values for the current **Subdivide**:
+
+  | Subdivide | Snap values that reach every line |
+  | --- | --- |
+  | 10 m | all |
+  | 5 m | 0.25, 0.5, 1, 2.5, and 5 m |
+  | 2.5 m | 0.25, 0.5, and 2.5 m |
+  | 2 m | 0.25, 0.5, 1, and 2 m |
+  | 1 m | 0.25, 0.5, and 1 m |
+
+  A larger Snap value that is a multiple of the side (for example, 5 m
+  on 2.5 m squares) puts objects on lines too, but it skips lines.
 - **Turn** turns them in steps. Its list has 5°, 15°, 45°, and 90°, and
   **Other**, where you type a different number of degrees. The default
   is 15°. **Q** and **E** turn by this angle, also when **Turn** is off.

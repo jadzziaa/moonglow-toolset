@@ -97,12 +97,38 @@ fn name_combo(ui: &Ui, response: &egui::Response, name: &str) {
 }
 
 /// The Snap grid's choices (centimeters), by what they show.
-const GRIDS: [u16; 5] = [25, 50, 100, 250, 500];
+const GRIDS: [u16; 6] = [25, 50, 100, 200, 250, 500];
 /// The Turn angle's choices (degrees), with Other.
 const ANGLES: [u16; 4] = [5, 15, 45, 90];
 
 fn grid_text(cm: u16) -> String {
     format!("{} m", f32::from(cm) / 100.0)
+}
+
+/// The Snap grids (centimeters) whose steps reach every line of the
+/// drawn grid with `squares` across a tile: those that divide its
+/// square's side (snapping rounds to multiples of the step from the
+/// area's corner, where the tiles' lines are multiples of 10 m).
+fn grids_on_lines(squares: u8) -> Vec<u16> {
+    let side = 1000 / u16::from(squares.max(1));
+    GRIDS.into_iter().filter(|g| side % g == 0).collect()
+}
+
+/// Snap grid's tooltip: what it is, and, with the grid subdivided
+/// (`squares` across a tile), which of its steps reach every line of it.
+fn snap_grid_tip(squares: u8) -> String {
+    if squares <= 1 {
+        return "Choose the grid that objects snap to".into();
+    }
+    let on: Vec<String> = grids_on_lines(squares).into_iter().map(grid_text).collect();
+    let list = match on.as_slice() {
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    let side = squares_text(squares);
+    format!("Choose the grid that objects snap to: {list} reach every line of the {side} grid")
 }
 
 fn angle_text(degrees: u16) -> String {
@@ -118,7 +144,7 @@ fn snap_toggle(ui: &mut Ui, on: &mut bool, icon: Icon, name: &str, tip: &str) {
 
 /// The Snap button and its combo box (`value`: the grid and whether it
 /// snaps, `text` whether the box shows the grid).
-fn snap_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool) {
+fn snap_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool, squares: u8) {
     let (mut v, mut on) = value.get();
     let shown = if text { grid_text(v) } else { String::new() };
     combo_row(ui);
@@ -128,7 +154,7 @@ fn snap_combo(ui: &mut Ui, value: &Cell<(u16, bool)>, width: f32, text: bool) {
         .selected_text(shown)
         .width(width)
         .show(ui, &mut v, &GRIDS, |g| grid_text(*g))
-        .on_hover_text("Choose the grid that objects snap to");
+        .on_hover_text(snap_grid_tip(squares));
     name_combo(ui, &r, "Snap grid");
     value.set((v, on));
 }
@@ -239,7 +265,11 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut shaders = shaders_were;
     let mut overlays = !view.hide_overlays;
     let overlays_were = overlays;
-    let mut grid = view.grid;
+    let grid_was = view.grid;
+    let mut grid = grid_was;
+    let unfolded_grid = Cell::new(grid_was);
+    let squares = Cell::new(view.grid_squares);
+    let squares_now = view.grid_squares;
     let mut minimap = view.minimap;
     let mut align_guides = view.align_guides;
     let mut traps = view.traps;
@@ -367,7 +397,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         let (show_snap, show_turn) = (shown("Snap"), shown("Turn"));
         let placing = move |ui: &mut Ui| {
             if show_snap {
-                snap_combo(ui, snap, snap_width, true);
+                snap_combo(ui, snap, snap_width, true, squares_now);
                 ui.add_space(LEAD_GAP);
             }
             if show_turn {
@@ -388,22 +418,23 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if shown("Snap") && !painting && !tiling {
         let value = &snap;
         let full = lead + snap_width;
-        let mut item =
-            Item::custom("Snap", full, move |ui| snap_combo(ui, value, snap_width, true))
-                .compact(lead + compact_combo, move |ui| {
-                    snap_combo(ui, value, compact_combo, false)
-                })
-                .more(full, move |ui| {
-                    ui.horizontal(|ui| snap_combo(ui, value, snap_width, true));
-                });
+        let mut item = Item::custom("Snap", full, move |ui| {
+            snap_combo(ui, value, snap_width, true, squares_now)
+        })
+        .compact(lead + compact_combo, move |ui| {
+            snap_combo(ui, value, compact_combo, false, squares_now)
+        })
+        .more(full, move |ui| {
+            ui.horizontal(|ui| snap_combo(ui, value, snap_width, true, squares_now));
+        });
         if !yields.value_text {
             // (Under 550 the value text goes whatever the room: its compact
             // form at its full width's step and the next.)
             item = Item::custom("Snap", lead + compact_combo, move |ui| {
-                snap_combo(ui, value, compact_combo, false)
+                snap_combo(ui, value, compact_combo, false, squares_now)
             })
             .more(full, move |ui| {
-                ui.horizontal(|ui| snap_combo(ui, value, snap_width, true));
+                ui.horizontal(|ui| snap_combo(ui, value, snap_width, true, squares_now));
             });
         }
         h = h.left(item);
@@ -566,9 +597,16 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         .switch(&mut overlays, SHOW_OVERLAYS);
     let mut overlay_rows = 0;
     if shown("Grid") {
-        let row =
-            PopCheck::new(&mut grid, "Grid").unfolded_icon(crate::icons::GRID).unfolded_words(true);
-        overlays_pop = overlays_pop.check(row.tip("Display grid"));
+        let grid_button =
+            KitButton::new(Some(crate::icons::GRID), "Grid").toggle(true).opens(false);
+        let grid_width = grid_button.width(ui);
+        let (unfolded, sq, own) = (&unfolded_grid, &squares, &own_menu);
+        overlays_pop = overlays_pop
+            .check(PopCheck::new(&mut grid, "Grid").tip("Display grid"))
+            .folded_only()
+            .custom(move |ui| subdivide_row(ui, sq, grid_was))
+            .folded_only()
+            .unfolded_only("Grid", grid_width, move |ui| grid_toggle(ui, unfolded, sq, own));
         overlay_rows += 1;
     }
     if shown("Minimap") {
@@ -748,9 +786,14 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         view.hide_overlays = !overlays;
         app.settings.hide_overlays = !overlays;
     }
+    let grid = if grid != grid_was { grid } else { unfolded_grid.get() };
     if view.grid != grid {
         view.grid = grid;
         app.settings.no_area_grid = !grid;
+    }
+    if view.grid_squares != squares.get() {
+        view.grid_squares = squares.get();
+        app.settings.grid_squares = (view.grid_squares > 1).then_some(view.grid_squares);
     }
     if view.minimap != minimap {
         view.minimap = minimap;
@@ -1200,6 +1243,66 @@ fn shadows_toggle(
     kinds.set(k);
 }
 
+/// Overlays › Subdivide's tooltip.
+const SUBDIVIDE_TIP: &str = "Divide each tile of the grid into smaller squares";
+const SUBDIVIDE_OFF_TIP: &str = "Check Grid first: Subdivide divides its tiles";
+
+/// A Subdivide choice's words: the side of its squares.
+fn squares_text(squares: u8) -> String {
+    format!("{} m", super::grid_square_side(squares))
+}
+
+/// The Overlays popover's Subdivide row: the grid's squares (disabled
+/// while the grid is off, the choice kept).
+fn subdivide_row(ui: &mut Ui, squares: &Cell<u8>, grid: bool) {
+    ui.label("Subdivide");
+    let texts: Vec<String> = super::GRID_SQUARES.iter().map(|n| squares_text(*n)).collect();
+    let width = combo_width(ui, &texts);
+    ui.add_space((ui.available_width() - width).max(0.0));
+    let mut v = squares.get();
+    ui.add_enabled_ui(grid, |ui| {
+        crate::widgets::dropdown("grid-subdivide")
+            .name("Subdivide grid")
+            .selected_text(squares_text(v))
+            .width(width)
+            .show(ui, &mut v, &super::GRID_SQUARES, |n| squares_text(*n))
+            .on_hover_text(SUBDIVIDE_TIP)
+            .on_disabled_hover_text(SUBDIVIDE_OFF_TIP);
+    });
+    squares.set(v);
+}
+
+/// The unfolded row's Grid toggle (WideArea): a click shows or hides the
+/// grid; held, or right-clicked, the grid and its squares to choose from.
+fn grid_toggle(ui: &mut Ui, grid: &Cell<bool>, squares: &Cell<u8>, own_menu: &Cell<bool>) {
+    let mut on = grid.get();
+    let button = KitButton::new(Some(crate::icons::GRID), "Grid")
+        .toggle(on)
+        .opens(false)
+        .tip("Display grid. Hold or right-click to divide its tiles into smaller squares.");
+    let r = ui.add(button);
+    own_menu.set(own_menu.get() || r.secondary_clicked());
+    let (clicked, menu) = held_menu(ui, &r);
+    if clicked {
+        on = !on;
+    }
+    let mut v = squares.get();
+    menu.style(mg_uikit::menu_style).show(|ui| {
+        ui.check_box(&mut on, "Grid").on_hover_text("Display grid");
+        ui.separator();
+        ui.label("Subdivide");
+        ui.add_enabled_ui(on, |ui| {
+            for n in super::GRID_SQUARES {
+                ui.radio_value(&mut v, n, squares_text(n))
+                    .on_hover_text(SUBDIVIDE_TIP)
+                    .on_disabled_hover_text(SUBDIVIDE_OFF_TIP);
+            }
+        });
+    });
+    grid.set(on);
+    squares.set(v);
+}
+
 /// The walkmeshes the Walkmesh toggle shows until another choice is made:
 /// the ground's alone.
 const GROUND_ALONE: [bool; 2] = [true, false];
@@ -1242,6 +1345,37 @@ fn walkmesh_toggle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Snap's steps that reach every line of each Subdivide's grid: those
+    /// that divide its square's side, worked out by hand.
+    #[test]
+    fn snap_grids_that_reach_every_drawn_line() {
+        assert_eq!(GRIDS, [25, 50, 100, 200, 250, 500], "2 m among them");
+        assert_eq!(grids_on_lines(1), GRIDS.to_vec(), "10 m: every one");
+        assert_eq!(grids_on_lines(2), [25, 50, 100, 250, 500], "5 m");
+        assert_eq!(grids_on_lines(4), [25, 50, 250], "2.5 m");
+        assert_eq!(grids_on_lines(5), [25, 50, 100, 200], "2 m");
+        assert_eq!(grids_on_lines(10), [25, 50, 100], "1 m");
+        // (Each step lands on a line every so many steps: the side over it.)
+        for n in super::super::GRID_SQUARES {
+            let side = super::super::grid_square_side(n);
+            for g in grids_on_lines(n) {
+                let steps = side / (f32::from(g) / 100.0);
+                assert_eq!(steps, steps.round(), "{g} cm on {side} m squares");
+            }
+        }
+        assert_eq!(
+            snap_grid_tip(4),
+            "Choose the grid that objects snap to: 0.25 m, 0.5 m, and 2.5 m reach every line \
+             of the 2.5 m grid"
+        );
+        assert_eq!(snap_grid_tip(1), "Choose the grid that objects snap to", "as before");
+        assert_eq!(GRIDS.map(grid_text)[3], "2 m");
+        assert_eq!(
+            super::super::GRID_SQUARES.map(squares_text),
+            ["10 m", "5 m", "2.5 m", "2 m", "1 m"]
+        );
+    }
 
     /// Rotate Tile's tip says which key turns clockwise (not both), and
     /// Delete's names the Eraser only where a key is bound to it.

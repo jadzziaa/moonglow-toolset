@@ -866,6 +866,11 @@ pub struct Settings {
     /// The area header's Grid row is off, in views opened from now on
     /// (on by default).
     pub no_area_grid: bool,
+    /// The area header's Subdivide (Overlays): the squares across each
+    /// tile's side of the grid (2, 4, 5 or 10), in views opened from now
+    /// on. None, or any other number, is one: the tiles alone (10 m).
+    /// An older Moonglow ignores it.
+    pub grid_squares: Option<u8>,
     /// The area header's Fog switch is on, in views opened from now on.
     pub area_fog: bool,
     /// What a click on the Shadows toggle brings back after it turned
@@ -2273,17 +2278,23 @@ mod tests {
         let d = Settings::default();
         assert!(!d.area_ground_walkmesh && !d.area_object_walkmesh && !d.area_fog);
         assert!(!d.no_area_grid, "the grid is on by default");
+        assert_eq!(d.grid_squares, None, "and not subdivided");
         assert_eq!((d.walkmesh_choice, d.shadows_before), (None, None));
         let old: Settings = serde_json::from_str(r#"{"no_grass":true}"#).unwrap();
         assert!(old.no_grass);
         assert!(!old.area_ground_walkmesh && !old.area_object_walkmesh && !old.area_fog);
         assert!(!old.no_area_grid);
+        assert_eq!(old.grid_squares, None);
+        // (A file from before Subdivide, written in the RON a window saves.)
+        let ron_old: Settings = ron::from_str("(no_grass:true,no_area_grid:false)").unwrap();
+        assert!(!ron_old.no_area_grid && ron_old.grid_squares.is_none());
         assert_eq!((old.walkmesh_choice, old.shadows_before), (None, None));
         let set = Settings {
             area_ground_walkmesh: true,
             area_object_walkmesh: true,
             walkmesh_choice: Some([false, true]),
             no_area_grid: true,
+            grid_squares: Some(4),
             area_fog: true,
             shadows_before: Some([true, false, true]),
             ..Settings::default()
@@ -3480,6 +3491,7 @@ mod tests {
                 ("area_object_walkmesh", "false"),
                 ("walkmesh_choice", "None"),
                 ("no_area_grid", "false"),
+                ("grid_squares", "None"),
                 ("area_fog", "false"),
                 ("shadows_before", "None"),
                 ("no_alignment_guides", "false"),

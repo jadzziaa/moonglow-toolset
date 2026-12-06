@@ -39,7 +39,8 @@
 //! frame, untimed), and `FRAME_SAMPLES=1` (or `2`, `8`,
 //! `16`) is Options › Area › Anti-aliasing Off (or 2×, 8×, 16×), and
 //! `FRAME_NO_GUIDES=1` turns the area header's Alignment guides off (a
-//! selection dragged, timed without them), and
+//! selection dragged, timed without them), and `FRAME_GRID_SQUARES=10`
+//! (or `2`, `4`, `5`) is the header's Subdivide (1 m squares), and
 //! `FRAME_PARTS_SAMPLES=8,16` times the areas taken apart at those counts too, and
 //! `FRAME_ANISOTROPY=1` (or `2`, `4`, `16`) draws the textures at that
 //! anisotropy (`Renderer::set_anisotropy`; 8 unless given). (With another program drawing, the game say,
@@ -1173,6 +1174,10 @@ fn harness<'a>(mut app: Moonglow, rs: egui_wgpu::RenderState) -> App<'a> {
     // (`FRAME_NO_GUIDES=1`: the area header's Alignment guides off, to
     // time a drag without them.)
     app.settings.no_alignment_guides = std::env::var_os("FRAME_NO_GUIDES").is_some();
+    // (`FRAME_GRID_SQUARES=10`: Overlays › Subdivide, so many squares
+    // across each tile of the grid; 10 is 1 m squares.)
+    app.settings.grid_squares =
+        std::env::var("FRAME_GRID_SQUARES").ok().and_then(|n| n.parse().ok());
     if std::env::var("FRAME_SHADOW_QUALITY").is_ok_and(|q| q.eq_ignore_ascii_case("high")) {
         app.settings.shadow_quality = mg_ui::settings::ShadowQuality::High;
     }

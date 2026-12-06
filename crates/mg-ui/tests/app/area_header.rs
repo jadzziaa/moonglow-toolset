@@ -804,6 +804,86 @@ fn grid_and_fog_are_kept_for_the_next_view() {
     assert_eq!(now(&h), (true, false), "and back");
 }
 
+/// Overlays › Subdivide: its list says the squares' sides, it is grayed
+/// while the grid is off (its choice kept), and its choice is kept for
+/// the views opened after. Unfolded (WideArea), the Grid toggle's held
+/// menu has the same choices.
+#[test]
+fn subdivide_lists_square_sides_and_is_kept() {
+    let Some((mut h, area)) = area_ui_harness("header-subdivide") else { return };
+    settle(&mut h);
+    let squares = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].grid_squares;
+    assert_eq!(squares(&h), 1, "the tiles alone at first");
+    assert!(!area_tool(&mut h, "Subdivide grid").accesskit_node().is_disabled());
+    area_tool(&mut h, "Subdivide grid").click();
+    h.run_steps(3);
+    for side in ["10 m", "5 m", "2.5 m", "2 m", "1 m"] {
+        assert!(h.query_by_label(side).is_some(), "{side} in the list");
+    }
+    h.get_by_label("2.5 m").click();
+    h.run_steps(3);
+    close_area_popover(&mut h);
+    settle(&mut h);
+    assert_eq!(squares(&h), 4);
+    assert_eq!(h.state().settings.grid_squares, Some(4), "kept in the settings");
+    // The grid off: grayed, the choice kept.
+    area_click(&mut h, "Grid");
+    settle(&mut h);
+    assert!(area_tool(&mut h, "Subdivide grid").accesskit_node().is_disabled(), "grayed");
+    close_area_popover(&mut h);
+    assert_eq!(squares(&h), 4);
+    area_click(&mut h, "Grid");
+    settle(&mut h);
+    // A view opened after takes it.
+    h.state_mut().area_views.remove(&area);
+    settle(&mut h);
+    assert_eq!(squares(&h), 4, "as left in a view opened after");
+    // Unfolded: the Grid toggle right-clicked, its menu's 1 m.
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    h.get_by_label(AREA_HEADER).get_by_label("Grid").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("1 m").click();
+    h.run_steps(3);
+    close_area_popover(&mut h);
+    settle(&mut h);
+    assert_eq!(squares(&h), 10);
+    assert_eq!(h.state().settings.grid_squares, Some(10));
+    // And back to the tiles alone: none kept.
+    h.get_by_label(AREA_HEADER).get_by_label("Grid").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("10 m").click();
+    h.run_steps(3);
+    close_area_popover(&mut h);
+    settle(&mut h);
+    assert_eq!((squares(&h), h.state().settings.grid_squares), (1, None));
+    assert!(h.state().area_views[&area].grid, "the grid still on");
+    // With the Overlays switch off, the unfolded Grid toggle is grayed.
+    area_click(&mut h, "Show overlays");
+    settle(&mut h);
+    let grid = h.get_by_label(AREA_HEADER).get_by_label("Grid").accesskit_node();
+    assert!(grid.is_disabled(), "Grid grayed with the overlays off");
+    area_click(&mut h, "Show overlays");
+}
+
+/// Snap's list has 2 m (for the 2 m and 1 m grids), and choosing it
+/// snaps to 2 m.
+#[test]
+fn snap_offers_2_m() {
+    let Some((mut h, _)) = area_ui_harness("header-snap-2-m") else { return };
+    settle(&mut h);
+    area_tool(&mut h, "Snap grid").click();
+    h.run_steps(3);
+    for step in ["0.25 m", "0.5 m", "1 m", "2 m", "2.5 m", "5 m"] {
+        assert!(h.query_by_label(step).is_some(), "{step} in the list");
+    }
+    h.get_by_label("2 m").click();
+    h.run_steps(3);
+    close_area_popover(&mut h);
+    settle(&mut h);
+    assert_eq!(h.state().settings.snapping.grid, 200);
+}
+
 /// A view that shows other choices than the settings (one opened before
 /// they were changed in another) leaves the settings alone until its own
 /// header changes them: two such views would otherwise write theirs in
