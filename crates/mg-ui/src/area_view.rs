@@ -9228,6 +9228,7 @@ fn context_menu(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
             mg_uikit::menu_note(ui, format!("{why}: read-only here"));
             preview_item(app, view, ui, single);
             find_item(app, view, ui, single);
+            destination_items(app, view, ui, single);
             if let Some(t) = view.menu_tile {
                 crate::swaps::menu_items(view, ui, t);
             }
@@ -9304,6 +9305,26 @@ fn find_item(
     }
 }
 
+/// Go to Destination and Go to What Leads Here, for one placed door,
+/// trigger or waypoint (`destination`): they only look, so a read-only
+/// area's menu has them too.
+fn destination_items(
+    app: &mut Moonglow,
+    view: &AreaView,
+    ui: &mut egui::Ui,
+    single: Option<(ObjectKind, usize)>,
+) {
+    let Some((kind, index)) = single else { return };
+    if !matches!(kind, ObjectKind::Door | ObjectKind::Trigger | ObjectKind::Waypoint) {
+        return;
+    }
+    let Some(links) = crate::destination::links(app) else { return };
+    let object = mg_edit::transition::Placed::new(view.area, kind, index);
+    if let Some(to) = crate::destination::menu_items(ui, &links, object) {
+        crate::destination::go(app, to);
+    }
+}
+
 /// The context menu's items of an area that may be changed, Properties
 /// aside: the tile's, the selection's, where it was opened, the plugins'.
 fn editing_items(
@@ -9333,6 +9354,7 @@ fn editing_items(
     }
     preview_item(app, view, ui, single);
     find_item(app, view, ui, single);
+    destination_items(app, view, ui, single);
     let any = !view.selection.is_empty();
     let start = view.start_is_selected().then(|| start_location(app, view.area)).flatten();
     // (Adjust Location…, the start location's too, at the top as in

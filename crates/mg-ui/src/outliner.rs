@@ -624,6 +624,7 @@ fn panel(app: &mut Moonglow, ui: &mut Ui) {
         cursor: app.outliner.cursor,
         moved: std::mem::take(&mut app.outliner.cursor_moved),
         fold: app.outliner.fold.take(),
+        links: tree::menu_links(app, ui),
         ..Default::default()
     };
     let mut go = None;

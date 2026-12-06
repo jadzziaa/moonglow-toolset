@@ -7015,6 +7015,8 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
             "Go To",
             "Adjust Location…",
             "Find in Palette",
+            // (Nothing leads to it: in sight, gray.)
+            "Go to What Leads Here",
             "Copy",
             "Delete",
             "Export as Blueprint…",
@@ -7092,6 +7094,7 @@ fn the_area_menus_group_related_commands_in_submenus() {
         [
             "Preview",
             "Find in Palette",
+            "Go to What Leads Here",
             "Adjust Location…",
             "Focus Selection (F)",
             "Position",

@@ -80,6 +80,7 @@ pub mod nui_render {
         Area, Element, Error, Layout, Look, Options, Picture, Window, layout, render,
     };
 }
+mod destination;
 pub mod layers;
 pub mod nwsync_content_view;
 pub mod nwsync_view;
@@ -1398,6 +1399,9 @@ pub struct Moonglow {
     /// The module's tags, area by area, for the paste's and Setup Store's
     /// checks ([`tag_clash::view`]).
     pub(crate) tag_cache: mg_module::tags::TagCache,
+    /// The module's doors, triggers and waypoints as transitions see them
+    /// (Go to Destination), kept until the module changes.
+    pub(crate) destination_links: Option<std::sync::Arc<destination::Links>>,
     /// The Builder Code window (Edit › Builder Code…): the code typed.
     pub builder_code: Option<builder_code::Draft>,
     /// The script editor's code navigation and errors as you type.
@@ -2106,6 +2110,7 @@ impl Moonglow {
             copy_as: None,
             tag_clash: None,
             tag_cache: Default::default(),
+            destination_links: None,
             builder_code: None,
             placeable_gallery: None,
             gallery_textures: Default::default(),

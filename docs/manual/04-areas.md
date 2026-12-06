@@ -1373,6 +1373,47 @@ The menu has these items:
   - The menus of a placed object in the Outliner and in the module tree
     have it too.
   - Aurora has no such command.
+- **Go to Destination**: on one placed door or trigger that has a
+  destination tag (`LinkedTo`). It goes to the object that the
+  transition leads to. Moonglow finds that object as the game finds it:
+  - If **Destination is a** is **Door** (`LinkedToFlags` 1), it is the
+    door with that tag.
+  - If not, it is the waypoint with that tag. Setup Area Transition
+    gives a trigger the waypoint `WP_` and the trigger's tag, so a
+    transition to a trigger goes to that waypoint.
+  - Tags are compared as the game compares them: letter for letter, and
+    `WP_GATE` is not `wp_gate`.
+  - The area of the object opens in its view, or comes to the front if
+    its view is open. The object is selected, and the camera frames it,
+    as Find Instance does. If the object is in the same area, the view
+    selects and frames it there.
+  - If more than one object has the tag, the item opens a list. A note
+    above the list says how many objects have the tag. Each line gives
+    the object's kind and area, and where it stands if two are in the
+    same area. The first line is the object that the game takes,
+    marked **(the Game's)**. The game takes the object that it loads
+    last: the one placed later, or the one in the area that comes later
+    in the module's list of areas (see [Duplicate tags](#duplicate-tags)).
+    An area that the list does not name is not loaded by the game, so its
+    object is never the game's.
+  - If no object has the tag, the item is gray. Its tooltip says what is
+    missing, for example "No waypoint has the tag WP_GATE".
+- **Go to What Leads Here**: on one placed door, trigger, or waypoint.
+  It goes to the door or trigger whose transition leads to this object,
+  by the same rule.
+  - For a trigger, it finds what leads to the trigger's waypoint
+    (`WP_` and the trigger's tag).
+  - If two objects have the same tag, only the one that the game takes
+    is led to. For the other one, nothing leads here.
+  - If more than one door or trigger leads here, the item opens a list,
+    with a note that counts them.
+  - If nothing leads here, the item is gray.
+- Both items only look, so a read-only area has them too. The menus of
+  a placed object in the Outliner and in the module tree have them, after
+  Find in Palette. The Area Transition page of a placed door or trigger
+  has a **Go To** button beside its destination tag
+  ([Blueprints](05-blueprints.md#placeables-and-doors)). Aurora has no
+  such commands. (The owner's request.)
 - **Adjust Location…**: an exact position and bearing. For creatures,
   doors, items, and placeables that are not Static, it also has the
   visual transform that EE added (the model's scale, rotation, and

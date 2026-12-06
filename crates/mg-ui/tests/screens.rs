@@ -21292,3 +21292,124 @@ fn project_fields_door() {
         app = h.into_state();
     }
 }
+
+/// Go to Destination (the owner's request, FT-1): the area view's
+/// right-click menu on a door whose destination tag two waypoints of
+/// another area have, with its submenu open (the game's first, a count
+/// above), and the door's Area Transition page with its Go To button,
+/// into `screens/follow/`. Before the feature, the same menu and page
+/// without them.
+#[test]
+#[ignore]
+fn follow_transition() {
+    use mg_module::ModuleLocation;
+    use mg_module::instances::{Placement, Placing, instance};
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("follow");
+    std::fs::create_dir_all(&dir).unwrap();
+    let install = GameInstall::new(&root, None, "en");
+    let game = mg_rules::GameData::open(&install).unwrap();
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(&game, "Follow", &mut rng).unwrap();
+    let mut areas = Vec::new();
+    for name in ["Gatehouse", "Courtyard"] {
+        let spec = AreaSpec {
+            name: name.into(),
+            tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+            width: 4,
+            height: 4,
+        };
+        areas.push(add_area(&mut m, &game, &spec, &mut rng).unwrap());
+    }
+    let blueprint = |name: &str, restype| {
+        let bytes = game.resman.get(&ResKey::parse(name, restype).unwrap()).unwrap();
+        mg_gff::Gff::read(&bytes).unwrap().root
+    };
+    let none = |_: mg_core::ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let put = |m: &mut mg_module::Module, area, list: &str, mut objects: Vec<mg_gff::Struct>| {
+        let key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&key).unwrap().unwrap();
+        let mut all = git.root.list(list).unwrap_or(&[]).to_vec();
+        all.append(&mut objects);
+        git.root.set(list, mg_gff::Value::List(all));
+        m.set_gff(key, &git).unwrap();
+    };
+    let tag = |s: &mut mg_gff::Struct, l: &str, t: &str| {
+        s.set(l, mg_gff::Value::String(t.as_bytes().to_vec()));
+    };
+    let door_bp = blueprint("nw_door_ttr_01", ResType::UTD);
+    let at = Placement { position: [20.0, 20.0, 0.0], rotation: 0.0 };
+    let mut door = instance(&placing, ResType::UTD, &door_bp, at, &[]).unwrap();
+    tag(&mut door, "Tag", "DOOR_GATE");
+    tag(&mut door, "LinkedTo", "WP_ARRIVAL");
+    door.set("LinkedToFlags", mg_gff::Value::Byte(2));
+    put(&mut m, areas[0], "Door List", vec![door]);
+    let wp_bp = blueprint("nw_waypoint001", ResType::UTW);
+    let waypoints = [18.0, 26.0]
+        .map(|x| {
+            let at = Placement { position: [x, 20.0, 0.0], rotation: 0.0 };
+            let mut w = instance(&placing, ResType::UTW, &wp_bp, at, &[]).unwrap();
+            tag(&mut w, "Tag", "WP_ARRIVAL");
+            w
+        })
+        .to_vec();
+    put(&mut m, areas[1], "WaypointList", waypoints);
+    let path = mg_testkit::scratch_dir("screens-follow").join("follow.mod");
+    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app = Moonglow::new(Some(install), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.settings.game_shaders = Some(false);
+    app.open_module(&path);
+    app.palette_dock = false;
+    app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(areas[0])));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1300.0, 820.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    themed(&mut h);
+    let gatehouse = areas[0];
+    frames_until(&mut h, "the area's view", |h| {
+        h.state().area_views.get(&gatehouse).is_some_and(|v| {
+            v.screen_pos(glam::Vec3::new(20.0, 20.0, 0.0)).is_some()
+                && h.state().under_way().is_none()
+        })
+    });
+    h.run_steps(8);
+    let at = h.state().area_views[&gatehouse].screen_pos(glam::Vec3::new(20.0, 20.0, 1.0)).unwrap();
+    right_click(&mut h, at);
+    h.run_steps(4);
+    shoot(&mut h, &dir, "menu-door");
+    if h.query_by_label("Go to Destination").is_some() {
+        let item = popup_item(&h, "Go to Destination").rect().center();
+        h.hover_at(item);
+        h.run_steps(4);
+        shoot(&mut h, &dir, "menu-door-two-matches");
+    }
+    for _ in 0..2 {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    }
+    let door_path = GffPath::root().item("Door List", 0);
+    let page = (ResKey::new(gatehouse, ResType::GIT), door_path.clone());
+    h.state_mut().blueprint_pages.insert(page, "Area Transition");
+    h.state_mut()
+        .actions
+        .push(mg_ui::Action::OpenTab(mg_ui::Tab::Instance { area: gatehouse, path: door_path }));
+    frames_until(&mut h, "the Area Transition page", |h| {
+        h.query_by_label("Setup Area Transition…").is_some()
+    });
+    h.run_steps(4);
+    shoot(&mut h, &dir, "area-transition-page");
+    if h.query_by_label("Go To").is_some() {
+        h.get_by_label("Go To").click();
+        h.run_steps(4);
+        shoot(&mut h, &dir, "area-transition-page-list");
+    }
+}
