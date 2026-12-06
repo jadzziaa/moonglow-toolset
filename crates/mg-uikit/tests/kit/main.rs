@@ -12,6 +12,7 @@ mod common;
 mod gallery;
 mod header;
 mod header_area;
+mod header_arrow;
 mod header_fixes;
 #[cfg(unix)]
 mod licenses;

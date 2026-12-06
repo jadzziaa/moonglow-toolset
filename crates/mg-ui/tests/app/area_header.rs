@@ -112,7 +112,7 @@ fn held_names(h: &Harness<'_, Moonglow>) -> Vec<String> {
 
 /// The controls inside the popovers, menus and held menus: each found by
 /// [`area_tool`] (which opens what holds it) at the widths it is tried at.
-const IN_POPOVERS: [&str; 24] = [
+const IN_POPOVERS: [&str; 28] = [
     "Show Creatures",
     "Show Start",
     "All",
@@ -132,8 +132,12 @@ const IN_POPOVERS: [&str; 24] = [
     "Shaders",
     "Show overlays",
     "Grid",
+    "Subdivide grid",
     "Minimap",
+    "Alignment guides",
+    "Traps",
     "Ground walkmesh",
+    "Object walkmeshes",
     "Sound ranges",
     "Play Sounds",
     "Music",
@@ -146,17 +150,18 @@ const IN_POPOVERS: [&str; 24] = [
 /// parts each, Shadows, Fade Geometry, Walkmesh and every row, inside the
 /// row and clear of each other), and at 420 with the Left Dock unfolded
 /// beside it, in both modes (the area is docked in both); and the
-/// controls of its popovers are found in what holds them at the widths
-/// where the header changes its form, and the widest.
+/// controls of its popovers are found in what holds them (a popover, More,
+/// a held menu, or the wide row's arrows) at every one of these widths,
+/// and at 2560 with an object selected (the Right Dock in two columns).
 const HEADER_BREAKPOINTS: &[usize] = &[
     420, 489, 490, 549, 550, 660, 795, 796, 961, 962, 989, 990, 1160, 1294, 1295, 1499, 1500, 1600,
-    1850, 2200, 2600, 3000,
+    1850, 2200, 2560, 2600, 3000,
 ];
 
 #[test]
 fn the_area_header_holds_every_control_from_420_to_1600() {
     for mode in MODES {
-        let Some((mut h, _)) = area_ui_harness(&mode.dir("header-holds")) else { return };
+        let Some((mut h, area)) = area_ui_harness(&mode.dir("header-holds")) else { return };
         h.state_mut().settings.open_editors = mode.settings().open_editors;
         // (And on to 3000, where Lighting, Overlays and Audio
         // unfold into the row and fold back: their parts each checked.)
@@ -166,13 +171,25 @@ fn the_area_header_holds_every_control_from_420_to_1600() {
             let names = held_names(&h);
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             header_holds(&mut h, AREA_HEADER, &names);
-            if [420, 990, 1295, 3000].contains(&width) {
-                for name in IN_POPOVERS {
-                    area_tool(&mut h, name);
-                    close_area_popover(&mut h);
-                }
+            for name in IN_POPOVERS {
+                area_tool(&mut h, name);
+                close_area_popover(&mut h);
             }
         }
+        // (At 2560 with an object selected: the row narrowed by the Right
+        // Dock's two columns, whole.)
+        let selection = vec![(mg_area::ObjectKind::Waypoint, 0)];
+        h.state_mut().area_views.get_mut(&area).unwrap().selection = selection;
+        h.set_size(egui::vec2(2560.0, 800.0));
+        settle(&mut h);
+        let names = held_names(&h);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        header_holds(&mut h, AREA_HEADER, &names);
+        for name in IN_POPOVERS {
+            area_tool(&mut h, name);
+            close_area_popover(&mut h);
+        }
+        h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
         // (Narrower still: at the window's least, the Left Dock unfolded by
         // hand beside the editor, everything but the end in More.)
         h.set_size(egui::vec2(420.0, 800.0));
@@ -454,44 +471,63 @@ fn the_overlays_switch_hides_its_five_and_gives_them_back() {
     assert!(h.state().area_views[&area].map_rect.is_some(), "the minimap again");
 }
 
-/// The wide row (section 5.3, WideArea): the three popovers unfolded into
-/// it; Day, Night, Lighting, Shadows, Fog, Grid, Minimap, Walkmesh and
-/// Sound ranges with their words, Fade Geometry a combo box, and
-/// Animations, Grass, Tile border, Sky, Shaders and the three Audio switches
-/// icon toggles.
+/// The six overlays on the wide row, in the order they stand (the owner's
+/// ruling 3A: today's).
+const OVERLAY_ICONS: [&str; 6] =
+    ["Grid", "Minimap", "Alignment guides", "Traps", "Walkmesh", "Sound ranges"];
+
+/// The wide row (section 5.3, WideArea, as the owner ruled on the area
+/// toolbar, 2026-12-06): the three popovers unfolded into it; Day, Night,
+/// Lighting, Shadows and Fog with their words; an arrow named Lighting
+/// joined to the Lighting switch, Player's light and Fade Geometry not on
+/// the row; the Overlays switch and an arrow named Overlays joined to it,
+/// then the six overlays as one joined group of icons 4 px after it; and
+/// Animations, Grass, Tile border, Sky, Shaders and the three Audio
+/// switches icon toggles.
 #[test]
-fn the_wide_row_unfolds_the_popovers_with_their_words() {
+fn the_wide_row_unfolds_the_popovers_and_joins_the_overlays() {
     let Some((mut h, _)) = area_ui_harness("header-wide") else { return };
     h.set_size(egui::vec2(3000.0, 800.0));
     settle(&mut h);
     for name in ["Lighting", "Overlays", "Audio"] {
         assert_eq!(place(&h, name), Some(Place::Unfolded), "{name}: {:?}", places(&h));
     }
-    let width = |h: &Harness<'_, Moonglow>, name: &str| {
-        h.get_by_label(AREA_HEADER).get_by_label(name).rect().width()
+    let rect = |h: &Harness<'_, Moonglow>, name: &str| {
+        h.get_by_label(AREA_HEADER).get_by_label(name).rect()
     };
+    let width = |h: &Harness<'_, Moonglow>, name: &str| rect(h, name).width();
     let icon = mg_uikit::metrics::ICON_BUTTON + 0.5;
-    for name in [
-        "Day",
-        "Night",
-        "Use the area's lighting",
-        "Shadows",
-        "Fog",
-        "Player's light",
-        "Grid",
-        "Minimap",
-        "Alignment guides",
-        "Walkmesh",
-        "Sound ranges",
-    ] {
+    for name in ["Day", "Night", "Use the area's lighting", "Shadows", "Fog"] {
         assert!(width(&h, name) > icon + 10.0, "{name} with its words: {}", width(&h, name));
     }
     let icons = ["Animations", "Grass", "Tile border", "Sky", "Shaders", "Play Sounds", "Ambient"];
-    for name in icons.into_iter().chain(["Music"]) {
+    for name in icons.into_iter().chain(["Music", "Show overlays"]).chain(OVERLAY_ICONS) {
         assert!(width(&h, name) <= icon, "{name} an icon: {}", width(&h, name));
     }
-    let fade = h.get_by_label(AREA_HEADER).get_by_label("Fade Geometry");
-    assert_eq!(fade.accesskit_node().role(), egui::accesskit::Role::ComboBox);
+    for name in ["Player's light", "Fade Geometry", "Subdivide grid", "Ground walkmesh"] {
+        let on_row = h.get_by_label(AREA_HEADER).query_by_label(name).is_some();
+        assert!(!on_row, "{name} is the arrow's, not the row's");
+    }
+    // (Each arrow joined to its switch: a 1 px seam; a button named as its
+    // popover.)
+    let seam = mg_uikit::popover::JOIN_SEAM;
+    for (switch, arrow) in [("Use the area's lighting", "Lighting"), ("Show overlays", "Overlays")]
+    {
+        let (s, a) = (rect(&h, switch), rect(&h, arrow));
+        assert_eq!(a.width(), mg_uikit::popover::ARROW_WIDTH, "{arrow}'s arrow: {a:?}");
+        assert!((a.left() - s.right() - seam).abs() < 0.01, "{arrow} joined: {s:?} {a:?}");
+        let node = h.get_by_label(AREA_HEADER).get_by_label(arrow);
+        assert_eq!(node.accesskit_node().role(), egui::accesskit::Role::Button);
+    }
+    // (The six joined, in today's order, 4 px after the arrow: the
+    // ruling's 5A.)
+    let arrow = rect(&h, "Overlays");
+    let six: Vec<egui::Rect> = OVERLAY_ICONS.iter().map(|n| rect(&h, n)).collect();
+    assert!((six[0].left() - arrow.right() - 4.0).abs() < 0.01, "a gap: {arrow:?} {:?}", six[0]);
+    for (pair, names) in six.windows(2).zip(OVERLAY_ICONS.windows(2)) {
+        let gap = pair[1].left() - pair[0].right();
+        assert!((gap - seam).abs() < 0.01, "{} and {} joined: {gap}", names[0], names[1]);
+    }
     // (Its words the switch's: the area's lighting, named for what it does.)
     h.get_by_label(AREA_HEADER).get_by_label("Use the area's lighting").hover();
     let lighting = h.get_by_label(AREA_HEADER).get_by_label("Use the area's lighting");
@@ -500,10 +536,11 @@ fn the_wide_row_unfolds_the_popovers_with_their_words() {
 
 /// The Overlays popover's rows have no icons (the Main board; M5's W2,
 /// ruling 11): Grid, Minimap, Alignment guides and Sound ranges paint
-/// what the walkmesh rows paint, a box and their words; in the wide row their toggles keep
-/// their icons beside their words, as WideArea draws them.
+/// what the walkmesh rows paint, a box and their words; in the wide row
+/// their toggles are their icons alone (the owner's ruling on the area
+/// toolbar, 2026-12-06).
 #[test]
-fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
+fn the_overlays_rows_have_no_icons_and_their_toggles_are_icons() {
     let Some((mut h, area)) = area_harness("header-overlays-icons") else { return };
     // (Each unticked, so that each row's box paints alike.)
     {
@@ -531,20 +568,14 @@ fn the_overlays_rows_have_no_icons_and_their_toggles_keep_theirs() {
     h.set_size(egui::vec2(3000.0, 800.0));
     settle(&mut h);
     assert_eq!(place(&h, "Overlays"), Some(Place::Unfolded), "{:?}", places(&h));
-    let font = egui::FontId::proportional(mg_uikit::metrics::BODY_SIZE);
-    for (name, words) in [
-        ("Grid", "Grid"),
-        ("Minimap", "Minimap"),
-        ("Alignment guides", "Alignment guides"),
-        ("Sound ranges", "Sound ranges"),
-    ] {
-        let toggle = h.get_by_label(AREA_HEADER).get_by_label(name).rect().width();
-        let text = (h.ctx)
-            .fonts_mut(|f| f.layout_no_wrap(words.into(), font.clone(), egui::Color32::WHITE))
-            .size()
-            .x;
-        let room = toggle - text;
-        assert!(room > 2.0 * mg_uikit::metrics::ICON, "{name}: its icon beside its words: {room}");
+    // (Each toggle an icon alone, painted: more than its frame.)
+    for name in OVERLAY_ICONS {
+        let toggle = h.get_by_label(AREA_HEADER).get_by_label(name).rect();
+        assert_eq!(toggle.width(), mg_uikit::metrics::ICON_BUTTON, "{name} an icon");
+        let painted = (h.output().shapes.iter())
+            .filter(|c| toggle.contains_rect(c.shape.visual_bounding_rect()))
+            .count();
+        assert!(painted >= 2, "{name}: its icon painted ({painted} shapes)");
     }
 }
 
@@ -1070,7 +1101,7 @@ fn the_sky_switch_is_on_by_default_and_its_tip_says_when_there_is_no_skybox() {
     assert!(!h.state().settings.no_sky, "on by default");
     let sky = h.get_by_label(AREA_HEADER).get_by_label("Sky");
     assert_eq!(sky.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
-    assert!(tip_shown(&mut h, "Draw the area's skybox around the view, as the game does"));
+    assert!(tip_shown(&mut h, "Sky: draw the area's skybox around the view, as the game does"));
     h.get_by_label(AREA_HEADER).get_by_label("Sky").click();
     settle(&mut h);
     assert!(h.state().settings.no_sky, "off, as the setting");
@@ -1078,5 +1109,275 @@ fn the_sky_switch_is_on_by_default_and_its_tip_says_when_there_is_no_skybox() {
     let Some((mut h, _)) = area_ui_harness("header-no-sky") else { return };
     h.set_size(egui::vec2(3000.0, 800.0));
     settle(&mut h);
-    assert!(tip_shown(&mut h, "This area has no skybox, so Sky changes nothing here"));
+    assert!(tip_shown(&mut h, "Sky: this area has no skybox, so Sky changes nothing here"));
+}
+
+/// The wide row's two arrows (the owner's ruling on the area toolbar,
+/// 2026-12-06: 1A, 2A, 4A): each opens by a click, says it is open, and
+/// hangs the rows that the row does not show and no other; their rows
+/// change the settings; Escape closes them. Lighting's: the kinds of
+/// shadows and their quality, Player's light and Fade Geometry.
+/// Overlays': Subdivide and the two walkmeshes, grayed while the switch
+/// is off.
+#[test]
+fn the_wide_row_s_arrows_hang_what_the_row_does_not_show() {
+    let Some((mut h, area)) = area_ui_harness("header-arrows") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    let open_arrow = |h: &mut Harness<'_, Moonglow>, arrow: &str| {
+        h.get_by_label(AREA_HEADER).get_by_label(arrow).click();
+        h.run_steps(3);
+        assert_eq!(header_open(h).as_deref(), Some(arrow), "{arrow}'s arrow opens");
+        let node = h.get_by_label(AREA_HEADER).get_by_label(arrow);
+        assert_eq!(node.accesskit_node().data().is_expanded(), Some(true), "{arrow} says so");
+    };
+    // (What the open popover, a group named as the arrow, holds.)
+    let holds = |h: &Harness<'_, Moonglow>, group: &str, names: &[&str]| -> Vec<String> {
+        let groups: Vec<_> = h.query_all_by_label(group).collect();
+        names
+            .iter()
+            .filter(|n| groups.iter().any(|g| g.query_by_label(n).is_some()))
+            .map(|n| n.to_string())
+            .collect()
+    };
+    let lighting_rows = [
+        "Sun and moon shadows",
+        "Creature shadows",
+        "Light shadows",
+        "Fast",
+        "High",
+        "Player's light",
+        "Fade Geometry",
+    ];
+    let lighting_row = ["Use the area's lighting", "Fog", "Animations", "Grass", "Shaders"];
+    open_arrow(&mut h, "Lighting");
+    assert_eq!(holds(&h, "Lighting", &lighting_rows), lighting_rows, "the rows not on the row");
+    assert!(holds(&h, "Lighting", &lighting_row).is_empty(), "none of the row's");
+    let light = h.state().settings.player_light;
+    h.get_by_label("Player's light").click();
+    h.run_steps(3);
+    assert_eq!(h.state().settings.player_light, !light, "Player's light changes the setting");
+    let sun = h.state().area_views[&area].shadows;
+    h.get_by_label("Sun and moon shadows").click();
+    h.run_steps(3);
+    assert_eq!(h.state().area_views[&area].shadows, !sun, "a kind of shadow changes");
+    let fade = h.get_by_label("Fade Geometry");
+    assert_eq!(fade.accesskit_node().role(), egui::accesskit::Role::ComboBox);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!(header_open(&h), None, "Escape closes it");
+    assert!(h.query_by_label("Player's light").is_none());
+
+    let overlay_rows = ["Subdivide grid", "Ground walkmesh", "Object walkmeshes"];
+    let overlay_row = ["Show overlays", "Minimap", "Alignment guides", "Traps", "Sound ranges"];
+    open_arrow(&mut h, "Overlays");
+    assert_eq!(holds(&h, "Overlays", &overlay_rows), overlay_rows);
+    assert!(holds(&h, "Overlays", &overlay_row).is_empty(), "none of the row's");
+    // (Grid is the row's toggle: its check row is not the arrow's.)
+    assert_eq!(h.query_all_by_label("Grid").count(), 1, "Grid once, on the row");
+    let objects = h.state().area_views[&area].object_walkmesh;
+    h.get_by_label("Object walkmeshes").click();
+    h.run_steps(3);
+    assert_eq!(h.state().area_views[&area].object_walkmesh, !objects, "a walkmesh changes");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // The switch off: the arrow's rows grayed, kept.
+    h.get_by_label(AREA_HEADER).get_by_label("Show overlays").click();
+    settle(&mut h);
+    open_arrow(&mut h, "Overlays");
+    let ground = h.get_by_label("Ground walkmesh").accesskit_node();
+    assert!(ground.is_disabled(), "grayed with the overlays off");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_label(AREA_HEADER).get_by_label("Show overlays").click();
+    settle(&mut h);
+}
+
+/// The arrows open by the keyboard as the header's popovers do: the focus
+/// on the arrow, Enter opens it and the focus goes in; Escape closes it.
+#[test]
+fn the_wide_row_s_arrows_open_by_the_keyboard() {
+    let Some((mut h, _)) = area_ui_harness("header-arrows-keys") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    // (The first of its rows that takes the focus: Subdivide's combo box is
+    // a row of the caller's, which the focus passes.)
+    for (arrow, first) in [("Lighting", "Sun and moon shadows"), ("Overlays", "Ground walkmesh")] {
+        h.get_by_label(AREA_HEADER).get_by_label(arrow).focus();
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        assert_eq!(header_open(&h).as_deref(), Some(arrow), "Enter opens {arrow}'s arrow");
+        let row = h.query_all_by_label(first).last().expect("its first row");
+        assert!(row.accesskit_node().is_focused(), "{arrow}: the focus went in, on {first}");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert_eq!(header_open(&h), None, "Escape closes {arrow}'s");
+    }
+}
+
+/// Each overlay's icon on the wide row toggles its overlay, and its
+/// tooltip names it first (the ruling's 6A, the proposal's section 5.2);
+/// the switch and the two arrows too.
+#[test]
+fn each_overlay_icon_toggles_and_names_itself_in_its_tip() {
+    let Some((mut h, area)) = area_ui_harness("header-overlay-icons") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    let state = |h: &Harness<'_, Moonglow>, name: &str| {
+        let v = &h.state().area_views[&area];
+        match name {
+            "Grid" => v.grid,
+            "Minimap" => v.minimap,
+            "Alignment guides" => v.align_guides,
+            "Traps" => v.traps,
+            "Walkmesh" => v.walkmesh || v.object_walkmesh,
+            "Sound ranges" => v.sound_ranges,
+            "Show overlays" => !v.hide_overlays,
+            _ => unreachable!(),
+        }
+    };
+    for name in OVERLAY_ICONS.into_iter().chain(["Show overlays"]) {
+        let was = state(&h, name);
+        h.get_by_label(AREA_HEADER).get_by_label(name).click();
+        settle(&mut h);
+        assert_eq!(state(&h, name), !was, "{name} toggles");
+        h.get_by_label(AREA_HEADER).get_by_label(name).click();
+        settle(&mut h);
+        assert_eq!(state(&h, name), was, "{name} back");
+    }
+    let tips = [
+        ("Show overlays", "Overlays: show or hide every overlay at once"),
+        ("Overlays", "Overlay settings: grid squares and which walkmeshes"),
+        ("Grid", "Grid: show the tile grid. Hold or right-click to subdivide it."),
+        ("Minimap", "Minimap: the area's map in a corner. Click it to look there."),
+        ("Alignment guides", "Alignment guides: show where a moved object lines up"),
+        ("Traps", "Traps: outline trapped doors and placeables in red"),
+        ("Walkmesh", "Walkmesh: show the walkmeshes chosen last. Hold or right-click to choose."),
+        ("Sound ranges", "Sound ranges: show each placed sound's circles"),
+        ("Lighting", "More lighting: the player's light, fade geometry, and shadows"),
+    ];
+    for (name, tip) in tips {
+        let rect = h.get_by_label(AREA_HEADER).get_by_label(name).rect();
+        let shown = tip_at(&mut h, rect);
+        assert_eq!(shown.as_deref(), Some(tip), "{name}'s tip");
+        h.get_by_label(AREA_HEADER).get_by_label("Day").hover();
+        h.run_steps(3);
+    }
+}
+
+/// Grid's and Walkmesh's held menus still work on the joined icons (the
+/// ruling's 4A, and the held menus' fix on 5.19.0): a right click opens
+/// each and a row changes the setting; held a moment, Walkmesh's opens
+/// and the release neither closes it nor toggles the walkmeshes.
+#[test]
+fn grid_and_walkmesh_held_menus_change_their_settings() {
+    let Some((mut h, area)) = area_ui_harness("header-held-icons") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    h.get_by_label(AREA_HEADER).get_by_label("Grid").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("5 m").click();
+    h.run_steps(3);
+    close_area_popover(&mut h);
+    settle(&mut h);
+    assert_eq!(h.state().area_views[&area].grid_squares, 2, "Grid's menu: 5 m squares");
+    h.get_by_label(AREA_HEADER).get_by_label("Walkmesh").click_secondary();
+    h.run_steps(3);
+    let ground = h.state().area_views[&area].walkmesh;
+    let row = h.query_all_by_label("Ground walkmesh").last().expect("Walkmesh's menu row");
+    row.click();
+    h.run_steps(3);
+    close_area_popover(&mut h);
+    settle(&mut h);
+    assert_eq!(h.state().area_views[&area].walkmesh, !ground, "Walkmesh's menu: the ground's");
+    // Held a moment.
+    let walks = |h: &Harness<'_, Moonglow>| {
+        let v = &h.state().area_views[&area];
+        (v.walkmesh, v.object_walkmesh)
+    };
+    let before = walks(&h);
+    let at = h.get_by_label(AREA_HEADER).get_by_label("Walkmesh").rect().center();
+    let (button, modifiers) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    h.event(egui::Event::PointerButton { pos: at, button, pressed: true, modifiers });
+    h.run_steps(40);
+    h.event(egui::Event::PointerButton { pos: at, button, pressed: false, modifiers });
+    h.run_steps(4);
+    assert!(egui::Popup::is_any_open(&h.ctx), "held, its menu opens and stays open");
+    assert!(h.query_all_by_label("Object walkmeshes").count() >= 1, "its rows");
+    assert_eq!(walks(&h), before, "the release toggles nothing");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+}
+
+/// The reason for the ruling's 1A: in a window 2560 wide the wide row is
+/// whole (Lighting, Overlays and Audio unfolded, nothing but To Scratch in
+/// More) with nothing selected and with one object selected, which gives
+/// the Right Dock its two columns and narrows the row.
+#[test]
+fn the_wide_row_stays_whole_at_2560_with_and_without_a_selection() {
+    use mg_area::ObjectKind;
+    let Some((mut h, area)) = area_ui_harness("header-2560") else { return };
+    let mut rows = Vec::new();
+    for selected in [false, true] {
+        h.state_mut().area_views.get_mut(&area).unwrap().selection =
+            if selected { vec![(ObjectKind::Waypoint, 0)] } else { Vec::new() };
+        h.set_size(egui::vec2(2560.0, 1000.0));
+        settle(&mut h);
+        for name in ["Lighting", "Overlays", "Audio"] {
+            let at = place(&h, name);
+            assert_eq!(at, Some(Place::Unfolded), "{name}, selected {selected}: {:?}", places(&h));
+        }
+        let in_more: Vec<String> =
+            (places(&h).into_iter()).filter(|(_, p)| *p == Place::More).map(|(n, _)| n).collect();
+        assert_eq!(in_more, ["To Scratch"], "selected {selected}");
+        rows.push(row_width(&h));
+    }
+    // (The measured rows: 1872, and 1470 with the Right Dock's columns.)
+    assert!(rows[1] < rows[0] - 300.0, "the selection narrows the row: {rows:?}");
+    assert!(rows[1] < 1480.0, "the narrow case measured: {rows:?}");
+}
+
+/// The Lighting switch hidden (the header's right-click menu): the arrow
+/// stands alone, its icon and a chevron (36 px), and opens the same rows;
+/// the rows it hangs hidden too, no arrow.
+#[test]
+fn the_lighting_arrow_alone_and_gone() {
+    let Some((mut h, _)) = area_ui_harness("header-arrow-alone") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    h.state_mut().settings.hidden_area_tools = vec!["Lighting".to_string()];
+    settle(&mut h);
+    assert!(h.get_by_label(AREA_HEADER).query_by_label("Use the area's lighting").is_none());
+    let arrow = h.get_by_label(AREA_HEADER).get_by_label("Lighting").rect();
+    assert!((arrow.width() - 36.0).abs() < 0.5, "an icon and a chevron: {arrow:?}");
+    area_tool(&mut h, "Player's light");
+    close_area_popover(&mut h);
+    let hidden = ["Lighting", "Shadows", "Player's Light", "Fade Geometry"];
+    h.state_mut().settings.hidden_area_tools = hidden.map(String::from).to_vec();
+    settle(&mut h);
+    assert_eq!(place(&h, "Lighting"), Some(Place::Unfolded), "{:?}", places(&h));
+    assert!(h.get_by_label(AREA_HEADER).query_by_label("Lighting").is_none(), "no arrow");
+    h.get_by_label(AREA_HEADER).get_by_label("Fog");
+}
+
+/// An arrow open while the row folds (the window narrowed under 2560):
+/// what stays open is the popover's button and the whole popover, or
+/// nothing; never the arrow's rows hung from where the arrow was.
+#[test]
+fn an_arrow_open_as_the_row_folds() {
+    let Some((mut h, _)) = area_ui_harness("header-arrow-fold") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    h.get_by_label(AREA_HEADER).get_by_label("Lighting").click();
+    h.run_steps(3);
+    assert_eq!(header_open(&h).as_deref(), Some("Lighting"));
+    h.set_size(egui::vec2(1920.0, 800.0));
+    settle(&mut h);
+    assert_eq!(place(&h, "Lighting"), Some(Place::Row));
+    if header_open(&h).as_deref() == Some("Lighting") {
+        assert!(h.query_by_label("Use the area's lighting").is_some(), "the whole popover");
+    }
+    close_area_popover(&mut h);
 }
