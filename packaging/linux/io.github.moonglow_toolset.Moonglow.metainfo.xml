@@ -45,6 +45,13 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.18.0" date="2026-12-05">
+      <description>
+        <p>The Appearance Gallery lists the textures of a model and hides
+        rows that have no model. You can delete a category of your own
+        from the Custom palette.</p>
+      </description>
+    </release>
     <release version="5.17.0" date="2026-12-05">
       <description>
         <p>Corner handles change the shape of triggers and encounters in
