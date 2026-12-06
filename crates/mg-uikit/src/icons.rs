@@ -1,4 +1,4 @@
-//! The drawn icon set: 199 icons in a 24 by 24 box, strokes 1.5 wide with
+//! The drawn icon set: 200 icons in a 24 by 24 box, strokes 1.5 wide with
 //! round caps and joins, no fill, drawn at 16 px (the spec's section 8).
 //!
 //! The set is `icons/icons.json` (each name's SVG markup), made into Rust
@@ -1095,8 +1095,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_set_has_199_icons_named_as_in_the_file() {
-        assert_eq!(Icon::ALL.len(), 199);
+    fn the_set_has_200_icons_named_as_in_the_file() {
+        assert_eq!(Icon::ALL.len(), 200);
         let json = include_str!("../icons/icons.json");
         for icon in Icon::ALL {
             assert_eq!(Icon::from_name(icon.name()), Some(icon));

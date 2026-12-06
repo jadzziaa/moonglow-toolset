@@ -21232,3 +21232,81 @@ fn project_fields_door() {
         app = h.into_state();
     }
 }
+
+/// Issue 63, part 3: a placeable's Project Variables page, its fields as
+/// the project's `variables.toml` describes them: a check box (set), a
+/// list of values (set), a number in its range (set), a tag picker and a
+/// resource (not set, the default in gray). Before the page (no
+/// `form = true`): the Variables page with the same variables
+/// (`project-variables-before.png`, `project-variables.png`,
+/// `project-variables-narrow.png`).
+#[test]
+#[ignore]
+fn project_variables_placeable() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let project = mg_testkit::scratch_dir("screens-project-variables").join("project");
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    let game = app.game.as_deref().unwrap();
+    let key = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
+    let mut chest = mg_gff::Gff::read(&game.resman.get(&key).unwrap()).unwrap();
+    let var = |name: &str, kind: u32, value: mg_gff::Value| {
+        let mut s = mg_gff::Struct::new(0);
+        s.set("Name", mg_gff::Value::String(name.as_bytes().to_vec()));
+        s.set("Type", mg_gff::Value::Dword(kind));
+        s.set("Value", value);
+        s
+    };
+    chest.root.set(
+        "VarTable",
+        mg_gff::Value::List(vec![
+            var("breakable", 1, mg_gff::Value::Int(1)),
+            var("material", 3, mg_gff::Value::String(b"stone".to_vec())),
+            var("respawn_minutes", 1, mg_gff::Value::Int(30)),
+        ]),
+    );
+    let mut m = mg_module::Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    m.set(key, chest.to_bytes().unwrap());
+    let mut git = mg_gff::Gff::new(*b"GIT ");
+    let mut wp = mg_gff::Struct::new(5);
+    wp.set("Tag", mg_gff::Value::String(b"WP_HOME".to_vec()));
+    git.root.set("WaypointList", mg_gff::Value::List(vec![wp]));
+    m.set(ResKey::parse("start", ResType::GIT).unwrap(), git.to_bytes().unwrap());
+    m.set(
+        ResKey::parse("start", ResType::ARE).unwrap(),
+        mg_gff::Gff::new(*b"ARE ").to_bytes().unwrap(),
+    );
+    m.save_as(&mg_module::ModuleLocation::Folder(project.clone())).unwrap();
+    let described = "[breakable]\ntype = \"bool\"\non = [\"placeable\"]\nlabel = \"Breakable\"\n\
+         help = \"Whether a blow breaks it\"\ndefault = 1\n\
+         [material]\ntype = \"string\"\non = [\"placeable\"]\n\
+         values = { wood = \"Wooden\", stone = \"Stone\", iron = \"Iron\" }\ndefault = \"wood\"\n\
+         [respawn_minutes]\ntype = \"int\"\non = [\"placeable\"]\nmin = 1\nmax = 60\ndefault = 15\n\
+         [return_point]\ntype = \"string\"\non = [\"placeable\"]\ntag = \"waypoint\"\n\
+         [open_dialog]\ntype = \"string\"\non = [\"placeable\"]\nresref = \"dlg\"\n";
+    let formed = described.replace("on = [\"placeable\"]\n", "on = [\"placeable\"]\nform = true\n");
+    app.settings.no_last_area = true;
+    for (text, page, name) in [
+        (described.to_string(), "Variables", "project-variables-before"),
+        (formed.clone(), "Project Variables", "project-variables"),
+    ] {
+        std::fs::write(project.join("variables.toml"), text).unwrap();
+        app.open_module(&project);
+        app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Blueprint(key)));
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1000.0, 760.0))
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
+        shoot(&mut h, &dir, name);
+        if page != "Variables" {
+            h.run();
+            place(&mut h, &mg_ui::Tab::Blueprint(key), (10.0, 40.0), (460.0, 680.0));
+            h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
+            shoot(&mut h, &dir, "project-variables-narrow");
+        }
+        app = h.into_state();
+    }
+}

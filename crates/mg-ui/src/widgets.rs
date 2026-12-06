@@ -292,16 +292,16 @@ pub struct VarHelp {
 /// were copied every frame for each such variable, and each row of the
 /// open list was looked up in the whole list.
 #[derive(Debug, Clone, PartialEq, Default)]
-struct Offered {
+pub(crate) struct Offered {
     /// Each value's row, numbered by its place among the values: the
     /// value, and what it means after it.
-    rows: Vec<mg_rules::Choice>,
+    pub rows: Vec<mg_rules::Choice>,
     /// Where each value is among them (the first, of one written twice).
-    at: std::collections::HashMap<String, usize>,
+    pub at: std::collections::HashMap<String, usize>,
 }
 
 impl Offered {
-    fn of(c: &Choices) -> Offered {
+    pub(crate) fn of(c: &Choices) -> Offered {
         let mut at = std::collections::HashMap::with_capacity(c.list.len());
         let rows = (c.list.iter().enumerate())
             .map(|(row, x)| {
@@ -623,7 +623,7 @@ fn capitalize_first(s: &str) -> String {
 }
 
 /// A described variable's tip: what it is, and its help.
-fn description_tip(d: &Described) -> String {
+pub(crate) fn description_tip(d: &Described) -> String {
     let what = capitalize_first(&d.words());
     match &d.help {
         Some(h) => format!("{what}.\n{h}"),

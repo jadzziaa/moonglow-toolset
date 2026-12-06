@@ -1750,6 +1750,71 @@ fn a_plugin_s_tests_run_moonglow_s_own_checks() {
     );
 }
 
+/// API 0.15 (issue 63, part 3): `mg.vars.describe` and `described` give
+/// a description's field on the Project Variables page: `form`, a
+/// `"bool"` type, the kind of object a `tag` is of, the type a `resref`
+/// names, and the field's `label`; nil and false where the file says
+/// nothing of them.
+#[test]
+fn a_plugin_reads_a_variable_s_field() {
+    use mg_module::ModuleLocation;
+    let dir = mg_testkit::scratch_dir("plugin-vars-form");
+    let source = dir.join("fields");
+    std::fs::create_dir_all(source.join("tests")).unwrap();
+    std::fs::write(
+        source.join("plugin.cfg"),
+        "[plugin]\nid = \"test.fields\"\nname = \"Fields\"\nversion = \"1\"\napi = \"0.15\"\n\
+         license = \"GPL-3.0-or-later\"\n[check]\nid = \"vars\"\ntitle = \"Vars\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        source.join("main.luau"),
+        r#"
+        local mg = require("@moonglow")
+        mg.check("vars", function(ctx)
+            local b = mg.vars.describe("breakable")
+            local r = mg.vars.describe("return_point")
+            local c = mg.vars.describe("chat_dialog")
+            local m = mg.vars.describe("material")
+            local said = `{mg.api} {b.type} {tostring(b.form)} {b.label} {tostring(b.tag)}, `
+                .. `{r.type} {r.tag} {tostring(r.resref)} {tostring(r.label)}, `
+                .. `{c.resref} {tostring(c.form)}, {m.type} {tostring(m.form)}, `
+                .. `{#mg.vars.described()}`
+            return { { resource = "module.ifo", message = said } }
+        end)
+        "#,
+    )
+    .unwrap();
+    let fixture = source.join("tests").join("project");
+    let mut m = Module::new();
+    m.set_info(&Gff::new(*b"IFO ")).unwrap();
+    m.save_as(&ModuleLocation::Folder(fixture.clone())).unwrap();
+    std::fs::write(
+        fixture.join("variables.toml"),
+        "[breakable]\ntype = \"bool\"\nform = true\nlabel = \"Breakable\"\n\
+         [return_point]\ntype = \"string\"\ntag = \"waypoint\"\nform = true\n\
+         [chat_dialog]\ntype = \"string\"\nresref = \"dlg\"\n\
+         [material]\ntype = \"string\"\nvalues = [\"wood\", \"stone\"]\n",
+    )
+    .unwrap();
+    let tests = r#"
+        module = "project"
+
+        [[test]]
+        name = "the fields"
+        check = "vars"
+        [[test.finding]]
+        resource = "module.ifo"
+        message = "0.15 bool true Breakable nil, string waypoint nil nil, dlg false, string false, 4"
+    "#;
+    std::fs::write(source.join("tests").join("own.toml"), tests).unwrap();
+    let plugin = Plugin::load(&source).unwrap();
+    let results = mg_plugin::run_tests(&plugin, None, &|_, _| Ok(None));
+    let result = results.iter().find(|r| r.name == "the fields").unwrap();
+    assert_eq!(result.problems, Vec::<String>::new());
+    assert_eq!(result.notes, Vec::<String>::new());
+}
+
 /// The Domains of Dread's setup on 2.1.0 and notes on 2.2.0: a test's
 /// game folder brings a `dialog.tlk`, the module's custom talk table and
 /// the module's haks, which `ctx.game` and Moonglow's checks read; with

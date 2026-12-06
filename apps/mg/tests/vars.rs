@@ -403,3 +403,45 @@ fn areas_var_takes_a_described_variable_s_type() {
     assert_eq!(settlement.get("Type"), Some(&Value::Dword(3)), "a String");
     assert_eq!(settlement.get("Value"), Some(&Value::String(b"1".to_vec())));
 }
+
+/// `mg vars --json` gives a field's keys: `bool`, `form`, `label`, `tag`
+/// and `resref` (the Project Variables page's).
+#[test]
+fn vars_gives_a_variable_s_field_keys() {
+    let dir = described_folder("mg-vars-field");
+    std::fs::write(
+        dir.join("variables.toml"),
+        "[mg_breakable]\ntype = \"bool\"\nform = true\nlabel = \"Breakable\"\ndefault = 1\n\n\
+         [mg_home]\ntype = \"string\"\nform = true\ntag = \"waypoint\"\n\n\
+         [mg_open_script]\ntype = \"string\"\nresref = \"nss\"\n",
+    )
+    .unwrap();
+    let out = crate::mg_alone().args(["--json", "vars"]).arg(&dir).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let vars = json["variables"].as_array().unwrap();
+    assert_eq!(vars.len(), 3, "{json}");
+    let keys = |v: &serde_json::Value| {
+        (
+            v["bool"].clone(),
+            v["form"].clone(),
+            v["label"].clone(),
+            v["tag"].clone(),
+            v["resref"].clone(),
+        )
+    };
+    use serde_json::json;
+    assert_eq!(
+        keys(&vars[0]),
+        (json!(true), json!(true), json!("Breakable"), json!(null), json!(null))
+    );
+    assert_eq!(vars[0]["default"], json!("1"), "{json}");
+    assert_eq!(
+        keys(&vars[1]),
+        (json!(false), json!(true), json!(null), json!("waypoint"), json!(null))
+    );
+    assert_eq!(
+        keys(&vars[2]),
+        (json!(false), json!(false), json!(null), json!(null), json!("nss"))
+    );
+}

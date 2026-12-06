@@ -1041,7 +1041,8 @@ impl Moonglow {
                 Some(View { line: Some(self.talk_view.selected?), ..Default::default() })
             }
             Tab::ModuleProperties => {
-                let page = crate::module_props::PAGES.iter().find(|p| p.0 == self.module_page);
+                let pages = crate::module_props::pages_of(self);
+                let page = pages.iter().find(|p| p.0 == self.module_page);
                 Some(View { page: Some(page?.1.to_string()), ..Default::default() })
             }
             Tab::Options => {
@@ -1524,8 +1525,8 @@ impl Moonglow {
             match tab {
                 Tab::Dialog(key) => self.dialog_again(*key, &view),
                 Tab::ModuleProperties => {
-                    let page =
-                        crate::module_props::PAGES.iter().find(|p| view.page == Some(p.1.into()));
+                    let pages = crate::module_props::pages_of(self);
+                    let page = pages.iter().find(|p| view.page == Some(p.1.into()));
                     if let Some(page) = page {
                         self.module_page = page.0;
                     }

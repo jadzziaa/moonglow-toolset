@@ -1851,6 +1851,12 @@ fn vars(
             "runtime": d.runtime,
             "values": values,
             "help": d.help,
+            "default": d.default,
+            "bool": d.boolean,
+            "form": d.form,
+            "tag": d.tag.map(|o| o.name()),
+            "resref": d.resref.and_then(|r| r.extension()),
+            "label": d.label,
         }));
     }
     out.json = json!({ "undescribed": p.variables.undescribed, "variables": rows });

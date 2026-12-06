@@ -1815,8 +1815,7 @@ fn vars_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
         t.set("pattern", d.is_pattern())?;
         t.set("file", module.project_file.variables.file())?;
         t.set("line", d.line)?;
-        let kind = d.var_type.map(|v| mg_module::var_desc::type_label(v).to_ascii_lowercase());
-        t.set("type", kind)?;
+        t.set("type", d.type_word())?;
         t.set("on", d.on.iter().map(|o| o.name()).collect::<Vec<_>>())?;
         t.set("help", d.help.as_deref())?;
         let values = lua.create_table()?;
@@ -1835,6 +1834,11 @@ fn vars_api(lua: &Lua, sh: &Rc<Shared>) -> mlua::Result<Table> {
         t.set("runtime", d.runtime)?;
         t.set("requires", lua.create_sequence_from(d.requires.iter().map(String::as_str))?)?;
         t.set("default", d.default.as_deref())?;
+        // (API 0.15: its field on the Project Variables page.)
+        t.set("form", d.form)?;
+        t.set("tag", d.tag.map(|o| o.name()))?;
+        t.set("resref", d.resref.and_then(|r| r.extension()))?;
+        t.set("label", d.label.as_deref())?;
         Ok(t)
     }
     let api = lua.create_table()?;
