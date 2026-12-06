@@ -6710,6 +6710,24 @@ fn area_header_held_menus() {
         h.key_press(egui::Key::Escape);
         h.run_steps(4);
     }
+    // The Overlays group whole (its switch, arrow and six joined icons),
+    // on and with the switch off (the six drawn disabled), both themes.
+    let at = h.get_by_label("Area header").get_by_label("Show overlays").rect();
+    h.event(egui::Event::PointerMoved(egui::pos2(20.0, 650.0)));
+    for off in [false, true] {
+        if off {
+            h.get_by_label("Area header").get_by_label("Show overlays").click();
+            h.event(egui::Event::PointerMoved(egui::pos2(20.0, 650.0)));
+            h.run_steps(4);
+        }
+        for light in [false, true] {
+            let theme = if light { "light" } else { "dark" };
+            let state = if off { "off" } else { "on" };
+            crop(&mut h, at, &format!("overlays-{state}-{theme}"), light);
+        }
+    }
+    h.get_by_label("Area header").get_by_label("Show overlays").click();
+    h.run_steps(4);
 }
 
 /// The area header's toolbar at common window widths, for the toolbar
