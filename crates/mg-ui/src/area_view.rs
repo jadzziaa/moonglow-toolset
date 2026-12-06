@@ -5774,7 +5774,10 @@ fn held_menu<'r>(ui: &egui::Ui, r: &'r egui::Response) -> (bool, egui::Popup<'r>
     } else {
         egui::PopupCloseBehavior::CloseOnClickOutside
     };
+    // (Laid out as `Popup::menu` lays out a menu, its rows justified: each
+    // as wide as the menu, their fills from edge to edge.)
     let menu = egui::Popup::from_response(r)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
         .close_behavior(close);
     (clicked, menu)

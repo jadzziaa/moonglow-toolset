@@ -6652,6 +6652,66 @@ fn area_header_narrow() {
     shoot(&mut h, &dir, "area-header-wide");
 }
 
+/// The unfolded header's held menus (WideArea: Shadows, Grid and
+/// Walkmesh, each opened by a right click), cropped to the button and its
+/// menu, in both themes, and the Grid menu with a radio's tooltip: their
+/// rows 8 px in from the menu's edge, the menu as wide as its rows (the
+/// owner's report on 5.19.0: the radios flush with the edge). In
+/// `target/test-output/screens-held-menus/`.
+#[test]
+#[ignore]
+fn area_header_held_menus() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-held-menus");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(3000.0, 700.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    themed(&mut h);
+    h.run_steps(3);
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(15);
+    // (The button and what opens under it, at twice the size to read.)
+    let crop = |h: &mut Harness<'_, Moonglow>, at: egui::Rect, name: &str, light: bool| {
+        h.state_mut().settings.light_theme = light;
+        h.run_steps(3);
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / 3000.0;
+        let x = ((at.left() - 12.0) * ppp).max(0.0) as u32;
+        let y = ((at.top() - 8.0) * ppp).max(0.0) as u32;
+        let (w, hh) = ((300.0 * ppp) as u32, (240.0 * ppp) as u32);
+        let part = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        let big = image::imageops::resize(&part, w * 2, hh * 2, image::imageops::Nearest);
+        big.save(dir.join(format!("{name}.png"))).unwrap();
+    };
+    for (button, name) in [("Shadows", "shadows"), ("Grid", "grid"), ("Walkmesh", "walkmesh")] {
+        let at = h.get_by_label("Area header").get_by_label(button).rect();
+        h.get_by_label("Area header").get_by_label(button).click_secondary();
+        h.run_steps(4);
+        for light in [false, true] {
+            let theme = if light { "light" } else { "dark" };
+            crop(&mut h, at, &format!("{name}-{theme}"), light);
+        }
+        if button == "Grid" {
+            h.get_by_label("5 m").hover();
+            h.run_steps(30);
+            crop(&mut h, at, "grid-tip-dark", false);
+        }
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+    }
+}
+
 /// The View menu: its panes ticked, the tick drawn in the room its row
 /// leaves for it, and its submenus' chevrons.
 #[test]

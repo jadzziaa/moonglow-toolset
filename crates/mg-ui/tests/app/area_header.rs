@@ -866,6 +866,56 @@ fn subdivide_lists_square_sides_and_is_kept() {
     area_click(&mut h, "Show overlays");
 }
 
+/// The unfolded row's held menus (Shadows, Grid and Walkmesh) are the
+/// kit's menus: their check boxes and radios are menu rows, each as wide
+/// as the menu with its mark 8 px in (not flush with the edge), and the
+/// menu at least as wide as its button (the owner's report on 5.19.0:
+/// Grid's menu narrower than the button, its radios at the edge).
+#[test]
+fn held_menus_have_rows_as_wide_as_the_menu() {
+    use egui::accesskit::Role;
+    let Some((mut h, _)) = area_ui_harness("header-held-menu-rows") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    let menus: [(&str, &[&str]); 3] = [
+        ("Shadows", &["Sun and moon shadows", "Creature shadows", "Light shadows"]),
+        ("Grid", &["Grid", "10 m", "5 m", "2.5 m", "2 m", "1 m"]),
+        ("Walkmesh", &["Ground walkmesh", "Object walkmeshes"]),
+    ];
+    for (button, rows) in menus {
+        let opener = h.get_by_label(AREA_HEADER).get_by_label(button).rect();
+        h.get_by_label(AREA_HEADER).get_by_label(button).click_secondary();
+        h.run_steps(3);
+        let rects: Vec<egui::Rect> = rows
+            .iter()
+            .map(|row| {
+                let node = h
+                    .query_all_by_label(row)
+                    .find(|n| {
+                        matches!(n.accesskit_node().role(), Role::CheckBox | Role::RadioButton)
+                    })
+                    .unwrap_or_else(|| panic!("{button}: the row {row}"));
+                node.rect()
+            })
+            .collect();
+        for (row, r) in rows.iter().zip(&rects) {
+            assert!(
+                (r.left() - rects[0].left()).abs() < 0.5
+                    && (r.width() - rects[0].width()).abs() < 0.5,
+                "{button}: {row} {r:?} a row as wide as the menu's first, {:?}",
+                rects[0]
+            );
+        }
+        assert!(
+            rects[0].width() >= opener.width() - 0.5,
+            "{button}: its menu {:?} as wide as its button {opener:?}",
+            rects[0]
+        );
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+    }
+}
+
 /// Snap's list has 2 m (for the 2 m and 1 m grids), and choosing it
 /// snaps to 2 m.
 #[test]

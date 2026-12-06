@@ -3321,7 +3321,7 @@ fn draw_flat_row(
                     ui.close();
                 }
             }
-            ui.separator();
+            mg_uikit::menu_separator(ui);
             let mut entry = egui::Button::new("Bookmark");
             if !look.bookmark_key.is_empty() {
                 let keys = mg_uikit::MenuKeys::new(ui, look.bookmark_key.clone());

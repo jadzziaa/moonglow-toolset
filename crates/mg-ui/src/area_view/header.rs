@@ -31,7 +31,7 @@ use mg_core::ResType;
 use mg_resman::ResKey;
 use mg_uikit::header::{EditorHeader, Item, Joined};
 use mg_uikit::popover::{PopAction, PopCheck, Popover};
-use mg_uikit::{Controls as _, Icon, KitButton, metrics};
+use mg_uikit::{Icon, KitButton, metrics};
 
 use super::{AreaView, Fade, copy_selection, held_menu, share_shown};
 use crate::{Action, Moonglow};
@@ -1223,21 +1223,28 @@ fn shadows_toggle(
         }
         [k.sun, k.creatures, k.lights] = if on { [false; 3] } else { again };
     }
+    let width = r.rect.width();
     menu.style(mg_uikit::menu_style).show(|ui| {
-        ui.check_box(&mut k.sun, "Sun and moon shadows").on_hover_text(SUN_TIP);
-        ui.check_box(&mut k.creatures, "Creature shadows").on_hover_text(CREATURES_TIP);
+        ui.set_min_width(width);
+        mg_uikit::menu_check(ui, &mut k.sun, "Sun and moon shadows").on_hover_text(SUN_TIP);
+        mg_uikit::menu_check(ui, &mut k.creatures, "Creature shadows").on_hover_text(CREATURES_TIP);
         // (Grayed out without Creature Shadows, its tick kept: the lights'
         // shadows are the creatures', as in the game.)
         let creatures = k.creatures;
-        ui.add_enabled(creatures, mg_uikit::Checkbox::new(&mut k.lights, "Light shadows"))
-            .on_hover_text(LIGHTS_TIP)
-            .on_disabled_hover_text(LIGHTS_OFF_TIP);
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label("Quality");
-            let mut q = quality.get();
-            crate::options::shadow_quality_choice(ui, &mut q);
-            quality.set(q);
+        ui.add_enabled_ui(creatures, |ui| {
+            mg_uikit::menu_check(ui, &mut k.lights, "Light shadows")
+                .on_hover_text(LIGHTS_TIP)
+                .on_disabled_hover_text(LIGHTS_OFF_TIP);
+        });
+        mg_uikit::menu_separator(ui);
+        // (A form's row: 10 px in, as a heading.)
+        mg_uikit::menu_form(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Quality");
+                let mut q = quality.get();
+                crate::options::shadow_quality_choice(ui, &mut q);
+                quality.set(q);
+            })
         });
     });
     kinds.set(k);
@@ -1287,13 +1294,15 @@ fn grid_toggle(ui: &mut Ui, grid: &Cell<bool>, squares: &Cell<u8>, own_menu: &Ce
         on = !on;
     }
     let mut v = squares.get();
+    let width = r.rect.width();
     menu.style(mg_uikit::menu_style).show(|ui| {
-        ui.check_box(&mut on, "Grid").on_hover_text("Display grid");
-        ui.separator();
-        ui.label("Subdivide");
+        ui.set_min_width(width);
+        mg_uikit::menu_check(ui, &mut on, "Grid").on_hover_text("Display grid");
+        mg_uikit::menu_separator(ui);
+        mg_uikit::menu_heading(ui, "Subdivide");
         ui.add_enabled_ui(on, |ui| {
             for n in super::GRID_SQUARES {
-                ui.radio_value(&mut v, n, squares_text(n))
+                mg_uikit::menu_radio_choice(ui, &mut v, n, squares_text(n))
                     .on_hover_text(SUBDIVIDE_TIP)
                     .on_disabled_hover_text(SUBDIVIDE_OFF_TIP);
             }
@@ -1335,9 +1344,11 @@ fn walkmesh_toggle(
             (ground, objects) = (g, o);
         }
     }
+    let width = r.rect.width();
     menu.style(mg_uikit::menu_style).show(|ui| {
-        ui.check_box(&mut ground, "Ground walkmesh").on_hover_text(GROUND_TIP);
-        ui.check_box(&mut objects, "Object walkmeshes").on_hover_text(OBJECTS_TIP);
+        ui.set_min_width(width);
+        mg_uikit::menu_check(ui, &mut ground, "Ground walkmesh").on_hover_text(GROUND_TIP);
+        mg_uikit::menu_check(ui, &mut objects, "Object walkmeshes").on_hover_text(OBJECTS_TIP);
     });
     walks.set((ground, objects));
 }
