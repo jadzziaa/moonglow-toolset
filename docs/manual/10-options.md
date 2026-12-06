@@ -829,8 +829,8 @@ test](09-build-and-test.md#verify-module) tells what each one matches).
 If a word is none of these, Moonglow says so under the field, and does
 not keep it. This includes a glob in a hak's name, and a glob that
 Moonglow cannot read (`[tz.set`), with the reason. When a module is
-open, the field shows under it how many resources each resource and
-glob matches (`[tz]cn01.set: 2 resources`). If a word leaves nothing
+open, the field shows under it how many resources each glob matches
+(`[tz]cn01.set: 2 resources`). If a word leaves nothing
 out (no resource of the module matches it, or the module has no such
 hak), the field gives a warning. Moonglow keeps the word, because your
 list can name content of another module. The project file's `[verify]

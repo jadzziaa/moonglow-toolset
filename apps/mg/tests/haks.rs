@@ -187,6 +187,72 @@ fn userpatch_haks_are_read_when_asked_for() {
     assert!(targets("references:local").is_empty());
 }
 
+/// `mg verify --skip` with a glob over a hak's models (GitHub issue 62,
+/// the reporter's case: `ashto_*.mdl`): the models it matches are not
+/// checked, and the JSON names them; the hak's other model still is. A hak
+/// the module has gives no warning; one it does not have does.
+#[test]
+fn verify_skip_globs_leave_out_a_hak_s_models() {
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("mg-verify-skip-hak-globs");
+    let user = dir.join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    // (A text model whose face names vertices it does not have: `mdl-text`.)
+    let bad = |n: &str| {
+        format!(
+            "newmodel {n}\nsetsupermodel {n} NULL\nclassification character\n\
+             beginmodelgeom {n}\nnode dummy {n}\n  parent NULL\nendnode\n\
+             node trimesh mesh\n  parent {n}\n  verts 1\n    0 0 0\n  faces 1\n\
+             0 1 2 1 0 0 0 1\nendnode\nendmodelgeom {n}\ndonemodel {n}\n"
+        )
+        .into_bytes()
+    };
+    let names = ["mg_ashto_256", "mg_ashto_257", "mg_keep_01"];
+    let files: Vec<(String, Vec<u8>)> =
+        names.iter().map(|n| (format!("{n}.mdl"), bad(n))).collect();
+    let files: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+    hak(&user.join("hak/mg_glob.hak"), &files);
+    let mut m = Module::new();
+    let mut info = Gff::new(*b"IFO ");
+    let mut s = ifo::MOD_HAK_LIST.new_item();
+    s.write(&ifo::mod_hak_list::MOD_HAK, ExoString::from("mg_glob"));
+    info.root.items_mut(&ifo::MOD_HAK_LIST).push(s);
+    m.set_info(&info).unwrap();
+    let module = dir.join("module");
+    m.save_as(&ModuleLocation::Folder(module.clone())).unwrap();
+    let run = |skip: &[&str]| -> Json {
+        let mut c = crate::mg_on(&root, Some(user.as_ref()));
+        let out = c.args(["--json", "verify"]).arg(&module).args(skip).output().unwrap();
+        serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)))
+    };
+    let models = |v: &Json| -> Vec<String> {
+        let mut found: Vec<String> = (v["findings"].as_array().unwrap().iter())
+            .map(|f| f["resource"].as_str().unwrap().to_ascii_lowercase())
+            .collect();
+        found.dedup();
+        found
+    };
+    let all = run(&[]);
+    assert_eq!(models(&all), ["mg_ashto_256.mdl", "mg_ashto_257.mdl", "mg_keep_01.mdl"], "{all}");
+    let v = run(&["--skip", "MG_ASHTO_25[6-9].mdl", "--skip", "mg_glob.hak,hak:mg_none"]);
+    assert_eq!(models(&v), Vec::<String>::new(), "{v}");
+    let v = run(&["--skip", "MG_ASHTO_25[6-9].mdl", "--skip", "hak:mg_none"]);
+    assert_eq!(models(&v), ["mg_keep_01.mdl"], "{v}");
+    let matched = &v["skipped"]["mg_ashto_25[6-9].mdl"];
+    let names: Vec<String> = (matched["matched"].as_array().unwrap().iter())
+        .map(|n| n.as_str().unwrap().to_ascii_lowercase())
+        .collect();
+    assert_eq!(names, ["mg_ashto_256.mdl", "mg_ashto_257.mdl"], "{v}");
+    let notes = v["notes"].to_string();
+    assert!(
+        notes.contains("hak:mg_none (from --skip) leaves nothing out: the module has no such hak"),
+        "{notes}"
+    );
+    let v = run(&["--skip", "mg_glob.hak"]);
+    assert!(!v["notes"].to_string().contains("leaves nothing out"), "{v}");
+}
+
 /// `mg which --module`: a table in two of the module's haks and the game
 /// (a builder's report: only the highest was found). Every copy, the one
 /// the game reads first, the others as overridden by it.

@@ -674,12 +674,17 @@ fn verify_s_field_says_what_each_glob_matched() {
     ] {
         assert!(h.query_by_label(line).is_some(), "{line}");
     }
+    // (An exact name that is there has no line.)
+    verify_field(&h).click();
+    settle(&mut h);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("{helm,ashto}_27*.mdl, tcn01.set".into()));
+    settle(&mut h);
+    assert!(h.query_by_label_contains("tcn01.set:").is_none());
+    assert!(h.query_by_label("{helm,ashto}_27*.mdl: 1 resource").is_some());
     h.get_by_label("Options header").get_by_label("OK").click();
     settle(&mut h);
-    assert_eq!(
-        h.state().settings.verify_skip,
-        ["ASHTO_25?.mdl", "[tz]cn01.set", "nothing_*.mdl", "{helm,ashto}_27*.mdl"]
-    );
+    assert_eq!(h.state().settings.verify_skip, ["{helm,ashto}_27*.mdl", "tcn01.set"]);
 }
 
 /// Options › Test Module (GitHub issue 52): the game by default, and its

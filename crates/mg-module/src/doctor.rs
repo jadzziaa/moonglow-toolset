@@ -578,7 +578,8 @@ pub struct Skip {
     globs: Vec<String>,
     /// What each resource word matched, by [`Skip::resolve`] (none before).
     matched: Option<BTreeMap<String, Vec<ResKey>>>,
-    /// The hak words that name no hak of the module, by [`Skip::resolve`].
+    /// The hak words (as read) that name no hak of the module, by
+    /// [`Skip::resolve`].
     absent_haks: BTreeSet<String>,
 }
 
@@ -840,8 +841,13 @@ impl Skip {
         }
         self.resources.extend(found);
         self.matched = Some(matched);
-        self.absent_haks = (self.sources.iter())
-            .filter(|s| s.starts_with("hak:") && !labels.contains(s))
+        // (A hak word read as `add_word` reads it.)
+        self.absent_haks = (self.words.iter())
+            .filter(|w| !crate::nasher::glob::has_magic(w))
+            .filter(|w| {
+                let hak = w.strip_prefix("hak:").or_else(|| w.strip_suffix(".hak"));
+                hak.is_some_and(|h| !labels.contains(&format!("hak:{h}")))
+            })
             .cloned()
             .collect();
     }
@@ -869,10 +875,9 @@ impl Skip {
         let Some(matched) = &self.matched else { return Vec::new() };
         (self.words.iter())
             .filter_map(|w| {
-                let hak = w.strip_suffix(".hak").or_else(|| w.strip_prefix("hak:"));
                 let why = if matched.get(w).is_some_and(Vec::is_empty) {
                     "no resource of the module or its custom content matches it"
-                } else if hak.is_some_and(|h| self.absent_haks.contains(&format!("hak:{h}"))) {
+                } else if self.absent_haks.contains(w) {
                     "the module has no such hak"
                 } else {
                     return None;
@@ -6230,11 +6235,15 @@ endmodelgeom fx\ndonemodel fx\n";
             ]
         );
         // A hak the module doesn't have warns too.
-        let mut skip = Skip::parse(&["cep2_core7.hak", "hak:cep2_core9"]).unwrap();
+        let mut skip =
+            Skip::parse(&["cep2_core7.hak", "hak:cep2_core9", "hak:cep2_core7.hak"]).unwrap();
         skip.resolve_in(&keys, &labels);
         assert_eq!(
             skip.unmatched_warnings(),
-            ["hak:cep2_core9 (from --skip) leaves nothing out: the module has no such hak"]
+            [
+                "hak:cep2_core9 (from --skip) leaves nothing out: the module has no such hak",
+                "hak:cep2_core7.hak (from --skip) leaves nothing out: the module has no such hak",
+            ]
         );
         // Refused, with why: a glob where a resource's whole name isn't, an
         // extension that isn't a type, one that can't be read.

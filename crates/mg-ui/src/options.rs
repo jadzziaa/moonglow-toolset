@@ -401,16 +401,31 @@ impl PartialEq for VerifyFound {
 impl Eq for VerifyFound {}
 
 impl VerifyFound {
-    /// The lines under the field: each resource word with how many
-    /// resources it matched, a word that leaves nothing out warned of,
-    /// and the project's other words.
+    /// The lines under the field: the words not kept (a glob that can't
+    /// be read with why), each glob with how many resources it matched, a word that leaves nothing out warned of, and the
+    /// project's other words.
     fn lines(&mut self, text: &str) -> &[(bool, String)] {
         use mg_module::doctor::{Given, Skip};
         if self.shown.as_ref().is_none_or(|(t, _)| t != text) {
+            let mut lines = Vec::new();
+            // (A glob that can't be read says why; another word, which.)
+            let (mut wrong, mut globs) = (Vec::new(), Vec::new());
+            for w in verify_words(text) {
+                if let Err(why) = Skip::parse(&[&w]) {
+                    if w.contains(['*', '?', '[', '{']) { globs.push(why) } else { wrong.push(w) }
+                }
+            }
+            if !wrong.is_empty() {
+                let wrong = wrong.join(", ");
+                lines.push((
+                    true,
+                    format!("Not something Verify can leave out (not kept): {wrong}"),
+                ));
+            }
+            lines.extend(globs.into_iter().map(|why| (true, format!("Not kept: {why}"))));
             let mut skip = Skip::default();
             skip.extend(&self.project, Given::Project);
             skip.extend(&verify_words(text), Given::Options);
-            let mut lines = Vec::new();
             if let Some(found) = &self.resources {
                 skip.resolve_in(&found.0, &found.1);
                 for w in skip.words() {
@@ -423,7 +438,9 @@ impl VerifyFound {
                         1 => "1 resource".to_string(),
                         n => format!("{n} resources"),
                     };
-                    if !m.is_empty() {
+                    // (An exact name that is there needs no line: a
+                    // list of them would fill the page.)
+                    if !m.is_empty() && skip.is_glob(w) {
                         lines.push((false, format!("{w}: {n}{from}")));
                     }
                 }
@@ -2055,22 +2072,6 @@ fn verify(ui: &mut Ui, draft: &mut OptionsDraft) {
         "Haks, override or development, resources by name or glob (ttr01.set, ashto_*.mdl), \
          or references:override, separated by commas",
     );
-    // (A glob that can't be read says why; another word, which.)
-    let (mut wrong, mut globs) = (Vec::new(), Vec::new());
-    for w in verify_words(&draft.verify_more) {
-        if let Err(why) = mg_module::doctor::Skip::parse(&[&w]) {
-            if w.contains(['*', '?', '[', '{']) { globs.push(why) } else { wrong.push(w) }
-        }
-    }
-    if !wrong.is_empty() {
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            format!("Not something Verify can leave out (not kept): {}", wrong.join(", ")),
-        );
-    }
-    for why in globs {
-        ui.colored_label(ui.visuals().warn_fg_color, format!("Not kept: {why}"));
-    }
     let warn = ui.visuals().warn_fg_color;
     for (warns, line) in draft.verify_found.lines(&draft.verify_more) {
         if *warns {
