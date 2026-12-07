@@ -1,5 +1,5 @@
 //! Palette Categories' New Palette… (the owner's T5): a type's skeleton
-//! made anew, from nothing, from the game's categories or from a skeleton
+//! made anew, from nothing, from the game's categories, or from a skeleton
 //! file, with the module's blueprints whose category it lacks moved into
 //! its first category, as one step to undo.
 
@@ -174,7 +174,7 @@ fn new_palette_refuses_over_changes_in_palette_categories() {
 /// From a file: a skeleton picked from disk (an `.itp`, a module's or a
 /// hak's), its bytes kept, and only the blueprints whose category it
 /// lacks moved into its first category; a file of another type says why
-/// it can't be used, and Make waits.
+/// it cannot be used, and Make waits.
 #[test]
 fn a_palette_from_a_skeleton_file_keeps_it() {
     let Some((mut h, key)) = harness("new_file") else { return };
@@ -213,4 +213,63 @@ fn a_palette_from_a_skeleton_file_keeps_it() {
     settle(&mut h);
     assert_eq!(own_skeleton(&mut h), Some(bytes), "the file as it is");
     assert_eq!(category_of(&mut h, &key), Some(40));
+}
+
+/// What changes while the window is open stops Make, which then says so:
+/// a Palette Categories window of the kind with changes; a blueprint
+/// added (Make shows the new count, for another click); a skeleton the
+/// module got meanwhile (Make asks first).
+#[test]
+fn make_checks_the_module_again_at_its_click() {
+    let Some((mut h, key)) = harness("new_again") else { return };
+    open_new_palette(&mut h);
+    h.get_by_label("1 placeable blueprint of the module moves to Unsorted.");
+    // A Categories window with changes, opened meanwhile.
+    palette_more(&h).click();
+    h.run();
+    h.get_by_label("Categories…").click();
+    settle(&mut h);
+    type_into_hint(&mut h, "a category's or group's name", "Ruins");
+    h.get_by_label("Add Category").click();
+    settle(&mut h);
+    // (Its window lies over New Palette's: Make is pressed as a screen
+    // reader presses it.)
+    h.get_by_label("Make").click_accesskit();
+    settle(&mut h);
+    h.get_by_label("Palette Categories has changes: OK or Cancel them first");
+    assert!(h.state().palette_categories.is_some(), "kept, with its changes");
+    assert_eq!(own_skeleton(&mut h), None);
+    h.state_mut().palette_categories = None;
+    // A second chest, added meanwhile.
+    {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let data = ws.module.get(&key).unwrap().to_vec();
+        let other = ResKey::parse("new_again2", ResType::UTP).unwrap();
+        let edit = mg_edit::Edit::SetResource { key: other, data: Some(data) };
+        ws.apply(mg_edit::Command::new("another", vec![edit])).unwrap();
+    }
+    h.get_by_label("Make").click_accesskit();
+    settle(&mut h);
+    h.get_by_label("The module changed: this is what Make does now");
+    h.get_by_label("2 placeable blueprints of the module move to Unsorted.");
+    assert_eq!(own_skeleton(&mut h), None);
+    // A skeleton of the module's, made meanwhile: Make asks first.
+    {
+        let app = h.state_mut();
+        let game = app.game.clone().unwrap();
+        let ws = app.ws.as_mut().unwrap();
+        let own = palette::skeleton(&ws.module, &game, KIND).unwrap();
+        let edit = mg_edit::Edit::SetResource {
+            key: KIND.skeleton_key(),
+            data: Some(own.to_bytes().unwrap()),
+        };
+        ws.apply(mg_edit::Command::new("own", vec![edit])).unwrap();
+    }
+    h.get_by_label("Make").click_accesskit();
+    settle(&mut h);
+    h.get_by_label("Replace the module's own categories?");
+    h.get_by_label("Replace").click();
+    settle(&mut h);
+    assert!(h.state().palette_new.is_none());
+    assert_eq!(category_of(&mut h, &key), Some(0));
 }

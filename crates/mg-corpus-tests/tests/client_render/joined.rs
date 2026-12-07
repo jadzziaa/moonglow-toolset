@@ -164,10 +164,6 @@ fn joined_dm_creator_palette() {
 #[test]
 #[ignore]
 fn joined_dm_creator_reads_the_custom_palette() {
-    let Some(_) = joined::cd_key() else {
-        eprintln!("skipped: the sandboxed client has no CD key (MG_CLIENT_CDKEY)");
-        return;
-    };
     use mg_core::{Gender, Language, LocString};
     use mg_gff::Struct;
     use mg_module::palette::BlueprintKind;
@@ -217,6 +213,11 @@ fn joined_dm_creator_reads_the_custom_palette() {
     let sword = entry("mg_pal_sword", "MG Palette Sword");
     m.set(items.custom_key(), palette(vec![named("MG Palcus Only", 200, vec![sword])]));
     let dir = scratch_with("dm_palcus", &mut m);
+    // (The module is made without the key, to see it in the scratch folder.)
+    let Some(_) = joined::cd_key() else {
+        eprintln!("skipped: the sandboxed client has no CD key (MG_CLIENT_CDKEY)");
+        return;
+    };
     let j = joined::start(&dir, "MgJoined", Join::Dm, None, &[]).unwrap();
     watch(&j, hold(90));
     j.stop();

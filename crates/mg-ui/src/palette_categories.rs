@@ -875,7 +875,7 @@ pub enum Start {
 }
 
 /// The New Palette window (Palette Categories' New Palette…): a type's
-/// skeleton made anew, from nothing, from the game's categories or from a
+/// skeleton made anew, from nothing, from the game's categories, or from a
 /// skeleton file, and the module's blueprints whose category it lacks
 /// moved into its first category, as one step to undo.
 #[derive(Debug, Clone)]
@@ -884,7 +884,7 @@ pub struct NewPaletteWindow {
     pub start: Start,
     /// The first category's name, from nothing.
     pub name: String,
-    /// The skeleton file chosen, and its bytes (or why it can't be used).
+    /// The skeleton file chosen, and its bytes (or why it cannot be used).
     pub file: Option<(std::path::PathBuf, Result<Vec<u8>, String>)>,
     /// The module has a skeleton of its own for the type, which this
     /// replaces.
@@ -894,6 +894,8 @@ pub struct NewPaletteWindow {
     pub asking: bool,
     /// What Make would do, made again as what it is made from changes.
     plan: Option<(PlanKey, Result<palette::NewPalette, String>)>,
+    /// Why Make did not make it (the window stays, saying so).
+    error: Option<String>,
 }
 
 /// What a plan is made from.
@@ -917,6 +919,7 @@ pub(crate) fn open_new(app: &mut Moonglow, kind: BlueprintKind) {
         own,
         asking: false,
         plan: None,
+        error: None,
     });
 }
 
@@ -1012,7 +1015,10 @@ pub(crate) fn new_window(app: &mut Moonglow, ctx: &egui::Context) {
                         ui.weak(path.display().to_string());
                     }
                     None => {
-                        ui.weak(format!("The {} of a file, module or hak", w.kind.skeleton_key()));
+                        ui.weak(format!(
+                            "The {} of a file, a module, or a hak",
+                            w.kind.skeleton_key()
+                        ));
                     }
                 }
             });
@@ -1066,6 +1072,9 @@ pub(crate) fn new_window(app: &mut Moonglow, ctx: &egui::Context) {
             ));
         }
         ui.weak("Edit › Undo takes it back, with the blueprints moved.");
+        if let Some(e) = &w.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
         let ready = matches!(made, Some(Ok(_)));
         let foot = if w.asking {
             ui.label("Replace the module's own categories?");
@@ -1080,17 +1089,23 @@ pub(crate) fn new_window(app: &mut Moonglow, ctx: &egui::Context) {
     {
         let read = palette::skeleton_file(&path, w.kind);
         w.file = Some((path, read));
+        w.plan = None;
     }
     if choose_folder && let Some(path) = app.dialogs.pick_folder("Choose a Module Folder", None) {
         let read = palette::skeleton_file(&path, w.kind);
         w.file = Some((path, read));
+        w.plan = None;
     }
     match footed {
         Some(f) if f.pressed.main() && w.own && !w.asking => {
             w.asking = true;
             app.palette_new = Some(w);
         }
-        Some(f) if f.pressed.main() => make(app, w),
+        Some(f) if f.pressed.main() => {
+            if let Some(w) = make(app, w) {
+                app.palette_new = Some(w);
+            }
+        }
         Some(f) if f.pressed.cancelled() => {}
         _ => app.palette_new = Some(w),
     }
@@ -1098,19 +1113,57 @@ pub(crate) fn new_window(app: &mut Moonglow, ctx: &egui::Context) {
 
 /// Make: the plan made again against the module as it is now, applied as
 /// one step; Palette Categories then shows the new list.
-fn make(app: &mut Moonglow, w: NewPaletteWindow) {
-    if let Some(ws) = app.ws.as_mut()
-        && let Err(e) = ws.flush()
-    {
-        app.log.error(e.to_string());
-        return;
+/// What changed while the window was open (a Palette Categories window
+/// with changes, a skeleton of the module's, other blueprints) stops it:
+/// the window stays, showing why or what Make would do now (`Some`).
+fn make(app: &mut Moonglow, mut w: NewPaletteWindow) -> Option<NewPaletteWindow> {
+    // (Palette Categories on this kind with changes: its OK would put back
+    // its list. Another kind's stays as it is.)
+    let up = app.palette_categories.as_ref().filter(|c| c.kind == w.kind).map(|c| c.changed);
+    if up == Some(true) {
+        w.error = Some("Palette Categories has changes: OK or Cancel them first".into());
+        return Some(w);
     }
-    match plan(app, &w) {
-        Ok(made) => match app.apply(new_palette_command(w.kind, &made)) {
-            Ok(()) => open(app, w.kind),
-            Err(e) => app.log.error(format!("New Palette: {e}")),
-        },
-        Err(e) => app.log.error(format!("New Palette: {e}")),
+    let ws = app.ws.as_mut()?;
+    if let Err(e) = ws.flush() {
+        w.error = Some(e.to_string());
+        return Some(w);
+    }
+    let own = ws.module.contains(&w.kind.skeleton_key());
+    if own && !w.asking {
+        (w.own, w.asking) = (true, true);
+        return Some(w);
+    }
+    let made = match plan(app, &w) {
+        Ok(made) => made,
+        Err(e) => {
+            w.error = Some(e);
+            return Some(w);
+        }
+    };
+    // (Not what the window said: it shows what Make does now, for another
+    // click.)
+    if w.plan.as_ref().is_some_and(|(_, shown)| shown.as_ref() != Ok(&made)) {
+        let key = w.plan_key();
+        w.plan = Some((key, Ok(made)));
+        w.error = Some("The module changed: this is what Make does now".into());
+        return Some(w);
+    }
+    match app.apply(new_palette_command(w.kind, &made)) {
+        Ok(()) => {
+            if up.is_some() {
+                app.palette_categories = None;
+            }
+            // (Another kind's window stays, with its changes.)
+            if app.palette_categories.is_none() {
+                open(app, w.kind);
+            }
+            None
+        }
+        Err(e) => {
+            w.error = Some(format!("New Palette: {e}"));
+            Some(w)
+        }
     }
 }
 
