@@ -2141,7 +2141,10 @@ fn shrine_pool_look() {
 /// `MG_APPEARANCE=179` (a chair, whose back shows which way it turns),
 /// `0,0,0;45,0,0;0,45,0;0,0,45;90,45,0`, then
 /// `0,45,45;90,0,45;90,45,45;60,30,70;-40,60,20` and translations and
-/// scales one axis at a time settled `VisualTransform::matrix`. Both
+/// scales one axis at a time settled `VisualTransform::matrix`.
+/// `MG_CREATURE` (a creature blueprint) places creatures instead of the
+/// placeables. One scale per run (`0,0,0,1,2.5,1`, ...) shows which
+/// scale fields the client draws. Both
 /// views go to `target/test-output/client_visual_transforms/`.
 #[test]
 #[ignore]
@@ -2168,6 +2171,14 @@ fn visual_transforms_look() {
     let appearance =
         std::env::var("MG_APPEARANCE").ok().and_then(|a| a.parse().ok()).unwrap_or(447u32);
     bp.root.set("Appearance", Value::Dword(appearance));
+    let creature = std::env::var("MG_CREATURE").ok();
+    if let Some(name) = &creature {
+        bp = Gff::read(&game.resman.get_named(name, ResType::UTC).unwrap()).unwrap();
+    }
+    let (res_type, kind) = match creature {
+        Some(_) => (ResType::UTC, mg_area::ObjectKind::Creature),
+        None => (ResType::UTP, mg_area::ObjectKind::Placeable),
+    };
     let none = |_: ResRef| None;
     let placing = Placing { game: &game, item: &none };
     let mirror = mg_area::VisualTransform {
@@ -2214,15 +2225,17 @@ fn visual_transforms_look() {
     let mut placed = Vec::new();
     for (i, (visual, is_static, useable)) in mirrors.into_iter().enumerate() {
         let at = Placement { position: [17.2 + 1.4 * i as f32, 23.0, 0.0], rotation: bearing };
-        let mut p = instance(&placing, ResType::UTP, &bp.root, at, &[]).unwrap();
-        p.set("Static", Value::Byte(is_static));
-        p.set("Useable", Value::Byte(useable));
+        let mut p = instance(&placing, res_type, &bp.root, at, &[]).unwrap();
+        if res_type == ResType::UTP {
+            p.set("Static", Value::Byte(is_static));
+            p.set("Useable", Value::Byte(useable));
+        }
         if let Some(v) = visual {
             p.set("VisTransformList", mg_area::edit::visual_transform_list(v));
         }
         placed.push(p);
     }
-    git.root.set("Placeable List", Value::List(placed));
+    git.root.set(kind.list(), Value::List(placed));
     m.set_gff(git_key, &git).unwrap();
     m.save_as(&ModuleLocation::Archive(dir.join("user/modules/MgScene.mod"))).unwrap();
     let client = client_screenshot(&dir, "MgScene");
