@@ -32,6 +32,8 @@ mod aurora_levelup;
 mod aurora_lighting_scheme;
 #[path = "../aurora_new.rs"]
 mod aurora_new;
+#[path = "../aurora_new_palette.rs"]
+mod aurora_new_palette;
 #[path = "../aurora_off_walkable.rs"]
 mod aurora_off_walkable;
 #[path = "../aurora_palette_add.rs"]
