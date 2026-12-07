@@ -5111,6 +5111,22 @@ go, so that none leaves the palette.
   (`docs/parity/aurora-ui-inventory.md`, decoded from Aurora's forms).
 - **Moonglow:** `crates/mg-ui/src/palette_categories.rs` (`delete`).
 
+A module skeleton made anew (Moonglow's New Palette: one category from
+nothing, `NAME` and `ID` 0, `RESTYPE` and `NEXT_USEABLE_ID` at the
+root, no "assign to new category" node; or a skeleton file kept as it
+is) reads in Aurora as any skeleton of the module's: the Custom tab
+shows the custom palette's categories by name with their entries, a
+save writes the skeleton back byte for byte and keeps every entry, and
+Refresh Palette makes the same entries (a hak's blueprint in a category
+the skeleton lacks left out, a hidden one too). Aurora writes a
+category's `NAME` before its `ID`.
+
+- **Checked:** Aurora, `aurora_new_palette.rs` (the captures
+  `newpal/`, made by `examples/new_palette_probe_module.rs`).
+- **Moonglow:** `crates/mg-module/src/palette.rs` (`new_palette`,
+  `empty_skeleton`, `skeleton_file`), `palette_categories.rs`
+  (`new_window`).
+
 ### Build › Compile › Encounters
 
 Each `CreatureList` entry's `CR` and `Appearance` are refreshed from its
