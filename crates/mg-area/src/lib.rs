@@ -1198,10 +1198,6 @@ mod tests {
     use super::*;
     use mg_gff::Value;
 
-    /// An encounter's outline color is read into its object (none without
-    /// the field), and an edit of it alone is one of where an object
-    /// stands and how it is marked: its look kept, not read again.
-    #[cfg(feature = "edit")]
     /// A door, a placeable or an item is drawn turned as the game client
     /// turns it, cut to the tenth of a degree below (issue 65: a Bearing
     /// of 90° is drawn at 89.9°), and stands, for its walkmesh, as its
@@ -1237,6 +1233,10 @@ mod tests {
         assert_eq!(creature.model_transform(), creature.transform());
     }
 
+    /// An encounter's outline color is read into its object (none without
+    /// the field), and an edit of it alone is one of where an object
+    /// stands and how it is marked: its look kept, not read again.
+    #[cfg(feature = "edit")]
     #[test]
     fn an_outline_color_is_read_and_its_edit_keeps_the_look() {
         use mg_core::{ResRef, ResType};
