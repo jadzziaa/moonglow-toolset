@@ -170,6 +170,8 @@ pub fn apply_tokens(ctx: &egui::Context, base: Theme, tokens: &Tokens, editors: 
         None => 0,
     };
     let now = Applied { theme: base, tokens: *tokens, editors, revision };
+    let wanted = Theme::ALL.map(|t| if t == base { *tokens } else { t.tokens() });
+    LAST_APPLIED.with(|l| l.set(Some(wanted)));
     if before == Some(now) && ctx.theme() == base.egui() {
         return;
     }
@@ -178,7 +180,7 @@ pub fn apply_tokens(ctx: &egui::Context, base: Theme, tokens: &Tokens, editors: 
     let slots_id = applied_id().with("slots");
     let mut slots = ctx.data(|d| d.get_temp::<Slots>(slots_id)).unwrap_or(Slots([None; 2]));
     for (i, t) in Theme::ALL.into_iter().enumerate() {
-        let want = if t == base { *tokens } else { t.tokens() };
+        let want = wanted[i];
         if slots.0[i] != Some(want) {
             if want != t.tokens() {
                 keep_user_tokens(t == Theme::Dark, want);
@@ -201,6 +203,20 @@ pub fn apply_tokens(ctx: &egui::Context, base: Theme, tokens: &Tokens, editors: 
 /// style and no context. Process-wide, as a style is: a style is matched
 /// to its tokens by its panel and selection fills.
 static USER_TOKENS: std::sync::Mutex<Vec<(bool, Tokens)>> = std::sync::Mutex::new(Vec::new());
+
+thread_local! {
+    /// The tokens of each slot (dark, light) that the latest [`apply_tokens`]
+    /// on this thread wrote: the window drawn on this thread, whose menus
+    /// [`crate::controls::tokens_of`] styles. Read before [`USER_TOKENS`],
+    /// which another thread's window (a test's) changes.
+    static LAST_APPLIED: std::cell::Cell<Option<[Tokens; 2]>> = const { std::cell::Cell::new(None) };
+}
+
+/// The tokens of the slot of that lightness that the latest [`apply_tokens`]
+/// on this thread wrote.
+pub(crate) fn last_applied(dark: bool) -> Option<Tokens> {
+    LAST_APPLIED.with(|l| l.get()).map(|w| w[if dark { 0 } else { 1 }])
+}
 
 /// How many user themes' tokens [`USER_TOKENS`] keeps.
 const USER_TOKENS_KEPT: usize = 8;
