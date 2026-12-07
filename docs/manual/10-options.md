@@ -817,7 +817,7 @@ checks** are each enabled plugin's checks. A check that you left out of
 a plugin that is not enabled now stays listed there too, so that you can
 check it again.
 **Also leave out** takes these, separated by commas: haks
-(`tdod_tiles01.hak`), the `override` or `development` folder, resources
+(`tdod_tiles01.hak`), globs of haks (`hak:cep2*`), the `override` or `development` folder, resources
 (a tileset, `ttr01.set`, with its tiles' models, a 2DA, or a model),
 globs of resources (`ashto_*.mdl`, `[tz]cn01.set`), and what only your
 own content has (`references:override`, `references:userpatch`,
@@ -827,12 +827,13 @@ with its extension, and case is not important. It takes `*`, `?`,
 `[abc]`, `[a-z]`, `[!abc]`, and `{a,b}` ([Build, verify and
 test](09-build-and-test.md#verify-module) tells what each one matches).
 If a word is none of these, Moonglow says so under the field, and does
-not keep it. This includes a glob in a hak's name, and a glob that
-Moonglow cannot read (`[tz.set`), with the reason. When a module is
-open, the field shows under it how many resources each glob matches
-(`[tz]cn01.set: 2 resources`). If a word leaves nothing
-out (no resource of the module matches it, or the module has no such
-hak), the field gives a warning. Moonglow keeps the word, because your
+not keep it. This includes a glob in a group, a check, or a category of
+references, and a glob that Moonglow cannot read (`[tz.set`), with the
+reason. When a module is open, the field shows under it how many
+resources or haks each glob matches (`[tz]cn01.set: 2 resources`,
+`hak:cep2*: 16 haks`). If a word leaves nothing out (no resource of the
+module matches it, or no hak of the module does), the field gives a
+warning. Moonglow keeps the word, because your
 list can name content of another module. The project file's `[verify]
 skip` also leaves things out, for the whole team
 ([The project file](03-modules.md#the-project-file-moonglowtoml)).

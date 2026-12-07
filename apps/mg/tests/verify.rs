@@ -165,9 +165,89 @@ fn verify_skip_takes_globs_and_the_projects_words() {
     assert!(!wrong.status.success());
     let said = String::from_utf8_lossy(&wrong.stderr);
     assert!(said.contains("[tz.set: missing ']'"), "{said}");
-    let wrong = verify(&["--skip", "cep2_*.hak"]);
+    let wrong = verify(&["--skip", "references:*"]);
     let said = String::from_utf8_lossy(&wrong.stderr);
-    assert!(said.contains("only a resource's name takes a glob"), "{said}");
+    assert!(said.contains("only the name of a resource or a hak takes a glob"), "{said}");
+}
+
+/// A hak word takes the globs resource names take (GitHub issue 66), in
+/// `--skip` and in the project's `[verify] skip`: each hak matched is left
+/// out and named in the JSON, a glob that matches none is warned of, and a
+/// word of the project's that can't be read is warned of too.
+#[test]
+fn verify_skip_takes_globs_of_haks() {
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("mg-verify-skip-haks");
+    let user = dir.join("user");
+    std::fs::create_dir_all(user.join("hak")).unwrap();
+    // Three haks, each with a material that names a texture nowhere.
+    let haks = ["cep2_core", "cep2_tex", "other_stuff"];
+    for (i, hak) in haks.iter().enumerate() {
+        let mut w = mg_erf::ErfWriter::new(*b"HAK ");
+        let name = ResRef::from_str(&format!("mg_mat{i}")).unwrap();
+        w.add(name, ResType::MTR, b"texture0 mg_nowhere\n".to_vec()).unwrap();
+        std::fs::write(user.join(format!("hak/{hak}.hak")), w.to_bytes().unwrap()).unwrap();
+    }
+    let mut m = Module::open(&root.join("data/mod/Neverwinter Chess.mod")).unwrap();
+    let mut info = m.info().unwrap();
+    info.root.set("Mod_HakList", mg_module::attach::hak_list(&info.root, &haks.map(String::from)));
+    m.set_info(&info).unwrap();
+    let module = dir.join("haks.mod");
+    m.save_as(&ModuleLocation::Archive(module.clone())).unwrap();
+    let verify = |args: &[&str]| {
+        let mut mg = crate::mg_on(&root, Some(user.as_ref()));
+        let out = mg.args(["verify", "--json"]).args(args).arg(&module).output().unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
+        json
+    };
+    let sources = |json: &serde_json::Value| {
+        let mut s: Vec<String> = (json["findings"].as_array().unwrap().iter())
+            .map(|f| f["source"].as_str().unwrap().to_string())
+            .collect();
+        s.sort();
+        s.dedup();
+        s
+    };
+    assert_eq!(sources(&verify(&[])), haks.map(|h| format!("hak:{h}")));
+    for word in ["hak:CEP2*", "cep2*.hak", "hak:cep2_{core,tex}"] {
+        let json = verify(&["--skip", word]);
+        assert_eq!(sources(&json), ["hak:other_stuff"], "{word}");
+        assert_eq!(
+            json["skipped"][word.to_ascii_lowercase()],
+            serde_json::json!({ "from": ["--skip"], "matched": ["hak:cep2_core", "hak:cep2_tex"] }),
+            "{word}"
+        );
+    }
+    std::fs::write(
+        dir.join("haks.moonglow.toml"),
+        "[verify]\nskip = [\"hak:cep2*\", \"gone*.hak\", \"references:*\"]\n",
+    )
+    .unwrap();
+    let json = verify(&["--skip", "hak:cep2*"]);
+    assert_eq!(sources(&json), ["hak:other_stuff"]);
+    assert_eq!(json["skipped"]["hak:cep2*"]["from"], serde_json::json!(["project", "--skip"]));
+    assert_eq!(
+        json["skipped"]["gone*.hak"],
+        serde_json::json!({ "from": ["project"], "matched": [] })
+    );
+    let notes: Vec<&str> =
+        json["notes"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+    assert!(
+        notes.contains(
+            &"warning: gone*.hak (from the project) leaves nothing out: no hak of the module \
+              matches it"
+        ),
+        "{notes:#?}"
+    );
+    // The word that can't be read: once, as a warning.
+    let refused: Vec<&&str> = notes.iter().filter(|n| n.contains("references:*")).collect();
+    assert_eq!(refused.len(), 1, "{notes:#?}");
+    assert!(
+        refused[0].starts_with("warning: ")
+            && refused[0].ends_with("(Verify does not leave it out)"),
+        "{notes:#?}"
+    );
 }
 
 /// Variables in an area's ARE, which the game does not read (it reads an

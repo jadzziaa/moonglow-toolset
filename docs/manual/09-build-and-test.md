@@ -725,12 +725,13 @@ button is beside the finding. Problems comes to the front when Verify
 found anything. You can leave some of the check out (for example, a
 hak's tileset errors that you are not going to fix). To do this, uncheck
 its group, or one of its checks, in **Options › Verify**. Or name the
-hak, the tileset, or a glob of resources there. The project file's
+hak, the tileset, a glob of haks, or a glob of resources there. The project file's
 `[verify] skip` leaves things out for the whole team, together with
 your Options. The summary line says what was left out, not checked. It
 gives each thing with the count of resources that it left out and where
 it was given (`ashto_*.mdl (36 resources, from the project and
-Options)`). If a thing leaves nothing out, the log gives a warning. Verify writes no file of its own. If it found anything, its
+Options)`). If a thing leaves nothing out, or if Verify cannot read a word of the
+project file, the log gives a warning. Verify writes no file of its own. If it found anything, its
 summary line says that the findings are in Problems. There, a
 right-click copies or saves them (the heading's **Save These Findings
 As…**). To see only some findings, use the filter at the top of
@@ -884,7 +885,10 @@ commas. WHAT can be one of these:
   (`references:override`, `references:userpatch`, `references:workshop`,
   or all three as `references:local`): your override folder,
   userpatch.ini's haks, and Workshop items;
-- a hak (`tdod_tiles01.hak` or `hak:tdod_tiles01`);
+- a hak (`tdod_tiles01.hak` or `hak:tdod_tiles01`), or the haks that a
+  glob matches (`hak:cep2*`, `hak:cep2_{core,tex}`, `cep2*.hak`). A glob
+  matches the whole name of a hak, without `.hak`. It takes the same
+  signs as a glob of resources (below), and case is not important;
 - the `override` or `development` folder;
 - one resource: a tileset (`ttr01.set`, with its tiles' models), a 2DA,
   or a model;
@@ -896,8 +900,8 @@ commas. WHAT can be one of these:
   matches one letter in the range, and `[!abc]` matches one letter that
   is not in the brackets. `{a,b}` matches one of the alternatives
   (`{helm,ashto}_*.mdl`). This is the same rule as the project file's
-  `[used]`. Only a resource takes a glob. A group, a check, a category
-  of references, and a hak are named in full. The command refuses a glob
+  `[used]`. Only a resource and a hak take a glob. A group, a check, and
+  a category of references are named in full. The command refuses a glob
   in such a word, and a glob that it cannot read (`[tz.set`, where the
   `]` is missing).
 
@@ -915,12 +919,18 @@ The JSON's `skipped` has an entry for each thing left out. The entry's
 Verify finds them among the resources of the module and its custom
 content (haks, override, development). The text output has a line for
 each thing left out, with the count of resources and where it was given
-(`left out\tashto_*.mdl (2 resources, from --skip): not checked`). If a
+(`left out\tashto_*.mdl (2 resources, from --skip): not checked`). A glob
+of haks has the haks that it left out in `matched`, as `hak:NAME`
+(`"hak:cep2*": {"from": ["project"], "matched": ["hak:cep2_core",
+"hak:cep2_tex"]}`), and the count of haks in its line. If a
 resource, a glob, or a hak leaves nothing out, the command gives a
 warning (`nothing_*.mdl (from --skip) leaves nothing out: no resource of
 the module or its custom content matches it`). This is on stderr, or in
 the JSON's `notes`. It is a warning, not an error, because a team's list
-can name content that one module does not have. `mg verify --timings`
+can name content that one module does not have. A word of the project
+file that Verify cannot read also gives a warning each time that Verify
+runs, with its line, and says that Verify does not leave it out. `mg
+verify --timings`
 says how long each part of the check took.
 
 A finding's `fix` in the JSON is the fix that the finding offers, as an

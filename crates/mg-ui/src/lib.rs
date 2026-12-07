@@ -8679,7 +8679,9 @@ impl Moonglow {
                 // is said.)
                 let mut skip = skip.clone();
                 skip.resolve(&game.resman);
-                let unmatched = skip.unmatched_warnings();
+                // (As is a word of the project's that couldn't be read.)
+                let mut unmatched = job.module.project_file.verify_refused_warnings();
+                unmatched.extend(skip.unmatched_warnings());
                 // (A project's scripts compiled, in a copy, for the
                 // references: its compiled scripts are build output. A
                 // group left out isn't checked.)

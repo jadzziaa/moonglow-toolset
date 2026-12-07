@@ -402,7 +402,8 @@ impl Eq for VerifyFound {}
 
 impl VerifyFound {
     /// The lines under the field: the words not kept (a glob that can't
-    /// be read with why), each glob with how many resources it matched, a word that leaves nothing out warned of, and the
+    /// be read with why), each glob with how many resources or haks it
+    /// matched, a word that leaves nothing out warned of, and the
     /// project's other words.
     fn lines(&mut self, text: &str) -> &[(bool, String)] {
         use mg_module::doctor::{Given, Skip};
@@ -444,11 +445,25 @@ impl VerifyFound {
                         lines.push((false, format!("{w}: {n}{from}")));
                     }
                 }
+                for w in skip.words() {
+                    let Some(h) = skip.matched_haks(w).filter(|h| !h.is_empty()) else {
+                        continue;
+                    };
+                    let from = match skip.given(w) {
+                        [Given::Options] => String::new(),
+                        _ => format!(" ({})", skip.from(w)),
+                    };
+                    let n = match h.len() {
+                        1 => "1 hak".to_string(),
+                        n => format!("{n} haks"),
+                    };
+                    lines.push((false, format!("{w}: {n}{from}")));
+                }
                 lines.extend(skip.unmatched_warnings().into_iter().map(|w| (true, w)));
             }
             let theirs: Vec<&str> = (skip.words().iter())
                 .filter(|w| skip.given(w).contains(&Given::Project))
-                .filter(|w| skip.matched(w).is_none())
+                .filter(|w| skip.matched(w).is_none() && skip.matched_haks(w).is_none())
                 .map(String::as_str)
                 .collect();
             if !theirs.is_empty() {
