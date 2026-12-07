@@ -3,11 +3,15 @@
 //! blueprints, the findings' "Which blueprints' visual transforms are
 //! read").
 
+use std::sync::Arc;
+
 use egui::Ui;
+use glam::Vec3;
 use mg_core::ResType;
-use mg_edit::Edit;
-use mg_gff::Struct;
+use mg_edit::{Edit, GffPath};
+use mg_gff::{Struct, Value};
 use mg_resman::ResKey;
+use mg_uikit::{Icon, IconButton};
 
 use super::Form;
 
@@ -41,8 +45,12 @@ pub(super) fn row(f: &mut Form<'_>, ui: &mut Ui) -> bool {
     }
     let Some(shown) = f.field("Scale", ROW) else { return false };
     let all_static = f.list_targets().iter().all(|t| is_static(&t.at));
-    shown.label(ui);
-    ui.add_enabled_ui(!all_static, |ui| field(f, ui, &shown.name));
+    let mut label = shown.label(ui);
+    // (The project's own tip, where it has one, is already on the name.)
+    if shown.tip.is_none() {
+        label = label.on_hover_text(DRAWN);
+    }
+    ui.add_enabled_ui(!all_static, |ui| field(f, ui, &shown.name, label.id));
     true
 }
 
@@ -50,64 +58,174 @@ pub(super) fn row(f: &mut Form<'_>, ui: &mut Ui) -> bool {
 /// the older VisualTransform's), so it is a row of several fields.
 const ROW: &str = "row:Scale";
 
-/// The slider (the area's view shows a placed object's scale as it is
-/// dragged) and the number, set on each of the objects edited together, the
-/// rest of its own transform left. A static placeable takes none.
-fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str) {
+/// The axes' names, as their fields in the file and in the row.
+const AXES: [&str; 3] = ["ScaleX", "ScaleY", "ScaleZ"];
+
+/// The room the slider, the lock, and the three numbers take on one line.
+const ONE_LINE: f32 = 540.0;
+
+/// What the row's names say on hover.
+const DRAWN: &str = "The game draws ScaleX on all three axes, not ScaleY or ScaleZ.";
+
+/// Whether the lock is on as the row opens: each object edited has its
+/// three axes alike.
+fn opens_locked(mut scales: impl Iterator<Item = Vec3>) -> bool {
+    scales.all(|s| s.x == s.y && s.y == s.z)
+}
+
+/// What an object's scales `now` become with `axis` set to `value`:
+/// all three with the lock on.
+fn with_axis(mut now: Vec3, axis: usize, value: f32, locked: bool) -> Vec3 {
+    if locked {
+        return Vec3::splat(value);
+    }
+    now[axis] = value;
+    now
+}
+
+/// What setting `axis` to `value` writes on the object `s`, its
+/// blueprint (a placed object's) `blueprint`: `None` for a static
+/// placeable, which takes no transform.
+fn set_on(
+    s: &Struct,
+    axis: usize,
+    value: f32,
+    locked: bool,
+    blueprint: impl FnOnce() -> Option<Struct>,
+) -> Option<Vec<(&'static str, Option<Value>)>> {
+    if is_static(s) {
+        return None;
+    }
+    let to = with_axis(mg_area::edit::scale_axes_of(s), axis, value, locked);
+    // (Set to 1 over a blueprint that isn't: an entry at rest stays.)
+    let blueprint = if to == Vec3::ONE { blueprint() } else { None };
+    Some(mg_area::edit::scale_axes_fields_over(s, to, blueprint.as_ref()))
+}
+
+/// The row's lock, a view's own state (nothing of it is in the file), as
+/// it was last drawn: the frame, and the other objects edited then.
+#[derive(Clone)]
+struct Lock {
+    frame: u64,
+    also: Arc<Vec<(ResKey, GffPath)>>,
+    on: bool,
+}
+
+/// The slider of `ScaleX` (the area's view shows a placed object's scale as
+/// it is dragged) with the lock, and the three numbers, set on each of the
+/// objects edited together, the rest of its own transform left. A static
+/// placeable takes none.
+fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str, name: egui::Id) {
     let targets = f.list_targets();
-    let current = mg_area::edit::scale_of(&f.root);
-    f.mark_if(ui, "Scale", targets.iter().any(|t| mg_area::edit::scale_of(&t.at) != current));
+    let current = mg_area::edit::scale_axes_of(&f.root);
+    let scales = || targets.iter().map(|t| mg_area::edit::scale_axes_of(&t.at));
+    // (Kept while the row stays drawn for the same objects: opened again,
+    // it takes what their scales say.)
+    let id = f.id("scale-lock");
+    let frame = ui.ctx().cumulative_frame_nr();
+    let mut locked = ui
+        .data(|d| d.get_temp::<Lock>(id))
+        .filter(|l| l.frame + 1 >= frame && l.also == f.also)
+        .map_or_else(|| opens_locked(scales()), |l| l.on);
     let range = 0.01..=100.0f32;
+    // (The axis set, and its value.)
     let mut asked = None;
-    ui.horizontal(|ui| {
-        let mut v = current;
-        let number = 72.0 + ui.spacing().item_spacing.x;
-        let rail = ui.spacing().slider_width.min(ui.available_width() - number).max(32.0);
-        ui.spacing_mut().slider_width = rail;
-        // (Short to tall, logarithmic: 1 in its middle. Another value the
-        // number has shows at its end, and stays.)
-        let slider = egui::Slider::new(&mut v, 0.25..=4.0)
-            .logarithmic(true)
-            .show_value(false)
-            .clamping(egui::SliderClamping::Edits);
-        let r = mg_uikit::slider(ui, slider);
-        v = (v * 100.0).round() / 100.0;
-        if r.dragged() {
-            f.app.scaling = Some(crate::area_tools::Scaling {
-                git: f.key,
-                paths: f.targets().filter(|(k, _)| *k == f.key).map(|(_, p)| p.clone()).collect(),
-                scale: v,
-                frame: ui.ctx().cumulative_frame_nr(),
+    let mut held = None;
+    // (One line where there is room, which keeps an item's page as short as
+    // it was; else the numbers under the slider, one under another. By what
+    // is in sight: a grid's cell is as wide as it was last drawn.)
+    let wide = ui.clip_rect().right() - ui.cursor().left() >= ONE_LINE;
+    let body = |ui: &mut Ui| {
+        ui.horizontal(|ui| {
+            let mut v = current.x;
+            let button = ui.spacing().interact_size.y + ui.spacing().item_spacing.x;
+            let rail = ui.spacing().slider_width.min(ui.available_width() - button).max(32.0);
+            ui.spacing_mut().slider_width = rail;
+            // (Short to tall, logarithmic: 1 in its middle. Another value the
+            // number has shows at its end, and stays.)
+            let slider = egui::Slider::new(&mut v, 0.25..=4.0)
+                .logarithmic(true)
+                .show_value(false)
+                .clamping(egui::SliderClamping::Edits);
+            // (Named by the row, which is not on its line for the kit to see.)
+            let r = mg_uikit::slider(ui, slider).labelled_by(name);
+            v = (v * 100.0).round() / 100.0;
+            if r.dragged() {
+                f.app.scaling = Some(crate::area_tools::Scaling {
+                    git: f.key,
+                    paths: f
+                        .targets()
+                        .filter(|(k, _)| *k == f.key)
+                        .map(|(_, p)| p.clone())
+                        .collect(),
+                    scale: v,
+                    frame: ui.ctx().cumulative_frame_nr(),
+                });
+                ui.ctx().request_repaint();
+            }
+            if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                asked = Some((0, v));
+            }
+            let icon = if locked { Icon::Lock } else { Icon::Unlock };
+            let lock = IconButton::new(icon, "Lock Scale").icon_only(true).selectable(locked);
+            if ui.add(lock).on_hover_text("Lock Scale: set the three scales together").clicked() {
+                locked = !locked;
+            }
+            // (Its held value in ScaleX's number: the one to be set.)
+            held = r.dragged().then_some(v);
+        });
+        // (Room for the "≠" between a name and its number.)
+        let between = if f.several() { 19.0 } else { ui.spacing().item_spacing.x };
+        let mut number = |f: &mut Form<'_>, ui: &mut Ui, axis: usize| {
+            let name = AXES[axis];
+            crate::widgets::field_label(ui, name).on_hover_text(DRAWN);
+            f.mark_if(ui, name, scales().any(|s| s[axis] != current[axis]));
+            let drawn = held.filter(|_| axis == 0 || locked);
+            let shown = drawn.unwrap_or(current[axis]);
+            let spun = crate::widgets::spin_with(ui, shown, range.clone(), 0.1, |d| {
+                d.speed(0.01).max_decimals(2)
             });
-            ui.ctx().request_repaint();
+            asked = asked.or(spun.map(|x| (axis, x)));
+        };
+        if wide {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = between;
+                for axis in 0..AXES.len() {
+                    number(f, ui, axis);
+                    ui.add_space(4.0);
+                }
+            });
+        } else {
+            let gaps = [between, ui.spacing().item_spacing.y];
+            egui::Grid::new(id.with("axes")).num_columns(2).spacing(gaps).show(ui, |ui| {
+                for axis in 0..AXES.len() {
+                    number(f, ui, axis);
+                    ui.end_row();
+                }
+            });
         }
-        // (Its held value beside it: the number is the one to be set.)
-        let shown = if r.dragged() { v } else { current };
-        if r.drag_stopped() || (r.changed() && !r.dragged()) {
-            asked = Some(v);
-        }
-        let spun =
-            crate::widgets::spin_with(ui, shown, range, 0.1, |d| d.speed(0.01).max_decimals(2));
-        asked = asked.or(spun);
-    });
+    };
+    match wide {
+        true => ui.horizontal(body),
+        false => ui.vertical(body),
+    };
+    ui.data_mut(|d| d.insert_temp(id, Lock { frame, also: f.also.clone(), on: locked }));
     // (In hundredths, as it shows: ten steps down from 2 came to 0.9999998,
     // not 1.)
-    let Some(x) = asked.map(|x| (x * 100.0).round() / 100.0) else { return };
+    let Some((axis, x)) = asked.map(|(a, x)| (a, (x * 100.0).round() / 100.0)) else { return };
     let mut out = mg_edit::lists::Outcome::default();
-    // (Set to 1 over a blueprint that isn't: an entry at rest stays.)
     let (restype, placed) = (f.restype(), f.is_instance());
-    let field = mg_rules::ObjectKind::resref_field_of(restype);
+    let resref = mg_rules::ObjectKind::resref_field_of(restype);
     for t in targets.iter() {
-        if is_static(&t.at) {
+        let blueprint = || {
+            let r = t.at.resref(resref).filter(|r| placed && !r.is_empty())?;
+            let key = ResKey::new(r, restype);
+            crate::area_view::placing(f.app, |_, read| read(key)).flatten()
+        };
+        let Some(fields) = set_on(&t.at, axis, x, locked, blueprint) else {
             out.left.push(format!("{}: static", t.name));
             continue;
-        }
-        let blueprint = (t.at.resref(field).filter(|r| placed && x == 1.0 && !r.is_empty()))
-            .and_then(|r| {
-                let key = ResKey::new(r, restype);
-                crate::area_view::placing(f.app, |_, read| read(key)).flatten()
-            });
-        let fields = mg_area::edit::scale_fields_over(&t.at, x, blueprint.as_ref());
+        };
         out.changed += usize::from(!fields.is_empty());
         out.edits.extend(fields.into_iter().map(|(label, value)| Edit::SetField {
             key: t.key,
@@ -116,7 +234,12 @@ fn field(f: &mut Form<'_>, ui: &mut Ui, what: &str) {
             value,
         }));
     }
-    f.apply_each(what, out, "Set on");
+    // (The step is named by the row, and by the axis where it is set alone.)
+    let what = match locked {
+        true => what.to_string(),
+        false => format!("{what} {}", &AXES[axis]["Scale".len()..]),
+    };
+    f.apply_each(&what, out, "Set on");
 }
 
 /// What the page says of the scale: a creature's blueprint has none, a
@@ -157,9 +280,111 @@ pub(super) fn note(f: &mut Form<'_>, ui: &mut Ui) {
     if (v.scale.y != v.scale.x || v.scale.z != v.scale.x) && !is_static(&f.root) {
         weak(
             ui,
-            "Its file's ScaleY or ScaleZ differs from its ScaleX, which the game scales by. \
-             They are kept until Scale is changed, which writes the three alike."
+            "Its ScaleY or ScaleZ differs from its ScaleX. The game draws ScaleX on all three \
+             axes."
                 .into(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Vec3;
+    use mg_gff::{Struct, Value};
+
+    use super::*;
+
+    fn scaled(x: f32, y: f32, z: f32) -> Struct {
+        let v = mg_area::VisualTransform { scale: Vec3::new(x, y, z), ..Default::default() };
+        let mut s = Struct::new(0);
+        s.set("VisTransformList", mg_area::edit::visual_transform_list(v));
+        s
+    }
+
+    fn set(s: &Struct, axis: usize, value: f32, locked: bool) -> Struct {
+        let mut out = s.clone();
+        for (label, value) in set_on(s, axis, value, locked, || None).expect("not static") {
+            match value {
+                Some(value) => out.set(label, value),
+                None => _ = out.remove(label),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_lock_opens_on_only_where_each_object_s_axes_are_alike() {
+        let alike = Vec3::splat(2.0);
+        assert!(opens_locked([alike, Vec3::ONE].into_iter()), "each its own size");
+        for odd in [Vec3::new(2.0, 1.0, 1.0), Vec3::new(1.0, 1.0, 2.0)] {
+            assert!(!opens_locked([odd].into_iter()), "{odd}");
+            assert!(!opens_locked([alike, odd].into_iter()), "any of them: {odd}");
+        }
+    }
+
+    #[test]
+    fn locked_sets_the_three_and_unlocked_one() {
+        let s = scaled(1.5, 1.5, 2.0);
+        let axes = |s: &Struct| mg_area::edit::scale_axes_of(s).to_array();
+        for axis in 0..3 {
+            assert_eq!(axes(&set(&s, axis, 3.0, true)), [3.0; 3]);
+        }
+        assert_eq!(axes(&set(&s, 0, 3.0, false)), [3.0, 1.5, 2.0]);
+        assert_eq!(axes(&set(&s, 1, 3.0, false)), [1.5, 3.0, 2.0]);
+        assert_eq!(axes(&set(&s, 2, 3.0, false)), [1.5, 1.5, 3.0]);
+        // A value ScaleX has already still evens the others.
+        assert_eq!(axes(&set(&s, 2, 1.5, true)), [1.5; 3]);
+        assert_eq!(set_on(&s, 0, 1.5, false, || None), Some(Vec::new()), "it has it");
+        // All at 1, nothing of it is left. One axis not at 1 keeps it.
+        assert!(!set(&s, 0, 1.0, true).contains("VisTransformList"));
+        let one = set(&scaled(1.0, 1.0, 2.0), 0, 1.0, false);
+        assert_eq!(axes(&one), [1.0, 1.0, 2.0]);
+        assert!(!set(&one, 2, 1.0, false).contains("VisTransformList"));
+    }
+
+    #[test]
+    fn an_axis_set_alone_leaves_all_else_of_the_entry() {
+        let mut s = scaled(1.5, 1.5, 1.5);
+        let mut list = s.list("VisTransformList").unwrap().to_vec();
+        let mut lerp = Struct::new(0);
+        lerp.set("TimerType", Value::Int(1));
+        lerp.set("ValueTo", Value::Float(1.5));
+        lerp.set("LerpType", Value::Int(2));
+        lerp.set("LerpDuration", Value::Float(4.0));
+        list[0].set("ScaleX", Value::Struct(lerp));
+        let axis = list[0].get("ScaleZ").unwrap().clone();
+        list[0].set("RotateY", axis);
+        list[0].set("SomethingElse", Value::Int(7));
+        let mut head = list[0].clone();
+        head.set("Scope", Value::Int(254));
+        list.push(head);
+        s.set("VisTransformList", Value::List(list.clone()));
+        let after = set(&s, 1, 3.0, false);
+        let now = after.list("VisTransformList").unwrap();
+        assert_eq!(now[1], list[1], "the head's own");
+        for field in &list[0].fields {
+            let label = field.label.to_string();
+            if label != "ScaleY" {
+                assert_eq!(now[0].get(&label), Some(&field.value), "{label}");
+            }
+        }
+        assert_eq!(now[0].child("ScaleY").and_then(|a| a.float("ValueTo")), Some(3.0));
+    }
+
+    #[test]
+    fn a_static_placeable_takes_none() {
+        let mut s = scaled(1.0, 2.0, 3.0);
+        s.set("Static", Value::Byte(1));
+        for locked in [true, false] {
+            assert_eq!(set_on(&s, 0, 2.0, locked, || None), None);
+        }
+    }
+
+    #[test]
+    fn all_at_1_over_a_scaled_blueprint_keeps_an_entry_at_rest() {
+        let blueprint = scaled(2.0, 2.0, 2.0);
+        let s = scaled(1.0, 1.0, 2.0);
+        let fields = set_on(&s, 2, 1.0, false, || Some(blueprint)).unwrap();
+        assert!(matches!(&fields[0].1, Some(Value::List(l)) if l.len() == 1), "{fields:?}");
     }
 }

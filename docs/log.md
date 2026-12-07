@@ -1,5 +1,15 @@
 # Update log
 
+## 2026-12-07
+
+* **Feature**: **ScaleX, ScaleY, and ScaleZ in the Scale row of Properties, with a lock** (GitHub issue 64; the owner's ruling "SC-1: B, SC-2: B"; mg-area, mg-ui; [Blueprints](manual/05-blueprints.md#an-objects-scale), [Areas](manual/04-areas.md)).
+  * **The row**: the slider (of `ScaleX`, with its live view in the area), a lock, and three number fields: one line where the form is wide, else the fields one under another (`blueprint::scale::ONE_LINE`; a taller row pushed an item's part pictures out of sight). Lock on: a change sets all three. Lock off: one axis (the slider: `ScaleX`). It opens on if each object edited has its three alike. The lock is view state only.
+  * **Drawing** is unchanged: `ScaleX` on all axes, as the client draws it. The tooltips and the manual say so. No Verify check (SC-2: B).
+  * **Writing**: only the axes that change (`mg_area::edit::scale_axes_fields`); the entry's other fields and other scopes stay. At 1, 1, 1 the entry goes, except over a scaled blueprint, as before.
+  * **Undo**: one step a change, named by the row (or the project's name), with the axis where set alone ("Scale Y").
+  * **Adjust Location** keeps its one Scale field, which writes the three alike, as Aurora's does; so do the area view's handle and wheel.
+  * Tests: mg-ui's `blueprint::scale` unit tests; `--test app` `the_scale_s_lock_sets_the_three_axes_together_or_one`, `the_scale_s_axes_edited_together_are_marked_and_set_one_by_one`, `the_scale_row_takes_the_project_s_name_and_is_hidden_by_it`. Pictures: screens.rs' `placeable_scale`.
+
 ## 2026-12-06
 
 * **Fix**: **Placeables on water and off walkable ground** (builder report BR81; the owner's ruling "OW-1: A, OW-2: A"; mg-render, mg-area, mg-ui; [Areas](manual/04-areas.md#water-and-tiles-with-no-walkmesh), [Painting placeables](manual/04-areas.md#painting-placeables)).

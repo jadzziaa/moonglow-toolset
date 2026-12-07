@@ -10563,7 +10563,7 @@ fn a_placed_creature_s_scale_is_set_in_its_properties() {
     select(&mut h, &[0, 1]);
     field(&h).scroll_to_me();
     h.run_steps(20);
-    let up = h.get_by_label("Scale: One More").rect().center();
+    let up = h.get_by_label("ScaleX: One More").rect().center();
     press(&h, up, true, egui::Modifiers::NONE);
     press(&h, up, false, egui::Modifiers::NONE);
     h.run_steps(60);
@@ -10571,7 +10571,7 @@ fn a_placed_creature_s_scale_is_set_in_its_properties() {
     assert_eq!(scales(&mut h), [1.1, 1.1]);
     let turned = |s: &mg_gff::Struct| mg_area::VisualTransform::read(s).unwrap().rotate.x;
     assert_eq!(list(&mut h).iter().map(turned).collect::<Vec<_>>(), [0.0, 30.0]);
-    let down = h.get_by_label("Scale: One Less").rect().center();
+    let down = h.get_by_label("ScaleX: One Less").rect().center();
     press(&h, down, true, egui::Modifiers::NONE);
     press(&h, down, false, egui::Modifiers::NONE);
     h.run_steps(60);
@@ -10588,7 +10588,7 @@ fn a_creature_s_blueprint_says_it_has_no_scale() {
     };
     h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Appearance");
     settle(&mut h);
-    assert!(h.query_by_label("Scale: One More").is_none());
+    assert!(h.query_by_label("ScaleX: One More").is_none());
     assert!(h.query_by_label_contains("A creature's blueprint has no Scale").is_some());
     if let Some(dir) = shot_dir("scale_bp_utc") {
         h.get_by_label_contains("A creature's blueprint has no Scale").scroll_to_me();
@@ -10612,7 +10612,7 @@ fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
         h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
         settle(&mut h);
         if t == ResType::UTD {
-            assert!(h.query_by_label("Scale: One More").is_none(), "a door has none");
+            assert!(h.query_by_label("ScaleX: One More").is_none(), "a door has none");
             continue;
         }
         let root = |h: &mut Harness<'_, Moonglow>| {
@@ -10628,14 +10628,14 @@ fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
             h.run_steps(60);
             settle(h);
         };
-        step(&mut h, "Scale: One More");
+        step(&mut h, "ScaleX: One More");
         // (The harness's frames are long: a press there repeats, alike each
         // way.)
         assert!(mg_area::edit::scale_of(&root(&mut h)) > 1.0, "{name}");
         if let Some(dir) = shot_dir(&copy) {
             h.render().expect("render").save(dir.join("page.png")).unwrap();
         }
-        step(&mut h, "Scale: One Less");
+        step(&mut h, "ScaleX: One Less");
         assert!(!root(&mut h).contains("VisTransformList"), "{name}: nothing left at 1");
         if t == ResType::UTI {
             continue;
@@ -10654,14 +10654,175 @@ fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
         h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("x", vec![edit])));
         settle(&mut h);
         assert!(h.query_by_label_contains("Uncheck Static to set one.").is_some());
-        let off = h.get_by_label("Scale: One More").accesskit_node().is_disabled();
+        let off = h.get_by_label("ScaleX: One More").accesskit_node().is_disabled();
         assert!(off, "off for a static one");
-        step(&mut h, "Scale: One More");
+        step(&mut h, "ScaleX: One More");
         assert_eq!(mg_area::edit::scale_of(&root(&mut h)), 1.0, "off for a static one");
         if let Some(dir) = shot_dir("scale_bp_static") {
             h.render().expect("render").save(dir.join("page.png")).unwrap();
         }
     }
+}
+
+/// A blueprint's three scales with their lock: on where they are alike,
+/// where a number sets all three; off, one axis alone; off as the row opens
+/// on scales that differ. The lock writes nothing, and each change is one
+/// step of Undo, named by the row and by the axis set alone.
+#[test]
+fn the_scale_s_lock_sets_the_three_axes_together_or_one() {
+    use egui::accesskit::Toggled;
+    let Some((mut h, key)) = blueprint_harness("plc_chest1", "scale_lock", ResType::UTP) else {
+        return;
+    };
+    settle(&mut h);
+    let root = |h: &mut Harness<'_, Moonglow>| field(h, &key);
+    let axes = |h: &mut Harness<'_, Moonglow>| mg_area::edit::scale_axes_of(&root(h)).to_array();
+    let click = |h: &mut Harness<'_, Moonglow>, label: &str| {
+        let at = h.get_by_label(label).rect().center();
+        press(h, at, true, egui::Modifiers::NONE);
+        press(h, at, false, egui::Modifiers::NONE);
+        h.run_steps(60);
+        settle(h);
+    };
+    let locked = |h: &Harness<'_, Moonglow>| {
+        h.get_by_label("Lock Scale").accesskit_node().toggled() == Some(Toggled::True)
+    };
+    let was = root(&mut h);
+    for name in ["ScaleX", "ScaleY", "ScaleZ"] {
+        assert!(h.query_by_label(&format!("{name}: One More")).is_some(), "{name}");
+    }
+    assert!(locked(&h), "alike: on");
+    click(&mut h, "ScaleY: One More");
+    let [x, y, z] = axes(&mut h);
+    assert!(x > 1.0 && x == y && y == z, "all three: {x} {y} {z}");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Scale"));
+    let alike = root(&mut h);
+    click(&mut h, "Lock Scale");
+    assert!(!locked(&h));
+    assert_eq!(root(&mut h), alike, "the lock writes nothing");
+    click(&mut h, "ScaleZ: One More");
+    let [x2, y2, z2] = axes(&mut h);
+    assert!((x2, y2) == (x, y) && z2 > z, "ScaleZ alone: {x2} {y2} {z2}");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Scale Z"));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(root(&mut h), alike, "one step");
+    assert!(!locked(&h), "stays as set while the row is shown");
+    h.state_mut().actions.push(mg_ui::Action::Redo);
+    settle(&mut h);
+    // Another page and back: the row opens again, its axes unequal.
+    for page in ["Lock", "Basic"] {
+        h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
+        settle(&mut h);
+    }
+    assert!(!locked(&h), "unequal: off");
+    // On over unequal axes writes nothing. The next number sets the three.
+    let unequal = root(&mut h);
+    click(&mut h, "Lock Scale");
+    assert!(locked(&h));
+    assert_eq!(root(&mut h), unequal);
+    click(&mut h, "ScaleX: One Less");
+    let [x, y, z] = axes(&mut h);
+    assert!(x == y && y == z, "all three: {x} {y} {z}");
+    for _ in 0..3 {
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+    }
+    assert_eq!(root(&mut h), was, "each one step");
+}
+
+/// Placed placeables edited together, differing in ScaleY alone: that
+/// number is marked, the lock opens off as one has unequal axes, and an
+/// axis set leaves each object its own other two.
+#[test]
+fn the_scale_s_axes_edited_together_are_marked_and_set_one_by_one() {
+    use egui::accesskit::Toggled;
+    use mg_area::ObjectKind::Placeable;
+    let uneven = |m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef| {
+        scaled_chests(m, game, area);
+        let key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&key).unwrap().unwrap();
+        let mut list = git.root.list("Placeable List").unwrap().to_vec();
+        let v = mg_area::VisualTransform {
+            scale: glam::Vec3::new(2.0, 3.0, 2.0),
+            ..Default::default()
+        };
+        list[1].set("VisTransformList", mg_area::edit::visual_transform_list(v));
+        git.root.set("Placeable List", mg_gff::Value::List(list));
+        m.set_gff(key, &git).unwrap();
+    };
+    let Some((mut h, area)) =
+        area_ui_harness_with("scale-axes-together", "ttr01", None, 4, None, &uneven)
+    else {
+        return;
+    };
+    h.set_size(egui::vec2(1500.0, 1200.0));
+    unfold_right_dock(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Properties));
+    settle(&mut h);
+    let git = ResKey::new(area, ResType::GIT);
+    let axes = |h: &mut Harness<'_, Moonglow>| -> Vec<[f32; 3]> {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let list = ws.doc(&git).unwrap().root.list("Placeable List").unwrap();
+        list.iter().map(|s| mg_area::edit::scale_axes_of(s).to_array()).collect()
+    };
+    let path = mg_edit::GffPath::root().item("Placeable List", 0);
+    h.state_mut().blueprint_pages.insert((git, path), "Basic");
+    let select = |h: &mut Harness<'_, Moonglow>, which: &[usize]| {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection = which.iter().map(|&i| (Placeable, i)).collect();
+        settle(h);
+        h.run_steps(20);
+    };
+    let marks = |h: &Harness<'_, Moonglow>| -> Vec<f32> {
+        h.query_all_by_value("mixed").map(|n| n.rect().center().y).collect()
+    };
+    let locked = |h: &Harness<'_, Moonglow>| {
+        h.get_by_label("Lock Scale").accesskit_node().toggled() == Some(Toggled::True)
+    };
+    select(&mut h, &[0]);
+    assert!(locked(&h), "one with its axes alike");
+    // (The same row for another selection opens anew.)
+    select(&mut h, &[0, 1]);
+    assert!(!locked(&h), "one of them has unequal axes");
+    h.get_by_label("ScaleY: One More").scroll_to_me();
+    h.run_steps(20);
+    // (Whole in a Right Dock at its narrowest, the marks' room and all.)
+    right_dock_width(&mut h, 280.0);
+    settle(&mut h);
+    h.get_by_label("ScaleZ: One More").scroll_to_me();
+    h.run_steps(20);
+    let (arrow, dock) = (h.get_by_label("ScaleZ: One More").rect(), right_dock_rect(&h));
+    if let Some(dir) = shot_dir("scale_axes_together") {
+        h.render().expect("render").save(dir.join("dock.png")).unwrap();
+    }
+    assert!(arrow.right() <= dock.right() - 8.0, "{arrow:?} of {dock:?}");
+    // (A number's two arrows meet at its middle: under the upper one.)
+    let marked = |h: &Harness<'_, Moonglow>, name: &str| {
+        let middle = h.get_by_label(&format!("{name}: One More")).rect().bottom();
+        marks(h).iter().any(|at| (at - middle).abs() < 8.0)
+    };
+    let all = ["ScaleX", "ScaleY", "ScaleZ"].map(|name| marked(&h, name));
+    assert_eq!(all, [false, true, false], "ScaleY alone: {:?}", marks(&h));
+    let was = axes(&mut h);
+    h.get_by_label("ScaleZ: One More").scroll_to_me();
+    h.run_steps(10);
+    let at = h.get_by_label("ScaleZ: One More").rect().center();
+    press(&h, at, true, egui::Modifiers::NONE);
+    press(&h, at, false, egui::Modifiers::NONE);
+    h.run_steps(60);
+    settle(&mut h);
+    let now = axes(&mut h);
+    for i in 0..2 {
+        assert_eq!(now[i][..2], was[i][..2], "{i}: its own ScaleX and ScaleY");
+        assert!(now[i][2] > 2.0, "{i}: ScaleZ set");
+    }
+    assert_eq!(now[0][2], now[1][2]);
+    assert_eq!(now[2..], was[2..], "those not selected");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Scale Z"));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(axes(&mut h), was, "one step");
 }
 
 /// Four chests: one of a plain blueprint, one of a blueprint at 2, one of a
@@ -10820,7 +10981,7 @@ fn a_placed_placeable_s_scale_is_set_in_its_properties() {
     // (Whole in a Right Dock at its narrowest too.)
     right_dock_width(&mut h, 280.0);
     settle(&mut h);
-    let (arrow, dock) = (h.get_by_label("Scale: One More").rect(), right_dock_rect(&h));
+    let (arrow, dock) = (h.get_by_label("ScaleX: One More").rect(), right_dock_rect(&h));
     assert!(arrow.right() <= dock.right() - 8.0, "{arrow:?} of {dock:?}");
     right_dock_width(&mut h, 470.0);
     settle(&mut h);
@@ -10833,7 +10994,7 @@ fn a_placed_placeable_s_scale_is_set_in_its_properties() {
         h.run_steps(60);
         settle(h);
     };
-    step(&mut h, "Scale: One More");
+    step(&mut h, "ScaleX: One More");
     let more = list(&mut h);
     assert!(more[..3].iter().all(|s| mg_area::edit::scale_of(s) > 2.0), "set on the rest");
     assert_eq!(more[3], was[3], "the static one untouched");
@@ -10841,7 +11002,7 @@ fn a_placed_placeable_s_scale_is_set_in_its_properties() {
     settle(&mut h);
     // (Ten steps of 0.1 down, from 2 to 1.)
     for _ in 0..10 {
-        step(&mut h, "Scale: One Less");
+        step(&mut h, "ScaleX: One Less");
     }
     let now = list(&mut h);
     let has: Vec<bool> = now.iter().map(|s| s.contains("VisTransformList")).collect();

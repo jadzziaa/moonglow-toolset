@@ -371,6 +371,54 @@ const VISUAL_FIELDS: &str = "[fields.placeable]\n\
     \"row:Scale\" = { tooltip = \"Its size as the game draws it.\" }\n\
     \"row:Tint\" = { hidden = true }\n";
 
+/// The Scale row renamed by the project: its name on the row and in Undo,
+/// with an axis set alone too. Hidden: none of it drawn, the note says so,
+/// and the file's scales are kept.
+#[test]
+fn the_scale_row_takes_the_project_s_name_and_is_hidden_by_it() {
+    let uneven = |root: &mut mg_gff::Struct| {
+        let v = mg_area::VisualTransform {
+            scale: glam::Vec3::new(1.0, 2.0, 3.0),
+            ..Default::default()
+        };
+        root.set("VisTransformList", mg_area::edit::visual_transform_list(v));
+    };
+    let named = "[fields.placeable]\n\"row:Scale\" = { label = \"Size\" }\n";
+    let Some((mut h, keys, _)) =
+        project_harness_with("plc_chest1", &["scale_named"], ResType::UTP, named, 900.0, uneven)
+    else {
+        return;
+    };
+    settle(&mut h);
+    assert!(shown(&h, "Size") && !shown(&h, "Scale"), "the project's name");
+    h.get_by_label("ScaleY: One More").click();
+    settle(&mut h);
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Size Y"));
+    h.get_by_label("Lock Scale").click();
+    settle(&mut h);
+    h.get_by_label("ScaleY: One More").click();
+    settle(&mut h);
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Size"));
+    let [x, y, z] = mg_area::edit::scale_axes_of(&field(&mut h, &keys[0])).to_array();
+    assert!(x == y && y == z, "{x} {y} {z}");
+
+    let hidden = "[fields.placeable]\n\"row:Scale\" = { hidden = true }\n";
+    let Some((mut h, keys, _)) =
+        project_harness_with("plc_chest1", &["scale_hidden"], ResType::UTP, hidden, 900.0, uneven)
+    else {
+        return;
+    };
+    settle(&mut h);
+    for gone in ["ScaleX", "ScaleY", "ScaleZ", "Lock Scale"] {
+        assert!(!shown(&h, gone), "{gone} not shown");
+    }
+    assert!(h.query_by_label_contains("The game draws ScaleX").is_none(), "no note of it");
+    let note = "1 field hidden by the project: Scale";
+    assert!(h.query_all_by_value(note).next().is_some(), "the note");
+    let kept = mg_area::edit::scale_axes_of(&field(&mut h, &keys[0]));
+    assert_eq!(kept.to_array(), [1.0, 2.0, 3.0]);
+}
+
 /// The placeable given a tint's local (the Tint section shows for it,
 /// where the project does not hide it) and a cursor (its MiscVisuals).
 fn tinted(root: &mut mg_gff::Struct) {
