@@ -2,7 +2,7 @@
 //! into `target/test-output/screens/` (kept from run to run: each test adds
 //! its pictures). Not checks; run by hand:
 //! `cargo test -p mg-ui --test screens -- --ignored`. With `MG_LIGHT` set,
-//! in the light theme (Options › General › Light theme), into
+//! in the light theme (Options › General › Theme: Light), into
 //! `target/test-output/screens-light/` (a folder of the same name for
 //! each: `screens-light/screens-area/`...); the tests' own files then
 //! belong in another folder, or the dark run's pictures beside them are
@@ -22345,6 +22345,35 @@ fn user_themes() {
         h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Dialog(talk)));
         settle(&mut h);
         shoot_main(&mut h, &dir, &format!("{name}-conversation"));
+        if name == "deep-sea" {
+            // The file changed on disk, on the same base: loud bar, accent
+            // and hovered row, taken within a second, with a row hovered.
+            let file = themes.join(file);
+            let loud = std::fs::read_to_string(&file)
+                .unwrap()
+                .replace("bar = \"#15262d\"", "bar = \"#ff00ff\"")
+                .replace("hover-row = \"#183039\"", "hover-row = \"#ffaa00\"")
+                .replace("accent = \"#4fd1c5\"", "accent = \"#00ff00\"");
+            std::fs::write(&file, &loud).unwrap();
+            let now = h.ctx.input(|i| i.time);
+            for _ in 0..2 {
+                h.input_mut().time = Some(now + 1.5);
+                h.run_steps(1);
+            }
+            h.input_mut().time = None;
+            settle(&mut h);
+            h.hover_at(egui::pos2(200.0, 158.0));
+            settle(&mut h);
+            shoot_main(&mut h, &dir, "deep-sea-reloaded");
+            std::fs::copy(samples.join("deep-sea.toml"), &file).unwrap();
+            let now = h.ctx.input(|i| i.time);
+            for _ in 0..2 {
+                h.input_mut().time = Some(now + 1.5);
+                h.run_steps(1);
+            }
+            h.input_mut().time = None;
+            settle(&mut h);
+        }
         // Options › Appearance: the Theme list open.
         h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
         settle(&mut h);

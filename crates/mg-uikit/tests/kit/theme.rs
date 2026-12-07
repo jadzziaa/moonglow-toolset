@@ -202,3 +202,22 @@ fn a_user_theme_s_tokens_reach_the_context_and_its_styles() {
     assert_eq!(ctx.style_of(egui::Theme::Light).visuals.panel_fill, Tokens::LIGHT.panel);
     assert_eq!(mg_uikit::editor_colors(&ctx), EditorColors::default());
 }
+
+/// A user theme that keeps the built-in panel and selection fills (Save
+/// Theme As, then only the accent and the hovered row changed): a style
+/// function still sees its tokens, and the built-in theme's once that is
+/// applied again.
+#[test]
+fn a_user_theme_with_the_built_in_fills_is_its_own_in_a_style_function() {
+    use mg_uikit::user_theme::UserTheme;
+    let ctx = egui::Context::default();
+    let mut user = UserTheme::built_in(Theme::Dark);
+    user.tokens.accent = egui::Color32::from_rgb(0xff, 0x40, 0x80);
+    user.tokens.hover_row = egui::Color32::from_rgb(0x40, 0x10, 0x20);
+    mg_uikit::apply_user(&ctx, &user);
+    let dark = ctx.style_of(egui::Theme::Dark);
+    assert_eq!(mg_uikit::controls::tokens_of(&dark), user.tokens);
+    mg_uikit::apply(&ctx, Theme::Dark);
+    let dark = ctx.style_of(egui::Theme::Dark);
+    assert_eq!(mg_uikit::controls::tokens_of(&dark), Tokens::DARK);
+}

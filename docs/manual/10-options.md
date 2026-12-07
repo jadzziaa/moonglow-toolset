@@ -1080,8 +1080,9 @@ The command-line tool, `mg`, never checks.
 
 A theme file changes the colors of the Dark theme or of the Light theme.
 It is a text file in TOML, as a project's `moonglow.toml` is. Its name
-ends in `.toml`. Put it in the themes folder, and choose it in
-**General › Appearance › Theme**:
+ends in `.toml`. Put it in the themes folder. Then choose it in
+**General › Appearance › Theme**. The themes folder is in Moonglow's
+data folder, not in the settings folder:
 
 | System | Themes folder |
 | --- | --- |
@@ -1110,12 +1111,12 @@ npc = "#ff8f7a"
 pc = "#7fc8ff"
 ```
 
-- **`base`** is necessary. A theme file changes one theme.
+- **`base`** is necessary. A theme file changes only one theme.
 - **`[colors]`** sets any of the 89 colors of the interface, by the
   name of each. Write each color as `"#rrggbb"`, or as `"#rrggbbaa"`
   with an opacity. A color that the file does not set keeps the color
-  of the base theme. To see all the names, choose a theme and use
-  **Save Theme As…**: the file that it writes has all 89. Some names:
+  of the base theme. To see all the names, choose a theme and click
+  **Save Theme As…**. The file that it writes has all 89 names. Some names:
   `base` (behind the docks), `panel` (the panels and windows), `bar`
   (the bars and tab bars), `raised` (buttons), `inset` (text fields),
   `text`, `text-2`, `text-3` (strong to weak text), `accent` (lines
@@ -1126,14 +1127,15 @@ pc = "#7fc8ff"
 - **`[conversation]`** sets the conversation editor's NPC text (`npc`)
   and player text (`pc`).
 - A color that you choose in Options (Script Editor, Conversation Editor)
-  is used before the theme file's color.
+  has priority over the color in the theme file.
 
-When you save a change to the theme file in use, Moonglow uses it in
-about one second. You do not have to open Options again. If a name in
-the file is not a color's name, Moonglow ignores it and writes a warning
-with its line in the log. If the file does not read (a bad TOML line, a
-bad color, or a bad base), Moonglow uses the base theme, and the log
-gives the line of the problem.
+When you save a change to the theme file in use, Moonglow uses the
+change in approximately one second. You do not have to open Options
+again. If a name in the file is not the name of a color, Moonglow
+ignores it. The log then shows a warning with the line of the name. If
+Moonglow cannot read the file (a bad TOML line, a bad color, or a bad
+base), Moonglow uses the base theme. The log then shows the line of the
+problem.
 
 Two sample themes, Deep Sea (on the dark theme) and Parchment (on the
 light theme), are in the source code, in

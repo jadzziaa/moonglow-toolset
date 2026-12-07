@@ -41,7 +41,9 @@ pub const BOX: f32 = 14.0;
 /// says which theme), or by [`crate::theme::style_with`] from a user
 /// theme's tokens that a context was given ([`crate::theme::apply_tokens`]
 /// keeps them: a style alone does not hold its tokens, and egui hands the
-/// style functions a style with no context).
+/// style functions a style with no context). The tokens the latest
+/// `apply_tokens` on this thread wrote come first, so a theme that keeps
+/// the built-in panel and selection fills is still its own.
 pub fn tokens_of(style: &Style) -> Tokens {
     let built_in = match style.visuals.dark_mode {
         true => Tokens::DARK,
@@ -50,6 +52,12 @@ pub fn tokens_of(style: &Style) -> Tokens {
     let made_from = |t: &Tokens| {
         style.visuals.window_fill == t.panel && style.visuals.selection.bg_fill == t.accent_fill
     };
+    // (The tokens this thread's window applied first: a theme that keeps
+    // the built-in panel and selection fills and changes other tokens is
+    // told from the built-in one by them alone.)
+    if let Some(t) = theme::last_applied(style.visuals.dark_mode).filter(|t| made_from(t)) {
+        return t;
+    }
     if made_from(&built_in) {
         return built_in;
     }
