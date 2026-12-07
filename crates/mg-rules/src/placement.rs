@@ -494,30 +494,45 @@ mod tests {
         (254.9, 2549),
     ];
 
+    /// The readings come from the Linux client, whose server's sinf, cosf
+    /// and atan2f are glibc's. The same f32 functions elsewhere (the
+    /// platform's own libm) can land on the other side of a tenth, so off
+    /// glibc a turn is held to within a tenth of the reading.
+    const EXACT_LIBM: bool = cfg!(all(target_os = "linux", target_env = "gnu"));
+
+    /// Asserts a turn in degrees is the client's reading (in tenths).
+    fn assert_turn(degrees: f32, tenths: u32, what: &str) {
+        let got = (degrees.rem_euclid(360.0) * 10.0).round() as u32 % 3600;
+        if EXACT_LIBM {
+            assert_eq!(got, tenths, "{what}");
+        } else {
+            let off = got.abs_diff(tenths);
+            assert!(off <= 1 || off == 3599, "{what}: {got} against {tenths}");
+        }
+    }
+
     #[test]
     fn the_client_s_turn_of_a_placeable_or_door() {
         for (bearing, tenths) in CLIENT_TURNS {
             for kind in [ObjectKind::Placeable, ObjectKind::Door] {
                 let turn = client_turn(kind, bearing.to_radians(), None).to_degrees();
-                let got = (turn.rem_euclid(360.0) * 10.0).round() as u32 % 3600;
-                assert_eq!(got, tenths, "{kind:?} at a Bearing of {bearing}°");
+                assert_turn(turn, tenths, &format!("{kind:?} at a Bearing of {bearing}°"));
             }
         }
         // A Bearing of 90° (the builder's 0x3fc90fdb) is drawn at 89.9°.
         let ninety = f32::from_bits(0x3fc9_0fdb);
-        assert!(
-            (client_turn(ObjectKind::Placeable, ninety, None).to_degrees() - 89.9).abs() < 1e-4
-        );
+        let turn = client_turn(ObjectKind::Placeable, ninety, None).to_degrees();
+        assert_turn(turn, 899, "Bearing 0x3fc90fdb");
     }
 
     #[test]
     fn the_client_s_turn_of_an_item_and_others() {
         // Seen through the client's own calls: an item facing 11° draws
         // at 11°, one at 38° and one at 41° a tenth less.
-        for (degrees, drawn) in [(11.0f32, 11.0f32), (38.0, 37.9), (41.0, 40.9)] {
+        for (degrees, drawn) in [(11.0f32, 110), (38.0, 379), (41.0, 409)] {
             let rotation = degrees.to_radians();
             let turn = client_turn(ObjectKind::Item, rotation, None);
-            assert!((turn.to_degrees() - drawn).abs() < 1e-4, "{degrees}: {turn}");
+            assert_turn(turn.to_degrees(), drawn, &format!("An item at {degrees}°"));
             let written = facing_vector(rotation);
             assert_eq!(client_turn(ObjectKind::Item, rotation, Some(written)), turn);
         }
