@@ -45,6 +45,17 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.20.0" date="2026-12-07">
+      <description>
+        <p>A project can rename, explain, and hide Properties fields, show
+        its described variables as fields, and show a plugin's panel as a
+        page of Properties. The palette can be grouped by where a
+        blueprint comes from, and can mark or hide the game's own
+        blueprints. Go to Destination follows a door or trigger to where it
+        leads. The area toolbar is narrower. Placeables can be placed and
+        painted on water and on ground that is not walkable.</p>
+      </description>
+    </release>
     <release version="5.19.0" date="2026-12-06">
       <description>
         <p>The palette can be narrowed by groups of several groupings at
