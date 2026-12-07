@@ -297,13 +297,23 @@ impl Moonglow {
     }
 }
 
-/// Deletes every scratch folder under `root` (an earlier run's): what
-/// the window does as it starts. How many went.
-pub fn clean_scratch(root: &Path) -> usize {
+/// How old a scratch folder is before a window's start deletes it: a
+/// day. (A second Toolset still running has its own, and its Viewer may
+/// still read textures from it.)
+pub const SCRATCH_KEPT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Deletes the scratch folders under `root` changed more than `kept`
+/// ago (earlier runs'): what the window does as it starts. How many went.
+pub fn clean_scratch(root: &Path, kept: std::time::Duration) -> usize {
     let Ok(entries) = std::fs::read_dir(root) else { return 0 };
+    let now = std::time::SystemTime::now();
     let mut gone = 0;
     for e in entries.flatten() {
         let path = e.path();
+        let changed = e.metadata().and_then(|m| m.modified()).unwrap_or(now);
+        if now.duration_since(changed).unwrap_or_default() < kept {
+            continue;
+        }
         let removed = match e.file_type() {
             Ok(t) if t.is_dir() => std::fs::remove_dir_all(&path),
             _ => std::fs::remove_file(&path),
@@ -807,19 +817,30 @@ mod tests {
         assert_eq!(program(find(Some(app), &env)).as_deref(), Some(user));
     }
 
-    /// The window's start: every folder an earlier run left goes.
+    /// The window's start: the folders earlier runs left go once they
+    /// are a day old; newer ones (another Toolset's, still open in its
+    /// Viewer) stay.
     #[test]
-    fn cleaning_up_at_start_deletes_every_scratch_folder() {
+    fn cleaning_up_at_start_deletes_old_scratch_folders() {
         let root = mg_testkit::test_output().join("open-in-viewer-clean");
         let _ = std::fs::remove_dir_all(&root);
         for name in ["100-1", "100-2", "200-1"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
             std::fs::write(root.join(name).join("x.mdl"), b"x").unwrap();
         }
-        assert_eq!(clean_scratch(&root), 3);
-        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+        assert_eq!(clean_scratch(&root, SCRATCH_KEPT), 0, "all new: kept");
+        // (One made two days ago.)
+        let old = std::time::SystemTime::now() - 2 * SCRATCH_KEPT;
+        std::fs::File::open(root.join("100-1")).unwrap().set_modified(old).unwrap();
+        assert_eq!(clean_scratch(&root, SCRATCH_KEPT), 1);
+        let mut left: Vec<_> = (std::fs::read_dir(&root).unwrap().flatten())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["100-2", "200-1"]);
+        assert_eq!(clean_scratch(&root, std::time::Duration::ZERO), 2);
         // (A cache with no such folder yet: nothing to do.)
-        assert_eq!(clean_scratch(&root.join("none")), 0);
+        assert_eq!(clean_scratch(&root.join("none"), SCRATCH_KEPT), 0);
     }
 
     const MODEL: &str = "newmodel mg_rock\nsetsupermodel mg_rock NULL\nclassification Character\n\

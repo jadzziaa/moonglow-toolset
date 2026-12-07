@@ -4,7 +4,7 @@ title: 'Open in Moonglow Viewer: a design'
 description: How the Toolset opens a model, texture, blueprint, or appearance row in Moonglow Viewer's window with the module's haks and load order (ruling T6, for 5.21) - what the Viewer's window can take (one file path, no --hak or --root), the three ways to give it the module's files, where the menu item goes, how the Viewer is found, the owner's ruling (1A 2A 3A, a scratch folder, every menu, found plus an Options path), and what the Viewer was found to read beside the item.
 tags: [proposal, viewer, integration]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T09:30:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T07:06:26Z }
 sources:
   - id: owner
     resource: human:august
@@ -61,7 +61,8 @@ What was built:
   `.utp`, or `.utd` made for the row (`appearance_7.utc`,
   `placeables_12.utp`). A placed object opens as the blueprint that Add
   to Palette would make of it, with the items it holds, kept out of the
-  module. The window deletes every old folder as it starts.
+  module. The window deletes the folders more than a day old as it
+  starts; newer ones can be another running Toolset's.
 - **The menus**: Resources, the hak editor's list (the hak as it is
   now), the palette and the module tree (blueprints: grayed on a kind
   the Viewer does not open), the Appearance Gallery's pictures and its

@@ -846,12 +846,12 @@ fn main() -> eframe::Result<()> {
             moonglow.pipelines_dir = mg_ui::recovery::cache_dir().map(|d| d.join("pipelines"));
             // Open in Moonglow Viewer: the Viewer looked for on this
             // machine, its scratch folders in the cache folder, an earlier
-            // run's deleted.
+            // day-old ones deleted.
             moonglow.viewer.environment = mg_ui::open_in_viewer::Environment::system();
             moonglow.viewer.scratch =
                 mg_ui::recovery::cache_dir().map(|d| d.join(mg_ui::open_in_viewer::SCRATCH_FOLDER));
             if let Some(dir) = &moonglow.viewer.scratch {
-                mg_ui::open_in_viewer::clean_scratch(dir);
+                mg_ui::open_in_viewer::clean_scratch(dir, mg_ui::open_in_viewer::SCRATCH_KEPT);
             }
             moonglow.find_viewer();
             // Long work runs while the window keeps drawing.

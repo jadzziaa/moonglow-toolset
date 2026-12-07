@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T07:06:26Z }
 ---
 
 # The main window
@@ -2155,7 +2155,9 @@ files, so it draws the item as the module has it. An appearance opens
 as a blueprint that Moonglow makes for it: a creature, a placeable, or a
 door, with that row of its 2DA. A placed object opens as a blueprint of
 it, with the items that it holds. These blueprints are not put in the
-module. Moonglow deletes the old folders when it starts.
+module. When Moonglow starts, it deletes the folders that are more than
+one day old. It keeps newer folders, because another Moonglow window
+that is open can use them.
 
 The log says which folder Moonglow wrote, and how many files it wrote. If
 the Viewer does not start, the log says why.
