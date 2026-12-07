@@ -260,6 +260,20 @@ pub(crate) fn openers() -> Vec<Opener> {
                 settle(h);
             },
         ),
+        Opener::new(
+            "palette_categories.rs:new_window#1",
+            "New Palette: Placeables",
+            palette,
+            |h| {
+                unfold_right_dock(h);
+                palette_more(h).click();
+                h.run();
+                h.get_by_label("Categories…").click();
+                settle(h);
+                h.get_by_label("New Palette…").click();
+                settle(h);
+            },
+        ),
         // (Asked as the category's menu asks it, its blueprints counted:
         // `palettes.rs`' `delete_category_takes_the_builder_s_own` drives the
         // menu.)

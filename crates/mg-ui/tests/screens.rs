@@ -7368,6 +7368,91 @@ fn palette_categories_window() {
     shoot(&mut h, &dir, "palette-categories-remove");
 }
 
+/// Palette Categories' New Palette…: the window from nothing, from the
+/// game's categories and from a skeleton file, each with what moves
+/// (`palette-new-nothing`, `palette-new-game`, `palette-new-file`); and
+/// the Custom palette after a palette from nothing is made
+/// (`palette-new-made`).
+#[test]
+#[ignore]
+fn palette_new_window() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let scratch = mg_testkit::scratch_dir("screens-palette-new");
+    let mut m = mg_module::Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    let game = mg_rules::GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    for (name, from) in
+        [("mg_chest_a", "plc_chest1"), ("mg_chest_b", "plc_chest1"), ("mg_barrel", "plc_barrel")]
+    {
+        let data = game.resman.get_named(from, ResType::UTP).unwrap().into_owned();
+        let mut g = mg_gff::Gff::read(&data).unwrap();
+        g.root
+            .set("TemplateResRef", mg_gff::Value::resref(mg_core::ResRef::from_str(name).unwrap()));
+        if name == "mg_barrel" {
+            // (Military, which the file lacks.)
+            g.root.set("PaletteID", mg_gff::Value::Byte(8));
+        }
+        m.set_gff(ResKey::parse(name, ResType::UTP).unwrap(), &g).unwrap();
+    }
+    let path = scratch.join("palette.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    // A skeleton file: the game's Containers & Switches (6) and one of its
+    // own, first.
+    let mut file = mg_gff::Gff::new(*b"ITP ");
+    let category = |name: &str, id: u8| {
+        let mut s = mg_gff::Struct::new(1);
+        s.set("NAME", mg_gff::Value::String(name.as_bytes().to_vec()));
+        s.set("ID", mg_gff::Value::Byte(id));
+        s
+    };
+    let main = vec![category("Village Props", 40), category("Containers", 6)];
+    file.root.set("MAIN", mg_gff::Value::List(main));
+    file.root.set("RESTYPE", mg_gff::Value::Word(ResType::UTP.0));
+    let itp = scratch.join("village.itp");
+    std::fs::write(&itp, file.to_bytes().unwrap()).unwrap();
+    let dialogs = NoDialogs { open: vec![itp], ..Default::default() };
+    let mut app = Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(dialogs));
+    app.open_module(&path);
+    show_palette(&mut app);
+    app.palette.kind = mg_module::palette::BlueprintKind::Placeable;
+    app.palette.tiles = false;
+    app.palette.custom = true;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1100.0, 800.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    h.run();
+    h.get_by_label("More").click();
+    h.run();
+    h.get_by_label("Categories…").click();
+    h.run();
+    h.get_by_label("New Palette…").click();
+    h.run();
+    shoot(&mut h, &dir, "palette-new-nothing");
+    h.get_by_label("The game's categories").click();
+    h.run();
+    shoot(&mut h, &dir, "palette-new-game");
+    h.get_by_label("A skeleton file").click();
+    h.run();
+    h.get_by_label("Choose File…").click();
+    h.run();
+    shoot(&mut h, &dir, "palette-new-file");
+    h.get_by_label("Nothing: one category to begin with").click();
+    h.run();
+    h.get_by_label("Make").click();
+    h.run();
+    h.state_mut().palette_categories = None;
+    h.run();
+    // (Its one category opened.)
+    if let Some(n) = h.query_all_by_label_contains("Unsorted").last() {
+        n.click();
+    }
+    h.run();
+    shoot(&mut h, &dir, "palette-new-made");
+}
+
 #[test]
 #[ignore]
 fn raw_fields_of_item_properties() {

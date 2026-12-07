@@ -49,6 +49,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("nwsync_view.rs:window#1", &["Publish", "Remove Unused Data", "Upload"], None),
     ("outside.rs:window#1", &["Keep Moonglow's", "Take the Files'", "Later"], None),
     ("palette_categories.rs:delete_window#1", &["Delete", "Cancel"], None),
+    ("palette_categories.rs:new_window#1", &["Make", "Cancel"], None),
     ("palette_categories.rs:window#1", &["OK", "Use the Game's Categories", "Cancel"], None),
     (
         "palette_delete.rs:window#1",
