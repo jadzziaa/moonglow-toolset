@@ -142,12 +142,12 @@ fn a_dab_on_water_lays_placeables_on_its_drawn_surface() {
     let Some((mut h, area)) = area_harness_on("paint-water", "ttr01", Some(WATER)) else {
         return;
     };
-    // The point of the water at (15, 15) and, under the same place on
-    // the screen, the bed: the brush is centered on the water.
+    // The point of the water at (15, 15): the brush is centered there.
     let center = Vec3::new(15.0, 15.0, -1.0);
     brush(&mut h, area, center);
-    let bed = ground_under(&mut h, area, center);
-    assert!((bed.z + 3.4).abs() < 0.01, "the walkmesh: the water's bed: {bed}");
+    // (The position line shows the drawn water, where the brush lays.)
+    let line = ground_under(&mut h, area, center);
+    assert!((line.z + 1.0).abs() < 0.01, "the brush on the drawn water: {line}");
     dab(&mut h, area, center, "water");
     let laid = placeables(&mut h, area);
     assert!(laid.len() >= 5, "a dab on the water: {laid:?}");
@@ -198,6 +198,55 @@ fn a_dab_on_the_shore_keeps_to_the_kind_under_its_middle() {
     for p in &on_grass {
         assert!(on_kind(&g, &walk, *p, true), "{p}: on ground walked on");
     }
+}
+
+/// The position line at the bottom left over a lake: with nothing to
+/// place, the ground under the pointer (the walkmesh, the lake's bed);
+/// with a placeable about to be placed (a palette ghost, a paste), the
+/// height that it would be placed at (the drawn water).
+#[test]
+fn the_position_line_shows_where_a_placeable_would_go() {
+    let Some((mut h, area)) = area_harness_on("line-water", "ttr01", Some(WATER)) else {
+        return;
+    };
+    look_at(&mut h, area, Vec3::new(18.0, 18.0, 0.0));
+    let water = Vec3::new(15.0, 15.0, -1.0);
+    let line = |h: &mut Harness<'_, Moonglow>| {
+        let p = screen(h, area, water);
+        h.hover_at(p);
+        h.run_steps(3);
+        h.state().area_views[&area].pointer.expect("over the area")
+    };
+    // Nothing to place: the walkmesh.
+    let plain = line(&mut h);
+    shot(&mut h, "line-plain");
+    // A barrel from the palette: its ghost and the line on the water.
+    h.state_mut().palette.selected = Some(ResKey::parse("plc_barrel", ResType::UTP).unwrap());
+    h.run_steps(2);
+    let ghost = line(&mut h);
+    shot(&mut h, "line-ghost");
+    let shown = h.state().area_views[&area].ghost_shown.as_ref().map(|o| o.position);
+    assert!((plain.z + 3.4).abs() < 0.01, "nothing to place: the walkmesh: {plain}");
+    assert!((ghost.z + 1.0).abs() < 0.01, "a placeable to place: the drawn water: {ghost}");
+    assert!(shown.is_some_and(|p| (p.z - ghost.z).abs() < 0.01), "as the ghost: {shown:?}");
+    assert!(ghost.truncate().distance(water.truncate()) < 0.05, "under the pointer: {ghost}");
+    // Placed, the blueprint let go: the walkmesh again.
+    click_on(&mut h, area, water);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().palette.selected.is_none(), "the blueprint let go");
+    let after = line(&mut h);
+    assert!((after.z + 3.4).abs() < 0.01, "nothing to place: {after}");
+    // Copied and pasting: the drawn water.
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Placeable, 0)];
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::V);
+    h.run_steps(2);
+    assert!(h.state().area_views[&area].pasting);
+    let pasting = line(&mut h);
+    assert!((pasting.z + 1.0).abs() < 0.01, "a placeable to paste: the drawn water: {pasting}");
 }
 
 /// A placeable put on a lake from the palette, pasted there and dragged

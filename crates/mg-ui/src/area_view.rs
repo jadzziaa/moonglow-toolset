@@ -5023,8 +5023,21 @@ fn viewport(
     sound_range_overlay(ui, view, shown, &sound_ranges);
     view.posed = copy;
     view.guides = guides;
-    // Where the pointer is, to the centimeter (Aurora shows whole meters).
-    view.pointer = view.pointer_over(ui).and_then(|p| view.ground_at(p, 0.0));
+    // Where the pointer is, to the centimeter (Aurora shows whole meters):
+    // the ground under it, or, with a placeable about to be placed, the
+    // height it would be placed at (a lake's drawn water).
+    let placing = readout_afloat(
+        view.ghost_shown.as_ref().map(|o| o.kind),
+        app.object_clip
+            .as_ref()
+            .filter(|_| view.pasting)
+            .and_then(|c| Some(c.objects.first()?.0.kind)),
+        crate::paint_mode::active(app).is_some(),
+    );
+    view.pointer = view.pointer_over(ui).and_then(|p| {
+        let at = view.ground_at(p, 0.0)?;
+        Some(if placing { view.afloat_at(p, at) } else { at })
+    });
     view.readout_rect = None;
     if let Some(p) = view.pointer {
         let painter = ui.painter_at(view.rect);
@@ -8634,15 +8647,17 @@ fn copy_selection(app: &mut Moonglow, view: &AreaView) -> Option<ObjectClip> {
     Some(ObjectClip { objects, anchor })
 }
 
-/// Where each copied object would stand with the first at `at` (the ground
-/// under the pointer), and how it would be turned: the same places around
-/// it, the same heights above the ground (outlines at their own), all
-/// turned together by Q and E ([`AreaView::paste_turn`]). A door goes on
-/// the door hook within [`DOOR_REACH`] of where it would stand, facing as
-/// the hook does, as a door placed from the palette goes ([`door_at`]);
-/// one hook to a door, and none with Alt held (`AreaView::hooks_off`).
-/// The first door takes the hook Page Up or Page Down chose among those
-/// stacked with its own ([`AreaView::picked_hook`]).
+/// Whether the position line shows the height a placeable would be
+/// placed at (on a lake, its drawn water) rather than the ground under
+/// the pointer: while a placeable is about to be placed where the
+/// pointer is, from the palette (`ghost`, the kind of its ghost), by a
+/// paste (`paste`, the kind of the clip's first object), or by Paint
+/// (`paint`, placeables chosen). With nothing to place, it reports the
+/// ground (the walkmesh) the pointer is over.
+fn readout_afloat(ghost: Option<ObjectKind>, paste: Option<ObjectKind>, paint: bool) -> bool {
+    ghost == Some(ObjectKind::Placeable) || paste == Some(ObjectKind::Placeable) || paint
+}
+
 /// Where a paste with the pointer at `pos` puts its first object: the
 /// area's point there, on a lake's drawn water where that object is a
 /// placeable ([`AreaView::afloat_at`]).
@@ -8652,6 +8667,15 @@ fn paste_point(view: &AreaView, clip: &ObjectClip, pos: Pos2) -> Option<Vec3> {
     Some(if placeable { view.afloat_at(pos, at) } else { at })
 }
 
+/// Where each copied object would stand with the first at `at` (the ground
+/// under the pointer), and how it would be turned: the same places around
+/// it, the same heights above the ground (outlines at their own), all
+/// turned together by Q and E ([`AreaView::paste_turn`]). A door goes on
+/// the door hook within [`DOOR_REACH`] of where it would stand, facing as
+/// the hook does, as a door placed from the palette goes ([`door_at`]);
+/// one hook to a door, and none with Alt held (`AreaView::hooks_off`).
+/// The first door takes the hook Page Up or Page Down chose among those
+/// stacked with its own ([`AreaView::picked_hook`]).
 fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32)> {
     // (Turned by Q and E as one, about where it is put down: each led
     // round with the rest, each facing turned with it but a sound's.)
@@ -10929,6 +10953,17 @@ fn clock_of(seconds: f64) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_position_line_is_afloat_only_while_a_placeable_is_to_be_placed() {
+        use super::{ObjectKind as K, readout_afloat};
+        assert!(!readout_afloat(None, None, false), "nothing to place: the ground");
+        assert!(readout_afloat(Some(K::Placeable), None, false), "a palette ghost");
+        assert!(readout_afloat(None, Some(K::Placeable), false), "a paste");
+        assert!(readout_afloat(None, None, true), "Paint");
+        assert!(!readout_afloat(Some(K::Creature), None, false), "a creature: the walkmesh");
+        assert!(!readout_afloat(None, Some(K::Waypoint), false), "a waypoint first");
+    }
+
     use super::*;
 
     /// The grid as 5.18.0 drew it (its \`grid_lines\` copied, the tiles

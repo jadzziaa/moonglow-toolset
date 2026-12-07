@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T01:23:42Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T03:55:57Z }
 ---
 
 # Areas
@@ -1900,6 +1900,16 @@ lake, where you cannot see it.
   walkmesh. The game keeps them where you put them.
 - If you drag a placeable from the water onto the grass, it stands on
   the grass. If you drag it back, it floats on the water again.
+- The position line at the bottom left of the view shows the position
+  of the pointer (for example, `15.00, 15.00, -1.00`):
+  - When a placeable is ready to be placed (a copy from the palette, a
+    paste, or Paint with placeables chosen), the line shows the height
+    that Moonglow places the placeable at. On a lake, this is the height
+    of the water (-1.00 in Rural).
+  - When nothing is ready to be placed, the line shows the height of the
+    walkmesh under the pointer (-3.40, the bed of the lake in Rural). The
+    line then tells you about the ground itself, and nothing goes to
+    that height.
 
 **A tile with no walkmesh.** Some tiles have no model, or a model with
 no walkmesh (for example, a tile that a hak removes). There, Moonglow
