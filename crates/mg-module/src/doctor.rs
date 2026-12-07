@@ -577,7 +577,8 @@ impl Group {
 /// with its tiles' models; a 2DA; a model) or the resources a glob matches
 /// on their whole name (`ashto_*.mdl`, `[tz]cn01.set`: the glob rule of
 /// [`crate::project_file::Patterns`], `[used]`'s), found with
-/// [`Skip::resolve`]. Each word keeps where it was given ([`Given`]: the
+/// [`Skip::resolve`]; a hak's name takes the same globs (`hak:cep2*`,
+/// `cep2*.hak`). Each word keeps where it was given ([`Given`]: the
 /// project's `[verify] skip`, Options, `--skip`). What is left out is not
 /// checked where that can be told beforehand (a group's checks, a check's
 /// costly part, a hak's or a resource's own checks: [`examine_groups`],
@@ -608,6 +609,10 @@ pub struct Skip {
     /// The hak words (as read) that name no hak of the module, by
     /// [`Skip::resolve`].
     absent_haks: BTreeSet<String>,
+    /// The hak words that are globs, each with the glob of the name...
+    hak_globs: Vec<(String, String)>,
+    /// ...and the layers each matched, by [`Skip::resolve`].
+    hak_matched: BTreeMap<String, Vec<String>>,
 }
 
 /// Where a word of what Verify leaves out was given.
@@ -656,6 +661,8 @@ impl Skip {
         globs: Vec::new(),
         matched: None,
         absent_haks: BTreeSet::new(),
+        hak_globs: Vec::new(),
+        hak_matched: BTreeMap::new(),
     };
 
     /// The words `mg verify --skip` takes beside groups and checks, for its
@@ -664,7 +671,7 @@ impl Skip {
          module, plugins), a check's id (`mg checks`), references:CATEGORY (creatures, doors, \
          placeables, items, sounds, triggers, waypoints, stores, conversations, encounters, \
          areas, module, scripts, other), references:override, references:userpatch, \
-         references:workshop or references:local (what only the player's own content has), a hak (hak:NAME or NAME.hak), override, development, \
+         references:workshop or references:local (what only the player's own content has), a hak (hak:NAME or NAME.hak) or haks by a glob on their name (hak:cep2*), override, development, \
          or a resource (ttr01.set, appearance.2da, a model's name.mdl) or resources by a glob on \
          their whole name (ashto_*.mdl, [tz]cn01.set, c_horse_pack?.mdl, {a,b}*.2da)";
 
@@ -798,15 +805,28 @@ impl Skip {
         Ok(())
     }
 
-    /// A glob, which only a resource's whole name takes (`ashto_*.mdl`):
-    /// one in a group's, a check's, a category's or a hak's word is
-    /// refused, as is one that can't be read (an unclosed `[`).
+    /// A glob, which a hak's name (`hak:cep2*`, `cep2*.hak`) and a
+    /// resource's whole name (`ashto_*.mdl`) take: one in a group's, a
+    /// check's or a category's word is refused, as is one that can't be
+    /// read (an unclosed `[`).
     fn add_glob(&mut self, word: String) -> Result<(), String> {
-        if word.contains('/') || word.contains(':') || word.ends_with(".hak") {
+        let hak = word.strip_prefix("hak:").or_else(|| word.strip_suffix(".hak"));
+        let named = hak.unwrap_or(&word);
+        if named.contains('/') || named.contains(':') {
             return Err(format!(
-                "{word}: only a resource's name takes a glob (ashto_*.mdl); a group, a check, \
-                 references:CATEGORY and a hak are named in full"
+                "{word}: only the name of a resource or a hak takes a glob (ashto_*.mdl, \
+                 hak:cep2*); a group, a check, and references:CATEGORY are named in full"
             ));
+        }
+        if let Some(hak) = hak {
+            if hak.is_empty() {
+                return Err(format!("no hak named: {word}"));
+            }
+            let glob = hak.to_string();
+            crate::project_file::Patterns::new(&[&glob])
+                .map_err(|e| format!("not a glob Verify can read: {e}"))?;
+            self.hak_globs.push((word, glob));
+            return Ok(());
         }
         let Some((_, ext)) = word.rsplit_once('.').filter(|(s, e)| !s.is_empty() && !e.is_empty())
         else {
@@ -830,8 +850,9 @@ impl Skip {
 
     /// Finds what each resource word names among the resources of the
     /// module and its custom content (every type; the game's own are never
-    /// checked), and which hak words name no hak of the module: each
-    /// resource a glob matches is left out from then on.
+    /// checked), which haks each hak glob matches, and which hak words
+    /// name no hak of the module: each resource and each hak a glob
+    /// matches is left out from then on.
     pub fn resolve(&mut self, rm: &ResMan) {
         self.resolve_in(&custom_keys(rm), &custom_labels(rm));
     }
@@ -868,6 +889,23 @@ impl Skip {
         }
         self.resources.extend(found);
         self.matched = Some(matched);
+        let globs: Vec<&str> = self.hak_globs.iter().map(|(_, g)| g.as_str()).collect();
+        let patterns = crate::project_file::Patterns::new(&globs).unwrap_or_default();
+        let mut haks: BTreeMap<String, Vec<String>> =
+            self.hak_globs.iter().map(|(w, _)| (w.clone(), Vec::new())).collect();
+        for label in labels {
+            let label = label.to_ascii_lowercase();
+            let Some(name) = label.strip_prefix("hak:") else { continue };
+            for i in patterns.hits(name) {
+                haks.get_mut(&self.hak_globs[i].0).expect("a glob").push(label.clone());
+            }
+        }
+        for list in haks.values_mut() {
+            list.sort();
+            list.dedup();
+            self.sources.extend(list.iter().cloned());
+        }
+        self.hak_matched = haks;
         // (A hak word read as `add_word` reads it.)
         self.absent_haks = (self.words.iter())
             .filter(|w| !crate::nasher::glob::has_magic(w))
@@ -890,13 +928,20 @@ impl Skip {
         self.matched.as_ref()?.get(word).map(Vec::as_slice)
     }
 
-    /// Whether a word is a glob.
+    /// The layers a hak glob matched, as `hak:NAME`, by [`Skip::resolve`]
+    /// (none: not resolved, or not a hak glob).
+    pub fn matched_haks(&self, word: &str) -> Option<&[String]> {
+        self.hak_matched.get(word).map(Vec::as_slice)
+    }
+
+    /// Whether a word is a glob of resources.
     pub fn is_glob(&self, word: &str) -> bool {
         self.globs.iter().any(|g| g == word)
     }
 
     /// The words that leave nothing out, by [`Skip::resolve`]: a resource
-    /// word no resource matches, a hak the module doesn't have. Each with
+    /// word no resource matches, a hak the module doesn't have, a hak
+    /// glob no hak matches. Each with
     /// why, as a warning says it.
     pub fn unmatched(&self) -> Vec<(String, &'static str)> {
         let Some(matched) = &self.matched else { return Vec::new() };
@@ -906,6 +951,8 @@ impl Skip {
                     "no resource of the module or its custom content matches it"
                 } else if self.absent_haks.contains(w) {
                     "the module has no such hak"
+                } else if self.matched_haks(w).is_some_and(<[String]>::is_empty) {
+                    "no hak of the module matches it"
                 } else {
                     return None;
                 };
@@ -1010,7 +1057,8 @@ impl Skip {
     }
 
     /// What follows a word in a summary: ` (36 resources, from --skip)`,
-    /// how many resources a resource word left out (once resolved) and
+    /// how many resources a resource word left out, or haks a hak glob
+    /// (once resolved), and
     /// where it was given; empty where neither is known.
     pub fn about(&self, word: &str) -> String {
         let mut said = Vec::new();
@@ -1018,6 +1066,12 @@ impl Skip {
             said.push(match m.len() {
                 1 => "1 resource".to_string(),
                 n => format!("{n} resources"),
+            });
+        }
+        if let Some(h) = self.matched_haks(word) {
+            said.push(match h.len() {
+                1 => "1 hak".to_string(),
+                n => format!("{n} haks"),
             });
         }
         if !self.given(word).is_empty() {
@@ -6412,10 +6466,12 @@ endmodelgeom fx\ndonemodel fx\n";
         // extension that isn't a type, one that can't be read.
         let refused = |word: &str| Skip::parse(&[word]).unwrap_err();
         assert!(refused("ashto_*").contains("with its extension"), "{}", refused("ashto_*"));
-        assert!(refused("cep2_*.hak").contains("only a resource's name takes a glob"));
-        assert!(refused("hak:cep*").contains("only a resource's name takes a glob"));
-        assert!(refused("references:*").contains("only a resource's name takes a glob"));
-        assert!(refused("example.*/x").contains("only a resource's name takes a glob"));
+        let kind = "only the name of a resource or a hak takes a glob";
+        for word in ["references:*", "example.*/x", "references:*.hak", "hak:a/*"] {
+            assert!(refused(word).contains(kind), "{word}: {}", refused(word));
+        }
+        assert!(refused("hak:[ab").contains("missing ']'"), "{}", refused("hak:[ab"));
+        assert!(refused("hak:").contains("no hak named"));
         assert!(refused("ashto_*.sett").contains(".sett is not a resource type"));
         let unclosed = refused("[tz.set");
         assert!(unclosed.contains("[tz.set") && unclosed.contains("missing ']'"), "{unclosed}");
@@ -6426,6 +6482,73 @@ endmodelgeom fx\ndonemodel fx\n";
         assert_eq!(skip.words(), ["ashto_*.mdl", "tilesets"]);
         assert_eq!(skip.given("ashto_*.mdl"), [Given::Project, Given::Options]);
         assert_eq!(skip.from("ashto_*.mdl"), "from the project and Options");
+    }
+
+    /// A hak's name takes the globs resource names take (GitHub issue
+    /// 66), as `hak:NAME` and as `NAME.hak`, whatever the case: each hak
+    /// matched is left out and said; one that matches none is warned of.
+    #[test]
+    fn skip_hak_globs_leave_out_each_hak_they_match() {
+        let labels = [
+            "hak:cep2_core",
+            "hak:CEP2_Tex",
+            "hak:cep2_top",
+            "hak:cep3_core",
+            "override",
+            "development",
+        ]
+        .map(String::from);
+        let matched = |word: &str| {
+            let mut skip = Skip::parse(&[word]).unwrap();
+            skip.resolve_in(&[], &labels);
+            let word = word.to_ascii_lowercase();
+            assert_eq!(skip.matched(&word), None, "not a resource word");
+            let m = skip.matched_haks(&word).unwrap().to_vec();
+            for label in &labels {
+                assert_eq!(skip.source(label), m.contains(&label.to_ascii_lowercase()), "{label}");
+            }
+            m
+        };
+        let all = ["hak:cep2_core", "hak:cep2_tex", "hak:cep2_top"];
+        assert_eq!(matched("hak:cep2*"), all);
+        assert_eq!(matched("HAK:CEP2_*"), all);
+        assert_eq!(matched("cep2*.hak"), all);
+        assert_eq!(matched("hak:cep2_{core,tex}"), all[..2]);
+        assert_eq!(matched("cep2_{core,tex}.hak"), all[..2]);
+        assert_eq!(matched("hak:cep?_core"), ["hak:cep2_core", "hak:cep3_core"]);
+        assert_eq!(matched("hak:cep[3-9]_core"), ["hak:cep3_core"]);
+        assert_eq!(matched("hak:cep[!3]_core"), ["hak:cep2_core"]);
+        // (The whole name, and haks only: no folder.)
+        assert_eq!(matched("hak:cep2?"), Vec::<String>::new());
+        assert_eq!(matched("hak:over*"), Vec::<String>::new());
+    }
+
+    /// A hak glob before and after it is resolved, one that matches no
+    /// hak, and one given in two places.
+    #[test]
+    fn skip_hak_globs_warn_and_keep_their_sources() {
+        let labels = ["hak:cep2_core".to_string(), "override".to_string()];
+        let mut skip = Skip::read(&["hak:cep2*"]);
+        skip.extend(&["HAK:CEP2*", "gone*.hak", "o*.hak"], Given::Project);
+        assert!(!skip.source("hak:cep2_core"), "not before it is resolved");
+        assert_eq!(skip.matched_haks("hak:cep2*"), None);
+        skip.resolve_in(&[], &labels);
+        assert!(skip.source("hak:cep2_core") && !skip.source("override"));
+        assert_eq!(
+            skip.unmatched_warnings(),
+            [
+                "gone*.hak (from the project) leaves nothing out: no hak of the module matches it",
+                "o*.hak (from the project) leaves nothing out: no hak of the module matches it",
+            ]
+        );
+        assert_eq!(
+            skip.named(),
+            [
+                "hak:cep2* (1 hak, from the project and Options)",
+                "gone*.hak (0 haks, from the project)",
+                "o*.hak (0 haks, from the project)",
+            ]
+        );
     }
 
     /// The words of a list as typed: commas or spaces, but a glob's

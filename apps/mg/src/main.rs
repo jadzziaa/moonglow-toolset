@@ -192,8 +192,8 @@ enum Cmd {
         /// ttr01.set, with its tiles' models; a 2DA; a model), or the
         /// resources a glob matches on their whole name, whatever the case
         /// (ashto_*.mdl, [tz]cn01.set, c_horse_pack?.mdl, {a,b}.2da: the
-        /// glob rule of moonglow.toml's [used]). Added to the project's
-        /// [verify] skip. A word that leaves nothing out is warned of.
+        /// glob rule of moonglow.toml's [used]). A hak's name takes the
+        /// same globs (hak:cep2*). Added to the project's [verify] skip. A word that leaves nothing out is warned of.
         #[arg(long, value_name = "WHAT", value_parser = verify_skip)]
         skip: Vec<String>,
         /// Make the fixes of this check's findings and save (repeatable):
@@ -6145,7 +6145,12 @@ fn verify(
     let mut skip = skip.clone();
     skip.extend(&m.project_file.verify_skip, mg_module::doctor::Given::Project);
     times.time("what is left out", || skip.resolve(&rm));
-    skip.unmatched_warnings().into_iter().for_each(|w| out.note(format!("warning: {w}")));
+    // (A word of the project's that couldn't be read is said among these,
+    // as a warning, and not twice.)
+    out.notes.retain(|n| !m.project_file.verify_refused.contains(n));
+    (m.project_file.verify_refused_warnings().into_iter())
+        .chain(skip.unmatched_warnings())
+        .for_each(|w| out.note(format!("warning: {w}")));
     let skip = &skip;
     // A project's compiled scripts are build output (its tree holds only
     // sources): those its build compiles are compiled here, in memory, as
@@ -6288,6 +6293,9 @@ fn verify(
             said.insert("from".into(), skip.given(w).iter().map(|g| g.id()).collect());
             if let Some(m) = skip.matched(w) {
                 said.insert("matched".into(), m.iter().map(|k| k.to_string()).collect());
+            }
+            if let Some(h) = skip.matched_haks(w) {
+                said.insert("matched".into(), h.iter().cloned().collect());
             }
             (w.clone(), serde_json::Value::Object(said))
         }).collect::<serde_json::Map<_, _>>(),

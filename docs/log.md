@@ -14,6 +14,11 @@
   * The Viewer's window takes one file path and no `--hak` or `--root` (those are `mgv`'s), so the module's files reach it one of three ways. Recommended: the Toolset writes the item and the files it is drawn with, from the module's load order, into a scratch folder and opens the item there. This works with Viewer 0.7.1, shows unsaved changes, and opens an appearance row as a made creature blueprint.
   * Also recommended: the item on every right-click menu with a model, texture, blueprint, or appearance row (the area view's placed objects too), and the Viewer found on the PATH and in its install folders, with a path field in Options.
 
+* **Feature**: **A hak's name takes globs in Verify's leave-outs** (GitHub issue 66, branch br83; mg-module, mg, mg-ui; [The project file](manual/03-modules.md#the-project-file-moonglowtoml), [Verify Module](manual/09-build-and-test.md#verify-module), [Options](manual/10-options.md), [Command-line tools](manual/11-command-line.md)).
+  * `hak:cep2*`, `hak:cep2_{core,tex}`, and `cep2*.hak` leave out each custom hak whose name they match, by the glob rule of resource names, in `[verify] skip`, **Also leave out**, and `mg verify --skip`. Groups, checks, and `references:` are still named in full.
+  * A glob that matches no hak is a warning. The summary line and the field under **Also leave out** count the haks; the JSON's `skipped` has them in `matched`, as `hak:NAME`.
+  * A word of `[verify] skip` that Verify cannot read was said only as the project file was read. Verify now says it again with its own warnings, and that it does not leave it out (`ProjectFile::verify_refused`).
+
 ## 2026-12-06
 
 * **Fix**: **Placeables on water and off walkable ground** (builder report BR81; the owner's ruling "OW-1: A, OW-2: A"; mg-render, mg-area, mg-ui; [Areas](manual/04-areas.md#water-and-tiles-with-no-walkmesh), [Painting placeables](manual/04-areas.md#painting-placeables)).

@@ -731,6 +731,10 @@ pub struct ProjectFile {
     /// words of Options › Verify's Also leave out and `mg verify --skip`
     /// ([`crate::doctor::Skip`]), in lower case; besides the builder's own.
     pub verify_skip: Vec<String>,
+    /// What of `[verify] skip` could not be read, each also among
+    /// [`ProjectFile::warnings`]: Verify says these again
+    /// ([`ProjectFile::verify_refused_warnings`]).
+    pub verify_refused: Vec<String>,
     /// `[tilesets] hidden`: the tilesets (resrefs, globs) the Area Wizard
     /// and Change Tileset leave out of their lists, unless the builder
     /// shows them; they stay in the game's load order, and an area on one
@@ -1269,6 +1273,14 @@ pub fn command_name(name: &str) -> bool {
 }
 
 impl ProjectFile {
+    /// [`ProjectFile::verify_refused`] as Verify says it, so that a word
+    /// it can't read is not taken for one it left out.
+    pub fn verify_refused_warnings(&self) -> Vec<String> {
+        (self.verify_refused.iter())
+            .map(|w| format!("{w} (Verify does not leave it out)"))
+            .collect()
+    }
+
     /// Where a module's team file is: in a nasher project's root or a
     /// module folder; none for a module kept in one file (`.mod`, whose own
     /// rules are beside it: [`ProjectFile::place_of`]), whose
@@ -1694,7 +1706,11 @@ impl ProjectFile {
                 ("verify", false) => {
                     for e in r.section(entry) {
                         match e.0.get_ref().as_ref() {
-                            "skip" => self.verify_skip = r.skip_words(e),
+                            "skip" => {
+                                let before = r.warnings.len();
+                                self.verify_skip = r.skip_words(e);
+                                self.verify_refused = r.warnings[before..].to_vec();
+                            }
                             _ => r.unknown(section, e),
                         }
                     }
@@ -4427,6 +4443,15 @@ keeper_variable = "tdod_store"
         );
         assert_eq!(p.warnings[2], "moonglow.toml:8: skip: not text");
         assert_eq!(p.warnings[3], "moonglow.toml:10: \"other\" is not a key of [verify]");
+        // What was refused of the list is kept for Verify to say again.
+        assert_eq!(p.verify_refused, p.warnings[..3]);
+        assert_eq!(
+            p.verify_refused_warnings()[2],
+            "moonglow.toml:8: skip: not text (Verify does not leave it out)"
+        );
+        let p = read("[verify]\nskip = [\"hak:cep2*\", \"cep2_{core,tex}.hak\"]\n");
+        assert_eq!(p.verify_skip, ["hak:cep2*", "cep2_{core,tex}.hak"]);
+        assert!(p.warnings.is_empty() && p.verify_refused.is_empty(), "{:?}", p.warnings);
         let p = read("[verify]\nskip = \"tilesets\"\n");
         assert!(p.verify_skip.is_empty());
         assert!(p.warnings[0].contains("skip is to be a list"), "{:?}", p.warnings);

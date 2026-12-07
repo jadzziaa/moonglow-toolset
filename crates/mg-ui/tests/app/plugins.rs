@@ -945,7 +945,9 @@ fn a_plugin_s_checks_run_with_verify() {
     h.get_by_label("Clear Log").click();
     h.run();
     let project = vec!["example.tag-conventions/tag-case".into(), "nothing_*.mdl".into()];
-    h.state_mut().ws.as_mut().unwrap().module.project_file.verify_skip = project;
+    let file = &mut h.state_mut().ws.as_mut().unwrap().module.project_file;
+    file.verify_skip = project;
+    file.verify_refused = vec!["moonglow.toml:3: not something Verify can leave out: tiles".into()];
     h.state_mut().actions.push(mg_ui::Action::Verify);
     h.run();
     let log = &h.state().log.entries;
@@ -962,6 +964,13 @@ fn a_plugin_s_checks_run_with_verify() {
         log.iter().any(|(_, m)| m.starts_with(
             "Verify: nothing_*.mdl (from the project) leaves nothing out: no resource"
         )),
+        "{log:#?}"
+    );
+    // A word of the project's that couldn't be read is said with them.
+    assert!(
+        log.iter().any(|(_, m)| m
+            == "Verify: moonglow.toml:3: not something Verify can leave out: tiles (Verify does \
+                not leave it out)"),
         "{log:#?}"
     );
 }
