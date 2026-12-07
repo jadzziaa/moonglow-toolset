@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:08:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:31:24Z }
 ---
 
 # Blueprints
@@ -377,6 +377,43 @@ removed category had only when the later numbers are taken.
 - **Use the Game's Categories** drops the module's list.
 - Aurora also reads custom categories from palette files kept in a
   module. Thus the module's categories should show there as they are.
+  Aurora shows each level of the list by name.
+
+**New Palette…** (in the Categories window) starts the list of
+categories again. Choose where it starts from:
+
+- **Nothing**: a list with one category. Its name is "Unsorted", but you
+  can type another name in **First category**.
+- **The game's categories**: the list that the game and the haks give.
+- **A skeleton file**: click **Choose File…** to choose a skeleton
+  (`placeablepal.itp` for placeables, and so on), or a module (`.mod`) or
+  a hak that has one. Click **Choose Module Folder…** for a module that
+  is kept as a folder. Moonglow keeps the file as it is. A file of
+  another type, or a file with blueprints in it (a standard or custom
+  palette), is refused. The window tells you why.
+
+The module's blueprints of the type keep their category numbers. If the
+new list does not have the number of a blueprint, the blueprint moves
+to the first category of the new list. The window tells how many
+blueprints move, and to which category, before you click **Make**. If
+you start from the game's categories, no blueprint moves. In that case,
+the window tells how many blueprints are in categories that the game
+does not have: these blueprints leave the custom palette, as with **Use
+the Game's Categories**. A hidden blueprint (category 255) stays hidden.
+The blueprints of the haks do not move: if the new list does not have
+their category, they are not in the custom palette.
+
+If the module already has its own list for the type, the window tells
+you that New Palette replaces it, and **Make** asks first. Click
+**Replace** to continue. **Cancel** changes nothing. If the Categories
+window has changes, click OK or Cancel there first.
+
+**Make** keeps the new list in the module, and moves the blueprints, as
+one step. Undo puts back the list and the category of each blueprint.
+Then the Categories window shows the new list. When you save, the
+custom palette follows the new list. The Standard palette does not
+change. Aurora reads a list from nothing and a list from a file, with
+the moved blueprints in them, as Moonglow makes them.
 
 ### Choosing, placing and the keys
 

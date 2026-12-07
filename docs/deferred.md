@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:08:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:31:24Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -376,7 +376,24 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   was. Deferred as going beyond what was asked: it is the save's
   general rule for a category that loses its entries, not Delete
   Category's, and changing it changes what every save writes. (S)
-  (RulesOfOverwatch's Delete Category, 2026-12-05)
+  (RulesOfOverwatch's Delete Category, 2026-12-05) New Palette makes
+  the case common: a palette from nothing starts with every blueprint
+  of the type in its one category, and the builder then moves them out
+  into new, empty categories. Once that category was saved full and is
+  emptied, it keeps an empty `LIST`. The owner ruled to keep the
+  save's rule as it is (T5-3 B, 2026-12-07).
+
+- **Which file the DM's Creator reads for the custom palette.** The
+  owner asked whether the game's DM Creator reads `<type>palcus.itp`
+  alone, or the skeleton `<type>pal.itp` too. Only a DM client joined
+  to a server shows the Creator, and the sandboxed client joins only
+  with a CD key (`MG_CLIENT_CDKEY`), which this machine's runs do not
+  have. Waiting on the owner's key: `client_render`'s
+  `joined_dm_creator_reads_the_custom_palette` (ignored; a skeleton and
+  a custom palette that name category 40 differently, and an item
+  category in the custom palette alone) answers it by its pictures.
+  Moonglow keeps both files in step either way. (S) (The owner's T5,
+  2026-12-07)
 
 ## Custom content data (2DAs and talk tables)
 

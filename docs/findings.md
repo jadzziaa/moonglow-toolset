@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T07:25:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:31:24Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -5063,6 +5063,22 @@ go, so that none leaves the palette.
 - **Checked:** the Aurora form inventory
   (`docs/parity/aurora-ui-inventory.md`, decoded from Aurora's forms).
 - **Moonglow:** `crates/mg-ui/src/palette_categories.rs` (`delete`).
+
+A module skeleton made anew (Moonglow's New Palette: one category from
+nothing, `NAME` and `ID` 0, `RESTYPE` and `NEXT_USEABLE_ID` at the
+root, no "assign to new category" node; or a skeleton file kept as it
+is) reads in Aurora as any skeleton of the module's: the Custom tab
+shows the custom palette's categories by name with their entries, a
+save writes the skeleton back byte for byte and keeps every entry, and
+Refresh Palette makes the same entries (a hak's blueprint in a category
+the skeleton lacks left out, a hidden one too). Aurora writes a
+category's `NAME` before its `ID`.
+
+- **Checked:** Aurora, `aurora_new_palette.rs` (the captures
+  `newpal/`, made by `examples/new_palette_probe_module.rs`).
+- **Moonglow:** `crates/mg-module/src/palette.rs` (`new_palette`,
+  `empty_skeleton`, `skeleton_file`), `palette_categories.rs`
+  (`new_window`).
 
 ### Build › Compile › Encounters
 
