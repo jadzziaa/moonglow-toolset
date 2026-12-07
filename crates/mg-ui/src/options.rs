@@ -161,6 +161,8 @@ pub struct OptionsDraft {
     pub nwsync_upload: String,
     pub nwsync_upload_input: bool,
     pub external_editor: String,
+    /// Moonglow Viewer's program (empty: looked for).
+    pub moonglow_viewer: String,
     pub external_compiler: String,
     pub workshop: bool,
     pub userpatch: bool,
@@ -561,6 +563,7 @@ impl OptionsDraft {
             nwsync_upload: s.nwsync_upload.clone().unwrap_or_default(),
             nwsync_upload_input: s.nwsync_upload_input,
             external_editor: text(&s.external_editor),
+            moonglow_viewer: text(&s.moonglow_viewer),
             external_compiler: text(&s.external_compiler),
             workshop: s.read_workshop,
             userpatch: s.read_userpatch,
@@ -702,6 +705,7 @@ impl OptionsDraft {
             nwsync_upload,
             nwsync_upload_input,
             external_editor,
+            moonglow_viewer,
             external_compiler,
             read_workshop,
             read_userpatch,
@@ -847,6 +851,7 @@ impl OptionsDraft {
             nwsync_upload: Some(self.nwsync_upload.trim().to_string()).filter(|c| !c.is_empty()),
             nwsync_upload_input: self.nwsync_upload_input,
             external_editor: path(&self.external_editor),
+            moonglow_viewer: path(&self.moonglow_viewer),
             external_compiler: path(&self.external_compiler),
             read_workshop: self.workshop,
             read_userpatch: self.userpatch,
@@ -1008,6 +1013,7 @@ enum Browse {
     Editor,
     Compiler,
     Scratch,
+    Viewer,
 }
 
 /// A row for a folder or a program: its path to type, and Browse… to
@@ -1040,6 +1046,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
     });
     let this_run = app.settings.user_dir_this_run.clone();
     let drawing_with = app.drawing_with.clone();
+    // (What the search finds with the path empty, for the Folders page.)
+    let viewer = crate::open_in_viewer::find(None, &app.viewer.environment);
     let game = app.game.clone();
     let passes_over = app.renderer_check.passes_over.clone();
     // (What Anti-aliasing offers: the counts this GPU takes.)
@@ -1220,6 +1228,25 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "Reload haks, override and development when they change",
                 )
                 .on_hover_text("Show changed haks, 2DAs, models and textures without a restart");
+                ui.add_space(crate::widgets::SECTION_GAP);
+                crate::widgets::section_heading(ui, "Moonglow Viewer");
+                crate::widgets::field_label(ui, "Moonglow Viewer program");
+                path_row(ui, &mut draft.moonglow_viewer, &mut browse, Browse::Viewer);
+                match (path(&draft.moonglow_viewer), &viewer) {
+                    (None, Some(found)) => ui.weak(format!("Empty: {}.", found.describe())),
+                    (None, None) => ui.weak("Empty, and none found."),
+                    (Some(p), _) if p.is_file() || p.extension().is_some_and(|e| e == "app") => {
+                        ui.weak("Open in Moonglow Viewer starts this program.")
+                    }
+                    (Some(_), _) => {
+                        ui.colored_label(ui.visuals().warn_fg_color, "No program at this path.")
+                    }
+                };
+                ui.weak(
+                    "Open in Moonglow Viewer, on the right-click menus, shows a model, \
+                     texture, or blueprint in Moonglow Viewer with the module's haks. Empty: \
+                     looked for where the Viewer installs.",
+                );
                 ui.add_space(crate::widgets::SECTION_GAP);
                 crate::widgets::section_heading(ui, "Sending Files");
                 crate::widgets::field_label(ui, "Scratch folder (To Scratch)");
@@ -1586,10 +1613,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             }
         });
     });
-    if let Some(which @ (Browse::Editor | Browse::Compiler)) = &browse {
+    if let Some(which @ (Browse::Editor | Browse::Compiler | Browse::Viewer)) = &browse {
         if let Some(p) = app.dialogs.open_file(crate::dialogs::FileKind::Any, None) {
             let field = match which {
                 Browse::Compiler => &mut draft.external_compiler,
+                Browse::Viewer => &mut draft.moonglow_viewer,
                 _ => &mut draft.external_editor,
             };
             *field = p.display().to_string();
@@ -1600,7 +1628,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
             Browse::User => ("NWN user folder", &mut draft.user_dir),
             Browse::Templates => ("Code Templates Directory", &mut draft.script_templates),
             Browse::Scratch => ("Scratch folder", &mut draft.scratch_dir),
-            Browse::Editor | Browse::Compiler => unreachable!("handled above"),
+            Browse::Editor | Browse::Compiler | Browse::Viewer => unreachable!("handled above"),
         };
         if let Some(p) = app.dialogs.pick_folder(title, path(field).as_deref()) {
             *field = p.display().to_string();
@@ -1643,6 +1671,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
     if close {
         app.options = None;
         app.actions.push(Action::CloseTab(crate::Tab::Options));
+        // (Looked for again as Options closes, and again as OK's
+        // settings are applied.)
+        app.find_viewer();
     }
 }
 

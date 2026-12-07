@@ -1463,6 +1463,9 @@ pub struct Settings {
     /// Options > Script Editor: External Script Editor, a program given the
     /// script's file.
     pub external_editor: Option<PathBuf>,
+    /// Options > Folders: Moonglow Viewer, the program Open in Moonglow
+    /// Viewer starts (`None`: looked for where it installs).
+    pub moonglow_viewer: Option<PathBuf>,
     /// Options > Folders: Read Steam Workshop content, as the game
     /// started through Steam reads it. Off by default, as Aurora: an item
     /// subscribed to for play is not the module's (builders' asks; the
@@ -3530,6 +3533,7 @@ mod tests {
                 ("test_quick_start", "false"),
                 ("no_symbol_tips", "false"),
                 ("no_game_script_warning", "false"),
+                ("moonglow_viewer", "None"),
                 ("snapping", "(grid:100,grid_on:false,angle:15,angle_on:false)"),
             ]
             .map(|(n, v)| (n.to_string(), v.to_string()));

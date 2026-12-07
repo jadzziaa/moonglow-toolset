@@ -21205,7 +21205,7 @@ fn forms_plan_inventory() {
             vec![(mg_area::ObjectKind::Creature, 0)];
         h.run_steps(6);
         let dock = |h: &Harness<'_, Moonglow>, name: &str| {
-            let dock = h.get_by_label("Right Dock").rect();
+            let dock = h.state().right_dock_rect().expect("the Right Dock shown");
             (h.query_all_by_label(name))
                 .find(|n| {
                     n.accesskit_node().role() != egui::accesskit::Role::Image
@@ -22097,4 +22097,124 @@ fn plugin_page_door() {
         settle(&mut h);
         shoot(&mut h, &dir, name);
     }
+}
+
+/// Open in Moonglow Viewer on the right-click menus (the owner's ruling
+/// T6): the Resources panel's model, the palette's placeable, and a
+/// placeable placed in an area of Chapter 1 (the game's own). The Viewer
+/// "found" is this test's own program, never started: no item is
+/// clicked.
+#[test]
+#[ignore]
+fn open_in_viewer_menus() {
+    use mg_module::palette::BlueprintKind;
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.settings.no_last_area = true;
+    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    app.settings.moonglow_viewer = Some(std::env::current_exe().unwrap());
+    app.find_viewer();
+    assert!(app.viewer_found());
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    themed(&mut h);
+    h.run_steps(3);
+    let right_click = |h: &mut Harness<'_, Moonglow>, at: egui::Pos2| {
+        h.hover_at(at);
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run_steps(3);
+    };
+    let has_item = |h: &Harness<'_, Moonglow>| {
+        assert!(h.query_by_label(mg_ui::open_in_viewer::LABEL).is_some(), "the item in the menu");
+    };
+
+    // An area's view, a placeable placed in it, and the palette.
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(5);
+    settle(&mut h);
+    // (The first placeable the pointer picks over its middle, not a
+    // trigger it stands in.)
+    let candidates: Vec<(usize, glam::Vec3, String)> = {
+        let model = h.state().area_views[&area].model.as_ref().unwrap();
+        (model.objects.iter().enumerate())
+            .filter(|(_, o)| o.kind == mg_area::ObjectKind::Placeable)
+            .filter_map(|(i, o)| {
+                let m = o.preview.as_ref()?.base.model.to_ascii_lowercase();
+                Some((i, o.position, m))
+            })
+            .collect()
+    };
+    let mut chosen = None;
+    for (i, p, m) in candidates {
+        if let Some(orbit) = &mut h.state_mut().area_views.get_mut(&area).unwrap().orbit {
+            orbit.target = p;
+            orbit.distance = 9.0;
+            orbit.pitch = 35f32.to_radians();
+        }
+        h.run_steps(4);
+        let view = &h.state().area_views[&area];
+        let at = view.screen_pos(p + glam::Vec3::Z * 0.4);
+        if let Some(at) = at.filter(|at| view.pick(*at) == Some(i)) {
+            chosen = Some((at, m));
+            break;
+        }
+    }
+    let (at, model) = chosen.expect("a placeable the pointer picks");
+    h.run_steps(6);
+    right_click(&mut h, at);
+    shoot(&mut h, &dir, "open-in-viewer-area");
+    has_item(&h);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+
+    // Resources: a model.
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Resources));
+    h.state_mut().browser.filter = model.clone();
+    settle(&mut h);
+    let at = h.get_by_label(&format!("{model}.mdl")).rect().center();
+    right_click(&mut h, at);
+    shoot(&mut h, &dir, "open-in-viewer-resources");
+    has_item(&h);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+
+    {
+        let app = h.state_mut();
+        app.actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Palette));
+        app.palette.kind = BlueprintKind::Placeable;
+        app.palette.tiles = false;
+        app.palette.custom = false;
+        app.palette.filter = "plc_chest1".into();
+    }
+    settle(&mut h);
+    let game = h.state().game.clone().unwrap();
+    let utp = game.resman.get(&ResKey::parse("plc_chest1", ResType::UTP).unwrap()).unwrap();
+    let utp = mg_gff::Gff::read(&utp).unwrap();
+    let name = game.locstring(utp.root.locstring("LocName").unwrap()).unwrap();
+    let dock = h.state().right_dock_rect().expect("the Right Dock shown");
+    let row = (h.query_all_by_label(&name).map(|n| n.rect()))
+        .find(|r| dock.contains(r.center()))
+        .expect("the palette's chest");
+    right_click(&mut h, row.center());
+    shoot(&mut h, &dir, "open-in-viewer-palette");
+    has_item(&h);
 }

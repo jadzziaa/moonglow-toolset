@@ -1936,6 +1936,8 @@ enum Pick {
     /// out of the palette ([`remove_entry`]).
     RemoveEntry(ResKey),
     Preview(ResKey),
+    /// Open in Moonglow Viewer.
+    InViewer(ResKey),
     /// The objects selected in the area become ones of this blueprint
     /// (keeping their own tags, names, scripts and variables).
     Replace(ResKey, bool),
@@ -3284,6 +3286,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         clicked: false,
         range: None,
         commands: &menu_commands,
+        viewer_found: app.viewer.found.is_some(),
         plugin_kind,
         has_plugin_menu,
         meta,
@@ -3551,6 +3554,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             Pick::AddCategory(at) => crate::palette_categories::add_at(app, kind, &at),
             Pick::DeleteCategory(id) => crate::palette_categories::delete(app, kind, id, None),
             Pick::Preview(key) => app.actions.push(Action::OpenTab(Tab::Model(key))),
+            Pick::InViewer(key) => {
+                app.actions.push(Action::OpenInViewer(crate::model_view::Source::Resource(key)));
+            }
             Pick::Replace(key, own) => match app.palette.area {
                 Some(area) => {
                     let n = crate::area_view::replace_selected(app, area, key, own);
@@ -3761,6 +3767,8 @@ struct Tree<'a> {
     range: Option<(ResKey, bool)>,
     /// The plugins' commands for right-click menus.
     commands: &'a [crate::plugins::PluginCommand],
+    /// Whether Moonglow Viewer was found (Open in Moonglow Viewer).
+    viewer_found: bool,
     plugin_kind: Option<mg_plugin::Target>,
     has_plugin_menu: bool,
     meta: Arc<[NodeMeta]>,
@@ -4322,7 +4330,7 @@ impl Tree<'_> {
             self.picks.push(if mine { Pick::Edit(key) } else { Pick::View(key) });
         }
         let (sel, picks, new) = (&self.sel, &mut self.picks, self.new);
-        let commands = self.commands;
+        let (commands, viewer_found) = (self.commands, self.viewer_found);
         mg_uikit::context_menu(&r, |ui| {
             if let Some(label) = new {
                 if ui.button(label).on_hover_text("A new blueprint (the type's wizard)").clicked() {
@@ -4384,6 +4392,10 @@ impl Tree<'_> {
             if crate::model_view::previewable(key.restype) && ui.button("Preview").clicked() {
                 picks.push(Pick::Preview(key));
                 ui.close();
+            }
+            let readable = crate::open_in_viewer::reads(key.restype);
+            if crate::open_in_viewer::menu_row(ui, viewer_found, readable) {
+                picks.push(Pick::InViewer(key));
             }
             // The two ways of replacing the area's selection, together.
             mg_uikit::menu_button(ui, "Replace Selected", |ui| {

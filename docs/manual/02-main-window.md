@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: The main window
-description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
+description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
 ---
 
 # The main window
@@ -846,7 +846,8 @@ closes them again. They stay closed until what is typed changes.
 
 **Edit** on the right-click menu of any other row (a conversation, a
 script, a blueprint) opens it, as a double click does. The menu of a
-blueprint also has **Preview** (the model viewer). A double click on a
+blueprint also has **Preview** (the model viewer) and **Open in Moonglow
+Viewer** (see [Open in Moonglow Viewer](#open-in-moonglow-viewer)). A double click on a
 script opens its editor. With **Tools › Options › Script Editor › Open
 scripts in the external editor**, it also opens your own editor.
 
@@ -1833,7 +1834,10 @@ sounds as the Preview of the hak editor shows them. Models, and blueprints
 with **Preview**, show in the model viewer. You can also copy the
 resource into the module, or save it to a file (**Save As…**, also on its
 right-click menu in the list). A compiled model shows as the text that it
-compiles from, and **Save As Text…** saves it as that text.
+compiles from, and **Save As Text…** saves it as that text. **Open in
+Moonglow Viewer** on the right-click menu shows a model, a walkmesh, a
+texture, or a blueprint in Moonglow Viewer (see [Open in Moonglow
+Viewer](#open-in-moonglow-viewer)).
 
 The tab bar of the panel has two buttons:
 
@@ -2106,6 +2110,70 @@ hovered row have no shadow.
 shaders of a material. Leaves that the wind sways move while the viewer
 plays. It is the same switch as the one on the area header (Areas › The
 header).
+
+## Open in Moonglow Viewer
+
+Moonglow Viewer is the model viewer of the Moonglow suite, a separate
+program. If Moonglow finds the Viewer, the right-click menus have
+**Open in Moonglow Viewer** on these items:
+
+- The **Resources** panel: a model, a walkmesh (`.wok`, `.pwk`,
+  `.dwk`), a texture (`.tga`, `.dds`, `.plt`), and a creature, item,
+  placeable, or door blueprint.
+- The list of the **hak editor**: the same kinds of files, as the hak
+  has them now, also before you save it
+  ([Modules](03-modules.md#the-hak-editor)).
+- The **palette** and the **module tree**: a blueprint.
+- The **Appearance Gallery**: an appearance, and a texture in its
+  Textures list ([Blueprints](05-blueprints.md#the-appearance-gallery)).
+- The textures list of a tile ([Areas](04-areas.md#a-tiles-textures)).
+- The **area view**: a placed creature, item, placeable, or door, as it
+  is placed, with its own colors and parts
+  ([Areas](04-areas.md)).
+
+The item is gray on a file that the Viewer cannot open, for example a
+script or a 2DA. Hold the pointer on it to see why. If Moonglow does not
+find the Viewer, the item is not on the menus.
+
+The Viewer opens one file. Thus Moonglow writes a new folder in its cache
+folder, and starts the Viewer on the item in that folder. The folder
+holds:
+
+- The item, as it is in its editor. Changes that you did not save are
+  in it.
+- The files that the item is drawn with, where the module, its haks, the
+  override folder, or the development folder give them: models,
+  walkmeshes, textures, materials, and TXI files.
+- For a creature, the item blueprints that it wears.
+- The 2DA files that the look of an object reads (`appearance`,
+  `placeables`, `genericdoors`, `baseitems`, `capart`, `cloakmodel`,
+  and others), where the module or a hak changes them.
+
+The game's own files are not in the folder. The Viewer reads them from
+the game. The Viewer reads the files in the folder before the game's
+files, so it draws the item as the module has it. An appearance opens
+as a blueprint that Moonglow makes for it: a creature, a placeable, or a
+door, with that row of its 2DA. A placed object opens as a blueprint of
+it, with the items that it holds. These blueprints are not put in the
+module. Moonglow deletes the old folders when it starts.
+
+The log says which folder Moonglow wrote, and how many files it wrote. If
+the Viewer does not start, the log says why.
+
+Moonglow looks for the Viewer when it starts, and again when Options
+closes. It looks in this order:
+
+1. The path in **Options › Folders › Moonglow Viewer program**, if you
+   set one ([Options](10-options.md#moonglow-viewer)).
+2. `moonglow-viewer` on the `PATH`.
+3. On Linux: `~/.local/bin`, and then the Flatpak
+   `io.github.moonglow_toolset.MoonglowViewer`.
+4. On Windows: `%LOCALAPPDATA%\Programs\Moonglow Viewer`, and then
+   `Program Files\Moonglow Viewer`.
+5. On macOS: `/Applications/Moonglow Viewer.app`, and then
+   `~/Applications/Moonglow Viewer.app`.
+
+An AppImage can be anywhere. For an AppImage, set its path in Options.
 
 ## The Bottom Dock
 

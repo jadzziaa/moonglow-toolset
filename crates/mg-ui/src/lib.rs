@@ -72,6 +72,7 @@ pub mod nui_names {
         BUILD, BUILD_STATE, EXPORT, HOW_TO_OPEN, IMPORT, INTERACT, NUI_HEADER, PAGE, RESET, VIEW,
     };
 }
+pub mod open_in_viewer;
 pub mod open_tabs;
 pub mod pipelines_kept;
 /// NUI windows drawn off the screen: `mg nui render` and `mg nui layout`.
@@ -390,6 +391,9 @@ pub enum Action {
         kind: mg_area::ObjectKind,
         index: usize,
     },
+    /// Open in Moonglow Viewer: the item's scratch folder written and the
+    /// Viewer started on it (`open_in_viewer::open`).
+    OpenInViewer(model_view::Source),
     Export(ExportDraft),
     ImportDialog,
     /// File › Import Files…: files picked, into Import Resources.
@@ -1384,6 +1388,10 @@ pub struct Moonglow {
     /// Where the game's shaders, compiled, are kept from one session to the
     /// next (in the user's cache folder); `None`: compiled each session.
     pub shader_cache_dir: Option<PathBuf>,
+    /// Open in Moonglow Viewer: where the Viewer is looked for, what was
+    /// found, and where the scratch folders go (the window gives it the
+    /// machine's environment and the cache folder; tests their own).
+    pub viewer: open_in_viewer::ViewerLink,
     /// Where each module's pipelines of the game's programs are kept, to
     /// be made again as it opens (a file a module, in the user's cache
     /// folder: [`pipelines_kept`]); `None`: not kept.
@@ -2109,6 +2117,7 @@ impl Moonglow {
             open_tabs_dir: None,
             open_tabs: Default::default(),
             shader_cache_dir: None,
+            viewer: Default::default(),
             pipelines_dir: None,
             pipelines_kept: Default::default(),
             rename: None,
@@ -2394,6 +2403,7 @@ impl Moonglow {
         // (From the start, so that it has a module opened at once.)
         trace::set(trace::wanted(!settings.no_debug_log));
         app.settings = settings;
+        app.find_viewer();
         app
     }
 
@@ -6297,6 +6307,7 @@ impl Moonglow {
             Action::ExportConversations { keys, format } => self.export_conversations(keys, format),
             Action::ExportAreaFiles(area) => model_view::export_area_files(self, area),
             Action::ExportObject { area, kind, index } => self.run_export_object(area, kind, index),
+            Action::OpenInViewer(source) => open_in_viewer::open(self, &source),
             Action::FinishPluginApply => self.finish_plugin_apply(),
             Action::FinishImport => self.finish_import(),
             Action::ApplySaveFix { plugin, label, cmd, then } => {
@@ -6353,7 +6364,11 @@ impl Moonglow {
                 draft.project_commands = project_commands::key_rows(self);
                 self.options = Some(draft);
             }
-            Action::ApplyOptions(draft) => self.apply_options(*draft),
+            Action::ApplyOptions(draft) => {
+                self.apply_options(*draft);
+                // (The Viewer looked for again, with the path OK set.)
+                self.find_viewer();
+            }
             Action::Save => {
                 if !self.refuse_save_under_hak()
                     && !claims::hold_save(self, Action::Save)

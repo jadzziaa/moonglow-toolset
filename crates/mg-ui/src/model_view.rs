@@ -620,7 +620,7 @@ impl std::fmt::Display for Source {
 
 impl Source {
     /// The resource it is (none for a placed object).
-    fn key(&self) -> Option<ResKey> {
+    pub(crate) fn key(&self) -> Option<ResKey> {
         match self {
             Source::Resource(k) | Source::Copy { key: k, .. } | Source::Hak { key: k, .. } => {
                 Some(*k)
@@ -664,7 +664,7 @@ impl Source {
 
     /// `key`'s bytes for it: a layer's copy's own for that copy, else as
     /// [`resource_data`] reads them.
-    fn data(&self, app: &Moonglow, key: &ResKey) -> Option<Vec<u8>> {
+    pub(crate) fn data(&self, app: &Moonglow, key: &ResKey) -> Option<Vec<u8>> {
         match self {
             Source::Copy { key: k, layer } if k == key => {
                 let rm = &app.game.as_deref()?.resman;
@@ -687,7 +687,7 @@ fn own_resources(app: &Moonglow, source: &Source) -> Option<Arc<mg_resman::ResMa
 /// What a source looks like: a model, a blueprint's preview, or a placed
 /// object's (its GIT entry has the blueprint's fields, as edited there).
 /// Armor and cloaks on the body Options say.
-fn preview_of(app: &Moonglow, source: &Source) -> Result<Preview, String> {
+pub(crate) fn preview_of(app: &Moonglow, source: &Source) -> Result<Preview, String> {
     preview_on(app, source, &app.wearer())
 }
 

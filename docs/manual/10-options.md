@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T04:38:32Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
 ---
 
 # Options
@@ -122,6 +122,18 @@ unsaved work. Then it opens the module again from its file.
   files, a module folder's files, and a `.mod`, when another program
   changes them (see [Modules](03-modules.md)). It also does this for the
   tilesets open in the tileset editor (see [Areas](04-areas.md)).
+
+### Moonglow Viewer
+
+- **Moonglow Viewer program**: the program that **Open in Moonglow
+  Viewer** starts. Click **Browse…** to choose it. On macOS, you can
+  choose the app (`Moonglow Viewer.app`). If the field is empty,
+  Moonglow looks for the Viewer where its packages install it, and the
+  line under the field says where it found it. If the field has a path,
+  Moonglow uses only that program. If no program is at that path, the
+  line says so, and the menus do not have the item. Moonglow looks for
+  the Viewer again when Options closes. See [Open in Moonglow
+  Viewer](02-main-window.md#open-in-moonglow-viewer).
 
 ### Sending Files
 

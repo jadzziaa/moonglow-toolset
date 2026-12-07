@@ -600,4 +600,13 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, row: &Row) {
         app.actions.push(Action::OpenTab(Tab::Resource(ResKey::new(r, ResType::TXI))));
         ui.close();
     }
+    // (The file the game draws for the name; grayed where none is found.)
+    let file = row.file.as_ref().zip(ResRef::cut(&row.name));
+    let key = file.map(|(f, r)| ResKey::new(r, f.restype));
+    let why_not = key.is_none().then_some("Not found in the module, its haks, or the game");
+    if crate::open_in_viewer::menu_row_unless(ui, app.viewer_found(), why_not)
+        && let Some(key) = key
+    {
+        app.actions.push(Action::OpenInViewer(crate::model_view::Source::Resource(key)));
+    }
 }

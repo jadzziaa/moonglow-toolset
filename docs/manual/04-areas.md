@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T03:55:57Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
 ---
 
 # Areas
@@ -1679,6 +1679,10 @@ The menu has these items:
   **Add Spawn Point** (at the point that you right-clicked).
 - **Conversation**, **Inventory** (creatures, placeables with an
   inventory, stores).
+- **Open in Moonglow Viewer** (creatures, items, placeables, doors):
+  shows the object in Moonglow Viewer as it is placed, with its own
+  colors and parts. See [Open in Moonglow
+  Viewer](02-main-window.md#open-in-moonglow-viewer).
 - **Reuse**: keep what is selected, to place it again.
   - **Reuse › Add to Palette**: makes the instance a new custom
     blueprint. Its ResRef comes after [your builder
@@ -3056,7 +3060,8 @@ these:
 
 - Its **name**, with **Copy** beside it. A right-click on the name also
   offers to read as text the material (`.mtr`) that the texture is drawn
-  through, and its `.txi`. For a name longer than 16 characters, the
+  through, and its `.txi`. **Open in Moonglow Viewer** on that menu
+  shows the texture in Moonglow Viewer. For a name longer than 16 characters, the
   list says the name that the game reads (its first 16 characters).
 - What the file is:
   - **DDS**, **TGA**, or **PLT**;

@@ -9819,6 +9819,17 @@ fn editing_items(
         app.actions.push(Action::OpenTab(crate::Tab::Instance { area: view.area, path }));
         ui.close();
     }
+    // (As it is placed: its own colors and parts, as a blueprint of it.)
+    if let Some((kind, index)) = single.filter(|(k, _)| {
+        matches!(
+            k,
+            ObjectKind::Creature | ObjectKind::Item | ObjectKind::Placeable | ObjectKind::Door
+        )
+    }) {
+        let path = mg_edit::GffPath::root().item(kind.list(), index);
+        let source = crate::model_view::Source::Instance { area: view.area, path };
+        crate::open_in_viewer::menu_row_for(app, ui, source);
+    }
     // What is selected kept to place again: a blueprint of one (in the
     // palette, or in an archive for another module), a prefab of them.
     ui.add_enabled_ui(any, |ui| {

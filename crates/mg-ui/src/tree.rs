@@ -2538,6 +2538,7 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
     let start_area = crate::area_view::start_area(app);
     let mut start_asked = None;
     let links = menu_links(app, ui);
+    let viewer_found = app.viewer_found();
     let Some(ws) = &app.ws else { return };
     let revision = ws.revision();
     // Areas opened out whose contents are to be read (after the tree is
@@ -3167,6 +3168,16 @@ fn tree_rows(app: &mut Moonglow, ui: &mut Ui, filter: &Needle, fold: Option<bool
                                     .clicked()
                             {
                                 app.actions.push(Action::OpenTab(Tab::Model(k)));
+                            }
+                            if crate::open_in_viewer::is_blueprint(k.restype)
+                                && crate::open_in_viewer::menu_row(
+                                    ui,
+                                    viewer_found,
+                                    crate::open_in_viewer::reads(k.restype),
+                                )
+                            {
+                                let source = crate::model_view::Source::Resource(k);
+                                app.actions.push(Action::OpenInViewer(source));
                             }
                             mg_uikit::menu_separator(ui);
                         }

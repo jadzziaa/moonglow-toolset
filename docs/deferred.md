@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:08:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -1386,6 +1386,23 @@ File › Project. What is left:
   needs Windows)
 
 ## Release and packaging
+
+- **Open in Moonglow Viewer from the Toolset's Flatpak** (deferred:
+  real unintended consequences). The Toolset's Flatpak cannot start a
+  program outside its sandbox, and its sandbox does not see the PATH or
+  `~/.local/bin` of the host. Thus Moonglow finds no Viewer there, and
+  the item is not on the menus (an Options path inside the sandbox
+  still works). To start the Viewer from there, Moonglow would run
+  `flatpak-spawn --host`, and the manifest would need
+  `--talk-name=org.freedesktop.Flatpak`, which lets the Toolset run any
+  program on the host: a change of the sandbox for the owner to rule
+  on. Size S. The owner's ruling T6 (Toolset 5.21).
+- **Open in Moonglow Viewer, run only here: Windows and macOS**
+  (waiting on a machine). The search order of each platform is unit
+  tested on Linux (`open_in_viewer.rs`), and the stand-in tests run on
+  Unix. Starting the real Viewer from the installer's folder on Windows
+  and from `Moonglow Viewer.app` on macOS is not checked. Size S. The
+  owner's ruling T6 (Toolset 5.21).
 
 - **Run only here: the macOS app, and an update installed from the app
   on macOS** (GitHub issue 28's install, built 2026-11-02:

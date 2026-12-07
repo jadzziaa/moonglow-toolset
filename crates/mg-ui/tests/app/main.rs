@@ -74,6 +74,7 @@ mod modules;
 mod new_blueprint_properties;
 mod nui_panels;
 mod open_editors;
+mod open_in_viewer;
 mod options_and_keys;
 mod options_window;
 mod outline_color;

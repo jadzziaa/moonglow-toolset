@@ -590,7 +590,8 @@ fn list_row(ui: &mut Ui, row: &Row, marked: bool, fonts: &RowFonts) -> egui::Res
 /// with it: Find's keys there go to the Name.
 pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
     use crate::palette_view::{Keys, give_keys, keys_are};
-    let Moonglow { browser, game, ws, actions, resources_here, .. } = app;
+    let Moonglow { browser, game, ws, actions, resources_here, viewer, .. } = app;
+    let viewer_found = viewer.found.is_some();
     browser.refresh(game.as_deref());
     let t = mg_uikit::tokens(ui.ctx());
     if game.is_none() {
@@ -779,6 +780,21 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
                             None => Tab::Model(*k),
                         };
                         actions.push(Action::OpenTab(tab));
+                    }
+                    // (A copy's as its layer has it.)
+                    if crate::open_in_viewer::menu_row(
+                        ui,
+                        viewer_found,
+                        crate::open_in_viewer::reads(k.restype),
+                    ) {
+                        let source = match copy_arc {
+                            Some(layer) => crate::model_view::Source::Copy {
+                                key: *k,
+                                layer: layer.to_string(),
+                            },
+                            None => crate::model_view::Source::Resource(*k),
+                        };
+                        actions.push(Action::OpenInViewer(source));
                     }
                     if !game_talk
                         && ui.button("Save As…").on_hover_text("As a file, as it is").clicked()

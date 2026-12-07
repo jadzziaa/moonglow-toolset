@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: 'Open in Moonglow Viewer: a design'
-description: How the Toolset could open a model, texture, blueprint, or appearance row in Moonglow Viewer's window with the module's haks and load order (ruling T6, for 5.21) - what the Viewer's window can take today (one file path, no --hak or --root), the three ways to give it the module's files, where the menu item goes, how the Viewer is found, and the questions for the owner with a recommendation each.
+description: How the Toolset opens a model, texture, blueprint, or appearance row in Moonglow Viewer's window with the module's haks and load order (ruling T6, for 5.21) - what the Viewer's window can take (one file path, no --hak or --root), the three ways to give it the module's files, where the menu item goes, how the Viewer is found, the owner's ruling (1A 2A 3A, a scratch folder, every menu, found plus an Options path), and what the Viewer was found to read beside the item.
 tags: [proposal, viewer, integration]
-status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T05:25:32Z }
+status: stable
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
 sources:
   - id: owner
     resource: human:august
@@ -21,9 +21,81 @@ sources:
   - id: gatherer
     resource: crates/mg-preview/src/files.rs (Gatherer), docs/manual/11-command-line.md (mg model-files)
     title: The Toolset's walk of the files a model or blueprint is drawn with (Export Files, mg model-files)
+  - id: ruling
+    resource: human:august
+    title: 'The owner''s ruling, "Viewer: 1A 2A 3A" (7 December 2026, relayed by the orchestrating session)'
+  - id: viewer-library
+    resource: ~/Projects/moonglow-viewer/crates/mgv-library/src/lib.rs (Library::open_file, set_opened_folder), crates/mgv-stage/src/subject.rs (read 2026-12-07, at d541897)
+    title: The opened file's folder is a directory layer of the Viewer's load order at priority 99, above the game, for every resource type
+  - id: experiment
+    resource: mgv 0.7.1 render of a scratch folder written by the Toolset's test (target/viewer-experiment), 2026-12-07
+    title: Which files beside a blueprint change what the Viewer's library draws
 ---
 
 # Open in Moonglow Viewer: a design
+
+## The owner's ruling (2026-12-07)
+
+The owner ruled **"Viewer: 1A 2A 3A"**:[^ruling] a scratch folder (1A),
+the item on every right-click menu that lists such an item, the area
+view's placed objects included (2A), and the Viewer found in the order
+of question 3, with an Options field for its path (3A). It is built in
+Toolset 5.21 (`crates/mg-ui/src/open_in_viewer.rs`; the manual's
+[Open in Moonglow Viewer](manual/02-main-window.md#open-in-moonglow-viewer)).
+What was built:
+
+- **The folder** is new for each open, under the Toolset's cache folder
+  (`open-in-viewer/PID-N`). It holds the item as the editor has it
+  (unsaved changes included), and each file the module, its haks,
+  override, or the development folder give for it: the models,
+  walkmeshes, textures, materials, and TXI files of the `Gatherer`'s
+  walk; for a creature, the item blueprints that it wears
+  (`Equip_ItemList`); and for an object, the 2DAs that its look reads
+  (`appearance`, `gender`, `phenotype`, `racialtypes`, `capart`,
+  `parts_chest`, `parts_robe`, `cloakmodel`, `wingmodel`,
+  `tailmodel`, `baseitems`, `itempropdef`, `iprp_visualfx`,
+  `visualeffects`, `progfx`, `placeables`, `genericdoors`,
+  `doortypes`, `replacetexture`) where the load order's copy is not
+  the game's. A model, a texture, or a walkmesh gets no 2DAs. The game's
+  own files are not copied. An appearance row opens as a `.utc`,
+  `.utp`, or `.utd` made for the row (`appearance_7.utc`,
+  `placeables_12.utp`). A placed object opens as the blueprint that Add
+  to Palette would make of it, with the items it holds, kept out of the
+  module. The window deletes every old folder as it starts.
+- **The menus**: Resources, the hak editor's list (the hak as it is
+  now), the palette and the module tree (blueprints: grayed on a kind
+  the Viewer does not open), the Appearance Gallery's pictures and its
+  Textures list, a tile's textures list, and the area view's placed
+  creature, item, placeable, or door.
+- **The search**, a pure function of the platform, `PATH`, the home
+  folder, the Windows program folders, the files that exist, and
+  whether the Flatpak is installed (read from Flatpak's folders, no
+  program started), so each platform's order is unit tested on Linux.
+  An Options path that names no file finds nothing: the builder chose
+  that one. On macOS the path may name the app.
+
+## What the Viewer reads beside the item (checked 2026-12-07)
+
+The Viewer's library makes the opened file's folder a directory layer
+of its load order at priority 99, above the game and the Viewer's own
+haks and folders.[^library] Nothing limits it to some types, so 2DAs
+beside the file are read too. The Viewer's window was not started (the
+tests use a stand-in). The same library was run through `mgv render`
+on a folder that the Toolset's test wrote for a placeable blueprint
+whose look is a hak's placeables.2da row, model, and texture:[^experiment]
+
+| Beside the `.utp` | What it draws |
+|---|---|
+| All three | The hak's model, with the hak's texture |
+| No `placeables.2da` | The game's row 0 (an armoire): the folder's 2DA is what gives the row |
+| No model | Nothing: "No model: zz_rock (placeables.2da row 0, ModelName) isn't in the module, its haks or the game" |
+| No texture | The hak's model, untextured |
+
+So the Viewer needs each of them, and the folder does not need to work
+around the Viewer: it reads 2DAs beside the file. A creature's items
+are read by `EquippedRes` through the same load order
+(`mgv-stage`'s `subject.rs`), so the worn `.uti` files beside it are
+used.
 
 The owner ruled that the Toolset offers **Open in Moonglow Viewer** on
 the files that the Viewer reads, when the Viewer is installed, with the
@@ -130,6 +202,9 @@ each right-click.
 Answer line: `Viewer: 1A 2A 3A`
 
 [^owner]: The owner's ruling T6, relayed by the orchestrating session on 7 December 2026.
+[^ruling]: "Viewer: 1A 2A 3A", 7 December 2026.
+[^library]: Moonglow Viewer's `Library::set_opened_folder` (`crates/mgv-library/src/lib.rs`), at d541897.
+[^experiment]: `mgv render --no-user-dir FOLDER/zz_rockbp.utp`, mgv 0.7.1, one class of file taken away at a time.
 [^main]: `apps/moonglow-viewer/src/main.rs` in Moonglow Viewer, at d541897.
 [^manual]: Moonglow Viewer's manual, chapters 1 and 5.
 [^gatherer]: `mg_preview::files::Gatherer`; `mg model-files` in [the command line](manual/11-command-line.md).

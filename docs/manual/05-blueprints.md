@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:08:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
 ---
 
 # Blueprints
@@ -561,6 +561,10 @@ item says what the command leads to:
   among them) offers the same choice in its own window ([The main
   window](02-main-window.md)).
 - **Preview**: shows the blueprint in the model viewer.
+- **Open in Moonglow Viewer**: shows a creature, item, placeable, or
+  door blueprint in Moonglow Viewer, with the files of the module and
+  its haks. The item is gray on other blueprints. See [Open in Moonglow
+  Viewer](02-main-window.md#open-in-moonglow-viewer).
   - Moonglow stands up an item that is modeled lying down (a sword).
   - A helmet and a shield show as worn. A shield shows from its front.
   - A blueprint without a model (a store, a sound, a trigger, a
@@ -647,7 +651,8 @@ shows in red above the list.
 
 A long line is cut short. Hold the pointer on it to see all of it.
 Right-click a name to copy it (**Copy Name**), or to copy all the names,
-one on each line (**Copy All Names**). Moonglow reads the textures one
+one on each line (**Copy All Names**). **Open in Moonglow Viewer** on
+that menu shows the texture in Moonglow Viewer. Moonglow reads the textures one
 time for each appearance that you choose. It reads them again when the
 game data changes, for example when you add a hak or use **Reload
 Resources**. Like the Preview, the list shows the module's files as the
@@ -661,7 +666,10 @@ actions that are true at the moment:
 
 - Click: Give the appearance, or Take to place.
 - Right Click: Menu, where the menu's **Give to the Selection** gives
-  the appearance.
+  the appearance. **Open in Moonglow Viewer** on the menu shows the
+  appearance in Moonglow Viewer, as a blueprint that Moonglow makes for
+  it (see [Open in Moonglow
+  Viewer](02-main-window.md#open-in-moonglow-viewer)).
 - Drag: Place in an area.
 - Double Click, and the wizard it opens.
 
