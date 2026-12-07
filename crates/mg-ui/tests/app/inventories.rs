@@ -752,7 +752,7 @@ fn a_held_item_s_properties_open_from_the_inventory() {
         assert!(started.elapsed() < SETTLE_TIME, "the page's parts");
         settle(&mut h);
     }
-    assert!(h.query_by_label("Scale: One More").is_none(), "no Scale for one held");
+    assert!(h.query_by_label("ScaleX: One More").is_none(), "no Scale for one held");
     // Changed there, it is changed in the chest.
     let set = Edit::SetField {
         key: git,

@@ -4257,6 +4257,67 @@ fn creature_scale() {
     }
 }
 
+/// A placed placeable's Properties with its Scale: its three axes alike
+/// (`scale-axes-locked-*.png`) and unequal (`scale-axes-unlocked-*.png`),
+/// narrow and wide, at two interface sizes.
+#[test]
+#[ignore]
+fn placeable_scale() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let install = GameInstall::new(&root, None, "en");
+    let game = mg_rules::GameData::open(&install).unwrap();
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut m = mg_module::new::new_module(&game, "Scale", &mut rng).unwrap();
+    let spec = mg_module::new::AreaSpec {
+        name: "Camp".into(),
+        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+        width: 2,
+        height: 2,
+    };
+    let area = mg_module::new::add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let key = ResKey::parse("plc_chest1", ResType::UTP).unwrap();
+    let data = game.resman.get(&key).unwrap().into_owned();
+    let mut chest = mg_gff::Gff::read(&data).unwrap().root;
+    chest.set("Static", mg_gff::Value::Byte(0));
+    let items = [glam::Vec3::splat(1.5), glam::Vec3::new(1.5, 1.0, 2.25)].map(|scale| {
+        let visual = mg_area::VisualTransform { scale, ..Default::default() };
+        let mut s = chest.clone();
+        s.set("VisTransformList", mg_area::edit::visual_transform_list(visual));
+        s
+    });
+    let git = ResKey::new(area, ResType::GIT);
+    let mut g = m.gff(&git).unwrap().unwrap();
+    g.root.set("Placeable List", mg_gff::Value::List(items.into()));
+    m.set_gff(git, &g).unwrap();
+    let file = mg_testkit::scratch_dir("screens-placeable-scale").join("scale.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(file.clone())).unwrap();
+    for (i, state) in ["locked", "unlocked"].into_iter().enumerate() {
+        let path = GffPath::root().item("Placeable List", i);
+        let tab = mg_ui::Tab::Instance { area, path: path.clone() };
+        for (zoom, shape, size) in
+            [(100, "narrow", 360.0), (100, "wide", 760.0), (200, "narrow", 360.0)]
+        {
+            let mut app = Moonglow::new(Some(install.clone()), Box::new(NoDialogs::default()));
+            app.open_module(&file);
+            app.palette_dock = false;
+            app.blueprint_pages.insert((git, path.clone()), "Basic");
+            app.actions.push(mg_ui::Action::OpenTab(tab.clone()));
+            let scale = f32::from(zoom) / 100.0;
+            let mut h = Harness::builder()
+                .with_size(egui::vec2(820.0, 800.0) * scale)
+                .wgpu()
+                .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+            h.state_mut().settings.ui_scale = Some(zoom);
+            h.run_steps(20);
+            place(&mut h, &tab, (20.0, 60.0), (size, 672.0));
+            h.run_steps(20);
+            shoot(&mut h, &dir, &format!("scale-axes-{state}-{shape}-{zoom}"));
+        }
+    }
+}
+
 /// A cleric's Classes page in windows narrow and wide: its two domain
 /// pickers in reach, not at (or past) the window's edge.
 #[test]

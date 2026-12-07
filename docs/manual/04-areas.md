@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-07T08:19:09Z }
 ---
 
 # Areas
@@ -1088,9 +1088,11 @@ stalk, up and to the right of the selected object.
 - The model grows from its feet, so it stays on the ground. It grows the
   same in every direction, as the game draws it. The game scales a
   model by one number (`ScaleX`), the same in every direction, whatever
-  its file's `ScaleY` and `ScaleZ` say. Adjust Location's Scale is that
-  number. A placed creature's Properties have it too, on their
-  Appearance page.
+  its file's `ScaleY` and `ScaleZ` say. The handle writes the three
+  numbers alike, as Adjust Location's Scale does. A placed creature's
+  Properties have the scale too, on their Appearance page, where each of
+  the three numbers can be set alone ([An object's
+  scale](05-blueprints.md#an-objects-scale)).
 - As with the tilt, the model changes, and what the object blocks does
   not. This applies to the objects that a tilt works on.
 - If several objects are selected, each scales about its own feet.
@@ -1484,8 +1486,10 @@ The menu has these items:
     - **Z rotation** leans it to one side about its own Y axis.
     - The game makes them in that order, with X outermost.
   - **Scale** scales the model the same in every direction. The game
-    reads one number, `ScaleX`. Moonglow writes the three numbers the
-    same, as Aurora does. A file whose `ScaleY` or `ScaleZ` is different
+    draws `ScaleX` on all three axes. It ignores `ScaleY` and `ScaleZ`.
+    This field writes the three numbers the same, as Aurora does. To set
+    each number alone, use the Scale row of Properties ([An object's
+    scale](05-blueprints.md#an-objects-scale)). A file whose `ScaleY` or `ScaleZ` is different
     (set by hand or by another tool) keeps them until Scale is changed,
     and the window says so.
   - The offsets move the model along the object's own axes. The axes are

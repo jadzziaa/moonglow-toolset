@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-07T08:19:09Z }
 ---
 
 # Modules
@@ -1562,7 +1562,7 @@ gives a note, and the `label` and `tooltip` apply.
 | `row:Text bubble` | door, placeable, creature | The **Text bubble** row (`TextBubbleType` and `TextBubbleText`). |
 | `MiscVisuals/UiDiscoverMask` | door, placeable, creature | The **Shown** row. |
 | `MiscVisuals/VisibleDistance` | door, placeable, creature | The **Visible distance** row. |
-| `row:Scale` | placeable, creature | The **Scale** row (a creature's only when it is placed). |
+| `row:Scale` | placeable, creature | The **Scale** row (a creature's only when it is placed). The names **ScaleX**, **ScaleY**, and **ScaleZ** in the row do not change. |
 | `row:Tint` | placeable | The **Tint** section on the Visuals page. |
 
 A page is hidden only when the project hides all of its lists. A
