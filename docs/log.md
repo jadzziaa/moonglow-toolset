@@ -1,5 +1,11 @@
 # Update log
 
+## 2026-12-07
+
+* **Proposal**: **Open in Moonglow Viewer** (the owner's ruling T6, for 5.21; [proposal](open-in-viewer-proposal.md), draft, three questions).
+  * The Viewer's window takes one file path and no `--hak` or `--root` (those are `mgv`'s), so the module's files reach it one of three ways. Recommended: the Toolset writes the item and the files it is drawn with, from the module's load order, into a scratch folder and opens the item there. This works with Viewer 0.7.1, shows unsaved changes, and opens an appearance row as a made creature blueprint.
+  * Also recommended: the item on every right-click menu with a model, texture, blueprint, or appearance row (the area view's placed objects too), and the Viewer found on the PATH and in its install folders, with a path field in Options.
+
 ## 2026-12-06
 
 * **Fix**: **Placeables on water and off walkable ground** (builder report BR81; the owner's ruling "OW-1: A, OW-2: A"; mg-render, mg-area, mg-ui; [Areas](manual/04-areas.md#water-and-tiles-with-no-walkmesh), [Painting placeables](manual/04-areas.md#painting-placeables)).
