@@ -22279,3 +22279,98 @@ fn open_in_viewer_menus() {
     shoot(&mut h, &dir, "open-in-viewer-palette");
     has_item(&h);
 }
+
+/// The two sample user themes of the manual (`docs/themes`): Deep Sea on
+/// the dark theme, Parchment on the light. In each, the main window with
+/// a module's script and conversation open; Options › Appearance with the
+/// Theme list open; and a theme file chosen whose weak text is under
+/// 4.5:1, its warning under the list (a scratch file, not a sample).
+#[test]
+#[ignore]
+fn user_themes() {
+    mg_testkit::gpu::hold();
+    let dir = mg_testkit::scratch_dir("screens-user-themes");
+    let themes = dir.join("themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/themes");
+    for file in ["deep-sea.toml", "parchment.toml"] {
+        std::fs::copy(samples.join(file), themes.join(file)).unwrap();
+    }
+    std::fs::write(
+        themes.join("faint.toml"),
+        "name = \"Faint\"\nbase = \"dark\"\n[colors]\ntext-3 = \"#40464c\"\ntext-2 = \"#5a6068\"\n",
+    )
+    .unwrap();
+    let path = dir.join("sample.mod");
+    let mut m = mg_module::Module::new();
+    m.set_info(&mg_gff::Gff::new(*b"IFO ")).unwrap();
+    let script = ResKey::parse("greet_on_enter", ResType::NSS).unwrap();
+    m.set(
+        script,
+        b"// Greet the first player who enters.\nvoid main()\n{\n    object oPC = GetEnteringObject();\n    if (!GetIsPC(oPC) || GetLocalInt(OBJECT_SELF, \"greeted\"))\n        return;\n    SetLocalInt(OBJECT_SELF, \"greeted\", 1);\n    SpeakString(\"Well met, traveler.\");\n    int nGold = 25;\n    GiveGoldToCreature(oPC, nGold);\n}\n"
+            .to_vec(),
+    );
+    let talk = ResKey::parse("innkeeper", ResType::DLG).unwrap();
+    {
+        use mg_module::dialog::{Kind, Parent, add_node, new_dialog};
+        let mut g = new_dialog();
+        let hello =
+            add_node(&mut g, Parent::Root, "Welcome to the Moonstone Mask. A room, or a drink?");
+        add_node(&mut g, Parent::Node(Kind::Entry, hello), "A room for the night.");
+        add_node(&mut g, Parent::Node(Kind::Entry, hello), "Only a drink, thank you.");
+        m.set_gff(talk, &g).unwrap();
+    }
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    for (file, name) in [("deep-sea.toml", "deep-sea"), ("parchment.toml", "parchment")] {
+        let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+        // (Editors as tabs, as a new installation's.)
+        app.settings = mg_ui::Settings::new_installation();
+        app.themes_dir = Some(themes.clone());
+        app.settings.no_last_area = true;
+        app.settings.dialog_no_backup = true;
+        app.settings.theme_file = Some(file.into());
+        app.open_module(&path);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .with_step_dt(1.0 / 60.0)
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.run_steps(3);
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Dialog(talk)));
+        h.run_steps(5);
+        h.state_mut().actions.push(mg_ui::Action::OpenResource(script));
+        h.run_steps(5);
+        settle(&mut h);
+        shoot_main(&mut h, &dir, &format!("{name}-main"));
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Dialog(talk)));
+        settle(&mut h);
+        shoot_main(&mut h, &dir, &format!("{name}-conversation"));
+        // Options › Appearance: the Theme list open.
+        h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
+        settle(&mut h);
+        h.get_by_label("General").click();
+        settle(&mut h);
+        let combo = egui::accesskit::Role::ComboBox;
+        let is_list = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == combo;
+        h.query_all_by_label("Theme").find(is_list).unwrap().scroll_to_me();
+        settle(&mut h);
+        h.query_all_by_label("Theme").find(is_list).unwrap().click();
+        settle(&mut h);
+        shoot_main(&mut h, &dir, &format!("{name}-options-theme-list"));
+        // A file whose weak text is under 4.5:1: the warning.
+        h.query_all_by_label("Faint").last().unwrap().click();
+        settle(&mut h);
+        // (The pointer off the words.)
+        h.hover_at(egui::pos2(400.0, 600.0));
+        settle(&mut h);
+        shoot_main(&mut h, &dir, &format!("{name}-options-contrast-warning"));
+    }
+    eprintln!("{}", dir.display());
+}
+
+/// [`shoot`] without setting the theme: the window's own theme file.
+fn shoot_main(h: &mut Harness<'_, Moonglow>, dir: &std::path::Path, name: &str) {
+    h.run_steps(3);
+    let image = h.render().expect("render");
+    image.save(dir.join(format!("{name}.png"))).unwrap();
+}

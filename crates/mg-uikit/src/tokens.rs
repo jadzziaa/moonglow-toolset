@@ -43,11 +43,34 @@ macro_rules! tokens {
             /// The light theme.
             pub const LIGHT: Tokens = Tokens { $( $name: $light, )* };
 
+            /// Every token's name in the stylesheet (`raised-hover`), in
+            /// the order of the fields: the names a theme file
+            /// ([`crate::user_theme`]) sets them by.
+            pub const NAMES: &'static [&'static str] = &[ $( $css, )* ];
+
             /// Every token: its custom property's name in the stylesheet
             /// (`raised-hover`) and its value in this theme, in the order
             /// of the fields.
             pub fn all(&self) -> Vec<(&'static str, Color32)> {
                 vec![ $( ($css, self.$name), )* ]
+            }
+
+            /// The token of the stylesheet's name `name` (`raised-hover`);
+            /// `None` for a name that is no token's.
+            pub fn get(&self, name: &str) -> Option<Color32> {
+                match name {
+                    $( $css => Some(self.$name), )*
+                    _ => None,
+                }
+            }
+
+            /// Sets the token of the stylesheet's name `name` to `color`;
+            /// false (and nothing set) for a name that is no token's.
+            pub fn set(&mut self, name: &str, color: Color32) -> bool {
+                match name {
+                    $( $css => { self.$name = color; true } )*
+                    _ => false,
+                }
             }
         }
     };
@@ -289,6 +312,60 @@ impl Default for Tokens {
     }
 }
 
+impl Tokens {
+    /// The text tokens on the surfaces they are used on (the spec's
+    /// section 5 and the light theme's ratios): (text, its color, surface,
+    /// its color). Every pair meets 4.5:1 in both built-in themes, which
+    /// this module's tests hold them to; a user theme's are reported where
+    /// they do not ([`crate::user_theme::low_contrast`]). [`Tokens::text_off`]
+    /// (disabled) is exempt and in none of them. The last is a selected
+    /// row's count: `on-fill` at 85 % over `accent-fill`.
+    pub fn text_pairs(&self) -> [(&'static str, Color32, &'static str, Color32); 39] {
+        let t = self;
+        [
+            ("text", t.text, "panel", t.panel),
+            ("text", t.text, "bar", t.bar),
+            ("text", t.text, "raised", t.raised),
+            ("text", t.text, "title-bar", t.title_bar),
+            ("text", t.text, "raised-hover", t.raised_hover),
+            ("text", t.text, "inset", t.inset),
+            ("text", t.text, "base", t.base),
+            ("text", t.text, "hover-row", t.hover_row),
+            ("text", t.text, "tooltip-bg", t.tooltip_bg),
+            ("text-2", t.text_2, "panel", t.panel),
+            ("text-2", t.text_2, "bar", t.bar),
+            ("text-2", t.text_2, "raised", t.raised),
+            ("text-2", t.text_2, "title-bar", t.title_bar),
+            ("text-2", t.text_2, "inset", t.inset),
+            ("text-3", t.text_3, "panel", t.panel),
+            ("text-3", t.text_3, "bar", t.bar),
+            ("text-3", t.text_3, "base", t.base),
+            ("text-3", t.text_3, "inset", t.inset),
+            ("accent", t.accent, "panel", t.panel),
+            ("accent", t.accent, "bar", t.bar),
+            ("accent", t.accent, "title-bar", t.title_bar),
+            ("error", t.error, "panel", t.panel),
+            ("error", t.error, "bar", t.bar),
+            ("warn", t.warn, "panel", t.panel),
+            ("warn", t.warn, "bar", t.bar),
+            ("ok", t.ok, "panel", t.panel),
+            ("ok", t.ok, "bar", t.bar),
+            ("info", t.info, "panel", t.panel),
+            ("info", t.info, "bar", t.bar),
+            ("on-fill", t.on_fill, "accent-fill", t.accent_fill),
+            ("on-fill", t.on_fill, "accent-fill-hover", t.accent_fill_hover),
+            ("on-status", t.on_status, "error", t.error),
+            ("on-status", t.on_status, "warn", t.warn),
+            ("on-status", t.on_status, "ok", t.ok),
+            ("on-status", t.on_status, "info", t.info),
+            ("on-select", t.on_select, "select", t.select),
+            ("key-text", t.key_text, "key-bg", t.key_bg),
+            ("thumb-badge-text", t.thumb_badge_text, "thumb-badge", t.thumb_badge),
+            ("on-fill", over(t.on_fill, 0.85, t.accent_fill), "accent-fill", t.accent_fill),
+        ]
+    }
+}
+
 /// WCAG 2's contrast ratio of two opaque colors (1 to 21).
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     fn luminance(c: Color32) -> f32 {
@@ -319,53 +396,10 @@ mod tests {
     #[test]
     fn text_meets_four_and_a_half_to_one() {
         for (theme, t) in [("dark", Tokens::DARK), ("light", Tokens::LIGHT)] {
-            let pairs = [
-                ("text", t.text, "panel", t.panel),
-                ("text", t.text, "bar", t.bar),
-                ("text", t.text, "raised", t.raised),
-                ("text", t.text, "title-bar", t.title_bar),
-                ("text", t.text, "raised-hover", t.raised_hover),
-                ("text", t.text, "inset", t.inset),
-                ("text", t.text, "base", t.base),
-                ("text", t.text, "hover-row", t.hover_row),
-                ("text", t.text, "tooltip-bg", t.tooltip_bg),
-                ("text-2", t.text_2, "panel", t.panel),
-                ("text-2", t.text_2, "bar", t.bar),
-                ("text-2", t.text_2, "raised", t.raised),
-                ("text-2", t.text_2, "title-bar", t.title_bar),
-                ("text-2", t.text_2, "inset", t.inset),
-                ("text-3", t.text_3, "panel", t.panel),
-                ("text-3", t.text_3, "bar", t.bar),
-                ("text-3", t.text_3, "base", t.base),
-                ("text-3", t.text_3, "inset", t.inset),
-                ("accent", t.accent, "panel", t.panel),
-                ("accent", t.accent, "bar", t.bar),
-                ("accent", t.accent, "title-bar", t.title_bar),
-                ("error", t.error, "panel", t.panel),
-                ("error", t.error, "bar", t.bar),
-                ("warn", t.warn, "panel", t.panel),
-                ("warn", t.warn, "bar", t.bar),
-                ("ok", t.ok, "panel", t.panel),
-                ("ok", t.ok, "bar", t.bar),
-                ("info", t.info, "panel", t.panel),
-                ("info", t.info, "bar", t.bar),
-                ("on-fill", t.on_fill, "accent-fill", t.accent_fill),
-                ("on-fill", t.on_fill, "accent-fill-hover", t.accent_fill_hover),
-                ("on-status", t.on_status, "error", t.error),
-                ("on-status", t.on_status, "warn", t.warn),
-                ("on-status", t.on_status, "ok", t.ok),
-                ("on-status", t.on_status, "info", t.info),
-                ("on-select", t.on_select, "select", t.select),
-                ("key-text", t.key_text, "key-bg", t.key_bg),
-                ("thumb-badge-text", t.thumb_badge_text, "thumb-badge", t.thumb_badge),
-            ];
-            for (fg, a, bg, b) in pairs {
+            for (fg, a, bg, b) in t.text_pairs() {
                 let r = contrast(a, b);
                 assert!(r >= 4.5, "{theme}: {fg} on {bg} is {r:.2}:1");
             }
-            // A selected row's count: the text at 85 %.
-            let count = over(t.on_fill, 0.85, t.accent_fill);
-            assert!(contrast(count, t.accent_fill) >= 4.5, "{theme}: a selected row's count");
         }
     }
 

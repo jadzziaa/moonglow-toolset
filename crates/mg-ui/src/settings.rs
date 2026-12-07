@@ -1269,8 +1269,16 @@ pub struct Settings {
     /// That body's phenotype (a phenotype.2da row), kept as the race is.
     #[serde(skip_serializing_if = "is_zero")]
     pub armor_phenotype: u8,
-    /// Options > General: Light theme (the default: dark).
+    /// Options > Appearance > Theme: Light (the default: Dark). With a
+    /// theme file ([`Settings::theme_file`]), the file's base: what an
+    /// older Moonglow shows, and the theme kept where the file is not
+    /// there. (The Light theme switch of earlier versions, read as it was.)
     pub light_theme: bool,
+    /// Options > Appearance > Theme: the theme file in use, by its name in
+    /// the themes folder (`Moonglow::themes_dir`); none: Dark or Light,
+    /// as [`Settings::light_theme`] says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_file: Option<String>,
     /// Options > General: Graphics backend (from the next start).
     pub graphics_backend: GraphicsBackend,
     /// The backends that drew wrong on this machine's GPU and driver (the

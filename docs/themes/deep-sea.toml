@@ -1,0 +1,55 @@
+# Deep Sea: a sample Moonglow theme on the dark theme.
+# Copy it to the themes folder (Options > Appearance > Open Themes Folder),
+# then choose it in Options > Appearance > Theme.
+
+name = "Deep Sea"
+base = "dark"
+
+[colors]
+base = "#0b1418"
+panel = "#101d23"
+bar = "#15262d"
+title-bar = "#1d3139"
+raised = "#1d3139"
+raised-hover = "#26404a"
+inset = "#0a1216"
+line = "#050a0c"
+line-soft = "#2a434d"
+hover-row = "#183039"
+current-line = "#0e1a20"
+overlay = "#0b1418db"
+text = "#e2eef0"
+text-2 = "#a5bfc4"
+text-3 = "#86a6ac"
+text-off = "#4f6a70"
+accent = "#4fd1c5"
+accent-fill = "#0f6b63"
+accent-fill-hover = "#117a71"
+tab-hover = "#1a2d34"
+cell-line = "#1a2b31"
+cell-select = "#123a3d"
+cell-range = "#0f6b6373"
+scroll-thumb = "#26404a"
+scroll-thumb-hover = "#3a5a65"
+current-line-edge = "#1a2e35"
+code-select = "#1e5a5a"
+tooltip-bg = "#0b1418"
+switch-off = "#26404a"
+switch-knob = "#a5bfc4"
+slider-thumb = "#a5bfc4"
+guide = "#20353d"
+guide-hover = "#2e4a54"
+key-bg = "#1d3139"
+key-text = "#e2eef0"
+accent-fill-off = "#173a3b"
+on-fill-off = "#4f6a70"
+chip = "#070d10db"
+
+[script]
+comment = "#6fb59a"
+keyword = "#4fd1c5"
+constant = "#8fd3ff"
+
+[conversation]
+npc = "#ff8f7a"
+pc = "#7fc8ff"

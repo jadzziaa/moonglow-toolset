@@ -3,7 +3,9 @@
 //! run beside the first with `MOONGLOW_TEST_OUTPUT` has its own), set as
 //! `MOONGLOW_CACHE_DIR` before `main`, so that no test writes the
 //! user's (`~/.cache/moonglow`: the NWSync cache, Test Module's
-//! `test-user`, a build's scratch folder). Before `main` because the
+//! `test-user`, a build's scratch folder). Its data folder likewise,
+//! `moonglow-data` as `MOONGLOW_DATA_DIR` (`~/.local/share/moonglow`:
+//! the user themes, the logs, the saved sets). Before `main` because the
 //! tests make their windows on threads of their own, hundreds of ways,
 //! and the environment can be changed safely only while one thread runs.
 //! Not emptied from run to run. Included by each binary's root
@@ -15,11 +17,19 @@ pub(crate) fn dir() -> std::path::PathBuf {
     mg_testkit::test_output().join("moonglow-cache")
 }
 
+/// The data folder.
+pub(crate) fn data_dir() -> std::path::PathBuf {
+    mg_testkit::test_output().join("moonglow-data")
+}
+
 #[allow(unsafe_code)]
 extern "C" fn set() {
     // SAFETY: called once by the system's loader before `main`, while
     // the process has one thread: nothing reads the environment at once.
-    unsafe { std::env::set_var("MOONGLOW_CACHE_DIR", dir()) };
+    unsafe {
+        std::env::set_var("MOONGLOW_CACHE_DIR", dir());
+        std::env::set_var("MOONGLOW_DATA_DIR", data_dir());
+    }
 }
 
 /// `set`, in the section of what the loader runs before `main`.

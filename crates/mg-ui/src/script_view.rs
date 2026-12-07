@@ -838,6 +838,19 @@ impl ScriptBuffer {
     }
 }
 
+/// The tokens to draw on a ground of the builder's own (Options › Script
+/// Editor's background, or a theme file's) of that lightness: the applied
+/// theme's where it is as dark, else the built-in theme of the ground's
+/// lightness (a dark ground in the light theme keeps its words readable).
+pub(crate) fn tokens_for_ground(ctx: &egui::Context, dark: bool) -> mg_uikit::Tokens {
+    let applied_dark = mg_uikit::applied(ctx).is_none_or(|t| t == mg_uikit::Theme::Dark);
+    match (dark == applied_dark, dark) {
+        (true, _) => mg_uikit::tokens(ctx),
+        (false, true) => mg_uikit::Tokens::DARK,
+        (false, false) => mg_uikit::Tokens::LIGHT,
+    }
+}
+
 /// Whether a ground of the builder's own is dark (its relative luminance
 /// under a fifth: white text reads better on it than black).
 pub(crate) fn ground_is_dark([r, g, b]: [u8; 3]) -> bool {
@@ -863,6 +876,12 @@ impl Palette {
     /// text's, `text`).
     pub(crate) fn defaults(dark: bool, text: Color32) -> [Color32; 8] {
         let t = if dark { mg_uikit::Tokens::DARK } else { mg_uikit::Tokens::LIGHT };
+        Palette::defaults_of(&t, text)
+    }
+
+    /// `t`'s colours for each element (its `syn-*` tokens, but the
+    /// text's, `text`).
+    pub(crate) fn defaults_of(t: &mg_uikit::Tokens, text: Color32) -> [Color32; 8] {
         [
             text,
             t.syn_comment,
@@ -891,15 +910,32 @@ impl Palette {
     /// the builder's own (Options › Script Editor), the colors of the
     /// theme of its lightness, so that a dark ground in the light theme
     /// (or a light one in the dark) keeps its words readable.
+    ///
+    /// Each color is the first of: Options' own, the theme file's
+    /// `[script]` color, the theme's `syn-*` token (a theme file's where
+    /// it sets one), the built-in theme's. The ground likewise: Options',
+    /// the theme file's `[script] background`, the theme's `inset`.
     pub(crate) fn for_ui(style: &ScriptStyle, ui: &Ui) -> Palette {
-        match style.background {
+        let editors = mg_uikit::editor_colors(ui.ctx());
+        let ground =
+            style.background.or_else(|| editors.script_background.map(|c| [c.r(), c.g(), c.b()]));
+        let (t, text) = match ground {
             Some(ground) => {
-                let dark = ground_is_dark(ground);
-                let t = if dark { mg_uikit::Tokens::DARK } else { mg_uikit::Tokens::LIGHT };
-                Palette::new(style, dark, t.syn_text)
+                let t = tokens_for_ground(ui.ctx(), ground_is_dark(ground));
+                (t, t.syn_text)
             }
-            None => Palette::new(style, ui.visuals().dark_mode, ui.visuals().text_color()),
+            None => (mg_uikit::tokens(ui.ctx()), ui.visuals().text_color()),
+        };
+        let mut colors = Palette::defaults_of(&t, text);
+        for ((c, theirs), own) in colors.iter_mut().zip(editors.script).zip(style.colors) {
+            match (own, theirs) {
+                (Some([r, g, b]), _) => *c = Color32::from_rgb(r, g, b),
+                (None, Some(theirs)) => *c = theirs,
+                (None, None) => {}
+            }
         }
+        let background = ground.map(|[r, g, b]| Color32::from_rgb(r, g, b));
+        Palette { colors, size: f32::from(style.font_size.clamp(6, 48)), background }
     }
 
     pub(crate) fn font(&self) -> FontId {

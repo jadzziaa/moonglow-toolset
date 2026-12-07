@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Options
-description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases) and where the settings are kept.
+description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T10:11:00Z }
 ---
 
 # Options
@@ -544,15 +544,30 @@ window:
   largest size that fits, and keeps the setting for a larger screen. A
   size that Ctrl with + and - made before 5.2, without this setting,
   becomes its nearest size here the first time 5.2 starts.
-- **Light theme**: the suite's light theme (light gray panels and bars,
-  dark text, the same blue for what is chosen), not its dark one, which
-  is the default. The theme changes when OK closes Options, in every
-  window, as Interface size does. Cancel leaves it as it was. What a 3D
-  view, a model preview, or a NUI window shows (the game's own look) is
-  the same in both themes. So are the script editor's colors where you
-  set a Background of your own: a dark Background takes the dark
-  theme's colors, and a light one takes the light theme's colors. Thus
-  its text stays readable, whichever theme the window wears.
+- **Theme**: the colors of the interface. The list shows **Dark** (the
+  default), **Light** (light gray panels and bars, dark text, the same
+  blue for what is chosen), and then each theme file in the themes
+  folder, by its name (see [Theme Files](#theme-files)). The theme
+  changes when OK closes Options, in every window, as Interface size
+  does. Cancel leaves it as it was. What a 3D view, a model preview, or a
+  NUI window shows (the game's own look) is the same in all themes. So
+  are the script editor's colors where you set a Background of your
+  own: a dark Background takes the dark theme's colors, and a light one
+  takes the light theme's colors. Thus its text stays readable,
+  whichever theme the window wears. (The **Light theme** switch of
+  earlier versions is now Light in this list. Your setting stays as it
+  was.)
+  - When you choose a theme file, Options shows the text colors of the
+    file that have a contrast under 4.5:1, and the surface for each (for
+    example, `text-3 on bar: 3.9:1`). Such text can be hard to read.
+    Moonglow uses the file all the same. Disabled text (`text-off`) is
+    not checked, because it must be faint. If the file does not read,
+    Options tells you why, with the line.
+  - **Save Theme As…** writes the theme in use (Dark, Light, or a theme
+    file) to a new file, with all 89 colors. The file has the name that
+    you give it. Use it as a start for a theme of your own.
+  - **Open Themes Folder** opens the themes folder in your file manager.
+    Moonglow makes the folder if it is not there.
 - **Smooth scrolling** (on): a mouse wheel's notch eases the list or the
   page over a moment. So does a jump (Go to Line, a search result or a
   problem gone to, a row brought into sight). If the option is off, both
@@ -770,9 +785,11 @@ edits of them. These questions always ask.
   text (comments, keywords, strings…), and **Background**, with a
   preview. The lines are spaced with the font size: 18 points apart at
   the usual 13. Each color, and the Background, is the theme's unless its
-  **Custom** is checked. Colors that you did not choose follow the Background's
-  lightness. **Reset to Defaults** sets these back. It leaves the
-  indentation alone.
+  **Custom** is checked. A theme file can set these colors too (its
+  `[script]` part, see [Theme Files](#theme-files)). A color that you
+  choose here is used before the theme file's color. Colors that you did
+  not choose follow the Background's lightness. **Reset to Defaults**
+  sets these back. It leaves the indentation alone.
 
 ## Conversation Editor
 
@@ -796,8 +813,10 @@ edits of them. These questions always ask.
 - **NPC Text Color** and **Player Text Color**: by default, red and
   blue. They are darker in the light theme, where a link's lines are a
   darker gray too. Thus they stand out against white as they do against
-  the dark theme's black. **Default** beside a color that you chose goes
-  back to the default color.
+  the dark theme's black. A theme file can set these colors too (its
+  `[conversation]` part, see [Theme Files](#theme-files)). A color that
+  you choose here is used before the theme file's color. **Default**
+  beside a color that you chose goes back to the theme's color.
 
 ### Links
 
@@ -1056,6 +1075,70 @@ installer and zip, and the macOS app check as described above, and they
 install updates themselves.
 
 The command-line tool, `mg`, never checks.
+
+## Theme Files
+
+A theme file changes the colors of the Dark theme or of the Light theme.
+It is a text file in TOML, as a project's `moonglow.toml` is. Its name
+ends in `.toml`. Put it in the themes folder, and choose it in
+**General › Appearance › Theme**:
+
+| System | Themes folder |
+| --- | --- |
+| Linux | `~/.local/share/moonglow/themes` |
+| Windows | `%APPDATA%\Moonglow\themes` |
+| macOS | `~/Library/Application Support/Moonglow/themes` |
+
+An example:
+
+```toml
+name = "Deep Sea"      # the name in the Theme list
+base = "dark"          # the theme that it changes: "dark" or "light"
+
+[colors]               # the interface colors, by name
+panel = "#101d23"
+bar = "#15262d"
+accent = "#4fd1c5"
+accent-fill = "#0f6b63"
+
+[script]               # the script editor's colors (optional)
+comment = "#6fb59a"
+keyword = "#4fd1c5"
+
+[conversation]         # the conversation editor's colors (optional)
+npc = "#ff8f7a"
+pc = "#7fc8ff"
+```
+
+- **`base`** is necessary. A theme file changes one theme.
+- **`[colors]`** sets any of the 89 colors of the interface, by the
+  name of each. Write each color as `"#rrggbb"`, or as `"#rrggbbaa"`
+  with an opacity. A color that the file does not set keeps the color
+  of the base theme. To see all the names, choose a theme and use
+  **Save Theme As…**: the file that it writes has all 89. Some names:
+  `base` (behind the docks), `panel` (the panels and windows), `bar`
+  (the bars and tab bars), `raised` (buttons), `inset` (text fields),
+  `text`, `text-2`, `text-3` (strong to weak text), `accent` (lines
+  and text in the accent color), and `accent-fill` (what is chosen).
+- **`[script]`** sets the script editor's colors: `text`, `comment`,
+  `directive`, `keyword`, `number`, `string`, `constant`, `error`,
+  and `background`.
+- **`[conversation]`** sets the conversation editor's NPC text (`npc`)
+  and player text (`pc`).
+- A color that you choose in Options (Script Editor, Conversation Editor)
+  is used before the theme file's color.
+
+When you save a change to the theme file in use, Moonglow uses it in
+about one second. You do not have to open Options again. If a name in
+the file is not a color's name, Moonglow ignores it and writes a warning
+with its line in the log. If the file does not read (a bad TOML line, a
+bad color, or a bad base), Moonglow uses the base theme, and the log
+gives the line of the problem.
+
+Two sample themes, Deep Sea (on the dark theme) and Parchment (on the
+light theme), are in the source code, in
+[docs/themes](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/themes).
+Copy one to the themes folder to try it.
 
 ## Where the settings are kept
 

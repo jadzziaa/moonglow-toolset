@@ -2671,6 +2671,26 @@ fn wheel_until(h: &mut Harness<'_, Moonglow>, at: egui::Pos2, dy: f32, label: &s
     bring_in_sight(h, label);
 }
 
+/// Options › Appearance › Theme's dropdown (the page shown), brought into
+/// sight.
+pub(crate) fn theme_dropdown<'h>(h: &'h mut Harness<'_, Moonglow>) -> egui_kittest::Node<'h> {
+    let combo = egui::accesskit::Role::ComboBox;
+    let is_list = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == combo;
+    h.get_all_by_label("Theme").find(is_list).expect("Theme's list").scroll_to_me();
+    settle(h);
+    h.get_all_by_label("Theme").find(is_list).expect("Theme's list")
+}
+
+/// Chooses `name` (Dark, Light, or a theme file's name) in Options ›
+/// Appearance › Theme (the page shown).
+pub(crate) fn choose_theme(h: &mut Harness<'_, Moonglow>, name: &str) {
+    theme_dropdown(h).click();
+    settle(h);
+    // (The list's row: the last of that name, the list drawn over the page.)
+    h.get_all_by_label(name).last().unwrap_or_else(|| panic!("{name} in the list")).click();
+    settle(h);
+}
+
 /// A click on the widget labeled `label`, brought into sight first
 /// ([`bring_in_sight`]).
 pub(crate) fn click_in_sight(h: &mut Harness<'_, Moonglow>, label: &str) {

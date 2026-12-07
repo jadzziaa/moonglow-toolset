@@ -58,6 +58,8 @@ pub enum FileKind {
     /// A character to test with (Options › Test Module's quick start):
     /// `.bic`.
     Character,
+    /// A user theme (Options › Appearance › Save Theme As): `.toml`.
+    Theme,
 }
 
 impl FileKind {
@@ -103,6 +105,7 @@ impl FileKind {
             (FileKind::Keys, false) => "Import Keys",
             (FileKind::Keys, true) => "Export Keys",
             (FileKind::Character, _) => "Choose a Character",
+            (FileKind::Theme, _) => "Save Theme As",
         }
     }
 
@@ -143,6 +146,7 @@ impl FileKind {
             (FileKind::TalkLines { json: true }, _) => Some(("JSON", &["json"])),
             (FileKind::Keys, _) => Some(("Key sets", &["json"])),
             (FileKind::Character, _) => Some(("Characters", &["bic"])),
+            (FileKind::Theme, _) => Some(("Themes", &["toml"])),
         }
     }
 }

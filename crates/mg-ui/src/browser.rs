@@ -1411,10 +1411,10 @@ impl LongText {
         // (The marked line's band as the script editor draws its cursor's:
         // in the colors of the ground's lightness.)
         let tokens = match palette.and_then(|p| p.background) {
-            Some(g) if u32::from(g.r()) + u32::from(g.g()) + u32::from(g.b()) < 384 => {
-                mg_uikit::Tokens::DARK
-            }
-            Some(_) => mg_uikit::Tokens::LIGHT,
+            Some(g) => crate::script_view::tokens_for_ground(
+                &ctx,
+                u32::from(g.r()) + u32::from(g.g()) + u32::from(g.b()) < 384,
+            ),
             None => mg_uikit::tokens(&ctx),
         };
         let selection = ui.visuals().selection;

@@ -1501,10 +1501,10 @@ pub(crate) fn code_edit(
     let first_vis = first_vis.min(last_vis);
 
     let code_tokens = match palette.background {
-        Some(g) if crate::script_view::ground_is_dark([g.r(), g.g(), g.b()]) => {
-            mg_uikit::Tokens::DARK
-        }
-        Some(_) => mg_uikit::Tokens::LIGHT,
+        Some(g) => crate::script_view::tokens_for_ground(
+            &ctx,
+            crate::script_view::ground_is_dark([g.r(), g.g(), g.b()]),
+        ),
         None => mg_uikit::tokens(&ctx),
     };
     let (cursor_line, cursor_col) = laid.line_col(usize::from(cursor_range.primary.index));
