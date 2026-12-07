@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T07:25:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T08:19:36Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2127,6 +2127,53 @@ Bearing 89.63 with X Rotation -50.8 stands upright, turned on its stand.
   scaled each axis by its own field: it laid such a mirror flat.
 - **Wiki:** missing; the Lexicon's constant table says only "X-axis
   Rotation".
+
+### A door's, placeable's or item's turn is cut to a tenth of a degree
+
+The game client draws a door, a placeable or an item turned to a tenth
+of a degree, and the server's float arithmetic often puts the turn just
+under the tenth it was given, so the client draws it a tenth short: a
+Bearing of 90° (0x3fc90fdb) is drawn at 89.9°, 2° at 1.9°, 179° at
+178.9°, while 15°, 30°, 45°, 91°, 180° and 270° are drawn as they are
+(about three in five whole degrees lose a tenth). Two 5 m panels placed
+end to end at Bearing 90° are each turned 0.1° about their middles, so
+their ends miss each other by 8.7 mm: a step, and a crack where the
+area behind shows (issue 65). The server keeps the turn whole
+(`GetFacing` reads 180.000000000 for that Bearing; the walkmesh lies at
+it). A visual transform's rotations are not cut: Bearing 0 with X
+Rotation 90 is drawn at 90°, and Y and Z Rotation stand panels up
+flush.
+
+The arithmetic, reproduced bit for bit for 118 Bearings (the angle
+functions are the C library's `sinf`, `cosf` and `atan2f`, and every
+step is a 32-bit float): the server holds a door's or placeable's turn
+as the quaternion of `s, c = sinf, cosf(Bearing · 0.5)`; the turn it
+sends is `atan2f(2c·s, 1 − 2s²)`, made degrees by `· (180 / π)`,
+plus 360 when under 0, and cut (`trunc`) at `· 10`. An item's comes
+from its `XOrientation` and `YOrientation` (x, y) as `atan2f(−x, y)`,
+the same way after. The client takes that number of tenths (it makes
+the angle's vector without a library call, and its quaternion from
+`atan2f` of it). A creature's turn reaches the client whole.
+
+- **Checked:** `orientation_look` in client_render.rs: a cube per
+  case, drawn by the client with `inc_standard.shd` patched to paint
+  each cube with the entries of its own world matrix
+  (`m_view_inv * m_mv`), read back from the picture to 0.00002°
+  (Bearings 0 to 99 whole, tenths about 90°, 181 to 270, the issue's
+  cases); a preload shim logging the client's own `sinf`, `cosf`,
+  `sincosf` and `atan2f` calls showed the quaternion, the vector and
+  the cut vector the client gets, for placeables, doors, items and
+  creatures. `panels_look`: the issue's two panels, a crack at the seam
+  in the client and in the area view (none before the fix), none for
+  its second case.
+- **Moonglow:** `crates/mg-rules/src/placement.rs` (`client_turn`,
+  its tests hold the 118 readings), `crates/mg-area/src/lib.rs`
+  (`AreaObject::client_rotation`; `model_transform` draws with it,
+  `transform` keeps the file's turn for the walkmesh). Up to 5.20.0
+  the area view drew the file's turn, flush.
+- **Wiki:** missing. Measured with the Linux client and its built-in
+  server; a server on another system's C library could cut a few turns
+  otherwise.
 
 ### A TGA's origin bits are ignored
 

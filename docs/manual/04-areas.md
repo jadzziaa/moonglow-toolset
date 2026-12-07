@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-07T08:19:09Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T08:19:36Z }
 ---
 
 # Areas
@@ -1499,6 +1499,15 @@ The menu has these items:
     each object's own rotations and offsets as they were. A new X
     rotation leaves each object's Scale as it was.
   - The area view draws all of this as the game client does.
+  - The game client turns a door, a placeable, or an item only to a
+    tenth of a degree, and it often turns it a tenth less than its
+    Bearing. For example, it draws a Bearing of 90° at 89.9°. The area
+    view draws the same turn. Thus two wide panels placed end to end
+    at a Bearing of 90° show a small step and a thin crack at the
+    seam, in the area view and in the game. The rotations of the
+    visual transform are not cut. To turn a model exactly, give it a
+    Bearing of 0 and turn it with **X rotation**. But the walkmesh does
+    not turn with X rotation: it stays at the Bearing.
   - None of it changes what the object blocks. The game keeps a
     placeable's or a door's walkmesh where the object's position and
     Bearing put it, at its own size, whatever the visual transform is.

@@ -620,6 +620,7 @@ mod tests {
             index: 2,
             position,
             rotation,
+            facing: None,
             tag: String::new(),
             template: None,
             preview: None,
@@ -746,9 +747,10 @@ mod tests {
             rotate: Vec3::new(30.0, 20.0, 45.0),
             ..Default::default()
         });
-        assert_ne!(o.model_transform(), o.transform());
+        let upright = AreaObject { rotation: o.client_rotation(), ..o.clone() }.transform();
+        assert_ne!(o.model_transform(), upright);
         o.is_static = true;
-        assert_eq!(o.model_transform(), o.transform());
+        assert_eq!(o.model_transform(), upright);
     }
 
     /// Each turn as the game client draws it (`visual_transforms_look`):

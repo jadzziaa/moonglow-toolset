@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T08:19:36Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -397,6 +397,18 @@ Nothing open.
   (Interface's review of the Outliner's Start Location row, 2026-12-02.)
 
 ## Rendering: creatures, particles, water and shaders
+
+- **A door's, placeable's or item's turn cut to a tenth, on Windows
+  and macOS** (GitHub issue 65, 2026-12-07). The area view draws the
+  turn as the game's server cuts it
+  ([findings](findings.md#a-doors-placeables-or-items-turn-is-cut-to-a-tenth-of-a-degree)),
+  with the arithmetic measured on Linux, where the server and Moonglow
+  both use glibc's `sinf`, `cosf` and `atan2f`. A server on Windows
+  or macOS uses that system's C library, and Moonglow there uses its
+  own: a turn that lies within a few millionths of a degree of a tenth
+  could be cut otherwise. `orientation_look` run with that system's
+  client (its built-in server) would settle it. (S) (waits on a Windows
+  machine and a Mac)
 
 - **Texture replacements on meshes with materials, unmeasured
   edges** (GitHub issue 59, 2026-12-03; waiting on a client run, which

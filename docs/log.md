@@ -27,6 +27,11 @@
   * **Adjust Location** keeps its one Scale field, which writes the three alike, as Aurora's does; so do the area view's handle and wheel.
   * Tests: mg-ui's `blueprint::scale` unit tests; `--test app` `the_scale_s_lock_sets_the_three_axes_together_or_one`, `the_scale_s_axes_edited_together_are_marked_and_set_one_by_one`, `the_scale_row_takes_the_project_s_name_and_is_hidden_by_it`. Pictures: screens.rs' `placeable_scale`.
 
+* **Fix**: **Doors, placeables, and items turned as the game client turns them** (GitHub issue 65; mg-rules, mg-area; [Areas](manual/04-areas.md), [findings](findings.md#a-doors-placeables-or-items-turn-is-cut-to-a-tenth-of-a-degree), [the deferred list](deferred.md)).
+  * The game's server sends the turn of a door, a placeable, or an item to the client in tenths of a degree, cut from its own float arithmetic, so most turns are drawn up to a tenth short: a Bearing of 90° at 89.9°. Two 5 m panels end to end at Bearing 90° show a step and a crack at their seam in the game; the area view drew them flush. It now draws the client's turn (`mg_rules::placement::client_turn`, `AreaObject::client_rotation` in `model_transform`); the walkmesh, placed by the server, keeps the file's turn. Creatures are drawn as they are turned (the client gets their turn whole); the rotations of the visual transform are not cut.
+  * Found with the client: `orientation_look` reads each object's world matrix from the client's picture through a patched `inc_standard.shd` (to 0.00002°), and a preload shim on the client's `sinf`, `cosf`, `sincosf`, and `atan2f` showed the quaternion, the vector, and the cut; the arithmetic reproduces 118 readings bit for bit. `panels_look` shows the issue's crack in the client and in the area view (none before), and none for its second case.
+  * Tests: mg-rules' `the_client_s_turn_of_a_placeable_or_door` (the 118 readings), `the_client_s_turn_of_an_item_and_others`; mg-area's `objects_are_drawn_turned_as_the_client_turns_them`.
+
 ## 2026-12-06
 
 * **Fix**: **Placeables on water and off walkable ground** (builder report BR81; the owner's ruling "OW-1: A, OW-2: A"; mg-render, mg-area, mg-ui; [Areas](manual/04-areas.md#water-and-tiles-with-no-walkmesh), [Painting placeables](manual/04-areas.md#painting-placeables)).
