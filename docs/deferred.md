@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T08:19:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T11:22:21Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -406,7 +406,12 @@ Nothing open.
   both use glibc's `sinf`, `cosf` and `atan2f`. A server on Windows
   or macOS uses that system's C library, and Moonglow there uses its
   own: a turn that lies within a few millionths of a degree of a tenth
-  could be cut otherwise. `orientation_look` run with that system's
+  could be cut otherwise. CI shows the two libraries do differ there:
+  Moonglow's arithmetic gives 37.9° for a Bearing of 38° on Windows
+  (38.0° on Linux) and 6.0° for 6° on macOS (5.9° on Linux), so the
+  unit test holds off-glibc turns to within a tenth. Whether the
+  game's own server there cuts as Moonglow does is unmeasured.
+  `orientation_look` run with that system's
   client (its built-in server) would settle it. (S) (waits on a Windows
   machine and a Mac)
 
