@@ -305,8 +305,12 @@ pub const SCRATCH_KEPT: std::time::Duration = std::time::Duration::from_secs(24 
 /// Deletes the scratch folders under `root` changed more than `kept`
 /// ago (earlier runs'): what the window does as it starts. How many went.
 pub fn clean_scratch(root: &Path, kept: std::time::Duration) -> usize {
+    clean_scratch_at(root, kept, std::time::SystemTime::now())
+}
+
+/// [`clean_scratch`] as if it were `now`.
+fn clean_scratch_at(root: &Path, kept: std::time::Duration, now: std::time::SystemTime) -> usize {
     let Ok(entries) = std::fs::read_dir(root) else { return 0 };
-    let now = std::time::SystemTime::now();
     let mut gone = 0;
     for e in entries.flatten() {
         let path = e.path();
@@ -718,7 +722,8 @@ mod tests {
         found.map(|l| {
             let mut words = vec![l.program.to_string_lossy().into_owned()];
             words.extend(l.args.iter().map(|a| a.to_string_lossy().into_owned()));
-            words.join(" ")
+            // (Windows joins with \: the same path, said with /.)
+            words.join(" ").replace('\\', "/")
         })
     }
 
@@ -743,7 +748,7 @@ mod tests {
         assert_eq!(program(find(None, &env)).as_deref(), Some("/usr/local/bin/moonglow-viewer"));
         env.files = Some(vec![all[2].into()]);
         let local = find(None, &env).unwrap();
-        assert_eq!((local.program.to_str(), local.found), (Some(all[2]), Found::Installed));
+        assert_eq!((local.program, local.found), (PathBuf::from(all[2]), Found::Installed));
         env.files = Some(Vec::new());
         assert_eq!(
             program(find(None, &env)).as_deref(),
@@ -829,16 +834,13 @@ mod tests {
             std::fs::write(root.join(name).join("x.mdl"), b"x").unwrap();
         }
         assert_eq!(clean_scratch(&root, SCRATCH_KEPT), 0, "all new: kept");
-        // (One made two days ago.)
-        let old = std::time::SystemTime::now() - 2 * SCRATCH_KEPT;
-        std::fs::File::open(root.join("100-1")).unwrap().set_modified(old).unwrap();
-        assert_eq!(clean_scratch(&root, SCRATCH_KEPT), 1);
-        let mut left: Vec<_> = (std::fs::read_dir(&root).unwrap().flatten())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["100-2", "200-1"]);
-        assert_eq!(clean_scratch(&root, std::time::Duration::ZERO), 2);
+        // (Half a day on: still kept; two days on: all gone. A folder's
+        // own time can't be set on Windows, so the clock moves instead.)
+        let now = std::time::SystemTime::now();
+        assert_eq!(clean_scratch_at(&root, SCRATCH_KEPT, now + SCRATCH_KEPT / 2), 0);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 3);
+        assert_eq!(clean_scratch_at(&root, SCRATCH_KEPT, now + 2 * SCRATCH_KEPT), 3);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
         // (A cache with no such folder yet: nothing to do.)
         assert_eq!(clean_scratch(&root.join("none"), SCRATCH_KEPT), 0);
     }
