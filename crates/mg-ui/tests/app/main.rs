@@ -132,6 +132,7 @@ mod tree;
 mod trigger_corners;
 mod typed_text;
 mod updates;
+mod user_themes;
 mod view_picture;
 mod welcome;
 mod window_pane_sizes;

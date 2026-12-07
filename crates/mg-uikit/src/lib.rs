@@ -17,10 +17,12 @@
 //! (the compass and the view's corner buttons, [overlay]); a
 //! [dialog]'s parts (`empty`, `StepState`, `StepList`, `page_bar`, and
 //! `Footer`); the [gallery] cell, its grid and the pictures' size
-//! slider; and what a gallery keeps of its [pictures] (asked for, made,
-//! let go).
+//! slider; what a gallery keeps of its [pictures] (asked for, made,
+//! let go); and [user themes](user_theme), a TOML file of tokens on the
+//! dark or the light theme.
 //!
-//! Egui is its one UI dependency, and it uses no other Moonglow crate.
+//! Egui is its one UI dependency (toml_edit reads a user theme's file),
+//! and it uses no other Moonglow crate.
 //! With the `dock` feature it also takes egui_dock, for the editor area's
 //! style and tab marks (`dock`): the editor area is egui_dock's `DockArea`,
 //! while the docks around it are the kit's own.
@@ -58,6 +60,7 @@ pub mod status;
 pub mod theme;
 pub mod tokens;
 pub mod tree;
+pub mod user_theme;
 pub mod window;
 
 #[cfg(test)]
@@ -89,7 +92,10 @@ pub use menu::{
     MenuKeys, context_menu, menu_check, menu_form, menu_heading, menu_note, menu_radio,
     menu_radio_choice, menu_row_lit, menu_row_with_keys, menu_separator,
 };
-pub use theme::{Theme, TokensExt, applied, apply, tokens};
+pub use theme::{
+    Theme, TokensExt, applied, applied_tokens, apply, apply_tokens, apply_user, editor_colors,
+    tokens,
+};
 pub use tokens::Tokens;
 pub use tree::{TreeGroup, TreeRow, TreeRowShown};
 pub use window::{

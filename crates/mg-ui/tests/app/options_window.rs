@@ -97,7 +97,7 @@ fn change_every_page(h: &mut Harness<'_, Moonglow>) {
     click_in_sight(h, "Middle drag moves the view");
     page_row(h, "General").click();
     settle(h);
-    click_in_sight(h, "Light theme");
+    choose_theme(h, "Light");
     let size = (h.get_all_by_label("Interface size"))
         .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
         .unwrap();
@@ -855,7 +855,7 @@ fn smooth_scrolling_is_an_appearance_option_ticked_by_default() {
     assert!(ticked(&h), "ticked by default");
     assert!(mg_uikit::scrolling::is_smooth(&h.ctx), "smooth by default");
     // (In Appearance: under the theme, before the graphics backend.)
-    let theme = apart(&h, "Light theme").rect();
+    let theme = theme_dropdown(&mut h).rect();
     let row = apart(&h, "Smooth scrolling").rect();
     assert!(row.top() >= theme.bottom() && (row.left() - theme.left()).abs() < 1.0, "{row:?}");
     for on in [false, true] {

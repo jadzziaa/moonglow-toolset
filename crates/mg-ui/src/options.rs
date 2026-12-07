@@ -97,6 +97,9 @@ pub struct OptionsDraft {
     pub armor_race: Option<u16>,
     pub armor_phenotype: u8,
     pub light_theme: bool,
+    /// The theme file chosen ([`Settings::theme_file`]); with it,
+    /// `light_theme` is its base.
+    pub theme_file: Option<String>,
     pub graphics_backend: crate::settings::GraphicsBackend,
     /// The backends recorded as drawing wrong ([`Settings::graphics_failures`]),
     /// as the page shows them, and whether OK forgets them.
@@ -511,6 +514,7 @@ impl OptionsDraft {
             armor_race: s.armor_race,
             armor_phenotype: s.armor_phenotype,
             light_theme: s.light_theme,
+            theme_file: s.theme_file.clone(),
             graphics_backend: s.graphics_backend,
             graphics_failures: s.graphics_failures.clone(),
             forget_graphics_failures: false,
@@ -657,6 +661,7 @@ impl OptionsDraft {
             armor_race,
             armor_phenotype,
             light_theme,
+            theme_file,
             graphics_backend,
             graphics_failures,
             graphics_notices_hidden,
@@ -783,6 +788,7 @@ impl OptionsDraft {
             armor_race: self.armor_race,
             armor_phenotype: self.armor_phenotype,
             light_theme: self.light_theme,
+            theme_file: self.theme_file.clone(),
             graphics_backend: self.graphics_backend,
             // (Those recorded meanwhile kept, unless forgotten.)
             graphics_failures: if self.forget_graphics_failures {
@@ -1051,6 +1057,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
     let viewer_search = (app.viewer.environment.clone(), app.viewer.searches);
     let game = app.game.clone();
     let passes_over = app.renderer_check.passes_over.clone();
+    let themes_dir = app.themes_dir.clone();
     // (What Anti-aliasing offers: the counts this GPU takes.)
     let sample_counts = app.viewport.as_ref().map_or(vec![1, 4], |vp| vp.sample_counts().to_vec());
     let updates_here = app.updates.here(app.settings.update_checked);
@@ -1283,7 +1290,16 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 );
             }
             OptionsPage::General => {
-                general(ui, draft, width, game.as_deref(), drawing_with.as_deref(), &passes_over);
+                let looks = Looks { themes_dir: themes_dir.as_deref() };
+                general(
+                    ui,
+                    draft,
+                    width,
+                    game.as_deref(),
+                    drawing_with.as_deref(),
+                    &passes_over,
+                    looks,
+                );
             }
             OptionsPage::Area => {
                 crate::widgets::section_heading(ui, "View");
@@ -1460,8 +1476,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     "The size of the conversation editor's text: its lines and the \
                                  fields under them",
                 );
-                // (The defaults of the theme the window shows.)
-                let (npc, pc) = crate::dialog_view::default_colors(ui.visuals().dark_mode);
+                // (The defaults of the theme the window shows: a theme file's
+                // own where it sets them.)
+                let (npc, pc) = crate::dialog_view::theme_colors(ui.ctx(), ui.visuals().dark_mode);
                 for (label, color, default) in [
                     ("NPC Text Color", &mut draft.dialog_npc_color, npc),
                     ("Player Text Color", &mut draft.dialog_pc_color, pc),
@@ -1646,6 +1663,40 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
         if let Some(p) = app.dialogs.open_file(crate::dialogs::FileKind::Character, start) {
             draft.test_character = Some(p);
         }
+    }
+    let ask = ui.data_mut(|d| {
+        let ask = d.get_temp::<ThemeAsk>(theme_ask_id());
+        d.remove::<ThemeAsk>(theme_ask_id());
+        ask
+    });
+    match ask {
+        Some(ThemeAsk::SaveAs) => {
+            // (The theme in use: a theme file's, else the built-in one.)
+            let mut theme = crate::theme_in_use(&app.settings, &app.theme_watch);
+            let dir = app.themes_dir.clone();
+            if let Some(dir) = &dir {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let suggested = dir.as_deref().map(|d| d.join("my-theme.toml"));
+            if let Some(p) =
+                app.dialogs.save_file(crate::dialogs::FileKind::Theme, suggested.as_deref())
+            {
+                if let Some(stem) = p.file_stem() {
+                    theme.name = stem.to_string_lossy().into_owned();
+                }
+                match mg_module::write_replacing(&p, theme.to_toml().as_bytes()) {
+                    Ok(()) => app.log.info(format!("Theme written to {}", p.display())),
+                    Err(e) => app.log.error(format!("{}: {e}", p.display())),
+                }
+                // (Listed at once.)
+                ui.data_mut(|d| d.remove::<ThemesSeen>(themes_seen_id()));
+            }
+        }
+        Some(ThemeAsk::OpenFolder) => match &app.themes_dir {
+            Some(dir) => crate::widgets::open_folder(ui.ctx(), dir, &mut app.log),
+            None => app.log.error("Moonglow has no data folder on this system".to_owned()),
+        },
+        None => {}
     }
     let keys_file: Option<bool> = ui.data_mut(|d| d.remove_temp(keys_file_id()));
     match keys_file {
@@ -1909,7 +1960,10 @@ fn script_style(ui: &mut Ui, style: &mut ScriptStyle) {
         crate::widgets::field_label(ui, "Font size");
         ui.add(egui::DragValue::new(&mut style.font_size).range(6..=48));
     });
-    let defaults = Palette::defaults(ui.visuals().dark_mode, ui.visuals().text_color());
+    // (What "theme" shows: the theme's colors, a theme file's own where it
+    // sets them.)
+    let theirs = ScriptStyle { colors: [None; 8], background: None, ..style.clone() };
+    let defaults = Palette::for_ui(&theirs, ui).colors;
     egui::Grid::new("script-colors").num_columns(3).show(ui, |ui| {
         for (i, name) in SCRIPT_ELEMENTS.iter().enumerate() {
             crate::widgets::field_label(ui, *name);
@@ -1928,7 +1982,9 @@ fn script_style(ui: &mut Ui, style: &mut ScriptStyle) {
             ui.end_row();
         }
         // The editor's ground.
-        let ground = ui.visuals().text_edit_bg_color();
+        let ground = Palette::for_ui(&theirs, ui)
+            .background
+            .unwrap_or_else(|| ui.visuals().text_edit_bg_color());
         crate::widgets::field_label(ui, "Background");
         let mut custom = style.background.is_some();
         if ui.check_box(&mut custom, "Custom").changed() {
@@ -2462,6 +2518,7 @@ fn general(
     game: Option<&mg_rules::GameData>,
     drawing_with: Option<&str>,
     passes_over: &[wgpu::Backend],
+    looks: Looks<'_>,
 ) {
     let columns = general_columns(width);
     let [first, second] = GENERAL_COLUMNS;
@@ -2494,7 +2551,7 @@ fn general(
             // (Each section in a scope of its own name: its widgets keep
             // their ids when the columns fold.)
             column.push_id(GENERAL_SECTIONS[s], |ui| {
-                general_section(ui, draft, s, game, drawing_with, passes_over);
+                general_section(ui, draft, s, game, drawing_with, passes_over, looks);
             });
         }
         bottom = bottom.max(column.min_rect().bottom());
@@ -2502,6 +2559,178 @@ fn general(
     }
     let right = (x - GENERAL_GAP).max(origin.x + width);
     ui.advance_cursor_after_rect(egui::Rect::from_min_max(origin, egui::pos2(right, bottom)));
+}
+
+/// What the Appearance section reads beside the draft.
+#[derive(Clone, Copy)]
+struct Looks<'a> {
+    /// The user themes' folder (`Moonglow::themes_dir`).
+    themes_dir: Option<&'a std::path::Path>,
+}
+
+/// What Appearance asks the window for, done after the page is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ThemeAsk {
+    SaveAs,
+    OpenFolder,
+}
+
+fn theme_ask_id() -> egui::Id {
+    egui::Id::unique("options-theme-ask")
+}
+
+/// The themes folder as Appearance last looked at it: when (egui's
+/// clock), its files, and what the chosen one says (its problems, or the
+/// text under 4.5:1).
+#[derive(Clone, Debug)]
+struct ThemesSeen {
+    at: f64,
+    chosen: Option<String>,
+    files: Vec<mg_uikit::user_theme::ThemeEntry>,
+    read: Option<Result<Vec<mg_uikit::user_theme::LowContrast>, String>>,
+}
+
+fn themes_seen_id() -> egui::Id {
+    egui::Id::unique("options-themes-seen")
+}
+
+/// The themes folder's files and the chosen file's report: looked at
+/// again about once a second while the page shows (a file saved or
+/// changed meanwhile shows), and at once when the choice changes.
+fn themes_seen(ui: &Ui, dir: Option<&std::path::Path>, chosen: Option<&str>) -> ThemesSeen {
+    let now = ui.input(|i| i.time);
+    let seen = ui.data(|d| d.get_temp::<ThemesSeen>(themes_seen_id()));
+    if let Some(s) = seen.filter(|s| {
+        (now - s.at).abs() < mg_uikit::user_theme::LOOK_EVERY && s.chosen.as_deref() == chosen
+    }) {
+        return s;
+    }
+    let files = dir.map(mg_uikit::user_theme::list).unwrap_or_default();
+    let read = chosen.zip(dir).map(|(file, dir)| match mg_uikit::user_theme::read(dir, file) {
+        Ok(p) => Ok(mg_uikit::user_theme::low_contrast(&p.theme.tokens)),
+        Err(e) => Err(e.problem.to_string()),
+    });
+    let s = ThemesSeen { at: now, chosen: chosen.map(str::to_owned), files, read };
+    ui.data_mut(|d| d.insert_temp(themes_seen_id(), s.clone()));
+    s
+}
+
+/// What Options › Appearance › Theme offers: Dark, Light, then each theme
+/// file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ThemePick {
+    Dark,
+    Light,
+    File(String),
+}
+
+/// Options › Appearance › Theme: the list (Dark, Light, then each theme
+/// file in the folder by its name), what the chosen file says (its text
+/// under 4.5:1, or why it does not read), Save Theme As, and Open Themes
+/// Folder.
+fn theme_choice(ui: &mut Ui, draft: &mut OptionsDraft, dir: Option<&std::path::Path>) {
+    let seen = themes_seen(ui, dir, draft.theme_file.as_deref());
+    let name_of = |file: &str| {
+        seen.files.iter().find(|e| e.file == file).map_or_else(
+            || format!("{file} (not found)"),
+            |e| {
+                // (Two files of one name told apart by their files.)
+                let twins = seen.files.iter().filter(|o| o.name == e.name).count() > 1;
+                if twins { format!("{} ({})", e.name, e.file) } else { e.name.clone() }
+            },
+        )
+    };
+    let mut pick = match (&draft.theme_file, draft.light_theme) {
+        (Some(file), _) => ThemePick::File(file.clone()),
+        (None, false) => ThemePick::Dark,
+        (None, true) => ThemePick::Light,
+    };
+    let was = pick.clone();
+    let shown = |p: &ThemePick| match p {
+        ThemePick::Dark => "Dark".to_owned(),
+        ThemePick::Light => "Light".to_owned(),
+        ThemePick::File(file) => name_of(file),
+    };
+    labelled(ui, LABEL_W, "Theme", |ui| {
+        let mut offered = vec![ThemePick::Dark, ThemePick::Light];
+        offered.extend(seen.files.iter().map(|e| ThemePick::File(e.file.clone())));
+        let r = crate::widgets::dropdown("theme")
+            .width(180.0)
+            .selected_text(shown(&pick))
+            .show_with(
+                ui,
+                &mut pick,
+                || offered.clone(),
+                |ui, current| {
+                    for p in &offered {
+                        if ui.add(egui::Button::selectable(*current == *p, shown(p))).clicked() {
+                            *current = p.clone();
+                        }
+                    }
+                },
+            )
+            .on_hover_text("The colors of the interface (set when you choose OK)");
+        say_name(&r, "Theme");
+    });
+    if pick != was {
+        match &pick {
+            ThemePick::Dark => (draft.theme_file, draft.light_theme) = (None, false),
+            ThemePick::Light => (draft.theme_file, draft.light_theme) = (None, true),
+            ThemePick::File(file) => {
+                // (Its base kept with it: the theme shown where the file
+                // is not there, and what an older Moonglow shows.)
+                let base = seen.files.iter().find(|e| e.file == *file).and_then(|e| e.base);
+                if let Some(base) = base {
+                    draft.light_theme = base == mg_uikit::Theme::Light;
+                }
+                draft.theme_file = Some(file.clone());
+            }
+        }
+    }
+    // What the chosen file says: why it does not read, or its text that
+    // is hard to read (it is used all the same).
+    if draft.theme_file.is_some() {
+        let report = themes_seen(ui, dir, draft.theme_file.as_deref()).read;
+        let warn = mg_uikit::tokens(ui.ctx()).warn;
+        under_label(ui, LABEL_W, |ui| {
+            ui.vertical(|ui| match report {
+                Some(Err(problem)) => {
+                    let base = if draft.light_theme { "Light" } else { "Dark" };
+                    ui.colored_label(
+                        warn,
+                        format!(
+                            "This file does not read ({problem}). Moonglow uses the {base} theme."
+                        ),
+                    );
+                }
+                Some(Ok(low)) if !low.is_empty() => {
+                    ui.colored_label(warn, "Some text is under 4.5:1 contrast:");
+                    for l in &low {
+                        ui.weak(format!("{} on {}: {:.1}:1", l.text, l.surface, l.ratio));
+                    }
+                }
+                _ => {}
+            });
+        });
+    }
+    under_label(ui, LABEL_W, |ui| {
+        ui.horizontal(|ui| {
+            if ui
+                .button("Save Theme As…")
+                .on_hover_text("Write the theme in use to a file, to change and choose here")
+                .clicked()
+            {
+                ui.data_mut(|d| d.insert_temp(theme_ask_id(), ThemeAsk::SaveAs));
+            }
+            if ui
+                .button("Open Themes Folder")
+                .on_hover_text("Show the folder of the theme files")
+                .clicked()
+            {
+                ui.data_mut(|d| d.insert_temp(theme_ask_id(), ThemeAsk::OpenFolder));
+            }
+        });
+    });
 }
 
 /// The General page's section `s` ([`GENERAL_SECTIONS`]).
@@ -2512,6 +2741,7 @@ fn general_section(
     game: Option<&mg_rules::GameData>,
     drawing_with: Option<&str>,
     passes_over: &[wgpu::Backend],
+    looks: Looks<'_>,
 ) {
     let heading = GENERAL_SECTIONS[s];
     if s != 0 {
@@ -2658,7 +2888,7 @@ fn general_section(
                     );
                 say_name(&r, "Interface size");
             });
-            under_label(ui, LABEL_W, |ui| ui.check_box(&mut draft.light_theme, "Light theme"));
+            theme_choice(ui, draft, looks.themes_dir);
             under_label(ui, LABEL_W, |ui| {
                 ui.check_box(&mut draft.smooth_scrolling, "Smooth scrolling")
                     .on_hover_text("Ease the mouse wheel's scrolling and jumps over a moment")

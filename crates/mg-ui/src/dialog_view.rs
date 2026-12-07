@@ -1839,8 +1839,8 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
     // The tree, in the Options' colours.
     let hl = view.highlight;
     let mut dropped: Option<Drop> = None;
-    let mut look =
-        Look::new(&app.settings, ui.visuals().dark_mode, mg_uikit::tokens(ui.ctx()).text_3);
+    let colors = theme_colors(ui.ctx(), ui.visuals().dark_mode);
+    let mut look = Look::new(&app.settings, colors, mg_uikit::tokens(ui.ctx()).text_3);
     look.bookmark_key = app.keymap.label(crate::keys::Cmd::DialogBookmark, ui.ctx());
     // (Each line cut at the tree's right edge, the owner's ruling 29: the
     // tree scrolls up and down only. What was laid out the frame before is
@@ -2864,14 +2864,26 @@ pub(crate) fn default_colors(dark: bool) -> ([u8; 3], [u8; 3]) {
     }
 }
 
+/// The NPC's and the player's text colors where Options › Conversation
+/// Editor chooses none: the applied theme's (a user theme's
+/// `[conversation]`), else [`default_colors`] of its lightness.
+pub(crate) fn theme_colors(ctx: &egui::Context, dark: bool) -> ([u8; 3], [u8; 3]) {
+    let (npc, pc) = default_colors(dark);
+    let editors = mg_uikit::editor_colors(ctx);
+    let rgb = |c: Option<Color32>, d: [u8; 3]| c.map_or(d, |c| [c.r(), c.g(), c.b()]);
+    (rgb(editors.npc, npc), rgb(editors.pc, pc))
+}
+
 impl Look {
-    /// `link`: a link's lines' color (the theme's weak text).
-    fn new(s: &crate::Settings, dark: bool, link: Color32) -> Look {
+    /// `link`: a link's lines' color (the theme's weak text); `colors`:
+    /// the NPC's and the player's where Options chooses none
+    /// ([`theme_colors`]).
+    fn new(s: &crate::Settings, colors: ([u8; 3], [u8; 3]), link: Color32) -> Look {
         let rgb = |c: Option<[u8; 3]>, [r, g, b]: [u8; 3]| {
             let [r, g, b] = c.unwrap_or([r, g, b]);
             Color32::from_rgb(r, g, b)
         };
-        let (npc, pc) = default_colors(dark);
+        let (npc, pc) = colors;
         Look {
             names: !s.dialog_hide_names,
             scripts: !s.dialog_hide_scripts,

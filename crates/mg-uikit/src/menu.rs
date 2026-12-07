@@ -159,7 +159,7 @@ pub fn menu_row_lit(response: &Response) -> bool {
 /// fill is the menu's lit one whatever the pointer does (a sheet's row
 /// drawn as hovered).
 fn drawn_lit(ui: &Ui, response: &Response) -> bool {
-    let lit_fill = theme::applied(ui.ctx()).map(|t| t.tokens().accent_fill);
+    let lit_fill = theme::applied_tokens(ui.ctx()).map(|t| t.accent_fill);
     menu_row_lit(response)
         || (response.enabled() && Some(ui.style().interact(response).weak_bg_fill) == lit_fill)
 }
@@ -178,12 +178,12 @@ fn lit_look(ui: &Ui, response: &Response, on: bool) -> (Look, bool) {
 /// Space toggles it. A check box to a screen reader, named by its words.
 /// egui's check box where no theme was applied.
 pub fn menu_check<'a>(ui: &mut Ui, checked: &'a mut bool, atoms: impl IntoAtoms<'a>) -> Response {
-    let Some(theme) = theme::applied(ui.ctx()) else {
+    let Some(theme) = theme::applied_tokens(ui.ctx()) else {
         return ui.checkbox(checked, atoms);
     };
     menu_mark_row(
         ui,
-        theme.tokens(),
+        theme,
         Role::CheckBox,
         atoms.into_atoms(),
         |r| {
@@ -204,12 +204,12 @@ pub fn menu_check<'a>(ui: &mut Ui, checked: &'a mut bool, atoms: impl IntoAtoms<
 /// circle in the room of a row's icon). A radio button to a screen
 /// reader. egui's radio where no theme was applied.
 pub fn menu_radio<'a>(ui: &mut Ui, selected: bool, atoms: impl IntoAtoms<'a>) -> Response {
-    let Some(theme) = theme::applied(ui.ctx()) else {
+    let Some(theme) = theme::applied_tokens(ui.ctx()) else {
         return ui.radio(selected, atoms);
     };
     menu_mark_row(
         ui,
-        theme.tokens(),
+        theme,
         Role::RadioButton,
         atoms.into_atoms(),
         |_| selected,
@@ -300,8 +300,8 @@ impl MenuKeys {
         if !ui.is_rect_visible(rect) {
             return;
         }
-        let color = match (lit, theme::applied(ui.ctx())) {
-            (true, Some(theme)) => theme.tokens().on_fill,
+        let color = match (lit, theme::applied_tokens(ui.ctx())) {
+            (true, Some(theme)) => theme.on_fill,
             _ => ui.visuals().weak_text_color(),
         };
         ui.painter().galley_with_override_text_color(rect.min, self.galley.clone(), color);

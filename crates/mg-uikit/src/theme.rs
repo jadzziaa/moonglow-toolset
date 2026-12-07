@@ -6,6 +6,13 @@
 //! selects the chosen theme; [`tokens`] (or `ui.tokens()`, [`TokensExt`])
 //! gives the applied theme's tokens to widgets that paint their own.
 //!
+//! A user theme ([`crate::user_theme`]) is tokens of its own on one of the
+//! two: [`apply_user`] (or [`apply_tokens`]) writes its base's slot from
+//! them, and [`tokens`] gives them. The tokens a window wears are the
+//! context's, not a [`Theme`]'s: a widget reads them with [`tokens`] (or
+//! [`applied_tokens`] where it draws egui's own look without a theme),
+//! never with [`Theme::tokens`], which are the built-in ones.
+//!
 //! Which rule of the mockups (`moonglow.css`, the spec's sections 3 to 5)
 //! each egui value answers:
 //!
@@ -53,6 +60,7 @@ use egui::{Color32, CornerRadius, Margin, Shadow, Stroke, Style, TextStyle, Visu
 use crate::fonts;
 use crate::metrics;
 use crate::tokens::Tokens;
+use crate::user_theme::EditorColors;
 
 /// The suite's two themes.
 #[derive(
@@ -103,11 +111,21 @@ impl Theme {
     }
 }
 
-/// What [`apply`] last did to a context: the theme chosen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What [`apply`] last did to a context: the theme chosen (the base of a
+/// user theme), its tokens, and the editors' colors it sets.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Applied {
     theme: Theme,
+    tokens: Tokens,
+    editors: EditorColors,
+    /// Counts the changes of `tokens` and `editors` ([`revision`]).
+    revision: u64,
 }
+
+/// The tokens each of egui's two style slots was last written from (dark,
+/// light).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Slots([Option<Tokens>; 2]);
 
 fn applied_id() -> egui::Id {
     egui::Id::unique("mg-uikit-theme")
@@ -125,25 +143,80 @@ fn applied_id() -> egui::Id {
 /// what the style cannot say ([`crate::controls`]: the focused text
 /// field's border, the tooltip's fill).
 pub fn apply(ctx: &egui::Context, theme: Theme) {
+    apply_tokens(ctx, theme, &theme.tokens(), EditorColors::default());
+}
+
+/// [`apply`] with a user theme: its tokens on its base, and the editors'
+/// colors it sets ([`editor_colors`]).
+pub fn apply_user(ctx: &egui::Context, user: &crate::user_theme::UserTheme) {
+    apply_tokens(ctx, user.base, &user.tokens, user.editors);
+}
+
+/// [`apply`] with `tokens` in place of `base`'s own: egui's style of
+/// `base`'s lightness is written from them (the other slot keeps its
+/// built-in theme), and [`tokens`] gives them. Cheap while nothing
+/// changed, as [`apply`] is: a slot is written again only when the
+/// tokens it was written from change.
+pub fn apply_tokens(ctx: &egui::Context, base: Theme, tokens: &Tokens, editors: EditorColors) {
     fonts::install_fonts(ctx);
     if before_any(ctx) {
         ctx.on_end_pass("mg-uikit", std::sync::Arc::new(crate::controls::end_pass));
         crate::labels::FieldLabels::install(ctx);
     }
-    let now = Applied { theme };
     let before = ctx.data(|d| d.get_temp::<Applied>(applied_id()));
-    if before == Some(now) && ctx.theme() == theme.egui() {
+    let revision = match before {
+        Some(b) if b.tokens == *tokens && b.editors == editors => b.revision,
+        Some(b) => b.revision + 1,
+        None => 0,
+    };
+    let now = Applied { theme: base, tokens: *tokens, editors, revision };
+    if before == Some(now) && ctx.theme() == base.egui() {
         return;
     }
-    if before.is_none() {
-        for t in Theme::ALL {
+    // (Each slot written again only where its tokens changed: the chosen
+    // theme's from these tokens, the other from its built-in ones.)
+    let slots_id = applied_id().with("slots");
+    let mut slots = ctx.data(|d| d.get_temp::<Slots>(slots_id)).unwrap_or(Slots([None; 2]));
+    for (i, t) in Theme::ALL.into_iter().enumerate() {
+        let want = if t == base { *tokens } else { t.tokens() };
+        if slots.0[i] != Some(want) {
+            if want != t.tokens() {
+                keep_user_tokens(t == Theme::Dark, want);
+            }
             let old = ctx.style_of(t.egui());
-            ctx.set_style_of(t.egui(), style(t, &old));
+            ctx.set_style_of(t.egui(), style_with(t, &want, &old));
+            slots.0[i] = Some(want);
         }
     }
-    ctx.set_theme(theme.egui());
-    ctx.data_mut(|d| d.insert_temp(applied_id(), now));
+    ctx.set_theme(base.egui());
+    ctx.data_mut(|d| {
+        d.insert_temp(applied_id(), now);
+        d.insert_temp(slots_id, slots);
+    });
     ctx.request_repaint();
+}
+
+/// The user themes' tokens contexts were given ([`apply_tokens`]), the
+/// latest first, a few: for [`crate::controls::tokens_of`], which has a
+/// style and no context. Process-wide, as a style is: a style is matched
+/// to its tokens by its panel and selection fills.
+static USER_TOKENS: std::sync::Mutex<Vec<(bool, Tokens)>> = std::sync::Mutex::new(Vec::new());
+
+/// How many user themes' tokens [`USER_TOKENS`] keeps.
+const USER_TOKENS_KEPT: usize = 8;
+
+fn keep_user_tokens(dark: bool, tokens: Tokens) {
+    let mut kept = USER_TOKENS.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|k| *k != (dark, tokens));
+    kept.insert(0, (dark, tokens));
+    kept.truncate(USER_TOKENS_KEPT);
+}
+
+/// The latest user theme's tokens of that lightness that `made_from`
+/// says a style was made from.
+pub(crate) fn user_tokens_of(dark: bool, made_from: impl Fn(&Tokens) -> bool) -> Option<Tokens> {
+    let kept = USER_TOKENS.lock().unwrap_or_else(|e| e.into_inner());
+    kept.iter().find(|(d, t)| *d == dark && made_from(t)).map(|(_, t)| *t)
 }
 
 /// Whether `apply` is called on `ctx` for the first time (and marks it).
@@ -158,14 +231,40 @@ fn before_any(ctx: &egui::Context) -> bool {
 
 /// The theme [`apply`] gave `ctx`, as egui's theme now selects it (egui
 /// can be switched to its other style afterwards, which [`apply`] wrote
-/// too); `None` when it was never applied.
+/// too); `None` when it was never applied. For a user theme, its base:
+/// the lightness. Its tokens are [`tokens`]'s, not this theme's own.
 pub fn applied(ctx: &egui::Context) -> Option<Theme> {
     ctx.data(|d| d.get_temp::<Applied>(applied_id())).map(|_| Theme::from_egui(ctx.theme()))
 }
 
+/// The tokens [`apply`] gave `ctx` (a user theme's where one was
+/// applied), as egui's theme now selects them: the other theme's built-in
+/// tokens where egui was switched to its other style afterwards; `None`
+/// when no theme was applied.
+pub fn applied_tokens(ctx: &egui::Context) -> Option<Tokens> {
+    let a = ctx.data(|d| d.get_temp::<Applied>(applied_id()))?;
+    let now = Theme::from_egui(ctx.theme());
+    Some(if now == a.theme { a.tokens } else { now.tokens() })
+}
+
 /// The applied theme's tokens; [`Tokens::DARK`] when no theme was applied.
 pub fn tokens(ctx: &egui::Context) -> Tokens {
-    applied(ctx).unwrap_or_default().tokens()
+    applied_tokens(ctx).unwrap_or_default()
+}
+
+/// The script and conversation editors' colors the applied theme sets (a
+/// user theme's `[script]` and `[conversation]`); none set where none
+/// was applied, or a built-in theme was.
+pub fn editor_colors(ctx: &egui::Context) -> EditorColors {
+    ctx.data(|d| d.get_temp::<Applied>(applied_id())).map(|a| a.editors).unwrap_or_default()
+}
+
+/// A count that changes each time the applied tokens or editors' colors
+/// change (a user theme chosen, or its file read again): for a cache that
+/// keeps what it drew in the theme's colors, beside egui's font rebuilds
+/// (which a change of theme on the same base does not make).
+pub fn revision(ctx: &egui::Context) -> u64 {
+    ctx.data(|d| d.get_temp::<Applied>(applied_id())).map_or(0, |a| a.revision)
 }
 
 /// `ui.tokens()` and `ctx.tokens()`: [`tokens`].
@@ -197,8 +296,14 @@ const fn disabled_alpha(theme: Theme) -> f32 {
 
 /// The style of `theme`: `old` with the look replaced.
 pub fn style(theme: Theme, old: &Style) -> Style {
+    style_with(theme, &theme.tokens(), old)
+}
+
+/// The style of `tokens` on `base` (a user theme's): `old` with the
+/// look replaced.
+pub fn style_with(base: Theme, tokens: &Tokens, old: &Style) -> Style {
     let mut style = old.clone();
-    style.visuals = visuals(theme, &old.visuals);
+    style.visuals = visuals_with(base, tokens, &old.visuals);
     let s = &mut style.spacing;
     s.item_spacing = vec2(metrics::GAP_S, metrics::GAP_S);
     s.window_margin = Margin::same(metrics::PANEL_PADDING as i8);
@@ -258,7 +363,13 @@ pub(crate) fn kit_sizes(style: &mut Style) {
 /// rendering), the font texture's size kept from `old`, the rest from
 /// the tokens.
 pub fn visuals(theme: Theme, old: &Visuals) -> Visuals {
-    let t = theme.tokens();
+    visuals_with(theme, &theme.tokens(), old)
+}
+
+/// The visuals of `tokens` on `theme` (a user theme's base): as
+/// [`visuals`], from these tokens.
+pub fn visuals_with(theme: Theme, t: &Tokens, old: &Visuals) -> Visuals {
+    let t = *t;
     let mut v = match theme {
         Theme::Dark => Visuals::dark(),
         Theme::Light => Visuals::light(),

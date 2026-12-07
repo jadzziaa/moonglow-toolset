@@ -841,6 +841,40 @@ pub(crate) struct HakPlacesKept {
 }
 
 /// The application.
+/// [`Moonglow::theme`] of these settings and theme file.
+pub(crate) fn theme_of(
+    settings: &Settings,
+    watch: &mg_uikit::user_theme::Watch,
+) -> mg_uikit::Theme {
+    if settings.theme_file.is_some()
+        && let Some(base) = watch.base()
+    {
+        return base;
+    }
+    match settings.light_theme {
+        true => mg_uikit::Theme::Light,
+        false => mg_uikit::Theme::Dark,
+    }
+}
+
+/// The theme in use as a theme file writes it (Save Theme As): the theme
+/// file's where one is chosen and reads, else the built-in theme.
+pub(crate) fn theme_in_use(
+    settings: &Settings,
+    watch: &mg_uikit::user_theme::Watch,
+) -> mg_uikit::user_theme::UserTheme {
+    match settings.theme_file.as_ref().and(watch.theme()) {
+        Some(t) => t.clone(),
+        None => mg_uikit::user_theme::UserTheme::built_in(theme_of(settings, watch)),
+    }
+}
+
+/// The folder of the user themes: `themes` in Moonglow's data folder
+/// ([`recovery::data_dir`]).
+pub fn themes_dir() -> Option<std::path::PathBuf> {
+    recovery::data_dir().map(|d| d.join("themes"))
+}
+
 pub struct Moonglow {
     pub install: Option<GameInstall>,
     /// The game data, with the open module's haks and module layered in.
@@ -1894,6 +1928,12 @@ pub struct Moonglow {
     /// How many times a module was opened or closed: a job on the module
     /// knows the one it began on (`jobs`; M4's U28 review).
     pub(crate) modules_opened: u64,
+    /// The folder of the user themes (Options › Appearance › Theme): `themes`
+    /// in Moonglow's data folder ([`recovery::data_dir`]); the tests' own.
+    pub themes_dir: Option<std::path::PathBuf>,
+    /// The theme file in use (`Settings::theme_file`), read again when it
+    /// changes on disk.
+    pub(crate) theme_watch: mg_uikit::user_theme::Watch,
 }
 
 impl std::fmt::Debug for Moonglow {
@@ -2315,15 +2355,50 @@ impl Moonglow {
             areas_held: false,
             release_wait: RELEASE_WAIT,
             modules_opened: 0,
+            themes_dir: themes_dir(),
+            theme_watch: Default::default(),
         }
     }
 
-    /// The theme the window wears: Options › General › Light theme's
-    /// choice (dark unless chosen), applied each frame.
+    /// The theme the window wears: Options › Appearance › Theme's choice
+    /// (dark unless chosen), applied each frame. For a theme file, its
+    /// base (its tokens are [`Moonglow::user_theme`]'s); where the file
+    /// does not read, the base it says, else the one kept with the choice.
     pub fn theme(&self) -> mg_uikit::Theme {
-        match self.settings.light_theme {
-            true => mg_uikit::Theme::Light,
-            false => mg_uikit::Theme::Dark,
+        theme_of(&self.settings, &self.theme_watch)
+    }
+
+    /// The theme file in use, where one is chosen and reads.
+    pub fn user_theme(&self) -> Option<&mg_uikit::user_theme::UserTheme> {
+        self.settings.theme_file.as_ref()?;
+        self.theme_watch.theme()
+    }
+
+    /// Follows the theme file chosen (`Settings::theme_file`): read when it
+    /// is chosen, and again when it changes on disk (looked at about once a
+    /// second, only while a file is in use). What a read says wrong goes to
+    /// the log, with its line.
+    fn follow_theme_file(&mut self, ctx: &egui::Context) {
+        let Some(file) = self.settings.theme_file.as_deref() else {
+            self.theme_watch.follow(None, None, 0.0);
+            return;
+        };
+        let now = ctx.input(|i| i.time);
+        let read = self.theme_watch.follow(self.themes_dir.as_deref(), Some(file), now);
+        // (Looked at again in a second, also in a window left alone.)
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+            mg_uikit::user_theme::LOOK_EVERY,
+        ));
+        let Some(read) = read else { return };
+        for w in &read.warnings {
+            self.log.warn(format!("The theme file {}, {w}", read.file));
+        }
+        if let Some(e) = read.error {
+            let base = self.theme().name();
+            self.log.error(format!(
+                "The theme file {} does not read ({e}). Moonglow uses the {base} theme.",
+                read.file
+            ));
         }
     }
 
@@ -2603,12 +2678,16 @@ impl Moonglow {
         // (The open module's pipelines of the game's programs, made again
         // as it opens, and kept for the next session.)
         self.keep_pipelines();
-        // The suite's look (mg-uikit), in Options › General › Light theme's
-        // choice (dark unless chosen). Cheap once applied; it also gives
+        // The suite's look (mg-uikit), in Options › Appearance › Theme's
+        // choice (dark unless chosen; a theme file's tokens on its base). Cheap once applied; it also gives
         // the scroll bars that are always there, with room of their own
         // (egui's float over the content and show only under the pointer,
         // so a list gave no sign that there was more of it).
-        mg_uikit::apply(ui.ctx(), self.theme());
+        self.follow_theme_file(ui.ctx());
+        match self.user_theme() {
+            Some(user) => mg_uikit::apply_user(ui.ctx(), user),
+            None => mg_uikit::apply(ui.ctx(), self.theme()),
+        }
         // (egui's own resize corner off: the windows and the resizable
         // dialogs paint the boards' grip, `mg_uikit::paint_resize_grip`,
         // where egui's three strokes in the frame's color were.)
