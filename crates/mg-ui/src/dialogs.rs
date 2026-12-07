@@ -60,6 +60,9 @@ pub enum FileKind {
     Character,
     /// A user theme (Options › Appearance › Save Theme As): `.toml`.
     Theme,
+    /// A palette skeleton for New Palette: `.itp`, or a module or hak
+    /// that holds one.
+    PaletteSkeleton,
 }
 
 impl FileKind {
@@ -106,6 +109,7 @@ impl FileKind {
             (FileKind::Keys, true) => "Export Keys",
             (FileKind::Character, _) => "Choose a Character",
             (FileKind::Theme, _) => "Save Theme As",
+            (FileKind::PaletteSkeleton, _) => "Choose a Palette Skeleton",
         }
     }
 
@@ -147,6 +151,9 @@ impl FileKind {
             (FileKind::Keys, _) => Some(("Key sets", &["json"])),
             (FileKind::Character, _) => Some(("Characters", &["bic"])),
             (FileKind::Theme, _) => Some(("Themes", &["toml"])),
+            (FileKind::PaletteSkeleton, _) => {
+                Some(("Skeletons, modules and haks", &["itp", "mod", "hak", "erf"]))
+            }
         }
     }
 }
