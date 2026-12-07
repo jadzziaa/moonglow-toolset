@@ -4,7 +4,7 @@ title: 'User themes: a design'
 description: How a builder could make their own theme for Moonglow (ruling T4) - a TOML file that changes the suite's color tokens on top of the dark or the light theme, where the files are kept, which tokens a file can change, the script and conversation editors' colors, a contrast check, the picker in Options and the reload, what the Viewer gets, and the questions for the owner with a recommendation each.
 tags: [proposal, themes, mg-uikit, options]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T09:05:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T09:06:24Z }
 sources:
   - id: owner
     resource: human:august
@@ -16,7 +16,7 @@ sources:
     resource: crates/mg-ui/src/settings.rs (ScriptStyle, dialog_npc_color), manual/10-options.md
     title: The Light theme switch, the script editor's eight colors and background, and the conversation editor's two colors in Options
   - id: viewer
-    resource: ~/Projects/moonglow-viewer/Cargo.toml (mg-uikit at tag v5.7.0), crates/mgv-ui/src/settings.rs (data_dir)
+    resource: moonglow-viewer origin/develop (0.8.0), Cargo.toml (mg-uikit at tag v5.19.0) and crates/mgv-ui/src/settings.rs (data_dir) (read 2026-12-07)
     title: The Viewer takes mg-uikit from a Toolset release and keeps its own data folder
 ---
 
