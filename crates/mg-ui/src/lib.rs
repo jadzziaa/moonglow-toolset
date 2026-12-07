@@ -1255,6 +1255,8 @@ pub struct Moonglow {
     /// The palette's Delete Category question (the category holds the
     /// module's blueprints).
     pub palette_category_delete: Option<palette_categories::DeleteCategory>,
+    /// Palette Categories' New Palette window.
+    pub palette_new: Option<palette_categories::NewPaletteWindow>,
     /// The areas' names as last read (Options › General: Show areas by
     /// name).
     pub(crate) area_names: tree::AreaNames,
@@ -2088,6 +2090,7 @@ impl Moonglow {
             model_views: HashMap::new(),
             palette_categories: None,
             palette_category_delete: None,
+            palette_new: None,
             area_names: Default::default(),
             area_contents: Default::default(),
             area_views: HashMap::new(),
@@ -2963,6 +2966,7 @@ impl Moonglow {
         prefabs::save_window(self, ui.ctx());
         palette_categories::window(self, ui.ctx());
         palette_categories::delete_window(self, ui.ctx());
+        palette_categories::new_window(self, ui.ctx());
         bulk::update_window(self, ui.ctx());
         palette_delete::window(self, ui.ctx());
         side_doc::closing_window(self, ui.ctx());

@@ -58,6 +58,9 @@ pub enum FileKind {
     /// A character to test with (Options › Test Module's quick start):
     /// `.bic`.
     Character,
+    /// A palette skeleton for New Palette: `.itp`, or a module or hak
+    /// that holds one.
+    PaletteSkeleton,
 }
 
 impl FileKind {
@@ -103,6 +106,7 @@ impl FileKind {
             (FileKind::Keys, false) => "Import Keys",
             (FileKind::Keys, true) => "Export Keys",
             (FileKind::Character, _) => "Choose a Character",
+            (FileKind::PaletteSkeleton, _) => "Choose a Palette Skeleton",
         }
     }
 
@@ -143,6 +147,9 @@ impl FileKind {
             (FileKind::TalkLines { json: true }, _) => Some(("JSON", &["json"])),
             (FileKind::Keys, _) => Some(("Key sets", &["json"])),
             (FileKind::Character, _) => Some(("Characters", &["bic"])),
+            (FileKind::PaletteSkeleton, _) => {
+                Some(("Skeletons, modules and haks", &["itp", "mod", "hak", "erf"]))
+            }
         }
     }
 }

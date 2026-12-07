@@ -208,6 +208,157 @@ pub fn game_skeleton(game: &GameData, kind: BlueprintKind) -> Option<Gff> {
     elsewhere_gff(game, &kind.skeleton_key())
 }
 
+/// Where New Palette's skeleton comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewStart {
+    /// An empty skeleton with one category of this name.
+    Nothing(String),
+    /// The categories the game and the module's haks give (the module's
+    /// own aside), as Palette Categories begins with them.
+    Game,
+    /// A skeleton file's bytes, kept as they are.
+    File(Vec<u8>),
+}
+
+/// What New Palette makes: the skeleton, and the module's blueprints
+/// that go into its first category.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewPalette {
+    /// The skeleton to keep in the module (a file's bytes as read).
+    pub skeleton: Vec<u8>,
+    /// Its first category (in its order), with its name.
+    pub first: Option<(u8, PaletteName)>,
+    /// The module's blueprints whose category the skeleton lacks, which
+    /// go into the first category.
+    pub moves: Vec<mg_resman::ResKey>,
+    /// The module's blueprints whose category the skeleton lacks, which
+    /// stay where they are (the game's categories move none), and so
+    /// leave the custom palette.
+    pub leaving: Vec<mg_resman::ResKey>,
+}
+
+/// An empty skeleton of `kind` with one category, named `name` (in the
+/// game's bytes for `codepage`), its id 0.
+pub fn empty_skeleton(kind: BlueprintKind, name: &str, codepage: Codepage) -> Result<Gff, String> {
+    let mut g = Gff::new(*b"ITP ");
+    g.root.set("MAIN", Value::List(Vec::new()));
+    g.root.set("NEXT_USEABLE_ID", Value::Byte(0));
+    // (As the game's skeletons say what type they sort.)
+    g.root.set("RESTYPE", Value::Word(kind.restype().0));
+    add_category(&mut g, &[], name, codepage)?;
+    Ok(g)
+}
+
+/// Checks that `bytes` are a skeleton of `kind`: an ITP file with
+/// categories and no blueprints in it (not a standard or custom
+/// palette), whose `RESTYPE`, if it has one, is the type's.
+pub fn checked_skeleton(bytes: &[u8], kind: BlueprintKind) -> Result<Gff, String> {
+    let g = Gff::read(bytes).map_err(|e| format!("not a palette file: {e}"))?;
+    if &g.file_type != b"ITP " {
+        return Err("not a palette file (ITP)".into());
+    }
+    let main = g.root.list("MAIN").ok_or("not a palette skeleton: it has no MAIN list")?;
+    let restype = g.root.integer("RESTYPE");
+    if let Some(r) = restype
+        && r != i64::from(kind.restype().0)
+    {
+        let ext = |t: ResType| t.extension().unwrap_or("?");
+        let theirs = u16::try_from(r).map_or("?", |r| ext(ResType(r)));
+        let ours = ext(kind.restype());
+        return Err(format!("a skeleton of another type ({theirs}, not {ours})"));
+    }
+    fn has_blueprints(list: &[Struct]) -> bool {
+        list.iter()
+            .any(|n| n.resref("RESREF").is_some() || has_blueprints(n.list("LIST").unwrap_or(&[])))
+    }
+    if has_blueprints(main) {
+        return Err(
+            "a palette with blueprints in it (a standard or custom palette), not a skeleton".into(),
+        );
+    }
+    if first_category(&g).is_none() {
+        return Err("a skeleton with no category".into());
+    }
+    Ok(g)
+}
+
+/// The skeleton of `kind` in a file at `path`: a skeleton itself (`.itp`),
+/// or the `<type>pal.itp` in a module (a `.mod` or a module folder) or a
+/// hak (or any ERF archive). Its bytes, as the file has them.
+pub fn skeleton_file(path: &std::path::Path, kind: BlueprintKind) -> Result<Vec<u8>, String> {
+    let key = kind.skeleton_key();
+    let shown = path.display();
+    let bytes = if path.is_dir() {
+        let m = Module::open(path).map_err(|e| format!("{shown}: {e}"))?;
+        m.get(&key).map(<[u8]>::to_vec).ok_or_else(|| format!("{shown} has no {key}"))?
+    } else {
+        let data = std::fs::read(path).map_err(|e| format!("{shown}: {e}"))?;
+        let itp = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("itp"));
+        if itp {
+            data
+        } else {
+            let erf = mg_erf::Erf::read(&data).map_err(|e| format!("{shown}: {e}"))?;
+            let entry = erf
+                .find(&key.resref, key.restype)
+                .ok_or_else(|| format!("{shown} has no {key}"))?;
+            erf.data(entry).map_err(|e| format!("{shown}: {e}"))?.into_owned()
+        }
+    };
+    checked_skeleton(&bytes, kind).map_err(|e| format!("{shown}: {e}"))?;
+    Ok(bytes)
+}
+
+/// The first category of a skeleton, in its order (255 is none: it
+/// hides a blueprint).
+pub fn first_category(skeleton: &Gff) -> Option<u8> {
+    Palette::read(skeleton).ids().into_iter().find(|id| *id != 255)
+}
+
+/// New Palette: the skeleton of `kind` from `start`, and the module's
+/// blueprints whose category it lacks (a hidden one, 255, is in none and
+/// stays hidden). From nothing or a file, they go into its first
+/// category; from the game's categories, none moves.
+pub fn new_palette(
+    module: &Module,
+    game: &GameData,
+    kind: BlueprintKind,
+    start: &NewStart,
+) -> Result<NewPalette, String> {
+    let (skeleton, bytes, moving) = match start {
+        NewStart::Nothing(name) => {
+            let g = empty_skeleton(kind, name, game.codepage())?;
+            let bytes = g.to_bytes().map_err(|e| e.to_string())?;
+            (g, bytes, true)
+        }
+        NewStart::Game => {
+            let mut g = game_skeleton(game, kind)
+                .ok_or_else(|| format!("the game has no {}", kind.skeleton_key()))?;
+            // (By name, as Palette Categories shows the game's.)
+            let name = |s: u32| game.string(StrRef(s)).unwrap_or_default();
+            sort_by_name(&mut g, &name);
+            let bytes = g.to_bytes().map_err(|e| e.to_string())?;
+            (g, bytes, false)
+        }
+        NewStart::File(bytes) => (checked_skeleton(bytes, kind)?, bytes.clone(), true),
+    };
+    let ids = Palette::read(&skeleton).ids();
+    let first = first_category(&skeleton).map(|id| {
+        let path = skeleton_path(&skeleton, id).expect("a category of it");
+        let node = node_at(skeleton.root.list("MAIN").expect("has MAIN"), &path).expect("there");
+        (id, node_name(node))
+    });
+    let lacking: Vec<mg_resman::ResKey> = module
+        .keys_of(kind.restype())
+        .filter(|k| {
+            let Some(Ok(g)) = module.gff(k) else { return false };
+            category_of(kind, &g.root).is_some_and(|id| !ids.contains(&id))
+        })
+        .copied()
+        .collect();
+    let (moves, leaving) = if moving { (lacking, Vec::new()) } else { (Vec::new(), lacking) };
+    Ok(NewPalette { skeleton: bytes, first, moves, leaving })
+}
+
 /// Where the category `id` is in `skeleton`.
 pub fn skeleton_path(skeleton: &Gff, id: u8) -> Option<NodePath> {
     category_path(skeleton.root.list("MAIN")?, id, &mut Vec::new())
@@ -1438,6 +1589,9 @@ pub fn rename_entries(palette: &mut Gff, from: ResRef, to: ResRef) -> bool {
 
 #[cfg(test)]
 mod kept_tests;
+
+#[cfg(test)]
+mod new_tests;
 
 #[cfg(test)]
 mod tests {

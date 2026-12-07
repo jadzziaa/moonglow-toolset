@@ -78,6 +78,7 @@ mod options_and_keys;
 mod options_window;
 mod outline_color;
 mod outliner;
+mod palette_new;
 mod palette_source;
 mod palettes;
 mod part_emitters;
