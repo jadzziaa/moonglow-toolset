@@ -835,7 +835,11 @@ mod tests {
         let mut o =
             crate::AreaObject::placed(crate::ObjectKind::Placeable, 0, &mg_gff::Struct::new(9));
         o.position = Vec3::new(20.0, 30.0, 1.0);
-        o.rotation = 0.7;
+        // (A Bearing the client draws as it is: most are drawn up to a
+        // tenth of a degree short, `client_rotation`, which the walkmesh,
+        // placed by the server, is not.)
+        o.rotation = 45f32.to_radians();
+        assert_eq!(o.client_rotation(), o.rotation);
         let v = crate::VisualTransform {
             scale: Vec3::splat(0.4),
             rotate: Vec3::new(35.0, 20.0, -10.0),
