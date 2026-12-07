@@ -265,11 +265,20 @@ pub struct ViewerLink {
     pub found: Option<Launcher>,
     /// The scratch folders made in this run, for their names.
     made: u32,
+    /// How many times the Viewer was looked for (Options keeps what it
+    /// found for a path until the next).
+    pub searches: u64,
 }
 
 impl Default for ViewerLink {
     fn default() -> ViewerLink {
-        ViewerLink { environment: Environment::options_only(), scratch: None, found: None, made: 0 }
+        ViewerLink {
+            environment: Environment::options_only(),
+            scratch: None,
+            found: None,
+            made: 0,
+            searches: 0,
+        }
     }
 }
 
@@ -279,6 +288,7 @@ impl Moonglow {
     pub fn find_viewer(&mut self) {
         let options = self.settings.moonglow_viewer.as_deref();
         self.viewer.found = find(options, &self.viewer.environment);
+        self.viewer.searches += 1;
     }
 
     /// Whether Open in Moonglow Viewer is offered (a Viewer was found).

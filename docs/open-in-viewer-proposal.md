@@ -95,7 +95,8 @@ So the Viewer needs each of them, and the folder does not need to work
 around the Viewer: it reads 2DAs beside the file. A creature's items
 are read by `EquippedRes` through the same load order
 (`mgv-stage`'s `subject.rs`), so the worn `.uti` files beside it are
-used.
+used. This was read in the code, not run: the experiment used a
+placeable alone.
 
 The owner ruled that the Toolset offers **Open in Moonglow Viewer** on
 the files that the Viewer reads, when the Viewer is installed, with the

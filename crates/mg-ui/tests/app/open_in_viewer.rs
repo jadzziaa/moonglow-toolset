@@ -8,6 +8,8 @@
 //! stand-in on the item. No test finds the Viewer installed on the
 //! machine: the window's search is given nothing but the Options path.
 
+#![cfg(unix)]
+
 use crate::common::*;
 use mg_ui::open_in_viewer::LABEL;
 
@@ -31,7 +33,6 @@ fn key(name: &str) -> ResKey {
 
 /// The stand-in Viewer, in `dir`: a script that writes each argument on a
 /// line of `started.txt` (whole, by a rename) and ends; and that file.
-#[cfg(unix)]
 fn stand_in(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     let program = dir.join("stand-in-viewer");
@@ -93,10 +94,7 @@ fn viewer_app(dir: &std::path::Path) -> (Moonglow, std::path::PathBuf) {
     // the module is opened, which makes its load order anew.)
     let game = std::sync::Arc::get_mut(app.game.as_mut().unwrap()).expect("the window's alone");
     game.resman.add(priority::HAK_USER, "hak:zz_rocks", LayerClass::Erf, hak);
-    #[cfg(unix)]
     let (program, record) = stand_in(dir);
-    #[cfg(not(unix))]
-    let (program, record) = (dir.join("none"), dir.join("none.txt"));
     app.settings.moonglow_viewer = Some(program);
     app.viewer.scratch = Some(dir.join("scratch"));
     app.find_viewer();
@@ -138,7 +136,6 @@ fn item(h: &Harness<'_, Moonglow>) -> Option<bool> {
 /// The Resources panel, the module tree, and the palette offer it with a
 /// Viewer found, grayed on a resource it does not read (a 2DA), and hide
 /// it with none found (the Options path cleared, Options closed).
-#[cfg(unix)]
 #[test]
 fn the_menus_offer_it_with_a_viewer_and_hide_it_without() {
     let dir = mg_testkit::scratch_dir("ui-open-in-viewer-menus");
@@ -177,7 +174,6 @@ fn the_menus_offer_it_with_a_viewer_and_hide_it_without() {
 /// new scratch folder, with the hak's texture beside it; a blueprint
 /// edited and not saved is written as the editor has it, with the hak's
 /// placeables.2da its look reads.
-#[cfg(unix)]
 #[test]
 fn a_click_starts_the_viewer_on_a_folder_of_the_item_and_its_files() {
     let dir = mg_testkit::scratch_dir("ui-open-in-viewer-click");
@@ -234,7 +230,6 @@ fn a_click_starts_the_viewer_on_a_folder_of_the_item_and_its_files() {
 /// it, with its texture; the Appearance Gallery's picture of a placeable
 /// row offers it too, and opens a blueprint made for the row, with the
 /// model and the table that give it its look.
-#[cfg(unix)]
 #[test]
 fn the_hak_editor_and_the_appearance_gallery_offer_it() {
     use mg_module::hak_edit::{Hak, Source};
@@ -274,17 +269,7 @@ fn the_hak_editor_and_the_appearance_gallery_offer_it() {
     let cells = crate::appearance_tab::cells_of(&h, "Placeables");
     // (Places from 1: row 0, the table's one row, is the first.)
     let at = cells.first().expect("row 0's picture").1.center();
-    h.hover_at(at);
-    h.run_steps(1);
-    for pressed in [true, false] {
-        h.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-    }
-    h.run_steps(3);
+    right_click_at(&mut h, at);
     assert_eq!(item(&h), Some(true), "the gallery's picture");
     h.get_by_label(LABEL).click();
     settle(&mut h);
@@ -296,11 +281,86 @@ fn the_hak_editor_and_the_appearance_gallery_offer_it() {
     for f in ["zz_rock.mdl", "zz_stone.tga", "placeables.2da"] {
         assert!(item_path.with_file_name(f).exists(), "{f} beside the row's blueprint");
     }
+    std::fs::remove_file(&record).unwrap();
+
+    // The row chosen: its Appearance panel's Textures list has it too.
+    h.hover_at(at);
+    h.run_steps(1);
+    for pressed in [true, false] {
+        let button = egui::PointerButton::Primary;
+        let modifiers = egui::Modifiers::NONE;
+        h.event(egui::Event::PointerButton { pos: at, button, pressed, modifiers });
+    }
+    settle(&mut h);
+    let at = text_at(&mut h, "zz_stone");
+    right_click_at(&mut h, at);
+    assert_eq!(item(&h), Some(true), "the Textures list's texture");
+    h.get_by_label(LABEL).click();
+    settle(&mut h);
+    let item_path = std::path::PathBuf::from(&started(&record)[0]);
+    assert_eq!(item_path.file_name().unwrap(), "zz_stone.tga");
+
+    // No Viewer: the picture has no menu, so no item.
+    h.state_mut().settings.moonglow_viewer = None;
+    h.state_mut().find_viewer();
+    right_click_at(&mut h, at);
+    assert_eq!(item(&h), None, "the gallery's picture without a Viewer");
+}
+
+/// Where the text `words` is drawn (a label's words are its value),
+/// waited for: a list read on a thread of its own comes a few frames on.
+fn text_at(h: &mut Harness<'_, Moonglow>, words: &str) -> egui::Pos2 {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let is = |n: &egui_kittest::kittest::AccessKitNode<'_>| n.value().as_deref() == Some(words);
+    while h.query_all_by(is).next().is_none() {
+        assert!(std::time::Instant::now() < until, "no text {words}");
+        h.run_steps(1);
+    }
+    // (In sight first: a list in a scroll area may run below it.)
+    h.query_all_by(is).next().unwrap().scroll_to_me();
+    h.run_steps(3);
+    h.query_all_by(is).next().unwrap().rect().center()
+}
+
+/// A right click at `at` (the pointer brought there first).
+fn right_click_at(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+}
+
+/// Options' OK looks for the Viewer again: a window with none found
+/// finds the stand-in once its path is typed in Options and OK clicked.
+#[test]
+fn options_ok_looks_for_the_viewer_again() {
+    let dir = mg_testkit::scratch_dir("ui-open-in-viewer-options");
+    let (mut app, _) = viewer_app(&dir);
+    let program = app.settings.moonglow_viewer.take().unwrap();
+    app.find_viewer();
+    assert!(!app.viewer_found());
+    let mut h = harness(app, 1600.0, 900.0);
+    settle(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
+    settle(&mut h);
+    h.state_mut().options.as_mut().expect("Options open").moonglow_viewer =
+        program.display().to_string();
+    h.get_by_label("Options header").get_by_label("OK").click();
+    settle(&mut h);
+    assert!(h.state().options.is_none(), "Options closed");
+    assert_eq!(h.state().settings.moonglow_viewer.as_deref(), Some(program.as_path()));
+    assert!(h.state().viewer_found(), "looked for again as Options closed");
 }
 
 /// The stand-in named in Options and the scratch folders in `dir`, for
 /// a window made elsewhere.
-#[cfg(unix)]
 fn give_viewer(app: &mut Moonglow, dir: &std::path::Path) -> std::path::PathBuf {
     let (program, record) = stand_in(dir);
     app.settings.moonglow_viewer = Some(program);
@@ -314,7 +374,6 @@ fn give_viewer(app: &mut Moonglow, dir: &std::path::Path) -> std::path::PathBuf 
 /// placed chest, which opens as a blueprint of the chest as it is placed
 /// (its own Tag), the module's file left as it was. On the game's own
 /// content: skipped without the game or a GPU.
-#[cfg(unix)]
 #[test]
 fn the_palette_and_a_placed_object_in_the_area_view_offer_it() {
     use glam::Vec3;
@@ -379,16 +438,7 @@ fn the_palette_and_a_placed_object_in_the_area_view_offer_it() {
 
     // The area view: the chest as placed.
     let at = screen(&h, area, Vec3::new(12.0, 30.0, 0.3));
-    h.hover_at(at);
-    for pressed in [true, false] {
-        h.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-    }
-    h.run_steps(3);
+    right_click_at(&mut h, at);
     assert_eq!(item(&h), Some(true), "the placed chest's menu");
     h.get_by_label(LABEL).click();
     settle(&mut h);
@@ -399,4 +449,19 @@ fn the_palette_and_a_placed_object_in_the_area_view_offer_it() {
     let module = &h.state().ws.as_ref().unwrap().module;
     let name = item_path.file_name().unwrap().to_string_lossy().into_owned();
     assert!(!module.contains(&key(&name)), "the blueprint kept out of the module");
+
+    // A tile's textures list (the tile's view): a texture of its model.
+    let tileset = ResRef::from_str("ttr01").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Tile { tileset, tile: 10 }));
+    h.run_steps(4);
+    settle(&mut h);
+    let set = h.state().tileset(tileset).expect("ttr01");
+    let name = &set.tiles[10].model;
+    let model = game.resman.get(&ResKey::parse(name, ResType::MDL).unwrap()).unwrap();
+    let model = mg_mdl::Model::read(&model).unwrap();
+    let uses = mg_preview::replaceable::uses(&game, &model, None);
+    let first = uses.iter().map(|u| u.name.clone()).min().expect("a texture");
+    let at = text_at(&mut h, &first);
+    right_click_at(&mut h, at);
+    assert_eq!(item(&h), Some(true), "the tile's texture {first}");
 }
