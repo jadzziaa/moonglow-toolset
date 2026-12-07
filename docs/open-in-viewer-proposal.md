@@ -4,7 +4,7 @@ title: 'Open in Moonglow Viewer: a design'
 description: How the Toolset opens a model, texture, blueprint, or appearance row in Moonglow Viewer's window with the module's haks and load order (ruling T6, for 5.21) - what the Viewer's window can take (one file path, no --hak or --root), the three ways to give it the module's files, where the menu item goes, how the Viewer is found, the owner's ruling (1A 2A 3A, a scratch folder, every menu, found plus an Options path), and what the Viewer was found to read beside the item.
 tags: [proposal, viewer, integration]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T06:40:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T09:30:00Z }
 sources:
   - id: owner
     resource: human:august
