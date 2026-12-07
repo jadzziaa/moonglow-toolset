@@ -178,6 +178,14 @@ fn image_of(rm: &ResMan, name: &str) -> Option<(Option<Mtr>, ResRef)> {
     Some((mtr, image))
 }
 
+/// Whether a mesh textured `name` (a texture or an MTR) is the game's
+/// water: its image's TXI has `bumpmaptexture shinywater`, as the
+/// renderer reads it to draw the mesh as water.
+pub fn is_water(rm: &ResMan, name: &str) -> bool {
+    let Some((_, image)) = image_of(rm, name) else { return false };
+    rm.get(&ResKey::new(image, ResType::TXI)).is_ok_and(|d| Txi::parse(&d).water())
+}
+
 impl Assets for ResMan {
     fn source(&self) -> Option<&mg_resman::Identity> {
         Some(self.identity())

@@ -572,13 +572,25 @@ fn size_of(view: &AreaView, key: ResKey) -> f32 {
     view.paint.bounds.get(&key).map_or(0.0, |b| reach_of(*b, 1.0))
 }
 
-/// The ground's height at `p` near `center`'s: on the walkmesh's walkable
-/// faces (not on a roof, in water, inside a wall), `None` off them; the
-/// plane at `center` where the area has no walkmesh read.
+/// The ground's height at `p` near `center`'s, on ground of the kind
+/// under `center` (the owner's ruling, BR81): where the face there is
+/// walked on, on the walkmesh's faces that are (not on a roof, in water,
+/// inside a wall); where it is not, on those that are not (water, a roof,
+/// rock), as the game keeps a placeable on any face; `None` off them. Over
+/// a lake, on its drawn water ([`Ground::afloat`]). Where there is no face
+/// under `center` (a tile with no walkmesh, an area whose walkmesh isn't
+/// read yet), the plane at `center` over the area, where the game keeps a
+/// placeable as it is put; `None` off the area.
 fn ground(view: &AreaView, center: Vec3) -> impl Fn(Vec2) -> Option<f32> + '_ {
-    move |p| match view.ground() {
-        Some(g) => g.height_on(p, center.z, |m| view.walked_on(m)),
-        None => Some(center.z),
+    let walked = |m: u32| view.walked_on(m);
+    let kind = view.ground().and_then(|g| g.surface_at(center.truncate(), center.z));
+    let kind = kind.map(|(_, m)| walked(m));
+    move |p| match (view.ground(), kind) {
+        (Some(g), Some(on_walk)) => {
+            let z = g.height_on(p, center.z, |m| walked(m) == on_walk)?;
+            Some(g.afloat(p, z))
+        }
+        _ => view.in_area(p.extend(center.z)).then_some(center.z),
     }
 }
 
@@ -615,8 +627,9 @@ fn pieces(view: &AreaView, keys: &[ResKey]) -> Vec<Piece> {
 fn row_to(app: &Moonglow, view: &AreaView, keys: &[ResKey], to: Vec3) -> (Vec<Painted>, Vec3) {
     let s = &app.settings.paint;
     let from = view.paint.row_from.unwrap_or_else(|| start_at(view, to, !s.fill));
-    // On the ground, walkable or not (a floor over water), else level.
-    let ground = |p: Vec2| view.ground().and_then(|g| g.height(p, from.z));
+    // On the ground, walkable or not (a floor over water), on a lake's drawn
+    // water, else level.
+    let ground = |p: Vec2| view.ground().and_then(|g| Some(g.afloat(p, g.height(p, from.z)?)));
     let space = (f32::from(s.gap_cm) / 100.0, f32::from(s.lift_cm) / 100.0);
     let pieces = pieces(view, keys);
     let (turn, snap) = (view.ghost_turn(), view.snap_angle());
@@ -639,12 +652,12 @@ fn start_at(view: &AreaView, at: Vec3, row: bool) -> Vec3 {
 }
 
 /// The ground under the pointer, if it is over the view (not over a
-/// window in front of it).
+/// window in front of it): on a lake's drawn water, where the brush lays.
 fn pointer(ui: &egui::Ui, view: &AreaView) -> Option<Vec3> {
     // (The latest position: a stroke goes on to where the pointer was
     // last.)
     let pos = ui.ctx().pointer_latest_pos().filter(|p| view.is_over(ui, *p))?;
-    view.ground_at(pos, 0.0)
+    view.floor_at(pos).map(|p| view.afloat_at(pos, p))
 }
 
 /// `p` as its blueprint's object would show it there.
@@ -1090,8 +1103,9 @@ pub(crate) fn overlay(app: &Moonglow, ui: &egui::Ui, view: &mut AreaView) {
             // On the ground the pieces stand on, nearest the press's
             // level (not up a wall beside a corner), a little above it.
             let level = |p: &Vec3| {
-                let ground = view.ground().and_then(|g| g.height(p.truncate(), from.z));
-                p.truncate().extend(ground.unwrap_or(from.z) + 0.05)
+                let xy = p.truncate();
+                let ground = view.ground().and_then(|g| Some(g.afloat(xy, g.height(xy, from.z)?)));
+                xy.extend(ground.unwrap_or(from.z) + 0.05)
             };
             let ends: Vec<Vec3> = outline.iter().map(level).collect();
             for pair in ends.windows(2) {
@@ -1112,8 +1126,9 @@ pub(crate) fn overlay(app: &Moonglow, ui: &egui::Ui, view: &mut AreaView) {
     };
     if !view.paint.circle_cache.as_ref().is_some_and(|(k, _)| *k == circle_key) {
         let circle: Vec<Vec3> = {
-            // On the walkable ground nearest the pointer's level, as a dab finds
-            // it (not up a tower's wall beside it); level where there is none.
+            // On the ground a dab finds (of the kind under the pointer, nearest
+            // its level: not up a tower's wall beside it); level where there is
+            // none.
             let ground = ground(view, at);
             (0..POINTS)
                 .map(|k| {

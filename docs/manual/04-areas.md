@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T01:23:42Z }
 ---
 
 # Areas
@@ -1879,6 +1879,43 @@ tile is changed (painted, replaced, Change Tileset, Resize Area),
 Moonglow removes only the doors that stand on the tile's own door hooks.
 A door that is placed freely stays where it is.
 
+### Water and tiles with no walkmesh
+
+**Water.** On a tile with water, a placeable goes on the surface of the
+water that you see. This applies when you place it from the palette,
+paste it, drag it, paint it, and when you use Drop to Ground (G). Aurora
+also places it there. The walkmesh of the water can be far below the
+surface. In a lake of Rural, the walkmesh is 3.4 m down and the water is
+1 m down. Without this rule, the placeable would stand on the bed of the
+lake, where you cannot see it.
+
+- Moonglow finds the water from the tile's model: a mesh whose texture
+  is shiny water (its TXI has `bumpmaptexture shinywater`). The 3D view
+  draws the same meshes as water. Moonglow uses the height of that
+  mesh. It does not use a fixed height.
+- This applies only to placeables. Creatures stand on the walkmesh,
+  because the game moves a creature onto ground that it can walk on.
+  Aurora does not save an area with a creature in an incorrect location.
+  Other objects (waypoints, items, sounds, and stores) also stay on the
+  walkmesh. The game keeps them where you put them.
+- If you drag a placeable from the water onto the grass, it stands on
+  the grass. If you drag it back, it floats on the water again.
+
+**A tile with no walkmesh.** Some tiles have no model, or a model with
+no walkmesh (for example, a tile that a hak removes). There, Moonglow
+does this:
+
+- When you place, paste, or paint a placeable, it goes on the floor of
+  the tile, at the height of the tile.
+- When you drag an object there, it goes where you release it. It keeps
+  its height.
+- Aurora places and pastes nothing there. When you drag an object there,
+  or drag an object that stands off the area, Aurora moves it to the
+  corner of the area (0, 0). Moonglow does not move an object to the
+  corner.
+- Moonglow does this because the game keeps a placeable at its position
+  on such a tile. The game reads the ground there as grass.
+
 You draw triggers and encounters point by point. Click each corner, and
 double-click to close the outline. To draw a rectangle, follow these
 steps:
@@ -2293,10 +2330,25 @@ next time.
   take no scale, because the game draws them at their own size.
 - **Height** raises the placeables above the ground. Below 0, it sinks
   them: roots into a slope, rocks half buried.
-- Placeables go only on **walkable ground**. That is the walkable faces
-  of the walkmesh, which **Ground walkmesh** shows green. They go at the
-  level nearest to the level of the pointer. They do not go into water,
-  onto roofs, or inside walls.
+- A dab uses the ground of the same kind as the ground under the
+  center of the brush. **Ground walkmesh** shows the two kinds: walkable
+  faces are green, and the other faces are red.
+  - If the center is on walkable ground, the placeables go only on
+    walkable ground. At the foot of a wall, they stay on the street. They
+    do not go onto the roof or into the wall.
+  - If the center is on ground that is not walkable (rock, deep water),
+    the placeables go only on ground that is not walkable. On a shore,
+    a dab on the water stays on the water, and a dab on the grass stays
+    on the grass.
+  - If there is no walkmesh under the center (a tile with no model),
+    the placeables go on a flat plane at the height of the center.
+  - The placeables go at the level nearest to the level of the pointer.
+    The circle follows the same ground.
+- On water, the placeables go on the surface of the water that you
+  see, not on the walkmesh under it. For example, a lake of Rural has
+  its walkmesh 3.4 m down and its water 1 m down: the placeables float at
+  1 m down. The pointer and the circle are on the water too. See
+  [Water and tiles with no walkmesh](#water-and-tiles-with-no-walkmesh).
 - **Row** lays pieces end to end instead (floor tiles, a fence, a line of
   benches). Drag from where the row begins to where it ends. Each piece
   faces along the row. **Q** and **E** turn the pieces on the row.
@@ -2306,7 +2358,7 @@ next time.
   everything that sticks out of the model, so a small overlap can be what
   makes floors meet. When **Snap** is on, the row begins on the snapping
   grid. When **Turn** is on, its direction snaps to the snapping angle.
-  The row follows the ground, walkable or not, so a walkway can cross water. **Height** raises it. If several
+  The row follows the ground, walkable or not, so a walkway can cross water. On water, it is on the surface of the water. **Height** raises it. If several
   placeables are chosen, each piece is a random pick. The end of a row is
   ringed in green. A drag that begins at it (within a meter) continues
   from there. The first piece of the next leg is against the last piece

@@ -76,7 +76,10 @@ fn door_at(view: &AreaView, pos: Pos2, off: bool) -> Option<DoorAt> {
     let hook = view.picked_hook(model, near);
     match hook {
         Some(h) if !off => Some(DoorAt::Hook(h)),
-        _ => Some(DoorAt::Free { at: view.placed_at(pos)?, held_off: hook.is_some() }),
+        _ => {
+            let at = view.placed_at(pos, ObjectKind::Door)?;
+            Some(DoorAt::Free { at, held_off: hook.is_some() })
+        }
     }
 }
 
@@ -2022,13 +2025,34 @@ impl AreaView {
     /// menu opened. `None` on the void around the area, as Aurora places
     /// nothing there.
     pub(crate) fn area_point(&self, pos: Pos2) -> Option<Vec3> {
-        self.ground_at(pos, 0.0).filter(|p| self.in_area(*p))
+        self.floor_at(pos).filter(|p| self.in_area(*p))
+    }
+
+    /// The ground point under the pointer: on the walkmesh, else on the
+    /// floor of the tile the ray meets (at the tile's height: a tile with
+    /// no walkmesh, where the game keeps a placeable as it is put), else
+    /// on the plane at height 0.
+    pub(crate) fn floor_at(&self, pos: Pos2) -> Option<Vec3> {
+        self.focus_at(pos).or_else(|| self.ground_at(pos, 0.0))
+    }
+
+    /// `p`, a point of the walkmesh under the pointer at `pos`, raised to
+    /// the drawn water over it where there is water there (a lake's
+    /// surface, its walkmesh its bed): where the ray meets that surface,
+    /// as Aurora puts a placeable on what it draws.
+    pub(crate) fn afloat_at(&self, pos: Pos2, p: Vec3) -> Vec3 {
+        let Some(g) = &self.ground else { return p };
+        let Some(w) = g.water_over(p.truncate(), p.z) else { return p };
+        match self.ray(pos).and_then(|r| r.at_height(w)) {
+            Some(q) if g.water_over(q.truncate(), w - 0.01).is_some() => q,
+            _ => p.truncate().extend(w),
+        }
     }
 
     /// Whether `p` is over the area's tiles (anywhere, before it is
     /// read): to a centimeter, a point on the very edge being a rounding
     /// error either side of it.
-    fn in_area(&self, p: Vec3) -> bool {
+    pub(crate) fn in_area(&self, p: Vec3) -> bool {
         const EDGE: f32 = 0.01;
         self.model.as_ref().is_none_or(|m| {
             let (east, north) = m.size();
@@ -2203,12 +2227,17 @@ impl AreaView {
                 }
             }
         };
+        let afloat = o.kind == ObjectKind::Placeable;
         let Some(lift) = lift else {
-            let z = g.floor_under(to, o.position.z, SUNK).unwrap_or(o.position.z);
-            return to.extend(z);
+            let floor = match afloat {
+                true => g.floor_under_afloat(to, o.position.z, SUNK),
+                false => g.floor_under(to, o.position.z, SUNK),
+            };
+            return to.extend(floor.unwrap_or(o.position.z));
         };
         let near = o.position.z - lift;
-        g.height(to, near).map_or(to.extend(o.position.z), |z| to.extend(z + lift))
+        let ground = g.height(to, near).map(|z| if afloat { g.afloat(to, z) } else { z });
+        ground.map_or(to.extend(o.position.z), |z| to.extend(z + lift))
     }
 
     /// Where an object put down with the pointer at `pos` stands (before
@@ -2217,8 +2246,11 @@ impl AreaView {
     /// (its model, not its box) where that is up to [`ONTO_REACH`] above
     /// the ground below it, as Drop onto Object sets it. (Higher, a
     /// tree's canopy: on the ground, as off.)
-    pub(crate) fn put_down_at(&self, pos: Pos2) -> Option<Vec3> {
+    pub(crate) fn put_down_at(&self, pos: Pos2, kind: ObjectKind) -> Option<Vec3> {
         let ground = self.area_point(pos)?;
+        // (A placeable on a lake's drawn water, not on its walkmesh's bed.)
+        let ground =
+            if kind == ObjectKind::Placeable { self.afloat_at(pos, ground) } else { ground };
         if !self.onto_objects {
             return Some(self.snapped(ground));
         }
@@ -2251,8 +2283,8 @@ impl AreaView {
     /// Where the blueprint about to be placed goes with the pointer at
     /// `pos` (before its own lift): where [`AreaView::put_down_at`] puts
     /// it, moved up or down by Page Up and Page Down's steps.
-    pub(crate) fn placed_at(&self, pos: Pos2) -> Option<Vec3> {
-        let at = self.put_down_at(pos)?;
+    pub(crate) fn placed_at(&self, pos: Pos2, kind: ObjectKind) -> Option<Vec3> {
+        let at = self.put_down_at(pos, kind)?;
         Some(self.stepped(at, self.ghost_step).0)
     }
 
@@ -4604,7 +4636,7 @@ fn viewport(
     let mut ghost_instances = ghost_instances;
     let pasted: Vec<mg_area::AreaObject> = match (&app.object_clip, view.pasting) {
         (Some(clip), true) => {
-            let at = view.pointer_over(ui).and_then(|p| view.area_point(p));
+            let at = view.pointer_over(ui).and_then(|p| paste_point(view, clip, p));
             let at = at.map(|at| view.snapped(at));
             at.map_or_else(Vec::new, |at| {
                 let places = pasted_places(view, clip, at);
@@ -6314,7 +6346,7 @@ fn overlays(
         && clip.is_some_and(|c| c.objects.iter().any(|(o, _, _)| o.kind == ObjectKind::Door));
     if view.pasting
         && let Some(clip) = clip
-        && let Some(at) = hover.and_then(|p| view.area_point(p))
+        && let Some(at) = hover.and_then(|p| paste_point(view, clip, p))
     {
         let stroke = Stroke::new(1.5, Color32::from_rgb(120, 230, 255));
         let places = pasted_places(view, clip, view.snapped(at));
@@ -6660,8 +6692,8 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         let down = ui.input(|i| app.keymap.pressed(i, Cmd::SurfaceBelow));
         let pointer = response.hover_pos().or_else(|| ui.input(|i| i.pointer.latest_pos()));
         if (up || down)
-            && view.ghost_shown.is_some()
-            && let Some(at) = pointer.and_then(|pos| view.put_down_at(pos))
+            && let Some(kind) = view.ghost_shown.as_ref().map(|o| o.kind)
+            && let Some(at) = pointer.and_then(|pos| view.put_down_at(pos, kind))
         {
             step_ghost(app, view, at, up);
         }
@@ -6800,7 +6832,7 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             view.pasting = false;
         } else if response.clicked()
             && let Some(pos) = response.interact_pointer_pos()
-            && let Some(at) = view.area_point(pos)
+            && let Some(at) = app.object_clip.as_ref().and_then(|clip| paste_point(view, clip, pos))
         {
             paste_at(app, view, at);
             view.pasting = false;
@@ -6979,7 +7011,7 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
                         app.palette.selected = None;
                     }
                 }
-            } else if let Some(at) = view.placed_at(pos) {
+            } else if let Some(at) = view.placed_at(pos, kind) {
                 place(app, view, key, at, view.ghost_turn, &[]);
                 if !shift {
                     app.palette.selected = None;
@@ -7781,7 +7813,7 @@ fn drop_blueprint(app: &mut Moonglow, view: &mut AreaView, response: &egui::Resp
         if let Some(door) = pointer.and_then(|pos| door_at(view, pos, off)) {
             place_door(app, view, key, door);
         }
-    } else if let Some(at) = pointer.and_then(|pos| view.placed_at(pos)) {
+    } else if let Some(at) = pointer.and_then(|pos| view.placed_at(pos, kind)) {
         place(app, view, key, at, view.ghost_turn, &[]);
     }
     // Placed, as a click places it: the palette's choice is let go (with
@@ -7829,7 +7861,9 @@ fn drop_appearance(
     use mg_module::instances::Placement;
     let pointer = response.ctx.input(|i| i.pointer.latest_pos());
     // (Where its ghost showed it: onto objects, stepped by Page Up and Down.)
-    let Some(at) = pointer.and_then(|pos| view.placed_at(pos)) else { return };
+    let Some(at) = pointer.and_then(|pos| view.placed_at(pos, ObjectKind::Placeable)) else {
+        return;
+    };
     let placement = Placement { position: at.to_array(), rotation: view.ghost_turn };
     let Some(item) = appearance_item(app, dragged, placement) else { return };
     let what = format!("Place {}", dragged.name);
@@ -8160,7 +8194,7 @@ fn ghost(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView) -> Option<mg_ar
             DoorAt::Free { at, .. } => (at, None),
         }
     } else {
-        (view.placed_at(pos)?, None)
+        (view.placed_at(pos, kind)?, None)
     };
     // (Read again after the module changes too: the blueprint edited while
     // it is the brush looks as it does now.)
@@ -8609,6 +8643,15 @@ fn copy_selection(app: &mut Moonglow, view: &AreaView) -> Option<ObjectClip> {
 /// one hook to a door, and none with Alt held (`AreaView::hooks_off`).
 /// The first door takes the hook Page Up or Page Down chose among those
 /// stacked with its own ([`AreaView::picked_hook`]).
+/// Where a paste with the pointer at `pos` puts its first object: the
+/// area's point there, on a lake's drawn water where that object is a
+/// placeable ([`AreaView::afloat_at`]).
+fn paste_point(view: &AreaView, clip: &ObjectClip, pos: Pos2) -> Option<Vec3> {
+    let at = view.area_point(pos)?;
+    let placeable = clip.objects.first().is_some_and(|(o, _, _)| o.kind == ObjectKind::Placeable);
+    Some(if placeable { view.afloat_at(pos, at) } else { at })
+}
+
 fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32)> {
     // (Turned by Q and E as one, about where it is put down: each led
     // round with the rest, each facing turned with it but a sound's.)
@@ -8625,7 +8668,11 @@ fn pasted_places(view: &AreaView, clip: &ObjectClip, at: Vec3) -> Vec<(Vec3, f32
             if o.kind.has_outline() {
                 return (xy.extend(o.position.z), r);
             }
-            let ground = view.ground.as_ref().and_then(|g| g.height(xy, at.z));
+            let ground = view.ground.as_ref().and_then(|g| {
+                let z = g.height(xy, at.z)?;
+                // (A placeable on a lake's drawn water, not its bed.)
+                Some(if o.kind == ObjectKind::Placeable { g.afloat(xy, z) } else { z })
+            });
             let p = xy.extend(ground.unwrap_or(at.z) + lift);
             let hook = hooks.filter(|_| o.kind == ObjectKind::Door).and_then(|m| {
                 let free = |h: &&mg_area::DoorHook| !taken.contains(&h.position);
@@ -9046,11 +9093,17 @@ fn drop_to_ground(app: &mut Moonglow, view: &AreaView) {
                 let by = z - low.z;
                 return (by.abs() > 1e-4).then_some((i, o.position + Vec3::Z * by, o.rotation));
             }
-            // The ground below it, else the nearest.
+            // The ground below it, else the nearest; for a placeable, a
+            // lake's drawn water below it too.
             let xy = o.position.truncate();
-            let z = ground
-                .height(xy, o.position.z - 0.01)
-                .or_else(|| ground.height(xy, o.position.z))?;
+            let z = match o.kind {
+                ObjectKind::Placeable => ground
+                    .floor_under_afloat(xy, o.position.z, 0.01)
+                    .or_else(|| Some(ground.afloat(xy, ground.height(xy, o.position.z)?)))?,
+                _ => ground
+                    .height(xy, o.position.z - 0.01)
+                    .or_else(|| ground.height(xy, o.position.z))?,
+            };
             ((z - o.position.z).abs() > 1e-4).then_some((i, xy.extend(z), o.rotation))
         })
         .collect();
@@ -10543,7 +10596,12 @@ const SUNK: f32 = 1.0;
 /// was set so by hand ([`mg_area::LIFTED`], [`hand_lift_edit`]): it keeps
 /// it (the owner's ruling on review 5.16's AV4).
 fn lift_over(ground: Option<&Ground>, o: &mg_area::AreaObject) -> Option<f32> {
-    let floor = ground?.floor_under(o.position.truncate(), o.position.z, SUNK)?;
+    let (g, xy) = (ground?, o.position.truncate());
+    // (A placeable stands on a lake's drawn water as on a floor.)
+    let floor = match o.kind {
+        ObjectKind::Placeable => g.floor_under_afloat(xy, o.position.z, SUNK)?,
+        _ => g.floor_under(xy, o.position.z, SUNK)?,
+    };
     let lift = o.position.z - floor;
     Some(match o.kind {
         ObjectKind::Creature => 0.0,

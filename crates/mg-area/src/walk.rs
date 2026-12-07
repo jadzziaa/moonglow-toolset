@@ -100,6 +100,36 @@ impl Walkmesh {
         wok().or_else(own)
     }
 
+    /// The triangles of a tile model's drawn water (its meshes the game
+    /// draws as water, [`mg_render::is_water`]), in the model's space,
+    /// placed by its rest pose: a lake's surface, above its walkmesh's bed.
+    pub fn drawn_water(game: &GameData, model: &str) -> Vec<[Vec3; 3]> {
+        let Ok(data) = game.resman.get_named(model, ResType::MDL) else { return Vec::new() };
+        let Ok(model) = Model::read(&data) else { return Vec::new() };
+        let water = |m: &mg_mdl::Mesh| {
+            let names = [m.material.as_deref(), m.textures[0].as_deref()];
+            names.into_iter().flatten().any(|n| mg_render::is_water(&game.resman, n))
+        };
+        let pose = mg_render::rest_pose(&model);
+        let mut out = Vec::new();
+        for (i, n) in model.nodes.iter().enumerate() {
+            let NodeKind::Mesh(mesh) = &n.kind else { continue };
+            if !mesh.render || matches!(mesh.extra, MeshExtra::Aabb(_)) || !water(mesh) {
+                continue;
+            }
+            for f in &mesh.faces {
+                let corner = |k: usize| -> Option<Vec3> {
+                    let v = mesh.vertices.get(f.vertices[k] as usize)?;
+                    Some(pose[i].transform_point3(Vec3::from_array(*v)))
+                };
+                if let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) {
+                    out.push([a, b, c]);
+                }
+            }
+        }
+        out
+    }
+
     /// The heights of the faces above or below `p` (the model's space).
     pub fn heights(&self, p: Vec2) -> impl Iterator<Item = f32> + '_ {
         self.surfaces(p).map(|(z, _)| z)
@@ -284,6 +314,9 @@ struct GroundTile {
     inv: Mat4,
     min: Vec3,
     max: Vec3,
+    /// Its model's drawn water ([`Walkmesh::drawn_water`]), in the tile's
+    /// own space.
+    water: Arc<[[Vec3; 3]]>,
 }
 
 /// An area's ground: its tiles' walkmeshes, each read once per model.
@@ -292,6 +325,8 @@ pub struct Ground {
     /// By tile index, with precomputed inverse transform and world AABB.
     tiles: Vec<Option<GroundTile>>,
     cache: HashMap<String, Option<TileWalk>>,
+    /// Each model's drawn water, read once.
+    water_cache: HashMap<String, Arc<[[Vec3; 3]]>>,
     /// By tile index, its ground level ([`Ground::tile_level`]).
     levels: Vec<Option<f32>>,
     /// Each model's level, measured once.
@@ -313,7 +348,7 @@ impl Ground {
     fn place_tile((walk, grid): TileWalk, to: Mat4) -> GroundTile {
         let inv = to.inverse();
         let (min, max) = world_aabb(walk.min, walk.max, to);
-        GroundTile { walk, grid, to, inv, min, max }
+        GroundTile { walk, grid, to, inv, min, max, water: Arc::new([]) }
     }
 
     /// Whether tile `i` (of a grid `width` wide), its world box `min` to
@@ -370,7 +405,10 @@ impl Ground {
             })
             .clone();
         let Some(walk) = walk else { return (None, None) };
-        let tile = Self::place_tile(walk, t.transform());
+        let mut tile = Self::place_tile(walk, t.transform());
+        tile.water = (self.water_cache.entry(name.clone()))
+            .or_insert_with(|| Walkmesh::drawn_water(game, name).into())
+            .clone();
         let level = *self.level_cache.entry(name.clone()).or_insert_with(|| tile.walk.level());
         let level = level.map(|l| l + tile.to.transform_point3(Vec3::ZERO).z);
         (Some(tile), level)
@@ -383,6 +421,7 @@ impl Ground {
             area.tiles.iter().filter_map(|t| t.model.as_deref()).collect();
         self.cache.retain(|k, _| active.contains(k.as_str()));
         self.level_cache.retain(|k, _| active.contains(k.as_str()));
+        self.water_cache.retain(|k, _| active.contains(k.as_str()));
     }
 
     /// Follows `area` after an edit (reading walkmeshes not seen before).
@@ -488,6 +527,60 @@ impl Ground {
             .filter(|(_, m)| keep(*m))
             .map(|(z, _)| z + base)
             .min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))
+    }
+
+    /// The face at `p` nearest to `near`: its height and its surface
+    /// material (surfacemat.2da row).
+    pub fn surface_at(&self, p: Vec2, near: f32) -> Option<(f32, u32)> {
+        let tile = self.tiles.get(self.tile_at(p)?)?.as_ref()?;
+        let local = tile.inv.transform_point3(p.extend(0.0));
+        let base = tile.to.transform_point3(Vec3::ZERO).z;
+        tile.walk
+            .surfaces_in(&tile.grid, local.truncate())
+            .map(|(z, m)| (z + base, m))
+            .min_by(|a, b| (a.0 - near).abs().total_cmp(&(b.0 - near).abs()))
+    }
+
+    /// The heights of the drawn water at `p` (a lake's surface, which the
+    /// walkmesh lies under), in the area's space. Only water over a face
+    /// of the walkmesh there (its bed) counts: a tile's water mesh can
+    /// run on under a building's block (Medieval City 2's canal tiles),
+    /// where nothing of it shows.
+    fn water_heights(&self, p: Vec2) -> impl Iterator<Item = f32> + '_ {
+        let tile = self.tile_at(p).and_then(|i| self.tiles.get(i)?.as_ref());
+        tile.into_iter().flat_map(move |tile| {
+            let local = tile.inv.transform_point3(p.extend(0.0)).truncate();
+            let base = tile.to.transform_point3(Vec3::ZERO).z;
+            let bed =
+                (tile.walk.surfaces_in(&tile.grid, local).map(|(z, _)| z)).min_by(f32::total_cmp);
+            tile.water.iter().filter_map(move |&corners| {
+                let w = height_on(&WalkFace { corners, material: 0 }, local)?;
+                (bed? <= w + 1e-3).then_some(w + base)
+            })
+        })
+    }
+
+    /// The drawn water's surface at `p` over height `z` (the nearest one
+    /// above it), where there is water there: what a placeable stands on
+    /// over a lake whose walkmesh is its bed, as Aurora puts it.
+    pub fn water_over(&self, p: Vec2, z: f32) -> Option<f32> {
+        self.water_heights(p).filter(|w| *w >= z - 1e-3).min_by(f32::total_cmp)
+    }
+
+    /// Height `z` at `p` raised to the drawn water's surface, where water
+    /// is drawn over it.
+    pub fn afloat(&self, p: Vec2, z: f32) -> f32 {
+        self.water_over(p, z).unwrap_or(z)
+    }
+
+    /// [`floor_under`](Self::floor_under), the drawn water's surfaces
+    /// counted as floors: what a placeable stands on.
+    pub fn floor_under_afloat(&self, p: Vec2, z: f32, sunk: f32) -> Option<f32> {
+        let water = self.water_heights(p).filter(|h| *h <= z + sunk).max_by(f32::total_cmp);
+        match (self.floor_under(p, z, sunk), water) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// Every walkmesh face of the ground, in the area's space, with its
@@ -952,6 +1045,64 @@ mod tests {
         assert_eq!(at(25.0, 5.0), None, "outside the area");
     }
 
+    /// A lake: its walkmesh a bed of `DeepWater` 3.5 m down, its drawn
+    /// water 1 m down, over the west half of the tile; the shore of grass
+    /// at 0 east of it. A placeable over the water stands on its surface,
+    /// one on the shore on the grass.
+    #[test]
+    fn a_placeable_over_drawn_water_stands_on_its_surface() {
+        let quad = |z: f32, x0: f32, x1: f32| {
+            let (a, b, c, d) = (
+                Vec3::new(x0, -5.0, z),
+                Vec3::new(x1, -5.0, z),
+                Vec3::new(x1, 5.0, z),
+                Vec3::new(x0, 5.0, z),
+            );
+            [[a, b, c], [a, c, d]]
+        };
+        let mut faces: Vec<WalkFace> =
+            quad(-3.5, -5.0, 0.0).map(|corners| WalkFace { corners, material: 17 }).into();
+        faces.extend(quad(0.0, 0.0, 5.0).map(|corners| WalkFace { corners, material: 3 }));
+        let w = Walkmesh { faces, min: Vec3::new(-5.0, -5.0, -3.5), max: Vec3::splat(5.0) };
+        let mut g = ground_from(
+            1,
+            vec![Some((Arc::new(w), Mat4::from_translation(Vec3::new(5.0, 5.0, 2.0))))],
+        );
+        g.tiles[0].as_mut().unwrap().water = quad(-1.0, -5.0, 0.0).to_vec().into();
+        let (lake, shore) = (Vec2::new(2.0, 5.0), Vec2::new(8.0, 5.0));
+        assert_eq!(g.height(lake, 2.0), Some(-1.5), "the bed");
+        assert_eq!(g.water_over(lake, -1.5), Some(1.0), "the surface over the bed");
+        assert_eq!(g.afloat(lake, -1.5), 1.0);
+        assert_eq!(g.water_over(lake, 1.5), None, "nothing over the surface");
+        assert_eq!(g.afloat(shore, 2.0), 2.0, "no water on the shore");
+        assert_eq!(g.surface_at(lake, 0.0), Some((-1.5, 17)));
+        assert_eq!(g.surface_at(shore, 0.0), Some((2.0, 3)));
+        // On the surface, sunk into it, a table's height above it.
+        assert_eq!(g.floor_under_afloat(lake, 1.0, 1.0), Some(1.0));
+        assert_eq!(g.floor_under_afloat(lake, 0.5, 1.0), Some(1.0));
+        assert_eq!(g.floor_under_afloat(lake, 3.0, 1.0), Some(1.0));
+        assert_eq!(g.floor_under(lake, 3.0, 1.0), Some(-1.5), "the bed, without the water");
+        assert_eq!(g.floor_under_afloat(lake, -1.5, 1.0), Some(-1.5), "on the bed");
+        // Water drawn on under higher ground (a canal under a building's
+        // block) is not counted there.
+        g.tiles[0].as_mut().unwrap().water = quad(-1.0, -5.0, 5.0).to_vec().into();
+        assert_eq!(g.water_over(shore, -3.0), None, "under the shore's ground");
+        assert_eq!(g.floor_under_afloat(shore, 0.5, 1.0), None);
+    }
+
+    /// Rural's water tile (`ttr01_b20_01`): the game draws its lake 1 m
+    /// down (`Plane165`, `ttr01_water01`, whose TXI is `shinywater`),
+    /// where Aurora puts a placeable; its walkmesh is 3.4 m down.
+    #[test]
+    fn rural_water_is_drawn_a_meter_down() {
+        let Some(root) = mg_testkit::nwn_root() else { return };
+        let game = GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+        let water = Walkmesh::drawn_water(&game, "ttr01_b20_01");
+        assert!(!water.is_empty(), "the lake's mesh");
+        assert!(water.iter().flatten().all(|c| (c.z + 1.0).abs() < 1e-4), "{water:?}");
+        assert!(Walkmesh::drawn_water(&game, "ttr01_a01_01").is_empty(), "grass has none");
+    }
+
     fn ground_from(width: u32, raw: Vec<Option<(Arc<Walkmesh>, Mat4)>>) -> Ground {
         let tiles = raw
             .into_iter()
@@ -1093,7 +1244,16 @@ mod tests {
                     None => (min, max),
                 });
                 let grid = Arc::new(FaceGrid::of(&walk));
-                g.tiles.push(Some(GroundTile { walk, grid, to, inv: to.inverse(), min, max }));
+                let water = Arc::new([]);
+                g.tiles.push(Some(GroundTile {
+                    walk,
+                    grid,
+                    to,
+                    inv: to.inverse(),
+                    min,
+                    max,
+                    water,
+                }));
             }
         }
         assert_eq!(g.overhangs, vec![6]);

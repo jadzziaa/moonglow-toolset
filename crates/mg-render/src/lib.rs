@@ -26,7 +26,7 @@ mod views;
 mod volume;
 pub mod watch;
 
-pub use assets::{Assets, LoadedTexture, NoAssets, Palettes, colored_name, split_colors};
+pub use assets::{Assets, LoadedTexture, NoAssets, Palettes, colored_name, is_water, split_colors};
 pub use game::ShaderStats;
 /// (For the corpus tests: the game's programs split as the renderer
 /// splits them.)
