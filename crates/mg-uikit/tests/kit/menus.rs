@@ -316,8 +316,8 @@ fn a_menu_s_groups_are_in_the_kit_s_order_with_its_separators() {
                 ("Properties", 9.0),
             ],
         ),
-        // A group of several rows is followed by a separator; a lone
-        // group before one is not.
+        // A group of several rows has a separator above and below; lone
+        // groups run together.
         (
             &[
                 (G::Open, &["Go to Linked"]),
@@ -327,7 +327,7 @@ fn a_menu_s_groups_are_in_the_kit_s_order_with_its_separators() {
             ],
             &[
                 ("Go to Linked", 0.0),
-                ("Cut", 0.0),
+                ("Cut", 9.0),
                 ("Copy", 0.0),
                 ("Paste", 0.0),
                 ("Add", 9.0),

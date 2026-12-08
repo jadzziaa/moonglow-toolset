@@ -431,13 +431,18 @@ impl MenuGroup {
 /// has for it (none for a group it leaves out), so the order of a menu's
 /// rows is the kit's and not the order its code was written in.
 ///
-/// The separators are the kit's too, by one rule: a separator follows
-/// every group of two rows or more and the [`MenuGroup::About`] line, and
-/// stands above the groups set apart ([`MenuGroup::set_apart`]: the
-/// plugins' commands, Delete, Properties); groups of one row run
-/// together. None begins or ends a menu, and no two meet, since a group
-/// with no rows draws nothing. `add` draws no separator between groups
-/// itself (one inside a group, between two sets of its rows, is its own).
+/// The separators are the kit's too, by one rule: a separator stands
+/// above and below every group of two rows or more, below the
+/// [`MenuGroup::About`] line, and above the groups set apart
+/// ([`MenuGroup::set_apart`]: the plugins' commands, Delete, Properties);
+/// groups of one row run together. None begins or ends a menu, and no
+/// two meet, since a group with no rows draws nothing. `add` draws no
+/// separator between groups itself (one inside a group, between two sets
+/// of its rows, is its own).
+///
+/// Whether a group has several rows is known only once it is drawn, so
+/// the separator above one is placed by what the menu's frame before
+/// drew (a menu's first frame is its sizing pass, which is not shown).
 ///
 /// For the rows of a menu, a submenu's too (the groups of a submenu are
 /// its own): `mg_uikit::context_menu(&r, |ui| mg_uikit::menu_groups(ui,
@@ -448,8 +453,12 @@ pub fn menu_groups(ui: &mut Ui, mut add: impl FnMut(&mut Ui, MenuGroup)) {
     // The group drawn last, and whether it stands apart from the next
     // (it has several rows, or is the menu's About line).
     let mut above: Option<bool> = None;
-    for group in MENU_GROUPS {
-        let apart = above.is_some_and(|ends| ends || group.set_apart());
+    // Which groups had several rows the frame before, and which have now.
+    let id = ui.scope_id().with("mg-uikit menu groups");
+    let before: [bool; MENU_GROUPS.len()] = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let mut now = [false; MENU_GROUPS.len()];
+    for (at, group) in MENU_GROUPS.into_iter().enumerate() {
+        let apart = above.is_some_and(|ends| ends || group.set_apart() || before[at]);
         // The group's rows in a child of the menu, a separator's height
         // down where one would stand: whether the group has rows is known
         // only once `add` has drawn them, and a separator is drawn before
@@ -474,6 +483,11 @@ pub fn menu_groups(ui: &mut Ui, mut add: impl FnMut(&mut Ui, MenuGroup)) {
         }
         ui.allocate_rect(drawn.with_min_y(room.top()), Sense::hover());
         let several = drawn.height() > 1.5 * ui.spacing().interact_size.y;
+        now[at] = several;
         above = Some(several || group == MenuGroup::About);
+    }
+    if now != before {
+        ui.data_mut(|d| d.insert_temp(id, now));
+        ui.ctx().request_repaint();
     }
 }
