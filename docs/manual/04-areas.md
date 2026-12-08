@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:05:26Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:07:52Z }
 ---
 
 # Areas
@@ -1711,9 +1711,12 @@ Some of the items are these:
   Corner** when you right-click a corner of a selected one. Encounters:
   **Add Spawn Point** (at the point that you right-clicked).
 - **Cut** (Ctrl+X), **Copy** (Ctrl+C), and **Paste** (Ctrl+V): they do
-  what the keys do. **Paste** puts the copy at the point that you
-  right-clicked, at once. **Paste** is gray when nothing
-  is copied, and its tooltip says "Nothing copied to paste".
+  what the keys do, with one difference. The menu's **Paste** puts the
+  copies down at once, at the point that you right-clicked. Ctrl+V shows
+  them first and waits for a click. At the same point, the two put the
+  copies in the same place: on a lake, a placeable goes on the drawn
+  water. **Paste** is gray when nothing is copied, and its tooltip says
+  "Nothing copied to paste".
 - **Conversation**, **Inventory** (creatures, placeables with an
   inventory, stores).
 - **Open in Moonglow Viewer** (creatures, items, placeables, doors):

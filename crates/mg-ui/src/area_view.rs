@@ -855,6 +855,9 @@ pub struct AreaView {
     ghost_step: i32,
     /// Where the context menu was opened (on the ground).
     menu_at: Option<Vec3>,
+    /// Where on the screen that was: the menu's Paste takes its point as
+    /// a click of Ctrl+V's paste does ([`paste_point`]).
+    menu_pos: Option<Pos2>,
     /// The tile the area's menu was opened on, with no object there.
     menu_tile: Option<(u32, u32)>,
     /// Snapping as it applies now (the settings', copied each frame, each
@@ -1632,6 +1635,7 @@ impl AreaView {
             ghost_turn: 0.0,
             ghost_step: 0,
             menu_at: None,
+            menu_pos: None,
             tool: Default::default(),
             replaced: Vec::new(),
             menu_tile: None,
@@ -7198,7 +7202,8 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         view.tile_selection = vec![tile];
     }
     if response.secondary_clicked() {
-        view.menu_at = response.interact_pointer_pos().and_then(|p| view.area_point(p));
+        view.menu_pos = response.interact_pointer_pos();
+        view.menu_at = view.menu_pos.and_then(|p| view.area_point(p));
         // On the ground with no object there: the tile's items too (as
         // Aurora's menu has Tile Properties for a tile).
         view.menu_tile = response
@@ -8661,7 +8666,8 @@ fn readout_afloat(ghost: Option<ObjectKind>, paste: Option<ObjectKind>, paint: b
     ghost == Some(ObjectKind::Placeable) || paste == Some(ObjectKind::Placeable) || paint
 }
 
-/// Where a paste with the pointer at `pos` puts its first object: the
+/// Where a paste with the pointer at `pos` (Ctrl+V's, or the menu's
+/// Paste where it was opened) puts its first object: the
 /// area's point there, on a lake's drawn water where that object is a
 /// placeable ([`AreaView::afloat_at`]).
 fn paste_point(view: &AreaView, clip: &ObjectClip, pos: Pos2) -> Option<Vec3> {
@@ -9915,7 +9921,7 @@ fn clipboard_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on
         copy_to_clipboard(app, view, &ctx, false);
         ui.close();
     }
-    if let Some(at) = view.menu_at {
+    if let Some(pos) = view.menu_pos.filter(|_| view.menu_at.is_some()) {
         let copied = app.object_clip.is_some();
         let paste = ui
             .add_enabled_ui(copied, |ui| menu::keyed(ui, menu::labels::PASTE, &keys(egui::Key::V)))
@@ -9923,7 +9929,10 @@ fn clipboard_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on
             .on_disabled_hover_text("Nothing copied to paste");
         if paste.clicked() {
             view.paste_turn = 0.0;
-            paste_at(app, view, at);
+            if let Some(at) = app.object_clip.as_ref().and_then(|clip| paste_point(view, clip, pos))
+            {
+                paste_at(app, view, at);
+            }
             ui.close();
         }
     }

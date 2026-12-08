@@ -310,6 +310,62 @@ fn a_placeable_put_on_water_stands_on_its_drawn_surface() {
     assert!((creatures[0].z + 3.4).abs() < 0.01, "a creature on the walkmesh: {creatures:?}");
 }
 
+/// The area view's menu's Paste over a lake puts a placeable where
+/// Ctrl+V and a click at the same point of the screen do: on the drawn
+/// water under the pointer, not over the point of the bed seen through
+/// it (CM-6).
+#[test]
+fn the_menu_s_paste_on_water_goes_where_the_key_s_does() {
+    let Some((mut h, area)) = area_harness_on("menu-paste-water", "ttr01", Some(WATER)) else {
+        return;
+    };
+    look_at(&mut h, area, Vec3::new(18.0, 18.0, 0.0));
+    // A barrel on the lake, copied.
+    h.state_mut().palette.selected = Some(ResKey::parse("plc_barrel", ResType::UTP).unwrap());
+    h.run_steps(2);
+    click_on(&mut h, area, Vec3::new(17.0, 17.0, -1.0));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Placeable, 0)];
+    let at = screen(&h, area, Vec3::new(14.0, 14.0, -1.0));
+    h.hover_at(at);
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::C);
+    h.run_steps(1);
+    // Ctrl+V and a click.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::V);
+    h.run_steps(2);
+    click(&mut h, at);
+    let key = placeables(&mut h, area)[1];
+    // That copy deleted (the right click would select it), then the
+    // menu's Paste at the same point of the screen.
+    h.state_mut().area_views.get_mut(&area).unwrap().selection = vec![(ObjectKind::Placeable, 1)];
+    h.hover_at(at);
+    h.key_press(egui::Key::Delete);
+    settle(&mut h);
+    assert_eq!(placeables(&mut h, area).len(), 1);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
+    h.hover_at(at);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+    assert!(h.state().area_views[&area].selection.is_empty(), "opened on the water");
+    popup_item(&h, "Paste Ctrl+V").click();
+    settle(&mut h);
+    let all = placeables(&mut h, area);
+    assert_eq!(all.len(), 2, "{all:?}");
+    let menu = all[1];
+    assert!((menu.z + 1.0).abs() < 0.01, "on the drawn water: {menu}");
+    assert!(menu.distance(key) < 0.01, "the menu's {menu} where the key's is, {key}");
+    shot(&mut h, "menu-paste-water");
+}
+
 /// A module whose area has [`NO_TILE`] at column 1, row 1.
 fn holed(m: &mut mg_module::Module, _: &mg_rules::GameData, area: ResRef) {
     let key = ResKey::new(area, ResType::ARE);

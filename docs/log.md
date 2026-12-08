@@ -2,10 +2,11 @@
 
 ## 2026-12-08
 
-* **Fix**: **The area view's menu on the ground counts the start location as a selection** (a review of the context menu rework; mg-ui; [the model](context-menus-proposal.md), CM-9; [Areas](manual/04-areas.md)).
+* **Fix**: **The area view's menu on the ground counts the start location as a selection** (a review of the context menu rework; mg-ui; [the model](context-menus-proposal.md), CM-6 and CM-9; [Areas](manual/04-areas.md)).
   * **The start location selected**: a right-click on the ground gave the heading Tile (x, y) over Focus Selection and Adjust Location…, which act on the start location, then the tile's rows. It now gives the menu of the selection, with the tile's rows in the submenu Tile (x, y), as with objects selected (CM-9).
   * **The deferred menu entry** now names the menu of a placed object. The ground menu with nothing selected fits the smallest window (420 by 320); the menu that did not was the mixed one. The dialog test opens Show Another Tile with a pointer click again.
-  * Tests: `--test app area_menus::the_tile_s_rows_are_a_submenu_with_the_start_location_selected`.
+  * **Paste from the menu over a lake**: it took the point of the bed seen through the water, while Ctrl+V takes the point of the drawn water under the pointer. A placeable stood on the water both ways, but the menu's stood off the point clicked (0.33 m in the test's view). Both now take their point from `paste_point`.
+  * Tests: `--test app area_menus::the_tile_s_rows_are_a_submenu_with_the_start_location_selected` and `paint_off_walkable::the_menu_s_paste_on_water_goes_where_the_key_s_does`.
 
 * **Update**: **A context menu taller than the window is filed as deferred** ([deferred.md](deferred.md), [the model](context-menus-proposal.md#7-deferred)). The full suite's run on the context menu rework showed that the area view's ground menu is cut off at the bottom of the smallest window (420 by 320) and does not scroll, so Show Another Tile… and Tile Properties cannot be reached with the pointer there. Long menus were cut off before the rework too. The dialog test now opens Show Another Tile with an accessibility click where the row is outside the window. The model's document also gives the tile's submenu its built name, Tile (2, 3).
 * **Update**: **Every right-click menu has its rows in the same groups, in the same order** (the owner's request to rework the context menus "for consistency and consolidation"; mg-uikit, mg-ui, vendor/egui_dock; [the model](context-menus-proposal.md), draft, nine rulings CM-1 to CM-9, each built as its recommendation; [the style guide](style-guide.md#context-menus); [The main window](manual/02-main-window.md), [Areas](manual/04-areas.md)).

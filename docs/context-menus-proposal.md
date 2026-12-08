@@ -4,7 +4,7 @@ title: 'Context menus: one model'
 description: The right-click menus of Moonglow Toolset inventoried (about 48, in the area view, the module tree, the tabs, the palette, and the editors' lists), what differed among them, and the one model they are rebuilt to on the branch ui-context-menus - eleven groups in a fixed order drawn by the kit (mg_uikit::menu_groups), one label for one command, keys at a row's right, rows that cannot apply left out, Properties last - with the renames, what is kept on purpose, what is deferred, and nine rulings for the owner (CM-1 to CM-9), each built as its recommendation behind a switch.
 tags: [proposal, ui, menus, context-menu, kit, style]
 status: draft
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:05:26Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:07:52Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
   - id: request
@@ -200,8 +200,9 @@ answer is a change of one line.
    B: first in the menu, as before. **Recommended and built: A.**
    Switch: `menu::rulings::NEW_ON_A_ROW`.
 6. **CM-6, Cut, Copy, and Paste in the area view's menu.** A: added,
-   with their keys (the menu had none; Paste puts the copies at the
-   point clicked). B: none, as before. **Recommended and built: A.**
+   with their keys (the menu had none). The menu's Paste puts the
+   copies down at once at the point clicked; Ctrl+V shows them first
+   and waits for a click. B: none, as before. **Recommended and built: A.**
    Switch: `menu::rulings::AREA_CLIPBOARD_ROWS`.
 7. **CM-7, a conversation line's menu.** A: in the order of every
    menu (Cut, Copy, Paste, Paste As Link, then Add, Bookmark, Delete).
