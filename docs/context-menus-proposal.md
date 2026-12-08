@@ -4,7 +4,7 @@ title: 'Context menus: one model'
 description: The right-click menus of Moonglow Toolset inventoried (about 48, in the area view, the module tree, the tabs, the palette, and the editors' lists), what differed among them, and the one model they are rebuilt to on the branch ui-context-menus - eleven groups in a fixed order drawn by the kit (mg_uikit::menu_groups), one label for one command, keys at a row's right, rows that cannot apply left out, Properties last - with the renames, what is kept on purpose, what is deferred, and nine rulings for the owner (CM-1 to CM-9), each built as its recommendation behind a switch.
 tags: [proposal, ui, menus, context-menu, kit, style]
 status: draft
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T21:13:52Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T22:37:05Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
   - id: request
@@ -82,7 +82,7 @@ separators.[^kit]
 
 | # | Group | Holds | Rows of it |
 |---|---|---|---|
-| 1 | About | One line that says what the menu acts on, where that is not the one thing under the pointer | 3 objects chosen; Tile 2, 3; read-only here |
+| 1 | About | One line that says what the menu acts on, where that is not the one thing under the pointer | 3 objects chosen; Tile (2, 3); read-only here |
 | 2 | Open | What opens the thing, looks at it, or goes somewhere from it, and changes nothing. The default command is first (what a double-click does) | Edit, View, Place, Edit 3 Together, Preview, Open in Moonglow Viewer, Conversation, Inventory, Go To, Go to Destination, Find in Palette, Find References, Show in Module Tree, Focus Selection |
 | 3 | Edit | The commands that change the thing and that every thing of its sort has | Adjust Location…, Position, Arrange, Lock, Rename…, Move Left, Equip, To Backpack, Mark as Used |
 | 4 | Kind | The commands of this kind of thing alone | Redraw Polygon, Make Static, Reverse Door, Initial State, Mute, Light Color, Levelup Wizard…, Rotate Tile, Claim This Area, Update Instances |
@@ -212,7 +212,7 @@ answer is a change of one line.
    before. **Recommended and built: A.** Switch:
    `menu::labels::MOVE_TO_NEW_WINDOW`.
 9. **CM-9, a right-click on the ground with objects selected.** A: the
-   tile's commands are one submenu, named as the tile ("Tile 2, 3"),
+   tile's commands are one submenu, named as the tile ("Tile (2, 3)"),
    and the menu is the selection's. B: the tile's rows first, under
    their heading, as before. **Recommended and built: A.** Switch:
    `menu::rulings::TILE_SUBMENU_WITH_A_SELECTION`.
@@ -225,7 +225,7 @@ Context menus: CM-1 A, CM-2 A, CM-3 A, CM-4 A, CM-5 A, CM-6 A, CM-7 A, CM-8 A, C
 
 ## 7. Deferred
 
-Three things came up that are beyond the request. They are in
+Four things came up that are beyond the request. They are in
 [the deferred list](deferred.md) with this reason.
 
 - **The Menu key and Shift+F10 for every context menu.** Some lists
@@ -236,6 +236,12 @@ Three things came up that are beyond the request. They are in
 - **Open in Moonglow Viewer on a placed object's row of the module
   tree.** The area view's menu has it and the tree's has not. It is a
   new row.
+- **A context menu taller than the window.** It is cut off at the
+  bottom and does not scroll. In the smallest window (420 by 320) the
+  ground menu's last rows, Show Another Tile… and Tile Properties,
+  cannot be reached with the pointer. Long menus were cut off before
+  too. A menu that scrolls is a change to the kit's menu for every
+  menu.
 
 [^request]: The owner's request, relayed by the orchestrating session on 2026-12-08.
 [^inventory]: Every right-click menu as built at Moonglow 5.21.2, read on 2026-12-08.
