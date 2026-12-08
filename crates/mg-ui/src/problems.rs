@@ -1198,7 +1198,8 @@ enum HeadingAsked {
 }
 
 /// A heading's menu, each item on that heading's findings alone: Copy
-/// These Findings and Save These Findings As…, then Remove from Problems;
+/// These Findings (Clipboard), Save These Findings As… (Export), and Remove
+/// from Problems (Delete);
 /// the first item taking the keyboard where Shift+F10 opened it. While a
 /// filter is in force (`filtered`), the first two say that they take what
 /// it shows: Copy Shown Findings, Save Shown Findings As….
@@ -1215,32 +1216,45 @@ fn heading_menu(
         true => (COPY_SHOWN, SAVE_SHOWN, "the shown findings"),
         false => (COPY_THESE, SAVE_AS, "the findings"),
     };
-    let copy = ui
-        .button(copy_name)
-        .on_hover_text(format!("Copy {which} of {whose}, each on a line of its own"));
-    if keyed {
-        copy.request_focus();
-    }
-    if copy.clicked() {
-        *asked = Some(HeadingAsked::CopyAll);
-        ui.close();
-    }
-    let save =
-        ui.button(save_name).on_hover_text(format!("Save {which} of {whose} into a text file"));
-    if save.clicked() {
-        *asked = Some(HeadingAsked::Save);
-        ui.close();
-    }
-    mg_uikit::menu_separator(ui);
-    let again = match source {
-        Source::Tileset(_) => "Check again brings them back",
-        Source::Build => "Build again brings them back",
-        Source::Verify => "Verify again brings them back",
-    };
-    if ui.button(REMOVE).on_hover_text(format!("Take these findings away. {again}")).clicked() {
-        *asked = Some(HeadingAsked::Remove);
-        ui.close();
-    }
+    crate::menu::menu_groups(ui, |ui, group| match group {
+        crate::menu::MenuGroup::Clipboard => {
+            let copy = ui
+                .button(copy_name)
+                .on_hover_text(format!("Copy {which} of {whose}, each on a line of its own"));
+            if keyed {
+                copy.request_focus();
+            }
+            if copy.clicked() {
+                *asked = Some(HeadingAsked::CopyAll);
+                ui.close();
+            }
+        }
+        crate::menu::MenuGroup::Export => {
+            let save = ui
+                .button(save_name)
+                .on_hover_text(format!("Save {which} of {whose} into a text file"));
+            if save.clicked() {
+                *asked = Some(HeadingAsked::Save);
+                ui.close();
+            }
+        }
+        crate::menu::MenuGroup::Delete => {
+            let again = match source {
+                Source::Tileset(_) => "Check again brings them back",
+                Source::Build => "Build again brings them back",
+                Source::Verify => "Verify again brings them back",
+            };
+            if ui
+                .button(REMOVE)
+                .on_hover_text(format!("Take these findings away. {again}"))
+                .clicked()
+            {
+                *asked = Some(HeadingAsked::Remove);
+                ui.close();
+            }
+        }
+        _ => {}
+    });
 }
 
 /// A finding's row's accessible name: its kind, its place and its message
@@ -1330,16 +1344,16 @@ fn problem(
     // (A right click chooses it too: Ctrl+C after its menu copies it.)
     did.chosen = row.clicked() || row.secondary_clicked();
     did.go = (row.double_clicked() || row.triple_clicked()) && p.go.is_some();
-    // Its menu: an Unused result's Mark as Used first, then Copy and Copy
-    // All.
+    // Its menu: an Unused result's Mark as Used (Edit), then Copy and Copy
+    // All (Clipboard).
     let place = look.place;
     let all = match look.filtered {
         true => "Copy every finding the filter shows, each on a line of its own",
         false => "Copy every finding listed, under every heading, each on a line of its own",
     };
-    did.copy = row_copy::row_menu_saying(ui, &row, look.keyed, all, |ui| {
-        if p.unused.is_none() {
-            return false;
+    did.copy = row_copy::row_menu_saying(ui, &row, look.keyed, all, |ui, group| {
+        if group != crate::menu::MenuGroup::Edit || p.unused.is_none() {
+            return;
         }
         let r = ui.add_enabled(place, egui::Button::new(MARK_AS_USED));
         if r.on_disabled_hover_text(crate::build_view::NO_PLACE)
@@ -1349,7 +1363,6 @@ fn problem(
             did.mark = true;
             ui.close();
         }
-        true
     });
     ui.horizontal(|ui| {
         ui.set_min_height(line);

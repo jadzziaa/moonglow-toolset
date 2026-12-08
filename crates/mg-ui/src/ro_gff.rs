@@ -535,7 +535,7 @@ pub(crate) fn ui(
                 let was_open = menu.is_open();
                 let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
                 let menu = menu.at_position(at.unwrap_or(r.rect.left_bottom()));
-                menu.show(|ui| {
+                menu.style(mg_uikit::menu_style).show(|ui| {
                     mg_uikit::menu_rows(ui);
                     let mut first = keyed;
                     let mut copy = |ui: &mut Ui, words: &str, text: &dyn Fn() -> String| {

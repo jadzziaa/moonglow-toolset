@@ -1082,8 +1082,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 if r.clicked() {
                     go = Some(i);
                 }
-                // Its menu: the plugins' commands for what names it, then
-                // Copy and Copy All; Shift+F10 and Ctrl+C where the
+                // Its menu: Copy and Copy All, then the plugins' commands
+                // for what names it; Shift+F10 and Ctrl+C where the
                 // keyboard is on its link.
                 let on = u.path.gff().map(|path| [crate::plugins::selected_at(u.from, path)]);
                 let on =
@@ -1094,10 +1094,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                 }
                 let actions = &mut app.actions;
                 let all = "Copy all the places that use it, each on a line of its own";
-                let asked = crate::row_copy::row_menu_saying(ui, &r, keyed, all, |ui| {
-                    let Some(on) = &on else { return false };
-                    crate::plugins::menu_on(ui, &commands, on, actions);
-                    true
+                let asked = crate::row_copy::row_menu_saying(ui, &r, keyed, all, |ui, group| {
+                    let Some(on) = &on else { return };
+                    if group == crate::menu::MenuGroup::Plugins {
+                        crate::plugins::menu_on(ui, &commands, on, actions);
+                    }
                 });
                 if let Some(asked) = asked {
                     copy = Some((asked, i));

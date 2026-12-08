@@ -81,7 +81,10 @@ fn browse_view_and_copy_a_game_resource() {
     h.run();
     h.get_by_label("nw_it_torch001.uti").click_secondary();
     h.run();
-    apart(&h, "Open").click();
+    // The row's menu in the shared groups: what opens it (a game resource is
+    // only viewed), then what writes it out.
+    assert_eq!(menu_items(&h, "Save As…"), ["View", "Preview", "Save As…"]);
+    popup_item(&h, "View").click();
     h.run();
     let key = ResKey::parse("nw_it_torch001", ResType::UTI).unwrap();
     assert!(h.state().dock.find_tab(&Tab::Resource(key)).is_some());
@@ -196,7 +199,7 @@ fn a_hak_s_table_is_edited_by_the_window_s_own_buttons() {
     let rows: Vec<_> = h.get_all_by_label("portraits.2da").collect();
     rows[1].click_secondary();
     h.run();
-    apart(&h, "Open").click();
+    popup_item(&h, "View").click();
     h.run();
     h.get_by_label("Edit in mg_low.hak").click();
     h.run_steps(3);
@@ -277,7 +280,7 @@ fn the_browser_lists_the_copies_a_higher_layer_overrides() {
     // The lower hak's, opened: its own row, said to be overridden.
     rows[1].click_secondary();
     h.run();
-    apart(&h, "Open").click();
+    popup_item(&h, "View").click();
     h.run();
     let key = ResKey::parse("portraits", ResType::TWODA).unwrap();
     let tab = Tab::ResourceCopy { key, layer: "hak:mg_low".into() };
@@ -1410,6 +1413,12 @@ fn a_hak_row_s_menu_acts_on_the_selected_rows() {
             h.event(egui::Event::PointerButton { pos: at, button, pressed, modifiers });
         }
         h.run_steps(2);
+        // (The hak row's menu in the shared groups: what opens it, Rename…,
+        // Extract…, Remove.)
+        assert_eq!(
+            menu_items(h, mg_ui::hak_view::REMOVE),
+            ["View", "Edit Table", "Rename…", "Extract…", "Remove"]
+        );
         h.get_all_by_label(item).last().unwrap().click();
         settle(h);
     };

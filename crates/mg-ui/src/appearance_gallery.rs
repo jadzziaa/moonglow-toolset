@@ -23,6 +23,7 @@ use mg_gff::Value;
 use mg_resman::ResKey;
 use mg_rules::ChoiceColumns;
 
+use crate::menu::{self, MenuGroup};
 use crate::model_view::Pictured;
 use crate::{Action, Moonglow};
 
@@ -534,13 +535,18 @@ fn grid(
                     }
                     if give || viewer_found {
                         mg_uikit::context_menu(&r, |ui| {
-                            if give && ui.button("Give to the Selection").clicked() {
-                                pick.give = Some(c.row as i64);
-                                ui.close();
-                            }
-                            if crate::open_in_viewer::menu_row(ui, viewer_found, true) {
-                                pick.in_viewer = Some(c.row as i64);
-                            }
+                            menu::menu_groups(ui, |ui, group| {
+                                if group != MenuGroup::Open {
+                                    return;
+                                }
+                                if give && ui.button("Give to the Selection").clicked() {
+                                    pick.give = Some(c.row as i64);
+                                    ui.close();
+                                }
+                                if crate::open_in_viewer::menu_row(ui, viewer_found, true) {
+                                    pick.in_viewer = Some(c.row as i64);
+                                }
+                            });
                         });
                     }
                     // Dragged into an area's view: a placeable of it there.
@@ -1366,21 +1372,28 @@ fn textures_ui(ui: &mut egui::Ui, listed: Option<&Listed>, viewer_found: bool) -
         let name = ui.add(egui::Label::new(name).truncate().sense(egui::Sense::click()));
         let name = name.on_hover_text(format!("{}\n{words}", tex.name));
         mg_uikit::context_menu(&name, |ui| {
-            if ui.button("Copy Name").clicked() {
-                ui.ctx().copy_text(tex.name.clone());
-                ui.close();
-            }
-            if ui.button("Copy All Names").clicked() {
-                ui.ctx().copy_text(all());
-                ui.close();
-            }
-            // (The image the game draws for the name; grayed where none.)
-            let key = tex.image.as_ref().zip(mg_core::ResRef::cut(&tex.name));
-            let key = key.map(|((restype, _), r)| ResKey::new(r, *restype));
-            let why_not = key.is_none().then_some("No picture of this name is found");
-            if crate::open_in_viewer::menu_row_unless(ui, viewer_found, why_not) {
-                opened = key;
-            }
+            menu::menu_groups(ui, |ui, group| match group {
+                MenuGroup::Open => {
+                    // (The image the game draws for the name; grayed where none.)
+                    let key = tex.image.as_ref().zip(mg_core::ResRef::cut(&tex.name));
+                    let key = key.map(|((restype, _), r)| ResKey::new(r, *restype));
+                    let why_not = key.is_none().then_some("No picture of this name is found");
+                    if crate::open_in_viewer::menu_row_unless(ui, viewer_found, why_not) {
+                        opened = key;
+                    }
+                }
+                MenuGroup::Clipboard => {
+                    if ui.button("Copy Name").clicked() {
+                        ui.ctx().copy_text(tex.name.clone());
+                        ui.close();
+                    }
+                    if ui.button("Copy All Names").clicked() {
+                        ui.ctx().copy_text(all());
+                        ui.close();
+                    }
+                }
+                _ => {}
+            });
         });
         let color = if tex.missing { t.error } else { t.text_3 };
         let line = egui::Label::new(egui::RichText::new(&words).color(color)).truncate();

@@ -161,7 +161,7 @@ fn placeable_editor_fills_its_inventory() {
     // ask).
     assert_eq!(
         menu_items(&h, "Properties"),
-        ["Cut", "Copy", "Paste", "Remove", "Find in Palette", "Properties"]
+        ["Find in Palette", "Cut", "Copy", "Paste", "Remove", "Properties"]
     );
     h.get_by_label("Copy").click();
     h.run();
@@ -465,7 +465,7 @@ fn find_in_palette_chooses_an_item_s_blueprint() {
     open_menu(&mut h, at);
     assert_eq!(
         menu_items(&h, "Properties"),
-        ["To Backpack", "Cut", "Copy", "Remove", "Find in Palette", "Properties"]
+        ["Find in Palette", "To Backpack", "Cut", "Copy", "Remove", "Properties"]
     );
     h.get_by_label("Find in Palette").click();
     settle(&mut h);

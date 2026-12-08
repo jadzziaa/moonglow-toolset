@@ -4879,6 +4879,14 @@ fn a_tile_s_textures_show_where_the_tile_is_looked_at() {
     h.run_steps(3);
     assert!(h.query_all_by_label(&first).next().is_some(), "{first} shown");
     assert!(h.query_all_by_label_contains("diffuse of ").next().is_some(), "its uses");
+    // A texture's menu: what it opens (its materials, its TXI, the Viewer),
+    // then Copy Name.
+    h.query_all_by_label(&first).last().unwrap().click_secondary();
+    h.run_steps(3);
+    let items = menu_items(&h, "Copy Name");
+    assert_eq!(items, [format!("View {}.txi", first), "Copy Name".to_string()]);
+    h.key_press(egui::Key::Escape);
+    h.run();
     // A variant put in: the textures its model draws.
     let props = h.state().tile_props.clone().unwrap();
     let (_, variants) = props.variants.clone().expect("one tile: its variants");

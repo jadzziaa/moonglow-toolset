@@ -14,6 +14,7 @@ use mg_resman::ResKey;
 use super::Form;
 use crate::Action;
 use crate::images::{ICON_MAX, Picture};
+use crate::menu::{self, MenuGroup};
 
 /// An inventory is a grid this many cells wide.
 pub(super) const GRID_WIDTH: u32 = mg_rules::levelup::INVENTORY_WIDTH as u32;
@@ -644,6 +645,10 @@ pub(super) struct ItemLook<'a> {
     pub palette: &'a HashMap<ResRef, String>,
 }
 
+/// Properties' tip, in an item's menus.
+pub(super) const PROPERTIES_TIP: &str =
+    "Open the item's properties (a blueprint's item opens its blueprint)";
+
 /// Find in Palette's tip.
 const FIND_IN_PALETTE_TIP: &str = "Choose the item's blueprint in the item palette";
 
@@ -651,7 +656,7 @@ const FIND_IN_PALETTE_TIP: &str = "Choose the item's blueprint in the item palet
 /// enabled only if the item's blueprint is in a palette (`found`).
 /// Returns whether it was clicked.
 pub(super) fn find_in_palette_button(ui: &mut Ui, found: bool) -> bool {
-    ui.add_enabled(found, egui::Button::new("Find in Palette"))
+    ui.add_enabled(found, egui::Button::new(menu::labels::FIND_IN_PALETTE))
         .on_hover_text(FIND_IN_PALETTE_TIP)
         .on_disabled_hover_text(
             "The item's blueprint is in neither palette. It may be gone, or in an unused hak.",
@@ -1123,46 +1128,57 @@ pub(super) fn item_list(
                         menu = menu.at_position(at);
                     }
                     menu.style(mg_uikit::menu_style).show(|ui| {
-                        if equip && ui.button("Equip").clicked() {
-                            asked = Some((i, Ask::Equip));
-                            ui.close();
-                        }
-                        if ui.button("Cut").clicked() {
-                            cut = carry(i);
-                            ui.close();
-                        }
-                        if ui.button("Copy").clicked() {
-                            copy = carry(i);
-                            ui.close();
-                        }
-                        if ui.add_enabled(copied > 0, egui::Button::new("Paste")).clicked() {
-                            paste = true;
-                            ui.close();
-                        }
-                        if ui.button("Remove").clicked() {
-                            edits.push((
-                                "Remove Item",
-                                Edit::remove_item(key, path.clone(), "ItemList", i),
-                            ));
-                            ui.close();
-                        }
-                        if find_in_palette_button(ui, palette.contains_key(&resref)) {
-                            asked = Some((i, Ask::Find));
-                            ui.close();
-                        }
-                        // Properties last, as in Aurora's menus.
-                        mg_uikit::menu_separator(ui);
-                        if ui
-                            .button("Properties")
-                            .on_hover_text(
-                                "Open the item's properties (a blueprint's item opens its \
-                                 blueprint)",
-                            )
-                            .clicked()
-                        {
-                            asked = Some((i, Ask::Open));
-                            ui.close();
-                        }
+                        menu::menu_groups(ui, |ui, group| match group {
+                            MenuGroup::Open => {
+                                if find_in_palette_button(ui, palette.contains_key(&resref)) {
+                                    asked = Some((i, Ask::Find));
+                                    ui.close();
+                                }
+                            }
+                            MenuGroup::Edit => {
+                                if equip && ui.button("Equip").clicked() {
+                                    asked = Some((i, Ask::Equip));
+                                    ui.close();
+                                }
+                            }
+                            MenuGroup::Clipboard => {
+                                if ui.button(menu::labels::CUT).clicked() {
+                                    cut = carry(i);
+                                    ui.close();
+                                }
+                                if ui.button(menu::labels::COPY).clicked() {
+                                    copy = carry(i);
+                                    ui.close();
+                                }
+                                if ui
+                                    .add_enabled(copied > 0, egui::Button::new(menu::labels::PASTE))
+                                    .clicked()
+                                {
+                                    paste = true;
+                                    ui.close();
+                                }
+                            }
+                            MenuGroup::Delete => {
+                                if ui.button("Remove").clicked() {
+                                    edits.push((
+                                        "Remove Item",
+                                        Edit::remove_item(key, path.clone(), "ItemList", i),
+                                    ));
+                                    ui.close();
+                                }
+                            }
+                            // (Last, as in Aurora's menus.)
+                            MenuGroup::Properties
+                                if ui
+                                    .button(menu::labels::PROPERTIES)
+                                    .on_hover_text(PROPERTIES_TIP)
+                                    .clicked() =>
+                            {
+                                asked = Some((i, Ask::Open));
+                                ui.close();
+                            }
+                            _ => {}
+                        });
                     });
                 });
             }

@@ -10757,7 +10757,7 @@ fn browser_overridden_copies() {
         .expect("its name");
     h.get_all_by_label("portraits.2da").find(|n| n.rect() == at).unwrap().click_secondary();
     h.run_steps(2);
-    apart(&h, "Open").click();
+    popup_item(&h, "View").click();
     h.run_steps(4);
     shoot(&mut h, &out, &format!("{shot}-copy"));
 }

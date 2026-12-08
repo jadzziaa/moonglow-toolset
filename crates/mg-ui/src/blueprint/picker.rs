@@ -14,6 +14,7 @@ use mg_resman::ResKey;
 
 use super::Form;
 use crate::list_keys::{ListKeys, TreeRow, branch_row, tree_at, tree_keys};
+use crate::menu::{self, MenuGroup};
 use crate::palette_view;
 
 impl Form<'_> {
@@ -569,29 +570,38 @@ impl Tree<'_> {
             r.dnd_set_drag_payload(super::inventory::Dragged::Palette(b.resref));
         }
         mg_uikit::context_menu(&r, |ui| {
-            if ui.button(add).clicked() {
-                *self.taken = Some(b.resref);
-                ui.close();
+            menu::menu_groups(ui, |ui, group| {
+                match group {
+                MenuGroup::Open => {
+                    if ui.button(add).clicked() {
+                        *self.taken = Some(b.resref);
+                        ui.close();
+                    }
+                }
+                // (Where the page equips: a creature's inventory.)
+                MenuGroup::Edit => {
+                    if ui.data(|d| d.get_temp::<bool>(can_equip_id())).unwrap_or(false)
+                        && ui.button("Equip").clicked()
+                    {
+                        ui.data_mut(|d| d.insert_temp(equip_asked_id(), b.resref));
+                        ui.close();
+                    }
+                }
+                // (Last, as in Aurora's menus.)
+                MenuGroup::Properties
+                    if ui
+                        .button(menu::labels::PROPERTIES)
+                        .on_hover_text(
+                            "Open the blueprint: the module's can be edited, the game's only viewed",
+                        )
+                        .clicked() =>
+                {
+                    *self.viewed = Some(b.resref);
+                    ui.close();
+                }
+                _ => {}
             }
-            // (Where the page equips: a creature's inventory.)
-            if ui.data(|d| d.get_temp::<bool>(can_equip_id())).unwrap_or(false)
-                && ui.button("Equip").clicked()
-            {
-                ui.data_mut(|d| d.insert_temp(equip_asked_id(), b.resref));
-                ui.close();
-            }
-            // Properties last, as in Aurora's menus.
-            mg_uikit::menu_separator(ui);
-            if ui
-                .button("Properties")
-                .on_hover_text(
-                    "Open the blueprint: the module's can be edited, the game's only viewed",
-                )
-                .clicked()
-            {
-                *self.viewed = Some(b.resref);
-                ui.close();
-            }
+            });
         });
     }
 }

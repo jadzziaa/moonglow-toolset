@@ -18,6 +18,7 @@ use mg_rules::{Choice, ChoiceColumns, GameData};
 use super::{Form, inventory};
 use crate::Action;
 use crate::dialogs::FileKind;
+use crate::menu::{self, MenuGroup};
 use crate::widgets::{commit_number, spin_number};
 
 /// Struct ids of the creature's list entries (as the toolset writes them).
@@ -2436,33 +2437,48 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                                 menu = menu.at_position(at);
                             }
                             menu.style(mg_uikit::menu_style).show(|ui| {
-                                if ui.button("To Backpack").clicked() {
-                                    stow = Some((i, resref));
-                                    ui.close();
-                                }
-                                if ui.button("Cut").clicked() {
-                                    cut = Some(i);
-                                    ui.close();
-                                }
-                                if ui.button("Copy").clicked() {
-                                    copy = Some(i);
-                                    ui.close();
-                                }
-                                if ui.button("Remove").clicked() {
-                                    unequip = Some(i);
-                                    ui.close();
-                                }
-                                let found = names.contains_key(&resref);
-                                if inventory::find_in_palette_button(ui, found) {
-                                    find = Some(resref);
-                                    ui.close();
-                                }
-                                // Properties last, as in Aurora's menus.
-                                mg_uikit::menu_separator(ui);
-                                if ui.button("Properties").clicked() {
-                                    open = Some(("Equip_ItemList", i));
-                                    ui.close();
-                                }
+                                menu::menu_groups(ui, |ui, group| match group {
+                                    MenuGroup::Open => {
+                                        let found = names.contains_key(&resref);
+                                        if inventory::find_in_palette_button(ui, found) {
+                                            find = Some(resref);
+                                            ui.close();
+                                        }
+                                    }
+                                    MenuGroup::Edit => {
+                                        if ui.button("To Backpack").clicked() {
+                                            stow = Some((i, resref));
+                                            ui.close();
+                                        }
+                                    }
+                                    MenuGroup::Clipboard => {
+                                        if ui.button(menu::labels::CUT).clicked() {
+                                            cut = Some(i);
+                                            ui.close();
+                                        }
+                                        if ui.button(menu::labels::COPY).clicked() {
+                                            copy = Some(i);
+                                            ui.close();
+                                        }
+                                    }
+                                    MenuGroup::Delete => {
+                                        if ui.button("Remove").clicked() {
+                                            unequip = Some(i);
+                                            ui.close();
+                                        }
+                                    }
+                                    // (Last, as in Aurora's menus.)
+                                    MenuGroup::Properties
+                                        if ui
+                                            .button(menu::labels::PROPERTIES)
+                                            .on_hover_text(inventory::PROPERTIES_TIP)
+                                            .clicked() =>
+                                    {
+                                        open = Some(("Equip_ItemList", i));
+                                        ui.close();
+                                    }
+                                    _ => {}
+                                });
                             });
                         }
                         if equip_here {

@@ -515,7 +515,7 @@ fn show_in(
                 double = Some(r);
             }
             // Its menu: Copy and Copy All (in the order shown).
-            copy = match crate::row_copy::row_menu(ui, &resp, keyed && on, |_| false) {
+            copy = match crate::row_copy::row_menu(ui, &resp, keyed && on, |_, _| {}) {
                 Some(crate::row_copy::Asked::Row) => Some(line(r)),
                 Some(crate::row_copy::Asked::All) => {
                     Some(crate::row_copy::lines(order.iter().map(|r| line(*r))))

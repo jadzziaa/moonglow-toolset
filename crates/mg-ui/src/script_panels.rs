@@ -99,7 +99,7 @@ pub(crate) fn compiler(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
                     let name = format!("{FOUND_AS_YOU_TYPE}: {said}");
                     egui::WidgetInfo::labeled(egui::Role::Button, true, name)
                 });
-                match row_copy::row_menu(ui, &r, false, |_| false) {
+                match row_copy::row_menu(ui, &r, false, |_, _| {}) {
                     Some(row_copy::Asked::Row) => copy = Some(said.to_string()),
                     Some(row_copy::Asked::All) => copy = Some(messages_text(app, key)),
                     None => {}
@@ -131,7 +131,7 @@ pub(crate) fn compiler(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
                 if ctrl_c {
                     copy = Some(m.text.clone());
                 }
-                match row_copy::row_menu(ui, &r, keyed, |_| false) {
+                match row_copy::row_menu(ui, &r, keyed, |_, _| {}) {
                     Some(row_copy::Asked::Row) => copy = Some(m.text.clone()),
                     Some(row_copy::Asked::All) => copy = Some(messages_text(app, key)),
                     None => {}
@@ -230,7 +230,7 @@ pub(crate) fn bookmarks(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
             if ctrl_c {
                 copy = Some(words(n, line));
             }
-            match row_copy::row_menu(ui, &r, keyed, |_| false) {
+            match row_copy::row_menu(ui, &r, keyed, |_, _| {}) {
                 Some(row_copy::Asked::Row) => copy = Some(words(n, line)),
                 Some(row_copy::Asked::All) => {
                     copy = Some(row_copy::lines(rows.clone().map(|(n, l)| words(n, l))));

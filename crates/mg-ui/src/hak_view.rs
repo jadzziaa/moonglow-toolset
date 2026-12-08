@@ -26,6 +26,7 @@ use mg_module::hak_edit::{Added, Hak, Source};
 use mg_resman::ResKey;
 
 use crate::dialogs::FileKind;
+use crate::menu::{self, MenuGroup};
 use crate::{Moonglow, Tab};
 
 mod panels;
@@ -1837,36 +1838,47 @@ fn table(app: &mut Moonglow, ui: &mut Ui, d: &mut HakDoc) -> RowAsked {
                 resp
             };
             mg_uikit::context_menu(&resp, |ui| {
-                if ui.button("View").clicked() {
-                    asked.view = Some(key);
-                }
-                if key.restype == ResType::TWODA
-                    && ui
-                        .button(EDIT_TABLE)
-                        .on_hover_text("Edit it in the 2DA editor. The hak's Save writes it.")
-                        .clicked()
-                {
-                    asked.edit_table = Some(key);
-                }
-                if ui.button(RENAME).clicked() {
-                    d.rename = Some((key, key.resref.to_string()));
-                    rename_focus = true;
-                }
-                if crate::open_in_viewer::menu_row(
-                    ui,
-                    viewer_found,
-                    crate::open_in_viewer::reads(key.restype),
-                ) {
-                    asked.in_viewer = Some(key);
-                }
-                if ui.button(EXTRACT).clicked() {
-                    asked.extract = Some(key);
-                }
-                if ui.button(REMOVE).clicked() {
-                    // (After the table is drawn: its rows are places in
-                    // the hak's items as they were.)
-                    asked.remove = Some(key);
-                }
+                menu::menu_groups(ui, |ui, group| match group {
+                    MenuGroup::Open => {
+                        if ui.button(menu::labels::VIEW).clicked() {
+                            asked.view = Some(key);
+                        }
+                        if key.restype == ResType::TWODA
+                            && ui
+                                .button(EDIT_TABLE)
+                                .on_hover_text(
+                                    "Edit it in the 2DA editor. The hak's Save writes it.",
+                                )
+                                .clicked()
+                        {
+                            asked.edit_table = Some(key);
+                        }
+                        if crate::open_in_viewer::menu_row(
+                            ui,
+                            viewer_found,
+                            crate::open_in_viewer::reads(key.restype),
+                        ) {
+                            asked.in_viewer = Some(key);
+                        }
+                    }
+                    MenuGroup::Edit => {
+                        if ui.button(menu::labels::RENAME).clicked() {
+                            d.rename = Some((key, key.resref.to_string()));
+                            rename_focus = true;
+                        }
+                    }
+                    MenuGroup::Export => {
+                        if ui.button(EXTRACT).clicked() {
+                            asked.extract = Some(key);
+                        }
+                    }
+                    MenuGroup::Delete if ui.button(REMOVE).clicked() => {
+                        // (After the table is drawn: its rows are places in
+                        // the hak's items as they were.)
+                        asked.remove = Some(key);
+                    }
+                    _ => {}
+                });
             });
         }
         lines.paint(ui.painter(), &tokens);

@@ -3,8 +3,8 @@
 //! Search Results (a script's lines, Find Instance's objects, Find and
 //! Replace Text's strings), Advanced Search, Compiler, Bookmarks and the NUI
 //! designer's Checks. A row's menu (a right click, or Shift+F10 on the row
-//! chosen where the list has keys) has the row's own commands first, as the
-//! module tree's Go To is, then **Copy** (the row as one line of text, its
+//! chosen where the list has keys) has the row's own commands in their
+//! groups, **Copy** (the row as one line of text, its
 //! message whole, never as cut short) and **Copy All** (every row listed,
 //! one a line, in the list's order); Ctrl+C copies the row chosen where the
 //! list chooses one. The text is made only when asked (a click, a key), not
@@ -12,6 +12,8 @@
 //! a few milliseconds of `format!`.
 
 use egui::Ui;
+
+use crate::menu::{MenuGroup, menu_groups};
 
 /// The menu item that copies its row.
 pub const COPY: &str = "Copy";
@@ -66,14 +68,16 @@ pub(crate) fn focused_keys(ui: &Ui, row: &egui::Response) -> (bool, bool) {
 /// A row's menu: opened by a right click on `row`, or by `keyed` (Shift+F10
 /// on the row chosen, its first item taking the keyboard, which Escape
 /// gives back to the row), at the pointer or under the row's start; a
-/// click on the row closes it. `own` draws the
-/// row's own commands first and says whether it drew any (a separator
-/// after them); then Copy and Copy All. What was asked to be copied.
+/// click on the row closes it. The menu is built in the menu groups
+/// (`menu_groups`): `own` is called for each group and draws the row's own
+/// commands in the group they belong to (Mark as Used in `Edit`, the
+/// plugins' commands in `Plugins`); Copy and Copy All follow its own
+/// `Clipboard` rows. What was asked to be copied.
 pub(crate) fn row_menu(
     ui: &Ui,
     row: &egui::Response,
     keyed: bool,
-    own: impl FnOnce(&mut Ui) -> bool,
+    own: impl FnMut(&mut Ui, MenuGroup),
 ) -> Option<Asked> {
     row_menu_saying(ui, row, keyed, ALL_TIP, own)
 }
@@ -88,7 +92,7 @@ pub(crate) fn row_menu_saying(
     row: &egui::Response,
     keyed: bool,
     all_tip: &str,
-    own: impl FnOnce(&mut Ui) -> bool,
+    mut own: impl FnMut(&mut Ui, MenuGroup),
 ) -> Option<Asked> {
     let opened = row.secondary_clicked() || keyed;
     let set = if opened {
@@ -119,22 +123,25 @@ pub(crate) fn row_menu_saying(
     let mut asked = None;
     menu.style(mg_uikit::menu_style).show(|ui| {
         mg_uikit::menu_rows(ui);
-        if own(ui) {
-            mg_uikit::menu_separator(ui);
-        }
-        let copy = ui.button(COPY).on_hover_text("Copy this row as one line of text");
-        if keyed {
-            copy.request_focus();
-        }
-        if copy.clicked() {
-            asked = Some(Asked::Row);
-            ui.close();
-        }
-        let all = ui.button(COPY_ALL).on_hover_text(all_tip);
-        if all.clicked() {
-            asked = Some(Asked::All);
-            ui.close();
-        }
+        menu_groups(ui, |ui, group| {
+            own(ui, group);
+            if group != MenuGroup::Clipboard {
+                return;
+            }
+            let copy = ui.button(COPY).on_hover_text("Copy this row as one line of text");
+            if keyed {
+                copy.request_focus();
+            }
+            if copy.clicked() {
+                asked = Some(Asked::Row);
+                ui.close();
+            }
+            let all = ui.button(COPY_ALL).on_hover_text(all_tip);
+            if all.clicked() {
+                asked = Some(Asked::All);
+                ui.close();
+            }
+        });
     });
     asked
 }

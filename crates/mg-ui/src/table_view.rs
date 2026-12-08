@@ -23,6 +23,7 @@ use mg_module::table_desc::{Beside, Description, Kind};
 use mg_module::table_edit::{Candidate, Editing, Offered, Whose};
 use mg_resman::ResKey;
 
+use crate::menu::MenuGroup;
 use crate::palette_view::{Keys, give_keys, keys_are};
 
 pub(crate) mod panels;
@@ -3102,71 +3103,70 @@ pub(crate) fn grid_in(
                             }
                         }
                         mg_uikit::context_menu(&r, |ui| {
-                            if read_only {
-                                if ui.button("Hide Column").clicked() {
-                                    column_view = Some(ColumnView::Hide(index));
-                                    ui.close();
+                            crate::menu::menu_groups(ui, |ui, group| match group {
+                                MenuGroup::Edit if !read_only => {
+                                    if ui.button("Rename Column…").clicked() {
+                                        column_act = Some((index, false));
+                                        ui.close();
+                                    }
+                                    let left =
+                                        ui.add_enabled(index > 0, egui::Button::new("Move Left"));
+                                    if left.clicked() {
+                                        column_move = Some((index, index - 1));
+                                        ui.close();
+                                    }
+                                    let last = index + 1 == columns.len();
+                                    if ui
+                                        .add_enabled(!last, egui::Button::new("Move Right"))
+                                        .clicked()
+                                    {
+                                        column_move = Some((index, index + 1));
+                                        ui.close();
+                                    }
                                 }
-                                if ui.button("Reset Width").clicked() {
-                                    column_view = Some(ColumnView::Reset(Some(index)));
-                                    ui.close();
+                                MenuGroup::View => {
+                                    if ui
+                                        .button("Hide Column")
+                                        .on_hover_text(
+                                            "Hide it while the table is open. Its cells are kept and saved.",
+                                        )
+                                        .clicked()
+                                    {
+                                        column_view = Some(ColumnView::Hide(index));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .button("Reset Width")
+                                        .on_hover_text("This column back to the width it began with")
+                                        .clicked()
+                                    {
+                                        column_view = Some(ColumnView::Reset(Some(index)));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .button("Reset All Widths")
+                                        .on_hover_text(
+                                            "Every column of this table back to its first width",
+                                        )
+                                        .clicked()
+                                    {
+                                        column_view = Some(ColumnView::Reset(None));
+                                        ui.close();
+                                    }
                                 }
-                                if ui.button("Reset All Widths").clicked() {
-                                    column_view = Some(ColumnView::Reset(None));
-                                    ui.close();
+                                MenuGroup::Delete if !read_only => {
+                                    let more = columns.len() > 1;
+                                    if ui
+                                        .add_enabled(more, egui::Button::new("Remove Column"))
+                                        .on_disabled_hover_text("A table keeps one column at least")
+                                        .clicked()
+                                    {
+                                        column_act = Some((index, true));
+                                        ui.close();
+                                    }
                                 }
-                                return;
-                            }
-                            if ui.button("Rename Column…").clicked() {
-                                column_act = Some((index, false));
-                                ui.close();
-                            }
-                            let left = ui.add_enabled(index > 0, egui::Button::new("Move Left"));
-                            if left.clicked() {
-                                column_move = Some((index, index - 1));
-                                ui.close();
-                            }
-                            let last = index + 1 == columns.len();
-                            if ui.add_enabled(!last, egui::Button::new("Move Right")).clicked() {
-                                column_move = Some((index, index + 1));
-                                ui.close();
-                            }
-                            let more = columns.len() > 1;
-                            if ui
-                                .add_enabled(more, egui::Button::new("Remove Column"))
-                                .on_disabled_hover_text("A table keeps one column at least")
-                                .clicked()
-                            {
-                                column_act = Some((index, true));
-                                ui.close();
-                            }
-                            mg_uikit::menu_separator(ui);
-                            if ui
-                                .button("Hide Column")
-                                .on_hover_text(
-                                    "Hide it while the table is open. Its cells are kept and saved.",
-                                )
-                                .clicked()
-                            {
-                                column_view = Some(ColumnView::Hide(index));
-                                ui.close();
-                            }
-                            if ui
-                                .button("Reset Width")
-                                .on_hover_text("This column back to the width it began with")
-                                .clicked()
-                            {
-                                column_view = Some(ColumnView::Reset(Some(index)));
-                                ui.close();
-                            }
-                            if ui
-                                .button("Reset All Widths")
-                                .on_hover_text("Every column of this table back to its first width")
-                                .clicked()
-                            {
-                                column_view = Some(ColumnView::Reset(None));
-                                ui.close();
-                            }
+                                _ => {}
+                            });
                         });
                         let inner = rect.shrink2(egui::vec2(4.0, 0.0));
                         // (In the cell's place, taking none of its own: the

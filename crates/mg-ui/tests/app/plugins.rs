@@ -3322,3 +3322,44 @@ fn a_plugin_s_claims_wait_for_the_protected_area_question() {
     let now = std::fs::read_to_string(&table).unwrap();
     assert!(now.lines().nth(3).unwrap().contains(" ab "), "{now}");
 }
+
+/// A result's menu in Advanced Search: Copy and Copy All (Clipboard), then
+/// the plugins' commands (their own group, set apart after them), with no
+/// separator above the first row of the menu.
+#[test]
+fn advanced_search_s_row_menu_has_the_plugin_commands_after_copy_all() {
+    use mg_edit::{Command, Edit};
+    use mg_gff::{Struct, Value};
+    use mg_ui::search::{Condition, Kind};
+    let dir = mg_testkit::scratch_dir("cm-advanced-search-plugins");
+    let path = sample_module(&dir);
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut creature = Struct::new(4);
+    creature.set("Tag", Value::String(b"T000".to_vec()));
+    let mut v = Struct::new(0);
+    v.set("Name", Value::String(b"nQuest".to_vec()));
+    v.set("Type", Value::Dword(1));
+    v.set("Value", Value::Int(1));
+    creature.set("VarTable", Value::List(vec![v]));
+    let mut git = Gff::new(*b"GIT ");
+    git.root.set("Creature List", Value::List(vec![creature]));
+    let start = ResKey::parse("start", ResType::GIT).unwrap();
+    let set = Edit::SetResource { key: start, data: Some(git.to_bytes().unwrap()) };
+    app.ws.as_mut().unwrap().apply(Command::new("setup", vec![set])).unwrap();
+    app.plugin_dir = Some(example_plugins());
+    app.load_plugins();
+    app.enable_plugin("example.set-local", true);
+    let mut h = harness(app, 1280.0, 900.0);
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::AdvancedSearch));
+    h.run_steps(2);
+    h.state_mut().advanced_search.first =
+        Condition { kind: Kind::Variable, name: "nQuest".into(), ..Default::default() };
+    h.run();
+    h.get_by_label("Find").click();
+    h.run();
+    h.get_by_label_contains("creature T000").click_secondary();
+    h.run();
+    assert_eq!(menu_items(&h, "Set Local Variable…"), ["Copy", "Copy All", "Set Local Variable…"]);
+}

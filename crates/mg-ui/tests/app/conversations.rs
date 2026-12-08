@@ -488,6 +488,20 @@ fn a_conversation_link_goes_to_its_line() {
     h.run();
     h.get_by_label("Who are you?").click_secondary();
     h.run();
+    // The line's menu, top to bottom, with the editor's keys at the right.
+    assert_eq!(
+        menu_items(&h, "Delete Delete"),
+        [
+            "Go to Linked",
+            "Cut Ctrl+X",
+            "Copy Ctrl+C",
+            "Paste Ctrl+V",
+            "Paste As Link",
+            "Add Ctrl+A",
+            "Bookmark F5",
+            "Delete Delete"
+        ]
+    );
     h.get_by_label("Go to Linked").click();
     h.run();
     assert_eq!(h.state().dialog_views[&key].selected, Some(owned));
