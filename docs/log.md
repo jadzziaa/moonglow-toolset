@@ -1,5 +1,13 @@
 # Update log
 
+## 2026-12-08
+
+* **Fix**: **W, A, S, and D move the camera with a picture of a palette's Gallery clicked, and the Gallery's pictures stand in the middle of the palette** (the owner's report BR88; mg-uikit, mg-ui; [Areas](manual/04-areas.md#the-camera)).
+  * **Cause**: a click on a picture gives its grid the keyboard focus, so that the arrows choose pictures. The area view took any focus as a field typed in, and its camera keys, tool keys (R, B, M, F10), turning keys, and copy and paste did nothing.
+  * **Fix**: mg-uikit `gallery::grid_has_focus` tells a grid's focus from a field's. The area view's keys (`area_view::keyboard_taken`) are taken only by a field, and the arrows stay the grid's while it has the focus. Page Up and Page Down stay the grid's too. The List was not affected (its rows take no focus).
+  * **Margins**: a grid indented under its heading ran to the list's right edge, against the scroll bar. `gallery::centered_room` leaves the same margin on its right as its indent on its left, in the tiles palette (its groups and tiles) and the blueprint palettes' Gallery.
+  * Tests: `--test app palettes::wasd_moves_the_camera_with_a_tile_chosen_in_the_tiles_palette` (W, A, S, and D after a picture's click, with the pointer over the palette and over the area; the arrows still the grid's; then the List), which fails before the fix. Pictures: `screens.rs` `tile_gallery_keys`.
+
 ## 2026-12-07
 
 * **Fix**: **Fill spaces flat pieces and keeps to the ground under the press** (the owner's rulings "FP-1 A" and "FP-2 A", after BR86; mg-ui; [Painting placeables](manual/04-areas.md#painting-placeables)).

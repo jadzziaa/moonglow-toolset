@@ -8411,6 +8411,72 @@ fn tile_textures() {
     }
 }
 
+/// The tiles palette's Gallery with a feature chosen by a click on its
+/// picture, then W held with the pointer over the area's view: the
+/// camera moves (br88), and the grid's margins either side (br88).
+#[test]
+#[ignore]
+fn tile_gallery_keys() {
+    use egui::accesskit::Role;
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    app.settings.palette_gallery = true;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    h.run_steps(3);
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(5);
+    h.state_mut().palette.tiles = true;
+    h.state_mut().palette.filter = "wall".into();
+    for _ in 0..40 {
+        h.run_steps(2);
+    }
+    let view = egui::pos2(500.0, 450.0);
+    h.hover_at(view);
+    h.run_steps(2);
+    let count = h
+        .query_all_by(|n| n.role() == Role::List && n.label().as_deref() == Some("Groups"))
+        .next()
+        .and_then(|g| g.accesskit_node().data().size_of_set())
+        .expect("a grid of groups");
+    h.get_by(|n| {
+        n.role() != Role::List
+            && n.data().size_of_set() == Some(count)
+            && n.data().position_in_set() == Some(1)
+    })
+    .click();
+    for _ in 0..20 {
+        h.run_steps(2);
+    }
+    h.hover_at(view);
+    h.run_steps(2);
+    shoot(&mut h, &dir, "tile-gallery-keys-chosen");
+    let event = |pressed| egui::Event::Key {
+        key: egui::Key::W,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.event(event(true));
+    h.run_steps(4);
+    h.event(event(false));
+    h.run_steps(2);
+    shoot(&mut h, &dir, "tile-gallery-keys-after-w");
+}
+
 #[test]
 #[ignore]
 fn tile_gallery() {

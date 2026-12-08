@@ -886,7 +886,7 @@ keys, use Tools › Options › Keyboard.
 | Alt + middle click | Look at the ground that you clicked. The camera's focus goes there immediately, at the ground's height: on its walkmesh, or if there is none, on the tile's floor. The camera keeps its distance, turn, and tilt, as Alt + middle click does in Blender. A click on the sky or off the area does nothing. |
 | Wheel, or a pinch on a touchpad | Zoom. Hold Shift to zoom slowly. Ctrl also zooms slowly, unless the pointer is on a selected object that takes a scale. When you paint tiles, Shift belongs to the brush. |
 | Sideways scroll (a tilted wheel, a second wheel, two fingers sideways on a touchpad) | Move the camera left and right, as the screen shows them. |
-| Arrow keys, W A S D, or numpad 4, 6, 8, 2 | Move the camera. |
+| Arrow keys, W A S D, or numpad 4, 6, 8, 2 | Move the camera. After you click a picture in a palette's Gallery, the arrow keys choose pictures, and W A S D move the camera. |
 | Numpad 7, 9 | Turn. |
 | Numpad 1, 3 | Tilt. |
 | Z, C | Move the camera up, down. |
@@ -2547,7 +2547,8 @@ Right Dock). This works as the Terrain tab of Aurora does:
 
   In the Gallery, the rows are the folders and the heading of each
   terrain and crosser. Its pictures keep arrow keys of their own while
-  one of them has the focus.
+  one of them has the focus. W, A, S, and D still move the camera then,
+  and the area's letter keys still work.
 - In the **Gallery**, each terrain and crosser is a heading that opens
   and closes. Under it are pictures of every tile that it can make: each
   variant, and each transition to another terrain (none of a group's

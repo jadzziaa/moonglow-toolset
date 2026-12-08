@@ -4565,3 +4565,82 @@ fn delete_category_takes_the_builder_s_own() {
     assert_eq!(in_category(&found, shrines), both);
     assert_eq!(in_category(&found, ruins), Some(Vec::new()));
 }
+
+/// With a tile chosen in the tiles palette (its Gallery's picture or its
+/// list's row clicked), W, A, S, and D still move the area's camera: the
+/// picture grid's focus keeps the arrows, not the letters (br88).
+#[test]
+fn wasd_moves_the_camera_with_a_tile_chosen_in_the_tiles_palette() {
+    use egui::accesskit::Role;
+    let Some((mut h, area)) = area_harness("tiles-gallery-wasd") else { return };
+    h.set_size(egui::vec2(1600.0, 1400.0));
+    h.state_mut().palette.tiles = true;
+    h.state_mut().settings.palette_gallery = true;
+    show_palette(h.state_mut());
+    settle(&mut h);
+    h.state_mut().palette.filter = "wall".into();
+    settle(&mut h);
+    let target = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].orbit.unwrap().target;
+    let hold = |h: &mut Harness<'_, Moonglow>, key: egui::Key| {
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.event(event(true));
+        h.run_steps(4);
+        h.event(event(false));
+        h.run_steps(1);
+    };
+    // The pointer in the area's view: its camera takes the keys.
+    let centre = screen(&h, area, glam::Vec3::new(20.0, 20.0, 0.0));
+    h.hover_at(centre);
+    h.run_steps(2);
+    // A picture of the Gallery clicked: the tile chosen, its grid focused.
+    let count = h
+        .query_all_by(|n| n.role() == Role::List && n.label().as_deref() == Some("Tiles"))
+        .next()
+        .and_then(|g| g.accesskit_node().data().size_of_set())
+        .expect("a grid of tiles");
+    h.get_by(|n| {
+        n.role() != Role::List
+            && n.data().size_of_set() == Some(count)
+            && n.data().position_in_set() == Some(1)
+    })
+    .click();
+    settle(&mut h);
+    assert!(h.state().palette.tile_brush.is_some(), "a tile chosen");
+    let palette_at = h.ctx.pointer_hover_pos().unwrap();
+    for at in [palette_at, centre] {
+        h.hover_at(at);
+        h.run_steps(2);
+        for key in [egui::Key::W, egui::Key::A, egui::Key::S, egui::Key::D] {
+            let start = target(&h);
+            hold(&mut h, key);
+            let moved = target(&h) - start;
+            assert!(moved.length() > 0.1, "{key:?} moves the camera (pointer at {at:?})");
+        }
+    }
+    assert!(h.state().palette.tile_brush.is_some(), "the tile still chosen");
+    // The arrows stay the grid's while it has the focus.
+    let start = target(&h);
+    hold(&mut h, egui::Key::ArrowUp);
+    assert_eq!(target(&h), start, "the arrows are the grid's");
+    // The list: a tile's row clicked, the same.
+    h.state_mut().settings.palette_gallery = false;
+    settle(&mut h);
+    h.query_all_by(|n| {
+        n.role() != Role::List && n.label().is_some_and(|l| l.to_lowercase().contains("wall"))
+    })
+    .find(|n| n.rect().left() > centre.x)
+    .expect("a row of the list")
+    .click();
+    settle(&mut h);
+    h.hover_at(centre);
+    h.run_steps(2);
+    let start = target(&h);
+    hold(&mut h, egui::Key::W);
+    assert!((target(&h) - start).length() > 0.1, "W moves the camera after the list's click");
+}

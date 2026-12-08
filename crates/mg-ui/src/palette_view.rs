@@ -3293,6 +3293,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         found_at: picks,
         finding: finding.as_ref().map(|(_, path)| path.as_slice()),
         found_shown: false,
+        left: 0.0,
     };
     if find.is_in_order() {
         ui.weak("No exact matches: close ones");
@@ -3306,6 +3307,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     }
     let mut clear_filter = false;
     let mut list = scroll.show(ui, |ui| {
+        tree.left = ui.max_rect().left();
         // A row is one line: a name too long for the pane is cut short
         // (the pointer over it shows it whole, and its ResRef, tag and
         // challenge rating), as in the module tree. A wider pane shows
@@ -3677,6 +3679,10 @@ fn new_label(kind: BlueprintKind) -> String {
 
 /// What the palette tree is drawn with.
 struct Tree<'a> {
+    /// The left edge of the list's rows: a grid of pictures indented under
+    /// its category keeps as much room on its right
+    /// (`mg_uikit::gallery::centered_room`).
+    left: f32,
     game: &'a mg_rules::GameData,
     kind: BlueprintKind,
     custom: bool,
@@ -4628,8 +4634,8 @@ impl Tree<'_> {
     /// sight, a Shift+click's range).
     fn grid(&mut self, ui: &mut egui::Ui, rows: NodeRows<'_>, within: Within<'_>) {
         use mg_uikit::gallery::{GridLayout, label_height};
-        let seen = ui.clip_rect().right() - ui.cursor().left();
-        let room = ui.available_width().min(seen).max(1.0);
+        // (As much room on its right as its indent on its left, br88.)
+        let room = mg_uikit::gallery::centered_room(ui, self.left);
         let layout = GridLayout::grow(room, self.side, label_height(false, 2, self.detail()));
         let size = egui::vec2(room, layout.height(rows.len()));
         let (rect, grid) = ui.allocate_exact_size(size, egui::Sense::hover());

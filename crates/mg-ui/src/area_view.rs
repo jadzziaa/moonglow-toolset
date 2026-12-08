@@ -4261,7 +4261,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
     let over = ui.rect_contains_pointer(editor);
     app.area_hovered |= over;
     if over
-        && !ui.ctx().memory(|m| m.focused().is_some())
+        && !keyboard_taken(ui.ctx())
         && ui.input(|i| app.keymap.pressed(i, crate::keys::Cmd::SelectTiles))
     {
         tools::toggle(app, &mut view, tools::AreaTool::Tiles);
@@ -6687,7 +6687,7 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
     let placing = view.ghost_shown.as_ref().filter(|_| !on_hook).is_some()
         || crate::paint_mode::active(app).is_some()
         || view.pasting;
-    if placing && !ui.ctx().memory(|m| m.focused().is_some()) {
+    if placing && !keyboard_taken(ui.ctx()) {
         for (cmd, by) in turn_keys(view) {
             if ui.input(|i| app.keymap.pressed(i, cmd)) {
                 // (What is being pasted turns about where it is put down.)
@@ -6712,7 +6712,7 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
         }
     }
     // B, the shelf's Paint: the placeable brush on or off.
-    let typing = ui.ctx().memory(|m| m.focused().is_some());
+    let typing = keyboard_taken(ui.ctx());
     if !typing
         && !read_only
         && response.hovered()
@@ -6814,7 +6814,7 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
     let hovered = response.hovered();
 
     // Copy, cut and paste (egui's events, or the keys where it sends none).
-    let typing = ui.ctx().memory(|m| m.focused().is_some());
+    let typing = keyboard_taken(ui.ctx());
     let (copy, cut, pasted) = crate::widgets::copy_cut_paste(ui);
     if hovered && !typing {
         if (copy || cut) && !view.selection.is_empty() {
@@ -7740,12 +7740,15 @@ fn camera_input(
     use crate::keys::Cmd;
     // No key moves the camera while a field has the
     // keyboard (in a window over the view).
-    let typing = ui.memory(|m| m.focused().is_some());
+    // (A picture grid's focus is not a field's: it takes the arrows.)
+    let typing = keyboard_taken(ui.ctx());
+    let grid = mg_uikit::gallery::grid_has_focus(ui.ctx());
     // Nor the arrow keys while they are the palette's (after a click in
-    // its tree, until the pointer is back in an area's view).
+    // its tree, until the pointer is back in an area's view) or a picture
+    // grid's (it has the focus).
     // Nor the letters and digits while a tree goes to its lines by them.
     let taken = crate::keys::Taken {
-        arrows: crate::palette_view::has_arrows(ui.ctx()),
+        arrows: grid || crate::palette_view::has_arrows(ui.ctx()),
         letters: crate::palette_view::letters_taken(ui.ctx()),
     };
     let focus_selection =
@@ -7786,6 +7789,13 @@ fn camera_input(
         view.orbit = Some(Orbit::overview_over(model, view.ground.as_ref()));
     }
     focus_selection
+}
+
+/// Whether a field (or another widget) has the keyboard, so the view's
+/// letter keys are not its: a picture grid's focus is not (it takes the
+/// arrows and the Page keys alone, `mg_uikit::gallery::grid_has_focus`).
+pub(crate) fn keyboard_taken(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focused().is_some()) && !mg_uikit::gallery::grid_has_focus(ctx)
 }
 
 /// The objects (shown) whose position shows inside `rect`.
@@ -8004,7 +8014,7 @@ fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
     let placing = egui::DragAndDrop::has_any_payload(ctx) && view.ghost_shown.is_some();
     view.snap_dragging =
         placing || view.paint.painting || view.drag.is_some_and(|d| !matches!(d, Drag::Box { .. }));
-    let typing = ctx.memory(|m| m.focused().is_some());
+    let typing = keyboard_taken(ctx);
     view.snap_flipped = view.snap_dragging
         && !typing
         && ctx.input(|i| i.key_down(SNAP_FLIP) && !i.modifiers.command);
