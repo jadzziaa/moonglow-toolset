@@ -2592,7 +2592,7 @@ fn texture(d: &mut Doctor, source: &str, key: ResKey, layer: usize) {
     }
     let Ok(start) = d.rm.layers()[layer].container.read_start(&key, 128) else { return };
     if !mg_image::dds::is_luminance_alone(&start)
-        || d.rm.texture_layer(key.resref) != Some((ResType::DDS, layer))
+        || mg_rules::drawn_texture_layer(d.rm, key.resref) != Some((ResType::DDS, layer))
         || d.rm.contains(&ResKey::new(key.resref, ResType::PLT))
     {
         return;

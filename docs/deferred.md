@@ -828,7 +828,7 @@ Nothing open.
   `batch6_procedure_on_dds` drew the zombie's coals and the floor stones
   under the same procedure flat gray, as Moonglow draws all three. What
   tells the two apart (the TXI's `channelscale`, `channeltranslate`,
-  `defaultwidth` or `alphamean`, or the picture) is not known. No builder
+  `defaultwidth`, or `alphamean`, or the picture) is not known. No builder
   content is known to hit it: the game's and the Abyss tileset's lava
   have a TGA, which both now draw. Deferred because it goes beyond
   BR87's fix and needs a client reading of its own: cards that change one

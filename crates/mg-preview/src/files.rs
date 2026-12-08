@@ -289,7 +289,9 @@ impl<'a> Gatherer<'a> {
                 }
             }
         }
-        let image = self.rm.texture_type(resref).is_some_and(|t| self.add(resref, t));
+        // (A rippling texture's TGA wherever it is, as the game reads it.)
+        let image = mg_rules::drawn_texture_layer(self.rm, resref)
+            .is_some_and(|(t, _)| self.add(resref, t));
         let plt = self.add(resref, ResType::PLT);
         let txi = self.add(resref, ResType::TXI);
         if !(material || image || plt || txi) {
@@ -452,7 +454,8 @@ pub fn textures(game: &GameData, preview: &Preview) -> Textures {
         .keys()
         .map(|&r| {
             let plt = || rm.find(&ResKey::new(r, ResType::PLT)).map(|i| (ResType::PLT, label(i)));
-            let image = rm.texture_layer(r).map(|(t, i)| (t, label(i))).or_else(plt);
+            let image =
+                mg_rules::drawn_texture_layer(rm, r).map(|(t, i)| (t, label(i))).or_else(plt);
             let name = r.to_string().to_ascii_lowercase();
             GatheredTexture {
                 image,

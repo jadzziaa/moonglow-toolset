@@ -3048,6 +3048,7 @@ dependencies = [
  "mg-2da",
  "mg-core",
  "mg-gff",
+ "mg-image",
  "mg-mdl",
  "mg-resman",
  "mg-schema",

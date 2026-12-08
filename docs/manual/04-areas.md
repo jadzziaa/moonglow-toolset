@@ -3104,7 +3104,10 @@ these:
 
   **TXI** says that the texture has one. A DDS beats a TGA of the same
   name within the folders, within the haks, and within the archives of
-  the game, in turn, as in the game.
+  the game, in turn, as in the game. A texture whose TXI has the
+  rippling procedure (`proceduretype arturo`) and is not shiny water is
+  the exception: the game reads its TGA wherever the TGA is, over any
+  DDS. The game's lava, `tde01_lava01`, is one of these.
 - What draws it, one line for each way:
   - As which slot of which mesh nodes: **diffuse**, **normal**,
     **specular**, **roughness**, **height**, **illumination**, or

@@ -1777,8 +1777,12 @@ fn batch6_procedure_on_dds() {
 /// alone with the TXI (`tgaonly`), and its DDS and TGA together without a
 /// TXI (`plain`). Beside it, Moonglow's area view.
 ///
-/// Seen: see `docs/findings.md`, "A DDS with a rippling procedure loses
-/// its picture".
+/// Seen (2026-12-07, 89.8193.37): `stock`, `both`, `tgaonly` and `plain`
+/// the lava's picture, `ddsonly` not drawn at all (the floor through it).
+/// The second run (the floor's DDS over the key's as `tde01_lava01.dds`):
+/// `stock` still the lava's picture, the key's TGA. Moonglow drew
+/// `stock`, `ddsonly` and `both` flat gray before BR87's fix; after it,
+/// only `ddsonly`.
 #[test]
 #[ignore]
 fn procedure_dds_beside_tga() {

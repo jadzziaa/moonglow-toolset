@@ -207,7 +207,7 @@ impl Assets for ResMan {
         };
         // A texture with the rippling procedure (not shiny water) is read
         // from its TGA wherever that is ([`ResMan::texture_tga_first`]).
-        let rippling = txi.arturo() && !txi.water();
+        let rippling = txi.reads_tga_first();
         let mut loaded = None;
         let mut plain = || {
             let read =

@@ -2636,10 +2636,11 @@ and under a DDS of a higher one. That is the reverse of the order for
 other textures, where a DDS anywhere in a class of layers wins over a
 TGA. The game's `tde01_lava01` (the lava of tde01 and of the Abyss
 tileset, a DXT1 DDS and a TGA both in the game's key, TXI `proceduretype
-arturo` with `distort 1`) is drawn as its TGA, rippling; so is the same
+arturo` with `distort 1`) is drawn with its TGA's picture (one still
+was taken: its moving was not compared); so is the same
 pair in `override/`, and the key's TGA under the floor's DDS put in
 `override/` as `tde01_lava01.dds`. The game ships four more such pairs:
-`c_air_skin`, `c_water_skin`, `tic01_water01` and `tin01_water02`.
+`c_air_skin`, `c_water_skin`, `tic01_water01`, and `tin01_water02`.
 The lava's DDS alone with its TXI is not drawn at all in this reading
 (the floor shows through the card), where the zombie's coals and the
 floor stones above were drawn gray.

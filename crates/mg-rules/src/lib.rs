@@ -36,6 +36,21 @@ pub mod placement;
 pub mod rows;
 pub mod spell_warnings;
 pub mod tint;
+
+/// Where the game reads the texture it draws of a name, and its type: a
+/// DDS before a TGA in each class of layers ([`ResMan::texture_layer`]),
+/// or, for a texture whose TXI has the rippling procedure and is not shiny
+/// water ([`mg_image::txi::Txi::reads_tga_first`]), its TGA wherever it is
+/// ([`ResMan::texture_layer_tga_first`]). Seen in the client:
+/// `procedure_dds_beside_tga` (builder report BR87).
+pub fn drawn_texture_layer(rm: &mg_resman::ResMan, resref: ResRef) -> Option<(ResType, usize)> {
+    let txi = rm.get(&ResKey::new(resref, ResType::TXI)).ok();
+    if txi.is_some_and(|d| mg_image::txi::Txi::parse(&d).reads_tga_first()) {
+        rm.texture_layer_tga_first(resref)
+    } else {
+        rm.texture_layer(resref)
+    }
+}
 pub use challenge::Challenge;
 pub use creatures::{ClassSpells, CreatureSheet, CreatureStats};
 pub use items::{ItemProperty, ItemValue};
@@ -691,6 +706,37 @@ mod tests {
     use mg_tlk::TlkEntry;
 
     use super::*;
+
+    /// The texture the game draws of a name: a rippling one's TGA wherever
+    /// it is (under the override's DDS here), shiny water's and any
+    /// other's DDS first in each class (`procedure_dds_beside_tga`).
+    #[test]
+    fn the_drawn_texture_of_a_rippling_name_is_its_tga() {
+        use mg_resman::{LayerClass, MemContainer, priority};
+        let key = |n: &str, t| ResKey::new(ResRef::from_str(n).unwrap(), t);
+        let mut game = MemContainer::new();
+        let mut over = MemContainer::new();
+        for name in ["lava", "pool", "plain"] {
+            game.insert(key(name, ResType::TGA), b"tga".to_vec());
+            over.insert(key(name, ResType::DDS), b"dds".to_vec());
+        }
+        game.insert(key("lava", ResType::TXI), b"proceduretype arturo\n".to_vec());
+        game.insert(
+            key("pool", ResType::TXI),
+            b"proceduretype arturo\nbumpmaptexture shinywater\n".to_vec(),
+        );
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "key:nwn_base", LayerClass::Key, game);
+        rm.add(priority::OVERRIDE, "override", LayerClass::Directory, over);
+        let drawn = |n: &str| {
+            let (t, i) = drawn_texture_layer(&rm, ResRef::from_str(n).unwrap()).unwrap();
+            (t, rm.layers()[i].label.clone())
+        };
+        assert_eq!(drawn("lava"), (ResType::TGA, "key:nwn_base".into()));
+        assert_eq!(drawn("pool"), (ResType::DDS, "override".into()));
+        assert_eq!(drawn("plain"), (ResType::DDS, "override".into()));
+        assert!(drawn_texture_layer(&rm, ResRef::from_str("none").unwrap()).is_none());
+    }
 
     fn data() -> GameData {
         let mut mem = MemContainer::new();
