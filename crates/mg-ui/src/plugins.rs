@@ -458,8 +458,10 @@ pub(crate) fn menu_on(
 }
 
 /// The plugins' commands for what a right-click menu is on (`kinds`),
-/// after a separator, as the menu's last group before Variables and
-/// Properties: the one chosen, by its place in `commands`.
+/// the rows of the menu's Plugins group (`MenuGroup::Plugins`, which the
+/// kit sets apart: after the menu's own commands, above Delete, Variables
+/// and Properties): the one chosen, by its place in `commands`. They
+/// draw no separator of their own.
 pub(crate) fn menu_commands(
     ui: &mut egui::Ui,
     commands: &[PluginCommand],
@@ -470,7 +472,6 @@ pub(crate) fn menu_commands(
     if fitting.is_empty() {
         return None;
     }
-    mg_uikit::menu_separator(ui);
     let mut chosen = None;
     nested_commands(ui, &fitting, 0, &mut chosen);
     chosen

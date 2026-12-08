@@ -285,3 +285,131 @@ fn a_form_s_menu_stays_open_for_its_fields() {
     h.run();
     assert!(h.query_by_label("Name").is_none(), "closed by a click outside");
 }
+
+/// A menu's groups ([`mg_uikit::menu_groups`]): drawn in the kit's order
+/// whatever order the menu's code names them in; a separator (9 high)
+/// after a group of two rows or more and after the About line, and above
+/// the plugins' commands, Delete and Properties; groups of one row run
+/// together; a group with no rows draws nothing, so no separator begins or
+/// ends a menu and no two meet.
+#[test]
+fn a_menu_s_groups_are_in_the_kit_s_order_with_its_separators() {
+    use mg_uikit::MenuGroup as G;
+    // (What each group adds, and the rows expected top to bottom with the
+    // gap above each.)
+    type Case = (&'static [(G, &'static [&'static str])], &'static [(&'static str, f32)]);
+    let cases: [Case; 4] = [
+        // Lone groups run together; Delete and Properties stand apart.
+        (
+            &[
+                (G::Properties, &["Properties"]),
+                (G::Delete, &["Delete"]),
+                (G::Export, &["Export"]),
+                (G::Edit, &["Rename…"]),
+                (G::Open, &["Edit"]),
+            ],
+            &[
+                ("Edit", 0.0),
+                ("Rename…", 0.0),
+                ("Export", 0.0),
+                ("Delete", 9.0),
+                ("Properties", 9.0),
+            ],
+        ),
+        // A group of several rows is followed by a separator; a lone
+        // group before one is not.
+        (
+            &[
+                (G::Open, &["Go to Linked"]),
+                (G::Clipboard, &["Cut", "Copy", "Paste"]),
+                (G::New, &["Add"]),
+                (G::View, &["Bookmark"]),
+            ],
+            &[
+                ("Go to Linked", 0.0),
+                ("Cut", 0.0),
+                ("Copy", 0.0),
+                ("Paste", 0.0),
+                ("Add", 9.0),
+                ("Bookmark", 0.0),
+            ],
+        ),
+        // One group alone: no separator anywhere. The plugins' commands
+        // stand apart from a lone row.
+        (&[(G::Open, &["View", "Preview"])], &[("View", 0.0), ("Preview", 0.0)]),
+        (&[(G::Open, &["View"]), (G::Plugins, &["Fix Tags"])], &[("View", 0.0), ("Fix Tags", 9.0)]),
+    ];
+    for theme in Theme::ALL {
+        for (adds, expected) in cases {
+            let mut h = Harness::new_ui(|ui| {
+                mg_uikit::apply(ui.ctx(), theme);
+                let frame = egui::Frame::menu(ui.style()).inner_margin(mg_uikit::menu::MENU_MARGIN);
+                frame.show(ui, |ui| {
+                    ui.set_width(240.0);
+                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+                        mg_uikit::menu_rows(ui);
+                        mg_uikit::menu_groups(ui, |ui, group| {
+                            for (g, rows) in adds {
+                                if *g == group {
+                                    for row in *rows {
+                                        let _ = ui.button(*row);
+                                    }
+                                }
+                            }
+                        });
+                    });
+                });
+            });
+            h.run();
+            let mut bottom: Option<f32> = None;
+            for (row, gap) in expected {
+                let r = h.get_by_label(row).rect();
+                assert_eq!(r.height(), MENU_ROW, "{theme:?}: {row} is a row high");
+                assert_eq!(r.width(), 240.0, "{theme:?}: {row} runs edge to edge");
+                if let Some(bottom) = bottom {
+                    assert_eq!(r.top() - bottom, *gap, "{theme:?}: the gap above {row}");
+                }
+                bottom = Some(r.bottom());
+            }
+        }
+    }
+}
+
+/// The About line of a menu's groups is followed by a separator though it
+/// is one line, and a menu's groups size the menu: a popup of them is as
+/// wide as its widest row and as high as its rows and separators.
+#[test]
+fn a_menu_s_about_line_stands_apart_and_groups_size_their_menu() {
+    use mg_uikit::MenuGroup as G;
+    let size = RefCell::new(egui::Vec2::ZERO);
+    let mut h = Harness::new_ui(|ui| {
+        mg_uikit::apply(ui.ctx(), Theme::Dark);
+        let r = ui
+            .with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                mg_uikit::menu_rows(ui);
+                mg_uikit::menu_groups(ui, |ui, group| match group {
+                    G::About => {
+                        mg_uikit::menu_note(ui, "3 objects chosen");
+                    }
+                    G::Open => {
+                        let _ = ui.button("Go To");
+                    }
+                    G::Delete => {
+                        let _ = ui.button("Delete the Three of Them");
+                    }
+                    _ => {}
+                });
+            })
+            .response;
+        *size.borrow_mut() = r.rect.size();
+    });
+    h.run();
+    let note = h.get_by_label("3 objects chosen").rect();
+    let go = h.get_by_label("Go To").rect();
+    let delete = h.get_by_label("Delete the Three of Them").rect();
+    assert_eq!(go.top() - note.bottom(), MENU_SEPARATOR, "a separator after the About line");
+    assert_eq!(delete.top() - go.bottom(), MENU_SEPARATOR, "and above Delete");
+    let size = *size.borrow();
+    assert_eq!(size.y, delete.bottom() - note.top(), "as high as its rows and separators");
+    assert!(size.x >= delete.width(), "as wide as its widest row: {size:?}");
+}

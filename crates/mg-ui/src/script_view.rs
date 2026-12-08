@@ -1928,7 +1928,11 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
                                 convert = Some(tabs);
                             }
                         }
-                        // The plugins' commands for scripts, run on this one.
+                        // The plugins' commands for scripts, run on this one,
+                        // set apart as a menu's Plugins group is.
+                        if commands.iter().any(|c| c.fits(&script_kinds)) {
+                            mg_uikit::menu_separator(ui);
+                        }
                         plugin_chosen = crate::plugins::menu_commands(ui, &commands, &script_kinds);
                     });
                 if let Some(step) = step {

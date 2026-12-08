@@ -20,7 +20,10 @@
 //!   in `on-fill` where the row is lit (egui draws a row's shortcut text
 //!   weak, which does not read on `accent-fill`);
 //! - [`menu_form`]: a menu that holds a form (`.pop-body`: padding
-//!   4 10 6, a gap of 6 between its parts).
+//!   4 10 6, a gap of 6 between its parts);
+//! - [`menu_groups`] and [`MenuGroup`]: a context menu's rows in the one
+//!   order of groups every menu has them, its separators put between the
+//!   groups by one rule (`docs/style-guide.md`, Context Menus).
 //!
 //! Where no theme was applied to the context, each is egui's own (a
 //! weak label, a separator, a check box, a radio, a button's shortcut
@@ -30,7 +33,7 @@ use std::sync::Arc;
 
 use egui::{
     Atom, Button, Galley, IdSalt, InnerResponse, IntoAtoms, Margin, Rect, Response, Role, Sense,
-    TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+    TextStyle, TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use crate::controls::{self, BOX, Look};
@@ -352,4 +355,125 @@ pub fn menu_form<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
             add(ui)
         })
         .inner
+}
+
+/// A group of a context menu's rows. Every menu has its groups in the one
+/// order of [`MENU_GROUPS`], whatever it was opened on, so that a builder
+/// finds a command at the same height in each (`docs/style-guide.md`,
+/// Context Menus). A menu leaves out the groups it has no rows for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MenuGroup {
+    /// A line that says what the menu acts on, where that is not the one
+    /// thing under the pointer: "3 objects chosen", "Tile 2, 3", why an
+    /// area is read-only.
+    About,
+    /// What opens the thing, looks at it or goes somewhere from it, and
+    /// changes nothing: Edit or View (what a double-click does) first,
+    /// Preview, Open in Moonglow Viewer, its parts (Conversation,
+    /// Inventory), Go To, Find in Palette, Find References.
+    Open,
+    /// The commands that change the thing, which every thing of its sort
+    /// has: Adjust Location…, Position, Arrange, Rename…, Lock.
+    Edit,
+    /// The commands of this kind of thing alone: a door's Initial State, a
+    /// placeable's Make Static, a creature's Levelup Wizard…, an area's
+    /// Placeables.
+    Kind,
+    /// Cut, Copy, Paste and what copies a text of the thing (Copy Name,
+    /// Copy ResRef), then Edit Copy… (a copy under a new name).
+    Clipboard,
+    /// What makes something new here, or acts at the point clicked: New
+    /// Creature…, Add Category…, Add Light Here, Set Start Location Here,
+    /// Test From Here.
+    New,
+    /// How the thing is listed, shown or selected, the thing itself left
+    /// as it is: Add to Favorites, Hide Column, Bookmark, Select All
+    /// Listed, a window's Minimize.
+    View,
+    /// What writes the thing out or keeps it for another place: Export,
+    /// Save As…, Extract…, Reuse.
+    Export,
+    /// The plugins' commands for the thing.
+    Plugins,
+    /// What takes the thing away: Delete, Remove, a tab's Close.
+    Delete,
+    /// Variables… and Properties, which end a menu as they end Aurora's.
+    Properties,
+}
+
+/// The order of a context menu's groups, top to bottom: the one place
+/// that decides it for every menu built with [`menu_groups`].
+pub const MENU_GROUPS: [MenuGroup; 11] = [
+    MenuGroup::About,
+    MenuGroup::Open,
+    MenuGroup::Edit,
+    MenuGroup::Kind,
+    MenuGroup::Clipboard,
+    MenuGroup::New,
+    MenuGroup::View,
+    MenuGroup::Export,
+    MenuGroup::Plugins,
+    MenuGroup::Delete,
+    MenuGroup::Properties,
+];
+
+impl MenuGroup {
+    /// Whether the group stands apart from the rows above it whatever
+    /// their number: the plugins' commands (not Moonglow's own), what
+    /// takes the thing away, and the menu's last rows.
+    pub fn set_apart(self) -> bool {
+        matches!(self, MenuGroup::Plugins | MenuGroup::Delete | MenuGroup::Properties)
+    }
+}
+
+/// A context menu's rows, group by group: `add` is called once for each
+/// group of [`MENU_GROUPS`], in that order, and adds the rows the menu
+/// has for it (none for a group it leaves out), so the order of a menu's
+/// rows is the kit's and not the order its code was written in.
+///
+/// The separators are the kit's too, by one rule: a separator follows
+/// every group of two rows or more and the [`MenuGroup::About`] line, and
+/// stands above the groups set apart ([`MenuGroup::set_apart`]: the
+/// plugins' commands, Delete, Properties); groups of one row run
+/// together. None begins or ends a menu, and no two meet, since a group
+/// with no rows draws nothing. `add` draws no separator between groups
+/// itself (one inside a group, between two sets of its rows, is its own).
+///
+/// For the rows of a menu, a submenu's too (the groups of a submenu are
+/// its own): `mg_uikit::context_menu(&r, |ui| mg_uikit::menu_groups(ui,
+/// |ui, group| match group { MenuGroup::Open => { … } _ => {} }))`.
+pub fn menu_groups(ui: &mut Ui, mut add: impl FnMut(&mut Ui, MenuGroup)) {
+    let themed = theme::applied(ui.ctx()).is_some();
+    let gap = if themed { MENU_SEPARATOR } else { ui.spacing().item_spacing.y.max(6.0) };
+    // The group drawn last, and whether it stands apart from the next
+    // (it has several rows, or is the menu's About line).
+    let mut above: Option<bool> = None;
+    for group in MENU_GROUPS {
+        let apart = above.is_some_and(|ends| ends || group.set_apart());
+        // The group's rows in a child of the menu, a separator's height
+        // down where one would stand: whether the group has rows is known
+        // only once `add` has drawn them, and a separator is drawn before
+        // them or not at all.
+        let room = ui.available_rect_before_wrap();
+        let top = room.top() + if apart { gap } else { 0.0 };
+        let rows = Rect::from_min_max(pos2(room.left(), top), room.max.max(pos2(room.left(), top)));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rows).layout(*ui.layout()));
+        add(&mut child, group);
+        let drawn = child.min_rect();
+        if drawn.height() <= 0.0 {
+            continue;
+        }
+        if apart && !ui.is_sizing_pass() {
+            let color = match themed {
+                true => ui.tokens().line_soft,
+                false => ui.visuals().widgets.noninteractive.bg_stroke.color,
+            };
+            let y = (room.top() + (gap - 1.0) / 2.0).round();
+            let line = Rect::from_min_max(pos2(room.left(), y), pos2(room.right(), y + 1.0));
+            ui.painter().rect_filled(line, 0.0, color);
+        }
+        ui.allocate_rect(drawn.with_min_y(room.top()), Sense::hover());
+        let several = drawn.height() > 1.5 * ui.spacing().interact_size.y;
+        above = Some(several || group == MenuGroup::About);
+    }
 }

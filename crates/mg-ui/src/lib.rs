@@ -49,6 +49,7 @@ pub mod light_maker;
 pub mod lighting;
 mod list_keys;
 mod manual;
+mod menu;
 mod minimap;
 mod minimap_export;
 mod model_textures;
