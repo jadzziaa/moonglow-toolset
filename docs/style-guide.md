@@ -4,17 +4,20 @@ title: Interface text style guide
 description: How Moonglow's interface text is written - which text takes title case and which sentence case, how tooltips are kept short, and the spelling - for every change that adds or changes a label, a heading, a tooltip or a message.
 tags: [style, interface, text, guide]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T21:13:52Z }
 sources:
   - id: owner
     resource: conversation with the owner, 2026-11-08
     title: 'The owner''s observations: headings in title case, in American English; tooltips concise as industry tooltips are, few semicolons; a style guide for future agents'
   - id: owner-2026-12-03
     resource: conversation with the owner, 2026-12-03
-    title: 'No contractions and the serial comma in all text (house style); ASD-STE100 for the manual and release notes'
+    title: No contractions and the serial comma in all text (house style); ASD-STE100 for the manual and release notes
   - id: toolbar-ruling
     resource: docs/area-toolbar-proposal.md (the owner's ruling, 2026-12-06)
     title: 'Toolbar 6A: an icon alone has the tooltip "Name: what it does"'
+  - id: context-menus
+    resource: docs/context-menus-proposal.md (2026-12-08, the rulings CM-1 to CM-9 open)
+    title: 'Context menus: one model (the groups, their order, and the rules for rows)'
 ---
 
 # Interface text style guide
@@ -92,6 +95,43 @@ Where there is nothing more to say than the name, the name alone is
 the tooltip (**Show Creatures**). The same control drawn with its words
 (a popover's row) keeps a tooltip that begins with what it does. The
 owner's ruling on the area toolbar, 2026-12-06.
+
+## Context menus
+
+Every right-click menu has its rows in the same groups, in the same
+order ([the model](context-menus-proposal.md)). The kit draws the
+order and the separators (`mg_uikit::menu_groups`): a menu's code names
+the group of each row and draws no separator between groups.
+
+| Group | Holds |
+|---|---|
+| About | One line that says what the menu acts on (**3 objects chosen**) |
+| Open | What opens the thing, looks at it, or goes somewhere from it. The default command is first |
+| Edit | The commands that change the thing and that every thing of its sort has |
+| Kind | The commands of this kind of thing alone |
+| Clipboard | **Cut**, **Copy**, **Paste**, **Paste As Link**, in this order, then the copies of a text |
+| New | What makes something new, or acts at the point clicked |
+| View | How the thing is listed, shown, or selected |
+| Export | What writes the thing out |
+| Plugins | The plugins' commands |
+| Delete | What takes the thing away |
+| Properties | **Variables…** and **Properties**, the last rows, as in Aurora |
+
+- **One command, one label.** The shared labels are in mg-ui's
+  `menu::labels`: **Edit** opens a thing in its editor and **View**
+  opens it read-only, **Edit Copy…** makes a copy and opens it,
+  **Delete** takes a thing out of the module, and **Remove** takes it
+  out of a list that does not own it.
+- **A row that cannot apply is left out.** A row that applies and
+  cannot run now stays, grayed, with a tooltip that says why
+  (**Nothing copied to paste**).
+- **A key is at the row's right**, as in the menu bar, never in the
+  label.
+- **A count follows the verb**: **Delete 3**, **Export 3…**, **Edit 3
+  Together**.
+- **A submenu** holds a run of related commands of one sort that would
+  make the menu too long: as a rule, four or more.
+- **The same row has the same tooltip** in every menu.
 
 ## Words
 

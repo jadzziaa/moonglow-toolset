@@ -3,7 +3,7 @@ type: Manual Page
 title: Modules
 description: Modules - opening and saving, where things are used and renaming, find and replace, advanced search, nasher projects, merging in git (mg merge-gff as the merge driver), the project file (moonglow.toml) and its field names ([fields.<type>]), your builder code, described variables (variables.toml, and their fields on the Project Variables page), claimed and protected areas (the claims table), the project's commands (File › Project, update and submit, one run as the module opens), recovering unsaved work, Module Properties, haks and talk tables, the hak editor, the 2DA editor, import and export.
 tags: [manual, modules, haks, nasher]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-07T08:19:09Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Modules
@@ -239,8 +239,8 @@ area, conversation, or blueprint.
   - Click a place to go there: the area with the object selected, the
     conversation line, or the script line.
   - Right-click a place (or press Shift+F10 when the keyboard is on it)
-    to open a menu. The menu has a plugin's commands for the place, then
-    **Copy** and **Copy All**.
+    to open a menu. The menu has **Copy** and **Copy All**, then a
+    plugin's commands for the place.
   - **Copy** copies the place, then the resource and field that name it,
     as one line.
   - **Copy All** copies every place in the list.
@@ -467,8 +467,8 @@ creature GUARD_01 › item OLD_SWORD`, `sword.uti`, `keep (area)`. Beside
 each place is what matched (`Skill Bonus: Hide +5`, `sDeidad (string) =
 "Ezra"`).
 - Click a result to go there.
-- Right-click a result for a plugin's commands for it, then **Copy** and
-  **Copy All**. **Copy** copies its place and what matched, as one line.
+- Right-click a result for **Copy** and **Copy All**, then a plugin's
+  commands for it. **Copy** copies its place and what matched, as one line.
   **Copy All** copies every result in the list, checked or not.
 - When the keyboard is on a result's place (Tab), Shift+F10 opens that
   menu and Ctrl+C copies the result.
@@ -1687,7 +1687,8 @@ These use the pattern:
 - **Reuse › Add to Palette** (`ab_wswls003` for a placed `nw_wswls001`);
 - **Setup Store**'s conversation and script (`ab_store001`,
   `ab_openstore001`);
-- **Copy…** and **Edit Copy…** (`ab_nw_chicken001`);
+- **Edit Copy…** in the module tree and in the palette
+  (`ab_nw_chicken001`);
 - the Script Wizard's names (`ab_sc_001`, `ab_at_001`);
 - **New Script…**, **New Conversation…**, **New NUI Window…**, and **Add
   Popup Text…**. Their name starts with the code, and the cursor is where
@@ -3075,11 +3076,11 @@ You can then look it over and save it.
   other way. Size sorts the largest first.
   - Click to select. Ctrl+click adds to the selection. Shift+click
     selects from the one clicked last to this one.
-  - Right-click for **View**, **Edit Table** (a 2DA), **Rename…**,
-    **Open in Moonglow Viewer** (a model, a walkmesh, a texture, or a
-    blueprint, as the hak has it now: see [Open in Moonglow
-    Viewer](02-main-window.md#open-in-moonglow-viewer)), **Extract…**,
-    and **Remove**. If the row is selected, **Extract…**
+  - Right-click for **View**, **Edit Table** (a 2DA), **Open in
+    Moonglow Viewer** (a model, a walkmesh, a texture, or a blueprint,
+    as the hak has it now: see [Open in Moonglow
+    Viewer](02-main-window.md#open-in-moonglow-viewer)), **Rename…**,
+    **Extract…**, and **Remove**. If the row is selected, **Extract…**
     and **Remove** apply to all the selected rows. If it is not
     selected, they apply to that row only.
   - The table gets the keys when you click it, reach it with F6, or

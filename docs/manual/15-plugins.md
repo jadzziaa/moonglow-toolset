@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugins
 description: Plugins for the people who use them - what a plugin can and cannot do, installing, enabling and removing, a project's own plugins (asked about when the project is opened), a plugin's settings, commands, exporters and importers, wizards, panels (and pages of Properties), checks and the fixes beside their findings, what plugins do by themselves (before a save, on a paste, on what a wizard makes), the console, the command line and when something goes wrong.
 tags: [manual, plugins]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:44:30Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Plugins
@@ -355,7 +355,7 @@ also in their right-click menus:
 - the menu of the script editor;
 - the rows of Find References and Advanced Search.
 
-The command comes after the menu's own commands, above Variables and
+The command comes after the menu's own commands, before Delete and
 Properties. It acts on what you clicked: every object selected in the area
 view, every blueprint chosen in the palette, or every item of a group or a
 category. A command may be only for placed objects or only for blueprints.

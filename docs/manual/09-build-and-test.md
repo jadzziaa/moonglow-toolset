@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T13:35:24Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Build, verify and test
@@ -74,6 +74,7 @@ End move the choice. Enter or a double-click goes to the resource. A
 right-click on a row chooses the row and opens a menu. Shift+F10 opens
 the same menu for the chosen row. The menu has these commands:
 
+- **Mark as Used**: only on an Unused result.
 - **Copy**: copies the finding as one line, with its whole message.
 - **Copy All**: copies every finding, listed under every heading.
 

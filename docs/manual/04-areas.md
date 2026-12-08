@@ -3,14 +3,14 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T08:19:36Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T22:00:47Z }
 ---
 
 # Areas
 
 To open an area in the **area viewer**, double-click the area in the
-module tree. You can also right-click the area and choose **View
-Area**. The area viewer draws the tiles and objects of the area with the
+module tree. You can also right-click the area and choose
+**Edit**. The area viewer draws the tiles and objects of the area with the
 area's lighting, fog, and sky, by day or by night.
 
 An area opens with the camera looking straight down at the middle of the
@@ -1379,9 +1379,28 @@ others keep their places and turns around it.
 - A right-click on an object that is not selected selects it first.
 - Where only the outlines of triggers or encounters are under the
   pointer, one that is already selected stays selected.
-- Properties is last, as in Aurora.
+- The items are in groups, with separators between them. From the top:
+  - the items that open or look (**Preview**, **Open in Moonglow Viewer**,
+    **Conversation**, **Inventory**, **Find in Palette**, **Go to
+    Destination**, **Go to What Leads Here**, and **Focus Selection**);
+  - **Adjust Location…**, **Position**, **Arrange**, **Lock**, and
+    **Unlock All**;
+  - the commands of the kind of object;
+  - **Cut**, **Copy**, and **Paste**;
+  - the items that make something or act where you clicked
+    (**Add Light Here**, **Add Spawn Point**, **Create Waypoint**,
+    **Set Start Location Here**, and **Test**);
+  - **Reuse**;
+  - the commands of the plugins, and **The Area**;
+  - **Delete** (the Delete key);
+  - **Variables…** and **Properties**, last, as in Aurora.
+- The menu leaves out an item that cannot apply to the selection. For
+  example, **Arrange** shows only with two or more objects selected.
+- With several objects selected, the menu has no **Preview**, **Find in
+  Palette**, or **Variables…**. It has **Properties** when all the
+  objects are of one kind.
 
-The menu has these items:
+Some of the items are these:
 
 - **Find in Palette**: for one object at a time. Moonglow leaves it out
   when several objects are selected. It is also in a read-only area.
@@ -1675,7 +1694,8 @@ The menu has these items:
 - **Lock**: you cannot select locked objects with a click or a box. Thus
   you can work around them: a click on a locked object picks what is
   behind it.
-  - **Unlock All** (on any part of the area) frees them.
+  - **Unlock All** frees them. It shows the number of locked objects. It
+    is in the menu on any part of the area while some objects are locked.
   - Moonglow marks a locked object with a field of its own
     (`MG_Locked`). The game ignores this field.
   - Aurora drops the field when it saves, which unlocks the object.
@@ -1690,6 +1710,10 @@ The menu has these items:
   **Turn On**. Triggers and encounters: **Redraw Polygon**, and **Remove
   Corner** when you right-click a corner of a selected one. Encounters:
   **Add Spawn Point** (at the point that you right-clicked).
+- **Cut** (Ctrl+X), **Copy** (Ctrl+C), and **Paste** (Ctrl+V): they do
+  what the keys do. **Paste** puts the copy at the point that you
+  right-clicked, at once. **Paste** is gray when nothing
+  is copied, and its tooltip says "Nothing copied to paste".
 - **Conversation**, **Inventory** (creatures, placeables with an
   inventory, stores).
 - **Open in Moonglow Viewer** (creatures, items, placeables, doors):
@@ -2216,7 +2240,7 @@ a Retag. A script belongs to the original and the copy alike, so Retag
 leaves the script as it is. The script finds whichever object the game
 finds first.
 
-An area copied with **Copy…** in the module tree has every tag of the
+An area copied with **Edit Copy…** in the module tree has every tag of the
 objects of its original. It has its ResRef as its own tag. The Tag field
 of the Copy window follows the ResRef as you type it, until you change
 the Tag. When the option is on, the window lists these tags:
@@ -2226,8 +2250,8 @@ the Tag. When the option is on, the window lists these tags:
 - the tags that a builder set;
 - the tags that the project wants unique.
 
-You can copy a blueprint with **Edit Copy…** in the palette or **Copy…**
-in the module tree. If the copy has a tag that another blueprint of the
+You can copy a blueprint with **Edit Copy…** in the palette or in the
+module tree. If the copy has a tag that another blueprint of the
 module has, Moonglow says so in the Copy window and in the log. It does
 not stop the copy: "KZ_GATE is kz_gate.utw's tag too: what is placed
 from either has it". When the option is on, Moonglow checks a tag typed
@@ -2789,27 +2813,47 @@ Then they move into More, as the other controls of the header do. The
 tools of the Tiles palette stay there too, as brushes to click tiles
 without selecting them.
 
-A right-click on a tile opens the **tile menu**. It has these items, in
-this order:
+A right-click on a tile opens the **tile menu** while Select Tiles is on
+or a tile brush is in hand. It has these items, in this order:
 
-- **Show Another Tile…**
-  ([below](#another-tile-shown-as-settile-shows-it)).
+- **Put Down** and the name of the brush (with a brush in hand).
 - **Next Tile Appearance**, **Previous Tile Appearance**, and **Rotate
   Tile**. They do what the tools of the Tiles palette with those names
-  do. Each is one step to undo.
-- **Delete** (in Select Tiles).
+  do. Each is one step to undo. While Select Tiles is on, their keys (N,
+  Shift+N, and R) show at the right.
+- **Shift Height…** (see [Tile Properties](#tile-properties)).
+- **Show Another Tile…**
+  ([below](#another-tile-shown-as-settile-shows-it)), and **Stop
+  Showing** where the tile that you clicked has another tile.
 - The commands of the plugins for tiles.
+- **Delete** (in Select Tiles).
 - **Tile Properties**, last.
+
+While the view shows other tiles in the area, the tile steps and **Shift
+Height…** give way to a note. The menu then has no commands of the
+plugins, no **Delete**, and no **Tile Properties**. The menu of the
+ground has the note too, and no **Tile Properties**.
 
 In Select Tiles, these items act on the selected tiles, each tile on its
 own. This is as the three tools of the Tiles palette do when you click
 them with tiles selected. With a terrain brush or a tile tool chosen,
-they act on the tile that you clicked. The menu then starts with **Put
-Down** and the name of the brush. Without either, a right-click on the
-ground where no object is opens the menu of the area. That menu starts
-with the items of the tile: Tile (x, y), the three items, and Tile
-Properties. This is as the menu of Aurora has Tile Properties for a
-tile. A right-click on an object opens the menu of the object.
+they act on the tile that you clicked.
+
+Without either, a right-click on the ground where no object is opens the
+menu of the ground. This is as the menu of Aurora has Tile Properties for
+a tile.
+
+- With nothing selected, the heading **Tile (x, y)** is first. Then come
+  **Next Tile Appearance**, **Previous Tile Appearance**, **Rotate
+  Tile**, and **Shift Height…**. Farther down are **Paste**, **Add Light
+  Here**, **Set Start Location Here**, **Test**, **Show Another Tile…**,
+  **Stop Showing**, and the commands of the plugins for the area. **Tile
+  Properties** is last.
+- With objects selected, it is the menu of the selection. The commands of
+  the tile are in a submenu named **Tile (x, y)**, in the group of **Add
+  Light Here**.
+
+A right-click on an object opens the menu of the object.
 
 **Tile Properties** takes Select Tiles, and puts a brush down. The tiles
 that it was opened on are then selected. It shows the Tile Properties
@@ -2955,8 +2999,8 @@ than the tilesets of the game. If you change it, these things happen:
 **Shift Height…** (Moonglow's own, made after a request from a builder)
 raises or lowers tiles by a number of height steps, each tile from its
 own height. It is in the tile menu (a right-click on a tile in Select
-Tiles, or with a tile brush). It is also in **Edit › Shift Height…**,
-for the area shown last. Its window takes these values:
+Tiles, or with a tile brush) and in the menu of the ground. It is also
+in **Edit › Shift Height…**, for the area shown last. Its window takes these values:
 
 - **By**: steps up, or steps down below 0.
 - **Tiles**: **Selected** (the tiles selected in Select Tiles, or the
@@ -3167,8 +3211,8 @@ things:
   tiles go, and the new tiles bring their own doors, as painting does.
 
 The change is one step, which **Undo** takes back. To try a tileset and
-keep the area as it is, copy the area first (**Copy…** in the module
-tree), and change the copy.
+keep the area as it is, copy the area first (**Edit Copy…** in the
+module tree), and change the copy.
 
 **Build › Area Statistics** counts the tiles and objects of the area,
 and the memory that its models take. It shows them in the **Resources
@@ -3192,7 +3236,11 @@ objects, and open their Properties. But its tools are off:
 - Paint and Select Tiles are grayed.
 - Moonglow does not place the blueprints, tiles, and pastes of the
   palette. If you drop one on the area, the log says so.
-- Its menu has Preview and Properties.
+- Its menu starts with a note that says why it is read-only. Then it has
+  **Preview**, **Open in Moonglow Viewer**, **Find in Palette**, **Go to
+  Destination**, **Go to What Leads Here**, and **Focus Selection**,
+  where they apply. A right-click on the ground adds **Show Another
+  Tile…** and **Stop Showing**. **Properties** is last.
 - The menus of its objects in the module tree and the Outliner have no
   **Adjust Location…**.
 
@@ -3660,7 +3708,7 @@ Beside the editor, the **Right Dock** holds **Preview** over
   is red where the texture is missing. A click chooses a texture and
   shows its Copy. Its tooltip shows its picture, its file, where in the
   load order it comes from, what draws it, and through which materials.
-  A right-click copies its name, or views its material or TXI
+  A right-click views its material or TXI, or copies its name
   ([A tile's textures](#a-tiles-textures)).
 
 The **Outliner** lists the parts of the tileset: General, Terrains,

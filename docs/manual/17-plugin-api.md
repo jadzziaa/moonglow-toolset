@@ -3,7 +3,7 @@ type: Manual Page
 title: Plugin API reference
 description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:33:48Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Plugin API reference
@@ -481,7 +481,7 @@ Moonglow does not call a handler for what it is not for. If no handler of the pl
 | `resource-saved` (0.4) | a save wrote | for each resource that the save wrote | none |
 | `object-placed` (0.4) | objects are placed in an area: from a palette, the Placeable Gallery, a light, Create Waypoint, or the store of Setup Store | once | in the placing's own step of Undo |
 | `object-pasted` (0.4) | objects are pasted into an area (a prefab too) | once | in the paste's own step of Undo |
-| `resource-created` (0.4) | resources are made by: a wizard (area, creature, item, placeable, door…, and since Moonglow 3.3.0 the Script Wizard); Add to Palette; Setup Store; a copy (Copy… in the module tree, Edit Copy… in a palette); and since 3.3.0 New Script, a new NUI window, and an import (Import, a NUI window imported) | for each resource made | in the making's own step of Undo |
+| `resource-created` (0.4) | resources are made by: a wizard (area, creature, item, placeable, door…, and since Moonglow 3.3.0 the Script Wizard); Add to Palette; Setup Store; a copy (Edit Copy… in the module tree or a palette); and since 3.3.0 New Script, a new NUI window, and an import (Import, a NUI window imported) | for each resource made | in the making's own step of Undo |
 
 | | |
 | --- | --- |

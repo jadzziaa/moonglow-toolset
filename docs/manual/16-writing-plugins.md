@@ -3,7 +3,7 @@ type: Manual Page
 title: Writing plugins
 description: Writing plugins - a first plugin, how a plugin runs (events too, a resource's own around a save and the after-create hook), the manifest, reading and editing the module, commands on what is selected, the game's data, talking to the user, settings (ctx.settings, their scopes and where each is kept), files and haks outside the module, areas and terrain, exporters and importers, wizards, panels (and panels as pages of Properties), checks and the fixes of their findings, several files, trying and testing (a plugin's own tests, mg plugin test), editor types, versions, sharing, and a project's own plugins.
 tags: [manual, plugins, luau]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:33:48Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Writing plugins
@@ -447,8 +447,9 @@ for = "creature, door, encounter, item, placeable, sound, store, trigger, waypoi
   - The rows of Find References and of Advanced Search. There, the
     command runs on the checked rows, if the row clicked is one of them.
 - In each menu, the commands of the plugins come together. They come
-  after the menu's own commands, and above Variables and Properties.
-  Variables and Properties end a menu, as in Aurora.
+  after the menu's own commands, and before Delete and Properties. In a
+  palette, they come before Delete and Remove from Palette. Variables and
+  Properties end a menu, as in Aurora.
 - The handler gets what the menu was opened on as `ctx.selection`. This
   is every object selected in the area view, or every blueprint chosen in
   a palette (Ctrl+click chooses several), or the one row. If the user

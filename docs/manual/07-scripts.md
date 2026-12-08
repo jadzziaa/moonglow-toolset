@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Scripts
@@ -339,8 +339,8 @@ like this:
   in the name clears the selection.
 - A double-click opens that script alone.
 - A right-click on a script selects it, if it is not selected already.
-  Its menu has **Open** (**Open N Selected**), **Select All Listed**, and
-  **Copy Name**.
+  Its menu has **Open** (**Open N Selected**), **Copy Name**, and **Select
+  All Listed**.
 
 Only scripts that are listed stay selected. If you choose other resources
 to show, the scripts that this hides are no longer selected. The game's
