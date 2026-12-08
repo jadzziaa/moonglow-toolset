@@ -4,7 +4,7 @@ title: 'Context menus: one model'
 description: The right-click menus of Moonglow Toolset inventoried (about 48, in the area view, the module tree, the tabs, the palette, and the editors' lists), what differed among them, and the one model they are rebuilt to on the branch ui-context-menus - eleven groups in a fixed order drawn by the kit (mg_uikit::menu_groups), one label for one command, keys at a row's right, rows that cannot apply left out, Properties last - with the renames, what is kept on purpose, what is deferred, and nine rulings for the owner (CM-1 to CM-9), each built as its recommendation behind a switch.
 tags: [proposal, ui, menus, context-menu, kit, style]
 status: draft
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T22:37:05Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:05:26Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
   - id: request
@@ -211,10 +211,10 @@ answer is a change of one line.
 8. **CM-8, a tab's Eject.** A: Move to New Window. B: Eject, as
    before. **Recommended and built: A.** Switch:
    `menu::labels::MOVE_TO_NEW_WINDOW`.
-9. **CM-9, a right-click on the ground with objects selected.** A: the
-   tile's commands are one submenu, named as the tile ("Tile (2, 3)"),
-   and the menu is the selection's. B: the tile's rows first, under
-   their heading, as before. **Recommended and built: A.** Switch:
+9. **CM-9, a right-click on the ground with objects or the start
+   location selected.** A: the tile's commands are one submenu, named
+   as the tile ("Tile (2, 3)"), and the menu is the selection's. B: the
+   tile's rows first, under their heading, as before. **Recommended and built: A.** Switch:
    `menu::rulings::TILE_SUBMENU_WITH_A_SELECTION`.
 
 Answer line (copy, change what differs):
@@ -238,9 +238,8 @@ Four things came up that are beyond the request. They are in
   new row.
 - **A context menu taller than the window.** It is cut off at the
   bottom and does not scroll. In the smallest window (420 by 320) the
-  ground menu's last rows, Show Another Tile… and Tile Properties,
-  cannot be reached with the pointer. Long menus were cut off before
-  too. A menu that scrolls is a change to the kit's menu for every
+  last rows of the area view's menu of a placed object cannot be
+  reached with the pointer. Long menus were cut off before too. A menu that scrolls is a change to the kit's menu for every
   menu.
 
 [^request]: The owner's request, relayed by the orchestrating session on 2026-12-08.

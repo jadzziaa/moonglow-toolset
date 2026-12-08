@@ -9436,10 +9436,12 @@ fn context_menu(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
     let on = Opened::of(app, view);
     let read_only = view.read_only.clone();
     // The tile clicked has its rows among the menu's with nothing
-    // selected; with a selection, in a submenu of its own (CM-9), or the
+    // selected; with a selection (objects, or the start location, whose
+    // rows the menu then has), in a submenu of its own (CM-9), or the
     // menu's first rows under a heading.
-    let tile_rows = on.tile.filter(|_| read_only.is_none() && !on.any);
-    let tile_apart = on.tile.filter(|_| read_only.is_none() && on.any);
+    let selected = on.any || on.start.is_some();
+    let tile_rows = on.tile.filter(|_| read_only.is_none() && !selected);
+    let tile_apart = on.tile.filter(|_| read_only.is_none() && selected);
     menu::menu_groups(ui, |ui, group| {
         if let Some(why) = &read_only {
             return read_only_rows(app, view, ui, &on, why, group);

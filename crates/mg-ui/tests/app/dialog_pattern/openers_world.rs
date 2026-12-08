@@ -221,17 +221,13 @@ pub(crate) fn openers() -> Vec<Opener> {
         .job(),
         Opener::new("swaps.rs:pick_window#1", "Show Another Tile", area, |h| {
             let area = area_of(h);
-            let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
+            // (Far from the start location's marker in the middle: in
+            // the least window the area is 30 points wide, and a right
+            // click near the marker selects it, which puts the tile's
+            // rows in a submenu.)
+            let at = screen(h, area, Vec3::new(2.0, 38.0, 0.0));
             right_click(h, at);
-            // (In the least window the ground menu runs off the bottom
-            // and does not scroll, so no pointer reaches this row's
-            // middle: an accessibility click there.)
-            let row = popup_item(h, "Show Another Tile…");
-            if h.ctx.content_rect().contains(row.rect().center()) {
-                row.click();
-            } else {
-                row.click_accesskit();
-            }
+            popup_item(h, "Show Another Tile…").click();
             settle(h);
         })
         .bare(),

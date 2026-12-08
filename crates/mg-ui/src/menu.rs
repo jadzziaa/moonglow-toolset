@@ -61,8 +61,8 @@ pub(crate) mod rulings {
     pub(crate) const CONVERSATION_IN_AURORA_ORDER: bool = false;
 
     /// CM-9. In the area view's menu opened on the ground while objects
-    /// are selected, the tile's commands are in a submenu named for the
-    /// tile. `false`: they are the menu's first rows under a heading, as
+    /// or the start location are selected, the tile's commands are in a
+    /// submenu named for the tile. `false`: they are the menu's first rows under a heading, as
     /// before.
     pub(crate) const TILE_SUBMENU_WITH_A_SELECTION: bool = true;
 }

@@ -705,9 +705,9 @@ pub(crate) fn ground_rows(
 }
 
 /// The tile items in a submenu named for the tile (`heading`), in the
-/// area's menu opened on the ground with objects selected
-/// (`menu::rulings::TILE_SUBMENU_WITH_A_SELECTION`): their groups as
-/// [`ground_rows`] has them.
+/// area's menu opened on the ground with objects or the start location
+/// selected (`menu::rulings::TILE_SUBMENU_WITH_A_SELECTION`): their
+/// groups as [`ground_rows`] has them.
 pub(crate) fn ground_submenu(
     app: &mut Moonglow,
     view: &mut AreaView,
@@ -721,9 +721,9 @@ pub(crate) fn ground_submenu(
 }
 
 /// The tile items as the area's menu had them before its groups, with
-/// objects selected and the tile's submenu ruled out
-/// (`menu::rulings::TILE_SUBMENU_WITH_A_SELECTION` off): its first rows,
-/// under the tile's heading.
+/// objects or the start location selected and the tile's submenu ruled
+/// out (`menu::rulings::TILE_SUBMENU_WITH_A_SELECTION` off): its first
+/// rows, under the tile's heading.
 pub(crate) fn ground_items(
     app: &mut Moonglow,
     view: &mut AreaView,

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T22:37:05Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:05:26Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -896,10 +896,9 @@ Nothing open.
 - **A context menu taller than the window:** a menu that is taller
   than the window is put at the window's top edge and cut off at the
   bottom, and it does not scroll. In the smallest window (420 by 320)
-  the last rows of the area view's ground menu, Show Another Tile… and
-  Tile Properties, cannot be reached with the pointer. Long menus were
-  cut off before the rework too; which rows are cut off changed with
-  the order of the groups. A menu that scrolls is a change to the kit's
+  the last rows of the area view's menu of a placed object cannot be
+  reached with the pointer. Long menus were cut off before the rework
+  too; which rows are cut off changed with the order of the groups. A menu that scrolls is a change to the kit's
   menu for every menu and its submenus. (M, beyond what was asked, and
   it changes every menu's layout: the context menu rework of
   2026-12-08, [the model](context-menus-proposal.md#7-deferred))

@@ -211,6 +211,46 @@ fn the_tile_s_rows_are_a_submenu_with_a_selection() {
     assert_eq!(h.state().area_views[&area].tile_selection, [(1, 1)]);
 }
 
+/// The start location selected is a selection (CM-9): a right click on
+/// the ground has its Focus Selection and Adjust Location…, and the
+/// tile's rows in the tile's submenu, not among them under the tile's
+/// heading. No row of the tile's own menu is lost.
+#[test]
+fn the_tile_s_rows_are_a_submenu_with_the_start_location_selected() {
+    let Some((mut h, area)) = area_harness("menu-tile-start") else { return };
+    settle(&mut h);
+    let at = Vec3::new(15.0, 12.0, 0.0);
+    // The tile's menu, nothing selected.
+    right_click(&mut h, area, at);
+    let alone = menu_items(&h, "Set Start Location Here");
+    close(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().start_selected = true;
+    h.run_steps(2);
+    right_click(&mut h, area, at);
+    assert!(h.state().area_views[&area].start_selected, "kept");
+    h.hover_at(popup_item(&h, "Adjust Location…").rect().center());
+    h.run_steps(4);
+    let top = menu_items(&h, "Set Start Location Here");
+    assert_eq!(
+        top,
+        [
+            "Focus Selection F",
+            "Adjust Location…",
+            "Paste Ctrl+V",
+            "Tile (1, 1)",
+            "Add Light Here",
+            "Set Start Location Here",
+            "Test"
+        ]
+    );
+    let named = h.query_all_by_label("Tile (1, 1)").filter(|n| in_menu(n)).count();
+    assert_eq!(named, 1, "the submenu's name, and no heading over the menu");
+    let tile = submenu_items(&mut h, "Tile (1, 1)", "Tile Properties");
+    assert!(tile.contains(&"Show Another Tile…".to_string()), "{tile:?}");
+    let lost: Vec<_> = alone.iter().filter(|r| !top.contains(r) && !tile.contains(r)).collect();
+    assert!(lost.is_empty(), "lost: {lost:?}");
+}
+
 /// Cut, Copy and Paste in the area view's menu (CM-6) do what Ctrl+X,
 /// Ctrl+C and Ctrl+V do: Copy puts the selection on the clipboard, Paste
 /// puts it where the menu was opened (at once: the point is chosen), Cut

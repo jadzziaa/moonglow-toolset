@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T22:00:47Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:05:26Z }
 ---
 
 # Areas
@@ -2849,9 +2849,11 @@ a tile.
   Here**, **Set Start Location Here**, **Test**, **Show Another Tile…**,
   **Stop Showing**, and the commands of the plugins for the area. **Tile
   Properties** is last.
-- With objects selected, it is the menu of the selection. The commands of
-  the tile are in a submenu named **Tile (x, y)**, in the group of **Add
-  Light Here**.
+- With objects or the start location selected, it is the menu of the
+  selection. The commands of the tile are in a submenu named **Tile (x,
+  y)**, in the group of **Add Light Here**. For the start location, the
+  items of the selection are **Focus Selection** and **Adjust
+  Location…**.
 
 A right-click on an object opens the menu of the object.
 
