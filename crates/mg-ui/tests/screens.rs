@@ -22554,3 +22554,604 @@ fn shoot_main(h: &mut Harness<'_, Moonglow>, dir: &std::path::Path, name: &str) 
     let image = h.render().expect("render");
     image.save(dir.join(format!("{name}.png"))).unwrap();
 }
+
+// A gallery of the right-click menus, each cropped to its menu: the
+// pictures of the menus before a rework and after it, made by the same
+// test, which neither names a menu's rows nor counts them.
+
+/// Whether `n` is in a menu (a popup's or a submenu's: egui 0.37 hangs a
+/// menu under the widget it opened from, so not by its depth).
+fn gallery_in_menu(n: &egui_kittest::Node<'_>) -> bool {
+    std::iter::successors(n.accesskit_node().parent(), |p| p.parent())
+        .any(|p| p.role() == egui::accesskit::Role::Menu)
+}
+
+thread_local! {
+    /// The nodes in menus before the right click (the Top Bar's menus
+    /// among them): what the popup adds is the open menu.
+    static GALLERY_BASE: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
+}
+
+/// The nodes in menus now.
+fn gallery_menu_ids(h: &Harness<'_, Moonglow>) -> std::collections::HashSet<String> {
+    (h.query_all(egui_kittest::kittest::by()))
+        .filter(gallery_in_menu)
+        .map(|n| format!("{:?}", n.accesskit_node().id()))
+        .collect()
+}
+
+/// The union of the on-screen rectangles of everything the open menu and
+/// its open submenu hold (the nodes in menus that were not there before the
+/// right click), in points.
+fn gallery_menu_rect(h: &Harness<'_, Moonglow>) -> Option<egui::Rect> {
+    let screen = h.ctx.content_rect();
+    let mut union: Option<egui::Rect> = None;
+    for n in h.query_all(egui_kittest::kittest::by()) {
+        if !gallery_in_menu(&n)
+            || n.accesskit_node().bounding_box().is_none()
+            || GALLERY_BASE.with(|b| b.borrow().contains(&format!("{:?}", n.accesskit_node().id())))
+        {
+            continue;
+        }
+        let r = n.rect();
+        if r.width() < 1.0 || r.height() < 1.0 || !screen.intersects(r) {
+            continue;
+        }
+        union = Some(union.map_or(r, |u| u.union(r)));
+    }
+    union
+}
+
+/// The window drawn, cropped to the open menu (and its submenu) grown by
+/// 12 pixels, as `name`.png in `dir`.
+fn gallery_shot(h: &mut Harness<'_, Moonglow>, dir: &std::path::Path, name: &str) {
+    h.run_steps(3);
+    let menu = gallery_menu_rect(h).unwrap_or_else(|| panic!("no menu open for {name}"));
+    let image = h.render().expect("render");
+    let scale = image.width() as f32 / h.ctx.content_rect().width();
+    let (w, hh) = (image.width() as f32, image.height() as f32);
+    let x0 = (menu.left() * scale - 12.0).max(0.0).floor();
+    let y0 = (menu.top() * scale - 12.0).max(0.0).floor();
+    let x1 = (menu.right() * scale + 12.0).min(w).ceil();
+    let y1 = (menu.bottom() * scale + 12.0).min(hh).ceil();
+    let crop =
+        image::imageops::crop_imm(&image, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32)
+            .to_image();
+    assert!(crop.width() > 40 && crop.height() > 40, "{name}: {:?}", crop.dimensions());
+    let file = picture_dir(dir).join(format!("{name}.png"));
+    crop.save(&file).unwrap();
+    assert!(file.exists(), "{name} written");
+}
+
+/// Escape until no menu is open.
+fn gallery_close(h: &mut Harness<'_, Moonglow>) {
+    for _ in 0..3 {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    }
+}
+
+/// A right click on `at` with a few frames after it.
+fn gallery_right_click(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.run_steps(2);
+    let before = gallery_menu_ids(h);
+    GALLERY_BASE.with(|b| *b.borrow_mut() = before);
+    right_click(h, at);
+    h.run_steps(4);
+}
+
+/// The words of a panic.
+fn gallery_panic_text(e: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = e.downcast_ref::<String>() {
+        s.clone()
+    } else if let Some(s) = e.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else {
+        "a panic".into()
+    }
+}
+
+/// Where the pointer picks the object `index` of `kind` in the area's view.
+fn gallery_object_at(
+    h: &Harness<'_, Moonglow>,
+    area: mg_core::ResRef,
+    kind: mg_area::ObjectKind,
+    index: usize,
+) -> egui::Pos2 {
+    let view = &h.state().area_views[&area];
+    let model = view.model.as_ref().expect("the area's model");
+    let (i, o) = (model.objects.iter().enumerate())
+        .find(|(_, o)| o.kind == kind && o.index == index)
+        .expect("the object in the model");
+    for dz in [0.3, 0.6, 1.0, 1.5, 2.0, 3.0] {
+        if let Some(at) = view.screen_pos(o.position + glam::Vec3::Z * dz)
+            && view.pick(at) == Some(i)
+        {
+            return at;
+        }
+    }
+    panic!("no place where the pointer picks {kind:?} {index}");
+}
+
+/// A place on bare ground in the area's view, near `near` (a point of the
+/// area): where nothing is picked.
+fn gallery_ground_at(
+    h: &Harness<'_, Moonglow>,
+    area: mg_core::ResRef,
+    near: (f32, f32),
+) -> egui::Pos2 {
+    let view = &h.state().area_views[&area];
+    for (dx, dy) in [(0.0, 0.0), (3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0), (6.0, 6.0)] {
+        let p = glam::Vec3::new(near.0 + dx, near.1 + dy, 0.0);
+        if let Some(at) = view.screen_pos(p)
+            && view.pick(at).is_none()
+        {
+            return at;
+        }
+    }
+    panic!("no bare ground near {near:?}");
+}
+
+/// The right-click menus of the application, each one a picture of its
+/// own in `screens-menu-gallery/`, cropped to the menu: the area view's
+/// (on a placeable, a door, a creature, several objects, the ground, the
+/// ground with a selection, a tile), the module tree's, a document tab's,
+/// the palette's, the Resources panel's, the hak editor's, the
+/// conversation editor's, an inventory's and a table's. A set-up that
+/// fails is named at the end, the others kept.
+#[test]
+#[ignore]
+fn context_menu_gallery() {
+    use mg_area::ObjectKind;
+    use mg_core::ResRef;
+    use mg_module::ModuleLocation;
+    use mg_module::instances::{Placement, Placing, instance};
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-menu-gallery");
+    let scratch = mg_testkit::scratch_dir("screens-menu-gallery-work");
+    let install = GameInstall::new(&root, None, "en");
+    let game = mg_rules::GameData::open(&install).unwrap();
+    let named = |text: &str| {
+        mg_core::LocString::from_text(mg_core::Language::ENGLISH, mg_core::Gender::Male, text)
+    };
+    let blueprint = |resref: &str, t: ResType| {
+        let data = game.resman.get(&ResKey::parse(resref, t).unwrap()).unwrap();
+        mg_gff::Gff::read(&data).unwrap()
+    };
+
+    // The module: two areas, the first with a placeable, a door, a
+    // creature and two waypoints; and a blueprint of the module's own of a
+    // placeable and of a creature.
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(&game, "Gallery", &mut rng).unwrap();
+    let spec = |n: &str, side| AreaSpec {
+        name: n.into(),
+        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+        width: side,
+        height: side,
+    };
+    let area = add_area(&mut m, &game, &spec("Field", 4), &mut rng).unwrap();
+    let second = add_area(&mut m, &game, &spec("Meadow", 2), &mut rng).unwrap();
+    let none = |_: mg_core::ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let place = |t: ResType, resref: &str, at: [f32; 2]| {
+        let bp = blueprint(resref, t);
+        let at = Placement { position: [at[0], at[1], 0.0], rotation: 0.3 };
+        instance(&placing, t, &bp.root, at, &[]).unwrap()
+    };
+    let git_key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let mut placeable = place(ResType::UTP, "plc_chest1", [8.0, 8.0]);
+    placeable.set("Static", mg_gff::Value::Byte(0));
+    git.root.set("Placeable List", mg_gff::Value::List(vec![placeable]));
+    let door = place(ResType::UTD, "nw_door_normal", [20.0, 8.0]);
+    git.root.set("Door List", mg_gff::Value::List(vec![door]));
+    let creature = place(ResType::UTC, "nw_bandit001", [32.0, 8.0]);
+    git.root.set("Creature List", mg_gff::Value::List(vec![creature]));
+    let waypoints = vec![
+        place(ResType::UTW, "nw_waypoint001", [10.0, 22.0]),
+        place(ResType::UTW, "nw_waypoint001", [30.0, 22.0]),
+    ];
+    git.root.set("WaypointList", mg_gff::Value::List(waypoints));
+    m.set_gff(git_key, &git).unwrap();
+    let mut chest = blueprint("plc_chest1", ResType::UTP);
+    chest.root.set("TemplateResRef", mg_gff::Value::resref(ResRef::from_str("gal_chest").unwrap()));
+    chest.root.set("LocName", mg_gff::Value::LocString(named("Gallery Chest")));
+    chest.root.set("PaletteID", mg_gff::Value::Byte(0));
+
+    let mut guard = blueprint("nw_bandit001", ResType::UTC);
+    let guard_ref = ResRef::from_str("gal_guard").unwrap();
+    guard.root.set("TemplateResRef", mg_gff::Value::resref(guard_ref));
+    guard.root.set("FirstName", mg_gff::Value::LocString(named("Gallery Guard")));
+    let path = scratch.join("gallery.mod");
+    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app = Moonglow::new(Some(install.clone()), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.settings.game_shaders = Some(false);
+    app.settings.no_last_area = true;
+    app.lighting_dir = Some(scratch.join("lighting"));
+    app.open_module(&path);
+    // (The blueprints as a builder makes them: put in the module's palette
+    // by the edit.)
+    let blueprints = [("gal_chest", ResType::UTP, &chest), ("gal_guard", ResType::UTC, &guard)];
+    let edits = blueprints
+        .iter()
+        .map(|(resref, t, gff)| mg_edit::Edit::SetResource {
+            key: ResKey::parse(resref, *t).unwrap(),
+            data: Some(gff.to_bytes().unwrap()),
+        })
+        .collect();
+    app.ws.as_mut().unwrap().apply(mg_edit::Command::new("setup", edits)).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    themed(&mut h);
+    h.run_steps(3);
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(5);
+    for _ in 0..100 {
+        h.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if h.state().area_views.get(&area).is_some_and(|v| v.model.is_some()) {
+            break;
+        }
+    }
+    h.run_steps(10);
+
+    let mut made: Vec<&str> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    // One menu: the body opens it and takes the picture. A body that
+    // fails is named at the end; the others go on. With `$h`, the menus
+    // are closed after.
+    macro_rules! menu {
+        ($name:expr, $body:block) => {{
+            let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| $body));
+            match tried {
+                Ok(()) => made.push($name),
+                Err(e) => failed.push(format!("{}: {}", $name, gallery_panic_text(&*e))),
+            }
+        }};
+        ($h:ident, $name:expr, $body:block) => {{
+            menu!($name, $body);
+            gallery_close(&mut $h);
+        }};
+    }
+    let select = |h: &mut Harness<'_, Moonglow>, objects: Vec<(ObjectKind, usize)>| {
+        h.state_mut().area_views.get_mut(&area).unwrap().selection = objects;
+        h.run_steps(2);
+    };
+
+    // The area view.
+    menu!(h, "area-placeable", {
+        select(&mut h, vec![(ObjectKind::Placeable, 0)]);
+        let at = gallery_object_at(&h, area, ObjectKind::Placeable, 0);
+        gallery_right_click(&mut h, at);
+        gallery_shot(&mut h, &dir, "area-placeable");
+    });
+    menu!(h, "area-door", {
+        select(&mut h, vec![(ObjectKind::Door, 0)]);
+        let at = gallery_object_at(&h, area, ObjectKind::Door, 0);
+        gallery_right_click(&mut h, at);
+        gallery_shot(&mut h, &dir, "area-door");
+    });
+    menu!(h, "area-creature", {
+        select(&mut h, vec![(ObjectKind::Creature, 0)]);
+        let at = gallery_object_at(&h, area, ObjectKind::Creature, 0);
+        gallery_right_click(&mut h, at);
+        gallery_shot(&mut h, &dir, "area-creature");
+    });
+    menu!(h, "area-several", {
+        let kinds = [ObjectKind::Placeable, ObjectKind::Door, ObjectKind::Creature];
+        select(&mut h, kinds.iter().map(|k| (*k, 0)).collect());
+        let at = gallery_object_at(&h, area, ObjectKind::Creature, 0);
+        gallery_right_click(&mut h, at);
+        gallery_shot(&mut h, &dir, "area-several");
+    });
+    menu!(h, "area-ground", {
+        select(&mut h, Vec::new());
+        let at = gallery_ground_at(&h, area, (20.0, 33.0));
+        gallery_right_click(&mut h, at);
+        gallery_shot(&mut h, &dir, "area-ground");
+    });
+    menu!(h, "area-ground-with-selection", {
+        select(&mut h, vec![(ObjectKind::Placeable, 0)]);
+        let at = gallery_ground_at(&h, area, (20.0, 33.0));
+        gallery_right_click(&mut h, at);
+        gallery_shot(&mut h, &dir, "area-ground-with-selection");
+    });
+    menu!(h, "area-tile-menu", {
+        select(&mut h, Vec::new());
+        let at = gallery_ground_at(&h, area, (20.0, 33.0));
+        h.hover_at(at);
+        h.run_steps(2);
+        h.key_press(egui::Key::F10);
+        h.run_steps(3);
+        assert!(h.state().area_views[&area].tile_mode, "Select Tiles on");
+        gallery_right_click(&mut h, at);
+        gallery_shot(&mut h, &dir, "area-tile-menu");
+    });
+    h.state_mut().area_views.get_mut(&area).unwrap().tile_mode = false;
+    select(&mut h, Vec::new());
+
+    // A document tab: the area's.
+    menu!(h, "tab", {
+        let tab = h
+            .query_all(egui_kittest::kittest::by().role(egui::accesskit::Role::Tab))
+            .find(|n| {
+                let label = n.accesskit_node().label().unwrap_or_default();
+                label.contains(&area.to_string()) || label.contains("Field")
+            })
+            .expect("the area's tab")
+            .rect();
+        gallery_right_click(&mut h, tab.center());
+        gallery_shot(&mut h, &dir, "tab");
+    });
+
+    // The module tree.
+    unfold_left_dock(&mut h);
+    h.state_mut().settings.module_panel_height = Some(10_000);
+    h.run_steps(10);
+    let tree_row = |h: &Harness<'_, Moonglow>, resref: ResRef| {
+        h.get_all_by_label(&resref.to_string())
+            .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+            .expect("the area's row in the module tree")
+            .rect()
+    };
+    menu!(h, "tree-area", {
+        let row = tree_row(&h, area);
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "tree-area");
+    });
+    menu!(h, "tree-several-areas", {
+        let (area_name, second_name) = (area.to_string(), second.to_string());
+        let first = h
+            .get_all_by_label(&area_name)
+            .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+            .expect("the first area's row");
+        first.click();
+        h.run_steps(4);
+        let next = h
+            .get_all_by_label(&second_name)
+            .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+            .expect("the second area's row");
+        next.click_modifiers(egui::Modifiers::COMMAND);
+        h.run_steps(4);
+        let row = tree_row(&h, second);
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "tree-several-areas");
+    });
+    menu!(h, "tree-areas-group", {
+        let header = (h.query_all_by_label_contains("Areas (").find(|n| !in_toolbar(n)))
+            .expect("the Areas group")
+            .rect();
+        gallery_right_click(&mut h, header.center());
+        gallery_shot(&mut h, &dir, "tree-areas-group");
+    });
+    menu!(h, "tree-creature-blueprint", {
+        let group = h.query_all_by_label_contains("Creatures (").find(|n| !in_toolbar(n));
+        group.expect("the tree's Creatures group").click();
+        h.run_steps(20);
+        let row = h.get_by_label("gal_guard.utc").rect();
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "tree-creature-blueprint");
+    });
+    menu!(h, "tree-placed-object", {
+        let of = |n: &egui_kittest::Node<'_>| {
+            n.accesskit_node().label().is_some_and(|l| l.contains(&area.to_string()))
+        };
+        let placed = h.query_all_by_label_contains("Placed Objects in ").find(of);
+        placed.expect("the area's Placed Objects").click();
+        h.run_steps(30);
+        let kind = h.query_all_by_label_contains("Waypoints (").find(|n| !in_toolbar(n));
+        kind.expect("the tree's Waypoints").click();
+        h.run_steps(30);
+        let row = h.query_all_by_label("NW_WAYPOINT001").next().expect("a placed row").rect();
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "tree-placed-object");
+    });
+
+    // The palette.
+    {
+        let app = h.state_mut();
+        app.actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Palette));
+        app.palette.kind = mg_module::palette::BlueprintKind::Placeable;
+        app.palette.tiles = false;
+        app.palette.custom = true;
+        app.palette.filter = String::new();
+    }
+    settle(&mut h);
+    for _ in 0..20 {
+        h.run_steps(3);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let in_dock = |h: &Harness<'_, Moonglow>, label: &str| -> egui::Rect {
+        let dock = h.state().right_dock_rect().expect("the Right Dock shown");
+        (h.query_all_by_label_contains(label))
+            .filter(|n| n.accesskit_node().bounding_box().is_some())
+            .map(|n| n.rect())
+            .find(|r| dock.contains(r.center()))
+            .unwrap_or_else(|| {
+                let seen: Vec<String> = (h.query_all(egui_kittest::kittest::by()))
+                    .filter(|n| n.accesskit_node().bounding_box().is_some())
+                    .filter(|n| dock.contains(n.rect().center()))
+                    .filter_map(|n| n.accesskit_node().label())
+                    .collect();
+                panic!("no {label} in the palette, only {seen:?}")
+            })
+    };
+    menu!(h, "palette-category", {
+        h.state_mut().palette.filter.clear();
+        settle(&mut h);
+        h.run_steps(10);
+        let dock = h.state().right_dock_rect().expect("the Right Dock shown");
+        let triangle = egui_kittest::kittest::by().role(egui::accesskit::Role::DisclosureTriangle);
+        let header = h
+            .query_all(triangle)
+            .map(|n| n.rect())
+            .filter(|r| dock.contains(r.center()))
+            .min_by(|a, b| a.top().total_cmp(&b.top()))
+            .expect("a category's header");
+        gallery_right_click(&mut h, header.center());
+        gallery_shot(&mut h, &dir, "palette-category");
+    });
+    menu!(h, "palette-custom-blueprint", {
+        // (The categories opened: the custom palette lists a blueprint
+        // under its category.)
+        let dock = h.state().right_dock_rect().expect("the Right Dock shown");
+        let expand = h.query_all_by_label("Expand All").find(|n| {
+            n.accesskit_node().bounding_box().is_some() && dock.contains(n.rect().center())
+        });
+        expand.expect("Expand All").click();
+        settle(&mut h);
+        h.run_steps(10);
+        let _ = in_dock(&h, "Gallery Chest");
+        let node = h.query_all_by_label_contains("Gallery Chest").next().expect("the row");
+        node.scroll_to_me();
+        h.run_steps(6);
+        let row = in_dock(&h, "Gallery Chest");
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "palette-custom-blueprint");
+    });
+    menu!(h, "palette-game-blueprint", {
+        let utp = blueprint("plc_chest1", ResType::UTP);
+        let chest = game.locstring(utp.root.locstring("LocName").unwrap()).unwrap();
+        h.state_mut().palette.custom = false;
+        h.state_mut().palette.filter = "plc_chest1".into();
+        settle(&mut h);
+        let row = in_dock(&h, &chest);
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "palette-game-blueprint");
+    });
+
+    // The Resources panel: a creature blueprint of the game's.
+    menu!(h, "resources-row", {
+        h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Resources));
+        h.state_mut().browser.filter = "nw_bandit001".into();
+        settle(&mut h);
+        let row = h.get_by_label("nw_bandit001.utc").rect();
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "resources-row");
+    });
+    drop(h);
+
+    // The hak editor: a hak of a picture and a table, a row of it.
+    menu!("hak-row", {
+        use mg_module::hak_edit::{Hak, Source};
+        let file = scratch.join("gallery.hak");
+        let mut img = mg_image::Rgba::new(2, 1);
+        img.data.copy_from_slice(&[255, 0, 0, 255, 0, 0, 255, 255]);
+        let tga = Source::Bytes(mg_image::write_tga(&img).into());
+        let table = Source::Bytes(b"2DA V2.0\n\n   LABEL\n0  one\n1  two\n".to_vec().into());
+        let items = vec![
+            (ResKey::parse("zz_tex", ResType::TGA).unwrap(), tga),
+            (ResKey::parse("zz_table", ResType::TWODA).unwrap(), table),
+        ];
+        let mut hak = Hak::new();
+        hak.add_sources(items).unwrap();
+        hak.save(Some(&file)).unwrap();
+        let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+        app.settings.no_last_area = true;
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1400.0, 900.0))
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        h.run_steps(3);
+        mg_ui::hak_view::open_at(h.state_mut(), &file).expect("opened");
+        settle(&mut h);
+        let row = h
+            .get_all_by_label(mg_ui::hak_view::HAK_TABLE)
+            .filter_map(|t| t.query_by_label("zz_tex.tga").map(|n| n.rect()))
+            .next_back()
+            .expect("a hak row");
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "hak-row");
+    });
+
+    // The conversation editor: a line of a conversation.
+    menu!("conversation-line", {
+        use mg_module::dialog::{Parent, add_node, new_dialog};
+        let mut g = new_dialog();
+        add_node(&mut g, Parent::Root, "You look strong. Lift this.");
+        let mut m = mg_module::Module::new();
+        let mut info = mg_gff::Gff::new(*b"IFO ");
+        info.root.set("Mod_Name", mg_gff::Value::String(b"x".to_vec()));
+        m.set_info(&info).unwrap();
+        let key = ResKey::parse("strong", ResType::DLG).unwrap();
+        m.set_gff(key, &g).unwrap();
+        let file = scratch.join("dialog.mod");
+        m.save_as(&ModuleLocation::Archive(file.clone())).unwrap();
+        let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+        app.open_module(&file);
+        app.param_set_dir = Some(scratch.join("parameter-sets"));
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        h.run_steps(3);
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Dialog(key)));
+        h.run_steps(4);
+        let line = h.get_by_label_contains("You look strong.").rect();
+        gallery_right_click(&mut h, line.center());
+        gallery_shot(&mut h, &dir, "conversation-line");
+    });
+
+    // A creature's Inventory page: an item's row.
+    menu!("inventory-item", {
+        let mut h = pictured_blueprint(
+            &root,
+            &scratch,
+            ("nw_bandit001", ResType::UTC),
+            "Inventory",
+            egui::vec2(1400.0, 900.0),
+        );
+        themed(&mut h);
+        h.run_steps(6);
+        settle(&mut h);
+        // (The creature's Equipped Items, a slot of them holding the
+        // Longsword: the page's rows are the buttons with an item's name.)
+        let row = (h.query_all(egui_kittest::kittest::by().role(egui::accesskit::Role::Button)))
+            .find(|n| n.accesskit_node().label().as_deref() == Some("Longsword"))
+            .expect("the item's row")
+            .rect();
+        gallery_right_click(&mut h, row.center());
+        gallery_shot(&mut h, &dir, "inventory-item");
+    });
+
+    // A 2DA table: a column's header.
+    menu!("table-column", {
+        let file = scratch.join("gallery.2da");
+        std::fs::write(&file, b"2DA V2.0\n\n   Label   Cost\n0  Brie    10\n1  Cheddar 20\n")
+            .unwrap();
+        let mut app = Moonglow::new(Some(install.clone()), Box::new(NoDialogs::default()));
+        app.settings.hide_log = true;
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1280.0, 800.0))
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        themed(&mut h);
+        h.run_steps(3);
+        mg_ui::table_view::open_path(h.state_mut(), &file).expect("opened");
+        h.run_steps(6);
+        let head = (h.query_all_by_label("Cost").filter(|n| !in_toolbar(n)))
+            .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+            .expect("a column's header")
+            .rect();
+        gallery_right_click(&mut h, head.center());
+        gallery_shot(&mut h, &dir, "table-column");
+    });
+
+    eprintln!("{}", dir.display());
+    assert!(failed.is_empty(), "made {made:?}; not made:\n{}", failed.join("\n"));
+}
