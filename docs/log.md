@@ -2,6 +2,7 @@
 
 ## 2026-12-08
 
+* **Update**: **Two deferred entries from the context menu rework's review** ([deferred.md](deferred.md), [the model](context-menus-proposal.md#7-deferred)). The entry on a menu taller than the window has the heights measured on the menu gallery's pictures (a creature's menu 467 points before and 551 now, the ground menu 317 and fitting the smallest window). Add Light Here over a lake puts its light under the water, as it did before the rework: filed, beyond what was asked.
 * **Fix**: **The area view's menu on the ground counts the start location as a selection** (a review of the context menu rework; mg-ui; [the model](context-menus-proposal.md), CM-6 and CM-9; [Areas](manual/04-areas.md)).
   * **The start location selected**: a right-click on the ground gave the heading Tile (x, y) over Focus Selection and Adjust Location…, which act on the start location, then the tile's rows. It now gives the menu of the selection, with the tile's rows in the submenu Tile (x, y), as with objects selected (CM-9).
   * **The deferred menu entry** now names the menu of a placed object. The ground menu with nothing selected fits the smallest window (420 by 320); the menu that did not was the mixed one. The dialog test opens Show Another Tile with a pointer click again.

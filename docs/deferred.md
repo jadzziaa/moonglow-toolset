@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:05:26Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T23:17:16Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -412,6 +412,15 @@ Nothing open.
   was asked (the Outliner's Start Location row left it as it was); what
   Aurora does with its start marker hidden is unchecked. Size: S.
   (Interface's review of the Outliner's Start Location row, 2026-12-02.)
+- **Add Light Here over a lake puts the light under the water:** the
+  menu's point is the lake's bed seen through the water, and the light
+  goes 1.5 m above it: on Rural's water tile (bed -3.4, surface -1) at
+  -1.9, 0.9 m under the surface. A light is a placeable, and a
+  placeable placed or pasted there goes on the drawn water. It was so
+  before the context menu rework, which changed the menu's Paste alone
+  to take the water's point. Deferred as going beyond what was asked
+  (what a command does, not its row in the menu). Size: S. (The context
+  menu rework of 2026-12-08.)
 
 ## Rendering: creatures, particles, water and shaders
 
@@ -897,9 +906,12 @@ Nothing open.
   than the window is put at the window's top edge and cut off at the
   bottom, and it does not scroll. In the smallest window (420 by 320)
   the last rows of the area view's menu of a placed object cannot be
-  reached with the pointer. Long menus were cut off before the rework
-  too; which rows are cut off changed with the order of the groups. A menu that scrolls is a change to the kit's
-  menu for every menu and its submenus. (M, beyond what was asked, and
+  reached with the pointer. They could not before the rework either: a
+  creature's menu was 467 points tall and is 551 with Cut, Copy, and
+  Paste and the separators (measured on the menu gallery's pictures).
+  The ground menu with nothing selected is 317 points and fits. A menu
+  that scrolls is a change to the kit's menu for every menu and its
+  submenus. (M, beyond what was asked, and
   it changes every menu's layout: the context menu rework of
   2026-12-08, [the model](context-menus-proposal.md#7-deferred))
 - **An editor in a window of the system's own** (GitHub issue 46, open:

@@ -4,7 +4,7 @@ title: 'Context menus: one model'
 description: The right-click menus of Moonglow Toolset inventoried (about 48, in the area view, the module tree, the tabs, the palette, and the editors' lists), what differed among them, and the one model they are rebuilt to on the branch ui-context-menus - eleven groups in a fixed order drawn by the kit (mg_uikit::menu_groups), one label for one command, keys at a row's right, rows that cannot apply left out, Properties last - with the renames, what is kept on purpose, what is deferred, and nine rulings for the owner (CM-1 to CM-9), each built as its recommendation behind a switch.
 tags: [proposal, ui, menus, context-menu, kit, style]
 status: draft
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:07:52Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T23:17:16Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
   - id: request
@@ -226,7 +226,7 @@ Context menus: CM-1 A, CM-2 A, CM-3 A, CM-4 A, CM-5 A, CM-6 A, CM-7 A, CM-8 A, C
 
 ## 7. Deferred
 
-Four things came up that are beyond the request. They are in
+Five things came up that are beyond the request. They are in
 [the deferred list](deferred.md) with this reason.
 
 - **The Menu key and Shift+F10 for every context menu.** Some lists
@@ -239,9 +239,14 @@ Four things came up that are beyond the request. They are in
   new row.
 - **A context menu taller than the window.** It is cut off at the
   bottom and does not scroll. In the smallest window (420 by 320) the
-  last rows of the area view's menu of a placed object cannot be
-  reached with the pointer. Long menus were cut off before too. A menu that scrolls is a change to the kit's menu for every
-  menu.
+  last rows of a placed object's menu cannot be reached with the
+  pointer. They could not before either: a creature's menu was 467
+  points tall and is 551 now. The ground menu with nothing selected is
+  317 points and fits. A menu that scrolls is a change to the kit's
+  menu for every menu.
+- **Add Light Here over a lake.** The light goes under the water,
+  because the menu's point is the lake's bed. It was so before. The
+  menu's Paste now takes the water's point, as Ctrl+V does.
 
 [^request]: The owner's request, relayed by the orchestrating session on 2026-12-08.
 [^inventory]: Every right-click menu as built at Moonglow 5.21.2, read on 2026-12-08.
