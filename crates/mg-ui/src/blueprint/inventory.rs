@@ -1128,6 +1128,15 @@ pub(super) fn item_list(
                         menu = menu.at_position(at);
                     }
                     menu.style(mg_uikit::menu_style).show(|ui| {
+                        // (The keys this list reads: Cut, Copy, and Paste
+                        // are the platform's, over the list; Delete with
+                        // the keyboard on it.)
+                        let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
+                        let keys_of = |modifiers, key| {
+                            let shortcut = egui::KeyboardShortcut::new(modifiers, key);
+                            crate::keys::shown(&shortcut, mac)
+                        };
+                        let platform = |key| keys_of(egui::Modifiers::COMMAND, key);
                         menu::menu_groups(ui, |ui, group| match group {
                             MenuGroup::Open => {
                                 if find_in_palette_button(ui, palette.contains_key(&resref)) {
@@ -1142,24 +1151,26 @@ pub(super) fn item_list(
                                 }
                             }
                             MenuGroup::Clipboard => {
-                                if ui.button(menu::labels::CUT).clicked() {
+                                let x = platform(egui::Key::X);
+                                if menu::keyed(ui, menu::labels::CUT, &x).clicked() {
                                     cut = carry(i);
                                     ui.close();
                                 }
-                                if ui.button(menu::labels::COPY).clicked() {
+                                let c = platform(egui::Key::C);
+                                if menu::keyed(ui, menu::labels::COPY, &c).clicked() {
                                     copy = carry(i);
                                     ui.close();
                                 }
-                                if ui
-                                    .add_enabled(copied > 0, egui::Button::new(menu::labels::PASTE))
-                                    .clicked()
-                                {
+                                let v = platform(egui::Key::V);
+                                let row = |ui: &mut Ui| menu::keyed(ui, menu::labels::PASTE, &v);
+                                if ui.add_enabled_ui(copied > 0, row).inner.clicked() {
                                     paste = true;
                                     ui.close();
                                 }
                             }
                             MenuGroup::Delete => {
-                                if ui.button("Remove").clicked() {
+                                let delete = keys_of(egui::Modifiers::NONE, egui::Key::Delete);
+                                if menu::keyed(ui, "Remove", &delete).clicked() {
                                     edits.push((
                                         "Remove Item",
                                         Edit::remove_item(key, path.clone(), "ItemList", i),

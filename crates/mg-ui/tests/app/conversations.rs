@@ -1241,10 +1241,8 @@ fn delete_line(h: &mut Harness<'_, Moonglow>, key: ResKey, label: &str, nth: usi
         DeleteBy::Menu => {
             h.get_all_by_label(label).nth(nth).unwrap().click_secondary();
             h.run();
-            // (The menu's, the last drawn: the header's, where it is on the
-            // row and not in its More, before it.)
-            let delete = h.get_all_by_label("Delete").last().expect("the menu's Delete");
-            delete.click();
+            // (The menu's, with its key: the header's Delete has none.)
+            popup_item(h, "Delete Delete").click();
         }
     }
     h.run();

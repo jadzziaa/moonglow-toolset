@@ -2462,7 +2462,16 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                                         }
                                     }
                                     MenuGroup::Delete => {
-                                        if ui.button("Remove").clicked() {
+                                        // (The slots read Delete alone: no
+                                        // Cut or Copy by key.)
+                                        let delete = crate::keys::shown(
+                                            &egui::KeyboardShortcut::new(
+                                                egui::Modifiers::NONE,
+                                                egui::Key::Delete,
+                                            ),
+                                            ui.ctx().os() == egui::os::OperatingSystem::Mac,
+                                        );
+                                        if menu::keyed(ui, "Remove", &delete).clicked() {
                                             unequip = Some(i);
                                             ui.close();
                                         }

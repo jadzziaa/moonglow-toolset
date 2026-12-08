@@ -2742,6 +2742,15 @@ pub(crate) fn in_menu(n: &egui_kittest::Node<'_>) -> bool {
         .any(|p| p.role() == egui::accesskit::Role::Menu)
 }
 
+/// Whether the open menu has a row `row`, with or without its keys at
+/// the right: for a check that a row is not there, which the plain label
+/// alone would pass once the row has keys.
+pub(crate) fn has_menu_row(h: &Harness<'_, Moonglow>, row: &str) -> bool {
+    let keyed = format!("{row} ");
+    h.query_all_by(|n| n.label().is_some_and(|l| l == row || l.starts_with(&keyed)))
+        .any(|n| in_menu(&n))
+}
+
 /// Whether `n` is in a popup: a menu, or a dropdown's or a picker's
 /// (a dialog's role, egui 0.37's).
 pub(crate) fn in_popup(n: &egui_kittest::Node<'_>) -> bool {
