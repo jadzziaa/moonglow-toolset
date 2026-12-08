@@ -420,8 +420,10 @@ pub(crate) type Piece = (ResKey, f32, (Vec3, Vec3));
 /// `gap` between (an overlap, less than 0), the first one's back at `from`,
 /// until the row reaches `to` (one piece, a row with no length); and where
 /// it ends (past its last piece and `gap`: where a row going on from it
-/// begins). `ground` is the height at a point, `None` where there is none
-/// (`from`'s, then).
+/// begins). `ground` is the height at a point, `None` where a piece may
+/// not stand (off the kind of ground under `from`, as a dab keeps to the
+/// kind under its middle): that piece is left out, the others stay where
+/// they were. A flat piece steps by its width ([`stepping`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn row(
     from: Vec3,
@@ -436,6 +438,7 @@ pub(crate) fn row(
     if pieces.is_empty() {
         return (Vec::new(), from);
     }
+    let pieces: Vec<Piece> = pieces.iter().copied().map(stepping).collect();
     let along = (to - from).truncate();
     let length = along.length();
     let angle = if length < 0.1 {
@@ -449,6 +452,8 @@ pub(crate) fn row(
     let mut rng = fastrand::Rng::with_seed(seed);
     let mut at = 0.0;
     let mut out = Vec::new();
+    // (Pieces stepped over, those left out among them.)
+    let mut laid = 0;
     loop {
         let (key, rotation, (min, max)) = pieces[rng.usize(..pieces.len())];
         let ends = [(min.x, min.y), (min.x, max.y), (max.x, min.y), (max.x, max.y)]
@@ -456,10 +461,13 @@ pub(crate) fn row(
         let lo = ends.into_iter().fold(f32::MAX, f32::min);
         let hi = ends.into_iter().fold(f32::MIN, f32::max);
         let p = from.truncate() + d * (at - lo);
-        let z = ground(p).unwrap_or(from.z) + lift;
-        out.push(Painted { key, position: p.extend(z), turn: angle + turn - rotation, scale: 1.0 });
+        if let Some(z) = ground(p) {
+            let turn = angle + turn - rotation;
+            out.push(Painted { key, position: p.extend(z + lift), turn, scale: 1.0 });
+        }
         at += (hi - lo + gap).max(ROW_STEP);
-        if at >= length || out.len() >= ROW_MAX {
+        laid += 1;
+        if at >= length || laid >= ROW_MAX {
             let end = from.truncate() + d * at;
             return (out, end.extend(ground(end).unwrap_or(from.z)));
         }
@@ -478,8 +486,10 @@ pub(crate) fn row(
 /// is covered (one piece, a press without a drag), with at most
 /// [`FILL_MAX`] pieces: where more would be needed, the pieces step
 /// further apart ([`fill_step`]), the rectangle covered all the same
-/// (BR86). `ground` is the height at a point, `None` where there is
-/// none (`from`'s, then).
+/// (BR86). A flat piece steps by its width across the rows too
+/// ([`stepping`]). `ground` is the height at a point, `None` where a
+/// piece may not stand (off the kind of ground under `from`): that piece
+/// is left out, the others stay where they were.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fill(
     from: Vec3,
@@ -494,6 +504,7 @@ pub(crate) fn fill(
     if pieces.is_empty() {
         return Vec::new();
     }
+    let pieces: Vec<Piece> = pieces.iter().copied().map(stepping).collect();
     let facing = mg_area::arrange::snap_rotation(turn, snap);
     // The grid's two ways: along a row (each piece's own X, as it faces
     // along the grid) and across the rows (its Y).
@@ -516,6 +527,8 @@ pub(crate) fn fill(
     let least = fill_step((length.abs(), depth.abs()), own);
     let mut rng = fastrand::Rng::with_seed(seed);
     let mut out = Vec::new();
+    // (Pieces stepped over, those left out among them.)
+    let mut laid = 0;
     let mut row_at = 0.0;
     'rows: loop {
         // (A row's pieces first, then where they go across it: by the
@@ -523,7 +536,7 @@ pub(crate) fn fill(
         let mut row = Vec::new();
         let mut at = 0.0;
         loop {
-            if out.len() + row.len() >= FILL_MAX {
+            if laid + row.len() >= FILL_MAX {
                 break;
             }
             let piece @ (_, _, (min, max)) = pieces[rng.usize(..pieces.len())];
@@ -540,11 +553,13 @@ pub(crate) fn fill(
         for ((key, rotation, (min, max)), u) in row {
             let v = middle - (min.y + max.y) / 2.0;
             let p = from.truncate() + along * u + across * v;
-            let z = ground(p).unwrap_or(from.z) + lift;
-            out.push(Painted { key, position: p.extend(z), turn: facing - rotation, scale: 1.0 });
+            laid += 1;
+            let Some(z) = ground(p) else { continue };
+            let turn = facing - rotation;
+            out.push(Painted { key, position: p.extend(z + lift), turn, scale: 1.0 });
         }
         row_at += (deepest + gap).max(least);
-        if row_at >= depth.abs() - EDGE || out.len() >= FILL_MAX {
+        if row_at >= depth.abs() - EDGE || laid >= FILL_MAX {
             break 'rows;
         }
     }
@@ -574,6 +589,21 @@ fn fill_step((length, depth): (f32, f32), (along, across): (f32, f32)) -> f32 {
     }
     // (A hair more: the steps \`fill\` adds up drift by a rounding error.)
     hi * 1.001
+}
+
+/// A piece as a row or a fill steps by it: a flat piece (a painting, a
+/// sign, ivy: less than a quarter as deep, across its Y, as it is wide,
+/// across its X) as deep as it is wide, about its middle, so its rows
+/// stand as far apart as its columns (the owner's ruling FP-1), not a
+/// slab of rows [`ROW_STEP`] apart.
+fn stepping((key, rotation, (min, max)): Piece) -> Piece {
+    let (width, depth) = (max.x - min.x, max.y - min.y);
+    if depth >= width / 4.0 {
+        return (key, rotation, (min, max));
+    }
+    let middle = (min.y + max.y) / 2.0;
+    let (lo, hi) = (middle - width / 2.0, middle + width / 2.0);
+    (key, rotation, (Vec3::new(min.x, lo, min.z), Vec3::new(max.x, hi, max.z)))
 }
 
 /// A fill's grid turned `facing` (radians, anticlockwise from east): the
@@ -665,9 +695,10 @@ fn pieces(view: &AreaView, keys: &[ResKey]) -> Vec<Piece> {
 fn row_to(app: &Moonglow, view: &AreaView, keys: &[ResKey], to: Vec3) -> (Vec<Painted>, Vec3) {
     let s = &app.settings.paint;
     let from = view.paint.row_from.unwrap_or_else(|| start_at(view, to, !s.fill));
-    // On the ground, walkable or not (a floor over water), on a lake's drawn
-    // water, else level.
-    let ground = |p: Vec2| view.ground().and_then(|g| Some(g.afloat(p, g.height(p, from.z)?)));
+    // On ground of the kind under the press, as a dab keeps to the kind
+    // under its middle (the owner's ruling FP-2): a piece over another kind
+    // (a building's block beside the street) is left out.
+    let ground = ground(view, from);
     let space = (f32::from(s.gap_cm) / 100.0, f32::from(s.lift_cm) / 100.0);
     let pieces = pieces(view, keys);
     let (turn, snap) = (view.ghost_turn(), view.snap_angle());
@@ -1828,6 +1859,70 @@ mod tests {
         // A gap between them.
         let gapped = at((16.0, 10.0), 0.0, 0.5);
         assert_eq!(places(&gapped).iter().map(|p| p.0).collect::<Vec<_>>(), [11.0, 13.5, 16.0]);
+    }
+
+    /// A flat piece (a painting: 1 m wide, 2 cm deep) steps by its width
+    /// across the rows too, its rows as far apart as its columns (the
+    /// owner's ruling FP-1), not a slab of rows 5 cm apart; a piece a
+    /// quarter as deep as it is wide keeps its own depth; and a row turned a
+    /// quarter, which steps along the piece's depth, steps by its width.
+    #[test]
+    fn a_flat_piece_steps_by_its_width() {
+        let painting = |depth: f32| {
+            let (lo, hi) = (Vec3::new(-0.5, -depth / 2.0, 0.0), Vec3::new(0.5, depth / 2.0, 1.0));
+            [(key("x0_painting"), 0.0, (lo, hi))]
+        };
+        let from = Vec3::new(10.0, 10.0, 0.0);
+        let to = Vec3::new(14.0, 13.0, 0.0);
+        let ys = |laid: &[Painted]| {
+            let mut v: Vec<i32> =
+                laid.iter().map(|p| (p.position.y * 100.0).round() as i32).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let laid = fill(from, to, &painting(0.02), 0.0, None, (0.0, 0.0), 1, &flat);
+        assert_eq!(ys(&laid), [1050, 1150, 1250], "rows a width apart");
+        assert_eq!(laid.len(), 4 * 3);
+        // A quarter as deep as wide: its own depth (25 cm), 12 rows.
+        let laid = fill(from, to, &painting(0.25), 0.0, None, (0.0, 0.0), 1, &flat);
+        assert_eq!(ys(&laid).len(), 12);
+        // Just under a quarter: a width.
+        let laid = fill(from, to, &painting(0.24), 0.0, None, (0.0, 0.0), 1, &flat);
+        assert_eq!(ys(&laid).len(), 3);
+        // A row turned a quarter steps along the depth: by the width.
+        let east = Vec3::new(13.0, 10.0, 0.0);
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let laid = row(from, east, &painting(0.02), quarter, None, (0.0, 0.0), 1, &flat).0;
+        let xs: Vec<f32> = laid.iter().map(|p| p.position.x).collect();
+        assert_eq!(xs, [10.5, 11.5, 12.5]);
+    }
+
+    /// Where the ground is of another kind than under the press (`None`),
+    /// a fill and a row leave that piece out and lay the others where they
+    /// would have been (the owner's ruling FP-2), as a dab does.
+    #[test]
+    fn a_fill_and_a_row_leave_out_the_pieces_off_the_press_s_ground() {
+        let pieces =
+            [(key("plc_floor"), 0.0, (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 1.0)))];
+        let from = Vec3::new(10.0, 10.0, 0.0);
+        let to = Vec3::new(16.0, 14.0, 0.0);
+        // A building's block north of y 12 and east of x 13.
+        let block = |p: Vec2| (p.x < 13.0 || p.y < 12.0).then_some(2.0);
+        let all = fill(from, to, &pieces, 0.0, None, (0.0, 0.0), 1, &flat);
+        let some = fill(from, to, &pieces, 0.0, None, (0.0, 0.0), 1, &block);
+        let kept: Vec<Painted> =
+            all.iter().copied().filter(|p| block(p.position.truncate()).is_some()).collect();
+        assert_eq!(all.len(), 6 * 4);
+        assert_eq!(some.len(), 6 * 4 - 3 * 2);
+        assert_eq!(some, kept);
+        // A row along y 13 across the block's edge.
+        let (a, b) = (Vec3::new(10.0, 13.0, 0.0), Vec3::new(16.0, 13.0, 0.0));
+        let all = row(a, b, &pieces, 0.0, None, (0.0, 0.0), 1, &flat).0;
+        let some = row(a, b, &pieces, 0.0, None, (0.0, 0.0), 1, &block).0;
+        let xs: Vec<f32> = some.iter().map(|p| p.position.x).collect();
+        assert_eq!(all.len(), 6);
+        assert_eq!(xs, [10.5, 11.5, 12.5]);
     }
 
     /// A fill of pieces so small (or so overlapped) that it would take

@@ -132,8 +132,69 @@ fn a_fill_on_water_and_on_a_street_covers_the_rectangle() {
         return;
     };
     brush(&mut h, area, "tm_pl_domino01", Vec3::new(17.0, 11.0, 5.0));
-    let (from, to) = (Vec3::new(15.0, 10.2, 5.0), Vec3::new(19.0, 10.9, 5.0));
+    // (West of x 15 the ground is a slope not walked on, 4 m down: the
+    // press is on the street, whose kind the fill keeps to.)
+    let (from, to) = (Vec3::new(15.5, 10.2, 5.0), Vec3::new(19.5, 10.9, 5.0));
     let laid = fill(&mut h, area, from, to, "street");
     covers(&laid, from.truncate(), to.truncate(), 0.3);
     assert!(laid.iter().all(|p| (p.z - 5.0).abs() < 0.01), "on the street: {laid:?}");
+}
+
+/// The steps between neighbors along `of` (in centimeters).
+fn steps(laid: &[Vec3], of: fn(&Vec3) -> f32) -> Vec<i32> {
+    let mut v: Vec<i32> = laid.iter().map(|p| (of(p) * 100.0).round() as i32).collect();
+    v.sort();
+    v.dedup();
+    v.windows(2).map(|w| w[1] - w[0]).collect()
+}
+
+/// A painting (a flat piece, its box about 0 deep) over 6 m by 4 m: its
+/// rows as far apart as its columns (the owner's ruling FP-1: a piece less
+/// than a quarter as deep as it is wide takes its width as its depth
+/// step), not a slab of rows 5 cm apart.
+#[test]
+fn a_fill_of_a_flat_piece_spaces_its_rows_by_its_width() {
+    let Some((mut h, area)) = area_harness("paint-fill-flat") else { return };
+    brush(&mut h, area, "x0_painting", Vec3::new(20.0, 20.0, 0.0));
+    let (from, to) = (Vec3::new(16.0, 16.0, 0.0), Vec3::new(22.0, 20.0, 0.0));
+    let laid = fill(&mut h, area, from, to, "flat");
+    let (xs, ys) = (steps(&laid, |p| p.x), steps(&laid, |p| p.y));
+    assert!(laid.len() < 50, "{} laid: x steps {xs:?}, y steps {ys:?}", laid.len());
+    assert!(xs.iter().chain(&ys).all(|s| (s - xs[0]).abs() <= 1), "{xs:?} {ys:?}");
+    covers(&laid, from.truncate(), to.truncate(), 1.2);
+}
+
+/// Tile 72's street is walked on, its building's block (up to 8.45 m)
+/// not: whether every one of `laid` stands on the street's kind.
+fn on_the_street(h: &Harness<'_, Moonglow>, area: ResRef, laid: &[Vec3]) {
+    let (g, walk) = walk_ground(h, area);
+    for p in laid {
+        assert!(on_kind(&g, &walk, *p, true) && p.z < 5.5, "{p}: on the street: {laid:?}");
+    }
+}
+
+/// A fill pressed on the street that reaches over a building's block
+/// keeps to the street (the owner's ruling FP-2: the kind of ground under
+/// the press, as a dab keeps to the kind under its middle): the pieces
+/// whose spots are on the block are left out, not laid on its roof.
+#[test]
+fn a_fill_and_a_row_keep_to_the_ground_under_the_press() {
+    let Some((mut h, area)) = area_harness_on("paint-fill-block", "tcm02", Some(BUILDING)) else {
+        return;
+    };
+    brush(&mut h, area, "plc_barrel", Vec3::new(17.0, 13.0, 5.0));
+    let (from, to) = (Vec3::new(15.5, 10.3, 5.0), Vec3::new(20.5, 16.0, 5.0));
+    let laid = fill(&mut h, area, from, to, "block");
+    // (The whole rectangle: 7 by 7 barrels.)
+    assert!((5..49).contains(&laid.len()), "{} laid: {laid:?}", laid.len());
+    on_the_street(&h, area, &laid);
+    // A row from the street north across the block.
+    h.state_mut().settings.paint.fill = false;
+    h.state_mut().settings.paint.row = true;
+    settle(&mut h);
+    let (from, to) = (Vec3::new(17.5, 10.5, 5.0), Vec3::new(17.5, 17.0, 5.0));
+    let laid = fill(&mut h, area, from, to, "block-row");
+    // (The whole row: 9 barrels.)
+    assert!((1..8).contains(&laid.len()), "{} laid: {laid:?}", laid.len());
+    on_the_street(&h, area, &laid);
 }

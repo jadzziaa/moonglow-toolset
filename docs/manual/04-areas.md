@@ -2385,7 +2385,13 @@ next time.
   everything that sticks out of the model, so a small overlap can be what
   makes floors meet. When **Snap** is on, the row begins on the snapping
   grid. When **Turn** is on, its direction snaps to the snapping angle.
-  The row follows the ground, walkable or not, so a walkway can cross water. On water, it is on the surface of the water. **Height** raises it. If several
+  The row uses the ground of the same kind as the ground where you
+  pressed, as a dab does. If you press on the street, the row stays on
+  the street. A piece whose spot is on a building's block (or on other
+  ground of the other kind) is not put down, and the next pieces stay in
+  their places. To lay a walkway across water, press on the water. On
+  water, the row is on the surface of the water. **Height** raises it.
+  If several
   placeables are chosen, each piece is a random pick. The end of a row is
   ringed in green. A drag that begins at it (within a meter) continues
   from there. The first piece of the next leg is against the last piece
@@ -2406,7 +2412,13 @@ next time.
   pieces (dice, coins, candles) or a Gap that overlaps them need more
   than that, the pieces go farther apart, so that they still cover the
   full rectangle. A drag over a smaller rectangle keeps them closer.
-  Fill follows the ground as Row does. **Height** raises it.
+  A flat piece (a painting, a sign, ivy) is less than a quarter as deep
+  as it is wide. Its rows are as far apart as the piece is wide, so the
+  rows are as far apart as the columns. They do not touch as a solid
+  slab. The same rule applies to Row when you turn its pieces by 90°.
+  Fill uses the ground of the same kind as the ground where you pressed,
+  as Row does. A piece whose spot is on the other kind of ground is not
+  put down. **Height** raises it.
 - **Erase** removes placeables instead. Its circle is red, and you set
   its size as for Scatter. It removes the placeables of the chosen
   blueprints that you drag it over. It marks each one with a red cross

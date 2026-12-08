@@ -3421,3 +3421,28 @@ pub(crate) fn accent_outlines(h: &Harness<'_, Moonglow>, high: f32) -> usize {
         })
         .count()
 }
+
+/// The area's ground as Moonglow reads it, and surfacemat.2da's `Walk`.
+pub(crate) fn walk_ground(
+    h: &Harness<'_, Moonglow>,
+    area: ResRef,
+) -> (mg_area::walk::Ground, Vec<bool>) {
+    let game = h.state().game.clone().unwrap();
+    let model = h.state().area_views[&area].model.as_ref().unwrap();
+    let table = game.table("surfacemat").unwrap();
+    let walk = (0..table.len()).map(|r| table.get_int(r, "Walk").unwrap_or(0) != 0).collect();
+    (mg_area::walk::Ground::new(&game, model), walk)
+}
+
+/// Whether `p` stands on a face of the kind `walked` (walked on or not)
+/// at its place, or on the drawn water over one.
+pub(crate) fn on_kind(
+    g: &mg_area::walk::Ground,
+    walk: &[bool],
+    p: glam::Vec3,
+    walked: bool,
+) -> bool {
+    let kind = |m: u32| walk.get(m as usize).copied().unwrap_or(false) == walked;
+    let xy = p.truncate();
+    g.height_on(xy, p.z, kind).is_some_and(|z| (g.afloat(xy, z) - p.z).abs() < 0.01)
+}

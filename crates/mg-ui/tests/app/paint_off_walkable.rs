@@ -46,15 +46,6 @@ fn objects(h: &mut Harness<'_, Moonglow>, area: ResRef, list: &str) -> Vec<Vec3>
         .collect()
 }
 
-/// The area's ground as Moonglow reads it, and surfacemat.2da's `Walk`.
-fn ground(h: &Harness<'_, Moonglow>, area: ResRef) -> (mg_area::walk::Ground, Vec<bool>) {
-    let game = h.state().game.clone().unwrap();
-    let model = h.state().area_views[&area].model.as_ref().unwrap();
-    let table = game.table("surfacemat").unwrap();
-    let walk = (0..table.len()).map(|r| table.get_int(r, "Walk").unwrap_or(0) != 0).collect();
-    (mg_area::walk::Ground::new(&game, model), walk)
-}
-
 /// The view looking down on `at`, nearly from above, snapping off.
 fn look_at(h: &mut Harness<'_, Moonglow>, area: ResRef, at: Vec3) {
     let app = h.state_mut();
@@ -127,14 +118,6 @@ fn dab(h: &mut Harness<'_, Moonglow>, area: ResRef, at: Vec3, name: &str) {
     shot(h, name);
 }
 
-/// Whether `p` stands on a face of the kind `walked` (walked on or not)
-/// at its place, or on the drawn water over one.
-fn on_kind(g: &mg_area::walk::Ground, walk: &[bool], p: Vec3, walked: bool) -> bool {
-    let kind = |m: u32| walk.get(m as usize).copied().unwrap_or(false) == walked;
-    let xy = p.truncate();
-    g.height_on(xy, p.z, kind).is_some_and(|z| (g.afloat(xy, z) - p.z).abs() < 0.01)
-}
-
 /// A dab on a lake lays barrels on its drawn water (1 m down), where they
 /// show, not on its walkmesh's bed 3.4 m down under the water.
 #[test]
@@ -183,7 +166,7 @@ fn a_dab_on_the_shore_keeps_to_the_kind_under_its_middle() {
         return;
     };
     brush(&mut h, area, Vec3::new(10.0, 15.0, -1.0));
-    let (g, walk) = ground(&h, area);
+    let (g, walk) = walk_ground(&h, area);
     let at = ground_under(&mut h, area, Vec3::new(11.0, 15.0, -1.0));
     dab(&mut h, area, at, "shore-water");
     let on_water = placeables(&mut h, area);
@@ -260,7 +243,7 @@ fn a_placeable_put_on_water_stands_on_its_drawn_surface() {
         return;
     };
     look_at(&mut h, area, Vec3::new(18.0, 18.0, 0.0));
-    let (g, _) = ground(&h, area);
+    let (g, _) = walk_ground(&h, area);
     let water = Vec3::new(15.0, 15.0, -1.0);
     // From the palette.
     h.state_mut().palette.selected = Some(ResKey::parse("plc_barrel", ResType::UTP).unwrap());
@@ -347,7 +330,7 @@ fn over_a_tile_with_no_walkmesh_placeables_go_on_its_floor() {
     else {
         return;
     };
-    let (g, _) = ground(&h, area);
+    let (g, _) = walk_ground(&h, area);
     assert!(g.height(Vec2::new(15.0, 15.0), 0.0).is_none(), "no walkmesh at column 1, row 1");
     brush(&mut h, area, Vec3::new(15.0, 15.0, 0.0));
     let at = ground_under(&mut h, area, Vec3::new(15.0, 15.0, 0.0));
