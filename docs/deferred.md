@@ -821,6 +821,19 @@ Nothing open.
 
 ## Models and textures
 
+- **The lava's DDS alone, with its rippling TXI, is left out by the
+  client; Moonglow draws it gray.** In `procedure_dds_beside_tga`
+  (`client_render/batch6.rs`) the client draws no card of the game's
+  `tde01_lava01.dds` with its TXI and no TGA, where
+  `batch6_procedure_on_dds` drew the zombie's coals and the floor stones
+  under the same procedure flat gray, as Moonglow draws all three. What
+  tells the two apart (the TXI's `channelscale`, `channeltranslate`,
+  `defaultwidth` or `alphamean`, or the picture) is not known. No builder
+  content is known to hit it: the game's and the Abyss tileset's lava
+  have a TGA, which both now draw. Deferred because it goes beyond
+  BR87's fix and needs a client reading of its own: cards that change one
+  of those lines at a time. (S, builder report BR87, December 2026)
+
 - **A skin's vertex that no bone weighs, in a face.** Moonglow draws the face
   without the vertex's weight (a custom creature's rule). A card of it was
   drawn in the client on 2026-12-01 and not judged: by calculation its

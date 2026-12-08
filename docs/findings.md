@@ -2630,8 +2630,30 @@ Dread's burning zombie's pallor: its glow `dd_ce3_txhotcoal` is an
 additive DDS with the ripple, drawn as a gray wash over the body when
 the hak's TGA of it isn't there.
 
+Where the texture has a TGA as well, the client reads the TGA for it,
+wherever the TGA is in the load order: beside the DDS in the same layer
+and under a DDS of a higher one. That is the reverse of the order for
+other textures, where a DDS anywhere in a class of layers wins over a
+TGA. The game's `tde01_lava01` (the lava of tde01 and of the Abyss
+tileset, a DXT1 DDS and a TGA both in the game's key, TXI `proceduretype
+arturo` with `distort 1`) is drawn as its TGA, rippling; so is the same
+pair in `override/`, and the key's TGA under the floor's DDS put in
+`override/` as `tde01_lava01.dds`. The game ships four more such pairs:
+`c_air_skin`, `c_water_skin`, `tic01_water01` and `tin01_water02`.
+The lava's DDS alone with its TXI is not drawn at all in this reading
+(the floor shows through the card), where the zombie's coals and the
+floor stones above were drawn gray.
+
 - **Checked:** game client, `batch6.rs`'s `batch6_bioware_dxt1` and
-  `batch6_procedure_on_dds` (2026-11-01).
+  `batch6_procedure_on_dds` (2026-11-01); the TGA beside or under the
+  DDS, `batch6.rs`'s `procedure_dds_beside_tga` (2026-12-07, builder
+  report BR87).
+- **Moonglow, the TGA:** reads a rippling texture (not shiny water) from its TGA
+  wherever it is since 2026-12-07 (mg-resman `texture_tga_first`, which
+  the renderer and Tile Properties' texture list use), so the Abyss
+  tileset's lava and tde01's are drawn with their picture. The lava's
+  DDS alone is still drawn gray, not left out
+  ([deferred](deferred.md#models-and-textures)).
 - **Moonglow:** as the client since 2026-11-02: a texture with the
   procedure whose picture is a DDS (compressed) is drawn flat gray
   (`renderer.rs`'s `procedure_picture`, its gray fitted so that the

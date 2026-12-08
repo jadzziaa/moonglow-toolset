@@ -390,6 +390,38 @@ impl ResMan {
         self.layers[i].container.read(&key).ok().map(|d| (restype, d))
     }
 
+    /// [`ResMan::texture`] for a texture with the rippling procedure (its
+    /// TXI's `proceduretype arturo`, not shiny water): its TGA wherever it
+    /// is in the load order, over a DDS of it in the same layer or a
+    /// higher one; the DDS only where there is no TGA. The client reads
+    /// one so (mg-corpus-tests' `procedure_dds_beside_tga`: the game's
+    /// `tde01_lava01`, a DDS and a TGA both in the key, ripples its TGA).
+    pub fn texture_tga_first(&self, resref: ResRef) -> Option<(ResType, Cow<'_, [u8]>)> {
+        let (restype, i) = self.tga_first_at(resref, Part::Whole)?;
+        let key = ResKey::new(resref, restype);
+        self.layers[i].container.read(&key).ok().map(|d| (restype, d))
+    }
+
+    /// Where [`ResMan::texture_tga_first`] finds a texture, without
+    /// reading it.
+    pub fn texture_layer_tga_first(&self, resref: ResRef) -> Option<(ResType, usize)> {
+        self.tga_first_at(resref, Part::Probe)
+    }
+
+    fn tga_first_at(&self, resref: ResRef, part: Part) -> Option<(ResType, usize)> {
+        let tga = ResKey::new(resref, ResType::TGA);
+        match self.locate(&tga) {
+            Some(i) => {
+                self.note_hit(i, &tga, part);
+                Some((ResType::TGA, i))
+            }
+            None => {
+                self.note_miss(&tga);
+                self.texture_at(resref, part)
+            }
+        }
+    }
+
     /// Where [`ResMan::texture`] finds a texture, noting each type and
     /// class it looked in before as a miss (a DDS put there later is
     /// read instead) and the one found as read so.
@@ -766,6 +798,28 @@ mod tests {
         assert_eq!(rm.texture(other).unwrap().0, ResType::TGA);
         assert_eq!(label(&rm, other), Some((ResType::TGA, "override".to_string())));
         assert_eq!(rm.texture_layer(ResRef::from_str("none").unwrap()), None);
+        // A rippling texture's TGA wherever it is: hak1's over hak2's DDS,
+        // the key's under the override's DDS; the DDS where there is no TGA.
+        let first = |rm: &ResMan, r| {
+            rm.texture_layer_tga_first(r).map(|(t, i)| (t, rm.layers()[i].label.clone()))
+        };
+        assert_eq!(first(&rm, tex), Some((ResType::TGA, "hak1".to_string())));
+        assert_eq!(rm.texture_tga_first(tex).unwrap().1.as_ref(), b"tga-hak1");
+        let mut low = MemContainer::new();
+        low.insert(key("lava", ResType::DDS), &b"dds-bif"[..]);
+        low.insert(key("lava", ResType::TGA), &b"tga-bif"[..]);
+        low.insert(key("ddsonly", ResType::DDS), &b"dds-bif"[..]);
+        let mut high = MemContainer::new();
+        high.insert(key("lava", ResType::DDS), &b"dds-ovr"[..]);
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "base", LayerClass::Key, low);
+        rm.add(priority::OVERRIDE, "override", LayerClass::Directory, high);
+        let lava = ResRef::from_str("lava").unwrap();
+        assert_eq!(first(&rm, lava), Some((ResType::TGA, "base".to_string())));
+        assert_eq!(label(&rm, lava), Some((ResType::DDS, "override".to_string())));
+        let dds = ResRef::from_str("ddsonly").unwrap();
+        assert_eq!(first(&rm, dds), Some((ResType::DDS, "base".to_string())));
+        assert_eq!(rm.texture_tga_first(ResRef::from_str("none").unwrap()), None);
     }
 
     /// The module being edited is read in its layer's place: below the

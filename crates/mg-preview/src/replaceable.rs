@@ -348,7 +348,10 @@ pub fn texture_file(game: &GameData, name: &str) -> Option<TextureFile> {
     let r = ResRef::cut(name)?;
     let label = |i: usize| rm.layers()[i].label.clone();
     let txi_layer = rm.find(&ResKey::new(r, ResType::TXI)).map(label);
-    if let Some((restype, i)) = rm.texture_layer(r) {
+    // (A rippling texture's TGA wherever it is, as the renderer reads it.)
+    let rippling = txi(game, name).is_some_and(|t| t.arturo() && !t.water());
+    let at = if rippling { rm.texture_layer_tga_first(r) } else { rm.texture_layer(r) };
+    if let Some((restype, i)) = at {
         let data = rm.get_in(i, &ResKey::new(r, restype)).ok();
         let bytes = data.as_ref().map_or(0, |d| d.len());
         let read = data.as_deref().map(|d| (mg_image::read(restype, d), d));

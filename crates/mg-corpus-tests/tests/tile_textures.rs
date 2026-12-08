@@ -161,6 +161,39 @@ fn the_textures_of_the_game_s_tiles_are_listed_as_the_renderer_finds_them() {
     assert!(t.missing.len() * 50 < t.textures, "{} of {} missing", t.missing.len(), t.textures);
 }
 
+/// The game's textures with the rippling procedure (a TXI `proceduretype
+/// arturo`, not shiny water) that have both a DDS and a TGA, `tde01_lava01`
+/// among them (the lava of tde01 and of the Abyss tileset, BR87), are read
+/// from the TGA, as the client reads them (`procedure_dds_beside_tga`), by
+/// the renderer and in the tile's listing (Tile Properties).
+#[test]
+fn the_game_s_rippling_textures_are_read_from_their_tga() {
+    let root = corpus!();
+    let install = GameInstall::new(&root, None, "en");
+    let game = game_data(ResMan::for_game(&install).unwrap());
+    let rm = &game.resman;
+    let mut both = Vec::new();
+    for r in rm.list(ResType::TXI) {
+        let Ok(data) = rm.get(&ResKey::new(r, ResType::TXI)) else { continue };
+        let txi = mg_image::txi::Txi::parse(&data);
+        if !txi.arturo() || txi.water() {
+            continue;
+        }
+        if rm.contains(&ResKey::new(r, ResType::DDS)) && rm.contains(&ResKey::new(r, ResType::TGA))
+        {
+            both.push(r);
+        }
+    }
+    eprintln!("{} rippling textures with a DDS and a TGA: {both:?}", both.len());
+    assert!(both.iter().any(|r| r.to_string() == "tde01_lava01"), "{both:?}");
+    for r in &both {
+        let drawn = Assets::texture(rm, &r.to_string()).expect("drawn");
+        assert_eq!(drawn.texture.format, mg_image::Format::Rgba8, "{r}: the TGA's picture");
+        let listed = texture_file(&game, &r.to_string()).expect("listed");
+        assert_eq!(listed.restype, ResType::TGA, "{r}: listed as the TGA");
+    }
+}
+
 /// The tilesets in a builder's haks (`MOONGLOW_HAKS`), each folder's haks
 /// that hold a `.set` over the game's data.
 #[test]
