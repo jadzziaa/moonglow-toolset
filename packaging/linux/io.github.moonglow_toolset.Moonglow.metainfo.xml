@@ -45,6 +45,13 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.21.2" date="2026-12-08">
+      <description>
+        <p>W, A, S, and D move the area view's camera after a click on a
+        picture in a palette's Gallery. The Gallery's grid has the same
+        margin on both sides.</p>
+      </description>
+    </release>
     <release version="5.21.1" date="2026-12-08">
       <description>
         <p>Paint's Fill covers the whole rectangle, spaces flat pieces by
