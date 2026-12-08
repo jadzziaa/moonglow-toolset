@@ -2149,14 +2149,20 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
     if let Some(dir) = shot_dir("ui-tile-menu-ground") {
         h.render().unwrap().save(dir.join("ground.png")).unwrap();
     }
+    // (Its steps in the menu's Kind group, Show Another Tile… in View,
+    // Tile Properties last: the area's rows between them.)
     assert_eq!(
-        items[..6],
+        items,
         [
-            "Show Another Tile…",
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",
             "Shift Height…",
+            "Paste Ctrl+V",
+            "Add Light Here",
+            "Set Start Location Here",
+            "Test",
+            "Show Another Tile…",
             "Tile Properties"
         ],
         "{items:?}"
@@ -2190,11 +2196,11 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
         items,
         [
             "Put Down Grass",
-            "Show Another Tile…",
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",
             "Shift Height…",
+            "Show Another Tile…",
             "Tile Properties"
         ]
     );
@@ -2331,7 +2337,8 @@ fn tile_tools_change_a_tile_s_appearance_and_turn_it() {
         });
     }
     h.run_steps(3);
-    popup_item(&h, "Rotate Tile").click();
+    // (In tile mode its keys at the right, which step the tiles selected.)
+    popup_item(&h, "Rotate Tile R").click();
     h.run_steps(3);
     assert_eq!(grid(&mut h).tile(1, 1), turned);
     assert_eq!(undo_label(&h).as_deref(), Some("Rotate tile"));
@@ -2344,7 +2351,7 @@ fn tile_tools_change_a_tile_s_appearance_and_turn_it() {
         });
     }
     h.run_steps(3);
-    popup_item(&h, "Next Tile Appearance").click();
+    popup_item(&h, "Next Tile Appearance N").click();
     h.run_steps(3);
     let other = step_appearance(&index, &cell, turned, false).unwrap();
     assert_eq!(grid(&mut h).tile(1, 1), other);

@@ -37,6 +37,7 @@ use mg_resman::ResKey;
 use mg_schema::{StructExt, ifo};
 use mg_set::Tileset;
 
+use crate::menu::{self, MenuGroup};
 use crate::{Action, Moonglow};
 
 mod bar;
@@ -6817,16 +6818,8 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
     let typing = keyboard_taken(ui.ctx());
     let (copy, cut, pasted) = crate::widgets::copy_cut_paste(ui);
     if hovered && !typing {
-        if (copy || cut) && !view.selection.is_empty() {
-            app.object_clip = copy_selection(app, view);
-            if let Some(clip) = &app.object_clip {
-                let n = clip.objects.len();
-                let what = if n == 1 { "1 object".to_string() } else { format!("{n} objects") };
-                crate::widgets::mark_clipboard(ui.ctx(), &what);
-            }
-            if cut && !read_only {
-                delete(app, view);
-            }
+        if copy || cut {
+            copy_to_clipboard(app, view, ui.ctx(), cut);
         }
         if pasted && !read_only && app.object_clip.is_some() {
             view.pasting = true;
@@ -9296,250 +9289,473 @@ fn set_locked(
     }
 }
 
-/// The context menu of the selection: Preview, Find in Palette, Adjust
-/// Location, Position (the drops, Random Facing), what the object's type
-/// offers (Aurora's `pmViewerArea`), Reuse, Delete, the start location
-/// and Test (from here); last, as in Aurora, Variables and Properties.
-/// Runs of related commands are submenus of one level, as the wide
-/// header's Shadows and Walkmesh keep theirs behind one button.
-fn context_menu(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
-    let single = match view.selection.as_slice() {
-        [one] => Some(*one),
-        _ => None,
-    };
-    let same_kind =
-        view.selection.len() > 1 && view.selection.iter().all(|(k, _)| *k == view.selection[0].0);
-    // A read-only area's: what looks at it, nothing that changes it.
-    match view.read_only.clone() {
-        Some(why) => {
-            mg_uikit::menu_note(ui, format!("{why}: read-only here"));
-            preview_item(app, view, ui, single);
-            find_item(app, view, ui, single);
-            destination_items(app, view, ui, single);
-            if let Some(t) = view.menu_tile {
-                crate::swaps::menu_items(view, ui, t);
+/// What the area view's menu was opened on, worked out once before its
+/// rows are drawn. (The selection looked up as a set: 5,000 selected,
+/// each object looked for in the list took 2.8 ms a frame while the menu
+/// was open.)
+struct Opened {
+    /// The one object selected.
+    single: Option<(ObjectKind, usize)>,
+    /// Several selected, all of one kind (Properties opens them together).
+    same_kind: bool,
+    /// Whether any object is selected.
+    any: bool,
+    /// The start location, where it is selected (alone).
+    start: Option<(Vec3, f32)>,
+    /// A corner of a selected outline the menu was opened on: the object,
+    /// the corner, how many it has, its kind.
+    corner: Option<(usize, usize, usize, ObjectKind)>,
+    /// The tile under a click on the ground with no object there.
+    tile: Option<(u32, u32)>,
+    /// The kinds of the objects selected, one for each.
+    kinds: Vec<ObjectKind>,
+    /// The placeables selected: index, static, has a visual transform.
+    placeables: Vec<(usize, bool, bool)>,
+    /// The area's locked objects.
+    locked: Vec<(ObjectKind, usize)>,
+    /// The game's lights (placeables that are a light and nothing to see).
+    lights: std::sync::Arc<Vec<StockLight>>,
+    /// The selection, where every object is one of the game's lights.
+    stock_chosen: Vec<(ObjectKind, usize)>,
+    /// The selection, where every object is a light Moonglow made.
+    made_chosen: Vec<(ObjectKind, usize)>,
+    /// Whether Custom Light is on.
+    custom: bool,
+    /// The plugins' commands.
+    commands: std::sync::Arc<[crate::plugins::PluginCommand]>,
+}
+
+impl Opened {
+    fn of(app: &mut Moonglow, view: &AreaView) -> Self {
+        let single = match view.selection.as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        };
+        let same_kind = view.selection.len() > 1
+            && view.selection.iter().all(|(k, _)| *k == view.selection[0].0);
+        let editable = view.read_only.is_none();
+        let start = view.start_is_selected().then(|| start_location(app, view.area)).flatten();
+        let corner = view.menu_corner.and_then(|(object, corner)| {
+            let o = view.model.as_ref()?.objects.get(object)?;
+            (corner < o.outline.len()).then_some((object, corner, o.outline.len(), o.kind))
+        });
+        let chosen = view.selected_set();
+        let placeables: Vec<(usize, bool, bool)> = view.model.as_ref().map_or_else(Vec::new, |m| {
+            m.objects
+                .iter()
+                .filter(|o| o.kind == ObjectKind::Placeable)
+                .filter(|o| chosen.contains(&(o.kind, o.index)))
+                .map(|o| (o.index, o.is_static, o.visual.is_some()))
+                .collect()
+        });
+        let locked: Vec<(ObjectKind, usize)> = view
+            .model
+            .as_ref()
+            .map(|m| m.objects.iter().filter(|o| o.locked).map(|o| (o.kind, o.index)).collect())
+            .unwrap_or_default();
+        let lights = if editable { stock_lights(app) } else { Default::default() };
+        // The game's lights selected, and those Moonglow made: each offered
+        // only where every object selected is one, so gone through until
+        // one is neither (5,000 placeables selected were each looked at
+        // twice every frame the menu was open).
+        let (mut stock_chosen, mut made_chosen) = (Vec::new(), Vec::new());
+        if !lights.is_empty() {
+            for &(k, i) in &view.selection {
+                let at = view.object_at(k, i);
+                let light = at
+                    .zip(view.scene.as_ref().zip(view.model.as_ref()))
+                    .and_then(|(i, (s, m))| s.bare_light(m, i));
+                match light {
+                    Some(l) if l.stock => stock_chosen.push((k, i)),
+                    Some(_) => made_chosen.push((k, i)),
+                    None => {
+                        (stock_chosen, made_chosen) = (Vec::new(), Vec::new());
+                        break;
+                    }
+                }
             }
         }
-        None => editing_items(app, view, ui, single),
-    }
-    // Variables, then Properties: the menu's last, as in Aurora.
-    mg_uikit::menu_separator(ui);
-    if let Some((kind, index)) = single
-        && view.read_only.is_none()
-        && ui.button("Variables…").clicked()
-    {
-        let path = mg_edit::GffPath::root().item(kind.list(), index);
-        crate::widgets::open_variables(app, view.git(), path);
-        ui.close();
-    }
-    if ui.add_enabled(single.is_some() || same_kind, egui::Button::new("Properties")).clicked() {
-        match single {
-            Some((kind, index)) => open_properties(app, view, kind, index),
-            None => {
-                let paths = view
-                    .selection
-                    .iter()
-                    .map(|(k, i)| mg_edit::GffPath::root().item(k.list(), *i))
-                    .collect();
-                let paths: Vec<_> = paths;
-                app.actions.push(Action::OpenTab(crate::Tab::instances(view.area, paths)));
-            }
+        let custom = !lights.is_empty() && crate::light_maker::generated_lights(app);
+        Opened {
+            single,
+            same_kind,
+            any: !view.selection.is_empty(),
+            start,
+            corner: corner.filter(|_| editable),
+            tile: view.menu_tile,
+            kinds: view.selection.iter().map(|(k, _)| *k).collect(),
+            placeables,
+            locked,
+            lights,
+            stock_chosen,
+            made_chosen,
+            custom,
+            commands: if editable { app.plugin_menu_commands_cached() } else { Default::default() },
         }
-        ui.close();
+    }
+
+    /// Whether every object selected (one at least) is of kind `k`.
+    fn all(&self, k: ObjectKind) -> bool {
+        !self.kinds.is_empty() && self.kinds.iter().all(|x| *x == k)
     }
 }
 
-/// The context menu's Preview: the object selected in the model viewer,
-/// as it is placed (as its Properties' Preview shows it).
-fn preview_item(
-    app: &mut Moonglow,
-    view: &AreaView,
+/// A submenu that needs `applies` (Position with objects selected,
+/// Arrange with several): left out where it cannot apply
+/// ([`menu::rulings::LEAVE_OUT_WHAT_CANNOT_APPLY`]), else grayed there.
+fn submenu_if(
     ui: &mut egui::Ui,
-    single: Option<(ObjectKind, usize)>,
+    applies: bool,
+    label: &str,
+    add: impl FnOnce(&mut egui::Ui),
+) -> Option<egui::Response> {
+    if !applies && menu::rulings::LEAVE_OUT_WHAT_CANNOT_APPLY {
+        return None;
+    }
+    Some(ui.add_enabled_ui(applies, |ui| mg_uikit::menu_button(ui, label, add).response).inner)
+}
+
+/// A fixed key as this system shows it (`Ctrl+C`; `⌘C` on a Mac), for a
+/// menu row of a command the view reads by that key.
+fn fixed_keys(ctx: &egui::Context, modifiers: egui::Modifiers, key: egui::Key) -> String {
+    let mac = ctx.os() == egui::os::OperatingSystem::Mac;
+    crate::keys::shown(&egui::KeyboardShortcut::new(modifiers, key), mac)
+}
+
+/// The context menu of the selection, or of the ground: its rows in the
+/// groups every menu has (`menu::menu_groups`): what opens or looks
+/// (Preview, Find in Palette, Focus Selection), Adjust Location,
+/// Position and Arrange, what the object's type offers (Aurora's
+/// `pmViewerArea`), Cut, Copy and Paste, what acts where it was opened
+/// (a light, the start location, Test From Here), Reuse, the plugins'
+/// commands, Delete; last, as in Aurora, Variables and Properties. Runs
+/// of related commands are submenus of one level, as the wide header's
+/// Shadows and Walkmesh keep theirs behind one button. A read-only area's
+/// has what looks at it, nothing that changes it.
+fn context_menu(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui) {
+    let on = Opened::of(app, view);
+    let read_only = view.read_only.clone();
+    // The tile clicked has its rows among the menu's with nothing
+    // selected; with a selection, in a submenu of its own (CM-9), or the
+    // menu's first rows under a heading.
+    let tile_rows = on.tile.filter(|_| read_only.is_none() && !on.any);
+    let tile_apart = on.tile.filter(|_| read_only.is_none() && on.any);
+    menu::menu_groups(ui, |ui, group| {
+        if let Some(why) = &read_only {
+            return read_only_rows(app, view, ui, &on, why, group);
+        }
+        match group {
+            MenuGroup::About => {
+                if let Some(t) = tile_rows {
+                    mg_uikit::menu_heading(ui, crate::tile_select::heading(t));
+                }
+                if let Some(t) = tile_apart
+                    && !menu::rulings::TILE_SUBMENU_WITH_A_SELECTION
+                {
+                    crate::tile_select::ground_items(app, view, ui, t);
+                }
+            }
+            MenuGroup::Open => open_rows(app, view, ui, &on, true),
+            MenuGroup::Edit => edit_rows(app, view, ui, &on),
+            MenuGroup::Kind => {
+                if let Some(t) = tile_rows {
+                    crate::tile_select::ground_rows(app, view, ui, t, group);
+                }
+                kind_rows(app, view, ui, &on);
+            }
+            MenuGroup::Clipboard => clipboard_rows(app, view, ui, &on),
+            MenuGroup::New => {
+                if let Some(t) = tile_apart
+                    && menu::rulings::TILE_SUBMENU_WITH_A_SELECTION
+                {
+                    crate::tile_select::ground_submenu(app, view, ui, t);
+                }
+                new_rows(app, view, ui, &on);
+            }
+            MenuGroup::View => {
+                if let Some(t) = tile_rows {
+                    crate::tile_select::ground_rows(app, view, ui, t, group);
+                }
+            }
+            MenuGroup::Export => reuse_rows(app, view, ui, &on),
+            MenuGroup::Plugins => plugin_rows(app, view, ui, &on),
+            MenuGroup::Delete => {
+                let keys = fixed_keys(ui.ctx(), egui::Modifiers::NONE, egui::Key::Delete);
+                if menu::keyed_if(ui, on.any, menu::labels::DELETE, &keys)
+                    .is_some_and(|r| r.clicked())
+                {
+                    delete(app, view);
+                    ui.close();
+                }
+            }
+            MenuGroup::Properties => {
+                if let Some(t) = tile_rows {
+                    crate::tile_select::ground_rows(app, view, ui, t, group);
+                }
+                properties_rows(app, view, ui, &on, true);
+            }
+        }
+    });
+}
+
+/// A read-only area's menu, group by group: why it is read-only, what
+/// looks (the Open group, as the editable menu has it but Conversation
+/// and Inventory), the other tiles shown at the tile clicked, and
+/// Properties.
+fn read_only_rows(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    on: &Opened,
+    why: &str,
+    group: MenuGroup,
 ) {
+    match group {
+        MenuGroup::About => {
+            mg_uikit::menu_note(ui, format!("{why}: read-only here"));
+        }
+        MenuGroup::Open => open_rows(app, view, ui, on, false),
+        MenuGroup::View => {
+            if let Some(t) = on.tile {
+                crate::swaps::menu_items(view, ui, t);
+            }
+        }
+        MenuGroup::Properties => properties_rows(app, view, ui, on, false),
+        _ => {}
+    }
+}
+
+/// The Open group: Preview, Open in Moonglow Viewer, the object's parts
+/// (Conversation, Inventory: where the area may be changed), Find in
+/// Palette, Go to Destination and Go to What Leads Here, Focus Selection.
+/// They only look, so a read-only area's menu has them too.
+fn open_rows(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    on: &Opened,
+    editable: bool,
+) {
+    let single = on.single;
+    // Preview: the object selected in the model viewer, as it is placed
+    // (as its Properties' Preview shows it).
     let preview = single.filter(|(kind, _)| crate::tree::previewable(*kind));
-    if ui
-        .add_enabled(preview.is_some(), egui::Button::new("Preview"))
-        .on_hover_text("See it in the 3D viewer, as it is placed")
-        .clicked()
+    if menu::row_if(ui, preview.is_some(), menu::labels::PREVIEW)
+        .is_some_and(|r| r.on_hover_text(menu::PREVIEW_TIP).clicked())
         && let Some((kind, index)) = preview
     {
         let path = mg_edit::GffPath::root().item(kind.list(), index);
         app.actions.push(Action::OpenTab(crate::Tab::InstanceModel { area: view.area, path }));
         ui.close();
     }
-}
-
-/// The context menu's Find in Palette: the blueprint the object selected
-/// was made from, shown in the Palette (`palette_view::find_in_palette`).
-/// For one object at a time: left out with several selected, as the
-/// module tree's menu leaves it (a menu no longer than it was, which the
-/// least window has room for).
-fn find_item(
-    app: &mut Moonglow,
-    view: &AreaView,
-    ui: &mut egui::Ui,
-    single: Option<(ObjectKind, usize)>,
-) {
+    // (As it is placed: its own colors and parts, as a blueprint of it.)
+    if let Some((kind, index)) = single.filter(|(k, _)| {
+        matches!(
+            k,
+            ObjectKind::Creature | ObjectKind::Item | ObjectKind::Placeable | ObjectKind::Door
+        )
+    }) {
+        let path = mg_edit::GffPath::root().item(kind.list(), index);
+        let source = crate::model_view::Source::Instance { area: view.area, path };
+        crate::open_in_viewer::menu_row_for(app, ui, source);
+    }
+    if editable {
+        let picked = single.and_then(|(k, i)| view.model.as_ref()?.object(k, i).cloned());
+        if let Some(o) = &picked
+            && let Some(dialog) = o.conversation
+            && ui.button("Conversation").clicked()
+        {
+            let key = ResKey::new(dialog, ResType::DLG);
+            let local = app.ws.as_ref().is_some_and(|w| w.module.contains(&key));
+            app.actions.push(Action::OpenTab(if local {
+                crate::Tab::Dialog(key)
+            } else {
+                crate::Tab::Resource(key)
+            }));
+            ui.close();
+        }
+        if let Some((kind, index)) = single.filter(|(k, _)| {
+            matches!(k, ObjectKind::Creature | ObjectKind::Placeable | ObjectKind::Store)
+        }) && ui.button("Inventory").clicked()
+        {
+            let path = mg_edit::GffPath::root().item(kind.list(), index);
+            app.blueprint_pages.insert((view.git(), path.clone()), "Inventory");
+            app.actions.push(Action::OpenTab(crate::Tab::Instance { area: view.area, path }));
+            ui.close();
+        }
+    }
+    // Find in Palette: the blueprint the object selected was made from,
+    // shown in the Palette (`palette_view::find_in_palette`). For one
+    // object at a time, as the module tree's menu has it.
     if let Some((kind, index)) = single
-        && ui
-            .button("Find in Palette")
-            .on_hover_text("Show the blueprint it was made from in the palette")
-            .clicked()
+        && menu::find_in_palette(ui).clicked()
     {
         crate::palette_view::find_placed_in_palette(app, view.area, kind, index);
         ui.close();
     }
-}
-
-/// Go to Destination and Go to What Leads Here, for one placed door,
-/// trigger or waypoint (`destination`): they only look, so a read-only
-/// area's menu has them too.
-fn destination_items(
-    app: &mut Moonglow,
-    view: &AreaView,
-    ui: &mut egui::Ui,
-    single: Option<(ObjectKind, usize)>,
-) {
-    let Some((kind, index)) = single else { return };
-    if !matches!(kind, ObjectKind::Door | ObjectKind::Trigger | ObjectKind::Waypoint) {
-        return;
+    // Go to Destination and Go to What Leads Here, for one placed door,
+    // trigger or waypoint (`destination`).
+    if let Some((kind, index)) = single
+        && matches!(kind, ObjectKind::Door | ObjectKind::Trigger | ObjectKind::Waypoint)
+        && let Some(links) = crate::destination::links(app)
+    {
+        let object = mg_edit::transition::Placed::new(view.area, kind, index);
+        if let Some(to) = crate::destination::menu_items(ui, &links, object) {
+            crate::destination::go(app, to);
+        }
     }
-    let Some(links) = crate::destination::links(app) else { return };
-    let object = mg_edit::transition::Placed::new(view.area, kind, index);
-    if let Some(to) = crate::destination::menu_items(ui, &links, object) {
-        crate::destination::go(app, to);
+    let keys = app.keymap.label(crate::keys::Cmd::FocusSelection, ui.ctx());
+    if menu::keyed_if(ui, on.any || on.start.is_some(), "Focus Selection", &keys)
+        .is_some_and(|r| r.clicked())
+    {
+        focus_selection(app, view);
+        ui.close();
     }
 }
 
-/// The context menu's items of an area that may be changed, Properties
-/// aside: the tile's, the selection's, where it was opened, the plugins'.
-fn editing_items(
-    app: &mut Moonglow,
-    view: &mut AreaView,
-    ui: &mut egui::Ui,
-    single: Option<(ObjectKind, usize)>,
-) {
-    // Opened on a corner of a selected outline: Remove Corner first, off
-    // at three corners (an outline keeps three).
-    let corner = view.menu_corner.and_then(|(object, corner)| {
-        let o = view.model.as_ref()?.objects.get(object)?;
-        (corner < o.outline.len()).then_some((object, corner, o.outline.len(), o.kind))
+/// The Edit group: Adjust Location… (the start location's too, at the
+/// top as in Aurora's menu), Position, Arrange, Lock, Unlock All.
+fn edit_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Opened) {
+    let any = on.any;
+    if menu::row_if(ui, any || on.start.is_some(), "Adjust Location…").is_some_and(|r| r.clicked())
+    {
+        app.adjust = match on.start {
+            Some(at) => Some(crate::area_tools::adjust_start(view.area, at)),
+            None => crate::area_tools::adjust(view),
+        };
+        ui.close();
+    }
+    // The quick ways of setting where the selection stands and which way
+    // it faces, together.
+    submenu_if(ui, any, "Position", |ui| {
+        mg_uikit::menu_rows(ui);
+        use crate::keys::Cmd;
+        let keys = |cmd| app.keymap.label(cmd, ui.ctx());
+        let (drop, onto) = (keys(Cmd::DropToGround), keys(Cmd::DropOntoObject));
+        let (above, below) = (keys(Cmd::SurfaceAbove), keys(Cmd::SurfaceBelow));
+        if menu::keyed(ui, "Drop to Ground", &drop).clicked() {
+            drop_to_ground(app, view);
+            ui.close();
+        }
+        if menu::keyed(ui, "Drop onto Object", &onto)
+            .on_hover_text(
+                "Set each selected object on the placeable or door below it, else on the ground",
+            )
+            .clicked()
+        {
+            drop_onto_objects(app, view);
+            ui.close();
+        }
+        if menu::keyed(ui, "Up to the Next Surface", &above)
+            .on_hover_text(
+                "Raise the selection onto the next flat surface above it, such as a counter",
+            )
+            .clicked()
+        {
+            step_to_surface(app, view, true);
+            ui.close();
+        }
+        if menu::keyed(ui, "Down to the Next Surface", &below)
+            .on_hover_text(
+                "Lower the selection onto the next flat surface below it, down to the ground",
+            )
+            .clicked()
+        {
+            step_to_surface(app, view, false);
+            ui.close();
+        }
+        if ui
+            .button("Random Facing")
+            .on_hover_text(
+                "Turn each selected object to a random facing, by the snap angle if one is set",
+            )
+            .clicked()
+        {
+            random_facing(app, view);
+            ui.close();
+        }
+        // (Placeables alone: Bake Walkmesh to Transform…, Unbake.)
+        crate::bake_view::menu_items(app, view, ui);
+    })
+    .map(|r| r.on_hover_text("Drop to Ground, Drop onto Object, Random Facing"));
+    submenu_if(ui, view.selection.len() > 1, "Arrange", |ui| {
+        mg_uikit::menu_rows(ui);
+        use mg_area::arrange::Arrange;
+        let items = [
+            (
+                Arrange::LineUpWestEast,
+                "Line Up West–East",
+                "On a west–east line through the first selected",
+            ),
+            (
+                Arrange::LineUpSouthNorth,
+                "Line Up South–North",
+                "On a south–north line through the first selected",
+            ),
+            (Arrange::Distribute, "Space Evenly", "Evenly spaced between the two farthest apart"),
+            (Arrange::SameFacing, "Face Alike", "Facing as the first selected does"),
+            (Arrange::MirrorWestEast, "Mirror West–East", "Mirrored about the selection's middle"),
+            (
+                Arrange::MirrorSouthNorth,
+                "Mirror South–North",
+                "Mirrored about the selection's middle",
+            ),
+        ];
+        for (how, text, hint) in items {
+            if ui.button(text).on_hover_text(hint).clicked() {
+                arrange_selection(app, view, how, text);
+                ui.close();
+            }
+        }
     });
-    if let Some((object, corner, n, kind)) = corner {
+    if menu::row_if(ui, any, "Lock").is_some_and(|r| {
+        r.on_hover_text(
+            "Clicks and boxes pass over locked objects. Unlock All, on the area, frees them.",
+        )
+        .clicked()
+    }) {
+        let chosen = view.selection.clone();
+        set_locked(app, view, &chosen, true);
+        ui.close();
+    }
+    if !on.locked.is_empty() && ui.button(format!("Unlock All ({})", on.locked.len())).clicked() {
+        set_locked(app, view, &on.locked, false);
+        ui.close();
+    }
+}
+
+/// The Kind group: what the objects' type offers (Aurora's
+/// `pmViewerArea`).
+fn kind_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Opened) {
+    let single = on.single;
+    if let Some((kind, index)) = single.filter(|(k, _)| k.has_outline())
+        && ui.button("Redraw Polygon").clicked()
+    {
+        view.redraw = Some((kind, index));
+        view.outline.clear();
+        ui.close();
+    }
+    // Opened on a corner of a selected outline: Remove Corner, off at
+    // three corners (an outline keeps three).
+    if let Some((object, corner, n, kind)) = on.corner {
         let item = ui.add_enabled(n > 3, egui::Button::new("Remove Corner"));
         let item = item.on_disabled_hover_text(least_corners(kind));
         if item.clicked() {
             remove_corner(app, view, object, corner, ui.input(|i| i.time));
             ui.close();
         }
-        mg_uikit::menu_separator(ui);
     }
-    // Opened on a tile, no object there: the tile's items first.
-    if let Some(t) = view.menu_tile {
-        crate::tile_select::ground_items(app, view, ui, t);
-    }
-    preview_item(app, view, ui, single);
-    find_item(app, view, ui, single);
-    destination_items(app, view, ui, single);
-    let any = !view.selection.is_empty();
-    let start = view.start_is_selected().then(|| start_location(app, view.area)).flatten();
-    // (Adjust Location…, the start location's too, at the top as in
-    // Aurora's menu.)
-    if ui.add_enabled(any || start.is_some(), egui::Button::new("Adjust Location…")).clicked() {
-        app.adjust = match start {
-            Some(at) => Some(crate::area_tools::adjust_start(view.area, at)),
-            None => crate::area_tools::adjust(view),
-        };
-        ui.close();
-    }
-    let focus_label =
-        app.keymap.titled("Focus Selection", crate::keys::Cmd::FocusSelection, ui.ctx());
-    if ui.add_enabled(any || start.is_some(), egui::Button::new(focus_label)).clicked() {
-        focus_selection(app, view);
-        ui.close();
-    }
-    // The quick ways of setting where the selection stands and which way
-    // it faces, together.
-    ui.add_enabled_ui(any, |ui| {
-        mg_uikit::menu_button(ui, "Position", |ui| {
-            mg_uikit::menu_rows(ui);
-            let drop = app.keymap.titled("Drop to Ground", crate::keys::Cmd::DropToGround, ui.ctx());
-            if ui.add_enabled(any, egui::Button::new(drop)).clicked() {
-                drop_to_ground(app, view);
-                ui.close();
-            }
-            let drop_onto =
-                app.keymap.titled("Drop onto Object", crate::keys::Cmd::DropOntoObject, ui.ctx());
-            if ui
-                .add_enabled(any, egui::Button::new(drop_onto))
-                .on_hover_text(
-                    "Set each selected object on the placeable or door below it, else on the ground",
-                )
-                .clicked()
-            {
-                drop_onto_objects(app, view);
-                ui.close();
-            }
-            let (above, below) = (crate::keys::Cmd::SurfaceAbove, crate::keys::Cmd::SurfaceBelow);
-            let label = app.keymap.titled("Up to the Next Surface", above, ui.ctx());
-            if ui
-                .add_enabled(any, egui::Button::new(label))
-                .on_hover_text(
-                    "Raise the selection onto the next flat surface above it, such as a counter",
-                )
-                .clicked()
-            {
-                step_to_surface(app, view, true);
-                ui.close();
-            }
-            let label = app.keymap.titled("Down to the Next Surface", below, ui.ctx());
-            if ui
-                .add_enabled(any, egui::Button::new(label))
-                .on_hover_text(
-                    "Lower the selection onto the next flat surface below it, down to the ground",
-                )
-                .clicked()
-            {
-                step_to_surface(app, view, false);
-                ui.close();
-            }
-            if ui
-                .add_enabled(any, egui::Button::new("Random Facing"))
-                .on_hover_text(
-                    "Turn each selected object to a random facing, by the snap angle if one is set",
-                )
-                .clicked()
-            {
-                random_facing(app, view);
-                ui.close();
-            }
-            // (Placeables alone: Bake Walkmesh to Transform…, Unbake.)
-            crate::bake_view::menu_items(app, view, ui);
-        })
-        .response
-        .on_hover_text("Drop to Ground, Drop onto Object, Random Facing");
-    });
     // Placeables: static (part of the scenery; the game gives those no
-    // visual transform, so they don't tilt) or dynamic. (The selection
-    // looked up as a set: 5,000 selected, each object looked for in the
-    // list took 2.8 ms a frame while the menu was open.)
-    let chosen = view.selected_set();
-    let placeables: Vec<(usize, bool, bool)> = view.model.as_ref().map_or_else(Vec::new, |m| {
-        m.objects
-            .iter()
-            .filter(|o| o.kind == ObjectKind::Placeable)
-            .filter(|o| chosen.contains(&(o.kind, o.index)))
-            .map(|o| (o.index, o.is_static, o.visual.is_some()))
-            .collect()
-    });
+    // visual transform, so they don't tilt) or dynamic.
+    let git = view.git();
     let path = |i: usize| mg_edit::GffPath::root().item(ObjectKind::Placeable.list(), i);
     let set = |i: usize, label: &str, value: Option<mg_gff::Value>| mg_edit::Edit::SetField {
-        key: view.git(),
+        key: git,
         path: path(i),
         label: label.into(),
         value,
     };
+    let placeables = &on.placeables;
     if placeables.iter().any(|p| p.1)
         && ui
             .button("Make Dynamic")
@@ -9574,114 +9790,30 @@ fn editing_items(
         app.actions.push(Action::Apply(Command::new("Make Static", edits)));
         ui.close();
     }
-    ui.add_enabled_ui(view.selection.len() > 1, |ui| {
-        mg_uikit::menu_button(ui, "Arrange", |ui| {
-            mg_uikit::menu_rows(ui);
-            use mg_area::arrange::Arrange;
-            let items = [
-                (
-                    Arrange::LineUpWestEast,
-                    "Line Up West–East",
-                    "On a west–east line through the first selected",
-                ),
-                (
-                    Arrange::LineUpSouthNorth,
-                    "Line Up South–North",
-                    "On a south–north line through the first selected",
-                ),
-                (
-                    Arrange::Distribute,
-                    "Space Evenly",
-                    "Evenly spaced between the two farthest apart",
-                ),
-                (Arrange::SameFacing, "Face Alike", "Facing as the first selected does"),
-                (
-                    Arrange::MirrorWestEast,
-                    "Mirror West–East",
-                    "Mirrored about the selection's middle",
-                ),
-                (
-                    Arrange::MirrorSouthNorth,
-                    "Mirror South–North",
-                    "Mirrored about the selection's middle",
-                ),
-            ];
-            for (how, text, hint) in items {
-                if ui.button(text).on_hover_text(hint).clicked() {
-                    arrange_selection(app, view, how, text);
-                    ui.close();
-                }
-            }
-        });
-    });
-    if ui
-        .add_enabled(any, egui::Button::new("Lock"))
-        .on_hover_text(
-            "Clicks and boxes pass over locked objects. Unlock All, on the area, frees them.",
-        )
-        .clicked()
-    {
-        let chosen = view.selection.clone();
-        set_locked(app, view, &chosen, true);
-        ui.close();
-    }
-    let locked: Vec<(ObjectKind, usize)> = view
-        .model
-        .as_ref()
-        .map(|m| m.objects.iter().filter(|o| o.locked).map(|o| (o.kind, o.index)).collect())
-        .unwrap_or_default();
-    if !locked.is_empty() && ui.button(format!("Unlock All ({})", locked.len())).clicked() {
-        set_locked(app, view, &locked, false);
-        ui.close();
-    }
-    let kinds: Vec<ObjectKind> = view.selection.iter().map(|(k, _)| *k).collect();
-    let all = |k: ObjectKind| !kinds.is_empty() && kinds.iter().all(|x| *x == k);
-    if all(ObjectKind::Door) {
+    if on.all(ObjectKind::Door) {
         if ui.button("Reverse Door").clicked() {
             reverse_doors(app, view);
             ui.close();
         }
-        mg_uikit::menu_button(ui, "Initial State", |ui| {
-            mg_uikit::menu_rows(ui);
-            for (state, text) in [(1, "Opened Forward"), (2, "Opened Backward"), (0, "Closed")] {
-                if ui.button(text).clicked() {
-                    set_on_selection(
-                        app,
-                        view,
-                        "Initial State",
-                        "AnimationState",
-                        Value::Byte(state),
-                    );
-                    ui.close();
-                }
-            }
-        });
+        initial_state(
+            app,
+            view,
+            ui,
+            &[(1, "Opened Forward"), (2, "Opened Backward"), (0, "Closed")],
+        );
     }
-    if all(ObjectKind::Placeable) {
-        mg_uikit::menu_button(ui, "Initial State", |ui| {
-            mg_uikit::menu_rows(ui);
-            for (state, text) in [
-                (0, "Default"),
-                (1, "Opened"),
-                (2, "Closed"),
-                (3, "Destroyed"),
-                (4, "Activated"),
-                (5, "Deactivated"),
-            ] {
-                if ui.button(text).clicked() {
-                    set_on_selection(
-                        app,
-                        view,
-                        "Initial State",
-                        "AnimationState",
-                        Value::Byte(state),
-                    );
-                    ui.close();
-                }
-            }
-        });
+    if on.all(ObjectKind::Placeable) {
+        let states = [
+            (0, "Default"),
+            (1, "Opened"),
+            (2, "Closed"),
+            (3, "Destroyed"),
+            (4, "Activated"),
+            (5, "Deactivated"),
+        ];
+        initial_state(app, view, ui, &states);
     }
-    if all(ObjectKind::Sound) {
+    if on.all(ObjectKind::Sound) {
         if ui.button("Mute").clicked() {
             set_on_selection(app, view, "Mute", "Active", Value::Byte(0));
             ui.close();
@@ -9691,190 +9823,29 @@ fn editing_items(
             ui.close();
         }
     }
-    // Lights: the game's placeables that are a light and nothing to see
-    // ("Light, White" and its kin). One put where the menu was opened, or
-    // the selected ones given another color.
-    let lights = stock_lights(app);
-    if !lights.is_empty() {
-        // The game's lights selected, and those Moonglow made: each
-        // offered only where every object selected is one, so gone through
-        // until one is neither (5,000 placeables selected were each looked
-        // at twice every frame the menu was open).
-        let (mut chosen, mut made): (Vec<(ObjectKind, usize)>, Vec<_>) = (Vec::new(), Vec::new());
-        for &(k, i) in &view.selection {
-            let at = view.object_at(k, i);
-            let light = at
-                .zip(view.scene.as_ref().zip(view.model.as_ref()))
-                .and_then(|(i, (s, m))| s.bare_light(m, i));
-            match light {
-                Some(l) if l.stock => chosen.push((k, i)),
-                Some(_) => made.push((k, i)),
-                None => {
-                    (chosen, made) = (Vec::new(), Vec::new());
-                    break;
-                }
-            }
-        }
-        let custom = crate::light_maker::generated_lights(app);
-        if let Some(at) = view.menu_at {
-            mg_uikit::menu_button(ui, "Add Light Here", |ui| {
-                mg_uikit::menu_rows(ui);
-                for light in lights.iter() {
-                    if light_button(ui, light).clicked() {
-                        add_light(app, view, light, at);
-                        ui.close();
-                    }
-                }
-                // (Lights of any color and reach, as content: only with
-                // the option on.)
-                if custom {
-                    let made = made_lights(app);
-                    if !made.is_empty() {
-                        mg_uikit::menu_separator(ui);
-                    }
-                    for light in made.iter() {
-                        if light_button(ui, light).clicked() {
-                            add_light_row(
-                                app,
-                                view,
-                                light.row,
-                                &format!("Light, {}", light.name),
-                                at,
-                                false,
-                            );
-                            ui.close();
-                        }
-                    }
-                    mg_uikit::menu_separator(ui);
-                    if ui
-                        .button("Custom Light…")
-                        .on_hover_text(
-                            "Make a light of your color, reach and shadows, written into a hak you \
-                             choose",
-                        )
-                        .clicked()
-                    {
-                        let draft = crate::light_maker::LightDraft::new(app, view.area, Some(at));
-                        app.light_draft = Some(draft);
-                        app.tools.bring = Some(crate::shell::Panel::LightMaker);
-                        ui.close();
-                    }
-                }
-            })
-            .response
-            .on_hover_text(
-                "An invisible placeable that lights what is around it. The game's own, no custom \
-                 content.",
-            );
-        }
-        // Lights Moonglow made, selected: other settings (another row).
-        if custom
-            && !made.is_empty()
-            && made.len() == view.selection.len()
-            && ui.button("Change Light…").clicked()
-        {
-            let mut draft = crate::light_maker::LightDraft::new(app, view.area, None);
-            draft.change = made;
-            app.light_draft = Some(draft);
-            app.tools.bring = Some(crate::shell::Panel::LightMaker);
-            ui.close();
-        }
-        if !chosen.is_empty() && chosen.len() == view.selection.len() {
-            mg_uikit::menu_button(ui, "Light Color", |ui| {
-                mg_uikit::menu_rows(ui);
-                for light in lights.iter() {
-                    if light_button(ui, light).clicked() {
-                        let row = Value::Dword(light.row as u32);
-                        set_on_selection(app, view, "Light Color", "Appearance", row);
-                        ui.close();
-                    }
-                }
-            });
-        }
-    }
-    if let Some((kind, index)) = single.filter(|(k, _)| k.has_outline()) {
-        if ui.button("Redraw Polygon").clicked() {
-            view.redraw = Some((kind, index));
-            view.outline.clear();
-            ui.close();
-        }
-        if kind == ObjectKind::Encounter
-            && let Some(at) = view.menu_at
-            && ui.button("Add Spawn Point").clicked()
-        {
-            add_spawn_point(app, view, index, at);
-            ui.close();
-        }
-    }
-    let picked = single.and_then(|(k, i)| view.model.as_ref()?.object(k, i).cloned());
-    if let Some(o) = &picked
-        && let Some(dialog) = o.conversation
-        && ui.button("Conversation").clicked()
-    {
-        let key = ResKey::new(dialog, ResType::DLG);
-        let local = app.ws.as_ref().is_some_and(|w| w.module.contains(&key));
-        app.actions.push(Action::OpenTab(if local {
-            crate::Tab::Dialog(key)
-        } else {
-            crate::Tab::Resource(key)
-        }));
-        ui.close();
-    }
-    if let Some((kind, index)) = single.filter(|(k, _)| {
-        matches!(k, ObjectKind::Creature | ObjectKind::Placeable | ObjectKind::Store)
-    }) && ui.button("Inventory").clicked()
-    {
-        let path = mg_edit::GffPath::root().item(kind.list(), index);
-        app.blueprint_pages.insert((view.git(), path.clone()), "Inventory");
-        app.actions.push(Action::OpenTab(crate::Tab::Instance { area: view.area, path }));
-        ui.close();
-    }
-    // (As it is placed: its own colors and parts, as a blueprint of it.)
-    if let Some((kind, index)) = single.filter(|(k, _)| {
-        matches!(
-            k,
-            ObjectKind::Creature | ObjectKind::Item | ObjectKind::Placeable | ObjectKind::Door
-        )
-    }) {
-        let path = mg_edit::GffPath::root().item(kind.list(), index);
-        let source = crate::model_view::Source::Instance { area: view.area, path };
-        crate::open_in_viewer::menu_row_for(app, ui, source);
-    }
-    // What is selected kept to place again: a blueprint of one (in the
-    // palette, or in an archive for another module), a prefab of them.
-    ui.add_enabled_ui(any, |ui| {
-        mg_uikit::menu_button(ui, "Reuse", |ui| {
+    // Lights: the game's selected given another color; those Moonglow
+    // made, other settings (another row).
+    if !on.stock_chosen.is_empty() && on.stock_chosen.len() == view.selection.len() {
+        mg_uikit::menu_button(ui, "Light Color", |ui| {
             mg_uikit::menu_rows(ui);
-            if let Some((kind, index)) = single
-                && ui.button("Add to Palette").clicked()
-            {
-                add_to_palette(app, view, kind, index);
-                ui.close();
+            for light in on.lights.iter() {
+                if light_button(ui, light).clicked() {
+                    let row = Value::Dword(light.row as u32);
+                    set_on_selection(app, view, "Light Color", "Appearance", row);
+                    ui.close();
+                }
             }
-            if let Some((kind, index)) = single
-                && ui
-                    .button("Export as Blueprint…")
-                    .on_hover_text(
-                        "Write it into an .erf as a blueprint, with its items, for another module",
-                    )
-                    .clicked()
-            {
-                app.actions.push(Action::ExportObject { area: view.area, kind, index });
-                ui.close();
-            }
-            if ui.button("Save as Prefab…").clicked() {
-                app.prefab_save = copy_selection(app, view).map(|clip| (String::new(), clip));
-                ui.close();
-            }
-        })
-        .response
-        .on_hover_text("Keep objects to place again, as a blueprint or a prefab");
-    });
-    if let Some((ObjectKind::Creature, index)) = single
-        && let Some(at) = view.menu_at
-        && ui.button("Create Waypoint").clicked()
+        });
+    }
+    if on.custom
+        && !on.made_chosen.is_empty()
+        && on.made_chosen.len() == view.selection.len()
+        && ui.button("Change Light…").clicked()
     {
-        create_waypoint(app, view, index, at);
+        let mut draft = crate::light_maker::LightDraft::new(app, view.area, None);
+        draft.change = on.made_chosen.clone();
+        app.light_draft = Some(draft);
+        app.tools.bring = Some(crate::shell::Panel::LightMaker);
         ui.close();
     }
     if let Some((ObjectKind::Creature, index)) = single
@@ -9896,88 +9867,282 @@ fn editing_items(
         app.popup_text = Some(crate::store_wizard::PopupText::of(app, view.area, index));
         ui.close();
     }
-    if all(ObjectKind::Waypoint) && ui.button("Create Set…").clicked() {
+    if on.all(ObjectKind::Waypoint) && ui.button("Create Set…").clicked() {
         view.set_name = Some(String::new());
         ui.close();
     }
-    mg_uikit::menu_separator(ui);
-    if ui.add_enabled(any, egui::Button::new("Delete")).clicked() {
-        delete(app, view);
+}
+
+/// Initial State, a door's or a placeable's: `states`, each the value of
+/// `AnimationState` and its name.
+fn initial_state(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    states: &[(u8, &str)],
+) {
+    mg_uikit::menu_button(ui, "Initial State", |ui| {
+        mg_uikit::menu_rows(ui);
+        for &(state, text) in states {
+            if ui.button(text).clicked() {
+                set_on_selection(app, view, "Initial State", "AnimationState", Value::Byte(state));
+                ui.close();
+            }
+        }
+    });
+}
+
+/// The Clipboard group (CM-6): Cut and Copy the selection, Paste where
+/// the menu was opened; what the view's Ctrl+X, Ctrl+C and Ctrl+V do,
+/// with their keys.
+fn clipboard_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Opened) {
+    if !menu::rulings::AREA_CLIPBOARD_ROWS {
+        return;
+    }
+    let ctx = ui.ctx().clone();
+    let keys = |key| fixed_keys(&ctx, egui::Modifiers::COMMAND, key);
+    if menu::keyed_if(ui, on.any, menu::labels::CUT, &keys(egui::Key::X))
+        .is_some_and(|r| r.clicked())
+    {
+        copy_to_clipboard(app, view, &ctx, true);
         ui.close();
     }
-    // Where the menu was opened (not when it is opened from the keys).
+    if menu::keyed_if(ui, on.any, menu::labels::COPY, &keys(egui::Key::C))
+        .is_some_and(|r| r.clicked())
+    {
+        copy_to_clipboard(app, view, &ctx, false);
+        ui.close();
+    }
     if let Some(at) = view.menu_at {
-        mg_uikit::menu_separator(ui);
-        // The module's start location, here, facing the way the camera
-        // looks (Aurora places it from the palette).
-        if ui
-            .button("Set Start Location Here")
-            .on_hover_text("Players enter the module here, facing the way the view looks")
-            .clicked()
-        {
-            set_start_location(app, view, at, view_facing(view));
+        let copied = app.object_clip.is_some();
+        let paste = ui
+            .add_enabled_ui(copied, |ui| menu::keyed(ui, menu::labels::PASTE, &keys(egui::Key::V)))
+            .inner
+            .on_disabled_hover_text("Nothing copied to paste");
+        if paste.clicked() {
+            view.paste_turn = 0.0;
+            paste_at(app, view, at);
             ui.close();
         }
-        // Test the module as it is now, starting here, facing the way the
-        // camera looks: with the first local character, or one chosen in
-        // the game's character selection.
-        let tests = [
-            (
-                "Test From Here",
-                "Start the game here, with the module as it is now (not saved)",
-                false,
-            ),
-            (
-                "Test From Here, Choose Character",
-                "As Test From Here, choosing the character in the game",
-                true,
-            ),
-        ];
-        mg_uikit::menu_button(ui, "Test", |ui| {
+    }
+}
+
+/// The selection copied to the clipboard (`cut`: and deleted), as Ctrl+C
+/// and Ctrl+X do in the view.
+fn copy_to_clipboard(app: &mut Moonglow, view: &mut AreaView, ctx: &egui::Context, cut: bool) {
+    if view.selection.is_empty() {
+        return;
+    }
+    app.object_clip = copy_selection(app, view);
+    if let Some(clip) = &app.object_clip {
+        let n = clip.objects.len();
+        let what = if n == 1 { "1 object".to_string() } else { format!("{n} objects") };
+        crate::widgets::mark_clipboard(ctx, &what);
+    }
+    if cut && view.read_only.is_none() {
+        delete(app, view);
+    }
+}
+
+/// The New group: what acts where the menu was opened (not when it is
+/// opened from the keys): a light, a spawn point, a waypoint, the start
+/// location, Test From Here.
+fn new_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Opened) {
+    let Some(at) = view.menu_at else { return };
+    let single = on.single;
+    // A light (the game's placeables that are a light and nothing to
+    // see: "Light, White" and its kin) put where the menu was opened.
+    if !on.lights.is_empty() {
+        mg_uikit::menu_button(ui, "Add Light Here", |ui| {
             mg_uikit::menu_rows(ui);
-            for (label, tip, choose) in tests {
-                if ui.button(label).on_hover_text(tip).clicked() {
-                    let facing = view.orbit.as_ref().map_or(0.0, |o| o.yaw + std::f32::consts::PI);
-                    let area = view.area;
-                    let at = at.to_array();
-                    app.actions.push(Action::TestFromHere { area, at, facing, choose });
+            for light in on.lights.iter() {
+                if light_button(ui, light).clicked() {
+                    add_light(app, view, light, at);
+                    ui.close();
+                }
+            }
+            // (Lights of any color and reach, as content: only with the
+            // option on.)
+            if on.custom {
+                let made = made_lights(app);
+                if !made.is_empty() {
+                    mg_uikit::menu_separator(ui);
+                }
+                for light in made.iter() {
+                    if light_button(ui, light).clicked() {
+                        let name = format!("Light, {}", light.name);
+                        add_light_row(app, view, light.row, &name, at, false);
+                        ui.close();
+                    }
+                }
+                mg_uikit::menu_separator(ui);
+                if ui
+                    .button("Custom Light…")
+                    .on_hover_text(
+                        "Make a light of your color, reach and shadows, written into a hak you \
+                         choose",
+                    )
+                    .clicked()
+                {
+                    let draft = crate::light_maker::LightDraft::new(app, view.area, Some(at));
+                    app.light_draft = Some(draft);
+                    app.tools.bring = Some(crate::shell::Panel::LightMaker);
                     ui.close();
                 }
             }
         })
         .response
-        .on_hover_text("Test From Here, and Test From Here, Choose Character");
+        .on_hover_text(
+            "An invisible placeable that lights what is around it. The game's own, no custom \
+             content.",
+        );
     }
-    // The plugins' commands for what is selected (with nothing selected,
-    // for the area), run on it.
-    let commands = app.plugin_menu_commands_cached();
-    if !commands.is_empty() {
-        use mg_plugin::{Selected, Target};
-        let area = view.area;
-        let (kinds, selected): (Vec<Target>, Vec<Selected>) = if view.selection.is_empty() {
-            (vec![Target::Area], vec![Selected::Area(area)])
-        } else {
-            let mut kinds: Vec<Target> =
-                view.selection.iter().map(|(k, _)| Target::Placed(*k)).collect();
-            kinds.sort();
-            kinds.dedup();
-            let selected = view.selection.iter();
-            (kinds, selected.map(|&(kind, index)| Selected::Object { area, kind, index }).collect())
-        };
-        if let Some(i) = crate::plugins::menu_commands(ui, &commands, &kinds) {
-            app.actions.push(crate::plugins::run_on(&commands[i], selected));
+    if let Some((ObjectKind::Encounter, index)) = single
+        && ui.button("Add Spawn Point").clicked()
+    {
+        add_spawn_point(app, view, index, at);
+        ui.close();
+    }
+    if let Some((ObjectKind::Creature, index)) = single
+        && ui.button("Create Waypoint").clicked()
+    {
+        create_waypoint(app, view, index, at);
+        ui.close();
+    }
+    // The module's start location, here, facing the way the camera looks
+    // (Aurora places it from the palette).
+    if ui
+        .button("Set Start Location Here")
+        .on_hover_text("Players enter the module here, facing the way the view looks")
+        .clicked()
+    {
+        set_start_location(app, view, at, view_facing(view));
+        ui.close();
+    }
+    // Test the module as it is now, starting here, facing the way the
+    // camera looks: with the first local character, or one chosen in the
+    // game's character selection.
+    let tests = [
+        ("Test From Here", "Start the game here, with the module as it is now (not saved)", false),
+        (
+            "Test From Here, Choose Character",
+            "As Test From Here, choosing the character in the game",
+            true,
+        ),
+    ];
+    mg_uikit::menu_button(ui, "Test", |ui| {
+        mg_uikit::menu_rows(ui);
+        for (label, tip, choose) in tests {
+            if ui.button(label).on_hover_text(tip).clicked() {
+                let facing = view.orbit.as_ref().map_or(0.0, |o| o.yaw + std::f32::consts::PI);
+                let area = view.area;
+                let at = at.to_array();
+                app.actions.push(Action::TestFromHere { area, at, facing, choose });
+                ui.close();
+            }
         }
-        // (With objects selected, the area's own, run on the area.)
-        let area_kinds = [Target::Area];
-        if !view.selection.is_empty() && commands.iter().any(|c| c.fits(&area_kinds)) {
-            mg_uikit::menu_button(ui, "The Area", |ui| {
-                mg_uikit::menu_rows(ui);
-                if let Some(i) = crate::plugins::menu_commands(ui, &commands, &area_kinds) {
-                    app.actions
-                        .push(crate::plugins::run_on(&commands[i], vec![Selected::Area(area)]));
-                }
-            });
+    })
+    .response
+    .on_hover_text("Test From Here, and Test From Here, Choose Character");
+}
+
+/// The Export group: Reuse, what is selected kept to place again: a
+/// blueprint of one (in the palette, or in an archive for another
+/// module), a prefab of them.
+fn reuse_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Opened) {
+    let single = on.single;
+    submenu_if(ui, on.any, "Reuse", |ui| {
+        mg_uikit::menu_rows(ui);
+        if let Some((kind, index)) = single
+            && ui.button("Add to Palette").clicked()
+        {
+            add_to_palette(app, view, kind, index);
+            ui.close();
         }
+        if let Some((kind, index)) = single
+            && ui
+                .button("Export as Blueprint…")
+                .on_hover_text(
+                    "Write it into an .erf as a blueprint, with its items, for another module",
+                )
+                .clicked()
+        {
+            app.actions.push(Action::ExportObject { area: view.area, kind, index });
+            ui.close();
+        }
+        if ui.button("Save as Prefab…").clicked() {
+            app.prefab_save = copy_selection(app, view).map(|clip| (String::new(), clip));
+            ui.close();
+        }
+    })
+    .map(|r| r.on_hover_text("Keep objects to place again, as a blueprint or a prefab"));
+}
+
+/// The Plugins group: the plugins' commands for what is selected (with
+/// nothing selected, for the area), run on it; with objects selected,
+/// the area's own in The Area.
+fn plugin_rows(app: &mut Moonglow, view: &mut AreaView, ui: &mut egui::Ui, on: &Opened) {
+    let commands = &on.commands;
+    if commands.is_empty() {
+        return;
+    }
+    use mg_plugin::{Selected, Target};
+    let area = view.area;
+    let (kinds, selected): (Vec<Target>, Vec<Selected>) = if view.selection.is_empty() {
+        (vec![Target::Area], vec![Selected::Area(area)])
+    } else {
+        let mut kinds: Vec<Target> = on.kinds.iter().map(|k| Target::Placed(*k)).collect();
+        kinds.sort();
+        kinds.dedup();
+        let selected = view.selection.iter();
+        (kinds, selected.map(|&(kind, index)| Selected::Object { area, kind, index }).collect())
+    };
+    if let Some(i) = crate::plugins::menu_commands(ui, commands, &kinds) {
+        app.actions.push(crate::plugins::run_on(&commands[i], selected));
+    }
+    let area_kinds = [Target::Area];
+    if !view.selection.is_empty() && commands.iter().any(|c| c.fits(&area_kinds)) {
+        mg_uikit::menu_button(ui, "The Area", |ui| {
+            mg_uikit::menu_rows(ui);
+            if let Some(i) = crate::plugins::menu_commands(ui, commands, &area_kinds) {
+                app.actions.push(crate::plugins::run_on(&commands[i], vec![Selected::Area(area)]));
+            }
+        });
+    }
+}
+
+/// The Properties group, the menu's last as in Aurora's: Variables…
+/// (where the area may be changed), then Properties (one object, or
+/// several of one kind together).
+fn properties_rows(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    on: &Opened,
+    editable: bool,
+) {
+    if let Some((kind, index)) = on.single
+        && editable
+        && ui.button(menu::labels::VARIABLES).clicked()
+    {
+        let path = mg_edit::GffPath::root().item(kind.list(), index);
+        crate::widgets::open_variables(app, view.git(), path);
+        ui.close();
+    }
+    let one_kind = on.single.is_some() || on.same_kind;
+    if menu::row_if(ui, one_kind, menu::labels::PROPERTIES).is_some_and(|r| r.clicked()) {
+        match on.single {
+            Some((kind, index)) => open_properties(app, view, kind, index),
+            None => {
+                let paths: Vec<_> = view
+                    .selection
+                    .iter()
+                    .map(|(k, i)| mg_edit::GffPath::root().item(k.list(), *i))
+                    .collect();
+                app.actions.push(Action::OpenTab(crate::Tab::instances(view.area, paths)));
+            }
+        }
+        ui.close();
     }
 }
 

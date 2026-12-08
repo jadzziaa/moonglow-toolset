@@ -29,7 +29,11 @@ fn position_menu(h: &mut Harness<'_, Moonglow>, area: ResRef, index: usize, at: 
     h.run_steps(2);
     let p = screen(h, area, at);
     right_click(h, p);
-    open_submenu(h, "Position");
+    // (The pointer rested on it, as a builder's would be: at the least
+    // window the submenu, its keys at its rows' right, has no room beside
+    // the menu and covers Position, so a click there would take its row.)
+    h.hover_at(popup_item(h, "Position").rect().center());
+    until(h, "Position's rows", |h| h.query_by_label("Random Facing").is_some());
 }
 
 fn appearance(h: &mut Harness<'_, Moonglow>, area: ResRef, index: usize) -> i64 {

@@ -325,7 +325,7 @@ fn find_in_palette_from_the_area_view() {
     right_click(&mut h, Vec3::new(12.0, 30.0, 0.3));
     assert_eq!(h.state().area_views[&area].selection, [(ObjectKind::Placeable, 0)]);
     let items = menu_items(&h, "Properties");
-    assert_eq!(items[..2], ["Preview", "Find in Palette"], "{items:?}");
+    assert_eq!(items[..3], ["Preview", "Inventory", "Find in Palette"], "{items:?}");
     popup_item(&h, "Find in Palette").click();
     until(&mut h, "the chest's row selected in sight", |h| shown_selected(h, "plc_chest1"));
     let chest = ResKey::parse("plc_chest1", ResType::UTP).unwrap();

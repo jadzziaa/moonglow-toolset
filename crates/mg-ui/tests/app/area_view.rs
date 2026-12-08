@@ -6242,7 +6242,9 @@ fn a_read_only_area_is_looked_at_and_its_tools_are_off() {
     }
     h.run_steps(3);
     h.get_by_label(&format!("{area} is claimed by cd since 2026-10-20: read-only here"));
-    for item in ["Delete", "Adjust Location…", "Make Static", "Variables…"] {
+    // (Delete and the clipboard's rows named with their keys.)
+    let changes = ["Delete Delete", "Cut Ctrl+X", "Paste Ctrl+V", "Adjust Location…"];
+    for item in changes.into_iter().chain(["Make Static", "Variables…"]) {
         assert!(h.query_by_label(item).is_none(), "no {item}");
     }
     apart(&h, "Properties").click();
@@ -6995,7 +6997,7 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     right_click(&mut h, on_it);
     let items = menu_items(&h, "Properties");
     assert_eq!(tail(&items, 2), ["Variables…", "Properties"], "{items:?}");
-    assert!(items.contains(&"Delete".to_string()), "{items:?}");
+    assert!(items.contains(&"Delete Delete".to_string()), "{items:?}");
     assert!(items.contains(&"Reuse".to_string()), "{items:?}");
     let reuse = submenu_items(&mut h, "Reuse", "Export as Blueprint…");
     assert!(reuse.contains(&"Export as Blueprint…".to_string()), "{reuse:?}");
@@ -7045,11 +7047,11 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     assert_eq!(
         items,
         [
-            "Show Another Tile…",
-            "Next Tile Appearance",
-            "Previous Tile Appearance",
-            "Rotate Tile",
+            "Next Tile Appearance N",
+            "Previous Tile Appearance Shift+N",
+            "Rotate Tile R",
             "Shift Height…",
+            "Show Another Tile…",
             "Delete",
             "Tile Properties"
         ]
@@ -7092,20 +7094,23 @@ fn the_area_menus_group_related_commands_in_submenus() {
     assert_eq!(
         top,
         [
-            "Preview",
+            // (A waypoint has no Preview, and one object no Arrange:
+            // left out.)
             "Find in Palette",
             "Go to What Leads Here",
+            "Focus Selection F",
             "Adjust Location…",
-            "Focus Selection (F)",
             "Position",
-            "Arrange",
             "Lock",
-            "Add Light Here",
-            "Reuse",
             "Create Set…",
-            "Delete",
+            "Cut Ctrl+X",
+            "Copy Ctrl+C",
+            "Paste Ctrl+V",
+            "Add Light Here",
             "Set Start Location Here",
             "Test",
+            "Reuse",
+            "Delete Delete",
             "Variables…",
             "Properties"
         ]
@@ -7113,10 +7118,10 @@ fn the_area_menus_group_related_commands_in_submenus() {
     assert_eq!(
         submenu_items(&mut h, "Position", "Random Facing"),
         [
-            "Drop to Ground (G)",
-            "Drop onto Object (Shift+G)",
-            "Up to the Next Surface (PageUp)",
-            "Down to the Next Surface (PageDown)",
+            "Drop to Ground G",
+            "Drop onto Object Shift+G",
+            "Up to the Next Surface PageUp",
+            "Down to the Next Surface PageDown",
             "Random Facing"
         ]
     );
@@ -7141,7 +7146,7 @@ fn the_area_menus_group_related_commands_in_submenus() {
     h.run_steps(3);
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Random Facing"));
     assert_ne!(facing(&mut h), before);
-    assert!(h.query_by_label("Drop to Ground (G)").is_none(), "the menu closed");
+    assert!(h.query_by_label("Drop to Ground G").is_none(), "the menu closed");
     // Both waypoints: Arrange's six, and Reuse has a prefab of them alone.
     h.state_mut().area_views.get_mut(&area).unwrap().selection =
         vec![(mg_area::ObjectKind::Waypoint, 0), (mg_area::ObjectKind::Waypoint, 1)];

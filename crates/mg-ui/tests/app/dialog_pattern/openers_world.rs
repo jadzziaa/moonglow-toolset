@@ -53,6 +53,15 @@ fn waypoint_menu(h: &mut Harness<'static, Moonglow>) {
     right_click(h, at);
 }
 
+/// Opens submenu `name` of the open menu with the pointer rested on it,
+/// as a builder's would be, until its row `row` is there. (In a window
+/// this small the submenu, its keys at its rows' right, has no room
+/// beside the menu and covers `name`: a click there would take its row.)
+fn hover_submenu(h: &mut Harness<'static, Moonglow>, name: &str, row: &str) {
+    h.hover_at(popup_item(h, name).rect().center());
+    until(h, row, |h| h.query_by_label(row).is_some());
+}
+
 /// The area view with the first two waypoints selected.
 fn two_waypoints() -> Option<Harness<'static, Moonglow>> {
     let mut h = area()?;
@@ -151,7 +160,7 @@ fn open_bake(h: &mut Harness<'static, Moonglow>) {
     h.run_steps(2);
     let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
     right_click(h, at);
-    open_submenu(h, "Position");
+    hover_submenu(h, "Position", "Bake Walkmesh to Transform…");
     h.get_by_label("Bake Walkmesh to Transform…").click();
     h.run_steps(4);
 }
@@ -166,7 +175,7 @@ fn open_tidy(h: &mut Harness<'static, Moonglow>) {
     h.run_steps(2);
     let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
     right_click(h, at);
-    open_submenu(h, "Position");
+    hover_submenu(h, "Position", "Unbake Walkmesh");
     h.get_by_label("Unbake Walkmesh").click();
     h.run_steps(3);
     h.state_mut().actions.push(mg_ui::Action::Save);
@@ -241,7 +250,7 @@ pub(crate) fn openers() -> Vec<Opener> {
         .bare(),
         Opener::new("prefabs.rs:save_window#1", "Save as Prefab", two_waypoints, |h| {
             waypoint_menu(h);
-            open_submenu(h, "Reuse");
+            hover_submenu(h, "Reuse", "Save as Prefab…");
             h.get_by_label("Save as Prefab…").click();
             settle(h);
         })
