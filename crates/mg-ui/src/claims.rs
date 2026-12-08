@@ -486,8 +486,9 @@ pub(crate) fn reread(app: &mut Moonglow) {
 }
 
 /// Claim This Area or Release Claim, in an area's menus (the module
-/// tree's, its tab's): whichever fits whose it is. Whether one was
-/// chosen.
+/// tree's, its tab's): whichever fits whose it is, a row of the menu's
+/// Kind group (`MenuGroup::Kind`), with no separator of its own. Whether
+/// one was chosen.
 pub(crate) fn menu_items(
     p: Option<&ProjectFile>,
     actions: &mut Vec<Action>,

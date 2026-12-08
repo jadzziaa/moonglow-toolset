@@ -26,6 +26,27 @@ pub trait TabViewer {
     /// that this particular context menu belongs to.
     fn context_menu(&mut self, _ui: &mut Ui, _tab: &mut Self::Tab, _path: NodePath) {}
 
+    /// (Moonglow's patch.) The context menu of a tab with the row that
+    /// moves the tab to a window of its own (egui_dock's "Eject") drawn by
+    /// the viewer, where it wants it among its own rows: `detachable` is
+    /// whether the tab may be moved (it is in the main surface or not its
+    /// window's lone tab, and [`Self::allowed_in_windows`]). Answer
+    /// `Some(true)` where that row was clicked (egui_dock moves the tab and
+    /// closes the menu; ignored where it is not `detachable`),
+    /// `Some(false)` where it was not, and `None` to have egui_dock add
+    /// its own row after the menu, as it does by default (after
+    /// [`Self::context_menu`]).
+    fn context_menu_detaching(
+        &mut self,
+        ui: &mut Ui,
+        tab: &mut Self::Tab,
+        path: NodePath,
+        _detachable: bool,
+    ) -> Option<bool> {
+        self.context_menu(ui, tab, path);
+        None
+    }
+
     /// Called after each tab button is shown, so you can add a tooltip, check for clicks, etc.
     fn on_tab_button(&mut self, _tab: &mut Self::Tab, _response: &egui::Response) {}
 

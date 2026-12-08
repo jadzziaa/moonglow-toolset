@@ -7013,13 +7013,13 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
         items,
         [
             "Go To",
-            "Adjust Location…",
             "Find in Palette",
             // (Nothing leads to it: in sight, gray.)
             "Go to What Leads Here",
+            "Adjust Location…",
             "Copy",
-            "Delete",
             "Export as Blueprint…",
+            "Delete",
             "Variables…",
             "Properties"
         ]
@@ -7033,7 +7033,7 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     right_click(&mut h, row.expect("the area's row").center());
     let items = menu_items(&h, "Properties");
     assert_eq!(items.last().map(String::as_str), Some("Properties"), "{items:?}");
-    assert!(items.contains(&"View Area".to_string()), "the area's menu: {items:?}");
+    assert_eq!(items.first().map(String::as_str), Some("Edit"), "the area's menu: {items:?}");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     // A tile, in tile mode.
@@ -7159,16 +7159,16 @@ fn the_area_menus_group_related_commands_in_submenus() {
     assert_eq!(
         top,
         [
-            "New Area…",
+            "Edit",
             "Edit Areas Together…",
-            "View Area",
-            "Placeables",
-            "Fields",
             "Find References",
+            "Fields",
             "Rename…",
-            "Copy…",
-            "Delete…",
+            "Placeables",
+            "Edit Copy…",
+            "New Area…",
             "Export",
+            "Delete…",
             "Properties"
         ]
     );
@@ -7183,10 +7183,10 @@ fn the_area_menus_group_related_commands_in_submenus() {
         [
             "Export…",
             "Export as Files…",
+            "Copy to Scratch Folder",
             "Export Model Files…",
             "Export Minimap…",
-            "Export Minimap with Map Notes…",
-            "Copy to Scratch Folder"
+            "Export Minimap with Map Notes…"
         ]
     );
     // Fields › Fields of the .git opens its fields.

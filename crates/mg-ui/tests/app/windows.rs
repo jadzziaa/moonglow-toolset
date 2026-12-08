@@ -951,7 +951,7 @@ fn kind_last_put(mode: Mode) {
     open(&mut h, Tab::Factions);
     assert_eq!(in_main(&h, &Tab::Factions), Some(at_first));
     // Moved (done here on the dock itself): dragged into the main pane, or
-    // out to a window of its own (as Eject or a drag out does).
+    // out to a window of its own (as Move to New Window or a drag out does).
     let dock = &mut h.state_mut().dock;
     let from = dock.find_tab(&Tab::Factions).unwrap();
     dock.remove_tab(from);

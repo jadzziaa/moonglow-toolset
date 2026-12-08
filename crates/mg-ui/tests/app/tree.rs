@@ -1301,7 +1301,7 @@ fn the_module_tree_goes_to_the_area_of_the_tab_chosen() {
     let Some((mut h, area)) = area_ui_harness("tree-reveal") else { return };
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
-    // The area opened is the one marked (a double click, View Area).
+    // The area opened is the one marked (a double click, its menu's Edit).
     assert_eq!(h.state().tree_area, Some(area));
     h.state_mut().tree_area = None;
     assert!(h.query_by_label("Waypoints (2)").is_none());

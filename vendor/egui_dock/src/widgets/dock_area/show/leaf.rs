@@ -555,11 +555,16 @@ impl<Tab> DockArea<'_, Tab> {
                             .expect("This node must be a leaf");
                         let tab = &mut leaf.tabs[tab_index.0];
 
-                        tab_viewer.context_menu(ui, tab, path);
-                        if (path.surface.is_main() || !is_lonely_tab)
-                            && tab_viewer.allowed_in_windows(tab)
-                            && ui.add(eject_button).clicked()
-                        {
+                        // Moonglow's patch: the viewer may draw the Eject
+                        // row among its own (`TabViewer::context_menu_detaching`).
+                        let detachable = (path.surface.is_main() || !is_lonely_tab)
+                            && tab_viewer.allowed_in_windows(tab);
+                        let detach =
+                            match tab_viewer.context_menu_detaching(ui, tab, path, detachable) {
+                                Some(asked) => asked,
+                                None => detachable && ui.add(eject_button).clicked(),
+                            };
+                        if detachable && detach {
                             self.to_detach.push((path, tab_index).into());
                             ui.close();
                         }

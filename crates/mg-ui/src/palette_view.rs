@@ -3339,14 +3339,20 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         let rest = egui::vec2(ui.available_width(), below);
         let (_, below) = ui.allocate_exact_size(rest, egui::Sense::click());
         if let Some(label) = tree.new {
+            use crate::menu::{self, rulings};
             mg_uikit::context_menu(&below, |ui| {
-                if ui.button(label).clicked() {
-                    tree.picks.push(Pick::New);
-                    ui.close();
-                }
-                if tree.add && add_category(ui) {
-                    tree.picks.push(Pick::AddCategory(Place::Top));
-                }
+                menu::menu_groups(ui, |ui, group| {
+                    if group != rulings::NEW_IN_A_CONTAINER {
+                        return;
+                    }
+                    if ui.button(label).clicked() {
+                        tree.picks.push(Pick::New);
+                        ui.close();
+                    }
+                    if tree.add && add_category(ui) {
+                        tree.picks.push(Pick::AddCategory(Place::Top));
+                    }
+                });
             });
         }
     });
@@ -4097,14 +4103,19 @@ impl Tree<'_> {
         // the category (and those under it).
         let plugins = self.has_plugin_menu;
         let kinds = self.plugin_kind.as_slice();
+        use crate::menu::{self, MenuGroup, rulings};
         if !custom {
             if plugins {
                 mg_uikit::context_menu(&shown.header_response, |ui| {
-                    if let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds) {
-                        let mut keys = Vec::new();
-                        all_under(node, kind, &mut keys);
-                        self.picks.push(Pick::Plugin(i, keys));
-                    }
+                    menu::menu_groups(ui, |ui, group| {
+                        if group == MenuGroup::Plugins
+                            && let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds)
+                        {
+                            let mut keys = Vec::new();
+                            all_under(node, kind, &mut keys);
+                            self.picks.push(Pick::Plugin(i, keys));
+                        }
+                    });
                 });
             }
             return;
@@ -4121,44 +4132,56 @@ impl Tree<'_> {
         // (Not a project's grouping, which is no group of the palette.)
         let add = self.add && (node.id.is_some() || self.grouping.is_none());
         let (mut made, mut added) = (false, false);
+        // (Only a category the builder made can be deleted, as Edit and
+        // Delete are only for the module's blueprints.)
+        let theirs = |m| crate::palette_categories::builders(m, self.game, kind);
+        let deletable =
+            add && node.id.is_some_and(|id| self.module.is_some_and(|m| theirs(m).contains(&id)));
+        let mut keys = Vec::new();
+        all_under(node, kind, &mut keys);
         mg_uikit::context_menu(&shown.header_response, |ui| {
-            if let Some(label) = new {
-                if ui.button(label).clicked() {
-                    made = true;
-                    ui.close();
+            menu::menu_groups(ui, |ui, group| {
+                if group == rulings::NEW_IN_A_CONTAINER {
+                    if let Some(label) = new
+                        && ui.button(label).clicked()
+                    {
+                        made = true;
+                        ui.close();
+                    }
+                    if add {
+                        added |= add_category(ui);
+                    }
                 }
-                mg_uikit::menu_separator(ui);
-            }
-            if add {
-                added = add_category(ui);
-            }
-            // (Only a category the builder made, as Edit and Delete are
-            // only for the module's blueprints.)
-            let theirs = |m| crate::palette_categories::builders(m, self.game, kind);
-            if add
-                && let Some(id) = node.id
-                && self.module.is_some_and(|m| theirs(m).contains(&id))
-                && ui
-                    .button("Delete Category")
-                    .on_hover_text("Delete this category of the module's")
-                    .clicked()
-            {
-                self.picks.push(Pick::DeleteCategory(id));
-                ui.close();
-            }
-            let mut keys = Vec::new();
-            all_under(node, kind, &mut keys);
-            if ui
-                .add_enabled(!keys.is_empty(), egui::Button::new("Update Instances"))
-                .on_hover_text("Every blueprint in this category")
-                .clicked()
-            {
-                self.picks.push(Pick::UpdateInstances(keys.clone()));
-                ui.close();
-            }
-            if plugins && let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds) {
-                self.picks.push(Pick::Plugin(i, keys));
-            }
+                match group {
+                    MenuGroup::Kind => {
+                        if ui
+                            .add_enabled(!keys.is_empty(), egui::Button::new("Update Instances"))
+                            .on_hover_text("Every blueprint in this category")
+                            .clicked()
+                        {
+                            self.picks.push(Pick::UpdateInstances(keys.clone()));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::Plugins if plugins => {
+                        if let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds) {
+                            self.picks.push(Pick::Plugin(i, keys.clone()));
+                        }
+                    }
+                    MenuGroup::Delete if deletable => {
+                        if let Some(id) = node.id
+                            && ui
+                                .button("Delete Category")
+                                .on_hover_text("Delete this category of the module's")
+                                .clicked()
+                        {
+                            self.picks.push(Pick::DeleteCategory(id));
+                            ui.close();
+                        }
+                    }
+                    _ => {}
+                }
+            });
         });
         if made {
             self.picks.push(Pick::New);
@@ -4338,176 +4361,195 @@ impl Tree<'_> {
         let (sel, picks, new) = (&self.sel, &mut self.picks, self.new);
         let (commands, viewer_found) = (self.commands, self.viewer_found);
         mg_uikit::context_menu(&r, |ui| {
-            if let Some(label) = new {
-                if ui.button(label).on_hover_text("A new blueprint (the type's wizard)").clicked() {
+            use crate::menu::{self, MenuGroup, labels, rulings};
+            // Those chosen with it (it alone, where it is not among them).
+            let keys = sel.bulk(key);
+            let n = keys.len();
+            menu::menu_groups(ui, |ui, group| {
+                if group == rulings::NEW_ON_A_ROW
+                    && let Some(label) = new
+                    && ui
+                        .button(label)
+                        .on_hover_text("A new blueprint (the type's wizard)")
+                        .clicked()
+                {
                     picks.push(Pick::New);
                     ui.close();
                 }
-                mg_uikit::menu_separator(ui);
-            }
-            if mine && ui.button("Edit").clicked() {
-                picks.push(Pick::Edit(key));
-                ui.close();
-            }
-            if !mine
-                && ui
-                    .button("View")
-                    .on_hover_text("Its properties, to look at: the game's blueprint isn't changed")
-                    .clicked()
-            {
-                picks.push(Pick::View(key));
-                ui.close();
-            }
-            let keys = sel.bulk(key);
-            if mine
-                && keys.len() > 1
-                && ui
-                    .button(format!("Edit {} Together", keys.len()))
-                    .on_hover_text("One editor: what you change is set on each")
-                    .clicked()
-            {
-                picks.push(Pick::EditTogether(keys.clone()));
-                ui.close();
-            }
-            if mine {
-                let label = if keys.len() > 1 {
-                    format!("Export {}…", keys.len())
-                } else {
-                    "Export…".into()
-                };
-                if ui
-                    .button(label)
-                    .on_hover_text("Write it out as a file or an ERF, as in Aurora (File › Export)")
-                    .clicked()
-                {
-                    let all = if keys.len() > 1 { keys } else { vec![key] };
-                    picks.push(Pick::Export(all));
-                    ui.close();
-                }
-            }
-            if ui
-                .button("Edit Copy…")
-                .on_hover_text(
-                    "Copy into the module's custom palette, under a ResRef and Tag you give",
-                )
-                .clicked()
-            {
-                picks.push(Pick::EditCopy(key));
-                ui.close();
-            }
-            if crate::model_view::previewable(key.restype) && ui.button("Preview").clicked() {
-                picks.push(Pick::Preview(key));
-                ui.close();
-            }
-            let readable = crate::open_in_viewer::reads(key.restype);
-            if crate::open_in_viewer::menu_row(ui, viewer_found, readable) {
-                picks.push(Pick::InViewer(key));
-            }
-            // The two ways of replacing the area's selection, together.
-            mg_uikit::menu_button(ui, "Replace Selected", |ui| {
-                if ui
-                    .button("Replace Selected with This")
-                    .on_hover_text(
-                        "Make the selected objects of this type ones of this blueprint, where they \
-                         stand",
-                    )
-                    .clicked()
-                {
-                    picks.push(Pick::Replace(key, false));
-                    ui.close();
-                }
-                if ui
-                    .button("Replace Selected, Keeping Tags and Scripts")
-                    .on_hover_text(
-                        "As Replace Selected with This, keeping each one's tag, name, scripts and \
-                         variables",
-                    )
-                    .clicked()
-                {
-                    picks.push(Pick::Replace(key, true));
-                    ui.close();
+                match group {
+                    MenuGroup::Open => {
+                        if mine && ui.button(labels::EDIT).clicked() {
+                            picks.push(Pick::Edit(key));
+                            ui.close();
+                        }
+                        let tip = "Its properties, to look at: the game's blueprint isn't changed";
+                        if !mine && ui.button(labels::VIEW).on_hover_text(tip).clicked() {
+                            picks.push(Pick::View(key));
+                            ui.close();
+                        }
+                        let together =
+                            menu::row_if(ui, mine && n > 1, &format!("Edit {n} Together"));
+                        if together.is_some_and(|r| {
+                            r.on_hover_text("One editor: what you change is set on each").clicked()
+                        }) {
+                            picks.push(Pick::EditTogether(keys.clone()));
+                            ui.close();
+                        }
+                        let previewable = crate::model_view::previewable(key.restype);
+                        let preview = menu::row_if(ui, previewable, labels::PREVIEW);
+                        let tip = menu::PREVIEW_TIP;
+                        if preview.is_some_and(|r| r.on_hover_text(tip).clicked()) {
+                            picks.push(Pick::Preview(key));
+                            ui.close();
+                        }
+                        let readable = crate::open_in_viewer::reads(key.restype);
+                        if crate::open_in_viewer::menu_row(ui, viewer_found, readable) {
+                            picks.push(Pick::InViewer(key));
+                        }
+                        if menu::find_references(ui).clicked() {
+                            picks.push(Pick::References(key));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::Kind => {
+                        // The two ways of replacing the area's selection,
+                        // together.
+                        mg_uikit::menu_button(ui, "Replace Selected", |ui| {
+                            if ui
+                                .button("Replace Selected with This")
+                                .on_hover_text(
+                                    "Make the selected objects of this type ones of this \
+                                     blueprint, where they stand",
+                                )
+                                .clicked()
+                            {
+                                picks.push(Pick::Replace(key, false));
+                                ui.close();
+                            }
+                            if ui
+                                .button("Replace Selected, Keeping Tags and Scripts")
+                                .on_hover_text(
+                                    "As Replace Selected with This, keeping each one's tag, \
+                                     name, scripts and variables",
+                                )
+                                .clicked()
+                            {
+                                picks.push(Pick::Replace(key, true));
+                                ui.close();
+                            }
+                        });
+                        if mine {
+                            let (text, tip) = match n {
+                                1 => (
+                                    "Update Instances".to_string(),
+                                    "Remake the objects placed from it. Ctrl+click chooses \
+                                     several blueprints.",
+                                ),
+                                n => (
+                                    format!("Update Instances of {n}"),
+                                    "Remake the objects placed from them",
+                                ),
+                            };
+                            if ui.button(text).on_hover_text(tip).clicked() {
+                                picks.push(Pick::UpdateInstances(keys.clone()));
+                                ui.close();
+                            }
+                        }
+                    }
+                    MenuGroup::Clipboard => {
+                        // (For a script, without opening the blueprint:
+                        // Troubletcat's ask after 3.1.0, the game's
+                        // blueprints' fields copied from View.) Its names
+                        // to paste, together.
+                        mg_uikit::menu_button(ui, labels::COPY, |ui| {
+                            if ui
+                                .button("Copy ResRef")
+                                .on_hover_text("Its ResRef, to paste")
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(key.resref.to_string());
+                                ui.close();
+                            }
+                            if ui.button("Copy Tag").on_hover_text("Its Tag, to paste").clicked() {
+                                picks.push(Pick::CopyTag(key));
+                                ui.close();
+                            }
+                        });
+                        if ui
+                            .button(labels::EDIT_COPY)
+                            .on_hover_text(
+                                "Copy into the module's custom palette, under a ResRef and Tag \
+                                 you give",
+                            )
+                            .clicked()
+                        {
+                            picks.push(Pick::EditCopy(key));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::View => {
+                        let text =
+                            if favorite { "Remove from Favorites" } else { "Add to Favorites" };
+                        if ui.button(text).clicked() {
+                            picks.push(Pick::Favorite(key, !favorite));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::Export if mine => {
+                        let label = match n {
+                            1 => "Export…".to_string(),
+                            n => format!("Export {n}…"),
+                        };
+                        if ui
+                            .button(label)
+                            .on_hover_text(
+                                "Write it out as a file or an ERF, as in Aurora (File › Export)",
+                            )
+                            .clicked()
+                        {
+                            picks.push(Pick::Export(keys.clone()));
+                            ui.close();
+                        }
+                    }
+                    // The plugins' commands for the kind, run on the
+                    // blueprints chosen.
+                    MenuGroup::Plugins => {
+                        if let Some(object) = mg_area::ObjectKind::from_restype(key.restype)
+                            && let Some(i) = crate::plugins::menu_commands(
+                                ui,
+                                commands,
+                                &[mg_plugin::Target::Blueprint(object)],
+                            )
+                        {
+                            picks.push(Pick::Plugin(i, keys.clone()));
+                        }
+                    }
+                    MenuGroup::Delete => {
+                        if mine && ui.button(menu::delete_label(n, false)).clicked() {
+                            picks.push(Pick::Delete(keys.clone()));
+                            ui.close();
+                        }
+                        // An entry of the custom palette whose blueprint
+                        // isn't the module's (a hak's, the override
+                        // folder's, one there is no more): its entry alone
+                        // taken out, the blueprint left.
+                        if custom
+                            && !mine
+                            && ui
+                                .button("Remove from Palette")
+                                .on_hover_text(
+                                    "Take its entry out of the module's palette. The blueprint \
+                                     stays where it is.",
+                                )
+                                .clicked()
+                        {
+                            picks.push(Pick::RemoveEntry(key));
+                            ui.close();
+                        }
+                    }
+                    _ => {}
                 }
             });
-            let text = if favorite { "Remove from Favorites" } else { "Add to Favorites" };
-            if ui.button(text).clicked() {
-                picks.push(Pick::Favorite(key, !favorite));
-                ui.close();
-            }
-            if ui
-                .button("Find References")
-                .on_hover_text("Where the module places or names this blueprint")
-                .clicked()
-            {
-                picks.push(Pick::References(key));
-                ui.close();
-            }
-            // (For a script, without opening the blueprint: Troubletcat's
-            // ask after 3.1.0, the game's blueprints' fields copied from
-            // View.) Its names to paste, together.
-            mg_uikit::menu_button(ui, "Copy", |ui| {
-                if ui.button("Copy ResRef").on_hover_text("Its ResRef, to paste").clicked() {
-                    ui.ctx().copy_text(key.resref.to_string());
-                    ui.close();
-                }
-                if ui.button("Copy Tag").on_hover_text("Its Tag, to paste").clicked() {
-                    picks.push(Pick::CopyTag(key));
-                    ui.close();
-                }
-            });
-            if mine {
-                let keys = sel.bulk(key);
-                let text = match keys.len() {
-                    1 => "Update Instances".to_string(),
-                    n => format!("Update Instances of {n}"),
-                };
-                let tip = if keys.len() == 1 {
-                    "Remake the objects placed from it. Ctrl+click chooses several blueprints."
-                } else {
-                    "Remake the objects placed from them"
-                };
-                if ui.button(text).on_hover_text(tip).clicked() {
-                    picks.push(Pick::UpdateInstances(keys));
-                    ui.close();
-                }
-            }
-            if mine {
-                let keys = sel.bulk(key);
-                let text = match keys.len() {
-                    1 => "Delete".to_string(),
-                    n => format!("Delete {n}"),
-                };
-                if ui.button(text).clicked() {
-                    picks.push(Pick::Delete(keys));
-                    ui.close();
-                }
-            }
-            // An entry of the custom palette whose blueprint isn't the
-            // module's (a hak's, the override folder's, one there is no
-            // more): its entry alone taken out, the blueprint left.
-            if custom
-                && !mine
-                && ui
-                    .button("Remove from Palette")
-                    .on_hover_text(
-                        "Take its entry out of the module's palette. The blueprint stays where it \
-                         is.",
-                    )
-                    .clicked()
-            {
-                picks.push(Pick::RemoveEntry(key));
-                ui.close();
-            }
-            // The plugins' commands for the kind, run on the blueprints
-            // chosen (a menu with no Properties to end it: last).
-            if let Some(object) = mg_area::ObjectKind::from_restype(key.restype)
-                && let Some(i) = crate::plugins::menu_commands(
-                    ui,
-                    commands,
-                    &[mg_plugin::Target::Blueprint(object)],
-                )
-            {
-                picks.push(Pick::Plugin(i, sel.bulk(key)));
-            }
         });
     }
 
@@ -5011,28 +5053,37 @@ fn prefabs_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                     app.actions.push(Action::PlacePrefab(name.clone()));
                 }
                 mg_uikit::context_menu(&r, |ui| {
-                    if ui.button("Place").clicked() {
-                        app.actions.push(Action::PlacePrefab(name.clone()));
-                        ui.close();
-                    }
-                    if ui.button("Rename…").clicked() {
-                        renamed = Some((name.clone(), name.clone()));
-                        ui.close();
-                    }
-                    if ui
-                        .button("Delete")
-                        .on_hover_text("Undo Delete, above the list, puts it back")
-                        .clicked()
-                    {
-                        match crate::prefabs::delete(dir.as_deref(), &name) {
-                            Ok(text) => {
-                                app.log.info(format!("Prefab '{name}' deleted"));
-                                app.prefab_deleted = Some((name.clone(), text));
+                    use crate::menu::{self, MenuGroup, labels};
+                    menu::menu_groups(ui, |ui, group| match group {
+                        MenuGroup::Open => {
+                            if ui.button("Place").clicked() {
+                                app.actions.push(Action::PlacePrefab(name.clone()));
+                                ui.close();
                             }
-                            Err(e) => app.log.error(format!("Delete prefab: {e}")),
                         }
-                        ui.close();
-                    }
+                        MenuGroup::Edit => {
+                            if ui.button(labels::RENAME).clicked() {
+                                renamed = Some((name.clone(), name.clone()));
+                                ui.close();
+                            }
+                        }
+                        MenuGroup::Delete
+                            if ui
+                                .button(labels::DELETE)
+                                .on_hover_text("Undo Delete, above the list, puts it back")
+                                .clicked() =>
+                        {
+                            match crate::prefabs::delete(dir.as_deref(), &name) {
+                                Ok(text) => {
+                                    app.log.info(format!("Prefab '{name}' deleted"));
+                                    app.prefab_deleted = Some((name.clone(), text));
+                                }
+                                Err(e) => app.log.error(format!("Delete prefab: {e}")),
+                            }
+                            ui.close();
+                        }
+                        _ => {}
+                    });
                 });
             }
         });

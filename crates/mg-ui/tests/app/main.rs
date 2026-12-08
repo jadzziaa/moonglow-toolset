@@ -68,6 +68,7 @@ mod inventory_layout;
 mod journal_factions;
 mod lists_together;
 mod looks;
+mod menu_groups;
 mod menus;
 mod minimized_windows;
 mod module_panel;

@@ -301,7 +301,7 @@ fn new_module_and_a_picker_stay_whole_in_a_short_window() {
 }
 
 /// The area's Properties in a window of its own in `mode` (As Tabs keeps
-/// the kind in a window as Eject would), with its window's pane.
+/// the kind in a window as Move to New Window would), with its window's pane.
 fn properties_window(mode: Mode, name: &str) -> Option<(Harness<'static, Moonglow>, Tab)> {
     let (mut h, area) = area_ui_harness(&mode.dir(name))?;
     put_in(h.state_mut(), mode);

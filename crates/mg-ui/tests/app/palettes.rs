@@ -3196,18 +3196,19 @@ fn the_palette_s_blueprint_menu_groups_its_commands_in_submenus() {
     h.get_by_label("Gate A").click_secondary();
     h.run_steps(3);
     let top = menu_items(&h, "Delete");
-    assert!(top[0].starts_with("New "), "the type's wizard first: {top:?}");
+    // (The type's wizard in the New group, after the row's own commands.)
+    assert!(top[6].starts_with("New "), "the type's wizard: {top:?}");
     assert_eq!(
-        top[1..],
+        [&top[..6], &top[7..]].concat(),
         [
             "Edit",
-            "Export…",
-            "Edit Copy…",
-            "Replace Selected",
-            "Add to Favorites",
             "Find References",
-            "Copy",
+            "Replace Selected",
             "Update Instances",
+            "Copy",
+            "Edit Copy…",
+            "Add to Favorites",
+            "Export…",
             "Delete"
         ],
         "{top:?}"

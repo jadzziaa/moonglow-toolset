@@ -1,0 +1,320 @@
+//! The right-click menus of the module tree, the tabs and the palette
+//! have their rows in the one order of groups every menu has
+//! (`mg_uikit::MENU_GROUPS`, `docs/style-guide.md`, Context Menus): what
+//! opens the thing first, then what changes it, its kind's own commands,
+//! the clipboard, New, how it is shown, Export, the plugins', Delete, and
+//! Properties last.
+
+use crate::common::*;
+
+/// The rows of the open menu whose last row is `last`, top to bottom,
+/// without Open in Moonglow Viewer (offered only where a Viewer is found
+/// on this machine: `open_in_viewer.rs` tests it).
+fn rows(h: &Harness<'_, Moonglow>, last: &str) -> Vec<String> {
+    let mut items = menu_items(h, last);
+    items.retain(|i| i != "Open in Moonglow Viewer");
+    items
+}
+
+/// A right click on `at` (the pointer brought to it first, as a
+/// builder's is), and the frames that open its menu.
+fn right_click_at(h: &mut Harness<'_, Moonglow>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+}
+
+fn close_menu(h: &mut Harness<'_, Moonglow>) {
+    for _ in 0..2 {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    }
+}
+
+/// A module of two areas (the module's area list names neither) and a
+/// creature blueprint.
+fn tree_module(dir: &std::path::Path) -> std::path::PathBuf {
+    let mut m = Module::new();
+    m.set_info(&Gff::new(*b"IFO ")).unwrap();
+    let gff = |sig: &[u8; 4]| Gff::new(*sig).to_bytes().unwrap();
+    for name in ["area_1", "area_2"] {
+        m.set(ResKey::parse(name, ResType::ARE).unwrap(), gff(b"ARE "));
+        m.set(ResKey::parse(name, ResType::GIT).unwrap(), gff(b"GIT "));
+    }
+    m.set(ResKey::parse("guard", ResType::UTC).unwrap(), gff(b"UTC "));
+    let path = dir.join("groups.mod");
+    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    path
+}
+
+/// The module tree's menus: a creature blueprint's row, an area's row,
+/// several areas chosen and the Areas group's header, each in the
+/// groups' order.
+#[test]
+fn the_module_tree_s_menus_are_in_the_groups_order() {
+    let dir = mg_testkit::scratch_dir("ui-menu-groups-tree");
+    let path = tree_module(&dir);
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = harness(app, 1400.0, 900.0);
+    // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
+    unfold_left_dock(&mut h);
+    settle(&mut h);
+    let right_click = |h: &mut Harness<'_, Moonglow>, label: &str| {
+        let at = tree_row(h, label).rect().center();
+        right_click_at(h, at);
+    };
+    // A creature blueprint: Edit, Preview and Find References; Rename…;
+    // Edit Copy…; New Creature… after the row's own commands; Export;
+    // Delete….
+    h.get_by_label("Creatures (1)").click();
+    settle(&mut h);
+    right_click(&mut h, "guard.utc");
+    assert_eq!(
+        rows(&h, "Delete…"),
+        [
+            "Edit",
+            "Preview",
+            "Find References",
+            "Rename…",
+            "Edit Copy…",
+            "New Creature…",
+            "Export",
+            "Delete…"
+        ]
+    );
+    close_menu(&mut h);
+    // An area: Edit (its view) first, Properties last.
+    right_click(&mut h, "area_1");
+    assert_eq!(
+        rows(&h, "Properties"),
+        [
+            "Edit",
+            "Edit Areas Together…",
+            "Find References",
+            "Fields",
+            "Add to the Module's Area List",
+            "Rename…",
+            "Placeables",
+            "Edit Copy…",
+            "New Area…",
+            "Export",
+            "Delete…",
+            "Properties"
+        ]
+    );
+    // Its Export: the three of every resource, then an area's own.
+    assert_eq!(
+        submenu_items(&mut h, "Export", "Export…"),
+        [
+            "Export…",
+            "Export as Files…",
+            "Copy to Scratch Folder",
+            "Export Model Files…",
+            "Export Minimap…",
+            "Export Minimap with Map Notes…"
+        ]
+    );
+    close_menu(&mut h);
+    // Edit opens the area's view, as View Area did.
+    right_click(&mut h, "area_1");
+    popup_item(&h, "Edit").click();
+    settle(&mut h);
+    let area = ResRef::from_str("area_1").unwrap();
+    assert!(h.state().dock.find_tab(&Tab::Area(area)).is_some(), "the area's view opened");
+    // Both areas chosen: what is done to them together, Export in the
+    // same order as one's (without Export Model Files…).
+    tree_row(&h, "area_1").click();
+    h.run_steps(2);
+    tree_row(&h, "area_2").click_modifiers(egui::Modifiers::SHIFT);
+    h.run_steps(2);
+    assert_eq!(h.state().tree_selected.len(), 2, "both areas chosen");
+    right_click(&mut h, "area_2");
+    assert_eq!(rows(&h, "Delete…"), ["Edit 2 Together", "Placeables", "Export", "Delete…"]);
+    assert!(h.query_by_label("2 resources chosen").is_some(), "the menu says what it is on");
+    assert_eq!(
+        submenu_items(&mut h, "Export", "Export…"),
+        [
+            "Export…",
+            "Export as Files…",
+            "Copy to Scratch Folder",
+            "Export Minimaps…",
+            "Export Minimaps with Map Notes…"
+        ]
+    );
+    close_menu(&mut h);
+    // The Areas group's header: New Area… first (a container's), then
+    // its commands for every area, then its height.
+    let header = h.get_by_label("Areas (2)").rect().center();
+    right_click_at(&mut h, header);
+    assert_eq!(
+        rows(&h, "Areas Group Height"),
+        [
+            "New Area…",
+            "Make Placeables Static in Every Area",
+            "Make Placeables Dynamic in Every Area",
+            "Areas Group Height"
+        ]
+    );
+}
+
+/// A placed object's row in the module tree: Go To and what finds it
+/// first, Adjust Location…, Copy, Export as Blueprint…, Delete, then
+/// Variables… and Properties last.
+#[test]
+fn a_placed_object_s_row_has_its_menu_in_the_groups_order() {
+    let Some((mut h, _area)) = area_harness("menu-groups-placed") else { return };
+    // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
+    unfold_left_dock(&mut h);
+    tall_tree(&mut h);
+    h.get_by_label_contains("Placed Objects in ").click();
+    h.run_steps(3);
+    h.get_by_label("Waypoints (2)").click();
+    h.run_steps(3);
+    let row = h.query_all_by_label("NW_WAYPOINT001").next().expect("a waypoint's row").rect();
+    right_click_at(&mut h, row.center());
+    assert_eq!(
+        rows(&h, "Properties"),
+        [
+            "Go To",
+            "Find in Palette",
+            // (Nothing leads to it: in sight, gray.)
+            "Go to What Leads Here",
+            "Adjust Location…",
+            "Copy",
+            "Export as Blueprint…",
+            "Delete",
+            "Variables…",
+            "Properties"
+        ]
+    );
+}
+
+/// A document tab's menu: Show in Module Tree, Rename…, Move to New
+/// Window (where egui_dock put its Eject last), then the closes; and Move
+/// to New Window moves the tab into a window of its own.
+#[test]
+fn a_tab_s_menu_is_in_the_groups_order_and_moves_it_to_a_window() {
+    let dir = mg_testkit::scratch_dir("ui-menu-groups-tab");
+    let path = sample_module(&dir);
+    let mut app = app_in(Mode::Tabs, Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let script = Tab::Script(ResKey::parse("hello", ResType::NSS).unwrap());
+    app.actions.push(mg_ui::Action::OpenTab(script.clone()));
+    let mut h = harness(app, 1400.0, 900.0);
+    settle(&mut h);
+    let in_main =
+        |h: &Harness<'_, Moonglow>| h.state().dock.find_tab(&script).map(|p| p.surface.is_main());
+    assert_eq!(in_main(&h), Some(true), "docked in As Tabs");
+    doc_tab(&h, "hello.nss").click_secondary();
+    until(&mut h, "the tab's menu", |h| h.query_by_label("Close All").is_some());
+    assert_eq!(
+        rows(&h, "Close All"),
+        [
+            "Show in Module Tree",
+            "Rename…",
+            "Move to New Window",
+            "Close",
+            "Close Others",
+            "Close Tabs to the Right",
+            "Close All"
+        ]
+    );
+    assert!(h.query_by_label("Eject").is_none(), "egui_dock draws no row of its own");
+    popup_item(&h, "Move to New Window").click();
+    settle(&mut h);
+    assert_eq!(in_main(&h), Some(false), "in a window of its own");
+    assert!(h.query_by_label("Move to New Window").is_none(), "the menu closed");
+}
+
+/// The palette's menus: a custom blueprint of the module's, the game's
+/// blueprint, and a category's header in the Custom palette.
+#[test]
+fn the_palette_s_menus_are_in_the_groups_order() {
+    use mg_module::palette::BlueprintKind;
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-menu-groups-palette");
+    let path = sample_module(&dir);
+    let mut app = game_app(&root, None);
+    app.open_module(&path);
+    let game = app.game.as_deref().unwrap();
+    let tavern = game.string(mg_core::StrRef(69068)).unwrap();
+    let mut g = Gff::read(&game.resman.get_named("nw_waypoint001", ResType::UTW).unwrap()).unwrap();
+    let key = ResKey::parse("mg_gate_a", ResType::UTW).unwrap();
+    g.root.set("TemplateResRef", mg_gff::Value::resref(key.resref));
+    let name = LocString::from_text(Language::ENGLISH, Gender::Male, "Gate A");
+    g.root.set("LocalizedName", mg_gff::Value::LocString(name));
+    g.root.set("Tag", mg_gff::Value::String(b"MG_GATE_A".to_vec()));
+    g.root.set("PaletteID", mg_gff::Value::Byte(0));
+    let made = mg_edit::Edit::SetResource { key, data: Some(g.to_bytes().unwrap()) };
+    app.ws.as_mut().unwrap().apply(mg_edit::Command::new("setup", vec![made])).unwrap();
+    show_palette(&mut app);
+    app.palette.kind = BlueprintKind::Waypoint;
+    (app.palette.tiles, app.palette.custom) = (false, true);
+    app.palette.filter = "Gate A".into();
+    let mut h = harness(app, 900.0, 700.0);
+    settle(&mut h);
+    // The module's blueprint: Edit first; Replace Selected and Update
+    // Instances; Copy and Edit Copy…; New Waypoint… after its own
+    // commands; Add to Favorites; Export…; Delete last.
+    let row = palette_row(&h, "Gate A").rect();
+    right_click_at(&mut h, row.center());
+    assert_eq!(
+        rows(&h, "Delete"),
+        [
+            "Edit",
+            "Find References",
+            "Replace Selected",
+            "Update Instances",
+            "Copy",
+            "Edit Copy…",
+            "New Waypoint…",
+            "Add to Favorites",
+            "Export…",
+            "Delete"
+        ]
+    );
+    close_menu(&mut h);
+    // Its category's header: New Waypoint… and Add Category… first (a
+    // container's), then Update Instances.
+    let header = (h.get_all_by_role(egui::accesskit::Role::DisclosureTriangle))
+        .map(|n| n.rect())
+        .filter(|r| r.bottom() <= row.top() + 1.0 && r.left() >= row.left() - 200.0)
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("the blueprint's category");
+    right_click_at(&mut h, header.center());
+    assert_eq!(
+        rows(&h, "Update Instances"),
+        ["New Waypoint…", "Add Category…", "Update Instances"]
+    );
+    close_menu(&mut h);
+    // The game's blueprint, in the Standard palette: View first, and
+    // nothing that changes or takes away the game's.
+    h.state_mut().palette.custom = false;
+    h.state_mut().palette.filter = "nw_wp_tavern".into();
+    settle(&mut h);
+    let row = palette_row(&h, &tavern).rect();
+    right_click_at(&mut h, row.center());
+    assert_eq!(
+        rows(&h, "Add to Favorites"),
+        [
+            "View",
+            "Find References",
+            "Replace Selected",
+            "Copy",
+            "Edit Copy…",
+            "New Waypoint…",
+            "Add to Favorites"
+        ]
+    );
+}

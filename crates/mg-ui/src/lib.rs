@@ -3529,7 +3529,7 @@ impl Moonglow {
 
     /// Notes where the user put an editor (a tab seen in another place
     /// than the frame before), for the next of its kind: a window of its
-    /// own where that is not where its kind opens anyway (As Tabs: Eject,
+    /// own where that is not where its kind opens anyway (As Tabs: Move to New Window,
     /// or a tab dragged out), a group of the editor area otherwise. In As
     /// Tabs mode, where editors live among the groups, a docked place is
     /// kept only for a tab the user moved by hand (dragged, or by Split
@@ -9685,7 +9685,7 @@ mod tests {
             assert_eq!(app.place_for(&Tab::Factions), default, "{mode:?}");
             assert_eq!(app.place_for(&model), Some(Place::Window), "{mode:?} {model:?}");
             // Opened in the main window, then moved to a window of its own
-            // (as Eject does).
+            // (as Move to New Window does).
             app.dock.push_to_first_leaf(Tab::Factions);
             app.remember_window_places(&ctx);
             assert!(app.settings.window_places.is_empty());
