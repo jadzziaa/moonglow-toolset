@@ -234,7 +234,9 @@ const ROW_STEP: f32 = 0.05;
 /// The most pieces a row lays.
 const ROW_MAX: usize = 500;
 
-/// The most pieces a fill lays.
+/// The most pieces a fill lays: a rectangle that would take more of them
+/// (small pieces, or a gap that overlaps them) has them spread apart to
+/// cover it with that many (`fill_step`).
 const FILL_MAX: usize = 2500;
 
 /// How near a fill's last piece may end to the rectangle's side and be
@@ -473,8 +475,11 @@ pub(crate) fn row(
 /// not by their near sides); the next row begins past the deepest piece
 /// of the one before and `gap`. The first piece's corner is at `from`
 /// (the deepest's, in the first row), and rows go on until the rectangle
-/// is covered (one piece, a press without a drag). `ground` is the height
-/// at a point, `None` where there is none (`from`'s, then).
+/// is covered (one piece, a press without a drag), with at most
+/// [`FILL_MAX`] pieces: where more would be needed, the pieces step
+/// further apart ([`fill_step`]), the rectangle covered all the same
+/// (BR86). `ground` is the height at a point, `None` where there is
+/// none (`from`'s, then).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fill(
     from: Vec3,
@@ -501,6 +506,14 @@ pub(crate) fn fill(
     // Where a piece's middle goes for its near side to be `at` from the
     // start, going `way`: its box from `lo` to `hi` that way.
     let place = |at: f32, way: f32, lo: f32, hi: f32| if way > 0.0 { at - lo } else { -at - hi };
+    // The least step along a row and across the rows: a piece's own, at
+    // least [`ROW_STEP`], and wider where the rectangle would otherwise
+    // take more than [`FILL_MAX`] pieces.
+    let steps = |size: fn(&Piece) -> f32| {
+        pieces.iter().map(|p| (size(p) + gap).max(ROW_STEP)).fold(f32::MAX, f32::min)
+    };
+    let own = (steps(|p| p.2.1.x - p.2.0.x), steps(|p| p.2.1.y - p.2.0.y));
+    let least = fill_step((length.abs(), depth.abs()), own);
     let mut rng = fastrand::Rng::with_seed(seed);
     let mut out = Vec::new();
     let mut row_at = 0.0;
@@ -515,7 +528,7 @@ pub(crate) fn fill(
             }
             let piece @ (_, _, (min, max)) = pieces[rng.usize(..pieces.len())];
             row.push((piece, place(at, way_along, min.x, max.x)));
-            at += (max.x - min.x + gap).max(ROW_STEP);
+            at += (max.x - min.x + gap).max(least);
             if at >= length.abs() - EDGE {
                 break;
             }
@@ -530,12 +543,37 @@ pub(crate) fn fill(
             let z = ground(p).unwrap_or(from.z) + lift;
             out.push(Painted { key, position: p.extend(z), turn: facing - rotation, scale: 1.0 });
         }
-        row_at += (deepest + gap).max(ROW_STEP);
+        row_at += (deepest + gap).max(least);
         if row_at >= depth.abs() - EDGE || out.len() >= FILL_MAX {
             break 'rows;
         }
     }
     out
+}
+
+/// The least step a fill of a rectangle `size` (along its rows, across
+/// them) takes between pieces whose least steps are `own` (along,
+/// across): `ROW_STEP`, or more where the pieces at their own steps would
+/// number more than [`FILL_MAX`], the smallest step for which they do
+/// not, the shorter of the two steps widened first (a thin piece's rows,
+/// then both).
+fn fill_step((length, depth): (f32, f32), (along, across): (f32, f32)) -> f32 {
+    // (How many pieces a side `side` long takes at `step`, as `fill`
+    // lays them: one at least, then one a step until the side is reached.)
+    let count = |side: f32, step: f32| ((side - EDGE) / step).ceil().max(1.0);
+    let total = |least: f32| count(length, along.max(least)) * count(depth, across.max(least));
+    if total(ROW_STEP) <= FILL_MAX as f32 {
+        return ROW_STEP;
+    }
+    // (Fewer as the step grows: a bisection between a step that takes too
+    // many and one that takes a single piece.)
+    let (mut lo, mut hi) = (ROW_STEP, length.max(depth).max(ROW_STEP));
+    for _ in 0..48 {
+        let mid = (lo + hi) / 2.0;
+        if total(mid) <= FILL_MAX as f32 { hi = mid } else { lo = mid }
+    }
+    // (A hair more: the steps \`fill\` adds up drift by a rounding error.)
+    hi * 1.001
 }
 
 /// A fill's grid turned `facing` (radians, anticlockwise from east): the
@@ -1790,6 +1828,72 @@ mod tests {
         // A gap between them.
         let gapped = at((16.0, 10.0), 0.0, 0.5);
         assert_eq!(places(&gapped).iter().map(|p| p.0).collect::<Vec<_>>(), [11.0, 13.5, 16.0]);
+    }
+
+    /// A fill of pieces so small (or so overlapped) that it would take
+    /// more than `FILL_MAX` of them covers the whole rectangle all the
+    /// same, in rows and columns spread apart, none on another, not a strip
+    /// of the first rows cut off at the cap (BR86: a builder's fill laid
+    /// "one row with stacks of the PLC").
+    #[test]
+    fn a_fill_of_small_pieces_covers_the_rectangle_within_the_cap() {
+        // A domino: 4 cm by 2 cm.
+        let tiny =
+            [(key("plc_domino"), 0.0, (Vec3::new(-0.02, -0.01, 0.0), Vec3::new(0.02, 0.01, 0.1)))];
+        // A barrel 0.8 m across, with a gap that overlaps all but 1 cm.
+        let barrel =
+            [(key("plc_barrel"), 0.0, (Vec3::new(-0.4, -0.4, 0.0), Vec3::new(0.4, 0.4, 1.0)))];
+        let from = Vec3::new(16.0, 16.0, 0.0);
+        for (pieces, gap) in [(&tiny, 0.0), (&barrel, -0.79)] {
+            for to in [Vec3::new(22.0, 20.0, 0.0), Vec3::new(10.0, 12.0, 0.0)] {
+                let laid = fill(from, to, pieces, 0.0, None, (gap, 0.0), 1, &flat);
+                assert!(laid.len() <= FILL_MAX && laid.len() > FILL_MAX / 2, "{}", laid.len());
+                let (min, max) = (pieces[0].2.0.truncate(), pieces[0].2.1.truncate());
+                // The pieces' boxes reach the rectangle's far sides (the
+                // last ones past them by less than a piece).
+                let reach = |a: f32, b: f32| (-0.3..0.3 + (max - min).x).contains(&(a - b).abs());
+                let (x0, x1) = (from.x.min(to.x), from.x.max(to.x));
+                let (y0, y1) = (from.y.min(to.y), from.y.max(to.y));
+                let lo =
+                    laid.iter().map(|p| p.position.truncate() + min).fold(Vec2::MAX, Vec2::min);
+                let hi =
+                    laid.iter().map(|p| p.position.truncate() + max).fold(Vec2::MIN, Vec2::max);
+                assert!(reach(lo.x, x0) && reach(hi.x, x1), "{lo} {hi}");
+                assert!(reach(lo.y, y0) && reach(hi.y, y1), "{lo} {hi}");
+                // Rows and columns: as many places as pieces, on a grid.
+                let cm = |v: f32| (v * 100.0).round() as i32;
+                let mut xs: Vec<i32> = laid.iter().map(|p| cm(p.position.x)).collect();
+                let mut ys: Vec<i32> = laid.iter().map(|p| cm(p.position.y)).collect();
+                let mut at: Vec<(i32, i32)> = xs.iter().copied().zip(ys.iter().copied()).collect();
+                xs.sort();
+                ys.sort();
+                at.sort();
+                xs.dedup();
+                ys.dedup();
+                at.dedup();
+                assert_eq!(at.len(), laid.len(), "none on another");
+                assert_eq!(xs.len() * ys.len(), laid.len(), "{} by {}", xs.len(), ys.len());
+            }
+        }
+    }
+
+    /// The least step of a fill: a piece's own where the rectangle takes
+    /// few, the shorter of the two widened first where it takes too many,
+    /// then both.
+    #[test]
+    fn a_fill_s_least_step_keeps_to_the_cap() {
+        let count = |side: f32, step: f32| ((side - EDGE) / step).ceil().max(1.0);
+        assert_eq!(fill_step((6.0, 4.0), (0.8, 0.8)), ROW_STEP);
+        assert_eq!(fill_step((0.0, 0.0), (0.05, 0.05)), ROW_STEP);
+        // Paintings 0.8 m wide and flat, over 6 m by 40 m: their rows, 5 cm
+        // apart, step wider; along a row they stay 0.8 m.
+        let step = fill_step((6.0, 40.0), (0.8, 0.05));
+        assert!(step > 0.05 && step < 0.8, "{step}");
+        assert!(count(6.0, 0.8) * count(40.0, step) <= FILL_MAX as f32);
+        // Dominoes over 6 m by 4 m: both ways, about a tenth of a meter.
+        let step = fill_step((6.0, 4.0), (0.04, 0.02));
+        assert!((0.09..0.11).contains(&step), "{step}");
+        assert!(count(6.0, step) * count(4.0, step) <= FILL_MAX as f32);
     }
 
     /// The fill's grid turns with the brush: its rows run the way Q and E

@@ -2402,8 +2402,11 @@ next time.
   of the first piece is where you pressed (on the snapping grid, when
   **Snap** is on). Pieces
   continue until they cover the rectangle, so the last row and piece can
-  reach a little past it. Fill follows the ground as Row does. **Height**
-  raises it.
+  reach a little past it. A fill lays at most 2,500 pieces. If small
+  pieces (dice, coins, candles) or a Gap that overlaps them need more
+  than that, the pieces go farther apart, so that they still cover the
+  full rectangle. A drag over a smaller rectangle keeps them closer.
+  Fill follows the ground as Row does. **Height** raises it.
 - **Erase** removes placeables instead. Its circle is red, and you set
   its size as for Scatter. It removes the placeables of the chosen
   blueprints that you drag it over. It marks each one with a red cross
