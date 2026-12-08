@@ -223,7 +223,15 @@ pub(crate) fn openers() -> Vec<Opener> {
             let area = area_of(h);
             let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
             right_click(h, at);
-            popup_item(h, "Show Another Tile…").click();
+            // (In the least window the ground menu runs off the bottom
+            // and does not scroll, so no pointer reaches this row's
+            // middle: an accessibility click there.)
+            let row = popup_item(h, "Show Another Tile…");
+            if h.ctx.content_rect().contains(row.rect().center()) {
+                row.click();
+            } else {
+                row.click_accesskit();
+            }
             settle(h);
         })
         .bare(),
