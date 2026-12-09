@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: 'Fill Tiles: a proposal'
-description: A command that fills the selected tiles (or the whole area) with a terrain, a tile, a group, or a repeated copied block, so that a builder does not copy and paste ever bigger blocks (builder request BR96) - what Shift + drag already does, the one engine for each source, the border, heights, groups, objects and lights, Undo, the time on a 32 × 32 area, the UI, the tests, and seven rulings for the owner.
+description: A command that fills the selected tiles (or the whole area) with a terrain, a tile, a group, or a repeated copied block, so that a builder does not copy and paste ever bigger blocks (builder request BR96) - what Shift + drag already does, the one engine for each source, the border, heights, groups, objects, and lights, Undo, the time on a 32 × 32 area, the UI, the tests, and eight rulings for the owner.
 tags: [proposal, tiles, terrain, mg-tiles, mg-ui]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T22:33:46Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T22:38:21Z }
 sources:
   - id: request
     resource: Discord, relayed by the owner (human:august), 2026-12-09
@@ -47,11 +47,12 @@ take a terrain, a tile, a group, or a copied block repeated.
 - **Shift + drag with a terrain brush** marks the rectangle of corners
   from where the drag began, and paints them all when you let go: one
   Undo step, with a preview.[^drag] The manual says so.[^manual] This
-  is a fill of a dragged rectangle with a terrain. A drag from past one
-  corner of the area to past the other fills the whole area.
+  is a fill of a dragged rectangle with a terrain. A drag from one corner
+  of the area to the opposite one fills the whole area (a spot more
+  than half a tile past the edge marks nothing).
 - **Shift + drag with a Gallery tile** marks the rectangle of tiles and
   places the tile in each, one after the other (`TerrainDrag::marked`,
-  `paint_corners`). The manual does not say this; it says only that a
+  `paint_corners`; read in the code, not run). The manual does not say this; it says only that a
   drag places the tile in each tile that the pointer passes.
 - **Select Tiles + Ctrl+C/V** pastes a block once (`place_tiles`), with
   the copied tiles' lights.[^select] There is no Select All for tiles.
@@ -72,9 +73,12 @@ whole area without a long drag, and a repeated block.
 | **The copied tiles** | `place_tiles` with the clipboard as the block | The block repeated, with its lights. |
 
 A tile, a group, and the clipboard are one case: **a block repeated
-over the target**, from the target's south-west tile, in one
+over the target**, from the south-west corner of the target's bounding rectangle, in one
 `place_tiles` call[^paint] (all copies `fixed`, then one settle of the tiles
-around). No new propagation: heights go through the BR93 code.[^heights]
+around). No new propagation: `place_tiles` uses the same
+`settle_around` as BR93's `set_heights`.[^heights] As for Paste, it
+applies no primary rules and holds no corner outside: the ground
+around follows to within a step.
 
 **A block that does not repeat.** Two copies side by side fit only when
 the block's east side matches its west side, and its north side its
@@ -82,8 +86,9 @@ south side (corner terrains, heights, crossers). A road tile does not.
 `place_tiles` does not check this, because a pasted block has no copy
 beside it. The fill checks it first (FI-4).
 
-**A copy cut by the target's border.** At the east and north sides, the
-last copies are cut. A group in the block that the cut would split is
+**A copy cut by the target's border.** Copies are cut where the target
+ends: at the east and north sides of a rectangle, and on every side of
+a selection that is not a rectangle. A group in the block that the cut would split is
 left out whole, and its cells are matched like terrain (`None` in the
 block), as a group's empty cells are now.
 
@@ -108,7 +113,9 @@ block), as a group's empty cells are now.
   they are replaced whole.
 - **Refusals (FI-6).** Where no tile fits (a corner of the area's ring,
   a group), the fill takes what it can and reports the rest, as Shift +
-  drag and Flatten Tiles (FL-2 B) do.
+  drag and Flatten Tiles (FL-2 B) do. `place_tiles` refuses a block
+  whole over a group, so a block fill retries without the cells in the
+  way, as `Grid::flatten` does.
 - **The area's edge (FI-7).** The outer corners hold the tileset's
   `Border` terrain in a new area.[^notes] A whole-area fill can paint
   them, or keep them. Measured: on ttr01 every outer corner takes water
@@ -117,22 +124,23 @@ block), as a group's empty cells are now.
 
 ## Objects, lights, tile properties
 
-- **Placed objects** stay where they are, as for any brush. A terrain
-  fill does not move the ground. Where a block fill moves a tile's
-  ground, an object over it moves by the change of the ground under it,
-  as Flatten Tiles does (OB-1 C, ruled 2026-12-09). No object is removed.
+- **Placed objects (FI-8).** A terrain fill does not move the ground,
+  and objects stay, as for any brush. A block fill can move a tile's
+  ground (the copies' heights). Paste and the brushes move no object;
+  OB-1 C (an object moves with the ground under it) was ruled for
+  Flatten Tiles and Keep connections only. No brush removes objects.
 - **The tileset's doors** that the new tiles bring or take are added or
   removed, as for every tile command (`door_edits`).
-- **Lights and properties.** A terrain, tile or group fill gives fresh
+- **Lights and properties.** A terrain, tile, or group fill gives fresh
   lights from the area's lighting scheme, and removes a replacement
   texture where the tile changes, as the brushes do. A clipboard fill
-  keeps each copied tile's lights, loops and replacement texture, as
+  keeps each copied tile's lights, loops, and replacement texture, as
   Paste does (`kept_edits`).
 
 ## Undo, time, preview
 
 - **Undo:** one `Command` ("Fill Tiles with Water"), the tile edits, the
-  doors and the objects in it.
+  doors, and any object edits in it.
 - **Time:** a whole 32 × 32 terrain fill, corner by corner, is 1.3 to
   3.8 ms; one `place_tiles` of 1,024 tiles is 0.2 to 1.8 ms; the same
   tile placed tile by tile is 21 to 45 ms (release build).[^timing] The
@@ -143,7 +151,7 @@ block), as a group's empty cells are now.
 
 - **Fill Selected Tiles with *Brush*** (FI-1): in the tile menu (a
   right-click on selected tiles) and in the Edit menu beside Tile
-  Heights, enabled with tiles selected and a terrain, tile or group
+  Heights, enabled with tiles selected and a terrain, tile, or group
   brush in the palette. The item names the brush: "Fill Selected Tiles
   with Water".
 - **Fill Selected Tiles with Copied Tiles**: the same places, enabled
@@ -164,13 +172,14 @@ block), as a group's empty cells are now.
 - **mg-tiles unit:** a block fill of a 1 × 1 uniform tile equals the
   tile-by-tile placement; a block that does not repeat is refused and
   names its side; a cut copy leaves a split group out; a group in the
-  target is kept and reported; one base height.
+  target is kept, the rest filled on a retry, and reported; one base
+  height.
 - **mg-corpus-tests (`tiles.rs`):** on every shipped tileset, a terrain
   fill of a 32 × 32 area leaves no seams (`mg_tiles::seams`), and a fill
   of the selection equals the Shift + drag of the same rectangle.
 - **mg-ui `--test app`:** the menu items and when they are enabled,
   Select All Tiles, one Undo, lights kept for the clipboard and fresh
-  for a terrain, the doors, the messages; `fill_tiles.rs`.
+  for a terrain, the doors, the objects (FI-8), the messages; `fill_tiles.rs`.
 - **Pictures:** before and after on ttr01 (water over grass, a 2 × 2
   block repeated) from `area_harness`; kept out of the repository.
 
@@ -183,8 +192,8 @@ Fill window with its own list of terrains, tiles and groups.
 
 **FI-2 The whole area.** **A: Select All Tiles (Ctrl+A in Select Tiles,
 and the tile menu), then fill (recommended: one command for every
-target).** B: a separate Fill Area command. C: neither; a drag past both
-corners.
+target).** B: a separate Fill Area command. C: neither; Shift + drag
+from one corner of the area to the opposite one, as today.
 
 **FI-3 The border of a terrain fill.** **A: every corner of the
 selected tiles; the tiles around take the transitions (recommended: the
@@ -209,7 +218,12 @@ any corner; where no tile fits they are kept and reported (recommended:
 no special case, the tileset decides).** B: always kept (the tileset's
 Border).
 
-Answer line (the recommendations): `FI-1: A, FI-2: A, FI-3: A, FI-4: A, FI-5: B, FI-6: B, FI-7: A`
+**FI-8 Placed objects over a block fill's tiles.** **A: they stay, as
+for Paste and the brushes (recommended: a fill is a brush; Flatten
+Tiles is there to move ground with its objects).** B: they move with the
+ground under them, as OB-1 C. C: they are removed.
+
+Answer line (the recommendations): `FI-1: A, FI-2: A, FI-3: A, FI-4: A, FI-5: B, FI-6: B, FI-7: A, FI-8: A`
 
 [^request]: Requested by a builder (Discord), BR96
 [^paint]: crates/mg-tiles/src/paint.rs
