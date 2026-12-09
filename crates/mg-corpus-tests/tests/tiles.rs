@@ -421,3 +421,78 @@ fn a_shifted_area_s_transitions_stay_on_the_ground() {
         }
     }
 }
+
+/// Fill Tiles (BR96) on the shipped tilesets (every third on an everyday
+/// run): each terrain filled over a whole new area, the outer corners
+/// too (FI-7 A), leaves no seams, every tile filled or kept (FI-6 B); a
+/// tile of the area repeated over it, where its sides match (FI-4 A),
+/// leaves no seams either, and each tile filled is that tile.
+#[test]
+fn fill_tiles_leaves_no_seams() {
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    use mg_resman::GameInstall;
+    use mg_rules::GameData;
+    use mg_tiles::paint::{Grid, Rules};
+
+    let root = corpus!();
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(9);
+    let mut m = new_module(&game, "Fill", &mut rng).unwrap();
+    let (mut tried, mut fills, mut wrong) = (0, 0, Vec::new());
+    let tilesets = mg_testkit::sweep(game.resman.list(ResType::SET), 3);
+    let total = game.resman.list(ResType::SET).len();
+    let side = 10;
+    let all: Vec<(u32, u32)> = (0..side).flat_map(|y| (0..side).map(move |x| (x, y))).collect();
+    for tileset in tilesets {
+        let Ok(set) = mg_area::tileset(&game, tileset) else { continue };
+        let spec = AreaSpec { name: format!("f {tileset}"), tileset, width: side, height: side };
+        let Ok(area) = add_area(&mut m, &game, &spec, &mut rng) else { continue };
+        let are = m.gff(&ResKey::new(area, ResType::ARE)).unwrap().unwrap().root;
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let Some(g) = mg_area::terrain::grid(&are, &index) else { continue };
+        tried += 1;
+        let after = |changes: &[((u32, u32), Placement)]| {
+            let mut tiles = g.tiles.clone();
+            for &((x, y), p) in changes {
+                tiles[(y * side + x) as usize] = p;
+            }
+            tiles
+        };
+        let seams = |tiles: &[Placement]| {
+            let s = mg_tiles::seams(&index, side, side, tiles);
+            s.area.len() + s.groups.len()
+        };
+        let was = seams(&g.tiles);
+        for terrain in &set.terrains {
+            let Some(t) = index.terrain(&terrain.name) else { continue };
+            let f = g.fill_terrain(&index, &rules, &all, t, &mut rng);
+            fills += 1;
+            let tiles = after(&f.changes);
+            let n = seams(&tiles);
+            if n > was || f.filled.len() + f.kept.len() != all.len() {
+                wrong.push(format!("{tileset} {}: {n} seams (was {was}), {f:?}", terrain.name));
+            }
+            if Grid::new(&index, side, side, tiles).is_none() {
+                wrong.push(format!("{tileset} {}: a tile the tileset has not", terrain.name));
+            }
+        }
+        let p = g.tile(side / 2, side / 2);
+        if let Ok(f) = g.fill_block(&index, &all, &[((0, 0), Some(p))], &mut rng) {
+            fills += 1;
+            let tiles = after(&f.changes);
+            let n = seams(&tiles);
+            let other =
+                f.filled.iter().any(|&(x, y)| tiles[(y * side + x) as usize].tile != p.tile);
+            if n > was || other {
+                wrong.push(format!(
+                    "{tileset} tile {}: {n} seams (was {was}), other {other}",
+                    p.tile
+                ));
+            }
+        }
+    }
+    assert!(tried >= mg_testkit::at_least(total, 3), "{tried} of {total} tilesets");
+    eprintln!("{tried} tilesets, {fills} fills");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

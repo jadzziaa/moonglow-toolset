@@ -2585,6 +2585,8 @@ Right Dock). This works as the Terrain tab of Aurora does:
   you run the drag back, it unmarks the corners. Shift + drag marks the
   whole rectangle from where the drag began. When you let go, Moonglow
   paints all the marked corners, and one undo takes back the whole drag.
+  This fills a rectangle with the terrain. To fill tiles of other
+  shapes, or the whole area, see [Filling tiles](#filling-tiles).
   The cursor shows the four tiles that a stroke changes.
   Raise/Lower moves no object. What stands on the ground stays at its
   height (the ruling of the owner, 2026-10-29). Flatten Tiles and Shift
@@ -2698,6 +2700,9 @@ Right Dock). This works as the Terrain tab of Aurora does:
   itself:
   - A click places it.
   - A drag places it in every tile that the pointer passes.
+  - Shift + drag places it in every tile of the rectangle from the tile
+    where the drag began. To fill other shapes, see [Filling
+    tiles](#filling-tiles).
   - A right-click turns it a quarter, as for a group.
 
   Drag a picture into the area to place the tile where you drop it. The
@@ -2935,6 +2940,10 @@ or a tile brush is in hand. It has these items, in this order:
   Shift+N, and R) show at the right.
 - **Shift Height…** and **Flatten Tiles…** (see [Tile
   Properties](#tile-properties)).
+- In Select Tiles: **Fill Selected Tiles with** the terrain, tile, or
+  group chosen last in the palette, **Fill Selected Tiles with Copied
+  Tiles**, and **Select All Tiles** (Ctrl+A). See [Filling
+  tiles](#filling-tiles).
 - **Show Another Tile…**
   ([below](#another-tile-shown-as-settile-shows-it)), and **Stop
   Showing** where the tile that you clicked has another tile.
@@ -2976,6 +2985,53 @@ panel of the Right Dock, and turns the header toggle of that panel on.
 
 The Status Bar says why a step was refused. It does so in Select Tiles,
 as it does with a brush: a note at the start of its hints.
+
+### Filling tiles
+
+You can fill the selected tiles with a terrain, a tile, a group, or the
+tiles that you copied. This was requested by a builder. The selected
+tiles can have any shape. To fill the whole area, select all of its
+tiles first.
+
+1. In the palette, choose the terrain, the tile (a picture in the
+   Gallery), or the group to fill with. Turn a tile or a group with a
+   right-click, as you do to place it. Moonglow keeps this choice after
+   you put the brush down.
+2. Choose **Select Tiles**, and select the tiles. **Select All Tiles**
+   (Ctrl+A, or the tile menu) selects every tile of the area.
+3. Choose **Fill Selected Tiles with** and the name of your choice in
+   the tile menu, or **Edit › Fill Selected Tiles**. To fill with the
+   tiles that you copied (Ctrl+C in Select Tiles), choose **Fill Selected
+   Tiles with Copied Tiles**.
+
+When the pointer is on the item in the tile menu, the view shows what
+changes. The tiles that change have an outline. The tiles in the way
+are red. One undo takes back the whole fill.
+
+- **A terrain** fills as the terrain brush paints. Moonglow paints every
+  corner of the selected tiles. The tileset chooses each tile, and the
+  rules of the tileset apply. The tiles around the selection become the
+  transitions, as when you paint with Shift + drag. The heights do not
+  change, unless a rule of the tileset changes them. The corners at the edge of the area are painted too. Where no
+  tile fits there, the corner keeps its terrain.
+- **A tile, a group, or the copied tiles** is a block. Moonglow repeats
+  the block over the selected tiles from their south-west corner. Where
+  the selection ends, the last copies are cut. A group in a copy that is
+  cut is left out, and the ground goes in its place. All the copies
+  stand at one height: the median of the heights of the selected tiles,
+  as Flatten Tiles finds it. The tiles around fit themselves to the
+  block. The copied tiles keep their lights.
+- A block repeats only if its opposite sides match. A tile with a road
+  on its north side alone does not repeat north and south. Moonglow does
+  not fill with it, and the Status Bar and the log say which sides do
+  not match.
+- Moonglow does not change the tiles of a group, unless **Allow editing
+  tiles of groups and features** is on (Tools › Options › Area). It
+  fills the other tiles, and the log says how many were kept and why.
+  The tiles in the way flash red.
+- The objects, the start location, and the lights that you placed stay
+  where they are, as for every brush. To move the ground with what
+  stands on it, use **Flatten Tiles…**.
 
 ### Tile Properties
 

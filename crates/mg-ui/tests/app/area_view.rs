@@ -7072,6 +7072,9 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
             "Rotate Tile R",
             "Shift Height…",
             "Flatten Tiles…",
+            "Fill Selected Tiles",
+            "Fill Selected Tiles with Copied Tiles",
+            "Select All Tiles Ctrl+A",
             "Show Another Tile…",
             "Delete",
             "Tile Properties"

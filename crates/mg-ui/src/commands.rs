@@ -49,6 +49,11 @@ pub enum Id {
     /// Edit › Flatten Tiles…: the selected tiles at one height, joined to
     /// the tiles around (BR93).
     FlattenTiles,
+    /// Edit › Fill Selected Tiles: with the terrain, tile or group chosen
+    /// last in the palette (BR96).
+    FillTiles,
+    /// Edit › Fill Selected Tiles with Copied Tiles (BR96).
+    FillWithCopied,
     ChangeTileset,
     FindInstance,
     /// Edit › Edit Areas Together…: the areas to edit as one.
@@ -245,6 +250,8 @@ pub const MENUS: [(&str, &[Item]); 8] = [
             Do(Id::ResizeArea),
             Do(Id::RotateArea),
             Sub("Tile Heights", &[Do(Id::ShiftHeight), Do(Id::FlattenTiles)]),
+            Do(Id::FillTiles),
+            Do(Id::FillWithCopied),
             Do(Id::ChangeTileset),
             Separator,
             Do(Id::FindInstance),
@@ -525,6 +532,14 @@ impl Id {
                 "flatten-tiles",
                 crate::tile_heights::FLATTEN_ITEM,
                 crate::tile_heights::FLATTEN_TIP,
+            ),
+            Id::FillTiles => {
+                ("fill-tiles", crate::tile_fill::FILL_ITEM, crate::tile_fill::FILL_TIP)
+            }
+            Id::FillWithCopied => (
+                "fill-with-copied-tiles",
+                crate::tile_fill::COPIED_ITEM,
+                crate::tile_fill::COPIED_TIP,
             ),
             Id::ChangeTileset => ("change-tileset", "Change Tileset…", ""),
             Id::FindInstance => ("find-instance", "Find Instance…", ""),
@@ -933,6 +948,8 @@ impl Id {
             | Id::Header(_)
             | Id::AreaViewTour => shown_area(app).is_some(),
             Id::FlattenTiles => flatten_on(app).is_some(),
+            Id::FillTiles => crate::tile_fill::fill_on(app, false).is_some(),
+            Id::FillWithCopied => crate::tile_fill::fill_on(app, true).is_some(),
             Id::IndentToTabs | Id::IndentToSpaces => script_in_front(app).is_some(),
             Id::PackTarget => self.shown(app),
             // (A project's or a module folder's: a .mod's folder holds
@@ -1018,6 +1035,18 @@ impl Id {
                 crate::tile_heights::NO_HEIGHTS
             }
             Id::FlattenTiles => "No tiles are selected (Select Tiles)",
+            Id::FillTiles | Id::FillWithCopied if shown_area(app).is_none() => {
+                "It acts on the area shown last, and no area's view is open"
+            }
+            Id::FillTiles | Id::FillWithCopied
+                if shown_area(app)
+                    .and_then(|a| app.area_views.get(&a))
+                    .is_none_or(|v| !v.tile_mode || v.tile_selection.is_empty()) =>
+            {
+                "No tiles are selected (Select Tiles)"
+            }
+            Id::FillTiles => crate::tile_fill::NO_BRUSH,
+            Id::FillWithCopied => "Copy tiles of this tileset first (Ctrl+C)",
             Id::IndentToTabs | Id::IndentToSpaces => {
                 "It acts on the script in front, or the one typed in last, and none is open"
             }
@@ -1137,6 +1166,10 @@ impl Id {
                 if let Some((a, cells)) = flatten_on(app) {
                     crate::tile_heights::open_flatten(app, a, cells);
                 }
+                return;
+            }
+            Id::FillTiles | Id::FillWithCopied => {
+                crate::tile_fill::fill_from_menu(app, self == Id::FillWithCopied);
                 return;
             }
             Id::ChangeTileset => {

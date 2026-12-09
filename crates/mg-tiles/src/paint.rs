@@ -32,6 +32,9 @@ use mg_set::Tileset;
 
 use crate::{Cell, Corner, Crosser, Lattice, Placement, Terrain, TileIndex};
 
+mod fill;
+pub use fill::{Filled, Seam};
+
 /// A tileset's primary rules, by the terrains and relative heights they
 /// apply to.
 #[derive(Debug, Clone, Default)]

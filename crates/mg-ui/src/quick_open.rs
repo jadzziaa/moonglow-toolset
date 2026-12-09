@@ -1270,6 +1270,8 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::RotateArea
         | Id::ShiftHeight
         | Id::FlattenTiles
+        | Id::FillTiles
+        | Id::FillWithCopied
         | Id::ChangeTileset
         | Id::EditAreasTogether
         | Id::UpdateAllInstances

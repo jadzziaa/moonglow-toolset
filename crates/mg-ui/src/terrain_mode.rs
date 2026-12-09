@@ -1990,6 +1990,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if chosen != app.palette.tile_brush {
         taken = chosen.is_some();
         app.palette.tile_brush = chosen;
+        crate::tile_fill::remember(app);
         if taken {
             app.palette.selected = None;
             // (A brush chosen: the tool in hand is Terrain, out of Paint

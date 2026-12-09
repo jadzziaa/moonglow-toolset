@@ -9,6 +9,14 @@
 
 * **Creation**: **Fill Tiles: a proposal** ([fill-tiles-proposal.md](fill-tiles-proposal.md); BR96, requested by a builder). Fill the selected tiles, or the whole area, with the terrain, tile or group in hand, or with the copied tiles repeated; what Shift + drag already does; a 32 × 32 fill measured at a few milliseconds; seven rulings for the owner (FI-1 to FI-7).
 
+* **Feature**: **Fill Tiles and Select All Tiles** (BR96; requested by a builder; mg-tiles, mg-ui; [Areas](manual/04-areas.md#filling-tiles), [The main window](manual/02-main-window.md), [the proposal](fill-tiles-proposal.md), now ruled).
+  * **Rulings** (the owner, 2026-12-09): FI-1 A, FI-2 A, FI-3 A, FI-4 A, FI-5 B, FI-6 B, FI-7 A, FI-8 A.
+  * **Engine**: `Grid::fill_terrain` (every corner of the selected tiles painted as the terrain brush paints it, the area's outer corners too, a refused corner left) and `Grid::fill_block` (a tile, a group, or the copied tiles repeated in one `place_tiles`, at the median by `Grid::flatten_height`, refused with the sides named where the block does not repeat, the cells in the way left and the rest tried again).
+  * **UI**: Edit › Fill Selected Tiles and Fill Selected Tiles with Copied Tiles; the tile menu's rows in Select Tiles, with the preview while the pointer is on them; Select All Tiles (Ctrl+A in Select Tiles, and the tile menu). The fill takes the terrain, tile, or group chosen last in the palette, since choosing a brush puts Select Tiles down. One step of Undo; objects stay; the copied tiles keep their lights.
+  * **Manual**: Filling tiles, and the Shift + drag fills that were there already (a terrain's rectangle of corners, a Gallery tile's rectangle of tiles).
+  * **Aurora, measured on the oracle** (captures in the oracle's `captures/border/`): Aurora paints an area's outer corners and does not force the Border terrain back; on tcn01 it refuses the area's corners where no tile fits. That is FI-7 A, as built.
+  * Tests: mg-tiles `paint::fill` (8); mg-ui `--test app fill_tiles` (4); mg-corpus-tests `--test areas fill_tiles_leaves_no_seams` (33 tilesets in a full run).
+
 * **Creation**: **Fill Tiles: a proposal** ([fill-tiles-proposal.md](fill-tiles-proposal.md); BR96, requested by a builder). Fill the selected tiles, or the whole area, with the terrain, tile, or group in hand, or with the copied tiles repeated; what Shift + drag already does; a 32 × 32 fill measured at a few milliseconds; eight rulings for the owner (FI-1 to FI-8).
 
 * **Fix**: **The script's Help changes only at a double-click, as in Aurora** (BR92; reported by a builder: "when you finish typing any constant or function name, the hints/info window at the bottom automatically switches to show the definition of what you just typed"; mg-ui; [Scripts](manual/07-scripts.md), [the parity checklists](parity/checklists.md)).

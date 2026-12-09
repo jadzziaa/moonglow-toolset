@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: 'Fill Tiles: a proposal'
-description: A command that fills the selected tiles (or the whole area) with a terrain, a tile, a group, or a repeated copied block, so that a builder does not copy and paste ever bigger blocks (builder request BR96) - what Shift + drag already does, the one engine for each source, the border, heights, groups, objects, and lights, Undo, the time on a 32 × 32 area, the UI, the tests, and eight rulings for the owner.
+description: A command that fills the selected tiles (or the whole area) with a terrain, a tile, a group, or a repeated copied block, so that a builder does not copy and paste ever bigger blocks (builder request BR96) - what Shift + drag already does, the one engine for each source, the border, heights, groups, objects, and lights, Undo, the time on a 32 × 32 area, the UI, the tests, and eight rulings, ruled by the owner on 2026-12-09 and built.
 tags: [proposal, tiles, terrain, mg-tiles, mg-ui]
-status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T22:38:21Z }
+status: stable
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T23:13:43Z }
 sources:
   - id: request
     resource: Discord, relayed by the owner (human:august), 2026-12-09
@@ -33,6 +33,9 @@ sources:
   - id: timing
     resource: a throwaway corpus test (not committed), release build, ttr01 and tcn01, 32 × 32 new areas, 2026-12-09
     title: The time of a whole-area fill, measured
+  - id: aurora-border
+    resource: the Aurora oracle (Aurora 8193.37, off-screen), captures in the oracle's captures/border/ (ttr01 and tcn01, 10 × 10 areas, 13 strokes of water each), 2026-12-09
+    title: Aurora paints the area's outer corners and does not force the Border terrain back
 ---
 
 # Fill Tiles: a proposal
@@ -120,7 +123,8 @@ block), as a group's empty cells are now.
   `Border` terrain in a new area.[^notes] A whole-area fill can paint
   them, or keep them. Measured: on ttr01 every outer corner takes water
   or trees; on tcn01 (Border is `building`) 32 of the 128 outer corners
-  refuse water.[^timing] Whether Aurora forces the ring is open.
+  refuse water.[^timing] Aurora does not force the ring (measured after
+  the rulings; see What was built).
 
 ## Objects, lights, tile properties
 
@@ -225,6 +229,63 @@ ground under them, as OB-1 C. C: they are removed.
 
 Answer line (the recommendations): `FI-1: A, FI-2: A, FI-3: A, FI-4: A, FI-5: B, FI-6: B, FI-7: A, FI-8: A`
 
+## Rulings
+
+The owner ruled on 2026-12-09: `FI-1: A, FI-2: A, FI-3: A, FI-4: A, FI-5: B, FI-6: B, FI-7: A, FI-8: A`
+(every recommendation).
+
+- **FI-1: A** (2026-12-09). The source is the brush chosen in the
+  palette, or the copied tiles. No new chooser.
+- **FI-2: A** (2026-12-09). Select All Tiles (Ctrl+A in Select Tiles,
+  and the tile menu), then the fill.
+- **FI-3: A** (2026-12-09). A terrain fill paints every corner of the
+  selected tiles; the tiles around take the transitions.
+- **FI-4: A** (2026-12-09). A block that does not repeat is refused, and
+  the message names the sides.
+- **FI-5: B** (2026-12-09). A block fill stands at the median of the
+  selected tiles' base heights, by Flatten Tiles' own rule.
+- **FI-6: B** (2026-12-09). Fill what can be filled, and report what is
+  kept.
+- **FI-7: A** (2026-12-09). The area's outer corners are painted as any
+  other; where no tile fits, they are kept and reported.
+- **FI-8: A** (2026-12-09). Objects stay where they are.
+
+## What was built
+
+As the rulings say: `Grid::fill_terrain` and `Grid::fill_block` in
+mg-tiles (`paint/fill.rs`), `tile_fill.rs` in mg-ui, Edit › Fill
+Selected Tiles and Edit › Fill Selected Tiles with Copied Tiles under
+Tile Heights, the tile menu's rows in Select Tiles, and Select All Tiles
+(Ctrl+A; a key that gives way where a builder gave Ctrl+A to another
+area command). A block fill takes the median through
+`Grid::flatten_height`, the one copy of FL-1 B. A terrain fill keeps the
+tile of every cell whose corners and edges come back as they were.
+
+One detail the proposal did not settle. Choosing a brush in the palette
+puts Select Tiles down and clears the selection, and Select Tiles puts
+the brush down. So "the brush in hand" is never there with tiles
+selected. The fill takes **the terrain, tile, or group chosen last** in
+the palette, kept after it is put down (`Palette::fill_brush`), of the
+area's tileset, with the view's quarter turns for a tile or a group. The
+order of work is: choose the brush, select the tiles, fill.
+
+Time, measured in the corpus sweep (release build): every terrain and
+one tile of each of the 33 shipped tilesets over a 10 × 10 area, 148
+fills, in 0.15 s, with no new seams.
+
+**Aurora and the Border, measured after the rulings.**[^aurora-border]
+Aurora does not force the Border terrain on an area's outer ring. On
+ttr01 (Border `Grass`) every outer corner painted with water took it,
+the four area corners too, and later saves kept the water tiles. On
+tcn01 (Border `building`) some outer corners took water (the middles
+of the edges, and the corners next to the area corners), and the four
+area corners and the corners next to them on the other side were
+refused with a red cursor and no change. That matches FI-7 A: the
+outer corners are painted where a tile fits and kept where none does.
+The build stays as ruled. Not separated on the oracle: whether those
+tcn01 refusals are "no tile fits" (as in Moonglow) or a rule of their
+own.
+
 [^request]: Requested by a builder (Discord), BR96
 [^paint]: crates/mg-tiles/src/paint.rs
 [^drag]: crates/mg-ui/src/terrain_mode.rs
@@ -234,3 +295,4 @@ Answer line (the recommendations): `FI-1: A, FI-2: A, FI-3: A, FI-4: A, FI-5: B,
 [^notes]: research/notes_tilesets.md
 [^inventory]: parity/aurora-ui-inventory.md
 [^timing]: A throwaway corpus test, 2026-12-09
+[^aurora-border]: The Aurora oracle, captures/border/, 2026-12-09

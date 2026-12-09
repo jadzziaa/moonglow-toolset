@@ -93,6 +93,9 @@ pub enum Cmd {
     /// Reorient Camera; a command of Quick Open too).
     ReorientCamera,
     SelectTiles,
+    /// Select All Tiles: every tile of the area selected, in Select Tiles
+    /// (BR96).
+    SelectAllTiles,
     /// The area view's placeable brush, on or off (its tool shelf's Paint).
     PaintPlaceables,
     /// The area view's Ruler, on or off: the distance, height and angle
@@ -206,7 +209,7 @@ const SHIFT: Modifiers = Modifiers::SHIFT;
 const NONE: Modifiers = Modifiers::NONE;
 
 impl Cmd {
-    pub const ALL: [Cmd; 99] = [
+    pub const ALL: [Cmd; 100] = [
         Cmd::NewModule,
         Cmd::OpenModule,
         Cmd::Save,
@@ -229,6 +232,7 @@ impl Cmd {
         Cmd::QuickOpen,
         Cmd::ReorientCamera,
         Cmd::SelectTiles,
+        Cmd::SelectAllTiles,
         Cmd::PaintPlaceables,
         Cmd::Ruler,
         Cmd::SelectObjects,
@@ -338,6 +342,7 @@ impl Cmd {
             Cmd::QuickOpen => ("quick-open", None, General),
             Cmd::ReorientCamera => ("reorient-camera", None, General),
             Cmd::SelectTiles => ("select-tiles", Some("Select Tiles"), Area),
+            Cmd::SelectAllTiles => ("select-all-tiles", Some("Select All Tiles"), Area),
             Cmd::PaintPlaceables => ("paint-placeables", Some("Paint"), Area),
             Cmd::Ruler => ("ruler", Some("Ruler"), Area),
             Cmd::SelectObjects => ("select-objects", Some("Select Objects"), Area),
@@ -472,6 +477,7 @@ impl Cmd {
             // builders had given keys of their own, it gives way too.)
             Cmd::ReorientCamera => vec![k(CTRL | Modifiers::ALT, Key::R)],
             Cmd::SelectTiles => vec![k(NONE, Key::F10)],
+            Cmd::SelectAllTiles => vec![k(CTRL, Key::A)],
             Cmd::PaintPlaceables => vec![k(NONE, Key::B)],
             // (The owner's request of 3 December 2026: given after builders
             // had given keys of their own, it gives way too.)
@@ -726,8 +732,8 @@ impl Eq for Keymap {}
 /// file), the key stays that command's and this one goes without it
 /// ([`Keymap::give_way`]). Quick Open's Ctrl+P; the bookmarks' Next and
 /// Previous (Ctrl+F2, Ctrl+Shift+F2) and the 2DA editor's Toggle Bookmark
-/// (F5), of 5.13.0; the area view's Ruler (M).
-const GIVES_WAY: [Cmd; 11] = [
+/// (F5), of 5.13.0; the area view's Ruler (M); Select All Tiles (Ctrl+A).
+const GIVES_WAY: [Cmd; 12] = [
     Cmd::QuickOpen,
     Cmd::Ruler,
     Cmd::ReorientCamera,
@@ -739,6 +745,7 @@ const GIVES_WAY: [Cmd; 11] = [
     Cmd::TableBookmark,
     Cmd::TableNextBookmark,
     Cmd::TablePreviousBookmark,
+    Cmd::SelectAllTiles,
 ];
 
 impl Default for Keymap {

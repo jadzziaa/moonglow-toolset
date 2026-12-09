@@ -1540,9 +1540,9 @@ fn edit_tile_heights_holds_the_height_commands() {
     let entry = menu_row(&h, "Tile Heights").unwrap().1;
     let shift = menu_row(&h, "Shift Height…").unwrap().1;
     assert!(shift.left() >= entry.right() - 1.0, "the submenu beside its entry: {shift:?}");
-    // (Not rows of the Edit menu itself.)
-    let change = menu_row(&h, "Change Tileset…").expect("Edit › Change Tileset…").1;
-    assert!((change.top() - entry.bottom()).abs() < 1.0, "Change Tileset… under Tile Heights");
+    // (Not rows of the Edit menu itself: the Fill rows follow the entry.)
+    let fill = menu_row(&h, "Fill Selected Tiles").expect("Edit › Fill Selected Tiles").1;
+    assert!((fill.top() - entry.bottom()).abs() < 1.0, "Fill Selected Tiles under Tile Heights");
 }
 
 /// The Edit menu at the least window size is taller than the window and

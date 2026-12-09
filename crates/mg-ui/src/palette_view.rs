@@ -280,6 +280,9 @@ pub struct PaletteView {
     pub placing_appearance: Option<crate::appearance_gallery::DraggedAppearance>,
     /// The tileset brush chosen.
     pub tile_brush: Option<crate::terrain_mode::TileBrush>,
+    /// The terrain, tile or group brush chosen last, kept after it is put
+    /// down: what Fill Selected Tiles fills with (`tile_fill`).
+    pub fill_brush: Option<crate::terrain_mode::TileBrush>,
     /// The tile chosen last among a terrain's or crosser's pictures (the
     /// tiles palette's Gallery), of the tileset shown: Refine Tile, chosen
     /// after it, makes tiles that one.
@@ -1273,6 +1276,7 @@ impl Default for PaletteView {
             placing_light: None,
             placing_appearance: None,
             tile_brush: None,
+            fill_brush: None,
             tile_choice: None,
             area: None,
             tile_palettes: HashMap::new(),

@@ -49,6 +49,7 @@ mod dock_pictures;
 mod dock_tabs;
 mod drawing;
 mod fields;
+mod fill_tiles;
 mod find_in_palette;
 mod flatten_tiles;
 mod focus_frames;

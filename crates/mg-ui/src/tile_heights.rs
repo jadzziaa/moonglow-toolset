@@ -434,7 +434,14 @@ pub(crate) fn overlay(app: &Moonglow, ui: &egui::Ui, view: &AreaView) {
         app.flatten.as_ref().filter(|d| d.area == view.area).and_then(|d| d.preview.as_ref());
     let shift =
         app.shift_height.as_ref().filter(|d| d.area == view.area).and_then(|d| d.preview.as_ref());
-    let Some(p) = flatten.or(shift) else { return };
+    let pass = ui.ctx().cumulative_pass_nr();
+    let fill = Some(&app.fill_preview)
+        .filter(|p| p.area == Some(view.area) && p.pass + 1 >= pass)
+        .map(|p| (&p.changed, &p.blocked));
+    let Some((changed, blocked)) = flatten.or(shift).map(|p| (&p.changed, &p.blocked)).or(fill)
+    else {
+        return;
+    };
     let Some(model) = view.model.as_ref() else { return };
     let painter = ui.painter_at(view.rect);
     let (line, error) = (ui.visuals().selection.stroke.color, ui.visuals().error_fg_color);
@@ -455,6 +462,6 @@ pub(crate) fn overlay(app: &Moonglow, ui: &egui::Ui, view: &AreaView) {
             crate::area_view::outline(&painter, &screen, egui::Stroke::new(2.0, color));
         }
     };
-    draw(&p.changed, line, false);
-    draw(&p.blocked, error, true);
+    draw(changed, line, false);
+    draw(blocked, error, true);
 }

@@ -137,6 +137,7 @@ pub mod terrain_mode;
 mod test_command;
 pub mod test_module;
 mod text;
+pub mod tile_fill;
 pub mod tile_heights;
 pub mod tile_select;
 mod tile_view;
@@ -1388,6 +1389,8 @@ pub struct Moonglow {
     pub after_new_area: (bool, bool),
     /// Tiles copied in an area viewer.
     pub tile_clip: Option<tile_select::TileClip>,
+    /// Fill Tiles' preview, while its menu item is under the pointer.
+    pub fill_preview: tile_fill::FillPreview,
     /// The area views' placeable brush is on (their tool shelf's Paint): the
     /// placeables chosen in the palette are painted, not placed one a click.
     pub paint: bool,
@@ -2221,6 +2224,7 @@ impl Moonglow {
             object_clip: None,
             item_clip: Vec::new(),
             tile_clip: None,
+            fill_preview: Default::default(),
             after_new_area: (false, false),
             tile_props: None,
             tile_mode_areas: Default::default(),
