@@ -7071,6 +7071,7 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
             "Previous Tile Appearance Shift+N",
             "Rotate Tile R",
             "Shift Height…",
+            "Flatten Tiles…",
             "Show Another Tile…",
             "Delete",
             "Tile Properties"

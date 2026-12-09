@@ -2860,7 +2860,10 @@ is not taken for a new gap.
   up or down with it, as the server and the client put it
   (`a_tile_s_own_height_stands_where_the_engine_puts_it`,
   `reading_tile_heights`, 2026-10-29). (Settled by the owner,
-  2026-10-29.)
+  2026-10-29.) Flatten Tiles and Shift Height's Keep connections are the
+  exception: what stands on a tile they change moves by the change of the
+  ground under it (ruling OB-1 C, 2026-12-09, [the
+  proposal](tile-heights-proposal.md)); Raise/Lower still moves none.
 - **Escape during a drag** drops it (the drag's other tools, brushes and
   pastes, drop on Escape too). Aurora's ignores it: Escape pressed before
   the button is let go changes nothing, and the object is put down where

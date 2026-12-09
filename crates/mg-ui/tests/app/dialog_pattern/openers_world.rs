@@ -193,6 +193,10 @@ pub(crate) fn openers() -> Vec<Opener> {
         Opener::new("area_reshape.rs:shift_window#1", "Shift Height", ui_area, |h| {
             edit_item(h, "Shift Height…")
         }),
+        Opener::new("tile_heights.rs:flatten_window#1", "Flatten Tiles", ui_area, |h| {
+            let area = area_of(h);
+            mg_ui::tile_heights::open_flatten(h.state_mut(), area, vec![(1, 1)]);
+        }),
         Opener::new("area_reshape.rs:tileset_window#1", "Change Tileset", ui_area, |h| {
             edit_item(h, "Change Tileset…")
         }),

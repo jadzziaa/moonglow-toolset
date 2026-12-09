@@ -5126,6 +5126,7 @@ fn viewport(
     }
     crate::tile_select::overlay(ui, view, app.tile_clip.as_ref());
     crate::tile_select::refused_overlay(ui, view);
+    crate::tile_heights::overlay(app, ui, view);
     // Tiles animate: keep drawing while the view is on screen, when their
     // next step is due; while the window has the focus (behind another
     // program's, the picture is kept as it is, until a frame comes or the

@@ -669,6 +669,14 @@ pub(crate) fn tile_items(
         crate::area_reshape::open_shift(app, view.area, cells.to_vec());
         ui.close();
     }
+    let heights = crate::tile_heights::offered(view);
+    let tip =
+        if heights { crate::tile_heights::FLATTEN_TIP } else { crate::tile_heights::NO_HEIGHTS };
+    let flatten = ui.add_enabled(heights, egui::Button::new(crate::tile_heights::FLATTEN_ITEM));
+    if flatten.on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+        crate::tile_heights::open_on(app, view, cells.to_vec());
+        ui.close();
+    }
 }
 
 /// The tile menu's item that opens Shift Height on its tiles, and its tip.

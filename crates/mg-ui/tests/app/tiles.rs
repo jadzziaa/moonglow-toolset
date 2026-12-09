@@ -2158,6 +2158,7 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
             "Previous Tile Appearance",
             "Rotate Tile",
             "Shift Height…",
+            "Flatten Tiles…",
             "Paste Ctrl+V",
             "Add Light Here",
             "Set Start Location Here",
@@ -2200,6 +2201,7 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
             "Previous Tile Appearance",
             "Rotate Tile",
             "Shift Height…",
+            "Flatten Tiles…",
             "Show Another Tile…",
             "Tile Properties"
         ]

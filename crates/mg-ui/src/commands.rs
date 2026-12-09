@@ -46,6 +46,9 @@ pub enum Id {
     /// Edit › Shift Height…: the area's tiles (or the selected ones)
     /// raised or lowered with what stands on them.
     ShiftHeight,
+    /// Edit › Flatten Tiles…: the selected tiles at one height, joined to
+    /// the tiles around (BR93).
+    FlattenTiles,
     ChangeTileset,
     FindInstance,
     /// Edit › Edit Areas Together…: the areas to edit as one.
@@ -242,6 +245,7 @@ pub const MENUS: [(&str, &[Item]); 8] = [
             Do(Id::ResizeArea),
             Do(Id::RotateArea),
             Do(Id::ShiftHeight),
+            Do(Id::FlattenTiles),
             Do(Id::ChangeTileset),
             Separator,
             Do(Id::FindInstance),
@@ -517,6 +521,11 @@ impl Id {
                 "shift-height",
                 "Shift Height…",
                 "Raise or lower the area's tiles, or the selected ones, with what stands on them",
+            ),
+            Id::FlattenTiles => (
+                "flatten-tiles",
+                crate::tile_heights::FLATTEN_ITEM,
+                crate::tile_heights::FLATTEN_TIP,
             ),
             Id::ChangeTileset => ("change-tileset", "Change Tileset…", ""),
             Id::FindInstance => ("find-instance", "Find Instance…", ""),
@@ -924,6 +933,7 @@ impl Id {
             | Id::ReorientCamera
             | Id::Header(_)
             | Id::AreaViewTour => shown_area(app).is_some(),
+            Id::FlattenTiles => flatten_on(app).is_some(),
             Id::IndentToTabs | Id::IndentToSpaces => script_in_front(app).is_some(),
             Id::PackTarget => self.shown(app),
             // (A project's or a module folder's: a .mod's folder holds
@@ -998,6 +1008,17 @@ impl Id {
             {
                 "It acts on the area shown last, and no area's view is open"
             }
+            Id::FlattenTiles if shown_area(app).is_none() => {
+                "It acts on the area shown last, and no area's view is open"
+            }
+            Id::FlattenTiles
+                if shown_area(app)
+                    .and_then(|a| app.area_views.get(&a))
+                    .is_some_and(|v| !crate::tile_heights::offered(v)) =>
+            {
+                crate::tile_heights::NO_HEIGHTS
+            }
+            Id::FlattenTiles => "No tiles are selected (Select Tiles)",
             Id::IndentToTabs | Id::IndentToSpaces => {
                 "It acts on the script in front, or the one typed in last, and none is open"
             }
@@ -1110,6 +1131,12 @@ impl Id {
                         .map(|v| v.tile_selection.clone())
                         .unwrap_or_default();
                     crate::area_reshape::open_shift(app, a, cells);
+                }
+                return;
+            }
+            Id::FlattenTiles => {
+                if let Some((a, cells)) = flatten_on(app) {
+                    crate::tile_heights::open_flatten(app, a, cells);
                 }
                 return;
             }
@@ -1373,6 +1400,14 @@ fn set_ui_scale(app: &mut Moonglow, scale: u16) {
 /// its view is open.
 pub(crate) fn shown_area(app: &Moonglow) -> Option<mg_core::ResRef> {
     app.palette.area.filter(|a| app.area_views.contains_key(a))
+}
+
+/// What Edit › Flatten Tiles… acts on: the area shown last and its tiles
+/// selected in Select Tiles, where its tileset has heights.
+fn flatten_on(app: &Moonglow) -> Option<(mg_core::ResRef, Vec<(u32, u32)>)> {
+    let a = shown_area(app)?;
+    let v = app.area_views.get(&a).filter(|v| v.tile_mode && !v.tile_selection.is_empty())?;
+    crate::tile_heights::offered(v).then(|| (a, v.tile_selection.clone()))
 }
 
 /// The script the script commands mean: the one whose editor is the tab

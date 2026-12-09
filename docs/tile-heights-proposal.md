@@ -252,6 +252,18 @@ The owner ruled on 2026-12-09: `FL-1: B, FL-2: B, FL-3: A, KC-1: A, KC-2: A, KC-
   connections only. The palette's Raise/Lower keeps ruling A: it moves
   no object.
 
+## What was built
+
+Both commands were built as the rulings say (`Grid::set_heights`,
+`Grid::flatten`, `Grid::shift_heights` in mg-tiles; `tile_heights.rs`
+in mg-ui). One detail that the proposal did not settle: in both
+commands, a tile whose own tile still fits at its new height keeps that
+tile, its lights, and its look (in `Stroke::fixed`). The other tiles that
+change get tiles that fit, chosen at random as a brush chooses them. Keep
+connections by 1 on a rectangle gives the same lattice as the
+corner-by-corner drag on every shipped tileset with heights, so the
+row-order assumption held there.
+
 [^request]: Requested by a builder (Discord), BR93 and BR94
 [^paint]: crates/mg-tiles/src/paint.rs
 [^shift]: Shift Height and Tile Properties' Height

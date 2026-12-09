@@ -50,6 +50,7 @@ mod dock_tabs;
 mod drawing;
 mod fields;
 mod find_in_palette;
+mod flatten_tiles;
 mod focus_frames;
 mod form_columns;
 mod form_pages;

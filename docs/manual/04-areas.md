@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:10Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T14:13:47Z }
 ---
 
 # Areas
@@ -2586,6 +2586,10 @@ Right Dock). This works as the Terrain tab of Aurora does:
   whole rectangle from where the drag began. When you let go, Moonglow
   paints all the marked corners, and one undo takes back the whole drag.
   The cursor shows the four tiles that a stroke changes.
+  Raise/Lower moves no object. What stands on the ground stays at its
+  height (the ruling of the owner, 2026-10-29). Flatten Tiles and Shift
+  Height with Keep connections move objects with the ground (see [Tile
+  Properties](#tile-properties)).
 - **Crossers** (roads, streams, walls, doorways) go on the edges of a
   tile. Click near a side of a tile to put a crosser on that edge, as in
   Aurora. A doorway in a wall is one click on the wall where the doorway
@@ -2929,7 +2933,8 @@ or a tile brush is in hand. It has these items, in this order:
   Tile**. They do what the tools of the Tiles palette with those names
   do. Each is one step to undo. While Select Tiles is on, their keys (N,
   Shift+N, and R) show at the right.
-- **Shift Height…** (see [Tile Properties](#tile-properties)).
+- **Shift Height…** and **Flatten Tiles…** (see [Tile
+  Properties](#tile-properties)).
 - **Show Another Tile…**
   ([below](#another-tile-shown-as-settile-shows-it)), and **Stop
   Showing** where the tile that you clicked has another tile.
@@ -3137,6 +3142,75 @@ only with the rest of its group, as for Height. The client of the game
 draws a shifted area as before. Its lights and shadows are the same
 (Rural and an interior, seen 3 steps up). Its tile border goes up or
 down with it, as the **Tile Border** of the area view does.
+
+**Keep connections** (made after a request from a builder) is a check
+box under Tiles. Use it to keep the ground in one piece when you shift
+selected tiles. It is off until you check it, and Moonglow remembers it
+for the next time. You can check it only with **Selected**, and only
+where the palette has Raise/Lower for the tileset. When it is on, these
+things happen:
+
+- Each corner of the selected tiles goes up or down by the steps. The
+  slopes in the selection stay as they are.
+- The corners around follow, as they follow Raise/Lower. No two
+  neighboring corners are more than one step apart. Thus one step up
+  makes the ring of tiles around into slopes, and three steps up change
+  three rings of tiles. There is no limit, and the change stops at the
+  edge of the area. The rules of the tileset apply too.
+- A selected tile that still fits keeps its tile, its lights, and its
+  look. The other tiles that change get tiles that fit, as a brush gives
+  them.
+- Each object on a tile that changes moves by the change of the ground
+  under it. Moonglow reads the ground from the walkmeshes of the old tile
+  and the new tile. Where a tile has no walkmesh, the object moves by the
+  change of the lowest corner of the tile. Objects on the other tiles do
+  not move. The start location of the module moves in the same way.
+- Before OK, the view outlines the tiles that change, and the window
+  gives their number. If a tile cannot change, Moonglow refuses all of
+  the shift. The view shows the tiles in the way in the error color,
+  and the window says why: for example, a corner below height 0, which
+  Raise/Lower does not allow, or a tile of a group. OK is then not
+  available.
+
+OK is one step to undo, with the tiles and the objects. The log says how
+many tiles around changed.
+
+**Flatten Tiles…** (made after a request from a builder) brings the
+selected tiles to one height and keeps them joined to the tiles around.
+It is in the tile menu, under Shift Height…, and in **Edit › Flatten
+Tiles…**. It is available when tiles are selected in Select Tiles, and
+only where the palette has Raise/Lower for the tileset. It has no key at
+first. You can give it one (Tools › Options › Keyboard).
+
+- **Height** has the median height of the selected tiles at first. The
+  height of a tile is its lowest corner. With an even number of tiles,
+  Moonglow uses the middle height that moves fewer corners. If the two
+  move the same number of corners, it uses the lower one. You can type
+  another height.
+- **Tiles** gives the number of selected tiles, how many Moonglow can
+  flatten, how many it keeps, and how many tiles change in all.
+
+Every corner of the selected tiles goes to the height. No corner outside
+the selection moves. The tiles around can get other tiles (a slope, for
+example), but their outer corners stay. Thus they keep their other
+connections. A tile cannot be flattened if one of these is true:
+
+- A corner of the tiles around is more than one step from the height.
+- A rule of the tileset would change a corner of the tiles around.
+- No tile fits, or a tile of a group would change.
+
+Moonglow then flattens the tiles that it can and keeps the others. Before
+OK, the view outlines the tiles that change and shows the tiles in the
+way in the error color. After OK, the tiles in the way flash red, and
+the log and the Status Bar say how many tiles Moonglow kept and why. For
+example: "Flatten Tiles: 14 of 18 selected tiles at height 2, with what
+stands on them; 4 kept (a corner of the tiles around is 2 steps lower)".
+A group selected whole keeps its tiles. If Moonglow can flatten no tile,
+OK is not available.
+
+What stands on the tiles moves as with Keep connections: each object by
+the change of the ground under it. OK is one step to undo, with the
+tiles and the objects.
 
 **All Tiles (Ignore Fit)** is Moonglow's own. It is off until you check
 it, and it stays on while the same tiles stay selected. It shows every

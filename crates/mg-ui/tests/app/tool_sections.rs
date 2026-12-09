@@ -85,7 +85,10 @@ pub(crate) fn together_harness(
 
 /// Edit › Edit Areas Together….
 pub(crate) fn open_together(h: &mut Harness<'_, Moonglow>) {
-    menu_command(h, "Edit", "Edit Areas Together…");
+    // (By Quick Open's commands: at the least window the Edit menu runs
+    // past the window's foot, and this row with it.)
+    quick_open(h, ">Edit Areas Together");
+    h.key_press(egui::Key::Enter);
     settle(h);
 }
 

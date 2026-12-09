@@ -455,21 +455,38 @@ pub fn tile_height_edits(files: &AreaFiles, step: f32, heights: &[(usize, i32)])
     }
     // (How far a point rises, metres: by the tile under it, or the edge
     // tile nearest it.)
-    let up = |x: f32, y: f32| -> f32 {
-        nearest_tile(width, list.len(), x, y).map_or(0.0, |i| rise[i] as f32 * step)
+    let up = |p: Vec3| -> f32 {
+        nearest_tile(width, list.len(), p.x, p.y).map_or(0.0, |i| rise[i] as f32 * step)
     };
+    edits.extend(rise_edits(files.git, files.git_root, &up));
+    edits
+}
+
+/// The edits that raise what stands in an area (its GIT `git_root`) by
+/// `up` at each point (metres, below 0 down; given the point, its height
+/// as it stands): each object at its position; a trigger's or an
+/// encounter's outline points each by `up` under them (kept relative to
+/// its `ZPosition`), and an encounter's spawn points by theirs, so an
+/// outline across ground that rose and ground that stayed keeps to it.
+/// Shift Height's `up` is a tile's own rise ([`tile_height_edits`]);
+/// Flatten Tiles' and Keep connections' is the change of the ground under
+/// each point.
+pub fn rise_edits(git: ResKey, git_root: &Struct, up: &dyn Fn(Vec3) -> f32) -> Vec<Edit> {
+    let mut edits = Vec::new();
     for kind in ObjectKind::ALL {
-        for (index, s) in files.git_root.list(kind.list()).unwrap_or(&[]).iter().enumerate() {
+        for (index, s) in git_root.list(kind.list()).unwrap_or(&[]).iter().enumerate() {
             let o = AreaObject::placed(kind, index, s);
-            let by = up(o.position.x, o.position.y);
+            let by = up(o.position);
             if !kind.has_outline() {
                 if by != 0.0 {
                     let to = o.position + Vec3::Z * by;
-                    edits.extend(move_edits(files.git, &o, s, to, o.rotation));
+                    edits.extend(move_edits(git, &o, s, to, o.rotation));
                 }
                 continue;
             }
-            edits.extend(outline_rise_edits(files.git, &o, s, by, &up));
+            let z = o.position.z;
+            let at = |x: f32, y: f32| up(Vec3::new(x, y, z));
+            edits.extend(outline_rise_edits(git, &o, s, by, &at));
         }
     }
     edits

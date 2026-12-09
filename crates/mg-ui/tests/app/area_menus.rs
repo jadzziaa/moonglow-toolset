@@ -132,8 +132,13 @@ fn the_area_menu_s_rows_are_in_the_groups_order() {
     h.state_mut().area_views.get_mut(&area).unwrap().selection.clear();
     h.run_steps(2);
     let (ground, _) = menu_on(&mut h, Vec3::new(15.0, 15.0, 0.0));
-    let steps =
-        ["Next Tile Appearance", "Previous Tile Appearance", "Rotate Tile", "Shift Height…"];
+    let steps = [
+        "Next Tile Appearance",
+        "Previous Tile Appearance",
+        "Rotate Tile",
+        "Shift Height…",
+        "Flatten Tiles…",
+    ];
     let tile = ["Show Another Tile…", "Tile Properties"];
     assert_eq!(ground, rows(&[&steps, &["Paste Ctrl+V"], &here, &tile]));
     // The ground, a waypoint selected: the tile's rows in its submenu,
@@ -192,6 +197,7 @@ fn the_tile_s_rows_are_a_submenu_with_a_selection() {
             "Previous Tile Appearance",
             "Rotate Tile",
             "Shift Height…",
+            "Flatten Tiles…",
             "Show Another Tile…",
             "Tile Properties"
         ]

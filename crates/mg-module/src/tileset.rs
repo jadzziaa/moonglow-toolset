@@ -27,6 +27,14 @@ pub const GROUPS: u32 = 63262;
 pub const TERRAIN: u32 = 8282;
 pub const ERASER: u32 = 63291;
 pub const RAISE_LOWER: u32 = 63292;
+
+/// Whether the palette offers Raise/Lower for `set`: Aurora offers it
+/// wherever the palette lists it, whatever HasHeightTransition says, so a
+/// set whose tiles have raised corners has it too. Flatten Tiles and Keep
+/// connections are offered where it is.
+pub fn has_heights(set: &Tileset) -> bool {
+    set.general.has_height_transition || set.tiles.iter().any(|t| t.corners.iter().any(|c| c.1 > 0))
+}
 /// The folder of features and groups whose tiles' corners name no terrain
 /// of the set ("Special", as hand-made palettes have one).
 pub const SPECIAL: u32 = 6687;
@@ -146,8 +154,7 @@ pub fn palette(set: &Tileset) -> (Gff, Vec<String>) {
     // Aurora offers Raise/Lower wherever the palette lists it, whatever
     // HasHeightTransition says: a set whose tiles have raised corners
     // can use it too.
-    let raised = set.tiles.iter().any(|t| t.corners.iter().any(|c| c.1 > 0));
-    if set.general.has_height_transition || raised {
+    if has_heights(set) {
         terrain.push(leaf("raiselower", StrRef(RAISE_LOWER), "Raise/Lower"));
     }
     let mut gff = Gff::new(*b"ITP ");

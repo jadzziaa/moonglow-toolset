@@ -1572,6 +1572,10 @@ pub struct Settings {
     /// group or feature is one thing, its tiles changed only with it, and
     /// no group goes over another; Jasperre's ask).
     pub edit_group_tiles: bool,
+    /// Shift Height's Keep connections, as it was last left (off at
+    /// first: the owner's ruling KC-3 A).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_connections: bool,
     /// Options > Area: Show the turning and tilt rings around selected
     /// objects is off.
     pub no_turn_ring: bool,

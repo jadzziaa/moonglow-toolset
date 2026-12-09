@@ -3547,3 +3547,80 @@ pub(crate) fn on_kind(
     let xy = p.truncate();
     g.height_on(xy, p.z, kind).is_some_and(|z| (g.afloat(xy, z) - p.z).abs() < 0.01)
 }
+
+/// A `prepare` for [`area_ui_harness_with`] and [`area_harness_with`]:
+/// the area's corners `raised` a step each, in turn, as the
+/// palette's Raise/Lower raises them, and waypoints standing on the ground
+/// at `waypoints` (in place of the sample's).
+pub(crate) fn hills(
+    raised: &'static [(u32, u32)],
+    waypoints: &'static [[f32; 2]],
+) -> impl Fn(&mut Module, &mg_rules::GameData, ResRef) {
+    move |m, game, area| {
+        use mg_tiles::TileIndex;
+        use mg_tiles::paint::Rules;
+        let key = ResKey::new(area, ResType::ARE);
+        let mut are = m.gff(&key).unwrap().unwrap();
+        let set = mg_area::tileset(game, are.root.resref("Tileset").unwrap()).unwrap();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = mg_area::terrain::grid(&are.root, &index).unwrap();
+        let mut rng = fastrand::Rng::with_seed(3);
+        for &(x, y) in raised {
+            let s = g.raise(&index, &rules, x, y, true).expect("a raise the tileset takes");
+            g.apply(&index, s, &mut rng);
+        }
+        let list = are.root.list_mut("Tile_List").unwrap();
+        for (i, p) in g.tiles.iter().enumerate() {
+            for (label, value) in mg_area::terrain::tile_fields(&set, *p, [0; 4]) {
+                if ["Tile_ID", "Tile_Orientation", "Tile_Height"].contains(&label) {
+                    list[i].set(label, value);
+                }
+            }
+        }
+        m.set_gff(key, &are).unwrap();
+        let empty = mg_gff::Struct::new(0);
+        let model = mg_area::AreaModel::read(game, &are.root, &empty, Some(&set));
+        let ground = mg_area::walk::Ground::new(game, &model);
+        let git_key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&git_key).unwrap().unwrap();
+        let mut list = git.root.list("WaypointList").unwrap().to_vec();
+        let first = list[0].clone();
+        list.clear();
+        for &[x, y] in waypoints {
+            let z = ground.height(glam::Vec2::new(x, y), 0.0).expect("ground there");
+            let mut w = first.clone();
+            for (label, v) in [("XPosition", x), ("YPosition", y), ("ZPosition", z)] {
+                w.set(label, mg_gff::Value::Float(v));
+            }
+            list.push(w);
+        }
+        git.root.set("WaypointList", mg_gff::Value::List(list));
+        m.set_gff(git_key, &git).unwrap();
+    }
+}
+
+/// The area's waypoints' places, as the GIT has them.
+pub(crate) fn waypoints(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<glam::Vec3> {
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
+    let list = git.root.list("WaypointList").unwrap();
+    let f = |w: &mg_gff::Struct, l: &str| w.float(l).unwrap();
+    list.iter()
+        .map(|w| glam::Vec3::new(f(w, "XPosition"), f(w, "YPosition"), f(w, "ZPosition")))
+        .collect()
+}
+
+/// The ground's height under `p` as the area's view reads it now.
+pub(crate) fn ground_at(h: &Harness<'_, Moonglow>, area: ResRef, p: glam::Vec3) -> f32 {
+    let (ground, _) = walk_ground(h, area);
+    ground.height(glam::Vec2::new(p.x, p.y), p.z).expect("ground there")
+}
+
+/// The area's tiles' heights (`Tile_Height`), by index.
+pub(crate) fn tile_heights(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<i64> {
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let are = ws.doc(&ResKey::new(area, ResType::ARE)).unwrap();
+    let list = are.root.list("Tile_List").unwrap();
+    list.iter().map(|t| t.integer("Tile_Height").unwrap_or(0)).collect()
+}

@@ -153,6 +153,73 @@ fn a_rectangle_raised_corner_by_corner_is_a_plateau() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Shift Height with Keep connections (BR94) on every shipped tileset
+/// with heights: a block of cells raised a step gives the lattice the
+/// corner-by-corner raise gives (the plateau above), with the cells' own
+/// tiles kept and no seams; Flatten Tiles (BR93) on the same cells at 0
+/// takes the area back to flat ground, moving no corner outside them.
+#[test]
+fn keep_connections_on_a_rectangle_is_the_plateau() {
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    use mg_resman::GameInstall;
+    use mg_rules::GameData;
+    use mg_tiles::paint::Rules;
+
+    let root = corpus!();
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut rng = fastrand::Rng::with_seed(5);
+    let mut m = new_module(&game, "Plateau", &mut rng).unwrap();
+    let (mut tried, mut wrong) = (0, Vec::new());
+    for tileset in game.resman.list(ResType::SET) {
+        let Ok(set) = mg_area::tileset(&game, tileset) else { continue };
+        if !set.general.has_height_transition || tileset.to_string() == "tti01" {
+            continue;
+        }
+        let spec = AreaSpec { name: format!("k {tileset}"), tileset, width: 8, height: 8 };
+        let Ok(area) = add_area(&mut m, &game, &spec, &mut rng) else { continue };
+        let are = m.gff(&ResKey::new(area, ResType::ARE)).unwrap().unwrap().root;
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let Some(g) = mg_area::terrain::grid(&are, &index) else { continue };
+        tried += 1;
+        // The plateau, corner by corner (corners 3 to 5 each way).
+        let mut plateau = g.clone();
+        for y in 3..=5 {
+            for x in 3..=5 {
+                if let Some(s) = plateau.raise(&index, &rules, x, y, true) {
+                    plateau.apply(&index, s, &mut rng);
+                }
+            }
+        }
+        // The same block of cells, raised at once.
+        let cells = [(3, 3), (4, 3), (3, 4), (4, 4)];
+        let Some(s) = g.shift_heights(&index, &rules, &cells, 1) else {
+            wrong.push(format!("{tileset}: Keep connections refused at {:?}", g.blocked()));
+            continue;
+        };
+        if s.lattice != plateau.lattice {
+            wrong.push(format!("{tileset}: Keep connections is not the plateau"));
+            continue;
+        }
+        let mut kept = g.clone();
+        kept.apply(&index, s, &mut rng);
+        let seams = mg_tiles::seams(&index, 8, 8, &kept.tiles);
+        let seams = seams.area.len() + seams.groups.len();
+        if seams > 0 {
+            wrong.push(format!("{tileset}: {seams} seams after Keep connections"));
+        }
+        // Flattened back to 0: flat ground again.
+        let f = kept.flatten(&index, &rules, &cells, 0);
+        match f.stroke {
+            Some(s) if s.lattice == g.lattice => {}
+            Some(_) => wrong.push(format!("{tileset}: Flatten did not take the plateau back")),
+            None => wrong.push(format!("{tileset}: Flatten refused: {:?}", f.why)),
+        }
+    }
+    assert!(tried >= 10, "{tried} tilesets with heights");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Change Tileset (`mg_area::retile`): a rural area with a plateau and a
 /// road, laid in every shipped tileset. Each new layout is the new
 /// tileset's tiles, fitted with no seams, as many as the area has; laid
