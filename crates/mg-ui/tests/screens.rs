@@ -23341,3 +23341,71 @@ fn context_menu_gallery() {
     eprintln!("{}", dir.display());
     assert!(failed.is_empty(), "made {made:?}; not made:\n{}", failed.join("\n"));
 }
+
+/// The script's Help while a call's arguments are typed (BR92): the
+/// game's GetObjectByTag typed, double-clicked (its Help comes forward),
+/// then its first argument begun, the name of GetTag typed, the cursor
+/// after it. Help keeps
+/// GetObjectByTag, as Aurora's does.
+#[test]
+#[ignore]
+fn script_help_while_typing() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-script-help");
+    let mut m = mg_module::Module::new();
+    let script = ResKey::parse("hello", ResType::NSS).unwrap();
+    let text = "void main()\n{\n    \n}\n";
+    m.set(script, text.as_bytes().to_vec());
+    let path = dir.join("help.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Script(script)));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .with_step_dt(1.0 / 60.0)
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    settle(&mut h);
+    h.state_mut().script_tools.jump = Some((script, text.find("    \n}").unwrap() + 4));
+    settle(&mut h);
+    h.event(egui::Event::Text("GetObjectByTag(".into()));
+    settle(&mut h);
+    // (A double click on the name: the editor's row, by its accessibility
+    // node, the name's middle by the row's width over its characters.)
+    let editor = h.ctx.read_response(egui::Id::unique(("script", script))).unwrap().rect;
+    let run = egui_kittest::kittest::by().role(egui::accesskit::Role::TextRun);
+    let (row, chars) = h
+        .query_all(run)
+        .filter(|n| editor.contains_rect(n.rect()))
+        .find_map(|n| {
+            let v = n.accesskit_node().value()?.to_string();
+            v.starts_with("    GetObjectByTag(").then(|| (n.rect(), v.trim_end().chars().count()))
+        })
+        .expect("the typed line");
+    let at = egui::pos2(row.left() + 10.5 * row.width() / chars as f32, row.center().y);
+    h.hover_at(at);
+    h.run_steps(30);
+    for pressed in [true, false, true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    settle(&mut h);
+    h.key_press(egui::Key::End);
+    h.run_steps(2);
+    // (The cursor just after the second function's name, where Help
+    // changed before.)
+    for typed in ["Get", "Tag"] {
+        h.event(egui::Event::Text(typed.into()));
+        h.run_steps(2);
+    }
+    settle(&mut h);
+    shoot(&mut h, &dir, "typed-arguments");
+}

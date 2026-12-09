@@ -2049,18 +2049,20 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
                     script_tools.scroll = None;
                 }
                 completion_at = Some(rect.left_bottom());
-                // Help follows the identifier under the cursor.
-                if out.response.changed() || out.response.clicked() {
+                // Help changes only at a double click on a word, as in
+                // Aurora (BR92): typing, a click and the cursor's keys
+                // leave it as it was, so a function's Help stays while its
+                // arguments are typed. The double click shows the name's
+                // Help and brings Help forward (to the front of the panels
+                // under the text); on a word that names nothing (a
+                // keyword, a local variable) it empties Help and leaves
+                // the panels as they are.
+                if out.response.double_clicked() {
                     let word = tools::word_at(&buf.text, usize::from(r.primary.index));
-                    if let Some(s) = word.and_then(|w| symbols.find_by_name(&w)) {
-                        script_tools.help = Some(s.clone());
-                        // A double click on it brings its Help forward
-                        // (to the front of the panels under the text), as
-                        // in Aurora.
-                        if out.response.double_clicked() {
-                            script_tools.help_forward = Some(key);
-                            ctx.request_repaint();
-                        }
+                    script_tools.help = word.and_then(|w| symbols.find_by_name(&w)).cloned();
+                    if script_tools.help.is_some() {
+                        script_tools.help_forward = Some(key);
+                        ctx.request_repaint();
                     }
                 }
                 if out.response.changed() {

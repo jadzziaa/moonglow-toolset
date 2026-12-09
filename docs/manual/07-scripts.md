@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:49:23Z }
 ---
 
 # Scripts
@@ -127,9 +127,17 @@ shows the comment of the definition. The members of a struct and local
 variables have their comments too: the comments above and beside their
 lines. (The hover of `mg lsp` has the comment's text without the
 markers.) A double-click on a function's or a constant's name in a
-script brings Help forward. Definition does the same. If the Bottom Dock
-was closed, it opens. If you only move the cursor, Help changes what it
-shows, but it does not come forward.
+script shows that name in Help and brings Help forward. Definition does
+the same. If the Bottom Dock was closed, it opens. A double-click on a
+word that is not a function or a constant, for example `return` or a
+local variable, clears Help and does not bring it forward.
+
+Help changes only when you double-click a name, click a name in
+Reference, or use Definition, as in the Aurora Toolset. When you type a
+name, its `(`, and its arguments, Help does not change. Thus Help
+continues to show the function that you double-clicked while you type
+the arguments of its call. A completion (F2), a click in the text, and
+the cursor keys also do not change Help.
 
 A script brings three panels of its own to the **Bottom Dock** under the
 editor area: **Compiler**, **Help**, and **Bookmarks**. They come before

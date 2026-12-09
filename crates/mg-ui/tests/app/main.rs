@@ -110,6 +110,7 @@ mod script_bottom;
 mod script_fields;
 mod script_find;
 mod script_header;
+mod script_help;
 mod script_keys;
 mod scripts;
 mod search;
