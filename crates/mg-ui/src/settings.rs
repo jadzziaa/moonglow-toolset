@@ -3539,6 +3539,7 @@ mod tests {
                 ("tree_tags", "false"),
                 ("tree_extensions", "false"),
                 ("appearance_portrait", "false"),
+                ("area_tour_seen", "false"),
                 ("no_smooth_scrolling", "false"),
                 ("colored_icons", "false"),
                 ("blueprint_names", "None"),

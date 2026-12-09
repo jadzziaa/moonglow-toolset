@@ -8,6 +8,7 @@
 //! set as it is first shown); Help › Area View Tour shows it again.
 
 use egui::{Align2, Pos2, Ui, pos2, vec2};
+use mg_uikit::Icon;
 
 use super::AreaView;
 use crate::Moonglow;
@@ -19,13 +20,21 @@ pub(crate) const GOT_IT: &str = "Got It";
 /// Its link to the manual's table for Aurora builders.
 pub(crate) const FROM_AURORA: &str = "Coming from Aurora?";
 
-/// The four notes: where each stands (its corner against the view), and
-/// its words.
-const NOTES: [(Align2, &str); 4] = [
-    (Align2::LEFT_TOP, "← Tools: what a click in the view does. One tool at a time."),
-    (Align2::LEFT_TOP, "↑ The tool in hand, by name, and its settings"),
-    (Align2::RIGHT_TOP, "↑ The view: what it shows, how it is lit, what lies over it, what plays"),
-    (Align2::LEFT_BOTTOM, "↓ The Status Bar: what the keys and the mouse do now"),
+/// The four notes: where each stands (its corner against the view),
+/// its pointer (a drawn chevron toward the place), and its words.
+const NOTES: [(Align2, Icon, &str); 4] = [
+    (
+        Align2::LEFT_TOP,
+        Icon::ChevronLeft,
+        "Tools: what a click in the view does. One tool at a time.",
+    ),
+    (Align2::LEFT_TOP, Icon::ChevronUp, "The tool in hand, by name, and its settings"),
+    (
+        Align2::RIGHT_TOP,
+        Icon::ChevronUp,
+        "The view: what it shows, how it is lit, what lies over it, what plays",
+    ),
+    (Align2::LEFT_BOTTOM, Icon::ChevronDown, "The Status Bar: what the keys and the mouse do now"),
 ];
 
 /// Shows the card over `view` where it is due: asked for it (Help › Area
@@ -51,7 +60,7 @@ pub(super) fn card(app: &mut Moonglow, ui: &mut Ui, view: &AreaView) {
     // (The tool shelf's note a little lower, out of the header's note's
     // way.)
     let at = [at[0] + vec2(0.0, 40.0), at[1], at[2], at[3]];
-    for (i, ((pivot, words), pos)) in NOTES.iter().zip(at).enumerate() {
+    for (i, ((pivot, icon, words), pos)) in NOTES.iter().zip(at).enumerate() {
         egui::Area::new(ui.scope_id().with(("area-tour-note", i)))
             .order(egui::Order::Foreground)
             .pivot(*pivot)
@@ -60,7 +69,12 @@ pub(super) fn card(app: &mut Moonglow, ui: &mut Ui, view: &AreaView) {
             .show(ui.ctx(), |ui| {
                 note_frame(&t).show(ui, |ui| {
                     ui.set_max_width((rect.width() / 2.0 - 2.0 * inset).max(160.0));
-                    ui.label(egui::RichText::new(*words).color(t.text));
+                    ui.horizontal(|ui| {
+                        let (mark, _) =
+                            ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
+                        icon.paint(ui.painter(), mark, t.accent);
+                        ui.label(egui::RichText::new(*words).color(t.text));
+                    });
                 });
             });
     }

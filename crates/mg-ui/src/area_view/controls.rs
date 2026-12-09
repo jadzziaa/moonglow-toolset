@@ -229,7 +229,8 @@ pub enum Toggle {
 
 impl Toggle {
     /// Every one, in the row's order.
-    pub(crate) fn all() -> Vec<Toggle> {
+    #[doc(hidden)]
+    pub fn all() -> Vec<Toggle> {
         use Toggle::*;
         let mut all = vec![SnapToGrid, SnapToAngle, Together, OntoObjects, TileProperties];
         all.extend(ObjectKind::ALL.map(Show));
@@ -263,7 +264,8 @@ impl Toggle {
     }
 
     /// Its name: its control's (Show Stores, Ground Walkmesh).
-    pub(crate) fn name(self) -> std::borrow::Cow<'static, str> {
+    #[doc(hidden)]
+    pub fn name(self) -> std::borrow::Cow<'static, str> {
         use Toggle::*;
         match self {
             Show(kind) => kind_name(kind).into(),
@@ -301,7 +303,8 @@ impl Toggle {
 
     /// Aurora's caption for the same command, where it differs from the
     /// name: what a builder who comes from Aurora types in Quick Open.
-    pub(crate) fn aurora(self) -> Option<&'static str> {
+    #[doc(hidden)]
+    pub fn aurora(self) -> Option<&'static str> {
         use Toggle::*;
         match self {
             Show(ObjectKind::Store) => Some("Show Merchants"),
@@ -313,7 +316,8 @@ impl Toggle {
     }
 
     /// The id its keys are kept under (never to change).
-    pub(crate) fn id(self) -> String {
+    #[doc(hidden)]
+    pub fn id(self) -> String {
         let name = self.name().to_lowercase().replace('\'', "");
         format!("area-{}", name.replace(' ', "-"))
     }
@@ -335,7 +339,8 @@ impl Toggle {
 /// The area tools and camera commands that Quick Open offers while an
 /// area is in front (their keys are the area view's, Options › Keyboard's
 /// Area group), with Aurora's caption where it differs.
-pub(crate) fn aurora_of_key(cmd: crate::keys::Cmd) -> Option<&'static str> {
+#[doc(hidden)]
+pub fn aurora_of_key(cmd: crate::keys::Cmd) -> Option<&'static str> {
     use crate::keys::Cmd;
     match cmd {
         Cmd::SelectTiles => Some("Select Terrain"),
