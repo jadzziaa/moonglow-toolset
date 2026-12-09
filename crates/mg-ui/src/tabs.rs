@@ -1059,7 +1059,14 @@ impl TabViewer for Viewer<'_> {
                     node.set_description("Modified");
                 }
             });
-            if look.title.cut {
+            // (A table of a hak says whose it is, its name whole too.)
+            let table = match tab {
+                Tab::Table(id) => self.app.tables.iter().find(|d| d.id == *id),
+                _ => None,
+            };
+            if let Some(tip) = table.and_then(|d| crate::table_view::hak_tip(self.app, d)) {
+                let _ = response.clone().on_hover_text(tip);
+            } else if look.title.cut {
                 let _ = response.clone().on_hover_text(&look.name);
             }
         }
@@ -1184,7 +1191,13 @@ pub(crate) fn name(app: &mut Moonglow, tab: &Tab) -> String {
         }
         Tab::Table(id) => {
             let doc = app.tables.iter().find(|d| d.id == *id);
-            doc.map_or("2DA".into(), SideDoc::title)
+            // (One edited in a hak says which, as a read-only copy of a
+            // layer's does: BR97, two haks' tables of one name.)
+            let hak = doc.and_then(|d| crate::table_view::hak_label(app, d));
+            match (doc, hak) {
+                (Some(d), Some(hak)) => format!("{} from {hak}", d.title()),
+                (doc, _) => doc.map_or("2DA".into(), SideDoc::title),
+            }
         }
         Tab::TalkTable => "Talk Table".into(),
         Tab::Dialog(k) => k.to_string(),

@@ -64,6 +64,7 @@ mod gpu_memory;
 mod grid;
 mod hak_closing;
 mod hak_panels;
+mod hak_tab_names;
 mod handles;
 mod hide_no_model;
 mod icon_tips;

@@ -23658,3 +23658,66 @@ fn script_help_while_typing() {
     settle(&mut h);
     shoot(&mut h, &dir, "typed-arguments");
 }
+
+/// BR97: two haks' `appearance.2da` opened for editing, side by side on
+/// the tab bar, and the second tab's tip. Pictures in `target/br97/`, named
+/// by `BR97_SHOTS` (`before` or `after`):
+/// `cargo test -p mg-ui --test screens br97_tabs_of_two_haks -- --ignored`.
+#[test]
+#[ignore]
+fn br97_tabs_of_two_haks() {
+    mg_testkit::gpu::hold();
+    let prefix = std::env::var("BR97_SHOTS").ok().filter(|s| !s.is_empty());
+    let prefix = prefix.as_deref().unwrap_or("after");
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/br97");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = mg_testkit::scratch_dir("screens-br97");
+    let table_key = ResKey::parse("appearance", ResType::TWODA).unwrap();
+    let make = |file: &str, label: &str| {
+        let path = dir.join(file);
+        let mut hak = mg_module::hak_edit::Hak::new();
+        let bytes = format!("2DA V2.0\n\n   LABEL\n0  {label}\n").into_bytes();
+        let source = mg_module::hak_edit::Source::Bytes(bytes.into());
+        hak.add_sources(vec![(table_key, source)]).unwrap();
+        hak.save(Some(&path)).unwrap();
+        path
+    };
+    let (alpha, beta) = (make("alpha.hak", "from_alpha"), make("beta.hak", "from_beta"));
+    let mut app = Moonglow::new(None, Box::new(NoDialogs::default()));
+    app.settings = mg_ui::Settings::new_installation();
+    app.settings.no_last_area = true;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1100.0, 600.0))
+        .wgpu()
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    themed(&mut h);
+    h.run_steps(3);
+    for path in [&alpha, &beta] {
+        let hak = mg_ui::hak_view::open_at(h.state_mut(), path).unwrap();
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Hak(hak)));
+        settle(&mut h);
+        let table = h.get_by_label(mg_ui::hak_view::HAK_TABLE);
+        table.get_all_by_label("appearance.2da").next().unwrap().click_secondary();
+        settle(&mut h);
+        h.get_by_label(mg_ui::hak_view::EDIT_TABLE).click();
+        settle(&mut h);
+    }
+    let id = h.state().tables.last().unwrap().id;
+    let shot = |h: &mut Harness<'_, Moonglow>, name: &str| {
+        h.run_steps(3);
+        let image = h.render().expect("render");
+        let file = picture_dir(&out).join(format!("{prefix}-{name}.png"));
+        image.save(&file).unwrap();
+        eprintln!("{}", file.display());
+    };
+    shot(&mut h, "tabs");
+    // The second tab's tip, the pointer resting on it.
+    let rect = h.state().tab_rect(&mg_ui::Tab::Table(id)).expect("its tab");
+    h.hover_at(rect.center());
+    let started = std::time::Instant::now();
+    while started.elapsed().as_secs() < 3 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    shot(&mut h, "tab-tip");
+}
