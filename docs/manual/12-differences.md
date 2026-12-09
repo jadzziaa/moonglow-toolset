@@ -3,7 +3,7 @@ type: Manual Page
 title: Differences from Aurora
 description: Where Moonglow deliberately departs from Aurora.
 tags: [manual, aurora, differences]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:47:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
 ---
 
 # Differences from Aurora
@@ -76,7 +76,7 @@ Moonglow is different, it is different on purpose:
 - **Environment maps** on creatures and items are always drawn, as the
   game draws them.
 - **The tile border**: The game draws a tile border past the edge of an
-  area. Aurora does not. The area viewer can draw it: use **Tile border**
+  area. Aurora does not. The area viewer can draw it: use **Tile Border**
   in the header (in its Lighting popover). It is off by default
   ([Areas](04-areas.md#the-header)).
 - **The sky**: The game draws the area's skybox. Aurora does not.

@@ -1,9 +1,9 @@
 ---
 type: Proposal
 title: 'The area view toolbar: one model for new and returning builders'
-description: A proposal, with no code, to rework the area view's toolbar (the tool shelf, the header, the compass, and the list that hides controls) in the spirit of the context menu model - each place holds one kind of thing, each control has one name, a right-click on a control is that control's menu, and properties come last - with what a new builder and a returning Aurora builder meet today, the row at each width, the names and tooltips to change, and eight rulings for the owner (TB-1 to TB-8), each with a recommendation.
+description: A proposal, now built (the owner ruled TB-1 to TB-8 all A on 2026-12-08; section 11 records the details the build chose), to rework the area view's toolbar (the tool shelf, the header, the compass, and the list that hides controls) in the spirit of the context menu model - each place holds one kind of thing, each control has one name, a right-click on a control is that control's menu, and properties come last - with what a new builder and a returning Aurora builder meet today, the row at each width, the names and tooltips to change, and eight rulings for the owner (TB-1 to TB-8), each with a recommendation.
 tags: [proposal, ui, area-view, header, toolbar, tool-shelf, compass, discoverability]
-status: draft
+status: stable
 generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T21:13:53Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
@@ -420,6 +420,44 @@ Toolbar rework: TB-1 A, TB-2 A, TB-3 A, TB-4 A, TB-5 A, TB-6 A, TB-7 A, TB-8 A
   each tool at the nine window widths, before and after.
 - **The manual**: chapter 4 (The header, Show, Placing, The tool shelf
   and the compass) and chapter 14 (the table).
+
+## 11. As built
+
+The owner ruled every point A on 2026-12-08. The build (branch
+`area-toolbar`) chose these details where the proposal left them open:
+
+- **Show gives way first** of the right group's items when a tool other
+  than Select Objects is in hand: it is then always the popover button,
+  and never goes into More. The tool's name in the left group gives way
+  before anything else (the kit's `Item::gives_way_first`).
+- **The Ruler shows no snapping**, since its points do not snap. Q and
+  E still turn a selection by the Snap to Angle step while the Ruler is
+  in hand; that is left as it was (a question for the owner in the
+  handback).
+- **Paint keeps the snaps in its Brush popover**, under "Placing, as
+  with the Select tool", as before.
+- **The combos are named Snap Grid and Snap Angle** (their buttons are
+  Snap to Grid and Snap to Angle); their right-click menus give the
+  steps.
+- **Walkmesh is one control to hide but two commands**, Ground Walkmesh
+  and Object Walkmeshes, since a key turns one of them. Fade Geometry
+  is no command (it is a choice of three, not a toggle).
+- **The Day and Night command** turns night on and off.
+- **Select Objects and Terrain are key commands** with no key, beside
+  Select Tiles (F10), Paint (B), and Ruler (M).
+- **A popover's button** (Lighting, Overlays, Audio, the folded Show)
+  has a menu of Customize Header… and, where a control is hidden, Show
+  Every Control: its rows are hidden one by one from their own menus.
+- **Show Every Control** is in the View group, before Customize Header…
+  (Properties), as the menu model orders its groups.
+- **Fog's tooltip** says what it does ("Draw the area's fog"), since its
+  words show beside the pointer on the row where it stands.
+- **The first-run card** is shown only by the desktop app
+  (`Moonglow::first_run_cards`), so the tests' windows do not show it,
+  and it is kept as seen when it first shows: a builder who upgrades
+  sees it once.
+- **Focus Selection by the compass is grayed** with nothing selected,
+  and a grayed button has no right-click menu.
 
 [^request]: The owner's request, relayed by the orchestrating session on 2026-12-08.
 [^header]: The area header, the tool shelf, the compass, the Status Bar's hints, and the hide list as built at Moonglow 5.21.2.

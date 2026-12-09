@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T10:11:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
 ---
 
 # Options
@@ -296,21 +296,21 @@ unsaved work. Then it opens the module again from its file.
 
 ### Header
 
-This group of options sets which controls the area's header shows: on its row, in
-its popovers, and in the wide row where they unfold. It has a check box
-for each control. All of them are shown at first. Some controls have
-these names on the page:
+This group of options sets which controls the area's header shows: on
+its row, in its popovers, and in the wide row where they unfold. It also
+sets which tools the tool shelf shows, and which buttons are under the
+compass. It has a check box for each control, under headings in the
+order of the row: Tools, Placing, Show, View, Lighting, Overlays, Audio,
+Area, and Camera. All of them are shown at first. Each control has the
+same name here as on the header and in its tip. **Walkmesh** hides both
+walkmeshes.
 
-- the objects' filters, as **Show Creatures**…;
-- the switch that plays placed sounds, as **Play Sounds**;
-- both walkmeshes, as **Walkmesh…**;
-- **Select Tiles** and **Paint**, which are on the view's tool shelf;
-- **Reorient Camera** and **Go to Start Location**, which are the
-  buttons under its compass.
-
-**Show All** puts back every control. A right-click anywhere on the
-header opens the same list. This group of options is Moonglow's own (see
-[Areas](04-areas.md#the-header)).
+**Show Every Control** puts back every control. To hide one control,
+you can also right-click it and choose **Hide**. **Customize Header…**
+on that menu opens this group of options. A hidden control is still a
+command: its key and Quick Open still work. This group of options is
+Moonglow's own (see [The header's
+menus](04-areas.md#the-headers-menus)).
 
 ## General
 

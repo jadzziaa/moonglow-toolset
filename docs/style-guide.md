@@ -4,7 +4,7 @@ title: Interface text style guide
 description: How Moonglow's interface text is written - which text takes title case and which sentence case, how tooltips are kept short, and the spelling - for every change that adds or changes a label, a heading, a tooltip or a message.
 tags: [style, interface, text, guide]
 status: stable
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T21:13:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
 sources:
   - id: owner
     resource: conversation with the owner, 2026-11-08
@@ -86,15 +86,31 @@ sentence: about twelve words, never more than two sentences.
 A long explanation that a builder needs belongs under the field as a
 weak note, or in the manual, not in a tooltip.
 
+**A control has one name**, in title case wherever it is named: on the
+header's row, as a popover's row, in its tooltip, in its right-click
+menu (**Hide Grid**), in Quick Open, and in Options' list of the
+header (**Snap to Grid**, **Use Area Lighting**, **Play Placed
+Sounds**). Where a popover's row is shorter than the control's name, so
+that the popover's heading is not said twice (**Ambient Sound** under
+Audio), the row's accessible name is still the control's.
+
 **An icon alone** (a toggle or a button with no words beside it) shows
 its tooltip in place of its name, so the tooltip begins with the name
 and a colon, then says what it does: **Grid: show the tile grid. Hold
-or right-click to subdivide it.**; **Night: show the area at night
-(off: by day)**. A builder who scans the icons finds the name first.
-Where there is nothing more to say than the name, the name alone is
-the tooltip (**Show Creatures**). The same control drawn with its words
-(a popover's row) keeps a tooltip that begins with what it does. The
-owner's ruling on the area toolbar, 2026-12-06.
+or right-click to subdivide it.**; **Day and Night: show the area at
+night (off: by day)**. A builder who scans the icons finds the name
+first. Where there is nothing more to say than the name, the name alone
+is the tooltip (**Show Creatures**). The same control drawn with its
+words (a popover's row, the wide row's words) keeps a tooltip that
+begins with what it does, since the name is already beside the
+pointer. A key given the control in Options › Keyboard ends the
+tooltip, in brackets. The owner's rulings on the area toolbar,
+2026-12-06, and TB-5 of 2026-12-08.
+
+**A right-click on a header control** is that control's menu, in the
+groups below: its settings, then **Hide** and its name (View), then
+**Customize Header…** (Properties). The row where no control is has
+**Show Every Control** and **Customize Header…**.
 
 ## Context menus
 

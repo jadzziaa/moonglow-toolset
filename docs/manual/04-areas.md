@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T23:07:52Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
 ---
 
 # Areas
@@ -31,32 +31,49 @@ fade in the fog's color under the horizon, then look as in the game.
 
 ## The header
 
-The row over the view is the area's **header**.
+The row over the view is the area's **header**. Each place around the
+view holds one kind of control:
 
-- On the left, the header shows what you do: which objects show, and how
-  they are placed. While Paint is the tool in hand, the left side shows
-  the brush's settings ([Painting placeables](#painting-placeables)).
-- On the right, the header shows how the view looks: day or night, and
-  the **Lighting**, **Overlays**, and **Audio** popovers. After them come
-  **Area Properties** and **…** (More).
-
-The tools are on the [tool shelf](#the-tool-shelf-and-the-compass) at
-the left of the view. The compass is at the top right of the view.
+- The [tool shelf](#the-tool-shelf-and-the-compass), at the left of the
+  view, holds the tools. A tool sets what a click in the view does.
+- The left group of the header starts with the name of the tool in hand
+  (for example, "Select Objects"). After the name come the settings that
+  this tool reads, and only those:
+  - **Select Objects**: **Snap to Grid**, **Snap to Angle**, and the
+    **Placing** group (**Together** and **Onto Objects**).
+  - **Select Tiles**: the tile commands ([Tiles](#tiles)).
+  - **Paint**: the brush's settings ([Painting
+    placeables](#painting-placeables)).
+  - **Ruler**: **Copy Measure** and **Clear** ([The Ruler](#the-ruler)).
+  - **Terrain**: the brush in hand and **Eraser** ([Painting
+    terrain](#painting-terrain)).
+- The right group of the header holds what the view shows and how it
+  looks. It starts with **Show**, for every tool. Then come **Day and
+  Night**, the **Lighting**, **Overlays**, and **Audio** popovers,
+  **Area Properties**, and **…** (More).
+- The compass, at the top right of the view, holds the camera's
+  buttons.
 
 The header never wraps. If the editor is narrow, the header gives way,
 one step at a time. Every control stays on the row, as an icon (its name
 is in its tip) or in More:
 
+- First, the name of the tool in hand goes. The tool's button on the
+  shelf stays lit.
 - If the editor is under 990 points wide, the header goes compact. With
   the docks at their first widths, this is a window under about 1300
   points, or under about 1600 points while the Left Dock stands open
   beside the editor. In the compact header:
   - The ten Show toggles become one **Show** popover. Its button says
     how many kinds are shown ("Show 5 of 10"), with the count in gray.
-  - Day and Night become one moon toggle (**Night**).
+  - **Day and Night** becomes one moon toggle.
   - Lighting, Overlays, Audio, and Area Properties become icons.
-- Under 550 points, **Snap** and **Turn** show only their button and
-  the arrow of their list. Their value is in their list.
+- When a tool other than Select Objects is in hand, **Show** is always
+  one popover button, so that the tool's settings have room. Show never
+  goes into More.
+- Under 550 points, **Snap to Grid** and **Snap to Angle** show only
+  their button and the arrow of their list. Their value is in their
+  list.
 - Under 490 points, **Together** and **Onto Objects** move into More.
 - On a wide screen (a window from 2560 points wide), the popovers unfold
   into the row where it has room. They unfold from the left, and only
@@ -65,28 +82,29 @@ is in its tip) or in More:
   unfold. They stay unfolded when you select an object and the Right
   Dock shows two columns. In the unfolded row:
   - **Day** and **Night** are side by side.
-  - **Lighting**, **Shadows**, and **Fog** show with their words.
-  - An arrow is attached to the right side of **Lighting**. Click the
-    arrow to open the Lighting controls that are not on the row: the
-    kinds of shadows and their quality, **Player's light**, and **Fade
-    Geometry**.
-  - Animations, Grass, Tile border, Sky, Shaders, and the three Audio
+  - **Use Area Lighting**, **Shadows**, and **Fog** show with their
+    words.
+  - An arrow is attached to the right side of **Use Area Lighting**.
+    Click the arrow to open the Lighting controls that are not on the
+    row: the kinds of shadows and their quality, **Player's Light**, and
+    **Fade Geometry**.
+  - Animations, Grass, Tile Border, Sky, Shaders, and the three Audio
     switches are icon toggles.
-  - The Overlays switch is an icon, with an arrow attached to its right
-    side. Click the arrow to open **Subdivide**, **Ground walkmesh**, and
-    **Object walkmeshes**.
+  - The Overlays switch (**Show Overlays**) is an icon, with an arrow
+    attached to its right side. Click the arrow to open **Subdivide**,
+    **Ground Walkmesh**, and **Object Walkmeshes**.
   - After the arrow, the six overlays are one group of icons, in this
-    order: **Grid**, **Minimap**, **Alignment guides**, **Traps**,
-    **Walkmesh**, and **Sound ranges**. Put the pointer on an icon to
+    order: **Grid**, **Minimap**, **Alignment Guides**, **Traps**,
+    **Walkmesh**, and **Sound Ranges**. Put the pointer on an icon to
     see its name and what it does.
-  - Hold or right-click **Grid** to choose its squares. Hold or
-    right-click **Walkmesh** to choose its walkmeshes.
+  - Hold **Grid** to choose its squares. Hold **Walkmesh** to choose
+    its walkmeshes. Their right-click menus have the same rows.
   - If the row becomes too short (for example, when you make a dock
     wider), the popovers fold back into their buttons from the right end
     of the row: first Audio, then Overlays, then Lighting.
-  - If you hide the Lighting switch, the arrow is an icon with a
-    chevron. If you hide all the controls that an arrow holds, the arrow
-    does not show.
+  - If you hide the Use Area Lighting switch, the arrow is an icon with
+    a chevron. If you hide all the controls that an arrow holds, the
+    arrow does not show.
 
 A popover opens under its button. It stays open while you check its
 rows. To close it, click outside it, click its button again, or press
@@ -94,16 +112,68 @@ rows. To close it, click outside it, click its button again, or press
 stays in hand, and Moonglow does not press the Cancel of a window. The
 two arrows of the wide row open and close in the same way. To open an
 arrow with the keyboard, move the focus to it with **Tab** and press
-**Enter**. The header yields to its width: first it gives up its words,
-then its controls, into its More.
+**Enter**.
 
-To get the list of the header's controls, **Right-click** the header
-anywhere on it. The exceptions are the wide row's **Shadows**,
-**Grid**, and **Walkmesh**, which open their own lists. The list shows each control
-with a check mark. Uncheck a control to hide it. Moonglow then hides it
-from the row, from its popover, and from the wide row alike. **Tools ›
-Options › Area › Header** has the same list. **Show All** checks all of
-them again. If you hide **Walkmesh…**, Moonglow hides both walkmeshes.
+Every control has one name. The name is the same on the row, in a
+popover, in its tip, in Quick Open, and in Options. A tip starts with
+the name. If you give the control a key in **Tools › Options ›
+Keyboard**, the tip shows the key in brackets.
+
+### The header's menus
+
+**Right-click** a control on the header, on the tool shelf, or under the
+compass to open the menu of that control. The menu has the same groups
+as the other menus of Moonglow:
+
+- The settings of the control, if it has some. For example, the menu of
+  **Grid** has its squares, and the menu of **Snap to Grid** has its
+  steps.
+- **Hide** and the name of the control (for example, **Hide Grid**).
+  Moonglow then hides the control from the row, from its popover, and
+  from the wide row alike. If you hide **Walkmesh**, Moonglow hides
+  both walkmeshes.
+- **Customize Header…**: opens **Tools › Options › Area** at its
+  **Header** section.
+
+Right-click the header where it has no control to get **Show Every
+Control** (when a control is hidden) and **Customize Header…**.
+
+**Tools › Options › Area › Header** lists every control under headings,
+in the order of the row: Tools, Placing, Show, View, Lighting, Overlays,
+Audio, Area, and Camera. Uncheck a control to hide it. **Show Every
+Control** puts back all of them. A hidden control is still a command:
+its key and Quick Open still work.
+
+### The header's commands
+
+Every toggle of the header is a command: each Show toggle, Day and
+Night, each Lighting, Overlays, and Audio toggle, Snap to Grid, Snap to
+Angle, Together, Onto Objects, and Tile Properties.
+
+- At first, these commands have no key. To give one a key, use **Tools
+  › Options › Keyboard**.
+- **Quick Open** (Ctrl+P, then `>`) finds each command by its name. It
+  also finds the command by the name that Aurora gave it, for example
+  "Display Grid", "Display Shadows", "Render AABB Nodes", or "Show
+  Merchants". The row then shows the Aurora name beside the menu.
+- Quick Open also finds the tools (**Select Objects**, **Select
+  Tiles**, **Paint**, **Ruler**, and **Terrain**) and the camera's
+  commands. It finds Select Tiles as "Select Terrain" and Terrain as
+  "Paint Terrain", as in Aurora.
+- A command acts on the area view that you used last.
+
+### The first-run card
+
+The first time that you open an area, a card shows over the view. Four
+notes point at the four places: the tool shelf, the left group of the
+header, the right group, and the Status Bar.
+
+- Click **Got It** to close the card. It does not show again by itself.
+- Click **Coming from Aurora?** to read [Where Aurora's Toolbars
+  Went](14-coming-from-aurora.md#where-auroras-toolbars-went).
+- To see the card again, choose **Help › Area View Tour**.
+
+### The Status Bar
 
 The **Status Bar** at the foot of the window shows what the keys and the
 mouse do in the view, and what you hold. It shows them as key caps with
@@ -126,11 +196,13 @@ or a job's window is in front, because that window takes the keys.
 
 ### Show
 
-- **Creatures, Doors, … Waypoints, Start** (the icons at the left; in
-  the compact header, the **Show** popover): these show or hide each
-  kind of object and the start location marker.
-  - **All** and **None** are on the arrow after the icons. In the Show
-    popover, they are the last rows.
+- **Show Creatures, Show Doors, … Show Waypoints, Show Start
+  Location** (the icons at the start of the right group; in the compact
+  header, or with a tool other than Select Objects in hand, the **Show**
+  popover): these show or hide each kind of object and the start
+  location marker.
+  - **Show All** and **Show None** are on the arrow after the icons. In
+    the Show popover, they are the last rows.
   - What you hide is hidden in every area view, as in Aurora. This
     includes the other open area views and those you open later.
   - It stays hidden until you close Moonglow. The next time Moonglow
@@ -159,8 +231,8 @@ or a job's window is in front, because that window takes the keys.
     across, and Moonglow outlines that box as Aurora does.
   - To move the marker, drag it by its ring or by its arrow. When the
     marker is selected, the tip of the arrow has a round handle. Drag
-    the handle to turn the marker. A move snaps when **Snap** is on, and
-    a turn snaps when **Turn** is on. Escape lets go. If an object stands on the
+    the handle to turn the marker. A move snaps when **Snap to Grid** is
+    on, and a turn snaps when **Snap to Angle** is on. Escape lets go. If an object stands on the
     marker, Moonglow takes the object first.
   - When the marker is selected, **Q** and **E** turn it as they turn an
     object.
@@ -180,28 +252,33 @@ or a job's window is in front, because that window takes the keys.
 
 ### Placing
 
-- **Snap** and **Turn** (a magnet and a turning arrow): each is a
-  button that sets snapping on or off, with a list of values beside it.
-  Both are off at first. **Snap** snaps moved and placed objects to the
-  grid in its list. **Turn** snaps turned objects to the angle in its
-  list. **Q** and **E** always turn by the angle in the **Turn** list.
-  To flip the snapping for one drag, hold V during the drag
-  (see [Snapping](#selecting-and-arranging-objects)).
-- **Together** and **Onto Objects** (one group of two toggles):
-  **Together** turns several selected objects about their middle as one.
-  **Onto Objects** places onto the placeable or door under the pointer.
+These controls show while Select Objects is in hand.
+
+- **Snap to Grid** and **Snap to Angle** (a magnet and a turning
+  arrow): each is a button that sets snapping on or off, with a list of
+  values beside it. Both are off at first. **Snap to Grid** snaps moved
+  and placed objects to the grid in its list. **Snap to Angle** snaps
+  turned objects to the angle in its list. **Q** and **E** always turn
+  by the angle in the **Snap to Angle** list. To flip the snapping for
+  one drag, hold V during the drag (see
+  [Snapping](#selecting-and-arranging-objects)). While Paint is in
+  hand, the Brush popover has them.
+- **Together** and **Onto Objects** (one group of two toggles, named
+  **Placing**): **Together** turns several selected objects about their
+  middle as one. **Onto Objects** places onto the placeable or door
+  under the pointer.
 
 ### Day and Night
 
-- **Day** | **Night** (in the compact header, one moon toggle,
-  **Night**): these show the area by day or at night.
+- **Day** | **Night** (in the compact header, one moon toggle, **Day
+  and Night**): these show the area by day or at night.
 
 ### Lighting
 
 The **Lighting** popover has the area's lighting switch at the top.
 Under it are the shadows, the fog, and how the scene is drawn.
 
-- **Lighting** (the popover's switch, named "Use the area's lighting"):
+- **Use Area Lighting** (the switch at the top of the Lighting popover):
   the area's lighting. Moonglow lights the area as the game lights it,
   with these lights:
   - the sun or moon colors of Area Properties;
@@ -238,7 +315,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
   toggle a moment or right-click it, it shows the kinds to choose from.
   The arrow at the right side of **Lighting** also holds the kinds and
   the quality.
-  - **Sun and moon shadows**: by day the sun's shadows, and at night the
+  - **Sun and Moon Shadows**: by day the sun's shadows, and at night the
     moon's.
     - They fall away from the sun, to the south-west. The game's sun
       stands the same way for every area.
@@ -252,11 +329,11 @@ Under it are the shadows, the fog, and how the scene is drawn.
       floor of a shallow pool shows them through the water. Moonglow
       shows them the same way with the Shaders switch on. With the
       Shaders switch off, Moonglow's own water hides its floor.
-  - **Creature shadows**: creatures, dynamic placeables, and doors cast
+  - **Creature Shadows**: creatures, dynamic placeables, and doors cast
     the sun's and the moon's shadows too, posed as they stand. The
     game's Creature Shadow Detail at Best has them, and Best is its
     default. At Fast or Off, none of them casts.
-  - **Light shadows**: these apply where the area has no sun's or
+  - **Light Shadows**: these apply where the area has no sun's or
     moon's shadows at the time, as in an interior, or at night without
     Moon Shadows. Then the lights that cast shadows cast the creatures'
     shadows, as in the game.
@@ -267,7 +344,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
       `verticaldisplacement`. For a placeable's light, this is 3 m.
     - As in the game, by night the three such lights nearest the player
       cast. By day only the nearest one casts. The camera's focus stands
-      in for the player. The header's **Night** toggle says whether it is
+      in for the player. The header's **Day and Night** toggle says whether it is
       day or night.
     - With Fast, each light casts the shadow of every creature, door,
       and dynamic placeable in its reach.
@@ -321,7 +398,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
   - The tile grid fades into the fog with the ground, but never fully.
     Its far lines stay faintly visible, so that you can count tiles.
   - Areas that you open later open with **Fog** as you left it.
-- **Player's light**: in a dim area, the light that the game's player
+- **Player's Light**: in a dim area, the light that the game's player
   carries. Moonglow gives it to the module's start location. Thus the
   area looks about the start as it looks to a player who arrives there.
   - In the wide row, it is not on the row. Click the arrow at the right
@@ -344,7 +421,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
   - For colored light, Moonglow takes the mean of the three channels.
     How the game treats colored light has not been read.
   - Moonglow draws it only in the area that holds the start location,
-    whether or not **Start** shows its marker.
+    whether or not **Show Start Location** shows its marker.
   - It follows the start location when you move or turn it, and when
     Adjust Location tries a location out.
   - It casts no shadows. In the game, the player's light casts the
@@ -366,7 +443,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
 
   Moonglow keeps the choice for the areas that you open after.
 
-  This list and the lists of **Snap** and **Turn** take the arrow keys
+  This list and the lists of **Snap to Grid** and **Snap to Angle** take the arrow keys
   after you click them or reach them with Tab, as every list of choices does. Up and
   Down choose. Meanwhile the camera stays where it is. Escape gives the
   keys back to the view. The lists of Resize Area, Find Instance, and
@@ -428,7 +505,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
     that in a weak wind. In no wind, the grass stands still.
   - If you switch it off, it is off in every area view. The switch stays
     as you leave it.
-- **Tile border**: past the area's edge, what the game draws there. This
+- **Tile Border**: past the area's edge, what the game draws there. This
   is the game's Enable Tile Border option, which is on by default in the
   game. A module turns it off for an area with
   `SetAreaTileBorderDisabled`.
@@ -467,12 +544,12 @@ Under it are the shadows, the fog, and how the scene is drawn.
     color fill the space, as in the game. This is so whether or not
     **Fog** is on.
   - The tile border brings the sky too, so **Sky** changes nothing while
-    **Tile border** is on.
+    **Tile Border** is on.
   - In an area with no skybox, it changes nothing. Its tooltip then
     says so.
   - It is on by default, as the game draws the sky, though Aurora does
     not. To see the area as Aurora shows it, with a black edge, turn off
-    **Sky** and **Tile border**. It applies in every area view, and it
+    **Sky** and **Tile Border**. It applies in every area view, and it
     stays as you leave it.
 - **Shaders**: draws with the game's own shaders, as the game draws.
   Moonglow compiles them on your machine from the game and from the
@@ -540,7 +617,7 @@ Under it are the shadows, the fog, and how the scene is drawn.
 
 The **Overlays** popover holds what is drawn over the area.
 
-- Its switch at the top (**Show overlays**) hides all six at once. Each
+- Its switch at the top (**Show Overlays**) hides all six at once. Each
   overlay keeps its check as you set it, and its row is grayed. When you
   switch it on, it shows them again as they were.
 - The switch stays as you leave it, for the areas that you open after.
@@ -587,7 +664,7 @@ The overlays are:
   - Click or drag on it to look there. The camera's target goes to that
     place, and the camera keeps its turn and distance.
   - Areas that you open later open as you left it.
-- **Alignment guides**: lines that help you put placeables and doors in
+- **Alignment Guides**: lines that help you put placeables and doors in
   line. They show only while a placeable or a door moves. The guides are
   hints only. They do not move the object, and they do not snap it.
   - The object that moves can be one that you drag (a move, an arrow, or
@@ -632,11 +709,11 @@ The overlays are:
   - When you set or remove a trap, the box changes immediately.
   - Traps is off when you first use Moonglow. The check stays as you
     leave it, for the areas that you open after.
-- **Ground walkmesh** and **Object walkmeshes**:
-  - **Ground walkmesh** shows the ground's walkmesh over the area
+- **Ground Walkmesh** and **Object Walkmeshes**:
+  - **Ground Walkmesh** shows the ground's walkmesh over the area
     (Aurora's Render AABB Nodes). Walkable faces are green, and the
     others are red.
-  - **Object walkmeshes** shows where placeables and doors keep
+  - **Object Walkmeshes** shows where placeables and doors keep
     creatures out: placeables by their `.pwk`, in orange, and doors by
     their `.dwk`, in blue. A door's walkmesh is for the state that the
     door is placed in, closed or open. They show whatever the material
@@ -656,7 +733,7 @@ The overlays are:
     Bearing. It is not turned by its visual transform. The game does not
     scale, turn, tilt, or move a walkmesh with its model (see Adjust
     Location below).
-- **Sound ranges**: two spheres of dots around each placed sound that is
+- **Sound Ranges**: two spheres of dots around each placed sound that is
   heard from where it stands, as Aurora draws them.
   - Inside the inner sphere (its minimum distance), the sound is at full
     volume.
@@ -675,11 +752,11 @@ The overlays are:
 
 ### Audio
 
-- **Sounds**, **Ambient**, **Music**: play the placed sound objects, the
-  area's ambient sound, and its music. You hear them from where the
-  camera looks. These are in the Audio popover. There, **Sounds** is
-  named "Play Sounds", to tell it apart from the Show toggle of the
-  placed sound objects.
+- **Play Placed Sounds**, **Play Ambient Sound**, **Play Ambient
+  Music**: play the placed sound objects, the area's ambient sound, and
+  its music. You hear them from where the camera looks. These are in the
+  Audio popover, as the rows **Placed Sounds**, **Ambient Sound**, and
+  **Ambient Music**.
 
 ### Area Properties, More and the warning
 
@@ -715,7 +792,8 @@ The strip at the left of the view is its **tool shelf**.
 The tools are:
 
 - **Select Objects**: select, move, and place objects. It is in hand
-  when no other tool is.
+  when no other tool is. It has no key at first. You can give it one in
+  **Tools › Options › Keyboard**.
 - **Select Tiles** (F10, with the pointer anywhere over the area's
   editor: its view, its shelf, or its header): select tiles instead of
   objects (Aurora's Select Terrain). The Tiles palette has it too, at
@@ -737,7 +815,8 @@ The tools are:
   ground (see [Painting placeables](#painting-placeables)).
 - **Ruler** (M): measure the distance, the height, and the angle between
   two points (see [The Ruler](#the-ruler)).
-- **Terrain**: paint terrain with the brushes of the tiles palette.
+- **Terrain** (no key at first; Aurora's Paint Terrain): paint terrain
+  with the brushes of the tiles palette.
   - It is lit while one of these brushes is in hand. When you choose one
     in the palette, it becomes lit.
   - A click shows the Palette on its Tiles type, so that you can choose
@@ -752,9 +831,14 @@ In a read-only area (another builder's area):
 - If you took Paint in another area, it shows neither its settings, its
   hints, nor the palette's Brush section there.
 
-The header's right-click list can hide Select Tiles, Paint, and Ruler
-from the shelf. It can also hide Reorient Camera and Go to Start Location from
-under the compass. Their keys and View › Go to Start Location still
+F10, B, and M work with the pointer anywhere over the area's editor:
+its view, its shelf, or its header.
+
+Right-click a tool or a camera button to open its menu, with **Hide**
+and **Customize Header…** (see [The header's
+menus](#the-headers-menus)). You can hide Select Tiles, Paint, and
+Ruler from the shelf, and the four camera buttons from under the
+compass. Their keys, Quick Open, and View › Go to Start Location still
 work.
 
 The **compass** at the top right of the view shows where north is. Its
@@ -767,6 +851,10 @@ red needle turns with the camera. Under it are:
 - **Go to Start Location**: looks at the module's start location. If the
   start location is in another area, it opens that area at it. View ›
   Go to Start Location does the same.
+- **Focus Selection** (F or `.`): centers the camera on the selected
+  objects. It is grayed when nothing is selected.
+- **View the Whole Area** (Numpad 5): looks straight down at the whole
+  area, from wherever the camera was.
 
 The [minimap](#overlays) stands at the bottom right of the view. It is
 132 points at most. If the view is too short for it under the compass,
@@ -780,7 +868,7 @@ The Ruler measures between two points in the area. It changes nothing in
 the area, and it is not a step of Undo.
 
 1. Take the Ruler: click **Ruler** on the tool shelf, or press **M**
-   with the pointer over the view.
+   with the pointer over the area's editor.
 2. Click the first point.
 3. Move the pointer. A line goes from the first point to the pointer.
 4. Click the second point.
@@ -821,9 +909,13 @@ The measure stays until one of these occurs:
   location, a light, or an appearance. The Ruler goes down, and the
   next click places the item.
 
-To copy the measure, press **Ctrl+C** with the pointer over the view.
-The text has the two points and the lines of the chips. The Status Bar
-shows the keys of each step.
+To copy the measure, press **Ctrl+C** with the pointer over the view,
+or click **Copy Measure** on the header. The text has the two points and
+the lines of the chips. **Clear** on the header forgets the measure, as
+Escape does. The Status Bar shows the keys of each step.
+
+While the Ruler is in hand, the header shows no snapping controls,
+because the Ruler does not snap.
 
 ## Minimaps
 
@@ -922,12 +1014,12 @@ has the keys ([Conversations](06-conversations.md)).
 | Shift + drag the square handle | Scale their models. Away from the object makes them larger, and toward it makes them smaller. |
 | Ctrl + wheel, the pointer on one of them | Scale their models, as in Aurora. Up makes them larger, and down makes them smaller. |
 | Shift + drag an arrow | Move them along only one axis: east (red), north (green), or up (blue). |
-| Q, E | Turn them left or right by the angle in the **Turn** list (15° at first), also when **Turn** is off. With Shift, turn them 90°. The turn shows immediately. It becomes one step of Undo when the keys rest, however many times you press them. Escape drops the turn before then. If you press them while you drag the selection, the turn goes with the drag: it becomes one step when you let go, and Escape drops both. |
+| Q, E | Turn them left or right by the angle in the **Snap to Angle** list (15° at first), also when **Snap to Angle** is off. With Shift, turn them 90°. The turn shows immediately. It becomes one step of Undo when the keys rest, however many times you press them. Escape drops the turn before then. If you press them while you drag the selection, the turn goes with the drag: it becomes one step when you let go, and Escape drops both. |
 | G | Drop them to the ground. |
 | Shift+G | Drop them onto the placeable below. |
 | Page Up, Page Down | Move them up or down to the next flat surface: a placeable's top, a floor, the ground. This also applies to a blueprint that is about to be placed. For a door on a door hook with other hooks above or below it, choose the next hook up or down (see Doors, below). |
 | Alt + drag | Raise or lower them. This does not apply to creatures, which stand on the ground. An object that is 0.25 m or less above the ground stands on the ground: when you drag, copy, or paste it, it goes on the ground under it. This does not apply to a height that you set by hand (Alt + drag, Page Up and Page Down, Drop onto Object, the Z of Adjust Location, or a placement onto an object). Moonglow keeps that height, and marks the object with a field of its own (`MG_Lifted`, which the game does not read). Drop to Ground removes the mark. |
-| V, held during a drag | Flip the snapping for that drag. When **Snap** or **Turn** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. V also flips the snapping when you hold Shift for the handles. Ctrl during a drag moves the camera. |
+| V, held during a drag | Flip the snapping for that drag. When **Snap to Grid** or **Snap to Angle** is off, the drag snaps to the value in its list. When it is on, the drag moves or turns freely. V also flips the snapping when you hold Shift for the handles. Ctrl during a drag moves the camera. |
 | Delete | Delete them. With the pointer on a corner of a selected trigger or encounter, Delete removes that corner (see [Reshaping a trigger or an encounter](#reshaping-a-trigger-or-an-encounter)). |
 | Drag a corner of a selected trigger or encounter | Move that corner over the ground. |
 | Double-click an edge of a selected trigger or encounter | Add a corner there. |
@@ -1001,7 +1093,7 @@ What the drag has done shows too:
 
 - A turn fills a faint wedge from where the object faced to where it
   faces now, with a hollow triangle where the turn began. When the turn
-  snaps (**Turn** on, or **Turn** off and V held), small ticks show on
+  snaps (**Snap to Angle** on, or **Snap to Angle** off and V held), small ticks show on
   the ring of each object, at the facings that a snapped turn brings it
   to. The first selected object snaps to the
   angle, and the others turn by the same amount.
@@ -1039,7 +1131,7 @@ small triangle on it points the way the object faces.
 - A trigger or an encounter turns by its outline. Alone, it turns about
   the middle of the outline, and an encounter's spawn points go round
   with it. With the others, it turns with them when they turn together.
-- When **Turn** on the header is on, it snaps the ring.
+- When **Snap to Angle** on the header is on, it snaps the ring.
 - **Tools › Options › Area** switches the ring off.
 - The ring, and the tilt rings, arrows, and scale handle below, keep
   their size on the screen however near or far the camera is. Their
@@ -1055,7 +1147,7 @@ green, take the place of the turning ring.
   camera) is fainter. Thus you can see which way the object leans.
 - Lead the red ring round to tip the model about its X axis. Lead the
   green ring round to lean the model about its Y axis.
-- The angle shows in degrees. When **Turn** is on, it snaps the angle.
+- The angle shows in degrees. When **Snap to Angle** is on, it snaps the angle.
 - This is the rotation of EE's visual transform, which **Adjust
   Location…** has as numbers. The red ring sets its **Y rotation**, and
   the green ring sets its **Z rotation**. This is how the game reads
@@ -1083,7 +1175,7 @@ stalk, up and to the right of the selected object.
 - The square follows the pointer as you drag. The handles of the other
   selected objects move out or in along their stalks by the same
   amount.
-- The size shows beside the square. With **Snap** on, the size goes in
+- The size shows beside the square. With **Snap to Grid** on, the size goes in
   steps of 0.05.
 - The model grows from its feet, so it stays on the ground. It grows the
   same in every direction, as the game draws it. The game scales a
@@ -1127,7 +1219,7 @@ Each has a solid head.
 - East and north keep the object's height as it is. A raised placeable
   stays where it was raised, whatever the ground below. The corners of a
   trigger go onto the ground under their new places.
-- When **Snap** is on, it snaps the move along the axis.
+- When **Snap to Grid** is on, it snaps the move along the axis.
 - Up raises or lowers the object, as Alt + drag does.
 - A click or a drag on a handle (an arrow, a ring, the scale handle)
   belongs to the handle, even where another object lies behind it or
@@ -1303,7 +1395,7 @@ wireframe prism, oriented the way that what spawns there faces. Its
 facing arrow is on the ground.
 
 - With the encounter selected, the tip of each spawn point's arrow is a
-  handle. Lead it round the point to turn the point. When **Turn** is
+  handle. Lead it round the point to turn the point. When **Snap to Angle** is
   on, it snaps the turn.
 - The square at the foot of the prism is another handle. Lead it over
   the ground to move the point. The encounter stays where it is.
@@ -1338,11 +1430,11 @@ you let go of the button that holds it. For example, hold the middle
 button too and swing the view, or move the view with **Middle drag
 moves the view**. **Escape** drops the drag, and nothing moves.
 
-**Snapping** (the header's **Snap** and **Turn**):
-- Click the magnet (**Snap**) or the turning arrow (**Turn**) to set
+**Snapping** (the header's **Snap to Grid** and **Snap to Angle**):
+- Click the magnet (**Snap to Grid**) or the turning arrow (**Snap to Angle**) to set
   its snapping on or off. Both are off at first. The list beside each
   button keeps its value when the snapping is off.
-- **Snap** moves objects to a grid when you drag, place, or paste them.
+- **Snap to Grid** moves objects to a grid when you drag, place, or paste them.
   Its list has 0.25, 0.5, 1, 2, 2.5, and 5 m. The default is 1 m.
 - The Snap grid starts at the area's corner, as the drawn grid does.
   A Snap value reaches every line of the drawn squares when it divides
@@ -1359,9 +1451,9 @@ moves the view**. **Escape** drops the drag, and nothing moves.
 
   A larger Snap value that is a multiple of the side (for example, 5 m
   on 2.5 m squares) puts objects on lines too, but it skips lines.
-- **Turn** turns them in steps. Its list has 5°, 15°, 45°, and 90°, and
+- **Snap to Angle** turns them in steps. Its list has 5°, 15°, 45°, and 90°, and
   **Other**, where you type a different number of degrees. The default
-  is 15°. **Q** and **E** turn by this angle, also when **Turn** is off.
+  is 15°. **Q** and **E** turn by this angle, also when **Snap to Angle** is off.
 - To flip the snapping for one drag, hold V during the drag.
   When the snapping is off, the drag snaps to the values in the lists.
   When the snapping is on, the drag moves and turns freely. This applies
@@ -1531,7 +1623,7 @@ Some of the items are these:
     placeable's or a door's walkmesh where the object's position and
     Bearing put it, at its own size, whatever the visual transform is.
     This applies to a static placeable's transform and to one that a
-    script sets alike. **Object walkmeshes** draws the walkmesh there.
+    script sets alike. **Object Walkmeshes** draws the walkmesh there.
   - A placeable scaled up blocks no more than it did. For one that
     blocks more, its model needs a larger walkmesh. **Position › Bake
     Walkmesh to Transform…** makes it (below).
@@ -1606,7 +1698,7 @@ Some of the items are these:
       shows.
     - A blueprint that you choose anew starts where the pointer puts it.
   - **Position › Random Facing**: turns each selected object to face a
-    direction of its own, at random. If **Turn** is on, each facing is
+    direction of its own, at random. If **Snap to Angle** is on, each facing is
     a step of the angle in its list. Use it for trees and rocks placed in numbers.
   - **Position › Bake Walkmesh to Transform…** (placeables): makes a
     placeable block as it is drawn. The game never moves a walkmesh by a
@@ -1635,7 +1727,7 @@ Some of the items are these:
       Dock (not a window). Before anything is written, the section says
       what it will make: the name, the row, the hak, the rows file, or
       an earlier bake that it takes again.
-    - It turns on **Object walkmeshes**. These draw the selection's
+    - It turns on **Object Walkmeshes**. These draw the selection's
       walkmesh as it is (orange) and as baked (green).
     - **Bake** makes it. This is one step to undo, and the undo also
       takes back the hak and the rows file.
@@ -1850,7 +1942,7 @@ To place an object, choose a blueprint in the palette and click in the
 area. You can also drag the blueprint onto the area from the palette or
 from the module tree. Until the object is placed, a see-through copy in a
 blue box follows the pointer and shows where the object would go. The
-copy is on the snapping grid when **Snap** is on. If you drag the
+copy is on the snapping grid when **Snap to Grid** is on. If you drag the
 blueprint, hold V during the drag to flip the snapping. A door is on
 the hook in reach (see below).
 Moonglow places and pastes nothing on the void around the area. No copy
@@ -2030,7 +2122,7 @@ locked object or in a read-only area.
 
 - **Move a corner:** drag its handle. The corner moves over the ground
   and stays 0.025 m above the ground under it. The drag snaps to the grid
-  of **Snap**, as other drags do. Hold V to flip the snapping for the
+  of **Snap to Grid**, as other drags do. Hold V to flip the snapping for the
   drag.
 - **Add a corner:** double-click an edge. The new corner goes on the
   edge, at the point nearest the pointer. When the pointer is on an
@@ -2348,7 +2440,7 @@ settings of Paint are these:
     **Scale**, in Scatter;
   - **Gap**, in Row and Fill;
   - **Height** and **Lock**, in all modes except Erase;
-  - the **Snap** and **Turn** of the header, under "Placing, as with the
+  - the **Snap to Grid** and **Snap to Angle** of the header, under "Placing, as with the
     Select tool".
 
 The title of the popover says the mode. If the header has no room, the
@@ -2376,7 +2468,7 @@ next time.
   fills as you go over it.
 - **Turn**: Each placeable faces the way that **Q** and **E** turned the
   brush, plus or minus half this value. 360°, the default, gives any
-  direction at all. 0° makes all face alike. When **Turn** is on,
+  direction at all. 0° makes all face alike. When **Snap to Angle** is on,
   facings snap to the angle in its list.
 - **Scale**: Moonglow picks the scale of each placeable between the two
   values, and multiplies it by the blueprint's own scale. The rest of the
@@ -2385,7 +2477,7 @@ next time.
 - **Height** raises the placeables above the ground. Below 0, it sinks
   them: roots into a slope, rocks half buried.
 - A dab uses the ground of the same kind as the ground under the
-  center of the brush. **Ground walkmesh** shows the two kinds: walkable
+  center of the brush. **Ground Walkmesh** shows the two kinds: walkable
   faces are green, and the other faces are red.
   - If the center is on walkable ground, the placeables go only on
     walkable ground. At the foot of a wall, they stay on the street. They
@@ -2410,8 +2502,8 @@ next time.
   piece takes up the length of its model along the row. **Gap** adds room
   between pieces. Below 0, it overlaps them. The box of a model includes
   everything that sticks out of the model, so a small overlap can be what
-  makes floors meet. When **Snap** is on, the row begins on the snapping
-  grid. When **Turn** is on, its direction snaps to the snapping angle.
+  makes floors meet. When **Snap to Grid** is on, the row begins on the snapping
+  grid. When **Snap to Angle** is on, its direction snaps to the snapping angle.
   The row uses the ground of the same kind as the ground where you
   pressed, as a dab does. If you press on the street, the row stays on
   the street. A piece whose spot is on a building's block (or on other
@@ -2426,14 +2518,14 @@ next time.
 - **Fill** covers a rectangle instead, in rows (a floor). Drag from one
   corner to the opposite one, in any direction. **Q** and **E** turn the
   grid, and the sides of the rectangle with it. They turn by the angle in
-  the **Turn** list. Shift + Q turns by 90°. Each piece faces along the
+  the **Snap to Angle** list. Shift + Q turns by 90°. Each piece faces along the
   grid. A row lays its pieces end to end, each by its own length and
   **Gap**. Their middles are on a line across the row. Thus a shallow
   piece is centered on the row of a deep piece, not against its near
   side. The next row begins past the deepest piece of the row before,
   plus Gap. Thus pieces of different sizes pack as they are. The corner
   of the first piece is where you pressed (on the snapping grid, when
-  **Snap** is on). Pieces
+  **Snap to Grid** is on). Pieces
   continue until they cover the rectangle, so the last row and piece can
   reach a little past it. A fill lays at most 2,500 pieces. If small
   pieces (dice, coins, candles) or a Gap that overlaps them need more
@@ -3636,10 +3728,10 @@ do the same.
 
 ## Area sounds
 
-With **Sounds** on, the placed sound objects play as you move around.
+With **Play Placed Sounds** on, the placed sound objects play as you move around.
 A sound plays at full volume within its minimum distance. It fades to
 nothing at its maximum distance. Each sound repeats, loops, or plays
-once, as set. **Ambient** and **Music** play the ambient sound and the
+once, as set. **Play Ambient Sound** and **Play Ambient Music** play the ambient sound and the
 music of the area, by day or night, as the view shows. Tools › Options ›
 Sounds sets which ones play when an area opens, and the volume of the
 music.
