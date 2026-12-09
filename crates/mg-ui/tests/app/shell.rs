@@ -1510,3 +1510,52 @@ fn a_press_on_quick_open_over_an_editor_leaves_undo_where_it_was() {
     work_at(&mut h, row.center());
     undo_is_the_hak_s(&mut h, tree);
 }
+
+/// The window at the least size (100%, a module open) with Edit ›
+/// Tile Heights open: the Edit menu, then its submenu.
+fn edit_menu_at_the_least_size(name: &str) -> (Harness<'static, Moonglow>, egui::Rect) {
+    let dir = mg_testkit::scratch_dir(name);
+    let path = sample_module(&dir);
+    let least = mg_ui::LEAST_WINDOW_SIZE + egui::Vec2::splat(TEST_FRAME);
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = harness(app, least.x, least.y);
+    settle(&mut h);
+    open_menu_submenu(&mut h, "Edit", "Tile Heights");
+    let window = h.ctx.content_rect();
+    (h, window)
+}
+
+/// Edit › Tile Heights holds the tile height commands, Shift Height… and
+/// Flatten Tiles… (ruling EM-1 B of 2026-12-09), and at the least window
+/// size the submenu's rows are inside the window. (The Edit menu itself
+/// still runs past the window's foot there: its rows from Update All
+/// Instances… down.)
+#[test]
+fn edit_tile_heights_holds_the_height_commands() {
+    let (h, window) = edit_menu_at_the_least_size("ui-edit-tile-heights");
+    for row in ["Shift Height…", "Flatten Tiles…"] {
+        let rect = menu_row(&h, row).unwrap_or_else(|| panic!("Edit › Tile Heights › {row}")).1;
+        assert!(window.contains_rect(rect), "{row}: {rect:?} past {window:?}");
+    }
+    let entry = menu_row(&h, "Tile Heights").unwrap().1;
+    let shift = menu_row(&h, "Shift Height…").unwrap().1;
+    assert!(shift.left() >= entry.right() - 1.0, "the submenu beside its entry: {shift:?}");
+    // (Not rows of the Edit menu itself.)
+    let change = menu_row(&h, "Change Tileset…").expect("Edit › Change Tileset…").1;
+    assert!((change.top() - entry.bottom()).abs() < 1.0, "Change Tileset… under Tile Heights");
+}
+
+/// A picture of the window at the least size with Edit › Tile Heights
+/// open, to `MG_EDIT_MENU_PNG` (by hand: `--ignored`).
+#[test]
+#[ignore]
+fn look_edit_tile_heights() {
+    let _gpu = mg_testkit::gpu::hold();
+    let (mut h, _) = edit_menu_at_the_least_size("ui-look-edit-tile-heights");
+    let out = std::env::var("MG_EDIT_MENU_PNG")
+        .unwrap_or_else(|_| mg_testkit::test_output().join("edit-menu.png").display().to_string());
+    h.render().expect("render").save(&out).unwrap();
+    eprintln!("{out}");
+}

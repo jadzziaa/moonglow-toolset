@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: 'Flatten Tiles and Keep Connections: a proposal'
-description: Two group height commands that keep an area's ground joined (builder requests BR93 Flatten Tiles and BR94 Keep connections on Shift Height) - how both go through Raise/Lower's own corner propagation in mg-tiles, the target height of Flatten, what blocks a tile, the area's edge, groups, placed objects, Undo, the dialogs, the tests, and seven rulings, ruled by the owner on 2026-12-09.
+description: Two group height commands that keep an area's ground joined (builder requests BR93 Flatten Tiles and BR94 Keep connections on Shift Height) - how both go through Raise/Lower's own corner propagation in mg-tiles, the target height of Flatten, what blocks a tile, the area's edge, groups, placed objects, Undo, the dialogs, the tests, and eleven rulings, ruled by the owner on 2026-12-09.
 tags: [proposal, tiles, terrain, heights, mg-tiles, mg-ui]
 status: stable
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:40:38Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T16:16:59Z }
 sources:
   - id: request
     resource: Discord, relayed by the owner (human:august), 2026-12-09
@@ -171,7 +171,7 @@ editing tiles of groups and features" is on (`Grid::free_groups`).
 ## UI
 
 - **Flatten Tiles…**: in the tile menu (a right-click on selected tiles,
-  under Shift Height…) and in Edit, enabled when tiles are selected.
+  under Shift Height…) and in Edit › Tile Heights (EM-1), enabled when tiles are selected.
   The dialog has Height (the median filled in), the counts, and OK and
   Cancel (FL-3). There is no default key, but one can be bound in Keys.
 - **Shift Height…**: the Keep connections check box under Tiles, with
@@ -234,7 +234,7 @@ Answer line (the recommendations): `FL-1: B, FL-2: B, FL-3: A, KC-1: A, KC-2: A,
 
 ## Rulings
 
-The owner ruled on 2026-12-09: `FL-1: B, FL-2: B, FL-3: A, KC-1: A, KC-2: A, KC-3: A, OB-1: C`.
+The owner ruled on 2026-12-09: `FL-1: B, FL-2: B, FL-3: A, KC-1: A, KC-2: A, KC-3: A, OB-1: C`, and, after the first build, `EM-1: B, FT-1: A, FT-2: A, ST-1: A`.
 
 - **FL-1: B** (2026-12-09). With an even count, the middle height that
   changes fewer corners, then the lower one.
@@ -251,18 +251,33 @@ The owner ruled on 2026-12-09: `FL-1: B, FL-2: B, FL-3: A, KC-1: A, KC-2: A, KC-
   (A, no object moves) for Flatten Tiles and for Shift Height with Keep
   connections only. The palette's Raise/Lower keeps ruling A: it moves
   no object.
+- **EM-1: B** (2026-12-09). The Edit menu's tile height commands, Shift
+  Height… and Flatten Tiles…, are in one submenu of Edit, Tile Heights.
+  The tile menu keeps its entries.
+- **FT-1: A** (2026-12-09). A tile whose own tile still fits at its new
+  height keeps that tile, its lights, and its look.
+- **FT-2: A** (2026-12-09). Flatten Tiles shows in red the cells that
+  stop the change, not the selected tiles that it keeps.
+- **ST-1: A** (2026-12-09). This proposal's status is `stable` (OKF v0.2
+  has no `ruled`), and this section records the rulings.
 
 ## What was built
 
 Both commands were built as the rulings say (`Grid::set_heights`,
 `Grid::flatten`, `Grid::shift_heights` in mg-tiles; `tile_heights.rs`
-in mg-ui). One detail that the proposal did not settle: in both
+in mg-ui). One detail that the proposal did not settle (ruled FT-1 A): in both
 commands, a tile whose own tile still fits at its new height keeps that
 tile, its lights, and its look (in `Stroke::fixed`). The other tiles that
 change get tiles that fit, chosen at random as a brush chooses them. Keep
 connections by 1 on a rectangle gives the same lattice as the
 corner-by-corner drag on every shipped tileset with heights, so the
 row-order assumption held there.
+
+With the submenu (EM-1 B), the Edit menu is one row shorter, but at the
+least window size (420 × 320 points) it still runs past the window's
+foot: its rows from Update All Instances… down are out of the window.
+The submenu itself is in the window there
+(`edit_tile_heights_holds_the_height_commands`).
 
 [^request]: Requested by a builder (Discord), BR93 and BR94
 [^paint]: crates/mg-tiles/src/paint.rs

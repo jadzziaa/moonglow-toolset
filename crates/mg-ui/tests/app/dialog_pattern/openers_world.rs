@@ -191,7 +191,7 @@ pub(crate) fn openers() -> Vec<Opener> {
             edit_item(h, "Rotate Area…")
         }),
         Opener::new("area_reshape.rs:shift_window#1", "Shift Height", ui_area, |h| {
-            edit_item(h, "Shift Height…")
+            menu_sub_command(h, "Edit", "Tile Heights", "Shift Height…")
         }),
         Opener::new("tile_heights.rs:flatten_window#1", "Flatten Tiles", ui_area, |h| {
             let area = area_of(h);

@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T14:13:47Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T16:16:59Z }
 ---
 
 # Areas
@@ -3115,7 +3115,7 @@ than the tilesets of the game. If you change it, these things happen:
 raises or lowers tiles by a number of height steps, each tile from its
 own height. It is in the tile menu (a right-click on a tile in Select
 Tiles, or with a tile brush) and in the menu of the ground. It is also
-in **Edit › Shift Height…**, for the area shown last. Its window takes these values:
+in **Edit › Tile Heights › Shift Height…**, for the area shown last. Its window takes these values:
 
 - **By**: steps up, or steps down below 0.
 - **Tiles**: **Selected** (the tiles selected in Select Tiles, or the
@@ -3177,8 +3177,8 @@ many tiles around changed.
 
 **Flatten Tiles…** (made after a request from a builder) brings the
 selected tiles to one height and keeps them joined to the tiles around.
-It is in the tile menu, under Shift Height…, and in **Edit › Flatten
-Tiles…**. It is available when tiles are selected in Select Tiles, and
+It is in the tile menu, under Shift Height…, and in **Edit › Tile
+Heights › Flatten Tiles…**. It is available when tiles are selected in Select Tiles, and
 only where the palette has Raise/Lower for the tileset. It has no key at
 first. You can give it one (Tools › Options › Keyboard).
 

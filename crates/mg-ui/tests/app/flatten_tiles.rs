@@ -53,8 +53,7 @@ fn flatten_tiles_from_the_edit_menu() {
     let before = (lattice(&mut h, area), waypoints(&mut h, area));
     assert_eq!(before.0.corner(3, 3).height, 2, "the hill");
     // Nothing selected: not offered.
-    h.get_by_label("Top Bar").get_by_label("Edit").click();
-    settle(&mut h);
+    open_menu_submenu(&mut h, "Edit", "Tile Heights");
     assert!(h.get_by_label("Flatten Tiles…").accesskit_node().is_disabled());
     h.key_press(egui::Key::Escape);
     settle(&mut h);
@@ -63,7 +62,7 @@ fn flatten_tiles_from_the_edit_menu() {
     let cells = vec![(2, 2), (3, 2), (2, 3), (3, 3)];
     h.state_mut().area_views.get_mut(&area).unwrap().tile_selection = cells.clone();
     h.run_steps(2);
-    menu_command(&mut h, "Edit", "Flatten Tiles…");
+    menu_sub_command(&mut h, "Edit", "Tile Heights", "Flatten Tiles…");
     {
         let d = draft(&mut h);
         assert_eq!((d.area, d.cells.clone(), d.height), (area, cells.clone(), 1), "the median");

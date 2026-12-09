@@ -106,10 +106,7 @@ fn shift_height_from_the_edit_menu_all_tiles_and_refused() {
     let step = step(&h);
     let before = (heights(&mut h, area), waypoint_z(&mut h, area));
     let open = |h: &mut Harness<'_, Moonglow>| {
-        h.get_by_label("Edit").click();
-        h.run_steps(2);
-        h.get_by_label("Shift Height…").click();
-        settle(h);
+        menu_sub_command(h, "Edit", "Tile Heights", "Shift Height…");
     };
     open(&mut h);
     {
@@ -242,10 +239,7 @@ fn keep_connections_raises_the_tiles_around() {
     h.state_mut().area_views.get_mut(&area).unwrap().tile_selection = vec![(2, 2)];
     h.run_steps(2);
     let open = |h: &mut Harness<'_, Moonglow>| {
-        h.get_by_label("Edit").click();
-        h.run_steps(2);
-        h.get_by_label("Shift Height…").click();
-        settle(h);
+        menu_sub_command(h, "Edit", "Tile Heights", "Shift Height…");
     };
     open(&mut h);
     assert!(!draft(&mut h).keep);

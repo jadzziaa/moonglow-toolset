@@ -764,6 +764,29 @@ pub(crate) fn menu_command(h: &mut Harness<'_, Moonglow>, menu: &str, row: &str)
     settle(h);
 }
 
+/// Opens the submenu `sub` of the Top Bar's menu `menu` ("Edit", "Tile
+/// Heights"): the menu opened by its title, the pointer brought to the
+/// submenu's entry and a frame run, as a builder's would be, then a click.
+pub(crate) fn open_menu_submenu(h: &mut Harness<'_, Moonglow>, menu: &str, sub: &str) {
+    h.get_by_label("Top Bar").get_by_label(menu).click();
+    settle(h);
+    let entry = menu_row(h, sub).expect("the submenu's entry").1;
+    h.hover_at(entry.center());
+    h.run_steps(1);
+    click_pos(h, entry.center());
+    h.run_steps(2);
+}
+
+/// Chooses `row` in the submenu `sub` of the Top Bar's menu `menu`
+/// ([`open_menu_submenu`], then the row clicked).
+#[track_caller]
+pub(crate) fn menu_sub_command(h: &mut Harness<'_, Moonglow>, menu: &str, sub: &str, row: &str) {
+    open_menu_submenu(h, menu, sub);
+    let rect = menu_row(h, row).expect("the submenu's row").1;
+    click_pos(h, rect.center());
+    settle(h);
+}
+
 /// The row `row` of the menu that is open ([`menu_command`]'s): its
 /// label and where it is.
 pub(crate) fn menu_row(h: &Harness<'_, Moonglow>, row: &str) -> Option<(String, egui::Rect)> {
