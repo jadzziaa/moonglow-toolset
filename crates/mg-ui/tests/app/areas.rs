@@ -1143,6 +1143,8 @@ fn several_areas_are_edited_together() {
     }
     m.save().unwrap();
     let mut app = app_with(Vec::new());
+    // (The Right Dock's section: BR89 B opens it in a tab at first.)
+    app.settings.areas_together_in_dock = true;
     app.open_module(&path);
     let mut h = window_harness(app);
     h.run();

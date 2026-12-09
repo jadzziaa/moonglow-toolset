@@ -2781,7 +2781,9 @@ pub(crate) fn keys_leave_panels_not_drawn(app: &mut Moonglow, ctx: &egui::Contex
             // (Or in a floating editor's window: a dragged out area's Tile
             // Properties, the last frame's.)
             let in_window = app.window_bars.iter().any(|q| q.keys() == held);
-            (right, right.is_some_and(|p| p.keys() == held) || apart || in_window)
+            // (Or Edit Areas Together's tab, out of the dock: BR89.)
+            let tab = owner == Panel::AreasTogether && crate::tool_sections::tab_drawn(app, ctx);
+            (right, right.is_some_and(|p| p.keys() == held) || apart || in_window || tab)
         }
         Dock::Bottom => {
             let bottom = bottom_shown(app).filter(|_| !app.settings.hide_log);

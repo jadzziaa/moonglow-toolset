@@ -3548,15 +3548,15 @@ a clump.
 
 ### Several areas together
 
-**Edit › Edit Areas Together…** opens an **Edit Areas Together** section
-in the Right Dock, not a window. The right-click menu of an area in the
-module tree also has the command. The command shows the dock if it was
-hidden or folded. It puts the section in front and gives it the keys. At
-the top of the section are **Open in Tab**, **Cancel All**, and
-**Close**. Beside them, the section says how many areas are checked ("3
-areas checked"). At the right end of that row, **Move to Tab** moves the
-tool into a tab of its own, which can go to a new window ([The
-docks](02-main-window.md#the-docks)). A rail of pages at its left has **Areas**, which lists
+**Edit › Edit Areas Together…** opens **Edit Areas Together** in a tab
+of its own, which can go to a new window. The right-click menu of an
+area in the module tree also has the command. The command puts the tool
+in front and gives it the keys. At the top of the tool are **Open in
+Tab**, **Cancel All**, and **Close**. Beside them, the tool says how many
+areas are checked ("3 areas checked"). At the right end of that row,
+**Move to Right Dock** moves the tool into a section of the Right Dock,
+and there **Move to Tab** moves it back. The command opens the tool
+where you put it last ([The docks](02-main-window.md#the-docks)). A rail of pages at its left has **Areas**, which lists
 the areas of the module for you to check. The rail also has the pages
 that edit them (below). You can narrow the list in these ways:
 

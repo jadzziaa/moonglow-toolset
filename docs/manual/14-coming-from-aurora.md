@@ -280,7 +280,7 @@ others are Moonglow's own.
   - Ctrl+click several custom blueprints to edit them together, or to
     update all their instances at once. The right-click menu of a category
     does this for the whole category.
-  - **Edit › Edit Areas Together** (a section of the Right Dock) sets the
+  - **Edit › Edit Areas Together** (a tab, or a section of the Right Dock) sets the
     lighting, fog, weather, music, scripts, and variables of the areas that
     you check (see [Areas](04-areas.md)).
   - You can save variable sets, and sets of the parameters of a

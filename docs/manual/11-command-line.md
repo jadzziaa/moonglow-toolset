@@ -281,7 +281,7 @@ Moonglow applies it as the editors would.
 ## Several areas at once
 
 `mg areas` does from the command line what **Edit › Edit Areas Together**
-does in the Right Dock's Edit Areas Together section (see
+does in the Edit Areas Together tab (see
 [Areas](04-areas.md)). Without a change, it lists the areas that you
 chose: ResRef, name, tileset, and kind. It lists every ARE that the
 module holds. It warns of an ARE that the area list (`Mod_Area_list`)

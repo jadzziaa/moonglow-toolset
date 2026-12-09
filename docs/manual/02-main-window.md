@@ -343,8 +343,8 @@ the tab in front of the middle. The tab of an area brings the area's
 panels. With no area open, the tab that says so also brings the area's
 panels. While a tab that brings no panels is in front, the Right Dock is
 not drawn at all. Examples are Module Properties and the manual. The
-middle then has the room. Edit Areas Together, while it is open, brings
-the dock beside any tab. When the dock comes back, it is as it was:
+middle then has the room. Edit Areas Together, while it is open in the
+dock, brings the dock beside any tab. When the dock comes back, it is as it was:
 folded or not, and as wide. A tool in a window of its own leaves the dock
 as the area under it has it. Where you work in two panes side by side,
 the dock follows the pane where you clicked last.
@@ -455,7 +455,8 @@ right-click menu of the Right Dock, brings it back. **Hide Properties**
 in that menu also hides it.
 
 **A tool section** is a section of the Right Dock for a tool. The tool
-sections are **Edit Areas Together**, beside any tab, and **Custom
+sections are **Edit Areas Together**, beside any tab, after you move it
+to the dock (see below), and **Custom
 Light** or Change Light and **Bake Walkmesh to Transform**, beside their
 area ([Areas](04-areas.md)). While a tool section is open, it is a
 section of its own under the others. Its actions are in a row at its
@@ -480,13 +481,15 @@ with its name in its tooltip. The icon of Edit Areas Together is the icon
 of the Together switch on the header of the area. Custom Light and Bake
 have their own icons.
 
-Edit Areas Together can also be a tab. Click **Move to Tab** (the icon at
-the right end of its row of actions). The section goes into a tab of its
-own, with its checked areas, its page, and its edits. To put the tab in a
+Edit Areas Together opens in a tab of its own. To put the tab in a
 window of its own, right-click the tab and click **Move to New Window**.
-In the tab, **Move to Right Dock** puts the tool back in the dock.
-Moonglow keeps your choice: the command then opens the tool where you
-put it last. If you close the tab, the tool closes, as **Close** does.
+To put the tool in the Right Dock, click **Move to Right Dock** (the icon
+at the right end of its row of actions). In the dock, **Move to Tab**
+puts it back in a tab. The tool keeps its checked areas, its page, and
+its edits when it moves. Moonglow keeps your choice: the command then
+opens the tool where you put it last. If you close the tab, the tool
+closes, as **Close** does. In the tab, the tool keeps the keys as the
+section does.
 
 **Sizes.** What is folded stays folded the next time that Moonglow
 starts, and the sizes of the docks stay too. In a window too small for

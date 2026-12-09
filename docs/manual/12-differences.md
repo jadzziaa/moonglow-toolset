@@ -38,8 +38,9 @@ Moonglow is different, it is different on purpose:
   - Moonglow's own Find and Replace Text and Verify Module list their
     results in the Bottom Dock too.
 
-  Edit Areas Together, Custom Light, and Bake Walkmesh to Transform are
-  sections of the Right Dock.
+  Custom Light and Bake Walkmesh to Transform are sections of the Right
+  Dock. Edit Areas Together is a tab, or a section of the Right Dock if
+  you move it there.
 - **The Welcome tab** is the start page. It is not a dialog at start.
 - **A script field's drop list** lists only the source scripts (`.nss`)
   of the module and of its haks. The list narrows as you type a name.

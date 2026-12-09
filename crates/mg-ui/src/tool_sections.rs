@@ -57,6 +57,9 @@ pub(crate) struct Tools {
     /// What a field of its pages holds typed, set should the field be gone
     /// before it is left (`Moonglow::held_text`): the section's too.
     pub(crate) held_mark: Option<mg_edit::Command>,
+    /// The pass Edit Areas Together's tab was last drawn in ([`tab`]):
+    /// its keys stay its while it is drawn ([`tab_drawn`]).
+    tab_pass: Option<u64>,
     /// Cancel All pressed: made as the next frame begins ([`follow`]).
     pub(crate) cancel_all: bool,
     /// Cancel All's Undo under way: the module's history's, never a side
@@ -85,9 +88,10 @@ pub(crate) const MOVE_TO_TAB: &str = "Move to Tab";
 pub(crate) const MOVE_TO_DOCK: &str = "Move to Right Dock";
 
 /// Whether Edit Areas Together opens in a tab of its own, not in the
-/// Right Dock (BR89: as it was last moved, kept in the settings).
+/// Right Dock: at first, and as it was last moved, kept in the settings
+/// (the owner's ruling BR89 B).
 pub(crate) fn in_tab(app: &Moonglow) -> bool {
-    app.settings.areas_together_in_tab
+    !app.settings.areas_together_in_dock
 }
 
 /// Edit Areas Together's button at the end of its actions' row: Move to
@@ -110,7 +114,7 @@ pub(crate) fn move_button(app: &Moonglow) -> (mg_uikit::Icon, &'static str, &'st
 /// Dock, its ticks, page and edits as they were, and opened there from now
 /// on.
 pub(crate) fn move_together(app: &mut Moonglow, to_tab: bool) {
-    app.settings.areas_together_in_tab = to_tab;
+    app.settings.areas_together_in_dock = !to_tab;
     if !to_tab {
         app.actions.push(crate::Action::CloseTab(crate::Tab::AreasTogether));
     }
@@ -120,11 +124,19 @@ pub(crate) fn move_together(app: &mut Moonglow, to_tab: bool) {
 /// Edit Areas Together's tab (BR89): the section's body as the Right Dock
 /// draws it, its keys taken by a press in the tab.
 pub(crate) fn tab(app: &mut Moonglow, ui: &mut Ui) {
+    app.tools.tab_pass = Some(ui.ctx().cumulative_pass_nr());
     if app.area_chooser.is_none() {
         ui.weak("Edit Areas Together is closed.");
         return;
     }
     body(app, ui, Panel::AreasTogether, false);
+}
+
+/// Whether Edit Areas Together's tab was drawn this pass or the last: the
+/// keys it holds are not taken back for want of its Right Dock section
+/// (`shell::keys_leave_panels_not_drawn`).
+pub(crate) fn tab_drawn(app: &Moonglow, ctx: &egui::Context) -> bool {
+    app.tools.tab_pass.is_some_and(|p| p + 1 >= ctx.cumulative_pass_nr())
 }
 
 /// Whether `panel` is open (its state held).
