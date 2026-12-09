@@ -528,7 +528,9 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             .tip("Clear: forget the measure (Esc)");
         h = h.left(item);
     }
-    if tool == AreaTool::Terrain {
+    // (The brush's name but where the Eraser is the brush: the lit
+    // toggle says it.)
+    if tool == AreaTool::Terrain && !eraser {
         let words = brush.as_ref().map_or("No brush in hand".to_string(), |b| b.label.clone());
         let width = (text_width(ui, &words) + 2.0 * LEAD_GAP).ceil();
         let item = Item::custom(BRUSH_IN_HAND, width, move |ui| {
@@ -538,6 +540,8 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             r.on_hover_text("The Tiles palette's brush in hand");
         });
         h = h.left(item);
+    }
+    if tool == AreaTool::Terrain {
         let tip = match eraser_key.as_str() {
             "" => "Eraser: paint each tile back to the tileset's default terrain".to_string(),
             k => format!("Eraser: paint each tile back to the tileset's default terrain ({k})"),

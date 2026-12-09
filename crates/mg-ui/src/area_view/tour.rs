@@ -60,6 +60,9 @@ pub(super) fn card(app: &mut Moonglow, ui: &mut Ui, view: &AreaView) {
     // (The tool shelf's note a little lower, out of the header's note's
     // way.)
     let at = [at[0] + vec2(0.0, 40.0), at[1], at[2], at[3]];
+    // (Two notes side by side at the top, apart: the view's width less
+    // the compass's column, the insets, and their frames' margins.)
+    let note_width = ((rect.width() - 72.0 - 3.0 * inset - 40.0) / 2.0).max(120.0);
     for (i, ((pivot, icon, words), pos)) in NOTES.iter().zip(at).enumerate() {
         egui::Area::new(ui.scope_id().with(("area-tour-note", i)))
             .order(egui::Order::Foreground)
@@ -68,12 +71,14 @@ pub(super) fn card(app: &mut Moonglow, ui: &mut Ui, view: &AreaView) {
             .interactable(false)
             .show(ui.ctx(), |ui| {
                 note_frame(&t).show(ui, |ui| {
-                    ui.set_max_width((rect.width() / 2.0 - 2.0 * inset).max(160.0));
+                    ui.set_max_width(note_width);
                     ui.horizontal(|ui| {
                         let (mark, _) =
                             ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
                         icon.paint(ui.painter(), mark, t.accent);
-                        ui.label(egui::RichText::new(*words).color(t.text));
+                        // (Wrapped within the note's width: a row
+                        // does not wrap its labels by itself.)
+                        ui.add(egui::Label::new(egui::RichText::new(*words).color(t.text)).wrap());
                     });
                 });
             });
