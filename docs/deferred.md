@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T23:17:16Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T23:00:55Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -902,18 +902,6 @@ Nothing open.
   tree:** the area view's menu of the same object has it, and the
   tree's row and the Outliner's have not. (S, beyond what was asked: a
   new row; the context menu rework of 2026-12-08)
-- **A context menu taller than the window:** a menu that is taller
-  than the window is put at the window's top edge and cut off at the
-  bottom, and it does not scroll. In the smallest window (420 by 320)
-  the last rows of the area view's menu of a placed object cannot be
-  reached with the pointer. They could not before the rework either: a
-  creature's menu was 467 points tall and is 551 with Cut, Copy, and
-  Paste and the separators (measured on the menu gallery's pictures).
-  The ground menu with nothing selected is 317 points and fits. A menu
-  that scrolls is a change to the kit's menu for every menu and its
-  submenus. (M, beyond what was asked, and
-  it changes every menu's layout: the context menu rework of
-  2026-12-08, [the model](context-menus-proposal.md#7-deferred))
 - **An editor in a window of the system's own** (GitHub issue 46, open:
   the script editor on a second monitor, beside the toolset). Any editor
   opens as a movable window with Options › General › Open editors › As

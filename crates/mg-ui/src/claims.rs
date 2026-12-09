@@ -23,6 +23,7 @@ use mg_edit::{Command, Edit, EditError, GffPath};
 use mg_module::claims::{Access, Change, Standing, Whose};
 use mg_module::project_file::{MAX_CODE, ProjectFile, code_problem};
 use mg_resman::ResKey;
+use mg_uikit::PopupMenu as _;
 
 use crate::{Action, Moonglow};
 
@@ -917,7 +918,7 @@ pub(crate) fn table_body(app: &mut Moonglow, ui: &mut egui::Ui) {
                 let more = mg_uikit::IconButton::new(mg_uikit::Icon::MoreHorizontal, ACTIONS);
                 let r =
                     row.add(more.small()).on_hover_text(format!("What you can do with {}", l.area));
-                egui::Popup::menu(&r).show(|ui| {
+                egui::Popup::menu(&r).show_menu(|ui| {
                     ui.set_min_width(120.0);
                     acts(ui);
                 });

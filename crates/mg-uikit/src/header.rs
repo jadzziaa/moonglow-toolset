@@ -744,7 +744,7 @@ impl<R> HeaderOutput<R> {
             .open_memory(open)
             .at_pointer_fixed()
             .style(crate::menu_style)
-            .show(add)
+            .show(|ui| crate::menu_scroll(ui, add))
             .map(|r| r.inner)
     }
 }

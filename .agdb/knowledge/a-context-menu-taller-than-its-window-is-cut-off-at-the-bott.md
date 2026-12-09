@@ -3,7 +3,7 @@ type: Gotcha
 title: A context menu taller than its window is cut off at the bottom and does not scroll
 description: "Why a UI test's pointer click on a low row of a right-click menu does nothing in the least window, and why a right click there selects the start location."
 tags: []
-status: stable
+status: deprecated
 generated: { by: agdb/0.2.0, at: 2026-12-08T22:34:16Z }
 touches: [crates/mg-ui/tests/app/dialog_pattern/openers_world.rs, "crates/mg-uikit/src/menu.rs:context_menu"]
 asks:

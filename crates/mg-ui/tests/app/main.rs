@@ -73,6 +73,7 @@ mod journal_factions;
 mod lists_together;
 mod looks;
 mod menu_groups;
+mod menu_scroll;
 mod menus;
 mod minimized_windows;
 mod module_panel;

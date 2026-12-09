@@ -11,6 +11,7 @@
 //! drawn each frame while it is open, and every area's objects read on
 //! each took 20 ms on every core in a persistent world's module.
 
+use mg_uikit::PopupMenu as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -342,7 +343,7 @@ pub(crate) fn go_to_button(
             let note = destinations_note(&found);
             egui::Popup::menu(&b)
                 .style(mg_uikit::menu_style)
-                .show(|ui| list(ui, links, note, &found, false, games))
+                .show_menu(|ui| list(ui, links, note, &found, false, games))
                 .and_then(|r| r.inner)
         }
     }

@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T16:16:59Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T23:00:55Z }
 ---
 
 # The main window
@@ -114,6 +114,14 @@ open, a letter goes to the next row that begins with that letter. If you
 give a command the key of Alt and a menu's letter in Options › Keyboard,
 that key does the command instead of opening the menu. AltGr and a
 letter (a character of another keyboard layout) opens no menu.
+
+**A menu taller than the window.** A menu that is taller than the
+window fills the window from its top edge to its bottom edge, and it
+scrolls. This applies to every menu: the menus of the Top Bar, the
+right-click menus, and their submenus. Turn the mouse wheel over the
+menu, or drag its scroll bar, to show more rows. When the keys mark a
+row that is out of view, the menu scrolls to show that row. Each time
+a menu opens, it shows its first rows.
 
 ## Quick Open
 

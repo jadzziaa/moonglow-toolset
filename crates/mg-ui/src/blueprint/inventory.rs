@@ -1,6 +1,7 @@
 //! Item lists as inventories (a store's pages, a placeable's contents):
 //! where a new item goes, and the list with its Remove buttons.
 
+use mg_uikit::PopupMenu as _;
 use mg_uikit::scrolling::NestedScroll as _;
 use std::collections::HashMap;
 
@@ -1127,7 +1128,7 @@ pub(super) fn item_list(
                     if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
                         menu = menu.at_position(at);
                     }
-                    menu.style(mg_uikit::menu_style).show(|ui| {
+                    menu.style(mg_uikit::menu_style).show_menu(|ui| {
                         // (The keys this list reads: Cut, Copy, and Paste
                         // are the platform's, over the list; Delete with
                         // the keyboard on it.)

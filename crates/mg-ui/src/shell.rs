@@ -70,6 +70,7 @@
 //! Preview tabs, then Properties. Hints (T12) and the Outliner (T13) are in their own places.
 
 use egui::{Margin, Ui};
+use mg_uikit::PopupMenu as _;
 use mg_uikit::shell::{self as kit, DockTab, DockTabs, FoldStrip, Side, StripClick, Yields};
 use mg_uikit::stack::{DockDrop, DropSection, StackDrop, StackZone};
 use mg_uikit::status::{
@@ -3863,7 +3864,7 @@ fn show_chips(ui: &mut Ui, chips: &[Chip], fold: ChipFold) -> Option<Vec<crate::
     if shown < chips.len() {
         let folded = &chips[shown..];
         let response = ui.push_id("minimized-more", |ui| ui.add(more_chip(folded.len()))).inner;
-        egui::Popup::menu(&response).style(mg_uikit::menu_style).show(|ui| {
+        egui::Popup::menu(&response).style(mg_uikit::menu_style).show_menu(|ui| {
             for chip in folded {
                 let item = egui::Button::new(&chip.name);
                 if ui.add(item).on_hover_text(chip.tip()).clicked() {

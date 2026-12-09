@@ -25,6 +25,7 @@
 //! module (a tileset's file is not the module's); a file no longer found is
 //! said to be.
 
+use mg_uikit::PopupMenu as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -1160,10 +1161,10 @@ fn heading(
     let menu = egui::Popup::menu(&r).open_memory(set_open).at_position(at);
     let filtered = look.filtered;
     menu.style(mg_uikit::menu_style)
-        .show(|ui| heading_menu(ui, &set.source, keyed, filtered, &mut asked));
+        .show_menu(|ui| heading_menu(ui, &set.source, keyed, filtered, &mut asked));
     if let Some(more) = &more {
         let menu = egui::Popup::menu(more).style(mg_uikit::menu_style);
-        menu.show(|ui| heading_menu(ui, &set.source, false, filtered, &mut asked));
+        menu.show_menu(|ui| heading_menu(ui, &set.source, false, filtered, &mut asked));
     }
     asked
 }

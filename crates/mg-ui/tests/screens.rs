@@ -10265,6 +10265,114 @@ fn edit_areas_together() {
     }
 }
 
+/// Menus taller than the window (the owner's ruling EM-2): in the least
+/// window (420 by 320), the Edit menu and a placed creature's menu in the
+/// area view, as they open and after the wheel over them, and Edit's
+/// last row reached by the keyboard (Up from the first wraps to the last).
+/// In `target/test-output/screens-em2/`.
+#[test]
+#[ignore]
+fn menus_taller_than_the_window() {
+    use mg_module::ModuleLocation;
+    use mg_module::instances::{Placement, Placing, instance};
+    use mg_module::new::{AreaSpec, add_area, new_module};
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-em2");
+    let install = GameInstall::new(&root, None, "en");
+    let game = mg_rules::GameData::open(&install).unwrap();
+    let mut rng = fastrand::Rng::with_seed(7);
+    let mut m = new_module(&game, "Menus", &mut rng).unwrap();
+    let spec = AreaSpec {
+        name: "Field".into(),
+        tileset: mg_core::ResRef::from_str("ttr01").unwrap(),
+        width: 4,
+        height: 4,
+    };
+    let area = add_area(&mut m, &game, &spec, &mut rng).unwrap();
+    let bp = game.resman.get(&ResKey::parse("nw_badger", ResType::UTC).unwrap()).unwrap();
+    let bp = mg_gff::Gff::read(&bp).unwrap();
+    let git_key = ResKey::new(area, ResType::GIT);
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let none = |_: mg_core::ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let at = Placement { position: [20.0, 20.0, 0.0], rotation: 0.3 };
+    let badger = instance(&placing, ResType::UTC, &bp.root, at, &[]).unwrap();
+    git.root.set("Creature List", mg_gff::Value::List(vec![badger]));
+    m.set_gff(git_key, &git).unwrap();
+    let path = dir.join("em2-menus.mod");
+    m.save_as(&ModuleLocation::Archive(path.clone())).unwrap();
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app = Moonglow::new(Some(install), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+    themed(&mut h);
+    h.run_steps(5);
+    h.set_size(egui::vec2(420.0, 320.0));
+    h.run_steps(10);
+    // (The wheel over a point, a few notches down.)
+    let wheel = |h: &mut Harness<'_, Moonglow>, at: egui::Pos2| {
+        h.hover_at(at);
+        for _ in 0..6 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -60.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(2);
+        }
+        h.run_steps(20);
+    };
+    h.get_by_label("Edit").click();
+    h.run_steps(4);
+    shoot(&mut h, &dir, "edit-open");
+    let row = h.query_all_by_label("Resize Area…").last().expect("a row").rect();
+    wheel(&mut h, row.center());
+    shoot(&mut h, &dir, "edit-wheel");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    // (By the keyboard: the menu opened, Up from its first row.)
+    h.get_by_label("Edit").click();
+    h.run_steps(4);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(4);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(30);
+    shoot(&mut h, &dir, "edit-keyboard-last");
+    h.key_press(egui::Key::Escape);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    // A placed creature's menu.
+    let on_it = h.state().area_views[&area].screen_pos(glam::Vec3::new(20.0, 20.0, 1.0));
+    let at = on_it.expect("in view");
+    h.hover_at(at);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(4);
+    shoot(&mut h, &dir, "creature-open");
+    let row = h.query_all_by_label("Properties").last().map(|n| n.rect());
+    let top = h.query_all_by_label("Cut").last().map(|n| n.rect().center()).unwrap_or(at);
+    let _ = row;
+    wheel(&mut h, top);
+    shoot(&mut h, &dir, "creature-wheel");
+}
+
 /// Right-click menus, Properties last in each (Aurora's order): a
 /// placed waypoint's in the area view, and the area's row in the module
 /// tree.

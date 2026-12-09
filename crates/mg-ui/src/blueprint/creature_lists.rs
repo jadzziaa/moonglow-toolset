@@ -3,6 +3,7 @@
 //! Inventory… dialog: equipment slots and the backpack).
 
 use mg_uikit::Controls as _;
+use mg_uikit::PopupMenu as _;
 use mg_uikit::scrolling::NestedScroll as _;
 use std::sync::Arc;
 
@@ -2436,7 +2437,7 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                             if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
                                 menu = menu.at_position(at);
                             }
-                            menu.style(mg_uikit::menu_style).show(|ui| {
+                            menu.style(mg_uikit::menu_style).show_menu(|ui| {
                                 menu::menu_groups(ui, |ui, group| match group {
                                     MenuGroup::Open => {
                                         let found = names.contains_key(&resref);

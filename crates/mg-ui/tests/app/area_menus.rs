@@ -333,3 +333,44 @@ fn a_read_only_area_s_menu_has_the_open_group() {
     let items = menu_items(&h, "Show Another Tile…");
     assert_eq!(items, ["Show Another Tile…"]);
 }
+
+/// A creature's menu at the least window size (420 by 320) is taller than
+/// the window and scrolls (ruling EM-2 A): the menu inside the window, its
+/// last row, Properties, brought in by the wheel without the camera
+/// moving under it; every row the keys choose in view, Properties among
+/// them.
+#[test]
+fn a_creature_s_menu_scrolls_at_the_least_size() {
+    let Some((mut h, area)) = placed_harness("ui-menu-creature-scrolls") else { return };
+    h.set_size(egui::vec2(420.0, 320.0));
+    settle(&mut h);
+    let window = h.ctx.content_rect();
+    let badger = Vec3::new(28.0, 10.0, 0.5);
+    assert!(window.contains(screen(&h, area, badger)), "the badger in view");
+    right_click(&mut h, area, badger);
+    settle(&mut h);
+    let properties = menu_row(&h, "Properties").expect("the creature's Properties").1;
+    assert!(!window.contains_rect(properties), "the menu taller than the window: {properties:?}");
+    let first = menu_row(&h, "Preview").expect("the creature's Preview").1;
+    assert!(window.contains_rect(first), "the menu's first row in the window: {first:?}");
+    let camera = |h: &Harness<'_, Moonglow>| format!("{:?}", h.state().area_views[&area].camera());
+    let before = camera(&h);
+    assert!(wheel_menu_to(&mut h, "Properties"), "the wheel reaches Properties");
+    assert_eq!(camera(&h), before, "the wheel over the menu leaves the camera");
+    assert!(menu_row(&h, "Preview").is_none_or(|(_, r)| !window.contains_rect(r)));
+    close(&mut h);
+    right_click(&mut h, area, badger);
+    settle(&mut h);
+    // (The pointer, left where it was right-clicked, may rest on a
+    // submenu's entry of the menu pushed up into the window: brought to
+    // the first row, as a builder's hand would be.)
+    let first = menu_row(&h, "Preview").expect("opened at its top").1;
+    assert!(window.contains_rect(first), "opened again at its top: {first:?}");
+    h.hover_at(first.center());
+    h.run_steps(2);
+    let walked = walk_menu(&mut h);
+    for want in ["Preview", "Cut", "Delete", "Properties"] {
+        assert!(walked.iter().any(|l| l.starts_with(want)), "{want} by the keys: {walked:?}");
+    }
+    close(&mut h);
+}

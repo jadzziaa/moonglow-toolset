@@ -12,6 +12,7 @@
 //! a few milliseconds of `format!`.
 
 use egui::Ui;
+use mg_uikit::PopupMenu as _;
 
 use crate::menu::{MenuGroup, menu_groups};
 
@@ -121,7 +122,7 @@ pub(crate) fn row_menu_saying(
         row.request_focus();
     }
     let mut asked = None;
-    menu.style(mg_uikit::menu_style).show(|ui| {
+    menu.style(mg_uikit::menu_style).show_menu(|ui| {
         mg_uikit::menu_rows(ui);
         menu_groups(ui, |ui, group| {
             own(ui, group);

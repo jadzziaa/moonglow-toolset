@@ -243,7 +243,9 @@ Five things came up that are beyond the request. They are in
   pointer. They could not before either: a creature's menu was 467
   points tall and is 551 now. The ground menu with nothing selected is
   317 points and fits. A menu that scrolls is a change to the kit's
-  menu for every menu.
+  menu for every menu. Done on 2026-12-09 (ruling EM-2 A): every menu
+  that is taller than the window scrolls, by the mouse wheel and by the
+  keys (`mg_uikit::menu_scroll`).
 - **Add Light Here over a lake.** The light goes under the water,
   because the menu's point is the lake's bed. It was so before. The
   menu's Paste now takes the water's point, as Ctrl+V does.

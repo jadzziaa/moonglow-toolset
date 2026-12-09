@@ -10,6 +10,7 @@
 //! change is one undoable command.
 
 use mg_uikit::Controls as _;
+use mg_uikit::PopupMenu as _;
 use std::collections::HashSet;
 
 use egui::{Color32, RichText, Ui};
@@ -3771,7 +3772,7 @@ fn script_with_params(
         let add_set = mg_uikit::KitButton::new(None, "Add Set").opens(open).tip(tip);
         let add_set = ui.add(add_set.text_size(size));
         let menu = egui::Popup::menu(&add_set).id(popup).style(mg_uikit::menu_style);
-        menu.show(|ui| {
+        menu.show_menu(|ui| {
             mg_uikit::menu_rows(ui);
             match crate::widgets::sets_menu(ui, &mut app.log, &PARAMETER_SETS, dir.as_deref()) {
                 Some(SetChoice::Add(set)) => chosen.push(set),

@@ -413,3 +413,164 @@ fn a_menu_s_about_line_stands_apart_and_groups_size_their_menu() {
     assert_eq!(size.y, delete.bottom() - note.top(), "as high as its rows and separators");
     assert!(size.x >= delete.width(), "as wide as its widest row: {size:?}");
 }
+
+/// The window the tests of tall menus are drawn in (Moonglow's least).
+const LEAST: egui::Vec2 = egui::vec2(420.0, 320.0);
+
+/// Whether `r` lies wholly inside the window.
+fn in_window(r: Rect) -> bool {
+    Rect::from_min_size(egui::Pos2::ZERO, LEAST).contains_rect(r)
+}
+
+/// A wheel's notch (40 points) down, over `at`.
+fn wheel_down(h: &mut Harness<'_>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -40.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    h.run();
+    h.run();
+}
+
+/// The focused row's words and rectangle, where a row has the focus.
+fn focused(h: &Harness<'_>) -> Option<(String, Rect)> {
+    let row = h.query_all_by(|n| n.is_focused()).next()?;
+    Some((row.accesskit_node().label().unwrap_or_default(), row.rect()))
+}
+
+/// A menu of 30 rows (a menu button's, a context menu's and a submenu's)
+/// in a window 320 high: the menu as high as the window and inside it,
+/// its rows scrolled by the wheel to the last, and by the keys, each row
+/// the keys choose in view, the last reached from the first by Up; a
+/// click on its scroll bar leaves it open (not a submenu's: egui closes a
+/// submenu on any click inside it); opened again, it is at its top. A
+/// menu that fits is as high as its rows and frame, as before (EM-2).
+#[test]
+fn a_menu_taller_than_the_window_scrolls() {
+    let rows: Vec<String> = (1..=30).map(|n| format!("Row {n}")).collect();
+    let mut h = Harness::builder().with_size(LEAST).build_ui(|ui| {
+        mg_uikit::apply(ui.ctx(), Theme::Dark);
+        let add = |ui: &mut egui::Ui| {
+            for row in &rows {
+                if ui.button(row).clicked() {
+                    ui.close();
+                }
+            }
+        };
+        mg_uikit::menu_button(ui, "Long", add);
+        mg_uikit::menu_button(ui, "Short", |ui| {
+            let _ = ui.button("Alone");
+        });
+        mg_uikit::menu_button(ui, "Parent", |ui| {
+            mg_uikit::menu_button(ui, "Nested", add);
+        });
+        let target = ui.label("Right-click here");
+        mg_uikit::context_menu(&target, add);
+    });
+    h.run();
+    // (The popup's rectangle: the area of the frame the row is in.)
+    let popup = |h: &Harness<'_>, row: Rect| {
+        h.ctx.memory(|m| {
+            let layers = m.areas().visible_layer_ids();
+            let rects: Vec<Rect> = layers.into_iter().filter_map(|l| m.area_rect(l.id)).collect();
+            rects
+                .into_iter()
+                .filter(|a| a.contains(row.center()))
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+        })
+    };
+    for open in ["Long", "Right-click here", "Nested"] {
+        match open {
+            "Right-click here" => h.get_by_label(open).click_secondary(),
+            "Nested" => {
+                h.get_by_label("Parent").click();
+                h.run();
+                h.get_by_label("Nested").hover();
+                h.run();
+                h.get_by_label("Nested").click();
+            }
+            _ => h.get_by_label(open).click(),
+        }
+        for _ in 0..3 {
+            h.run();
+        }
+        let first = h.get_by_label("Row 1").rect();
+        let area = popup(&h, first).unwrap_or_else(|| panic!("{open}: the popup"));
+        assert!(in_window(area), "{open}: the menu {area:?} inside the window");
+        assert!(area.height() > LEAST.y - 2.0, "{open}: as high as the window: {area:?}");
+        assert!(!in_window(h.get_by_label("Row 30").rect()), "{open}: the last row hidden");
+        // The wheel, over the menu, to its last row.
+        let mut turns = 0;
+        while !in_window(h.get_by_label("Row 30").rect()) {
+            assert!(turns < 40, "{open}: the wheel reaches the last row");
+            wheel_down(&mut h, first.center() + egui::vec2(0.0, 40.0));
+            turns += 1;
+        }
+        let last = h.get_by_label("Row 30").rect();
+        assert!(area.contains_rect(last.shrink(1.0)), "{open}: {last:?} in {area:?}");
+        // A click on its scroll bar (at the menu's right edge): still open.
+        // (Not a submenu's: egui's submenu closes on any click inside it,
+        // as a click on its heading or a separator closes it.)
+        let bar = egui::pos2(area.right() - 4.0, area.center().y);
+        h.hover_at(bar);
+        h.run();
+        for pressed in [true, false].into_iter().filter(|_| open != "Nested") {
+            h.event(egui::Event::PointerButton {
+                pos: bar,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run();
+        }
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Row 1").is_some(), "{open}: open after a scroll bar click");
+        // The keys: Down to the first row (back at the top), Up round to
+        // the last, then every row by Down, each in view.
+        h.key_press(egui::Key::ArrowDown);
+        h.run();
+        h.run();
+        let mut seen = Vec::new();
+        for _ in 0..rows.len() + 1 {
+            h.key_press(egui::Key::ArrowDown);
+            h.run();
+            h.run();
+            let (row, rect) = focused(&h).unwrap_or_else(|| panic!("{open}: a row focused"));
+            assert!(area.contains_rect(rect.shrink(1.0)), "{open}: {row} {rect:?} in view");
+            seen.push(row);
+        }
+        h.key_press(egui::Key::ArrowUp);
+        h.run();
+        h.run();
+        let (row, rect) = focused(&h).expect("a row focused");
+        assert!(area.contains_rect(rect.shrink(1.0)), "{open}: {row} {rect:?} in view");
+        for row in &rows {
+            assert!(seen.contains(row), "{open}: {row} reached by the keys: {seen:?}");
+        }
+        for _ in 0..3 {
+            h.key_press(egui::Key::Escape);
+            h.run();
+        }
+        assert!(h.query_by_label("Row 1").is_none(), "{open}: closed");
+    }
+    // Opened again: at its top.
+    h.get_by_label("Long").click();
+    for _ in 0..3 {
+        h.run();
+    }
+    assert!(in_window(h.get_by_label("Row 1").rect()), "opened again at its top");
+    h.key_press(egui::Key::Escape);
+    h.run();
+    // A menu that fits: its rows and frame alone.
+    h.get_by_label("Short").click();
+    h.run();
+    h.run();
+    let alone = h.get_by_label("Alone").rect();
+    let area = popup(&h, alone).expect("the short menu");
+    assert_eq!(area.height(), alone.height() + 2.0 * (4.0 + 1.0), "{area:?} for {alone:?}");
+}

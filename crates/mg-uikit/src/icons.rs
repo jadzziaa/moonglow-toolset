@@ -719,7 +719,7 @@ impl IconButton {
                 }
                 None => SubMenu::default(),
             };
-            let inner = sub.show(ui, &response, add_contents);
+            let inner = sub.show(ui, &response, |ui| crate::menu_scroll(ui, add_contents));
             return egui::InnerResponse::new(inner.map(|i| i.inner), response);
         }
         let response = ui.add(self);
@@ -743,7 +743,7 @@ impl IconButton {
                 egui::UiStackInfo::new(egui::UiKind::Menu)
                     .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config),
             )
-            .show(add_contents);
+            .show(|ui| crate::menu_scroll(ui, add_contents));
         egui::InnerResponse::new(inner.map(|i| i.inner), response)
     }
 }

@@ -1644,6 +1644,11 @@ pub struct MenuKeys {
     alt_alone: bool,
     /// Left or Escape left a submenu: its entry closes it as it is drawn.
     close_sub: bool,
+    /// The keys moved the marked row: it is scrolled into view as it is
+    /// drawn (a menu taller than the window, EM-2).
+    reveal: bool,
+    /// Where the marked row was last drawn ([`crate::Moonglow::menu_marked_row`]).
+    pub(crate) marked: Option<egui::Rect>,
 }
 
 impl MenuKeys {
@@ -1789,6 +1794,7 @@ pub(crate) fn menu_bar(app: &mut Moonglow, ui: &mut Ui) {
         // which since 0.37 move the keyboard's focus from row to row and
         // would take Enter for the row they had come to.)
         ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        let path = keys.path.clone();
         if pressed(Key::ArrowDown) {
             if keys.path.is_empty() {
                 keys.path = vec![keys.first(0)];
@@ -1812,6 +1818,7 @@ pub(crate) fn menu_bar(app: &mut Moonglow, ui: &mut Ui) {
             keys.path.pop();
             keys.close_sub = true;
         }
+        keys.reveal = keys.path != path;
     }
     let mut switch: Option<isize> = None;
     if was_open.is_some() {
@@ -1829,6 +1836,7 @@ pub(crate) fn menu_bar(app: &mut Moonglow, ui: &mut Ui) {
         }
     }
     app.menu_keys = keys;
+    app.menu_keys.marked = None;
     for level in &mut app.menu_keys.rows {
         level.clear();
     }
@@ -1878,8 +1886,10 @@ pub(crate) fn menu_bar(app: &mut Moonglow, ui: &mut Ui) {
             for ((_, items), job) in MENUS.iter().zip(jobs.iter()) {
                 let (response, _) =
                     egui::containers::menu::MenuButton::new(job.clone()).ui(ui, |ui| {
-                        app.menu_row = vec![0];
-                        menu(app, ui, items, 0);
+                        mg_uikit::menu_scroll(ui, |ui| {
+                            app.menu_row = vec![0];
+                            menu(app, ui, items, 0);
+                        })
                     });
                 tops.push((Popup::default_response_id(&response), response));
             }
@@ -1948,6 +1958,7 @@ pub(crate) fn menu_bar(app: &mut Moonglow, ui: &mut Ui) {
     }
     app.menu_keys.choose = false;
     app.menu_keys.close_sub = false;
+    app.menu_keys.reveal = false;
     app.menu_open = tops.iter().position(|(id, _)| Popup::is_id_open(&ctx, *id));
     // A menu opened from a script's editor and closed with nothing chosen
     // (Escape, Alt or F10, a click on its name) gives the keys back to the
@@ -1982,6 +1993,7 @@ fn keys_of(ui: &Ui, key: String) -> Option<mg_uikit::MenuKeys> {
 /// keys chose it.
 fn row<'a>(
     app: &mut Moonglow,
+    ui: &Ui,
     level: usize,
     name: &str,
     entry: egui::Button<'a>,
@@ -2002,6 +2014,16 @@ fn row<'a>(
     app.menu_keys.initials[level].push(initial(name));
     let at = app.menu_keys.at(level, index);
     let chosen = at && enabled && std::mem::take(&mut app.menu_keys.choose);
+    // (The row the keys came to, in view in a menu taller than the window,
+    // EM-2: the row goes where the cursor is, a row high.)
+    if at {
+        let high = ui.spacing().interact_size.y;
+        let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, high));
+        if std::mem::take(&mut app.menu_keys.reveal) {
+            ui.scroll_to_rect(rect, None);
+        }
+        app.menu_keys.marked = Some(rect.with_max_x(ui.max_rect().right()));
+    }
     (entry.selected(at), chosen)
 }
 
@@ -2016,7 +2038,7 @@ fn submenu(
     contents: impl FnOnce(&mut Moonglow, &mut Ui),
 ) -> egui::Response {
     use egui::containers::menu::{MenuState, SubMenu};
-    let (button, chosen) = row(app, level, name, egui::Button::new(name), enabled);
+    let (button, chosen) = row(app, ui, level, name, egui::Button::new(name), enabled);
     let index = app.menu_row[level] - 1;
     let at = app.menu_keys.at(level, index);
     let inside = app.menu_keys.path.len() == level + 2 && app.menu_keys.path[level] == index;
@@ -2139,7 +2161,7 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                         if let Some(keys) = &keys {
                             entry = entry.shortcut_text(keys.atom());
                         }
-                        let (entry, chosen) = row(app, level + 1, &name, entry, can);
+                        let (entry, chosen) = row(app, ui, level + 1, &name, entry, can);
                         let tip = crate::project_commands::tip(&c);
                         let at = app.menu_keys.at(level + 1, app.menu_row[level + 1] - 1);
                         let (r, _) = add_entry(ui, can, entry, keys.as_ref(), at);
@@ -2152,7 +2174,8 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                     mg_uikit::menu_separator(ui);
                     let name = "Command Output";
                     let can = crate::project_commands::has_output(app);
-                    let (entry, chosen) = row(app, level + 1, name, egui::Button::new(name), can);
+                    let (entry, chosen) =
+                        row(app, ui, level + 1, name, egui::Button::new(name), can);
                     let r = ui
                         .add_enabled(can, entry)
                         .on_hover_text("The last command's output, all of it, and how it ended");
@@ -2171,7 +2194,7 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                     let name = format!("{scale}%");
                     let fits = scale <= app.largest_ui_scale;
                     let entry = egui::Button::new(tick_atoms(&name));
-                    let (entry, chosen) = row(app, level, &name, entry, fits);
+                    let (entry, chosen) = row(app, ui, level, &name, entry, fits);
                     let at = app.menu_keys.at(level, app.menu_row[level] - 1);
                     let (r, tick) = add_entry(ui, fits, entry, None, at);
                     paint_tick(ui, &r, tick, scale == now, at, &name);
@@ -2191,7 +2214,7 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                     for p in recent {
                         let name = p.display().to_string();
                         let entry = egui::Button::new(&name);
-                        let (entry, chosen) = row(app, level + 1, &name, entry, true);
+                        let (entry, chosen) = row(app, ui, level + 1, &name, entry, true);
                         if ui.add(entry).clicked() || chosen {
                             app.actions.push(Action::OpenModule(p));
                             egui::Popup::close_all(ui.ctx());
@@ -2204,7 +2227,7 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                             let name = p.display().to_string();
                             let can = open.as_ref() != Some(&p);
                             let entry = egui::Button::new(&name);
-                            let (entry, chosen) = row(app, level + 2, &name, entry, can);
+                            let (entry, chosen) = row(app, ui, level + 2, &name, entry, can);
                             let r = ui.add_enabled(can, entry);
                             if r.on_disabled_hover_text(RECENT_IS_OPEN).clicked() || chosen {
                                 app.settings.forget(&p);
@@ -2219,7 +2242,8 @@ fn menu(app: &mut Moonglow, ui: &mut Ui, items: &[Item], level: usize) {
                 let enabled = app.ws.is_some() && !names.is_empty();
                 submenu(app, ui, level, "Prefabs", enabled, |app, ui| {
                     for n in names {
-                        let (entry, chosen) = row(app, level + 1, &n, egui::Button::new(&n), true);
+                        let (entry, chosen) =
+                            row(app, ui, level + 1, &n, egui::Button::new(&n), true);
                         let r = ui.add(entry).on_hover_text("Place it in the area shown");
                         if r.clicked() || chosen {
                             app.actions.push(Action::PlacePrefab(n));
@@ -2256,7 +2280,7 @@ fn button(app: &mut Moonglow, ui: &mut Ui, id: Id, level: usize) {
         entry = entry.shortcut_text(keys.atom());
     }
     let enabled = id.enabled(app);
-    let (entry, chosen) = row(app, level, &name, entry, enabled);
+    let (entry, chosen) = row(app, ui, level, &name, entry, enabled);
     let at = app.menu_keys.at(level, app.menu_row[level] - 1);
     let (mut r, tick) = add_entry(ui, enabled, entry, keys.as_ref(), at);
     if let Some(on) = ticked {
@@ -2401,7 +2425,7 @@ fn plugin_command_rows(
             if let Some(keys) = &keys {
                 entry = entry.shortcut_text(keys.atom());
             }
-            let (entry, chosen) = row(app, level, &c.title, entry, enabled);
+            let (entry, chosen) = row(app, ui, level, &c.title, entry, enabled);
             let at = app.menu_keys.at(level, app.menu_row[level] - 1);
             let (mut r, _) = add_entry(ui, enabled, entry, keys.as_ref(), at);
             if !c.hint.is_empty() {
@@ -2453,7 +2477,7 @@ fn plugin_entries(
             Some(_) => egui::Button::new(tick_atoms(&e.title)),
             None => egui::Button::new(&e.title),
         };
-        let (entry, chosen) = row(app, level, &e.title, entry, enabled);
+        let (entry, chosen) = row(app, ui, level, &e.title, entry, enabled);
         let (mut r, tick) = add_entry(ui, enabled, entry, None, false);
         if let Some(on) = ticked {
             let at = app.menu_keys.at(level, app.menu_row[level] - 1);
@@ -2615,6 +2639,15 @@ pub(crate) fn run_choice(app: &mut Moonglow, ctx: &egui::Context, choice: Choice
             crate::browser::run_palette_command(app, cmd);
             crate::area_view::run_palette_command(app, cmd);
         }
+    }
+}
+
+impl crate::Moonglow {
+    /// Where the row of the menu bar's open menu that the keys marked was
+    /// last drawn, where they marked one (the menu bar's keys mark a row,
+    /// not egui's focus): for tests.
+    pub fn menu_marked_row(&self) -> Option<egui::Rect> {
+        self.menu_keys.marked
     }
 }
 

@@ -11,6 +11,7 @@
 //! Used counts the Unused result chosen in Problems as used.
 
 use mg_uikit::Controls as _;
+use mg_uikit::PopupMenu as _;
 use std::collections::BTreeMap;
 
 use mg_core::{ResRef, ResType};
@@ -420,7 +421,7 @@ pub(crate) fn counted_as_used(app: &mut Moonglow, button: &egui::Response) {
         .id(egui::Id::unique("build-counted-as-used"))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .width(380.0)
-        .show(|ui| {
+        .show_menu(|ui| {
             ui.set_max_width(380.0);
             change = marks(ui, &mut draft, &used, place.as_ref());
         });

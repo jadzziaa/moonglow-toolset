@@ -759,6 +759,7 @@ pub(crate) fn tool<'t>(h: &'t Harness<'_, Moonglow>, name: &'t str) -> egui_kitt
 pub(crate) fn menu_command(h: &mut Harness<'_, Moonglow>, menu: &str, row: &str) {
     h.get_by_label("Top Bar").get_by_label(menu).click();
     settle(h);
+    assert!(wheel_menu_to(h, row), "{menu} › {row} scrolled into the window");
     let rect = menu_row(h, row).expect("the menu's row").1;
     click_pos(h, rect.center());
     settle(h);
@@ -801,6 +802,90 @@ pub(crate) fn menu_row(h: &Harness<'_, Moonglow>, row: &str) -> Option<(String, 
         .filter(|n| !bars.iter().any(|b| in_group(n, b)))
         .map(|n| (n.accesskit_node().label().unwrap_or_default(), n.rect()))
         .min_by_key(|(l, _)| l.len())
+}
+
+/// Turns the wheel over the open menu (whose row `row` is) until `row`
+/// lies inside the window, as a builder scrolls a menu taller than the
+/// window (EM-2): whether it does. A row in view already takes no turn.
+pub(crate) fn wheel_menu_to(h: &mut Harness<'_, Moonglow>, row: &str) -> bool {
+    let window = h.ctx.content_rect();
+    for _ in 0..60 {
+        let Some((_, rect)) = menu_row(h, row) else { return false };
+        if window.contains_rect(rect) {
+            return true;
+        }
+        // (Over the menu: halfway between the window's middle and the
+        // row, at its column.)
+        let at = egui::pos2(rect.center().x, window.center().y);
+        let down = rect.center().y > window.center().y;
+        menu_wheel(h, at, if down { -40.0 } else { 40.0 });
+    }
+    false
+}
+
+/// The row of the open menu the keys are at, its label and rectangle:
+/// the row with the keyboard's focus (egui's keys, in a menu opened by a
+/// click), or the row marked in a menu of the menu bar (Moonglow's own
+/// keys: [`Moonglow::menu_marked_row`]).
+pub(crate) fn chosen_row(h: &Harness<'_, Moonglow>) -> Option<(String, egui::Rect)> {
+    use egui::accesskit::Role;
+    let in_menu = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
+        let mut up = n.parent();
+        while let Some(p) = up {
+            if p.role() == Role::Menu {
+                return true;
+            }
+            up = p.parent();
+        }
+        false
+    };
+    let label = |n: egui_kittest::Node<'_>| n.accesskit_node().label().unwrap_or_default();
+    if let Some(row) = h.query_all_by(|n| n.is_focused()).next() {
+        let rect = row.rect();
+        return Some((label(row), rect));
+    }
+    let marked = h.state().menu_marked_row()?;
+    let row =
+        h.query_all_by(|n| matches!(n.role(), Role::Button | Role::CheckBox) && in_menu(n)).find(
+            |n| (n.rect().top() - marked.top()).abs() < 0.5 && n.rect().left() >= marked.left(),
+        )?;
+    let rect = row.rect();
+    Some((label(row), rect))
+}
+
+/// A wheel's turn of `delta` points (down where it is less than 0) at `at`.
+pub(crate) fn menu_wheel(h: &mut Harness<'_, Moonglow>, at: egui::Pos2, delta: f32) {
+    h.hover_at(at);
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    h.run_steps(2);
+}
+
+/// The open menu's rows the keys reach (Down, from where the focus is,
+/// round to the row it began with), each checked to lie inside the window
+/// when chosen (EM-2): their labels in order.
+#[track_caller]
+pub(crate) fn walk_menu(h: &mut Harness<'_, Moonglow>) -> Vec<String> {
+    let window = h.ctx.content_rect();
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..80 {
+        // (A frame for the key, one for the focus to move and the menu to
+        // scroll to it, one to draw it there.)
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(3);
+        let (label, rect) = chosen_row(h).expect("a row chosen by the keys");
+        assert!(window.contains_rect(rect), "{label}: {rect:?} past {window:?}");
+        if seen.first() == Some(&label) {
+            return seen;
+        }
+        seen.push(label);
+    }
+    panic!("the keys came back to no row: {seen:?}")
 }
 
 /// The Module panel's header button `name` (today's toolbar's Properties

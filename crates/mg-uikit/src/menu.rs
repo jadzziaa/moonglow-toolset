@@ -65,7 +65,101 @@ pub fn context_menu<R>(
     response: &Response,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
-    egui::Popup::context_menu(response).style(crate::menu_style).show(add)
+    egui::Popup::context_menu(response).style(crate::menu_style).show_menu(add)
+}
+
+/// A menu's rows, `add`, scrolled where they are taller than the window
+/// (less the menu's frame): every menu's body goes through it (a menu
+/// bar's menus, a context menu, a submenu, a popup menu), as the kit's
+/// own menus do. A menu that fits is laid out as it comes, with nothing
+/// around it; one that did not fit the frame before is put in a vertical
+/// scroll area as high as the window lets it be, which the mouse wheel
+/// scrolls and which keeps the row the keys chose in view (egui moves the
+/// focus to it, and its rows stay focusable where they are scrolled out
+/// of sight). It opens at its top. A click on its scroll bar does not
+/// close the menu.
+pub fn menu_scroll<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.scope_id().with("mg-uikit-menu-scroll");
+    let room = menu_room(ui);
+    let tall = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if !tall {
+        let top = ui.min_rect().top();
+        let inner = add(ui);
+        let high = ui.min_rect().bottom() - top;
+        if high > room + 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, true));
+            ui.ctx().request_discard("a menu taller than the window, now scrolled");
+        }
+        return inner;
+    }
+    let mut scroll = egui::ScrollArea::vertical().id_salt(id).max_height(room);
+    // (Opened again: at its top, not where it was scrolled to before. A
+    // popup's first frame is its sizing pass.)
+    if ui.is_sizing_pass() {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    let output = scroll.show(ui, |ui| {
+        let inner = add(ui);
+        keep_focus_in_view(ui, id);
+        inner
+    });
+    if output.content_size.y <= room - 0.5 {
+        ui.data_mut(|d| d.remove::<bool>(id));
+    }
+    keep_open_on_scroll_bar(ui, output.id);
+    output.inner
+}
+
+/// [`menu_scroll`] for a popup menu built with egui's `Popup` (`menu`,
+/// `context_menu`, `from_response`): `popup.show_menu(add)` in place of
+/// `popup.show(add)`, so that the menu scrolls where it is taller than
+/// the window. A test of the app holds its menus to it.
+pub trait PopupMenu {
+    /// Shows the popup with `add` as its menu's rows, through
+    /// [`menu_scroll`].
+    fn show_menu<R>(self, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>>;
+}
+
+impl PopupMenu for egui::Popup<'_> {
+    fn show_menu<R>(self, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
+        self.show(|ui| menu_scroll(ui, add))
+    }
+}
+
+/// How high a menu's rows may be: the window's height less the menu's
+/// frame (its padding above and below and its border).
+fn menu_room(ui: &Ui) -> f32 {
+    let frame = ui.spacing().menu_margin.sum().y + 2.0 * ui.visuals().window_stroke.width;
+    (ui.ctx().content_rect().height() - frame).max(metrics::MENU_ROW)
+}
+
+/// Scrolls the row that took the focus into view, once, when the focus
+/// moved to another row of this menu (so it does not fight the wheel).
+fn keep_focus_in_view(ui: &Ui, id: egui::Id) {
+    let key = id.with("focus");
+    let focused = ui.memory(|m| m.focused());
+    let before = ui.data(|d| d.get_temp::<Option<egui::Id>>(key)).flatten();
+    if focused == before {
+        return;
+    }
+    ui.data_mut(|d| d.insert_temp(key, focused));
+    let row = focused.and_then(|f| ui.ctx().read_response(f));
+    if let Some(row) = row.filter(|r| r.layer_id == ui.layer_id()) {
+        ui.scroll_to_rect(row.rect, None);
+    }
+}
+
+/// Keeps a menu that closes on any click open where the click was on its
+/// scroll bar (`scroll`, the scroll area's id): egui closes such a menu on
+/// a click whose press began while it was open, a flag kept under the
+/// popup's id, which is its layer's.
+fn keep_open_on_scroll_bar(ui: &Ui, scroll: egui::Id) {
+    // (egui's id of a scroll area's vertical bar: its id with the axis.)
+    let bar = ui.ctx().read_response(scroll.with(1));
+    if bar.is_some_and(|b| b.clicked() || b.drag_stopped() || b.is_pointer_button_down_on()) {
+        let flag = ui.layer_id().id.with("press_started_while_open");
+        ui.ctx().data_mut(|d| d.remove::<bool>(flag));
+    }
 }
 
 /// A menu's separator: a 1 px `line-soft` line across the menu, 4 px

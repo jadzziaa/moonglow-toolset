@@ -34,6 +34,7 @@
 //! editor's header does (Options' old "Editors' toolbar buttons" is
 //! retired: M4's U23).
 
+use mg_uikit::PopupMenu as _;
 use std::cell::Cell;
 
 use egui::{FontId, Ui, vec2};
@@ -1470,7 +1471,7 @@ fn all_or_none_arrow(
     ui.painter().rect_filled(rect, corners, fill);
     mg_uikit::controls::paint_chevron(ui.painter(), rect.center(), 1.0, t.text_2);
     let r = r.on_hover_text("Show All or Show None");
-    egui::Popup::menu(&r).style(mg_uikit::menu_style).show(|ui| {
+    egui::Popup::menu(&r).style(mg_uikit::menu_style).show_menu(|ui| {
         all_or_none_rows(ui, all, none, pick, tips);
     });
 }
@@ -1658,7 +1659,7 @@ fn grid_toggle(
     }
     let mut v = squares.get();
     let width = r.rect.width();
-    menu.style(mg_uikit::menu_style).show(|ui| {
+    menu.style(mg_uikit::menu_style).show_menu(|ui| {
         ui.set_min_width(width);
         let chosen = header_menu::control_menu(ui, names::find(names::GRID), false, |ui| {
             mg_uikit::menu_check(ui, &mut on, names::GRID).on_hover_text("Show the tile grid");

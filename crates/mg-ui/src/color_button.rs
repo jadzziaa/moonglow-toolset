@@ -9,6 +9,7 @@
 use egui::color_picker::{Alpha, color_picker_hsva_2d, show_color_at};
 use egui::ecolor::Hsva;
 use egui::{Color32, Popup, PopupCloseBehavior, Response, Ui};
+use mg_uikit::PopupMenu as _;
 
 /// A color read from text as a clipboard holds it, or `None`.
 pub fn parse(text: &str) -> Option<Color32> {
@@ -127,20 +128,22 @@ fn edit_srgba_with(
     let mut pasted = if open || button.hovered() { take_paste(ui) } else { None };
     // (Its own id: egui's for a context menu is the picker's, which kept
     // the menu from opening.)
-    Popup::context_menu(&button).id(popup_id.with("menu")).style(mg_uikit::menu_style).show(|ui| {
-        if ui.button("Copy Color").on_hover_text("Its values, as 158, 151, 211").clicked() {
-            ui.copy_text(text_of(*srgba, alpha));
-            ui.close();
-        }
-        if ui
-            .button("Paste Color")
-            .on_hover_text("From the clipboard: 158, 151, 211, #9e97d3 or rgb(158, 151, 211)")
-            .clicked()
-        {
-            crate::widgets::ask_paste(ui.ctx(), popup_id.with("asked"));
-            ui.close();
-        }
-    });
+    Popup::context_menu(&button).id(popup_id.with("menu")).style(mg_uikit::menu_style).show_menu(
+        |ui| {
+            if ui.button("Copy Color").on_hover_text("Its values, as 158, 151, 211").clicked() {
+                ui.copy_text(text_of(*srgba, alpha));
+                ui.close();
+            }
+            if ui
+                .button("Paste Color")
+                .on_hover_text("From the clipboard: 158, 151, 211, #9e97d3 or rgb(158, 151, 211)")
+                .clicked()
+            {
+                crate::widgets::ask_paste(ui.ctx(), popup_id.with("asked"));
+                ui.close();
+            }
+        },
+    );
     // (Paste asked for from the menu: the clipboard comes as the next
     // frame's paste event, wherever the pointer is then; text that isn't
     // a color changes nothing.)
@@ -151,7 +154,7 @@ fn edit_srgba_with(
     }
     const COLOR_SLIDER_WIDTH: f32 = 275.0;
     let picker = Popup::menu(&button).id(popup_id).style(mg_uikit::menu_style);
-    picker.close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+    picker.close_behavior(PopupCloseBehavior::CloseOnClickOutside).show_menu(|ui| {
         // (A picker, not a menu's rows: its parts keep their gaps.)
         mg_uikit::menu_form(ui, |ui| {
             ui.spacing_mut().slider_width = COLOR_SLIDER_WIDTH;

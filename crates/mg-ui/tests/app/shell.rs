@@ -1529,9 +1529,7 @@ fn edit_menu_at_the_least_size(name: &str) -> (Harness<'static, Moonglow>, egui:
 
 /// Edit › Tile Heights holds the tile height commands, Shift Height… and
 /// Flatten Tiles… (ruling EM-1 B of 2026-12-09), and at the least window
-/// size the submenu's rows are inside the window. (The Edit menu itself
-/// still runs past the window's foot there: its rows from Update All
-/// Instances… down.)
+/// size the submenu's rows are inside the window.
 #[test]
 fn edit_tile_heights_holds_the_height_commands() {
     let (h, window) = edit_menu_at_the_least_size("ui-edit-tile-heights");
@@ -1545,6 +1543,75 @@ fn edit_tile_heights_holds_the_height_commands() {
     // (Not rows of the Edit menu itself.)
     let change = menu_row(&h, "Change Tileset…").expect("Edit › Change Tileset…").1;
     assert!((change.top() - entry.bottom()).abs() < 1.0, "Change Tileset… under Tile Heights");
+}
+
+/// The Edit menu at the least window size is taller than the window and
+/// scrolls (ruling EM-2 A): the menu inside the window, its last row
+/// below the foot until the wheel brings it in; every row the keys mark
+/// in view, round the ends both ways; and every row reached by the keys
+/// is one the wheel brought in.
+#[test]
+fn the_edit_menu_scrolls_at_the_least_size() {
+    let dir = mg_testkit::scratch_dir("ui-edit-menu-scrolls");
+    let path = sample_module(&dir);
+    let least = mg_ui::LEAST_WINDOW_SIZE + egui::Vec2::splat(TEST_FRAME);
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = harness(app, least.x, least.y);
+    settle(&mut h);
+    let window = h.ctx.content_rect();
+    h.get_by_label("Top Bar").get_by_label("Edit").click();
+    settle(&mut h);
+    const LAST: &str = "Convert Indentation to Spaces";
+    let last = menu_row(&h, LAST).expect("Edit's last row").1;
+    assert!(!window.contains_rect(last), "the menu taller than the window: {last:?}");
+    // The wheel: each row seen inside the window on the way down.
+    let mut wheeled = std::collections::BTreeSet::new();
+    let mut turns = 0;
+    loop {
+        let rows = h.query_all_by(|n| {
+            use egui::accesskit::Role;
+            matches!(n.role(), Role::Button | Role::CheckBox)
+        });
+        for n in rows {
+            if window.contains_rect(n.rect()) {
+                wheeled.insert(n.accesskit_node().label().unwrap_or_default());
+            }
+        }
+        if window.contains_rect(menu_row(&h, LAST).unwrap().1) {
+            break;
+        }
+        assert!(turns < 40, "the wheel reaches {LAST}");
+        let at = egui::pos2(last.center().x, window.center().y);
+        menu_wheel(&mut h, at, -40.0);
+        turns += 1;
+    }
+    let undo = menu_row(&h, "Undo");
+    assert!(undo.as_ref().is_none_or(|(_, r)| !window.contains_rect(*r)), "Undo out: {undo:?}");
+    // The keys (F10 and Right: Edit, its first row marked by the menu
+    // bar's own keys): Down round the menu, from its last row back to the
+    // top, then Up back over the top.
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    for key in [egui::Key::F10, egui::Key::ArrowRight] {
+        h.key_press(key);
+        for _ in 0..3 {
+            h.run();
+        }
+    }
+    let walked = walk_menu(&mut h);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(3);
+    let (last, rect) = chosen_row(&h).expect("a row chosen by the keys");
+    assert_eq!(Some(&last), walked.last());
+    assert!(window.contains_rect(rect), "the last row in view: {rect:?}");
+    for want in ["Module Properties", "Edit Areas Together…", "Advanced Search…"] {
+        assert!(walked.iter().any(|l| l.starts_with(want)), "{want} by the keys: {walked:?}");
+    }
+    for row in &walked {
+        assert!(wheeled.contains(row), "{row} brought in by the wheel too: {wheeled:?}");
+    }
 }
 
 /// A picture of the window at the least size with Edit › Tile Heights
