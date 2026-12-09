@@ -7032,6 +7032,59 @@ fn area_header_toolbar_widths() {
         }
         h.state_mut().settings.light_theme = light();
     }
+    // Each tool in hand at the same widths (the toolbar rework's TB-1 and
+    // TB-2: what the row holds with each, and where each item went).
+    {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection = Vec::new();
+    }
+    for tool in ["Select Tiles", "Paint", "Ruler", "Terrain"] {
+        for (width, selected) in cases {
+            if selected {
+                continue;
+            }
+            h.set_size(egui::vec2(width, 1000.0));
+            h.run_steps(6);
+            h.get_by_label("Area tools").get_by_label("Select Objects").click();
+            h.run_steps(2);
+            if tool == "Terrain" {
+                // (The Eraser's key over the view takes it as a brush.)
+                let view = h.state().area_views.get(&area).unwrap().rect;
+                h.event(egui::Event::PointerMoved(view.center()));
+                h.run_steps(2);
+                h.key_press(egui::Key::X);
+            } else {
+                h.get_by_label("Area tools").get_by_label(tool).click();
+            }
+            h.run_steps(8);
+            let record =
+                mg_uikit::header::records(&h.ctx, header).into_iter().next().expect("drawn");
+            let more: Vec<&str> = (record.places.iter())
+                .filter(|(_, p)| *p == mg_uikit::header::Place::More)
+                .map(|(n, _)| n.as_str())
+                .collect();
+            let cut: Vec<&str> = (record.places.iter())
+                .filter(|(_, p)| *p == mg_uikit::header::Place::Cut)
+                .map(|(n, _)| n.as_str())
+                .collect();
+            let row: Vec<String> = (record.places.iter())
+                .filter(|(_, p)| {
+                    !matches!(p, mg_uikit::header::Place::More | mg_uikit::header::Place::Cut)
+                })
+                .map(|(n, p)| format!("{n}:{p:?}"))
+                .collect();
+            writeln!(report, "== {tool}, window {width}: row {:.0} wide", record.row.width())
+                .unwrap();
+            writeln!(report, "  row: {}", row.join(", ")).unwrap();
+            writeln!(report, "  more: {}", more.join(", ")).unwrap();
+            if !cut.is_empty() {
+                writeln!(report, "  cut: {}", cut.join(", ")).unwrap();
+            }
+            h.key_press(egui::Key::Escape);
+            h.get_by_label("Area tools").get_by_label("Select Objects").click();
+            h.run_steps(2);
+        }
+    }
     // The least row on which each popover unfolds (the window widened
     // from 2560 in steps of 2): what the kit needs, measured.
     {
