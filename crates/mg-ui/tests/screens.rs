@@ -6713,6 +6713,93 @@ fn area_header_narrow() {
     shoot(&mut h, &dir, "area-header-wide");
 }
 
+/// The area header and the tool shelf with each tool in hand (Select
+/// Objects, Select Tiles, Paint, Ruler, Terrain with the Eraser), at a
+/// window 1600 wide (the Words form) and 1100 wide (the compact form):
+/// the area tab's top, its header, shelf, and compass, for the toolbar
+/// rework (`docs/area-toolbar-rework-proposal.md`). With the first-run
+/// card where the build has one (`first-run-card-{width}`). In
+/// `target/test-output/screens-toolbar-tools/`.
+#[test]
+#[ignore]
+fn area_header_tools() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-toolbar-tools");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    let mut recorded = false;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1600.0, 800.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(
+            move |ui, app: &mut Moonglow| {
+                if !recorded {
+                    recorded = true;
+                    mg_uikit::header::record_headers(ui.ctx());
+                }
+                app.ui(ui)
+            },
+            app,
+        );
+    themed(&mut h);
+    h.run_steps(3);
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(15);
+    // (The area tab's top: from the shelf's left to the window's right,
+    // from above the header to 260 points under it.)
+    let crop = |h: &mut Harness<'_, Moonglow>, width: f32, name: &str| {
+        h.run_steps(6);
+        let record =
+            mg_uikit::header::records(&h.ctx, "Area header").into_iter().next().expect("drawn");
+        let row = record.row;
+        let shelf = h.get_by_label("Area tools").rect();
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / width;
+        let x = ((shelf.left().min(row.left()) - 4.0) * ppp).max(0.0) as u32;
+        let y = ((row.top() - 4.0) * ppp).max(0.0) as u32;
+        let w = (image.width() - x).min(((width - shelf.left() + 4.0) * ppp) as u32);
+        let hh = ((row.height() + 264.0) * ppp) as u32;
+        let part = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        part.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    for width in [1600.0, 1100.0] {
+        h.set_size(egui::vec2(width, 800.0));
+        h.run_steps(8);
+        let w = width as u32;
+        crop(&mut h, width, &format!("first-run-card-{w}"));
+        if h.query_by_label("Got It").is_some() {
+            h.get_by_label("Got It").click();
+            h.run_steps(4);
+        }
+        for tool in ["Select Objects", "Select Tiles", "Paint", "Ruler"] {
+            h.get_by_label("Area tools").get_by_label(tool).click();
+            h.run_steps(4);
+            let tag = tool.to_lowercase().replace(' ', "-");
+            crop(&mut h, width, &format!("{tag}-{w}"));
+        }
+        // Terrain: the Eraser's key over the view takes it as a brush.
+        h.get_by_label("Area tools").get_by_label("Select Objects").click();
+        h.run_steps(2);
+        let view = h.state().area_views.get(&area).unwrap().rect;
+        h.event(egui::Event::PointerMoved(view.center()));
+        h.run_steps(2);
+        h.key_press(egui::Key::X);
+        h.run_steps(4);
+        crop(&mut h, width, &format!("terrain-{w}"));
+        h.key_press(egui::Key::Escape);
+        h.get_by_label("Area tools").get_by_label("Select Objects").click();
+        h.run_steps(4);
+    }
+}
+
 /// The unfolded header's held menus (WideArea: Shadows, Grid and
 /// Walkmesh, each opened by a right click), cropped to the button and its
 /// menu, in both themes, and the Grid menu with a radio's tooltip: their
