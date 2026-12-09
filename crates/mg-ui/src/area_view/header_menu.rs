@@ -136,7 +136,13 @@ pub(crate) fn header_list(ui: &mut Ui, hidden: &mut Vec<String>) {
         ui.add_space(4.0);
         ui.strong(heading.name());
         let controls: Vec<&Control> = CONTROLS.iter().filter(|c| c.heading == heading).collect();
-        egui::Grid::new(("area-header-list", heading.name())).num_columns(columns).show(ui, |ui| {
+        // (Columns of one width under every heading, so that they line
+        // up down the page.)
+        let grid = egui::Grid::new(("area-header-list", heading.name()))
+            .num_columns(columns)
+            .spacing([12.0, 4.0])
+            .min_col_width(room / columns as f32 - 12.0);
+        grid.show(ui, |ui| {
             for (i, c) in controls.iter().enumerate() {
                 let mut shown = !hidden.iter().any(|h| h == c.name);
                 if ui.check_box(&mut shown, c.name).changed() {
