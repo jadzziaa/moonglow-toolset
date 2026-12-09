@@ -897,6 +897,11 @@ pub struct Settings {
     /// stay visible. Written only when true.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hide_properties: bool,
+    /// Edit Areas Together opens in a tab of its own (its Move to Tab), not
+    /// in the Right Dock (its Move to Right Dock: BR89). Written only when
+    /// true.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub areas_together_in_tab: bool,
     /// A script's Reference and Help hidden (View › Reference Pane, its
     /// header's switch): its window's right pane, or the Right Dock's two
     /// panels. Written only when true.

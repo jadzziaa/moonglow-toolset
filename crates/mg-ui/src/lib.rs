@@ -4095,6 +4095,13 @@ impl Moonglow {
         if *tab == Tab::Plugins {
             self.plugins.install_note = None;
         }
+        // (Edit Areas Together's tab closed by its close button or menu:
+        // the tool closes, as its Close does, and is not reopened by
+        // Reopen Closed Tab without its state. BR89.)
+        if *tab == Tab::AreasTogether {
+            crate::tool_sections::close(self, crate::shell::Panel::AreasTogether);
+            return;
+        }
         if side_doc::is_side(tab) || matches!(tab, Tab::Options) {
             return;
         }

@@ -1933,8 +1933,13 @@ pub(crate) fn together_panel(
         (false, true) => CANCEL_ALL_UNDER,
     };
     let other = Some(("Cancel All", can, tip));
-    let (mut answer, cancel) =
-        crate::tool_sections::actions_with(ui, keys, main, other, leave, detail, None);
+    let end = Some(crate::tool_sections::move_button(app));
+    let (mut answer, cancel, moved) =
+        crate::tool_sections::actions_with(ui, keys, main, other, leave, detail, None, end);
+    if moved {
+        let to_tab = !crate::tool_sections::in_tab(app);
+        crate::tool_sections::move_together(app, to_tab);
+    }
     if cancel {
         app.tools.cancel_all = true;
         ui.ctx().request_repaint();

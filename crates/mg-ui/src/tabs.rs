@@ -91,6 +91,10 @@ pub enum Tab {
     /// installed, each one's state, Allow, Remove, Settings and Run Tests,
     /// this project's plugins and the Console (`plugins::tab`).
     Plugins,
+    /// Edit Areas Together in a tab of its own, out of the Right Dock (its
+    /// Move to Tab; BR89): the same tool, which its tab's menu can move to
+    /// a new window (`tool_sections::tab`).
+    AreasTogether,
     /// What an object placed in an area looks like, in the 3D viewer.
     InstanceModel { area: mg_core::ResRef, path: mg_edit::GffPath },
     /// A tile of a tileset (its index), to look at: its model and what
@@ -240,6 +244,7 @@ impl Tab {
             Tab::PlaceableGallery => "placeable-gallery",
             Tab::Options => "options",
             Tab::Plugins => "plugins",
+            Tab::AreasTogether => "areas-together",
             Tab::Tile { .. } => "tile",
             Tab::PluginPanel { .. } => "plugin-panel",
         }
@@ -320,9 +325,10 @@ impl Tab {
     /// kind that never has a window of its own (an area, the Welcome
     /// page) or one this version does not know.
     pub(crate) fn taller_of_kind(kind: &str) -> Option<f32> {
-        const FORMS: [&str; 9] = [
+        const FORMS: [&str; 10] = [
             "module-properties",
             "area-properties",
+            "areas-together",
             "options",
             "blueprint",
             "blueprints",
@@ -757,6 +763,7 @@ impl Viewer<'_> {
             Tab::AdvancedSearch => crate::search::ui(self.app, ui),
             Tab::PlaceableGallery => crate::appearance_gallery::ui(self.app, ui),
             Tab::Plugins => crate::plugins::tab(self.app, ui),
+            Tab::AreasTogether => crate::tool_sections::tab(self.app, ui),
             Tab::Options => crate::options::ui(self.app, ui),
             Tab::Tile { tileset, tile } => crate::tile_view::ui(self.app, ui, *tileset, *tile),
             Tab::PluginPanel { plugin, panel } => {
@@ -1197,6 +1204,7 @@ pub(crate) fn name(app: &mut Moonglow, tab: &Tab) -> String {
         Tab::AdvancedSearch => "Advanced Search".into(),
         Tab::PlaceableGallery => "Appearance Gallery".into(),
         Tab::Plugins => "Plugins".into(),
+        Tab::AreasTogether => crate::shell::Panel::AreasTogether.name().into(),
         Tab::Options => "Options".into(),
         Tab::Tile { tileset, tile } => {
             // (As an open area has the tileset: not read for a title.)
@@ -1327,6 +1335,7 @@ pub(crate) fn icon(tab: &Tab) -> mg_uikit::Icon {
         Tab::AdvancedSearch => I::Search,
         Tab::PlaceableGallery => I::Gallery,
         Tab::Plugins => I::Plugin,
+        Tab::AreasTogether => I::Together,
         Tab::Options => I::Settings,
         Tab::Tile { .. } => I::Tile,
         // (The plugin API names no icons: a panel is the plugins'.)
@@ -1813,6 +1822,7 @@ mod tests {
             (Tab::AdvancedSearch, I::Search),
             (Tab::PlaceableGallery, I::Gallery),
             (Tab::Plugins, I::Plugin),
+            (Tab::AreasTogether, I::Together),
             (Tab::Options, I::Settings),
             (Tab::InstanceModel { area: r, path }, I::Model),
             (Tab::Tile { tileset: r, tile: 0 }, I::Tile),
@@ -1852,6 +1862,7 @@ mod tests {
                 | Tab::AdvancedSearch
                 | Tab::PlaceableGallery
                 | Tab::Plugins
+                | Tab::AreasTogether
                 | Tab::Options
                 | Tab::InstanceModel { .. }
                 | Tab::Tile { .. }

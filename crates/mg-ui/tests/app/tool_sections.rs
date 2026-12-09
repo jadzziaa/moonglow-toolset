@@ -1336,3 +1336,100 @@ fn cancel_all_keeps_a_typed_line_undone_above_it_for_redo() {
     let back = ws.doc(&are).unwrap().root.locstring("Name").cloned().unwrap();
     assert_eq!(back.strref.0, mg_core::StrRef::CUSTOM_FLAG + 1, "the name names it");
 }
+
+/// Edit Areas Together moves out of the Right Dock (its Move to Tab, at
+/// its actions' end) into a tab of its own, which its menu's Move to New
+/// Window takes to a window, its ticks kept; it opens there again after
+/// Close, and Move to Right Dock takes it back (BR89: it stood in the
+/// Right Dock alone, under the Preview, the Palette squeezed).
+#[test]
+fn edit_areas_together_moves_to_a_tab_and_a_new_window() {
+    // (In Floating, Options' Open editors, its tab opens as a window.)
+    let mut h = together_harness("br89-together-window", 4, 1280.0, 720.0);
+    h.state_mut().settings.open_editors = mg_ui::OpenEditors::Floating;
+    open_together(&mut h);
+    h.get_by_label("Move to Tab").click();
+    settle(&mut h);
+    let floats = h.state().dock.find_tab(&mg_ui::Tab::AreasTogether).map(|p| p.surface.is_main());
+    assert_eq!(floats, Some(false), "Floating: a window of its own");
+    // In Tabs (a new installation's), a tab.
+    let mut h = together_harness("br89-together-tab", 4, 1280.0, 720.0);
+    h.state_mut().settings.open_editors = mg_ui::OpenEditors::Tabs;
+    open_together(&mut h);
+    assert_eq!(h.state().right_dock_shows(), Some(mg_ui::Panel::AreasTogether));
+    for _ in 0..2 {
+        key(&mut h, Key::ArrowDown);
+        key(&mut h, Key::Space);
+    }
+    let checked = ticked(&h);
+    assert_eq!(checked.len(), 2, "two areas checked");
+    let tab = mg_ui::Tab::AreasTogether;
+    let in_main = |h: &Harness<'_, Moonglow>| {
+        h.state().dock.find_tab(&mg_ui::Tab::AreasTogether).map(|p| p.surface.is_main())
+    };
+    assert_eq!(in_main(&h), None, "no tab while it is in the Right Dock");
+    h.get_by_label("Move to Tab").click();
+    settle(&mut h);
+    assert_eq!(in_main(&h), Some(true), "a tab of its own");
+    assert_ne!(h.state().right_dock_shows(), Some(mg_ui::Panel::AreasTogether), "out of the dock");
+    assert_eq!(ticked(&h), checked, "its ticks kept");
+    assert!(h.state().settings.areas_together_in_tab, "kept in the settings");
+    h.get_by_label("area0002 (Area 2)");
+    // Its tab's menu moves it to a new window.
+    doc_tab(&h, "Edit Areas Together").click_secondary();
+    until(&mut h, "the tab's menu", |h| h.query_by_label("Move to New Window").is_some());
+    popup_item(&h, "Move to New Window").click();
+    settle(&mut h);
+    assert_eq!(in_main(&h), Some(false), "in a window of its own");
+    assert_eq!(ticked(&h), checked, "its ticks kept in the window");
+    // Closed, it opens in its tab again.
+    h.get_by_label("Close").click();
+    settle(&mut h);
+    assert!(h.state().areas_together_ticked().is_none(), "closed");
+    assert_eq!(in_main(&h), None, "its tab gone with it");
+    open_together(&mut h);
+    assert!(in_main(&h).is_some(), "opened in its tab");
+    assert_ne!(h.state().right_dock_shows(), Some(mg_ui::Panel::AreasTogether));
+    // Its tab's close button closes the tool.
+    assert!(h.state().areas_together_ticked().is_some());
+    h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![tab.clone()]));
+    settle(&mut h);
+    assert!(h.state().areas_together_ticked().is_none(), "closed with its tab");
+    // Move to Right Dock takes it back, and it opens there again.
+    open_together(&mut h);
+    h.get_by_label("Move to Right Dock").click();
+    settle(&mut h);
+    assert_eq!(in_main(&h), None, "its tab gone");
+    assert_eq!(h.state().right_dock_shows(), Some(mg_ui::Panel::AreasTogether), "in the dock");
+    assert!(!h.state().settings.areas_together_in_tab);
+    assert!(h.state().areas_together_ticked().is_some(), "still open");
+}
+
+/// BR89's pictures: Edit Areas Together in the Right Dock with the
+/// Preview in front (its Move to Tab at its actions' end), then in its
+/// tab, two areas checked. By hand:
+/// `cargo test -p mg-ui --test app br89_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn br89_pictures() {
+    let Some((mut h, _area)) = area_harness("br89-pictures") else { return };
+    h.set_size(egui::vec2(1400.0, 900.0));
+    h.state_mut().settings.open_editors = mg_ui::OpenEditors::Tabs;
+    show_palette(h.state_mut());
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Preview));
+    settle(&mut h);
+    open_together(&mut h);
+    picture_of(&mut h, "br89-in-dock", "Move to Tab", |h| {
+        h.query_by_label("Move to Tab").is_some()
+    });
+    key(&mut h, Key::ArrowDown);
+    key(&mut h, Key::Space);
+    h.get_by_label("Move to Tab").click();
+    settle(&mut h);
+    picture_of(&mut h, "br89-in-tab", "its tab", |h| {
+        h.query_by_label("Move to Right Dock").is_some()
+    });
+    doc_tab(&h, "Edit Areas Together").click_secondary();
+    until(&mut h, "the tab's menu", |h| h.query_by_label("Move to New Window").is_some());
+    picture(&mut h, "br89-tab-menu");
+}

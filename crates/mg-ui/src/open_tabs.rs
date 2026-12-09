@@ -471,8 +471,11 @@ fn plain_text(tab: &Tab) -> Option<String> {
         },
         Tab::Tile { tileset, tile } => format!("tile:{tileset}:{tile}"),
         Tab::PluginPanel { plugin, panel } => format!("plugin-panel:{plugin}/{panel}"),
+        // (Edit Areas Together's tab goes with its tool, which a module
+        // opened again does not have: not kept.)
         Tab::Welcome
         | Tab::NoArea
+        | Tab::AreasTogether
         | Tab::References
         | Tab::Hak(_)
         | Tab::Table(_)

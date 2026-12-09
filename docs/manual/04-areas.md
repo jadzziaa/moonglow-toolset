@@ -3554,7 +3554,9 @@ module tree also has the command. The command shows the dock if it was
 hidden or folded. It puts the section in front and gives it the keys. At
 the top of the section are **Open in Tab**, **Cancel All**, and
 **Close**. Beside them, the section says how many areas are checked ("3
-areas checked"). A rail of pages at its left has **Areas**, which lists
+areas checked"). At the right end of that row, **Move to Tab** moves the
+tool into a tab of its own, which can go to a new window ([The
+docks](02-main-window.md#the-docks)). A rail of pages at its left has **Areas**, which lists
 the areas of the module for you to check. The rail also has the pages
 that edit them (below). You can narrow the list in these ways:
 

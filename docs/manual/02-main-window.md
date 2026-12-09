@@ -480,6 +480,14 @@ with its name in its tooltip. The icon of Edit Areas Together is the icon
 of the Together switch on the header of the area. Custom Light and Bake
 have their own icons.
 
+Edit Areas Together can also be a tab. Click **Move to Tab** (the icon at
+the right end of its row of actions). The section goes into a tab of its
+own, with its checked areas, its page, and its edits. To put the tab in a
+window of its own, right-click the tab and click **Move to New Window**.
+In the tab, **Move to Right Dock** puts the tool back in the dock.
+Moonglow keeps your choice: the command then opens the tool where you
+put it last. If you close the tab, the tool closes, as **Close** does.
+
 **Sizes.** What is folded stays folded the next time that Moonglow
 starts, and the sizes of the docks stay too. In a window too small for
 the size of a dock, Moonglow draws the dock smaller:
