@@ -83,7 +83,8 @@ is in its tip) or in More:
   Dock shows two columns. In the unfolded row:
   - **Day** and **Night** are side by side.
   - **Use Area Lighting**, **Shadows**, and **Fog** show with their
-    words.
+    words. Use Area Lighting shows the word "Lighting", the name of its
+    popover. Its tip gives its full name.
   - An arrow is attached to the right side of **Use Area Lighting**.
     Click the arrow to open the Lighting controls that are not on the
     row: the kinds of shadows and their quality, **Player's Light**, and

@@ -450,6 +450,11 @@ The owner ruled every point A on 2026-12-08. The build (branch
   Every Control: its rows are hidden one by one from their own menus.
 - **Show Every Control** is in the View group, before Customize Header…
   (Properties), as the menu model orders its groups.
+- **Use Area Lighting keeps the word "Lighting"** on the wide row, as
+  the switch in the popover's title row: the popover's name, so that the
+  row's width (and where the popovers unfold) stays as measured. Its
+  accessible name, its tip, its menu, Quick Open, and Options say Use
+  Area Lighting.
 - **Fog's tooltip** says what it does ("Draw the area's fog"), since its
   words show beside the pointer on the row where it stands.
 - **The first-run card** is shown only by the desktop app
