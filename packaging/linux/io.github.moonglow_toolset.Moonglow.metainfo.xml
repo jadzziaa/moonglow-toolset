@@ -45,6 +45,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.22.0" date="2026-12-09">
+      <description>
+        <p>The context menus have one order and the same names everywhere.
+        The area view's header is reworked, with a tour for new builders
+        and a table for Aurora builders in the manual. Edit Areas Together
+        opens in a tab, and Build Module remembers its check boxes.</p>
+      </description>
+    </release>
     <release version="5.21.2" date="2026-12-08">
       <description>
         <p>W, A, S, and D move the area view's camera after a click on a
