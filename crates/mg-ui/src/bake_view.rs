@@ -215,7 +215,6 @@ pub(crate) fn menu_items(app: &mut Moonglow, view: &mut crate::area_view::AreaVi
         // (The view is out of `app.area_views` while it is drawn, as
         // this menu is: `open` sets what it shows on it here.)
         view.object_walkmesh = true;
-        view.hide_overlays = false;
         ui.close();
     }
     if !baked.is_empty()
@@ -232,15 +231,15 @@ pub(crate) fn menu_items(app: &mut Moonglow, view: &mut crate::area_view::AreaVi
 }
 
 /// Opens the panel on placeables `objects` of `area`, with its plan, and
-/// the area view's Object Walkmeshes on (to see before and after), and
-/// its overlays shown (the header's Overlays switch on, kept so).
+/// the area view's Object Walkmeshes on, kept so (the header's Walkmesh
+/// switch on, to see before and after; the Overlays switch does not hide
+/// the walkmeshes: the owner's ruling BR91 A).
 pub(crate) fn open(app: &mut Moonglow, area: ResRef, objects: Vec<usize>) {
     let plan = plan_for(app, area, &objects);
     if let Some(v) = app.area_views.get_mut(&area) {
         v.object_walkmesh = true;
-        v.hide_overlays = false;
     }
-    app.settings.hide_overlays = false;
+    app.settings.area_object_walkmesh = true;
     let planned_at = changed_at(app, area);
     app.bake.draft = Some(BakeDraft { area, objects, plan, planned_at });
     // (Brought with its keys, open before or not: M4's U29.)

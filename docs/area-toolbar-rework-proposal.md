@@ -477,8 +477,9 @@ of the header and supersedes the area toolbar proposal's rulings 3A to
   wide row it unfolds into an icon switch and an arrow joined to it, as
   Lighting and Overlays do. Elsewhere it is a button with its words, or
   an icon in the compact header. The Overlays popover keeps five
-  overlays, and its switch no longer hides the walkmeshes (to confirm
-  with the owner). It is still one control to hide, under the Overlays
+  overlays, and its switch no longer hides the walkmeshes (the owner's
+  ruling BR91 A). Bake Walkmesh to Transform turns on Object Walkmeshes
+  (kept) and leaves the Overlays switch alone. It is still one control to hide, under the Overlays
   heading of Options › Area › Header, and the two commands (Ground
   Walkmesh, Object Walkmeshes) are unchanged.
 - **Shadows on the wide row is a split button as Lighting is**: a switch

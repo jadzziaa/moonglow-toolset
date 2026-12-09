@@ -632,8 +632,6 @@ The **Overlays** popover holds what is drawn over the area.
 - While the switch is off, the Overlays button stays on the header, even
   if all its rows are hidden (with the header's right-click menu). Thus
   you can turn it on again.
-- **Bake Walkmesh to Transform** turns the switch on, and **Object
-  Walkmeshes** too, to show the walkmeshes before and after.
 
 The overlays are:
 
@@ -755,6 +753,9 @@ shows where creatures can walk. The Overlays switch does not hide it.
     of their faces is. The game goes round a placeable's walkmesh of
     Dirt as it goes round one of Nonwalk.
 - The walkmeshes of the selection are brighter.
+- **Bake Walkmesh to Transform** turns on **Object Walkmeshes**, to show
+  the walkmeshes before and after. It does not change the Overlays
+  switch.
 - Moonglow remembers which walkmeshes are on and your choice, for the
   areas that you open after.
 - An object's walkmesh stands where the object stands, turned by its
