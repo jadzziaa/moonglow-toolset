@@ -98,6 +98,12 @@ pub enum Cmd {
     /// The area view's Ruler, on or off: the distance, height and angle
     /// between two points.
     Ruler,
+    /// The area view's Select Objects (the tool shelf's): every other tool
+    /// put down. No key at first.
+    SelectObjects,
+    /// The area view's Terrain (the tool shelf's): the Palette on its
+    /// Tiles type, to take a brush from. No key at first.
+    Terrain,
     /// The tiles palette's tile tools: chosen as brushes, or with tiles
     /// selected in Select Tiles, at once on them
     /// (`terrain_mode::tool_keys`).
@@ -200,7 +206,7 @@ const SHIFT: Modifiers = Modifiers::SHIFT;
 const NONE: Modifiers = Modifiers::NONE;
 
 impl Cmd {
-    pub const ALL: [Cmd; 97] = [
+    pub const ALL: [Cmd; 99] = [
         Cmd::NewModule,
         Cmd::OpenModule,
         Cmd::Save,
@@ -225,6 +231,8 @@ impl Cmd {
         Cmd::SelectTiles,
         Cmd::PaintPlaceables,
         Cmd::Ruler,
+        Cmd::SelectObjects,
+        Cmd::Terrain,
         Cmd::Eraser,
         Cmd::RefineTile,
         Cmd::NextTileAppearance,
@@ -329,9 +337,11 @@ impl Cmd {
             Cmd::CommandPalette => ("command-palette", None, General),
             Cmd::QuickOpen => ("quick-open", None, General),
             Cmd::ReorientCamera => ("reorient-camera", None, General),
-            Cmd::SelectTiles => ("select-tiles", Some("Select Tiles or Objects"), Area),
-            Cmd::PaintPlaceables => ("paint-placeables", Some("Paint Placeables"), Area),
+            Cmd::SelectTiles => ("select-tiles", Some("Select Tiles"), Area),
+            Cmd::PaintPlaceables => ("paint-placeables", Some("Paint"), Area),
             Cmd::Ruler => ("ruler", Some("Ruler"), Area),
+            Cmd::SelectObjects => ("select-objects", Some("Select Objects"), Area),
+            Cmd::Terrain => ("terrain-tool", Some("Terrain"), Area),
             Cmd::Eraser => ("tile-eraser", Some("Eraser (Tiles)"), Area),
             Cmd::RefineTile => ("refine-tile", Some("Refine Tile"), Area),
             Cmd::NextTileAppearance => ("next-tile-appearance", Some("Next Tile Appearance"), Area),
@@ -466,6 +476,8 @@ impl Cmd {
             // (The owner's request of 3 December 2026: given after builders
             // had given keys of their own, it gives way too.)
             Cmd::Ruler => vec![k(NONE, Key::M)],
+            // (The toolbar rework, TB-6: no key at first.)
+            Cmd::SelectObjects | Cmd::Terrain => vec![],
             // (Moonglow's tools: Aurora has none of them but the Eraser,
             // which has no key there.)
             Cmd::Eraser => vec![k(NONE, Key::X)],

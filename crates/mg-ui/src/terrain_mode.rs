@@ -414,6 +414,19 @@ pub(crate) fn tool_keys(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView) 
     else {
         return;
     };
+    take_tool(app, view, tileset, brush, shift);
+}
+
+/// The tile tool `brush` as its key takes it: on the tiles selected in
+/// Select Tiles, else chosen as a brush, or put down if it is the one in
+/// hand (the header's Eraser with Terrain in hand too).
+pub(crate) fn take_tool(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    tileset: ResRef,
+    brush: Brush,
+    shift: bool,
+) {
     let target = if brush == Brush::Refine { app.palette.tile_choice } else { None };
     if view.tile_mode && !view.tile_selection.is_empty() {
         if let Some(what) = on_selection(brush, target, shift) {

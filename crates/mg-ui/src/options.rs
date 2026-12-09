@@ -67,6 +67,9 @@ pub(crate) const PAGES: [(OptionsPage, &str); 11] = [
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OptionsDraft {
     pub page: OptionsPage,
+    /// The section of the page to scroll to once it is drawn (by its
+    /// heading's words), then let go of.
+    pub scroll_to: Option<&'static str>,
     /// The settings the draft was made from ([`OptionsDraft::apply`]).
     pub opened: Option<Box<Settings>>,
     pub game_root: String,
@@ -493,6 +496,7 @@ impl OptionsDraft {
     pub fn from_settings(s: &Settings) -> OptionsDraft {
         OptionsDraft {
             page: OptionsPage::default(),
+            scroll_to: None,
             opened: Some(Box::new(s.clone())),
             keymap: crate::keys::Keymap::new(&s.key_bindings),
             plugin_commands: Vec::new(),
@@ -1400,12 +1404,15 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                     mg_uikit::icon_label(ui, mg_uikit::Icon::Warning, Some(warn), text);
                 }
                 ui.add_space(crate::widgets::SECTION_GAP);
-                crate::widgets::section_heading(ui, "Header");
+                let heading = crate::widgets::section_heading(ui, "Header");
+                if draft.scroll_to.take_if(|s| *s == "Header").is_some() {
+                    heading.scroll_to_me(Some(egui::Align::TOP));
+                }
                 ui.weak(
-                    "The controls the area's header shows, on its row and in its \
-                                 popovers (right-click the header for the same).",
+                    "The controls the area's header, tool shelf, and compass show, in the \
+                     row's order. Right-click a control to hide it.",
                 );
-                crate::area_view::toolbar_menu(ui, &mut draft.hidden_area_tools, true);
+                crate::area_view::header_menu::header_list(ui, &mut draft.hidden_area_tools);
             }
             OptionsPage::Verify => verify(ui, draft),
             OptionsPage::TestModule => test_module_page(ui, draft),

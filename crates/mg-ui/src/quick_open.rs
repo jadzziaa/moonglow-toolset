@@ -593,20 +593,38 @@ pub(crate) struct CommandRow {
     pub(crate) row: commands::Row,
     name_fold: String,
     menu_fold: String,
+    /// Its other words folded (Aurora's caption, `Row::also`).
+    also_fold: String,
 }
 
 impl CommandRow {
     pub(crate) fn new(row: commands::Row) -> CommandRow {
-        CommandRow { name_fold: fold(&row.label), menu_fold: fold(&row.menu), row }
+        CommandRow {
+            name_fold: fold(&row.label),
+            menu_fold: fold(&row.menu),
+            also_fold: fold(&row.also),
+            row,
+        }
     }
 
-    /// How it matches, if it does: by its name, else (last) with its menu's.
+    /// How it matches, if it does: by its name or its other words (the
+    /// better of the two), else (last) with its menu's.
     pub(crate) fn score(&self, needle: &Needle, query: &str) -> Option<Tier> {
-        tier_of(&self.name_fold, query)
-            .or_else(|| needle.finds_in(&[&self.name_fold]).then_some(Tier::Scattered))
-            .or_else(|| {
-                needle.finds_in(&[&self.name_fold, &self.menu_fold]).then_some(Tier::WithMenu)
-            })
+        let by = |field: &str| {
+            (!field.is_empty())
+                .then(|| {
+                    tier_of(field, query)
+                        .or_else(|| needle.finds_in(&[field]).then_some(Tier::Scattered))
+                })
+                .flatten()
+        };
+        let named = match (by(&self.name_fold), by(&self.also_fold)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        named.or_else(|| {
+            needle.finds_in(&[&self.name_fold, &self.menu_fold]).then_some(Tier::WithMenu)
+        })
     }
 }
 
@@ -1205,6 +1223,8 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::AdvancedSearch
         | Id::GoToStart
         | Id::ReorientCamera
+        | Id::Header(_)
+        | Id::AreaViewTour
         | Id::Factions
         | Id::Journal
         | Id::TalkTable
@@ -1852,7 +1872,12 @@ fn command_hit(app: &Moonglow, ctx: &egui::Context, row: &commands::Row) -> Hit 
     Hit {
         target: Target::Command(row.choice.clone()),
         name: row.label.clone(),
-        detail: row.menu.clone(),
+        // (Its Aurora caption beside its menu, so that a builder who typed
+        // it sees why the row was found.)
+        detail: match row.also.as_str() {
+            "" => row.menu.clone(),
+            also => format!("{} · Aurora: {also}", row.menu),
+        },
         icon,
         key: app.keymap.label_of(&row.key_id, ctx),
         enabled: row.enabled,
@@ -1902,6 +1927,7 @@ fn results_sig(app: &Moonglow, ctx: &egui::Context, commands: &[commands::Row]) 
         c.menu.hash(&mut h);
         c.key_id.hash(&mut h);
         c.enabled.hash(&mut h);
+        c.also.hash(&mut h);
     }
     app.keymap.fingerprint().hash(&mut h);
     (ctx.os() as u8).hash(&mut h);
@@ -2426,6 +2452,7 @@ mod tests {
                 menu: menu.into(),
                 key_id: String::new(),
                 enabled: true,
+                also: String::new(),
             })
         };
         let rows = vec![

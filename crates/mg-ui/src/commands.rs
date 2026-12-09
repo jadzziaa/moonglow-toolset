@@ -95,6 +95,12 @@ pub enum Id {
     /// The camera of the area shown turned to face north again (the
     /// compass's Reorient Camera).
     ReorientCamera,
+    /// A toggle of the area header, on the area in front (the toolbar
+    /// rework's TB-6): no key at first.
+    Header(crate::area_view::controls::Toggle),
+    /// Help › Area View Tour: the card of the first run over the area in
+    /// front again (TB-8).
+    AreaViewTour,
     TestModule,
     TestChoose,
     /// Test Module's local server stopped (and the game joined to it):
@@ -332,7 +338,14 @@ pub const MENUS: [(&str, &[Item]); 8] = [
     ),
     (
         "Help",
-        &[Do(Id::Manual), Do(Id::CommandPalette), Separator, Do(Id::CheckUpdates), Do(Id::About)],
+        &[
+            Do(Id::Manual),
+            Do(Id::AreaViewTour),
+            Do(Id::CommandPalette),
+            Separator,
+            Do(Id::CheckUpdates),
+            Do(Id::About),
+        ],
     ),
 ];
 
@@ -428,6 +441,8 @@ impl Id {
             out.push(Id::QuickOpen);
             // (The compass's button's: no menu has it.)
             out.push(Id::ReorientCamera);
+            // (The area header's toggles: no menu has them.)
+            out.extend(crate::area_view::controls::Toggle::all().into_iter().map(Id::Header));
             out.extend([Id::CloseTab, Id::NextTab, Id::PreviousTab, Id::ReopenTab]);
             out.push(Id::MaximizeWindow);
             out.extend([Id::NextPane, Id::PreviousPane]);
@@ -543,6 +558,7 @@ impl Id {
             ),
             Id::AreaWizard => ("area-wizard", "Area Wizard…", ""),
             Id::CreatureWizard => ("creature-wizard", "Creature Wizard…", ""),
+            Id::Header(toggle) => return (toggle.id().into(), toggle.name(), toggle.hint()),
             Id::Wizard(kind) => {
                 let what = kind.label().trim_end_matches('s');
                 let id = format!("{}-wizard", what.to_ascii_lowercase().replace(' ', "-"));
@@ -659,6 +675,11 @@ impl Id {
                 "Install a plugin from its zip archive. It stays off until you enable it.",
             ),
             Id::Manual => ("manual", "User Manual", ""),
+            Id::AreaViewTour => (
+                "area-view-tour",
+                "Area View Tour",
+                "Show the card that names the parts of the area view again",
+            ),
             Id::CommandPalette => (
                 "command-palette",
                 "Command Palette…",
@@ -900,7 +921,9 @@ impl Id {
             | Id::ShiftHeight
             | Id::ChangeTileset
             | Id::AreaStatistics
-            | Id::ReorientCamera => shown_area(app).is_some(),
+            | Id::ReorientCamera
+            | Id::Header(_)
+            | Id::AreaViewTour => shown_area(app).is_some(),
             Id::IndentToTabs | Id::IndentToSpaces => script_in_front(app).is_some(),
             Id::PackTarget => self.shown(app),
             // (A project's or a module folder's: a .mod's folder holds
@@ -969,6 +992,8 @@ impl Id {
             | Id::ChangeTileset
             | Id::AreaStatistics
             | Id::ReorientCamera
+            | Id::Header(_)
+            | Id::AreaViewTour
                 if open =>
             {
                 "It acts on the area shown last, and no area's view is open"
@@ -1176,6 +1201,25 @@ impl Id {
                 if let Some(view) = shown_area(app).and_then(|a| app.area_views.get_mut(&a)) {
                     crate::area_view::tools::reorient(view);
                 }
+                return;
+            }
+            Id::Header(crate::area_view::controls::Toggle::TileProperties) => {
+                let s = &mut app.settings;
+                s.hide_tile_properties = !s.hide_tile_properties;
+                if !s.hide_tile_properties {
+                    app.actions.push(Action::ShowPanel(crate::Panel::TileProperties));
+                }
+                return;
+            }
+            // (Done by the header, as a click on the toggle would be.)
+            Id::Header(toggle) => {
+                if let Some(view) = shown_area(app).and_then(|a| app.area_views.get_mut(&a)) {
+                    view.asked.push(toggle);
+                }
+                return;
+            }
+            Id::AreaViewTour => {
+                app.area_tour = shown_area(app);
                 return;
             }
             Id::FullScreen => {
@@ -2440,6 +2484,9 @@ pub(crate) struct Row {
     /// The id its keys are kept under.
     pub(crate) key_id: String,
     pub(crate) enabled: bool,
+    /// Other words Quick Open finds it by (Aurora's caption for the same
+    /// command: "Display Grid" for Grid, TB-6); empty where none.
+    pub(crate) also: String,
 }
 
 /// Every command Quick Open offers, in the menus' order (`quick_open`
@@ -2449,12 +2496,17 @@ pub(crate) struct Row {
 pub(crate) fn found(app: &Moonglow) -> Vec<Row> {
     let window =
         Id::all().into_iter().filter(|id| *id != Id::CommandPalette && id.shown(app)).map(|id| {
+            let (menu, also) = match id {
+                Id::Header(t) => ("Area Header", t.aurora().unwrap_or_default()),
+                _ => (menu_of(id).unwrap_or_default(), ""),
+            };
             Row {
                 choice: Choice::Window(id),
                 label: id.label(app),
-                menu: menu_of(id).unwrap_or_default().to_string(),
+                menu: menu.to_string(),
                 key_id: id.id(),
                 enabled: id.enabled(app),
+                also: also.to_string(),
             }
         });
     let plugin_commands = app.plugin_commands_cached();
@@ -2464,6 +2516,7 @@ pub(crate) fn found(app: &Moonglow) -> Vec<Row> {
         menu: c.plugin_name.clone(),
         key_id: c.key_id.clone(),
         enabled: app.ws.is_some(),
+        also: String::new(),
     });
     // (Their exporters, importers, wizards and panels, by their menus.)
     use crate::plugin_kinds::Added;
@@ -2481,6 +2534,7 @@ pub(crate) fn found(app: &Moonglow) -> Vec<Row> {
         label: e.title.clone(),
         menu: format!("{menu} {}", e.plugin_name),
         choice: Choice::Entry(e.kind, e.plugin, e.id),
+        also: String::new(),
     })
     .collect::<Vec<_>>();
     // (The project's commands, as File › Project has them.)
@@ -2491,16 +2545,21 @@ pub(crate) fn found(app: &Moonglow) -> Vec<Row> {
         menu: "Project".to_string(),
         enabled: c.run.is_some(),
         choice: Choice::Project(c.name),
+        also: String::new(),
     });
     // (The editor in front's, by its group's name: the conversation's.)
     // (And a read-only text's in front: its Find, v5.2's W3.)
+    // (And the area in front's tools and camera, by Aurora's captions too:
+    // TB-6.)
     let editor = crate::dialog_view::palette_commands(app).into_iter();
-    let editor = editor.chain(crate::browser::palette_commands(app)).map(|(cmd, enabled)| Row {
+    let editor = editor.chain(crate::browser::palette_commands(app));
+    let editor = editor.chain(crate::area_view::palette_commands(app)).map(|(cmd, enabled)| Row {
         choice: Choice::Editor(cmd),
         label: cmd.name().to_string(),
         menu: cmd.group().name().to_string(),
         key_id: cmd.id().to_string(),
         enabled,
+        also: crate::area_view::controls::aurora_of_key(cmd).unwrap_or_default().to_string(),
     });
     window.chain(editor).chain(plugins).chain(entries).chain(project).collect()
 }
@@ -2518,6 +2577,7 @@ pub(crate) fn run_choice(app: &mut Moonglow, ctx: &egui::Context, choice: Choice
         Choice::Editor(cmd) => {
             crate::dialog_view::run_palette_command(app, cmd);
             crate::browser::run_palette_command(app, cmd);
+            crate::area_view::run_palette_command(app, cmd);
         }
     }
 }

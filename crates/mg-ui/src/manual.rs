@@ -61,6 +61,15 @@ pub(crate) fn open_chapter(app: &mut Moonglow, chapter: usize) {
     app.actions.push(crate::Action::OpenTab(crate::Tab::Manual));
 }
 
+/// Opens the manual on the chapter whose file is `file`, scrolled to its
+/// heading `heading` (the area view's first-run card: chapter 14's "Where
+/// Aurora's Toolbars Went").
+pub(crate) fn open_section(app: &mut Moonglow, file: &str, heading: &str) {
+    let chapter = CHAPTERS.iter().position(|(f, _)| *f == file).unwrap_or(0);
+    open_chapter(app, chapter);
+    app.manual.scroll_to = Some(ScrollTo { heading: slug(heading), at: None, frames: 0 });
+}
+
 impl Moonglow {
     /// The file of the chapter the manual shows (or shows when opened):
     /// the tests' look at it.

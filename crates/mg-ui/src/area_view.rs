@@ -21,7 +21,6 @@
 //! closing the outline. Ctrl + click adds to the selection and Delete
 //! deletes it.
 
-use mg_uikit::Controls as _;
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{Color32, Pos2, Rect, Stroke};
@@ -41,12 +40,15 @@ use crate::menu::{self, MenuGroup};
 use crate::{Action, Moonglow};
 
 mod bar;
+pub mod controls;
 pub mod guides;
 mod handles;
 mod header;
+pub(crate) mod header_menu;
 pub mod ruler;
 pub(crate) use header::START_TIP;
 pub(crate) mod tools;
+pub(crate) mod tour;
 pub(crate) use bar::status;
 
 /// How far from a door hook a click places a door on it, metres.
@@ -680,6 +682,10 @@ pub struct AreaView {
     pub tile_mode: bool,
     /// The Ruler is the tool in hand ([`tools::AreaTool::Ruler`]).
     pub ruler_on: bool,
+    /// The header's toggles asked by their commands since its last frame
+    /// (a key the builder gave one, Quick Open: TB-6), done by the header
+    /// as a click on them would be.
+    pub asked: Vec<controls::Toggle>,
     /// The Ruler's measure: its first point, and its second once clicked.
     pub ruler: Option<ruler::Ruler>,
     /// The selected tiles (column, row).
@@ -1571,6 +1577,7 @@ impl AreaView {
             sound_rings: Vec::new(),
             tile_mode: false,
             ruler_on: false,
+            asked: Vec::new(),
             ruler: None,
             tile_selection: Vec::new(),
             tile_box: None,
@@ -4258,18 +4265,30 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui, area: ResRef) {
         }
     });
     ui.advance_cursor_after_rect(body);
-    // F10, as in Aurora (the shelf's Select Tiles): select tiles or
-    // objects, the other tools put down (`tools::toggle`), with the
-    // pointer anywhere over the editor (its header, its shelf, its view),
-    // not the menu bar's then (`commands::menu_keys`).
+    // The shelf's tools' keys, with the pointer anywhere over the editor
+    // (its header, its shelf, its view; the toolbar rework's section 6:
+    // B and M as F10, so that the key a tooltip names works where it is
+    // read): F10, as in Aurora, selects tiles or objects, B is Paint, M
+    // the Ruler (in a read-only area too: it changes nothing), the other
+    // tools put down (`tools::toggle`); not the menu bar's then
+    // (`commands::menu_keys`). Select Objects and Terrain have no key at
+    // first.
     let editor = Rect::from_min_max(egui::pos2(body.left(), top), body.max);
     let over = ui.rect_contains_pointer(editor);
     app.area_hovered |= over;
-    if over
-        && !keyboard_taken(ui.ctx())
-        && ui.input(|i| app.keymap.pressed(i, crate::keys::Cmd::SelectTiles))
-    {
-        tools::toggle(app, &mut view, tools::AreaTool::Tiles);
+    if over && !keyboard_taken(ui.ctx()) {
+        use crate::keys::Cmd;
+        let keys = [
+            (Cmd::SelectTiles, tools::AreaTool::Tiles),
+            (Cmd::PaintPlaceables, tools::AreaTool::Paint),
+            (Cmd::Ruler, tools::AreaTool::Ruler),
+            (Cmd::SelectObjects, tools::AreaTool::Select),
+            (Cmd::Terrain, tools::AreaTool::Terrain),
+        ];
+        if let Some((_, tool)) = keys.iter().find(|(c, _)| ui.input(|i| app.keymap.pressed(i, *c)))
+        {
+            tools::toggle(app, &mut view, *tool);
+        }
     }
     set_window(app, ui, &mut view);
     // Its sounds are heard from where the view looks (Options › Sounds).
@@ -5124,7 +5143,51 @@ fn viewport(
     // the rest, and the pointer's there.
     tools::corner(app, ui, view);
     minimap_overlay(app, ui, view);
+    // (The first-run card over it all, TB-8.)
+    tour::card(app, ui, view);
     input(app, ui, view, &response);
+}
+
+/// The area tools and camera commands Quick Open lists while an area is
+/// in front (the toolbar rework's TB-6; their keys are Options ›
+/// Keyboard's Area group): each with whether it can run now.
+pub(crate) fn palette_commands(app: &Moonglow) -> Vec<(crate::keys::Cmd, bool)> {
+    use crate::keys::Cmd;
+    let Some(view) = crate::commands::shown_area(app).and_then(|a| app.area_views.get(&a)) else {
+        return Vec::new();
+    };
+    let editable = view.read_only.is_none();
+    let selected = !view.selection.is_empty() || view.start_is_selected();
+    vec![
+        (Cmd::SelectObjects, true),
+        (Cmd::SelectTiles, editable),
+        (Cmd::PaintPlaceables, editable),
+        (Cmd::Ruler, true),
+        (Cmd::Terrain, editable),
+        (Cmd::FocusSelection, selected),
+        (Cmd::Overview, view.model.is_some()),
+    ]
+}
+
+/// Runs a command of [`palette_commands`] on the area in front.
+pub(crate) fn run_palette_command(app: &mut Moonglow, cmd: crate::keys::Cmd) {
+    use crate::keys::Cmd;
+    use tools::AreaTool;
+    let Some(area) = crate::commands::shown_area(app) else { return };
+    let Some(mut view) = app.area_views.remove(&area) else { return };
+    match cmd {
+        Cmd::SelectObjects => tools::choose(app, &mut view, AreaTool::Select),
+        Cmd::SelectTiles => tools::toggle(app, &mut view, AreaTool::Tiles),
+        Cmd::PaintPlaceables => tools::toggle(app, &mut view, AreaTool::Paint),
+        Cmd::Ruler => tools::toggle(app, &mut view, AreaTool::Ruler),
+        Cmd::Terrain => tools::choose(app, &mut view, AreaTool::Terrain),
+        Cmd::FocusSelection => {
+            focus_selection(app, &mut view);
+        }
+        Cmd::Overview => tools::view_whole_area(&mut view),
+        _ => {}
+    }
+    app.area_views.insert(area, view);
 }
 
 /// Whether a 3D view's animations step now: while the window has the
@@ -5737,68 +5800,12 @@ fn object_walkmesh_overlay(app: &Moonglow, ui: &egui::Ui, view: &mut AreaView) {
     view.object_walk_mesh = Some((key, fill, edges));
 }
 
-/// The area header's controls to show, ticked (its right-click menu, one
-/// to a line, and Options › Area › Header, `wrapped` in rows): `hidden`,
-/// those left out, by name (the names the retired area toolbar kept, so that
-/// a stored list keeps its meaning: "Walkmesh…" the two walkmeshes).
-pub(crate) fn toolbar_menu(ui: &mut egui::Ui, hidden: &mut Vec<String>, wrapped: bool) {
-    use crate::icons::{AREA_TOOLS, area_tool_kind};
-    let mut ticks: Vec<(String, String)> = (ObjectKind::ALL.iter())
-        .map(|k| (area_tool_kind(k.label()), format!("Show {}", k.label())))
-        .collect();
-    // (The play-sounds button by what it does: "Sounds" is a filter's.)
-    ticks.extend(AREA_TOOLS.iter().map(|n| {
-        let label = if *n == "Sounds" { "Play Sounds" } else { n };
-        (n.to_string(), label.to_string())
-    }));
-    let mut tick = |ui: &mut egui::Ui, (id, label): &(String, String)| {
-        let mut shown = !hidden.contains(id);
-        // (In the menu, rows of it; on the Options page, check boxes.)
-        let r = match wrapped {
-            true => ui.check_box(&mut shown, label),
-            false => mg_uikit::menu_check(ui, &mut shown, label),
-        };
-        if r.changed() {
-            hidden.retain(|h| h != id);
-            if !shown {
-                hidden.push(id.clone());
-            }
-        }
-    };
-    if wrapped {
-        // (Columns as many as the width in sight holds: a page that
-        // scrolls sideways has room without end.)
-        let room = ui.available_width().min(ui.clip_rect().width());
-        let columns = ((room / 180.0) as usize).max(1);
-        egui::Grid::new("area-toolbar-ticks").num_columns(columns).show(ui, |ui| {
-            for (i, t) in ticks.iter().enumerate() {
-                tick(ui, t);
-                if (i + 1) % columns == 0 {
-                    ui.end_row();
-                }
-            }
-        });
-    } else {
-        mg_uikit::menu_heading(ui, "Show in the Header");
-        for (i, t) in ticks.iter().enumerate() {
-            if i == ObjectKind::ALL.len() {
-                mg_uikit::menu_separator(ui);
-            }
-            tick(ui, t);
-        }
-        mg_uikit::menu_separator(ui);
-    }
-    if ui.button("Show All").on_hover_text("Every button on the area's header").clicked() {
-        hidden.clear();
-    }
-}
-
 /// A header button with a menu behind it (Walkmesh, Shadows, unfolded
 /// into the wide header): a click
 /// is the button's own (`true` the first of the two returned), and
 /// holding it a moment (0.35 s) or a right-click opens the menu, whose
 /// release is no click; the menu, to show its choices in.
-fn held_menu<'r>(ui: &egui::Ui, r: &'r egui::Response) -> (bool, egui::Popup<'r>) {
+pub(crate) fn held_menu<'r>(ui: &egui::Ui, r: &'r egui::Response) -> (bool, egui::Popup<'r>) {
     // Held a moment: the choice opens, and the release is no click.
     let held_id = r.id.with("held-open");
     let was_held = ui.data(|d| d.get_temp::<bool>(held_id)).unwrap_or(false);
@@ -6716,20 +6723,9 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             step_ghost(app, view, at, up);
         }
     }
-    // B, the shelf's Paint: the placeable brush on or off.
+    // (B and M, the shelf's Paint and Ruler: with F10, over the whole
+    // editor, `area_view`.)
     let typing = keyboard_taken(ui.ctx());
-    if !typing
-        && !read_only
-        && response.hovered()
-        && ui.input(|i| app.keymap.pressed(i, crate::keys::Cmd::PaintPlaceables))
-    {
-        tools::toggle(app, view, tools::AreaTool::Paint);
-    }
-    // M, the shelf's Ruler (in a read-only area too: it changes nothing).
-    if !typing && response.hovered() && ui.input(|i| app.keymap.pressed(i, crate::keys::Cmd::Ruler))
-    {
-        tools::toggle(app, view, tools::AreaTool::Ruler);
-    }
     // The tile tools' keys: on the tiles selected, or the tool chosen.
     // (Not while a tree goes to its lines by letters, as the camera's.)
     if !typing

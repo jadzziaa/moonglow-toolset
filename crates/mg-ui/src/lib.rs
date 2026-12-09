@@ -405,6 +405,10 @@ pub enum Action {
     /// Reports the module's haks' conflicts.
     HakReport,
     OptionsDialog,
+    /// The Options window opened at `page`, scrolled to its section
+    /// headed `section` where it has one (the area header's Customize
+    /// Header…: Area › Header).
+    OptionsDialogAt(options::OptionsPage, &'static str),
     /// Uses these folders for the game and the user directory (reloading the
     /// game data; closes the module).
     ApplyOptions(Box<OptionsDraft>),
@@ -1791,6 +1795,14 @@ pub struct Moonglow {
     /// Whether the pointer was over an area's view when one was last
     /// drawn: F10 is Select Tiles there, not the menus'.
     pub(crate) area_hovered: bool,
+    /// The area whose view shows the first-run card now (the toolbar
+    /// rework's TB-8: Help › Area View Tour, or the first area opened),
+    /// until its Got It.
+    pub area_tour: Option<mg_core::ResRef>,
+    /// The first-run card shows by itself the first time an area opens
+    /// (`Settings::area_tour_seen`): the desktop app's (off by default,
+    /// so that tests and tools that make a window see none).
+    pub first_run_cards: bool,
     /// Where each open tool window was seen last (see [`Place`]).
     tab_places: HashMap<Tab, Place>,
     /// Each pane's tabs in their order, as this frame began (the dock is
@@ -2310,6 +2322,8 @@ impl Moonglow {
             menu_open: None,
             menu_alt_spoiled: false,
             area_hovered: false,
+            area_tour: None,
+            first_run_cards: false,
             tab_places: HashMap::new(),
             panes_tabs: Vec::new(),
             window_tabs_maximized: HashMap::new(),
@@ -6447,6 +6461,13 @@ impl Moonglow {
                 project_commands::register_keys(&mut draft.keymap, &project.unwrap_or_default());
                 draft.project_commands = project_commands::key_rows(self);
                 self.options = Some(draft);
+            }
+            Action::OptionsDialogAt(page, section) => {
+                self.run_matched(Action::OptionsDialog);
+                if let Some(draft) = &mut self.options {
+                    draft.page = page;
+                    draft.scroll_to = Some(section);
+                }
             }
             Action::ApplyOptions(draft) => {
                 self.apply_options(*draft);

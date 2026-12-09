@@ -476,6 +476,10 @@ pub struct PopoverOutput {
     pub clicked: Vec<String>,
     /// A check row, the switch or an action changed something.
     pub changed: bool,
+    /// Unfolded into a header's row: each named part (the switch, a row,
+    /// a part of the caller's) and where it was drawn, so that the header
+    /// knows what a right click was on.
+    pub parts: Vec<(String, Rect)>,
 }
 
 impl PopoverOutput {
@@ -1020,7 +1024,9 @@ impl<'a> Popover<'a> {
                         if has_arrow {
                             b = b.joined(true, false);
                         }
-                        if ui.add(b).clicked() {
+                        let r = ui.add(b);
+                        out.parts.push((switch_name.clone(), r.rect));
+                        if r.clicked() {
                             *on = !*on;
                             out.changed = true;
                         }
@@ -1039,7 +1045,9 @@ impl<'a> Popover<'a> {
                             if let Some(at) = part.join {
                                 b = at.on(b);
                             }
-                            if ui.add(b).clicked() {
+                            let r = ui.add(b);
+                            out.parts.push((c.accessible_name().to_string(), r.rect));
+                            if r.clicked() {
                                 *c.value = !*c.value;
                                 out.changed = true;
                             }
@@ -1050,12 +1058,16 @@ impl<'a> Popover<'a> {
                                 out.changed = true;
                             }
                         }
-                        Some(Row::Custom { unfolded: Some((width, add)), .. }) => {
-                            part_ui(ui, width, enabled, |ui| add(ui));
+                        Some(Row::Custom { unfolded: Some((width, add)), name, .. }) => {
+                            let rect = part_ui(ui, width, enabled, |ui| add(ui));
+                            if let Some(name) = name {
+                                out.parts.push((name, rect));
+                            }
                         }
-                        Some(Row::UnfoldedOnly { width, add, .. }) => {
+                        Some(Row::UnfoldedOnly { width, add, name, .. }) => {
                             let at = part.join.unwrap_or(JoinedAt::ALONE);
-                            part_ui(ui, width, enabled, |ui| add(ui, at));
+                            let rect = part_ui(ui, width, enabled, |ui| add(ui, at));
+                            out.parts.push((name, rect));
                         }
                         _ => {}
                     },
@@ -1360,7 +1372,7 @@ impl<'a> Popover<'a> {
 
 /// Lays out a part of the caller's on a header's row: exactly `width`
 /// wide and a control high, disabled where not `enabled`.
-fn part_ui(ui: &mut Ui, width: f32, enabled: bool, add: impl FnOnce(&mut Ui)) {
+fn part_ui(ui: &mut Ui, width: f32, enabled: bool, add: impl FnOnce(&mut Ui)) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(width, metrics::CONTROL_HEIGHT), Sense::hover());
     let builder =
         UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center));
@@ -1370,6 +1382,7 @@ fn part_ui(ui: &mut Ui, width: f32, enabled: bool, add: impl FnOnce(&mut Ui)) {
         }
         add(ui)
     });
+    rect
 }
 
 /// An arrow joined to the button before it (`.join`'s last segment,

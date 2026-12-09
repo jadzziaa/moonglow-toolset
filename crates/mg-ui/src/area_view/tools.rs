@@ -3,8 +3,9 @@
 //! left (Select Objects, Select Tiles, Paint, Ruler, a separator, Terrain), one
 //! tool on at a time whichever way it was chosen (the shelf, F10, B,
 //! Escape, the tiles palette's brushes and its Select Tiles); and the
-//! view's top right corner, the compass with Reorient Camera and Go to
-//! Start Location under it.
+//! view's top right corner, the compass with Reorient Camera, Go to
+//! Start Location, Focus Selection, and View the Whole Area under it (the
+//! toolbar rework's TB-7).
 //!
 //! Terrain (Part 2, decision 8): there is no terrain mode, the terrain
 //! brushes are the tiles palette's. The button is on while one of the
@@ -40,6 +41,10 @@ pub(crate) const RULER: &str = "Ruler";
 pub(crate) const TERRAIN: &str = "Terrain";
 pub(crate) const REORIENT: &str = "Reorient Camera";
 pub(crate) const GO_TO_START: &str = "Go to Start Location";
+pub(crate) const FOCUS_SELECTION: &str = super::controls::FOCUS_SELECTION;
+pub(crate) const VIEW_WHOLE_AREA: &str = super::controls::VIEW_WHOLE_AREA;
+/// The compass's buttons, top to bottom.
+const CAMERA: [&str; 4] = [REORIENT, GO_TO_START, FOCUS_SELECTION, VIEW_WHOLE_AREA];
 
 /// The tool in hand in an area's view: one at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +171,8 @@ fn show_tiles_palette(app: &mut Moonglow) {
 }
 
 /// Draws the shelf down `ui`'s height at its left and takes the tool
-/// clicked.
+/// clicked; a right click on a tool is its menu (TB-3: Hide it,
+/// Customize Header…).
 pub(super) fn shelf(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let hidden = &app.settings.hidden_area_tools;
     let shown = |name: &str| !hidden.iter().any(|h| h == name);
@@ -174,40 +180,59 @@ pub(super) fn shelf(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let now = tool_of(app, view);
     let ctx = ui.ctx().clone();
     let keyed = |words: &str, cmd: Cmd| app.keymap.titled(words, cmd, &ctx);
-    let mut tools = vec![AreaTool::Select];
-    let mut shelf = ToolShelf::new().name(AREA_TOOLS).tool(
-        Tool::new(Icon::Select, SELECT_OBJECTS).on(now == AreaTool::Select).tip("Select objects"),
-    );
+    let mut tools = vec![(AreaTool::Select, SELECT_OBJECTS)];
+    let tip = keyed("Select Objects: select, move, and turn placed objects", Cmd::SelectObjects);
+    let mut shelf = ToolShelf::new()
+        .name(AREA_TOOLS)
+        .tool(Tool::new(Icon::Select, SELECT_OBJECTS).on(now == AreaTool::Select).tip(tip));
     if shown(SELECT_TILES) {
-        let tip = keyed("Select tiles rather than objects", Cmd::SelectTiles);
+        let tip = keyed("Select Tiles: select tiles instead of objects", Cmd::SelectTiles);
         let tool = Tool::new(crate::icons::SELECT_TILES, SELECT_TILES).on(now == AreaTool::Tiles);
         shelf = shelf.tool(tool.enabled(editable).tip(tip));
-        tools.push(AreaTool::Tiles);
+        tools.push((AreaTool::Tiles, SELECT_TILES));
     }
     if shown(PAINT) {
         let tip = keyed(
-            "Paint the placeables chosen in the palette onto the ground",
+            "Paint: paint the palette's chosen placeables onto the ground",
             Cmd::PaintPlaceables,
         );
         let tool = Tool::new(crate::icons::PAINT, PAINT).on(now == AreaTool::Paint);
         shelf = shelf.tool(tool.enabled(editable).tip(tip));
-        tools.push(AreaTool::Paint);
+        tools.push((AreaTool::Paint, PAINT));
     }
     if shown(RULER) {
-        let tip = keyed("Measure the distance, height, and angle between two points", Cmd::Ruler);
+        let tip =
+            keyed("Ruler: measure distance, height, and angle between two points", Cmd::Ruler);
         let tool = Tool::new(crate::icons::RULER, RULER).on(now == AreaTool::Ruler);
         shelf = shelf.tool(tool.tip(tip));
-        tools.push(AreaTool::Ruler);
+        tools.push((AreaTool::Ruler, RULER));
     }
-    let terrain = Tool::new(Icon::Terrain, TERRAIN)
-        .on(now == AreaTool::Terrain)
-        .enabled(editable)
-        .tip("Paint terrain with the tile palette's brushes");
+    let tip = keyed("Terrain: paint terrain with the Tiles palette's brushes", Cmd::Terrain);
+    let terrain =
+        Tool::new(Icon::Terrain, TERRAIN).on(now == AreaTool::Terrain).enabled(editable).tip(tip);
     shelf = shelf.separator().tool(terrain);
-    tools.push(AreaTool::Terrain);
+    tools.push((AreaTool::Terrain, TERRAIN));
     let out = shelf.show(ui);
-    if let Some(tool) = out.clicked.and_then(|i| tools.get(i)) {
+    if let Some((tool, _)) = out.clicked.and_then(|i| tools.get(i)) {
         toggle(app, view, *tool);
+    }
+    let any_hidden = !app.settings.hidden_area_tools.is_empty();
+    for (response, (_, name)) in out.tools.iter().zip(&tools) {
+        let control = super::controls::find(name);
+        let chosen = mg_uikit::context_menu(response, |ui| {
+            super::header_menu::control_menu(ui, control, any_hidden, |_| {})
+        });
+        if let Some(ask) = chosen.and_then(|c| c.inner) {
+            super::header_menu::apply(ask, &mut app.settings.hidden_area_tools, &mut app.actions);
+        }
+    }
+}
+
+/// The view's camera over the whole area (View the Whole Area, Numpad 5,
+/// and its button under the compass: TB-7).
+pub(crate) fn view_whole_area(view: &mut AreaView) {
+    if let Some(model) = &view.model {
+        view.orbit = Some(super::Orbit::overview_over(model, view.ground.as_ref()));
     }
 }
 
@@ -237,13 +262,15 @@ fn north_of(o: &super::Orbit) -> f32 {
     (-ahead.x).atan2(ahead.y)
 }
 
-/// The view's top right corner: the compass, and Reorient Camera and Go
-/// to Start Location under it (those not hidden). Where they are is kept
-/// in `view.corner_rect`, which the view's input leaves alone.
+/// The view's top right corner: the compass, and under it Reorient
+/// Camera, Go to Start Location, Focus Selection, and View the Whole Area
+/// (TB-7; those not hidden). Where they are is kept in
+/// `view.corner_rect`, which the view's input leaves alone. A right click
+/// on a button is its menu (TB-3).
 pub(super) fn corner(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let hidden = &app.settings.hidden_area_tools;
     let shown = |name: &str| !hidden.iter().any(|h| h == name);
-    let buttons: Vec<&str> = [REORIENT, GO_TO_START].into_iter().filter(|n| shown(n)).collect();
+    let buttons: Vec<&str> = CAMERA.into_iter().filter(|n| shown(n)).collect();
     let (compass, rects) = corner_column(view.rect, buttons.len());
     let t = mg_uikit::tokens(ui.ctx());
     let painter = ui.painter_at(view.rect);
@@ -252,30 +279,65 @@ pub(super) fn corner(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     view.corner_rect = Some(column);
     let ctx = ui.ctx().clone();
     let start_key = app.keymap.label_of(&crate::commands::Id::GoToStart.id(), &ctx);
+    let any_hidden = !hidden.is_empty();
+    let has_selection = !view.selection.is_empty() || view.start_is_selected();
     let mut clicked = None;
+    let mut asked = None;
     // (In a scope of the column's own: one at the cursor, under the view,
     // would make the tab's content taller than its room.)
     ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
         mg_uikit::name_group(ui, COMPASS);
         for (name, rect) in buttons.iter().zip(&rects) {
-            let button =
-                match *name {
-                    REORIENT => ViewButton::new(crate::icons::CAMERA, REORIENT)
-                        .tip(app.keymap.titled("Reorient Camera", Cmd::ReorientCamera, &ctx)),
-                    _ => {
-                        let words = "Go to Start Location";
-                        let tip = match start_key.as_str() {
-                            "" => words.to_string(),
-                            k => format!("{words} ({k})"),
-                        };
-                        ViewButton::new(crate::icons::START, GO_TO_START).tip(tip)
-                    }
-                };
-            if ui.put(*rect, button).clicked() {
+            let button = match *name {
+                REORIENT => ViewButton::new(crate::icons::CAMERA, REORIENT).tip(app.keymap.titled(
+                    "Reorient Camera: turn the camera to face north",
+                    Cmd::ReorientCamera,
+                    &ctx,
+                )),
+                FOCUS_SELECTION => {
+                    let tip = app.keymap.titled(
+                        "Focus Selection: frame the selection in the view",
+                        Cmd::FocusSelection,
+                        &ctx,
+                    );
+                    let tip = match has_selection {
+                        true => tip,
+                        false => format!("{tip}. Select something first."),
+                    };
+                    ViewButton::new(Icon::Frame, FOCUS_SELECTION).tip(tip).enabled(has_selection)
+                }
+                VIEW_WHOLE_AREA => {
+                    ViewButton::new(Icon::Maximize, VIEW_WHOLE_AREA).tip(app.keymap.titled(
+                        "View the Whole Area: the camera over all of it",
+                        Cmd::Overview,
+                        &ctx,
+                    ))
+                }
+                _ => {
+                    let words = "Go to Start Location: the area the module starts in, at the start";
+                    let tip = match start_key.as_str() {
+                        "" => words.to_string(),
+                        k => format!("{words} ({k})"),
+                    };
+                    ViewButton::new(crate::icons::START, GO_TO_START).tip(tip)
+                }
+            };
+            let r = ui.put(*rect, button);
+            if r.clicked() {
                 clicked = Some(*name);
+            }
+            let control = super::controls::find(name);
+            let chosen = mg_uikit::context_menu(&r, |ui| {
+                super::header_menu::control_menu(ui, control, any_hidden, |_| {})
+            });
+            if let Some(ask) = chosen.and_then(|c| c.inner) {
+                asked = Some(ask);
             }
         }
     });
+    if let Some(ask) = asked {
+        super::header_menu::apply(ask, &mut app.settings.hidden_area_tools, &mut app.actions);
+    }
     match clicked {
         Some(REORIENT) => reorient(view),
         Some(GO_TO_START) => {
@@ -285,6 +347,10 @@ pub(super) fn corner(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
                 go_to_start(app);
             }
         }
+        Some(FOCUS_SELECTION) => {
+            super::focus_selection(app, view);
+        }
+        Some(VIEW_WHOLE_AREA) => view_whole_area(view),
         _ => {}
     }
 }

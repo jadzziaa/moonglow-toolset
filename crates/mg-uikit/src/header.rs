@@ -10,6 +10,10 @@
 //! width always gives the same row. Where its items do not fit, it
 //! gives up, one step at a time and in this order, until they do:
 //!
+//! 0. an item that gives way first ([`Item::gives_way_first`]: the area
+//!    header's name of the tool in hand, its Show button) takes its icon
+//!    form, or, with none, leaves the row (recorded [`Place::Cut`]),
+//!    from the left group's start;
 //! 1. a popover unfolded into the row ([`Item::unfolds`], section 5.3)
 //!    folds back to its button, from the right group's end (and where
 //!    only popovers were folded, one folded early that fits again beside
@@ -272,6 +276,7 @@ pub struct Item<'a> {
     force_icon: bool,
     shown_words: Option<String>,
     count: Option<String>,
+    first_to_go: bool,
 }
 
 impl std::fmt::Debug for Item<'_> {
@@ -308,6 +313,7 @@ impl<'a> Item<'a> {
             force_icon: false,
             shown_words: None,
             count: None,
+            first_to_go: false,
         }
     }
 
@@ -429,6 +435,16 @@ impl<'a> Item<'a> {
             *more = Some((width, Box::new(add)));
             self.yields = if compact.is_some() { Yield::Full } else { Yield::More };
         }
+        self
+    }
+
+    /// It gives way before anything else where the row is too narrow
+    /// (step 0 of the module comment): its icon form where it has one
+    /// and may take it (a popover's button, never then into More), or
+    /// off the row where it has none (a label that only helps: the area
+    /// header's name of the tool in hand).
+    pub fn gives_way_first(mut self) -> Self {
+        self.first_to_go = true;
         self
     }
 
@@ -662,6 +678,11 @@ pub struct HeaderOutput<R> {
     /// Each item drawn on the row, by its name, with its response (a
     /// joined group's buttons by theirs; not a part of the caller's).
     pub responses: Vec<(String, Response)>,
+    /// Where each named control was drawn on the row: the items of
+    /// [`HeaderOutput::responses`], the parts of the caller's, and the
+    /// switch, rows and parts of a popover unfolded into the row
+    /// ([`HeaderOutput::item_at`]).
+    pub slots: Vec<(String, Rect)>,
     /// Where each item went, by its name, in the row's order (separators
     /// left out); after a popover unfolded into the row, its switch's and
     /// rows' names, after a joined group its buttons', each in the
@@ -701,6 +722,16 @@ impl<R> HeaderOutput<R> {
     /// row this frame.
     pub fn response(&self, name: &str) -> Option<&Response> {
         self.responses.iter().find(|(n, _)| n == name).map(|(_, r)| r)
+    }
+
+    /// The name of the control drawn at `pos` on the row, if any
+    /// ([`HeaderOutput::slots`]; the innermost where they nest): what a
+    /// right click there is on.
+    pub fn item_at(&self, pos: egui::Pos2) -> Option<&str> {
+        (self.slots.iter())
+            .filter(|(_, r)| r.contains(pos))
+            .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+            .map(|(n, _)| n.as_str())
     }
 
     /// The header's own right-click menu (U3's: which tools to show),
@@ -800,6 +831,7 @@ pub struct EditorHeader<'a> {
     items: Vec<(Side, Item<'a>)>,
     more_words: bool,
     more_after: Option<String>,
+    more_tip: Option<String>,
     end_separator: bool,
     set_open: Option<Option<String>>,
 }
@@ -840,9 +872,16 @@ impl<'a> EditorHeader<'a> {
             items: Vec::new(),
             more_words: false,
             more_after: None,
+            more_tip: None,
             end_separator: true,
             set_open: None,
         }
+    }
+
+    /// The More button's tooltip (none by default: its name).
+    pub fn more_tip(mut self, tip: impl Into<String>) -> Self {
+        self.more_tip = Some(tip.into());
+        self
     }
 
     /// An item of the left group (what you do), after those given.
@@ -973,7 +1012,21 @@ impl<'a> EditorHeader<'a> {
             (0..n).rev().filter(|&i| self.items[i].0 == side).collect()
         };
         let mut steps: Vec<(usize, Place)> = Vec::new();
+        // (Those that give way first, from the left group's start: their
+        // icon form, or off the row.)
+        for i in (0..n).filter(|&i| self.items[i].1.first_to_go && !self.items[i].1.in_more) {
+            let to = match (forms[i], widths[i][2]) {
+                (Place::Row, Some(_)) | (Place::Unfolded, Some(_)) => Place::Icon,
+                (Place::Icon, _) => continue,
+                _ => Place::Cut,
+            };
+            steps.push((i, to));
+        }
+        let firsts = steps.len();
         for i in order(Side::Right).into_iter().chain(order(Side::Left)) {
+            if self.items[i].1.first_to_go {
+                continue;
+            }
             if forms[i] == Place::Unfolded {
                 let to = if widths[i][1].is_some() { Place::Row } else { Place::Icon };
                 steps.push((i, to));
@@ -985,6 +1038,7 @@ impl<'a> EditorHeader<'a> {
         for i in sides() {
             let item = &self.items[i].1;
             if !item.in_more
+                && !item.first_to_go
                 && item.may_yield_form()
                 && widths[i][1].is_some()
                 && widths[i][2].is_some()
@@ -995,18 +1049,29 @@ impl<'a> EditorHeader<'a> {
         for primary in [false, true] {
             for i in sides() {
                 let item = &self.items[i].1;
-                if !item.in_more && item.primary == primary && item.may_go_into_more() {
+                if !item.in_more
+                    && item.primary == primary
+                    && item.may_go_into_more()
+                    && !(item.first_to_go && widths[i][2].is_some())
+                {
                     steps.push((i, Place::More));
                 }
             }
         }
 
         let more_words = self.more_words;
-        let more_button = move || match more_words {
-            true => KitButton::new(None, MORE).opens(false),
-            false => {
-                let b = KitButton::new(Some(Icon::MoreHorizontal), MORE);
-                b.icon_only(true).look(ButtonLook::Flat)
+        let more_tip = self.more_tip.clone();
+        let more_button = move || {
+            let b = match more_words {
+                true => KitButton::new(None, MORE).opens(false),
+                false => {
+                    let b = KitButton::new(Some(Icon::MoreHorizontal), MORE);
+                    b.icon_only(true).look(ButtonLook::Flat)
+                }
+            };
+            match &more_tip {
+                Some(tip) => b.tip(tip.as_str()),
+                None => b,
             }
         };
         let more_width = more_button().width(&measure);
@@ -1030,7 +1095,7 @@ impl<'a> EditorHeader<'a> {
                 let mut empty = true;
                 let mut pending_line = false;
                 for i in (0..n).filter(|&i| self.items[i].0 == side) {
-                    if forms[i] == Place::More {
+                    if matches!(forms[i], Place::More | Place::Cut) {
                         continue;
                     }
                     if matches!(self.items[i].1.kind, Kind::Separator) {
@@ -1099,8 +1164,8 @@ impl<'a> EditorHeader<'a> {
         // again beside those folded after it unfolds once more, from the
         // left: the wide area header's Audio, narrower unfolded than its
         // button, beside Overlays folded.)
-        if fits && taken <= folds {
-            for &(i, _) in steps[..taken].iter().rev() {
+        if fits && taken <= folds && taken > firsts {
+            for &(i, _) in steps[firsts..taken].iter().rev() {
                 let was = forms[i];
                 forms[i] = Place::Unfolded;
                 parts_into(&forms, false, &mut parts);
@@ -1197,6 +1262,7 @@ impl<'a> EditorHeader<'a> {
         let was_open = open.clone();
         let mut out_clicked: Vec<String> = Vec::new();
         let mut responses: Vec<(String, Response)> = Vec::new();
+        let mut slots: Vec<(String, Rect)> = Vec::new();
         let mut changed = false;
         let mut end_out = None;
         let mut end_rect = None;
@@ -1263,6 +1329,7 @@ impl<'a> EditorHeader<'a> {
                                     .show_unfolded_with_arrow(&mut child, is_open);
                                 changed |= p.changed;
                                 out_clicked.extend(p.clicked);
+                                slots.extend(p.parts);
                                 // (Its arrow opens the rows the row does not
                                 // show as the header's other popovers open:
                                 // named as the popover, one open at a time.)
@@ -1305,6 +1372,7 @@ impl<'a> EditorHeader<'a> {
                                     (Place::Icon, Some((_, compact))) => compact(&mut child),
                                     _ => add(&mut child),
                                 }
+                                slots.push((name, *r));
                             }
                             Kind::Joined { parts } => {
                                 let count = parts.len();
@@ -1533,10 +1601,12 @@ impl<'a> EditorHeader<'a> {
             }
             (None, None) => unreachable!("the end slot is drawn once"),
         };
+        slots.extend(responses.iter().map(|(n, r)| (n.clone(), r.rect)));
         HeaderOutput {
             response,
             secondary_clicked,
             responses,
+            slots,
             places,
             clicked: out_clicked,
             changed,

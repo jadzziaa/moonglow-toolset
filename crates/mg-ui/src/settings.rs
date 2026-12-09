@@ -1294,9 +1294,14 @@ pub struct Settings {
     /// shows it again.
     pub graphics_notices_hidden: Vec<GraphicsFailure>,
     /// Options › Area › Header: the area header's controls left
-    /// out, by name ([`crate::icons::AREA_TOOLS`]; an objects' filter as
-    /// "Show Creatures"). A builder's ask: a header of what is used.
+    /// out, by name ([`crate::area_view::controls::CONTROLS`]; an objects'
+    /// filter as "Show Creatures"; the retired names read as today's as
+    /// the settings are read). A builder's ask: a header of what is used.
     pub hidden_area_tools: Vec<String>,
+    /// The area view's first-run card was shown (the toolbar rework's
+    /// TB-8): it shows by itself once, the first time an area opens in
+    /// the desktop app; Help › Area View Tour shows it again.
+    pub area_tour_seen: bool,
     /// Options > General: Interface size, per cent of the usual (`None`:
     /// 100): the whole interface, text and all, larger. View › Interface
     /// Size and its keys set it too.
@@ -1705,6 +1710,10 @@ impl Settings {
         if let Some(angle) = self.snap_angle.take() {
             self.snapping.set_angle(angle);
         }
+        // (And the area header's hidden controls by today's names: the
+        // retired toolbar's "Sounds", "Night", "Walkmesh…"... of 5.21 and
+        // before, read as Play Placed Sounds, Day and Night, Walkmesh.)
+        crate::area_view::controls::read_hidden(&mut self.hidden_area_tools);
         self
     }
 
