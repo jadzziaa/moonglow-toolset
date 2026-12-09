@@ -31,6 +31,7 @@ mod areas_height;
 mod bake;
 mod blueprints;
 mod board_builds;
+mod build_module_state;
 mod colored_icons;
 mod conversation_lines;
 mod conversation_outliner;

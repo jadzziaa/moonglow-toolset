@@ -698,6 +698,53 @@ impl Default for Snapping {
     }
 }
 
+/// Build › Build Module's choices ([`Settings::build_module`]): its
+/// check boxes and whether Advanced Controls is open. One set for every
+/// module, kept as each one is changed, whether the window is then
+/// closed or a build started: as Aurora keeps them (its
+/// `nwtoolset.ini`'s `[Build Module]`, written at each click).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BuildChoices {
+    /// Advanced Controls: the options under each check are shown.
+    pub advanced: bool,
+    pub unused: bool,
+    pub unused_scripts: bool,
+    pub unused_conversations: bool,
+    pub unused_blueprints: bool,
+    pub missing: bool,
+    /// Missing Resources' kinds turned off, by name (`Creatures`,
+    /// `Doors`...): those not named are on. A name this version does not
+    /// know (a newer one's) is kept.
+    pub missing_off: std::collections::BTreeSet<String>,
+    pub compile: bool,
+    pub compile_scripts: bool,
+    pub compile_cr: bool,
+    pub compile_encounters: bool,
+    pub compile_palettes: bool,
+}
+
+impl Default for BuildChoices {
+    /// Aurora's defaults: Missing Resources and Compile, each with all its
+    /// kinds; Unused off (its kinds on); Advanced Controls closed.
+    fn default() -> BuildChoices {
+        BuildChoices {
+            advanced: false,
+            unused: false,
+            unused_scripts: true,
+            unused_conversations: true,
+            unused_blueprints: true,
+            missing: true,
+            missing_off: Default::default(),
+            compile: true,
+            compile_scripts: true,
+            compile_cr: true,
+            compile_encounters: true,
+            compile_palettes: true,
+        }
+    }
+}
+
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -1600,6 +1647,10 @@ pub struct Settings {
     /// The area view's placeable brush (Paint): its strip's settings.
     #[serde(default)]
     pub paint: PaintSettings,
+    /// Build › Build Module's check boxes and Advanced Controls, for every
+    /// module (settings from before it: Aurora's defaults).
+    #[serde(default)]
+    pub build_module: BuildChoices,
     /// Options > Sounds: Ambient music volume, of 127 (`None`: Aurora's 92).
     pub music_volume: Option<u8>,
     /// Options > Conversation Editor: Show popup when creating a new text
@@ -3558,6 +3609,13 @@ mod tests {
                 ("no_game_script_warning", "false"),
                 ("moonglow_viewer", "None"),
                 ("snapping", "(grid:100,grid_on:false,angle:15,angle_on:false)"),
+                (
+                    "build_module",
+                    "(advanced:false,unused:false,unused_scripts:true,\
+                     unused_conversations:true,unused_blueprints:true,missing:true,\
+                     missing_off:[],compile:true,compile_scripts:true,compile_cr:true,\
+                     compile_encounters:true,compile_palettes:true)",
+                ),
             ]
             .map(|(n, v)| (n.to_string(), v.to_string()));
             assert_eq!(added, defaults, "only the fields added since, at their defaults");
@@ -3774,5 +3832,40 @@ mod tests {
         mine.area_right_layout = Some(AreaRightLayout::one_tab_bar());
         let merged: Settings = ron::from_str(&mine.saved_over(&started, &reset)).unwrap();
         assert_eq!(merged.area_right_layout, Some(AreaRightLayout::one_tab_bar()));
+    }
+
+    /// Build Module's choices (BR90): Aurora's defaults in settings from
+    /// before them, and kept through the saved text, RON and JSON, with a
+    /// kind's name this version does not know.
+    #[test]
+    fn build_module_choices_round_trip_and_old_files_read() {
+        let old: Settings = ron::from_str("(light_theme:true)").unwrap();
+        assert_eq!(old.build_module, BuildChoices::default());
+        let d = BuildChoices::default();
+        assert!(!d.advanced && !d.unused && d.missing && d.compile && d.missing_off.is_empty());
+        let (read, unread) = Settings::read_fields("(light_theme:true)").unwrap();
+        assert!(unread.is_empty());
+        assert_eq!(read.build_module, d);
+        let set = Settings {
+            build_module: BuildChoices {
+                advanced: true,
+                unused: true,
+                unused_blueprints: false,
+                missing: false,
+                missing_off: ["Doors", "Wands"].iter().map(|s| s.to_string()).collect(),
+                compile_scripts: false,
+                compile_palettes: false,
+                ..BuildChoices::default()
+            },
+            ..Settings::default()
+        };
+        let ron: Settings = ron::from_str(&set.saved_text()).unwrap();
+        assert_eq!(ron.build_module, set.build_module);
+        let json: Settings = serde_json::from_str(&serde_json::to_string(&set).unwrap()).unwrap();
+        assert_eq!(json.build_module, set.build_module);
+        // (Part of the choices saved, by a hand or another version: the
+        // rest at their defaults.)
+        let part: Settings = ron::from_str("(build_module:(advanced:true))").unwrap();
+        assert_eq!(part.build_module, BuildChoices { advanced: true, ..BuildChoices::default() });
     }
 }

@@ -1169,7 +1169,9 @@ impl Id {
             Id::OpenTable => return crate::table_view::open_table_window(app),
             Id::BuildHak => return crate::hak_view::build_from_folder(app),
             Id::BuildModule => {
-                app.build.get_or_insert_with(Default::default);
+                // (With the choices made last time, in any module.)
+                let kept = &app.settings.build_module;
+                app.build.get_or_insert_with(|| crate::build_view::BuildWindow::from_choices(kept));
                 return;
             }
             Id::PublishNwsync => return crate::nwsync_view::open(app),

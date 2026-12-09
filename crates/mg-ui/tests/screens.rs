@@ -18041,6 +18041,45 @@ fn u26_dialog_room() {
     }
 }
 
+/// Build Module opened in a new run after a builder's choices in the last
+/// one (BR90, GitHub issue 67: Unused on, Missing Resources' Doors and
+/// Compile's Creature CR off, Advanced Controls open), over Chapter1 at
+/// 1280 by 800, into `screens/br90/`: `before`, the window as Moonglow
+/// opened it before (Aurora's defaults, whatever was chosen), and
+/// `after`, opened by Build › Build Module from the settings kept.
+#[test]
+#[ignore]
+fn br90_build_module_remembers() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens").join("br90");
+    std::fs::create_dir_all(&dir).unwrap();
+    for shot in ["before", "after"] {
+        let mut h = shell_window(&root, egui::vec2(1280.0, 800.0));
+        h.state_mut().settings.hide_log = true;
+        h.state_mut().settings.build_module = mg_ui::BuildChoices {
+            advanced: true,
+            unused: true,
+            missing_off: ["Doors".to_string()].into(),
+            compile_cr: false,
+            ..Default::default()
+        };
+        settle(&mut h);
+        if shot == "before" {
+            h.state_mut().build = Some(mg_ui::build_view::BuildWindow::default());
+        } else {
+            h.get_by_label("Build").click();
+            h.run_steps(2);
+            h.get_by_label("Build Module…").click();
+        }
+        h.run_steps(5);
+        settle(&mut h);
+        assert!(h.state().build.is_some(), "Build Module open");
+        rest_pointer(&mut h);
+        shoot(&mut h, &dir, shot);
+    }
+}
+
 /// The Creature Wizard open at its step `page` (0, Creature Wizard; 2,
 /// Class and Level; 3, Appearance and Portrait), Human chosen on its
 /// Monster Type step.

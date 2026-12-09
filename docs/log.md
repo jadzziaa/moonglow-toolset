@@ -1,5 +1,12 @@
 # Update log
 
+## 2026-12-09
+
+* **Feature**: **Build Module remembers its check boxes and Advanced Controls** (BR90; requested by AvlisBuddha (GitHub issue 67); mg-ui; [Build, verify and test](manual/09-build-and-test.md#build-module), [the parity checklists](parity/checklists.md)).
+  * **Aurora, measured on the oracle**: Aurora 8193.37 keeps every check box of the window (Unused, Missing Resources, Compile, and Spell Check, and each kind under them) and whether Advanced Controls is open, with the window's height, in the `[Build Module]` section of its `nwtoolset.ini`. It writes the file at each click, before Build, Done, or Escape. The section is the same for every module: a change in one module showed in the next one opened.
+  * **Moonglow**: the window opens with the choices kept in the settings (`build_module`), and keeps each change as it is made, however the window is left, for every module and into the next run. Settings from before it read with Aurora's defaults. Spell Check, which Moonglow does not have, and the window's height are not kept.
+  * Tests: mg-ui `--test app build_module_state` (opened again after Done and after Close; the settings saved, read by a new app, and another module opened), and the unit tests `settings::tests::build_module_choices_round_trip_and_old_files_read` and `build_view::tests::the_window_s_choices_go_into_the_settings_and_back`. Pictures: `--test screens br90_build_module_remembers`.
+
 ## 2026-12-08
 
 * **Fix**: **Edit Areas Together opens in a tab of its own, which can go to a new window** (the owner's report BR89: "Edit Areas Together forces itself into the Preview pane with no option to pop out", and the ruling "BR89: B"; mg-ui; [The docks](manual/02-main-window.md#the-docks), [Several areas together](manual/04-areas.md#several-areas-together)).

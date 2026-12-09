@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T05:35:04Z }
 ---
 
 # Build, verify and test
@@ -43,8 +43,20 @@ box of its own:
   [What counts as used](#what-counts-as-used).
 
 By default, Compile and Missing Resources are on, and Unused is off.
-Every kind under the tasks is on by default. The window's foot has these
-buttons:
+Every kind under the tasks is on by default, and Advanced Controls is
+closed.
+
+The window remembers its check boxes and Advanced Controls, as Aurora
+does. Moonglow keeps each change when you make it. Thus the change is
+kept when you press Build, when you press Done, and when you close the
+window in a different way. When you open the window again, it shows the
+same check boxes and Advanced Controls. It also shows them after you
+close Moonglow and start it again. One set of choices is for all
+modules: a change that you make in one module shows in the next module
+that you open. Aurora keeps these choices in the `[Build Module]`
+section of its `nwtoolset.ini`. Moonglow keeps them in its own settings.
+
+The window's foot has these buttons:
 
 - **Build**: the main button. Enter presses it.
 - **Mark as Used**: this button acts on the Unused result that is

@@ -131,6 +131,56 @@ impl Default for BuildWindow {
     }
 }
 
+impl BuildWindow {
+    /// The window with the choices kept from before
+    /// ([`crate::Settings::build_module`]).
+    pub fn from_choices(c: &crate::BuildChoices) -> BuildWindow {
+        BuildWindow {
+            advanced: c.advanced,
+            compile: c.compile,
+            compile_scripts: c.compile_scripts,
+            compile_cr: c.compile_cr,
+            compile_encounters: c.compile_encounters,
+            compile_palettes: c.compile_palettes,
+            missing: c.missing,
+            missing_of: MISSING
+                .iter()
+                .map(|k| (*k, !c.missing_off.contains(&format!("{k:?}"))))
+                .collect(),
+            unused: c.unused,
+            unused_scripts: c.unused_scripts,
+            unused_conversations: c.unused_conversations,
+            unused_blueprints: c.unused_blueprints,
+            ..Default::default()
+        }
+    }
+
+    /// The window's choices to keep, over `was` (the names of kinds in
+    /// it that this version does not know stay).
+    pub fn choices(&self, was: &crate::BuildChoices) -> crate::BuildChoices {
+        let known: Vec<String> = MISSING.iter().map(|k| format!("{k:?}")).collect();
+        let mut missing_off: std::collections::BTreeSet<String> =
+            was.missing_off.iter().filter(|n| !known.contains(n)).cloned().collect();
+        missing_off.extend(
+            (self.missing_of.iter()).filter(|(_, on)| !**on).map(|(k, _)| format!("{k:?}")),
+        );
+        crate::BuildChoices {
+            advanced: self.advanced,
+            unused: self.unused,
+            unused_scripts: self.unused_scripts,
+            unused_conversations: self.unused_conversations,
+            unused_blueprints: self.unused_blueprints,
+            missing: self.missing,
+            missing_off,
+            compile: self.compile,
+            compile_scripts: self.compile_scripts,
+            compile_cr: self.compile_cr,
+            compile_encounters: self.compile_encounters,
+            compile_palettes: self.compile_palettes,
+        }
+    }
+}
+
 /// Where Mark as Used writes (the project file beside the module), where
 /// the module has a folder.
 pub(crate) fn used_place(app: &Moonglow) -> Option<mg_module::project_file::Place> {
@@ -272,6 +322,12 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         if let Err(e) = std::fs::write(&path, text) {
             app.log.error(format!("{}: {e}", path.display()));
         }
+    }
+    // Each choice kept as it is made, for every module, however the
+    // window is left (Aurora writes its ini at each click).
+    let chosen = w.choices(&app.settings.build_module);
+    if chosen != app.settings.build_module {
+        app.settings.build_module = chosen;
     }
     let options = build.then(|| {
         let mut options = w.clone();
@@ -703,5 +759,43 @@ fn check(
             });
         }
         notes.push(format!("Build: {} unused resources", unused.len()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::BuildChoices;
+
+    /// The window opens with Aurora's defaults where nothing was kept,
+    /// and with the choices kept where they were; each check box goes
+    /// into the choices and back, a kind's name this version does not
+    /// know kept.
+    #[test]
+    fn the_window_s_choices_go_into_the_settings_and_back() {
+        assert_eq!(BuildWindow::from_choices(&BuildChoices::default()), BuildWindow::default());
+        assert_eq!(
+            BuildWindow::default().choices(&BuildChoices::default()),
+            BuildChoices::default()
+        );
+        let mut w = BuildWindow {
+            advanced: true,
+            unused: true,
+            unused_conversations: false,
+            missing: false,
+            compile_cr: false,
+            ..BuildWindow::default()
+        };
+        w.missing_of.insert(Category::Stores, false);
+        let was = BuildChoices {
+            missing_off: ["Wands".to_string(), "Doors".to_string()].into(),
+            ..BuildChoices::default()
+        };
+        let c = w.choices(&was);
+        assert!(c.advanced && c.unused && !c.unused_conversations && !c.missing && !c.compile_cr);
+        assert_eq!(c.missing_off, ["Stores".to_string(), "Wands".to_string()].into());
+        let back = BuildWindow::from_choices(&c);
+        assert_eq!(back, w);
+        assert!(!back.missing_of[&Category::Stores] && back.missing_of[&Category::Doors]);
     }
 }
