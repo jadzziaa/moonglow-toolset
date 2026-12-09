@@ -644,6 +644,48 @@ pub(crate) fn filter_type(h: &mut Harness<'_, Moonglow>, text: &str) {
     h.run_steps(2);
 }
 
+/// The names `Settings::hidden_area_tools` hides the area view's controls
+/// by (Options › Area › Header's list, `area_view::controls::CONTROLS`),
+/// but the Show toggles' ("Show Creatures").
+pub(crate) const AREA_CONTROLS: [&str; 36] = [
+    "Select Tiles",
+    "Paint",
+    "Ruler",
+    "Snap to Grid",
+    "Snap to Angle",
+    "Together",
+    "Onto Objects",
+    "Show Start Location",
+    "Show All",
+    "Show None",
+    "Day and Night",
+    "Use Area Lighting",
+    "Shadows",
+    "Fog",
+    "Player's Light",
+    "Fade Geometry",
+    "Animations",
+    "Grass",
+    "Tile Border",
+    "Sky",
+    "Shaders",
+    "Grid",
+    "Minimap",
+    "Alignment Guides",
+    "Traps",
+    "Walkmesh",
+    "Sound Ranges",
+    "Play Placed Sounds",
+    "Play Ambient Sound",
+    "Play Ambient Music",
+    "Area Properties",
+    "To Scratch",
+    "Reorient Camera",
+    "Go to Start Location",
+    "Focus Selection",
+    "View the Whole Area",
+];
+
 /// The palette's types, by the names its row of icons and its dropdown
 /// give them.
 pub(crate) const PALETTE_TYPES: [&str; 13] = [
@@ -903,6 +945,14 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
             egui::pos2(b.x1 as f32 / ppp, b.y1 as f32 / ppp),
         )
     };
+    // (Day and Night in the full header is a segmented control, a group of
+    // Day and Night named "Time of day": the item has no node of its name.)
+    let node_name = |scope: &egui_kittest::Node<'_>, name: &str| -> String {
+        match name {
+            "Day and Night" if scope.query_by_label(name).is_none() => "Time of day".to_string(),
+            _ => name.to_string(),
+        }
+    };
     let mut in_more = Vec::new();
     let mut drawn: Vec<(String, egui::Rect)> = Vec::new();
     for name in names {
@@ -919,8 +969,9 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
                 let mut shown: Vec<String> = Vec::new();
                 // (An unfolded popover's arrow is named as the popover: it
                 // and the popover's parts each.)
-                if row.query_by_label(name).is_some() {
-                    shown.push(name.to_string());
+                let said = node_name(&row, name);
+                if row.query_by_label(&said).is_some() {
+                    shown.push(said);
                 }
                 if place == Some(Place::Unfolded) {
                     let after = rec.places.iter().skip_while(|(n, _)| n != name).skip(1);
@@ -978,6 +1029,8 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
     }
     let popover = record(h).popover.expect("More's popover drawn");
     for name in &in_more {
+        let said = node_name(&h.get_by_label(&more), name);
+        let name = said.as_str();
         let Some(node) = h.get_by_label(&more).query_by_label(name) else {
             panic!("{name} is not in {group}'s More")
         };
@@ -1042,27 +1095,29 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "Show Stores",
             "Show Triggers",
             "Show Waypoints",
-            "Show Start",
+            "Show Start Location",
+            // (The popover's rows under Show; `area_tool` takes them by
+            // "Show All" and "Show None" too.)
             "All",
             "None",
         ],
     ),
-    ("Show All or None", &["All", "None"]),
+    ("Show All or None", &["Show All", "Show None"]),
     (
         "Lighting",
         &[
-            "Use the area's lighting",
-            "Sun and moon shadows",
-            "Creature shadows",
-            "Light shadows",
+            "Use Area Lighting",
+            "Sun and Moon Shadows",
+            "Creature Shadows",
+            "Light Shadows",
             "Fast",
             "High",
             "Fog",
-            "Player's light",
+            "Player's Light",
             "Fade Geometry",
             "Animations",
             "Grass",
-            "Tile border",
+            "Tile Border",
             "Sky",
             "Shaders",
         ],
@@ -1070,22 +1125,22 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
     (
         "Overlays",
         &[
-            "Show overlays",
+            "Show Overlays",
             "Grid",
             "Subdivide grid",
             "Minimap",
-            "Alignment guides",
+            "Alignment Guides",
             "Traps",
-            "Ground walkmesh",
-            "Object walkmeshes",
-            "Sound ranges",
+            "Ground Walkmesh",
+            "Object Walkmeshes",
+            "Sound Ranges",
         ],
     ),
-    ("Audio", &["Play Sounds", "Ambient", "Music"]),
-    ("Shadows", &["Sun and moon shadows", "Creature shadows", "Light shadows", "Fast", "High"]),
-    ("Walkmesh", &["Ground walkmesh", "Object walkmeshes"]),
-    // (Paint's, while it is the tool in hand: the header's Snap and Turn
-    // stand in it then.)
+    ("Audio", &["Play Placed Sounds", "Play Ambient Sound", "Play Ambient Music"]),
+    ("Shadows", &["Sun and Moon Shadows", "Creature Shadows", "Light Shadows", "Fast", "High"]),
+    ("Walkmesh", &["Ground Walkmesh", "Object Walkmeshes"]),
+    // (Paint's, while it is the tool in hand: the header's Snap to Grid
+    // and Snap to Angle stand in it then.)
     (
         "Brush",
         &[
@@ -1099,11 +1154,47 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "Gap",
             "Height",
             "Lock",
-            "Snap",
-            "Turn",
+            "Snap to Grid",
+            "Snap to Angle",
         ],
     ),
 ];
+
+/// The node named `name` under `group`; of Fade Geometry's two (the words
+/// beside it have the same name), the combo box.
+pub(crate) fn labeled_in<'t>(
+    group: &egui_kittest::Node<'t>,
+    name: &'t str,
+) -> Option<egui_kittest::Node<'t>> {
+    if name != "Fade Geometry" {
+        return group.query_by_label(name);
+    }
+    (group.query_all_by_label(name))
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ComboBox)
+}
+
+/// The Tiles palette's row `name` (the Eraser's: with a brush in hand the
+/// area header has an Eraser of its own).
+#[track_caller]
+pub(crate) fn beside_header<'t>(
+    h: &'t Harness<'_, Moonglow>,
+    name: &'t str,
+) -> egui_kittest::Node<'t> {
+    let mut found = h.query_all_by_label(name).filter(|n| !in_group(n, AREA_HEADER));
+    found.next().expect("the palette's row")
+}
+
+/// Show All and Show None as what holds them names them: the arrow's menu
+/// in the full header, "All" and "None" under Show in the Show popover.
+fn show_row<'t>(h: &Harness<'_, Moonglow>, name: &'t str) -> &'t str {
+    let full =
+        mg_uikit::header::places(&h.ctx, AREA_HEADER).iter().any(|(n, _)| n == "Show All or None");
+    match name {
+        "Show All" if !full => "All",
+        "Show None" if !full => "None",
+        other => other,
+    }
+}
 
 /// The node named `name` among the area header's controls: on its row,
 /// or in the popover or menu open from it (none opened for it); or on the
@@ -1112,7 +1203,7 @@ pub(crate) fn area_tool_shown<'t>(
     h: &'t Harness<'_, Moonglow>,
     name: &'t str,
 ) -> Option<egui_kittest::Node<'t>> {
-    if let Some(n) = h.query_by_label(AREA_HEADER).and_then(|g| g.query_by_label(name)) {
+    if let Some(n) = h.query_by_label(AREA_HEADER).and_then(|g| labeled_in(&g, name)) {
         return Some(n);
     }
     let holders = [
@@ -1128,7 +1219,7 @@ pub(crate) fn area_tool_shown<'t>(
     ];
     for holder in holders {
         for group in h.query_all_by_label(holder) {
-            if let Some(n) = group.query_by_label(name) {
+            if let Some(n) = labeled_in(&group, name) {
                 return Some(n);
             }
         }
@@ -1153,7 +1244,7 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
         return;
     }
     // (The shelf's tools that its More Tools holds, in a short view.)
-    let shelf = ["Select Objects", "Select Tiles", "Paint", "Terrain"];
+    let shelf = ["Select Objects", "Select Tiles", "Paint", "Ruler", "Terrain"];
     if shelf.contains(&name) {
         if let Some(more) =
             h.query_by_label(AREA_TOOLS).and_then(|g| g.query_by_label("More Tools"))
@@ -1208,13 +1299,14 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
 /// The area header's control `name`: on its row (the header's group,
 /// "Area header"), or in the popover, More or held menu that holds it,
 /// which is opened for it. The objects' filters are "Show Creatures"…,
-/// "Show Start"; the switch that plays the placed sounds is "Play
-/// Sounds". What it opened stays open: [`area_click`] clicks and closes.
+/// "Show Start Location"; the switch that plays the placed sounds is "Play
+/// Placed Sounds". What it opened stays open: [`area_click`] clicks and closes.
 #[track_caller]
 pub(crate) fn area_tool<'t>(
     h: &'t mut Harness<'_, Moonglow>,
     name: &'t str,
 ) -> egui_kittest::Node<'t> {
+    let name = show_row(h, name);
     open_area_tool(h, name);
     let h: &'t Harness<'_, Moonglow> = h;
     match area_tool_shown(h, name) {

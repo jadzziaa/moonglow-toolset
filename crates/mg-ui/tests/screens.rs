@@ -6676,19 +6676,19 @@ fn area_header_narrow() {
     };
     shoot(&mut h, &dir, "area-header-full");
     // An open combo box: `raised-hover` with its ring (`.combo.open`).
-    h.get_by_label("Area header").get_by_label("Snap grid").click();
+    h.get_by_label("Area header").get_by_label("Snap Grid").click();
     h.run_steps(4);
     shoot(&mut h, &dir, "area-header-snap-open");
     h.key_press(egui::Key::Escape);
     h.run_steps(4);
     // Snap and Turn on: their buttons lit (`accent-fill`).
-    for name in ["Snap", "Turn"] {
+    for name in ["Snap to Grid", "Snap to Angle"] {
         h.get_by_label("Area header").get_by_label(name).click();
         h.run_steps(2);
     }
     h.run_steps(4);
     shoot(&mut h, &dir, "area-header-snap-on");
-    for name in ["Snap", "Turn"] {
+    for name in ["Snap to Grid", "Snap to Angle"] {
         h.get_by_label("Area header").get_by_label(name).click();
         h.run_steps(2);
     }
@@ -6770,11 +6770,18 @@ fn area_header_tools() {
         let part = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
         part.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
     };
-    for width in [1600.0, 1100.0] {
+    for width in [1600.0, 1100.0, 900.0] {
         h.set_size(egui::vec2(width, 800.0));
         h.run_steps(8);
         let w = width as u32;
-        crop(&mut h, width, &format!("first-run-card-{w}"));
+        // (The first-run card, as Help › Area View Tour shows it: the
+        // whole window, the card over the view's middle.)
+        h.state_mut().area_tour = Some(area);
+        h.run_steps(6);
+        if h.query_by_label("Got It").is_some() {
+            let image = h.render().expect("render");
+            image.save(picture_dir(&dir).join(format!("first-run-card-{w}.png"))).unwrap();
+        }
         if h.query_by_label("Got It").is_some() {
             h.get_by_label("Got It").click();
             h.run_steps(4);
@@ -6860,11 +6867,11 @@ fn area_header_held_menus() {
     }
     // The Overlays group whole (its switch, arrow and six joined icons),
     // on and with the switch off (the six drawn disabled), both themes.
-    let at = h.get_by_label("Area header").get_by_label("Show overlays").rect();
+    let at = h.get_by_label("Area header").get_by_label("Show Overlays").rect();
     h.event(egui::Event::PointerMoved(egui::pos2(20.0, 650.0)));
     for off in [false, true] {
         if off {
-            h.get_by_label("Area header").get_by_label("Show overlays").click();
+            h.get_by_label("Area header").get_by_label("Show Overlays").click();
             h.event(egui::Event::PointerMoved(egui::pos2(20.0, 650.0)));
             h.run_steps(4);
         }
@@ -6874,7 +6881,7 @@ fn area_header_held_menus() {
             crop(&mut h, at, &format!("overlays-{state}-{theme}"), light);
         }
     }
-    h.get_by_label("Area header").get_by_label("Show overlays").click();
+    h.get_by_label("Area header").get_by_label("Show Overlays").click();
     h.run_steps(4);
 }
 
@@ -6960,7 +6967,7 @@ fn area_header_toolbar_widths() {
         // the row, less the header's gap.)
         // (Parts inside items, counted too: Day | Night is one item named
         // Night, Snap and Turn each a toggle and a combo box.)
-        for name in ["Day", "Snap grid", "Turn angle"] {
+        for name in ["Day", "Snap Grid", "Snap Angle"] {
             if let Some(r) = rect_of(&h, name) {
                 parts.push((format!("({name})"), mg_uikit::header::Place::Row, Some(r)));
             }
@@ -11433,12 +11440,12 @@ fn area_shadows_menu() {
     h.get_by_label("Area header").get_by_label("Lighting").click();
     h.run_steps(4);
     shoot(&mut h, &dir, "shadows-menu");
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     h.run_steps(3);
-    h.get_by_label("Light shadows").hover();
+    h.get_by_label("Light Shadows").hover();
     h.run_steps(60);
     shoot(&mut h, &dir, "shadows-menu-no-creatures");
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     h.get_by_label("Area header").get_by_label("Lighting").click();
     h.run_steps(3);
     h.set_size(egui::vec2(2800.0, 700.0));
@@ -15403,8 +15410,8 @@ fn area_paint_brush() {
     // A Snap combo box open from inside the popover: the popover stays.
     header(&h, "Brush");
     h.run_steps(4);
-    let pop = h.query_all_by_label("Brush").find(|n| n.query_by_label("Snap grid").is_some());
-    pop.expect("the Brush popover").get_by_label("Snap grid").click();
+    let pop = h.query_all_by_label("Brush").find(|n| n.query_by_label("Snap Grid").is_some());
+    pop.expect("the Brush popover").get_by_label("Snap Grid").click();
     h.run_steps(4);
     shoot(&mut h, &dir, "area-paint-brush-snap-open");
     h.key_press(egui::Key::Escape);

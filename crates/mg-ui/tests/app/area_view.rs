@@ -1768,7 +1768,7 @@ fn several_objects_edited_together() {
 #[test]
 fn walkmesh_overlay_and_area_statistics() {
     let Some((mut h, area)) = area_harness("stats") else { return };
-    area_click(&mut h, "Ground walkmesh");
+    area_click(&mut h, "Ground Walkmesh");
     h.run_steps(3);
     assert!(h.state().area_views[&area].walkmesh);
     h.get_by_label("Build").click();
@@ -4126,7 +4126,7 @@ fn rings_and_arrows_are_led_from_straight_above() {
 
     // Lighting, switched off, stays off for views opened later.
     assert!(!h.state().settings.unlit_areas);
-    area_click(&mut h, "Use the area's lighting");
+    area_click(&mut h, "Use Area Lighting");
     h.run_steps(2);
     assert!(h.state().settings.unlit_areas);
 }
@@ -4547,7 +4547,7 @@ fn what_the_area_toolbar_hides_is_hidden_in_every_area() {
     h.run_steps(3);
     assert!(!shown(&h, first, ObjectKind::Trigger));
     // Show All: everywhere, and nothing kept hidden.
-    area_click(&mut h, "All");
+    area_click(&mut h, "Show All");
     h.run_steps(2);
     assert!(shown(&h, first, ObjectKind::Trigger) && shown(&h, second, ObjectKind::Trigger));
     assert!(h.state().settings.hidden_in_areas.is_empty());
@@ -6315,11 +6315,11 @@ fn the_minimap_shows_the_area_and_a_click_on_it_looks_there() {
 }
 
 /// The area header's controls can be hidden (a builder's ask: a toolbar of
-/// what is used): Options › Area › Header, kept in the settings, and the
-/// header's right-click menu, where they are ticked back. A hidden control
-/// is gone from the row, from its popover and from the wide row's
-/// unfolded popovers ("Walkmesh…", the name the toolbar kept, both
-/// walkmeshes).
+/// what is used): Options › Area › Header, kept in the settings, where
+/// every control is listed and ticked back; a right click on the header's
+/// Fog leads there by Customize Header…. A hidden control is gone from the
+/// row, from its popover and from the wide row's unfolded popovers
+/// (Walkmesh, both walkmeshes).
 #[test]
 fn the_area_header_s_controls_can_be_hidden() {
     let Some((mut h, _)) = area_harness("toolbar-hidden") else { return };
@@ -6327,21 +6327,21 @@ fn the_area_header_s_controls_can_be_hidden() {
     let in_header = |h: &Harness<'_, Moonglow>, name: &str| {
         mg_uikit::header::places(&h.ctx, AREA_HEADER).iter().any(|(n, _)| n == name)
     };
-    assert!(in_header(&h, "Night"));
+    assert!(in_header(&h, "Day and Night"));
     area_tool(&mut h, "Show Creatures");
     area_tool(&mut h, "Grid");
-    area_tool(&mut h, "Ground walkmesh");
+    area_tool(&mut h, "Ground Walkmesh");
     close_area_popover(&mut h);
     h.state_mut().settings.hidden_area_tools =
-        vec!["Night".into(), "Show Creatures".into(), "Grid".into(), "Walkmesh…".into()];
+        vec!["Day and Night".into(), "Show Creatures".into(), "Grid".into(), "Walkmesh".into()];
     settle(&mut h);
-    assert!(!in_header(&h, "Night"), "Night hidden");
+    assert!(!in_header(&h, "Day and Night"), "Day and Night hidden");
     // (In their popovers: gone, the rest there.)
     area_tool(&mut h, "Show Doors");
     assert!(area_tool_shown(&h, "Show Creatures").is_none(), "the creatures' filter hidden");
     close_area_popover(&mut h);
     area_tool(&mut h, "Minimap");
-    for gone in ["Grid", "Ground walkmesh", "Object walkmeshes"] {
+    for gone in ["Grid", "Ground Walkmesh", "Object Walkmeshes"] {
         assert!(area_tool_shown(&h, gone).is_none(), "{gone} hidden in the popover");
     }
     close_area_popover(&mut h);
@@ -6351,35 +6351,40 @@ fn the_area_header_s_controls_can_be_hidden() {
     let places = mg_uikit::header::places(&h.ctx, AREA_HEADER);
     let overlays = places.iter().find(|(n, _)| n == "Overlays").map(|(_, p)| *p);
     assert_eq!(overlays, Some(mg_uikit::header::Place::Unfolded), "{places:?}");
-    for gone in ["Grid", "Walkmesh", "Night"] {
+    for gone in ["Grid", "Walkmesh", "Day and Night"] {
         assert!(!places.iter().any(|(n, _)| n == gone), "{gone} unfolded: {places:?}");
     }
     assert!(places.iter().any(|(n, _)| n == "Minimap"), "the rest stays: {places:?}");
-    // Its right-click menu, anywhere on the row: Night ticked back.
-    // (On the row's empty stretch, left of the lighting's group: its
-    // middle is a control's once the row is full enough.)
-    let row = mg_uikit::header::records(&h.ctx, AREA_HEADER)[0].row;
-    let lighting = h.get_by_label(AREA_HEADER).get_by_label("Use the area's lighting").rect();
-    let at = egui::pos2(lighting.left() - 30.0, row.center().y);
-    h.hover_at(at);
-    h.run_steps(2);
-    for pressed in [true, false] {
-        h.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-    }
+    // Customize Header… (a control's right-click menu): Options, where
+    // every control is listed; Day and Night ticked back.
+    h.get_by_label(AREA_HEADER).get_by_label("Fog").click_secondary();
     h.run_steps(3);
-    h.get_by_label("Show in the Header");
-    h.get_all_by_label("Night").last().unwrap().click();
-    h.run_steps(3);
-    let hidden = &h.state().settings.hidden_area_tools;
-    assert_eq!(hidden, &["Show Creatures", "Grid", "Walkmesh…"]);
-    h.key_press(egui::Key::Escape);
+    h.get_by_label("Customize Header…").click();
     settle(&mut h);
-    assert!(in_header(&h, "Night"), "Night shown again");
+    let kinds: Vec<String> =
+        mg_area::ObjectKind::ALL.iter().map(|k| format!("Show {}", k.label())).collect();
+    for name in AREA_CONTROLS.into_iter().chain(kinds.iter().map(String::as_str)) {
+        // (Options' own, not a row of the header's popovers.)
+        let listed = (h.query_all_by_label(name)).any(|n| {
+            n.accesskit_node().role() == egui::accesskit::Role::CheckBox && !in_toolbar(&n)
+        });
+        assert!(listed, "{name} listed in Options");
+    }
+    let check = (h.query_all_by_label("Day and Night"))
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+        .expect("its check box");
+    check.scroll_to_me();
+    settle(&mut h);
+    (h.query_all_by_label("Day and Night"))
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+        .expect("its check box")
+        .click();
+    settle(&mut h);
+    // (Options edits a draft: kept by OK.)
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.hidden_area_tools, ["Show Creatures", "Grid", "Walkmesh"]);
+    assert!(in_header(&h, "Day and Night"), "Day and Night shown again");
 }
 
 /// A list takes letters (a builder's report: a long one could only be
@@ -7229,8 +7234,8 @@ fn the_area_s_shadow_settings_show_at_once_and_the_switch_hides_them() {
     h.run_steps(3);
     let s = shadows(&h).expect("the sun's shadows");
     assert!((s.opacity - 0.4).abs() < 1e-6, "{s:?}");
-    area_click(&mut h, "Sun and moon shadows");
-    area_click(&mut h, "Creature shadows");
+    area_click(&mut h, "Sun and Moon Shadows");
+    area_click(&mut h, "Creature Shadows");
     h.run_steps(2);
     assert_eq!(shadows(&h), None);
     assert!(h.state().settings.no_shadows);
@@ -7264,15 +7269,15 @@ fn the_shadows_toggle_held_opens_the_kinds_to_choose() {
         h.input_mut().predicted_dt = 1.0 / 60.0;
         h.step();
     }
-    assert!(h.query_by_label("Light shadows").is_some(), "open while held");
+    assert!(h.query_by_label("Light Shadows").is_some(), "open while held");
     h.input_mut().events.push(button(false));
     h.run_steps(2);
     // (Open still: the release, outside it, closed it until 2.11.0.)
-    assert!(h.query_by_label("Light shadows").is_some(), "open after the release");
+    assert!(h.query_by_label("Light Shadows").is_some(), "open after the release");
     assert_eq!(kinds(&h), [true; 3], "the release is no click");
-    h.get_by_label("Light shadows").click();
+    h.get_by_label("Light Shadows").click();
     h.run_steps(3);
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     h.run_steps(3);
     assert_eq!(kinds(&h), [true, false, false]);
     let s = &h.state().settings;
@@ -7312,19 +7317,19 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
         [v.shadows, v.creature_shadows, v.light_shadows]
     };
     let disabled =
-        |h: &Harness<'_, Moonglow>| h.get_by_label("Light shadows").accesskit_node().is_disabled();
+        |h: &Harness<'_, Moonglow>| h.get_by_label("Light Shadows").accesskit_node().is_disabled();
     settle(&mut h);
-    area_tool(&mut h, "Light shadows");
+    area_tool(&mut h, "Light Shadows");
     settle(&mut h);
     assert!(!disabled(&h), "with Creature shadows");
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [true, false, true], "Light shadows kept");
     assert!(disabled(&h), "grayed out without Creature shadows");
     assert!(!h.state().settings.no_light_shadows, "and kept in the settings");
-    h.get_by_label("Light shadows").hover();
+    h.get_by_label("Light Shadows").hover();
     settle(&mut h);
-    let why = "Check Creature shadows first: creatures cast these";
+    let why = "Check Creature Shadows first: creatures cast these";
     let started = std::time::Instant::now();
     while h.query_by_label(why).is_none() {
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "the tooltip says why");
@@ -7332,18 +7337,18 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     // (A click on it changes nothing.)
-    h.get_by_label("Light shadows").click();
+    h.get_by_label("Light Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [true, false, true]);
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [true; 3], "back as it was");
     assert!(!disabled(&h));
     // Light shadows alone draw nothing: the wide header's Shadows toggle
     // is off, and a click turns every kind on.
-    h.get_by_label("Sun and moon shadows").click();
+    h.get_by_label("Sun and Moon Shadows").click();
     settle(&mut h);
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [false, false, true]);
     close_area_popover(&mut h);

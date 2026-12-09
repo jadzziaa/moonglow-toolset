@@ -388,9 +388,9 @@ fn the_minimap_stands_at_the_bottom_right() {
 
 /// `hidden_area_tools` keeps its names: Select Tiles and Paint leave the
 /// shelf, Reorient Camera and Go to Start Location the compass, from the
-/// header's right-click list as from the toolbar before; B still turns
-/// Paint on; Select Objects and Terrain stay; with Snap and Turn hidden
-/// the Brush popover has no Placing heading over nothing.
+/// control's right-click menu as from Options; B still turns Paint on;
+/// Select Objects and Terrain stay; with Snap to Grid and Snap to Angle
+/// hidden the Brush popover has no Placing heading over nothing.
 #[test]
 fn hidden_names_leave_the_shelf_and_the_compass() {
     let Some((mut h, area)) = area_harness("tools-hidden") else { return };
@@ -413,9 +413,12 @@ fn hidden_names_leave_the_shelf_and_the_compass() {
     h.key_press(egui::Key::B);
     h.run_steps(3);
     assert!(h.state().paint, "B with Paint hidden");
-    // Snap and Turn hidden too: the Brush popover has no heading over
+    // The two snaps hidden too: the Brush popover has no heading over
     // them.
-    h.state_mut().settings.hidden_area_tools.extend(["Snap", "Turn"].map(String::from));
+    h.state_mut()
+        .settings
+        .hidden_area_tools
+        .extend(["Snap to Grid", "Snap to Angle"].map(String::from));
     h.run_steps(3);
     area_tool(&mut h, "Lock");
     assert!(h.query_by_label("Placing, as with the Select tool").is_none(), "no empty heading");

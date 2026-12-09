@@ -30,7 +30,7 @@ fn minimap_exported_and_object_walkmeshes_shown() {
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
     h.run();
     // (The two in the header's Overlays popover.)
-    area_click(&mut h, "Object walkmeshes");
+    area_click(&mut h, "Object Walkmeshes");
     assert!(h.state().area_views[&area].object_walkmesh);
     assert!(!h.state().area_views[&area].walkmesh);
     // The wide row's one Walkmesh toggle (Overlays unfolded into the
@@ -40,7 +40,7 @@ fn minimap_exported_and_object_walkmeshes_shown() {
     h.run_steps(4);
     area_tool(&mut h, "Walkmesh").click_secondary();
     h.run_steps(3);
-    h.get_by_label("Ground walkmesh");
+    h.get_by_label("Ground Walkmesh");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     area_click(&mut h, "Walkmesh");
@@ -58,12 +58,12 @@ fn minimap_exported_and_object_walkmeshes_shown() {
     };
     h.event(button(true));
     h.run_steps(30);
-    h.get_by_label("Ground walkmesh");
+    h.get_by_label("Ground Walkmesh");
     h.event(button(false));
     h.run_steps(2);
     let view = &h.state().area_views[&area];
     assert!(!view.walkmesh && !view.object_walkmesh, "the release is no click");
-    h.get_by_label("Ground walkmesh").click();
+    h.get_by_label("Ground Walkmesh").click();
     h.run_steps(3);
     assert!(h.state().area_views[&area].walkmesh, "chosen in what the hold opened");
 }

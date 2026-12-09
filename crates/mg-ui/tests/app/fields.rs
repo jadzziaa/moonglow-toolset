@@ -2328,11 +2328,11 @@ fn arrow_keys_step_through_the_area_s_lists() {
     assert_eq!(h.state().settings.fade_geometry, 1, "the next, while working on objects");
     key(&mut h, egui::Key::Escape);
     close_area_popover(&mut h);
-    click(&mut h, "Snap grid");
+    click(&mut h, "Snap Grid");
     key(&mut h, egui::Key::ArrowDown);
     assert_eq!(h.state().settings.snapping.grid, 200, "the next after 1 m");
     key(&mut h, egui::Key::Escape);
-    click(&mut h, "Turn angle");
+    click(&mut h, "Snap Angle");
     key(&mut h, egui::Key::ArrowDown);
     key(&mut h, egui::Key::ArrowDown);
     assert_eq!(h.state().settings.snapping.angle, 90, "two after 15°");

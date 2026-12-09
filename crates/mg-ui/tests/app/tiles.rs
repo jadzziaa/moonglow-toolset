@@ -675,7 +675,7 @@ fn area_viewer_paints_terrain() {
     assert!(!refused.0.is_empty());
 
     // The Eraser on the road's middle tile takes the road away.
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(2);
     click(&mut h, Vec3::new(15.0, 5.0, 0.0));
     let l = lattice(&mut h);
@@ -1763,7 +1763,7 @@ fn cursors_that_only_choose_tiles_again_are_blue() {
     assert_eq!(colors(&h), [CYCLE]);
     // The Eraser erases, and with Shift steps the tile through those that
     // fit: blue then.
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(2);
     h.hover_at(at);
     h.run_steps(3);
@@ -1963,7 +1963,7 @@ fn the_eraser_erases_every_tile_it_is_dragged_across() {
     assert!(road(&roads, 0) && road(&roads, 2), "two roads drawn");
 
     // One Eraser drag down across both: each is erased.
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(2);
     let path: Vec<Vec3> =
         [5.0, 10.0, 15.0, 20.0, 25.0].iter().map(|&y| Vec3::new(15.0, y, 0.0)).collect();
@@ -2692,7 +2692,7 @@ fn refine_eraser_and_the_tile_tools_keys_act_on_the_selected_tiles() {
         let g = grid(h);
         [(1, 1), (2, 1), (1, 2), (2, 2)].iter().all(|&(x, y)| !index.is_grouped(g.tile(x, y).tile))
     };
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(3);
     assert!(erased(&mut h), "the barn gone whole");
     assert_eq!(undo_label(&h).as_deref(), Some("Delete tiles"));
@@ -2748,7 +2748,7 @@ fn the_eraser_s_key_chooses_the_palette_s_eraser() {
     palette_type(&mut h, "Tiles");
     h.run_steps(2);
     let name = brush.label.to_string();
-    let row = h.get_by_label(&name);
+    let row = beside_header(&h, &name);
     let chosen = Some(egui::accesskit::Toggled::True);
     assert_eq!(row.accesskit_node().toggled(), chosen, "its row shows it chosen");
 }

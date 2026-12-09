@@ -77,7 +77,7 @@ fn drag_with_v(
     settle(h);
 }
 
-/// Snap and Turn: each an on and off button that says which to a screen
+/// Snap to Grid and Snap to Angle: each an on and off button that says which to a screen
 /// reader, off at first with 1 m and 15° chosen; a value chosen in the
 /// list leaves the button as it was.
 #[test]
@@ -86,7 +86,7 @@ fn snap_and_turn_are_on_and_off_buttons() {
     settle(&mut h);
     let s = h.state().settings.snapping;
     assert_eq!((s.grid, s.grid_on, s.angle, s.angle_on), (100, false, 15, false), "the defaults");
-    for name in ["Snap", "Turn"] {
+    for name in ["Snap to Grid", "Snap to Angle"] {
         assert_eq!(toggled(&h, name), Some(Toggled::False), "{name}: off");
         h.get_by_label("Area header").get_by_label(name).click();
         h.run_steps(2);
@@ -95,9 +95,9 @@ fn snap_and_turn_are_on_and_off_buttons() {
     let s = h.state().settings.snapping;
     assert!(s.grid_on && s.angle_on, "both on in the settings");
     assert_eq!((s.grid, s.angle), (100, 15), "the values kept");
-    h.get_by_label("Area header").get_by_label("Snap").click();
+    h.get_by_label("Area header").get_by_label("Snap to Grid").click();
     h.run_steps(2);
-    assert_eq!(toggled(&h, "Snap"), Some(Toggled::False), "Snap: off again");
+    assert_eq!(toggled(&h, "Snap to Grid"), Some(Toggled::False), "Snap to Grid: off again");
     assert!(!h.state().settings.snapping.grid_on);
 }
 
