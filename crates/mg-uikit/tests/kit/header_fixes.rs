@@ -774,7 +774,8 @@ fn an_item_that_gives_way_first_goes_before_the_rest() {
 /// between them.
 #[test]
 fn item_at_names_the_item_under_a_point() {
-    let at: Rc<RefCell<Vec<(egui::Pos2, Option<String>)>>> = Rc::default();
+    type Found = Vec<(egui::Pos2, Option<String>)>;
+    let at: Rc<RefCell<Found>> = Rc::default();
     let asks: Rc<RefCell<Vec<egui::Pos2>>> = Rc::default();
     let (at2, asks2) = (at.clone(), asks.clone());
     let mut h = harness(vec2(900.0, 300.0), move |ui| {
