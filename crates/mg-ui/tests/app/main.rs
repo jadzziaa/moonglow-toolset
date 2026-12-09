@@ -16,6 +16,7 @@ mod paste_doors;
 mod paste_height;
 mod paste_steps;
 mod ruler;
+mod sky_box_list;
 mod traps;
 
 mod alignment_guides;

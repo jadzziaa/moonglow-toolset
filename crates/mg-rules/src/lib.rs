@@ -982,6 +982,31 @@ mod tests {
         assert!(matches!(gd.table("missing"), Err(RulesError::Res(_))));
     }
 
+    /// A hak's skyboxes.2da with padding and blank rows lists what Aurora
+    /// lists (read on the oracle, BR95): a row with a label, with a sky or
+    /// not; not a row whose label is `****` or `""` and that has no
+    /// StrRef, whatever models it names.
+    #[test]
+    fn sky_box_choices_are_the_rows_aurora_lists() {
+        let gd = test_game(&[(
+            "skyboxes",
+            "LABEL STRING_REF CYCLICAL DAWN DAY DUSK NIGHT\n\
+             0 (None) **** **** **** **** **** ****\n\
+             1 Grass_Clear **** 1 Skyda_001 Sky_001 Skyd_001 Skyn_001\n\
+             2 **** **** **** **** **** **** ****\n\
+             3 \"\" **** 1 Sky_001 Sky_001 Sky_001 Sky_001\n\
+             4 Reserved **** **** **** **** **** ****\n\
+             5 Short\n\
+             6 **** **** 1 Sky_001 Sky_001 Sky_001 Sky_001\n\
+             7 \"  \" **** 1 Sky_001 Sky_001 Sky_001 Sky_001\n\
+             8\n",
+        )]);
+        let cols = ChoiceColumns { name: Some("STRING_REF"), label: Some("LABEL") };
+        let c = gd.choices("skyboxes", cols).unwrap();
+        let got: Vec<(usize, &str)> = c.iter().map(|c| (c.row, c.text.as_str())).collect();
+        assert_eq!(got, [(0, "(None)"), (1, "Grass_Clear"), (4, "Reserved"), (5, "Short")]);
+    }
+
     #[test]
     fn a_choice_list_is_made_once_and_again_when_what_it_reads_changes() {
         let mut gd = data();

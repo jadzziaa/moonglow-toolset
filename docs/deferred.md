@@ -397,7 +397,24 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
 
 ## Custom content data (2DAs and talk tables)
 
-Nothing open.
+- **The empty entries of BR95 are not reproduced in the Sky Box list.**
+  With the game's skyboxes.2da, TDoD's (`tdod_top`, padding rows 7 to
+  99), and authored tables with `****`, `""`, short and reserved rows,
+  the list shows no empty row, and leaves out the rows Aurora leaves out.
+  What was fixed are the blank tiles of Select Sky Box (a reserved row;
+  TDoD's skies on a device that holds textures of 8,192 pixels). Waiting
+  on the builder: which window, which haks, which version. (S) (BR95,
+  reported by a builder)
+- **A row list's order and an unknown StrRef are not Aurora's.** Read on
+  the oracle with an authored skyboxes.2da (BR95): Aurora's Sky Box list
+  is sorted by name, "(None)" too (a `-` label comes before it), where
+  Moonglow keeps a list of 12 rows or fewer in the table's order
+  (`mg_rules::ORDERED_CHOICES`); and a STRING_REF that no talk table has
+  (16777216 without a module talk table) is shown as
+  `BadStrRef(16777216)`, where Moonglow leaves the row out if its label is
+  `****`. Both are in the code every row list shares
+  (`GameData::named_row`, `RowChoice`); deferred as beyond the report.
+  (S) (BR95)
 
 ## Area visibility
 

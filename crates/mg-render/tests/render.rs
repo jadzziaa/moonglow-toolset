@@ -6832,10 +6832,11 @@ fn a_glow_on_a_mesh_drawn_by_the_other_shader_covers_it() {
     );
 }
 
-/// A texture the GPU won't take (wider than it holds, or of no pixels) is
-/// drawn as one that is missing, and said once, read in the frame or
-/// apart: wgpu's error ended the program (a test's device keeps wgpu's
-/// panic, so one that came through would end this test).
+/// A texture the GPU won't take (of no pixels) is drawn as one that is
+/// missing, and said once, read in the frame or apart: wgpu's error ended
+/// the program (a test's device keeps wgpu's panic, so one that came
+/// through would end this test). One wider than the device holds is drawn
+/// from a smaller level, not refused (BR95).
 #[test]
 fn a_texture_the_gpu_refuses_is_left_out_and_said() {
     // (Alone: what the GPU refused is the process's list, which the next
@@ -6879,11 +6880,12 @@ fn a_texture_the_gpu_refuses_is_left_out_and_said() {
     let image = r.render_image(&gpu, &assets(), &scene, &camera, 96, 64);
     save(&image, &mg_testkit::output_dir("render").join("texture_refused.png"));
     let said = mg_render::guard::take_gpu_errors();
-    assert_eq!(refused(&said), [1, 1], "{said:?}");
-    assert!(said.iter().any(|e| e.contains(&format!("{wide} by 1 pixels"))), "{said:?}");
-    // (Drawn untextured, white; the texture it takes, blue.)
+    assert_eq!(refused(&said), [0, 1], "{said:?}");
+    assert!(said.iter().any(|e| e.contains("0 by 0 pixels")), "{said:?}");
+    // (The wide one smaller, red; no pixels: untextured, white; the
+    // texture it takes, blue.)
     let at = |x: f32| image.pixel((48.0 + x * 48.0 / 6.0) as u32, 32);
-    assert!(at(-2.0)[..3].iter().all(|c| *c > 200), "untextured: {:?}", at(-2.0));
+    assert!(at(-2.0)[0] > 200 && at(-2.0)[2] < 100, "smaller: {:?}", at(-2.0));
     assert!(at(0.0)[..3].iter().all(|c| *c > 200), "untextured: {:?}", at(0.0));
     assert!(at(2.0)[2] > 200 && at(2.0)[0] < 100, "its texture: {:?}", at(2.0));
     // Apart: the same, said again by a renderer of its own.

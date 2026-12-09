@@ -137,10 +137,14 @@ fn window(
             let shown = crate::widgets::picture_well(ui, grid_id.with("well"), size, pad, |ui| {
                 let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
                     let c = &choices[i];
-                    // (None: an empty tile, no icon, no "No picture".)
+                    // ((None), row 0: an empty tile, no icon, no "No
+                    // picture". A named row with no sky, a hak's reserved
+                    // one: "No picture", not a tile as empty as (None)'s,
+                    // BR95.)
                     let (picture, icon) = match pictured(c.row) {
                         Some(k) => (crate::widgets::cell_picture(ready.made(k)), true),
-                        None => (mg_uikit::gallery::Picture::Making, false),
+                        None if c.row == 0 => (mg_uikit::gallery::Picture::Making, false),
+                        None => (mg_uikit::gallery::Picture::Missing, true),
                     };
                     let mut cell_ui = mg_uikit::gallery::GalleryCell::new(&c.text, picture)
                         .selected(state.chosen == Some(c.row));
@@ -184,8 +188,9 @@ fn window(
             ui.vertical(|ui| {
                 ui.set_width(preview);
                 let Some(row) = state.chosen else { return };
-                let name = choices.iter().find(|c| c.row == row).map_or("", |c| c.text.as_str());
-                ui.strong(name);
+                // (A row the list leaves out, an area's all the same: its
+                // number, `(7)`, as the list's box shows it.)
+                ui.strong(mg_rules::choice_text(choices, row as i64));
                 if model(app, row, "DAY").is_none() && model(app, row, "NIGHT").is_none() {
                     ui.weak("No sky box");
                     return;

@@ -3561,12 +3561,20 @@ its header. The header shows the name and ResRef of the area.
     that the pointer rests on. Its **Gallery…** opens **Select Sky Box**.
     This window shows every row of `skyboxes.2da` as its day sky, seen
     from the ground toward the horizon, as the area view draws it.
-    **(None)** is an empty tile. Beside them, the window shows the chosen
-    one at dawn, day, dusk, and night. Click one and then **OK**, or
+    **(None)** is an empty tile, and a row that names no sky (a hak's
+    reserved row) shows "No picture". Beside them, the window shows the
+    chosen one at dawn, day, dusk, and night. Click one and then **OK**, or
     double-click it, or press Enter. This gives the sky to the area, and
     to each area edited with it, as one step that you can undo. **Cancel**
     or Escape leaves the sky as it was. The Sky Box of Aurora is a plain
     list.
+
+    The list and the window show the rows that Aurora lists: each row
+    with a name or a label, with a sky or not. They do not show a row
+    whose label is `****` or empty and that has no name, as the padding
+    rows of a hak's `skyboxes.2da`. If the sky box of the area is such a
+    row, the list shows its number, for example **(7)**, and the area
+    keeps it until you choose another.
 - **Grass**: the grass that the area grows, by surface material (see
   [Grass](#grass)).
 - **Audio**: day and night ambient sounds and their volumes, music,
