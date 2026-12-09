@@ -29,43 +29,26 @@ fn minimap_exported_and_object_walkmeshes_shown() {
     let area = ResRef::from_str("chess").unwrap();
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
     h.run();
-    // (The two in the header's Overlays popover.)
+    // (The two in the header's Walkmesh popover.)
     area_click(&mut h, "Object Walkmeshes");
     assert!(h.state().area_views[&area].object_walkmesh);
     assert!(!h.state().area_views[&area].walkmesh);
-    // The wide row's one Walkmesh toggle (Overlays unfolded into the
-    // row, WideArea): a right click, or holding it, opens the two to
-    // choose from; a click hides what is shown.
+    // The wide row's Walkmesh split button (BR91): its arrow hangs the two
+    // to choose from; a click on its switch hides what is shown.
     h.set_size(egui::vec2(3000.0, 800.0));
     h.run_steps(4);
-    area_tool(&mut h, "Walkmesh").click_secondary();
+    h.get_by_label("Area header").get_by_label("Walkmesh").click();
     h.run_steps(3);
     h.get_by_label("Ground Walkmesh");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    area_click(&mut h, "Walkmesh");
+    area_click(&mut h, "Show Walkmesh");
     h.run_steps(2);
     assert!(!h.state().area_views[&area].object_walkmesh);
-    // Held down a moment: the two open, and stay open when it is let go
-    // (the release no click); one chosen there.
-    let at = area_tool(&mut h, "Walkmesh").rect().center();
-    h.hover_at(at);
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    h.event(button(true));
-    h.run_steps(30);
-    h.get_by_label("Ground Walkmesh");
-    h.event(button(false));
-    h.run_steps(2);
-    let view = &h.state().area_views[&area];
-    assert!(!view.walkmesh && !view.object_walkmesh, "the release is no click");
-    h.get_by_label("Ground Walkmesh").click();
+    // Chosen under its arrow.
+    area_click(&mut h, "Ground Walkmesh");
     h.run_steps(3);
-    assert!(h.state().area_views[&area].walkmesh, "chosen in what the hold opened");
+    assert!(h.state().area_views[&area].walkmesh, "chosen under its arrow");
 }
 
 /// El Grillo's asks: several areas' minimaps exported at once (each

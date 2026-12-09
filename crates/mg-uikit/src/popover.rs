@@ -521,6 +521,9 @@ pub struct Popover<'a> {
     rows: Vec<Row<'a>>,
     /// The rows (by their place) shown only where it is not unfolded.
     folded: Vec<usize>,
+    /// Of those, the rows its unfolded arrow does not hang either
+    /// ([`Popover::hung_only`]).
+    unarrowed: Vec<usize>,
     /// Unfolded, the arrow's tooltip ([`Popover::unfolded_arrow`]).
     arrow: Option<String>,
     /// Unfolded, its icon toggles stand joined ([`Popover::join_unfolded`]).
@@ -543,6 +546,7 @@ impl<'a> Popover<'a> {
             rows_follow_switch: true,
             rows: Vec::new(),
             folded: Vec::new(),
+            unarrowed: Vec::new(),
             arrow: None,
             join_unfolded: false,
             hang: Hang::Auto,
@@ -701,6 +705,20 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// The row added last is shown only where the popover hangs from its
+    /// own button (and in an editor header's More): neither on the row
+    /// nor under its unfolded arrow ([`Popover::unfolded_arrow`]), where
+    /// a part of the caller's on the row has rows of its own (the area's
+    /// kinds of shadows under Lighting, which the wide row's Shadows split
+    /// button hangs itself).
+    pub fn hung_only(mut self) -> Self {
+        if let Some(last) = self.rows.len().checked_sub(1) {
+            self.folded.push(last);
+            self.unarrowed.push(last);
+        }
+        self
+    }
+
     /// A part of the caller's named `name`, `add` laid out exactly
     /// `width` wide and a control high, shown only where the popover is
     /// unfolded into a header's row (the rows marked
@@ -830,6 +848,7 @@ impl<'a> Popover<'a> {
         }
         let shown = self.check_names();
         let taken: Vec<usize> = (self.folded.iter().copied())
+            .filter(|&i| !self.unarrowed.contains(&i))
             .filter(|&i| self.rows[i].name().is_none_or(|n| !shown.iter().any(|s| s == n)))
             .collect();
         let mut kept: Vec<usize> = Vec::new();

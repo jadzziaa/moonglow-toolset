@@ -3,7 +3,7 @@ type: Manual Page
 title: Areas
 description: Areas - the viewer's header and its popovers, minimaps and camera, selecting, arranging and placing objects, Setup Store, duplicate tags, claimed and protected areas, painting placeables, painting terrain, tiles, Area Properties, area sounds and making tilesets.
 tags: [manual, areas, terrain, tiles]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:10Z }
 ---
 
 # Areas
@@ -49,8 +49,8 @@ view holds one kind of control:
     terrain](#painting-terrain)).
 - The right group of the header holds what the view shows and how it
   looks. It starts with **Show**, for every tool. Then come **Day and
-  Night**, the **Lighting**, **Overlays**, and **Audio** popovers,
-  **Area Properties**, and **…** (More).
+  Night**, the **Lighting** and **Overlays** popovers, **Walkmesh**, the
+  **Audio** popover, **Area Properties**, and **…** (More).
 - The compass, at the top right of the view, holds the camera's
   buttons.
 
@@ -67,7 +67,8 @@ is in its tip) or in More:
   - The ten Show toggles become one **Show** popover. Its button says
     how many kinds are shown ("Show 5 of 10"), with the count in gray.
   - **Day and Night** becomes one moon toggle.
-  - Lighting, Overlays, Audio, and Area Properties become icons.
+  - Lighting, Overlays, Walkmesh, Audio, and Area Properties become
+    icons.
 - When a tool other than Select Objects is in hand, **Show** is always
   one popover button, so that the tool's settings have room. Show never
   goes into More.
@@ -78,8 +79,8 @@ is in its tip) or in More:
 - On a wide screen (a window from 2560 points wide), the popovers unfold
   into the row where it has room. They unfold from the left, and only
   those that fit unfold. An area editor about 1410 points wide has room
-  for all three popovers. Thus in a window 2560 points wide, all three
-  unfold. They stay unfolded when you select an object and the Right
+  for all four (Lighting, Overlays, Walkmesh, and Audio). Thus in a
+  window 2560 points wide, all four unfold. They stay unfolded when you select an object and the Right
   Dock shows two columns. In the unfolded row:
   - **Day** and **Night** are side by side.
   - **Use Area Lighting**, **Shadows**, and **Fog** show with their
@@ -87,22 +88,28 @@ is in its tip) or in More:
     popover. Its tip gives its full name.
   - An arrow is attached to the right side of **Use Area Lighting**.
     Click the arrow to open the Lighting controls that are not on the
-    row: the kinds of shadows and their quality, **Player's Light**, and
-    **Fade Geometry**.
+    row: **Player's Light** and **Fade Geometry**.
+  - **Shadows** is the same kind of control as Lighting: a switch with
+    an arrow attached to its right side. Click the switch to turn the
+    shadows off or on. Click the arrow to open the **Shadows** popover:
+    the kinds of shadows and their quality.
   - Animations, Grass, Tile Border, Sky, Shaders, and the three Audio
     switches are icon toggles.
   - The Overlays switch (**Show Overlays**) is an icon, with an arrow
-    attached to its right side. Click the arrow to open **Subdivide**,
-    **Ground Walkmesh**, and **Object Walkmeshes**.
-  - After the arrow, the six overlays are one group of icons, in this
-    order: **Grid**, **Minimap**, **Alignment Guides**, **Traps**,
-    **Walkmesh**, and **Sound Ranges**. Put the pointer on an icon to
-    see its name and what it does.
-  - Hold **Grid** to choose its squares. Hold **Walkmesh** to choose
-    its walkmeshes. Their right-click menus have the same rows.
+    attached to its right side. Click the arrow to open **Subdivide**.
+  - After the arrow, the five overlays are one group of icons, in this
+    order: **Grid**, **Minimap**, **Alignment Guides**, **Traps**, and
+    **Sound Ranges**. Put the pointer on an icon to see its name and
+    what it does.
+  - Hold **Grid** to choose its squares. Its right-click menu has the
+    same rows.
+  - **Walkmesh** is an icon switch with an arrow attached to its right
+    side. Click the switch to show or hide the walkmeshes. Click the
+    arrow to choose them: **Ground Walkmesh** and **Object Walkmeshes**.
   - If the row becomes too short (for example, when you make a dock
     wider), the popovers fold back into their buttons from the right end
-    of the row: first Audio, then Overlays, then Lighting.
+    of the row: first Audio, then Walkmesh, then Overlays, then
+    Lighting.
   - If you hide the Use Area Lighting switch, the arrow is an icon with
     a chevron. If you hide all the controls that an arrow holds, the
     arrow does not show.
@@ -111,7 +118,7 @@ A popover opens under its button. It stays open while you check its
 rows. To close it, click outside it, click its button again, or press
 **Escape**. That Escape does nothing else: what you hold in the view
 stays in hand, and Moonglow does not press the Cancel of a window. The
-two arrows of the wide row open and close in the same way. To open an
+arrows of the wide row open and close in the same way. To open an
 arrow with the keyboard, move the focus to it with **Tab** and press
 **Enter**.
 
@@ -132,7 +139,8 @@ as the other menus of Moonglow:
 - **Hide** and the name of the control (for example, **Hide Grid**).
   Moonglow then hides the control from the row, from its popover, and
   from the wide row alike. If you hide **Walkmesh**, Moonglow hides
-  both walkmeshes.
+  its button with both walkmeshes. If you hide **Shadows**, Moonglow
+  hides its switch, its arrow, and the kinds of shadows.
 - **Customize Header…**: opens **Tools › Options › Area** at its
   **Header** section.
 
@@ -310,12 +318,11 @@ Under it are the shadows, the fog, and how the scene is drawn.
   (Area Properties' **Shadows**, sun and moon, and its **Shadow
   Opacity**). With them, you can set the opacity by eye. The popover has
   a check box for each kind and a choice of quality. In the wide row,
-  they are one **Shadows** toggle. A click on it turns all of them off,
-  and another click turns them on again as they were. Moonglow
-  remembers what they were for the areas that you open after. If you hold the
-  toggle a moment or right-click it, it shows the kinds to choose from.
-  The arrow at the right side of **Lighting** also holds the kinds and
-  the quality.
+  **Shadows** is a switch with an arrow, as Lighting is. A click on the
+  switch turns all of them off, and another click turns them on again
+  as they were. Moonglow remembers what they were for the areas that you
+  open after. A click on the arrow opens the **Shadows** popover, with
+  the kinds to choose from and their quality.
   - **Sun and Moon Shadows**: by day the sun's shadows, and at night the
     moon's.
     - They fall away from the sun, to the south-west. The game's sun
@@ -618,15 +625,15 @@ Under it are the shadows, the fog, and how the scene is drawn.
 
 The **Overlays** popover holds what is drawn over the area.
 
-- Its switch at the top (**Show Overlays**) hides all six at once. Each
+- Its switch at the top (**Show Overlays**) hides all five at once. Each
   overlay keeps its check as you set it, and its row is grayed. When you
   switch it on, it shows them again as they were.
 - The switch stays as you leave it, for the areas that you open after.
 - While the switch is off, the Overlays button stays on the header, even
   if all its rows are hidden (with the header's right-click menu). Thus
   you can turn it on again.
-- **Bake Walkmesh to Transform** turns the switch on, to show the
-  walkmeshes before and after.
+- **Bake Walkmesh to Transform** turns the switch on, and **Object
+  Walkmeshes** too, to show the walkmeshes before and after.
 
 The overlays are:
 
@@ -710,30 +717,6 @@ The overlays are:
   - When you set or remove a trap, the box changes immediately.
   - Traps is off when you first use Moonglow. The check stays as you
     leave it, for the areas that you open after.
-- **Ground Walkmesh** and **Object Walkmeshes**:
-  - **Ground Walkmesh** shows the ground's walkmesh over the area
-    (Aurora's Render AABB Nodes). Walkable faces are green, and the
-    others are red.
-  - **Object Walkmeshes** shows where placeables and doors keep
-    creatures out: placeables by their `.pwk`, in orange, and doors by
-    their `.dwk`, in blue. A door's walkmesh is for the state that the
-    door is placed in, closed or open. They show whatever the material
-    of their faces is. The game goes round a placeable's walkmesh of
-    Dirt as it goes round one of Nonwalk.
-  - The walkmeshes of the selection are brighter.
-  - In the wide row, the arrow at the right side of the Overlays switch
-    holds the two check boxes. On the row, they are one **Walkmesh**
-    toggle (an icon). A click hides the
-    walkmeshes that are shown. If none is shown, a click shows the
-    walkmeshes that you chose last (the ground's at first). If you hold
-    it or right-click it, it shows the two to choose from. Each time
-    you leave at least one walkmesh on, that is your choice.
-  - Moonglow remembers which walkmeshes are on and your choice, for the
-    areas that you open after.
-  - An object's walkmesh stands where the object stands, turned by its
-    Bearing. It is not turned by its visual transform. The game does not
-    scale, turn, tilt, or move a walkmesh with its model (see Adjust
-    Location below).
 - **Sound Ranges**: two spheres of dots around each placed sound that is
   heard from where it stands, as Aurora draws them.
   - Inside the inner sphere (its minimum distance), the sound is at full
@@ -750,6 +733,34 @@ The overlays are:
     can play. The rectangle is its random ranges wide and deep, about
     where it stands, as Aurora draws it.
   - Areas that you open later open as you left it.
+
+### Walkmesh
+
+**Walkmesh** is a button of its own after the Overlays popover. It
+shows where creatures can walk. The Overlays switch does not hide it.
+
+- **Show Walkmesh** (the switch): a click hides the walkmeshes that are
+  shown. If none is shown, a click shows the walkmeshes that you chose
+  last (the ground's at first). Each time you leave at least one
+  walkmesh on, that is your choice.
+- Its popover (the button, or in the wide row the arrow at the right
+  side of the switch) has the switch and two check boxes:
+  - **Ground Walkmesh** shows the ground's walkmesh over the area
+    (Aurora's Render AABB Nodes). Walkable faces are green, and the
+    others are red.
+  - **Object Walkmeshes** shows where placeables and doors keep
+    creatures out: placeables by their `.pwk`, in orange, and doors by
+    their `.dwk`, in blue. A door's walkmesh is for the state that the
+    door is placed in, closed or open. They show whatever the material
+    of their faces is. The game goes round a placeable's walkmesh of
+    Dirt as it goes round one of Nonwalk.
+- The walkmeshes of the selection are brighter.
+- Moonglow remembers which walkmeshes are on and your choice, for the
+  areas that you open after.
+- An object's walkmesh stands where the object stands, turned by its
+  Bearing. It is not turned by its visual transform. The game does not
+  scale, turn, tilt, or move a walkmesh with its model (see Adjust
+  Location below).
 
 ### Audio
 

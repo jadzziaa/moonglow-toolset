@@ -3,7 +3,7 @@ type: Manual Page
 title: Coming from Aurora
 description: For builders who know Aurora - the Aurora problems Moonglow doesn't have, the habits to change, what is easy to miss, and going back to Aurora.
 tags: [manual, aurora]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:10Z }
 ---
 
 # Coming from Aurora
@@ -159,10 +159,10 @@ then `>`) also finds each command by its Aurora name, for example
 | Display: Go to Start Location, Reorient Camera | The buttons under the compass, at the top right of the view. Focus Selection and View the Whole Area are there too. |
 | Selection Mode: Select Terrain, Select Objects | The tool shelf, at the left of the view: **Select Tiles** (F10) and **Select Objects**. |
 | Object Filters: Show Creatures … Show Waypoints, Show Merchants, Show Start Location, Show All, Show None | **Show**, the first control of the header's right group: **Show Creatures** … **Show Waypoints**, **Show Stores** (Aurora's Show Merchants), **Show Start Location**, **Show All**, and **Show None**. |
-| Preview: Display Shadows, Fog, Use Area Lighting | The **Lighting** popover: **Shadows**, **Fog**, and **Use Area Lighting**. |
+| Preview: Display Shadows, Fog, Use Area Lighting | The **Lighting** popover: **Shadows**, **Fog**, and **Use Area Lighting**. In a wide window, **Shadows** is a switch with its own arrow, as Lighting is. |
 | Preview: Play Ambient Sound, Play Ambient Music, Play Placed Sounds | The **Audio** popover: **Play Ambient Sound**, **Play Ambient Music**, and **Play Placed Sounds**. |
 | Preview: Show Preview Window | The **Preview** tab of the Right Dock. |
-| Environment menu: Display Grid, Fade Geometry, Render AABB Nodes | The **Overlays** popover: **Grid** and **Ground Walkmesh**. The **Lighting** popover: **Fade Geometry**. |
+| Environment menu: Display Grid, Fade Geometry, Render AABB Nodes | The **Overlays** popover: **Grid**. The **Walkmesh** button: **Ground Walkmesh**. The **Lighting** popover: **Fade Geometry**. |
 | The palette's Paint Terrain | The tool shelf: **Terrain**. |
 
 Each of these controls is a command. In Aurora, these commands have no
@@ -245,7 +245,7 @@ others are Moonglow's own.
 - **Keys**: You can change the keys (Tools › Options › Keyboard). At
   first they are Aurora's.
 - **Area visibility**:
-  - **Object Walkmeshes** (in the Overlays popover of the area header)
+  - **Object Walkmeshes** (in the Walkmesh popover of the area header)
     shows where placeables and doors keep creatures out. It is beside
     **Ground walkmesh**.
   - **Export Minimap…** saves the map of an area as a PNG. It is under

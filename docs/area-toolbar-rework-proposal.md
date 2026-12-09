@@ -1,10 +1,10 @@
 ---
 type: Proposal
 title: 'The area view toolbar: one model for new and returning builders'
-description: A proposal, now built (the owner ruled TB-1 to TB-8 all A on 2026-12-08; section 11 records the details the build chose), to rework the area view's toolbar (the tool shelf, the header, the compass, and the list that hides controls) in the spirit of the context menu model - each place holds one kind of thing, each control has one name, a right-click on a control is that control's menu, and properties come last - with what a new builder and a returning Aurora builder meet today, the row at each width, the names and tooltips to change, and eight rulings for the owner (TB-1 to TB-8), each with a recommendation.
+description: A proposal, now built (the owner ruled TB-1 to TB-8 all A on 2026-12-08; section 11 records the details the build chose, and the request BR91 that gave Walkmesh its own button again and Shadows a split button as Lighting's), to rework the area view's toolbar (the tool shelf, the header, the compass, and the list that hides controls) in the spirit of the context menu model - each place holds one kind of thing, each control has one name, a right-click on a control is that control's menu, and properties come last - with what a new builder and a returning Aurora builder meet today, the row at each width, the names and tooltips to change, and eight rulings for the owner (TB-1 to TB-8), each with a recommendation.
 tags: [proposal, ui, area-view, header, toolbar, tool-shelf, compass, discoverability]
 status: stable
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T21:13:53Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:03Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
   - id: request
@@ -463,6 +463,38 @@ The owner ruled every point A on 2026-12-08. The build (branch
   sees it once.
 - **Focus Selection by the compass is grayed** with nothing selected,
   and a grayed button has no right-click menu.
+
+### After 5.22.0: Walkmesh and Shadows (BR91)
+
+The owner's request on 5.22.0 (BR91, 2026-12-09) changed two controls
+of the header and supersedes the area toolbar proposal's rulings 3A to
+5A for Walkmesh and its held menu for Shadows:
+
+- **Walkmesh is a button of its own again**, after the Overlays popover
+  and before Audio. It is a popover named Walkmesh with a switch (**Show
+  Walkmesh**: hides the walkmeshes shown, or shows those chosen last)
+  and the rows **Ground Walkmesh** and **Object Walkmeshes**. On the
+  wide row it unfolds into an icon switch and an arrow joined to it, as
+  Lighting and Overlays do. Elsewhere it is a button with its words, or
+  an icon in the compact header. The Overlays popover keeps five
+  overlays, and its switch no longer hides the walkmeshes (to confirm
+  with the owner). It is still one control to hide, under the Overlays
+  heading of Options › Area › Header, and the two commands (Ground
+  Walkmesh, Object Walkmeshes) are unchanged.
+- **Shadows on the wide row is a split button as Lighting is**: a switch
+  with its words (**Show Shadows**, "Shadows" on the row) and an arrow
+  named Shadows, joined to it, which hangs a popover titled Shadows: the
+  three kinds and Quality (Fast | High). A click on the switch turns
+  every kind off, or on again as they were. Lighting's arrow no longer
+  hangs the kinds (the kit's `Popover::hung_only`). Where the header
+  does not unfold, the kinds stay in the Lighting popover.
+- Neither has a held menu now: a right click on either opens the
+  header's menu of the control (Hide Walkmesh, Hide Shadows). Grid keeps
+  its held menu.
+- At 1600 points the row is about 95 points longer, so Snap to Grid and
+  Snap to Angle lose their values and Area Properties becomes an icon
+  earlier than before. Pictures before and after: `--test screens
+  area_header_br91`.
 
 [^request]: The owner's request, relayed by the orchestrating session on 2026-12-08.
 [^header]: The area header, the tool shelf, the compass, the Status Bar's hints, and the hide list as built at Moonglow 5.21.2.

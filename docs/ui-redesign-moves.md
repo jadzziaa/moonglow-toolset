@@ -3,7 +3,7 @@ type: Checklist
 title: 'Where every control goes: today''s screens and their homes in the UI redesign'
 description: The checklist implementation of the UI redesign works from - every control of today's Moonglow Toolset and Moonglow Viewer screens, grouped by screen as the three "Where Things Moved" boards group them, with its home in the redesign, what is new and what the mockups do not draw.
 tags: [ui-redesign, mapping, checklist, toolset, viewer]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:10Z }
 status: stable
 stale_after: 2027-06-01T00:00:00Z
 sources:
@@ -67,9 +67,9 @@ Every control of today's screens and its home in the mockups, by the names the c
 | Snap, Turn | Header combos (magnet and rotate icons) ✓ M4 U3 (each as wide as its value) |
 | Together, Onto Objects | Header icon toggles beside Turn ✓ M4 U3 |
 | Night | Header, Day \| Night ✓ M4 U3 |
-| Lighting, Shadows and their kinds and quality, Fog, Fade Geometry | Lighting popover ✓ M4 U3 (Lighting its switch; in the wide row one Shadows toggle with the kinds held or right-clicked) |
+| Lighting, Shadows and their kinds and quality, Fog, Fade Geometry | Lighting popover ✓ M4 U3 (Lighting its switch; in the wide row one Shadows toggle with the kinds held or right-clicked; since BR91 a Shadows switch with its own arrow, as Lighting's) |
 | Shaders, Grass, Tile Border, Animations | Lighting popover ✓ M4 U3 (in the wide board's order: Animations, Grass, Tile border, Shaders) |
-| Grid, Minimap, Ground walkmesh, Object walkmeshes, Sound Ranges | Overlays popover, with a master switch ✓ M4 U3 (Walkmesh… folded into its two rows; one Walkmesh toggle in the wide row; M5 W2, ruling 11: the popover's rows without icons, as the board, the toggles unfolded into the row keeping theirs) |
+| Grid, Minimap, Ground walkmesh, Object walkmeshes, Sound Ranges | Overlays popover, with a master switch ✓ M4 U3 (Walkmesh… folded into its two rows; one Walkmesh toggle in the wide row; M5 W2, ruling 11: the popover's rows without icons, as the board, the toggles unfolded into the row keeping theirs; since BR91 the two walkmeshes are a Walkmesh button of their own after Overlays, outside its switch) |
 | Sounds, Ambient, Music | Audio popover ✓ M4 U3 |
 | Area Properties | Header, right end ✓ M4 U3 |
 | To Scratch, Save as Prefab… | Header, More button ✓ M4 U3 (Select Tiles, Paint, Reorient Camera and Go to Start Location were there too until U4's shelf and compass) |

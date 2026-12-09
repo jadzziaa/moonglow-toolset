@@ -62,6 +62,12 @@ pub(crate) const ALL_OR_NONE: &str = "Show All or None";
 pub(crate) const USE_LIGHTING: &str = names::USE_AREA_LIGHTING;
 /// The Overlays popover's master switch.
 pub(crate) const SHOW_OVERLAYS: &str = "Show Overlays";
+/// The wide row's Shadows split button's switch (its arrow is named
+/// Shadows, as Lighting's is named Lighting).
+pub(crate) const SHOW_SHADOWS: &str = "Show Shadows";
+/// The Walkmesh button's switch (its arrow, or its button where it does
+/// not unfold, is named Walkmesh).
+pub(crate) const SHOW_WALKMESH: &str = "Show Walkmesh";
 /// The warning of what could not be read.
 pub(crate) const WARNINGS: &str = "Warnings";
 /// Together and Onto Objects, one joined group.
@@ -382,11 +388,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let mut traps = view.traps;
     let walks_were = (view.walkmesh, view.object_walkmesh);
     let (mut ground_walk, mut object_walk) = walks_were;
-    let unfolded_walks = Cell::new(walks_were);
     let walk_choice_was = app.settings.walkmesh_choice.unwrap_or(GROUND_ALONE);
     let walk_choice = Cell::new(walk_choice_was);
-    // (A right click on the wide row's Shadows, Grid, or Walkmesh opens
-    // its own menu, not the header's; what that menu asked of the header.)
+    // (A right click on the wide row's Grid opens its own menu, not the
+    // header's; what that menu asked of the header.)
     let own_menu = Cell::new(false);
     let held_asked: Cell<Option<Ask>> = Cell::new(None);
     let mut sound_ranges = view.sound_ranges;
@@ -728,30 +733,32 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     }
     if shown(names::SHADOWS) {
         let creatures_on = kinds.creatures;
-        let shadow_button =
-            KitButton::new(Some(crate::icons::SHADOWS), names::SHADOWS).toggle(true).opens(false);
-        let shadow_width = shadow_button.width(ui);
-        let (unfolded, before, q, own, asked) =
-            (&unfolded_kinds, &shadows_before, &quality, &own_menu, &held_asked);
         let shadows_tip = keyed(Toggle::Shadows, SHADOWS_TIP);
+        // (On the wide row, a split button of its own as Lighting is, which
+        // hangs these rows itself: not under Lighting's arrow too. BR91.)
+        let shadow_width = {
+            let (mut on, mut k, q) = (kinds.any(), kinds, Cell::new(quality.get()));
+            shadows_popover(&mut on, &mut k, &q, &shadows_tip).unfolded_width(ui)
+        };
+        let (unfolded, before, q) = (&unfolded_kinds, &shadows_before, &quality);
         lighting = lighting
             .heading("Shadows")
-            .folded_only()
+            .hung_only()
             .check(PopCheck::new(&mut kinds.sun, "Sun and Moon Shadows").tip(SUN_TIP))
-            .folded_only()
+            .hung_only()
             .check(PopCheck::new(&mut kinds.creatures, "Creature Shadows").tip(CREATURES_TIP))
-            .folded_only()
+            .hung_only()
             .check(
                 PopCheck::new(&mut kinds.lights, "Light Shadows")
                     .sub()
                     .enabled(creatures_on)
                     .tip(if creatures_on { LIGHTS_TIP } else { LIGHTS_OFF_TIP }),
             )
-            .folded_only()
+            .hung_only()
             .custom(move |ui| quality_row(ui, q))
-            .folded_only()
+            .hung_only()
             .unfolded_only(names::SHADOWS, shadow_width, move |ui| {
-                shadows_toggle(ui, unfolded, before, q, own, asked, &shadows_tip);
+                shadows_split(ui, unfolded, before, q, &shadows_tip);
             });
         lighting_rows += 1;
     }
@@ -807,10 +814,10 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     } else {
         drop(lighting);
     }
-    // (On the wide row, the switch and an arrow joined to it, then the six
-    // overlays as one joined group of icons; the arrow hangs Subdivide and
-    // the walkmeshes, which Grid's and Walkmesh's held menus also have:
-    // the owner's ruling 3A, 4A and 5A.)
+    // (On the wide row, the switch and an arrow joined to it, then the five
+    // overlays as one joined group of icons; the arrow hangs Subdivide,
+    // which Grid's held menu also has: the owner's ruling 3A, 4A and 5A.
+    // Walkmesh is a button of its own after them again: BR91.)
     let mut overlays_pop = Popover::new("Overlays")
         .title(Some(Icon::Overlays), "Overlays")
         .switch(&mut overlays, SHOW_OVERLAYS)
@@ -848,25 +855,6 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             overlay_rows += 1;
         }
     }
-    if shown(names::WALKMESH) {
-        let (unfolded, own, choice, asked) =
-            (&unfolded_walks, &own_menu, &walk_choice, &held_asked);
-        let ground = PopCheck::new(&mut ground_walk, "Ground Walkmesh")
-            .tip(keyed(Toggle::GroundWalkmesh, GROUND_TIP));
-        let objects = PopCheck::new(&mut object_walk, "Object Walkmeshes")
-            .tip(keyed(Toggle::ObjectWalkmeshes, OBJECTS_TIP));
-        overlays_pop = overlays_pop
-            .separator()
-            .folded_only()
-            .check(ground)
-            .folded_only()
-            .check(objects)
-            .folded_only()
-            .unfolded_only_joined(names::WALKMESH, move |ui, at| {
-                walkmesh_toggle(ui, at, unfolded, choice, own, asked);
-            });
-        overlay_rows += 1;
-    }
     if shown(names::SOUND_RANGES) {
         let (tip, icon_tip) = RANGES_TIP;
         let row = PopCheck::new(&mut sound_ranges, names::SOUND_RANGES)
@@ -879,10 +867,34 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     // (While the switch is off, the item stays whatever its rows hidden:
     // it is the one way to turn the overlays back on.)
     if overlay_rows > 0 || !overlays_were {
-        let tips = ("Overlays", "the grid, minimap, guides, walkmeshes, and sound ranges");
+        let tips = ("Overlays", "the grid, minimap, guides, traps, and sound ranges");
         h = h.right(pop_item(form, Icon::Overlays, overlays_pop, tips));
     } else {
         drop(overlays_pop);
+    }
+    // (Walkmesh, a button of its own again (the owner's request BR91), as
+    // Lighting is: its switch shows the walkmeshes chosen last or hides
+    // them, its arrow (its button where it does not unfold) the two to
+    // choose from. Drawn whatever the Overlays switch.)
+    let walks_on_was = ground_walk || object_walk;
+    let mut walks_on = walks_on_was;
+    if shown(names::WALKMESH) {
+        let ground = PopCheck::new(&mut ground_walk, "Ground Walkmesh")
+            .tip(keyed(Toggle::GroundWalkmesh, GROUND_TIP));
+        let objects = PopCheck::new(&mut object_walk, "Object Walkmeshes")
+            .tip(keyed(Toggle::ObjectWalkmeshes, OBJECTS_TIP));
+        let walk_pop = Popover::new(names::WALKMESH)
+            .title(Some(crate::icons::WALKMESH), names::WALKMESH)
+            .rows_follow_switch(false)
+            .switch(&mut walks_on, SHOW_WALKMESH)
+            .switch_tip(WALKMESH_TIP)
+            .unfolded_arrow(WALKMESH_ARROW_TIP)
+            .check(ground)
+            .folded_only()
+            .check(objects)
+            .folded_only();
+        let tips = ("Walkmesh", "where creatures can walk, and where objects keep them out");
+        h = h.right(pop_item(form, crate::icons::WALKMESH, walk_pop, tips));
     }
     let mut audio = Popover::new("Audio").title(Some(Icon::Speaker), "Audio");
     let mut audio_rows = 0;
@@ -956,7 +968,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
 
     // Its right-click menu (TB-3): the menu of the control under the
     // pointer, as it was at the click (the menu stays while the pointer
-    // moves); the wide row's Shadows, Grid, and Walkmesh have their own.
+    // moves); the wide row's Grid has its own.
     let latched = out.response.id.with("area-header-right-clicked");
     if out.secondary_clicked {
         let at = ui.input(|i| i.pointer.interact_pos());
@@ -1064,10 +1076,18 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         view.traps = traps;
         app.settings.area_traps = traps;
     }
-    (view.walkmesh, view.object_walkmesh) = if (ground_walk, object_walk) != walks_were {
-        (ground_walk, object_walk)
-    } else {
-        unfolded_walks.get()
+    // (The switch's click: whichever are shown hidden, kept to show again,
+    // or those chosen last shown.)
+    (view.walkmesh, view.object_walkmesh) = match (walks_on != walks_on_was, walks_on_was) {
+        (true, true) => {
+            walk_choice.set([ground_walk, object_walk]);
+            (false, false)
+        }
+        (true, false) => {
+            let [ground, objects] = walk_choice.get();
+            (ground, objects)
+        }
+        (false, _) => (ground_walk, object_walk),
     };
     let walks = (view.walkmesh, view.object_walkmesh);
     if walks != walks_were {
@@ -1331,8 +1351,8 @@ pub(crate) const START_TIP: &str =
     "Show Start Location: its marker is a blue ring with a red arrow";
 const ALL_TIP: &str = "Show every kind of placed object";
 const NONE_TIP: &str = "Hide every kind of placed object";
-const SHADOWS_TIP: &str =
-    "Shadows: show the game's shadows. Hold or right-click to choose which, and their quality.";
+const SHADOWS_TIP: &str = "Shadows: show the game's shadows, or hide them all";
+const SHADOWS_ARROW_TIP: &str = "Which shadows, and their quality";
 const PLACED_TIP: (&str, &str) =
     ("Play the area's placed sound objects", "Play Placed Sounds: the area's placed sound objects");
 const AMBIENT_TIP: (&str, &str) =
@@ -1396,12 +1416,12 @@ const RANGES_TIP: (&str, &str) = (
 );
 /// The wide row's arrows and the Overlays switch's icon (the proposal's
 /// section 5.2).
-const LIGHTING_ARROW_TIP: &str = "More lighting: Player's Light, Fade Geometry, and Shadows";
-const OVERLAYS_ARROW_TIP: &str = "Overlay settings: the grid's squares and which walkmeshes";
+const LIGHTING_ARROW_TIP: &str = "More lighting: Player's Light and Fade Geometry";
+const OVERLAYS_ARROW_TIP: &str = "Overlay settings: the grid's squares";
 const OVERLAYS_TIP: &str = "Overlays: show or hide every overlay at once";
 const GRID_TIP: &str = "Grid: show the tile grid. Hold or right-click to subdivide it.";
-const WALKMESH_TIP: &str =
-    "Walkmesh: show the walkmeshes chosen last. Hold or right-click to choose.";
+const WALKMESH_TIP: &str = "Walkmesh: show the walkmeshes chosen last, or hide them";
+const WALKMESH_ARROW_TIP: &str = "Which walkmeshes: the ground's and the objects'";
 
 /// A popover's item: its icon and chevron in the compact header, its
 /// words in the full one, and its rows unfolded into the row where it has
@@ -1533,61 +1553,57 @@ fn quality_row(ui: &mut Ui, quality: &Cell<crate::settings::ShadowQuality>) {
     quality.set(v);
 }
 
-/// The unfolded row's Shadows toggle (WideArea): on while any kind of
-/// shadow is drawn; a click turns them all off, or on again as they were
-/// (all at first); held or right-clicked, the kinds to choose from and
-/// their quality.
-fn shadows_toggle(
+/// The Shadows popover (the wide row's split button, BR91): the title,
+/// its switch (on while any kind of shadow is drawn), and the kinds and
+/// their quality, which its arrow hangs.
+fn shadows_popover<'a>(
+    on: &'a mut bool,
+    kinds: &'a mut Shadows,
+    quality: &'a Cell<crate::settings::ShadowQuality>,
+    tip: &str,
+) -> Popover<'a> {
+    let creatures_on = kinds.creatures;
+    let Shadows { sun, creatures, lights } = kinds;
+    // (Grayed out without Creature Shadows, its tick kept: the lights'
+    // shadows are the creatures', as in the game.)
+    let lights = PopCheck::new(lights, "Light Shadows")
+        .sub()
+        .enabled(creatures_on)
+        .tip(if creatures_on { LIGHTS_TIP } else { LIGHTS_OFF_TIP });
+    Popover::new(names::SHADOWS)
+        .title(Some(crate::icons::SHADOWS), names::SHADOWS)
+        .rows_follow_switch(false)
+        .switch(on, SHOW_SHADOWS)
+        .switch_words(names::SHADOWS)
+        .switch_tip(tip)
+        .unfolded_arrow(SHADOWS_ARROW_TIP)
+        .check(PopCheck::new(sun, "Sun and Moon Shadows").tip(SUN_TIP))
+        .folded_only()
+        .check(PopCheck::new(creatures, "Creature Shadows").tip(CREATURES_TIP))
+        .folded_only()
+        .check(lights)
+        .folded_only()
+        .custom(move |ui| quality_row(ui, quality))
+        .folded_only()
+}
+
+/// The unfolded row's Shadows (WideArea): a split button as Lighting's.
+/// A click on the switch turns every kind off, or on again as they were
+/// (all at first); the arrow hangs the kinds and their quality.
+fn shadows_split(
     ui: &mut Ui,
     kinds: &Cell<Shadows>,
     before: &Cell<Option<[bool; 3]>>,
     quality: &Cell<crate::settings::ShadowQuality>,
-    own_menu: &Cell<bool>,
-    asked: &Cell<Option<Ask>>,
     tip: &str,
 ) {
     let mut k = kinds.get();
-    let button = KitButton::new(Some(crate::icons::SHADOWS), names::SHADOWS)
-        .toggle(k.any())
-        .opens(false)
-        .tip(tip);
-    let r = ui.add(button);
-    own_menu.set(own_menu.get() || r.secondary_clicked());
-    let (clicked, menu) = held_menu(ui, &r);
-    if clicked {
-        k = k.toggled(before);
+    let was = k.any();
+    let mut on = was;
+    shadows_popover(&mut on, &mut k, quality, tip).show_unfolded(ui);
+    if on != was {
+        k = kinds.get().toggled(before);
     }
-    let width = r.rect.width();
-    menu.style(mg_uikit::menu_style).show(|ui| {
-        ui.set_min_width(width);
-        let control = names::find(names::SHADOWS);
-        let chosen = header_menu::control_menu(ui, control, false, |ui| {
-            mg_uikit::menu_check(ui, &mut k.sun, "Sun and Moon Shadows").on_hover_text(SUN_TIP);
-            mg_uikit::menu_check(ui, &mut k.creatures, "Creature Shadows")
-                .on_hover_text(CREATURES_TIP);
-            // (Grayed out without Creature Shadows, its tick kept: the
-            // lights' shadows are the creatures', as in the game.)
-            let creatures = k.creatures;
-            ui.add_enabled_ui(creatures, |ui| {
-                mg_uikit::menu_check(ui, &mut k.lights, "Light Shadows")
-                    .on_hover_text(LIGHTS_TIP)
-                    .on_disabled_hover_text(LIGHTS_OFF_TIP);
-            });
-            mg_uikit::menu_separator(ui);
-            // (A form's row: 10 px in, as a heading.)
-            mg_uikit::menu_form(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Quality");
-                    let mut q = quality.get();
-                    crate::options::shadow_quality_choice(ui, &mut q);
-                    quality.set(q);
-                })
-            });
-        });
-        if chosen.is_some() {
-            asked.set(chosen);
-        }
-    });
     kinds.set(k);
 }
 
@@ -1667,50 +1683,6 @@ fn grid_toggle(
 /// The walkmeshes the Walkmesh toggle shows until another choice is made:
 /// the ground's alone.
 const GROUND_ALONE: [bool; 2] = [true, false];
-
-/// The unfolded row's Walkmesh toggle (WideArea): a click hides whichever
-/// walkmeshes are shown, or shows those chosen last (the ground's at
-/// first); held, or right-clicked, the two to choose from, the ground's
-/// and the objects'.
-fn walkmesh_toggle(
-    ui: &mut Ui,
-    at: JoinedAt,
-    walks: &Cell<(bool, bool)>,
-    choice: &Cell<[bool; 2]>,
-    own_menu: &Cell<bool>,
-    asked: &Cell<Option<Ask>>,
-) {
-    let (mut ground, mut objects) = walks.get();
-    let on = ground || objects;
-    let button = KitButton::new(Some(crate::icons::WALKMESH), names::WALKMESH)
-        .toggle(on)
-        .icon_only(true)
-        .tip(WALKMESH_TIP);
-    let r = ui.add(at.on(button));
-    own_menu.set(own_menu.get() || r.secondary_clicked());
-    let (clicked, menu) = held_menu(ui, &r);
-    if clicked {
-        if on {
-            choice.set([ground, objects]);
-            (ground, objects) = (false, false);
-        } else {
-            let [g, o] = choice.get();
-            (ground, objects) = (g, o);
-        }
-    }
-    let width = r.rect.width();
-    menu.style(mg_uikit::menu_style).show(|ui| {
-        ui.set_min_width(width);
-        let chosen = header_menu::control_menu(ui, names::find(names::WALKMESH), false, |ui| {
-            mg_uikit::menu_check(ui, &mut ground, "Ground Walkmesh").on_hover_text(GROUND_TIP);
-            mg_uikit::menu_check(ui, &mut objects, "Object Walkmeshes").on_hover_text(OBJECTS_TIP);
-        });
-        if chosen.is_some() {
-            asked.set(chosen);
-        }
-    });
-    walks.set((ground, objects));
-}
 
 #[cfg(test)]
 mod tests {

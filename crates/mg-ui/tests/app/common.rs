@@ -673,8 +673,8 @@ pub(crate) const AREA_CONTROLS: [&str; 36] = [
     "Minimap",
     "Alignment Guides",
     "Traps",
-    "Walkmesh",
     "Sound Ranges",
+    "Walkmesh",
     "Play Placed Sounds",
     "Play Ambient Sound",
     "Play Ambient Music",
@@ -1078,11 +1078,15 @@ pub(crate) const AREA_TOOLS: &str = "Area tools";
 /// The area header's popovers and menus by their names, each with the
 /// controls it holds (by their accessible names): the compact header's
 /// Show popover, the full header's All or None menu, Lighting, Overlays,
-/// Audio; and the unfolded row's Shadows and Walkmesh toggles, whose
-/// held menus hold the rows their popovers had. On the wide row, the
-/// arrows named Lighting and Overlays hang the rows that the row does
-/// not show (the owner's ruling on the area toolbar, 2026-12-06).
+/// Walkmesh, Audio; and the wide row's Shadows split button. On the wide
+/// row, the arrows named Lighting, Shadows, Overlays, and Walkmesh hang
+/// the rows that the row does not show (the owner's ruling on the area
+/// toolbar, 2026-12-06, and the request BR91).
 const AREA_HOLDERS: [(&str, &[&str]); 8] = [
+    // (The wide row's Shadows split button, before Lighting, whose arrow
+    // does not hang the kinds of shadows there: elsewhere Shadows is not
+    // on the row, and Lighting's popover holds them.)
+    ("Shadows", &["Sun and Moon Shadows", "Creature Shadows", "Light Shadows", "Fast", "High"]),
     (
         "Show",
         &[
@@ -1131,14 +1135,11 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "Minimap",
             "Alignment Guides",
             "Traps",
-            "Ground Walkmesh",
-            "Object Walkmeshes",
             "Sound Ranges",
         ],
     ),
+    ("Walkmesh", &["Show Walkmesh", "Ground Walkmesh", "Object Walkmeshes"]),
     ("Audio", &["Play Placed Sounds", "Play Ambient Sound", "Play Ambient Music"]),
-    ("Shadows", &["Sun and Moon Shadows", "Creature Shadows", "Light Shadows", "Fast", "High"]),
-    ("Walkmesh", &["Ground Walkmesh", "Object Walkmeshes"]),
     // (Paint's, while it is the tool in hand: the header's Snap to Grid
     // and Snap to Angle stand in it then.)
     (
@@ -1209,7 +1210,9 @@ pub(crate) fn area_tool_shown<'t>(
     let holders = [
         "More in Area header",
         "Lighting",
+        "Shadows",
         "Overlays",
+        "Walkmesh",
         "Audio",
         "Show",
         "Brush",
@@ -1224,11 +1227,9 @@ pub(crate) fn area_tool_shown<'t>(
             }
         }
     }
-    // (A held menu's or the arrow's, an egui popup over everything:
-    // Shadows', Walkmesh's, All or None's rows, drawn last.)
-    let held = AREA_HOLDERS
-        .iter()
-        .filter(|(holder, _)| matches!(*holder, "Shadows" | "Walkmesh" | "Show All or None"));
+    // (The arrow's, an egui popup over everything: All or None's rows,
+    // drawn last.)
+    let held = AREA_HOLDERS.iter().filter(|(holder, _)| *holder == "Show All or None");
     if egui::Popup::is_any_open(&h.ctx) && held.into_iter().any(|(_, rows)| rows.contains(&name)) {
         return h.query_all_by_label(name).last();
     }
@@ -1275,11 +1276,10 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
             Some(Place::Row | Place::Icon) => {
                 h.get_by_label(AREA_HEADER).get_by_label(holder).click();
             }
-            Some(Place::Unfolded) if holder == "Shadows" || holder == "Walkmesh" => {
-                h.get_by_label(AREA_HEADER).get_by_label(holder).click_secondary();
-            }
             // (Unfolded, its arrow, named as the popover, where it has one.)
-            Some(Place::Unfolded) if holder == "Lighting" || holder == "Overlays" => {
+            Some(Place::Unfolded)
+                if matches!(holder, "Lighting" | "Shadows" | "Overlays" | "Walkmesh") =>
+            {
                 let Some(arrow) = h.get_by_label(AREA_HEADER).query_by_label(holder) else {
                     continue;
                 };

@@ -118,8 +118,9 @@ pub(crate) fn control_of(name: &str) -> Option<&'static Control> {
         super::header::SNAP_GRID => c::SNAP_TO_GRID,
         super::header::SNAP_ANGLE => c::SNAP_TO_ANGLE,
         "Day" | "Night" | "Time of day" => c::DAY_AND_NIGHT,
-        "Ground Walkmesh" | "Object Walkmeshes" => c::WALKMESH,
+        "Ground Walkmesh" | "Object Walkmeshes" | super::header::SHOW_WALKMESH => c::WALKMESH,
         "Sun and Moon Shadows" | "Creature Shadows" | "Light Shadows" => c::SHADOWS,
+        super::header::SHOW_SHADOWS => c::SHADOWS,
         other => other,
     };
     CONTROLS.iter().find(|c| c.name == whole)

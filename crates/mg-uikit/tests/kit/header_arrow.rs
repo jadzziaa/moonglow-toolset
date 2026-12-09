@@ -269,3 +269,44 @@ fn an_unfolded_popover_alone_opens_its_arrow() {
     h.run();
     assert!(h.query_by_label("Squares").is_none(), "Escape closes it");
 }
+
+/// A row marked `hung_only` is hung where the popover hangs from its own
+/// button, but neither on the row nor under its unfolded arrow (the area
+/// header's kinds of shadows under Lighting, which the wide row's Shadows
+/// split button hangs itself, BR91); a `folded_only` row beside it is the
+/// arrow's.
+#[test]
+fn a_hung_only_row_is_not_the_arrows() {
+    let unfolds = Rc::new(Cell::new(true));
+    let u = unfolds.clone();
+    let mut values = (true, false, false);
+    let mut h = harness(vec2(900.0, 400.0), move |ui| {
+        let (shown, kinds, fade) = &mut values;
+        let pop = Popover::new("Lit")
+            .title(Some(Icon::Overlays), "Lit")
+            .switch(shown, "Use lit")
+            .unfolded_arrow("More")
+            .check(PopCheck::new(kinds, "Kinds"))
+            .hung_only()
+            .check(PopCheck::new(fade, "Fade"))
+            .folded_only();
+        let item = Item::popover(Some(Icon::Overlays), pop);
+        let item = if u.get() { item.unfolds() } else { item };
+        let _ = EditorHeader::new(H).right(item).show(ui);
+    });
+    h.run();
+    assert_eq!(place(&h, "Lit"), Some(Place::Unfolded));
+    h.get_by_label(H).get_by_label("Lit").click();
+    h.run();
+    assert!(h.query_by_label("Fade").is_some(), "the folded-only row is the arrow's");
+    assert!(h.query_by_label("Kinds").is_none(), "the hung-only row is not");
+    h.key_press(egui::Key::Escape);
+    h.run();
+    // Hung from its own button: both.
+    unfolds.set(false);
+    h.run();
+    assert_eq!(place(&h, "Lit"), Some(Place::Row));
+    h.get_by_label(H).get_by_label("Lit").click();
+    h.run();
+    assert!(h.query_by_label("Kinds").is_some() && h.query_by_label("Fade").is_some());
+}

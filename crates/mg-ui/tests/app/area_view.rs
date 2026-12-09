@@ -1771,6 +1771,20 @@ fn walkmesh_overlay_and_area_statistics() {
     area_click(&mut h, "Ground Walkmesh");
     h.run_steps(3);
     assert!(h.state().area_views[&area].walkmesh);
+    // (Drawn whatever the Overlays switch: Walkmesh is a button of its
+    // own, BR91. A view of another size builds it again.)
+    area_click(&mut h, "Show Overlays");
+    settle(&mut h);
+    assert!(h.state().area_views[&area].hide_overlays);
+    let built = h.state().area_views[&area].overlay_builds[0];
+    let size = h.ctx.content_rect().size();
+    h.set_size(size + egui::vec2(40.0, 0.0));
+    settle(&mut h);
+    assert!(h.state().area_views[&area].overlay_builds[0] > built, "the walkmesh drawn");
+    h.set_size(size);
+    settle(&mut h);
+    area_click(&mut h, "Show Overlays");
+    settle(&mut h);
     h.get_by_label("Build").click();
     h.run_steps(2);
     h.get_by_label("Area Statistics").click();
@@ -6318,8 +6332,8 @@ fn the_minimap_shows_the_area_and_a_click_on_it_looks_there() {
 /// what is used): Options › Area › Header, kept in the settings, where
 /// every control is listed and ticked back; a right click on the header's
 /// Fog leads there by Customize Header…. A hidden control is gone from the
-/// row, from its popover and from the wide row's unfolded popovers
-/// (Walkmesh, both walkmeshes).
+/// row, from its popover and from the wide row's unfolded popovers;
+/// Walkmesh, a button of its own (BR91), with both its walkmeshes.
 #[test]
 fn the_area_header_s_controls_can_be_hidden() {
     let Some((mut h, _)) = area_harness("toolbar-hidden") else { return };
@@ -6345,6 +6359,7 @@ fn the_area_header_s_controls_can_be_hidden() {
         assert!(area_tool_shown(&h, gone).is_none(), "{gone} hidden in the popover");
     }
     close_area_popover(&mut h);
+    assert!(!in_header(&h, "Walkmesh"), "the Walkmesh button hidden");
     // (And from the wide row, where Overlays unfolds into it.)
     h.set_size(egui::vec2(3000.0, 800.0));
     settle(&mut h);
@@ -7241,13 +7256,13 @@ fn the_area_s_shadow_settings_show_at_once_and_the_switch_hides_them() {
     assert!(h.state().settings.no_shadows);
 }
 
-/// The wide header's Shadows toggle (the Lighting popover unfolded into
-/// the row, WideArea): held a moment it opens the kinds to choose (its
-/// release no click), its checkboxes choose them, kept in the settings
-/// for the views opened after; a click turns them all off and on again
-/// as they were.
+/// The wide header's Shadows split button (the Lighting popover unfolded
+/// into the row, WideArea; as Lighting's since BR91): its arrow hangs the
+/// kinds to choose under a Shadows title, its checkboxes choose them, kept
+/// in the settings for the views opened after; a click on its switch
+/// turns them all off and on again as they were.
 #[test]
-fn the_shadows_toggle_held_opens_the_kinds_to_choose() {
+fn the_shadows_arrow_hangs_the_kinds_to_choose() {
     let Some((mut h, area)) = area_harness("shadow-kinds") else { return };
     let kinds = |h: &Harness<'_, Moonglow>| {
         let v = &h.state().area_views[&area];
@@ -7255,26 +7270,13 @@ fn the_shadows_toggle_held_opens_the_kinds_to_choose() {
     };
     assert_eq!(kinds(&h), [true; 3], "the defaults");
     unfolded_header(&mut h);
-    // Held half a second.
-    let at = area_tool(&mut h, "Shadows").rect().center();
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    h.input_mut().events.push(egui::Event::PointerMoved(at));
-    h.input_mut().events.push(button(true));
-    for _ in 0..30 {
-        h.input_mut().predicted_dt = 1.0 / 60.0;
-        h.step();
-    }
-    assert!(h.query_by_label("Light Shadows").is_some(), "open while held");
-    h.input_mut().events.push(button(false));
-    h.run_steps(2);
-    // (Open still: the release, outside it, closed it until 2.11.0.)
-    assert!(h.query_by_label("Light Shadows").is_some(), "open after the release");
-    assert_eq!(kinds(&h), [true; 3], "the release is no click");
+    h.get_by_label(AREA_HEADER).get_by_label("Shadows").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Light Shadows").is_some(), "open");
+    let titled =
+        h.query_all_by_label("Shadows").any(|g| g.query_by_label("Light Shadows").is_some());
+    assert!(titled, "in a popover named Shadows");
+    assert_eq!(kinds(&h), [true; 3], "opening it changes nothing");
     h.get_by_label("Light Shadows").click();
     h.run_steps(3);
     h.get_by_label("Creature Shadows").click();
@@ -7282,13 +7284,14 @@ fn the_shadows_toggle_held_opens_the_kinds_to_choose() {
     assert_eq!(kinds(&h), [true, false, false]);
     let s = &h.state().settings;
     assert!(!s.no_shadows && s.no_creature_shadows && s.no_light_shadows);
-    // A click: none; another: as they were.
+    // A click on the switch: none; another: as they were.
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    area_click(&mut h, "Shadows");
+    assert!(h.query_by_label("Light Shadows").is_none(), "Escape closes it");
+    area_click(&mut h, "Show Shadows");
     h.run_steps(2);
     assert_eq!(kinds(&h), [false; 3]);
-    area_click(&mut h, "Shadows");
+    area_click(&mut h, "Show Shadows");
     h.run_steps(2);
     assert_eq!(kinds(&h), [true, false, false]);
 }
@@ -7308,7 +7311,7 @@ fn unfolded_header(h: &mut Harness<'_, Moonglow>) {
 /// and the settings); ticking Creature shadows again brings it back as it
 /// was (the review's R4, the owner's decision: the game's lights' shadows
 /// are the creatures'). Light shadows alone leave the wide header's
-/// Shadows toggle off.
+/// Shadows switch off.
 #[test]
 fn light_shadows_are_grayed_out_without_creature_shadows() {
     let Some((mut h, area)) = area_harness("light-shadows-gray") else { return };
@@ -7344,7 +7347,7 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
     settle(&mut h);
     assert_eq!(kinds(&h), [true; 3], "back as it was");
     assert!(!disabled(&h));
-    // Light shadows alone draw nothing: the wide header's Shadows toggle
+    // Light shadows alone draw nothing: the wide header's Shadows switch
     // is off, and a click turns every kind on.
     h.get_by_label("Sun and Moon Shadows").click();
     settle(&mut h);
@@ -7353,9 +7356,9 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
     assert_eq!(kinds(&h), [false, false, true]);
     close_area_popover(&mut h);
     unfolded_header(&mut h);
-    let shadows = area_tool(&mut h, "Shadows").accesskit_node();
+    let shadows = area_tool(&mut h, "Show Shadows").accesskit_node();
     assert_eq!(shadows.toggled(), Some(egui::accesskit::Toggled::False));
-    area_click(&mut h, "Shadows");
+    area_click(&mut h, "Show Shadows");
     settle(&mut h);
     assert_eq!(kinds(&h), [true; 3]);
 }

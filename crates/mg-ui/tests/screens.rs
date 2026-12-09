@@ -6807,9 +6807,148 @@ fn area_header_tools() {
     }
 }
 
-/// The unfolded header's held menus (WideArea: Shadows, Grid and
-/// Walkmesh, each opened by a right click), cropped to the button and its
-/// menu, in both themes, and the Grid menu with a radio's tooltip: their
+/// The area header with each tool in hand at the wide row's width (2560),
+/// the Main board's (1600), and narrower (1100, 900, 700), and on the
+/// wide row the Lighting, Shadows, and Walkmesh dropdowns open: the
+/// owner's request BR91 (Walkmesh its own button again, Shadows a split
+/// button as Lighting is). In `target/test-output/screens-br91/`.
+#[test]
+#[ignore]
+fn area_header_br91() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens-br91");
+    let rs = egui_kittest::wgpu::create_render_state(
+        mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let mut app =
+        Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
+    app.set_render_state(rs.clone());
+    app.open_module(&root.join("data/nwm/Chapter1.nwm"));
+    let mut recorded = false;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(2560.0, 800.0))
+        .renderer(egui_kittest::wgpu::WgpuTestRenderer::from_render_state(rs))
+        .build_ui_state(
+            move |ui, app: &mut Moonglow| {
+                if !recorded {
+                    recorded = true;
+                    mg_uikit::header::record_headers(ui.ctx());
+                }
+                app.ui(ui)
+            },
+            app,
+        );
+    themed(&mut h);
+    h.state_mut().area_tour = None;
+    h.run_steps(3);
+    let area = mg_core::ResRef::from_str("map_m1q1a").unwrap();
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
+    h.run_steps(15);
+    if h.query_by_label("Got It").is_some() {
+        h.get_by_label("Got It").click();
+        h.run_steps(4);
+    }
+    // (The header's row, from the shelf's left to the window's right,
+    // `under` points under it for what hangs from it.)
+    let crop = |h: &mut Harness<'_, Moonglow>, width: f32, under: f32, name: &str| {
+        h.run_steps(6);
+        let record =
+            mg_uikit::header::records(&h.ctx, "Area header").into_iter().next().expect("drawn");
+        let row = record.row;
+        let shelf = h.get_by_label("Area tools").rect();
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / width;
+        let x = ((shelf.left().min(row.left()) - 4.0) * ppp).max(0.0) as u32;
+        let y = ((row.top() - 4.0) * ppp).max(0.0) as u32;
+        let w = (image.width() - x).min(((width - shelf.left() + 4.0) * ppp) as u32);
+        let hh = ((row.height() + 8.0 + under) * ppp) as u32;
+        let part = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        part.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    // (What hangs from a control of the wide row, at twice the size: 640
+    // points about the control's middle.)
+    let near = |h: &mut Harness<'_, Moonglow>, at: egui::Rect, name: &str| {
+        h.run_steps(6);
+        let image = h.render().expect("render");
+        let ppp = image.width() as f32 / 2560.0;
+        let x = ((at.center().x - 320.0) * ppp).max(0.0) as u32;
+        let y = ((at.top() - 8.0) * ppp).max(0.0) as u32;
+        let w = ((640.0 * ppp) as u32).min(image.width() - x);
+        let hh = (300.0 * ppp) as u32;
+        let part = image::imageops::crop_imm(&image, x, y, w, hh).to_image();
+        let big = image::imageops::resize(&part, w * 2, hh * 2, image::imageops::Nearest);
+        big.save(picture_dir(&dir).join(format!("{name}.png"))).unwrap();
+    };
+    for width in [2560.0, 1600.0, 1100.0, 900.0, 700.0] {
+        h.set_size(egui::vec2(width, 800.0));
+        h.run_steps(8);
+        let w = width as u32;
+        for tool in ["Select Objects", "Select Tiles", "Paint", "Ruler"] {
+            h.get_by_label("Area tools").get_by_label(tool).click();
+            h.run_steps(4);
+            let tag = tool.to_lowercase().replace(' ', "-");
+            crop(&mut h, width, 0.0, &format!("{w}-{tag}"));
+        }
+        h.get_by_label("Area tools").get_by_label("Select Objects").click();
+        h.run_steps(2);
+        let view = h.state().area_views.get(&area).unwrap().rect;
+        h.event(egui::Event::PointerMoved(view.center()));
+        h.run_steps(2);
+        h.key_press(egui::Key::X);
+        h.run_steps(4);
+        crop(&mut h, width, 0.0, &format!("{w}-terrain"));
+        h.key_press(egui::Key::Escape);
+        h.get_by_label("Area tools").get_by_label("Select Objects").click();
+        h.run_steps(4);
+        // (Where they are buttons, the popovers that hold the walkmeshes
+        // and the shadows open.)
+        if width < 2000.0 {
+            for name in ["Lighting", "Overlays", "Walkmesh"] {
+                if h.get_by_label("Area header").query_by_label(name).is_none() {
+                    continue;
+                }
+                h.get_by_label("Area header").get_by_label(name).click();
+                h.run_steps(4);
+                crop(&mut h, width, 330.0, &format!("{w}-open-{}", name.to_lowercase()));
+                h.key_press(egui::Key::Escape);
+                h.event(egui::Event::PointerMoved(egui::pos2(20.0, 750.0)));
+                h.run_steps(4);
+            }
+        }
+    }
+    // The wide row's dropdowns: Lighting's arrow; Shadows' and Walkmesh's
+    // arrows where they are split buttons, else their held menus (a
+    // right click).
+    h.set_size(egui::vec2(2560.0, 800.0));
+    h.run_steps(8);
+    for (name, switch) in [
+        ("Lighting", "Use Area Lighting"),
+        ("Shadows", "Show Shadows"),
+        ("Walkmesh", "Show Walkmesh"),
+    ] {
+        let header = h.get_by_label("Area header");
+        let Some(node) = header.query_by_label(name) else { continue };
+        let at = node.rect();
+        let split = h.get_by_label("Area header").query_by_label(switch).is_some();
+        if split {
+            h.get_by_label("Area header").get_by_label(name).click();
+        } else {
+            h.get_by_label("Area header").get_by_label(name).click_secondary();
+        }
+        h.run_steps(4);
+        let tag = name.to_lowercase();
+        near(&mut h, at, &format!("open-{tag}"));
+        h.key_press(egui::Key::Escape);
+        h.event(egui::Event::PointerMoved(egui::pos2(20.0, 750.0)));
+        h.run_steps(4);
+    }
+}
+
+/// The unfolded header's held menu (WideArea: Grid's, opened by a right
+/// click; Shadows and Walkmesh are split buttons since BR91), cropped to
+/// the button and its menu, in both themes, and with a radio's tooltip: its
 /// rows 8 px in from the menu's edge, the menu as wide as its rows (the
 /// owner's report on 5.19.0: the radios flush with the edge). In
 /// `target/test-output/screens-held-menus/`.
@@ -6849,7 +6988,7 @@ fn area_header_held_menus() {
         let big = image::imageops::resize(&part, w * 2, hh * 2, image::imageops::Nearest);
         big.save(dir.join(format!("{name}.png"))).unwrap();
     };
-    for (button, name) in [("Shadows", "shadows"), ("Grid", "grid"), ("Walkmesh", "walkmesh")] {
+    for (button, name) in [("Grid", "grid")] {
         let at = h.get_by_label("Area header").get_by_label(button).rect();
         h.get_by_label("Area header").get_by_label(button).click_secondary();
         h.run_steps(4);
@@ -6865,7 +7004,7 @@ fn area_header_held_menus() {
         h.key_press(egui::Key::Escape);
         h.run_steps(4);
     }
-    // The Overlays group whole (its switch, arrow and six joined icons),
+    // The Overlays group whole (its switch, arrow and five joined icons),
     // on and with the switch off (the six drawn disabled), both themes.
     let at = h.get_by_label("Area header").get_by_label("Show Overlays").rect();
     h.event(egui::Event::PointerMoved(egui::pos2(20.0, 650.0)));
@@ -7163,7 +7302,9 @@ fn area_header_arrows() {
     h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Area(area)));
     h.run_steps(15);
     let header = "Area header";
-    for (arrow, name) in [("Lighting", "lighting"), ("Overlays", "overlays")] {
+    for (arrow, name) in
+        [("Lighting", "lighting"), ("Overlays", "overlays"), ("Walkmesh", "walkmesh")]
+    {
         let at = h.get_by_label(header).get_by_label(arrow).rect();
         h.get_by_label(header).get_by_label(arrow).click();
         h.run_steps(3);
@@ -11450,7 +11591,7 @@ fn area_shadows_menu() {
     h.run_steps(3);
     h.set_size(egui::vec2(2800.0, 700.0));
     h.run_steps(6);
-    h.get_by_label("Area header").get_by_label("Shadows").click_secondary();
+    h.get_by_label("Area header").get_by_label("Shadows").click();
     h.run_steps(4);
     shoot(&mut h, &dir, "shadows-menu-wide");
 }

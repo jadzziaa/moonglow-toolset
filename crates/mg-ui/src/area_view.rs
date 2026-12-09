@@ -1299,9 +1299,10 @@ impl Watching {
 }
 
 impl AreaView {
-    /// Whether an overlay ticked `on` (the grid, the minimap, a walkmesh,
-    /// the sound ranges) is drawn: not while the header's Overlays switch
-    /// is off.
+    /// Whether an overlay ticked `on` (the grid, the minimap, the guides,
+    /// the traps, the sound ranges) is drawn: not while the header's
+    /// Overlays switch is off. The walkmeshes have a button of their own,
+    /// outside it (BR91).
     pub fn overlay(&self, on: bool) -> bool {
         on && !self.hide_overlays
     }
@@ -5422,7 +5423,8 @@ struct ObjectOverlayKey {
 /// and a face wholly in front of the eye is put on screen without being
 /// cut, as [`AreaView::screen_polygon`] would leave it.)
 fn walkmesh_overlay(app: &Moonglow, ui: &egui::Ui, view: &mut AreaView) {
-    if !view.overlay(view.walkmesh) {
+    // (Whatever the Overlays switch: Walkmesh is a button of its own, BR91.)
+    if !view.walkmesh {
         return;
     }
     view.read_walkable(app);
@@ -5714,7 +5716,7 @@ fn sound_circle(centre: Vec3, radius: f32, points: usize) -> Vec<Vec3> {
 /// (Made again only when what it shows or the camera changes, as the
 /// ground's is: [`ObjectOverlayKey`].)
 fn object_walkmesh_overlay(app: &Moonglow, ui: &egui::Ui, view: &mut AreaView) {
-    if !view.overlay(view.object_walkmesh) {
+    if !view.object_walkmesh {
         return;
     }
     let (Some(game), Some(model)) = (app.game.as_deref(), view.model.as_ref()) else { return };
