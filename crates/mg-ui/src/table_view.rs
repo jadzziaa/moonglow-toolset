@@ -529,7 +529,11 @@ pub(crate) fn hak_label(app: &Moonglow, doc: &TableDoc) -> Option<String> {
     let Home::Hak(id) = &doc.home else { return None };
     let hak = app.haks.iter().find(|d| d.id == *id)?;
     let stem = hak.hak.path.as_ref().and_then(|p| p.file_stem());
-    Some(stem.map_or("New hak".to_string(), |s| format!("hak:{}", s.to_string_lossy())))
+    Some(
+        stem.map_or("New hak".to_string(), |s| {
+            format!("hak:{}", s.to_string_lossy().to_lowercase())
+        }),
+    )
 }
 
 /// What a tab's tip says of a table edited in a hak: whose it is, by the

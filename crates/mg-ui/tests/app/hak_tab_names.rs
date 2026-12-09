@@ -95,6 +95,14 @@ fn a_table_from_one_hak_names_it() {
     let tab = edit_table_of(&mut h, &alpha);
     assert_eq!(name_of(&h, &tab), "appearance.2da from hak:alpha");
     tab_tip(&mut h, &tab, "appearance.2da in the hak alpha.hak");
+
+    // A cell changed: the tab's dot says it, its name and tip do not.
+    let Tab::Table(id) = tab else { unreachable!() };
+    let doc = h.state_mut().tables.iter_mut().find(|d| d.id == id).unwrap();
+    doc.edit.set(0, 0, Some("changed".into())).unwrap();
+    settle(&mut h);
+    assert_eq!(name_of(&h, &tab), "appearance.2da from hak:alpha", "no star in its name");
+    tab_tip(&mut h, &tab, "appearance.2da in the hak alpha.hak");
 }
 
 /// A table of the module keeps its plain name, and a tip need not name a

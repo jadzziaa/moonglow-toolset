@@ -1195,7 +1195,9 @@ pub(crate) fn name(app: &mut Moonglow, tab: &Tab) -> String {
             // layer's does: BR97, two haks' tables of one name.)
             let hak = doc.and_then(|d| crate::table_view::hak_label(app, d));
             match (doc, hak) {
-                (Some(d), Some(hak)) => format!("{} from {hak}", d.title()),
+                // (Its key, not `TableDoc::title`: that one marks unsaved changes
+                // with a star, which the tab's dot says.)
+                (Some(d), Some(hak)) => format!("{} from {hak}", d.key),
                 (doc, _) => doc.map_or("2DA".into(), SideDoc::title),
             }
         }
