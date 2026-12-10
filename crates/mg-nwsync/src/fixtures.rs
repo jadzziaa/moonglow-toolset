@@ -58,6 +58,7 @@ pub struct Registered {
 /// empty).
 pub fn write_metadata(dir: &Path, manifest: &Sha1, includes_module_contents: Option<bool>) {
     let meta = Connection::open(dir.join(crate::game::META)).unwrap();
+    meta.execute_batch("pragma synchronous = off; pragma journal_mode = memory;").unwrap();
     meta.execute(
         "insert into manifest_metadata (manifest_sha1, module_name, includes_module_contents, \
          includes_client_contents, created_at) values (?1, 'module', ?2, 1, 0)",
@@ -81,17 +82,19 @@ pub fn write_storage(dir: &Path, manifests: &[Registered], shards: &[Vec<(Sha1, 
         meta_path.display()
     );
     std::fs::create_dir_all(dir).unwrap();
-    let meta = Connection::open(&meta_path).unwrap();
-    meta.execute_batch(META_SCHEMA).unwrap();
+    let mut meta = Connection::open(&meta_path).unwrap();
+    meta.execute_batch("pragma synchronous = off; pragma journal_mode = memory;").unwrap();
+    let tx = meta.transaction().unwrap();
+    tx.execute_batch(META_SCHEMA).unwrap();
     for m in manifests {
         let hex = sha1_hex(&m.sha1);
-        meta.execute(
+        tx.execute(
             "insert into manifests values (?1, ?2, ?3, ?4, 0)",
             params![hex, m.origin_url, m.created_at, m.last_used_at],
         )
         .unwrap();
         for (key, sha) in &m.resources {
-            meta.execute(
+            tx.execute(
                 "insert into manifest_resrefs values (?1, ?2, ?3, ?4, ?5)",
                 params![
                     hex,
@@ -104,7 +107,7 @@ pub fn write_storage(dir: &Path, manifests: &[Registered], shards: &[Vec<(Sha1, 
             .unwrap();
         }
         if let Some(bytes) = &m.cached {
-            meta.execute(
+            tx.execute(
                 "insert into manifest_cache values (?1, ?2, ?3, ?4)",
                 params![hex, bytes, bytes.len() as i64, m.created_at],
             )
@@ -112,16 +115,19 @@ pub fn write_storage(dir: &Path, manifests: &[Registered], shards: &[Vec<(Sha1, 
         }
     }
     for (i, data) in shards.iter().enumerate() {
-        meta.execute("insert into shards values (?1, 1)", params![i as i64 + 1]).unwrap();
-        let shard = Connection::open(dir.join(format!("nwsyncdata_{i}.sqlite3"))).unwrap();
-        shard.execute_batch(SHARD_SCHEMA).unwrap();
+        tx.execute("insert into shards values (?1, 1)", params![i as i64 + 1]).unwrap();
+        let mut shard = Connection::open(dir.join(format!("nwsyncdata_{i}.sqlite3"))).unwrap();
+        shard.execute_batch("pragma synchronous = off; pragma journal_mode = memory;").unwrap();
+        let stx = shard.transaction().unwrap();
+        stx.execute_batch(SHARD_SCHEMA).unwrap();
         for (sha, stored) in data {
-            shard
-                .execute(
-                    "insert into resrefs values (?1, ?2, ?3, 0)",
-                    params![sha1_hex(sha), stored, stored.len() as i64],
-                )
-                .unwrap();
+            stx.execute(
+                "insert into resrefs values (?1, ?2, ?3, 0)",
+                params![sha1_hex(sha), stored, stored.len() as i64],
+            )
+            .unwrap();
         }
+        stx.commit().unwrap();
     }
+    tx.commit().unwrap();
 }
