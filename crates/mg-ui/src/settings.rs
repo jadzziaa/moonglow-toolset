@@ -2200,6 +2200,23 @@ mod tests {
         assert_eq!(new, Settings::default());
     }
 
+    /// The area header's Alignment guides: on in a settings file from
+    /// before the switch (no field), in RON and JSON; turned off, kept and
+    /// read back with nothing unread.
+    #[test]
+    fn alignment_guides_read_on_from_an_old_file_and_off_back() {
+        let old: Settings = ron::from_str("(light_theme:true)").unwrap();
+        assert!(!old.no_alignment_guides);
+        let old: Settings = serde_json::from_str(r#"{"light_theme":true}"#).unwrap();
+        assert!(!old.no_alignment_guides);
+        let off = Settings { no_alignment_guides: true, ..Default::default() };
+        let text = off.saved_text();
+        assert!(text.contains("no_alignment_guides:true"), "{text}");
+        assert_eq!(Settings::read_fields(&text).unwrap(), (off.clone(), Vec::new()));
+        let json = serde_json::to_string(&off).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), off);
+    }
+
     /// An older Moonglow's snapping, one value each with `None` for off:
     /// a value saved is on at it, `None` off at the default value, a
     /// field not saved leaves the default. Written back, only the new
@@ -2315,6 +2332,89 @@ mod tests {
         assert!(user.as_ref().is_none_or(|u| u.starts_with(&home)), "{user:?}");
     }
 
+    /// Workshop items and userpatch.ini's haks are not read unless asked
+    /// for, as in Aurora (builders' asks); settings saved when the
+    /// Workshop was read by default (`no_workshop: false`) don't read it.
+    /// The area view's shadows by default (and for settings saved before
+    /// they were): all three kinds on; each kept as chosen.
+    #[test]
+    fn the_shadow_kinds_default_and_are_kept() {
+        let old: Settings = serde_json::from_str(r#"{"no_shadows":false}"#).unwrap();
+        assert!(!old.no_shadows && !old.no_creature_shadows && !old.no_light_shadows);
+        // (Fast, the shadow map, unless High is chosen.)
+        assert_eq!(old.shadow_quality, ShadowQuality::Fast);
+        let chosen = Settings {
+            no_shadows: true,
+            no_creature_shadows: true,
+            no_light_shadows: true,
+            shadow_quality: ShadowQuality::High,
+            ..Settings::default()
+        };
+        let back: Settings =
+            serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
+        assert!(back.no_shadows && back.no_creature_shadows && back.no_light_shadows);
+        assert_eq!(back.shadow_quality, ShadowQuality::High);
+    }
+
+    /// The area header's kept choices: walkmeshes, grid, fog and the
+    /// Shadows toggle's memory read their defaults from an older file and
+    /// come back as saved.
+    #[test]
+    fn the_area_header_s_view_choices_are_kept() {
+        let d = Settings::default();
+        assert!(!d.area_ground_walkmesh && !d.area_object_walkmesh && !d.area_fog);
+        assert!(!d.no_area_grid, "the grid is on by default");
+        assert_eq!(d.grid_squares, None, "and not subdivided");
+        assert_eq!((d.walkmesh_choice, d.shadows_before), (None, None));
+        let old: Settings = serde_json::from_str(r#"{"no_grass":true}"#).unwrap();
+        assert!(old.no_grass);
+        assert!(!old.area_ground_walkmesh && !old.area_object_walkmesh && !old.area_fog);
+        assert!(!old.no_area_grid);
+        assert_eq!(old.grid_squares, None);
+        // (A file from before Subdivide, written in the RON a window saves.)
+        let ron_old: Settings = ron::from_str("(no_grass:true,no_area_grid:false)").unwrap();
+        assert!(!ron_old.no_area_grid && ron_old.grid_squares.is_none());
+        assert_eq!((old.walkmesh_choice, old.shadows_before), (None, None));
+        let set = Settings {
+            area_ground_walkmesh: true,
+            area_object_walkmesh: true,
+            walkmesh_choice: Some([false, true]),
+            no_area_grid: true,
+            grid_squares: Some(4),
+            area_fog: true,
+            shadows_before: Some([true, false, true]),
+            ..Settings::default()
+        };
+        let json: Settings = serde_json::from_str(&serde_json::to_string(&set).unwrap()).unwrap();
+        assert_eq!(json, set);
+        let ron: Settings = ron::from_str(&set.saved_text()).unwrap();
+        assert_eq!(ron, set);
+    }
+
+    /// The area view's Sky: on by default and for settings saved before
+    /// it was; off, kept.
+    #[test]
+    fn the_sky_is_on_by_default_and_off_is_kept() {
+        assert!(!Settings::default().no_sky);
+        let old: Settings = serde_json::from_str(r#"{"tile_border":true}"#).unwrap();
+        assert!(!old.no_sky);
+        let off = Settings { no_sky: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(back.no_sky);
+    }
+
+    /// The area view's Tile Border: off by default and for settings saved
+    /// before it was; on, kept.
+    #[test]
+    fn the_tile_border_is_off_by_default_and_kept() {
+        assert!(!Settings::default().tile_border);
+        let old: Settings = serde_json::from_str(r#"{"no_grass":true}"#).unwrap();
+        assert!(!old.tile_border);
+        let on = Settings { tile_border: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.tile_border);
+    }
+
     /// The area view's Player's Light: off by default and for settings
     /// saved before it was (and not written while off); on, kept.
     #[test]
@@ -2328,6 +2428,94 @@ mod tests {
         assert!(back.player_light);
         let back = Settings::read_fields(&on.saved_text()).expect("it reads").0;
         assert!(back.player_light);
+    }
+
+    /// Smooth scrolling: on by default and for settings saved before it
+    /// was an option (5.2.0); off, kept, in RON and JSON. And the
+    /// interface sizes 250% and 300% (5.2.0) are kept as chosen.
+    #[test]
+    fn smooth_scrolling_is_on_by_default_and_off_is_kept() {
+        assert!(!Settings::default().no_smooth_scrolling);
+        let old: Settings = ron::from_str("(light_theme:true,ui_scale:Some(150))").unwrap();
+        assert!(!old.no_smooth_scrolling && old.light_theme, "an older file scrolls smoothly");
+        let old: Settings = serde_json::from_str(r#"{"no_grass":true}"#).unwrap();
+        assert!(!old.no_smooth_scrolling);
+        for scale in [250, 300] {
+            let s =
+                Settings { no_smooth_scrolling: true, ui_scale: Some(scale), ..Default::default() };
+            let text = s.saved_text();
+            assert_eq!(ron::from_str::<Settings>(&text).unwrap(), s, "{text}");
+            assert_eq!(Settings::read_fields(&text).unwrap(), (s.clone(), Vec::new()));
+            let json = serde_json::to_string(&s).unwrap();
+            assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+        }
+    }
+
+    /// Colored icons: off by default and for settings saved before it was
+    /// an option (5.2.0); on, kept, in RON and JSON.
+    #[test]
+    fn colored_icons_are_off_by_default_and_on_is_kept() {
+        assert!(!Settings::default().colored_icons);
+        let old: Settings = ron::from_str("(light_theme:true,ui_scale:Some(150))").unwrap();
+        assert!(!old.colored_icons && old.light_theme, "an older file's icons are gray");
+        let s = Settings { colored_icons: true, light_theme: true, ..Default::default() };
+        let text = s.saved_text();
+        assert!(text.contains("colored_icons:true"), "{text}");
+        assert_eq!(ron::from_str::<Settings>(&text).unwrap(), s, "{text}");
+        assert_eq!(Settings::read_fields(&text).unwrap(), (s.clone(), Vec::new()));
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+    }
+
+    /// The largest textures are as they are unless a limit is chosen, and
+    /// a limit chosen is kept.
+    #[test]
+    fn the_texture_limit_is_none_until_chosen_and_kept() {
+        let old: Settings = serde_json::from_str(r#"{"no_shadows":false}"#).unwrap();
+        assert_eq!(old.texture_limit, None);
+        assert_eq!(old.area_resolution, None, "every pixel unless chosen");
+        assert_eq!(old.anti_aliasing, None, "four samples unless chosen");
+        let chosen = Settings {
+            texture_limit: Some(512),
+            area_resolution: Some(50),
+            anti_aliasing: Some(1),
+            ..Settings::default()
+        };
+        let back: Settings =
+            serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
+        assert_eq!((back.texture_limit, back.area_resolution), (Some(512), Some(50)));
+        assert_eq!(back.anti_aliasing, Some(1));
+        // Animations hold still behind other windows unless kept going.
+        assert!(!old.animate_unfocused);
+        // A middle drag turns the area view unless asked to move it.
+        assert!(!old.middle_drag_moves);
+        let kept = Settings { animate_unfocused: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+        assert!(back.animate_unfocused);
+    }
+
+    /// Closing a window cancels its changes: off by default and for
+    /// settings saved before it was; on, kept.
+    #[test]
+    fn closing_a_window_cancels_is_off_by_default_and_kept() {
+        assert!(!Settings::default().close_cancels);
+        let old: Settings = serde_json::from_str(r#"{"properties_own_windows":true}"#).unwrap();
+        assert!(!old.close_cancels);
+        let on = Settings { close_cancels: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.close_cancels);
+    }
+
+    /// Open a new blueprint's Properties: off by default and for settings
+    /// saved before it was; on, kept.
+    #[test]
+    fn opening_a_new_blueprint_is_off_by_default_and_kept() {
+        assert!(!Settings::default().open_new_blueprints);
+        let old: Settings = serde_json::from_str(r#"{"close_cancels":true}"#).unwrap();
+        assert!(!old.open_new_blueprints);
+        let on = Settings { open_new_blueprints: true, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.open_new_blueprints);
     }
 
     /// A 5.0.0 file with `test_without_steam` either way, and Read Steam
@@ -2369,9 +2557,6 @@ mod tests {
         assert!(!Settings::default().test_through_steam());
     }
 
-    /// Workshop items and userpatch.ini's haks are not read unless asked
-    /// for, as in Aurora (builders' asks); settings saved when the
-    /// Workshop was read by default (`no_workshop: false`) don't read it.
     #[test]
     fn workshop_and_userpatch_are_off_until_asked_for() {
         let s = Settings::default();
