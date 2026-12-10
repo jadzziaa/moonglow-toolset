@@ -1484,6 +1484,9 @@ fn wrap_kind(app: &Moonglow) -> Option<bool> {
     match app.front_tab() {
         Some(Tab::Script(_)) => Some(true),
         Some(Tab::NuiSource(_)) => Some(false),
+        // (A NUI design in front with its source open: the source's, not
+        // that of the event script it may have opened.)
+        Some(Tab::Nui(k)) if app.dock.find_tab(&Tab::NuiSource(k)).is_some() => Some(false),
         _ if script_in_front(app).is_some() => Some(true),
         _ => app.dock.iter_all_tabs().any(|(_, t)| matches!(t, Tab::NuiSource(_))).then_some(false),
     }

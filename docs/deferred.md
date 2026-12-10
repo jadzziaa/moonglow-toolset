@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T23:00:55Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T04:26:14Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -995,6 +995,13 @@ Nothing open.
   tree no longer deletes the resource (it is a cut, which the tree does
   not take). (S) (Sacha's report on 2.5.4) (waits on the keys pressed
   in the running program: the owner's on Linux, Sacha's on his system)
+
+- **A default key for View › Wrap Lines:** it has none. Alt+Z (a
+  common one elsewhere) is free in Moonglow and in Aurora, but on macOS
+  Option+Z types a character (Ω) into the script while the text has the
+  keys; a builder can give the command any key in Options › Keyboard.
+  (S) (BR98, a builder's request) (waits on the owner's ruling: no key,
+  Alt+Z everywhere but macOS, or another key)
 
 ## NUI Creator (the review of its pull request, October 2026)
 

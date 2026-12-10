@@ -23770,6 +23770,22 @@ fn wrap_lines() {
         let name = format!("script-wrap-{}", if wrap { "on" } else { "off" });
         shoot(&mut h, &dir, &name);
         copy(&name);
+        // A bookmark on the long comment, and a selection from the middle
+        // of its first row into the line under it.
+        let text = h.state().script_text(key).unwrap();
+        let from = text.find("word5 ").unwrap();
+        let to = text.find("SendMessageToPC").unwrap() + 8;
+        h.state_mut().scripts_mut_bookmark_for_test(key, from);
+        let id = egui::Id::unique(("script", key));
+        let mut state = egui::text_edit::TextEditState::load(&h.ctx, id).unwrap_or_default();
+        let (a, b) = (egui::text::CCursor::new(from), egui::text::CCursor::new(to));
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(a, b)));
+        state.store(&h.ctx, id);
+        h.ctx.memory_mut(|m| m.request_focus(id));
+        settle(&mut h);
+        let name = format!("{name}-selected");
+        shoot(&mut h, &dir, &name);
+        copy(&name);
     }
     let nui = ResKey::parse("nui_test", ResType::JUI).unwrap();
     for wrap in [false, true] {

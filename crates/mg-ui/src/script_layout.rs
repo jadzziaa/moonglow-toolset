@@ -220,9 +220,11 @@ impl LaidOut {
     /// Wraps the lines at `width` points of text (`None`: unwrapped).
     /// A change lays every line out again ([`LaidOut::ensure_rows`]). The
     /// width is taken in whole points, so that a view a fraction wider
-    /// does not lay its text out again.
+    /// does not lay its text out again, and is never less than
+    /// [`LEAST_WRAP`]: a view dragged nearly shut scrolls sideways rather
+    /// than break every line into rows of a character or two.
     pub(crate) fn set_wrap(&mut self, width: Option<f32>) {
-        let width = width.map(|w| w.floor().max(1.0));
+        let width = width.map(|w| w.floor().max(LEAST_WRAP));
         if self.wrap == width {
             return;
         }
@@ -946,6 +948,10 @@ pub(crate) const MARK_GAP: f32 = 2.0;
 
 /// The room after them (`.code .ln`'s `padding-right`).
 pub(crate) const GUTTER_RIGHT: f32 = 10.0;
+
+/// The least width lines are wrapped at (View › Wrap Lines), in points:
+/// about 20 characters of the 13-point text.
+pub(crate) const LEAST_WRAP: f32 = 160.0;
 
 /// The room [`text_frame`] leaves before the text and after it, together.
 pub(crate) const TEXT_MARGINS: f32 = 20.0;
@@ -1809,7 +1815,7 @@ pub(crate) fn code_edit(
         ui.allocate_exact_size(egui::vec2(gutter_width, room), egui::Sense::hover());
     name_gutter(&numbers, lines);
     let field_w = match wrap {
-        Some(total) => (total - gutter_width).max(TEXT_MARGINS),
+        Some(total) => (total - gutter_width).max(LEAST_WRAP + TEXT_MARGINS),
         None => {
             let est_w = (laid.max_cols as f32 + 1.0) * laid.char_advance;
             let content_w = laid.max_width.max(est_w);

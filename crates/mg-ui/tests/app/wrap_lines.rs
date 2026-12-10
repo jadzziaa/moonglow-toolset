@@ -409,3 +409,68 @@ fn a_long_word_breaks_and_a_double_click_on_a_wrapped_row_shows_help() {
     let help = h.state().script_tools.help.as_ref().map(|s| s.name.clone());
     assert_eq!(help.as_deref(), Some("Twice"), "its Help");
 }
+
+/// The cursor's line marked over all of its rows, the numbers' gutter
+/// beside it; a view too narrow for a few words wraps at the least width
+/// and scrolls sideways, not a character a row.
+#[test]
+fn the_band_takes_the_whole_line_and_a_narrow_view_keeps_words() {
+    let text = script();
+    let third = text.lines().nth(2).unwrap();
+    let (mut h, key) = editor("ui-wrap-band", &text, true);
+    let line = drawn(&h, third);
+    put(&mut h, key, text.find("word30").unwrap());
+    let (_, band) = Moonglow::script_gutter_for_test(&h.ctx, key).expect("the gutter");
+    let band = band.expect("the cursor's line marked");
+    assert!(same(band.min, line.top()) && same(band.max, line.bottom()), "{band:?} {line:?}");
+    // Narrow: the window 260 wide.
+    h.set_size(egui::vec2(260.0, 800.0));
+    settle(&mut h);
+    let narrow = drawn(&h, third);
+    let rows = (narrow.height() / ROW).round() as usize;
+    // (The least wrap width is 160 points; a row breaks after a word, a
+    // little short of it.)
+    assert!(narrow.width() >= 120.0, "at least the least width: {narrow:?}");
+    assert!(rows <= third.len() / 8, "words a row, not characters: {rows} rows");
+}
+
+/// The live error on a wrapped line (the statement, all its rows): a
+/// wave under each row it takes, the wrapped rows included, none outside
+/// the line.
+#[test]
+fn the_live_error_s_wave_is_under_its_row() {
+    let Some(root) = mg_testkit::nwn_root() else { return };
+    let text = format!("void main()\n{{\n    string s = \"{}\" + ;\n}}\n", long());
+    let third = text.lines().nth(2).unwrap().to_string();
+    let dir = mg_testkit::scratch_dir("ui-wrap-wave");
+    let path = sample_module(&dir);
+    let key = ResKey::parse("hello", ResType::NSS).unwrap();
+    let mut m = Module::open(&path).unwrap();
+    m.set(key, text.as_bytes().to_vec());
+    m.save().unwrap();
+    let mut app = game_app_with(&root, None, NoDialogs::default());
+    put_in(&mut app, Mode::Tabs);
+    app.settings.no_last_area = true;
+    app.settings.wrap_script_lines = true;
+    app.open_module(&path);
+    app.actions.push(mg_ui::Action::OpenTab(Tab::Script(key)));
+    let mut h = harness(app, 1600.0, 900.0);
+    settle(&mut h);
+    let started = std::time::Instant::now();
+    while h.state().script_error_for_test(key).is_none() {
+        assert!(started.elapsed().as_secs() < 60, "the check as you type found the error");
+        h.run();
+    }
+    settle(&mut h);
+    let line = drawn(&h, &third);
+    assert!(line.height() >= 2.0 * ROW - 0.5, "the line wrapped: {line:?}");
+    let t = mg_uikit::tokens(&h.ctx);
+    let waves = waves(&h, t.error);
+    assert!(!waves.is_empty(), "a wave");
+    let ys: Vec<f32> =
+        waves.iter().map(|w| w.iter().map(|p| p.y).sum::<f32>() / w.len() as f32).collect();
+    assert!(ys.iter().all(|y| line.y_range().contains(*y)), "under the line: {ys:?} {line:?}");
+    assert!(ys.iter().any(|y| *y > line.top() + ROW), "one under a wrapped row: {ys:?}");
+    let rows = (line.height() / ROW).round() as usize;
+    assert_eq!(ys.len(), rows, "a wave a row: {ys:?}");
+}
