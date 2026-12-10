@@ -1119,7 +1119,9 @@ fn keys_reach_the_job_window_not_the_dialog_under_it() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         });
-        let _ = ready_rx.recv_timeout(std::time::Duration::from_secs(5));
+        ready_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the job started within 5 s");
         rested(&mut h, "Held", true);
         assert!(is_shown(&h, "New Module") && is_shown(&h, "Held"), "both up");
         mg_ui::widgets::dialog_presses(&h.ctx);

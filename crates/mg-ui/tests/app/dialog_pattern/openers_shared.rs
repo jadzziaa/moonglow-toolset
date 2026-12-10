@@ -224,7 +224,7 @@ fn a_job_under_way(h: &mut Harness<'static, Moonglow>) {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     });
-    let _ = ready_rx.recv_timeout(std::time::Duration::from_secs(5));
+    ready_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the job started within 5 s");
 }
 
 // -- a plugin's questions --------------------------------------------------
