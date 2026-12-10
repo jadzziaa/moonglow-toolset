@@ -20,22 +20,11 @@ use mg_area::{
 const KEPT: EffectDuration = EffectDuration::Lasting;
 use mg_core::ResType;
 use mg_preview::Preview;
-use mg_render::{Gpu, Instance, Scene};
+use mg_render::{Instance, Scene};
 use mg_resman::{MemContainer, ResKey};
 use mg_rules::GameData;
 
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| {
-        let g = Gpu::headless();
-        if g.is_none() {
-            eprintln!("skipped: no GPU");
-        }
-        g
-    });
-    base.as_ref().map(|g| Gpu::new(g.device.clone(), g.queue.clone()))
-}
+use crate::gpu;
 
 /// An animation `name` of `model` of `length` seconds keying nothing.
 fn still(model: &str, name: &str, length: f32) -> String {

@@ -6,6 +6,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
+
+# The integration tests are grouped into one binary (`tests/groups/area.rs`):
+# they share one headless GPU device and its cached pipelines instead of
+# linking and initializing four separate binaries.
+[[test]]
+name = "area"
+path = "tests/groups/area.rs"
 
 [dependencies]
 fastrand.workspace = true
