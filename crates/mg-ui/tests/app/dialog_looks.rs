@@ -158,17 +158,27 @@ fn the_main_action_is_drawn_in_the_accent_fill() {
     }
 }
 
+/// The fill color of the topmost painted rectangle covering `at` within its
+/// clip rectangle.
+fn shape_fill_at(h: &Harness<'_, Moonglow>, at: egui::Pos2) -> Option<egui::Color32> {
+    drawn_clipped(h).into_iter().rev().find_map(|(shape, clip)| match shape {
+        egui::Shape::Rect(r)
+            if clip.contains(at) && r.rect.contains(at) && r.fill != egui::Color32::TRANSPARENT =>
+        {
+            Some(r.fill)
+        }
+        _ => None,
+    })
+}
+
 /// The same for every dialog of the table (U27's review, fault 4), Dark
-/// and Light: the pixel just inside each footer button's left edge is
-/// `accent-fill` for the main action, while it is enabled, and for no other
-/// button. The pointer is parked off the window, so no button is hovered.
+/// and Light: the painted rectangle just inside each footer button's left
+/// edge is `accent-fill` for the main action, while it is enabled, and for
+/// no other button. End-to-end GPU rasterization of `accent-fill` is checked
+/// above by [`the_main_action_is_drawn_in_the_accent_fill`]. The pointer is
+/// parked off the window, so no button is hovered.
 #[test]
 fn every_dialog_s_main_action_is_drawn_in_the_accent_fill() {
-    if no_adapter() {
-        return;
-    }
-    mg_testkit::gpu::hold();
-    let _shared_rs = with_shared_renderer();
     crate::dialog_pattern::running("-accent");
     let mut failed = Vec::new();
     let mut held = 0;
@@ -189,11 +199,10 @@ fn every_dialog_s_main_action_is_drawn_in_the_accent_fill() {
                 failed.push(format!("{} {theme}: not shown", op.title));
                 continue;
             };
-            let (img, ppp) = picture(&mut h);
             for b in &foot.buttons {
                 let at = egui::pos2(b.rect.left() + 3.0, b.rect.center().y);
-                let fill = pixel(&img, at, ppp);
-                let accent = fill == tokens.accent_fill;
+                let fill = shape_fill_at(&h, at);
+                let accent = fill == Some(tokens.accent_fill);
                 if accent != (b.main && b.enabled) {
                     failed.push(format!(
                         "{} ({}) {theme}: {} (main {}, enabled {}) drawn {fill:?}, the accent {:?}",
@@ -204,7 +213,7 @@ fn every_dialog_s_main_action_is_drawn_in_the_accent_fill() {
             held += 1;
         }
     }
-    assert!(held > 100, "the table's dialogs pictured: {held}");
+    assert!(held > 100, "the table's dialogs checked: {held}");
     assert!(failed.is_empty(), "{} off:\n{}", failed.len(), failed.join("\n"));
 }
 
