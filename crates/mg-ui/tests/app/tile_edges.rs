@@ -55,6 +55,12 @@ enum Leave {
     /// The palette's Exact Tile on and the tile still chosen (the tile
     /// put in last, after the heights).
     Brush,
+    /// Select Tiles on, the raised tile selected.
+    TileSelect,
+    /// Tile Properties showing the tile (its Height applied as it is
+    /// changed), then Select Tiles turned off by F10 over the view (the
+    /// panel goes with it, M4's U5).
+    PropsOpen,
 }
 
 /// Where the pointer is let go at the end of the path (the path's end
@@ -356,7 +362,14 @@ fn build(h: &mut Harness<'_, Moonglow>, area: ResRef, case: &Case) -> usize {
     }
     height_by(h, case.steps);
     h.run_steps(4);
-    if h.state().area_views[&area].tile_mode {
+    if case.leave == Leave::PropsOpen {
+        // (F10 over the view: out of Select Tiles, the panel with it.)
+        let c = h.state().area_views[&area].rect.center();
+        h.hover_at(c);
+        h.run_steps(1);
+        h.key_press(egui::Key::F10);
+        h.run_steps(3);
+    } else if case.leave != Leave::TileSelect && h.state().area_views[&area].tile_mode {
         area_click(h, "Select Tiles");
         h.run_steps(2);
     }
@@ -866,7 +879,9 @@ fn drive(case: &Case) -> Option<Done> {
             let edges: Vec<Vec2> = case.edges.iter().map(|e| *e + grab).collect();
             let picked = h.state().area_views[&area].pick(a);
             eprintln!("picked at the press: {picked:?} (the object: {object})");
-            assert_eq!(picked, Some(object), "the press is on the object");
+            if matches!(case.leave, Leave::Nothing | Leave::Brush) {
+                assert_eq!(picked, Some(object), "the press is on the object");
+            }
             h.hover_at(a);
             h.step();
             press(h, a, true, egui::Modifiers::NONE);
@@ -1027,6 +1042,11 @@ fn run(case: Case) {
     let Done { set, kind, p0, p1, second, end, before, let_go, tiles_changed, .. } = done;
     let mut h = set.h;
     let area = set.area;
+    if !matches!(case.leave, Leave::Nothing | Leave::Brush) {
+        // (What the gesture does with this state left is what is looked
+        // at: said above, not held to the drag's.)
+        return;
+    }
     // (The owner's ruling, 2026-11-11: with Exact Tile chosen a press on
     // an object picks it; the drag from it paints no tile.)
     assert_eq!(tiles_changed, 0, "no tile changed");
@@ -1109,6 +1129,11 @@ fn edge_fitting_tile_raised() {
 }
 
 #[test]
+fn edge_forced_raised_three() {
+    run(Case { steps: 3, ..Case::new("forced-three") });
+}
+
+#[test]
 fn edge_forced_lowered() {
     run(Case { steps: -1, ..Case::new("forced-lowered") });
 }
@@ -1124,12 +1149,28 @@ fn edge_forced_raised_north() {
 }
 
 #[test]
+fn edge_palette_exact_raised() {
+    run(Case { forced: Forced::Palette, ..Case::new("palette") });
+}
+
+#[test]
 fn edge_corner_of_four() {
     run(Case {
         raised: (2, 2),
         to: Vec2::new(25.0, 25.0),
         edges: vec![Vec2::new(20.0, 20.0)],
         ..Case::new("corner")
+    });
+}
+
+#[test]
+fn edge_past_the_area_s_edge() {
+    run(Case {
+        raised: (3, 1),
+        from: Vec2::new(25.0, 15.0),
+        to: Vec2::new(44.0, 15.0),
+        edges: vec![Vec2::new(30.0, 15.0), Vec2::new(40.0, 15.0)],
+        ..Case::new("outer-edge")
     });
 }
 
@@ -1142,13 +1183,39 @@ fn edge_both_raised_two_and_five() {
 }
 
 #[test]
+fn edge_both_raised_five_and_two_back() {
+    run(Case {
+        steps: 2,
+        other_steps: 5,
+        from: Vec2::new(25.0, 15.0),
+        to: Vec2::new(15.0, 15.0),
+        ..tilted("both-5-2-back")
+    });
+}
+
+#[test]
 fn edge_one_up_one_down() {
     // (Seen from above: from the side the sunk tile's floor is hidden by
     // its neighbors, and the pointer led over it is on them.)
     run(Case { steps: 1, other_steps: -2, ..Case::new("one-up-one-down") });
 }
 
+#[test]
+fn edge_one_up_one_down_palette() {
+    run(Case {
+        forced: Forced::Palette,
+        steps: -2,
+        other_steps: 1,
+        ..Case::new("down-up-palette")
+    });
+}
+
 // The tilted view and the gap beside the raised tile.
+
+#[test]
+fn edge_angled() {
+    run(Case { angled: true, ..Case::new("angled") });
+}
 
 #[test]
 fn edge_angled_high_to_low() {
@@ -1172,10 +1239,33 @@ fn edge_angled_pixels() {
 }
 
 #[test]
+fn edge_angled_pixels_high_to_low() {
+    run(Case {
+        angled: true,
+        steps: 3,
+        pixels: true,
+        from: Vec2::new(25.0, 15.0),
+        to: Vec2::new(15.0, 15.0),
+        ..Case::new("angled-pixels-back")
+    });
+}
+
+#[test]
 fn edge_from_the_high_side_low_pitch() {
     // (Looking from the north-east, low: the raised tile's open side
     // faces away; the low tile is seen past its top.)
     run(Case { steps: 6, yaw: 60.0, pitch: 0.2, ..tilted("high-side-low-pitch") });
+}
+
+#[test]
+fn edge_low_pitch_pixels() {
+    run(Case {
+        angled: true,
+        steps: 6,
+        pixels: true,
+        pitch: 0.15,
+        ..Case::new("low-pitch-pixels")
+    });
 }
 
 // Let go on the edge, the pointer aimed from the area (the ray through
@@ -1189,6 +1279,12 @@ fn edge_let_go_just_before_the_edge() {
 #[test]
 fn edge_let_go_just_past_the_edge() {
     run(Case { to: Vec2::new(20.0, 15.0), aim: Some(Aim::Far), ..tilted("let-go-far") });
+}
+
+#[test]
+fn edge_let_go_from_above_on_the_edge() {
+    // (From straight above the ray meets one tile or the other.)
+    run(Case { to: Vec2::new(20.0, 15.0), aim: Some(Aim::Far), ..Case::new("let-go-above") });
 }
 
 /// Let go with the pointer over the gap on the edge: the ray passes under
@@ -1316,6 +1412,11 @@ fn edge_place_from_palette_pixels() {
 }
 
 #[test]
+fn edge_paste() {
+    run(Case { how: How::Paste, ..Case::new("paste") });
+}
+
+#[test]
 fn edge_paste_angled_onto() {
     run(Case { how: How::Paste, onto: true, ..tilted("paste-onto") });
 }
@@ -1323,6 +1424,16 @@ fn edge_paste_angled_onto() {
 #[test]
 fn edge_palette_dragged_onto_the_high_tile() {
     run(Case { how: How::Dnd, ..tilted("dnd-high") });
+}
+
+#[test]
+fn edge_palette_dragged_onto_the_low_tile() {
+    run(Case {
+        how: How::Dnd,
+        from: Vec2::new(25.0, 15.0),
+        to: Vec2::new(15.0, 15.0),
+        ..tilted("dnd-low")
+    });
 }
 
 #[test]
@@ -1347,12 +1458,25 @@ fn edge_palette_dragged_over_the_gap() {
     });
 }
 
-// With the Exact Tile brush still chosen the press picks the chest and the
-// drag moves it, painting nothing (the owner's ruling of 2026-11-11).
+// What forcing the tile leaves behind when the chest is pressed and
+// dragged across the edge. With the Exact Tile brush still chosen the
+// press picks the chest and the drag moves it, painting nothing (the
+// owner's ruling of 2026-11-11); the other two are looked at, not held to
+// a drag's outcome.
 
 #[test]
 fn edge_drag_with_the_exact_tile_brush_left() {
     run(Case { forced: Forced::Palette, leave: Leave::Brush, ..tilted("left-brush") });
+}
+
+#[test]
+fn edge_drag_with_tiles_selected() {
+    run(Case { leave: Leave::TileSelect, ..tilted("left-tiles-selected") });
+}
+
+#[test]
+fn edge_drag_with_tile_properties_open() {
+    run(Case { leave: Leave::PropsOpen, ..tilted("left-props-open") });
 }
 
 // Two selected, one each side.
@@ -1362,11 +1486,26 @@ fn edge_two_selected_straddling_angled() {
     run(Case { second: Some(Vec2::new(22.0, 17.0)), ..tilted("two-angled") });
 }
 
-// Representative other kinds across the same edge.
+// The other kinds, once each across the same edge.
 
 #[test]
 fn edge_creature() {
     run(Case { kind: ObjectKind::Creature, blueprint: "nw_badger", ..Case::new("creature") });
+}
+
+#[test]
+fn edge_item() {
+    run(Case { kind: ObjectKind::Item, blueprint: "nw_wswls001", ..Case::new("item") });
+}
+
+#[test]
+fn edge_waypoint() {
+    run(Case { kind: ObjectKind::Waypoint, blueprint: "nw_waypoint001", ..Case::new("waypoint") });
+}
+
+#[test]
+fn edge_store() {
+    run(Case { kind: ObjectKind::Store, blueprint: "nw_storgenral001", ..Case::new("store") });
 }
 
 #[test]
@@ -1375,8 +1514,18 @@ fn edge_door() {
 }
 
 #[test]
+fn edge_sound() {
+    run(Case { kind: ObjectKind::Sound, blueprint: "animalcriesday", ..Case::new("sound") });
+}
+
+#[test]
 fn edge_trigger() {
     run(Case { kind: ObjectKind::Trigger, blueprint: "newgeneric", ..Case::new("trigger") });
+}
+
+#[test]
+fn edge_encounter() {
+    run(Case { kind: ObjectKind::Encounter, blueprint: "nw_giantevil", ..Case::new("encounter") });
 }
 
 // Another tileset, and an area not square.
