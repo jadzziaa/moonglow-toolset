@@ -12,14 +12,10 @@
 //! One test runs the matrix of cells, each on a window of its own, holds
 //! each to what the fixed window does, and writes what each ended in to
 //! `target/test-output/hak-closing/matrix.md`; it fails once, at the end,
-//! naming the cells that deviate. Everyday runs use an orthogonal covering
-//! matrix (`compact_cells`) that exercises every route, variant, kind,
-//! setting, answer sequence, and a background-job sample; set
-//! `HAK_CLOSING_FULL=1` or `MOONGLOW_FULL_CORPUS=1` for the full Cartesian
-//! matrix (`full_cells`). `HAK_CLOSING_ONLY=<text>` filters `full_cells` to
-//! the cells whose name has that text. The tests after it are the cases the
-//! matrix leaves out: several changed documents at once, a failed save put
-//! right, the documents following their tabs, and the 2DA and tileset editors.
+//! naming the cells that deviate. `HAK_CLOSING_ONLY=<text>` runs the cells
+//! whose name has that text. The tests after it are the cases the matrix
+//! leaves out: several changed documents at once, a failed save put right,
+//! the documents following their tabs, and the 2DA and tileset editors.
 //!
 //! (Jobs as the app runs them, in the background, everywhere; at once
 //! (`bg0`) for a sample: they gave the same end in every cell. A module
@@ -840,7 +836,7 @@ fn questions_in(on_screen: &[String]) -> Vec<&String> {
     on_screen.iter().filter(|q| q.starts_with("Save changes") || *q == "Close Moonglow?").collect()
 }
 
-fn full_cells() -> Vec<Cell> {
+fn cells() -> Vec<Cell> {
     use Answer::*;
     let routes = [
         Route::TabX,
@@ -948,183 +944,6 @@ fn full_cells() -> Vec<Cell> {
     out
 }
 
-/// Orthogonal covering matrix for everyday runs: exercises every `Route`,
-/// `Variant`, `Kind`, `Setting`, `Answer` sequence, every branch of `want`,
-/// and a dedicated `background = true` subset (including `WhileSaving`),
-/// while running non-concurrent cells synchronously to avoid timer-tick
-/// polling overhead.
-fn compact_cells() -> Vec<Cell> {
-    use Answer::*;
-    let routes = [
-        Route::TabX,
-        Route::DockWindowX,
-        Route::CloseTabs,
-        Route::CtrlW,
-        Route::FootOk,
-        Route::FootCancel,
-        Route::Escape,
-        Route::WindowX,
-        Route::FileExit,
-        Route::FileClose,
-    ];
-    let failing_routes = [
-        Route::TabX,
-        Route::CloseTabs,
-        Route::FootOk,
-        Route::FootCancel,
-        Route::WindowX,
-        Route::FileExit,
-        Route::FileClose,
-    ];
-    let mut out = Vec::new();
-    let mut push = |variant, setting, kind, route, answers: Vec<Answer>, background| {
-        if route == Route::FileClose && setting == Setting::NoModule {
-            return;
-        }
-        out.push(Cell { variant, setting, kind, route, answers, background });
-    };
-    let setting_for = |route| {
-        if route == Route::FileClose { Setting::Module } else { Setting::NoModule }
-    };
-
-    // 1. Plain across every Route (all answer paths), plus Setting::Module
-    //    and every other Kind across representative tab and window routes.
-    for route in routes {
-        let setting = setting_for(route);
-        let mut answers = vec![vec![Save], vec![DontSave], vec![Cancel]];
-        if matches!(route, Route::DockWindowX | Route::CtrlW) {
-            answers = vec![vec![Save]];
-        }
-        if !route.closes_tab() {
-            answers.push(vec![Save, DontSave]);
-            answers.push(vec![DontSave, Save]);
-        }
-        for a in answers {
-            push(Variant::Plain, setting, Kind::Opened, route, a, false);
-        }
-    }
-    for route in [Route::TabX, Route::FootOk, Route::WindowX, Route::FileExit] {
-        for a in [vec![Save], vec![DontSave]] {
-            push(Variant::Plain, Setting::Module, Kind::Opened, route, a, false);
-        }
-    }
-    for kind in [Kind::Replaced, Kind::NewSaved, Kind::NewCanceled] {
-        for route in [Route::TabX, Route::FootOk, Route::WindowX, Route::FileClose] {
-            let setting =
-                if kind == Kind::Replaced { Setting::NoModule } else { setting_for(route) };
-            for a in [vec![Save], vec![DontSave], vec![Cancel]] {
-                push(Variant::Plain, setting, kind, route, a, false);
-            }
-        }
-    }
-
-    // 2. EditorSaveFirst across every Route, plus Cancel on WindowX and
-    //    NewCanceled (where the initial save dialog was canceled).
-    for route in routes {
-        push(Variant::EditorSaveFirst, setting_for(route), Kind::Opened, route, vec![Save], false);
-    }
-    push(
-        Variant::EditorSaveFirst,
-        Setting::NoModule,
-        Kind::Opened,
-        Route::WindowX,
-        vec![Cancel],
-        false,
-    );
-    for route in [Route::TabX, Route::WindowX] {
-        push(
-            Variant::EditorSaveFirst,
-            Setting::NoModule,
-            Kind::NewCanceled,
-            route,
-            vec![Save],
-            false,
-        );
-    }
-
-    // 3. Failing saves: FileDeleted across every failing route, plus
-    //    Replaced, NewSaved, and Unwritable across key routes.
-    for route in failing_routes {
-        for a in [Save, DontSave, Cancel] {
-            push(Variant::FileDeleted, setting_for(route), Kind::Opened, route, vec![a], false);
-        }
-    }
-    for route in [Route::TabX, Route::FootOk, Route::WindowX] {
-        for a in [Save, DontSave] {
-            push(Variant::FileDeleted, Setting::NoModule, Kind::Replaced, route, vec![a], false);
-            push(Variant::FileDeleted, Setting::Module, Kind::NewSaved, route, vec![a], false);
-        }
-    }
-    for route in [Route::TabX, Route::FootOk, Route::WindowX, Route::FileClose] {
-        for a in [Save, DontSave, Cancel] {
-            push(Variant::Unwritable, setting_for(route), Kind::Opened, route, vec![a], false);
-        }
-    }
-    for route in [Route::TabX, Route::WindowX] {
-        for a in [Save, Cancel] {
-            push(Variant::Unwritable, Setting::Module, Kind::NewSaved, route, vec![a], false);
-        }
-    }
-
-    // 4. WhileSaving (always background = true): covers both settings, kinds,
-    //    routes, and answers.
-    for (setting, kind) in [(Setting::NoModule, Kind::Opened), (Setting::Module, Kind::NewSaved)] {
-        for route in [Route::WindowX, Route::FileExit] {
-            for a in [Save, Cancel] {
-                push(Variant::WhileSaving, setting, kind, route, vec![a], true);
-            }
-        }
-    }
-
-    // 5. ModuleChanged: covers Opened (module Save saves hak directly),
-    //    NewSaved and NewCanceled (hak asks its own question), and multi-step answers.
-    for route in [Route::TabX, Route::WindowX, Route::FileExit, Route::FileClose] {
-        let mut answers = vec![vec![Save], vec![DontSave], vec![Cancel]];
-        if !route.closes_tab() {
-            answers.push(vec![Save, DontSave]);
-            answers.push(vec![DontSave, Save]);
-        }
-        for a in answers {
-            push(Variant::ModuleChanged, Setting::Module, Kind::Opened, route, a, false);
-        }
-    }
-    for route in [Route::WindowX, Route::FileClose] {
-        for a in [vec![Save], vec![DontSave], vec![Cancel], vec![Save, DontSave]] {
-            push(Variant::ModuleChanged, Setting::Module, Kind::NewSaved, route, a, false);
-        }
-        for a in [vec![Save], vec![DontSave], vec![Cancel]] {
-            push(Variant::ModuleChanged, Setting::Module, Kind::NewCanceled, route, a, false);
-        }
-    }
-
-    // 6. Background-job coverage across non-WhileSaving variants.
-    for route in [Route::TabX, Route::FootOk, Route::WindowX, Route::FileExit] {
-        for a in [vec![Save], vec![DontSave]] {
-            push(Variant::Plain, Setting::NoModule, Kind::Opened, route, a.clone(), true);
-        }
-    }
-    push(Variant::Plain, Setting::Module, Kind::NewSaved, Route::FileClose, vec![Save], true);
-    for route in [Route::TabX, Route::WindowX] {
-        push(Variant::EditorSaveFirst, Setting::NoModule, Kind::Opened, route, vec![Save], true);
-        push(Variant::Unwritable, Setting::NoModule, Kind::Opened, route, vec![Save], true);
-    }
-    for route in [Route::TabX, Route::FootOk, Route::WindowX] {
-        for a in [vec![Save], vec![DontSave]] {
-            push(Variant::FileDeleted, Setting::NoModule, Kind::Opened, route, a, true);
-        }
-    }
-    for kind in [Kind::Opened, Kind::NewSaved] {
-        for route in [Route::WindowX, Route::FileClose] {
-            push(Variant::ModuleChanged, Setting::Module, kind, route, vec![Save], true);
-        }
-    }
-    out
-}
-
-fn cells(full: bool) -> Vec<Cell> {
-    if full { full_cells() } else { compact_cells() }
-}
-
 fn row(name: &str, o: &Obs, off: &[String]) -> String {
     let answered: Vec<String> = o.answered.iter().map(|a| format!("{a:?}")).collect();
     format!(
@@ -1152,15 +971,12 @@ fn row(name: &str, o: &Obs, off: &[String]) -> String {
 #[test]
 fn every_way_of_closing_a_hak_with_a_file_added() {
     let only = std::env::var("HAK_CLOSING_ONLY").ok().filter(|s| !s.is_empty());
-    let full = only.is_some()
-        || mg_testkit::full_corpus()
-        || std::env::var_os("HAK_CLOSING_FULL").is_some_and(|v| !v.is_empty() && v != "0");
     // (The cells' scratch beside the matrix, which is kept.)
     let root = mg_testkit::scratch_dir("hak-closing-cells");
     let mut rows = Vec::new();
     let mut off_rows = Vec::new();
     let mut panics = Vec::new();
-    let cells: Vec<Cell> = cells(full)
+    let cells: Vec<Cell> = cells()
         .into_iter()
         .filter(|c| only.as_deref().is_none_or(|o| c.name().contains(o)))
         .collect();
