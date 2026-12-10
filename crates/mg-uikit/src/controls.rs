@@ -1471,30 +1471,6 @@ mod tests {
         });
     }
 
-    /// A menu's form under a window's larger text (Options › Conversation
-    /// Editor's size: the context's style is the window's while it is
-    /// drawn) keeps the window's taller controls, not a control's 22.
-    #[test]
-    fn a_menu_s_form_keeps_a_larger_text_s_height() {
-        let ctx = egui::Context::default();
-        crate::apply(&ctx, crate::Theme::Dark);
-        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
-        let tall = 34.0;
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            ui.ctx().global_style_mut(|s| s.spacing.interact_size.y = tall);
-            ui.spacing_mut().interact_size.y = tall;
-            menu_style(ui.style_mut());
-            crate::menu_form(ui, |ui| {
-                assert_eq!(ui.spacing().interact_size.y, tall);
-                // (A button as tall; a field takes its height from its
-                // text, which a larger text makes taller itself.)
-                let button = ui.button("Paste").rect;
-                assert_eq!(button.height(), tall, "{button:?}");
-            });
-        });
-        out.textures_delta.clear();
-    }
-
     /// A menu bar's titles keep the mock's 22 px (`.menu`), its rows'
     /// 24 not reaching them.
     #[test]

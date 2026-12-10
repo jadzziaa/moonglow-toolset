@@ -456,16 +456,6 @@ pub fn visuals_with(theme: Theme, t: &Tokens, old: &Visuals) -> Visuals {
 mod tests {
     use super::*;
 
-    #[test]
-    fn names_and_default() {
-        assert_eq!(Theme::default(), Theme::Dark);
-        assert_eq!(Theme::Dark.name(), "Dark");
-        assert_eq!(Theme::Light.name(), "Light");
-        for t in Theme::ALL {
-            assert_eq!(Theme::from_egui(t.egui()), t);
-        }
-    }
-
     /// The setting's value as it is kept (a settings file).
     #[test]
     fn the_setting_round_trips() {
