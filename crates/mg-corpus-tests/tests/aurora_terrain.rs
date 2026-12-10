@@ -16,7 +16,6 @@ use mg_area::terrain::{Brush, PaletteItem, TilesetPalette, grid};
 use mg_core::{ResRef, ResType};
 use mg_module::Module;
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::corpus;
 use mg_tiles::paint::{Grid, Rules, Stroke, path_edges};
 use mg_tiles::{Lattice, TileIndex};
@@ -143,7 +142,7 @@ fn act(
 #[test]
 fn painting_matches_aurora() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let spec = scenarios();
     let mut failures = Vec::new();
     let mut steps = 0;
@@ -258,7 +257,7 @@ fn resize_and_rotate_match_aurora() {
         };
         paths.push(p);
     }
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let area = ResRef::from_str("ttr01").unwrap();
     let (are_key, git_key) = (ResKey::new(area, ResType::ARE), ResKey::new(area, ResType::GIT));
     let set = mg_area::tileset(&game, area).unwrap();
@@ -349,7 +348,7 @@ fn group_doors_match_aurora() {
         eprintln!("skipped: no Aurora capture terrain/ttr01-groups");
         return;
     };
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let area = ResRef::from_str("ttr01").unwrap();
     let (are_key, git_key) = (ResKey::new(area, ResType::ARE), ResKey::new(area, ResType::GIT));
     let set = mg_area::tileset(&game, area).unwrap();
@@ -414,7 +413,7 @@ fn group_doors_match_aurora() {
 #[test]
 fn groups_go_whole() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let area = ResRef::from_str("ttr01").unwrap();
     let set = mg_area::tileset(&game, area).unwrap();
     let index = TileIndex::new(&set);

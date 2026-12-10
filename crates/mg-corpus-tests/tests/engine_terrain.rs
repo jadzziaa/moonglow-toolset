@@ -15,7 +15,6 @@ use mg_gff::Gff;
 use mg_module::ModuleLocation;
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -38,7 +37,7 @@ fn painted_terrain_stands_where_the_engine_puts_it() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_terrain");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(9);
     let mut m = new_module(&game, "Painted", &mut rng).unwrap();
     let spec = AreaSpec { name: "Painted".into(), tileset: r("ttr01"), width: 6, height: 6 };
@@ -172,7 +171,7 @@ fn a_tile_s_own_height_stands_where_the_engine_puts_it() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_tile_height");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(5);
     let mut m = new_module(&game, "Heights", &mut rng).unwrap();
     let spec = AreaSpec { name: "Heights".into(), tileset: r("ttr01"), width: 4, height: 4 };
@@ -246,7 +245,7 @@ fn a_shifted_area_stands_where_the_engine_puts_it() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_shift_height");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(7);
     let mut m = new_module(&game, "Shifted", &mut rng).unwrap();
     let spec = AreaSpec { name: "Shifted".into(), tileset: r("ttr01"), width: 4, height: 4 };
@@ -339,7 +338,7 @@ fn a_freed_group_tile_takes_its_door_with_it() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_freed_group");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(9);
     let mut m = new_module(&game, "Freed", &mut rng).unwrap();
     let spec = AreaSpec { name: "Freed".into(), tileset: r("ttr01"), width: 6, height: 6 };

@@ -248,7 +248,7 @@ fn walkable_ground_by_the_engine() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_walk_query");
-    let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(29);
     let mut m = new_module(&game, "Walk Query", &mut rng).unwrap();
     let tiles_spec = AreaSpec { name: "Tiles".into(), tileset: r("ttr01"), width: 6, height: 6 };
@@ -904,7 +904,7 @@ fn walk_corridors(name: &str, corridors: &[(&str, Rows)], walkers: &[Walker]) {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir(&format!("engine_walk_query_{name}"));
-    let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(31);
     let mut m = new_module(&game, "Walk Steps", &mut rng).unwrap();
     let spec = AreaSpec { name: "Steps".into(), tileset: r("ttr01"), width: 8, height: 6 };
@@ -1034,7 +1034,7 @@ fn stock_walk(
         return None;
     }
     let dir = scratch_dir(&format!("engine_walk_query_{model_name}"));
-    let mut game = GameData::open(&GameInstall::new(root, None, "en")).unwrap();
+    let mut game = crate::shared_game::open_install(&GameInstall::new(root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(37);
     let mut m = new_module(&game, "Walk T", &mut rng).unwrap();
     let spec = AreaSpec { name: "T".into(), tileset: r(tileset), width: 3, height: 3 };
@@ -1246,7 +1246,7 @@ fn a_stock_t_junction_by_the_engine() {
     eprintln!("crossed the T-junction's line at (x, the most it may be) {crossed:?}");
     // The line, the slope's west end and the street's edge, as the checks
     // above have them, are the walkmesh's own.
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let faces = mg_area::walk::Walkmesh::of_tile(&game, "tcn01_r02_01").unwrap().faces;
     for x in [SLOPE_WEST, STREET_WEST, STREET_EAST] {
         let at = glam::Vec3::new(x - 15.0, T_LINE - 15.0, 0.0);

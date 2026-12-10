@@ -13,7 +13,7 @@ use mg_module::dialog::{Kind, Parent, link_index, links, node, nodes, text};
 use mg_module::dialog_io::{
     from_ink, from_twee, play_outline, to_csv, to_ink, to_twee, update_from_csv,
 };
-use mg_resman::{GameInstall, ResMan};
+use mg_resman::GameInstall;
 use mg_testkit::corpus;
 
 /// Conversations whose played-out paths run past this are skipped (links
@@ -24,7 +24,7 @@ const LIMIT: usize = 20_000;
 fn conversations_survive_twine_ink_and_csv() {
     let root = corpus!();
     let mut dialogs: Vec<(String, Vec<u8>)> = Vec::new();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     for r in rm.list(ResType::DLG) {
         let k = mg_resman::ResKey::new(r, ResType::DLG);
         dialogs.push((format!("game/{r}"), rm.get(&k).unwrap().into_owned()));

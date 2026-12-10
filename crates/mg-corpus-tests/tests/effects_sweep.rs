@@ -19,18 +19,9 @@ use mg_area::{
 use mg_core::ResType;
 use mg_gff::Gff;
 use mg_preview::vfx::{self, Kind};
-use mg_render::Gpu;
 use mg_resman::GameInstall;
-use mg_rules::GameData;
 
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    let g = Gpu::headless();
-    if g.is_none() {
-        eprintln!("skipped: no GPU adapter");
-    }
-    g
-}
+use crate::area_common::gpu;
 
 /// The step, seconds, and how long at most an instant effect plays (with
 /// the 3 s a fired model stands after its impact), or a duration effect
@@ -43,7 +34,7 @@ const LASTING: f32 = 2.0;
 fn every_visual_effect_plays_out_in_an_area() {
     let root = mg_testkit::corpus!();
     let Some(gpu) = gpu() else { return };
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let table = game.table("visualeffects").unwrap();
     let rows: Vec<vfx::VisualEffect> =
         (0..table.len() as u32).filter_map(|r| vfx::row(&game, r)).collect();

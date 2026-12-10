@@ -111,11 +111,11 @@ fn shipped_tile_grids_are_consistent() {
 fn a_rectangle_raised_corner_by_corner_is_a_plateau() {
     use mg_module::new::{AreaSpec, add_area, new_module};
     use mg_resman::GameInstall;
-    use mg_rules::GameData;
+
     use mg_tiles::paint::Rules;
 
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(5);
     let mut m = new_module(&game, "Plateau", &mut rng).unwrap();
     let (mut tried, mut wrong) = (0, Vec::new());
@@ -162,11 +162,11 @@ fn a_rectangle_raised_corner_by_corner_is_a_plateau() {
 fn keep_connections_on_a_rectangle_is_the_plateau() {
     use mg_module::new::{AreaSpec, add_area, new_module};
     use mg_resman::GameInstall;
-    use mg_rules::GameData;
+
     use mg_tiles::paint::Rules;
 
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(5);
     let mut m = new_module(&game, "Plateau", &mut rng).unwrap();
     let (mut tried, mut wrong) = (0, Vec::new());
@@ -231,11 +231,11 @@ fn an_area_s_layout_is_laid_in_another_tileset() {
     use mg_edit::Edit;
     use mg_module::new::{AreaSpec, add_area, new_module};
     use mg_resman::GameInstall;
-    use mg_rules::GameData;
+
     use mg_tiles::paint::Rules;
 
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(9);
     let mut m = new_module(&game, "Retile", &mut rng).unwrap();
     let rural = ResRef::from_str("ttr01").unwrap();
@@ -345,7 +345,7 @@ fn a_shifted_area_s_transitions_stay_on_the_ground() {
     use mg_module::instances::{Placement, Placing, instance};
     use mg_module::new::{AreaSpec, add_area, new_module};
     let root = corpus!();
-    let game = mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&mg_resman::GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(3);
     let mut m = new_module(&game, "Shift", &mut rng).unwrap();
     let tileset = mg_core::ResRef::from_str("ttr01").unwrap();

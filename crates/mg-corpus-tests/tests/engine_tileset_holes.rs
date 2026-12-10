@@ -14,7 +14,6 @@ use mg_gff::Value;
 use mg_module::ModuleLocation;
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{ServerRun, run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -69,7 +68,7 @@ fn run(
     timeout: Duration,
 ) -> (ServerRun, Vec<String>) {
     let root = mg_testkit::nwn_root().expect("the game");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let user = dir.join("user");
     std::fs::create_dir_all(user.join("hak")).unwrap();
     let mut hak = mg_erf::ErfWriter::new(*b"HAK ");
@@ -113,7 +112,7 @@ fn ttr01(root: &std::path::Path) -> Option<String> {
         eprintln!("skipped: no nwserver for this platform");
         return None;
     }
-    let game = GameData::open(&GameInstall::new(root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(root, None, "en"));
     let set = game.resman.get(&ResKey::new(r("ttr01"), ResType::SET)).unwrap();
     let set = String::from_utf8_lossy(&set).into_owned();
     assert!(set.contains("[TILE20]\r\nModel=ttr01_b20_01\r\n"), "ttr01's tile 20 is its water");

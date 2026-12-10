@@ -7,13 +7,13 @@
 use mg_core::ResType;
 use mg_gff::Gff;
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::{GameData, ItemProperty};
+use mg_rules::ItemProperty;
 use mg_testkit::corpus;
 
 #[test]
 fn shipped_item_properties_are_offered() {
     let root = corpus!();
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let base_items = gd.table("baseitems").unwrap();
     let creature_item = |base: u32| {
         let slots = base_items.get_int(base as usize, "EquipableSlots").unwrap_or(0);

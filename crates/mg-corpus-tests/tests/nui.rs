@@ -18,7 +18,7 @@ fn key(name: &str, ty: ResType) -> ResKey {
 }
 
 fn game(root: &std::path::Path) -> ResMan {
-    ResMan::for_game(&GameInstall::new(root, None, "en")).unwrap()
+    mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap()
 }
 
 /// A module with one new window, `test_nui`.

@@ -15,7 +15,6 @@ use mg_module::ModuleLocation;
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_plugin::{Answer, Input, Plugin, Question, Selected, Selection};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, scratch_dir};
@@ -85,7 +84,7 @@ fn tile_magic_s_script_puts_each_tile_on_once() {
         eprintln!("skipped: no nwserver for this platform");
         return;
     }
-    let game = Arc::new(GameData::open(&GameInstall::new(&root, None, "en")).unwrap());
+    let game = Arc::new(crate::shared_game::open_install(&GameInstall::new(&root, None, "en")));
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR"));
     let plugin = Plugin::load(&plugin.join("../../docs/plugins/examples/tile-magic")).unwrap();
     // A tile with a row, and one of its tileset without.

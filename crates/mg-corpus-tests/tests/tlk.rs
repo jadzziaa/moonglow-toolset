@@ -3,6 +3,7 @@
 use mg_core::{Codepage, StrRef};
 use mg_testkit::corpus;
 use mg_tlk::Tlk;
+use rayon::prelude::*;
 
 /// Every shipped talk table (all installed languages) parses, and writing it
 /// back loses nothing. (Not byte for byte: shipped tables disagree on the
@@ -10,23 +11,27 @@ use mg_tlk::Tlk;
 #[test]
 fn shipped_talk_tables_round_trip() {
     let root = corpus!();
-    let mut checked = 0;
-    for lang in std::fs::read_dir(root.join("lang")).unwrap().flatten() {
-        for name in ["dialog.tlk", "dialogf.tlk"] {
-            let path = lang.path().join("data").join(name);
-            let Ok(bytes) = std::fs::read(&path) else { continue };
-            let tlk = Tlk::read(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            assert!(tlk.entries.len() > 100_000, "{}", path.display());
-            assert!(tlk.text(StrRef(0)).is_some(), "{}: no row 0 text", path.display());
-            let out = tlk.to_bytes().unwrap();
-            assert_eq!(out.len(), bytes.len(), "{}", path.display());
-            let back = Tlk::read(&out).unwrap();
-            if let Some(i) = (0..tlk.entries.len()).find(|&i| back.entries[i] != tlk.entries[i]) {
-                panic!("{}: entry {i} changed on rewrite", path.display());
-            }
-            checked += 1;
+    let tables: Vec<std::path::PathBuf> = std::fs::read_dir(root.join("lang"))
+        .unwrap()
+        .flatten()
+        .flat_map(|lang| {
+            ["dialog.tlk", "dialogf.tlk"].map(|name| lang.path().join("data").join(name))
+        })
+        .filter(|path| path.is_file())
+        .collect();
+    tables.par_iter().for_each(|path| {
+        let bytes = std::fs::read(path).unwrap();
+        let tlk = Tlk::read(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(tlk.entries.len() > 100_000, "{}", path.display());
+        assert!(tlk.text(StrRef(0)).is_some(), "{}: no row 0 text", path.display());
+        let out = tlk.to_bytes().unwrap();
+        assert_eq!(out.len(), bytes.len(), "{}", path.display());
+        let back = Tlk::read(&out).unwrap();
+        if let Some(i) = (0..tlk.entries.len()).find(|&i| back.entries[i] != tlk.entries[i]) {
+            panic!("{}: entry {i} changed on rewrite", path.display());
         }
-    }
+    });
+    let checked = tables.len();
     eprintln!("checked {checked} talk tables");
     assert!(checked > 0);
 }
@@ -49,11 +54,11 @@ fn shipped_talk_tables_as_json_as_nwn_tlk_has_them() {
         .collect();
     tables.sort_by_key(|p| !p.starts_with(root.join("lang/en")));
     let dir = mg_testkit::scratch_dir("tlk-json");
-    let mut checked = 0;
-    for path in mg_testkit::sweep(tables, 4) {
+    let picked = mg_testkit::sweep(tables, 4);
+    picked.par_iter().enumerate().for_each(|(i, path)| {
         let name = path.strip_prefix(&root).unwrap().display().to_string();
-        let tlk = Tlk::read(&std::fs::read(&path).unwrap()).unwrap();
-        for pretty in [false, true] {
+        let tlk = Tlk::read(&std::fs::read(path).unwrap()).unwrap();
+        let check = |pretty: bool| {
             let mut args =
                 vec!["-i".into(), path.display().to_string(), "-k".into(), "json".into()];
             if pretty {
@@ -74,22 +79,24 @@ fn shipped_talk_tables_as_json_as_nwn_tlk_has_them() {
                     around(&theirs.stdout)
                 );
             }
-        }
+            ours
+        };
+        let (compact, _) = rayon::join(|| check(false), || check(true));
         // Back from that JSON: the file nwn_tlk makes of it.
-        let json = dir.join("table.json");
-        std::fs::write(&json, to_json(&tlk, JsonStyle::default())).unwrap();
-        let made = dir.join("made.tlk");
+        let json = dir.join(format!("table-{i}.json"));
+        std::fs::write(&json, &compact).unwrap();
+        let made = dir.join(format!("made-{i}.tlk"));
         let out = std::process::Command::new(&tool)
             .args(["-i", &json.display().to_string(), "-o", &made.display().to_string()])
             .output()
             .unwrap();
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
         let theirs = std::fs::read(&made).unwrap();
-        let back = from_json(&std::fs::read(&json).unwrap(), Codepage::WINDOWS_1252).unwrap();
+        let back = from_json(&compact, Codepage::WINDOWS_1252).unwrap();
         let ours = back.to_bytes_as_nwn_tlk().unwrap();
         assert!(ours == theirs, "{name}: the table made of the JSON differs from nwn_tlk's");
-        checked += 1;
-    }
+    });
+    let checked = picked.len();
     eprintln!("checked {checked} talk tables as JSON");
     assert!(checked > 0);
 }
@@ -110,10 +117,10 @@ fn shipped_talk_tables_as_csv_as_nwn_tlk_has_them() {
         .collect();
     tables.sort_by_key(|p| !p.starts_with(root.join("lang/en")));
     let dir = mg_testkit::scratch_dir("tlk-csv");
-    let mut checked = 0;
-    for path in mg_testkit::sweep(tables, 2) {
+    let picked = mg_testkit::sweep(tables, 2);
+    picked.par_iter().enumerate().for_each(|(i, path)| {
         let name = path.strip_prefix(&root).unwrap().display().to_string();
-        let tlk = Tlk::read(&std::fs::read(&path).unwrap()).unwrap();
+        let tlk = Tlk::read(&std::fs::read(path).unwrap()).unwrap();
         let theirs = std::process::Command::new(&tool)
             .args(["-i", &path.display().to_string(), "-k", "csv"])
             .output()
@@ -133,9 +140,9 @@ fn shipped_talk_tables_as_csv_as_nwn_tlk_has_them() {
             );
         }
         // Back from that CSV: the file nwn_tlk makes of it.
-        let csv = dir.join("table.csv");
+        let csv = dir.join(format!("table-{i}.csv"));
         std::fs::write(&csv, &ours).unwrap();
-        let made = dir.join("made.tlk");
+        let made = dir.join(format!("made-{i}.tlk"));
         let out = std::process::Command::new(&tool)
             .args(["-i", &csv.display().to_string(), "-o", &made.display().to_string()])
             .output()
@@ -147,8 +154,8 @@ fn shipped_talk_tables_as_csv_as_nwn_tlk_has_them() {
             back.to_bytes_as_nwn_tlk().unwrap() == theirs,
             "{name}: the table made of the CSV differs from nwn_tlk's"
         );
-        checked += 1;
-    }
+    });
+    let checked = picked.len();
     eprintln!("checked {checked} talk tables as CSV");
     assert!(checked > 0);
 }

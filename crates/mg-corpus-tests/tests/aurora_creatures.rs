@@ -20,7 +20,7 @@ use mg_testkit::{aurora_capture, corpus};
 fn max_hit_points_match_aurora() {
     let root = corpus!();
     let capture = Module::open(&aurora_capture!("creature-probes.mod")).unwrap();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut n = 0;
     for key in capture.keys_of(ResType::UTC) {
         let g = capture.gff(key).unwrap().unwrap();
@@ -51,7 +51,7 @@ fn challenge_ratings_match_aurora() {
         aurora_capture!("creature-cr-terms.mod"),
         aurora_capture!("creature-probes.mod"),
     ];
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let item = |r: mg_core::ResRef| {
         let data = game.resman.get(&mg_resman::ResKey::new(r, ResType::UTI)).ok()?;
         mg_gff::Gff::read(&data).ok().map(|g| g.root)
@@ -104,7 +104,7 @@ fn stock_and_epic_challenge_ratings_match_aurora() {
     let root = corpus!();
     let captures =
         [aurora_capture!("creature-cr-epic.mod"), aurora_capture!("creature-cr-ablate.mod")];
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let (mut n, mut wrong) = (0, Vec::new());
     for path in captures {
         let capture = Module::open(&path).unwrap();
@@ -140,7 +140,7 @@ fn stock_and_epic_challenge_ratings_match_aurora() {
 fn calculated_ratings_match_aurora_s_creature_properties() {
     let root = corpus!();
     let shown = aurora_capture!("creature-cr-shown.tsv");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     const ODD: [(&str, &str); 4] = [
         ("creature-cr-shown-ablate.mod", "e0076"),
         ("creature-cr-shown-alhoon.mod", "e0022"),

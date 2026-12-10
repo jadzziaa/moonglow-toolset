@@ -8,7 +8,6 @@ use std::time::Duration;
 use mg_core::{ResRef, ResType};
 use mg_gff::{Gff, Struct, Value};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -105,7 +104,7 @@ fn item_costs_match_the_engine() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut items: Vec<(String, Gff)> = gd
         .resman
         .list(ResType::UTI)

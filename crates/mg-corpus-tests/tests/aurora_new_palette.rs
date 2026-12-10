@@ -33,7 +33,7 @@ const KIND: BlueprintKind = BlueprintKind::Placeable;
 
 /// The game, with the probe's hak.
 fn game(root: &std::path::Path, hak: &std::path::Path) -> GameData {
-    let mut game = GameData::open(&GameInstall::new(root, None, "en")).unwrap();
+    let mut game = crate::shared_game::open_install(&GameInstall::new(root, None, "en"));
     let hak = ErfContainer::open(hak).unwrap();
     game.resman.add(priority::HAK_USER, "mgnewpal", LayerClass::Erf, hak);
     game

@@ -140,7 +140,7 @@ fn game_data(rm: ResMan) -> GameData {
 fn the_textures_of_the_game_s_tiles_are_listed_as_the_renderer_finds_them() {
     let root = corpus!();
     let install = GameInstall::new(&root, None, "en");
-    let game = game_data(ResMan::for_game(&install).unwrap());
+    let game = game_data(mg_testkit::shared_resman(&install).unwrap());
     let tilesets = game.resman.list(ResType::SET);
     let t = sweep_tiles(&game, &tilesets);
     eprintln!(
@@ -170,7 +170,7 @@ fn the_textures_of_the_game_s_tiles_are_listed_as_the_renderer_finds_them() {
 fn the_game_s_rippling_textures_are_read_from_their_tga() {
     let root = corpus!();
     let install = GameInstall::new(&root, None, "en");
-    let game = game_data(ResMan::for_game(&install).unwrap());
+    let game = game_data(mg_testkit::shared_resman(&install).unwrap());
     let rm = &game.resman;
     let mut both = Vec::new();
     for r in rm.list(ResType::TXI) {
@@ -207,7 +207,7 @@ fn the_textures_of_a_builder_s_tiles_are_listed_as_the_renderer_finds_them() {
     }
     let mut swept = 0;
     for dir in dirs {
-        let mut rm = ResMan::for_game(&install).unwrap();
+        let mut rm = mg_testkit::shared_resman(&install).unwrap();
         let mut sets = Vec::new();
         for path in files_with_ext(&dir, "hak") {
             let Ok(c) = ErfContainer::open(&path) else { continue };

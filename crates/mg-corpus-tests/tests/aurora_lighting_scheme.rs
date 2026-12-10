@@ -39,9 +39,9 @@ fn probe(capture: &std::path::Path) -> Module {
 #[test]
 fn a_lighting_scheme_is_given_as_aurora_gives_it() {
     use mg_resman::GameInstall;
-    use mg_rules::GameData;
+
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let aurora = Module::open(&aurora_capture!("lighting-scheme.mod")).unwrap();
     let mut m = probe(&aurora_capture!("placement-defaults.mod"));
     let area = ResRef::from_str("field").unwrap();

@@ -19,25 +19,12 @@ use std::path::{Path, PathBuf};
 use mg_area::{AreaModel, AreaScene, View, overview};
 use mg_core::ResType;
 use mg_gff::Gff;
-use mg_render::{Gpu, Renderer};
+use mg_render::Renderer;
 use mg_resman::ResKey;
 use mg_testkit::{corpus, hlsl};
 use naga::ShaderStage;
 
-use crate::area_common::each_module;
-
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| {
-        let g = Gpu::headless();
-        if g.is_none() {
-            eprintln!("skipped: no GPU adapter");
-        }
-        g
-    });
-    base.as_ref().map(|g| Gpu::new(g.device.clone(), g.queue.clone()))
-}
+use crate::area_common::{each_module, gpu};
 
 #[test]
 fn the_game_s_programs_are_written_in_hlsl_as_direct3d_12_writes_them() {

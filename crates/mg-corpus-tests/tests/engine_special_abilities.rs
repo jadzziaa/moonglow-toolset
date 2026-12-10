@@ -10,7 +10,6 @@ use std::time::Duration;
 use mg_core::ResType;
 use mg_gff::{Gff, Struct, Value};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -47,7 +46,7 @@ fn the_engine_counts_special_abilities_by_their_flags() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let data = gd.resman.get(&ResKey::parse("nw_chicken", ResType::UTC).unwrap()).unwrap();
     let mut utc = Gff::read(&data).unwrap();
     utc.root.set("TemplateResRef", Value::ResRef(b"mg_abilities".to_vec()));

@@ -24,7 +24,7 @@ fn textures(rm: &ResMan, t: ResType) -> Vec<ResKey> {
 #[test]
 fn every_texture_decodes() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     for t in [ResType::TGA, ResType::DDS] {
         let keys = textures(&rm, t);
         assert!(keys.len() > 1000, "too few {t}");
@@ -109,7 +109,7 @@ fn textures_match_pillow() {
         eprintln!("skipped: python3 with Pillow not found");
         return;
     }
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let dir = scratch_dir("textures_pillow");
     let mut list = std::fs::File::create(dir.join("list.txt")).unwrap();
     let mut count = 0;
@@ -153,7 +153,7 @@ fn textures_match_pillow() {
 fn coloured_parts_take_the_plt_over_a_grey_tga_of_the_same_name() {
     use mg_render::{Assets, colored_name};
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     // A dwarf's head is both a PLT and a plain grey TGA (or DDS).
     let head = mg_core::ResRef::from_str("pmd0_head001").unwrap();
     assert!(rm.get(&ResKey::new(head, ResType::PLT)).is_ok());
@@ -182,7 +182,7 @@ fn coloured_parts_take_the_plt_over_a_grey_tga_of_the_same_name() {
 #[test]
 fn the_game_s_plts_with_a_plain_texture_of_their_name_have_a_gray_tga() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut gray = 0;
     let mut other = Vec::new();
     for r in rm.list(ResType::PLT) {

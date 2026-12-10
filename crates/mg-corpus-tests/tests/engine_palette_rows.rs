@@ -8,7 +8,6 @@ use std::time::Duration;
 use mg_core::ResType;
 use mg_gff::{Gff, Value};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -120,7 +119,7 @@ fn colors_past_175_in_the_engine() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut extra = Vec::new();
     for (n, v) in VALUES.into_iter().enumerate() {
         for (from, to, t, labels) in [

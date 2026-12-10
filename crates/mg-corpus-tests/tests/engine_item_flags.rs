@@ -13,7 +13,6 @@ use mg_module::ModuleLocation;
 use mg_module::instances::{Placement, Placing, git_list, instance};
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -81,7 +80,7 @@ fn the_engine_reads_a_creature_s_item_flags() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_item_flags");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(7);
     let mut m = new_module(&game, "Item Flags", &mut rng).unwrap();
     let spec = AreaSpec { name: "Flags".into(), tileset: r("tic01"), width: 4, height: 4 };

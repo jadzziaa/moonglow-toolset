@@ -115,7 +115,7 @@ fn a_constant_and_a_property_s_subtype_name_rows() {
     use mg_module::row_uses::row_uses;
     use mg_resman::{GameInstall, ResKey};
     let root = corpus!();
-    let game = mg_rules::GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let key = |n: &str, t| ResKey::new(ResRef::from_str(n).unwrap(), t);
     let mut m = mg_module::Module::new();
     let src = b"void main()\n{\n    ActionCastSpellAtObject(SPELL_FIREBALL, OBJECT_SELF);\n}\n";
@@ -151,7 +151,7 @@ fn moonglow_s_descriptions_of_the_game_s_tables_hold_them() {
     // (Bigby's Crushing Hand's MetaMagic is 0xff, bits no metamagic has.)
     const THE_GAME_S: [(&str, usize, &str); 1] = [("spells", 463, "MetaMagic")];
     let root = corpus!();
-    let game = mg_rules::GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     for name in ["spells", "baseitems"] {
         let d = Description::parse(game_description(name).unwrap(), &|_| None).unwrap();
         assert!(d.notes.is_empty(), "{name}: {:?}", d.notes);

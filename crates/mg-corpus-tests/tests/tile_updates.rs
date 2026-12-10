@@ -25,16 +25,7 @@ use mg_rules::GameData;
 use mg_set::Tileset;
 use mg_testkit::corpus;
 
-use crate::area_common::shared_game;
-
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    let g = Gpu::headless();
-    if g.is_none() {
-        eprintln!("skipped: no GPU adapter");
-    }
-    g
-}
+use crate::area_common::{gpu, shared_game};
 
 /// The tileset's tiles that have a model, by id, each model once, and
 /// those of them whose model has a source light's node (`sl1`).

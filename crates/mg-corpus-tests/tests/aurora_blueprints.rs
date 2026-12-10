@@ -10,7 +10,6 @@ use mg_gff::Gff;
 use mg_module::Module;
 use mg_module::blueprints::{self, SoundStyle};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 use crate::aurora_common::{PLAIN, diff_lines, lines};
@@ -39,7 +38,7 @@ fn same(name: &str, ours: &Gff, aurora: &Gff) -> Option<String> {
 fn new_blueprints_match_aurora() {
     let root = corpus!();
     let capture = Module::open(&aurora_capture!("blueprint-wizards.mod")).unwrap();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let get = |name: &str, t: ResType| -> Gff {
         capture
             .gff(&ResKey::new(r(name), t))

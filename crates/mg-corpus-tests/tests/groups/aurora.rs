@@ -58,3 +58,5 @@ mod aurora_transitions;
 mod aurora_trigger_order;
 #[path = "../aurora_update_instances.rs"]
 mod aurora_update_instances;
+#[path = "../shared_game/mod.rs"]
+mod shared_game;

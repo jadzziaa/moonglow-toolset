@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use mg_core::ResType;
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -59,7 +58,7 @@ fn a_mismatched_return_type_runs_in_the_game_as_compiled() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut extra = Vec::new();
     for (name, text) in CASES {
         let mut c = mg_script::Compiler::new(|n: &str, t: ResType| {

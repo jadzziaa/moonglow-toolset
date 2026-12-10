@@ -194,7 +194,7 @@ fn check(m: &Module, game: &GameData, name: &str, fails: &mut Vec<String>) -> Ta
 #[test]
 fn advanced_search_finds_what_the_shipped_modules_hold() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let modules = sweep(bundled_modules(&root), 3);
     let results: Vec<(Tally, Vec<String>)> = modules
         .par_iter()

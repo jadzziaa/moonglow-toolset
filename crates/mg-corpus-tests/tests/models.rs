@@ -4,7 +4,7 @@
 use mg_core::ResType;
 use mg_mdl::walkmesh::{DoorState, PointKind, Walkmesh, WalkmeshKind};
 use mg_mdl::{MeshExtra, Model, NodeKind};
-use mg_resman::{GameInstall, ResMan};
+use mg_resman::GameInstall;
 use mg_testkit::corpus;
 use rayon::prelude::*;
 
@@ -92,7 +92,7 @@ fn check(m: &Model) -> Option<String> {
 #[test]
 fn every_model_reads() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut keys: Vec<_> =
         rm.entries().into_iter().map(|(k, _)| k).filter(|k| k.restype == ResType::MDL).collect();
     keys.sort();
@@ -135,7 +135,7 @@ fn every_model_reads() {
 #[test]
 fn index_lists_longer_than_the_faces_are_drawn() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let model = Model::read(&rm.get_named("ttf02_p02_01", ResType::MDL).unwrap()).unwrap();
     let roots = model.nodes[model.node("bark02b_16").unwrap()].mesh().unwrap();
     assert_eq!((roots.faces.len(), roots.triangles().count()), (57, 159));
@@ -158,7 +158,7 @@ fn index_lists_longer_than_the_faces_are_drawn() {
 #[test]
 fn the_placeables_light_is_as_moonglow_takes_it() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let model = Model::read(&rm.get_named("fx_placeable01", ResType::MDL).unwrap()).unwrap();
     let pose = mg_render::rest_pose(&model);
     let lamps = mg_render::anim::lamps_layers(&model, &[], 0.0, &pose);
@@ -175,7 +175,7 @@ fn the_placeables_light_is_as_moonglow_takes_it() {
 #[test]
 fn every_walkmesh_reads() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut failed = Vec::new();
     let mut counts = [0usize; 3];
     let (mut empty, mut use_points, mut door_points) = (0, 0, 0);
@@ -233,7 +233,7 @@ fn every_walkmesh_reads() {
 #[test]
 fn ascii_source_maps() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let keys: Vec<_> =
         rm.entries().into_iter().map(|(k, _)| k).filter(|k| k.restype == ResType::MDL).collect();
     let results: Vec<(String, Option<String>, usize)> = keys
@@ -280,7 +280,7 @@ fn ascii_source_maps() {
 #[ignore]
 fn binding_by_part_number_and_by_name() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut keys: Vec<_> =
         rm.entries().into_iter().map(|(k, _)| k).filter(|k| k.restype == ResType::MDL).collect();
     keys.sort();
@@ -416,7 +416,7 @@ fn binding_by_part_number_and_by_name() {
 #[ignore]
 fn body_parts_that_name_another_part_s_texture() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let has = |name: &str| {
         let Ok(r) = name.parse::<mg_core::ResRef>() else { return false };
         [ResType::PLT, ResType::TGA, ResType::DDS]

@@ -14,7 +14,6 @@ use mg_module::Module;
 use mg_module::instances::{Placement, Placing, instance};
 use mg_module::palette_add::add_to_palette;
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 use crate::aurora_common::{PLAIN, Shown, diff_lines, lines};
@@ -30,7 +29,7 @@ fn differences(what: &str, ours: &Struct, aurora: &Struct) -> Option<String> {
 #[test]
 fn add_to_palette_matches_aurora() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let m = Module::open(&aurora_capture!("placement-doors.mod")).unwrap();
     let made = ["mgp_utp001.utp", "it_mpotion025.uti", "wswls003.uti"];
     let made_keys: Vec<ResKey> = made
@@ -91,7 +90,7 @@ fn add_to_palette_matches_aurora() {
 #[test]
 fn an_item_holding_one_of_its_kind_gets_two_blueprints() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut inner = Struct::new(0);
     let template = ResKey::parse("mg_bag", ResType::UTI).unwrap().resref;
     inner.set("TemplateResRef", Value::resref(template));
@@ -135,7 +134,7 @@ fn create_waypoint_and_set_match_aurora() {
 fn adjust_location_matches_aurora() {
     use glam::Vec3;
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let m = Module::open(&aurora_capture!("placement-doors.mod")).unwrap();
     let git_key = ResKey::new(m.areas().unwrap()[0], ResType::GIT);
     let git = m.gff(&git_key).unwrap().unwrap();

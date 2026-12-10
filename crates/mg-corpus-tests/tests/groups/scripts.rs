@@ -6,6 +6,8 @@
 
 #[path = "../script_common/mod.rs"]
 mod script_common;
+#[path = "../shared_game/mod.rs"]
+mod shared_game;
 
 #[path = "../ncs.rs"]
 mod ncs;

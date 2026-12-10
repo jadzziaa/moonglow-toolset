@@ -16,7 +16,6 @@ use mg_module::store_setup::{
     GREETING, NO, YES, conversation, hostile, merchant, next_name, popup, script, store_placement,
 };
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 use crate::aurora_common::{PLAIN, Shown, lines};
@@ -37,7 +36,7 @@ fn store_setup_matches_aurora() {
     let root = corpus!();
     let first = Module::open(&aurora_capture!("store-setup/defaults.mod")).unwrap();
     let second = Module::open(&aurora_capture!("store-setup/second.mod")).unwrap();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
 
     // The conversation and script, byte for byte where Aurora wrote text.
     let open = ResRef::from_str("openstore001").unwrap();

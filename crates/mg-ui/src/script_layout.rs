@@ -1790,12 +1790,12 @@ mod tests {
     #[test]
     fn the_game_s_scripts_lexed_line_by_line_are_lexed_as_a_whole() {
         let Some(root) = mg_testkit::nwn_root() else { return };
-        let game =
-            mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
-        let names = mg_testkit::sweep(game.resman.list(mg_core::ResType::NSS), 8);
+        let rm =
+            mg_testkit::shared_resman(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+        let names = mg_testkit::sweep(rm.list(mg_core::ResType::NSS), 8);
         let mut lines = 0;
         for name in &names {
-            let data = game.resman.get(&mg_resman::ResKey::new(*name, mg_core::ResType::NSS));
+            let data = rm.get(&mg_resman::ResKey::new(*name, mg_core::ResType::NSS));
             let text = crate::text::to_editor(&String::from_utf8_lossy(&data.unwrap())).0;
             // (Pieces: element and span, empty ones left out.)
             let pieces = |tokens: &[Token], start: usize, end: usize| -> Vec<_> {
@@ -1835,9 +1835,9 @@ mod tests {
     #[test]
     fn nwscript_laid_out_line_by_line_is_laid_out_as_a_whole() {
         let Some(root) = mg_testkit::nwn_root() else { return };
-        let game =
-            mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
-        let data = game.resman.get_named("nwscript", mg_core::ResType::NSS).unwrap();
+        let rm =
+            mg_testkit::shared_resman(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+        let data = rm.get_named("nwscript", mg_core::ResType::NSS).unwrap();
         let text = crate::text::to_editor(&String::from_utf8_lossy(&data)).0;
         same_as_whole(&egui::Context::default(), &text);
     }

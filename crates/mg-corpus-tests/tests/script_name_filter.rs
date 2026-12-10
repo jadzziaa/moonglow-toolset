@@ -6,13 +6,13 @@
 //! `x2_con_ws_unl3ok`, no `x3_c*` after it).
 
 use mg_core::ResType;
-use mg_resman::{GameInstall, ResKey, ResMan, name_filter_takes};
+use mg_resman::{GameInstall, ResKey, name_filter_takes};
 use mg_testkit::corpus;
 
 #[test]
 fn the_name_filter_takes_what_aurora_lists() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let table = rm.get(&ResKey::parse("rrf_nss", ResType::TWODA).unwrap()).unwrap();
     let table = mg_2da::TwoDa::parse(&table, mg_core::Codepage::default()).unwrap();
     let filter = |label: &str| {

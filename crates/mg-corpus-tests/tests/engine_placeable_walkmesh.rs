@@ -176,7 +176,7 @@ fn a_placeable_walkmesh_s_node_position_by_creatures_paths() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_placeable_walkmesh");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(9);
     let mut m = new_module(&game, "Walkmesh Paths", &mut rng).unwrap();
     let spec = AreaSpec { name: "Lanes".into(), tileset: r("ttr01"), width: 8, height: 8 };
@@ -410,7 +410,7 @@ fn walkmeshes_by_visual_transforms() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_walkmesh_visual_transforms");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(9);
     let mut m = new_module(&game, "Walkmesh Transforms", &mut rng).unwrap();
     let spec = AreaSpec { name: "Lanes".into(), tileset: r("ttr01"), width: 25, height: 6 };
@@ -663,7 +663,7 @@ fn baked_walkmeshes_block_as_drawn() {
     let user = dir.join("user");
     let over = user.join("override");
     std::fs::create_dir_all(&over).unwrap();
-    let mut game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(9);
     let mut m = new_module(&game, "Baked Walkmeshes", &mut rng).unwrap();
     let spec = AreaSpec { name: "Lanes".into(), tileset: r("ttr01"), width: 25, height: 6 };

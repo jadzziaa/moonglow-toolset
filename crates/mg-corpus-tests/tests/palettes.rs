@@ -6,13 +6,12 @@ use mg_gff::Gff;
 use mg_module::Module;
 use mg_module::palette::{BlueprintKind, Palette, rebuild_custom_palette};
 use mg_resman::GameInstall;
-use mg_rules::GameData;
 use mg_testkit::corpus;
 
 #[test]
 fn standard_palettes_read() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     for kind in BlueprintKind::ALL {
         let data = game.resman.get_named(&format!("{}palstd", kind.name()), ResType::ITP).unwrap();
         let p = Palette::read(&Gff::read(&data).unwrap());
@@ -44,7 +43,7 @@ fn standard_palettes_read() {
 fn the_game_s_blueprints_carry_the_game_source() {
     use mg_module::palette::Source;
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     for kind in BlueprintKind::ALL {
         let data = game.resman.get_named(&format!("{}palstd", kind.name()), ResType::ITP).unwrap();
         let mut p = Palette::read(&Gff::read(&data).unwrap());
@@ -61,7 +60,7 @@ fn the_game_s_blueprints_carry_the_game_source() {
 #[test]
 fn custom_palettes_rebuild_like_aurora() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let path = root.join("data/nwm/Chapter1.nwm");
     let Ok(module) = Module::open(&path) else {
         eprintln!("skipped: no {}", path.display());
@@ -164,7 +163,7 @@ fn a_large_palette_is_grouped_in_milliseconds() {
     use mg_module::palette::PaletteName;
     use mg_module::palette_groups::{OTHER, group_palette};
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rules = mg_module::project_file::ProjectFile::default();
     rules.apply("moonglow.toml", KINDS, false);
     assert_eq!(rules.warnings, Vec::<String>::new());
@@ -267,7 +266,7 @@ fn tdod_s_lists_read_and_group_its_palettes() {
         role.groups.len(),
         read.as_secs_f64() * 1000.0
     );
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let bytes = std::fs::read(&hak).unwrap();
     let erf = mg_erf::Erf::read(&bytes).unwrap();
     for kind_of in [BlueprintKind::Placeable, BlueprintKind::Creature, BlueprintKind::Item] {

@@ -3,13 +3,12 @@
 //! alphabet, capitalised).
 
 use mg_resman::GameInstall;
-use mg_rules::GameData;
 use mg_testkit::corpus;
 
 #[test]
 fn every_playable_race_has_random_names() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(3);
     for race in 0..=6 {
         for (gender, last) in [(0, false), (1, false), (0, true)] {

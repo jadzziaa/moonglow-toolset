@@ -10,7 +10,7 @@ use mg_core::{ResRef, ResType};
 use mg_module::refs::RefKind;
 use mg_module::verify::{missing, module_references};
 use mg_module::{Module, ModuleLocation};
-use mg_resman::{GameInstall, ResKey, ResMan};
+use mg_resman::{GameInstall, ResKey};
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{bundled_modules, corpus, oracle_tool, scratch_dir};
@@ -50,7 +50,7 @@ fn missing_references_agree_with_engine() {
     let mut jobs = Vec::new();
     for (i, path) in modules.iter().enumerate() {
         let m = Module::open(path).unwrap();
-        let mut rm = ResMan::for_game(&install).unwrap();
+        let mut rm = mg_testkit::shared_resman(&install).unwrap();
         let (missing_haks, wrong) = m.stack_onto(&mut rm, &install);
         assert!(missing_haks.is_empty() && wrong.is_none(), "{missing_haks:?} {wrong:?}");
 

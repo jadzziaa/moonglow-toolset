@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use mg_core::{ResType, StrRef};
 use mg_resman::GameInstall;
-use mg_rules::GameData;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -29,7 +28,7 @@ fn rules_data_matches_engine() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_rules");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
 
     // (label, our value) pairs, and the matching probe lines.
     let mut expected: Vec<(String, String)> = Vec::new();

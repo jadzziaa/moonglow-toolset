@@ -12,7 +12,7 @@ use mg_testkit::corpus;
 #[test]
 fn max_hit_points_match_the_stored_ones() {
     let root = corpus!();
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let (mut ok, mut bad) = (0, Vec::new());
     for r in gd.resman.list(ResType::UTC) {
         let Ok(d) = gd.resman.get(&ResKey::new(r, ResType::UTC)) else { continue };
@@ -39,7 +39,7 @@ fn a_custom_caster_class_s_spells_are_its_own_column_s() {
     use mg_core::Codepage;
     use mg_resman::{LayerClass, MemContainer, priority};
     let root = corpus!();
-    let mut gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let mut gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let table = |gd: &GameData, name: &str| {
         let data = gd.resman.get(&ResKey::parse(name, ResType::TWODA).unwrap()).unwrap();
         mg_2da::TwoDa::parse(&data, Codepage::WINDOWS_1252).unwrap()

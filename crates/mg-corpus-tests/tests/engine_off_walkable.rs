@@ -28,7 +28,6 @@ use mg_module::ModuleLocation;
 use mg_module::instances::{Placement, Placing, git_list, instance};
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -119,7 +118,7 @@ fn objects_off_the_walkable_ground_by_the_engine() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_off_walkable");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let user = dir.join("user");
     std::fs::create_dir_all(user.join("hak")).unwrap();
 

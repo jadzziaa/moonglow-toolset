@@ -11,7 +11,7 @@ use mg_core::{ResRef, ResType};
 use mg_gff::{Struct, Value};
 use mg_module::blueprints::{CreatureSpec, creature};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::{CreatureSheet, GameData};
+use mg_rules::CreatureSheet;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -43,7 +43,7 @@ fn saving_throws_match_the_engine() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_saves");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut extra = Vec::new();
     let mut ours = Vec::new();
     let mut probes = String::new();
@@ -114,7 +114,7 @@ fn great_constitution_s_hit_points_are_the_engine_s_to_add() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_great_constitution");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut extra = Vec::new();
     let mut ours = Vec::new();
     let mut probes = String::new();
@@ -212,7 +212,7 @@ fn save_feats_match_the_engine() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_save_feats");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut extra = Vec::new();
     let mut ours = Vec::new();
     let mut probes = String::new();

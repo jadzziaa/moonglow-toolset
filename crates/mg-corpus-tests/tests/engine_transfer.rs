@@ -7,7 +7,7 @@ use std::time::Duration;
 use mg_core::{ResRef, ResType};
 use mg_module::transfer::{export_erf, import_erf, plan_export, plan_import};
 use mg_module::{Module, ModuleLocation};
-use mg_resman::{GameInstall, ResKey, ResMan};
+use mg_resman::{GameInstall, ResKey};
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -36,7 +36,7 @@ fn exported_area_imports_into_another_module_intact() {
 
     let source = Module::open(&root.join("data/nwm/Prelude.nwm")).unwrap();
     let area = source.areas().unwrap()[0];
-    let mut rm = ResMan::for_game(&install).unwrap();
+    let mut rm = mg_testkit::shared_resman(&install).unwrap();
     let (missing, wrong) = source.stack_onto(&mut rm, &install);
     assert!(missing.is_empty() && wrong.is_none(), "{missing:?} {wrong:?}");
     let plan = plan_export(&source, &[ResKey::new(area, ResType::ARE)], &rm);
@@ -44,7 +44,7 @@ fn exported_area_imports_into_another_module_intact() {
     let erf = export_erf(&source, &plan.resources, "exported by Moonglow", true).unwrap();
 
     let mut dest = Module::open(&root.join("data/mod/Neverwinter Chess.mod")).unwrap();
-    let base = ResMan::for_game(&install).unwrap();
+    let base = mg_testkit::shared_resman(&install).unwrap();
     let iplan = plan_import(&dest, &erf, &base).unwrap();
     let summary = import_erf(&mut dest, &erf, |_| false).unwrap();
     assert_eq!(summary.new_areas, [area]);

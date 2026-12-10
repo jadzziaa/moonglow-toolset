@@ -9,7 +9,6 @@ use mg_core::ResType;
 use mg_gff::Struct;
 use mg_module::Module;
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 fn creature(m: &Module, tag: &str) -> Struct {
@@ -32,7 +31,7 @@ fn equipping_asks_for_aurora_s_feats() {
     let root = corpus!();
     let before = Module::open(&aurora_capture!("inventory/before.mod")).unwrap();
     let after = Module::open(&aurora_capture!("inventory/after.mod")).unwrap();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     for (tag, slot, listed) in [("SPW0", 0x10, vec![45, 256]), ("SPW1", 0x2, vec![2])] {
         let (was, now) = (creature(&before, tag), creature(&after, tag));
         assert!(feats(&was).is_empty());
@@ -53,7 +52,7 @@ fn equipping_asks_for_aurora_s_feats() {
 fn an_item_aurora_equips_is_neither_dropable_nor_pickpocketable() {
     let root = corpus!();
     let after = Module::open(&aurora_capture!("inventory/after.mod")).unwrap();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let blueprint = |r: mg_core::ResRef| {
         let data = game.resman.get(&ResKey::new(r, ResType::UTI)).ok()?;
         Some(mg_gff::Gff::read(&data).ok()?.root)

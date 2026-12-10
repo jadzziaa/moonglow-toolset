@@ -12,25 +12,12 @@ use mg_area::values::Look;
 use mg_area::{AreaModel, AreaScene, Live, ObjectKey, View};
 use mg_core::{ResRef, ResType};
 use mg_gff::Gff;
-use mg_render::{Gpu, Scene};
+use mg_render::Scene;
 use mg_resman::ResKey;
 use mg_set::Tileset;
 use mg_testkit::corpus;
 
-use crate::area_common::each_module;
-
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| {
-        let g = Gpu::headless();
-        if g.is_none() {
-            eprintln!("skipped: no GPU adapter");
-        }
-        g
-    });
-    base.as_ref().map(|g| Gpu::new(g.device.clone(), g.queue.clone()))
-}
+use crate::area_common::{each_module, gpu};
 
 /// What is drawn of an object: which instance (its object, model and
 /// whether its meshes' state is played, a dangly mesh's swing aside) and its numbers (where, its

@@ -132,10 +132,23 @@ fn row_columns_hold_for_the_game_s_tables() {
     use mg_module::doctor::{ColumnKind, column_kinds, column_kinds_as_named, row_named};
     let root = corpus!();
     let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
-    let table = |name: &str| {
-        let key = mg_resman::ResKey::parse(name, mg_core::ResType::TWODA).unwrap();
-        mg_2da::TwoDa::parse(&rm.get(&key).unwrap(), mg_core::Codepage::default()).unwrap()
+    let cache = std::cell::RefCell::new(std::collections::HashMap::<
+        String,
+        Option<std::sync::Arc<mg_2da::TwoDa>>,
+    >::new());
+    let read = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        if let Some(hit) = cache.borrow().get(&lower) {
+            return hit.clone();
+        }
+        let parsed = mg_resman::ResKey::parse(&lower, mg_core::ResType::TWODA)
+            .and_then(|key| rm.get(&key).ok())
+            .and_then(|bytes| mg_2da::TwoDa::parse(&bytes, mg_core::Codepage::default()).ok())
+            .map(std::sync::Arc::new);
+        cache.borrow_mut().insert(lower, parsed.clone());
+        parsed
     };
+    let table = |name: &str| read(name).unwrap_or_else(|| panic!("{name}.2da missing or invalid"));
     let blank =
         |t: &mg_2da::TwoDa, row: usize| (0..t.columns().len()).all(|c| t.cell(row, c).is_none());
     let (mut columns, mut cells, mut broken) = (0, 0, Vec::new());
@@ -239,11 +252,6 @@ fn row_columns_hold_for_the_game_s_tables() {
 
     // The tables an item property names: each has a Name, a string (and
     // known by the column that names it, not its own name).
-    let read = |name: &str| {
-        let key = mg_resman::ResKey::parse(name, mg_core::ResType::TWODA)?;
-        let t = mg_2da::TwoDa::parse(&rm.get(&key).ok()?, mg_core::Codepage::default()).ok()?;
-        Some(std::sync::Arc::new(t))
-    };
     let mut named = 0;
     for (naming, by) in [
         ("itempropdef", "SubTypeResRef"),
@@ -312,10 +320,21 @@ fn the_game_s_own_tables_have_only_their_known_cell_faults() {
     let gi = GameInstall::new(&root, None, "en");
     let rm = mg_testkit::shared_resman(&gi).unwrap();
     let base = mg_tlk::Tlk::read(&std::fs::read(gi.talk_table()).unwrap()).unwrap().entries.len();
+    let cache = std::cell::RefCell::new(std::collections::HashMap::<
+        String,
+        Option<std::sync::Arc<mg_2da::TwoDa>>,
+    >::new());
     let read = |name: &str| {
-        let key = mg_resman::ResKey::parse(name, mg_core::ResType::TWODA)?;
-        let t = mg_2da::TwoDa::parse(&rm.get(&key).ok()?, mg_core::Codepage::default()).ok()?;
-        Some(std::sync::Arc::new(t))
+        let lower = name.to_ascii_lowercase();
+        if let Some(hit) = cache.borrow().get(&lower) {
+            return hit.clone();
+        }
+        let parsed = mg_resman::ResKey::parse(&lower, mg_core::ResType::TWODA)
+            .and_then(|key| rm.get(&key).ok())
+            .and_then(|bytes| mg_2da::TwoDa::parse(&bytes, mg_core::Codepage::default()).ok())
+            .map(std::sync::Arc::new);
+        cache.borrow_mut().insert(lower, parsed.clone());
+        parsed
     };
     let mut wrong = Vec::new();
     let mut checked = 0;

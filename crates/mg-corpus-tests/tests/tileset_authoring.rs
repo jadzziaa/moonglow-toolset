@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use mg_core::{Codepage, ResType};
 use mg_gff::{Gff, Struct, Value};
-use mg_resman::{GameInstall, ResKey, ResMan};
+use mg_resman::{GameInstall, ResKey};
 use mg_set::Tileset;
 use mg_set::edit::SetFile;
 use mg_testkit::corpus;
@@ -47,7 +47,7 @@ fn leaves(gff: &Gff) -> (BTreeSet<String>, BTreeSet<String>) {
 #[test]
 fn shipped_tilesets_round_trip_and_palettes_hold_the_same() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let (mut sets, mut compared) = (0, 0);
     let (mut shipped_total, mut found, mut extra) = (0, 0, 0);
     let mut failures = Vec::new();
