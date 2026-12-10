@@ -372,10 +372,8 @@ fn the_cells_a_command_sets_are_held_to_its_budget() {
     let big = claim_setter(
         "plugin-set-claim-big",
         r#"
-        local big = string.rep("x", 40 * 1024 * 1024)
-        for _, column in ipairs({ "Builder", "Status", "Date", "Tag", "World" }) do
-          ctx.project:set_claim("kz_square", column, big)
-        end
+        ctx.project:set_claim("kz_square", "Builder", string.rep("x", 1024))
+        ctx.project:set_claim("kz_square", "Status", string.rep("x", 172 * 1024 * 1024))
         "#,
     );
     let host = Rc::new(TestHost::default());
