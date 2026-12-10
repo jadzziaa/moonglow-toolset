@@ -1239,20 +1239,28 @@ impl TexturesCache {
             self.reading = Some(start());
             self.started += 1;
         }
-        if let Some(slot) = &self.reading {
-            let done = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(listed) = done {
-                self.read = Some(Arc::new(listed));
-                self.reading = None;
-            }
-        }
+        self.poll();
         self.read.clone()
     }
 
-    /// Whether a row's textures are being read (its slot still empty:
-    /// one done while the panel is not drawn waits for no frame).
+    /// Moves a finished background read into the cached result so
+    /// [`Self::reading`] stays true until a frame has had a chance to paint it
+    /// (and clears on the next frame even if the panel is no longer drawn).
+    pub(crate) fn poll(&mut self) {
+        let done = self
+            .reading
+            .as_ref()
+            .and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(listed) = done {
+            self.read = Some(Arc::new(listed));
+            self.reading = None;
+        }
+    }
+
+    /// Whether a row's textures are being read or waiting to be painted by the
+    /// next frame.
     pub(crate) fn reading(&self) -> bool {
-        self.reading.as_ref().is_some_and(|s| s.lock().unwrap_or_else(|e| e.into_inner()).is_none())
+        self.reading.is_some()
     }
 
     /// How many times a row's textures were read (for the tests).
@@ -1617,7 +1625,9 @@ mod tests {
         assert_eq!((cache.started(), cache.reading()), (1, true));
         let read = mg_preview::files::Textures::default();
         *slots.borrow()[0].lock().unwrap() = Some(Ok(read.clone()));
-        assert!(!cache.reading(), "done, though not yet taken");
+        assert!(cache.reading(), "waiting for a frame to poll and paint it");
+        cache.poll();
+        assert!(!cache.reading(), "done once polled, even without get()");
         assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read.clone())));
         assert!(!cache.reading(), "done");
         assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read)));
