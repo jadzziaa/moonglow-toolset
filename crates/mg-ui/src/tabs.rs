@@ -91,6 +91,10 @@ pub enum Tab {
     /// installed, each one's state, Allow, Remove, Settings and Run Tests,
     /// this project's plugins and the Console (`plugins::tab`).
     Plugins,
+    /// Edit Areas Together in a tab of its own, out of the Right Dock (its
+    /// Move to Tab; BR89): the same tool, which its tab's menu can move to
+    /// a new window (`tool_sections::tab`).
+    AreasTogether,
     /// What an object placed in an area looks like, in the 3D viewer.
     InstanceModel { area: mg_core::ResRef, path: mg_edit::GffPath },
     /// A tile of a tileset (its index), to look at: its model and what
@@ -240,6 +244,7 @@ impl Tab {
             Tab::PlaceableGallery => "placeable-gallery",
             Tab::Options => "options",
             Tab::Plugins => "plugins",
+            Tab::AreasTogether => "areas-together",
             Tab::Tile { .. } => "tile",
             Tab::PluginPanel { .. } => "plugin-panel",
         }
@@ -320,9 +325,10 @@ impl Tab {
     /// kind that never has a window of its own (an area, the Welcome
     /// page) or one this version does not know.
     pub(crate) fn taller_of_kind(kind: &str) -> Option<f32> {
-        const FORMS: [&str; 9] = [
+        const FORMS: [&str; 10] = [
             "module-properties",
             "area-properties",
+            "areas-together",
             "options",
             "blueprint",
             "blueprints",
@@ -757,6 +763,7 @@ impl Viewer<'_> {
             Tab::AdvancedSearch => crate::search::ui(self.app, ui),
             Tab::PlaceableGallery => crate::appearance_gallery::ui(self.app, ui),
             Tab::Plugins => crate::plugins::tab(self.app, ui),
+            Tab::AreasTogether => crate::tool_sections::tab(self.app, ui),
             Tab::Options => crate::options::ui(self.app, ui),
             Tab::Tile { tileset, tile } => crate::tile_view::ui(self.app, ui, *tileset, *tile),
             Tab::PluginPanel { plugin, panel } => {
@@ -870,112 +877,153 @@ impl TabViewer for Viewer<'_> {
         }
     }
 
-    /// The tab's menu (before egui_dock's Eject): Rename… for a resource of
-    /// the module, which renames it everywhere it is named, and the rest.
-    fn context_menu(&mut self, ui: &mut Ui, tab: &mut Tab, path: egui_dock::NodePath) {
-        mg_uikit::menu_rows(ui);
-        let ours = tab
-            .renamable()
-            .filter(|k| self.app.ws.as_ref().is_some_and(|ws| ws.module.contains(k)));
-        if let Some(key) = ours
-            && ui.button("Rename…").clicked()
-        {
-            self.app.actions.push(crate::Action::RenameDialog(key));
-            ui.close();
-        }
-        // Its row in the module tree (an area's opened out to what is
-        // placed in it).
-        let in_tree = tab.tree_key().filter(|k| crate::tree::listed(self.app, k));
-        if let Some(key) = in_tree
-            && ui
-                .button("Show in Module Tree")
-                .on_hover_text(if key.restype == ResType::ARE {
-                    "Its row in the module tree, opened out to what is placed in it"
-                } else {
-                    "Its row in the module tree"
-                })
-                .clicked()
-        {
-            self.app.tree_reveal = Some((key, true));
-            // (Asked for by name: the groups under the areas shown, where
-            // they are hidden and it is in one of them.)
-            if key.restype != ResType::ARE {
-                self.app.settings.set_areas_hidden(false);
-            }
-            // (The Left Dock unfolded on the Module panel, the tree's,
-            // where it showed the Resources panel or was folded, by the
-            // window's width too: asked for by name.)
-            self.app.show_dock_panel(crate::Panel::Module);
-            ui.close();
-        }
-        // Claim This Area or Release Claim (the project's claims table).
-        if let Tab::Area(area) = tab
-            && crate::claims::menu_items(
-                crate::claims::of(&self.app.ws),
-                &mut self.app.actions,
-                ui,
-                *area,
-            )
-        {
-            ui.close();
-        }
-        // A window of its own fills the main pane, and goes back. (Not
-        // `surface_maximized`: the dock is empty while its tabs are drawn.)
-        if !path.surface.is_main() {
-            if ui.button("Minimize").on_hover_text(MINIMIZE_TIP).clicked() {
-                self.app.actions.push(crate::Action::MinimizeWindow(tab.clone(), true));
-                ui.close();
-            }
-            let maximized = self.app.window_tabs_maximized.get(tab).copied().unwrap_or(false);
-            let label = if maximized { "Restore" } else { "Maximize" };
-            if ui.button(label).on_hover_text("Also: double-click the tab").clicked() {
-                self.app.actions.push(crate::Action::ToggleMaximize(tab.clone()));
-                ui.close();
-            }
-        }
-        // The plugins' commands for what it edits (a Properties window's
-        // object, blueprint or area, or several edited together; another
-        // editor's resource), run on it.
-        let edited = crate::plugins::tab_selection(tab);
-        let commands = self.app.plugin_menu_commands_cached();
-        if !edited.is_empty() && !commands.is_empty() {
-            crate::plugins::menu_on(ui, &commands, &edited, &mut self.app.actions);
-        }
-        // Closing it, and those of its pane.
-        if tab.closeable() {
-            let pane: Vec<Tab> = (self.app.panes_tabs.iter())
-                .find(|tabs| tabs.contains(tab))
-                .cloned()
-                .unwrap_or_else(|| vec![tab.clone()]);
-            let at = pane.iter().position(|t| t == tab).unwrap_or(0);
-            let closing = |tabs: &[Tab]| -> Vec<Tab> {
-                tabs.iter().filter(|t| t.closeable()).cloned().collect()
-            };
-            let others: Vec<Tab> = closing(&pane).into_iter().filter(|t| t != tab).collect();
-            let right = closing(&pane[at + 1..]);
-            let mut close = None;
-            // (Its own Close: egui_dock's goes with its close buttons,
-            // which the document tabs draw themselves.)
-            if ui.button("Close").clicked() {
-                close = Some(vec![tab.clone()]);
-            }
-            if ui.add_enabled(!others.is_empty(), egui::Button::new("Close Others")).clicked() {
-                close = Some(others);
-            }
-            if ui
-                .add_enabled(!right.is_empty(), egui::Button::new("Close Tabs to the Right"))
-                .clicked()
-            {
-                close = Some(right);
-            }
-            if ui.button("Close All").on_hover_text("Every tab of this pane").clicked() {
-                close = Some(closing(&pane));
-            }
-            if let Some(tabs) = close {
-                self.app.actions.push(crate::Action::CloseTabs(tabs));
-                ui.close();
-            }
-        }
+    /// The tab's menu, in the menus' groups: Show in Module Tree, Rename…
+    /// for a resource of the module (which renames it everywhere it is
+    /// named), an area's claim, a window's Minimize and Maximize, Move to
+    /// New Window (egui_dock's Eject, drawn here: `detachable` is
+    /// egui_dock's condition for it), the plugins' commands, and Close and
+    /// the other closes. Whether Move to New Window was clicked.
+    fn context_menu_detaching(
+        &mut self,
+        ui: &mut Ui,
+        tab: &mut Tab,
+        path: egui_dock::NodePath,
+        detachable: bool,
+    ) -> Option<bool> {
+        mg_uikit::menu_scroll(ui, |ui| {
+            use crate::menu::{self, MenuGroup, labels};
+            mg_uikit::menu_rows(ui);
+            let ours = tab
+                .renamable()
+                .filter(|k| self.app.ws.as_ref().is_some_and(|ws| ws.module.contains(k)));
+            let in_tree = tab.tree_key().filter(|k| crate::tree::listed(self.app, k));
+            // The plugins' commands for what it edits (a Properties window's
+            // object, blueprint or area, or several edited together; another
+            // editor's resource), run on it.
+            let edited = crate::plugins::tab_selection(tab);
+            let commands = self.app.plugin_menu_commands_cached();
+            let mut detach = false;
+            menu::menu_groups(ui, |ui, group| match group {
+                MenuGroup::Open => {
+                    // Its row in the module tree (an area's opened out to what
+                    // is placed in it).
+                    if let Some(key) = in_tree
+                        && ui
+                            .button("Show in Module Tree")
+                            .on_hover_text(if key.restype == ResType::ARE {
+                                "Its row in the module tree, opened out to what is placed in it"
+                            } else {
+                                "Its row in the module tree"
+                            })
+                            .clicked()
+                    {
+                        self.app.tree_reveal = Some((key, true));
+                        // (Asked for by name: the groups under the areas shown,
+                        // where they are hidden and it is in one of them.)
+                        if key.restype != ResType::ARE {
+                            self.app.settings.set_areas_hidden(false);
+                        }
+                        // (The Left Dock unfolded on the Module panel, the
+                        // tree's, where it showed the Resources panel or was
+                        // folded, by the window's width too: asked for by name.)
+                        self.app.show_dock_panel(crate::Panel::Module);
+                        ui.close();
+                    }
+                }
+                MenuGroup::Edit => {
+                    if let Some(key) = ours
+                        && ui.button(labels::RENAME).clicked()
+                    {
+                        self.app.actions.push(crate::Action::RenameDialog(key));
+                        ui.close();
+                    }
+                }
+                // Claim This Area or Release Claim (the project's claims table).
+                MenuGroup::Kind => {
+                    if let Tab::Area(area) = tab
+                        && crate::claims::menu_items(
+                            crate::claims::of(&self.app.ws),
+                            &mut self.app.actions,
+                            ui,
+                            *area,
+                        )
+                    {
+                        ui.close();
+                    }
+                }
+                MenuGroup::View => {
+                    // A window of its own fills the main pane, and goes back.
+                    // (Not `surface_maximized`: the dock is empty while its
+                    // tabs are drawn.)
+                    if !path.surface.is_main() {
+                        if ui.button("Minimize").on_hover_text(MINIMIZE_TIP).clicked() {
+                            self.app.actions.push(crate::Action::MinimizeWindow(tab.clone(), true));
+                            ui.close();
+                        }
+                        let maximized =
+                            self.app.window_tabs_maximized.get(tab).copied().unwrap_or(false);
+                        let label = if maximized { "Restore" } else { "Maximize" };
+                        if ui.button(label).on_hover_text("Also: double-click the tab").clicked() {
+                            self.app.actions.push(crate::Action::ToggleMaximize(tab.clone()));
+                            ui.close();
+                        }
+                    }
+                    // (egui_dock moves it, and closes the menu.)
+                    if detachable && ui.button(labels::MOVE_TO_NEW_WINDOW).clicked() {
+                        detach = true;
+                    }
+                }
+                MenuGroup::Plugins => {
+                    if !edited.is_empty() && !commands.is_empty() {
+                        crate::plugins::menu_on(ui, &commands, &edited, &mut self.app.actions);
+                    }
+                }
+                // Closing it, and those of its pane.
+                MenuGroup::Delete if tab.closeable() => {
+                    let pane: Vec<Tab> = (self.app.panes_tabs.iter())
+                        .find(|tabs| tabs.contains(tab))
+                        .cloned()
+                        .unwrap_or_else(|| vec![tab.clone()]);
+                    let at = pane.iter().position(|t| t == tab).unwrap_or(0);
+                    let closing = |tabs: &[Tab]| -> Vec<Tab> {
+                        tabs.iter().filter(|t| t.closeable()).cloned().collect()
+                    };
+                    let others: Vec<Tab> =
+                        closing(&pane).into_iter().filter(|t| t != tab).collect();
+                    let right = closing(&pane[at + 1..]);
+                    let mut close = None;
+                    // (Its own Close: egui_dock's goes with its close buttons,
+                    // which the document tabs draw themselves.)
+                    if ui.button("Close").clicked() {
+                        close = Some(vec![tab.clone()]);
+                    }
+                    if ui
+                        .add_enabled(!others.is_empty(), egui::Button::new("Close Others"))
+                        .clicked()
+                    {
+                        close = Some(others);
+                    }
+                    if ui
+                        .add_enabled(
+                            !right.is_empty(),
+                            egui::Button::new("Close Tabs to the Right"),
+                        )
+                        .clicked()
+                    {
+                        close = Some(right);
+                    }
+                    if ui.button("Close All").on_hover_text("Every tab of this pane").clicked() {
+                        close = Some(closing(&pane));
+                    }
+                    if let Some(tabs) = close {
+                        self.app.actions.push(crate::Action::CloseTabs(tabs));
+                        ui.close();
+                    }
+                }
+                _ => {}
+            });
+            Some(detach)
+        })
     }
 
     /// A double click on a window's tab maximizes it, and restores it.
@@ -1011,7 +1059,14 @@ impl TabViewer for Viewer<'_> {
                     node.set_description("Modified");
                 }
             });
-            if look.title.cut {
+            // (A table of a hak says whose it is, its name whole too.)
+            let table = match tab {
+                Tab::Table(id) => self.app.tables.iter().find(|d| d.id == *id),
+                _ => None,
+            };
+            if let Some(tip) = table.and_then(|d| crate::table_view::hak_tip(self.app, d)) {
+                let _ = response.clone().on_hover_text(tip);
+            } else if look.title.cut {
                 let _ = response.clone().on_hover_text(&look.name);
             }
         }
@@ -1136,7 +1191,15 @@ pub(crate) fn name(app: &mut Moonglow, tab: &Tab) -> String {
         }
         Tab::Table(id) => {
             let doc = app.tables.iter().find(|d| d.id == *id);
-            doc.map_or("2DA".into(), SideDoc::title)
+            // (One edited in a hak says which, as a read-only copy of a
+            // layer's does: BR97, two haks' tables of one name.)
+            let hak = doc.and_then(|d| crate::table_view::hak_label(app, d));
+            match (doc, hak) {
+                // (Its key, not `TableDoc::title`: that one marks unsaved changes
+                // with a star, which the tab's dot says.)
+                (Some(d), Some(hak)) => format!("{} from {hak}", d.key),
+                (doc, _) => doc.map_or("2DA".into(), SideDoc::title),
+            }
         }
         Tab::TalkTable => "Talk Table".into(),
         Tab::Dialog(k) => k.to_string(),
@@ -1165,6 +1228,7 @@ pub(crate) fn name(app: &mut Moonglow, tab: &Tab) -> String {
         Tab::AdvancedSearch => "Advanced Search".into(),
         Tab::PlaceableGallery => "Appearance Gallery".into(),
         Tab::Plugins => "Plugins".into(),
+        Tab::AreasTogether => crate::shell::Panel::AreasTogether.name().into(),
         Tab::Options => "Options".into(),
         Tab::Tile { tileset, tile } => {
             // (As an open area has the tileset: not read for a title.)
@@ -1295,6 +1359,7 @@ pub(crate) fn icon(tab: &Tab) -> mg_uikit::Icon {
         Tab::AdvancedSearch => I::Search,
         Tab::PlaceableGallery => I::Gallery,
         Tab::Plugins => I::Plugin,
+        Tab::AreasTogether => I::Together,
         Tab::Options => I::Settings,
         Tab::Tile { .. } => I::Tile,
         // (The plugin API names no icons: a panel is the plugins'.)
@@ -1781,6 +1846,7 @@ mod tests {
             (Tab::AdvancedSearch, I::Search),
             (Tab::PlaceableGallery, I::Gallery),
             (Tab::Plugins, I::Plugin),
+            (Tab::AreasTogether, I::Together),
             (Tab::Options, I::Settings),
             (Tab::InstanceModel { area: r, path }, I::Model),
             (Tab::Tile { tileset: r, tile: 0 }, I::Tile),
@@ -1820,6 +1886,7 @@ mod tests {
                 | Tab::AdvancedSearch
                 | Tab::PlaceableGallery
                 | Tab::Plugins
+                | Tab::AreasTogether
                 | Tab::Options
                 | Tab::InstanceModel { .. }
                 | Tab::Tile { .. }

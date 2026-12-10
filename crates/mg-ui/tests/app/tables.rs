@@ -1058,6 +1058,19 @@ fn a_table_s_cells_are_selected_and_its_columns_changed() {
     h.run_steps(3);
     assert_eq!(table_of(&h, id).columns(), ["Label", "Costs"]);
     secondary(&mut h, "Label");
+    // The header's menu: Edit, View, then Delete.
+    assert_eq!(
+        menu_items(&h, "Remove Column"),
+        [
+            "Rename Column…",
+            "Move Left",
+            "Move Right",
+            "Hide Column",
+            "Reset Width",
+            "Reset All Widths",
+            "Remove Column"
+        ]
+    );
     h.get_by_label("Remove Column").click();
     h.run_steps(3);
     let t = table_of(&h, id);

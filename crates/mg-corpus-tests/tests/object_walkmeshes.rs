@@ -16,7 +16,6 @@ use mg_core::ResType;
 use mg_gff::Gff;
 use mg_mdl::walkmesh::DoorState;
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::corpus;
 
 use crate::area_common::each_module;
@@ -25,7 +24,7 @@ use crate::area_common::each_module;
 fn placed_placeables_and_doors_have_their_walkmeshes() {
     let root = corpus!();
     let install = GameInstall::new(&root, None, "en");
-    let base = GameData::open(&install).unwrap();
+    let base = crate::shared_game::open_install(&install);
     // A door's states differ; a placeable's walkmesh sits around it.
     let closed = Walkmesh::of_object(&base, "t_door01", Some(DoorState::Closed)).unwrap();
     let open = Walkmesh::of_object(&base, "t_door01", Some(DoorState::Open1)).unwrap();

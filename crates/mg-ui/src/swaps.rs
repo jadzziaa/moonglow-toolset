@@ -257,9 +257,12 @@ pub(crate) fn drop_all(app: &mut Moonglow, view: &mut AreaView) {
     ));
 }
 
-/// The tile menu's items: another tile shown at `cell`, and no longer.
-pub(crate) fn menu_items(view: &mut AreaView, ui: &mut egui::Ui, cell: (u32, u32)) {
-    let Some(index) = index_of(view, cell).filter(|_| view.terrain.is_some()) else { return };
+/// The tile menu's items, in its View group: another tile shown at
+/// `cell`, and no longer. Whether there were any.
+pub(crate) fn menu_items(view: &mut AreaView, ui: &mut egui::Ui, cell: (u32, u32)) -> bool {
+    let Some(index) = index_of(view, cell).filter(|_| view.terrain.is_some()) else {
+        return false;
+    };
     let tip = "See another tile here, as a script's SetTile shows it. The area doesn't change.";
     if ui.button(SHOW_ITEM).on_hover_text(tip).clicked() {
         view.swapped.pick =
@@ -272,7 +275,7 @@ pub(crate) fn menu_items(view: &mut AreaView, ui: &mut egui::Ui, cell: (u32, u32
         view.swaps.remove(index);
         ui.close();
     }
-    mg_uikit::menu_separator(ui);
+    true
 }
 
 pub(crate) const SHOW_ITEM: &str = "Show Another Tile…";

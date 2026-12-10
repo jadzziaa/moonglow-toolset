@@ -212,15 +212,19 @@ fn replacing(h: &mut Harness<'static, Moonglow>) {
 
 // -- the job window --------------------------------------------------------
 
-/// A job that runs until it is called off.
+/// A job that runs until it is called off; waits until its first progress step
+/// is posted so the modal's layout does not jump from spinner to bar mid-click.
 fn a_job_under_way(h: &mut Harness<'static, Moonglow>) {
-    h.state_mut().start_job_for_tests("Held", |progress| {
+    let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+    h.state_mut().start_job_for_tests("Held", move |progress| {
         progress.step(1, 3);
+        let _ = ready_tx.send(());
         let started = std::time::Instant::now();
         while !progress.cancelled() && started.elapsed().as_secs() < 30 {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     });
+    ready_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the job started within 5 s");
 }
 
 // -- a plugin's questions --------------------------------------------------

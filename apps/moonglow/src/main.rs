@@ -786,6 +786,9 @@ fn main() -> eframe::Result<()> {
             let not_a_folder = line.user_dir.clone().filter(|d| !d.is_dir());
             settings.user_dir_this_run = line.user_dir.clone().filter(|d| d.is_dir());
             let mut moonglow = Moonglow::with_settings(settings, Box::new(NativeDialogs));
+            // (The area view's first-run card, once: the toolbar rework's
+            // TB-8.)
+            moonglow.first_run_cards = true;
             if let Some(unread) = unread {
                 moonglow.log.error(unread);
             }
@@ -844,6 +847,16 @@ fn main() -> eframe::Result<()> {
             moonglow.shader_cache_dir = mg_ui::recovery::shader_cache_dir();
             // And each module's pipelines of them, made again as it opens.
             moonglow.pipelines_dir = mg_ui::recovery::cache_dir().map(|d| d.join("pipelines"));
+            // Open in Moonglow Viewer: the Viewer looked for on this
+            // machine, its scratch folders in the cache folder, an earlier
+            // day-old ones deleted.
+            moonglow.viewer.environment = mg_ui::open_in_viewer::Environment::system();
+            moonglow.viewer.scratch =
+                mg_ui::recovery::cache_dir().map(|d| d.join(mg_ui::open_in_viewer::SCRATCH_FOLDER));
+            if let Some(dir) = &moonglow.viewer.scratch {
+                mg_ui::open_in_viewer::clean_scratch(dir, mg_ui::open_in_viewer::SCRATCH_KEPT);
+            }
+            moonglow.find_viewer();
             // Long work runs while the window keeps drawing.
             moonglow.background_jobs = true;
             // Help › Check for Updates… and the daily check ask GitHub

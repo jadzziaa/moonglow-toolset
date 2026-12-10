@@ -19,7 +19,6 @@ use mg_module::ModuleLocation;
 use mg_module::dialog::{Parent, add_node, new_dialog};
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo, utc};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -65,7 +64,7 @@ fn speak(
     conds: &[(&str, Vec<u8>)],
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
     let dir = scratch_dir(name);
-    let game = GameData::open(&GameInstall::new(root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(3);
     let mut m = new_module(&game, "Entry", &mut rng).unwrap();
     let spec = AreaSpec {
@@ -118,7 +117,7 @@ fn a_condition_whose_include_has_a_main_runs_as_each_compiler_makes_it() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let built = |name: &str| {
         let mut c = mg_script::Compiler::new(|n: &str, t: ResType| match (n, t) {
             ("mg_lib", ResType::NSS) => Some(LIB.as_bytes().to_vec()),

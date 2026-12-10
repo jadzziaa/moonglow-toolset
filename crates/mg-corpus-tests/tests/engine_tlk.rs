@@ -241,7 +241,7 @@ fn a_typed_name_is_read_from_the_custom_talk_table() {
     let dir = scratch_dir("engine_tlk_typed");
     let user = dir.join("user");
     std::fs::create_dir_all(user.join("tlk")).unwrap();
-    let game = mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&mg_resman::GameInstall::new(&root, None, "en"));
     let gem = ResKey::new(ResRef::from_str("nw_it_gem001").unwrap(), ResType::UTI);
     let base = Gff::read(&game.resman.get(&gem).unwrap()).unwrap();
     let item = |resref: &str, name: LocString| {

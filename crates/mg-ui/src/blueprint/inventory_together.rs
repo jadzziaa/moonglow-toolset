@@ -193,6 +193,15 @@ pub(super) fn page(f: &mut Form<'_>, ui: &mut Ui, holder: Holder) {
     let mut slot_out: Option<(u32, bool)> = None;
     let mut chosen = None;
     let columns = f.id("inventory-columns");
+    // (A creature's two lists, each a section the project may rename or
+    // hide; a placeable's page is its list.)
+    let (worn_section, pack_section) = match holder {
+        Holder::Creature => (
+            f.section_shown("Equipment", "Equip_ItemList"),
+            f.section_shown("Backpack", "ItemList"),
+        ),
+        _ => (None, None),
+    };
     super::inventory::inventory_columns(ui, columns, true, |ui, col| {
         if col == 0 {
             if let Some(r) = f.item_picker(ui, "Add Item") {
@@ -211,10 +220,13 @@ pub(super) fn page(f: &mut Form<'_>, ui: &mut Ui, holder: Holder) {
             return;
         }
         if holder == Holder::Creature {
-            crate::widgets::section_heading(ui, "Equipment");
-            equipment(f, ui, &targets, &names, chosen, &mut equip, &mut slot_out);
-            ui.add_space(crate::widgets::SECTION_GAP);
-            crate::widgets::section_heading(ui, "Backpack");
+            if let Some(heading) = &worn_section {
+                heading.heading(ui);
+                equipment(f, ui, &targets, &names, chosen, &mut equip, &mut slot_out);
+                ui.add_space(crate::widgets::SECTION_GAP);
+            }
+            let Some(heading) = &pack_section else { return };
+            heading.heading(ui);
         }
         if merged.is_empty() {
             ui.weak("None of them holds an item.");

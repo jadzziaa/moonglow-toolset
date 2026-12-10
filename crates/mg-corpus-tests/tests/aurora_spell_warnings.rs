@@ -10,7 +10,6 @@ use mg_core::ResType;
 use mg_gff::{Struct, Value};
 use mg_module::Module;
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 const TOO_HIGH: &str = "This creature has spells assigned to it that are too high for its \
@@ -47,7 +46,7 @@ fn spell_warnings_match_aurora() {
     for n in 1..=5 {
         sets.push(aurora_capture!(&format!("spell-warnings/set{n}.mod")));
     }
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let sorcerer = |max, level, count| too_many("Sorcerer", max, level, count);
     let wizard = |max, level, count| too_many("Wizard", max, level, count);
     let cleric = |max, level, count| too_many("Cleric", max, level, count);

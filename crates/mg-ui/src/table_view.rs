@@ -23,6 +23,7 @@ use mg_module::table_desc::{Beside, Description, Kind};
 use mg_module::table_edit::{Candidate, Editing, Offered, Whose};
 use mg_resman::ResKey;
 
+use crate::menu::MenuGroup;
 use crate::palette_view::{Keys, give_keys, keys_are};
 
 pub(crate) mod panels;
@@ -519,6 +520,45 @@ impl TableDoc {
             Err(e) => self.problem = Some(e.to_string()),
         }
     }
+}
+
+/// How a tab names the hak a table is edited in, as the load order names a
+/// layer (`hak:alpha`: what a read-only copy's tab says), `None` for a table
+/// that is not a hak's or whose hak is closed.
+pub(crate) fn hak_label(app: &Moonglow, doc: &TableDoc) -> Option<String> {
+    let Home::Hak(id) = &doc.home else { return None };
+    let hak = app.haks.iter().find(|d| d.id == *id)?;
+    let stem = hak.hak.path.as_ref().and_then(|p| p.file_stem());
+    Some(
+        stem.map_or("New hak".to_string(), |s| {
+            format!("hak:{}", s.to_string_lossy().to_lowercase())
+        }),
+    )
+}
+
+/// What a tab's tip says of a table edited in a hak: whose it is, by the
+/// hak's file as the hak editor's tab names it. Where another table open
+/// is of a hak of the same file name (two folders', or two haks not saved
+/// yet), it says which of them: the hak's folder, or that it is not saved.
+pub(crate) fn hak_tip(app: &Moonglow, doc: &TableDoc) -> Option<String> {
+    hak_label(app, doc)?;
+    let Home::Hak(id) = &doc.home else { return None };
+    let name = |hak: &crate::hak_view::HakDoc| hak.title().trim_end_matches(" *").to_string();
+    let hak = app.haks.iter().find(|d| d.id == *id)?;
+    let shared = app.tables.iter().any(|t| match &t.home {
+        Home::Hak(other) if other != id => {
+            app.haks.iter().find(|d| d.id == *other).is_some_and(|d| name(d) == name(hak))
+        }
+        _ => false,
+    });
+    let mut tip = format!("{} {}", doc.key, home_text(app, &doc.home));
+    if shared {
+        match hak.hak.path.as_ref().and_then(|p| p.parent()) {
+            Some(folder) => tip.push_str(&format!(", in the folder {}", folder.display())),
+            None => tip.push_str(", not saved yet"),
+        }
+    }
+    Some(tip)
 }
 
 /// Where a home is, in words.
@@ -3102,71 +3142,70 @@ pub(crate) fn grid_in(
                             }
                         }
                         mg_uikit::context_menu(&r, |ui| {
-                            if read_only {
-                                if ui.button("Hide Column").clicked() {
-                                    column_view = Some(ColumnView::Hide(index));
-                                    ui.close();
+                            crate::menu::menu_groups(ui, |ui, group| match group {
+                                MenuGroup::Edit if !read_only => {
+                                    if ui.button("Rename Column…").clicked() {
+                                        column_act = Some((index, false));
+                                        ui.close();
+                                    }
+                                    let left =
+                                        ui.add_enabled(index > 0, egui::Button::new("Move Left"));
+                                    if left.clicked() {
+                                        column_move = Some((index, index - 1));
+                                        ui.close();
+                                    }
+                                    let last = index + 1 == columns.len();
+                                    if ui
+                                        .add_enabled(!last, egui::Button::new("Move Right"))
+                                        .clicked()
+                                    {
+                                        column_move = Some((index, index + 1));
+                                        ui.close();
+                                    }
                                 }
-                                if ui.button("Reset Width").clicked() {
-                                    column_view = Some(ColumnView::Reset(Some(index)));
-                                    ui.close();
+                                MenuGroup::View => {
+                                    if ui
+                                        .button("Hide Column")
+                                        .on_hover_text(
+                                            "Hide it while the table is open. Its cells are kept and saved.",
+                                        )
+                                        .clicked()
+                                    {
+                                        column_view = Some(ColumnView::Hide(index));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .button("Reset Width")
+                                        .on_hover_text("This column back to the width it began with")
+                                        .clicked()
+                                    {
+                                        column_view = Some(ColumnView::Reset(Some(index)));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .button("Reset All Widths")
+                                        .on_hover_text(
+                                            "Every column of this table back to its first width",
+                                        )
+                                        .clicked()
+                                    {
+                                        column_view = Some(ColumnView::Reset(None));
+                                        ui.close();
+                                    }
                                 }
-                                if ui.button("Reset All Widths").clicked() {
-                                    column_view = Some(ColumnView::Reset(None));
-                                    ui.close();
+                                MenuGroup::Delete if !read_only => {
+                                    let more = columns.len() > 1;
+                                    if ui
+                                        .add_enabled(more, egui::Button::new("Remove Column"))
+                                        .on_disabled_hover_text("A table keeps one column at least")
+                                        .clicked()
+                                    {
+                                        column_act = Some((index, true));
+                                        ui.close();
+                                    }
                                 }
-                                return;
-                            }
-                            if ui.button("Rename Column…").clicked() {
-                                column_act = Some((index, false));
-                                ui.close();
-                            }
-                            let left = ui.add_enabled(index > 0, egui::Button::new("Move Left"));
-                            if left.clicked() {
-                                column_move = Some((index, index - 1));
-                                ui.close();
-                            }
-                            let last = index + 1 == columns.len();
-                            if ui.add_enabled(!last, egui::Button::new("Move Right")).clicked() {
-                                column_move = Some((index, index + 1));
-                                ui.close();
-                            }
-                            let more = columns.len() > 1;
-                            if ui
-                                .add_enabled(more, egui::Button::new("Remove Column"))
-                                .on_disabled_hover_text("A table keeps one column at least")
-                                .clicked()
-                            {
-                                column_act = Some((index, true));
-                                ui.close();
-                            }
-                            mg_uikit::menu_separator(ui);
-                            if ui
-                                .button("Hide Column")
-                                .on_hover_text(
-                                    "Hide it while the table is open. Its cells are kept and saved.",
-                                )
-                                .clicked()
-                            {
-                                column_view = Some(ColumnView::Hide(index));
-                                ui.close();
-                            }
-                            if ui
-                                .button("Reset Width")
-                                .on_hover_text("This column back to the width it began with")
-                                .clicked()
-                            {
-                                column_view = Some(ColumnView::Reset(Some(index)));
-                                ui.close();
-                            }
-                            if ui
-                                .button("Reset All Widths")
-                                .on_hover_text("Every column of this table back to its first width")
-                                .clicked()
-                            {
-                                column_view = Some(ColumnView::Reset(None));
-                                ui.close();
-                            }
+                                _ => {}
+                            });
                         });
                         let inner = rect.shrink2(egui::vec2(4.0, 0.0));
                         // (In the cell's place, taking none of its own: the

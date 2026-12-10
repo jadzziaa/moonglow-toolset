@@ -105,7 +105,7 @@ fn near(a: f32, b: f32, eps: f32) -> bool {
 #[test]
 fn every_binary_model_writes_back_the_same() {
     let root = mg_testkit::corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap();
     // (All of them on every run: a second and a half, and the shares below
     // are the whole game's.)
     let names = rm.list(ResType::MDL);
@@ -436,7 +436,7 @@ fn decompiled_models_compile_back() {
 #[test]
 fn the_games_ascii_models_compile() {
     let root = mg_testkit::corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap();
     let names = mg_testkit::sweep(rm.list(ResType::MDL), 10);
     let compiled = AtomicUsize::new(0);
     let start = std::time::Instant::now();

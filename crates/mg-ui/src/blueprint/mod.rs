@@ -37,6 +37,7 @@ mod inventory_together;
 mod item;
 pub(crate) mod picker;
 mod placeable;
+pub(crate) mod project_vars;
 mod replacements;
 mod scale;
 pub(crate) mod situated;
@@ -867,9 +868,10 @@ pub(crate) struct Form<'a> {
     /// the journal): where its tab brings the Preview panel, its Preview
     /// button shows that (M4's U11).
     pub own_tab: bool,
-    /// The fields the project hides that the page drawn asked for, by
-    /// Moonglow's names, for its note (`project_fields::hidden_note`).
-    pub hidden: Vec<String>,
+    /// What the project hides that the page drawn asked for (fields,
+    /// columns, sections; pages under the first), by Moonglow's names, for
+    /// its note (`project_fields::hidden_note`).
+    pub hidden: Vec<fields::Hidden>,
 }
 
 /// What a form's list pages asked of several objects edited together
@@ -1466,16 +1468,65 @@ impl Form<'_> {
     /// it: its name, or none where the project hides it (then said in the
     /// page's note, [`fields::hidden_note`]).
     pub(crate) fn field(&mut self, text: &str, label: &str) -> Option<FieldShown> {
-        // (A row of the door's, placeable's or creature's: one of the
-        // fields `[fields]` can name, `project_fields::drawn`.)
+        self.shown_as(fields::HiddenKind::Field, text, label)
+    }
+
+    /// The list column `path` ("ClassList/ClassLevel"), named `text` by
+    /// Moonglow, as the project shows it: none where it hides it.
+    pub(crate) fn column(&mut self, text: &str, path: &str) -> Option<FieldShown> {
+        self.shown_as(fields::HiddenKind::Column, text, path)
+    }
+
+    /// The column `path` the project cannot hide (`project_file::kept_shown`):
+    /// its name and tip.
+    pub(crate) fn column_kept(&mut self, text: &str, path: &str) -> FieldShown {
+        self.column(text, path).unwrap_or_else(|| FieldShown {
+            name: text.to_string(),
+            tip: None,
+            renamed: false,
+        })
+    }
+
+    /// The section of the list or struct `label`, titled `text` by
+    /// Moonglow, as the project shows it: none where it hides it.
+    pub(crate) fn section_shown(&mut self, text: &str, label: &str) -> Option<FieldShown> {
+        self.shown_as(fields::HiddenKind::Section, text, label)
+    }
+
+    /// The section heading of the list or struct `label` (the project's
+    /// title, with its tip): whether it is shown.
+    pub(crate) fn list_heading(&mut self, ui: &mut Ui, text: &str, label: &str) -> bool {
+        let Some(shown) = self.section_shown(text, label) else { return false };
+        shown.heading(ui);
+        true
+    }
+
+    /// A key of `[fields]` this form has, though not drawn here (a placed
+    /// creature's Scale on its blueprint): recorded as one the forms draw.
+    pub(crate) fn known(&self, label: &str) {
         let restype = self.restype();
         if !mg_module::project_file::known_fields(restype).is_empty() {
             fields::drawn(restype, label);
         }
+    }
+
+    /// What the project shows of `label` (a field, column, section, or row
+    /// of several fields), named `text` by Moonglow: its name and tip; none
+    /// where the project hides it (then said in the page's note as a
+    /// `kind`, [`fields::hidden_note`]).
+    fn shown_as(
+        &mut self,
+        kind: fields::HiddenKind,
+        text: &str,
+        label: &str,
+    ) -> Option<FieldShown> {
+        // (A row of the door's, placeable's or creature's: one of the
+        // fields `[fields]` can name, `project_fields::drawn`.)
+        self.known(label);
         let rule = self.field_rule(label).unwrap_or_default();
         if rule.hidden {
-            if !self.hidden.iter().any(|h| h == text) {
-                self.hidden.push(text.to_string());
+            if !self.hidden.iter().any(|h| h.name == text && h.kind == kind) {
+                self.hidden.push(fields::Hidden { kind, name: text.to_string() });
             }
             return None;
         }
@@ -2417,7 +2468,7 @@ impl Form<'_> {
         default: FieldType,
     ) {
         self.mark_mixed(ui, label);
-        self.choice_shown(ui, what, label, choices, default, None);
+        self.choice_shown(ui, what, label, choices, (default, false), None);
     }
 
     /// A creature's or a placeable's appearance: [`choice`](Self::choice),
@@ -2441,25 +2492,27 @@ impl Form<'_> {
                 app.thumbnails.keep_creature(dressed, &fields);
                 creature_picture(app, ui, dressed, row);
             };
-            self.choice_shown(ui, "Appearance", label, choices, default, Some(&mut show));
+            self.choice_shown(ui, "Appearance", label, choices, (default, false), Some(&mut show));
         } else {
             let mut show = placeable_picture;
-            self.choice_shown(ui, "Appearance", label, choices, default, Some(&mut show));
+            self.choice_shown(ui, "Appearance", label, choices, (default, false), Some(&mut show));
         }
     }
 
     /// [`choice`](Self::choice), with what `about` shows of a row (its
-    /// picture) beside the row the pointer rests on.
+    /// picture) beside the row the pointer rests on; `ordered`: in the
+    /// order given, however long (the Sky Box's, sorted as Aurora sorts
+    /// it: [`crate::sky_picker::sorted`]).
     pub(crate) fn pictured_choice<'c>(
         &mut self,
         ui: &mut Ui,
         (what, label): (&str, &str),
         choices: impl Into<crate::widgets::ChoiceRows<'c>>,
-        default: FieldType,
+        (default, ordered): (FieldType, bool),
         about: Shown<'_>,
     ) {
         self.mark_mixed(ui, label);
-        self.choice_shown(ui, what, label, choices, default, Some(about));
+        self.choice_shown(ui, what, label, choices, (default, ordered), Some(about));
     }
 
     /// The loading screen (a loadscreens.2da row): its picture shows under
@@ -2476,7 +2529,7 @@ impl Form<'_> {
                 "Loading screen",
                 "LoadScreenID",
                 choices,
-                FieldType::Word,
+                (FieldType::Word, false),
                 Some(&mut load_screen_picture),
             );
             let row = self.int("LoadScreenID");
@@ -2494,7 +2547,7 @@ impl Form<'_> {
         what: &str,
         label: &str,
         choices: impl Into<crate::widgets::ChoiceRows<'c>>,
-        default: FieldType,
+        (default, ordered): (FieldType, bool),
         about: Option<Shown<'_>>,
     ) {
         let choices: crate::widgets::ChoiceRows<'c> = choices.into();
@@ -2503,6 +2556,9 @@ impl Form<'_> {
         let app = &mut *self.app;
         let mut shown = about.map(|about| move |ui: &mut Ui, row| about(app, ui, row));
         let mut list = crate::widgets::row_choice(id, choices, current).width(fit(ui, 220.0));
+        if ordered {
+            list = list.ordered();
+        }
         if let Some(shown) = shown.as_mut() {
             list = list.about(shown);
         }
@@ -2748,6 +2804,8 @@ impl Form<'_> {
     /// The Variables page: the list in place ([`crate::widgets::variables_page`]),
     /// read-only for an object of a read-only area.
     pub(crate) fn variables_page(&mut self, ui: &mut Ui) {
+        // (The page is the list, titled by the project's name for it.)
+        self.known("VarTable");
         self.mark_mixed(ui, "VarTable");
         let locked =
             crate::claims::area_of(&self.key).and_then(|a| crate::claims::read_only(self.app, a));
@@ -2951,6 +3009,20 @@ fn held_item_at(path: &GffPath) -> Option<usize> {
         matches!(step, mg_edit::Step::Item(list, _) if HELD_LISTS.contains(&list.as_str()))
     })
     .map(|i| i + 2)
+}
+
+/// Of a Properties form's `pages`, those the project shows (a door's,
+/// placeable's, or creature's: `project_fields::shown_pages`), their
+/// titles, and the titles of those it hides.
+pub(crate) fn project_pages(
+    app: &Moonglow,
+    restype: ResType,
+    pages: &[&'static str],
+) -> (Vec<&'static str>, Vec<String>, Vec<String>) {
+    match app.ws.as_ref().map(|ws| &ws.module.project_file.fields) {
+        Some(rules) if !rules.is_empty() => fields::shown_pages(rules, restype, pages),
+        _ => (pages.to_vec(), pages.iter().map(|p| p.to_string()).collect(), Vec::new()),
+    }
 }
 
 /// The pages of a placed object's Properties: its blueprint's, less the
@@ -3275,6 +3347,10 @@ pub(crate) fn edit_many(
     // Multi-selection edits all targets' lists together.
     let pages: Vec<&str> =
         if path.0.is_empty() { pages(restype).to_vec() } else { instance_pages(restype) };
+    let pages = project_vars::with_page(app, pages, project_vars::owner_of(restype));
+    let (pages, titles, hidden_pages) = project_pages(app, restype, &pages);
+    let (pages, titles) =
+        crate::plugin_pages::with_titled_pages(app, pages, titles, restype, &path);
     let page_key = (key, path.clone());
     let asked = app.blueprint_pages.get(&page_key).copied();
     let page = asked.or_else(|| app.open_tabs.page(&tab, &pages)).unwrap_or(pages[0]);
@@ -3283,8 +3359,16 @@ pub(crate) fn edit_many(
     // `blueprint_pages` keeps the page at the top, and a page put there
     // from elsewhere, Inventory… or a test, is brought to the top.)
     let id = window_state_id(app, key, &path, "pages");
-    let mut listed = crate::form_pages::list(ui, id, mg_uikit::pages::PAGES, &pages, &mut top);
-    let all = AllPages { id, pages: &pages, top: &mut top, bring: listed.chosen, panel: false };
+    let mut listed =
+        crate::form_pages::list_titled(ui, id, mg_uikit::pages::PAGES, &pages, &titles, &mut top);
+    let all = AllPages {
+        id,
+        pages: &pages,
+        titles: &titles,
+        top: &mut top,
+        bring: listed.chosen,
+        panel: false,
+    };
     let shown = FormShown {
         key,
         path,
@@ -3295,6 +3379,7 @@ pub(crate) fn edit_many(
         held,
         is_viewed,
         heading: None,
+        hidden_pages,
         all: Some(all),
     };
     let pending = form_ui(app, &mut listed.body, shown);
@@ -3368,6 +3453,9 @@ fn kind_name(t: ResType) -> &'static str {
 pub(crate) struct AllPages<'p> {
     pub id: egui::Id,
     pub pages: &'p [&'static str],
+    /// The pages' titles: the project's names for their lists
+    /// (`project_fields::shown_pages`), else the pages' own.
+    pub titles: &'p [String],
     pub top: &'p mut usize,
     pub bring: bool,
     pub panel: bool,
@@ -3474,6 +3562,8 @@ pub(crate) struct FormShown<'p> {
     pub held: Option<String>,
     pub is_viewed: bool,
     pub heading: Option<(&'p str, Option<String>)>,
+    /// The titles of the pages the project hides, said under the first.
+    pub hidden_pages: Vec<String>,
     /// Every page on one scroll (the window's), not `page` alone (the
     /// Properties panel's).
     pub all: Option<AllPages<'p>>,
@@ -3486,7 +3576,23 @@ pub(crate) struct FormShown<'p> {
 /// a change only the first would take dropped. Returns where the page's
 /// actions began in `app.actions` (what a window notes for its Cancel).
 pub(crate) fn form_ui(app: &mut Moonglow, ui: &mut Ui, shown: FormShown<'_>) -> usize {
-    let FormShown { key, path, also, root, restype, page, held, is_viewed, heading, all } = shown;
+    let FormShown {
+        key,
+        path,
+        also,
+        root,
+        restype,
+        page,
+        held,
+        is_viewed,
+        heading,
+        hidden_pages,
+        all,
+    } = shown;
+    let hidden_pages: Vec<fields::Hidden> = hidden_pages
+        .into_iter()
+        .map(|name| fields::Hidden { kind: fields::HiddenKind::Page, name })
+        .collect();
     let several = !also.is_empty();
     let viewed = is_viewed || held.is_some();
     let refused_id = egui::Id::unique(("view-refused", key));
@@ -3594,6 +3700,7 @@ pub(crate) fn form_ui(app: &mut Moonglow, ui: &mut Ui, shown: FormShown<'_>) -> 
                         d.insert_temp(egui::Id::unique(PANEL_PAGE_ID), (*title).to_string());
                     });
                 }
+                form.hidden.extend(hidden_pages.iter().cloned());
                 read_only_if(ui, viewed, |ui| page_ui(&mut form, ui, restype, page));
                 fields::hidden_note(ui, &std::mem::take(&mut form.hidden));
                 ui.data_mut(|d| d.remove::<String>(egui::Id::unique(PANEL_PAGE_ID)));
@@ -3601,13 +3708,14 @@ pub(crate) fn form_ui(app: &mut Moonglow, ui: &mut Ui, shown: FormShown<'_>) -> 
             });
         }
         // (The window's: every page on one scroll, drawn where in sight.)
-        Some(AllPages { id, pages, top, bring, panel }) => {
+        Some(AllPages { id, pages, titles, top, bring, panel }) => {
             let columns = match panel {
                 true => 1,
                 false => crate::form_pages::page_columns(ui.available_width()),
             };
             let scroll =
-                crate::form_pages::scroll(id, pages, !narrow, bring, columns).headings(panel);
+                crate::form_pages::scroll_titled(id, pages, titles, !narrow, bring, columns)
+                    .headings(panel);
             // (The panel's one object's place under its first page's
             // heading, as WideArea draws it under Basic.)
             let readout = heading.and_then(|(_, r)| r).filter(|_| panel);
@@ -3622,8 +3730,11 @@ pub(crate) fn form_ui(app: &mut Moonglow, ui: &mut Ui, shown: FormShown<'_>) -> 
                 }
                 if panel {
                     ui.data_mut(|d| {
-                        d.insert_temp(egui::Id::unique(PANEL_PAGE_ID), pages[i].to_string());
+                        d.insert_temp(egui::Id::unique(PANEL_PAGE_ID), titles[i].clone());
                     });
+                }
+                if i == 0 {
+                    form.hidden.extend(hidden_pages.iter().cloned());
                 }
                 read_only_if(ui, viewed, |ui| page_ui(&mut form, ui, restype, pages[i]));
                 fields::hidden_note(ui, &std::mem::take(&mut form.hidden));
@@ -3697,6 +3808,16 @@ fn page_ui(form: &mut Form<'_>, ui: &mut Ui, restype: ResType, page: &str) {
     match restype {
         // (Every kind's, drawn alike.)
         _ if page == "Variables" => form.variables_page(ui),
+        _ if page == project_vars::PAGE => {
+            if let Some(owner) = project_vars::owner_of(restype) {
+                let target = form.target("VarTable");
+                form.project_variables(ui, target, owner);
+            }
+        }
+        _ if let Some(p) = crate::plugin_pages::named(form.app, restype, &form.path, page) => {
+            let on = form.targets().map(|(k, p)| crate::plugins::selected_at(k, p)).collect();
+            crate::plugin_pages::page_ui(form.app, ui, &p, on);
+        }
         ResType::UTW => waypoint::page(form, ui, page),
         ResType::UTS => sound::page(form, ui, page),
         ResType::UTT => trigger::page(form, ui, page),

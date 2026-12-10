@@ -37,8 +37,8 @@ use std::sync::Arc;
 
 pub use manifest::{
     API, APIS, CheckDecl, CommandDecl, EventDecl, EventKind, ExporterDecl, ImporterDecl, LayerDecl,
-    Manifest, PanelDecl, RESOURCE_TARGETS, Scope, SettingDecl, SettingKind, SettingValue, Target,
-    WizardDecl, is_color, path_title,
+    Manifest, PanelDecl, PanelPlace, RESOURCE_TARGETS, Scope, SettingDecl, SettingKind,
+    SettingValue, Target, WizardDecl, is_color, path_title,
 };
 use mg_core::{ResRef, ResType};
 pub use mg_edit::fix::{Fix, Found};
@@ -493,7 +493,7 @@ pub const EVENT_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 /// Something selected, or open, in the window: what the plugin reads as
 /// an entry of `ctx.selection` (its tag and resref read from the job's
 /// copy of the module).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Selected {
     /// An object placed in an area: item `index` of its kind's list in the
     /// area's GIT.

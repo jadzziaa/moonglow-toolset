@@ -20,22 +20,11 @@ use mg_area::{
 const KEPT: EffectDuration = EffectDuration::Lasting;
 use mg_core::ResType;
 use mg_preview::Preview;
-use mg_render::{Gpu, Instance, Scene};
+use mg_render::{Instance, Scene};
 use mg_resman::{MemContainer, ResKey};
 use mg_rules::GameData;
 
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| {
-        let g = Gpu::headless();
-        if g.is_none() {
-            eprintln!("skipped: no GPU");
-        }
-        g
-    });
-    base.as_ref().map(|g| Gpu::new(g.device.clone(), g.queue.clone()))
-}
+use crate::gpu;
 
 /// An animation `name` of `model` of `length` seconds keying nothing.
 fn still(model: &str, name: &str, length: f32) -> String {
@@ -852,11 +841,10 @@ fn a_model_put_down_by_a_layer_is_drawn_as_a_placed_one() {
     let at = Mat4::from_translation(Vec3::new(12.0, 5.0, 0.0))
         * Mat4::from_rotation_z(0.6)
         * Mat4::from_scale(Vec3::splat(2.0));
-    let draw = |scene: &Scene| {
-        let mut r = mg_render::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, 4);
-        let camera = mg_area::overview(&without);
-        r.render_image(&gpu, &game.resman, scene, &camera, 256, 192).data
-    };
+    let mut r = mg_render::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, 4);
+    let camera = mg_area::overview(&without);
+    let mut draw =
+        |scene: &Scene| r.render_image(&gpu, &game.resman, scene, &camera, 256, 192).data;
     let mut added = scene.scene(&without, &v);
     added.instances.extend(mg_area::placed_models(&v, &[(c.clone(), at)]));
     assert!(draw(&added) == draw(&placed), "as a placed one");

@@ -188,19 +188,21 @@ fn struct_ui(ctx: &mut Ctx<'_>, ui: &mut Ui, s: &Struct, path: &GffPath) {
     let pc_faction =
         object_at(&ctx.file_type, path).and_then(|k| mg_rules::objects::pc_faction(k, s));
     // (The project's names for the fields of a door, placeable or
-    // creature: a blueprint's root, an object of an area's GIT.)
-    let named = match path.0.as_slice() {
-        [] => crate::project_fields::struct_type(&ctx.file_type, None),
-        [Step::Item(list, _)] => crate::project_fields::struct_type(&ctx.file_type, Some(list)),
-        _ => None,
-    };
+    // creature: a blueprint's, an object's of an area's GIT, at their top
+    // level, in a struct, or a list's column.)
+    let path_labels = labels(path);
     egui::Grid::new(("gff", ctx.key, path.to_string())).num_columns(3).striped(true).show(
         ui,
         |ui| {
             for f in &s.fields {
                 let label = f.label.to_string_lossy();
                 let id = egui::Id::unique(("gff", ctx.key, path.to_string(), &label));
-                let project = crate::project_fields::beside_label(&ctx.fields, named, &label);
+                let project = crate::project_fields::gff_beside(
+                    &ctx.fields,
+                    &ctx.file_type,
+                    &path_labels,
+                    &label,
+                );
                 match &f.value {
                     Value::Struct(child) => {
                         label_cell(ui, &label, project.as_deref());
@@ -412,6 +414,9 @@ fn value_ui(ctx: &mut Ctx<'_>, ui: &mut Ui, id: egui::Id, path: &GffPath, label:
                 if let Some(t) = ctx.loc_text(ui, id, &current) {
                     ctx.set(path, label, Value::LocString(with_edited_text(ls.clone(), &t)));
                 }
+                // (Named by the label: after a long talk-table string the
+                // box stands too far from it to be named by it.)
+                crate::widgets::name_node(ui, id, label);
             });
         }
         Value::Void(b) => {

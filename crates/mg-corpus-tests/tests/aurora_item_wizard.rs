@@ -35,7 +35,7 @@ fn magical_items_are_made_as_aurora_s() {
         aurora_capture!("item-wizard/manifest.tsv"),
         aurora_capture!("item-wizard-2/manifest.tsv"),
     ];
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut failures = Vec::new();
     let mut checked = 0;
     let lines = manifests.iter().flat_map(|m| {

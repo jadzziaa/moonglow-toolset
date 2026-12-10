@@ -4518,7 +4518,7 @@ void main ()
         // (Holding the programs back is the process's: no other test makes
         // any meanwhile.)
         mg_testkit::gpu::alone();
-        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let _unhold = Unhold;
         // (The worker kept waiting with its job: it ends at once only by
         // being told to.)

@@ -639,4 +639,14 @@ mod tests {
         let twice: Vec<_> = named.iter().filter(|(_, at)| at.len() > 1).collect();
         assert!(twice.is_empty(), "scratch folders named more than once: {twice:#?}");
     }
+
+    /// `mg-corpus-tests` has `autotests = false` and is excluded from the CI
+    /// `Test` job because runners have no game install; checking its groups
+    /// here ensures CI still catches any ungrouped corpus test file.
+    #[test]
+    fn every_corpus_test_file_is_in_a_group() {
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mg-corpus-tests");
+        let left_out = ungrouped_tests(corpus.to_str().expect("UTF-8 manifest path"));
+        assert!(left_out.is_empty(), "in no group of mg-corpus-tests/tests/groups/: {left_out:?}");
+    }
 }

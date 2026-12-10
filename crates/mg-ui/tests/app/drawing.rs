@@ -555,12 +555,12 @@ fn an_area_read_apart_looks_as_one_read_in_the_frame_in() {
     assert!(h.state().area_views[&area].error.is_none());
 }
 
-/// A tile's texture the GPU won't take (a builder's, 16384 pixels wide,
-/// which Moonglow reads and the test's device, as many GPUs, doesn't
-/// hold: it takes 8192) is left out, the tiles drawn without it, and the
-/// log says so once: the area stays open. (It ended Moonglow.)
+/// A tile's texture larger than the GPU holds (a builder's, 16384 pixels
+/// wide, which the test's device, as many GPUs, doesn't hold: it takes
+/// 8192) is drawn from a smaller level, nothing refused: the area stays
+/// open. (It ended Moonglow; then it was left out and told, until BR95.)
 #[test]
-fn a_texture_the_gpu_refuses_is_left_out_and_told() {
+fn a_texture_larger_than_the_gpu_holds_is_drawn_smaller() {
     let dir = mg_testkit::scratch_dir("ui-gpu-refused");
     let user = user_folder(&dir, &["override"]);
     // A TGA 16384 pixels wide and one high, gray (uncompressed, 24 bits).
@@ -592,12 +592,7 @@ fn a_texture_the_gpu_refuses_is_left_out_and_told() {
         .map(|(_, m)| m)
         .filter(|m| m.starts_with("The GPU refused part of what is drawn"))
         .collect();
-    assert!(!told.is_empty(), "{:?}", h.state().log.entries);
-    assert!(told.iter().any(|m| m.contains("(the texture ttr01_")), "{told:?}");
-    let said = told.len();
-    h.run_steps(6);
-    let again = h.state().log.entries.iter().filter(|(_, m)| m.starts_with("The GPU refused"));
-    assert_eq!(again.count(), said, "said once");
+    assert!(told.is_empty(), "nothing refused: {told:?}");
     let picture = view_picture(&mut h, area);
     picture.save(dir.join("refused.png")).unwrap();
     assert!(picture.pixels().any(|p| p[0] > 40), "the area is drawn");

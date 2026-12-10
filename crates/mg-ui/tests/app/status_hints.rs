@@ -147,7 +147,7 @@ fn each_area_state_shows_its_hints() {
 /// hint of moving, turning or raising, with or without a selection.
 #[test]
 fn a_read_only_area_hints_no_change() {
-    let Some((mut h, area)) = read_only_area_harness("status-hints-read-only") else { return };
+    let Some((mut h, area)) = read_only_area_ui_harness("status-hints-read-only") else { return };
     settle(&mut h);
     let changes = ["Drag: Move or box", "Drag: Move", "Alt, Drag: Raise", "G: Drop to ground"];
     says(&mut h, &["Click: Select", "Ctrl, Drag: Move view"], &changes);
@@ -161,7 +161,7 @@ fn a_read_only_area_hints_no_change() {
 /// leaves its hint out.
 #[test]
 fn a_rebound_key_shows_as_bound_and_an_unbound_one_drops_its_hint() {
-    let Some((mut h, area)) = area_harness("status-hints-keys") else { return };
+    let Some((mut h, area)) = area_ui_harness("status-hints-keys") else { return };
     h.state_mut().area_views.get_mut(&area).unwrap().selection =
         vec![(mg_area::ObjectKind::Waypoint, 0)];
     says(&mut h, &["G: Drop to ground", "Q, E: Turn by a step"], &[]);
@@ -566,7 +566,7 @@ fn the_other_area_states_show_their_hints() {
 /// counts kept; closed, the hints are back.
 #[test]
 fn nothing_in_front_or_no_area_hints() {
-    let Some((mut h, area)) = area_harness("status-hints-in-front") else { return };
+    let Some((mut h, area)) = area_ui_harness("status-hints-in-front") else { return };
     view(&mut h, area).selection = vec![(mg_area::ObjectKind::Waypoint, 0)];
     // (The pointer off the view: an Escape over it with nothing in hand
     // lets the selection go, whatever closed with it.)
@@ -660,7 +660,7 @@ fn the_object_moved_reads_where_it_is() {
 #[test]
 #[ignore]
 fn shown_cost_on_a_large_area() {
-    let Some((mut h, area)) = area_harness("status-hints-cost") else { return };
+    let Some((mut h, area)) = area_ui_harness("status-hints-cost") else { return };
     let at: Vec<glam::Vec3> = (0..547)
         .map(|i| glam::Vec3::new(2.0 + (i % 30) as f32 * 1.2, 2.0 + (i / 30) as f32 * 1.9, 0.0))
         .collect();

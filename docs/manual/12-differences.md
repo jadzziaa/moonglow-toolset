@@ -3,7 +3,7 @@ type: Manual Page
 title: Differences from Aurora
 description: Where Moonglow deliberately departs from Aurora.
 tags: [manual, aurora, differences]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:47:28Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
 ---
 
 # Differences from Aurora
@@ -38,8 +38,9 @@ Moonglow is different, it is different on purpose:
   - Moonglow's own Find and Replace Text and Verify Module list their
     results in the Bottom Dock too.
 
-  Edit Areas Together, Custom Light, and Bake Walkmesh to Transform are
-  sections of the Right Dock.
+  Custom Light and Bake Walkmesh to Transform are sections of the Right
+  Dock. Edit Areas Together is a tab, or a section of the Right Dock if
+  you move it there.
 - **The Welcome tab** is the start page. It is not a dialog at start.
 - **A script field's drop list** lists only the source scripts (`.nss`)
   of the module and of its haks. The list narrows as you type a name.
@@ -76,7 +77,7 @@ Moonglow is different, it is different on purpose:
 - **Environment maps** on creatures and items are always drawn, as the
   game draws them.
 - **The tile border**: The game draws a tile border past the edge of an
-  area. Aurora does not. The area viewer can draw it: use **Tile border**
+  area. Aurora does not. The area viewer can draw it: use **Tile Border**
   in the header (in its Lighting popover). It is off by default
   ([Areas](04-areas.md#the-header)).
 - **The sky**: The game draws the area's skybox. Aurora does not.

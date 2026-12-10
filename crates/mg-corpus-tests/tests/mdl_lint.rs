@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 fn game() -> Option<ResMan> {
     let root = mg_testkit::nwn_root()?;
-    ResMan::for_game(&GameInstall::new(root, None, "en")).ok()
+    mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).ok()
 }
 
 /// What the decompiler writes draws no warnings or errors (linted in

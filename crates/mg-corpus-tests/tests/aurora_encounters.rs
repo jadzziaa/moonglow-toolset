@@ -11,7 +11,6 @@ use mg_gff::{Gff, Struct};
 use mg_module::Module;
 use mg_module::build::{compile_creature_cr, compile_encounters};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 /// An encounter's creature entries: (resref, CR, appearance).
@@ -40,7 +39,7 @@ fn lists(m: &Module) -> (Entries, Entries) {
 #[test]
 fn encounters_are_compiled_as_aurora_does() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut ours = Module::open(&aurora_capture!("encounters/before.mod")).unwrap();
     let aurora = Module::open(&aurora_capture!("encounters/after.mod")).unwrap();
     let item = |r: ResRef| {

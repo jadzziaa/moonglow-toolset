@@ -20,7 +20,10 @@
 //!   in `on-fill` where the row is lit (egui draws a row's shortcut text
 //!   weak, which does not read on `accent-fill`);
 //! - [`menu_form`]: a menu that holds a form (`.pop-body`: padding
-//!   4 10 6, a gap of 6 between its parts).
+//!   4 10 6, a gap of 6 between its parts);
+//! - [`menu_groups`] and [`MenuGroup`]: a context menu's rows in the one
+//!   order of groups every menu has them, its separators put between the
+//!   groups by one rule (`docs/style-guide.md`, Context Menus).
 //!
 //! Where no theme was applied to the context, each is egui's own (a
 //! weak label, a separator, a check box, a radio, a button's shortcut
@@ -30,7 +33,7 @@ use std::sync::Arc;
 
 use egui::{
     Atom, Button, Galley, IdSalt, InnerResponse, IntoAtoms, Margin, Rect, Response, Role, Sense,
-    TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+    TextStyle, TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use crate::controls::{self, BOX, Look};
@@ -62,7 +65,101 @@ pub fn context_menu<R>(
     response: &Response,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
-    egui::Popup::context_menu(response).style(crate::menu_style).show(add)
+    egui::Popup::context_menu(response).style(crate::menu_style).show_menu(add)
+}
+
+/// A menu's rows, `add`, scrolled where they are taller than the window
+/// (less the menu's frame): every menu's body goes through it (a menu
+/// bar's menus, a context menu, a submenu, a popup menu), as the kit's
+/// own menus do. A menu that fits is laid out as it comes, with nothing
+/// around it; one that did not fit the frame before is put in a vertical
+/// scroll area as high as the window lets it be, which the mouse wheel
+/// scrolls and which keeps the row the keys chose in view (egui moves the
+/// focus to it, and its rows stay focusable where they are scrolled out
+/// of sight). It opens at its top. A click on its scroll bar does not
+/// close the menu.
+pub fn menu_scroll<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.scope_id().with("mg-uikit-menu-scroll");
+    let room = menu_room(ui);
+    let tall = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if !tall {
+        let top = ui.min_rect().top();
+        let inner = add(ui);
+        let high = ui.min_rect().bottom() - top;
+        if high > room + 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, true));
+            ui.ctx().request_discard("a menu taller than the window, now scrolled");
+        }
+        return inner;
+    }
+    let mut scroll = egui::ScrollArea::vertical().id_salt(id).max_height(room);
+    // (Opened again: at its top, not where it was scrolled to before. A
+    // popup's first frame is its sizing pass.)
+    if ui.is_sizing_pass() {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    let output = scroll.show(ui, |ui| {
+        let inner = add(ui);
+        keep_focus_in_view(ui, id);
+        inner
+    });
+    if output.content_size.y <= room - 0.5 {
+        ui.data_mut(|d| d.remove::<bool>(id));
+    }
+    keep_open_on_scroll_bar(ui, output.id);
+    output.inner
+}
+
+/// [`menu_scroll`] for a popup menu built with egui's `Popup` (`menu`,
+/// `context_menu`, `from_response`): `popup.show_menu(add)` in place of
+/// `popup.show(add)`, so that the menu scrolls where it is taller than
+/// the window. A test of the app holds its menus to it.
+pub trait PopupMenu {
+    /// Shows the popup with `add` as its menu's rows, through
+    /// [`menu_scroll`].
+    fn show_menu<R>(self, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>>;
+}
+
+impl PopupMenu for egui::Popup<'_> {
+    fn show_menu<R>(self, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
+        self.show(|ui| menu_scroll(ui, add))
+    }
+}
+
+/// How high a menu's rows may be: the window's height less the menu's
+/// frame (its padding above and below and its border).
+fn menu_room(ui: &Ui) -> f32 {
+    let frame = ui.spacing().menu_margin.sum().y + 2.0 * ui.visuals().window_stroke.width;
+    (ui.ctx().content_rect().height() - frame).max(metrics::MENU_ROW)
+}
+
+/// Scrolls the row that took the focus into view, once, when the focus
+/// moved to another row of this menu (so it does not fight the wheel).
+fn keep_focus_in_view(ui: &Ui, id: egui::Id) {
+    let key = id.with("focus");
+    let focused = ui.memory(|m| m.focused());
+    let before = ui.data(|d| d.get_temp::<Option<egui::Id>>(key)).flatten();
+    if focused == before {
+        return;
+    }
+    ui.data_mut(|d| d.insert_temp(key, focused));
+    let row = focused.and_then(|f| ui.ctx().read_response(f));
+    if let Some(row) = row.filter(|r| r.layer_id == ui.layer_id()) {
+        ui.scroll_to_rect(row.rect, None);
+    }
+}
+
+/// Keeps a menu that closes on any click open where the click was on its
+/// scroll bar (`scroll`, the scroll area's id): egui closes such a menu on
+/// a click whose press began while it was open, a flag kept under the
+/// popup's id, which is its layer's.
+fn keep_open_on_scroll_bar(ui: &Ui, scroll: egui::Id) {
+    // (egui's id of a scroll area's vertical bar: its id with the axis.)
+    let bar = ui.ctx().read_response(scroll.with(1));
+    if bar.is_some_and(|b| b.clicked() || b.drag_stopped() || b.is_pointer_button_down_on()) {
+        let flag = ui.layer_id().id.with("press_started_while_open");
+        ui.ctx().data_mut(|d| d.remove::<bool>(flag));
+    }
 }
 
 /// A menu's separator: a 1 px `line-soft` line across the menu, 4 px
@@ -159,7 +256,7 @@ pub fn menu_row_lit(response: &Response) -> bool {
 /// fill is the menu's lit one whatever the pointer does (a sheet's row
 /// drawn as hovered).
 fn drawn_lit(ui: &Ui, response: &Response) -> bool {
-    let lit_fill = theme::applied(ui.ctx()).map(|t| t.tokens().accent_fill);
+    let lit_fill = theme::applied_tokens(ui.ctx()).map(|t| t.accent_fill);
     menu_row_lit(response)
         || (response.enabled() && Some(ui.style().interact(response).weak_bg_fill) == lit_fill)
 }
@@ -178,12 +275,12 @@ fn lit_look(ui: &Ui, response: &Response, on: bool) -> (Look, bool) {
 /// Space toggles it. A check box to a screen reader, named by its words.
 /// egui's check box where no theme was applied.
 pub fn menu_check<'a>(ui: &mut Ui, checked: &'a mut bool, atoms: impl IntoAtoms<'a>) -> Response {
-    let Some(theme) = theme::applied(ui.ctx()) else {
+    let Some(theme) = theme::applied_tokens(ui.ctx()) else {
         return ui.checkbox(checked, atoms);
     };
     menu_mark_row(
         ui,
-        theme.tokens(),
+        theme,
         Role::CheckBox,
         atoms.into_atoms(),
         |r| {
@@ -204,12 +301,12 @@ pub fn menu_check<'a>(ui: &mut Ui, checked: &'a mut bool, atoms: impl IntoAtoms<
 /// circle in the room of a row's icon). A radio button to a screen
 /// reader. egui's radio where no theme was applied.
 pub fn menu_radio<'a>(ui: &mut Ui, selected: bool, atoms: impl IntoAtoms<'a>) -> Response {
-    let Some(theme) = theme::applied(ui.ctx()) else {
+    let Some(theme) = theme::applied_tokens(ui.ctx()) else {
         return ui.radio(selected, atoms);
     };
     menu_mark_row(
         ui,
-        theme.tokens(),
+        theme,
         Role::RadioButton,
         atoms.into_atoms(),
         |_| selected,
@@ -300,8 +397,8 @@ impl MenuKeys {
         if !ui.is_rect_visible(rect) {
             return;
         }
-        let color = match (lit, theme::applied(ui.ctx())) {
-            (true, Some(theme)) => theme.tokens().on_fill,
+        let color = match (lit, theme::applied_tokens(ui.ctx())) {
+            (true, Some(theme)) => theme.on_fill,
             _ => ui.visuals().weak_text_color(),
         };
         ui.painter().galley_with_override_text_color(rect.min, self.galley.clone(), color);
@@ -352,4 +449,139 @@ pub fn menu_form<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
             add(ui)
         })
         .inner
+}
+
+/// A group of a context menu's rows. Every menu has its groups in the one
+/// order of [`MENU_GROUPS`], whatever it was opened on, so that a builder
+/// finds a command at the same height in each (`docs/style-guide.md`,
+/// Context Menus). A menu leaves out the groups it has no rows for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MenuGroup {
+    /// A line that says what the menu acts on, where that is not the one
+    /// thing under the pointer: "3 objects chosen", "Tile 2, 3", why an
+    /// area is read-only.
+    About,
+    /// What opens the thing, looks at it or goes somewhere from it, and
+    /// changes nothing: Edit or View (what a double-click does) first,
+    /// Preview, Open in Moonglow Viewer, its parts (Conversation,
+    /// Inventory), Go To, Find in Palette, Find References.
+    Open,
+    /// The commands that change the thing, which every thing of its sort
+    /// has: Adjust Location…, Position, Arrange, Rename…, Lock.
+    Edit,
+    /// The commands of this kind of thing alone: a door's Initial State, a
+    /// placeable's Make Static, a creature's Levelup Wizard…, an area's
+    /// Placeables.
+    Kind,
+    /// Cut, Copy, Paste and what copies a text of the thing (Copy Name,
+    /// Copy ResRef), then Edit Copy… (a copy under a new name).
+    Clipboard,
+    /// What makes something new here, or acts at the point clicked: New
+    /// Creature…, Add Category…, Add Light Here, Set Start Location Here,
+    /// Test From Here.
+    New,
+    /// How the thing is listed, shown or selected, the thing itself left
+    /// as it is: Add to Favorites, Hide Column, Bookmark, Select All
+    /// Listed, a window's Minimize.
+    View,
+    /// What writes the thing out or keeps it for another place: Export,
+    /// Save As…, Extract…, Reuse.
+    Export,
+    /// The plugins' commands for the thing.
+    Plugins,
+    /// What takes the thing away: Delete, Remove, a tab's Close.
+    Delete,
+    /// Variables… and Properties, which end a menu as they end Aurora's.
+    Properties,
+}
+
+/// The order of a context menu's groups, top to bottom: the one place
+/// that decides it for every menu built with [`menu_groups`].
+pub const MENU_GROUPS: [MenuGroup; 11] = [
+    MenuGroup::About,
+    MenuGroup::Open,
+    MenuGroup::Edit,
+    MenuGroup::Kind,
+    MenuGroup::Clipboard,
+    MenuGroup::New,
+    MenuGroup::View,
+    MenuGroup::Export,
+    MenuGroup::Plugins,
+    MenuGroup::Delete,
+    MenuGroup::Properties,
+];
+
+impl MenuGroup {
+    /// Whether the group stands apart from the rows above it whatever
+    /// their number: the plugins' commands (not Moonglow's own), what
+    /// takes the thing away, and the menu's last rows.
+    pub fn set_apart(self) -> bool {
+        matches!(self, MenuGroup::Plugins | MenuGroup::Delete | MenuGroup::Properties)
+    }
+}
+
+/// A context menu's rows, group by group: `add` is called once for each
+/// group of [`MENU_GROUPS`], in that order, and adds the rows the menu
+/// has for it (none for a group it leaves out), so the order of a menu's
+/// rows is the kit's and not the order its code was written in.
+///
+/// The separators are the kit's too, by one rule: a separator stands
+/// above and below every group of two rows or more, below the
+/// [`MenuGroup::About`] line, and above the groups set apart
+/// ([`MenuGroup::set_apart`]: the plugins' commands, Delete, Properties);
+/// groups of one row run together. None begins or ends a menu, and no
+/// two meet, since a group with no rows draws nothing. `add` draws no
+/// separator between groups itself (one inside a group, between two sets
+/// of its rows, is its own).
+///
+/// Whether a group has several rows is known only once it is drawn, so
+/// the separator above one is placed by what the menu's frame before
+/// drew (a menu's first frame is its sizing pass, which is not shown).
+///
+/// For the rows of a menu, a submenu's too (the groups of a submenu are
+/// its own): `mg_uikit::context_menu(&r, |ui| mg_uikit::menu_groups(ui,
+/// |ui, group| match group { MenuGroup::Open => { … } _ => {} }))`.
+pub fn menu_groups(ui: &mut Ui, mut add: impl FnMut(&mut Ui, MenuGroup)) {
+    let themed = theme::applied(ui.ctx()).is_some();
+    let gap = if themed { MENU_SEPARATOR } else { ui.spacing().item_spacing.y.max(6.0) };
+    // The group drawn last, and whether it stands apart from the next
+    // (it has several rows, or is the menu's About line).
+    let mut above: Option<bool> = None;
+    // Which groups had several rows the frame before, and which have now.
+    let id = ui.scope_id().with("mg-uikit menu groups");
+    let before: [bool; MENU_GROUPS.len()] = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let mut now = [false; MENU_GROUPS.len()];
+    for (at, group) in MENU_GROUPS.into_iter().enumerate() {
+        let apart = above.is_some_and(|ends| ends || group.set_apart() || before[at]);
+        // The group's rows in a child of the menu, a separator's height
+        // down where one would stand: whether the group has rows is known
+        // only once `add` has drawn them, and a separator is drawn before
+        // them or not at all.
+        let room = ui.available_rect_before_wrap();
+        let top = room.top() + if apart { gap } else { 0.0 };
+        let rows = Rect::from_min_max(pos2(room.left(), top), room.max.max(pos2(room.left(), top)));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rows).layout(*ui.layout()));
+        add(&mut child, group);
+        let drawn = child.min_rect();
+        if drawn.height() <= 0.0 {
+            continue;
+        }
+        if apart && !ui.is_sizing_pass() {
+            let color = match themed {
+                true => ui.tokens().line_soft,
+                false => ui.visuals().widgets.noninteractive.bg_stroke.color,
+            };
+            let y = (room.top() + (gap - 1.0) / 2.0).round();
+            let line = Rect::from_min_max(pos2(room.left(), y), pos2(room.right(), y + 1.0));
+            ui.painter().rect_filled(line, 0.0, color);
+        }
+        ui.allocate_rect(drawn.with_min_y(room.top()), Sense::hover());
+        let several = drawn.height() > 1.5 * ui.spacing().interact_size.y;
+        now[at] = several;
+        above = Some(several || group == MenuGroup::About);
+    }
+    if now != before {
+        ui.data_mut(|d| d.insert_temp(id, now));
+        ui.ctx().request_repaint();
+    }
 }

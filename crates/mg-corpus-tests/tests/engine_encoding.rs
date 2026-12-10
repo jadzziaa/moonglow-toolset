@@ -7,7 +7,6 @@ use std::time::Duration;
 use mg_core::{Codepage, ResType};
 use mg_gff::{Gff, Struct, Value};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -77,7 +76,7 @@ struct Setup<'a> {
 /// Runs the probe as `setup` has it.
 fn probe(root: &std::path::Path, name: &str, setup: Setup<'_>) -> (String, Vec<String>) {
     let Setup { hak: in_hak, module: in_module, overridden, language, codepage } = setup;
-    let gd = GameData::open(&GameInstall::new(root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(root, None, "en"));
     let data = gd.resman.get(&ResKey::parse("nw_chicken", ResType::UTC).unwrap()).unwrap();
     let mut utc = Gff::read(&data).unwrap();
     utc.root.set("TemplateResRef", Value::ResRef(b"mg_encoding".to_vec()));

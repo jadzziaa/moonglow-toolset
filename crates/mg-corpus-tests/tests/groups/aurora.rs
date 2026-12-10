@@ -32,6 +32,10 @@ mod aurora_levelup;
 mod aurora_lighting_scheme;
 #[path = "../aurora_new.rs"]
 mod aurora_new;
+#[path = "../aurora_new_palette.rs"]
+mod aurora_new_palette;
+#[path = "../aurora_off_walkable.rs"]
+mod aurora_off_walkable;
 #[path = "../aurora_palette_add.rs"]
 mod aurora_palette_add;
 #[path = "../aurora_palettes.rs"]
@@ -54,3 +58,5 @@ mod aurora_transitions;
 mod aurora_trigger_order;
 #[path = "../aurora_update_instances.rs"]
 mod aurora_update_instances;
+#[path = "../shared_game/mod.rs"]
+mod shared_game;

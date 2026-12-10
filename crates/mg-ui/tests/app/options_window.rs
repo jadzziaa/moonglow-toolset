@@ -97,7 +97,7 @@ fn change_every_page(h: &mut Harness<'_, Moonglow>) {
     click_in_sight(h, "Middle drag moves the view");
     page_row(h, "General").click();
     settle(h);
-    click_in_sight(h, "Light theme");
+    choose_theme(h, "Light");
     let size = (h.get_all_by_label("Interface size"))
         .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
         .unwrap();
@@ -651,13 +651,16 @@ fn verify_s_field_says_what_each_glob_matched() {
             key("zcn01", ResType::SET),
             key("helm_271", ResType::MDL),
         ],
-        vec!["hak:cep2_core7".to_string()],
+        vec!["hak:cep2_core7".to_string(), "hak:cep2_tex".to_string()],
     )));
-    found.project = vec!["tilesets".into(), "helm_27?.mdl".into(), "gone_*.2da".into()];
+    found.project =
+        vec!["tilesets".into(), "helm_27?.mdl".into(), "gone_*.2da".into(), "cep2_t*.hak".into()];
     verify_field(&h).click();
     settle(&mut h);
     h.event(egui::Event::Text(
-        "ASHTO_25?.mdl, [tz]cn01.set nothing_*.mdl {helm,ashto}_27*.mdl [tz.set".into(),
+        "ASHTO_25?.mdl, [tz]cn01.set nothing_*.mdl {helm,ashto}_27*.mdl [tz.set \
+         hak:cep2_{core7,tex} gone*.hak"
+            .into(),
     ));
     settle(&mut h);
     for line in [
@@ -670,6 +673,9 @@ fn verify_s_field_says_what_each_glob_matched() {
         "gone_*.2da (from the project) leaves nothing out: no resource of the module or its \
          custom content matches it",
         "The project also leaves out: tilesets",
+        "hak:cep2_{core7,tex}: 2 haks",
+        "cep2_t*.hak: 1 hak (from the project)",
+        "gone*.hak (from Options) leaves nothing out: no hak of the module matches it",
         "Not kept: not a glob Verify can read: [tz.set: missing ']'",
     ] {
         assert!(h.query_by_label(line).is_some(), "{line}");
@@ -678,13 +684,16 @@ fn verify_s_field_says_what_each_glob_matched() {
     verify_field(&h).click();
     settle(&mut h);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    h.event(egui::Event::Text("{helm,ashto}_27*.mdl, tcn01.set".into()));
+    h.event(egui::Event::Text("{helm,ashto}_27*.mdl, tcn01.set, hak:cep2_{core7,tex}".into()));
     settle(&mut h);
     assert!(h.query_by_label_contains("tcn01.set:").is_none());
     assert!(h.query_by_label("{helm,ashto}_27*.mdl: 1 resource").is_some());
     h.get_by_label("Options header").get_by_label("OK").click();
     settle(&mut h);
-    assert_eq!(h.state().settings.verify_skip, ["{helm,ashto}_27*.mdl", "tcn01.set"]);
+    assert_eq!(
+        h.state().settings.verify_skip,
+        ["{helm,ashto}_27*.mdl", "tcn01.set", "hak:cep2_{core7,tex}"]
+    );
 }
 
 /// Options › Test Module (GitHub issue 52): the game by default, and its
@@ -855,7 +864,7 @@ fn smooth_scrolling_is_an_appearance_option_ticked_by_default() {
     assert!(ticked(&h), "ticked by default");
     assert!(mg_uikit::scrolling::is_smooth(&h.ctx), "smooth by default");
     // (In Appearance: under the theme, before the graphics backend.)
-    let theme = apart(&h, "Light theme").rect();
+    let theme = theme_dropdown(&mut h).rect();
     let row = apart(&h, "Smooth scrolling").rect();
     assert!(row.top() >= theme.bottom() && (row.left() - theme.left()).abs() < 1.0, "{row:?}");
     for on in [false, true] {

@@ -192,8 +192,8 @@ enum Cmd {
         /// ttr01.set, with its tiles' models; a 2DA; a model), or the
         /// resources a glob matches on their whole name, whatever the case
         /// (ashto_*.mdl, [tz]cn01.set, c_horse_pack?.mdl, {a,b}.2da: the
-        /// glob rule of moonglow.toml's [used]). Added to the project's
-        /// [verify] skip. A word that leaves nothing out is warned of.
+        /// glob rule of moonglow.toml's [used]). A hak's name takes the
+        /// same globs (hak:cep2*). Added to the project's [verify] skip. A word that leaves nothing out is warned of.
         #[arg(long, value_name = "WHAT", value_parser = verify_skip)]
         skip: Vec<String>,
         /// Make the fixes of this check's findings and save (repeatable):
@@ -1194,7 +1194,9 @@ enum Cmd {
         fields: Vec<String>,
         /// The blueprints of a palette grouping's group (the project
         /// file's `[palette.*]`): `kind/Tables`, `kind/Other` for those no
-        /// group takes; the grouping by its id or its title. Those of the
+        /// group takes; the grouping by its id or its title. The built-in
+        /// Source grouping is in every project: `Source:Game` (or `/`),
+        /// `Source:Haks`, `Source:Module`, `Source:Override`. Those of the
         /// standard palettes (the game's and the haks') and the module's
         /// custom ones it is offered in; --type, --name and --resref narrow
         /// them. Given several times, as the palette's Filter: in one of the
@@ -1851,6 +1853,12 @@ fn vars(
             "runtime": d.runtime,
             "values": values,
             "help": d.help,
+            "default": d.default,
+            "bool": d.boolean,
+            "form": d.form,
+            "tag": d.tag.map(|o| o.name()),
+            "resref": d.resref.and_then(|r| r.extension()),
+            "label": d.label,
         }));
     }
     out.json = json!({ "undescribed": p.variables.undescribed, "variables": rows });
@@ -5693,19 +5701,22 @@ fn palette_group_found(
     let groupings = &m.project_file.palette;
     let all = || -> String {
         let all: Vec<String> =
-            groupings.list.iter().map(|g| format!("{} ({})", g.id, g.title)).collect();
-        match all.is_empty() {
-            true => "the project file has none ([palette.*] in moonglow.toml)".into(),
-            false => format!("the project's are {}", all.join(", ")),
-        }
+            groupings.every().map(|g| format!("{} ({})", g.id, g.title)).collect();
+        format!("the groupings are {}", all.join(", "))
     };
     // Each spec checked: its grouping and its group (or Other), named by
     // the grouping's id and the group's own name from here on.
     let mut chosen: Vec<(&Grouping, Option<usize>)> = Vec::new();
     for spec in specs {
-        let (which, group) = spec.split_once('/').with_context(|| {
-            format!("--palette-group {spec}: a grouping and one of its groups, kind/Tables")
-        })?;
+        // (`kind/Tables`, or `Source:Game`: the grouping before the first
+        // slash or colon, so a group's name may hold either.)
+        let (which, group) =
+            spec.find(['/', ':']).map(|at| (&spec[..at], &spec[at + 1..])).with_context(|| {
+                format!(
+                    "--palette-group {spec}: a grouping and one of its groups, kind/Tables or \
+                     Source:Game"
+                )
+            })?;
         let Some(g) = groupings.find(which) else {
             bail!("--palette-group {spec}: there is no grouping {which:?}: {}", all());
         };
@@ -5755,14 +5766,16 @@ fn palette_group_found(
         nodes: &[PaletteNode],
         path: &str,
         name: &dyn Fn(&PaletteName) -> String,
-        out: &mut Vec<(mg_core::ResRef, String, String)>,
+        out: &mut Vec<(mg_core::ResRef, String, String, Option<mg_module::palette::Source>)>,
     ) {
         for n in nodes {
             let here = match path {
                 "" => name(&n.name),
                 _ => format!("{path} / {}", name(&n.name)),
             };
-            out.extend(n.blueprints.iter().map(|b| (b.resref, name(&b.name), here.clone())));
+            out.extend(
+                n.blueprints.iter().map(|b| (b.resref, name(&b.name), here.clone(), b.source)),
+            );
             walk(&n.children, &here, name, out);
         }
     }
@@ -5797,13 +5810,15 @@ fn palette_group_found(
         for (source, palette) in [("standard", standard), ("custom", custom)] {
             let Some(palette) = palette else { continue };
             let mut entries = Vec::new();
-            walk(&Palette::read(&palette).nodes, "", &text, &mut entries);
-            let keyed: Vec<(mg_core::ResRef, &str)> =
-                entries.iter().map(|(r, n, _)| (*r, n.as_str())).collect();
+            let mut palette = Palette::read(&palette);
+            palette.find_sources(kind, Some(m), &game.resman);
+            walk(&palette.nodes, "", &text, &mut entries);
+            let keyed: Vec<mg_module::palette_groups::Keyed> =
+                entries.iter().map(|(r, n, _, s)| (*r, n.as_str(), *s)).collect();
             let sorts: Vec<_> = named.iter().map(|g| g.sort(kind, &keyed)).collect();
             let pairs: Vec<_> = named.iter().copied().zip(&sorts).collect();
             let passed = filter(&pairs, entries.len(), &as_chosen);
-            for ((b_resref, b_name, category), _) in
+            for ((b_resref, b_name, category, from), _) in
                 entries.iter().zip(&passed.pass).filter(|(_, p)| **p)
             {
                 let folded = mg_core::text::fold(b_name);
@@ -5826,6 +5841,7 @@ fn palette_group_found(
                     "name": b_name,
                     "palette": source,
                     "category": category,
+                    "source": from.map(mg_module::palette::Source::name),
                 }));
             }
         }
@@ -6129,7 +6145,12 @@ fn verify(
     let mut skip = skip.clone();
     skip.extend(&m.project_file.verify_skip, mg_module::doctor::Given::Project);
     times.time("what is left out", || skip.resolve(&rm));
-    skip.unmatched_warnings().into_iter().for_each(|w| out.note(format!("warning: {w}")));
+    // (A word of the project's that couldn't be read is said among these,
+    // as a warning, and not twice.)
+    out.notes.retain(|n| !m.project_file.verify_refused.contains(n));
+    (m.project_file.verify_refused_warnings().into_iter())
+        .chain(skip.unmatched_warnings())
+        .for_each(|w| out.note(format!("warning: {w}")));
     let skip = &skip;
     // A project's compiled scripts are build output (its tree holds only
     // sources): those its build compiles are compiled here, in memory, as
@@ -6272,6 +6293,9 @@ fn verify(
             said.insert("from".into(), skip.given(w).iter().map(|g| g.id()).collect());
             if let Some(m) = skip.matched(w) {
                 said.insert("matched".into(), m.iter().map(|k| k.to_string()).collect());
+            }
+            if let Some(h) = skip.matched_haks(w) {
+                said.insert("matched".into(), h.iter().cloned().collect());
             }
             (w.clone(), serde_json::Value::Object(said))
         }).collect::<serde_json::Map<_, _>>(),

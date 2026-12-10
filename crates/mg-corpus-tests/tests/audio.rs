@@ -19,7 +19,7 @@ fn sounds(rm: &ResMan) -> Vec<ResKey> {
 #[test]
 fn every_game_sound_decodes() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let all = sounds(&rm);
     assert!(all.len() > 12_000, "{} sounds", all.len());
     let all = sweep(all, 10);
@@ -64,7 +64,7 @@ fn every_game_sound_decodes() {
 fn the_game_s_own_music_and_ambient_rows_are_heard() {
     use mg_audio::Role;
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut rows = Vec::new();
     for (table, role) in [("ambientmusic", Role::Music), ("ambientsound", Role::Ambient)] {
         let data = rm.get(&ResKey::parse(table, ResType::TWODA).unwrap()).unwrap();
@@ -120,7 +120,7 @@ fn the_game_s_own_sound_blueprints_name_only_two_sounds_it_does_not_play() {
     use mg_audio::Role;
     use mg_module::sounds::{Unheard, unheard_by};
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let all: Vec<ResKey> =
         rm.list(ResType::UTS).into_iter().map(|r| ResKey::new(r, ResType::UTS)).collect();
     let blueprints = all.len();
@@ -207,7 +207,7 @@ fn sounds_agree_with_ffmpeg() {
         eprintln!("skipped: no ffmpeg");
         return;
     }
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let dir = mg_testkit::scratch_dir("audio-ffmpeg");
     let all = sounds(&rm);
     // Every 60th sound and every music track's first few: each container.
@@ -219,30 +219,34 @@ fn sounds_agree_with_ffmpeg() {
         .collect();
     // (A sample of the sample on an everyday run.)
     let picked = sweep(picked, 6);
-    let mut wrong = Vec::new();
-    for (name, data) in &picked {
-        let Some((kind, range)) = mg_audio::container(data) else { continue };
-        // ffmpeg is given what the game decodes: the MP3 after the header.
-        let ext = if kind == mg_audio::Container::Mp3 { "mp3" } else { "wav" };
-        let Some(theirs) = ffmpeg(&data[range], &dir, &format!("probe.{ext}")) else {
-            wrong.push(format!("{name}: ffmpeg failed"));
-            continue;
-        };
-        let ours = mg_audio::decode(data).unwrap();
-        // MP3 encoder delay and padding may be trimmed differently: two
-        // frames (2 × 1152 samples) of slack.
-        let slack = if kind == mg_audio::Container::Mp3 { 2304 } else { 0 };
-        if (ours.rate, ours.channels) != (theirs.0, theirs.1)
-            || ours.frames().abs_diff(theirs.2) > slack
-        {
-            wrong.push(format!(
-                "{name}: {}/{}/{} vs ffmpeg {theirs:?}",
-                ours.rate,
-                ours.channels,
-                ours.frames()
-            ));
-        }
-    }
+    let wrong: Vec<String> = picked
+        .par_iter()
+        .enumerate()
+        .filter_map(|(i, (name, data))| {
+            let (kind, range) = mg_audio::container(data)?;
+            // ffmpeg is given what the game decodes: the MP3 after the header.
+            let ext = if kind == mg_audio::Container::Mp3 { "mp3" } else { "wav" };
+            let Some(theirs) = ffmpeg(&data[range], &dir, &format!("probe-{i}.{ext}")) else {
+                return Some(format!("{name}: ffmpeg failed"));
+            };
+            let ours = mg_audio::decode(data).unwrap();
+            // MP3 encoder delay and padding may be trimmed differently: two
+            // frames (2 × 1152 samples) of slack.
+            let slack = if kind == mg_audio::Container::Mp3 { 2304 } else { 0 };
+            if (ours.rate, ours.channels) != (theirs.0, theirs.1)
+                || ours.frames().abs_diff(theirs.2) > slack
+            {
+                Some(format!(
+                    "{name}: {}/{}/{} vs ffmpeg {theirs:?}",
+                    ours.rate,
+                    ours.channels,
+                    ours.frames()
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
     eprintln!("{} sounds compared", picked.len());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

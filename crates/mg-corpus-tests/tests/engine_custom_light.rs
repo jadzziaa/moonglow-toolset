@@ -18,7 +18,6 @@ use mg_module::lights::{
 };
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -60,7 +59,7 @@ fn the_engine_reads_a_custom_light_from_its_hak() {
     let user = dir.join("user");
     std::fs::create_dir_all(user.join("hak")).unwrap();
     // (The game's own data: the hak is new, as Custom Light makes one.)
-    let game = GameData::open(&GameInstall::new(&root, Some(user.clone()), "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, Some(user.clone()), "en"));
     let spec = LightSpec { color: [255, 60, 20], radius: 6.0, ..Default::default() };
     let hak = new_hak(&user.join("hak"), "mg_lights").unwrap();
     let p = plan(&game.resman, game.codepage(), spec, hak.clone(), None).unwrap();

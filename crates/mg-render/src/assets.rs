@@ -178,6 +178,14 @@ fn image_of(rm: &ResMan, name: &str) -> Option<(Option<Mtr>, ResRef)> {
     Some((mtr, image))
 }
 
+/// Whether a mesh textured `name` (a texture or an MTR) is the game's
+/// water: its image's TXI has `bumpmaptexture shinywater`, as the
+/// renderer reads it to draw the mesh as water.
+pub fn is_water(rm: &ResMan, name: &str) -> bool {
+    let Some((_, image)) = image_of(rm, name) else { return false };
+    rm.get(&ResKey::new(image, ResType::TXI)).is_ok_and(|d| Txi::parse(&d).water())
+}
+
 impl Assets for ResMan {
     fn source(&self) -> Option<&mg_resman::Identity> {
         Some(self.identity())
@@ -197,9 +205,14 @@ impl Assets for ResMan {
             let read = |palette: &'static str| read_palette(self, palette);
             Some(plt_colored(&Plt::read(&data).ok()?, colors.unwrap_or([0; 10]), kept, read))
         };
+        // A texture with the rippling procedure (not shiny water) is read
+        // from its TGA wherever that is ([`ResMan::texture_tga_first`]).
+        let rippling = txi.reads_tga_first();
         let mut loaded = None;
         let mut plain = || {
-            let (t, d) = loaded.get_or_insert_with(|| self.texture(image)).as_ref()?;
+            let read =
+                || if rippling { self.texture_tga_first(image) } else { self.texture(image) };
+            let (t, d) = loaded.get_or_insert_with(read).as_ref()?;
             mg_image::read(*t, d).ok()
         };
         // Asked for in colors (a creature's or an item's part) and not
@@ -331,6 +344,63 @@ mod tests {
         assert_eq!(rm.shader_origin("nowhere"), None);
     }
 
+    /// A 4 by 4 DXT1 DDS under the standard header, one block of gray `v`.
+    fn gray_dxt1(v: u8) -> Vec<u8> {
+        let mut h = b"DDS ".to_vec();
+        for x in [124u32, 0x1007, 4, 4, 8, 0, 1] {
+            h.extend(x.to_le_bytes());
+        }
+        h.extend([0; 44]);
+        h.extend(32u32.to_le_bytes());
+        h.extend(4u32.to_le_bytes());
+        h.extend(*b"DXT1");
+        h.extend([0; 20]);
+        h.extend(0x1000u32.to_le_bytes());
+        h.extend([0; 16]);
+        // (One block, both colors gray `v` in 5:6:5.)
+        let c: u16 = u16::from(v >> 3) << 11 | u16::from(v >> 2) << 5 | u16::from(v >> 3);
+        h.extend(c.to_le_bytes());
+        h.extend(c.to_le_bytes());
+        h.extend([0; 4]);
+        h
+    }
+
+    /// A texture with the rippling procedure is read from its TGA, as the
+    /// client reads it (`procedure_dds_beside_tga`): over a DDS of it in
+    /// the same layer (the game's `tde01_lava01`, both in the key), and
+    /// over a DDS in a higher layer (`override/` over the key); from its
+    /// DDS where it has no TGA. Without the procedure, and for shiny water,
+    /// the DDS first in each class of layers, as before.
+    #[test]
+    fn a_rippling_texture_is_read_from_its_tga() {
+        let key = |n: &str, t| ResKey::new(ResRef::from_str(n).unwrap(), t);
+        let tga = mg_image::write_tga(&palette_of([200, 40, 10, 255]));
+        let ripple = b"proceduretype arturo\r\ndistort 1\r\nspeed 5\r\n".to_vec();
+        let water = b"bumpmaptexture shinywater\nproceduretype arturo\n".to_vec();
+        let mut game = MemContainer::new();
+        for name in ["lava", "lava_over", "lava_dds", "plain", "pool"] {
+            game.insert(key(name, ResType::DDS), gray_dxt1(60));
+            if name != "lava_dds" {
+                game.insert(key(name, ResType::TGA), tga.clone());
+            }
+        }
+        for name in ["lava", "lava_over", "lava_dds"] {
+            game.insert(key(name, ResType::TXI), ripple.clone());
+        }
+        game.insert(key("pool", ResType::TXI), water);
+        let mut over = MemContainer::new();
+        over.insert(key("lava_over", ResType::DDS), gray_dxt1(60));
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "key:nwn_base", LayerClass::Key, game);
+        rm.add(priority::OVERRIDE, "override", LayerClass::Directory, over);
+        let format = |name: &str| Assets::texture(&rm, name).unwrap().texture.format;
+        assert_eq!(format("lava"), mg_image::Format::Rgba8, "the TGA beside the DDS");
+        assert_eq!(format("lava_over"), mg_image::Format::Rgba8, "the TGA under the DDS");
+        assert_eq!(format("lava_dds"), mg_image::Format::Bc1, "the DDS, no TGA");
+        assert_eq!(format("plain"), mg_image::Format::Bc1, "no procedure: the DDS");
+        assert_eq!(format("pool"), mg_image::Format::Bc1, "shiny water: the DDS");
+    }
+
     /// A PLT of `layers`' pixels, one a layer, gray 0.
     fn plt_of(layers: &[u8]) -> Vec<u8> {
         let mut f = b"PLT V1  ".to_vec();
@@ -422,27 +492,8 @@ mod tests {
         };
         game.insert(key("pmh0_chest234", ResType::PLT), plt_of(&[0]));
         game.insert(key("pmh0_chest234", ResType::DDS), luminance(60));
-        let gray_dxt1 = {
-            let mut h = b"DDS ".to_vec();
-            for x in [124u32, 0x1007, 4, 4, 8, 0, 1] {
-                h.extend(x.to_le_bytes());
-            }
-            h.extend([0; 44]);
-            h.extend(32u32.to_le_bytes());
-            h.extend(4u32.to_le_bytes());
-            h.extend(*b"DXT1");
-            h.extend([0; 20]);
-            h.extend(0x1000u32.to_le_bytes());
-            h.extend([0; 16]);
-            // (One block, both colors gray 60 in 5:6:5.)
-            let c: u16 = (60 >> 3) << 11 | (60 >> 2) << 5 | 60 >> 3;
-            h.extend(c.to_le_bytes());
-            h.extend(c.to_le_bytes());
-            h.extend([0; 4]);
-            h
-        };
         game.insert(key("pmh0_chest235", ResType::PLT), plt_of(&[0]));
-        game.insert(key("pmh0_chest235", ResType::DDS), gray_dxt1);
+        game.insert(key("pmh0_chest235", ResType::DDS), gray_dxt1(60));
         // (An MTR over a PLT that has a TGA too: the TGA.)
         game.insert(key("with_mtr", ResType::MTR), b"renderhint NormalAndSpecMapped\n".to_vec());
         game.insert(key("with_mtr", ResType::PLT), plt_of(&[0]));

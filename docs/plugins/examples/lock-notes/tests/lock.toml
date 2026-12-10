@@ -1,0 +1,71 @@
+# The plugin's own tests: `mg plugin test docs/plugins/examples/lock-notes`.
+# The page is tested as a panel is (`shows`), with what Properties shows
+# as what is selected; its commands with the page's values (`values`).
+module = "module"
+
+[[test]]
+name = "nothing open: what to open"
+panel = "lock"
+shows = ["Open the Properties of a door or a placeable."]
+
+[[test]]
+name = "a locked door: its key, its DCs, and its note"
+panel = "lock"
+select = ["tavern.git/Door List[0]"]
+shows = ["Locked: Yes", "Key: cellar_key", "Key required: Yes", "Unlock DC: 25", "Lock DC: 15", "Note: Only the innkeeper has the key"]
+
+[[test]]
+name = "a chest not locked, with no note"
+panel = "lock"
+select = ["tavern.git/Placeable List[0]"]
+shows = ["Locked: No", "Key: None", "Unlock DC: 18"]
+
+[[test]]
+name = "two edited together: the first shown"
+panel = "lock"
+select = ["tavern.git/Door List[0]", "tavern.git/Placeable List[0]"]
+shows = ["2 edited together: the first is shown", "Key: cellar_key"]
+
+[[test]]
+name = "the note's command sets it on each, the old one replaced"
+command = "set-note"
+select = ["tavern.git/Door List[0]", "tavern.git/Placeable List[0]"]
+values = { note = "Trapped" }
+[[test.field]]
+resource = "tavern.git"
+field = "/Door List[0]/VarTable[0]/Value"
+value = "Trapped"
+[[test.field]]
+resource = "tavern.git"
+field = "/Door List[0]/VarTable[1]"
+absent = true
+[[test.field]]
+resource = "tavern.git"
+field = "/Placeable List[0]/VarTable[0]/Value"
+value = "Trapped"
+
+[[test]]
+name = "an empty note takes the variable off"
+command = "set-note"
+select = ["tavern.git/Door List[0]"]
+values = { note = "" }
+[[test.field]]
+resource = "tavern.git"
+field = "/Door List[0]/VarTable[0]"
+absent = true
+
+[[test]]
+name = "Clear Note takes it off"
+command = "clear-note"
+select = ["tavern.git/Door List[0]"]
+[[test.field]]
+resource = "tavern.git"
+field = "/Door List[0]/VarTable[0]"
+absent = true
+
+[[test]]
+name = "run from a menu, with no page's values: nothing"
+command = "set-note"
+select = ["tavern.git/Door List[0]"]
+edits = 0
+log = ["Type the note on the Lock Notes page"]

@@ -3,7 +3,7 @@
 //! swatches.
 //!
 //! Their chrome colors come from the applied theme's tokens
-//! ([`crate::theme::applied`]); where no theme was applied they are
+//! ([`crate::theme::applied_tokens`]); where no theme was applied they are
 //! egui's visuals' as before the redesign (the strong text color, the
 //! separators' stroke), so that an application that has not applied a
 //! theme looks as it did.
@@ -36,8 +36,8 @@ const HEADING_ROOM: f32 = 6.0;
 /// `get_by_label`), as any label does: [`crate::FieldLabels`].
 pub fn field_label(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     let text = egui::RichText::new(text);
-    match theme::applied(ui.ctx()) {
-        Some(t) => ui.label(text.color(t.tokens().text)),
+    match theme::applied_tokens(ui.ctx()) {
+        Some(t) => ui.label(text.color(t.text)),
         None => ui.label(text.strong()),
     }
 }
@@ -47,14 +47,14 @@ pub fn field_label(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
 /// for.
 pub fn table_heading(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
     let bold = fonts::bold();
-    let applied = theme::applied(ui.ctx());
+    let applied = theme::applied_tokens(ui.ctx());
     let size = match applied {
         Some(_) => metrics::HEADING_SIZE,
         None => egui::TextStyle::Body.resolve(ui.style()).size * HEADING_SCALE,
     };
     let mut text = egui::RichText::new(text).size(size);
     text = match applied {
-        Some(t) => text.color(t.tokens().text),
+        Some(t) => text.color(t.text),
         None => text.strong(),
     };
     // (Until the fonts are in, the first frame, the color and size alone.)
@@ -77,7 +77,7 @@ pub fn section_heading(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
 }
 
 fn section_heading_rule(ui: &mut Ui, heading: egui::Response) -> egui::Response {
-    let applied = theme::applied(ui.ctx());
+    let applied = theme::applied_tokens(ui.ctx());
     if applied.is_some() {
         ui.add_space(metrics::GAP_S - ui.spacing().item_spacing.y);
     }
@@ -87,7 +87,7 @@ fn section_heading_rule(ui: &mut Ui, heading: egui::Response) -> egui::Response 
     let width = if pane.is_finite() { pane * share } else { heading.rect.width() };
     let (rule, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
     let color = match applied {
-        Some(t) => t.tokens().line_soft,
+        Some(t) => t.line_soft,
         None => ui.visuals().widgets.noninteractive.bg_stroke.color,
     };
     ui.painter().hline(rule.x_range(), rule.center().y, egui::Stroke::new(1.0, color));
@@ -182,8 +182,8 @@ pub fn palette_swatches_to(
 ) -> Option<u8> {
     let mut clicked = None;
     ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
-    let stroke = match theme::applied(ui.ctx()) {
-        Some(t) => egui::Stroke::new(1.0, t.tokens().accent),
+    let stroke = match theme::applied_tokens(ui.ctx()) {
+        Some(t) => egui::Stroke::new(1.0, t.accent),
         None => ui.visuals().selection.stroke,
     };
     for row in 0..=last / 16 {
@@ -397,7 +397,7 @@ pub fn section_heading_with(
     note: Option<&str>,
     end: impl FnOnce(&mut Ui),
 ) -> egui::Response {
-    let applied = theme::applied(ui.ctx());
+    let applied = theme::applied_tokens(ui.ctx());
     let text = text.into();
     let heading = ui
         .horizontal(|ui| {
@@ -405,7 +405,7 @@ pub fn section_heading_with(
             let heading = table_heading(ui, text.clone());
             if let Some(note) = note {
                 let color = match applied {
-                    Some(t) => t.tokens().text_3,
+                    Some(t) => t.text_3,
                     None => ui.visuals().weak_text_color(),
                 };
                 let font = egui::FontId::proportional(metrics::BODY_SIZE);

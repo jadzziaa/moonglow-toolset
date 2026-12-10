@@ -3,7 +3,7 @@ type: Manual Page
 title: Coming from Aurora
 description: For builders who know Aurora - the Aurora problems Moonglow doesn't have, the habits to change, what is easy to miss, and going back to Aurora.
 tags: [manual, aurora]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:23:02Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:14:10Z }
 ---
 
 # Coming from Aurora
@@ -145,6 +145,32 @@ Moonglow does instead.
 Moonglow makes on purpose. It also lists the few Aurora features that are
 not done yet.
 
+## Where Aurora's Toolbars Went
+
+Aurora has five toolbars in one bar: File, Display, Selection Mode,
+Object Filters, and Preview. Moonglow has every command of them, in
+other places. The table tells you where each one is. Quick Open (Ctrl+P,
+then `>`) also finds each command by its Aurora name, for example
+"Select Terrain", "Show Merchants", or "Render AABB Nodes".
+
+| Aurora | Moonglow |
+|---|---|
+| File: New, Open, Save, Undo, Redo | The Top Bar (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Z). |
+| Display: Go to Start Location, Reorient Camera | The buttons under the compass, at the top right of the view. Focus Selection and View the Whole Area are there too. |
+| Selection Mode: Select Terrain, Select Objects | The tool shelf, at the left of the view: **Select Tiles** (F10) and **Select Objects**. |
+| Object Filters: Show Creatures … Show Waypoints, Show Merchants, Show Start Location, Show All, Show None | **Show**, the first control of the header's right group: **Show Creatures** … **Show Waypoints**, **Show Stores** (Aurora's Show Merchants), **Show Start Location**, **Show All**, and **Show None**. |
+| Preview: Display Shadows, Fog, Use Area Lighting | The **Lighting** popover: **Shadows**, **Fog**, and **Use Area Lighting**. In a wide window, **Shadows** is a switch with its own arrow, as Lighting is. |
+| Preview: Play Ambient Sound, Play Ambient Music, Play Placed Sounds | The **Audio** popover: **Play Ambient Sound**, **Play Ambient Music**, and **Play Placed Sounds**. |
+| Preview: Show Preview Window | The **Preview** tab of the Right Dock. |
+| Environment menu: Display Grid, Fade Geometry, Render AABB Nodes | The **Overlays** popover: **Grid**. The **Walkmesh** button: **Ground Walkmesh**. The **Lighting** popover: **Fade Geometry**. |
+| The palette's Paint Terrain | The tool shelf: **Terrain**. |
+
+Each of these controls is a command. In Aurora, these commands have no
+keys. In Moonglow, they also have no keys at first. To give one a key,
+use **Tools › Options › Keyboard**. To hide a control that you do not
+use, right-click it and choose **Hide** (see [The header's
+menus](04-areas.md#the-headers-menus)).
+
 ## Easy to miss
 
 Some of these are in Aurora too, but builders often do not see them. The
@@ -219,7 +245,7 @@ others are Moonglow's own.
 - **Keys**: You can change the keys (Tools › Options › Keyboard). At
   first they are Aurora's.
 - **Area visibility**:
-  - **Object walkmeshes** (in the Overlays popover of the area header)
+  - **Object Walkmeshes** (in the Walkmesh popover of the area header)
     shows where placeables and doors keep creatures out. It is beside
     **Ground walkmesh**.
   - **Export Minimap…** saves the map of an area as a PNG. It is under
@@ -254,7 +280,7 @@ others are Moonglow's own.
   - Ctrl+click several custom blueprints to edit them together, or to
     update all their instances at once. The right-click menu of a category
     does this for the whole category.
-  - **Edit › Edit Areas Together** (a section of the Right Dock) sets the
+  - **Edit › Edit Areas Together** (a tab, or a section of the Right Dock) sets the
     lighting, fog, weather, music, scripts, and variables of the areas that
     you check (see [Areas](04-areas.md)).
   - You can save variable sets, and sets of the parameters of a

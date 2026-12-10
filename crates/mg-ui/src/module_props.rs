@@ -42,6 +42,9 @@ pub enum Page {
     Events,
     Advanced,
     Variables,
+    /// The project's described variables as fields (`variables.toml`'s
+    /// `form = true`): listed only where one goes on the module.
+    ProjectVariables,
     Description,
     CustomContent,
 }
@@ -55,6 +58,17 @@ pub(crate) const PAGES: [(Page, &str); 6] = [
     (Page::Description, "Description"),
     (Page::CustomContent, "Custom Content"),
 ];
+
+/// The dialog's tabs for the open module: [`PAGES`], with Project
+/// Variables after Variables where the project gives the module one.
+pub(crate) fn pages_of(app: &Moonglow) -> Vec<(Page, &'static str)> {
+    let mut pages = PAGES.to_vec();
+    if crate::blueprint::project_vars::applies(app, mg_module::var_desc::Owner::Module) {
+        let at = pages.iter().position(|(p, _)| *p == Page::Variables).map_or(0, |i| i + 1);
+        pages.insert(at, (Page::ProjectVariables, crate::blueprint::project_vars::PAGE));
+    }
+    pages
+}
 
 /// Module events in Aurora's order, with its labels. Aurora hides
 /// OnModuleStart; it is shown here only when set.
@@ -123,9 +137,10 @@ fn pages(app: &mut Moonglow, ui: &mut Ui) {
     };
     // (The pages one after another on one scroll, the list at their left:
     // `module_page` keeps the page at the top.)
-    let names: Vec<&'static str> = PAGES.iter().map(|(_, n)| *n).collect();
+    let pages = pages_of(app);
+    let names: Vec<&'static str> = pages.iter().map(|(_, n)| *n).collect();
     let asked = app.module_page;
-    let mut top = PAGES.iter().position(|(p, _)| *p == asked).unwrap_or(0);
+    let mut top = pages.iter().position(|(p, _)| *p == asked).unwrap_or(0);
     let id = egui::Id::unique("module-properties-pages");
     let mut listed = crate::form_pages::list(ui, id, mg_uikit::pages::PAGES, &names, &mut top);
     let narrow = crate::form_pages::narrow(listed.body.available_width());
@@ -137,7 +152,7 @@ fn pages(app: &mut Moonglow, ui: &mut Ui) {
         crate::form_pages::page_columns(listed.body.available_width()),
     );
     scroll.show(&mut listed.body, &mut top, |ui, i| {
-        let page = PAGES[i].0;
+        let page = pages[i].0;
         // (The module's fields as a blueprint's are: `blueprint::Form`'s,
         // their typing kept, a tag of 32 characters, a slider's drag one
         // change.)
@@ -160,6 +175,10 @@ fn pages(app: &mut Moonglow, ui: &mut Ui) {
             Page::Events => events(&mut f, ui),
             Page::Advanced => advanced(&mut f, ui),
             Page::Variables => f.variables_page(ui),
+            Page::ProjectVariables => {
+                let target = crate::widgets::FieldTarget::new(key, GffPath::root(), "VarTable");
+                f.project_variables(ui, target, mg_module::var_desc::Owner::Module);
+            }
             Page::Description => f.locstring_memo(ui, "Description", ifo::MOD_DESCRIPTION.label),
             Page::CustomContent => {}
         }
@@ -167,7 +186,7 @@ fn pages(app: &mut Moonglow, ui: &mut Ui) {
     // (Unless a page asked for another while it was drawn: brought to the
     // top in the next frame.)
     match app.module_page == asked {
-        true => app.module_page = PAGES[top].0,
+        true => app.module_page = pages[top].0,
         false => ui.ctx().request_repaint(),
     }
 }

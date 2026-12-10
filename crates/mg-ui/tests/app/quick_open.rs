@@ -78,9 +78,13 @@ fn a_resource_is_opened_by_its_name() {
     let inn = ResRef::from_str("inn").unwrap();
     assert!(h.state().dock.find_tab(&Tab::Area(inn)).is_some(), "the area's tab");
     // By its ResRef too, its name shown, the ResRef and type beside it.
-    // (And a command of that word after it.)
+    // (And the commands of that word after it: the area header's toggle
+    // among them, an area being in front.)
     quick_open(&mut h, "start");
-    assert_eq!(quick_open_rows(&h), ["Village Square", "Go to Start Location"]);
+    assert_eq!(
+        quick_open_rows(&h),
+        ["Village Square", "Show Start Location", "Go to Start Location"]
+    );
     // Choosing a resource already open in a window of its own, behind
     // another tab of that window (the scripts' window holds both), brings
     // its tab to the front of the window, once, as the Module panel's

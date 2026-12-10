@@ -495,7 +495,7 @@ fn lines(app: &mut Moonglow, ui: &mut Ui) {
                 // (Chosen, not opened: Ctrl+C after its menu copies it.)
                 chosen = Some(at);
             }
-            match row_copy::row_menu(ui, &r, keyed && on, |_| false) {
+            match row_copy::row_menu(ui, &r, keyed && on, |_, _| {}) {
                 Some(row_copy::Asked::Row) => copy = Some(words.clone()),
                 Some(row_copy::Asked::All) => {
                     copy = Some(row_copy::lines(results.hits.iter().map(Hit::row)));
@@ -945,7 +945,7 @@ fn strings(ui: &mut Ui, d: &mut crate::bulk::TextReplace) -> Option<usize> {
                 if row.double_clicked() || row.triple_clicked() {
                     go = Some(i);
                 }
-                match row_copy::row_menu(ui, &row, keyed && is, |_| false) {
+                match row_copy::row_menu(ui, &row, keyed && is, |_, _| {}) {
                     Some(row_copy::Asked::Row) => copy = Some(string_line(hit)),
                     Some(row_copy::Asked::All) => {
                         copy = Some(row_copy::lines(d.hits.iter().map(|h| string_line(&h.0))));

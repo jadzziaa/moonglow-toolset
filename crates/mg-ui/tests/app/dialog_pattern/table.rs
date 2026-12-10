@@ -9,6 +9,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("area_reshape.rs:resize_window#1", &["OK", "Cancel"], None),
     ("area_reshape.rs:rotate_window#1", &["OK", "Cancel"], None),
     ("area_reshape.rs:shift_window#1", &["OK", "Cancel"], None),
+    ("tile_heights.rs:flatten_window#1", &["OK", "Cancel"], None),
     ("area_reshape.rs:tileset_window#1", &["OK", "Cancel"], None),
     ("area_tools.rs:adjust_window#1", &["OK", "Apply", "Cancel"], None),
     ("area_view.rs:set_window#1", &["OK", "Cancel"], None),
@@ -49,6 +50,7 @@ pub(crate) const ORDERS: &[(&str, &[&str], Option<&str>)] = &[
     ("nwsync_view.rs:window#1", &["Publish", "Remove Unused Data", "Upload"], None),
     ("outside.rs:window#1", &["Keep Moonglow's", "Take the Files'", "Later"], None),
     ("palette_categories.rs:delete_window#1", &["Delete", "Cancel"], None),
+    ("palette_categories.rs:new_window#1", &["Make", "Cancel"], None),
     ("palette_categories.rs:window#1", &["OK", "Use the Game's Categories", "Cancel"], None),
     (
         "palette_delete.rs:window#1",

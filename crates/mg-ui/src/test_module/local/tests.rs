@@ -36,7 +36,10 @@ fn prepared() -> Prepare {
 fn fake_game(dir: &Path, seconds: u32) -> Command {
     let mut c = Command::new("sh");
     let pid = shell_quoted(&dir.join("game.pid"));
-    c.args(["-c", &format!("echo $$ > {pid}; sleep {seconds}")]);
+    c.args(["-c", &format!("echo $$ > {pid}; exec sleep {seconds}")]);
+    c.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     c
 }
 

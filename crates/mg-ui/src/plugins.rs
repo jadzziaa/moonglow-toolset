@@ -141,6 +141,14 @@ pub struct Plugins {
     /// The open panels (API 0.6), by plugin and panel id: what each
     /// showed last, and its render under way.
     pub panels: std::collections::HashMap<(String, String), crate::plugin_kinds::PanelState>,
+    /// The panels shown as pages of Properties (API 0.15), by plugin,
+    /// panel and the objects or blueprints the page shows: each as a
+    /// pane's, and when it was last drawn (one out of sight keeps what it
+    /// showed for `plugin_kinds::PAGE_KEPT`, then is forgotten).
+    pub pages:
+        std::collections::HashMap<crate::plugin_kinds::PageKey, crate::plugin_kinds::PageState>,
+    /// The pass the pages were last looked at in (`panels_frame`).
+    pub(crate) pages_pass: u64,
     /// What the layers add to the areas' views.
     pub layers: crate::layers::Layers,
     /// Text a command copied, until the next frame puts it on the
@@ -450,8 +458,10 @@ pub(crate) fn menu_on(
 }
 
 /// The plugins' commands for what a right-click menu is on (`kinds`),
-/// after a separator, as the menu's last group before Variables and
-/// Properties: the one chosen, by its place in `commands`.
+/// the rows of the menu's Plugins group (`MenuGroup::Plugins`, which the
+/// kit sets apart: after the menu's own commands, above Delete, Variables
+/// and Properties): the one chosen, by its place in `commands`. They
+/// draw no separator of their own.
 pub(crate) fn menu_commands(
     ui: &mut egui::Ui,
     commands: &[PluginCommand],
@@ -462,7 +472,6 @@ pub(crate) fn menu_commands(
     if fitting.is_empty() {
         return None;
     }
-    mg_uikit::menu_separator(ui);
     let mut chosen = None;
     nested_commands(ui, &fitting, 0, &mut chosen);
     chosen
@@ -511,6 +520,7 @@ pub(crate) fn run_on(command: &PluginCommand, selected: Vec<mg_plugin::Selected>
         command: command.command.clone(),
         selected,
         values: Default::default(),
+        open: None,
     }
 }
 
@@ -1657,11 +1667,26 @@ impl Moonglow {
         selected: Vec<mg_plugin::Selected>,
         values: BTreeMap<String, serde_json::Value>,
     ) {
-        let selection = mg_plugin::Selection {
-            selected,
-            open: self.plugin_open(),
-            together: self.plugin_together(),
+        self.run_plugin_command_open(plugin, command, selected, values, None);
+    }
+
+    /// [`run_plugin_command_with`](Self::run_plugin_command_with) from a
+    /// page of Properties (API 0.15): `open`, what the page shows (the
+    /// first, and each of several), is the command's `ctx.open` in place
+    /// of what is in front.
+    pub fn run_plugin_command_open(
+        &mut self,
+        plugin: &str,
+        command: &str,
+        selected: Vec<mg_plugin::Selected>,
+        values: BTreeMap<String, serde_json::Value>,
+        open: Option<(mg_plugin::Selected, Vec<mg_plugin::Selected>)>,
+    ) {
+        let (open, together) = match open {
+            Some((first, together)) => (Some(first), together),
+            None => (self.plugin_open(), self.plugin_together()),
         };
+        let selection = mg_plugin::Selection { selected, open, together };
         let found = self.enabled_plugins().into_iter().find(|p| p.manifest.id == plugin).cloned();
         let Some(plugin) = found else {
             self.log.error(format!("The plugin {plugin} is not enabled"));

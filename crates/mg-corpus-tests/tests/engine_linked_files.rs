@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use mg_core::{ResRef, ResType};
-use mg_resman::{GameInstall, ResKey, ResMan};
+use mg_resman::{GameInstall, ResKey};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -63,7 +63,7 @@ fn the_engine_reads_a_file_linked_into_development_and_override() {
     assert_eq!(value("MG_READ", "mg_linked_ovr").as_deref(), Some("from_override_link"));
     // Moonglow: the same.
     let install = GameInstall::new(&root, Some(dir.clone()), "en");
-    let rm = ResMan::for_game(&install).unwrap();
+    let rm = mg_testkit::shared_resman(&install).unwrap();
     let origin = |name: &str| {
         let key = ResKey::new(ResRef::from_str(name).unwrap(), ResType::TWODA);
         rm.origin(&key).map(|o| o.to_string())

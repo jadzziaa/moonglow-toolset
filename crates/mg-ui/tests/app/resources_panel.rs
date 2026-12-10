@@ -300,7 +300,7 @@ fn double_click_and_enter_open_a_read_only_tab() {
         modifiers: egui::Modifiers::NONE,
     });
     settle(&mut h);
-    apart(&h, "Open").click();
+    popup_item(&h, "View").click();
     settle(&mut h);
     assert_eq!(opened(&h), [Tab::Resource(torch(1))], "Open from its layer's menu");
     h.state_mut().actions.push(mg_ui::Action::CloseTabs(vec![Tab::Resource(torch(1))]));

@@ -19,16 +19,15 @@ use mg_rules::items::{ArmorChannel, set_armor_part_color};
 
 fn gpu() -> Option<Gpu> {
     mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> =
-        std::sync::OnceLock::new();
+    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
     let base = BASE.get_or_init(|| {
         let g = Gpu::headless();
         if g.is_none() {
             eprintln!("skipped: no GPU adapter");
         }
-        g.map(|g| (g.device, g.queue))
+        g
     });
-    base.as_ref().map(|(d, q)| Gpu::new(d.clone(), q.clone()))
+    base.as_ref().map(Gpu::fresh)
 }
 
 fn shared_game(root: &std::path::Path, user: Option<std::path::PathBuf>) -> GameData {

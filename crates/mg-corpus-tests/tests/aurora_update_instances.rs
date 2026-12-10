@@ -181,9 +181,9 @@ fn write_the_probes_for_the_oracle() {
 fn update_instances_matches_aurora() {
     use mg_module::instances::{Placing, update};
     use mg_resman::GameInstall;
-    use mg_rules::GameData;
+
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut failures = Vec::new();
     let mut compared = 0;
     for (capture, name) in PROBES {

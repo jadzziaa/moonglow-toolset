@@ -18,7 +18,6 @@ use mg_module::ModuleLocation;
 use mg_module::instances::{Placement, Placing, git_list, instance};
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -174,7 +173,7 @@ fn the_engine_reads_the_ee_fields_aurora_has_none_for() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_ee_fields");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(9);
     let mut m = new_module(&game, "EE Fields", &mut rng).unwrap();
     let spec = AreaSpec { name: "Fields".into(), tileset: r("ttr01"), width: 4, height: 4 };

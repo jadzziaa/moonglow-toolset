@@ -112,7 +112,13 @@ fn basic(f: &mut Form<'_>, ui: &mut Ui) {
         f.row(ui, "Appearance type", "Appearance", |f, ui, name| {
             let mut shown =
                 |app: &mut _, ui: &mut Ui, row| super::door_type_picture(app, ui, row, current);
-            f.pictured_choice(ui, (name, "Appearance"), &types, FieldType::Dword, &mut shown);
+            f.pictured_choice(
+                ui,
+                (name, "Appearance"),
+                &types,
+                (FieldType::Dword, false),
+                &mut shown,
+            );
         });
         // The generic door's model (EE: GenericType_New; the old byte field
         // follows it where the blueprint has one, and is hidden or named

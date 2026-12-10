@@ -42,7 +42,7 @@ fn invalid(gd: &GameData, base: u32, p: &ItemProperty) -> Option<String> {
 #[test]
 fn magical_items_have_valid_properties_for_every_base_item() {
     let root = corpus!();
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let base_items = gd.table("baseitems").unwrap();
     let mut failures = Vec::new();
     let (mut magical, mut items, mut props) = (0, 0, 0);

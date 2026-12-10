@@ -10,7 +10,7 @@ use mg_gff::Struct;
 use mg_image::mtr::Mtr;
 use mg_image::txi::Txi;
 use mg_mdl::{Model, NodeKind};
-use mg_resman::{LayerClass, ResKey, ResMan, priority};
+use mg_resman::{ResKey, ResMan};
 use mg_rules::{GameData, ObjectKind};
 
 use crate::Preview;
@@ -239,8 +239,11 @@ impl<'a> Gatherer<'a> {
         let Some(i) = self.rm.find(&key) else { return false };
         if self.seen.insert(key) {
             let layer = &self.rm.layers()[i];
-            let stock = layer.class == LayerClass::Key || layer.priority <= priority::PATCH;
-            self.out.push(ContentFile { key, origin: layer.label.clone(), stock });
+            self.out.push(ContentFile {
+                key,
+                origin: layer.label.clone(),
+                stock: layer.is_stock(),
+            });
         }
         true
     }
@@ -286,7 +289,9 @@ impl<'a> Gatherer<'a> {
                 }
             }
         }
-        let image = self.rm.texture_type(resref).is_some_and(|t| self.add(resref, t));
+        // (A rippling texture's TGA wherever it is, as the game reads it.)
+        let image = mg_rules::drawn_texture_layer(self.rm, resref)
+            .is_some_and(|(t, _)| self.add(resref, t));
         let plt = self.add(resref, ResType::PLT);
         let txi = self.add(resref, ResType::TXI);
         if !(material || image || plt || txi) {
@@ -449,7 +454,8 @@ pub fn textures(game: &GameData, preview: &Preview) -> Textures {
         .keys()
         .map(|&r| {
             let plt = || rm.find(&ResKey::new(r, ResType::PLT)).map(|i| (ResType::PLT, label(i)));
-            let image = rm.texture_layer(r).map(|(t, i)| (t, label(i))).or_else(plt);
+            let image =
+                mg_rules::drawn_texture_layer(rm, r).map(|(t, i)| (t, label(i))).or_else(plt);
             let name = r.to_string().to_ascii_lowercase();
             GatheredTexture {
                 image,
@@ -524,7 +530,7 @@ pub fn look_row(game: &GameData, kind: ObjectKind, object: &Struct) -> Option<Lo
 
 #[cfg(test)]
 mod tests {
-    use mg_resman::MemContainer;
+    use mg_resman::{LayerClass, MemContainer, priority};
 
     use super::*;
 

@@ -57,6 +57,9 @@ pub(crate) struct Tools {
     /// What a field of its pages holds typed, set should the field be gone
     /// before it is left (`Moonglow::held_text`): the section's too.
     pub(crate) held_mark: Option<mg_edit::Command>,
+    /// The pass Edit Areas Together's tab was last drawn in ([`tab`]):
+    /// its keys stay its while it is drawn ([`tab_drawn`]).
+    tab_pass: Option<u64>,
     /// Cancel All pressed: made as the next frame begins ([`follow`]).
     pub(crate) cancel_all: bool,
     /// Cancel All's Undo under way: the module's history's, never a side
@@ -77,6 +80,63 @@ pub(crate) fn share(app: &Moonglow) -> f32 {
 /// Whether a Right Dock section is the tools' own.
 pub(crate) fn is_tools(section: &[Panel]) -> bool {
     !section.is_empty() && section.iter().all(|p| TOOLS.contains(p))
+}
+
+/// Move to Tab's name: Edit Areas Together out of the Right Dock (BR89).
+pub(crate) const MOVE_TO_TAB: &str = "Move to Tab";
+/// Move to Right Dock's name: Edit Areas Together back from its tab.
+pub(crate) const MOVE_TO_DOCK: &str = "Move to Right Dock";
+
+/// Whether Edit Areas Together opens in a tab of its own, not in the
+/// Right Dock: at first, and as it was last moved, kept in the settings
+/// (the owner's ruling BR89 B).
+pub(crate) fn in_tab(app: &Moonglow) -> bool {
+    !app.settings.areas_together_in_dock
+}
+
+/// Edit Areas Together's button at the end of its actions' row: Move to
+/// Tab in the Right Dock, Move to Right Dock in its tab (its icon, name and
+/// tip).
+pub(crate) fn move_button(app: &Moonglow) -> (mg_uikit::Icon, &'static str, &'static str) {
+    match in_tab(app) {
+        false => (
+            mg_uikit::Icon::OpenInTab,
+            MOVE_TO_TAB,
+            "Move Edit Areas Together to a tab of its own, which can go to a new window",
+        ),
+        true => {
+            (mg_uikit::Icon::PanelRight, MOVE_TO_DOCK, "Move Edit Areas Together to the Right Dock")
+        }
+    }
+}
+
+/// Edit Areas Together moved to its tab (`to_tab`) or back to the Right
+/// Dock, its ticks, page and edits as they were, and opened there from now
+/// on.
+pub(crate) fn move_together(app: &mut Moonglow, to_tab: bool) {
+    app.settings.areas_together_in_dock = !to_tab;
+    if !to_tab {
+        app.actions.push(crate::Action::CloseTab(crate::Tab::AreasTogether));
+    }
+    app.tools.bring = Some(Panel::AreasTogether);
+}
+
+/// Edit Areas Together's tab (BR89): the section's body as the Right Dock
+/// draws it, its keys taken by a press in the tab.
+pub(crate) fn tab(app: &mut Moonglow, ui: &mut Ui) {
+    app.tools.tab_pass = Some(ui.ctx().cumulative_pass_nr());
+    if app.area_chooser.is_none() {
+        ui.weak("Edit Areas Together is closed.");
+        return;
+    }
+    body(app, ui, Panel::AreasTogether, false);
+}
+
+/// Whether Edit Areas Together's tab was drawn this pass or the last: the
+/// keys it holds are not taken back for want of its Right Dock section
+/// (`shell::keys_leave_panels_not_drawn`).
+pub(crate) fn tab_drawn(app: &Moonglow, ctx: &egui::Context) -> bool {
+    app.tools.tab_pass.is_some_and(|p| p + 1 >= ctx.cumulative_pass_nr())
 }
 
 /// Whether `panel` is open (its state held).
@@ -106,7 +166,7 @@ pub(crate) fn area_of(app: &Moonglow, panel: Panel) -> Option<ResRef> {
 /// never out of reach).
 pub(crate) fn shown_beside(app: &Moonglow, panel: Panel, area: Option<ResRef>) -> bool {
     match panel {
-        Panel::AreasTogether => app.ws.is_some() && app.area_chooser.is_some(),
+        Panel::AreasTogether => app.ws.is_some() && app.area_chooser.is_some() && !in_tab(app),
         Panel::LightMaker | Panel::Bake => {
             let Some(theirs) = area_of(app, panel) else { return false };
             area == Some(theirs) || floats(app, theirs)
@@ -202,6 +262,11 @@ pub(crate) fn follow(app: &mut Moonglow) {
         Some(Panel::Bake) => crate::bake_view::finish(app),
         _ => {}
     }
+    // (Edit Areas Together's tab goes with it: closed, or another module.)
+    let tab = crate::Tab::AreasTogether;
+    if app.area_chooser.is_none() && app.dock.find_tab(&tab).is_some() {
+        app.actions.push(crate::Action::CloseTab(tab));
+    }
     let asked = app.tools.bring.take();
     for (i, panel) in TOOLS.into_iter().enumerate() {
         let open = is_open(app, panel);
@@ -277,6 +342,17 @@ fn cancel_all(app: &mut Moonglow) {
 /// until a press elsewhere. Edit Areas Together's commands call it again
 /// with it open (its areas chosen anew).
 pub(crate) fn bring(app: &mut Moonglow, panel: Panel) {
+    // (Edit Areas Together moved to its tab: the tab in front, the Right
+    // Dock's front as it was before the tool came to it. BR89.)
+    if panel == Panel::AreasTogether && in_tab(app) {
+        if app.right_panel == Some(panel) {
+            let before = app.tools.before.take().flatten();
+            app.right_panel = before.filter(|p| !TOOLS.contains(p));
+        }
+        app.actions.push(crate::Action::OpenTab(crate::Tab::AreasTogether));
+        app.dialog_panel_focus = Some(panel.keys());
+        return;
+    }
     if !app.right_panel.is_some_and(|p| TOOLS.contains(&p)) {
         app.tools.before = Some(app.right_panel);
     }
@@ -311,12 +387,15 @@ pub(crate) fn actions(
     detail: Option<&str>,
     why: Option<&str>,
 ) -> Option<Answer> {
-    actions_with(ui, keys, main, None, leave, detail, why).0
+    actions_with(ui, keys, main, None, leave, detail, why, None).0
 }
 
 /// [`actions`] with `other` (its words, whether it is enabled, its tip)
 /// between the main action and `leave`, the dialog pattern's order (Edit
-/// Areas Together's Cancel All); and whether `other` was clicked.
+/// Areas Together's Cancel All), and `end` (an icon, its name, its tip)
+/// at the row's right end (Edit Areas Together's Move to Tab and Move to
+/// Right Dock); whether `other` and `end` were clicked.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn actions_with(
     ui: &mut Ui,
     keys: Keys,
@@ -325,10 +404,12 @@ pub(crate) fn actions_with(
     (leave, leave_tip): (&str, &str),
     detail: Option<&str>,
     why: Option<&str>,
-) -> (Option<Answer>, bool) {
+    end: Option<(mg_uikit::Icon, &str, &str)>,
+) -> (Option<Answer>, bool, bool) {
     let margin = egui::Margin { left: 8, right: 8, top: 6, bottom: 6 };
     let mut answer = None;
     let mut pressed = false;
+    let mut ended = false;
     egui::Frame::new().inner_margin(margin).show(ui, |ui| {
         ui.horizontal(|ui| {
             if let Some((words, enabled, tip)) = main {
@@ -348,8 +429,22 @@ pub(crate) fn actions_with(
             if ui.add(b).clicked() {
                 answer = Some(Answer::Leave);
             }
-            if let Some(detail) = detail {
-                ui.add(egui::Label::new(egui::RichText::new(detail).weak()).truncate());
+            let said = |ui: &mut Ui| {
+                if let Some(detail) = detail {
+                    ui.add(egui::Label::new(egui::RichText::new(detail).weak()).truncate());
+                }
+            };
+            match end {
+                None => said(ui),
+                // (At the row's end, the detail cut short before it.)
+                Some((icon, name, tip)) => {
+                    let end = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.with_layout(end, |ui| {
+                        let b = mg_uikit::IconButton::new(icon, name).icon_only(true);
+                        ended = ui.add(b).on_hover_text(tip).clicked();
+                        said(ui);
+                    });
+                }
             }
         });
         if let (Some((_, false, _)), Some(why)) = (main, why) {
@@ -371,7 +466,7 @@ pub(crate) fn actions_with(
     {
         answer = Some(Answer::Leave);
     }
-    (answer, pressed)
+    (answer, pressed, ended)
 }
 
 /// Enter for a tool's main action (`enabled`), after its fields are drawn:

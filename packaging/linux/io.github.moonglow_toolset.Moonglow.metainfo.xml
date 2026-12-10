@@ -45,6 +45,60 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.23.0" date="2026-12-10">
+      <description>
+        <p>The area view gets Fill Tiles, Select All Tiles, and Flatten Tiles,
+        and Shift Height can keep tile connections. Walkmesh has its own
+        button again, and Shadows has a menu as Lighting has. The script
+        editor and the NUI source can wrap lines. A 2DA from a hak shows the
+        hak on its tab, and long menus scroll.</p>
+      </description>
+    </release>
+    <release version="5.22.0" date="2026-12-09">
+      <description>
+        <p>The context menus have one order and the same names everywhere.
+        The area view's header is reworked, with a tour for new builders
+        and a table for Aurora builders in the manual. Edit Areas Together
+        opens in a tab, and Build Module remembers its check boxes.</p>
+      </description>
+    </release>
+    <release version="5.21.2" date="2026-12-08">
+      <description>
+        <p>W, A, S, and D move the area view's camera after a click on a
+        picture in a palette's Gallery. The Gallery's grid has the same
+        margin on both sides.</p>
+      </description>
+    </release>
+    <release version="5.21.1" date="2026-12-08">
+      <description>
+        <p>Paint's Fill covers the whole rectangle, spaces flat pieces by
+        their width, and keeps to the ground where you press. Row keeps to
+        that ground too. Rippling textures, such as lava, are drawn from
+        their TGA, as the game draws them.</p>
+      </description>
+    </release>
+    <release version="5.21.0" date="2026-12-07">
+      <description>
+        <p>Open in Moonglow Viewer shows a model, texture, blueprint,
+        appearance row, or placed object in the Viewer. Theme files change
+        the colors of the whole window. New Palette starts a palette's
+        categories from nothing, from the game's, or from a file. The Scale
+        row has ScaleX, ScaleY, and ScaleZ with a lock. The area view turns
+        doors, placeables, and items as the game client does. A hak's name
+        in Verify's leave-outs takes globs.</p>
+      </description>
+    </release>
+    <release version="5.20.0" date="2026-12-07">
+      <description>
+        <p>A project can rename, explain, and hide Properties fields, show
+        its described variables as fields, and show a plugin's panel as a
+        page of Properties. The palette can be grouped by where a
+        blueprint comes from, and can mark or hide the game's own
+        blueprints. Go to Destination follows a door or trigger to where it
+        leads. The area toolbar is narrower. Placeables can be placed and
+        painted on water and on ground that is not walkable.</p>
+      </description>
+    </release>
     <release version="5.19.0" date="2026-12-06">
       <description>
         <p>The palette can be narrowed by groups of several groupings at

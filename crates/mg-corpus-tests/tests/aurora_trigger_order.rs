@@ -23,7 +23,6 @@ use mg_gff::Struct;
 use mg_module::Module;
 use mg_module::instances::{OUTLINE_LIFT, outline_order, signed_area, trigger_xy};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 /// The captures compared.
@@ -91,7 +90,7 @@ fn aurora_s_outlines_come_out_of_moonglow_s_order_as_saved() {
 #[test]
 fn aurora_s_painted_points_are_on_the_ground_as_verify_reads_it() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let (mut points, mut off_walkable) = (0, 0);
     for name in CAPTURES {
         let m = Module::open(&aurora_capture!(name)).unwrap();
@@ -158,7 +157,7 @@ fn aurora_s_painted_points_are_on_the_ground_as_verify_reads_it() {
 #[test]
 fn aurora_s_triggers_left_off_the_ground_are_found_and_fixed() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let hidden = |m: &Module| -> Vec<mg_module::doctor::Finding> {
         let tlk = mg_module::doctor::TalkTables::default();
         let found = mg_module::doctor::examine(m, &game.resman, tlk);
@@ -215,7 +214,7 @@ fn aurora_s_triggers_left_off_the_ground_are_found_and_fixed() {
 #[test]
 fn aurora_s_redraw_polygon_puts_the_object_down_on_its_first_click() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let f = |s: &Struct, l: &str| s.float(l).unwrap_or(0.0);
     const TRIGGER: (&str, [&str; 3]) = ("TriggerList", ["PointX", "PointY", "PointZ"]);
     const ENCOUNTER: (&str, [&str; 3]) = ("Encounter List", ["X", "Y", "Z"]);

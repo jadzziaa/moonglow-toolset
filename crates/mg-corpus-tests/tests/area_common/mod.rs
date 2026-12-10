@@ -2,11 +2,35 @@
 //! haks and the game.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use mg_module::Module;
+use mg_render::Gpu;
 use mg_resman::GameInstall;
 use mg_rules::GameData;
 use mg_testkit::{bundled_modules, sweep};
+
+/// A fresh GPU handle sharing one headless device and its cached built-in
+/// pipelines across the `areas` group, for callers that already hold the GPU
+/// lock (such as `mg_testkit::gpu::alone()`).
+pub(crate) fn shared_gpu() -> Option<Gpu> {
+    static BASE: OnceLock<Option<Gpu>> = OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let g = Gpu::headless();
+        if g.is_none() {
+            eprintln!("skipped: no GPU adapter");
+        }
+        g
+    });
+    base.as_ref().map(Gpu::fresh)
+}
+
+/// Acquires the shared GPU lock and returns a fresh GPU handle backed by the
+/// group's single headless device and cached built-in pipelines.
+pub(crate) fn gpu() -> Option<Gpu> {
+    mg_testkit::gpu::hold();
+    shared_gpu()
+}
 
 /// One shipped module and the game's data with it and its haks on top.
 pub(crate) struct Opened {
@@ -24,13 +48,7 @@ pub(crate) struct Opened {
 /// Calls `each` with every shipped module (every sixth unless the run is
 /// full), opened.
 pub(crate) fn shared_game(root: &Path) -> GameData {
-    static TLK: mg_testkit::Shared<(PathBuf, String), std::sync::Arc<mg_tlk::Tlk>> =
-        mg_testkit::Shared::new();
-    let install = GameInstall::new(root, None, "en");
-    let rm = mg_testkit::shared_resman(&install).unwrap();
-    let key = (install.root.clone(), install.language.clone());
-    let tlk = TLK.get(&key, || std::sync::Arc::new(GameData::open_tlk(&install).unwrap()));
-    GameData::with_shared_tlk(rm, tlk)
+    crate::shared_game::open(root)
 }
 
 /// Calls each with every shipped module (every sixth unless the run is

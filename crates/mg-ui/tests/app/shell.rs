@@ -1510,3 +1510,119 @@ fn a_press_on_quick_open_over_an_editor_leaves_undo_where_it_was() {
     work_at(&mut h, row.center());
     undo_is_the_hak_s(&mut h, tree);
 }
+
+/// The window at the least size (100%, a module open) with Edit ›
+/// Tile Heights open: the Edit menu, then its submenu.
+fn edit_menu_at_the_least_size(name: &str) -> (Harness<'static, Moonglow>, egui::Rect) {
+    let dir = mg_testkit::scratch_dir(name);
+    let path = sample_module(&dir);
+    let least = mg_ui::LEAST_WINDOW_SIZE + egui::Vec2::splat(TEST_FRAME);
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = harness(app, least.x, least.y);
+    settle(&mut h);
+    open_menu_submenu(&mut h, "Edit", "Tile Heights");
+    let window = h.ctx.content_rect();
+    (h, window)
+}
+
+/// Edit › Tile Heights holds the tile height commands, Shift Height… and
+/// Flatten Tiles… (ruling EM-1 B of 2026-12-09), and at the least window
+/// size the submenu's rows are inside the window.
+#[test]
+fn edit_tile_heights_holds_the_height_commands() {
+    let (h, window) = edit_menu_at_the_least_size("ui-edit-tile-heights");
+    for row in ["Shift Height…", "Flatten Tiles…"] {
+        let rect = menu_row(&h, row).unwrap_or_else(|| panic!("Edit › Tile Heights › {row}")).1;
+        assert!(window.contains_rect(rect), "{row}: {rect:?} past {window:?}");
+    }
+    let entry = menu_row(&h, "Tile Heights").unwrap().1;
+    let shift = menu_row(&h, "Shift Height…").unwrap().1;
+    assert!(shift.left() >= entry.right() - 1.0, "the submenu beside its entry: {shift:?}");
+    // (Not rows of the Edit menu itself: the Fill rows follow the entry.)
+    let fill = menu_row(&h, "Fill Selected Tiles").expect("Edit › Fill Selected Tiles").1;
+    assert!((fill.top() - entry.bottom()).abs() < 1.0, "Fill Selected Tiles under Tile Heights");
+}
+
+/// The Edit menu at the least window size is taller than the window and
+/// scrolls (ruling EM-2 A): the menu inside the window, its last row
+/// below the foot until the wheel brings it in; every row the keys mark
+/// in view, round the ends both ways; and every row reached by the keys
+/// is one the wheel brought in.
+#[test]
+fn the_edit_menu_scrolls_at_the_least_size() {
+    let dir = mg_testkit::scratch_dir("ui-edit-menu-scrolls");
+    let path = sample_module(&dir);
+    let least = mg_ui::LEAST_WINDOW_SIZE + egui::Vec2::splat(TEST_FRAME);
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut h = harness(app, least.x, least.y);
+    settle(&mut h);
+    let window = h.ctx.content_rect();
+    h.get_by_label("Top Bar").get_by_label("Edit").click();
+    settle(&mut h);
+    const LAST: &str = "Convert Indentation to Spaces";
+    let last = menu_row(&h, LAST).expect("Edit's last row").1;
+    assert!(!window.contains_rect(last), "the menu taller than the window: {last:?}");
+    // The wheel: each row seen inside the window on the way down.
+    let mut wheeled = std::collections::BTreeSet::new();
+    let mut turns = 0;
+    loop {
+        let rows = h.query_all_by(|n| {
+            use egui::accesskit::Role;
+            matches!(n.role(), Role::Button | Role::CheckBox)
+        });
+        for n in rows {
+            if window.contains_rect(n.rect()) {
+                wheeled.insert(n.accesskit_node().label().unwrap_or_default());
+            }
+        }
+        if window.contains_rect(menu_row(&h, LAST).unwrap().1) {
+            break;
+        }
+        assert!(turns < 40, "the wheel reaches {LAST}");
+        let at = egui::pos2(last.center().x, window.center().y);
+        menu_wheel(&mut h, at, -40.0);
+        turns += 1;
+    }
+    let undo = menu_row(&h, "Undo");
+    assert!(undo.as_ref().is_none_or(|(_, r)| !window.contains_rect(*r)), "Undo out: {undo:?}");
+    // The keys (F10 and Right: Edit, its first row marked by the menu
+    // bar's own keys): Down round the menu, from its last row back to the
+    // top, then Up back over the top.
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    for key in [egui::Key::F10, egui::Key::ArrowRight] {
+        h.key_press(key);
+        for _ in 0..3 {
+            h.run();
+        }
+    }
+    let walked = walk_menu(&mut h);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(3);
+    let (last, rect) = chosen_row(&h).expect("a row chosen by the keys");
+    assert_eq!(Some(&last), walked.last());
+    assert!(window.contains_rect(rect), "the last row in view: {rect:?}");
+    for want in ["Module Properties", "Edit Areas Together…", "Advanced Search…"] {
+        assert!(walked.iter().any(|l| l.starts_with(want)), "{want} by the keys: {walked:?}");
+    }
+    for row in &walked {
+        assert!(wheeled.contains(row), "{row} brought in by the wheel too: {wheeled:?}");
+    }
+}
+
+/// A picture of the window at the least size with Edit › Tile Heights
+/// open, to `MG_EDIT_MENU_PNG` (by hand: `--ignored`).
+#[test]
+#[ignore]
+fn look_edit_tile_heights() {
+    let _gpu = mg_testkit::gpu::hold();
+    let (mut h, _) = edit_menu_at_the_least_size("ui-look-edit-tile-heights");
+    let out = std::env::var("MG_EDIT_MENU_PNG")
+        .unwrap_or_else(|_| mg_testkit::test_output().join("edit-menu.png").display().to_string());
+    h.render().expect("render").save(&out).unwrap();
+    eprintln!("{out}");
+}

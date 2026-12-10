@@ -945,7 +945,9 @@ fn a_plugin_s_checks_run_with_verify() {
     h.get_by_label("Clear Log").click();
     h.run();
     let project = vec!["example.tag-conventions/tag-case".into(), "nothing_*.mdl".into()];
-    h.state_mut().ws.as_mut().unwrap().module.project_file.verify_skip = project;
+    let file = &mut h.state_mut().ws.as_mut().unwrap().module.project_file;
+    file.verify_skip = project;
+    file.verify_refused = vec!["moonglow.toml:3: not something Verify can leave out: tiles".into()];
     h.state_mut().actions.push(mg_ui::Action::Verify);
     h.run();
     let log = &h.state().log.entries;
@@ -962,6 +964,13 @@ fn a_plugin_s_checks_run_with_verify() {
         log.iter().any(|(_, m)| m.starts_with(
             "Verify: nothing_*.mdl (from the project) leaves nothing out: no resource"
         )),
+        "{log:#?}"
+    );
+    // A word of the project's that couldn't be read is said with them.
+    assert!(
+        log.iter().any(|(_, m)| m
+            == "Verify: moonglow.toml:3: not something Verify can leave out: tiles (Verify does \
+                not leave it out)"),
         "{log:#?}"
     );
 }
@@ -3158,6 +3167,7 @@ fn a_plugin_s_status_line_shows_in_the_status_bar() {
             command: command.into(),
             selected: Vec::new(),
             values: Default::default(),
+            open: None,
         });
         settle(h);
     };
@@ -3282,6 +3292,7 @@ fn run_setter(h: &mut Harness<'_, Moonglow>, command: &str, answer: Option<mg_pl
         command: command.into(),
         selected: Vec::new(),
         values: Default::default(),
+        open: None,
     });
     settle(h);
 }
@@ -3310,4 +3321,45 @@ fn a_plugin_s_claims_wait_for_the_protected_area_question() {
     settle(&mut h);
     let now = std::fs::read_to_string(&table).unwrap();
     assert!(now.lines().nth(3).unwrap().contains(" ab "), "{now}");
+}
+
+/// A result's menu in Advanced Search: Copy and Copy All (Clipboard), then
+/// the plugins' commands (their own group, set apart after them), with no
+/// separator above the first row of the menu.
+#[test]
+fn advanced_search_s_row_menu_has_the_plugin_commands_after_copy_all() {
+    use mg_edit::{Command, Edit};
+    use mg_gff::{Struct, Value};
+    use mg_ui::search::{Condition, Kind};
+    let dir = mg_testkit::scratch_dir("cm-advanced-search-plugins");
+    let path = sample_module(&dir);
+    let mut app = app_with(Vec::new());
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    let mut creature = Struct::new(4);
+    creature.set("Tag", Value::String(b"T000".to_vec()));
+    let mut v = Struct::new(0);
+    v.set("Name", Value::String(b"nQuest".to_vec()));
+    v.set("Type", Value::Dword(1));
+    v.set("Value", Value::Int(1));
+    creature.set("VarTable", Value::List(vec![v]));
+    let mut git = Gff::new(*b"GIT ");
+    git.root.set("Creature List", Value::List(vec![creature]));
+    let start = ResKey::parse("start", ResType::GIT).unwrap();
+    let set = Edit::SetResource { key: start, data: Some(git.to_bytes().unwrap()) };
+    app.ws.as_mut().unwrap().apply(Command::new("setup", vec![set])).unwrap();
+    app.plugin_dir = Some(example_plugins());
+    app.load_plugins();
+    app.enable_plugin("example.set-local", true);
+    let mut h = harness(app, 1280.0, 900.0);
+    h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::AdvancedSearch));
+    h.run_steps(2);
+    h.state_mut().advanced_search.first =
+        Condition { kind: Kind::Variable, name: "nQuest".into(), ..Default::default() };
+    h.run();
+    h.get_by_label("Find").click();
+    h.run();
+    h.get_by_label_contains("creature T000").click_secondary();
+    h.run();
+    assert_eq!(menu_items(&h, "Set Local Variable…"), ["Copy", "Copy All", "Set Local Variable…"]);
 }

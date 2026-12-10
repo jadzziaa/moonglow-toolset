@@ -3,6 +3,7 @@
 //! Inventory… dialog: equipment slots and the backpack).
 
 use mg_uikit::Controls as _;
+use mg_uikit::PopupMenu as _;
 use mg_uikit::scrolling::NestedScroll as _;
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ use mg_rules::{Choice, ChoiceColumns, GameData};
 use super::{Form, inventory};
 use crate::Action;
 use crate::dialogs::FileKind;
+use crate::menu::{self, MenuGroup};
 use crate::widgets::{commit_number, spin_number};
 
 /// Struct ids of the creature's list entries (as the toolset writes them).
@@ -197,6 +199,8 @@ fn row_line(t: &mg_2da::TwoDa, table: &str, row: usize) -> String {
 pub(super) fn feats(f: &mut Form<'_>, ui: &mut Ui) {
     let described_by = f.app.game.clone();
     let key = f.key;
+    // (The page is the list, titled by the project's name for it.)
+    f.known("FeatList");
     // (By name, sorted once for the table: a server's feat.2da has tens of
     // thousands of rows.)
     let all = f.choices("feat", Some("FEAT"), Some("LABEL"));
@@ -1550,6 +1554,22 @@ fn creature_level(c: &Struct) -> i64 {
 pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
     let described_by = f.app.game.clone();
     let key = f.key;
+    // (The page is the list, titled by the project's name for it, as its
+    // table is; its columns as the project shows them.)
+    f.known("SpecAbilityList");
+    let title = f.field_name("Special Abilities", "SpecAbilityList").into_owned();
+    let ability_column = f.column_kept("Ability", "SpecAbilityList/Spell");
+    let level_column = f.column("Caster Level", "SpecAbilityList/SpellCasterLevel");
+    let ready_column = f.column("Ready", "SpecAbilityList/SpellFlags").map(|mut c| {
+        c.tip = c.tip.or(Some(READY_TIP.into()));
+        c
+    });
+    let what = |c: &Option<crate::project_fields::FieldShown>, own: &'static str| match c {
+        Some(c) if c.renamed => c.name.clone(),
+        _ => own.to_string(),
+    };
+    let (level_what, ready_what) =
+        (what(&level_column, "Caster level"), what(&ready_column, "Ready"));
     let names = f.choices("spells", Some("Name"), Some("Label"));
     let names = super::by_name_kept(ui.ctx(), "special-abilities", &names);
     let name_of = |row: i64| mg_rules::choice_text(&names, row);
@@ -1650,15 +1670,14 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
         } else {
             // As the game has them: so many uses of a spell at a caster
             // level (the file keeps an entry for each use).
-            ui.strong("Special Abilities");
+            ui.strong(&title);
             mg_uikit::with_table_rows(ui, |ui| {
                 egui::Grid::new(("utc-special", key)).num_columns(6).striped(true).show(ui, |ui| {
-                    ui.strong("Ability");
+                    ability_column.column(ui);
                     ui.strong("Uses");
-                    ui.strong("Caster Level");
-                    ui.strong("Ready").on_hover_text(
-                        "Whether the creature has these uses, or starts with them spent",
-                    );
+                    for c in [&level_column, &ready_column].into_iter().flatten() {
+                        c.column(ui);
+                    }
                     ui.label("");
                     ui.label("");
                     ui.end_row();
@@ -1691,7 +1710,9 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                             );
                             change = Some(("Uses", out, "Set on"));
                         }
-                        if let Some(v) = commit_number(ui, k.1, 1..=60) {
+                        if level_column.is_some()
+                            && let Some(v) = commit_number(ui, k.1, 1..=60)
+                        {
                             let having = collect_having();
                             let out = lists::set(
                                 &having,
@@ -1700,12 +1721,12 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                                 &["SpellCasterLevel"],
                                 |e, l| Some(lists::like(e.get(l), v, Value::Byte(0))),
                             );
-                            change = Some(("Caster level", out, "Set on"));
+                            change = Some((&level_what, out, "Set on"));
                         }
                         // (Flags a file has besides stay as they are until
                         // the switch is turned.)
                         let mut on = k.2;
-                        if ui.check_box(&mut on, "").changed() {
+                        if ready_column.is_some() && ui.check_box(&mut on, "").changed() {
                             let flags = if on { ABILITY_READY } else { 0 };
                             let having = collect_having();
                             let out = lists::set(
@@ -1715,7 +1736,7 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
                                 &["SpellFlags"],
                                 |e, l| Some(lists::like(e.get(l), flags, Value::Byte(0))),
                             );
-                            change = Some(("Ready", out, "Set on"));
+                            change = Some((&ready_what, out, "Set on"));
                         }
                         if ui.small_button("Remove").clicked() {
                             let out = lists::remove(&targets, "SpecAbilityList", is, |_| None);
@@ -1752,6 +1773,9 @@ pub(super) fn special_abilities(f: &mut Form<'_>, ui: &mut Ui) {
         f.apply_each(what, out, done);
     }
 }
+
+/// The tip of the special abilities' Ready column.
+const READY_TIP: &str = "Whether the creature has these uses, or starts with them spent";
 
 /// The primary and the secondary weapon slots.
 const PRIMARY: u32 = 0x10;
@@ -2267,6 +2291,9 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
     let side = inventory::side_by_side(ui);
     let stacked_height = inventory::columns_height(ui);
     let columns = egui::Id::unique(("utc-inventory-columns", key));
+    // (Each list a section the project may rename or hide.)
+    let equipment = f.section_shown("Equipment", "Equip_ItemList");
+    let backpack_section = f.section_shown("Backpack", "ItemList");
     inventory::inventory_columns(ui, columns, side, |ui, col| {
         if col == 0 {
             // (The item chosen stays in sight under the tree, and Aurora's
@@ -2293,8 +2320,8 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
         // (Side by side, in the column's own scroll; stacked, in a scroll
         // of the view's height under the palette.)
         let body = |ui: &mut Ui| {
-            {
-                crate::widgets::section_heading(ui, "Equipment");
+            if let Some(heading) = &equipment {
+                heading.heading(ui);
                 let icons: Vec<_> =
                     equipped.iter().map(|e| f.entry_icon_of(ui.ctx(), e, female)).collect();
                 // What the game takes off as it loads the creature: the
@@ -2410,34 +2437,58 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                             if let Some(at) = ui.data(|d| d.get_temp::<egui::Pos2>(at_id)) {
                                 menu = menu.at_position(at);
                             }
-                            menu.style(mg_uikit::menu_style).show(|ui| {
-                                if ui.button("To Backpack").clicked() {
-                                    stow = Some((i, resref));
-                                    ui.close();
-                                }
-                                if ui.button("Cut").clicked() {
-                                    cut = Some(i);
-                                    ui.close();
-                                }
-                                if ui.button("Copy").clicked() {
-                                    copy = Some(i);
-                                    ui.close();
-                                }
-                                if ui.button("Remove").clicked() {
-                                    unequip = Some(i);
-                                    ui.close();
-                                }
-                                let found = names.contains_key(&resref);
-                                if inventory::find_in_palette_button(ui, found) {
-                                    find = Some(resref);
-                                    ui.close();
-                                }
-                                // Properties last, as in Aurora's menus.
-                                mg_uikit::menu_separator(ui);
-                                if ui.button("Properties").clicked() {
-                                    open = Some(("Equip_ItemList", i));
-                                    ui.close();
-                                }
+                            menu.style(mg_uikit::menu_style).show_menu(|ui| {
+                                menu::menu_groups(ui, |ui, group| match group {
+                                    MenuGroup::Open => {
+                                        let found = names.contains_key(&resref);
+                                        if inventory::find_in_palette_button(ui, found) {
+                                            find = Some(resref);
+                                            ui.close();
+                                        }
+                                    }
+                                    MenuGroup::Edit => {
+                                        if ui.button("To Backpack").clicked() {
+                                            stow = Some((i, resref));
+                                            ui.close();
+                                        }
+                                    }
+                                    MenuGroup::Clipboard => {
+                                        if ui.button(menu::labels::CUT).clicked() {
+                                            cut = Some(i);
+                                            ui.close();
+                                        }
+                                        if ui.button(menu::labels::COPY).clicked() {
+                                            copy = Some(i);
+                                            ui.close();
+                                        }
+                                    }
+                                    MenuGroup::Delete => {
+                                        // (The slots read Delete alone: no
+                                        // Cut or Copy by key.)
+                                        let delete = crate::keys::shown(
+                                            &egui::KeyboardShortcut::new(
+                                                egui::Modifiers::NONE,
+                                                egui::Key::Delete,
+                                            ),
+                                            ui.ctx().os() == egui::os::OperatingSystem::Mac,
+                                        );
+                                        if menu::keyed(ui, "Remove", &delete).clicked() {
+                                            unequip = Some(i);
+                                            ui.close();
+                                        }
+                                    }
+                                    // (Last, as in Aurora's menus.)
+                                    MenuGroup::Properties
+                                        if ui
+                                            .button(menu::labels::PROPERTIES)
+                                            .on_hover_text(inventory::PROPERTIES_TIP)
+                                            .clicked() =>
+                                    {
+                                        open = Some(("Equip_ItemList", i));
+                                        ui.close();
+                                    }
+                                    _ => {}
+                                });
                             });
                         }
                         if equip_here {
@@ -2460,7 +2511,9 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                     ui.data_mut(|d| d.insert_temp(cursor_id, c));
                 }
                 ui.add_space(crate::widgets::SECTION_GAP);
-                crate::widgets::section_heading(ui, "Backpack");
+            }
+            if let Some(heading) = &backpack_section {
+                heading.heading(ui);
                 let path = base.clone();
                 let in_pack: Vec<usize> =
                     selected.items.iter().filter(|c| c.0 == "ItemList").map(|c| c.1).collect();

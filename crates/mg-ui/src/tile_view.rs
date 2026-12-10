@@ -70,6 +70,7 @@ fn facts(
             exact: false,
         };
         app.palette.tile_brush = Some(brush);
+        crate::tile_fill::remember(app);
         app.palette.tile_choice = Some(tile);
         app.palette.selected = None;
         // (The tool in hand is Terrain, as the shelf takes it: out of

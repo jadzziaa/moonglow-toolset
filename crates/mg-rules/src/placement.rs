@@ -120,8 +120,8 @@ impl Placement {
         if kind.has_bearing() {
             out.push(("Bearing", self.rotation));
         } else if faces(kind) {
-            let facing = self.rotation + FRAC_PI_2;
-            out.extend([("XOrientation", facing.cos()), ("YOrientation", facing.sin())]);
+            let [x, y] = facing_vector(self.rotation);
+            out.extend([("XOrientation", x), ("YOrientation", y)]);
         }
         out
     }
@@ -327,8 +327,220 @@ pub fn is_transformed(s: &Struct) -> bool {
     listed.chain(legacy).any(|t| !t.is_identity())
 }
 
+/// The `XOrientation` and `YOrientation` an object turned `rotation`
+/// (its model's turn) is written with: a unit vector along its facing.
+pub fn facing_vector(rotation: f32) -> [f32; 2] {
+    let facing = rotation + FRAC_PI_2;
+    [facing.cos(), facing.sin()]
+}
+
+/// How the game client turns the model of an object of `kind` turned
+/// `rotation` ([`Placement::rotation`]), radians: to a tenth of a degree
+/// below, as the game's server sends the turn of a door, a placeable or an
+/// item to the client, from its own quaternion or vector, in float
+/// arithmetic (`orientation_look` in client_render.rs, and issue 65):
+/// a door or placeable turned by its `Bearing` b holds the quaternion of
+/// sin and cos of b/2, and the turn sent is that of its vector
+/// (1 − 2 sin², 2 cos sin); an item's is that of its `XOrientation` and
+/// `YOrientation` (`facing`; without them, the vector `rotation` is
+/// written with), less a quarter turn. That angle is made degrees, 0 to
+/// 360, and cut to its tenth: where the arithmetic gives 89.99999° for a
+/// Bearing of 90°, the client draws 89.9°. A creature's turn, and any
+/// other kind's, is drawn as it is. (The float functions are the C
+/// library's, as the game's server on Linux uses them.)
+pub fn client_turn(kind: ObjectKind, rotation: f32, facing: Option<[f32; 2]>) -> f32 {
+    let angle = match kind {
+        ObjectKind::Door | ObjectKind::Placeable => {
+            let (s, c) = (rotation * 0.5).sin_cos();
+            (2.0 * c * s).atan2(1.0 - 2.0 * (s * s))
+        }
+        ObjectKind::Item => {
+            let [x, y] = facing.unwrap_or_else(|| facing_vector(rotation));
+            (-x).atan2(y)
+        }
+        _ => return rotation,
+    };
+    let mut degrees = angle * (180.0 / std::f32::consts::PI);
+    if degrees < 0.0 {
+        degrees += 360.0;
+    }
+    let tenths = (degrees * 10.0).trunc();
+    (f64::from(tenths) / 10.0).to_radians() as f32
+}
+
 #[cfg(test)]
 mod tests {
+    /// Bearings (degrees) and the turn the game client drew each placeable
+    /// with, in tenths of a degree from 0 to 3600 (read from the client's
+    /// own world matrix: `orientation_look` in client_render.rs).
+    const CLIENT_TURNS: [(f32, u32); 118] = [
+        (2.0, 19),
+        (4.0, 39),
+        (5.0, 49),
+        (6.0, 59),
+        (7.0, 70),
+        (8.0, 80),
+        (9.0, 89),
+        (10.0, 99),
+        (11.0, 109),
+        (12.0, 120),
+        (13.0, 130),
+        (14.0, 139),
+        (15.0, 150),
+        (16.0, 159),
+        (17.0, 169),
+        (18.0, 180),
+        (19.0, 189),
+        (20.0, 199),
+        (21.0, 210),
+        (22.0, 219),
+        (23.0, 229),
+        (24.0, 240),
+        (29.0, 289),
+        (30.0, 300),
+        (31.0, 309),
+        (32.0, 319),
+        (33.0, 330),
+        (34.0, 339),
+        (35.0, 349),
+        (36.0, 360),
+        (37.0, 369),
+        (38.0, 380),
+        (39.0, 390),
+        (40.0, 399),
+        (41.0, 409),
+        (42.0, 419),
+        (43.0, 429),
+        (44.0, 439),
+        (44.9, 448),
+        (45.0, 450),
+        (46.0, 459),
+        (47.0, 469),
+        (48.0, 480),
+        (49.0, 490),
+        (52.0, 519),
+        (54.0, 540),
+        (55.0, 549),
+        (56.0, 559),
+        (57.0, 570),
+        (58.0, 579),
+        (59.0, 589),
+        (60.0, 600),
+        (61.0, 610),
+        (62.0, 619),
+        (63.0, 629),
+        (64.0, 639),
+        (65.0, 650),
+        (66.0, 660),
+        (67.0, 669),
+        (68.0, 679),
+        (69.0, 690),
+        (70.0, 700),
+        (71.0, 710),
+        (72.0, 720),
+        (73.0, 729),
+        (74.0, 739),
+        (77.0, 770),
+        (79.0, 789),
+        (80.0, 799),
+        (81.0, 809),
+        (82.0, 819),
+        (83.0, 830),
+        (84.0, 840),
+        (85.0, 850),
+        (86.0, 860),
+        (87.0, 869),
+        (88.0, 880),
+        (89.0, 890),
+        (89.9, 898),
+        (90.0, 899),
+        (90.1, 900),
+        (91.0, 910),
+        (92.0, 919),
+        (93.0, 929),
+        (94.0, 939),
+        (95.0, 949),
+        (96.0, 960),
+        (97.0, 969),
+        (98.0, 979),
+        (99.0, 989),
+        (120.0, 1200),
+        (135.0, 1350),
+        (179.0, 1789),
+        (180.0, 1800),
+        (181.0, 1810),
+        (269.0, 2690),
+        (270.0, 2700),
+        (232.1, 2321),
+        (232.7, 2326),
+        (233.0, 2330),
+        (235.7, 2356),
+        (236.2, 2361),
+        (237.7, 2376),
+        (239.0, 2390),
+        (239.8, 2398),
+        (240.9, 2409),
+        (241.1, 2411),
+        (242.5, 2425),
+        (243.9, 2439),
+        (246.2, 2461),
+        (248.5, 2485),
+        (249.9, 2499),
+        (250.7, 2506),
+        (251.7, 2516),
+        (253.5, 2534),
+        (254.4, 2544),
+        (254.8, 2548),
+        (254.9, 2549),
+    ];
+
+    /// The readings come from the Linux client, whose server's sinf, cosf
+    /// and atan2f are glibc's. The same f32 functions elsewhere (the
+    /// platform's own libm) can land on the other side of a tenth, so off
+    /// glibc a turn is held to within a tenth of the reading.
+    const EXACT_LIBM: bool = cfg!(all(target_os = "linux", target_env = "gnu"));
+
+    /// Asserts a turn in degrees is the client's reading (in tenths).
+    fn assert_turn(degrees: f32, tenths: u32, what: &str) {
+        let got = (degrees.rem_euclid(360.0) * 10.0).round() as u32 % 3600;
+        if EXACT_LIBM {
+            assert_eq!(got, tenths, "{what}");
+        } else {
+            let off = got.abs_diff(tenths);
+            assert!(off <= 1 || off == 3599, "{what}: {got} against {tenths}");
+        }
+    }
+
+    #[test]
+    fn the_client_s_turn_of_a_placeable_or_door() {
+        for (bearing, tenths) in CLIENT_TURNS {
+            for kind in [ObjectKind::Placeable, ObjectKind::Door] {
+                let turn = client_turn(kind, bearing.to_radians(), None).to_degrees();
+                assert_turn(turn, tenths, &format!("{kind:?} at a Bearing of {bearing}°"));
+            }
+        }
+        // A Bearing of 90° (the builder's 0x3fc90fdb) is drawn at 89.9°.
+        let ninety = f32::from_bits(0x3fc9_0fdb);
+        let turn = client_turn(ObjectKind::Placeable, ninety, None).to_degrees();
+        assert_turn(turn, 899, "Bearing 0x3fc90fdb");
+    }
+
+    #[test]
+    fn the_client_s_turn_of_an_item_and_others() {
+        // Seen through the client's own calls: an item facing 11° draws
+        // at 11°, one at 38° and one at 41° a tenth less.
+        for (degrees, drawn) in [(11.0f32, 110), (38.0, 379), (41.0, 409)] {
+            let rotation = degrees.to_radians();
+            let turn = client_turn(ObjectKind::Item, rotation, None);
+            assert_turn(turn.to_degrees(), drawn, &format!("An item at {degrees}°"));
+            let written = facing_vector(rotation);
+            assert_eq!(client_turn(ObjectKind::Item, rotation, Some(written)), turn);
+        }
+        // A creature is drawn as it is turned.
+        assert_eq!(client_turn(ObjectKind::Creature, 0.6, None), 0.6);
+        assert_eq!(client_turn(ObjectKind::Waypoint, 0.6, None), 0.6);
+    }
+
     use super::*;
     use mg_gff::Value;
 

@@ -265,6 +265,9 @@ pub struct AreaObject {
     pub position: Vec3,
     /// The model's turn around Z (its facing less 90°), radians.
     pub rotation: f32,
+    /// An item's `XOrientation` and `YOrientation` as read
+    /// ([`values::Object::facing`]).
+    pub facing: Option<[f32; 2]>,
     pub tag: String,
     /// The blueprint it was made from (`TemplateResRef`; a store's
     /// `ResRef`).
@@ -349,6 +352,7 @@ impl AreaObject {
             index,
             position: o.position,
             rotation: o.rotation,
+            facing: o.facing,
             tag: o.tag,
             template: o.template,
             preview,
@@ -413,10 +417,30 @@ impl AreaObject {
         AreaObject::from_values(index, values::Object::placed(kind, s))
     }
 
-    /// Where its model stands and how it turns.
+    /// Where it stands and how it turns, as the game's server has it
+    /// (where its walkmesh lies; [`AreaObject::model_transform`] is where
+    /// the client draws its model).
     pub fn transform(&self) -> Mat4 {
+        self.turned(self.rotation)
+    }
+
+    /// The turn the game client draws its model with: its own cut to a
+    /// tenth of a degree below for a door, an item or a placeable, as
+    /// the server sends it ([`mg_rules::placement::client_turn`]; issue
+    /// 65: a wall of panels turned 90° shows steps between them). An
+    /// item's comes from its `XOrientation` and `YOrientation` while it
+    /// is turned as read, else from those it would be written with.
+    pub fn client_rotation(&self) -> f32 {
+        let read = self.facing.filter(|[x, y]| {
+            (*x != 0.0 || *y != 0.0) && y.atan2(*x) - std::f32::consts::FRAC_PI_2 == self.rotation
+        });
+        mg_rules::placement::client_turn(self.kind, self.rotation, read)
+    }
+
+    /// [`AreaObject::transform`] turned `rotation` instead.
+    fn turned(&self, rotation: f32) -> Mat4 {
         let stands =
-            Mat4::from_rotation_translation(Quat::from_rotation_z(self.rotation), self.position);
+            Mat4::from_rotation_translation(Quat::from_rotation_z(rotation), self.position);
         // An item lies as its base item says (`RotateOnGround`): a sword
         // and a shield on their flat, a potion stood up.
         match self.laid {
@@ -426,13 +450,15 @@ impl AreaObject {
         }
     }
 
-    /// Where its model is drawn: where it stands, with its visual
+    /// Where its model is drawn: where it stands, turned as the client
+    /// turns it ([`AreaObject::client_rotation`]), with its visual
     /// transform if it takes one (the game draws a static placeable
     /// upright whatever its file says: `placeables_look`, in the client).
     pub fn model_transform(&self) -> Mat4 {
+        let stands = self.turned(self.client_rotation());
         match &self.visual {
-            Some(v) if self.takes_visual_transform() => self.transform() * v.matrix(),
-            _ => self.transform(),
+            Some(v) if self.takes_visual_transform() => stands * v.matrix(),
+            _ => stands,
         }
     }
 
@@ -1171,6 +1197,41 @@ impl AreaModel {
 mod tests {
     use super::*;
     use mg_gff::Value;
+
+    /// A door, a placeable or an item is drawn turned as the game client
+    /// turns it, cut to the tenth of a degree below (issue 65: a Bearing
+    /// of 90° is drawn at 89.9°), and stands, for its walkmesh, as its
+    /// file says; a creature is drawn as it is turned. An item's turn
+    /// comes from its own `XOrientation` and `YOrientation` while it is
+    /// turned as read.
+    #[test]
+    fn objects_are_drawn_turned_as_the_client_turns_them() {
+        let mut s = Struct::new(0);
+        s.set("Bearing", Value::Float(f32::from_bits(0x3fc9_0fdb)));
+        let plc = AreaObject::placed(ObjectKind::Placeable, 0, &s);
+        let heading = |m: Mat4| {
+            let x = m.transform_vector3(Vec3::X);
+            x.y.atan2(x.x).to_degrees()
+        };
+        assert!((heading(plc.transform()) - 90.0).abs() < 1e-5);
+        assert!((heading(plc.model_transform()) - 89.9).abs() < 1e-4);
+        let door = AreaObject::placed(ObjectKind::Door, 0, &s);
+        assert!((heading(door.model_transform()) - 89.9).abs() < 1e-4);
+        // An item facing 38° (what Moonglow writes for it) is drawn at
+        // 37.9°, from its vector as read; turned since, from its new turn.
+        let mut s = Struct::new(0);
+        let [x, y] = mg_rules::placement::facing_vector(38f32.to_radians());
+        s.set("XOrientation", Value::Float(x));
+        s.set("YOrientation", Value::Float(y));
+        let mut item = AreaObject::placed(ObjectKind::Item, 0, &s);
+        assert_eq!(item.facing, Some([x, y]));
+        assert!((heading(item.model_transform()) - 37.9).abs() < 1e-4);
+        item.rotation = 11f32.to_radians();
+        assert!((heading(item.model_transform()) - 11.0).abs() < 1e-4);
+        let mut creature = AreaObject::placed(ObjectKind::Creature, 0, &s);
+        creature.rotation = 38f32.to_radians();
+        assert_eq!(creature.model_transform(), creature.transform());
+    }
 
     /// An encounter's outline color is read into its object (none without
     /// the field), and an edit of it alone is one of where an object

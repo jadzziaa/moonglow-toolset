@@ -282,8 +282,7 @@ fn options_leave_the_module_open() {
     h.run();
     h.get_by_label("General").click();
     h.run();
-    click_in_sight(&mut h, "Light theme");
-    h.run();
+    choose_theme(&mut h, "Light");
     h.get_all_by_label("OK").last().unwrap().click();
     h.run();
     assert!(h.state().settings.light_theme);
@@ -895,7 +894,7 @@ fn the_top_bar_draws_icons_with_tips_and_options_has_no_toolbar_buttons() {
     assert!(h.query_all(combo).find(toolbar).is_none(), "no Icons and text dropdown");
 }
 
-/// Options › General › Light theme: the window's theme follows the
+/// Options › Appearance › Theme: the window's theme follows the
 /// setting, both ways; in the Options window it changes on OK, and
 /// Cancel leaves it as it was.
 #[test]
@@ -918,24 +917,23 @@ fn the_theme_is_set_in_options() {
     }
     // In the Options window, as Interface size beside it: ticked, the
     // theme changes on OK, not before; unticked and cancelled, it stays.
-    let options = |h: &mut Harness<'_, Moonglow>| {
+    let options = |h: &mut Harness<'_, Moonglow>, theme: &str| {
         h.state_mut().actions.push(mg_ui::Action::OptionsDialog);
         settle(h);
         h.get_by_label("General").click();
         settle(h);
-        click_in_sight(h, "Light theme");
-        settle(h);
+        choose_theme(h, theme);
     };
     h.state_mut().settings.light_theme = false;
     h.run();
-    options(&mut h);
+    options(&mut h, "Light");
     assert_eq!(mg_uikit::applied(&h.ctx), Some(Theme::Dark), "not as it is ticked");
     assert!(!h.state().settings.light_theme);
     h.get_all_by_label("OK").last().unwrap().click();
     settle(&mut h);
     assert!(h.state().settings.light_theme, "on OK");
     assert_eq!(mg_uikit::applied(&h.ctx), Some(Theme::Light));
-    options(&mut h);
+    options(&mut h, "Dark");
     h.get_all_by_label("Cancel").last().unwrap().click();
     settle(&mut h);
     assert!(h.state().settings.light_theme, "Cancel keeps it");

@@ -485,7 +485,8 @@ fn by_name(rm: &ResMan, given: &str) -> Result<Loaded> {
             let key = ResKey::new(resref, kind.restype());
             (rm.find(&key).ok_or_else(|| anyhow!("{key} is found nowhere"))?, kind)
         }
-        None => match rm.texture_layer(resref) {
+        // (The texture the game draws: a rippling one's TGA wherever it is.)
+        None => match mg_rules::drawn_texture_layer(rm, resref) {
             Some((t, at)) => (at, if t == ResType::DDS { Kind::Dds } else { Kind::Tga }),
             None => {
                 let key = ResKey::new(resref, ResType::PLT);

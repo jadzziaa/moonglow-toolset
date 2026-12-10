@@ -1,15 +1,15 @@
 ---
 type: Manual Page
 title: Plugin API reference
-description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
+description: Reference of the plugin API - mg, mg.nwsync (the module's NWSync content and its state), findings and their fixes (ctx.fix), exporters, importers, wizards, panels (their fields, and panels as pages of Properties) and layers (models added to an area's view), ctx.selection, ctx.open and ctx.values, ctx.event (the events, a resource's own around a save, objects placed or pasted, resources made, and what a handler may edit), ctx.module (its haks and where each is found), ctx.game, ctx.edit, ctx.hak, ctx.terrain, ctx.project (the claims table), logging, progress and UI (files and folders the user chooses, a status line), pictures, ctx.plugin, ctx.settings, Luau, limits and what the API doesn't have yet.
 tags: [manual, plugins, api]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T08:34:00Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Plugin API reference
 
 This chapter lists everything that a plugin's code can use, for plugin
-API 0.14. The API is experimental. A later release may change it. The
+API 0.15. The API is experimental. A later release may change it. The
 API's [change list](https://github.com/jadzziaa/moonglow-toolset/tree/develop/docs/plugins)
 lists each change.
 [Writing plugins](16-writing-plugins.md) tells how plugins work and how
@@ -31,7 +31,7 @@ command then changes nothing, and Moonglow reports a check as failed.
 
 | | |
 | --- | --- |
-| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.14"`. |
+| `mg.api` | The plugin API of the Moonglow that is running, as text: `"0.15"`. |
 | `mg.command(id, handler)` | Registers the function for the command that the manifest declares as `id`. `handler(ctx)` makes its edits with `ctx.edit`. It may return what Undo calls the change, as `{ label = "…" }` or as the text alone. If it does not, Undo uses the command's title. |
 | `mg.check(id, handler)` | Registers the function for the check that the manifest declares as `id`. `handler(ctx)` returns a list of findings (below), or nothing for no findings. A check that edits fails. |
 | `mg.on(id, handler)` | Registers the function for the event that the manifest declares as `id` (`[event]`, with its `on` one of the events of [`ctx.event`](#ctxevent)). Moonglow calls `handler(ctx)` when the event happens, in the same way as a command's handler, with what happened as `ctx.event`. This gives `ctx.event.name`, and what the event is about. The handler may return what Undo calls its change. |
@@ -69,7 +69,7 @@ of the module's project, as the Variables window and `mg vars` read them
 (since Moonglow 2.13.0). `mg.vars.describe(name)` is the description of a
 variable with that name. It is the description of that exact name. If
 there is none, it is the description of the first pattern that takes the
-name. `mg.vars.describe(name)` is the description of a variable with that name. It is the description of that exact name. If there is none, it is the description of the first pattern that takes the name. Both the name and the pattern match only in their own case, as the game tells names apart. `mg.vars.describe(name)` is nil where no description names
+name. Both the name and the pattern match only in their own case, as the game tells names apart. `mg.vars.describe(name)` is nil where no description names
 the variable. `mg.vars.described()` is every description, in the file's
 order. A description is a table:
 
@@ -78,7 +78,7 @@ order. A description is a table:
 | `name` | The name that it describes, or its pattern (`tdod_rental_*`). |
 | `pattern` | Whether it is a pattern. |
 | `file`, `line` | Where the description is written: `variables.toml` (or the own file of a `.mod`, `krezk.variables.toml`), and its line. |
-| `type` | `"int"`, `"float"`, `"string"`, `"object"`, or `"location"`. Nil for any type. |
+| `type` | `"int"`, `"bool"` (since API 0.15: an Int of 0 or 1), `"float"`, `"string"`, `"object"`, or `"location"`. Nil for any type. |
 | `on` | What the variable goes on: a list of kinds (`"placeable"`, `"area"`, `"module"`…). Empty for anything. |
 | `help` | Its help, or nil. |
 | `values` | Its values, each `{ value, note }`. These are the values written, the constants of a script, and the rows of a table. They are read as the Variables window reads them (from the project's scripts and tables, the module's, and the game's). |
@@ -89,6 +89,10 @@ order. A description is a table:
 | `runtime` | The scripts set it while the server runs. It is never kept in a file. |
 | `requires` | The variables that it needs beside it on the same object: a list of names. Empty for none. |
 | `default` | The value that the scripts use where it is not set, as text, or nil. |
+| `form` | The variable has a field on the Project Variables page of Properties (since API 0.15). |
+| `tag` | For a String that is a tag: the kind of object whose tag it is (`"waypoint"`, `"area"`…), or nil (since API 0.15). |
+| `resref` | For a String that names a resource: the resource type, as its file ends (`"dlg"`, `"nss"`…), or nil (since API 0.15). |
+| `label` | The name of its field on the Project Variables page, or nil for the variable's own name (since API 0.15). |
 
 ### `mg.nwsync`
 
@@ -364,6 +368,16 @@ field's text is its label and the value that it is given,
 panel whose color field follows the selected placeable and sets its
 tint.
 
+A panel with `place = "properties"` in its manifest is a **page of
+Properties** (since API 0.15), for the kinds of object that its `for`
+names. Its handler gets what the Properties show as `ctx.selection`,
+and the first of them as `ctx.open` (with `together` for several
+objects edited together). It runs as a panel with `refresh = "edits"`
+runs, and also when the page shows other objects. The commands of its
+fields and buttons run on what the page shows, with the same `ctx.open`.
+An error, or a run past 250 milliseconds, shows in place of the page's
+elements.
+
 ### Layers
 
 A **layer** (since API 0.12) adds models to an area's view. Its handler
@@ -423,7 +437,7 @@ user means, and a plugin reads the whole module anyway.
 | --- | --- |
 | `ctx.selection` | What the command is run on: a list of entries (below), from 1. From a right-click menu (for a command whose manifest says what it is `for`), it is what the menu was opened on. That can be: the objects selected in the area view (a right-click on an object selects it, as for every command of that menu); the blueprints chosen in a palette (Ctrl+click chooses several); the object or blueprint of a row of the module tree (or of each of the rows chosen); an area; the tiles selected in an area's view (since API 0.5); every blueprint of a palette's category, or every resource of a group of the module tree (since 0.5); what a Properties window edits (from its tab's menu; since 0.5); the open script (from the script editor's menu; since 0.5); or what a row of Find References or of Advanced Search is on (the checked rows, if the row is one of them; since 0.5). From the Plugins menu, Quick Open, or a key, it is what is chosen in the pane that was clicked last. That pane is the module tree, a palette, or an area's view (its objects, or in tile mode its tiles; since 0.5). An editor can bring a panel to the docks of the main window, or to the panes of its own window where it floats. Such a panel counts as that editor's pane. The Palette panel and the Preview panel count as the palette's pane. The other panels of an area count as the area's view. A press in a panel of an editor with no pane of its own leaves the pane as it was. If nothing is chosen there, it is the objects selected in the area view in front. If there are none, it is the blueprints selected in the palette. Else it is none. It is empty in a check and in the handler of an event. |
 | `ctx.values` | The values of the fields of the panel that the command was run from (the command of a button, a list item, or a field; since API 0.9), by field id, as the values of a form come back. A value is text, a number, true or false, the text of a choice, or a color as `"#rrggbb"`. It is an empty table for a command run from anywhere else (a menu, a key, a fix, `mg plugin run`), and in every other handler. |
-| `ctx.open` | The area or the editor in front (in the middle of the window, or in the pane with the focus), as an entry. It is nil if there is none. An area's view and its Properties are the area. The Properties section of the Right Dock beside it is the area too (what that section shows is `ctx.selection`). The Properties of an object or of a blueprint are the object or the blueprint. Another editor is its resource, with its type as `kind` (`"nss"`, `"dlg"`). The resource browser can open a copy as one layer has it (an overridden copy, read-only). Such a copy is that resource, with its type as `kind`, and its `layer`. If several things are edited together in one Properties window, it is the first, with `together` that lists them all (since API 0.5). |
+| `ctx.open` | The area or the editor in front (in the middle of the window, or in the pane with the focus), as an entry. It is nil if there is none. An area's view and its Properties are the area. The Properties section of the Right Dock beside it is the area too (what that section shows is `ctx.selection`), except for a page of Properties that a plugin adds (since API 0.15), whose `ctx.open` is the object that the page shows. The Properties of an object or of a blueprint are the object or the blueprint. Another editor is its resource, with its type as `kind` (`"nss"`, `"dlg"`). The resource browser can open a copy as one layer has it (an overridden copy, read-only). Such a copy is that resource, with its type as `kind`, and its `layer`. If several things are edited together in one Properties window, it is the first, with `together` that lists them all (since API 0.5). |
 
 An entry:
 
@@ -467,7 +481,7 @@ Moonglow does not call a handler for what it is not for. If no handler of the pl
 | `resource-saved` (0.4) | a save wrote | for each resource that the save wrote | none |
 | `object-placed` (0.4) | objects are placed in an area: from a palette, the Placeable Gallery, a light, Create Waypoint, or the store of Setup Store | once | in the placing's own step of Undo |
 | `object-pasted` (0.4) | objects are pasted into an area (a prefab too) | once | in the paste's own step of Undo |
-| `resource-created` (0.4) | resources are made by: a wizard (area, creature, item, placeable, door…, and since Moonglow 3.3.0 the Script Wizard); Add to Palette; Setup Store; a copy (Copy… in the module tree, Edit Copy… in a palette); and since 3.3.0 New Script, a new NUI window, and an import (Import, a NUI window imported) | for each resource made | in the making's own step of Undo |
+| `resource-created` (0.4) | resources are made by: a wizard (area, creature, item, placeable, door…, and since Moonglow 3.3.0 the Script Wizard); Add to Palette; Setup Store; a copy (Edit Copy… in the module tree or a palette); and since 3.3.0 New Script, a new NUI window, and an import (Import, a NUI window imported) | for each resource made | in the making's own step of Undo |
 
 | | |
 | --- | --- |

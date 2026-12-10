@@ -23,6 +23,11 @@
 //! a word button, a separator a line, the master switch a toggle with the
 //! title's icon, and a row of the caller's its unfolded form (a popover
 //! with a row that has none does not unfold, [`Popover::can_unfold`]).
+//! Unfolded, an arrow joined to the switch can hang the rows that the row
+//! does not show ([`Popover::unfolded_arrow`]), and its icon toggles can
+//! stand as one joined group ([`Popover::join_unfolded`]): the wide area
+//! header's Lighting and Overlays (the owner's ruling on the area
+//! toolbar, 2026-12-06).
 //!
 //! A hung popover closes on a click outside it and its button, on
 //! Escape, and when an action row is chosen; a check row leaves it open.
@@ -70,6 +75,33 @@ pub const SWITCH: Vec2 = vec2(26.0, 14.0);
 /// The gap between an unfolded popover's parts in a header (the header's
 /// own, `.editor-header`: `gap: 4px`).
 pub const UNFOLDED_GAP: f32 = 4.0;
+/// The seam between the parts of a joined group (`.join`: 1 px), as the
+/// header's [`crate::header::JOIN_SEAM`].
+pub const JOIN_SEAM: f32 = 1.0;
+/// An arrow joined to the button before it ([`arrow_segment`]: 16 px,
+/// `.join.kinds`' last button).
+pub const ARROW_WIDTH: f32 = 16.0;
+
+/// Where a part of a joined group stands ([`KitButton::joined`]): its
+/// left corners round where it is the first, its right corners where it
+/// is the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinedAt {
+    /// The group's first part.
+    pub first: bool,
+    /// The group's last part.
+    pub last: bool,
+}
+
+impl JoinedAt {
+    /// A part standing alone, every corner round.
+    pub const ALONE: JoinedAt = JoinedAt { first: true, last: true };
+
+    /// `button` with this place's corners.
+    pub fn on(self, button: KitButton) -> KitButton {
+        button.joined(self.first, self.last)
+    }
+}
 
 /// Where a popover hangs from its button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,6 +152,9 @@ pub struct PopCheck<'a> {
     /// ([`PopCheck::unfolded_icon`]).
     unfolded_icon: Option<Icon>,
     tip: Option<String>,
+    /// The unfolded toggle's tooltip where it differs from the row's
+    /// ([`PopCheck::unfolded_tip`]).
+    unfolded_tip: Option<String>,
     sub: bool,
     enabled: bool,
     unfolded_words: bool,
@@ -136,6 +171,7 @@ impl<'a> PopCheck<'a> {
             icon: None,
             unfolded_icon: None,
             tip: None,
+            unfolded_tip: None,
             sub: false,
             enabled: true,
             unfolded_words: false,
@@ -165,9 +201,10 @@ impl<'a> PopCheck<'a> {
     }
 
     /// With `icon` on its toggle where it is unfolded into a header, and
-    /// none on its row in the popover (the Main board's Overlays rows:
-    /// Grid, Minimap and Sound ranges have their icons on the WideArea
-    /// board's toggles alone). [`PopCheck::icon`] wins where both are given.
+    /// none on its row in the popover (the area's Overlays rows: Minimap,
+    /// Alignment guides, Traps and Sound ranges have their icons on the
+    /// wide row's toggles alone). [`PopCheck::icon`] wins where both are
+    /// given.
     pub fn unfolded_icon(mut self, icon: Icon) -> Self {
         self.unfolded_icon = Some(icon);
         self
@@ -176,6 +213,15 @@ impl<'a> PopCheck<'a> {
     /// Its tooltip.
     pub fn tip(mut self, tip: impl Into<String>) -> Self {
         self.tip = Some(tip.into());
+        self
+    }
+
+    /// Its tooltip where it is unfolded into a header, in place of
+    /// [`PopCheck::tip`]: an icon alone names itself first ("Grid: show
+    /// the tile grid", the style guide's rule for icons alone), which its
+    /// row, beside its words, need not.
+    pub fn unfolded_tip(mut self, tip: impl Into<String>) -> Self {
+        self.unfolded_tip = Some(tip.into());
         self
     }
 
@@ -192,24 +238,29 @@ impl<'a> PopCheck<'a> {
     }
 
     /// Unfolded into a header, its toggle shows its words beside its icon
-    /// (section 5.3: Grid, Minimap carry their words; Grass is an icon).
+    /// (the wide area header's Fog carries its words; Grass is an icon).
     /// A row without an icon (or an unfolded one) always shows its words.
     pub fn unfolded_words(mut self, words: bool) -> Self {
         self.unfolded_words = words;
         self
     }
 
+    /// Whether its unfolded toggle is an icon alone (which a joined
+    /// group takes, [`Popover::join_unfolded`]).
+    fn icon_only(&self) -> bool {
+        !self.unfolded_words && self.icon.or(self.unfolded_icon).is_some()
+    }
+
     fn toggle(&self, enabled: bool) -> KitButton {
         let icon = self.icon.or(self.unfolded_icon);
-        let icon_only = !self.unfolded_words && icon.is_some();
         let mut b = KitButton::new(icon, self.words.as_str())
             .toggle(*self.value)
-            .icon_only(icon_only)
+            .icon_only(self.icon_only())
             .enabled(enabled);
         if let Some(name) = &self.name {
             b = b.name(name.as_str());
         }
-        if let Some(tip) = &self.tip {
+        if let Some(tip) = self.unfolded_tip.as_ref().or(self.tip.as_ref()) {
             b = b.tip(tip.as_str());
         }
         b
@@ -283,6 +334,9 @@ impl PopAction {
 type AddUi<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 /// A row drawn across the popover's width (given).
 type AddRow<'a> = Box<dyn FnOnce(&mut Ui, f32) + 'a>;
+/// A part of the caller's on a header's row, told where it stands in a
+/// joined group.
+type AddJoined<'a> = Box<dyn FnOnce(&mut Ui, JoinedAt) + 'a>;
 
 enum Row<'a> {
     Heading(String),
@@ -299,7 +353,10 @@ enum Row<'a> {
     UnfoldedOnly {
         name: String,
         width: f32,
-        add: AddUi<'a>,
+        add: AddJoined<'a>,
+        /// It is an icon button that a joined group takes
+        /// ([`Popover::unfolded_only_joined`]).
+        joins: bool,
     },
     /// The kit's own (an editor header's More): given the popover's
     /// width, needing `needed`; never unfolds.
@@ -319,12 +376,93 @@ impl std::fmt::Debug for Row<'_> {
             Row::Custom { unfolded, .. } => {
                 f.debug_struct("Custom").field("unfolds", &unfolded.is_some()).finish()
             }
-            Row::UnfoldedOnly { name, width, .. } => {
-                f.debug_struct("UnfoldedOnly").field("name", name).field("width", width).finish()
-            }
+            Row::UnfoldedOnly { name, width, joins, .. } => f
+                .debug_struct("UnfoldedOnly")
+                .field("name", name)
+                .field("width", width)
+                .field("joins", joins)
+                .finish(),
             Row::Raw { needed, .. } => f.debug_struct("Raw").field("needed", needed).finish(),
         }
     }
+}
+
+impl<'a> Row<'a> {
+    /// The name a header's record and a screen reader know it by: a check
+    /// row's, an action's words, a named row of the caller's.
+    fn name(&self) -> Option<&str> {
+        match self {
+            Row::Check(c) => Some(c.accessible_name()),
+            Row::Action(a) => Some(&a.words),
+            Row::Custom { name, .. } => name.as_deref(),
+            Row::UnfoldedOnly { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Whether it is a control (not a heading or a separator).
+    fn is_control(&self) -> bool {
+        !matches!(self, Row::Heading(_) | Row::Separator)
+    }
+
+    /// The row drawn and said disabled (its value kept).
+    fn disabled(self) -> Row<'a> {
+        match self {
+            Row::Check(c) => Row::Check(c.enabled(false)),
+            Row::Action(a) => Row::Action(a.enabled(false)),
+            Row::Custom { name, add, .. } => Row::Custom {
+                name,
+                add: Box::new(move |ui: &mut Ui| {
+                    ui.disable();
+                    add(ui)
+                }),
+                unfolded: None,
+            },
+            row => row,
+        }
+    }
+}
+
+/// A part of a popover's unfolded form ([`Popover::show_unfolded`]).
+#[derive(Clone, Copy, Debug)]
+enum PartKind {
+    /// The master switch (and the arrow joined to it, where it has one).
+    Switch,
+    /// The arrow alone, an icon and a chevron (the switch hidden).
+    Arrow,
+    Separator,
+    /// The row at this place.
+    Row(usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Part {
+    kind: PartKind,
+    width: f32,
+    /// Its place in a joined group of icons ([`Popover::join_unfolded`]).
+    join: Option<JoinedAt>,
+}
+
+impl Part {
+    /// The room before it: a seam inside a joined group, else the gap.
+    fn gap_before(&self) -> f32 {
+        match self.join {
+            Some(j) if !j.first => JOIN_SEAM,
+            _ => UNFOLDED_GAP,
+        }
+    }
+}
+
+/// The arrow of a popover unfolded into a header's row
+/// ([`Popover::show_unfolded_with_arrow`]): its response, and the popover
+/// of the rows that the row does not show, to hang from it.
+#[derive(Debug)]
+pub struct UnfoldedArrow<'a> {
+    /// The arrow's response (clicked: open or close what it hangs).
+    pub response: Response,
+    /// The rows that the row does not show, under the popover's title,
+    /// named as the popover.
+    pub popover: Popover<'a>,
 }
 
 /// What a popover did this frame.
@@ -338,6 +476,10 @@ pub struct PopoverOutput {
     pub clicked: Vec<String>,
     /// A check row, the switch or an action changed something.
     pub changed: bool,
+    /// Unfolded into a header's row: each named part (the switch, a row,
+    /// a part of the caller's) and where it was drawn, so that the header
+    /// knows what a right click was on.
+    pub parts: Vec<(String, Rect)>,
 }
 
 impl PopoverOutput {
@@ -374,10 +516,18 @@ pub struct Popover<'a> {
     min_width: f32,
     switch: Option<(&'a mut bool, String)>,
     switch_words: Option<String>,
+    switch_tip: Option<String>,
     rows_follow_switch: bool,
     rows: Vec<Row<'a>>,
     /// The rows (by their place) shown only where it is not unfolded.
     folded: Vec<usize>,
+    /// Of those, the rows its unfolded arrow does not hang either
+    /// ([`Popover::hung_only`]).
+    unarrowed: Vec<usize>,
+    /// Unfolded, the arrow's tooltip ([`Popover::unfolded_arrow`]).
+    arrow: Option<String>,
+    /// Unfolded, its icon toggles stand joined ([`Popover::join_unfolded`]).
+    join_unfolded: bool,
     hang: Hang,
     enabled: bool,
 }
@@ -392,9 +542,13 @@ impl<'a> Popover<'a> {
             min_width: POPOVER_MIN_WIDTH,
             switch: None,
             switch_words: None,
+            switch_tip: None,
             rows_follow_switch: true,
             rows: Vec::new(),
             folded: Vec::new(),
+            unarrowed: Vec::new(),
+            arrow: None,
+            join_unfolded: false,
             hang: Hang::Auto,
             enabled: true,
         }
@@ -442,6 +596,37 @@ impl<'a> Popover<'a> {
     /// alone; its accessible name stays the switch's.
     pub fn switch_words(mut self, words: impl Into<String>) -> Self {
         self.switch_words = Some(words.into());
+        self
+    }
+
+    /// Unfolded into a header, its switch's toggle has `tip` for its
+    /// tooltip (the icon alone shows its name otherwise).
+    pub fn switch_tip(mut self, tip: impl Into<String>) -> Self {
+        self.switch_tip = Some(tip.into());
+        self
+    }
+
+    /// Unfolded into a header, an arrow joined to its switch
+    /// (`[L Lighting|v]`) hangs the rows that the row does not show (those
+    /// marked [`Popover::folded_only`], but for one that stands for a
+    /// part on the row by its name: Grid's check row for the Grid
+    /// toggle), under its title, and `tip` is the arrow's tooltip.
+    /// Where it has no switch, the arrow is its title's icon and a
+    /// chevron. Named as the popover, it opens by the keyboard and closes
+    /// on Escape as a header's popover does. Where every such row is
+    /// hidden, there is no arrow.
+    pub fn unfolded_arrow(mut self, tip: impl Into<String>) -> Self {
+        self.arrow = Some(tip.into());
+        self
+    }
+
+    /// Unfolded into a header, its icon toggles (check rows without their
+    /// words, and parts of the caller's added by
+    /// [`Popover::unfolded_only_joined`]) stand as one joined group, 1 px
+    /// seams between them (the Overlays: `[O|v] [G|M|A|T|W|R]`), apart
+    /// from the switch; a separator or a part with words ends a group.
+    pub fn join_unfolded(mut self) -> Self {
+        self.join_unfolded = true;
         self
     }
 
@@ -520,6 +705,20 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// The row added last is shown only where the popover hangs from its
+    /// own button (and in an editor header's More): neither on the row
+    /// nor under its unfolded arrow ([`Popover::unfolded_arrow`]), where
+    /// a part of the caller's on the row has rows of its own (the area's
+    /// kinds of shadows under Lighting, which the wide row's Shadows split
+    /// button hangs itself).
+    pub fn hung_only(mut self) -> Self {
+        if let Some(last) = self.rows.len().checked_sub(1) {
+            self.folded.push(last);
+            self.unarrowed.push(last);
+        }
+        self
+    }
+
     /// A part of the caller's named `name`, `add` laid out exactly
     /// `width` wide and a control high, shown only where the popover is
     /// unfolded into a header's row (the rows marked
@@ -530,7 +729,24 @@ impl<'a> Popover<'a> {
         width: f32,
         add: impl FnOnce(&mut Ui) + 'a,
     ) -> Self {
-        self.rows.push(Row::UnfoldedOnly { name: name.into(), width, add: Box::new(add) });
+        let add: AddJoined<'a> = Box::new(move |ui: &mut Ui, _| add(ui));
+        self.rows.push(Row::UnfoldedOnly { name: name.into(), width, add, joins: false });
+        self
+    }
+
+    /// A part of the caller's, as [`Popover::unfolded_only`], that is an
+    /// icon button ([`metrics::ICON_BUTTON`] wide) and stands in a joined
+    /// group where the popover joins its icons
+    /// ([`Popover::join_unfolded`]): `add` is told where it stands, to
+    /// draw its button with those corners ([`JoinedAt::on`]). The
+    /// Overlays' Grid and Walkmesh, toggles with menus of their own.
+    pub fn unfolded_only_joined(
+        mut self,
+        name: impl Into<String>,
+        add: impl FnOnce(&mut Ui, JoinedAt) + 'a,
+    ) -> Self {
+        let (name, width) = (name.into(), metrics::ICON_BUTTON);
+        self.rows.push(Row::UnfoldedOnly { name, width, add: Box::new(add), joins: true });
         self
     }
 
@@ -621,14 +837,76 @@ impl<'a> Popover<'a> {
             }
     }
 
+    /// The rows (by their place) that its arrow hangs where it is unfolded
+    /// ([`Popover::unfolded_arrow`]): those shown only folded, but for one
+    /// that a part on the row stands for by its name; no separator at
+    /// either end or two together, no heading without a row under it.
+    /// None where it has no arrow, or no such row.
+    fn arrow_rows(&self) -> Vec<usize> {
+        if self.arrow.is_none() {
+            return Vec::new();
+        }
+        let shown = self.check_names();
+        let taken: Vec<usize> = (self.folded.iter().copied())
+            .filter(|&i| !self.unarrowed.contains(&i))
+            .filter(|&i| self.rows[i].name().is_none_or(|n| !shown.iter().any(|s| s == n)))
+            .collect();
+        let mut kept: Vec<usize> = Vec::new();
+        for (k, &i) in taken.iter().enumerate() {
+            let next = taken[k + 1..].iter().map(|&j| &self.rows[j]);
+            let keep = match &self.rows[i] {
+                // (A separator between rows; a heading over one.)
+                Row::Separator => {
+                    kept.last().is_some_and(|&j| !matches!(self.rows[j], Row::Separator))
+                        && next.clone().any(Row::is_control)
+                }
+                Row::Heading(_) => next
+                    .take_while(|r| !matches!(r, Row::Separator | Row::Heading(_)))
+                    .any(Row::is_control),
+                _ => true,
+            };
+            if keep {
+                kept.push(i);
+            }
+        }
+        // (A separator left at the end where the rows after it went.)
+        while kept.last().is_some_and(|&j| matches!(self.rows[j], Row::Separator)) {
+            kept.pop();
+        }
+        if !kept.iter().any(|&i| self.rows[i].is_control()) {
+            kept.clear();
+        }
+        kept
+    }
+
+    /// The arrow alone where it has no switch: the title's icon and a
+    /// chevron, named as the popover.
+    fn lone_arrow(&self, open: bool) -> KitButton {
+        let icon = self.title.as_ref().and_then(|(i, _)| *i).unwrap_or(Icon::MoreHorizontal);
+        let mut b = KitButton::new(Some(icon), self.name.as_str()).icon_only(true).opens(open);
+        if let Some(tip) = &self.arrow {
+            b = b.tip(tip.as_str());
+        }
+        b.enabled(self.enabled)
+    }
+
     /// The parts of its unfolded form, in order, each with its width; a
     /// separator only between parts.
-    fn unfolded_parts(&self, ui: &Ui) -> Vec<(usize, f32)> {
-        // (usize::MAX: the switch; usize::MAX - 1: a separator.)
+    fn unfolded_parts(&self, ui: &Ui) -> Vec<Part> {
         let mut parts = Vec::new();
-        if let (Some((on, name)), Some((icon, _))) = (&self.switch, &self.title) {
-            let b = switch_toggle(*icon, name, self.switch_words.as_deref(), **on);
-            parts.push((usize::MAX, b.enabled(self.enabled).width(ui)));
+        let arrow = !self.arrow_rows().is_empty();
+        let part = |kind, width| Part { kind, width, join: None };
+        match (&self.switch, &self.title) {
+            (Some((on, name)), Some((icon, _))) => {
+                let b = switch_toggle(*icon, name, self.switch_words.as_deref(), **on);
+                let mut width = b.enabled(self.enabled).width(ui);
+                if arrow {
+                    width += JOIN_SEAM + ARROW_WIDTH;
+                }
+                parts.push(part(PartKind::Switch, width));
+            }
+            _ if arrow => parts.push(part(PartKind::Arrow, self.lone_arrow(false).width(ui))),
+            _ => {}
         }
         let enabled = self.rows_enabled();
         let mut pending_sep = false;
@@ -649,10 +927,30 @@ impl<'a> Popover<'a> {
                 Row::Custom { unfolded: None, .. } | Row::Raw { .. } => continue,
             };
             if pending_sep {
-                parts.push((usize::MAX - 1, crate::shell::VSEP_WIDTH));
+                parts.push(part(PartKind::Separator, crate::shell::VSEP_WIDTH));
                 pending_sep = false;
             }
-            parts.push((i, width));
+            let joins = self.join_unfolded
+                && match row {
+                    Row::Check(c) => c.icon_only(),
+                    Row::UnfoldedOnly { joins, .. } => *joins,
+                    _ => false,
+                };
+            let mut p = part(PartKind::Row(i), width);
+            if joins {
+                p.join = Some(JoinedAt::ALONE);
+            }
+            parts.push(p);
+        }
+        // (A joined group: a run of parts that join, its outer corners
+        // round.)
+        for k in 0..parts.len() {
+            if parts[k].join.is_none() {
+                continue;
+            }
+            let first = k == 0 || parts[k - 1].join.is_none();
+            let last = parts.get(k + 1).is_none_or(|p| p.join.is_none());
+            parts[k].join = Some(JoinedAt { first, last });
         }
         parts
     }
@@ -660,77 +958,154 @@ impl<'a> Popover<'a> {
     /// Its unfolded form's width ([`Popover::show_unfolded`]).
     pub fn unfolded_width(&self, ui: &Ui) -> f32 {
         let parts = self.unfolded_parts(ui);
-        let sum: f32 = parts.iter().map(|(_, w)| w).sum();
-        sum + UNFOLDED_GAP * parts.len().saturating_sub(1) as f32
+        let gaps: f32 = parts.iter().skip(1).map(Part::gap_before).sum();
+        parts.iter().map(|p| p.width).sum::<f32>() + gaps
     }
 
     /// Lays out its unfolded form left to right in `ui`, its parts 4 px
-    /// apart: [`Popover::unfolded_width`] wide.
+    /// apart (a joined group's 1 px): [`Popover::unfolded_width`] wide.
+    /// Its arrow ([`Popover::unfolded_arrow`]) hangs its rows by itself,
+    /// open or shut as kept under `ui`'s id; an editor header opens it as
+    /// it opens its popovers ([`Popover::show_unfolded_with_arrow`]).
     pub fn show_unfolded(self, ui: &mut Ui) -> PopoverOutput {
+        let id = ui.scope_id().with(("mg-uikit-unfolded-arrow", &self.name));
+        let ctx = ui.ctx().clone();
+        let mut open = ctx.data(|d| d.get_temp(id)).unwrap_or(false);
+        let (mut out, arrow) = self.show_unfolded_with_arrow(ui, open);
+        match arrow {
+            Some(UnfoldedArrow { response, popover }) => {
+                if response.clicked() {
+                    open = !open;
+                    if open && opened_by_keyboard(&ctx) {
+                        Self::focus_in(&ctx, id);
+                    }
+                }
+                let frame = ctx.content_rect();
+                let p = popover.show_hung(&ctx, id, response.rect, frame, &mut open);
+                out.changed |= p.changed;
+                out.clicked.extend(p.clicked);
+            }
+            None => open = false,
+        }
+        ctx.data_mut(|d| d.insert_temp(id, open));
+        out
+    }
+
+    /// [`Popover::show_unfolded`], its arrow drawn `open` (or shut) and
+    /// handed back with the popover of the rows that the row does not show
+    /// (disabled where its switch, off, disables them), for the caller to
+    /// open and hang: an editor header's own open popover, so that the
+    /// keyboard, Escape and one popover open at a time are as its others.
+    pub fn show_unfolded_with_arrow(
+        self,
+        ui: &mut Ui,
+        open: bool,
+    ) -> (PopoverOutput, Option<UnfoldedArrow<'a>>) {
         let parts = self.unfolded_parts(ui);
+        let arrow_rows = self.arrow_rows();
+        let has_arrow = !arrow_rows.is_empty();
+        let lone_arrow = self.lone_arrow(open);
         let enabled = self.rows_enabled();
         let whole = self.enabled;
         let mut out = PopoverOutput::default();
         let start = ui.cursor().min;
-        let Popover { title, switch, switch_words, rows, .. } = self;
+        let Popover {
+            name,
+            title,
+            switch,
+            switch_words,
+            switch_tip,
+            arrow,
+            rows,
+            hang,
+            min_width,
+            ..
+        } = self;
         let mut rows: Vec<Option<Row<'a>>> = rows.into_iter().map(Some).collect();
         let mut switch = switch;
+        let icon = title.as_ref().and_then(|(i, _)| *i);
+        let tip = arrow.unwrap_or_default();
+        let mut arrow = None;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = UNFOLDED_GAP;
-            for (i, _) in parts {
-                if i == usize::MAX {
-                    if let Some((on, name)) = switch.take() {
-                        let icon = title.as_ref().and_then(|(i, _)| *i);
-                        let b = switch_toggle(icon, &name, switch_words.as_deref(), *on);
-                        if ui.add(b.enabled(whole)).clicked() {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (k, part) in parts.iter().enumerate() {
+                if k > 0 {
+                    ui.add_space(part.gap_before());
+                }
+                match part.kind {
+                    PartKind::Switch => {
+                        let Some((on, switch_name)) = switch.take() else { continue };
+                        let mut b = switch_toggle(icon, &switch_name, switch_words.as_deref(), *on)
+                            .enabled(whole);
+                        if let Some(tip) = &switch_tip {
+                            b = b.tip(tip.as_str());
+                        }
+                        if has_arrow {
+                            b = b.joined(true, false);
+                        }
+                        let r = ui.add(b);
+                        out.parts.push((switch_name.clone(), r.rect));
+                        if r.clicked() {
                             *on = !*on;
                             out.changed = true;
                         }
-                    }
-                    continue;
-                }
-                if i == usize::MAX - 1 {
-                    crate::shell::vsep(ui);
-                    continue;
-                }
-                match rows[i].take() {
-                    Some(Row::Check(c)) => {
-                        if ui.add(c.toggle(enabled && c.enabled)).clicked() {
-                            *c.value = !*c.value;
-                            out.changed = true;
+                        if has_arrow {
+                            ui.add_space(JOIN_SEAM);
+                            arrow = Some(arrow_segment(ui, &name, &tip, open, whole));
                         }
                     }
-                    Some(Row::Action(a)) => {
-                        if ui.add(a.button(enabled && a.enabled)).clicked() {
-                            out.clicked.push(a.words);
-                            out.changed = true;
-                        }
+                    PartKind::Arrow => arrow = Some(ui.add(lone_arrow.clone())),
+                    PartKind::Separator => {
+                        crate::shell::vsep(ui);
                     }
-                    Some(
-                        Row::Custom { unfolded: Some((width, add)), .. }
-                        | Row::UnfoldedOnly { width, add, .. },
-                    ) => {
-                        let (rect, _) = ui.allocate_exact_size(
-                            vec2(width, metrics::CONTROL_HEIGHT),
-                            Sense::hover(),
-                        );
-                        let builder = UiBuilder::new()
-                            .max_rect(rect)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center));
-                        ui.scope_builder(builder, |ui| {
-                            if !enabled {
-                                ui.disable();
+                    PartKind::Row(i) => match rows[i].take() {
+                        Some(Row::Check(c)) => {
+                            let mut b = c.toggle(enabled && c.enabled);
+                            if let Some(at) = part.join {
+                                b = at.on(b);
                             }
-                            add(ui)
-                        });
-                    }
-                    _ => {}
+                            let r = ui.add(b);
+                            out.parts.push((c.accessible_name().to_string(), r.rect));
+                            if r.clicked() {
+                                *c.value = !*c.value;
+                                out.changed = true;
+                            }
+                        }
+                        Some(Row::Action(a)) => {
+                            if ui.add(a.button(enabled && a.enabled)).clicked() {
+                                out.clicked.push(a.words);
+                                out.changed = true;
+                            }
+                        }
+                        Some(Row::Custom { unfolded: Some((width, add)), name, .. }) => {
+                            let rect = part_ui(ui, width, enabled, |ui| add(ui));
+                            if let Some(name) = name {
+                                out.parts.push((name, rect));
+                            }
+                        }
+                        Some(Row::UnfoldedOnly { width, add, name, .. }) => {
+                            let at = part.join.unwrap_or(JoinedAt::ALONE);
+                            let rect = part_ui(ui, width, enabled, |ui| add(ui, at));
+                            out.parts.push((name, rect));
+                        }
+                        _ => {}
+                    },
                 }
             }
         });
         let end = ui.min_rect().right_bottom();
         out.rect = Some(Rect::from_min_max(start, end));
-        out
+        let arrow = arrow.map(|response| {
+            let mut popover = Popover::new(name).min_width(min_width).hang(hang).enabled(whole);
+            popover.title = title;
+            for i in arrow_rows {
+                if let Some(row) = rows[i].take() {
+                    popover.rows.push(if enabled { row } else { row.disabled() });
+                }
+            }
+            UnfoldedArrow { response, popover }
+        });
+        (out, arrow)
     }
 
     /// Shown hung from `button` while open, opened and closed by its
@@ -1012,6 +1387,49 @@ impl<'a> Popover<'a> {
         }
         width.ceil()
     }
+}
+
+/// Lays out a part of the caller's on a header's row: exactly `width`
+/// wide and a control high, disabled where not `enabled`.
+fn part_ui(ui: &mut Ui, width: f32, enabled: bool, add: impl FnOnce(&mut Ui)) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, metrics::CONTROL_HEIGHT), Sense::hover());
+    let builder =
+        UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center));
+    ui.scope_builder(builder, |ui| {
+        if !enabled {
+            ui.disable();
+        }
+        add(ui)
+    });
+    rect
+}
+
+/// An arrow joined to the button before it (`.join`'s last segment,
+/// [`ARROW_WIDTH`] wide): `raised`, `raised-hover` under the pointer or
+/// while what it opens is `open`, the kit's chevron in `text-2`
+/// (`text-off` disabled), its right corners round and its left square
+/// (the button before it is drawn [`KitButton::joined`] as the first),
+/// an `accent` ring while it has the keyboard's focus. A button named
+/// `name`, what it opens, which says whether that is expanded; `tip` its
+/// tooltip. An unfolded popover's ([`Popover::unfolded_arrow`]).
+pub fn arrow_segment(ui: &mut Ui, name: &str, tip: &str, open: bool, enabled: bool) -> Response {
+    let t = ui.tokens();
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, r) = ui.allocate_exact_size(vec2(ARROW_WIDTH, metrics::CONTROL_HEIGHT), sense);
+    let enabled = enabled && ui.is_enabled();
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    ui.ctx().accesskit_node_builder(r.id, |node| node.set_expanded(open));
+    if ui.is_rect_visible(rect) {
+        let fill = if enabled && (r.hovered() || open) { t.raised_hover } else { t.raised };
+        let corners = egui::CornerRadius { nw: 0, sw: 0, ne: metrics::RADIUS, se: metrics::RADIUS };
+        ui.painter().rect_filled(rect, corners, fill);
+        if enabled && r.has_focus() {
+            crate::icons::paint_focus_ring(ui.painter(), &t, rect, corners, false, 0.0);
+        }
+        let color = if enabled { t.text_2 } else { t.text_off };
+        controls::paint_chevron(ui.painter(), rect.center(), 1.0, color);
+    }
+    if tip.is_empty() { r } else { r.on_hover_text(tip).on_disabled_hover_text(tip) }
 }
 
 /// Whether this pass's click was the keyboard's (Enter or Space on a

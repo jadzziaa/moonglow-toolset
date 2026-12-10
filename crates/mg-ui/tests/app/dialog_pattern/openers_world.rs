@@ -53,6 +53,15 @@ fn waypoint_menu(h: &mut Harness<'static, Moonglow>) {
     right_click(h, at);
 }
 
+/// Opens submenu `name` of the open menu with the pointer rested on it,
+/// as a builder's would be, until its row `row` is there. (In a window
+/// this small the submenu, its keys at its rows' right, has no room
+/// beside the menu and covers `name`: a click there would take its row.)
+fn hover_submenu(h: &mut Harness<'static, Moonglow>, name: &str, row: &str) {
+    h.hover_at(popup_item(h, name).rect().center());
+    until(h, row, |h| h.query_by_label(row).is_some());
+}
+
 /// The area view with the first two waypoints selected.
 fn two_waypoints() -> Option<Harness<'static, Moonglow>> {
     let mut h = area()?;
@@ -151,7 +160,7 @@ fn open_bake(h: &mut Harness<'static, Moonglow>) {
     h.run_steps(2);
     let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
     right_click(h, at);
-    open_submenu(h, "Position");
+    hover_submenu(h, "Position", "Bake Walkmesh to Transform…");
     h.get_by_label("Bake Walkmesh to Transform…").click();
     h.run_steps(4);
 }
@@ -166,7 +175,7 @@ fn open_tidy(h: &mut Harness<'static, Moonglow>) {
     h.run_steps(2);
     let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
     right_click(h, at);
-    open_submenu(h, "Position");
+    hover_submenu(h, "Position", "Unbake Walkmesh");
     h.get_by_label("Unbake Walkmesh").click();
     h.run_steps(3);
     h.state_mut().actions.push(mg_ui::Action::Save);
@@ -182,7 +191,11 @@ pub(crate) fn openers() -> Vec<Opener> {
             edit_item(h, "Rotate Area…")
         }),
         Opener::new("area_reshape.rs:shift_window#1", "Shift Height", ui_area, |h| {
-            edit_item(h, "Shift Height…")
+            menu_sub_command(h, "Edit", "Tile Heights", "Shift Height…")
+        }),
+        Opener::new("tile_heights.rs:flatten_window#1", "Flatten Tiles", ui_area, |h| {
+            let area = area_of(h);
+            mg_ui::tile_heights::open_flatten(h.state_mut(), area, vec![(1, 1)]);
         }),
         Opener::new("area_reshape.rs:tileset_window#1", "Change Tileset", ui_area, |h| {
             edit_item(h, "Change Tileset…")
@@ -212,7 +225,11 @@ pub(crate) fn openers() -> Vec<Opener> {
         .job(),
         Opener::new("swaps.rs:pick_window#1", "Show Another Tile", area, |h| {
             let area = area_of(h);
-            let at = screen(h, area, Vec3::new(15.0, 15.0, 0.0));
+            // (Far from the start location's marker in the middle: in
+            // the least window the area is 30 points wide, and a right
+            // click near the marker selects it, which puts the tile's
+            // rows in a submenu.)
+            let at = screen(h, area, Vec3::new(2.0, 38.0, 0.0));
             right_click(h, at);
             popup_item(h, "Show Another Tile…").click();
             settle(h);
@@ -241,7 +258,7 @@ pub(crate) fn openers() -> Vec<Opener> {
         .bare(),
         Opener::new("prefabs.rs:save_window#1", "Save as Prefab", two_waypoints, |h| {
             waypoint_menu(h);
-            open_submenu(h, "Reuse");
+            hover_submenu(h, "Reuse", "Save as Prefab…");
             h.get_by_label("Save as Prefab…").click();
             settle(h);
         })
@@ -257,6 +274,20 @@ pub(crate) fn openers() -> Vec<Opener> {
                 palette_more(h).click();
                 h.run();
                 h.get_by_label("Categories…").click();
+                settle(h);
+            },
+        ),
+        Opener::new(
+            "palette_categories.rs:new_window#1",
+            "New Palette: Placeables",
+            palette,
+            |h| {
+                unfold_right_dock(h);
+                palette_more(h).click();
+                h.run();
+                h.get_by_label("Categories…").click();
+                settle(h);
+                h.get_by_label("New Palette…").click();
                 settle(h);
             },
         ),

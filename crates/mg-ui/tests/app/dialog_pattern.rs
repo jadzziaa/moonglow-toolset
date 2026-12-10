@@ -1110,13 +1110,18 @@ fn keys_reach_the_job_window_not_the_dialog_under_it() {
         settle(&mut h);
         unfocus(&mut h);
         settle(&mut h);
-        h.state_mut().start_job_for_tests("Held", |progress| {
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        h.state_mut().start_job_for_tests("Held", move |progress| {
             progress.step(1, 3);
+            let _ = ready_tx.send(());
             let started = std::time::Instant::now();
             while !progress.cancelled() && started.elapsed().as_secs() < 20 {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         });
+        ready_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the job started within 5 s");
         rested(&mut h, "Held", true);
         assert!(is_shown(&h, "New Module") && is_shown(&h, "Held"), "both up");
         mg_ui::widgets::dialog_presses(&h.ctx);

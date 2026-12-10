@@ -124,7 +124,7 @@ fn editors_open_as_tabs_or_as_windows_as_the_switch_says() {
     }
 }
 
-/// Moved to a window (the tab menu's Eject) in As Tabs, a script's kind
+/// Moved to a window (the tab menu's Move to New Window) in As Tabs, a script's kind
 /// is kept going to a window: the next script opens in one, until View ›
 /// Reset Layout. In As Floating Windows, the same for a script docked:
 /// the next opens docked; ejected again, its place is forgotten (a window
@@ -133,8 +133,8 @@ fn editors_open_as_tabs_or_as_windows_as_the_switch_says() {
 fn a_kind_moved_keeps_its_place_until_reset_layout() {
     let eject = |h: &mut Harness<'_, Moonglow>, name: &str| {
         doc_tab(h, name).click_secondary();
-        until(h, "the tab's menu", |h| h.query_by_label("Eject").is_some());
-        h.get_by_label("Eject").click();
+        until(h, "the tab's menu", |h| h.query_by_label("Move to New Window").is_some());
+        h.get_by_label("Move to New Window").click();
         settle(h);
     };
     let windowed = vec![("script".to_string(), "window".to_string())];
@@ -1097,10 +1097,11 @@ fn model_window(mode: Mode) {
 
 /// The tab menu of a floating editor keeps today's entries (the moves
 /// table's Floating Editors row "Unchanged, not drawn"): a script in a
-/// window of its own, its tab right-clicked, shows Rename…, Show in Module
-/// Tree, Maximize, Close, Close Others, Close Tabs to the Right and Close
-/// All, in that order, and no Eject for the window's lone tab (a docked
-/// tab's Eject: [`a_kind_moved_keeps_its_place_until_reset_layout`]).
+/// window of its own, its tab right-clicked, shows Show in Module Tree,
+/// Rename…, Maximize, Close, Close Others, Close Tabs to the Right and
+/// Close All, in that order (the menus' groups), and no Move to New Window
+/// for the window's lone tab (a docked tab's:
+/// [`a_kind_moved_keeps_its_place_until_reset_layout`]).
 #[test]
 fn a_floating_editor_s_tab_menu_keeps_today_s_entries() {
     let mut h = window(Mode::Floating, "ui-open-tab-menu", &[]);
@@ -1109,8 +1110,8 @@ fn a_floating_editor_s_tab_menu_keeps_today_s_entries() {
     doc_tab(&h, "s01.nss").click_secondary();
     until(&mut h, "the tab's menu", |h| h.query_by_label("Close Others").is_some());
     let entries = [
-        "Rename…",
         "Show in Module Tree",
+        "Rename…",
         "Maximize",
         "Close",
         "Close Others",
@@ -1119,7 +1120,8 @@ fn a_floating_editor_s_tab_menu_keeps_today_s_entries() {
     ];
     let tops: Vec<f32> = entries.iter().map(|e| popup_item(&h, e).rect().top()).collect();
     assert!(tops.windows(2).all(|t| t[0] < t[1]), "in the menu's order: {entries:?} at {tops:?}");
-    assert!(h.query_by_label("Eject").is_none(), "no Eject for the window's lone tab");
+    assert!(h.query_by_label("Move to New Window").is_none(), "none for the window's lone tab");
+    assert!(h.query_by_label("Eject").is_none(), "nor egui_dock's own");
 }
 
 #[test]

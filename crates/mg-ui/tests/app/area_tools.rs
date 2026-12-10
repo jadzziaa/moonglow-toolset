@@ -178,7 +178,7 @@ fn float_area(h: &mut Harness<'_, Moonglow>, area: ResRef) {
 /// on, the brush is put down.
 #[test]
 fn terrain_is_on_with_a_tile_brush_in_hand() {
-    let Some((mut h, area)) = area_harness("tools-terrain") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-terrain") else { return };
     {
         let app = h.state_mut();
         app.palette.tiles = false;
@@ -324,7 +324,7 @@ fn the_compass_s_buttons_run_their_commands() {
 /// Quick Open finds it.
 #[test]
 fn reorient_by_its_key_and_quick_open() {
-    let Some((mut h, area)) = area_harness("tools-reorient-key") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-reorient-key") else { return };
     settle(&mut h);
     h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut().unwrap().yaw = 1.1;
     h.run_steps(2);
@@ -388,9 +388,9 @@ fn the_minimap_stands_at_the_bottom_right() {
 
 /// `hidden_area_tools` keeps its names: Select Tiles and Paint leave the
 /// shelf, Reorient Camera and Go to Start Location the compass, from the
-/// header's right-click list as from the toolbar before; B still turns
-/// Paint on; Select Objects and Terrain stay; with Snap and Turn hidden
-/// the Brush popover has no Placing heading over nothing.
+/// control's right-click menu as from Options; B still turns Paint on;
+/// Select Objects and Terrain stay; with Snap to Grid and Snap to Angle
+/// hidden the Brush popover has no Placing heading over nothing.
 #[test]
 fn hidden_names_leave_the_shelf_and_the_compass() {
     let Some((mut h, area)) = area_harness("tools-hidden") else { return };
@@ -413,9 +413,12 @@ fn hidden_names_leave_the_shelf_and_the_compass() {
     h.key_press(egui::Key::B);
     h.run_steps(3);
     assert!(h.state().paint, "B with Paint hidden");
-    // Snap and Turn hidden too: the Brush popover has no heading over
+    // The two snaps hidden too: the Brush popover has no heading over
     // them.
-    h.state_mut().settings.hidden_area_tools.extend(["Snap", "Turn"].map(String::from));
+    h.state_mut()
+        .settings
+        .hidden_area_tools
+        .extend(["Snap to Grid", "Snap to Angle"].map(String::from));
     h.run_steps(3);
     area_tool(&mut h, "Lock");
     assert!(h.query_by_label("Placing, as with the Select tool").is_none(), "no empty heading");
@@ -433,7 +436,7 @@ fn hidden_names_leave_the_shelf_and_the_compass() {
 /// stay closed).
 #[test]
 fn f10_takes_select_tiles_over_the_whole_editor() {
-    let Some((mut h, area)) = area_harness("tools-f10-editor") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-f10-editor") else { return };
     settle(&mut h);
     let shelf =
         h.get_by_label(AREA_TOOLS).get_by_label("Terrain").rect().center() + egui::vec2(0.0, 80.0);
@@ -490,7 +493,7 @@ fn a_read_only_area_takes_no_tool_but_select() {
 /// and Select Tiles put down, the tile in hand, Terrain lit.
 #[test]
 fn paint_with_it_takes_terrain() {
-    let Some((mut h, area)) = area_harness("tools-paint-with-it") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-paint-with-it") else { return };
     settle(&mut h);
     shelf_click(&mut h, "Paint");
     let tileset = ResRef::from_str("ttr01").unwrap();

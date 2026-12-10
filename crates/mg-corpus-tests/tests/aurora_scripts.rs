@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use mg_core::ResType;
 use mg_module::Module;
 use mg_module::build::{ScriptSelection, compile_scripts};
-use mg_resman::{GameInstall, ResMan};
+use mg_resman::GameInstall;
 use mg_testkit::{aurora_capture, corpus};
 
 /// The Results list of Aurora's Build Module (`build-results.png`).
@@ -34,7 +34,7 @@ fn scripts_compile_as_aurora_builds_them() {
     let root = corpus!();
     let before = aurora_capture!("script-compile/before.mod");
     let aurora = Module::open(&aurora_capture!("script-compile/build.mod")).unwrap();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut m = Module::open(&before).unwrap();
     assert!(compiled(&m).is_empty(), "the probe comes without compiled scripts");
     let results = compile_scripts(&mut m, &rm, ScriptSelection::All);
@@ -94,7 +94,7 @@ fn scripts_in_the_module_and_a_hak_compile_from_the_module_s_copy() {
     std::fs::create_dir_all(user.join("hak")).unwrap();
     std::fs::copy(&hak, user.join("hak").join("hak_order.hak")).unwrap();
     let install = GameInstall::new(&root, Some(user), "en");
-    let mut rm = ResMan::for_game(&install).unwrap();
+    let mut rm = mg_testkit::shared_resman(&install).unwrap();
     assert!(rm.add_haks(&install, &["hak_order"]).unwrap().is_empty());
     let hak_self = rm.get(&mg_resman::ResKey::parse("ho_self", ResType::NSS).unwrap()).unwrap();
     assert!(String::from_utf8_lossy(&hak_self).contains("\"hak\""), "the hak is read");
@@ -119,7 +119,7 @@ fn scripts_in_the_module_and_a_hak_compile_from_the_module_s_copy() {
 fn scripts_at_scale_compile_as_aurora_builds_them() {
     let root = corpus!();
     let aurora = Module::open(&aurora_capture!("script-compile-scale/build.mod")).unwrap();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut m = Module::open(&aurora_capture!("script-compile-scale/before.mod")).unwrap();
     compile_scripts(&mut m, &rm, ScriptSelection::All);
     let differ: Vec<String> = (aurora.keys_of(ResType::NCS))
@@ -146,7 +146,7 @@ fn scripts_at_scale_compile_as_aurora_builds_them() {
 fn codegen_compiles_as_aurora_builds_it() {
     let root = corpus!();
     let aurora = Module::open(&aurora_capture!("script-compile-scale/codegen-build.mod")).unwrap();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let mut m = Module::open(&aurora_capture!("script-compile-scale/codegen.mod")).unwrap();
     let results = compile_scripts(&mut m, &rm, ScriptSelection::All);
     assert!(results.iter().all(|r| r.result.is_ok()));

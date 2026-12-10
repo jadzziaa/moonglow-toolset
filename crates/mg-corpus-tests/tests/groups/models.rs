@@ -6,6 +6,8 @@
 
 #[path = "../mdl_common/mod.rs"]
 mod mdl_common;
+#[path = "../shared_game/mod.rs"]
+mod shared_game;
 
 #[path = "../game_shaders.rs"]
 mod game_shaders;

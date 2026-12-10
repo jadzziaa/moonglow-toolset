@@ -2683,7 +2683,7 @@ dependencies = [
 
 [[package]]
 name = "mg"
-version = "5.19.0"
+version = "5.23.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3048,6 +3048,7 @@ dependencies = [
  "mg-2da",
  "mg-core",
  "mg-gff",
+ "mg-image",
  "mg-mdl",
  "mg-resman",
  "mg-schema",
@@ -3216,6 +3217,7 @@ dependencies = [
  "ron",
  "serde",
  "serde_json",
+ "toml_edit",
 ]
 
 [[package]]
@@ -3313,7 +3315,7 @@ dependencies = [
 
 [[package]]
 name = "moonglow"
-version = "5.19.0"
+version = "5.23.0"
 dependencies = [
  "eframe",
  "egui",

@@ -3,7 +3,7 @@ type: Manual Page
 title: Troubleshooting
 description: Troubleshooting - the game is not found, no GPU in the area viewer, an area that draws nothing or loses its tiles on AMD under Windows (the graphics backend, its startup check, the lit check and the area view's watch; what to send), Direct3D 12's shader compiler (the DXC shipped beside Moonglow, and FXC where it is missing), Test Module does nothing, no sound, after a crash, text that shows boxes, mg lock waiting or refusing, and where Moonglow keeps its files.
 tags: [manual, troubleshooting]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:23:02Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T01:40:39Z }
 ---
 
 # Troubleshooting
@@ -247,7 +247,7 @@ If you have none, make one in the game first.
 
 Sounds need a sound device. On Linux, Moonglow plays through ALSA.
 PulseAudio and PipeWire provide ALSA. The sounds of the area also need
-**Sounds**, **Ambient**, or **Music** on in the Audio popover of the area
+**Play Placed Sounds**, **Play Ambient Sound**, or **Play Ambient Music** on in the Audio popover of the area
 header.
 
 If a sound does not play, the log tells you why: that Moonglow did not

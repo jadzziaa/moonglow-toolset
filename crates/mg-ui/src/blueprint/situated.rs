@@ -15,7 +15,7 @@ use super::Form;
 use crate::text::decode;
 use crate::widgets::spin_number;
 use crate::{Action, Moonglow};
-use mg_edit::transition::{Connection, Current, Placed, PlanError, Refused};
+use mg_edit::transition::{Connection, Current, Linked, Placed, PlanError, Refused};
 use mg_rules::ObjectKind;
 
 /// The most Aurora takes in the fields the files keep as bytes (DCs,
@@ -540,6 +540,8 @@ struct Destination {
     /// Where it is drawn on the map, meters: a trigger at the middle of
     /// its box, where its waypoint goes.
     at: glam::Vec2,
+    /// It as transitions find it (its tag as the game compares it).
+    link: Linked,
 }
 
 /// The kinds a transition leads to: each one's list on the window, its
@@ -563,15 +565,12 @@ fn destinations(f: &mut Form<'_>) -> Vec<Destination> {
     destinations_in(ws, game.as_deref())
 }
 
-/// [`destinations`] of a workspace's module. An area the workspace has
-/// read is taken as it has it (edited, perhaps); the others are read from
-/// the module's bytes, on every core, and not kept: read through the
-/// workspace, a click parsed every area's objects on the window's thread
-/// and left them all in memory for the session (a thousand areas, in a
-/// persistent world's module). Triggers of Type 1 (area transition)
+/// [`destinations`] of a workspace's module, read as Go to Destination
+/// reads them (`destination::read_gits`: an area not open read from the
+/// module's bytes and not kept). Triggers of Type 1 (area transition)
 /// alone, as Aurora's: a generic or a trap trigger leads nowhere.
 fn destinations_in(ws: &mg_edit::Workspace, game: Option<&mg_rules::GameData>) -> Vec<Destination> {
-    let of = |key: &ResKey, root: &mg_gff::Struct| -> Vec<Destination> {
+    let mut out = crate::destination::read_gits(ws, |key: &ResKey, root: &mg_gff::Struct| {
         let mut out = Vec::new();
         for (kind, ..) in LEADS_TO {
             for (index, s) in root.list(kind.list()).unwrap_or(&[]).iter().enumerate() {
@@ -587,44 +586,12 @@ fn destinations_in(ws: &mg_edit::Workspace, game: Option<&mg_rules::GameData>) -
                 let name = crate::tree::blueprint_name(game, s).trim().to_string();
                 let flags = if kind == ObjectKind::Door { 1 } else { 2 };
                 let object = Placed::new(key.resref, kind, index);
-                out.push(Destination { object, area: key.resref, tag, name, flags, at });
+                let link = Linked::of(object, s);
+                out.push(Destination { object, area: key.resref, tag, name, flags, at, link });
             }
         }
         out
-    };
-    let mut out = Vec::new();
-    let mut unread: Vec<(ResKey, &[u8])> = Vec::new();
-    for key in ws.module.keys_of(ResType::GIT) {
-        match (ws.loaded(key), ws.module.get(key)) {
-            (Some(g), _) => out.extend(of(key, &g.root)),
-            (None, Some(data)) => unread.push((*key, data)),
-            (None, None) => {}
-        }
-    }
-    // (Their doors', triggers' and waypoints' lists alone: a persistent
-    // world's 300 areas read whole, creatures, placeables and the items
-    // they hold, took 20 ms on every core.)
-    let lists = LEADS_TO.map(|(kind, ..)| kind.list());
-    let lists = &lists;
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let each = unread.len().div_ceil(threads).max(1);
-    let of = &of;
-    let read: Vec<Vec<Destination>> = std::thread::scope(|s| {
-        let mut readers = Vec::new();
-        for some in unread.chunks(each) {
-            readers.push(s.spawn(move || {
-                let mut out = Vec::new();
-                for (key, data) in some {
-                    if let Ok(g) = mg_gff::Gff::read_lists(data, lists) {
-                        out.extend(of(key, &g.root));
-                    }
-                }
-                out
-            }));
-        }
-        readers.into_iter().map(|r| r.join().unwrap_or_default()).collect()
     });
-    out.extend(read.into_iter().flatten());
     out.sort_by(|a, b| (a.area, &a.tag, a.object).cmp(&(b.area, &b.tag, b.object)));
     out
 }
@@ -1201,7 +1168,20 @@ fn apply_transition(f: &mut Form<'_>, plan: mg_edit::transition::Plan) {
 pub(super) fn transition(f: &mut Form<'_>, ui: &mut Ui) {
     let loadscreens = f.choices("loadscreens", Some("StrRef"), Some("Label"));
     super::form_grid(ui, ("utt-transition", f.key)).spacing([12.0, 6.0]).show(ui, |ui| {
-        f.row(ui, "Destination tag", "LinkedTo", |f, ui, name| f.text(ui, name, "LinkedTo", 32));
+        // A placed object's: Go To, to the object it leads to (a blueprint
+        // is in no area, and leads nowhere yet). Beside the tag, in its row
+        // (hidden with it where the project hides the field).
+        let placed = f.targets().all(|(k, p)| Placed::of(&k, p).is_some());
+        f.row(ui, "Destination tag", "LinkedTo", |f, ui, name| {
+            if placed {
+                super::row(ui, |ui| {
+                    f.text(ui, name, "LinkedTo", 32);
+                    go_to_destination(f, ui);
+                });
+            } else {
+                f.text(ui, name, "LinkedTo", 32);
+            }
+        });
         f.row(ui, "Destination is a", "LinkedToFlags", |f, ui, name| {
             let flags = f.int("LinkedToFlags");
             f.mark_mixed(ui, "LinkedToFlags");
@@ -1243,31 +1223,59 @@ pub(super) fn transition(f: &mut Form<'_>, ui: &mut Ui) {
     });
 }
 
-/// The destination the object leads to now, to open the window on: a
-/// door of its `LinkedTo` (flags 1); a trigger whose waypoint it names
-/// (flags 2, `WP_` and the trigger's tag), else a waypoint of that tag.
+/// The Area Transition page's Go To: to the object the destination tag
+/// leads to (`destination::go_to_button`), the one the game takes first
+/// where several have the tag. Objects edited together with different
+/// destination tags or types have no one place to go to: it is off.
+fn go_to_destination(f: &mut Form<'_>, ui: &mut Ui) {
+    // (Past the number of objects compared for a mixed field, they are not
+    // known to agree.)
+    let off = if f.also.len() > super::MIXED_LIMIT {
+        Some("Too many objects to compare their destination tags")
+    } else if f.differs("LinkedTo") || f.differs("LinkedToFlags") {
+        Some("The objects have different destination tags")
+    } else {
+        None
+    };
+    let editing: Vec<Placed> = f.targets().filter_map(|(k, p)| Placed::of(&k, p)).collect();
+    let linked = f.root.string("LinkedTo").unwrap_or_default().to_vec();
+    let flags = f.root.integer("LinkedToFlags").unwrap_or(0);
+    let Some(links) = crate::destination::links(f.app) else { return };
+    let to = crate::destination::go_to_button(ui, &links, &linked, flags, off, &editing);
+    if let Some(to) = to {
+        crate::destination::go(f.app, to);
+    }
+}
+
+/// The destination the object leads to now, to open the window on: the
+/// one the game takes by Go to Destination's rule
+/// (`mg_edit::transition::destination`: a door for flags 1, else a
+/// waypoint), the objects edited left out; but where that names a
+/// trigger's waypoint (`WP_` and the trigger's tag), the trigger, which
+/// the window lists in its place (its waypoint perhaps not made yet).
 fn now_leads_to<'d>(
     f: &Form<'_>,
     destinations: &'d [Destination],
     editing: &[Placed],
 ) -> Option<&'d Destination> {
-    let linked = decode(f.root.string("LinkedTo").unwrap_or_default());
-    if linked.is_empty() {
-        return None;
-    }
+    let linked = f.root.string("LinkedTo").unwrap_or_default();
     let flags = f.root.integer("LinkedToFlags").unwrap_or(0);
-    let of = |kind: ObjectKind, tag: &str| {
-        destinations
+    let (kind, tag) = mg_edit::transition::leads_to(linked, flags)?;
+    let open = |d: &&Destination| !editing.contains(&d.object);
+    if kind == ObjectKind::Waypoint
+        && let Some(t) = tag.strip_prefix(b"WP_")
+        && let Some(d) = destinations
             .iter()
-            .find(|d| d.object.kind == kind && d.tag == tag && !editing.contains(&d.object))
-    };
-    match flags {
-        1 => of(ObjectKind::Door, &linked),
-        _ => linked
-            .strip_prefix("WP_")
-            .and_then(|t| of(ObjectKind::Trigger, t))
-            .or_else(|| of(ObjectKind::Waypoint, &linked)),
+            .filter(open)
+            .find(|d| d.object.kind == ObjectKind::Trigger && d.link.tag == t)
+    {
+        return Some(d);
     }
+    let all: Vec<Linked> = destinations.iter().filter(open).map(|d| d.link.clone()).collect();
+    let areas = f.app.ws.as_ref().and_then(|ws| ws.module.areas().ok()).unwrap_or_default();
+    let to =
+        mg_edit::transition::destinations(linked, flags, &all, &areas, editing).first()?.object;
+    destinations.iter().find(|d| d.object == to)
 }
 
 /// The Lock page (`TfraSituatedLock`).

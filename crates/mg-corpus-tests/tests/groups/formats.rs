@@ -7,6 +7,8 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../shared_game/mod.rs"]
+mod shared_game;
 
 #[path = "../archives.rs"]
 mod archives;

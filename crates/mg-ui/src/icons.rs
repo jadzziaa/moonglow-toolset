@@ -182,53 +182,6 @@ pub(crate) struct Tools {
     pub(crate) icons_only: bool,
 }
 
-/// The area header's controls that can be hidden (Options › Area ›
-/// Header, the header's right-click menu), by the names the retired area
-/// toolbar gave them, kept so that a stored list keeps its meaning
-/// (`area_view::header`); the objects' filters are [`area_tool_kind`]'s.
-pub(crate) const AREA_TOOLS: [&str; 34] = [
-    "Start",
-    "All",
-    "None",
-    "Night",
-    "Lighting",
-    "Shadows",
-    "Fog",
-    "Player's Light",
-    "Fade Geometry",
-    "Animations",
-    "Grass",
-    "Tile Border",
-    "Sky",
-    "Shaders",
-    "Grid",
-    "Minimap",
-    "Alignment Guides",
-    "Traps",
-    "Sounds",
-    "Sound Ranges",
-    "Ambient",
-    "Music",
-    "Snap",
-    "Turn",
-    "Together",
-    "Onto Objects",
-    "Walkmesh…",
-    "Select Tiles",
-    "Paint",
-    "Ruler",
-    "Area Properties",
-    "Reorient Camera",
-    "Go to Start Location",
-    "To Scratch",
-];
-
-/// The name an objects' filter of the area header is hidden by: "Show
-/// Creatures" (the play-sounds button is "Sounds").
-pub(crate) fn area_tool_kind(label: &str) -> String {
-    format!("Show {label}")
-}
-
 impl Tools {
     /// Icons alone (`only`), or icons and words: the Top Bar's quick
     /// actions as its width lets them be.

@@ -1,0 +1,54 @@
+# Parchment: a sample Moonglow theme on the light theme.
+# Copy it to the themes folder (Options > Appearance > Open Themes Folder),
+# then choose it in Options > Appearance > Theme.
+
+name = "Parchment"
+base = "light"
+
+[colors]
+base = "#d8cdb8"
+panel = "#f3ecdc"
+bar = "#e8dfcb"
+title-bar = "#ddd2bb"
+raised = "#ddd2bb"
+raised-hover = "#d0c3a8"
+inset = "#fbf7ee"
+line = "#b5a888"
+line-soft = "#c4b796"
+hover-row = "#e6dcc6"
+current-line = "#f7f1e3"
+overlay = "#f3ecdce6"
+text = "#2a1f14"
+text-2 = "#4a3b2a"
+text-3 = "#5b4b39"
+text-off = "#9a8a74"
+accent = "#8c2a1c"
+accent-fill = "#9e3324"
+accent-fill-hover = "#8a2a1d"
+tab-hover = "#ece4d2"
+cell-line = "#e0d6c1"
+cell-select = "#f2d9c9"
+cell-range = "#9e332438"
+scroll-thumb = "#c9bb9e"
+scroll-thumb-hover = "#a8987a"
+current-line-edge = "#e6dcc8"
+code-select = "#f0c8b0"
+tooltip-bg = "#fbf7ee"
+switch-off = "#c4b796"
+guide = "#ddd2bc"
+guide-hover = "#cbbd9f"
+key-bg = "#fbf7ee"
+key-text = "#4a3b2a"
+accent-fill-off = "#ecd2c8"
+on-fill-off = "#b0857a"
+chip = "#f3ecdceb"
+
+[script]
+comment = "#5f7a3a"
+keyword = "#8c2a1c"
+string = "#7a4a10"
+background = "#fbf7ee"
+
+[conversation]
+npc = "#9e3324"
+pc = "#1f4f8a"

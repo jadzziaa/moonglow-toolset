@@ -13,7 +13,7 @@
 //!   and Rotate Tile (`TileStep`, as the tiles palette's tools, which
 //!   with tiles selected step them too), Delete and Tile Properties. A tile brush without a right click of its own
 //!   opens it too, on the tile clicked; out of tile mode the area's menu
-//!   starts with the tile's items (`ground_items`) where no object is.
+//!   has the tile's items (`ground_rows`) where no object is.
 //! - Tile Properties (the Right Dock's lower section while Select Tiles
 //!   is on: M4's U5, the AreaTiles board; [`panel`]) shows the selected
 //!   tiles, the first one's values, and follows the selection. It sets
@@ -54,6 +54,7 @@ use mg_uikit::scrolling::NestedScroll as _;
 
 use crate::Moonglow;
 use crate::area_view::AreaView;
+use crate::menu::{self, MenuGroup};
 use crate::terrain_mode::current_grid;
 
 /// The cells chosen and the tiles that fit every one of them, each with
@@ -385,6 +386,13 @@ pub(crate) fn input(
     {
         delete(app, view);
     }
+    // Select All Tiles (Ctrl+A).
+    if response.hovered()
+        && !typing
+        && ui.input(|i| app.keymap.pressed(i, crate::keys::Cmd::SelectAllTiles))
+    {
+        crate::tile_fill::select_all(view);
+    }
     // Copy, cut and paste (egui's events, or the keys where it sends none).
     let (copy, cut, paste) = crate::widgets::copy_cut_paste(ui);
     if response.hovered() && !typing {
@@ -500,6 +508,11 @@ pub(crate) fn paste_input(
 /// brush that has no right click of its own (a terrain, the Eraser, the
 /// tile tools). In tile mode it acts on the selected tiles (the tile
 /// clicked, if it isn't among them); with a brush, on the tile clicked.
+/// Its rows in the groups every menu has (`menu::menu_groups`): Put Down
+/// (the brush), the steps and Shift Height, the other tiles shown,
+/// the plugins' commands, Delete, and Tile Properties last, as in
+/// Aurora's menus. While other tiles are shown, only those rows and a
+/// note in the steps' place.
 pub(crate) fn context_menu(
     app: &mut Moonglow,
     view: &mut AreaView,
@@ -516,44 +529,83 @@ pub(crate) fn context_menu(
         view.tile_selection = vec![t];
     }
     let cells = if view.tile_mode { view.tile_selection.clone() } else { vec![t] };
-    // (A brush's right click no longer puts it down, as Aurora's does:
-    // here, and Escape.)
-    if let Some(b) = crate::terrain_mode::active(app, view)
-        && ui
-            .button(format!("Put Down {}", b.label))
-            .on_hover_text("Stop painting with it (Escape)")
-            .clicked()
-    {
-        app.palette.tile_brush = None;
+    let brush = crate::terrain_mode::active(app, view).map(|b| b.label);
+    let held = view.swaps.showing();
+    // (In tile mode the steps' keys step the tiles selected; with a
+    // brush in hand they take another brush.)
+    let keys = view.tile_mode;
+    let commands = app.plugin_menu_commands_cached();
+    let mut put_down = false;
+    menu::menu_groups(ui, |ui, group| {
+        if put_down {
+            return;
+        }
+        match group {
+            // (A brush's right click no longer puts it down, as Aurora's
+            // does: here, and Escape.)
+            MenuGroup::Edit => {
+                if let Some(label) = &brush
+                    && ui
+                        .button(format!("Put Down {label}"))
+                        .on_hover_text("Stop painting with it (Escape)")
+                        .clicked()
+                {
+                    app.palette.tile_brush = None;
+                    put_down = true;
+                    ui.close();
+                }
+            }
+            MenuGroup::Kind => steps_or_note(app, view, ui, &cells, keys),
+            MenuGroup::View => {
+                crate::swaps::menu_items(view, ui, t);
+            }
+            // The plugins' commands for tiles, run on them.
+            MenuGroup::Plugins if !held && !commands.is_empty() => {
+                let tiles = app.tiles_of(view.area, &cells);
+                crate::plugins::menu_on(ui, &commands, &tiles, &mut app.actions);
+            }
+            MenuGroup::Delete if !held && view.tile_mode => {
+                if ui
+                    .button(menu::labels::DELETE)
+                    .on_hover_text("Remove crossers, and a group or a feature whole")
+                    .clicked()
+                {
+                    delete(app, view);
+                    ui.close();
+                }
+            }
+            MenuGroup::Properties if !held => properties_row(app, view, ui, &cells),
+            _ => {}
+        }
+    });
+}
+
+/// Tile Properties on `cells`, the last row of a tile's menu.
+fn properties_row(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    cells: &[(u32, u32)],
+) {
+    if ui.button(PROPERTIES_ITEM).on_hover_text(PROPERTIES_TIP).clicked() {
+        properties_of(app, view, cells);
         ui.close();
-        return;
     }
-    crate::swaps::menu_items(view, ui, t);
+}
+
+/// The steps on `cells` (`keys`: with their keys at the right), or,
+/// while other tiles are shown, the note that says why there are none.
+fn steps_or_note(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    cells: &[(u32, u32)],
+    keys: bool,
+) {
     if view.swaps.showing() {
         mg_uikit::menu_note(ui, crate::swaps::HELD);
-        return;
-    }
-    tile_items(app, view, ui, &cells);
-    if view.tile_mode
-        && ui
-            .button("Delete")
-            .on_hover_text("Remove crossers, and a group or a feature whole")
-            .clicked()
-    {
-        delete(app, view);
-        ui.close();
-    }
-    // The plugins' commands for tiles, run on them.
-    let commands = app.plugin_menu_commands_cached();
-    if !commands.is_empty() {
-        let tiles = app.tiles_of(view.area, &cells);
-        crate::plugins::menu_on(ui, &commands, &tiles, &mut app.actions);
-    }
-    // Properties last, as in Aurora's menus.
-    mg_uikit::menu_separator(ui);
-    if ui.button(PROPERTIES_ITEM).on_hover_text(PROPERTIES_TIP).clicked() {
-        properties_of(app, view, &cells);
-        ui.close();
+    } else {
+        tile_items(app, view, ui, cells, keys);
     }
 }
 
@@ -583,31 +635,39 @@ pub(crate) fn properties_of(app: &mut Moonglow, view: &mut AreaView, cells: &[(u
 
 /// The tile menu's steps, on the tiles in `cells`: as the tiles
 /// palette's tools of those names; and Shift Height, opened on them.
+/// `keys`: the steps' keys at their rows' right (where they step the
+/// tiles selected: in Select Tiles).
 pub(crate) fn tile_items(
     app: &mut Moonglow,
     view: &mut AreaView,
     ui: &mut egui::Ui,
     cells: &[(u32, u32)],
+    keys: bool,
 ) {
+    use crate::keys::Cmd;
     let items = [
         (
             "Next Tile Appearance",
             "Another tile of the same kind here, turned as this one where it fits",
             TileStep::Appearance { back: false },
+            Cmd::NextTileAppearance,
         ),
         (
             "Previous Tile Appearance",
             "A step back through them",
             TileStep::Appearance { back: true },
+            Cmd::PreviousTileAppearance,
         ),
         (
             "Rotate Tile",
             "A quarter turn counter-clockwise, where the tile still fits its neighbors",
             TileStep::Rotate { back: false },
+            Cmd::RotateTile,
         ),
     ];
-    for (label, tip, step) in items {
-        if ui.button(label).on_hover_text(tip).clicked() {
+    for (label, tip, step, cmd) in items {
+        let shown = if keys { app.keymap.label(cmd, ui.ctx()) } else { String::new() };
+        if menu::keyed(ui, label, &shown).on_hover_text(tip).clicked() {
             step_tiles(app, view, cells, step);
             ui.close();
         }
@@ -616,6 +676,18 @@ pub(crate) fn tile_items(
         crate::area_reshape::open_shift(app, view.area, cells.to_vec());
         ui.close();
     }
+    let heights = crate::tile_heights::offered(view);
+    let tip =
+        if heights { crate::tile_heights::FLATTEN_TIP } else { crate::tile_heights::NO_HEIGHTS };
+    let flatten = ui.add_enabled(heights, egui::Button::new(crate::tile_heights::FLATTEN_ITEM));
+    if flatten.on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+        crate::tile_heights::open_on(app, view, cells.to_vec());
+        ui.close();
+    }
+    // (Fill Tiles acts on the tiles selected: in Select Tiles.)
+    if view.tile_mode {
+        crate::tile_fill::menu_items(app, view, ui);
+    }
 }
 
 /// The tile menu's item that opens Shift Height on its tiles, and its tip.
@@ -623,30 +695,70 @@ pub(crate) const SHIFT_ITEM: &str = "Shift Height…";
 const SHIFT_TIP: &str =
     "Raise or lower these tiles, or all of the area's, with what stands on them";
 
+/// The heading of the tile items in the area's own menu, and the name of
+/// their submenu: "Tile (2, 3)".
+pub(crate) fn heading(t: (u32, u32)) -> String {
+    format!("Tile ({}, {})", t.0, t.1)
+}
+
 /// The tile items of the area's own menu (a right click on the ground
-/// with no object there, out of tile mode): the steps and Tile
-/// Properties, on the tile clicked, as Aurora's menu has Tile Properties
-/// for a tile.
+/// with no object there, out of tile mode, in an area that may be
+/// changed), on the tile clicked, the rows of `group`: the steps (or
+/// the note while other tiles are shown), the other tiles shown, and
+/// Tile Properties, as Aurora's menu has it for a tile.
+pub(crate) fn ground_rows(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    t: (u32, u32),
+    group: MenuGroup,
+) {
+    match group {
+        MenuGroup::Kind => steps_or_note(app, view, ui, &[t], false),
+        MenuGroup::View => {
+            crate::swaps::menu_items(view, ui, t);
+        }
+        MenuGroup::Properties if !view.swaps.showing() => properties_row(app, view, ui, &[t]),
+        _ => {}
+    }
+}
+
+/// The tile items in a submenu named for the tile (`heading`), in the
+/// area's menu opened on the ground with objects or the start location
+/// selected (`menu::rulings::TILE_SUBMENU_WITH_A_SELECTION`): their
+/// groups as [`ground_rows`] has them.
+pub(crate) fn ground_submenu(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    ui: &mut egui::Ui,
+    t: (u32, u32),
+) {
+    mg_uikit::menu_button(ui, heading(t), |ui| {
+        mg_uikit::menu_rows(ui);
+        menu::menu_groups(ui, |ui, group| ground_rows(app, view, ui, t, group));
+    });
+}
+
+/// The tile items as the area's menu had them before its groups, with
+/// objects or the start location selected and the tile's submenu ruled
+/// out (`menu::rulings::TILE_SUBMENU_WITH_A_SELECTION` off): its first
+/// rows, under the tile's heading.
 pub(crate) fn ground_items(
     app: &mut Moonglow,
     view: &mut AreaView,
     ui: &mut egui::Ui,
     t: (u32, u32),
 ) {
-    mg_uikit::menu_heading(ui, format!("Tile ({}, {})", t.0, t.1));
-    crate::swaps::menu_items(view, ui, t);
+    mg_uikit::menu_heading(ui, heading(t));
+    if crate::swaps::menu_items(view, ui, t) {
+        mg_uikit::menu_separator(ui);
+    }
     if view.swaps.showing() {
         mg_uikit::menu_note(ui, crate::swaps::HELD);
-        mg_uikit::menu_separator(ui);
         return;
     }
-    tile_items(app, view, ui, &[t]);
-    // (Offered only in an area that may be changed: `editing_items`.)
-    if ui.button(PROPERTIES_ITEM).on_hover_text(PROPERTIES_TIP).clicked() {
-        properties_of(app, view, &[t]);
-        ui.close();
-    }
-    mg_uikit::menu_separator(ui);
+    tile_items(app, view, ui, &[t], false);
+    properties_row(app, view, ui, &[t]);
 }
 
 /// A step of a tile's look that keeps its terrain and crossers: the tiles

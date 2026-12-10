@@ -173,7 +173,11 @@ impl GpuTexture {
         tex: &Texture,
         mipmaps: bool,
     ) -> Result<GpuTexture, String> {
-        fits(gpu, tex.width, tex.height)?;
+        // (Larger than the device holds: uploaded from a smaller level,
+        // as under the texture limit, not left out: `upload`.)
+        if tex.width == 0 || tex.height == 0 {
+            return Err(format!("it is {} by {} pixels", tex.width, tex.height));
+        }
         crate::game::checked(gpu, || GpuTexture::upload(gpu, label, tex, mipmaps))
     }
 
@@ -188,30 +192,34 @@ impl GpuTexture {
     }
 
     /// Uploads a texture; `mipmaps` false keeps one level (TXI `mipmap 0`).
-    /// At most [`Gpu::texture_limit`] pixels a side.
+    /// At most [`Gpu::texture_limit`] pixels a side, and no more than the
+    /// device holds: a larger one goes up from a smaller level (TDoD's
+    /// skies are 16,384 pixels wide, and a device may hold 8,192: BR95).
     pub fn upload(gpu: &Gpu, label: &str, tex: &Texture, mipmaps: bool) -> GpuTexture {
         let compressed = tex.format != Format::Rgba8;
         let one_bit = one_bit_texels(tex);
+        let most = gpu.device.limits().max_texture_dimension_2d;
+        let limit = gpu.texture_limit().map_or(most, |l| l.min(most));
+        // (The first level within the limit, of those stored, whose sides
+        // are still whole blocks.)
+        let skip = (0..tex.mips.len())
+            .take_while(|&i| {
+                let (w, h) = tex.level_dims(i);
+                w.max(h) > limit
+                    && tex.level_dims(i + 1).0.is_multiple_of(4)
+                    && tex.level_dims(i + 1).1.is_multiple_of(4)
+                    && i + 1 < tex.mips.len()
+            })
+            .count();
+        // (As stored where a stored level is within what the device holds;
+        // else decoded and halved until it is.)
         let bc_ok = compressed
             && !one_bit
             && gpu.bc_textures()
             && tex.width.is_multiple_of(4)
-            && tex.height.is_multiple_of(4);
-        let limit = gpu.texture_limit();
+            && tex.height.is_multiple_of(4)
+            && tex.level_dims(skip).0.max(tex.level_dims(skip).1) <= most;
         let (format, levels): (Format, Vec<(Vec<u8>, u32, u32)>) = if bc_ok {
-            // (The first level within the limit, of those stored, whose
-            // sides are still whole blocks.)
-            let skip = limit.map_or(0, |l| {
-                (0..tex.mips.len())
-                    .take_while(|&i| {
-                        let (w, h) = tex.level_dims(i);
-                        w.max(h) > l
-                            && tex.level_dims(i + 1).0.is_multiple_of(4)
-                            && tex.level_dims(i + 1).1.is_multiple_of(4)
-                            && i + 1 < tex.mips.len()
-                    })
-                    .count()
-            });
             let n = if mipmaps { tex.mips.len() } else { skip + 1 };
             let levels = tex.mips[skip..n]
                 .iter()
@@ -223,7 +231,7 @@ impl GpuTexture {
                 .collect();
             (tex.format, levels)
         } else {
-            let over = |w: u32, h: u32| limit.is_some_and(|l| w.max(h) > l);
+            let over = |w: u32, h: u32| w.max(h) > limit;
             // (A DXT1 with one-bit texels: its stored levels decoded, as
             // far as they go whole, the texels opaque.)
             let mut levels: Vec<(Vec<u8>, u32, u32)> = match one_bit {
@@ -488,7 +496,7 @@ mod tests {
         assert_eq!(stored_level(&face, 2), None, "past what it stores");
         let short = Texture { mips: vec![face.mips[0].clone(), vec![0; 3]], ..face.clone() };
         assert_eq!(stored_level(&short, 1), None, "cut short");
-        let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let cube = GpuTexture::upload_cube(&gpu, "cube", &std::array::from_fn(|_| face.clone()));
         assert_eq!(cube.texture.mip_level_count(), 3);
     }
@@ -522,7 +530,7 @@ mod tests {
         assert!(!one_bit_texels(&Texture { has_alpha: true, ..cut.clone() }));
         let level = stored_level(&cut, 0).unwrap();
         assert_eq!(&level[..8], [0, 0, 0, 255, 0, 0, 0, 255], "index 3 opaque black");
-        let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let up = GpuTexture::upload(&gpu, "dxt1", &cut, true);
         assert_eq!(up.texture.format(), wgpu::TextureFormat::Rgba8Unorm);
         assert_eq!(up.texture.mip_level_count(), 4, "the stored levels");
@@ -542,7 +550,7 @@ mod tests {
     /// their size).
     #[test]
     fn a_cube_is_uploaded_within_the_limit_and_as_stored() {
-        let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let plain = Texture {
             width: 16,
             height: 16,
@@ -596,6 +604,39 @@ mod tests {
         let mixed = GpuTexture::upload_cube(&gpu, "cube", &mixed);
         assert_eq!(mixed.texture.format(), wgpu::TextureFormat::Rgba8Unorm);
         assert_eq!(size(&mixed), (16, 5));
+    }
+
+    /// A texture wider than the device holds goes up from a smaller level,
+    /// not left out (TDoD's 16,384-pixel skies on a device of 8,192: BR95):
+    /// a DDS's stored level where one is within it, else halved.
+    #[test]
+    fn a_texture_larger_than_the_device_holds_goes_up_smaller() {
+        let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+        let most = gpu.device.limits().max_texture_dimension_2d;
+        let block = [0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0];
+        let blocks = |w: u32, h: u32| (w / 4 * (h / 4).max(1)) as usize;
+        let stored = Texture {
+            width: 2 * most,
+            height: 8,
+            format: Format::Bc1,
+            mips: vec![block.repeat(blocks(2 * most, 8)), block.repeat(blocks(most, 4))],
+            has_alpha: false,
+            alpha_mean: None,
+        };
+        let up = GpuTexture::try_upload(&gpu, "wide", &stored, true).expect("uploaded");
+        assert_eq!((up.texture.width(), up.texture.height()), (most, 4));
+        let plain = Texture {
+            width: 2 * most,
+            height: 1,
+            format: Format::Rgba8,
+            mips: vec![[0, 0, 255, 255].repeat(2 * most as usize)],
+            has_alpha: false,
+            alpha_mean: None,
+        };
+        let up = GpuTexture::try_upload(&gpu, "wide", &plain, false).expect("uploaded");
+        assert_eq!((up.texture.width(), up.texture.height()), (most, 1));
+        let empty = Texture { width: 0, mips: vec![vec![]], ..plain };
+        assert!(GpuTexture::try_upload(&gpu, "empty", &empty, false).is_err());
     }
 
     /// A texture read as RGBA is compressed to BC1 where its alpha isn't

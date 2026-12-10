@@ -72,16 +72,7 @@ fn every_shipped_area_is_its_values() {
 fn a_creature_walking_on_a_large_area_costs_little() {
     use mg_area::ObjectKind;
     let root = corpus!();
-    mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<mg_render::Gpu>> = std::sync::OnceLock::new();
-    let Some(gpu) = BASE
-        .get_or_init(mg_render::Gpu::headless)
-        .as_ref()
-        .map(|g| mg_render::Gpu::new(g.device.clone(), g.queue.clone()))
-    else {
-        eprintln!("skipped: no GPU");
-        return;
-    };
+    let Some(gpu) = crate::area_common::gpu() else { return };
     // (The area of the most objects, then its module opened again to time it.)
     let read = |game: &mg_rules::GameData, area: ResRef| {
         let gff = |t: ResType| {

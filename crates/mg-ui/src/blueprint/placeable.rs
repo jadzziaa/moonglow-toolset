@@ -87,8 +87,9 @@ fn basic(f: &mut Form<'_>, ui: &mut Ui) {
             });
         });
         f.model_warning(ui, mg_rules::ObjectKind::Placeable);
-        super::scale::row(f, ui);
-        ui.end_row();
+        if super::scale::row(f, ui) {
+            ui.end_row();
+        }
         f.row(ui, "Category", "PaletteID", |f, ui, _| f.category(ui, BlueprintKind::Placeable));
         // A static placeable is scenery: it cannot be used or hold items.
         // Ticked, its visual transform goes too, as in Aurora: the game
@@ -177,6 +178,8 @@ fn illumination(f: &mut Form<'_>, ui: &mut Ui) {
 /// The items the placeable holds.
 fn contents(f: &mut Form<'_>, ui: &mut Ui) {
     let base = f.path.clone();
+    // (The page is the list, titled by the project's name for it.)
+    f.known("ItemList");
     // (Several: those without an inventory are left, and said.)
     if f.several() {
         super::inventory_together::page(f, ui, super::inventory_together::Holder::Placeable);

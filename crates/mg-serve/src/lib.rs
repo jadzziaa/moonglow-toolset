@@ -721,7 +721,7 @@ mod tests {
         assert!(!answers(&address, Duration::from_millis(700)));
         assert!(began.elapsed() >= Duration::from_millis(700));
         assert!(began.elapsed() < Duration::from_secs(5));
-        assert!(!answers("no such host:5121", Duration::from_millis(100)));
+        assert!(!answers("not a host and port", Duration::from_millis(100)));
     }
 
     /// A mark written while a line is half printed is taken out, the line

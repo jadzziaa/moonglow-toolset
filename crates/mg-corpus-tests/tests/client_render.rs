@@ -3866,3 +3866,509 @@ fn area_env_map_look() {
         off_and_on(&gpu, &game, &scene, &camera, size, client.as_ref(), &dir, "no_area_map");
     }
 }
+
+/// placeables.2da with a row added (the armoire's, not static) for
+/// `model`, written to `over`; its number.
+fn placeable_row(base: &GameData, over: &Path, model: &str) -> usize {
+    let table = base.resman.get_named("placeables", ResType::TWODA).unwrap();
+    let mut table = String::from_utf8_lossy(&table).into_owned();
+    let header: Vec<&str> = table.lines().nth(2).unwrap().split_whitespace().collect();
+    let column = |name: &str| header.iter().position(|c| *c == name).unwrap() + 1;
+    let row_number = table.lines().count() - 3;
+    let mut row: Vec<String> =
+        table.lines().nth(3).unwrap().split_whitespace().map(str::to_owned).collect();
+    row[0] = row_number.to_string();
+    row[column("ModelName")] = model.into();
+    row[column("Static")] = "0".into();
+    if !table.ends_with('\n') {
+        table.push('\n');
+    }
+    table += &(row.join(" ") + "\n");
+    std::fs::write(over.join("placeables.2da"), table).unwrap();
+    row_number
+}
+
+/// The cases of [`orientation_look`]: each cube's Bearing and visual
+/// rotation (degrees: Bearing, RotateX, RotateY, RotateZ).
+const ORIENTATIONS: [[f32; 4]; 10] = [
+    [90.0, 0.0, 90.0, 0.0],
+    [270.0, 0.0, 90.0, 0.0],
+    [0.0, 0.0, 90.0, 90.0],
+    [90.0, 0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0, 0.0],
+    [180.0, 0.0, 0.0, 0.0],
+    [270.0, 0.0, 0.0, 0.0],
+    [45.0, 0.0, 0.0, 0.0],
+    [30.0, 0.0, 0.0, 0.0],
+    [1.0, 0.0, 0.0, 0.0],
+];
+
+/// A 2 m cube about its middle, 1 m over the ground, every face both ways
+/// and every texture coordinate in 100..101 (which no game model has), so
+/// [`ORIENTATION_SHADER`] knows it.
+fn orientation_cube_mdl() -> String {
+    let corners =
+        |i: usize| Vec3::new([-1.0, 1.0][i & 1], [-1.0, 1.0][i >> 1 & 1], [0.0, 2.0][i >> 2]);
+    // Each face's corners, in order round it.
+    let faces =
+        [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+    let mut verts = String::new();
+    let mut tris = String::new();
+    for (f, face) in faces.iter().enumerate() {
+        for &c in face {
+            let p = corners(c);
+            verts += &format!("    {} {} {}\n", p.x, p.y, p.z);
+        }
+        let b = f * 4;
+        for [a, c, d] in [[0, 1, 2], [0, 2, 3], [0, 2, 1], [0, 3, 2]] {
+            tris += &format!("    {} {} {} 1 {a} {c} {d} 0\n", b + a, b + c, b + d);
+        }
+    }
+    format!(
+        "newmodel mg_cube\nsetsupermodel mg_cube NULL\nclassification character\n\
+         setanimationscale 1\nbeginmodelgeom mg_cube\nnode dummy mg_cube\n  parent NULL\nendnode\n\
+         node trimesh cube\n  parent mg_cube\n  position 0 0 0\n  orientation 0 0 0 0\n  \
+         ambient 1 1 1\n  diffuse 1 1 1\n  specular 0 0 0\n  shininess 1\n  bitmap mg_cube\n  \
+         render 1\n  shadow 0\n  verts 24\n{verts}  tverts 4\n    100 100 0\n    101 100 0\n    \
+         101 101 0\n    100 101 0\n  faces 24\n{tris}endnode\nendmodelgeom mg_cube\ndonemodel mg_cube\n"
+    )
+}
+
+/// What `inc_standard.shd` gains for [`orientation_look`]: the model's
+/// world matrix (`m_view_inv * m_mv`), handed from the vertex shader to
+/// the fragment shader, which paints a fragment of the cube (texture
+/// coordinates over 99) with one of its entries: the face's 4×4 cells, a
+/// value each, red and green its 16 bits ([`debug_value`]'s), blue the
+/// cell's number.
+const ORIENTATION_SHADER: &str = r#"
+varying highp vec4 vMgW0;
+varying highp vec4 vMgW1;
+varying highp vec4 vMgW2;
+varying highp vec4 vMgW3;
+"#;
+
+/// The vertex shader's part of [`ORIENTATION_SHADER`].
+const ORIENTATION_VERTEX: &str = r#"
+	#if POSITION_VIEW == 1
+		highp mat4 MgW = m_view_inv * m_mv;
+		vMgW0 = MgW[0]; vMgW1 = MgW[1]; vMgW2 = MgW[2]; vMgW3 = MgW[3];
+	#endif
+"#;
+
+/// The fragment shader's part of [`ORIENTATION_SHADER`]: cell `k`'s value,
+/// in 0..1.
+const ORIENTATION_FRAGMENT: &str = r#"
+#if SHADER_TYPE == 2 && NO_TEXTURE_COORDS != 1 && NO_TEXTURE != 1
+	if (vTexCoords.x > 99.0)
+	{
+		int k = int(clamp(fract(vTexCoords.x) * 4.0, 0.0, 3.0)) + 4 * int(clamp(fract(vTexCoords.y) * 4.0, 0.0, 3.0));
+		float x = 0.0;
+		if (k < 3) x = vMgW0[k] * 0.5 + 0.5;
+		else if (k < 6) x = vMgW1[k - 3] * 0.5 + 0.5;
+		else if (k < 9) x = vMgW2[k - 6] * 0.5 + 0.5;
+		else if (k < 12) x = vMgW3[k - 9] / 64.0;
+		else if (k == 12) x = atan(vMgW0.y, vMgW0.x) / 6.2831853 + 0.5;
+		else if (k == 13) x = fract(degrees(atan(vMgW0.y, vMgW0.x)) + 360.0);
+		else if (k == 14) x = length(vMgW0.xyz) / 4.0;
+		else x = fract(degrees(atan(-vMgW1.x, vMgW1.y)) + 360.0);
+		x = clamp(x, 0.0, 0.99999);
+		FragmentColor = vec4(floor(x * 255.0) / 255.0, fract(x * 255.0), (float(k) + 0.5) / 32.0 + 0.5, 1.0);
+	}
+#endif
+"#;
+
+/// The game's `inc_standard.shd` with [`ORIENTATION_SHADER`] in it.
+fn orientation_shader(game: &GameData) -> String {
+    let src = game.resman.get_named("inc_standard", ResType::SHD).expect("inc_standard.shd");
+    let mut src = String::from_utf8_lossy(&src).replace("\r\n", "\n");
+    let vertex_end = "\t#if FOG == 1\n\t\tSetupFog();\n\t#endif\n}";
+    let at = src.find(vertex_end).expect("the vertex shader's end");
+    src.insert_str(at + vertex_end.len() - 1, ORIENTATION_VERTEX);
+    let end = "\tApplyDebugModeOutput(FragmentColor);\n}";
+    let at = src.rfind(end).expect("ApplyDebugModeOutput");
+    src.insert_str(at + end.len() - 1, ORIENTATION_FRAGMENT);
+    let first = src.find("#if SHADER_TYPE == 1").expect("the vertex shader");
+    src.insert_str(first, ORIENTATION_SHADER);
+    src
+}
+
+/// One cube's values, read from the client's picture: the 3×4 world
+/// matrix (columns, as GLSL's), its local X's heading (degrees) and that
+/// heading's turn off the nearest quarter (degrees), and its length.
+#[derive(Debug, Default)]
+struct ReadMatrix {
+    cols: [[f32; 3]; 4],
+    heading: f32,
+    scale: f32,
+    /// The heading of its local Y less 90°.
+    heading_y: f32,
+}
+
+/// The cubes [`ORIENTATION_FRAGMENT`] painted in `img`, each as many of its
+/// cells' values as it shows (the median of each cell's pixels).
+fn read_matrices(img: &Rgba) -> Vec<ReadMatrix> {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let cell = |i: usize| -> Option<usize> {
+        let b = img.data[i * 4 + 2] as f32 / 255.0;
+        let k = ((b - 0.5) * 32.0 - 0.5).round();
+        (b >= 0.49 && (0.0..16.0).contains(&k) && ((k + 0.5) / 32.0 + 0.5 - b).abs() < 0.003)
+            .then_some(k as usize)
+    };
+    let mut seen = vec![false; w * h];
+    let mut out = Vec::new();
+    for start in 0..w * h {
+        if seen[start] || cell(start).is_none() {
+            continue;
+        }
+        // The cube's pixels: those of cells joined to it.
+        let mut values: Vec<Vec<f32>> = vec![Vec::new(); 16];
+        let mut todo = vec![start];
+        seen[start] = true;
+        while let Some(i) = todo.pop() {
+            let k = cell(i).unwrap();
+            values[k].push(img.data[i * 4] as f32 / 255.0 + img.data[i * 4 + 1] as f32 / 65025.0);
+            let (x, y) = (i % w, i / w);
+            for (dx, dy) in
+                [(-2i64, 0i64), (2, 0), (0, -2), (0, 2), (-1, 0), (1, 0), (0, -1), (0, 1)]
+            {
+                let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                    continue;
+                }
+                let j = ny as usize * w + nx as usize;
+                if !seen[j] && cell(j).is_some() {
+                    seen[j] = true;
+                    todo.push(j);
+                }
+            }
+        }
+        if values.iter().map(Vec::len).sum::<usize>() < 50 {
+            continue;
+        }
+        let median = |k: usize| {
+            let mut v = values[k].clone();
+            v.sort_by(f32::total_cmp);
+            v.get(v.len() / 2).copied().unwrap_or(f32::NAN)
+        };
+        let mut m = ReadMatrix::default();
+        for (c, col) in m.cols.iter_mut().take(3).enumerate() {
+            *col = std::array::from_fn(|r| median(c * 3 + r) * 2.0 - 1.0);
+        }
+        m.cols[3] = std::array::from_fn(|c| median(9 + c) * 64.0);
+        // The heading's whole degrees from cell 12, its fraction from 13.
+        let fine = |coarse: f32, fraction: f32| {
+            let whole = (coarse - fraction).round();
+            (whole + fraction + 180.0).rem_euclid(360.0) - 180.0
+        };
+        let coarse = (median(12) - 0.5) * 360.0;
+        m.heading = fine(coarse, median(13));
+        m.heading_y = fine(coarse, median(15));
+        m.scale = median(14) * 4.0;
+        out.push(m);
+    }
+    out
+}
+
+/// Exploration (issue 65): how the client turns a placeable by its
+/// Bearing and its visual transform, read from its world matrix. A cube
+/// of [`orientation_cube_mdl`] (placeables.2da row added, not static) for
+/// each case of [`ORIENTATIONS`] (`MG_ORIENTATIONS`: others, `b,x,y,z`
+/// with `;` between; up to 20), 3.5 m apart about the player, seen from above; the client draws
+/// each with [`ORIENTATION_SHADER`] and the values read back from its
+/// picture are printed beside Moonglow's matrix (`model_transform`) and
+/// the server's `GetFacing`. Pictures and logs go to
+/// `target/test-output/client_orientation/`.
+#[test]
+#[ignore]
+fn orientation_look() {
+    use mg_module::instances::{Placement, Placing, instance};
+    let root = corpus!();
+    let _ = oracle_tool!("nwn_script_comp");
+    let dir = scratch_dir("client_orientation");
+    let over = dir.join("user/override");
+    std::fs::create_dir_all(&over).unwrap();
+    let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    std::fs::write(over.join("mg_cube.mdl"), orientation_cube_mdl()).unwrap();
+    // (Opaque white: nothing of it is cut.)
+    let mut tga = vec![0u8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 32, 8];
+    tga.extend([255u8; 64]);
+    std::fs::write(over.join("mg_cube.tga"), tga).unwrap();
+    std::fs::write(over.join("inc_standard.shd"), orientation_shader(&base)).unwrap();
+    let row_number = placeable_row(&base, &over, "mg_cube");
+    // `MG_KIND=door`: generic doors of the cube instead (a genericdoors.2da
+    // row added).
+    let doors = std::env::var("MG_KIND").is_ok_and(|k| k == "door");
+    let table = base.resman.get_named("genericdoors", ResType::TWODA).unwrap();
+    let mut table = String::from_utf8_lossy(&table).into_owned();
+    let header: Vec<&str> = table.lines().nth(2).unwrap().split_whitespace().collect();
+    let model_col = header.iter().position(|c| *c == "ModelName").unwrap() + 1;
+    let door_row = table.lines().count() - 3;
+    let mut row: Vec<String> =
+        table.lines().nth(3).unwrap().split_whitespace().map(str::to_owned).collect();
+    row[0] = door_row.to_string();
+    row[model_col] = "mg_door".into();
+    if !table.ends_with('\n') {
+        table.push('\n');
+    }
+    table += &(row.join(" ") + "\n");
+    std::fs::write(over.join("genericdoors.2da"), table).unwrap();
+    // The game's first generic door (`t_door01`, with its animations and
+    // walkmesh hooks, which a door needs to be drawn) as `mg_door`, its
+    // texture coordinates moved by 100 so that the shader knows it.
+    if doors {
+        let mdl = base.resman.get_named("t_door01", ResType::MDL).unwrap();
+        let text = mg_mdl::decompile(&mdl).unwrap();
+        let mut out = String::new();
+        let mut tverts = 0usize;
+        for line in text.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if tverts > 0 && words.len() >= 2 {
+                let u: f32 = words[0].parse().unwrap();
+                let v: f32 = words[1].parse().unwrap();
+                out += &format!("    {} {} 0\n", u + 100.0, v + 100.0);
+                tverts -= 1;
+                continue;
+            }
+            if words.first() == Some(&"tverts") {
+                tverts = words[1].parse().unwrap();
+            }
+            out += line;
+            out.push('\n');
+        }
+        let out = out.replace("T_Door01", "mg_door").replace("t_door01", "mg_door");
+        std::fs::write(over.join("mg_door.mdl"), out).unwrap();
+    }
+
+    let game = GameData::open(&GameInstall::new(&root, Some(dir.join("user")), "en")).unwrap();
+    // (`MG_BRIGHT=1`: lit, to see what is drawn besides the cubes.)
+    let lit = if std::env::var_os("MG_BRIGHT").is_some() { 0x808080 } else { 0 };
+    let light = Lighting { ambient: lit, diffuse: lit, main_light: 0, only_tile: None };
+    let (mut m, are) = build_module(&game, &dir, light);
+    std::fs::write(dir.join("user/settings.tml"), SETTINGS).unwrap();
+    let enter = enter_with_camera("22.0", "1.0");
+    let enter: String =
+        enter.lines().filter(|l| !l.contains("CreateObject")).collect::<Vec<_>>().join("\n");
+    let facings = r#"
+    object o = GetFirstObjectInArea(GetAreaFromLocation(start));
+    while (GetIsObjectValid(o))
+    {
+        if (GetStringLeft(GetTag(o), 4) == "MG_C")
+        {
+            vector q = GetPosition(o);
+            Log("MG_FACING " + GetTag(o) + " " + FloatToString(GetFacing(o), 0, 9) + " at "
+                + FloatToString(q.x, 0, 4) + " " + FloatToString(q.y, 0, 4));
+        }
+        o = GetNextObjectInArea(GetAreaFromLocation(start));
+    }
+"#;
+    let enter =
+        enter.replacen("    DelayCommand(4.0", &format!("{facings}    DelayCommand(4.0"), 1);
+    m.set(ResKey::parse("mg_enter", ResType::NCS).unwrap(), compile(&dir, "mg_enter", &enter));
+    let cases: Vec<[f32; 4]> = match std::env::var("MG_ORIENTATIONS") {
+        Ok(list) => list
+            .split(';')
+            .map(|c| {
+                let v: Vec<f32> = c.split(',').map(|v| v.trim().parse().unwrap()).collect();
+                std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0))
+            })
+            .collect(),
+        Err(_) => ORIENTATIONS.to_vec(),
+    };
+    let git_key = *m.keys_of(ResType::GIT).next().unwrap();
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    // (`MG_KIND=creature` or `item`: a badger or a longsword, for the
+    // angle shim alone: they are not cubes.)
+    let other = std::env::var("MG_KIND").ok().filter(|k| k == "creature" || k == "item");
+    let (kind, blueprint, list) = match other.as_deref() {
+        Some("creature") => (ResType::UTC, "nw_badger", "Creature List"),
+        Some(_) => (ResType::UTI, "nw_wswls001", "List"),
+        None if doors => (ResType::UTD, "nw_door_ttr_01", "Door List"),
+        None => (ResType::UTP, "plc_armoire", "Placeable List"),
+    };
+    let bp = Gff::read(&game.resman.get_named(blueprint, kind).unwrap()).unwrap();
+    let none = |_: ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let mut placed = Vec::new();
+    for (i, [bearing, rx, ry, rz]) in cases.iter().copied().enumerate() {
+        let position = [13.0 + 3.5 * (i % 5) as f32, 15.5 + 3.5 * (i / 5) as f32, 0.0];
+        let at = Placement { position, rotation: bearing.to_radians() };
+        let mut p = instance(&placing, kind, &bp.root, at, &[]).unwrap();
+        if other.is_some() {
+        } else if doors {
+            p.set("Appearance", Value::Dword(0));
+            p.set("GenericType", Value::Byte(door_row as u8));
+        } else {
+            p.set("Appearance", Value::Dword(row_number as u32));
+            p.set("Static", Value::Byte(0));
+        }
+        p.set("Tag", Value::String(format!("MG_C{i}").into()));
+        let v = mg_area::VisualTransform { rotate: Vec3::new(rx, ry, rz), ..Default::default() };
+        if !v.is_identity() {
+            p.set("VisTransformList", mg_area::edit::visual_transform_list(v));
+        }
+        placed.push(p);
+    }
+    git.root.set(list, Value::List(placed));
+    m.set_gff(git_key, &git).unwrap();
+    m.save_as(&ModuleLocation::Archive(dir.join("user/modules/MgScene.mod"))).unwrap();
+    let Some(client) = client_screenshot(&dir, "MgScene") else {
+        panic!("the client did not reach the scene (see {})", dir.display());
+    };
+    save_png(&client, &dir.join("client.png"));
+    let log = std::fs::read_to_string(dir.join("user/logs/nwclientLog1.txt")).unwrap_or_default();
+    for line in log.lines().filter(|l| l.contains("MG_FACING")) {
+        eprintln!("server: {line}");
+    }
+    let model = mg_area::AreaModel::read(
+        &game,
+        &are.root,
+        &git.root,
+        mg_area::tileset(&game, ResRef::from_str("tic01").unwrap()).ok().as_ref(),
+    );
+    let read = read_matrices(&client);
+    for (i, case) in cases.iter().enumerate() {
+        let ours = model
+            .objects
+            .iter()
+            .find(|o| o.index == i && o.kind.list() == list)
+            .map_or(Mat4::IDENTITY, |o| o.model_transform());
+        let at = ours.w_axis.truncate();
+        // (The nearest: a door's meshes stand off its middle.)
+        let found = read
+            .iter()
+            .filter(|r| Vec3::from(r.cols[3]).truncate().distance(at.truncate()) < 1.7)
+            .min_by(|a, b| {
+                let d = |r: &&ReadMatrix| Vec3::from(r.cols[3]).distance(at);
+                d(a).total_cmp(&d(b))
+            });
+        eprintln!("case {i} {case:?}: moonglow {:?}", ours.to_cols_array_2d());
+        match found {
+            Some(r) => {
+                let x = Vec3::from(r.cols[0]);
+                let off = x.angle_between(ours.x_axis.truncate()).to_degrees();
+                let bearing = (case[0] + 180.0).rem_euclid(360.0) - 180.0;
+                eprintln!(
+                    "  client {:?}\n  heading {:.5}° (Y {:.5}°), bearing less it {:.5}°, scale {:.4}; local X {off:.5}° from ours",
+                    r.cols,
+                    r.heading,
+                    r.heading_y,
+                    bearing - r.heading,
+                    r.scale
+                );
+            }
+            None => eprintln!("  client: not read"),
+        }
+    }
+    eprintln!("{} cubes read; {}", read.len(), dir.display());
+}
+
+/// Issue 65's panel: a 5 m square lying flat (`x`, `y` from −2.5 to
+/// 2.5, 1 cm up), seen from both sides, textured `mg_panel`.
+fn panel_mdl() -> String {
+    "newmodel mg_panel\nsetsupermodel mg_panel NULL\nclassification character\n\
+     setanimationscale 1\nbeginmodelgeom mg_panel\nnode dummy mg_panel\n  parent NULL\nendnode\n\
+     node trimesh panel\n  parent mg_panel\n  position 0 0 0\n  orientation 0 0 0 0\n  \
+     ambient 1 1 1\n  diffuse 1 1 1\n  specular 0 0 0\n  shininess 1\n  bitmap mg_panel\n  \
+     render 1\n  shadow 0\n  verts 4\n    -2.5 -2.5 0.01\n    2.5 -2.5 0.01\n    \
+     2.5 2.5 0.01\n    -2.5 2.5 0.01\n  tverts 4\n    0 0 0\n    1 0 0\n    1 1 0\n    \
+     0 1 0\n  faces 4\n    0 1 2 1 0 1 2 0\n    0 2 3 1 0 2 3 0\n    0 2 1 1 0 2 1 0\n    \
+     0 3 2 1 0 3 2 0\nendnode\nendmodelgeom mg_panel\ndonemodel mg_panel\n"
+        .into()
+}
+
+/// Exploration (issue 65): two of [`panel_mdl`]'s panels stood up as a
+/// wall by their visual transform (Y Rotation 90°, Translate Z 2) and
+/// placed end to end along Y, their seam where the player stands, in the
+/// client and in Moonglow's area view (Shaders off and on), a bright
+/// area behind dark panels. `MG_PANELS`: their Bearing and rotations
+/// (`b,x,y,z`; the issue's first case, `90,0,90,0`, by default; its
+/// second is `0,0,90,90`). `MG_CLIENT_CAMERA` the client's camera as
+/// nwscript, `MG_CAMERA` Moonglow's (`facing,distance,pitch`). The
+/// pictures go to `target/test-output/client_panels/`.
+#[test]
+#[ignore]
+fn panels_look() {
+    use mg_module::instances::{Placement, Placing, instance};
+    let root = corpus!();
+    let _ = oracle_tool!("nwn_script_comp");
+    crate::common::gpu_after_display();
+    let Some(gpu) = Gpu::headless() else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let dir = scratch_dir("client_panels");
+    let over = dir.join("user/override");
+    std::fs::create_dir_all(&over).unwrap();
+    let base = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    std::fs::write(over.join("mg_panel.mdl"), panel_mdl()).unwrap();
+    // (Dark gray, opaque.)
+    let mut tga = vec![0u8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 32, 8];
+    tga.extend([40u8, 40, 40, 255].repeat(16));
+    std::fs::write(over.join("mg_panel.tga"), tga).unwrap();
+    let row_number = placeable_row(&base, &over, "mg_panel");
+    let game = GameData::open(&GameInstall::new(&root, Some(dir.join("user")), "en")).unwrap();
+    let light = Lighting { ambient: 0xFFFFFF, diffuse: 0xFFFFFF, main_light: 0, only_tile: None };
+    let (mut m, are) = build_module(&game, &dir, light);
+    std::fs::write(dir.join("user/settings.tml"), SETTINGS).unwrap();
+    let enter: String =
+        ENTER.lines().filter(|l| !l.contains("CreateObject")).collect::<Vec<_>>().join("\n");
+    let client_camera = std::env::var("MG_CLIENT_CAMERA").unwrap_or_else(|_| {
+        "DelayCommand(1.0, AssignCommand(pc, SetCameraFacing(30.0, 3.0, 80.0, \
+         CAMERA_TRANSITION_TYPE_SNAP)));"
+            .into()
+    });
+    let enter = enter.replace(
+        "AssignCommand(pc, SetCameraFacing(90.0, 12.0, 45.0, CAMERA_TRANSITION_TYPE_SNAP));",
+        &client_camera,
+    );
+    m.set(ResKey::parse("mg_enter", ResType::NCS).unwrap(), compile(&dir, "mg_enter", &enter));
+    let case: Vec<f32> = std::env::var("MG_PANELS")
+        .unwrap_or_else(|_| "90,0,90,0".into())
+        .split(',')
+        .map(|v| v.trim().parse().unwrap())
+        .collect();
+    let git_key = *m.keys_of(ResType::GIT).next().unwrap();
+    let mut git = m.gff(&git_key).unwrap().unwrap();
+    let bp = Gff::read(&game.resman.get_named("plc_armoire", ResType::UTP).unwrap()).unwrap();
+    let none = |_: ResRef| None;
+    let placing = Placing { game: &game, item: &none };
+    let mut placed = Vec::new();
+    for y in [17.5f32, 22.5] {
+        let at = Placement { position: [20.0, y, 0.0], rotation: case[0].to_radians() };
+        let mut p = instance(&placing, ResType::UTP, &bp.root, at, &[]).unwrap();
+        p.set("Appearance", Value::Dword(row_number as u32));
+        p.set("Static", Value::Byte(0));
+        let v = mg_area::VisualTransform {
+            rotate: Vec3::new(case[1], case[2], case[3]),
+            translate: Vec3::new(0.0, 0.0, 2.0),
+            ..Default::default()
+        };
+        p.set("VisTransformList", mg_area::edit::visual_transform_list(v));
+        placed.push(p);
+    }
+    git.root.set("Placeable List", Value::List(placed));
+    m.set_gff(git_key, &git).unwrap();
+    m.save_as(&ModuleLocation::Archive(dir.join("user/modules/MgScene.mod"))).unwrap();
+    let client = client_screenshot(&dir, "MgScene");
+    if let Some(c) = &client {
+        save_png(c, &dir.join("client.png"));
+    }
+    let model = mg_area::AreaModel::read(
+        &game,
+        &are.root,
+        &git.root,
+        mg_area::tileset(&game, ResRef::from_str("tic01").unwrap()).ok().as_ref(),
+    );
+    let area_scene = mg_area::AreaScene::new(&gpu, &game, &model);
+    let scene =
+        area_scene.scene(&model, &mg_area::View { fog: false, ..mg_area::View::of(&model) });
+    let c: Vec<f32> = std::env::var("MG_CAMERA")
+        .unwrap_or_else(|_| "30,3,80".into())
+        .split(',')
+        .map(|v| v.parse().unwrap())
+        .collect();
+    let camera = camera_facing(Vec3::new(20.0, 20.0, 0.0), c[0], FIT_FOV, FIT_FOCUS, c[1], c[2]);
+    let (w, h) = client.as_ref().map_or((1280, 800), |c| (c.width, c.height));
+    off_and_on(&gpu, &game, &scene, &camera, (w, h), client.as_ref(), &dir, "moonglow");
+    eprintln!("{}: client {}", dir.display(), client.is_some());
+}

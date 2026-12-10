@@ -804,7 +804,7 @@ fn a_long_store_page_lays_out_the_rows_in_sight() {
     }
     h.get(egui_kittest::kittest::by().predicate(last)).click_secondary();
     h.run();
-    h.get_all_by_label("Remove").last().unwrap().click();
+    popup_item(&h, "Remove Delete").click();
     h.run();
     let items =
         field(&mut h, &key).list("StoreList").unwrap()[0].list("ItemList").unwrap().to_vec();

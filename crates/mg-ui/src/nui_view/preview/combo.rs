@@ -1,5 +1,6 @@
 //! NuiCombo: the closed box and its popup.
 use super::*;
+use mg_uikit::PopupMenu as _;
 
 impl Renderer<'_> {
     pub(super) fn combo(&mut self, c: &mut Control<'_>) {
@@ -66,7 +67,7 @@ impl Renderer<'_> {
             // (Open while its bar is clicked or dragged: an entry closes
             // it, and a click outside.)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
+            .show_menu(|ui| {
                 // The client's popup (NWN EE 8193.37, np_combo): as wide as
                 // its widest entry plus 67, 23 a row plus 5, the bevel of a
                 // group, its top on the combo's bottom bevel and always a

@@ -23,6 +23,7 @@ use mg_gff::Value;
 use mg_resman::ResKey;
 use mg_rules::ChoiceColumns;
 
+use crate::menu::{self, MenuGroup};
 use crate::model_view::Pictured;
 use crate::{Action, Moonglow};
 
@@ -298,6 +299,8 @@ struct Clicked {
     double: Option<i64>,
     give: Option<i64>,
     moved: Option<i64>,
+    /// Open in Moonglow Viewer, from its menu.
+    in_viewer: Option<i64>,
 }
 
 /// The rows of the kind's table the grid shows: all of them, creatures by
@@ -440,6 +443,7 @@ fn grid(
     let side = tile_side(app);
     let ready = &app.thumbnails;
     let (mut shown, mut pick) = (Vec::new(), Clicked::default());
+    let viewer_found = app.viewer_found();
     let icon = kind.icon();
     let id = grid_id(kind);
     let keys = !crate::shell::keys_blocked(ui.ctx());
@@ -529,12 +533,20 @@ fn grid(
                     } else if r.clicked() {
                         pick.click = Some(c.row as i64);
                     }
-                    if give {
+                    if give || viewer_found {
                         mg_uikit::context_menu(&r, |ui| {
-                            if ui.button("Give to the Selection").clicked() {
-                                pick.give = Some(c.row as i64);
-                                ui.close();
-                            }
+                            menu::menu_groups(ui, |ui, group| {
+                                if group != MenuGroup::Open {
+                                    return;
+                                }
+                                if give && ui.button("Give to the Selection").clicked() {
+                                    pick.give = Some(c.row as i64);
+                                    ui.close();
+                                }
+                                if crate::open_in_viewer::menu_row(ui, viewer_found, true) {
+                                    pick.in_viewer = Some(c.row as i64);
+                                }
+                            });
                         });
                     }
                     // Dragged into an area's view: a placeable of it there.
@@ -917,6 +929,11 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if let Some(row) = clicked.click.or(clicked.double).or(clicked.give).or(clicked.moved) {
         state.look = Some(row);
     }
+    // (An appearance row, as a blueprint made for it.)
+    if let Some(row) = clicked.in_viewer.and_then(|r| u32::try_from(r).ok()) {
+        let source = crate::model_view::Source::Appearance { restype: state.kind.restype(), row };
+        app.actions.push(Action::OpenInViewer(source));
+    }
     // (Come to the front of its pane, opened or its tab chosen: its grid
     // takes the keys, so the ring is the keys' accent as the board draws
     // it. Only as it comes, once its pictures are listed: Find typed in,
@@ -1146,6 +1163,8 @@ pub(crate) fn facts(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
         .gallery_textures
         .get((kind, row, stamp), || read_textures(game.clone(), kind, row, ctx, at_once));
     let t = mg_uikit::tokens(ui.ctx());
+    let viewer_found = app.viewer_found();
+    let mut in_viewer = None;
     egui::ScrollArea::vertical().id_salt("appearance-facts").auto_shrink([false, false]).show(
         ui,
         |ui| {
@@ -1174,10 +1193,13 @@ pub(crate) fn facts(app: &mut Moonglow, ui: &mut egui::Ui, editor: Option<&crate
                     let text = if mono { text.monospace() } else { text };
                     child.add(egui::Label::new(text).truncate());
                 }
-                textures_ui(ui, textures.as_deref());
+                in_viewer = textures_ui(ui, textures.as_deref(), viewer_found);
             });
         },
     );
+    if let Some(key) = in_viewer {
+        app.actions.push(Action::OpenInViewer(crate::model_view::Source::Resource(key)));
+    }
 }
 
 /// What the Appearance panel lists of a row's textures: what the game
@@ -1217,20 +1239,28 @@ impl TexturesCache {
             self.reading = Some(start());
             self.started += 1;
         }
-        if let Some(slot) = &self.reading {
-            let done = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(listed) = done {
-                self.read = Some(Arc::new(listed));
-                self.reading = None;
-            }
-        }
+        self.poll();
         self.read.clone()
     }
 
-    /// Whether a row's textures are being read (its slot still empty:
-    /// one done while the panel is not drawn waits for no frame).
+    /// Moves a finished background read into the cached result so
+    /// [`Self::reading`] stays true until a frame has had a chance to paint it
+    /// (and clears on the next frame even if the panel is no longer drawn).
+    pub(crate) fn poll(&mut self) {
+        let done = self
+            .reading
+            .as_ref()
+            .and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(listed) = done {
+            self.read = Some(Arc::new(listed));
+            self.reading = None;
+        }
+    }
+
+    /// Whether a row's textures are being read or waiting to be painted by the
+    /// next frame.
     pub(crate) fn reading(&self) -> bool {
-        self.reading.as_ref().is_some_and(|s| s.lock().unwrap_or_else(|e| e.into_inner()).is_none())
+        self.reading.is_some()
     }
 
     /// How many times a row's textures were read (for the tests).
@@ -1305,8 +1335,9 @@ fn texture_words(t: &mg_preview::files::GatheredTexture) -> String {
 /// The Appearance panel's Textures: a row each texture, its name in the
 /// code font (in the error color where it is missing), what it is and
 /// where it loads from under it; long lines cut, whole in their tips; a
-/// right click copies the name or every name.
-fn textures_ui(ui: &mut egui::Ui, listed: Option<&Listed>) {
+/// right click copies the name or every name, or opens the texture in
+/// Moonglow Viewer (`viewer_found`), which it returns.
+fn textures_ui(ui: &mut egui::Ui, listed: Option<&Listed>, viewer_found: bool) -> Option<ResKey> {
     let t = mg_uikit::tokens(ui.ctx());
     ui.add_space(12.0);
     let title = match listed {
@@ -1321,18 +1352,26 @@ fn textures_ui(ui: &mut egui::Ui, listed: Option<&Listed>) {
         ui.add(egui::Label::new(egui::RichText::new(words).color(color)).wrap());
     };
     let l = match listed {
-        None => return quiet(ui, "Reading the textures…", t.text_3),
-        Some(Err(e)) => return quiet(ui, e, t.text_3),
+        None => {
+            quiet(ui, "Reading the textures…", t.text_3);
+            return None;
+        }
+        Some(Err(e)) => {
+            quiet(ui, e, t.text_3);
+            return None;
+        }
         Some(Ok(l)) => l,
     };
     for m in &l.missing_models {
         quiet(ui, &format!("Missing model: {m}"), t.error);
     }
     if l.textures.is_empty() {
-        return quiet(ui, "The model draws no textures.", t.text_3);
+        quiet(ui, "The model draws no textures.", t.text_3);
+        return None;
     }
     let all = || l.textures.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join("\n");
     let mono = egui::FontId::monospace(12.0);
+    let mut opened = None;
     for tex in &l.textures {
         let words = texture_words(tex);
         let color = if tex.missing { t.error } else { t.text };
@@ -1341,19 +1380,34 @@ fn textures_ui(ui: &mut egui::Ui, listed: Option<&Listed>) {
         let name = ui.add(egui::Label::new(name).truncate().sense(egui::Sense::click()));
         let name = name.on_hover_text(format!("{}\n{words}", tex.name));
         mg_uikit::context_menu(&name, |ui| {
-            if ui.button("Copy Name").clicked() {
-                ui.ctx().copy_text(tex.name.clone());
-                ui.close();
-            }
-            if ui.button("Copy All Names").clicked() {
-                ui.ctx().copy_text(all());
-                ui.close();
-            }
+            menu::menu_groups(ui, |ui, group| match group {
+                MenuGroup::Open => {
+                    // (The image the game draws for the name; grayed where none.)
+                    let key = tex.image.as_ref().zip(mg_core::ResRef::cut(&tex.name));
+                    let key = key.map(|((restype, _), r)| ResKey::new(r, *restype));
+                    let why_not = key.is_none().then_some("No picture of this name is found");
+                    if crate::open_in_viewer::menu_row_unless(ui, viewer_found, why_not) {
+                        opened = key;
+                    }
+                }
+                MenuGroup::Clipboard => {
+                    if ui.button("Copy Name").clicked() {
+                        ui.ctx().copy_text(tex.name.clone());
+                        ui.close();
+                    }
+                    if ui.button("Copy All Names").clicked() {
+                        ui.ctx().copy_text(all());
+                        ui.close();
+                    }
+                }
+                _ => {}
+            });
         });
         let color = if tex.missing { t.error } else { t.text_3 };
         let line = egui::Label::new(egui::RichText::new(&words).color(color)).truncate();
         ui.add(line).on_hover_text(&words);
     }
+    opened
 }
 
 /// How many times the Appearance panel has read a row's textures (for the
@@ -1571,7 +1625,9 @@ mod tests {
         assert_eq!((cache.started(), cache.reading()), (1, true));
         let read = mg_preview::files::Textures::default();
         *slots.borrow()[0].lock().unwrap() = Some(Ok(read.clone()));
-        assert!(!cache.reading(), "done, though not yet taken");
+        assert!(cache.reading(), "waiting for a frame to poll and paint it");
+        cache.poll();
+        assert!(!cache.reading(), "done once polled, even without get()");
         assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read.clone())));
         assert!(!cache.reading(), "done");
         assert_eq!(cache.get(door, start).as_deref(), Some(&Ok(read)));

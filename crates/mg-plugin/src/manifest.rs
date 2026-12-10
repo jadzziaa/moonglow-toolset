@@ -9,12 +9,12 @@ pub use mg_module::project_plugins::SettingValue;
 use mg_rules::ObjectKind;
 
 /// The plugin API this Moonglow serves (a manifest's `api`).
-pub const API: &str = "0.14";
+pub const API: &str = "0.15";
 /// The APIs a plugin may be written for: each later one has all of the
 /// ones before.
-pub const APIS: [&str; 14] = [
+pub const APIS: [&str; 15] = [
     "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13",
-    "0.14",
+    "0.14", "0.15",
 ];
 
 /// What a manifest says.
@@ -98,6 +98,33 @@ pub struct PanelDecl {
     pub on_edits: bool,
     /// Drawn again when what is selected changes (`"selection"`).
     pub on_selection: bool,
+    /// Where it is shown (`place`; API 0.15): a pane of its own, or a
+    /// page of the Properties window.
+    pub place: PanelPlace,
+    /// The kinds of object whose Properties have it as a page (`for`;
+    /// API 0.15): empty, every kind's.
+    pub targets: Vec<Target>,
+}
+
+/// Where a plugin's panel is shown (its manifest's `place`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PanelPlace {
+    /// A pane of its own, which Plugins › Panels opens (`"dock"`, the
+    /// default).
+    #[default]
+    Dock,
+    /// A page of the Properties window of the objects and blueprints its
+    /// `for` names (`"properties"`).
+    Properties,
+}
+
+impl PanelDecl {
+    /// Whether it is a page of the Properties of `what` (a placed object
+    /// is `Target::Placed`, a blueprint `Target::Blueprint`).
+    pub fn page_of(&self, what: Target) -> bool {
+        self.place == PanelPlace::Properties
+            && (self.targets.is_empty() || self.targets.iter().any(|t| t.takes(what)))
+    }
 }
 
 /// A layer a plugin adds to an area's view (API 0.12): models drawn there
@@ -259,9 +286,37 @@ fn kind_0_6(s: &Section, m: &mut Manifest) -> Result<(), String> {
             });
         }
         _ => {
-            let get = keys(s, &["id", "title", "hint", "refresh"])?;
+            let get = keys(s, &["id", "title", "hint", "refresh", "place", "for"])?;
             let id = id_of(s, get("id"))?;
             seen(m.ids("panel"), &id)?;
+            let place = match get("place") {
+                "" | "dock" => PanelPlace::Dock,
+                "properties" => PanelPlace::Properties,
+                other => {
+                    return Err(format!(
+                        "line {}: a panel's place is \"dock\" or \"properties\", not {other:?}",
+                        s.line
+                    ));
+                }
+            };
+            let targets = targets_of(s)?;
+            if !targets.is_empty() && place != PanelPlace::Properties {
+                return Err(format!(
+                    "line {}: only a panel with place = \"properties\" is for kinds of object \
+                     (`for`): a pane of its own shows whatever it shows",
+                    s.line
+                ));
+            }
+            if let Some(t) = targets.iter().find(|t| {
+                !matches!(t, Target::Object(_) | Target::Placed(_) | Target::Blueprint(_))
+            }) {
+                return Err(format!(
+                    "line {}: a Properties page is for kinds of object (each also as \
+                     \"placed …\" or \"… blueprint\"), not {:?}",
+                    s.line,
+                    t.name()
+                ));
+            }
             let (mut on_edits, mut on_selection) = (false, false);
             for when in list_of(get("refresh")) {
                 match when.as_str() {
@@ -282,6 +337,8 @@ fn kind_0_6(s: &Section, m: &mut Manifest) -> Result<(), String> {
                 hint: get("hint").to_string(),
                 on_edits,
                 on_selection,
+                place,
+                targets,
             });
         }
     }
@@ -841,7 +898,12 @@ fn targets_of(s: &Section) -> Result<Vec<Target>, String> {
                 "line {}: {} is for {} (each also as \"placed …\" or \"… blueprint\"), tile, \
                  or a resource's type (nss, dlg…), not {name:?}",
                 s.line,
-                if s.name == "event" { "an event" } else { "a command" },
+                match s.name.as_str() {
+                    "event" => "an event",
+                    "panel" => "a panel",
+                    "exporter" => "an exporter",
+                    _ => "a command",
+                },
                 names.join(", ")
             ));
         };
@@ -1371,6 +1433,15 @@ impl Manifest {
         plugin.exporters = of_0_6.exporters;
         plugin.importers = of_0_6.importers;
         plugin.wizards = of_0_6.wizards;
+        if let Some(p) = of_0_6.panels.iter().find(|p| p.place != PanelPlace::Dock)
+            && api_before(&plugin.api, "0.15")
+        {
+            return Err(format!(
+                "the panel {:?} is a page of Properties (place = \"properties\"), which is plugin \
+                 API 0.15; the manifest says api = {:?}",
+                p.id, plugin.api
+            ));
+        }
         plugin.panels = of_0_6.panels;
         if let Some(l) = layers.first()
             && api_before(&plugin.api, "0.12")
@@ -1500,8 +1571,8 @@ severity = "error"
         }
         let e = Manifest::parse(&text.replace("api = \"0.7\"", "api = \"0.6\"")).unwrap_err();
         assert!(e.contains("plugin API 0.7") && e.contains("\"fix-tags\""), "{e}");
-        let later = Manifest::parse(&text.replace("api = \"0.7\"", "api = \"0.15\"")).unwrap_err();
-        assert!(later.contains("0.15"), "{later}");
+        let later = Manifest::parse(&text.replace("api = \"0.7\"", "api = \"0.16\"")).unwrap_err();
+        assert!(later.contains("0.16"), "{later}");
     }
 
     /// API 0.5: a command for placed objects alone or blueprints alone,

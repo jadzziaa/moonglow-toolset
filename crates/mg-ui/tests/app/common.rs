@@ -455,19 +455,25 @@ pub(crate) fn gpu() -> Option<egui_wgpu::RenderState> {
         eprintln!("skipped: no GPU adapter");
         return None;
     }
-    static BASE: std::sync::OnceLock<egui_wgpu::RenderState> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| {
-        egui_kittest::wgpu::create_render_state(
+    static BASE: std::sync::OnceLock<(
+        egui_wgpu::RenderState,
+        std::sync::Arc<mg_render::BuiltinCache>,
+    )> = std::sync::OnceLock::new();
+    let (base, builtins) = BASE.get_or_init(|| {
+        let rs = egui_kittest::wgpu::create_render_state(
             mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
             egui_wgpu::RendererOptions::PREDICTABLE,
-        )
+        );
+        (rs, std::sync::Arc::new(mg_render::BuiltinCache::default()))
     });
     let mut rs = base.clone();
-    rs.renderer = std::sync::Arc::new(egui::epaint::mutex::RwLock::new(egui_wgpu::Renderer::new(
+    let mut renderer = egui_wgpu::Renderer::new(
         &rs.device,
         rs.target_format,
         egui_wgpu::RendererOptions::PREDICTABLE,
-    )));
+    );
+    renderer.callback_resources.insert(builtins.clone());
+    rs.renderer = std::sync::Arc::new(egui::epaint::mutex::RwLock::new(renderer));
     Some(rs)
 }
 
@@ -644,6 +650,48 @@ pub(crate) fn filter_type(h: &mut Harness<'_, Moonglow>, text: &str) {
     h.run_steps(2);
 }
 
+/// The names `Settings::hidden_area_tools` hides the area view's controls
+/// by (Options › Area › Header's list, `area_view::controls::CONTROLS`),
+/// but the Show toggles' ("Show Creatures").
+pub(crate) const AREA_CONTROLS: [&str; 36] = [
+    "Select Tiles",
+    "Paint",
+    "Ruler",
+    "Snap to Grid",
+    "Snap to Angle",
+    "Together",
+    "Onto Objects",
+    "Show Start Location",
+    "Show All",
+    "Show None",
+    "Day and Night",
+    "Use Area Lighting",
+    "Shadows",
+    "Fog",
+    "Player's Light",
+    "Fade Geometry",
+    "Animations",
+    "Grass",
+    "Tile Border",
+    "Sky",
+    "Shaders",
+    "Grid",
+    "Minimap",
+    "Alignment Guides",
+    "Traps",
+    "Sound Ranges",
+    "Walkmesh",
+    "Play Placed Sounds",
+    "Play Ambient Sound",
+    "Play Ambient Music",
+    "Area Properties",
+    "To Scratch",
+    "Reorient Camera",
+    "Go to Start Location",
+    "Focus Selection",
+    "View the Whole Area",
+];
+
 /// The palette's types, by the names its row of icons and its dropdown
 /// give them.
 pub(crate) const PALETTE_TYPES: [&str; 13] = [
@@ -717,7 +765,31 @@ pub(crate) fn tool<'t>(h: &'t Harness<'_, Moonglow>, name: &'t str) -> egui_kitt
 pub(crate) fn menu_command(h: &mut Harness<'_, Moonglow>, menu: &str, row: &str) {
     h.get_by_label("Top Bar").get_by_label(menu).click();
     settle(h);
+    assert!(wheel_menu_to(h, row), "{menu} › {row} scrolled into the window");
     let rect = menu_row(h, row).expect("the menu's row").1;
+    click_pos(h, rect.center());
+    settle(h);
+}
+
+/// Opens the submenu `sub` of the Top Bar's menu `menu` ("Edit", "Tile
+/// Heights"): the menu opened by its title, the pointer brought to the
+/// submenu's entry and a frame run, as a builder's would be, then a click.
+pub(crate) fn open_menu_submenu(h: &mut Harness<'_, Moonglow>, menu: &str, sub: &str) {
+    h.get_by_label("Top Bar").get_by_label(menu).click();
+    settle(h);
+    let entry = menu_row(h, sub).expect("the submenu's entry").1;
+    h.hover_at(entry.center());
+    h.run_steps(1);
+    click_pos(h, entry.center());
+    h.run_steps(2);
+}
+
+/// Chooses `row` in the submenu `sub` of the Top Bar's menu `menu`
+/// ([`open_menu_submenu`], then the row clicked).
+#[track_caller]
+pub(crate) fn menu_sub_command(h: &mut Harness<'_, Moonglow>, menu: &str, sub: &str, row: &str) {
+    open_menu_submenu(h, menu, sub);
+    let rect = menu_row(h, row).expect("the submenu's row").1;
     click_pos(h, rect.center());
     settle(h);
 }
@@ -736,6 +808,90 @@ pub(crate) fn menu_row(h: &Harness<'_, Moonglow>, row: &str) -> Option<(String, 
         .filter(|n| !bars.iter().any(|b| in_group(n, b)))
         .map(|n| (n.accesskit_node().label().unwrap_or_default(), n.rect()))
         .min_by_key(|(l, _)| l.len())
+}
+
+/// Turns the wheel over the open menu (whose row `row` is) until `row`
+/// lies inside the window, as a builder scrolls a menu taller than the
+/// window (EM-2): whether it does. A row in view already takes no turn.
+pub(crate) fn wheel_menu_to(h: &mut Harness<'_, Moonglow>, row: &str) -> bool {
+    let window = h.ctx.content_rect();
+    for _ in 0..60 {
+        let Some((_, rect)) = menu_row(h, row) else { return false };
+        if window.contains_rect(rect) {
+            return true;
+        }
+        // (Over the menu: halfway between the window's middle and the
+        // row, at its column.)
+        let at = egui::pos2(rect.center().x, window.center().y);
+        let down = rect.center().y > window.center().y;
+        menu_wheel(h, at, if down { -40.0 } else { 40.0 });
+    }
+    false
+}
+
+/// The row of the open menu the keys are at, its label and rectangle:
+/// the row with the keyboard's focus (egui's keys, in a menu opened by a
+/// click), or the row marked in a menu of the menu bar (Moonglow's own
+/// keys: [`Moonglow::menu_marked_row`]).
+pub(crate) fn chosen_row(h: &Harness<'_, Moonglow>) -> Option<(String, egui::Rect)> {
+    use egui::accesskit::Role;
+    let in_menu = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
+        let mut up = n.parent();
+        while let Some(p) = up {
+            if p.role() == Role::Menu {
+                return true;
+            }
+            up = p.parent();
+        }
+        false
+    };
+    let label = |n: egui_kittest::Node<'_>| n.accesskit_node().label().unwrap_or_default();
+    if let Some(row) = h.query_all_by(|n| n.is_focused()).next() {
+        let rect = row.rect();
+        return Some((label(row), rect));
+    }
+    let marked = h.state().menu_marked_row()?;
+    let row =
+        h.query_all_by(|n| matches!(n.role(), Role::Button | Role::CheckBox) && in_menu(n)).find(
+            |n| (n.rect().top() - marked.top()).abs() < 0.5 && n.rect().left() >= marked.left(),
+        )?;
+    let rect = row.rect();
+    Some((label(row), rect))
+}
+
+/// A wheel's turn of `delta` points (down where it is less than 0) at `at`.
+pub(crate) fn menu_wheel(h: &mut Harness<'_, Moonglow>, at: egui::Pos2, delta: f32) {
+    h.hover_at(at);
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    h.run_steps(2);
+}
+
+/// The open menu's rows the keys reach (Down, from where the focus is,
+/// round to the row it began with), each checked to lie inside the window
+/// when chosen (EM-2): their labels in order.
+#[track_caller]
+pub(crate) fn walk_menu(h: &mut Harness<'_, Moonglow>) -> Vec<String> {
+    let window = h.ctx.content_rect();
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..80 {
+        // (A frame for the key, one for the focus to move and the menu to
+        // scroll to it, one to draw it there.)
+        h.key_press(egui::Key::ArrowDown);
+        h.run_steps(3);
+        let (label, rect) = chosen_row(h).expect("a row chosen by the keys");
+        assert!(window.contains_rect(rect), "{label}: {rect:?} past {window:?}");
+        if seen.first() == Some(&label) {
+            return seen;
+        }
+        seen.push(label);
+    }
+    panic!("the keys came back to no row: {seen:?}")
 }
 
 /// The Module panel's header button `name` (today's toolbar's Properties
@@ -903,6 +1059,14 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
             egui::pos2(b.x1 as f32 / ppp, b.y1 as f32 / ppp),
         )
     };
+    // (Day and Night in the full header is a segmented control, a group of
+    // Day and Night named "Time of day": the item has no node of its name.)
+    let node_name = |scope: &egui_kittest::Node<'_>, name: &str| -> String {
+        match name {
+            "Day and Night" if scope.query_by_label(name).is_none() => "Time of day".to_string(),
+            _ => name.to_string(),
+        }
+    };
     let mut in_more = Vec::new();
     let mut drawn: Vec<(String, egui::Rect)> = Vec::new();
     for name in names {
@@ -917,9 +1081,13 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
                 let rows = h.query_all_by_label(group).nth(nth);
                 let Some(row) = rows else { panic!("no group {group}") };
                 let mut shown: Vec<String> = Vec::new();
-                if row.query_by_label(name).is_some() {
-                    shown.push(name.to_string());
-                } else if place == Some(Place::Unfolded) {
+                // (An unfolded popover's arrow is named as the popover: it
+                // and the popover's parts each.)
+                let said = node_name(&row, name);
+                if row.query_by_label(&said).is_some() {
+                    shown.push(said);
+                }
+                if place == Some(Place::Unfolded) {
                     let after = rec.places.iter().skip_while(|(n, _)| n != name).skip(1);
                     // (Up to the next item that is not a row: another
                     // popover unfolded beside it has no node of its own.)
@@ -929,7 +1097,7 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
                         .map(|(n, _)| n.clone());
                     shown.extend(parts);
                     assert!(!shown.is_empty(), "none of {name}'s rows is shown on {group}'s row");
-                } else {
+                } else if shown.is_empty() {
                     panic!("{name} is not shown on {group}'s row ({place:?})")
                 }
                 for part in shown {
@@ -975,6 +1143,8 @@ pub(crate) fn header_holds_nth<S>(h: &mut Harness<'_, S>, group: &str, nth: usiz
     }
     let popover = record(h).popover.expect("More's popover drawn");
     for name in &in_more {
+        let said = node_name(&h.get_by_label(&more), name);
+        let name = said.as_str();
         let Some(node) = h.get_by_label(&more).query_by_label(name) else {
             panic!("{name} is not in {group}'s More")
         };
@@ -1022,9 +1192,15 @@ pub(crate) const AREA_TOOLS: &str = "Area tools";
 /// The area header's popovers and menus by their names, each with the
 /// controls it holds (by their accessible names): the compact header's
 /// Show popover, the full header's All or None menu, Lighting, Overlays,
-/// Audio; and the unfolded row's Shadows and Walkmesh toggles, whose
-/// held menus hold the rows their popovers had.
+/// Walkmesh, Audio; and the wide row's Shadows split button. On the wide
+/// row, the arrows named Lighting, Shadows, Overlays, and Walkmesh hang
+/// the rows that the row does not show (the owner's ruling on the area
+/// toolbar, 2026-12-06, and the request BR91).
 const AREA_HOLDERS: [(&str, &[&str]); 8] = [
+    // (The wide row's Shadows split button, before Lighting, whose arrow
+    // does not hang the kinds of shadows there: elsewhere Shadows is not
+    // on the row, and Lighting's popover holds them.)
+    ("Shadows", &["Sun and Moon Shadows", "Creature Shadows", "Light Shadows", "Fast", "High"]),
     (
         "Show",
         &[
@@ -1037,27 +1213,29 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "Show Stores",
             "Show Triggers",
             "Show Waypoints",
-            "Show Start",
+            "Show Start Location",
+            // (The popover's rows under Show; `area_tool` takes them by
+            // "Show All" and "Show None" too.)
             "All",
             "None",
         ],
     ),
-    ("Show All or None", &["All", "None"]),
+    ("Show All or None", &["Show All", "Show None"]),
     (
         "Lighting",
         &[
-            "Use the area's lighting",
-            "Sun and moon shadows",
-            "Creature shadows",
-            "Light shadows",
+            "Use Area Lighting",
+            "Sun and Moon Shadows",
+            "Creature Shadows",
+            "Light Shadows",
             "Fast",
             "High",
             "Fog",
-            "Player's light",
+            "Player's Light",
             "Fade Geometry",
             "Animations",
             "Grass",
-            "Tile border",
+            "Tile Border",
             "Sky",
             "Shaders",
         ],
@@ -1065,22 +1243,19 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
     (
         "Overlays",
         &[
-            "Show overlays",
+            "Show Overlays",
             "Grid",
             "Subdivide grid",
             "Minimap",
-            "Alignment guides",
+            "Alignment Guides",
             "Traps",
-            "Ground walkmesh",
-            "Object walkmeshes",
-            "Sound ranges",
+            "Sound Ranges",
         ],
     ),
-    ("Audio", &["Play Sounds", "Ambient", "Music"]),
-    ("Shadows", &["Sun and moon shadows", "Creature shadows", "Light shadows", "Fast", "High"]),
-    ("Walkmesh", &["Ground walkmesh", "Object walkmeshes"]),
-    // (Paint's, while it is the tool in hand: the header's Snap and Turn
-    // stand in it then.)
+    ("Walkmesh", &["Show Walkmesh", "Ground Walkmesh", "Object Walkmeshes"]),
+    ("Audio", &["Play Placed Sounds", "Play Ambient Sound", "Play Ambient Music"]),
+    // (Paint's, while it is the tool in hand: the header's Snap to Grid
+    // and Snap to Angle stand in it then.)
     (
         "Brush",
         &[
@@ -1094,11 +1269,47 @@ const AREA_HOLDERS: [(&str, &[&str]); 8] = [
             "Gap",
             "Height",
             "Lock",
-            "Snap",
-            "Turn",
+            "Snap to Grid",
+            "Snap to Angle",
         ],
     ),
 ];
+
+/// The node named `name` under `group`; of Fade Geometry's two (the words
+/// beside it have the same name), the combo box.
+pub(crate) fn labeled_in<'t>(
+    group: &egui_kittest::Node<'t>,
+    name: &'t str,
+) -> Option<egui_kittest::Node<'t>> {
+    if name != "Fade Geometry" {
+        return group.query_by_label(name);
+    }
+    (group.query_all_by_label(name))
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ComboBox)
+}
+
+/// The Tiles palette's row `name` (the Eraser's: with a brush in hand the
+/// area header has an Eraser of its own).
+#[track_caller]
+pub(crate) fn beside_header<'t>(
+    h: &'t Harness<'_, Moonglow>,
+    name: &'t str,
+) -> egui_kittest::Node<'t> {
+    let mut found = h.query_all_by_label(name).filter(|n| !in_group(n, AREA_HEADER));
+    found.next().expect("the palette's row")
+}
+
+/// Show All and Show None as what holds them names them: the arrow's menu
+/// in the full header, "All" and "None" under Show in the Show popover.
+fn show_row<'t>(h: &Harness<'_, Moonglow>, name: &'t str) -> &'t str {
+    let full =
+        mg_uikit::header::places(&h.ctx, AREA_HEADER).iter().any(|(n, _)| n == "Show All or None");
+    match name {
+        "Show All" if !full => "All",
+        "Show None" if !full => "None",
+        other => other,
+    }
+}
 
 /// The node named `name` among the area header's controls: on its row,
 /// or in the popover or menu open from it (none opened for it); or on the
@@ -1107,13 +1318,15 @@ pub(crate) fn area_tool_shown<'t>(
     h: &'t Harness<'_, Moonglow>,
     name: &'t str,
 ) -> Option<egui_kittest::Node<'t>> {
-    if let Some(n) = h.query_by_label(AREA_HEADER).and_then(|g| g.query_by_label(name)) {
+    if let Some(n) = h.query_by_label(AREA_HEADER).and_then(|g| labeled_in(&g, name)) {
         return Some(n);
     }
     let holders = [
         "More in Area header",
         "Lighting",
+        "Shadows",
         "Overlays",
+        "Walkmesh",
         "Audio",
         "Show",
         "Brush",
@@ -1123,16 +1336,14 @@ pub(crate) fn area_tool_shown<'t>(
     ];
     for holder in holders {
         for group in h.query_all_by_label(holder) {
-            if let Some(n) = group.query_by_label(name) {
+            if let Some(n) = labeled_in(&group, name) {
                 return Some(n);
             }
         }
     }
-    // (A held menu's or the arrow's, an egui popup over everything:
-    // Shadows', Walkmesh's, All or None's rows, drawn last.)
-    let held = AREA_HOLDERS
-        .iter()
-        .filter(|(holder, _)| matches!(*holder, "Shadows" | "Walkmesh" | "Show All or None"));
+    // (The arrow's, an egui popup over everything: All or None's rows,
+    // drawn last.)
+    let held = AREA_HOLDERS.iter().filter(|(holder, _)| *holder == "Show All or None");
     if egui::Popup::is_any_open(&h.ctx) && held.into_iter().any(|(_, rows)| rows.contains(&name)) {
         return h.query_all_by_label(name).last();
     }
@@ -1148,7 +1359,7 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
         return;
     }
     // (The shelf's tools that its More Tools holds, in a short view.)
-    let shelf = ["Select Objects", "Select Tiles", "Paint", "Terrain"];
+    let shelf = ["Select Objects", "Select Tiles", "Paint", "Ruler", "Terrain"];
     if shelf.contains(&name) {
         if let Some(more) =
             h.query_by_label(AREA_TOOLS).and_then(|g| g.query_by_label("More Tools"))
@@ -1179,8 +1390,14 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
             Some(Place::Row | Place::Icon) => {
                 h.get_by_label(AREA_HEADER).get_by_label(holder).click();
             }
-            Some(Place::Unfolded) if holder == "Shadows" || holder == "Walkmesh" => {
-                h.get_by_label(AREA_HEADER).get_by_label(holder).click_secondary();
+            // (Unfolded, its arrow, named as the popover, where it has one.)
+            Some(Place::Unfolded)
+                if matches!(holder, "Lighting" | "Shadows" | "Overlays" | "Walkmesh") =>
+            {
+                let Some(arrow) = h.get_by_label(AREA_HEADER).query_by_label(holder) else {
+                    continue;
+                };
+                arrow.click();
             }
             Some(Place::More) => {
                 open_more(h);
@@ -1196,13 +1413,14 @@ fn open_area_tool(h: &mut Harness<'_, Moonglow>, name: &str) {
 /// The area header's control `name`: on its row (the header's group,
 /// "Area header"), or in the popover, More or held menu that holds it,
 /// which is opened for it. The objects' filters are "Show Creatures"…,
-/// "Show Start"; the switch that plays the placed sounds is "Play
-/// Sounds". What it opened stays open: [`area_click`] clicks and closes.
+/// "Show Start Location"; the switch that plays the placed sounds is "Play
+/// Placed Sounds". What it opened stays open: [`area_click`] clicks and closes.
 #[track_caller]
 pub(crate) fn area_tool<'t>(
     h: &'t mut Harness<'_, Moonglow>,
     name: &'t str,
 ) -> egui_kittest::Node<'t> {
+    let name = show_row(h, name);
     open_area_tool(h, name);
     let h: &'t Harness<'_, Moonglow> = h;
     match area_tool_shown(h, name) {
@@ -2659,6 +2877,26 @@ fn wheel_until(h: &mut Harness<'_, Moonglow>, at: egui::Pos2, dy: f32, label: &s
     bring_in_sight(h, label);
 }
 
+/// Options › Appearance › Theme's dropdown (the page shown), brought into
+/// sight.
+pub(crate) fn theme_dropdown<'h>(h: &'h mut Harness<'_, Moonglow>) -> egui_kittest::Node<'h> {
+    let combo = egui::accesskit::Role::ComboBox;
+    let is_list = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == combo;
+    h.get_all_by_label("Theme").find(is_list).expect("Theme's list").scroll_to_me();
+    settle(h);
+    h.get_all_by_label("Theme").find(is_list).expect("Theme's list")
+}
+
+/// Chooses `name` (Dark, Light, or a theme file's name) in Options ›
+/// Appearance › Theme (the page shown).
+pub(crate) fn choose_theme(h: &mut Harness<'_, Moonglow>, name: &str) {
+    theme_dropdown(h).click();
+    settle(h);
+    // (The list's row: the last of that name, the list drawn over the page.)
+    h.get_all_by_label(name).last().unwrap_or_else(|| panic!("{name} in the list")).click();
+    settle(h);
+}
+
 /// A click on the widget labeled `label`, brought into sight first
 /// ([`bring_in_sight`]).
 pub(crate) fn click_in_sight(h: &mut Harness<'_, Moonglow>, label: &str) {
@@ -2708,6 +2946,15 @@ pub(crate) fn model_view_asks_for_frames(h: &Harness<'_, Moonglow>) -> bool {
 pub(crate) fn in_menu(n: &egui_kittest::Node<'_>) -> bool {
     std::iter::successors(n.accesskit_node().parent(), |p| p.parent())
         .any(|p| p.role() == egui::accesskit::Role::Menu)
+}
+
+/// Whether the open menu has a row `row`, with or without its keys at
+/// the right: for a check that a row is not there, which the plain label
+/// alone would pass once the row has keys.
+pub(crate) fn has_menu_row(h: &Harness<'_, Moonglow>, row: &str) -> bool {
+    let keyed = format!("{row} ");
+    h.query_all_by(|n| n.label().is_some_and(|l| l == row || l.starts_with(&keyed)))
+        .any(|n| in_menu(&n))
 }
 
 /// Whether `n` is in a popup: a menu, or a dropdown's or a picker's
@@ -3388,4 +3635,106 @@ pub(crate) fn accent_outlines(h: &Harness<'_, Moonglow>, high: f32) -> usize {
             _ => false,
         })
         .count()
+}
+
+/// The area's ground as Moonglow reads it, and surfacemat.2da's `Walk`.
+pub(crate) fn walk_ground(
+    h: &Harness<'_, Moonglow>,
+    area: ResRef,
+) -> (mg_area::walk::Ground, Vec<bool>) {
+    let game = h.state().game.clone().unwrap();
+    let model = h.state().area_views[&area].model.as_ref().unwrap();
+    let table = game.table("surfacemat").unwrap();
+    let walk = (0..table.len()).map(|r| table.get_int(r, "Walk").unwrap_or(0) != 0).collect();
+    (mg_area::walk::Ground::new(&game, model), walk)
+}
+
+/// Whether `p` stands on a face of the kind `walked` (walked on or not)
+/// at its place, or on the drawn water over one.
+pub(crate) fn on_kind(
+    g: &mg_area::walk::Ground,
+    walk: &[bool],
+    p: glam::Vec3,
+    walked: bool,
+) -> bool {
+    let kind = |m: u32| walk.get(m as usize).copied().unwrap_or(false) == walked;
+    let xy = p.truncate();
+    g.height_on(xy, p.z, kind).is_some_and(|z| (g.afloat(xy, z) - p.z).abs() < 0.01)
+}
+
+/// A `prepare` for [`area_ui_harness_with`] and [`area_harness_with`]:
+/// the area's corners `raised` a step each, in turn, as the
+/// palette's Raise/Lower raises them, and waypoints standing on the ground
+/// at `waypoints` (in place of the sample's).
+pub(crate) fn hills(
+    raised: &'static [(u32, u32)],
+    waypoints: &'static [[f32; 2]],
+) -> impl Fn(&mut Module, &mg_rules::GameData, ResRef) {
+    move |m, game, area| {
+        use mg_tiles::TileIndex;
+        use mg_tiles::paint::Rules;
+        let key = ResKey::new(area, ResType::ARE);
+        let mut are = m.gff(&key).unwrap().unwrap();
+        let set = mg_area::tileset(game, are.root.resref("Tileset").unwrap()).unwrap();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = mg_area::terrain::grid(&are.root, &index).unwrap();
+        let mut rng = fastrand::Rng::with_seed(3);
+        for &(x, y) in raised {
+            let s = g.raise(&index, &rules, x, y, true).expect("a raise the tileset takes");
+            g.apply(&index, s, &mut rng);
+        }
+        let list = are.root.list_mut("Tile_List").unwrap();
+        for (i, p) in g.tiles.iter().enumerate() {
+            for (label, value) in mg_area::terrain::tile_fields(&set, *p, [0; 4]) {
+                if ["Tile_ID", "Tile_Orientation", "Tile_Height"].contains(&label) {
+                    list[i].set(label, value);
+                }
+            }
+        }
+        m.set_gff(key, &are).unwrap();
+        let empty = mg_gff::Struct::new(0);
+        let model = mg_area::AreaModel::read(game, &are.root, &empty, Some(&set));
+        let ground = mg_area::walk::Ground::new(game, &model);
+        let git_key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&git_key).unwrap().unwrap();
+        let mut list = git.root.list("WaypointList").unwrap().to_vec();
+        let first = list[0].clone();
+        list.clear();
+        for &[x, y] in waypoints {
+            let z = ground.height(glam::Vec2::new(x, y), 0.0).expect("ground there");
+            let mut w = first.clone();
+            for (label, v) in [("XPosition", x), ("YPosition", y), ("ZPosition", z)] {
+                w.set(label, mg_gff::Value::Float(v));
+            }
+            list.push(w);
+        }
+        git.root.set("WaypointList", mg_gff::Value::List(list));
+        m.set_gff(git_key, &git).unwrap();
+    }
+}
+
+/// The area's waypoints' places, as the GIT has them.
+pub(crate) fn waypoints(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<glam::Vec3> {
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let git = ws.doc(&ResKey::new(area, ResType::GIT)).unwrap();
+    let list = git.root.list("WaypointList").unwrap();
+    let f = |w: &mg_gff::Struct, l: &str| w.float(l).unwrap();
+    list.iter()
+        .map(|w| glam::Vec3::new(f(w, "XPosition"), f(w, "YPosition"), f(w, "ZPosition")))
+        .collect()
+}
+
+/// The ground's height under `p` as the area's view reads it now.
+pub(crate) fn ground_at(h: &Harness<'_, Moonglow>, area: ResRef, p: glam::Vec3) -> f32 {
+    let (ground, _) = walk_ground(h, area);
+    ground.height(glam::Vec2::new(p.x, p.y), p.z).expect("ground there")
+}
+
+/// The area's tiles' heights (`Tile_Height`), by index.
+pub(crate) fn tile_heights(h: &mut Harness<'_, Moonglow>, area: ResRef) -> Vec<i64> {
+    let ws = h.state_mut().ws.as_mut().unwrap();
+    let are = ws.doc(&ResKey::new(area, ResType::ARE)).unwrap();
+    let list = are.root.list("Tile_List").unwrap();
+    list.iter().map(|t| t.integer("Tile_Height").unwrap_or(0)).collect()
 }

@@ -208,6 +208,157 @@ pub fn game_skeleton(game: &GameData, kind: BlueprintKind) -> Option<Gff> {
     elsewhere_gff(game, &kind.skeleton_key())
 }
 
+/// Where New Palette's skeleton comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewStart {
+    /// An empty skeleton with one category of this name.
+    Nothing(String),
+    /// The categories the game and the module's haks give (the module's
+    /// own aside), as Palette Categories begins with them.
+    Game,
+    /// A skeleton file's bytes, kept as they are.
+    File(Vec<u8>),
+}
+
+/// What New Palette makes: the skeleton, and the module's blueprints
+/// that go into its first category.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewPalette {
+    /// The skeleton to keep in the module (a file's bytes as read).
+    pub skeleton: Vec<u8>,
+    /// Its first category (in its order), with its name.
+    pub first: Option<(u8, PaletteName)>,
+    /// The module's blueprints whose category the skeleton lacks, which
+    /// go into the first category.
+    pub moves: Vec<mg_resman::ResKey>,
+    /// The module's blueprints whose category the skeleton lacks, which
+    /// stay where they are (the game's categories move none), and so
+    /// leave the custom palette.
+    pub leaving: Vec<mg_resman::ResKey>,
+}
+
+/// An empty skeleton of `kind` with one category, named `name` (in the
+/// game's bytes for `codepage`), its id 0.
+pub fn empty_skeleton(kind: BlueprintKind, name: &str, codepage: Codepage) -> Result<Gff, String> {
+    let mut g = Gff::new(*b"ITP ");
+    g.root.set("MAIN", Value::List(Vec::new()));
+    g.root.set("NEXT_USEABLE_ID", Value::Byte(0));
+    // (As the game's skeletons say what type they sort.)
+    g.root.set("RESTYPE", Value::Word(kind.restype().0));
+    add_category(&mut g, &[], name, codepage)?;
+    Ok(g)
+}
+
+/// Checks that `bytes` are a skeleton of `kind`: an ITP file with
+/// categories and no blueprints in it (not a standard or custom
+/// palette), whose `RESTYPE`, if it has one, is the type's.
+pub fn checked_skeleton(bytes: &[u8], kind: BlueprintKind) -> Result<Gff, String> {
+    let g = Gff::read(bytes).map_err(|e| format!("not a palette file: {e}"))?;
+    if &g.file_type != b"ITP " {
+        return Err("not a palette file (ITP)".into());
+    }
+    let main = g.root.list("MAIN").ok_or("not a palette skeleton: it has no MAIN list")?;
+    let restype = g.root.integer("RESTYPE");
+    if let Some(r) = restype
+        && r != i64::from(kind.restype().0)
+    {
+        let ext = |t: ResType| t.extension().unwrap_or("?");
+        let theirs = u16::try_from(r).map_or("?", |r| ext(ResType(r)));
+        let ours = ext(kind.restype());
+        return Err(format!("a skeleton of another type ({theirs}, not {ours})"));
+    }
+    fn has_blueprints(list: &[Struct]) -> bool {
+        list.iter()
+            .any(|n| n.resref("RESREF").is_some() || has_blueprints(n.list("LIST").unwrap_or(&[])))
+    }
+    if has_blueprints(main) {
+        return Err(
+            "a palette with blueprints in it (a standard or custom palette), not a skeleton".into(),
+        );
+    }
+    if first_category(&g).is_none() {
+        return Err("a skeleton with no category".into());
+    }
+    Ok(g)
+}
+
+/// The skeleton of `kind` in a file at `path`: a skeleton itself (`.itp`),
+/// or the `<type>pal.itp` in a module (a `.mod` or a module folder) or a
+/// hak (or any ERF archive). Its bytes, as the file has them.
+pub fn skeleton_file(path: &std::path::Path, kind: BlueprintKind) -> Result<Vec<u8>, String> {
+    let key = kind.skeleton_key();
+    let shown = path.display();
+    let bytes = if path.is_dir() {
+        let m = Module::open(path).map_err(|e| format!("{shown}: {e}"))?;
+        m.get(&key).map(<[u8]>::to_vec).ok_or_else(|| format!("{shown} has no {key}"))?
+    } else {
+        let data = std::fs::read(path).map_err(|e| format!("{shown}: {e}"))?;
+        let itp = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("itp"));
+        if itp {
+            data
+        } else {
+            let erf = mg_erf::Erf::read(&data).map_err(|e| format!("{shown}: {e}"))?;
+            let entry = erf
+                .find(&key.resref, key.restype)
+                .ok_or_else(|| format!("{shown} has no {key}"))?;
+            erf.data(entry).map_err(|e| format!("{shown}: {e}"))?.into_owned()
+        }
+    };
+    checked_skeleton(&bytes, kind).map_err(|e| format!("{shown}: {e}"))?;
+    Ok(bytes)
+}
+
+/// The first category of a skeleton, in its order (255 is none: it
+/// hides a blueprint).
+pub fn first_category(skeleton: &Gff) -> Option<u8> {
+    Palette::read(skeleton).ids().into_iter().find(|id| *id != 255)
+}
+
+/// New Palette: the skeleton of `kind` from `start`, and the module's
+/// blueprints whose category it lacks (a hidden one, 255, is in none and
+/// stays hidden). From nothing or a file, they go into its first
+/// category; from the game's categories, none moves.
+pub fn new_palette(
+    module: &Module,
+    game: &GameData,
+    kind: BlueprintKind,
+    start: &NewStart,
+) -> Result<NewPalette, String> {
+    let (skeleton, bytes, moving) = match start {
+        NewStart::Nothing(name) => {
+            let g = empty_skeleton(kind, name, game.codepage())?;
+            let bytes = g.to_bytes().map_err(|e| e.to_string())?;
+            (g, bytes, true)
+        }
+        NewStart::Game => {
+            let mut g = game_skeleton(game, kind)
+                .ok_or_else(|| format!("the game has no {}", kind.skeleton_key()))?;
+            // (By name, as Palette Categories shows the game's.)
+            let name = |s: u32| game.string(StrRef(s)).unwrap_or_default();
+            sort_by_name(&mut g, &name);
+            let bytes = g.to_bytes().map_err(|e| e.to_string())?;
+            (g, bytes, false)
+        }
+        NewStart::File(bytes) => (checked_skeleton(bytes, kind)?, bytes.clone(), true),
+    };
+    let ids = Palette::read(&skeleton).ids();
+    let first = first_category(&skeleton).map(|id| {
+        let path = skeleton_path(&skeleton, id).expect("a category of it");
+        let node = node_at(skeleton.root.list("MAIN").expect("has MAIN"), &path).expect("there");
+        (id, node_name(node))
+    });
+    let lacking: Vec<mg_resman::ResKey> = module
+        .keys_of(kind.restype())
+        .filter(|k| {
+            let Some(Ok(g)) = module.gff(k) else { return false };
+            category_of(kind, &g.root).is_some_and(|id| !ids.contains(&id))
+        })
+        .copied()
+        .collect();
+    let (moves, leaving) = if moving { (lacking, Vec::new()) } else { (Vec::new(), lacking) };
+    Ok(NewPalette { skeleton: bytes, first, moves, leaving })
+}
+
 /// Where the category `id` is in `skeleton`.
 pub fn skeleton_path(skeleton: &Gff, id: u8) -> Option<NodePath> {
     category_path(skeleton.root.list("MAIN")?, id, &mut Vec::new())
@@ -330,6 +481,70 @@ pub struct PaletteBlueprint {
     /// Creatures: challenge rating and faction name.
     pub cr: Option<f32>,
     pub faction: Option<String>,
+    /// Where the blueprint comes from ([`Palette::find_sources`]); `None`
+    /// until it is asked, or where the blueprint is nowhere.
+    pub source: Option<Source>,
+}
+
+/// Where a blueprint comes from, as the palette's Source grouping groups
+/// them: the layer of the load order that gives the game its file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Source {
+    /// The game's own: its KEY/BIF archives and its patch
+    /// ([`mg_resman::Layer::is_stock`]).
+    Game,
+    /// A hak of the module's (or the content a server published for
+    /// NWSync, which holds its haks).
+    Hak,
+    /// The module.
+    Module,
+    /// A folder over the game's files: the override, a Steam Workshop
+    /// item's, the development folder.
+    Override,
+}
+
+impl Source {
+    pub const ALL: [Source; 4] = [Source::Game, Source::Hak, Source::Module, Source::Override];
+
+    /// Its group's name in the Source grouping.
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Game => "Game",
+            Source::Hak => "Haks",
+            Source::Module => "Module",
+            Source::Override => "Override",
+        }
+    }
+
+    /// The source of a layer of the load order: the game's (stock), a
+    /// hak's or NWSync's, the module's (and a saved game's), or else a
+    /// folder over the game's files. By the layer's priority, so a hak
+    /// unpacked into a folder is a hak's all the same.
+    pub fn of_layer(layer: &mg_resman::Layer) -> Source {
+        use mg_resman::priority as p;
+        match layer.priority {
+            _ if layer.is_stock() => Source::Game,
+            n if p::is_hak(n) || n == p::NWSYNC => Source::Hak,
+            p::MODULE | p::SAVE_GAME | p::CURRENT_GAME | p::RIM => Source::Module,
+            _ if layer.label == mg_resman::MODULE_LABEL => Source::Module,
+            _ => Source::Override,
+        }
+    }
+
+    /// Where the blueprint `key` comes from: the module, where it has the
+    /// file (`module`, the module being edited, before the load order,
+    /// whose module layer may be the module as last saved), else the layer
+    /// of `resman` that gives it. `None` where neither has it.
+    pub fn of(
+        key: &mg_resman::ResKey,
+        module: Option<&Module>,
+        resman: &mg_resman::ResMan,
+    ) -> Option<Source> {
+        if module.is_some_and(|m| m.contains(key)) {
+            return Some(Source::Module);
+        }
+        resman.find(key).map(|i| Source::of_layer(&resman.layers()[i]))
+    }
 }
 
 /// A palette branch or category.
@@ -421,6 +636,7 @@ impl Palette {
                                 name: name_of(c),
                                 cr: c.float("CR"),
                                 faction: c.string("FACTION").map(written),
+                                source: None,
                             })
                         })
                         .collect(),
@@ -473,6 +689,53 @@ impl Palette {
         let mut out = Vec::new();
         walk(&self.nodes, "", game, &mut out);
         out
+    }
+
+    /// Records where each of its blueprints (of `kind`) comes from
+    /// ([`Source::of`]): `module` is the module being edited, if any.
+    pub fn find_sources(
+        &mut self,
+        kind: BlueprintKind,
+        module: Option<&Module>,
+        resman: &mg_resman::ResMan,
+    ) {
+        fn walk(nodes: &mut [PaletteNode], source: &dyn Fn(ResRef) -> Option<Source>) {
+            for n in nodes {
+                n.blueprints.iter_mut().for_each(|b| b.source = source(b.resref));
+                walk(&mut n.children, source);
+            }
+        }
+        let restype = kind.restype();
+        walk(&mut self.nodes, &|r| Source::of(&mg_resman::ResKey::new(r, restype), module, resman));
+    }
+
+    /// The palette without the game's own blueprints (those whose source
+    /// is [`Source::Game`]), as moonglow.toml's `[palette] stock = "hide"`
+    /// shows it. A category left with no blueprint under it, that had
+    /// some, is left out too; one that had none stays.
+    pub fn without_game(&self) -> Palette {
+        fn walk(nodes: &[PaletteNode]) -> Vec<PaletteNode> {
+            let mut out = Vec::new();
+            for n in nodes {
+                let children = walk(&n.children);
+                let blueprints: Vec<PaletteBlueprint> = n
+                    .blueprints
+                    .iter()
+                    .filter(|b| b.source != Some(Source::Game))
+                    .cloned()
+                    .collect();
+                let had = !n.blueprints.is_empty() || any(&n.children);
+                if had && blueprints.is_empty() && !any(&children) {
+                    continue;
+                }
+                out.push(PaletteNode { name: n.name.clone(), id: n.id, children, blueprints });
+            }
+            out
+        }
+        fn any(nodes: &[PaletteNode]) -> bool {
+            nodes.iter().any(|n| !n.blueprints.is_empty() || any(&n.children))
+        }
+        Palette { nodes: walk(&self.nodes) }
     }
 }
 
@@ -1328,6 +1591,9 @@ pub fn rename_entries(palette: &mut Gff, from: ResRef, to: ResRef) -> bool {
 mod kept_tests;
 
 #[cfg(test)]
+mod new_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1651,5 +1917,127 @@ mod tests {
         sort_by_name(&mut g, &name);
         assert!(is_placeholder(&g.root.list("MAIN").unwrap()[0]));
         assert_eq!(ids(&g), [6, 1, 0], "Containers, then Special's Alpha and Zeta");
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use mg_resman::{LayerClass, MemContainer, ResKey, ResMan, priority};
+
+    use super::*;
+
+    fn key(r: &str) -> ResKey {
+        ResKey::new(ResRef::from_str(r).unwrap(), ResType::UTP)
+    }
+
+    fn holding(names: &[&str]) -> MemContainer {
+        let mut c = MemContainer::new();
+        names.iter().for_each(|n| c.insert(key(n), vec![0]));
+        c
+    }
+
+    /// The load order the tests read: the game's archives and its patch,
+    /// a hak of the install's, one of the user's, one unpacked into a
+    /// folder, NWSync's content, the module, the override, a Steam
+    /// Workshop item and the development folder; each holding one
+    /// blueprint of its own, and the module one the game has too.
+    fn load_order() -> ResMan {
+        let mut rm = ResMan::new();
+        rm.add(priority::KEY, "key:nwn_base", LayerClass::Key, holding(&["g_key", "g_mine"]));
+        rm.add(priority::PATCH, "patch", LayerClass::Directory, holding(&["g_patch"]));
+        rm.add(priority::HAK, "hak:a", LayerClass::Erf, holding(&["h_install"]));
+        rm.add(priority::HAK_USER, "hak:b", LayerClass::Erf, holding(&["h_user"]));
+        rm.add(priority::HAK_USER, "hak:c", LayerClass::Directory, holding(&["h_folder"]));
+        rm.add(priority::NWSYNC, "nwsync", LayerClass::NwSync, holding(&["h_nwsync"]));
+        rm.add(priority::MODULE, mg_resman::MODULE_LABEL, LayerClass::Erf, holding(&["m_saved"]));
+        rm.add(priority::OVERRIDE, "override", LayerClass::Directory, holding(&["o_over"]));
+        rm.add(priority::WORKSHOP, "workshop", LayerClass::Directory, holding(&["o_shop"]));
+        rm.add(priority::DEVELOPMENT, "development", LayerClass::Directory, holding(&["o_dev"]));
+        rm
+    }
+
+    /// Each layer of the load order gives its blueprints their source;
+    /// the module being edited comes first, and a blueprint nowhere has
+    /// none.
+    #[test]
+    fn each_layer_gives_its_blueprints_their_source() {
+        let rm = load_order();
+        let mut m = Module::new();
+        m.set(key("g_mine"), vec![0]);
+        m.set(key("m_new"), vec![0]);
+        let of = |r: &str, module: Option<&Module>| Source::of(&key(r), module, &rm);
+        for (r, want) in [
+            ("g_key", Source::Game),
+            ("g_patch", Source::Game),
+            ("h_install", Source::Hak),
+            ("h_user", Source::Hak),
+            ("h_folder", Source::Hak),
+            ("h_nwsync", Source::Hak),
+            ("m_saved", Source::Module),
+            ("o_over", Source::Override),
+            ("o_shop", Source::Override),
+            ("o_dev", Source::Override),
+        ] {
+            assert_eq!(of(r, None), Some(want), "{r}");
+        }
+        assert_eq!(of("g_mine", None), Some(Source::Game), "the load order alone");
+        assert_eq!(of("g_mine", Some(&m)), Some(Source::Module), "the module's own copy");
+        assert_eq!(of("m_new", Some(&m)), Some(Source::Module), "not saved yet");
+        assert_eq!(of("nowhere", Some(&m)), None);
+        let names: Vec<&str> = Source::ALL.iter().map(|s| s.name()).collect();
+        assert_eq!(names, ["Game", "Haks", "Module", "Override"]);
+    }
+
+    fn blueprint(r: &str) -> PaletteBlueprint {
+        PaletteBlueprint {
+            resref: ResRef::from_str(r).unwrap(),
+            name: PaletteName::Text(r.as_bytes().to_vec()),
+            cr: None,
+            faction: None,
+            source: None,
+        }
+    }
+
+    fn node(name: &str, children: Vec<PaletteNode>, bps: &[&str]) -> PaletteNode {
+        PaletteNode {
+            name: PaletteName::Text(name.as_bytes().to_vec()),
+            id: None,
+            children,
+            blueprints: bps.iter().map(|r| blueprint(r)).collect(),
+        }
+    }
+
+    /// A palette's blueprints are given their sources, and the palette
+    /// without the game's leaves those out, and a category they alone
+    /// filled, but keeps a category that was empty already.
+    #[test]
+    fn the_palette_without_the_game_s_blueprints() {
+        let rm = load_order();
+        let mut p = Palette {
+            nodes: vec![
+                node("Stock", vec![node("Deeper", vec![], &["g_patch"])], &["g_key"]),
+                node("Mixed", vec![], &["g_key", "h_user", "o_over", "nowhere"]),
+                node("Empty", vec![], &[]),
+            ],
+        };
+        p.find_sources(BlueprintKind::Placeable, None, &rm);
+        let sources: Vec<Option<Source>> = p.nodes[1].blueprints.iter().map(|b| b.source).collect();
+        assert_eq!(sources, [Some(Source::Game), Some(Source::Hak), Some(Source::Override), None]);
+        assert_eq!(p.nodes[0].children[0].blueprints[0].source, Some(Source::Game));
+        let left = p.without_game();
+        let names: Vec<String> = left
+            .nodes
+            .iter()
+            .map(|n| {
+                written(match &n.name {
+                    PaletteName::Text(t) => t,
+                    PaletteName::StrRef(_) => unreachable!(),
+                })
+            })
+            .collect();
+        assert_eq!(names, ["Mixed", "Empty"]);
+        let kept: Vec<String> =
+            left.nodes[0].blueprints.iter().map(|b| b.resref.to_string()).collect();
+        assert_eq!(kept, ["h_user", "o_over", "nowhere"]);
     }
 }

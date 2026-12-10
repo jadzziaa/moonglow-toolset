@@ -787,9 +787,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_running_program_is_found_by_its_name() {
-        // (A shell that stays, with the arguments a test gives the game.)
+        // (A shell blocked in its built-in `read` so no child `sleep`
+        // outlives `child.kill()` or inherits the test binary's stdout.)
         let mut child = Command::new("sh")
-            .args(["-c", "sleep 30; true", "sh", "+TestNewModule", "moonglow-test"])
+            .args(["-c", "read x", "sh", "+TestNewModule", "moonglow-test"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
         // (macOS's `sh` runs as bash or another shell, by that name in

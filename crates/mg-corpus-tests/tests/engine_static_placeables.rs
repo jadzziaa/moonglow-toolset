@@ -17,7 +17,6 @@ use mg_module::ModuleLocation;
 use mg_module::instances::{Placement, Placing, git_list, instance};
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -67,7 +66,7 @@ fn scripts_find_a_static_placeable_and_its_variables() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_static_placeables");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(5);
     let mut m = new_module(&game, "Static Placeables", &mut rng).unwrap();
     let spec = AreaSpec { name: "Statics".into(), tileset: r("tic01"), width: 4, height: 4 };

@@ -36,11 +36,41 @@ use mg_core::{ResRef, ResType};
 use regex_lite::Regex;
 use toml::de::{DeTable, DeValue};
 
-use crate::palette::{BlueprintKind, Palette, PaletteBlueprint, PaletteName, PaletteNode};
+use crate::palette::{BlueprintKind, Palette, PaletteBlueprint, PaletteName, PaletteNode, Source};
 use crate::project_file::{Entry, Patterns, Reader, in_order};
 
 /// What the blueprints no group takes are shown under, last.
 pub const OTHER: &str = "Other";
+
+/// The built-in Source grouping's id; its title is "Source".
+pub const SOURCE: &str = "source";
+
+/// A blueprint as a grouping sorts it: its ResRef, its name as the
+/// palette shows it, and where it comes from (`None`: not known).
+pub type Keyed<'n> = (ResRef, &'n str, Option<Source>);
+
+/// What the palettes do with the game's own blueprints (`[palette]
+/// stock`): show them as any (`"show"`), mark each one (`"mark"`), or
+/// leave them out (`"hide"`), which Verify's `stock-blueprint` then
+/// holds the module's placed objects to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Stock {
+    #[default]
+    Show,
+    Mark,
+    Hide,
+}
+
+impl Stock {
+    /// As the project file writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Stock::Show => "show",
+            Stock::Mark => "mark",
+            Stock::Hide => "hide",
+        }
+    }
+}
 
 /// The project's groupings (`[palette.*]`), in the file's order.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -52,6 +82,9 @@ pub struct Groupings {
     /// A hash of the groupings as read (their rules and their lists): a
     /// view made from them is made again when it changes.
     pub fingerprint: u64,
+    /// `[palette] stock`: what the palettes do with the game's own
+    /// blueprints.
+    pub stock: Stock,
 }
 
 /// A way of grouping palettes' blueprints (`[palette.<id>]`).
@@ -74,9 +107,29 @@ pub struct Grouping {
     /// alike, as palettes sort names (case and accents aside); else
     /// (`"file"`) as the project file and its list give them.
     pub by_name: bool,
+    /// The built-in Source grouping ([`Grouping::source`]): a blueprint
+    /// goes under the group of where it comes from, not by rules.
+    pub by_source: bool,
 }
 
 impl Grouping {
+    /// The built-in Source grouping, offered in every palette of every
+    /// project: Game, Haks, Module and Override ([`Source`]), a
+    /// blueprint under where its file comes from; Other holds those
+    /// that are nowhere.
+    pub fn source() -> Grouping {
+        Grouping {
+            id: SOURCE.into(),
+            title: "Source".into(),
+            types: Vec::new(),
+            words_of: None,
+            from: None,
+            groups: Source::ALL.iter().map(|s| Group::named(s.name().into(), false)).collect(),
+            by_name: false,
+            by_source: true,
+        }
+    }
+
     /// Puts the groups in the order shown ([`Grouping::by_name`]): a
     /// stable sort, so groups of one name keep the order they came in.
     fn put_in_order(&mut self) {
@@ -189,11 +242,21 @@ impl Grouping {
     /// place in [`Grouping::groups`], the entries in it, in their order;
     /// then those no group takes (Other). Groups not offered in the
     /// palette have none.
-    pub fn sort(&self, kind: BlueprintKind, entries: &[(ResRef, &str)]) -> Sorted {
+    pub fn sort(&self, kind: BlueprintKind, entries: &[Keyed]) -> Sorted {
         let n = self.groups.len();
         let mut groups: Vec<Vec<usize>> = vec![Vec::new(); n];
         if !self.offered(kind) {
             return Sorted { groups, other: (0..entries.len()).collect() };
+        }
+        if self.by_source {
+            let mut other = Vec::new();
+            for (at, (_, _, source)) in entries.iter().enumerate() {
+                match source.and_then(|s| self.group(s.name())) {
+                    Some(g) => groups[g].push(at),
+                    None => other.push(at),
+                }
+            }
+            return Sorted { groups, other };
         }
         let offered: Vec<bool> = self.groups.iter().map(|g| self.group_offered(g, kind)).collect();
         // The phrases by their first word: a name's words looked up once
@@ -220,7 +283,7 @@ impl Grouping {
             (0..n).filter(|i| offered[*i] && !self.groups[*i].resrefs.is_empty()).collect();
         let mut other = Vec::new();
         let mut in_group = vec![false; n];
-        for (at, (resref, name)) in entries.iter().enumerate() {
+        for (at, (resref, name, _)) in entries.iter().enumerate() {
             in_group.iter_mut().for_each(|g| *g = false);
             let part = self.words_of.as_ref().map_or(*name, |w| w.of(name));
             let words = words(part);
@@ -373,17 +436,33 @@ pub fn filter(sorted: &[(&Grouping, &Sorted)], n: usize, chosen: &[Chosen]) -> F
 }
 
 impl Groupings {
-    /// The grouping of an id or a title (case ignored).
+    /// The grouping of an id or a title (case ignored): the project's,
+    /// then the built-in Source grouping.
     pub fn find(&self, name: &str) -> Option<&Grouping> {
         let name = name.trim();
-        (self.list.iter().find(|g| g.id == name))
-            .or_else(|| self.list.iter().find(|g| g.id.eq_ignore_ascii_case(name)))
-            .or_else(|| self.list.iter().find(|g| g.title.eq_ignore_ascii_case(name)))
+        let all = || self.every();
+        all()
+            .find(|g| g.id == name)
+            .or_else(|| all().find(|g| g.id.eq_ignore_ascii_case(name)))
+            .or_else(|| all().find(|g| g.title.eq_ignore_ascii_case(name)))
     }
 
-    /// The groupings offered in `kind`'s palettes, in the file's order.
+    /// The groupings offered in `kind`'s palettes: the project's, in the
+    /// file's order, then the built-in Source grouping.
     pub fn offered(&self, kind: BlueprintKind) -> impl Iterator<Item = &Grouping> {
-        self.list.iter().filter(move |g| g.offered(kind))
+        self.every().filter(move |g| g.offered(kind))
+    }
+
+    /// The project's groupings, then the built-in Source grouping, unless
+    /// one of the project's has its id or its title (`[palette.source]`,
+    /// or one titled "Source"): the project's own is the one of that name.
+    pub fn every(&self) -> impl Iterator<Item = &Grouping> {
+        static BUILT_IN: std::sync::LazyLock<Grouping> = std::sync::LazyLock::new(Grouping::source);
+        let source: &Grouping = &BUILT_IN;
+        let taken = self.list.iter().any(|g| {
+            g.id.eq_ignore_ascii_case(&source.id) || g.title.eq_ignore_ascii_case(&source.title)
+        });
+        self.list.iter().chain((!taken).then_some(source))
     }
 
     /// The `from` files, where they are (beside the project file, in
@@ -403,6 +482,12 @@ impl Groupings {
         let start = r.warnings.len();
         for e in r.section(entry) {
             let id = e.0.get_ref().to_string();
+            // (`stock`, a key of the plain [palette] table: what the
+            // palettes do with the game's blueprints, never a grouping.)
+            if id == "stock" {
+                self.read_stock(r, e);
+                continue;
+            }
             let DeValue::Table(t) = e.1.get_ref() else {
                 r.warn(
                     e.0.span().start,
@@ -425,6 +510,7 @@ impl Groupings {
                 from: None,
                 groups: Vec::new(),
                 by_name: false,
+                by_source: false,
             };
             let section = format!("palette.{id}");
             for k in in_order(t) {
@@ -484,6 +570,43 @@ impl Groupings {
         self.problems.extend(r.warnings[start..].iter().cloned());
     }
 
+    /// `[palette] stock`: `"show"`, `"mark"` or `"hide"`. Anything else is
+    /// a warning, and the game's blueprints are shown.
+    fn read_stock(&mut self, r: &mut Reader, (key, value): Entry) {
+        let at = key.span().start;
+        let said = match value.get_ref() {
+            DeValue::String(s) => s.trim().to_ascii_lowercase(),
+            DeValue::Table(_) => {
+                return r.warn(
+                    at,
+                    "[palette.stock] is no grouping: stock is what the palettes do with the \
+                     game's blueprints (stock = \"show\", \"mark\" or \"hide\" under [palette]); \
+                     a grouping takes another id"
+                        .to_string(),
+                );
+            }
+            _ => String::new(),
+        };
+        self.stock = match said.as_str() {
+            "show" => Stock::Show,
+            "mark" => Stock::Mark,
+            "hide" => Stock::Hide,
+            _ => {
+                let shown = match value.get_ref() {
+                    DeValue::String(s) => format!("\"{s}\""),
+                    _ => "not text".into(),
+                };
+                return r.warn(
+                    value.span().start,
+                    format!(
+                        "palette stock {shown} is none of \"show\" (the game's blueprints shown \
+                         as any), \"mark\" (each marked) and \"hide\" (left out): they are shown"
+                    ),
+                );
+            }
+        };
+    }
+
     /// Reads each grouping's `from` file, in `dir` (where the project
     /// file is): its lists added to the groups of their names, a group
     /// of a name the project file doesn't give added after them. A file
@@ -517,7 +640,7 @@ impl Groupings {
         }
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        format!("{:?}", self.list).hash(&mut h);
+        format!("{:?}{:?}", self.list, self.stock).hash(&mut h);
         self.fingerprint = h.finish();
     }
 }
@@ -818,8 +941,8 @@ pub fn group_palette(
 ) -> Grouped {
     let all = entries(palette);
     let names: Vec<String> = all.iter().map(|(_, b)| name(&b.name)).collect();
-    let keyed: Vec<(ResRef, &str)> =
-        all.iter().zip(&names).map(|((_, b), n)| (b.resref, n.as_str())).collect();
+    let keyed: Vec<Keyed> =
+        all.iter().zip(&names).map(|((_, b), n)| (b.resref, n.as_str(), b.source)).collect();
     let sorted = grouping.sort(kind, &keyed);
     let mut out = Grouped::default();
     let shown = sorted

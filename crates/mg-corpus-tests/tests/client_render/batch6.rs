@@ -1767,6 +1767,77 @@ fn batch6_procedure_on_dds() {
     eprintln!("{}", dir.display());
 }
 
+/// Which picture the client takes for a texture with the rippling
+/// procedure when a DDS and a TGA of it sit in the same layer (BR87: the
+/// Abyss tileset's lava is the game's `tde01_lava01`, a DXT1 DDS and a TGA
+/// both in the game's key, with `proceduretype arturo`): north of the
+/// player, west to east, standing cards of the stock `tde01_lava01` as the
+/// game has it (`stock`), its DDS alone with its TXI (`ddsonly`), its DDS
+/// and its TGA together with the TXI in the override (`both`), its TGA
+/// alone with the TXI (`tgaonly`), and its DDS and TGA together without a
+/// TXI (`plain`). Beside it, Moonglow's area view.
+///
+/// Seen (2026-12-07, 89.8193.37): `stock`, `both`, `tgaonly` and `plain`
+/// the lava's picture, `ddsonly` not drawn at all (the floor through it).
+/// The second run (the floor's DDS over the key's as `tde01_lava01.dds`):
+/// `stock` still the lava's picture, the key's TGA. Moonglow drew
+/// `stock`, `ddsonly` and `both` flat gray before BR87's fix; after it,
+/// only `ddsonly`.
+#[test]
+#[ignore]
+fn procedure_dds_beside_tga() {
+    let base = base_game();
+    let dds = base.resman.get_named("tde01_lava01", ResType::DDS).unwrap().to_vec();
+    let tga = base.resman.get_named("tde01_lava01", ResType::TGA).unwrap().to_vec();
+    let txi = base.resman.get_named("tde01_lava01", ResType::TXI).unwrap().to_vec();
+    let files: Vec<(String, Vec<u8>)> = vec![
+        ("mgpl_ddsonly.dds".into(), dds.clone()),
+        ("mgpl_ddsonly.txi".into(), txi.clone()),
+        ("mgpl_both.dds".into(), dds.clone()),
+        ("mgpl_both.tga".into(), tga.clone()),
+        ("mgpl_both.txi".into(), txi.clone()),
+        ("mgpl_tgaonly.tga".into(), tga.clone()),
+        ("mgpl_tgaonly.txi".into(), txi),
+        ("mgpl_plain.dds".into(), dds),
+        ("mgpl_plain.tga".into(), tga),
+    ];
+    let cards = ["stock", "ddsonly", "both", "tgaonly", "plain"];
+    let nodes: Vec<String> = cards
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let bitmap =
+                if *c == "stock" { "tde01_lava01".to_string() } else { format!("mgpl_{c}") };
+            card(c, "mg_lava", (-2.75 + 1.1 * i as f32, 0.05), (1.0, 1.0), &bitmap)
+        })
+        .collect();
+    let (table, first) = placeables_with(&base, &[("mg_lava", 0)]);
+    let mut files = files;
+    files.push(("mg_lava.mdl".into(), super::batch4::probe_model("mg_lava", &nodes).into_bytes()));
+    files.push(("placeables.2da".into(), table.into_bytes()));
+    // The second run puts the floor's DDS in the override as
+    // `tde01_lava01.dds`, over the key's DDS and beside nothing: is the
+    // key's TGA (a lower class) taken for `stock`, or the override's DDS?
+    let floor = base.resman.get_named("tic01_floor01", ResType::DDS).unwrap().to_vec();
+    for (name, over) in
+        [("procedure_dds_beside_tga", None), ("procedure_dds_over_tga", Some(floor))]
+    {
+        let mut files = files.clone();
+        if let Some(floor) = over {
+            files.push(("tde01_lava01.dds".into(), floor));
+        }
+        let light =
+            Lighting { ambient: 0x606060, diffuse: 0xA0A0A0, main_light: 0, only_tile: None };
+        let mut r = Reading::new(name, "tic01", light, &as_overrides(&files));
+        r.place(first, [20.0, 23.0, 0.0], 0.0, &[("Static", Value::Byte(0))]);
+        let (dir, _, _) =
+            super::batch4::shoot_close_beside(r, INVISIBLE, SETTINGS, (90.0, 6.0, 70.0), &|v| {
+                v.animate = true
+            });
+        eprintln!("{}", dir.display());
+    }
+}
+
 /// Why a cut-out disc of mesh `alpha 0.5` is a quarter lighter in the
 /// client than the plain one (the deferred list's "Where a cut-out is
 /// cut": 156, 99, 40 against 126, 79, 31 at its middle): the scene of

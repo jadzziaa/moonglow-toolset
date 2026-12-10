@@ -139,7 +139,7 @@ pub(super) fn displaced(app: &Moonglow, view: &AreaView) -> bool {
 /// press that hardly moves is a click); Escape clears the measure (and
 /// with none, puts the Ruler down), Ctrl+C copies the measure.
 pub(super) fn input(app: &mut Moonglow, ui: &Ui, view: &mut AreaView, response: &egui::Response) {
-    let typing = ui.ctx().memory(|m| m.focused().is_some());
+    let typing = super::keyboard_taken(ui.ctx());
     let (copy, _, _) = crate::widgets::copy_cut_paste(ui);
     if copy
         && response.hovered()

@@ -10,6 +10,7 @@
 //! change is one undoable command.
 
 use mg_uikit::Controls as _;
+use mg_uikit::PopupMenu as _;
 use std::collections::HashSet;
 
 use egui::{Color32, RichText, Ui};
@@ -24,6 +25,7 @@ use mg_module::dialog::{
 use mg_resman::ResKey;
 use mg_schema::{GffValue, StructExt, jrl};
 
+use crate::menu::{self, MenuGroup};
 use crate::text::{decode, encode, with_edited_text};
 use crate::widgets::{FieldTarget, LocStringEdit, commit_text, resref_field};
 use crate::{Action, Moonglow, Tab};
@@ -1839,9 +1841,23 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) -> Option<crate::bluepri
     // The tree, in the Options' colours.
     let hl = view.highlight;
     let mut dropped: Option<Drop> = None;
-    let mut look =
-        Look::new(&app.settings, ui.visuals().dark_mode, mg_uikit::tokens(ui.ctx()).text_3);
+    let colors = theme_colors(ui.ctx(), ui.visuals().dark_mode);
+    let mut look = Look::new(&app.settings, colors, mg_uikit::tokens(ui.ctx()).text_3);
     look.bookmark_key = app.keymap.label(crate::keys::Cmd::DialogBookmark, ui.ctx());
+    look.line_keys = {
+        // (Cut, Copy, and Paste are the platform's, as `copy_cut_paste` reads them.)
+        let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
+        let platform = |key| {
+            crate::keys::shown(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key), mac)
+        };
+        LineKeys {
+            add: app.keymap.label(crate::keys::Cmd::AddLine, ui.ctx()),
+            delete: app.keymap.label(crate::keys::Cmd::DeleteLine, ui.ctx()),
+            cut: platform(egui::Key::X),
+            copy: platform(egui::Key::C),
+            paste: platform(egui::Key::V),
+        }
+    };
     // (Each line cut at the tree's right edge, the owner's ruling 29: the
     // tree scrolls up and down only. What was laid out the frame before is
     // taken again where nothing changed: `cut_words`.)
@@ -2852,6 +2868,20 @@ struct Look {
     /// Toggle Bookmark's key (Options › Keyboard), beside its entry in a
     /// row's right-click menu; empty where it has none.
     bookmark_key: String,
+    /// The keys of Add, Delete, Cut, Copy, and Paste, beside their entries
+    /// in a row's right-click menu.
+    line_keys: LineKeys,
+}
+
+/// The keys the conversation editor reads for a line's commands, as a
+/// menu shows them (empty where a command has none).
+#[derive(Default)]
+struct LineKeys {
+    add: String,
+    delete: String,
+    cut: String,
+    copy: String,
+    paste: String,
 }
 
 /// The NPC's and the player's text colors by default, for the dark theme
@@ -2864,14 +2894,26 @@ pub(crate) fn default_colors(dark: bool) -> ([u8; 3], [u8; 3]) {
     }
 }
 
+/// The NPC's and the player's text colors where Options › Conversation
+/// Editor chooses none: the applied theme's (a user theme's
+/// `[conversation]`), else [`default_colors`] of its lightness.
+pub(crate) fn theme_colors(ctx: &egui::Context, dark: bool) -> ([u8; 3], [u8; 3]) {
+    let (npc, pc) = default_colors(dark);
+    let editors = mg_uikit::editor_colors(ctx);
+    let rgb = |c: Option<Color32>, d: [u8; 3]| c.map_or(d, |c| [c.r(), c.g(), c.b()]);
+    (rgb(editors.npc, npc), rgb(editors.pc, pc))
+}
+
 impl Look {
-    /// `link`: a link's lines' color (the theme's weak text).
-    fn new(s: &crate::Settings, dark: bool, link: Color32) -> Look {
+    /// `link`: a link's lines' color (the theme's weak text); `colors`:
+    /// the NPC's and the player's where Options chooses none
+    /// ([`theme_colors`]).
+    fn new(s: &crate::Settings, colors: ([u8; 3], [u8; 3]), link: Color32) -> Look {
         let rgb = |c: Option<[u8; 3]>, [r, g, b]: [u8; 3]| {
             let [r, g, b] = c.unwrap_or([r, g, b]);
             Color32::from_rgb(r, g, b)
         };
-        let (npc, pc) = default_colors(dark);
+        let (npc, pc) = colors;
         Look {
             names: !s.dialog_hide_names,
             scripts: !s.dialog_hide_scripts,
@@ -2881,6 +2923,7 @@ impl Look {
             levels: usize::MAX,
             least: 0.0,
             bookmark_key: String::new(),
+            line_keys: LineKeys::default(),
         }
     }
 }
@@ -3299,38 +3342,90 @@ fn draw_flat_row(
         }
         mg_uikit::context_menu(&r, |ui| {
             view.selected = Some(row);
-            if linked
-                && ui
-                    .button("Go to Linked")
-                    .on_hover_text("The line this row links to, where it is owned")
-                    .clicked()
-            {
-                go_to_line(view, g, kind, index);
-                ui.close();
-            }
-            for (label, asked) in [
-                ("Add", Asked::Add),
-                ("Copy", Asked::Copy),
-                ("Cut", Asked::Cut),
-                ("Paste", Asked::Paste),
-                ("Paste As Link", Asked::PasteLink),
-                ("Delete", Asked::Delete),
-            ] {
-                if ui.button(label).clicked() {
-                    view.menu = Some(asked);
+            if menu::rulings::CONVERSATION_IN_AURORA_ORDER {
+                if linked
+                    && ui
+                        .button("Go to Linked")
+                        .on_hover_text("The line this row links to, where it is owned")
+                        .clicked()
+                {
+                    go_to_line(view, g, kind, index);
                     ui.close();
                 }
+                for (label, asked) in [
+                    ("Add", Asked::Add),
+                    ("Copy", Asked::Copy),
+                    ("Cut", Asked::Cut),
+                    ("Paste", Asked::Paste),
+                    ("Paste As Link", Asked::PasteLink),
+                    ("Delete", Asked::Delete),
+                ] {
+                    if ui.button(label).clicked() {
+                        view.menu = Some(asked);
+                        ui.close();
+                    }
+                }
+                mg_uikit::menu_separator(ui);
+                let mut entry = egui::Button::new("Bookmark");
+                if !look.bookmark_key.is_empty() {
+                    let keys = mg_uikit::MenuKeys::new(ui, look.bookmark_key.clone());
+                    entry = entry.shortcut_text(keys.atom());
+                }
+                if ui.add(entry).on_hover_text(BOOKMARK_TIP).clicked() {
+                    view.menu = Some(Asked::Bookmark);
+                    ui.close();
+                }
+                return;
             }
-            mg_uikit::menu_separator(ui);
-            let mut entry = egui::Button::new("Bookmark");
-            if !look.bookmark_key.is_empty() {
-                let keys = mg_uikit::MenuKeys::new(ui, look.bookmark_key.clone());
-                entry = entry.shortcut_text(keys.atom());
-            }
-            if ui.add(entry).on_hover_text(BOOKMARK_TIP).clicked() {
-                view.menu = Some(Asked::Bookmark);
-                ui.close();
-            }
+            let keys = &look.line_keys;
+            menu::menu_groups(ui, |ui, group| match group {
+                MenuGroup::Open => {
+                    if linked
+                        && ui
+                            .button("Go to Linked")
+                            .on_hover_text("The line this row links to, where it is owned")
+                            .clicked()
+                    {
+                        go_to_line(view, g, kind, index);
+                        ui.close();
+                    }
+                }
+                MenuGroup::Clipboard => {
+                    for (label, key, asked) in [
+                        (menu::labels::CUT, keys.cut.as_str(), Asked::Cut),
+                        (menu::labels::COPY, keys.copy.as_str(), Asked::Copy),
+                        (menu::labels::PASTE, keys.paste.as_str(), Asked::Paste),
+                        ("Paste As Link", "", Asked::PasteLink),
+                    ] {
+                        if menu::keyed(ui, label, key).clicked() {
+                            view.menu = Some(asked);
+                            ui.close();
+                        }
+                    }
+                }
+                MenuGroup::New => {
+                    if menu::keyed(ui, "Add", &keys.add).clicked() {
+                        view.menu = Some(Asked::Add);
+                        ui.close();
+                    }
+                }
+                MenuGroup::View => {
+                    if menu::keyed(ui, "Bookmark", &look.bookmark_key)
+                        .on_hover_text(BOOKMARK_TIP)
+                        .clicked()
+                    {
+                        view.menu = Some(Asked::Bookmark);
+                        ui.close();
+                    }
+                }
+                MenuGroup::Delete
+                    if menu::keyed(ui, menu::labels::DELETE, &keys.delete).clicked() =>
+                {
+                    view.menu = Some(Asked::Delete);
+                    ui.close();
+                }
+                _ => {}
+            });
         });
         let r = match cond {
             Some(c) => r.on_hover_text(format!("Appears when {c} returns TRUE")),
@@ -3677,7 +3772,7 @@ fn script_with_params(
         let add_set = mg_uikit::KitButton::new(None, "Add Set").opens(open).tip(tip);
         let add_set = ui.add(add_set.text_size(size));
         let menu = egui::Popup::menu(&add_set).id(popup).style(mg_uikit::menu_style);
-        menu.show(|ui| {
+        menu.show_menu(|ui| {
             mg_uikit::menu_rows(ui);
             match crate::widgets::sets_menu(ui, &mut app.log, &PARAMETER_SETS, dir.as_deref()) {
                 Some(SetChoice::Add(set)) => chosen.push(set),

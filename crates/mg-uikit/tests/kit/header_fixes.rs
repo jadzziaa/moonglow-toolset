@@ -710,3 +710,103 @@ fn a_larger_text_does_not_grow_the_header() {
     assert_eq!(first.0, mg_uikit::metrics::EDITOR_HEADER);
     assert_eq!(first.2, mg_uikit::metrics::BODY_SIZE, "a part of the caller's in the kit's size");
 }
+
+// ------------------------------------------------- the toolbar rework
+
+/// An item that gives way first (the area header's tool name, its Show
+/// popover with another tool in hand) goes before anything else where
+/// the row is short: a label off the row, a popover to its icon, while
+/// the word buttons keep their words; and the popover never goes into
+/// More, however short the row.
+#[test]
+fn an_item_that_gives_way_first_goes_before_the_rest() {
+    let width = Rc::new(Cell::new(900.0));
+    let shown = Cell::new(true);
+    let mut h = harness(vec2(900.0, 300.0), |ui| {
+        let mut on = shown.get();
+        let pop = Popover::new("Show").check(PopCheck::new(&mut on, "Show Creatures"));
+        ui.set_max_width(width.get());
+        let _ = EditorHeader::new(H)
+            .left(
+                Item::custom("Tool in Hand", 160.0, |ui| {
+                    ui.label("Select Objects");
+                })
+                .gives_way_first(),
+            )
+            .left(Item::button(Icon::Copy, "Copy Measure"))
+            .left(Item::button(Icon::Close, "Clear Measure"))
+            .right(Item::popover(Some(Icon::Eye), pop).gives_way_first())
+            .right(Item::button(Icon::Settings, "Area Properties"))
+            .show(ui);
+        shown.set(on);
+    });
+    h.run();
+    let place = |h: &egui_kittest::Harness<'_>, n: &str| {
+        header::places(&h.ctx, H).iter().find(|(m, _)| m == n).map(|(_, p)| *p)
+    };
+    assert_eq!(place(&h, "Tool in Hand"), Some(Place::Row), "{:?}", header::places(&h.ctx, H));
+    assert_eq!(place(&h, "Show"), Some(Place::Row));
+    // Shorter: the two that give way first, and only they.
+    let wide = header::records(&h.ctx, H)[0].row.width();
+    let mut went = false;
+    for w in (200..wide as i32).rev().step_by(10) {
+        width.set(w as f32);
+        h.set_size(vec2(w as f32, 300.0));
+        h.run();
+        let tool = place(&h, "Tool in Hand");
+        let show = place(&h, "Show");
+        let copy = place(&h, "Copy Measure");
+        assert_ne!(show, Some(Place::More), "at {w}: Show never in More");
+        if copy != Some(Place::Row) {
+            assert!(went, "at {w}: Copy Measure gave way before the first ones");
+            break;
+        }
+        if tool == Some(Place::Cut) && show == Some(Place::Icon) {
+            went = true;
+        }
+    }
+    assert!(went, "the tool's name and Show gave way: {:?}", header::places(&h.ctx, H));
+    assert!(h.get_by_label(H).query_by_label("Select Objects").is_none(), "the label off the row");
+}
+
+/// `HeaderOutput::item_at` names the item under a point (the area
+/// header's right-click menus): a button, a part of the caller's, none
+/// between them.
+#[test]
+fn item_at_names_the_item_under_a_point() {
+    type Found = Vec<(egui::Pos2, Option<String>)>;
+    let at: Rc<RefCell<Found>> = Rc::default();
+    let asks: Rc<RefCell<Vec<egui::Pos2>>> = Rc::default();
+    let (at2, asks2) = (at.clone(), asks.clone());
+    let mut h = harness(vec2(900.0, 300.0), move |ui| {
+        let out = EditorHeader::new(H)
+            .left(Item::button(Icon::Copy, "Copy Measure"))
+            .left(Item::custom("Tool in Hand", 120.0, |ui| {
+                ui.label("Ruler");
+            }))
+            .right(Item::button(Icon::Settings, "Area Properties"))
+            .show(ui);
+        let mut got = at2.borrow_mut();
+        got.clear();
+        for p in asks2.borrow().iter() {
+            got.push((*p, out.item_at(*p).map(str::to_string)));
+        }
+    });
+    h.run();
+    let copy = h.get_by_label(H).get_by_label("Copy Measure").rect();
+    let props = h.get_by_label(H).get_by_label("Area Properties").rect();
+    let ruler = h.get_by_label(H).get_by_label("Ruler").rect();
+    let gap = egui::pos2((ruler.right() + props.left()) / 2.0, copy.center().y);
+    *asks.borrow_mut() = vec![copy.center(), props.center(), ruler.center(), gap];
+    h.run();
+    let got: Vec<Option<String>> = at.borrow().iter().map(|(_, n)| n.clone()).collect();
+    assert_eq!(
+        got,
+        [
+            Some("Copy Measure".to_string()),
+            Some("Area Properties".to_string()),
+            Some("Tool in Hand".to_string()),
+            None
+        ]
+    );
+}

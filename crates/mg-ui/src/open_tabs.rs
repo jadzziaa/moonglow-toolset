@@ -471,8 +471,11 @@ fn plain_text(tab: &Tab) -> Option<String> {
         },
         Tab::Tile { tileset, tile } => format!("tile:{tileset}:{tile}"),
         Tab::PluginPanel { plugin, panel } => format!("plugin-panel:{plugin}/{panel}"),
+        // (Edit Areas Together's tab goes with its tool, which a module
+        // opened again does not have: not kept.)
         Tab::Welcome
         | Tab::NoArea
+        | Tab::AreasTogether
         | Tab::References
         | Tab::Hak(_)
         | Tab::Table(_)
@@ -805,9 +808,12 @@ impl Moonglow {
             }
             Tab::Blueprints(keys) => keys.iter().all(|k| module.contains(k)),
             Tab::AreasProperties(areas) => areas.iter().all(area),
-            // (A plugin's panel, while its plugin runs.)
+            // (A plugin's panel, while its plugin runs, and a pane: not a
+            // page of Properties.)
             Tab::PluginPanel { plugin, panel } => self.enabled_plugins().iter().any(|p| {
-                p.manifest.id == *plugin && p.manifest.panels.iter().any(|d| d.id == *panel)
+                p.manifest.id == *plugin
+                    && (p.manifest.panels.iter())
+                        .any(|d| d.id == *panel && d.place == mg_plugin::PanelPlace::Dock)
             }),
             // (Found again when the record is read: `read_open_tabs`.)
             Tab::Instance { area: a, .. } | Tab::InstanceModel { area: a, .. } => area(a),
@@ -1041,7 +1047,8 @@ impl Moonglow {
                 Some(View { line: Some(self.talk_view.selected?), ..Default::default() })
             }
             Tab::ModuleProperties => {
-                let page = crate::module_props::PAGES.iter().find(|p| p.0 == self.module_page);
+                let pages = crate::module_props::pages_of(self);
+                let page = pages.iter().find(|p| p.0 == self.module_page);
                 Some(View { page: Some(page?.1.to_string()), ..Default::default() })
             }
             Tab::Options => {
@@ -1524,8 +1531,8 @@ impl Moonglow {
             match tab {
                 Tab::Dialog(key) => self.dialog_again(*key, &view),
                 Tab::ModuleProperties => {
-                    let page =
-                        crate::module_props::PAGES.iter().find(|p| view.page == Some(p.1.into()));
+                    let pages = crate::module_props::pages_of(self);
+                    let page = pages.iter().find(|p| view.page == Some(p.1.into()));
                     if let Some(page) = page {
                         self.module_page = page.0;
                     }

@@ -1,7 +1,7 @@
 //! The colors written into the code (`Color32::from_rgb` and its kin,
 //! and the named ones, `Color32::WHITE`), held to a list, exactly: the interface's own colors (fills, borders, text,
 //! selection, hover) are the theme's tokens (`mg_uikit::tokens`,
-//! `ui.tokens()`), which follow Options › General › Light theme. What may
+//! `ui.tokens()`), which follow Options › Appearance › Theme. What may
 //! keep colors of its own is a view's picture (the 3D views' handles,
 //! outlines and overlays), the game's look (NUI windows, Aurora's faction
 //! colors), data (a color typed, read or picked) and the tests. A file
@@ -32,7 +32,7 @@ const KEPT: &[(&str, usize, &str)] = &[
     ("minimap.rs", 2, "the minimap's frame over the 3D view"),
     ("browser.rs", 2, "its tests"),
     ("options.rs", 4, "its tests"),
-    ("script_layout.rs", 4, "its tests"),
+    ("script_layout.rs", 5, "its tests"),
     ("paint_mode.rs", 2, "the brush's circle and eraser over the 3D view"),
     ("plugins.rs", 1, "a plugin choice's color swatch (data)"),
     ("terrain_mode.rs", 5, "the tile cursors over the 3D view"),
@@ -42,7 +42,7 @@ const KEPT: &[(&str, usize, &str)] = &[
         "the tileset's own toolset color, tile cursors over the view, and a swatch's dark outline",
     ),
     ("widgets.rs", 1, "a PLT palette's tones (data)"),
-    ("script_view.rs", 5, "the script colors of Options › Script Editor (data), and its tests"),
+    ("script_view.rs", 7, "the script colors of Options › Script Editor (data), and its tests"),
     ("blueprint/situated.rs", 5, "transition destinations marked on the area's map (a picture)"),
     ("nui_view/draw.rs", 2, "NUI draw lists as the game draws them"),
     ("nui_view/preview.rs", 2, "NUI windows as the game draws them"),

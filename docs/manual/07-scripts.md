@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T15:09:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T02:56:24Z }
 ---
 
 # Scripts
@@ -22,6 +22,23 @@ left, and the numbers are right-aligned. A bookmark's mark, or a numbered
 bookmark's digit, is before the number. The editor marks the cursor's
 line across its whole width, and the line's number is brighter. It does
 not mark the line while text is selected.
+
+**View › Wrap Lines** wraps the lines that are wider than the editor.
+The rest of such a line continues on the rows under it, at the editor's
+right edge. A line wraps after a space. A word that is wider than a row
+wraps where the row ends. The rows after the first row start as far in as
+the text of the line, so the indentation of the code stays clear. Only
+the first row of a line has a number. Thus the numbers stay the numbers
+of the lines, as the compiler, Go to Line, and the Status Bar count
+them. A wrapped line does not scroll sideways. The editor marks all of
+the rows of the cursor's line. Home and End go to the start and the end
+of the row that the cursor is on. Up and Down, Page Up and Page Down go
+by rows. Wrap Lines is off at first, and Aurora has no such command: its
+long lines scroll sideways. Moonglow keeps the setting after a restart,
+for the script editor and the source of a NUI window, each separately
+([NUI Creator](18-nui-creator.md)). The command has no key at first. You
+can give it a key in Options › Keyboard, or choose it in Quick Open
+(Ctrl+P).
 
 Over the text is the script's **header**, in one row. The header has
 these commands, in this order:
@@ -127,9 +144,17 @@ shows the comment of the definition. The members of a struct and local
 variables have their comments too: the comments above and beside their
 lines. (The hover of `mg lsp` has the comment's text without the
 markers.) A double-click on a function's or a constant's name in a
-script brings Help forward. Definition does the same. If the Bottom Dock
-was closed, it opens. If you only move the cursor, Help changes what it
-shows, but it does not come forward.
+script shows that name in Help and brings Help forward. Definition does
+the same. If the Bottom Dock was closed, it opens. A double-click on a
+word that is not a function or a constant, for example `return` or a
+local variable, clears Help and does not bring it forward.
+
+Help changes only when you double-click a name, click a name in
+Reference, or use Definition, as in the Aurora Toolset. When you type a
+name, its `(`, and its arguments, Help does not change. Thus Help
+continues to show the function that you double-clicked while you type
+the arguments of its call. A completion (F2), a click in the text, and
+the cursor keys also do not change Help.
 
 A script brings three panels of its own to the **Bottom Dock** under the
 editor area: **Compiler**, **Help**, and **Bookmarks**. They come before
@@ -339,8 +364,8 @@ like this:
   in the name clears the selection.
 - A double-click opens that script alone.
 - A right-click on a script selects it, if it is not selected already.
-  Its menu has **Open** (**Open N Selected**), **Select All Listed**, and
-  **Copy Name**.
+  Its menu has **Open** (**Open N Selected**), **Copy Name**, and **Select
+  All Listed**.
 
 Only scripts that are listed stay selected. If you choose other resources
 to show, the scripts that this hides are no longer selected. The game's

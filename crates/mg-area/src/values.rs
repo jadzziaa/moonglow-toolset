@@ -294,6 +294,10 @@ pub struct Object {
     /// `YOrientation` point along the facing. ([`Object::facing`] makes
     /// one from a facing.) Sounds, triggers and encounters don't turn.
     pub rotation: f32,
+    /// An item's `XOrientation` and `YOrientation` as read, which
+    /// [`crate::AreaObject::client_rotation`] turns it by; `None` for the
+    /// other kinds and as made by hand.
+    pub facing: Option<[f32; 2]>,
     pub look: Look,
     /// How an item lies on the ground (baseitems.2da `RotateOnGround`: 0
     /// as it is, 1 on its side about Y, 2 about X); 0 for other kinds.
@@ -372,6 +376,7 @@ impl Object {
             kind,
             position,
             rotation,
+            facing: None,
             look,
             laid: 0,
             tag: String::new(),
@@ -440,6 +445,10 @@ impl Object {
             kind,
             position: Vec3::from(at.position),
             rotation: at.rotation,
+            facing: (kind == ObjectKind::Item).then(|| {
+                let f = |l: &str| s.float(l).unwrap_or(0.0);
+                [f("XOrientation"), f("YOrientation")]
+            }),
             look: Look::None,
             laid: 0,
             tag: s

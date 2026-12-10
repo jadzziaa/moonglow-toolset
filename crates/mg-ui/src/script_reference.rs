@@ -147,7 +147,7 @@ pub(crate) fn reference(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
             if is_own { &set.own[idx] } else { &set.spec[idx] }
         };
         let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
-        // (The name Help shows, chosen elsewhere (the text's cursor, Go to
+        // (The name Help shows, chosen elsewhere (a double click in the text, Go to
         // Definition) since the list last showed it: the list scrolled to
         // it, in its middle, once.)
         let shown = t.help.as_ref().map(|h| h.name.clone());
@@ -262,7 +262,7 @@ pub(crate) fn help(app: &mut Moonglow, ui: &mut Ui, editor: Option<&Tab>) {
     let margin = egui::Margin { left: 10, right: 10, top: 6, bottom: 6 };
     let Some(h) = app.script_tools.help.as_ref() else {
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-            ui.weak("Put the cursor on a function or constant, or choose one in Reference.");
+            ui.weak("Double-click a function or constant in the text, or choose one in Reference.");
         });
         return;
     };

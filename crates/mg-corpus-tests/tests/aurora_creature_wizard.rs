@@ -12,7 +12,6 @@ use mg_gff::{Gff, Struct};
 use mg_module::Module;
 use mg_module::blueprints::{CreatureSpec, creature};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 use crate::aurora_common::{PLAIN, Shown, lines};
@@ -53,7 +52,7 @@ fn spec_of(c: &Struct) -> CreatureSpec {
 #[test]
 fn creature_wizard_matches_aurora() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let item = |r: ResRef| {
         let data = game.resman.get(&ResKey::new(r, ResType::UTI)).ok()?;
         Gff::read(&data).ok().map(|g| g.root)

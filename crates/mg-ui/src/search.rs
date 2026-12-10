@@ -1580,9 +1580,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                                 copy = Some((row_copy::Asked::Row, i));
                             }
                             let actions = &mut menu_actions;
-                            let asked = row_copy::row_menu(ui, &row, keyed, |ui| {
-                                if !fits {
-                                    return false;
+                            let asked = row_copy::row_menu(ui, &row, keyed, |ui, group| {
+                                if !fits || group != crate::menu::MenuGroup::Plugins {
+                                    return;
                                 }
                                 let on: Vec<mg_plugin::Selected> = if is_ticked {
                                     let mut on: Vec<mg_plugin::Selected> =
@@ -1596,7 +1596,6 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui) {
                                     vec![hit_selected(h)]
                                 };
                                 crate::plugins::menu_on(ui, &commands, &on, actions);
-                                true
                             });
                             if asked.is_some() {
                                 copy = asked.map(|a| (a, i));

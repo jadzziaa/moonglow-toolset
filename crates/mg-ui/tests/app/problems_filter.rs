@@ -464,7 +464,7 @@ fn gone_scripts(m: &mut Module, _: &mg_rules::GameData, area: ResRef) {
 #[test]
 fn a_verify_run_while_a_filter_is_set_comes_filtered() {
     let Some((mut h, _)) =
-        area_harness_with("br57-filter-verify", "ttr01", None, 4, None, &gone_scripts)
+        area_ui_harness_with("br57-filter-verify", "ttr01", None, 4, None, &gone_scripts)
     else {
         return;
     };
@@ -503,7 +503,8 @@ fn gone_scripts_and_editors(m: &mut Module, game: &mg_rules::GameData, area: Res
 #[test]
 fn ctrl_f_after_verify_by_its_menu() {
     let prepare = &gone_scripts_and_editors;
-    let Some((mut h, _)) = area_harness_with("br57-filter-held", "ttr01", None, 4, None, prepare)
+    let Some((mut h, _)) =
+        area_ui_harness_with("br57-filter-held", "ttr01", None, 4, None, prepare)
     else {
         return;
     };

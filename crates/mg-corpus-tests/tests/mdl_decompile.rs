@@ -118,7 +118,7 @@ fn one(rm: &ResMan, back: &crate::mdl_compile::CompiledBack, name: &ResRef, data
 pub(crate) fn swept(root: &std::path::Path) -> &'static Swept {
     static SWEPT: OnceLock<Swept> = OnceLock::new();
     SWEPT.get_or_init(|| {
-        let rm = ResMan::for_game(&GameInstall::new(root, None, "en")).unwrap();
+        let rm = mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap();
         let names = mg_testkit::sweep(rm.list(ResType::MDL), 10);
         let back = crate::mdl_compile::CompiledBack::default();
         let all: Vec<(String, One)> = names
@@ -182,7 +182,7 @@ fn every_binary_model_reads_back_the_same() {
 #[test]
 fn decompiling_twice_gives_the_same_text() {
     let root = mg_testkit::corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap();
     for name in ["a_ba", "plc_a01", "c_golemerald", "tcn01_a01_01"] {
         let data = rm.get(&ResKey::parse(name, ResType::MDL).unwrap()).unwrap();
         let (a, b) = (mg_mdl::decompile(&data).unwrap(), mg_mdl::decompile(&data).unwrap());

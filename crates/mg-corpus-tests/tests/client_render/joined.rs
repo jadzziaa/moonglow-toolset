@@ -150,6 +150,79 @@ fn joined_dm_creator_palette() {
     j.stop();
 }
 
+/// Which file the DM Creator's Custom tab reads (the owner's T5): the
+/// custom palette (`<type>palcus.itp`) alone, or the skeleton
+/// (`<type>pal.itp`) too. The placeables' skeleton and custom palette
+/// disagree on purpose: the module's skeleton names category 40
+/// "MG Named in Skeleton", its custom palette "MG Named in Palcus", with
+/// the chest `mg_pal_chest` in it. The items have a custom palette alone,
+/// with a category the game's skeleton lacks (200, "MG Palcus Only") and
+/// the sword `mg_pal_sword` in it. Read in the pictures (the Creator opened
+/// by hand): "Named in Palcus" and "Palcus Only" shown, with their
+/// blueprints, say the Creator reads the custom palette alone; "Named in
+/// Skeleton", or no item category 200, say the skeleton matters.
+#[test]
+#[ignore]
+fn joined_dm_creator_reads_the_custom_palette() {
+    use mg_core::{Gender, Language, LocString};
+    use mg_gff::Struct;
+    use mg_module::palette::BlueprintKind;
+    let root = mg_testkit::nwn_root().expect("the game (NWN_ROOT)");
+    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let light = Lighting { ambient: 0x404040, diffuse: 0x808080, main_light: 0, only_tile: None };
+    let dir0 = scratch_dir("client_joined_dm_palcus_build");
+    let (mut m, _) = build_module(&game, &dir0, light);
+    let named = |name: &str, id: u8, list: Vec<Struct>| {
+        let mut s = Struct::new(0);
+        s.set("NAME", Value::String(name.as_bytes().to_vec()));
+        s.set("ID", Value::Byte(id));
+        s.set("LIST", Value::List(list));
+        s
+    };
+    let entry = |resref: &str, name: &str| {
+        let mut s = Struct::new(0);
+        s.set("NAME", Value::String(name.as_bytes().to_vec()));
+        s.set("RESREF", Value::ResRef(resref.as_bytes().to_vec()));
+        s
+    };
+    let blueprint = |from: &str, t: ResType, resref: &str, name: &str, id: u8| {
+        let mut g = Gff::read(&game.resman.get_named(from, t).unwrap()).unwrap();
+        let field = if t == ResType::UTI { "LocalizedName" } else { "LocName" };
+        let text = LocString::from_text(Language::ENGLISH, Gender::Male, name.as_bytes().to_vec());
+        g.root.set(field, Value::LocString(text));
+        g.root.set("TemplateResRef", Value::ResRef(resref.as_bytes().to_vec()));
+        g.root.set("Tag", Value::String(resref.to_uppercase().into_bytes()));
+        g.root.set("PaletteID", Value::Byte(id));
+        (ResKey::parse(resref, t).unwrap(), g.to_bytes().unwrap())
+    };
+    let palette = |main: Vec<Struct>| {
+        let mut g = Gff::new(*b"ITP ");
+        g.root.set("MAIN", Value::List(main));
+        g.to_bytes().unwrap()
+    };
+    let (k, data) = blueprint("plc_chest1", ResType::UTP, "mg_pal_chest", "MG Palette Chest", 40);
+    m.set(k, data);
+    let placeables = BlueprintKind::Placeable;
+    m.set(placeables.skeleton_key(), palette(vec![named("MG Named in Skeleton", 40, Vec::new())]));
+    let chest = entry("mg_pal_chest", "MG Palette Chest");
+    m.set(placeables.custom_key(), palette(vec![named("MG Named in Palcus", 40, vec![chest])]));
+    let (k, data) = blueprint("nw_wswls001", ResType::UTI, "mg_pal_sword", "MG Palette Sword", 200);
+    m.set(k, data);
+    let items = BlueprintKind::Item;
+    m.remove(&items.skeleton_key());
+    let sword = entry("mg_pal_sword", "MG Palette Sword");
+    m.set(items.custom_key(), palette(vec![named("MG Palcus Only", 200, vec![sword])]));
+    let dir = scratch_with("dm_palcus", &mut m);
+    // (The module is made without the key, to see it in the scratch folder.)
+    let Some(_) = joined::cd_key() else {
+        eprintln!("skipped: the sandboxed client has no CD key (MG_CLIENT_CDKEY)");
+        return;
+    };
+    let j = joined::start(&dir, "MgJoined", Join::Dm, None, &[]).unwrap();
+    watch(&j, hold(90));
+    j.stop();
+}
+
 /// An NWSync download: the module (Neverwinter Chess with a hak of the
 /// game's and a talk table of its own, `mg_rtlk`, with its feminine
 /// `mg_rtlkf` beside it in the server's `tlk`) published into a folder

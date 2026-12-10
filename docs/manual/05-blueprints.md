@@ -1,9 +1,9 @@
 ---
 type: Manual Page
 title: Blueprints
-description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields), the wizards, Update Instances, and instances in the Properties panel.
+description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T14:08:41Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Blueprints
@@ -59,20 +59,21 @@ from the top:
     space that is left.
   - **New…** makes a blueprint.
   - **More** contains **Categories…** and **Refresh Palette**. For
-    placeables, it also contains **All Appearances…**.
+    placeables, it also contains **All Appearances…**. If the project
+    hides the game's blueprints, it also contains **Show the Game's
+    Blueprints** ([below](#the-games-own-blueprints-stock)).
 
   If less than 60 points are left for the slider (a Right Dock under
   about 370 points), the slider takes a row of its own under the other
   items.
 - **Group by** and **Then by Category**: these are under the toolbar.
-  They show where the project groups the palette another way (below),
-  where the Gallery is on, and in a very narrow pane. Where the project offers no other grouping, **Category** shows
-  grayed. In the very narrow pane, the two arrows that open and close
-  every category are at the end of the Group by row. They are not at the
-  start of the toolbar.
-- **Filter**: this is under Group by, where the project groups the
-  palette another way. It shows only the blueprints of the groups that
-  you choose ([below](#only-some-groups-filter)).
+  Group by offers the palette's categories, the built-in **Source**
+  ([below](#where-a-blueprint-comes-from-source)), and each grouping of
+  the project (below). In the very narrow pane, the two arrows that open
+  and close every category are at the end of the Group by row. They are
+  not at the start of the toolbar.
+- **Filter**: this is under Group by. It shows only the blueprints of
+  the groups that you choose ([below](#only-some-groups-filter)).
 
 - **Standard**: the game's blueprints and the blueprints of the
   module's haks, in the game's categories.
@@ -96,9 +97,9 @@ blueprint, and it does not change a palette file. This is a
 file](03-modules.md#palette-groupings) (`[palette.*]` in
 `moonglow.toml`), and the team shares them.
 
-If the project has a grouping for the type shown, **Group by** is above
-the list. In it you choose **Category** (the palette as it is) or a
-grouping, by its title. When the palette is grouped:
+**Group by** is above the list. In it you choose **Category** (the
+palette as it is), **Source**, or a grouping of the project, by its
+title. When the palette is grouped:
 
 - **Each group** is a branch of the list. The groups are in the order
   that the project file gives them. If the grouping says
@@ -141,13 +142,66 @@ second. `mg find
 --palette-group Kind/Tables` lists the blueprints of a group on the
 [command line](11-command-line.md).
 
+### Where a blueprint comes from (Source)
+
+**Source** is a grouping that every project has. You do not write rules
+for it. It puts each blueprint in the group of the place that gives the
+game its file:
+
+- **Game**: the game's own files (its archives and its patch).
+- **Haks**: a hak of the module, or the content that a server publishes
+  for NWSync.
+- **Module**: the module. A blueprint of the module that has the ResRef
+  of a game's blueprint is the module's.
+- **Override**: a folder over the game's files: the override folder, a
+  Steam Workshop item, or the development folder.
+- **Other**: a blueprint that no file gives (a palette entry of a
+  blueprint that no longer exists).
+
+Group by and Filter offer Source in every palette. Use **Source: Haks**
+in the Filter to see only your haks' blueprints, or **Source: Game** to
+find the game's blueprints in a custom palette. If the project has a
+grouping with the id `source` or the title Source, that grouping takes
+the name, and Moonglow does not offer the built-in one. `mg find
+--palette-group Source:Game` lists the same blueprints on the [command
+line](11-command-line.md).
+
+### The game's own blueprints (stock)
+
+A project can mark the game's blueprints, or hide them, so that builders
+use the project's own blueprints. Set `stock` in the `[palette]` table of
+the [project file](03-modules.md#palette-groupings):
+
+- `stock = "show"`: the palettes show the game's blueprints as any
+  other. This is the default.
+- `stock = "mark"`: a small **game** mark is after the name of each of
+  the game's blueprints in the list. In the Gallery, the mark is at the
+  top left of the picture.
+- `stock = "hide"`: the palettes do not show the game's blueprints. The
+  search does not find them, and Filter and Group by do not count them.
+  A category that only the game's blueprints filled is not shown. Under
+  Group by, the palette says **The game's blueprints are hidden**.
+
+When the project hides them, **More › Show the Game's Blueprints** shows
+them again until you close Moonglow. Click it again to hide them. The
+setting of the project does not change. **Find in Palette** on an object
+placed from a game's blueprint also shows them, and the Log says so.
+
+Hiding changes only the palette. The objects that are already placed do
+not change. The blueprint pickers in the editors (the creatures of an
+encounter, the items of a store) still show the game's blueprints,
+because those lists refer to blueprints that already exist, and a
+reference to a game's blueprint must stay possible to see and keep.
+Verify warns about each object that is placed from a game's blueprint
+(`stock-blueprint`, [Verify](09-build-and-test.md#verify-module)).
+
 ### Only some groups (Filter)
 
 **Filter** shows only the blueprints of the groups that you choose. You
 can choose groups from more than one grouping. For example, choose
 Kind: Tables and Property: Large to see the large tables. Filter is
-under Group by. It shows where the project has a grouping for the type
-shown.
+under Group by. It offers Source in every palette, and each grouping of
+the project for the type shown.
 
 1. Click **Filter**. A list opens. It has each grouping of the palette,
    with its groups and **Other**.
@@ -323,6 +377,43 @@ removed category had only when the later numbers are taken.
 - **Use the Game's Categories** drops the module's list.
 - Aurora also reads custom categories from palette files kept in a
   module. Thus the module's categories should show there as they are.
+  Aurora shows each level of the list by name.
+
+**New Palette…** (in the Categories window) starts the list of
+categories again. Choose where it starts from:
+
+- **Nothing**: a list with one category. Its name is "Unsorted", but you
+  can type another name in **First category**.
+- **The game's categories**: the list that the game and the haks give.
+- **A skeleton file**: click **Choose File…** to choose a skeleton
+  (`placeablepal.itp` for placeables, and so on), or a module (`.mod`) or
+  a hak that has one. Click **Choose Module Folder…** for a module that
+  is kept as a folder. Moonglow keeps the file as it is. A file of
+  another type, or a file with blueprints in it (a standard or custom
+  palette), is refused. The window tells you why.
+
+The module's blueprints of the type keep their category numbers. If the
+new list does not have the number of a blueprint, the blueprint moves
+to the first category of the new list. The window tells how many
+blueprints move, and to which category, before you click **Make**. If
+you start from the game's categories, no blueprint moves. In that case,
+the window tells how many blueprints are in categories that the game
+does not have: these blueprints leave the custom palette, as with **Use
+the Game's Categories**. A hidden blueprint (category 255) stays hidden.
+The blueprints of the haks do not move: if the new list does not have
+their category, they are not in the custom palette.
+
+If the module already has its own list for the type, the window tells
+you that New Palette replaces it, and **Make** asks first. Click
+**Replace** to continue. **Cancel** changes nothing. If the Categories
+window has changes, click OK or Cancel there first.
+
+**Make** keeps the new list in the module, and moves the blueprints, as
+one step. Undo puts back the list and the category of each blueprint.
+Then the Categories window shows the new list. When you save, the
+custom palette follows the new list. The Standard palette does not
+change. Aurora reads a list from nothing and a list from a file, with
+the moved blueprints in them, as Moonglow makes them.
 
 ### Choosing, placing and the keys
 
@@ -435,6 +526,27 @@ item says what the command leads to:
 
 - **Edit**: opens a custom blueprint in its editor. You can also
   double-click it.
+- **View**: opens one of the game's blueprints for viewing, page by page,
+  as its editor shows it. You can also double-click it. You cannot
+  change it there:
+  - Its fields are dimmed and do not accept typing. But you can select
+    and copy their text: click in a field, then Ctrl+A, Ctrl+C. You can
+    still type in a list's **Find**.
+  - You can still look through its pages and lists.
+  - If you try a change, Moonglow refuses it, with a note that offers
+    **Edit Copy…**.
+- **Preview**: shows the blueprint in the model viewer.
+- **Open in Moonglow Viewer**: shows a creature, item, placeable, or
+  door blueprint in Moonglow Viewer, with the files of the module and
+  its haks. The item is gray on other blueprints. See [Open in Moonglow
+  Viewer](02-main-window.md#open-in-moonglow-viewer).
+  - Moonglow stands up an item that is modeled lying down (a sword).
+  - A helmet and a shield show as worn. A shield shows from its front.
+  - A blueprint without a model (a store, a sound, a trigger, a
+    waypoint, an encounter) shows its fields instead. A store also
+    shows what it sells, page by page.
+- **Find References**: opens a **References** tab that lists where the
+  module places or names the blueprint. Each line goes to its place.
 - **Replace Selected › Replace Selected with This**: the objects of that
   type selected in the area become objects of this blueprint. Moonglow
   makes them as [Update Instances](#update-instances) makes them.
@@ -455,19 +567,10 @@ item says what the command leads to:
   its transform, as it does when you check Static. Moonglow leaves
   locked objects as they are. One Undo puts the old objects back. With the Gallery, this command swaps a placed object for a neighboring
   one in one or two clicks.
-- **View**: opens one of the game's blueprints for viewing, page by page,
-  as its editor shows it. You can also double-click it. You cannot
-  change it there:
-  - Its fields are dimmed and do not accept typing. But you can select
-    and copy their text: click in a field, then Ctrl+A, Ctrl+C. You can
-    still type in a list's **Find**.
-  - You can still look through its pages and lists.
-  - If you try a change, Moonglow refuses it, with a note that offers
-    **Edit Copy…**.
+- **Update Instances** (for custom blueprints): remakes the objects
+  placed from the blueprint ([below](#update-instances)).
 - **Copy › Copy ResRef** and **Copy › Copy Tag**: copy the blueprint's
   ResRef or tag, to paste (in a script), without opening it.
-- **Export…** (for a custom blueprint, or the several selected): opens
-  the Export window with them chosen, as File › Export… does.
 - **Edit Copy…**: copies any blueprint, standard or custom, into the
   module as a new custom blueprint, and opens it. First it asks for the
   copy's ResRef and Tag. It offers a free ResRef. Where you have a
@@ -480,11 +583,16 @@ item says what the command leads to:
   - The window's **Cancel** (or Escape) takes the copy back, with what
     you changed in it. This is one step that Undo takes back. Thus a
     copy made only to try something leaves nothing behind, as in Aurora.
-  - The module tree's **Copy…** of a blueprint does the same. An area
+  - The module tree's **Edit Copy…** of a blueprint does the same. An area
     object's **Add to Palette** also does the same, for the new
     blueprint and the object that Moonglow names for it.
   - A wizard makes its blueprint at **Finish**. The blueprint stays if
     you cancel the window that the wizard opens, as in Aurora.
+- **New Creature…** (or the kind shown): see above.
+- **Add to Favorites** (or **Remove from Favorites**).
+- **Export…** (for a custom blueprint, or the several selected): opens
+  the Export window with them chosen, as File › Export… does.
+- The plugins' commands for the type.
 - **Delete**: removes a custom blueprint from the module (or the several
   selected: **Delete N**). This is one step that Undo takes back. If
   objects are placed from the blueprint, a window asks first. It lists
@@ -506,21 +614,7 @@ item says what the command leads to:
   **Delete…** of a blueprint (or of several resources, with blueprints
   among them) offers the same choice in its own window ([The main
   window](02-main-window.md)).
-- **Preview**: shows the blueprint in the model viewer.
-  - Moonglow stands up an item that is modeled lying down (a sword).
-  - A helmet and a shield show as worn. A shield shows from its front.
-  - A blueprint without a model (a store, a sound, a trigger, a
-    waypoint, an encounter) shows its fields instead. A store also
-    shows what it sells, page by page.
-- **Update Instances** (for custom blueprints): remakes the objects
-  placed from the blueprint ([below](#update-instances)).
-- The same menu also has these commands:
-  - **Add to Favorites** (or **Remove from Favorites**).
-  - **Find References**: opens a **References** tab that lists where
-    the module places or names the blueprint. Each line goes to its
-    place.
-  - **Remove from Palette** (above).
-  - The plugins' commands for the type, last.
+- **Remove from Palette** (above).
 
 ### The Appearance Gallery
 
@@ -592,13 +686,14 @@ for example "Textures (7, 2 missing)". A model that is found nowhere
 shows in red above the list.
 
 A long line is cut short. Hold the pointer on it to see all of it.
-Right-click a name to copy it (**Copy Name**), or to copy all the names,
-one on each line (**Copy All Names**). Moonglow reads the textures one
-time for each appearance that you choose. It reads them again when the
-game data changes, for example when you add a hak or use **Reload
-Resources**. Like the Preview, the list shows the module's files as the
-game data has them. The list is the same as the list that
-`mg model-files` gives for the model.
+Right-click a name for its menu. **Open in Moonglow Viewer** shows the
+texture in Moonglow Viewer. **Copy Name** copies the name, and **Copy All
+Names** copies all the names, one on each line. Moonglow reads the
+textures one time for each appearance that you choose. It reads them
+again when the game data changes, for example when you add a hak or use
+**Reload Resources**. Like the Preview, the list shows the module's files
+as the game data has them. The list is the same as the list that `mg
+model-files` gives for the model.
 
 When the tab floats, it takes the two panels into its own window.
 
@@ -607,7 +702,10 @@ actions that are true at the moment:
 
 - Click: Give the appearance, or Take to place.
 - Right Click: Menu, where the menu's **Give to the Selection** gives
-  the appearance.
+  the appearance. **Open in Moonglow Viewer** on the menu shows the
+  appearance in Moonglow Viewer, as a blueprint that Moonglow makes for
+  it (see [Open in Moonglow
+  Viewer](02-main-window.md#open-in-moonglow-viewer)).
 - Drag: Place in an area.
 - Double Click, and the wizard it opens.
 
@@ -758,22 +856,45 @@ Properties are also for one object at a time.
 A placeable's and an item's blueprints have Scale too, and the game
 gives it to what it creates from them. A carried item has no Scale. A door has no Scale.
 
-Scale is a slider from 0.25 to 4, and a number field that takes 0.01 to
-100. If the value is past the ends of the slider, the slider shows it at
-its end and does not change it. It is the Scale of **Adjust
-Location…**, and Moonglow writes it in the same way. The area's view
-shows the scale while you drag the slider. When you release the slider,
-that is one undoable step. With several objects, Moonglow sets the
-scale on each. The rest of each object's visual transform (its turn,
+The row has these controls:
+
+- A slider from 0.25 to 4. It sets `ScaleX`. If the value is past the
+  ends of the slider, the slider shows it at its end and does not change
+  it. The area's view shows the scale while you drag the slider.
+- A lock, beside the slider.
+- Three number fields, **ScaleX**, **ScaleY**, and **ScaleZ**. Each
+  takes 0.01 to 100.
+
+The game draws `ScaleX` on all three axes. It ignores `ScaleY` and
+`ScaleZ`. Moonglow draws the same.
+
+- **Lock on:** a change to the slider or to one field sets all three
+  values to the new value.
+- **Lock off:** each field sets only its own value. The slider sets only
+  `ScaleX`.
+
+When the row opens, the lock is on if the three values are equal, and
+off if they are different. With several objects, the lock is on only if
+the three values of each object are equal. The lock is a setting of the
+view. It writes nothing to the file.
+
+Each change is one undoable step. The step has the name of the row
+(**Scale**, or the project's name for it). With the lock off, the name
+also gives the axis, for example **Scale Y**. With several objects,
+Moonglow sets the value on each, and **≠** marks a field in which the
+objects differ. The rest of each object's visual transform (its turn,
 its offset, its head's own scale) stays.
 
-If you set the scale to 1, and the scale was all that the transform
-said, nothing of it is left in the file. A placed object whose
+**Adjust Location…** has one **Scale** field. It shows `ScaleX`, and a
+change to it sets all three values, as in Aurora. The scale handle and
+**Ctrl** + wheel in the area's view do the same.
+
+If you set all three values to 1, and the scale was all that the
+transform said, nothing of it is left in the file. A placed object whose
 blueprint has a transform keeps an entry that says 1, so that Update
 Instances leaves it at 1. A static placeable takes no scale: the game
 draws it at its own size. If the file's `ScaleY` or `ScaleZ` is not the
-same as its `ScaleX`, the page says that the game scales by `ScaleX`
-only.
+same as its `ScaleX`, the page also says so below the form.
 
 The **Preview** and the palette's picture fit the model to their
 window, so the scale does not show there. Look at the area instead.
@@ -1125,6 +1246,11 @@ Shared parts:
     you typed in. A variable added or deleted, or a set added, is set
     immediately. Each is one step of Undo, as the window's OK sets it.
   - Area Properties and Module Properties have the page too.
+  - When the project describes variables as fields, the **Project
+    Variables** page comes after the Variables page. It shows each of
+    those variables as a field of its own: a check box, a list of
+    values, a number in its range, a tag, a resource, or text. See [The
+    project's variables as fields](#the-projects-variables-as-fields).
   - The variables are listed by name, with upper and lower case alike.
     A new variable goes at the bottom. Moonglow saves them in the order
     they were made.
@@ -1480,6 +1606,9 @@ The team writes these in the project file, in `[fields.door]`,
 `[fields.placeable]`, and `[fields.creature]`
 ([Field names](03-modules.md#field-names)). For example, a team whose
 doors use Fortitude as their armor class names the field "Armor class".
+The same keys name a field in a struct (the Visuals page's mouse
+cursor), a list (its page or section), a list's column, and a row of
+several fields (the scale, the tint).
 
 - The project's name replaces Moonglow's name on the field's row. The
   name applies to the blueprint and to each object of that type that is
@@ -1488,23 +1617,94 @@ doors use Fortitude as their armor class names the field "Armor class".
 - A long name wraps in the column of names.
 - If the project gives a tooltip, hold the pointer over the name to read
   it.
+- A list's name is the title of its page (on the rail and over the
+  page) or of its section. A column's name is its heading. In the
+  Classes list, the class column's name is in each row's name ("Path 1"
+  for "Class 1"), and a project name for the level gives the level
+  column a heading.
 - **Edit › Undo** and **Redo** name a change by the project's name
-  ("Undo Armor class"). A preset that sets several fields keeps its own
-  name (the creature's **Alignment** list).
+  ("Undo Armor class"), also a change to a column or to a row of several
+  fields. A preset that sets several fields keeps its own name (the
+  creature's **Alignment** list). A change that adds or removes an entry
+  keeps its own name (**Add class**).
 - A hidden field is not drawn. Its value stays in the file, as it was.
   Copy, paste, and save keep it. **Load Script Set** does not change a
   hidden script. Verify does not report a hidden field that has a value.
-- Under each page that has hidden fields, a note gives their number and
-  their names in Moonglow ("2 fields hidden by the project: Hardness and
-  Will save"). Hold the pointer over the note to read why.
+- Under each page that has hidden fields, columns, or sections, a note
+  gives their number and their names in Moonglow ("2 fields hidden by
+  the project: Hardness and Will save"). Hold the pointer over the note
+  to read why.
+- A hidden list's section is not drawn. A page that is a hidden list is
+  not on the rail. The note under the first page names it ("1 page
+  hidden by the project: Special Abilities").
 - When the project hides all the fields of a section (for example, all
   six ability scores), the section and its heading are not drawn. When
-  it hides all the fields of a page, the page stays on the rail and
-  shows only the note.
+  it hides all the fields of a page that is not a list, the page stays
+  on the rail and shows only the note.
 - **Advanced › Edit GFF** shows every field. It shows the project's name
   after the GFF label, and "hidden in Properties" after a hidden field's
-  label. The read-only view of a resource does the same.
+  label. It does this for a field in a struct and for a list's column in
+  each entry too. The read-only view of a resource does the same.
 
+### The project's variables as fields
+
+A team can show some of its local variables as fields of their own, on
+the **Project Variables** page of Properties. The team writes
+`form = true` on each such variable in its `variables.toml`
+([Described variables](03-modules.md#described-variables)). For
+example, a team whose placeables can break describes `breakable` as a
+bool, and each placeable then has a **Breakable** check box.
+
+- The page comes after the Variables page on the rail. It is there only
+  when a variable with `form = true` goes on that kind of object. The
+  page is in the editor's window or tab, in the Properties panel (also
+  in the wide layout, as one more section), in Area Properties, in Edit
+  Areas Together, and in Module Properties.
+- The fields are in the order of the file. A field's name is the
+  variable's `label`, or else its name. Its tooltip is the description
+  and the `help`.
+- A bool has a check box. A variable with values has a list. A number
+  has a box that keeps it in its range. A `tag` variable has a list of
+  the module's tags of its kind. A `resref` variable has the resource
+  picker for its type. Other text has a text box.
+- A variable that the object does not have shows **Not set**, and its
+  default in gray. A value that you set adds the variable. **Clear**
+  removes it. Each is one step of Undo, named after the field.
+- When you edit several objects together, a field where they differ has
+  the "≠" mark and shows the first object's value. What you set goes to
+  each object.
+
+
+### Pages that plugins add
+
+A plugin can add a page to the Properties of some kinds of object
+(since plugin API 0.15). For example, the example plugin `lock-notes`
+adds a **Lock Notes** page to doors and placeables. The page shows the
+lock of the door or the placeable, and a note for its scripts.
+
+- The page comes after the Variables page (and after the Project
+  Variables page) on the rail. Its button on the rail has the plugin
+  mark. The page is in the editor's window or tab, and in the
+  Properties panel (also in the wide layout, as one more section).
+- The first line of the page says which plugin the page is from. Its
+  **Refresh** draws the page again.
+- Moonglow draws the page again after each change of the module. When
+  you edit several objects together, the page gets all of them.
+- A field or a button of the page runs a command of the plugin. Each
+  command is one step of Undo. The **Cancel** of the window does not
+  take back the change that a command made: use Undo.
+- When the plugin's code fails, or it takes more than 250 milliseconds,
+  the page shows the error in place of its contents. The other pages
+  are not changed.
+- If two pages have the same name, Moonglow adds the plugin's name in
+  parentheses to the second page's name (`Notes (Field notes)`).
+- An item that an inventory holds has no pages from plugins.
+- On a blueprint of the game's, the page is read-only, as the other
+  pages are.
+- Plugins › Panels does not show these pages.
+
+[Writing plugins](16-writing-plugins.md#a-page-of-properties) tells how
+to write a page.
 ### Creatures
 
 A creature's editor has these pages:
@@ -1722,8 +1922,9 @@ If a domain or school is left **Not set**, the game chooses it.
   secondary. Thus a weapon dragged there from the primary stays in the
   primary. Moonglow still asks about a missing feat.
   - A right-click on an item anywhere offers the same commands:
-    **Equip** or **To Backpack**, **Cut**, **Copy**, **Remove**, **Find
-    in Palette**, and last, as in Aurora's menus, **Properties**. On the
+    **Find in Palette**, **Equip** (in a creature's backpack) or **To
+    Backpack** (on a slot), **Cut**, **Copy**, **Paste** (not on a slot),
+    **Remove**, and last, as in Aurora's menus, **Properties**. On the
     palette's items, it offers **Add to Backpack**, **Equip**, and
     **Properties**. Properties opens the item's blueprint. You can edit
     the module's blueprints and view the game's.
@@ -1788,8 +1989,8 @@ If a domain or school is left **Not set**, the game chooses it.
   - **Delete** removes the rows selected, in one step. On the equipment,
     it unequips the slot at the cursor;
   - **Space** turns a store item's Infinite on or off;
-  - **Shift+F10** opens the row's menu (Cut, Copy, Properties…) under
-    it.
+  - **Shift+F10** opens the row's menu (Cut, Copy, Properties, and so on)
+    under it.
 - **Several items at once:** Ctrl+click adds an item to the selection
   (or takes it away). Shift+click selects the items from the item
   clicked last. This works in any inventory: a creature's slots and
@@ -1996,6 +2197,23 @@ editors").
 **Setup Area Transition…** is on a door's or an area transition
 trigger's Area Transition page. It sets up where the object leads, as
 Aurora's does.
+
+**Go To**, beside **Destination tag**, goes to the object that the
+transition leads to. It is only on the page of a placed door or trigger.
+A blueprint is in no area, so its page does not have it.
+
+- It finds the object as Go to Destination in the area view's menu does
+  ([Areas](04-areas.md#selecting-and-arranging-objects)): a door for
+  **Door**, else a waypoint, with the tag letter for letter.
+- The area of the object opens in its view, or comes to the front. The
+  object is selected and framed.
+- If more than one object has the tag, Go To opens the same list as the
+  menu, with the object that the game takes first.
+- If no object has the tag, or the tag is empty, Go To is gray.
+- If you edit several objects together and their destination tags or
+  types are different, Go To is gray. There is not one place to go to.
+  Go To is also gray for more than 64 objects together, because Moonglow
+  does not compare that many.
 
 - Choose the **Target area**.
 - Then click the destination on the area's map

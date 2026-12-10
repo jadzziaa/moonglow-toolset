@@ -1917,11 +1917,7 @@ mod ray_tests {
     /// which follow its bones, not the node they hang from.
     #[test]
     fn a_body_part_bound_to_the_skeleton_follows_its_bones() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let (base, part) = (Arc::new(skeleton()), Arc::new(bound_part()));
         let load = |name: &str| match name {
             "base" => Some(base.clone()),
@@ -1958,11 +1954,7 @@ mod ray_tests {
     /// has more nodes than the skeleton: its bind pose is the part's.)
     #[test]
     fn a_body_part_s_skin_of_its_own_nodes_is_posed_by_the_skeleton_s_nodes_of_their_numbers() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         // (The bone turned 90 degrees about z: x to y, y to -x.)
         let part_text = |bone: &str| {
             format!(
@@ -2024,11 +2016,7 @@ mod ray_tests {
     /// supermodel's supermodel's, which poses the skin's bone.
     #[test]
     fn a_body_part_bound_to_a_skeleton_of_its_own_names_follows_its_idle() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let rename = |text: &str| text.replace("pelvis_g", "j_kosi").replace("torso_g", "j_sebo_a");
         let mut base = Model::read(rename(SKELETON).as_bytes()).unwrap();
         base.supermodel = Some("chain1".into());
@@ -2089,11 +2077,7 @@ mod ray_tests {
     /// alike.
     #[test]
     fn a_part_s_own_visual_transform_places_it_about_its_node() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let (base, part) = (Arc::new(skeleton()), Arc::new(bound_part()));
         let load = |name: &str| match name {
             "base" => Some(base.clone()),
@@ -2124,11 +2108,7 @@ mod ray_tests {
     /// where its `creadyl` hung it edge on.
     #[test]
     fn an_animated_part_without_the_animation_plays_none_of_its_own() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let base = "newmodel base\nsetsupermodel base NULL\nclassification character\n\
             beginmodelgeom base\nnode dummy base\n  parent NULL\nendnode\n\
             endmodelgeom base\n\
@@ -2183,11 +2163,7 @@ mod ray_tests {
     /// moves at the same scale; the middle model's animation at 2.
     #[test]
     fn a_chain_of_scaled_supermodels_plays_at_each_link_s_scale() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let model = |name: &str, sup: &str, scale: f32, anim: &str| {
             let anim = if anim.is_empty() {
                 String::new()
@@ -2348,11 +2324,7 @@ mod ray_tests {
     /// the client's: `batch10_held_skin`), else at rest.
     #[test]
     fn a_held_item_plays_its_own_animation_or_its_default() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let base = "newmodel base\nsetsupermodel base NULL\nclassification character\n\
             beginmodelgeom base\nnode dummy base\n  parent NULL\nendnode\n\
             node dummy rhand\n  parent base\n  position 0 0 1\nendnode\n\
@@ -2421,11 +2393,7 @@ mod ray_tests {
     /// model has it.
     #[test]
     fn a_part_s_emitters_hang_where_the_part_does() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let c = effect_creature(&gpu, "", 3.0).unwrap();
         assert!(c.emits());
         assert_eq!(c.emitting_sources().collect::<Vec<_>>(), vec![1, 2, 3]);
@@ -2466,11 +2434,7 @@ mod ray_tests {
     /// `fx_lavaspurt` and `vdr_smoke`).
     #[test]
     fn a_tail_s_emitters_play_its_own_animation_or_its_default() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let keyed = |anim: &str| {
             format!(
                 "newanim {anim} MODEL\n  length 1\n  transtime 0\n  animroot MODEL\n\
@@ -2500,11 +2464,7 @@ mod ray_tests {
     /// is missing gives no light.
     #[test]
     fn a_torch_bearer_raises_his_arm_and_lights_around_him() {
-        mg_testkit::gpu::hold();
-        let Some(gpu) = Gpu::headless() else {
-            eprintln!("skipped: no GPU");
-            return;
-        };
+        let Some(gpu) = crate::test_gpu() else { return };
         let key = |anim: &str, node: &str, z: f32| {
             format!(
                 "newanim {anim} base\n  length 2\n  transtime 0\n  animroot base\n\
@@ -2668,12 +2628,7 @@ mod pose_tests {
     }
 
     fn gpu() -> Option<Gpu> {
-        mg_testkit::gpu::hold();
-        let gpu = Gpu::headless();
-        if gpu.is_none() {
-            eprintln!("skipped: no GPU");
-        }
-        gpu
+        crate::test_gpu()
     }
 
     /// A flat square (two faces) facing up; with `seam`, an index list

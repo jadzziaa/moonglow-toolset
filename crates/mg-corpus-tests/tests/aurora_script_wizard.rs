@@ -16,7 +16,6 @@ use mg_module::script_wizard::{
     LocalSet, Operand, Perform, VarType, action_script, condition_script,
 };
 use mg_resman::{GameInstall, ResKey, ResMan};
-use mg_rules::GameData;
 use mg_script::Compiler;
 use mg_testkit::{aurora_capture, corpus};
 
@@ -48,7 +47,7 @@ fn check(name: &str, value: Operand, ty: VarType, compare: Compare) -> LocalChec
 fn script_wizard_matches_aurora() {
     let root = corpus!();
     let _ = aurora_capture!("script_wizard/sc_001.nss");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let lists = Lists::load(&game);
     let c = Operand::Constant;
     let v = |s: &str| Operand::Variable(s.into());

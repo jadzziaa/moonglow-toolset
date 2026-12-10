@@ -105,7 +105,7 @@ fn every_blueprint_type_in_the_engine() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_blueprints");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::new();
     let mut m = new_module(&game, "Moonglow Blueprints", &mut rng).unwrap();
     let spec =

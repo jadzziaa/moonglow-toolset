@@ -1768,9 +1768,23 @@ fn several_objects_edited_together() {
 #[test]
 fn walkmesh_overlay_and_area_statistics() {
     let Some((mut h, area)) = area_harness("stats") else { return };
-    area_click(&mut h, "Ground walkmesh");
+    area_click(&mut h, "Ground Walkmesh");
     h.run_steps(3);
     assert!(h.state().area_views[&area].walkmesh);
+    // (Drawn whatever the Overlays switch: Walkmesh is a button of its
+    // own, BR91. A view of another size builds it again.)
+    area_click(&mut h, "Show Overlays");
+    settle(&mut h);
+    assert!(h.state().area_views[&area].hide_overlays);
+    let built = h.state().area_views[&area].overlay_builds[0];
+    let size = h.ctx.content_rect().size();
+    h.set_size(size + egui::vec2(40.0, 0.0));
+    settle(&mut h);
+    assert!(h.state().area_views[&area].overlay_builds[0] > built, "the walkmesh drawn");
+    h.set_size(size);
+    settle(&mut h);
+    area_click(&mut h, "Show Overlays");
+    settle(&mut h);
     h.get_by_label("Build").click();
     h.run_steps(2);
     h.get_by_label("Area Statistics").click();
@@ -4126,7 +4140,7 @@ fn rings_and_arrows_are_led_from_straight_above() {
 
     // Lighting, switched off, stays off for views opened later.
     assert!(!h.state().settings.unlit_areas);
-    area_click(&mut h, "Use the area's lighting");
+    area_click(&mut h, "Use Area Lighting");
     h.run_steps(2);
     assert!(h.state().settings.unlit_areas);
 }
@@ -4547,7 +4561,7 @@ fn what_the_area_toolbar_hides_is_hidden_in_every_area() {
     h.run_steps(3);
     assert!(!shown(&h, first, ObjectKind::Trigger));
     // Show All: everywhere, and nothing kept hidden.
-    area_click(&mut h, "All");
+    area_click(&mut h, "Show All");
     h.run_steps(2);
     assert!(shown(&h, first, ObjectKind::Trigger) && shown(&h, second, ObjectKind::Trigger));
     assert!(h.state().settings.hidden_in_areas.is_empty());
@@ -6242,7 +6256,9 @@ fn a_read_only_area_is_looked_at_and_its_tools_are_off() {
     }
     h.run_steps(3);
     h.get_by_label(&format!("{area} is claimed by cd since 2026-10-20: read-only here"));
-    for item in ["Delete", "Adjust Location…", "Make Static", "Variables…"] {
+    // (Delete and the clipboard's rows named with their keys.)
+    let changes = ["Delete Delete", "Cut Ctrl+X", "Paste Ctrl+V", "Adjust Location…"];
+    for item in changes.into_iter().chain(["Make Static", "Variables…"]) {
         assert!(h.query_by_label(item).is_none(), "no {item}");
     }
     apart(&h, "Properties").click();
@@ -6313,11 +6329,11 @@ fn the_minimap_shows_the_area_and_a_click_on_it_looks_there() {
 }
 
 /// The area header's controls can be hidden (a builder's ask: a toolbar of
-/// what is used): Options › Area › Header, kept in the settings, and the
-/// header's right-click menu, where they are ticked back. A hidden control
-/// is gone from the row, from its popover and from the wide row's
-/// unfolded popovers ("Walkmesh…", the name the toolbar kept, both
-/// walkmeshes).
+/// what is used): Options › Area › Header, kept in the settings, where
+/// every control is listed and ticked back; a right click on the header's
+/// Fog leads there by Customize Header…. A hidden control is gone from the
+/// row, from its popover and from the wide row's unfolded popovers;
+/// Walkmesh, a button of its own (BR91), with both its walkmeshes.
 #[test]
 fn the_area_header_s_controls_can_be_hidden() {
     let Some((mut h, _)) = area_harness("toolbar-hidden") else { return };
@@ -6325,59 +6341,65 @@ fn the_area_header_s_controls_can_be_hidden() {
     let in_header = |h: &Harness<'_, Moonglow>, name: &str| {
         mg_uikit::header::places(&h.ctx, AREA_HEADER).iter().any(|(n, _)| n == name)
     };
-    assert!(in_header(&h, "Night"));
+    assert!(in_header(&h, "Day and Night"));
     area_tool(&mut h, "Show Creatures");
     area_tool(&mut h, "Grid");
-    area_tool(&mut h, "Ground walkmesh");
+    area_tool(&mut h, "Ground Walkmesh");
     close_area_popover(&mut h);
     h.state_mut().settings.hidden_area_tools =
-        vec!["Night".into(), "Show Creatures".into(), "Grid".into(), "Walkmesh…".into()];
+        vec!["Day and Night".into(), "Show Creatures".into(), "Grid".into(), "Walkmesh".into()];
     settle(&mut h);
-    assert!(!in_header(&h, "Night"), "Night hidden");
+    assert!(!in_header(&h, "Day and Night"), "Day and Night hidden");
     // (In their popovers: gone, the rest there.)
     area_tool(&mut h, "Show Doors");
     assert!(area_tool_shown(&h, "Show Creatures").is_none(), "the creatures' filter hidden");
     close_area_popover(&mut h);
     area_tool(&mut h, "Minimap");
-    for gone in ["Grid", "Ground walkmesh", "Object walkmeshes"] {
+    for gone in ["Grid", "Ground Walkmesh", "Object Walkmeshes"] {
         assert!(area_tool_shown(&h, gone).is_none(), "{gone} hidden in the popover");
     }
     close_area_popover(&mut h);
+    assert!(!in_header(&h, "Walkmesh"), "the Walkmesh button hidden");
     // (And from the wide row, where Overlays unfolds into it.)
     h.set_size(egui::vec2(3000.0, 800.0));
     settle(&mut h);
     let places = mg_uikit::header::places(&h.ctx, AREA_HEADER);
     let overlays = places.iter().find(|(n, _)| n == "Overlays").map(|(_, p)| *p);
     assert_eq!(overlays, Some(mg_uikit::header::Place::Unfolded), "{places:?}");
-    for gone in ["Grid", "Walkmesh", "Night"] {
+    for gone in ["Grid", "Walkmesh", "Day and Night"] {
         assert!(!places.iter().any(|(n, _)| n == gone), "{gone} unfolded: {places:?}");
     }
     assert!(places.iter().any(|(n, _)| n == "Minimap"), "the rest stays: {places:?}");
-    // Its right-click menu, anywhere on the row: Night ticked back.
-    // (On the row's empty stretch, left of the lighting's group: its
-    // middle is a control's once the row is full enough.)
-    let row = mg_uikit::header::records(&h.ctx, AREA_HEADER)[0].row;
-    let lighting = h.get_by_label(AREA_HEADER).get_by_label("Use the area's lighting").rect();
-    let at = egui::pos2(lighting.left() - 30.0, row.center().y);
-    h.hover_at(at);
-    h.run_steps(2);
-    for pressed in [true, false] {
-        h.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-    }
+    // Customize Header… (a control's right-click menu): Options, where
+    // every control is listed; Day and Night ticked back.
+    h.get_by_label(AREA_HEADER).get_by_label("Fog").click_secondary();
     h.run_steps(3);
-    h.get_by_label("Show in the Header");
-    h.get_all_by_label("Night").last().unwrap().click();
-    h.run_steps(3);
-    let hidden = &h.state().settings.hidden_area_tools;
-    assert_eq!(hidden, &["Show Creatures", "Grid", "Walkmesh…"]);
-    h.key_press(egui::Key::Escape);
+    h.get_by_label("Customize Header…").click();
     settle(&mut h);
-    assert!(in_header(&h, "Night"), "Night shown again");
+    let kinds: Vec<String> =
+        mg_area::ObjectKind::ALL.iter().map(|k| format!("Show {}", k.label())).collect();
+    for name in AREA_CONTROLS.into_iter().chain(kinds.iter().map(String::as_str)) {
+        // (Options' own, not a row of the header's popovers.)
+        let listed = (h.query_all_by_label(name)).any(|n| {
+            n.accesskit_node().role() == egui::accesskit::Role::CheckBox && !in_toolbar(&n)
+        });
+        assert!(listed, "{name} listed in Options");
+    }
+    let check = (h.query_all_by_label("Day and Night"))
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+        .expect("its check box");
+    check.scroll_to_me();
+    settle(&mut h);
+    (h.query_all_by_label("Day and Night"))
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+        .expect("its check box")
+        .click();
+    settle(&mut h);
+    // (Options edits a draft: kept by OK.)
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    assert_eq!(h.state().settings.hidden_area_tools, ["Show Creatures", "Grid", "Walkmesh"]);
+    assert!(in_header(&h, "Day and Night"), "Day and Night shown again");
 }
 
 /// A list takes letters (a builder's report: a long one could only be
@@ -6995,7 +7017,7 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     right_click(&mut h, on_it);
     let items = menu_items(&h, "Properties");
     assert_eq!(tail(&items, 2), ["Variables…", "Properties"], "{items:?}");
-    assert!(items.contains(&"Delete".to_string()), "{items:?}");
+    assert!(items.contains(&"Delete Delete".to_string()), "{items:?}");
     assert!(items.contains(&"Reuse".to_string()), "{items:?}");
     let reuse = submenu_items(&mut h, "Reuse", "Export as Blueprint…");
     assert!(reuse.contains(&"Export as Blueprint…".to_string()), "{reuse:?}");
@@ -7013,11 +7035,13 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
         items,
         [
             "Go To",
-            "Adjust Location…",
             "Find in Palette",
+            // (Nothing leads to it: in sight, gray.)
+            "Go to What Leads Here",
+            "Adjust Location…",
             "Copy",
-            "Delete",
             "Export as Blueprint…",
+            "Delete",
             "Variables…",
             "Properties"
         ]
@@ -7031,7 +7055,7 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     right_click(&mut h, row.expect("the area's row").center());
     let items = menu_items(&h, "Properties");
     assert_eq!(items.last().map(String::as_str), Some("Properties"), "{items:?}");
-    assert!(items.contains(&"View Area".to_string()), "the area's menu: {items:?}");
+    assert_eq!(items.first().map(String::as_str), Some("Edit"), "the area's menu: {items:?}");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     // A tile, in tile mode.
@@ -7043,11 +7067,15 @@ fn properties_is_the_last_item_of_the_area_and_tree_menus() {
     assert_eq!(
         items,
         [
-            "Show Another Tile…",
-            "Next Tile Appearance",
-            "Previous Tile Appearance",
-            "Rotate Tile",
+            "Next Tile Appearance N",
+            "Previous Tile Appearance Shift+N",
+            "Rotate Tile R",
             "Shift Height…",
+            "Flatten Tiles…",
+            "Fill Selected Tiles",
+            "Fill Selected Tiles with Copied Tiles",
+            "Select All Tiles Ctrl+A",
+            "Show Another Tile…",
             "Delete",
             "Tile Properties"
         ]
@@ -7090,19 +7118,23 @@ fn the_area_menus_group_related_commands_in_submenus() {
     assert_eq!(
         top,
         [
-            "Preview",
+            // (A waypoint has no Preview, and one object no Arrange:
+            // left out.)
             "Find in Palette",
+            "Go to What Leads Here",
+            "Focus Selection F",
             "Adjust Location…",
-            "Focus Selection (F)",
             "Position",
-            "Arrange",
             "Lock",
-            "Add Light Here",
-            "Reuse",
             "Create Set…",
-            "Delete",
+            "Cut Ctrl+X",
+            "Copy Ctrl+C",
+            "Paste Ctrl+V",
+            "Add Light Here",
             "Set Start Location Here",
             "Test",
+            "Reuse",
+            "Delete Delete",
             "Variables…",
             "Properties"
         ]
@@ -7110,10 +7142,10 @@ fn the_area_menus_group_related_commands_in_submenus() {
     assert_eq!(
         submenu_items(&mut h, "Position", "Random Facing"),
         [
-            "Drop to Ground (G)",
-            "Drop onto Object (Shift+G)",
-            "Up to the Next Surface (PageUp)",
-            "Down to the Next Surface (PageDown)",
+            "Drop to Ground G",
+            "Drop onto Object Shift+G",
+            "Up to the Next Surface PageUp",
+            "Down to the Next Surface PageDown",
             "Random Facing"
         ]
     );
@@ -7138,7 +7170,7 @@ fn the_area_menus_group_related_commands_in_submenus() {
     h.run_steps(3);
     assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Random Facing"));
     assert_ne!(facing(&mut h), before);
-    assert!(h.query_by_label("Drop to Ground (G)").is_none(), "the menu closed");
+    assert!(h.query_by_label("Drop to Ground G").is_none(), "the menu closed");
     // Both waypoints: Arrange's six, and Reuse has a prefab of them alone.
     h.state_mut().area_views.get_mut(&area).unwrap().selection =
         vec![(mg_area::ObjectKind::Waypoint, 0), (mg_area::ObjectKind::Waypoint, 1)];
@@ -7156,16 +7188,16 @@ fn the_area_menus_group_related_commands_in_submenus() {
     assert_eq!(
         top,
         [
-            "New Area…",
+            "Edit",
             "Edit Areas Together…",
-            "View Area",
-            "Placeables",
-            "Fields",
             "Find References",
+            "Fields",
             "Rename…",
-            "Copy…",
-            "Delete…",
+            "Placeables",
+            "Edit Copy…",
+            "New Area…",
             "Export",
+            "Delete…",
             "Properties"
         ]
     );
@@ -7180,10 +7212,10 @@ fn the_area_menus_group_related_commands_in_submenus() {
         [
             "Export…",
             "Export as Files…",
+            "Copy to Scratch Folder",
             "Export Model Files…",
             "Export Minimap…",
-            "Export Minimap with Map Notes…",
-            "Copy to Scratch Folder"
+            "Export Minimap with Map Notes…"
         ]
     );
     // Fields › Fields of the .git opens its fields.
@@ -7221,20 +7253,20 @@ fn the_area_s_shadow_settings_show_at_once_and_the_switch_hides_them() {
     h.run_steps(3);
     let s = shadows(&h).expect("the sun's shadows");
     assert!((s.opacity - 0.4).abs() < 1e-6, "{s:?}");
-    area_click(&mut h, "Sun and moon shadows");
-    area_click(&mut h, "Creature shadows");
+    area_click(&mut h, "Sun and Moon Shadows");
+    area_click(&mut h, "Creature Shadows");
     h.run_steps(2);
     assert_eq!(shadows(&h), None);
     assert!(h.state().settings.no_shadows);
 }
 
-/// The wide header's Shadows toggle (the Lighting popover unfolded into
-/// the row, WideArea): held a moment it opens the kinds to choose (its
-/// release no click), its checkboxes choose them, kept in the settings
-/// for the views opened after; a click turns them all off and on again
-/// as they were.
+/// The wide header's Shadows split button (the Lighting popover unfolded
+/// into the row, WideArea; as Lighting's since BR91): its arrow hangs the
+/// kinds to choose under a Shadows title, its checkboxes choose them, kept
+/// in the settings for the views opened after; a click on its switch
+/// turns them all off and on again as they were.
 #[test]
-fn the_shadows_toggle_held_opens_the_kinds_to_choose() {
+fn the_shadows_arrow_hangs_the_kinds_to_choose() {
     let Some((mut h, area)) = area_harness("shadow-kinds") else { return };
     let kinds = |h: &Harness<'_, Moonglow>| {
         let v = &h.state().area_views[&area];
@@ -7242,40 +7274,28 @@ fn the_shadows_toggle_held_opens_the_kinds_to_choose() {
     };
     assert_eq!(kinds(&h), [true; 3], "the defaults");
     unfolded_header(&mut h);
-    // Held half a second.
-    let at = area_tool(&mut h, "Shadows").rect().center();
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    h.input_mut().events.push(egui::Event::PointerMoved(at));
-    h.input_mut().events.push(button(true));
-    for _ in 0..30 {
-        h.input_mut().predicted_dt = 1.0 / 60.0;
-        h.step();
-    }
-    assert!(h.query_by_label("Light shadows").is_some(), "open while held");
-    h.input_mut().events.push(button(false));
-    h.run_steps(2);
-    // (Open still: the release, outside it, closed it until 2.11.0.)
-    assert!(h.query_by_label("Light shadows").is_some(), "open after the release");
-    assert_eq!(kinds(&h), [true; 3], "the release is no click");
-    h.get_by_label("Light shadows").click();
+    h.get_by_label(AREA_HEADER).get_by_label("Shadows").click();
     h.run_steps(3);
-    h.get_by_label("Creature shadows").click();
+    assert!(h.query_by_label("Light Shadows").is_some(), "open");
+    let titled =
+        h.query_all_by_label("Shadows").any(|g| g.query_by_label("Light Shadows").is_some());
+    assert!(titled, "in a popover named Shadows");
+    assert_eq!(kinds(&h), [true; 3], "opening it changes nothing");
+    h.get_by_label("Light Shadows").click();
+    h.run_steps(3);
+    h.get_by_label("Creature Shadows").click();
     h.run_steps(3);
     assert_eq!(kinds(&h), [true, false, false]);
     let s = &h.state().settings;
     assert!(!s.no_shadows && s.no_creature_shadows && s.no_light_shadows);
-    // A click: none; another: as they were.
+    // A click on the switch: none; another: as they were.
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    area_click(&mut h, "Shadows");
+    assert!(h.query_by_label("Light Shadows").is_none(), "Escape closes it");
+    area_click(&mut h, "Show Shadows");
     h.run_steps(2);
     assert_eq!(kinds(&h), [false; 3]);
-    area_click(&mut h, "Shadows");
+    area_click(&mut h, "Show Shadows");
     h.run_steps(2);
     assert_eq!(kinds(&h), [true, false, false]);
 }
@@ -7295,7 +7315,7 @@ fn unfolded_header(h: &mut Harness<'_, Moonglow>) {
 /// and the settings); ticking Creature shadows again brings it back as it
 /// was (the review's R4, the owner's decision: the game's lights' shadows
 /// are the creatures'). Light shadows alone leave the wide header's
-/// Shadows toggle off.
+/// Shadows switch off.
 #[test]
 fn light_shadows_are_grayed_out_without_creature_shadows() {
     let Some((mut h, area)) = area_harness("light-shadows-gray") else { return };
@@ -7304,19 +7324,19 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
         [v.shadows, v.creature_shadows, v.light_shadows]
     };
     let disabled =
-        |h: &Harness<'_, Moonglow>| h.get_by_label("Light shadows").accesskit_node().is_disabled();
+        |h: &Harness<'_, Moonglow>| h.get_by_label("Light Shadows").accesskit_node().is_disabled();
     settle(&mut h);
-    area_tool(&mut h, "Light shadows");
+    area_tool(&mut h, "Light Shadows");
     settle(&mut h);
     assert!(!disabled(&h), "with Creature shadows");
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [true, false, true], "Light shadows kept");
     assert!(disabled(&h), "grayed out without Creature shadows");
     assert!(!h.state().settings.no_light_shadows, "and kept in the settings");
-    h.get_by_label("Light shadows").hover();
+    h.get_by_label("Light Shadows").hover();
     settle(&mut h);
-    let why = "Check Creature shadows first: creatures cast these";
+    let why = "Check Creature Shadows first: creatures cast these";
     let started = std::time::Instant::now();
     while h.query_by_label(why).is_none() {
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "the tooltip says why");
@@ -7324,25 +7344,25 @@ fn light_shadows_are_grayed_out_without_creature_shadows() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     // (A click on it changes nothing.)
-    h.get_by_label("Light shadows").click();
+    h.get_by_label("Light Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [true, false, true]);
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [true; 3], "back as it was");
     assert!(!disabled(&h));
-    // Light shadows alone draw nothing: the wide header's Shadows toggle
+    // Light shadows alone draw nothing: the wide header's Shadows switch
     // is off, and a click turns every kind on.
-    h.get_by_label("Sun and moon shadows").click();
+    h.get_by_label("Sun and Moon Shadows").click();
     settle(&mut h);
-    h.get_by_label("Creature shadows").click();
+    h.get_by_label("Creature Shadows").click();
     settle(&mut h);
     assert_eq!(kinds(&h), [false, false, true]);
     close_area_popover(&mut h);
     unfolded_header(&mut h);
-    let shadows = area_tool(&mut h, "Shadows").accesskit_node();
+    let shadows = area_tool(&mut h, "Show Shadows").accesskit_node();
     assert_eq!(shadows.toggled(), Some(egui::accesskit::Toggled::False));
-    area_click(&mut h, "Shadows");
+    area_click(&mut h, "Show Shadows");
     settle(&mut h);
     assert_eq!(kinds(&h), [true; 3]);
 }
@@ -10560,7 +10580,7 @@ fn a_placed_creature_s_scale_is_set_in_its_properties() {
     select(&mut h, &[0, 1]);
     field(&h).scroll_to_me();
     h.run_steps(20);
-    let up = h.get_by_label("Scale: One More").rect().center();
+    let up = h.get_by_label("ScaleX: One More").rect().center();
     press(&h, up, true, egui::Modifiers::NONE);
     press(&h, up, false, egui::Modifiers::NONE);
     h.run_steps(60);
@@ -10568,7 +10588,7 @@ fn a_placed_creature_s_scale_is_set_in_its_properties() {
     assert_eq!(scales(&mut h), [1.1, 1.1]);
     let turned = |s: &mg_gff::Struct| mg_area::VisualTransform::read(s).unwrap().rotate.x;
     assert_eq!(list(&mut h).iter().map(turned).collect::<Vec<_>>(), [0.0, 30.0]);
-    let down = h.get_by_label("Scale: One Less").rect().center();
+    let down = h.get_by_label("ScaleX: One Less").rect().center();
     press(&h, down, true, egui::Modifiers::NONE);
     press(&h, down, false, egui::Modifiers::NONE);
     h.run_steps(60);
@@ -10585,7 +10605,7 @@ fn a_creature_s_blueprint_says_it_has_no_scale() {
     };
     h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), "Appearance");
     settle(&mut h);
-    assert!(h.query_by_label("Scale: One More").is_none());
+    assert!(h.query_by_label("ScaleX: One More").is_none());
     assert!(h.query_by_label_contains("A creature's blueprint has no Scale").is_some());
     if let Some(dir) = shot_dir("scale_bp_utc") {
         h.get_by_label_contains("A creature's blueprint has no Scale").scroll_to_me();
@@ -10609,7 +10629,7 @@ fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
         h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
         settle(&mut h);
         if t == ResType::UTD {
-            assert!(h.query_by_label("Scale: One More").is_none(), "a door has none");
+            assert!(h.query_by_label("ScaleX: One More").is_none(), "a door has none");
             continue;
         }
         let root = |h: &mut Harness<'_, Moonglow>| {
@@ -10625,14 +10645,14 @@ fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
             h.run_steps(60);
             settle(h);
         };
-        step(&mut h, "Scale: One More");
+        step(&mut h, "ScaleX: One More");
         // (The harness's frames are long: a press there repeats, alike each
         // way.)
         assert!(mg_area::edit::scale_of(&root(&mut h)) > 1.0, "{name}");
         if let Some(dir) = shot_dir(&copy) {
             h.render().expect("render").save(dir.join("page.png")).unwrap();
         }
-        step(&mut h, "Scale: One Less");
+        step(&mut h, "ScaleX: One Less");
         assert!(!root(&mut h).contains("VisTransformList"), "{name}: nothing left at 1");
         if t == ResType::UTI {
             continue;
@@ -10651,14 +10671,175 @@ fn a_placeable_s_and_an_item_s_blueprint_have_a_scale() {
         h.state_mut().actions.push(mg_ui::Action::Apply(mg_edit::Command::new("x", vec![edit])));
         settle(&mut h);
         assert!(h.query_by_label_contains("Uncheck Static to set one.").is_some());
-        let off = h.get_by_label("Scale: One More").accesskit_node().is_disabled();
+        let off = h.get_by_label("ScaleX: One More").accesskit_node().is_disabled();
         assert!(off, "off for a static one");
-        step(&mut h, "Scale: One More");
+        step(&mut h, "ScaleX: One More");
         assert_eq!(mg_area::edit::scale_of(&root(&mut h)), 1.0, "off for a static one");
         if let Some(dir) = shot_dir("scale_bp_static") {
             h.render().expect("render").save(dir.join("page.png")).unwrap();
         }
     }
+}
+
+/// A blueprint's three scales with their lock: on where they are alike,
+/// where a number sets all three; off, one axis alone; off as the row opens
+/// on scales that differ. The lock writes nothing, and each change is one
+/// step of Undo, named by the row and by the axis set alone.
+#[test]
+fn the_scale_s_lock_sets_the_three_axes_together_or_one() {
+    use egui::accesskit::Toggled;
+    let Some((mut h, key)) = blueprint_harness("plc_chest1", "scale_lock", ResType::UTP) else {
+        return;
+    };
+    settle(&mut h);
+    let root = |h: &mut Harness<'_, Moonglow>| field(h, &key);
+    let axes = |h: &mut Harness<'_, Moonglow>| mg_area::edit::scale_axes_of(&root(h)).to_array();
+    let click = |h: &mut Harness<'_, Moonglow>, label: &str| {
+        let at = h.get_by_label(label).rect().center();
+        press(h, at, true, egui::Modifiers::NONE);
+        press(h, at, false, egui::Modifiers::NONE);
+        h.run_steps(60);
+        settle(h);
+    };
+    let locked = |h: &Harness<'_, Moonglow>| {
+        h.get_by_label("Lock Scale").accesskit_node().toggled() == Some(Toggled::True)
+    };
+    let was = root(&mut h);
+    for name in ["ScaleX", "ScaleY", "ScaleZ"] {
+        assert!(h.query_by_label(&format!("{name}: One More")).is_some(), "{name}");
+    }
+    assert!(locked(&h), "alike: on");
+    click(&mut h, "ScaleY: One More");
+    let [x, y, z] = axes(&mut h);
+    assert!(x > 1.0 && x == y && y == z, "all three: {x} {y} {z}");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Scale"));
+    let alike = root(&mut h);
+    click(&mut h, "Lock Scale");
+    assert!(!locked(&h));
+    assert_eq!(root(&mut h), alike, "the lock writes nothing");
+    click(&mut h, "ScaleZ: One More");
+    let [x2, y2, z2] = axes(&mut h);
+    assert!((x2, y2) == (x, y) && z2 > z, "ScaleZ alone: {x2} {y2} {z2}");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Scale Z"));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(root(&mut h), alike, "one step");
+    assert!(!locked(&h), "stays as set while the row is shown");
+    h.state_mut().actions.push(mg_ui::Action::Redo);
+    settle(&mut h);
+    // Another page and back: the row opens again, its axes unequal.
+    for page in ["Lock", "Basic"] {
+        h.state_mut().blueprint_pages.insert((key, mg_edit::GffPath::root()), page);
+        settle(&mut h);
+    }
+    assert!(!locked(&h), "unequal: off");
+    // On over unequal axes writes nothing. The next number sets the three.
+    let unequal = root(&mut h);
+    click(&mut h, "Lock Scale");
+    assert!(locked(&h));
+    assert_eq!(root(&mut h), unequal);
+    click(&mut h, "ScaleX: One Less");
+    let [x, y, z] = axes(&mut h);
+    assert!(x == y && y == z, "all three: {x} {y} {z}");
+    for _ in 0..3 {
+        h.state_mut().actions.push(mg_ui::Action::Undo);
+        settle(&mut h);
+    }
+    assert_eq!(root(&mut h), was, "each one step");
+}
+
+/// Placed placeables edited together, differing in ScaleY alone: that
+/// number is marked, the lock opens off as one has unequal axes, and an
+/// axis set leaves each object its own other two.
+#[test]
+fn the_scale_s_axes_edited_together_are_marked_and_set_one_by_one() {
+    use egui::accesskit::Toggled;
+    use mg_area::ObjectKind::Placeable;
+    let uneven = |m: &mut mg_module::Module, game: &mg_rules::GameData, area: ResRef| {
+        scaled_chests(m, game, area);
+        let key = ResKey::new(area, ResType::GIT);
+        let mut git = m.gff(&key).unwrap().unwrap();
+        let mut list = git.root.list("Placeable List").unwrap().to_vec();
+        let v = mg_area::VisualTransform {
+            scale: glam::Vec3::new(2.0, 3.0, 2.0),
+            ..Default::default()
+        };
+        list[1].set("VisTransformList", mg_area::edit::visual_transform_list(v));
+        git.root.set("Placeable List", mg_gff::Value::List(list));
+        m.set_gff(key, &git).unwrap();
+    };
+    let Some((mut h, area)) =
+        area_ui_harness_with("scale-axes-together", "ttr01", None, 4, None, &uneven)
+    else {
+        return;
+    };
+    h.set_size(egui::vec2(1500.0, 1200.0));
+    unfold_right_dock(&mut h);
+    h.state_mut().actions.push(mg_ui::Action::ShowPanel(mg_ui::Panel::Properties));
+    settle(&mut h);
+    let git = ResKey::new(area, ResType::GIT);
+    let axes = |h: &mut Harness<'_, Moonglow>| -> Vec<[f32; 3]> {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let list = ws.doc(&git).unwrap().root.list("Placeable List").unwrap();
+        list.iter().map(|s| mg_area::edit::scale_axes_of(s).to_array()).collect()
+    };
+    let path = mg_edit::GffPath::root().item("Placeable List", 0);
+    h.state_mut().blueprint_pages.insert((git, path), "Basic");
+    let select = |h: &mut Harness<'_, Moonglow>, which: &[usize]| {
+        let view = h.state_mut().area_views.get_mut(&area).unwrap();
+        view.selection = which.iter().map(|&i| (Placeable, i)).collect();
+        settle(h);
+        h.run_steps(20);
+    };
+    let marks = |h: &Harness<'_, Moonglow>| -> Vec<f32> {
+        h.query_all_by_value("mixed").map(|n| n.rect().center().y).collect()
+    };
+    let locked = |h: &Harness<'_, Moonglow>| {
+        h.get_by_label("Lock Scale").accesskit_node().toggled() == Some(Toggled::True)
+    };
+    select(&mut h, &[0]);
+    assert!(locked(&h), "one with its axes alike");
+    // (The same row for another selection opens anew.)
+    select(&mut h, &[0, 1]);
+    assert!(!locked(&h), "one of them has unequal axes");
+    h.get_by_label("ScaleY: One More").scroll_to_me();
+    h.run_steps(20);
+    // (Whole in a Right Dock at its narrowest, the marks' room and all.)
+    right_dock_width(&mut h, 280.0);
+    settle(&mut h);
+    h.get_by_label("ScaleZ: One More").scroll_to_me();
+    h.run_steps(20);
+    let (arrow, dock) = (h.get_by_label("ScaleZ: One More").rect(), right_dock_rect(&h));
+    if let Some(dir) = shot_dir("scale_axes_together") {
+        h.render().expect("render").save(dir.join("dock.png")).unwrap();
+    }
+    assert!(arrow.right() <= dock.right() - 8.0, "{arrow:?} of {dock:?}");
+    // (A number's two arrows meet at its middle: under the upper one.)
+    let marked = |h: &Harness<'_, Moonglow>, name: &str| {
+        let middle = h.get_by_label(&format!("{name}: One More")).rect().bottom();
+        marks(h).iter().any(|at| (at - middle).abs() < 8.0)
+    };
+    let all = ["ScaleX", "ScaleY", "ScaleZ"].map(|name| marked(&h, name));
+    assert_eq!(all, [false, true, false], "ScaleY alone: {:?}", marks(&h));
+    let was = axes(&mut h);
+    h.get_by_label("ScaleZ: One More").scroll_to_me();
+    h.run_steps(10);
+    let at = h.get_by_label("ScaleZ: One More").rect().center();
+    press(&h, at, true, egui::Modifiers::NONE);
+    press(&h, at, false, egui::Modifiers::NONE);
+    h.run_steps(60);
+    settle(&mut h);
+    let now = axes(&mut h);
+    for i in 0..2 {
+        assert_eq!(now[i][..2], was[i][..2], "{i}: its own ScaleX and ScaleY");
+        assert!(now[i][2] > 2.0, "{i}: ScaleZ set");
+    }
+    assert_eq!(now[0][2], now[1][2]);
+    assert_eq!(now[2..], was[2..], "those not selected");
+    assert_eq!(h.state().ws.as_ref().unwrap().can_undo(), Some("Scale Z"));
+    h.state_mut().actions.push(mg_ui::Action::Undo);
+    settle(&mut h);
+    assert_eq!(axes(&mut h), was, "one step");
 }
 
 /// Four chests: one of a plain blueprint, one of a blueprint at 2, one of a
@@ -10817,7 +10998,7 @@ fn a_placed_placeable_s_scale_is_set_in_its_properties() {
     // (Whole in a Right Dock at its narrowest too.)
     right_dock_width(&mut h, 280.0);
     settle(&mut h);
-    let (arrow, dock) = (h.get_by_label("Scale: One More").rect(), right_dock_rect(&h));
+    let (arrow, dock) = (h.get_by_label("ScaleX: One More").rect(), right_dock_rect(&h));
     assert!(arrow.right() <= dock.right() - 8.0, "{arrow:?} of {dock:?}");
     right_dock_width(&mut h, 470.0);
     settle(&mut h);
@@ -10830,7 +11011,7 @@ fn a_placed_placeable_s_scale_is_set_in_its_properties() {
         h.run_steps(60);
         settle(h);
     };
-    step(&mut h, "Scale: One More");
+    step(&mut h, "ScaleX: One More");
     let more = list(&mut h);
     assert!(more[..3].iter().all(|s| mg_area::edit::scale_of(s) > 2.0), "set on the rest");
     assert_eq!(more[3], was[3], "the static one untouched");
@@ -10838,7 +11019,7 @@ fn a_placed_placeable_s_scale_is_set_in_its_properties() {
     settle(&mut h);
     // (Ten steps of 0.1 down, from 2 to 1.)
     for _ in 0..10 {
-        step(&mut h, "Scale: One Less");
+        step(&mut h, "ScaleX: One Less");
     }
     let now = list(&mut h);
     let has: Vec<bool> = now.iter().map(|s| s.contains("VisTransformList")).collect();

@@ -8,7 +8,7 @@ use std::time::Duration;
 use mg_core::ResType;
 use mg_gff::{Gff, Value};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::{GameData, ItemValue};
+use mg_rules::ItemValue;
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -27,7 +27,7 @@ fn an_armor_whose_torso_has_no_armor_class_is_clothing() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let chest = gd.table("parts_chest").unwrap();
     assert_eq!(chest.get(0, "ACBONUS"), None, "the game's torso 0 has a blank ACBONUS");
     assert_eq!(chest.get(2, "ACBONUS"), None, "the game's torso 2 has a blank ACBONUS");

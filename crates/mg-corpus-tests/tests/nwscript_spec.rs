@@ -5,7 +5,7 @@
 use std::process::Command;
 
 use mg_core::ResType;
-use mg_resman::{GameInstall, ResKey, ResMan};
+use mg_resman::{GameInstall, ResKey};
 use mg_script::spec::Spec;
 use mg_testkit::{corpus, scratch_dir};
 
@@ -15,7 +15,7 @@ fn spec_matches_nwn_py() {
     let python = std::env::var_os("HOME")
         .map(|h| std::path::PathBuf::from(h).join(".local/opt/neverwinter/venv/bin/python"))
         .filter(|p| p.is_file());
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let src = rm.get(&ResKey::parse("nwscript", ResType::NSS).unwrap()).unwrap();
     let spec = Spec::parse(&src);
     eprintln!(

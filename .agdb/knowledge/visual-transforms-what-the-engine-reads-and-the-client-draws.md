@@ -19,6 +19,7 @@ asks:
 - The client's rotation convention (visual_transforms_look, chairs with MG_APPEARANCE=179): RotateX = about the model's upright Z, RotateY = about its X, RotateZ = about its Y; matrix T * Rz(rx) * Rx(ry) * Ry(rz) * S(ScaleX). ScaleY/ScaleZ are ignored; translation is in the object frame (not turned by the rotation). VisualTransform::matrix does this; tilt rings: red ring (about X) sets field 1 (RotateY), green (about Y) field 2 (RotateZ).
 - The engine's own save of SetObjectVisualTransform(SCALE) writes ScaleX only (Y, Z = 1).
 - The client draws a static placeable untransformed (already known); Adjust Location now says so (static_note), Verify has static-transform (warning, no fix).
+- Since issue 64, the Scale row of Properties shows ScaleX, ScaleY, and ScaleZ with a lock and writes each; drawing still uses ScaleX alone ([[scale-row-of-properties-scalex-y-z-with-a-view-only-lock-iss]]).
 ## Tried and ruled out
 - Eyeballing rotation order: six candidate orders rendered by Moonglow and measured against the client picture settled it (zxy outermost first); single-axis pictures alone can't tell order.
 ## Watch out

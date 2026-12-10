@@ -8,7 +8,6 @@ use std::time::Duration;
 use mg_core::ResType;
 use mg_gff::{Gff, Value};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_rules::items::{ArmorChannel, armor_part_color, set_armor_part_color};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -54,7 +53,7 @@ fn the_engine_reads_and_writes_an_armor_s_part_colors() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let gd = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let gd = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let data = gd.resman.get(&ResKey::parse("nw_aarcl001", ResType::UTI).unwrap()).unwrap();
     let mut uti = Gff::read(&data).unwrap();
     uti.root.set("TemplateResRef", Value::ResRef(b"mg_parts".to_vec()));

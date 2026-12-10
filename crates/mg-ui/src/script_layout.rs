@@ -23,24 +23,30 @@ fn fonts_id() -> egui::Id {
     egui::Id::unique("script-layout-fonts")
 }
 
-/// Counts the times egui made its fonts again (its font atlas full, or the
-/// text options changed): a galley laid out before is drawn from the old
-/// atlas's places, wrong, and the editors' kept lines are laid out again.
+/// Numbers each font atlas egui makes: a galley laid out before is drawn
+/// from the old atlas's places, wrong, and what keeps galleys lays them out
+/// again. egui makes its fonts again when its atlas is full or the text
+/// options change, and another context (a test's next harness, given the
+/// same window) has fonts of its own. The numbers are the process's, never
+/// a context's count, so two contexts never share one.
 /// Called once a frame (a tiny text egui keeps laid out while it is asked
 /// for: another galley for it is another font atlas).
 pub(crate) fn watch_fonts(ctx: &egui::Context) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let fresh = || NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let probe = ctx
         .fonts_mut(|f| f.layout_no_wrap("0".into(), egui::FontId::monospace(10.0), Color32::WHITE));
     ctx.data_mut(|d| {
-        let (held, made) = d.get_temp_mut_or_insert_with(fonts_id(), || (probe.clone(), 0_u64));
+        let (held, made) = d.get_temp_mut_or_insert_with(fonts_id(), || (probe.clone(), fresh()));
         if !Arc::ptr_eq(held, &probe) {
             *held = probe;
-            *made += 1;
+            *made = fresh();
         }
     });
 }
 
-/// How many times egui has made its fonts again ([`watch_fonts`]).
+/// The number of the font atlas that galleys are laid out in now
+/// ([`watch_fonts`]; 0 before it first runs).
 pub(crate) fn fonts_made(ctx: &egui::Context) -> u64 {
     ctx.data(|d| d.get_temp::<(Arc<Galley>, u64)>(fonts_id()).map_or(0, |(_, made)| made))
 }
@@ -89,6 +95,15 @@ pub(crate) struct LaidOut {
     ime_preedit: Option<(egui::text::CCursorRange, Option<std::ops::Range<egui::text::CCursor>>)>,
     /// Last pointer/key interaction time for caret blink phase.
     last_interaction_time: f64,
+    /// View › Wrap Lines (BR98): the width a line's text may take before
+    /// it goes on in a row under it (`None`: lines are not wrapped, a row
+    /// each). See [`LaidOut::set_wrap`].
+    wrap: Option<f32>,
+    /// With [`Self::wrap`], the rows before each line (and, last, the
+    /// rows of all of them): a line's place is its first row's. `None`
+    /// until every line is laid out ([`LaidOut::ensure_rows`]), and
+    /// always without wrap (a line a row).
+    row_starts: Option<Vec<usize>>,
 }
 
 /// Output returned by [`code_edit`] for one frame.
@@ -99,6 +114,19 @@ pub(crate) struct CodeEditOutput {
     pub(crate) cursor_range: Option<egui::text::CCursorRange>,
     pub(crate) current_band: Option<egui::Rangef>,
     pub(crate) cursor_line_col: (usize, usize),
+}
+
+/// A piece of a row that characters take ([`LaidOut::row_pieces`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RowPiece {
+    /// The line, and its row (from 0) that the piece is on.
+    pub line: usize,
+    pub row: usize,
+    /// The row's top, from the text's top.
+    pub top: f32,
+    /// Where the piece begins and ends across, from the text's left.
+    pub left: f32,
+    pub right: f32,
 }
 
 fn count_chars(s: &str) -> usize {
@@ -141,8 +169,149 @@ impl LaidOut {
         self.row_height.max(1.0)
     }
 
+    /// Where line `line`'s first row is, from the text's top.
     pub(crate) fn row_y(&self, line: usize, ppp: f32) -> f32 {
-        ((line as f32 * self.row_height) * ppp).round() / ppp
+        let row = self.first_row(line);
+        ((row as f32 * self.row_height) * ppp).round() / ppp
+    }
+
+    /// The row (from 0, over all lines) that line `line` begins on: its
+    /// number, without wrap.
+    pub(crate) fn first_row(&self, line: usize) -> usize {
+        match &self.row_starts {
+            Some(starts) => starts.get(line).or(starts.last()).copied().unwrap_or(0),
+            None => line,
+        }
+    }
+
+    /// The rows line `line` takes: one, without wrap.
+    pub(crate) fn line_rows(&self, line: usize) -> usize {
+        match &self.row_starts {
+            Some(_) => self.first_row(line + 1).saturating_sub(self.first_row(line)).max(1),
+            None => 1,
+        }
+    }
+
+    /// The rows of the whole text: its lines, without wrap.
+    pub(crate) fn total_rows(&self) -> usize {
+        match &self.row_starts {
+            Some(starts) => starts.last().copied().unwrap_or(0).max(1),
+            None => self.line_count(),
+        }
+    }
+
+    /// The line that row `row` (from 0, over all lines) is of: the last
+    /// line past the text's end.
+    pub(crate) fn line_of_row(&self, row: usize) -> usize {
+        match &self.row_starts {
+            Some(starts) => {
+                let lines = starts.len().saturating_sub(1);
+                starts.partition_point(|s| *s <= row).saturating_sub(1).min(lines.saturating_sub(1))
+            }
+            None => row,
+        }
+    }
+
+    /// Whether the lines are wrapped (View › Wrap Lines).
+    pub(crate) fn wraps(&self) -> bool {
+        self.wrap.is_some()
+    }
+
+    /// Wraps the lines at `width` points of text (`None`: unwrapped).
+    /// A change lays every line out again ([`LaidOut::ensure_rows`]). The
+    /// width is taken in whole points, so that a view a fraction wider
+    /// does not lay its text out again, and is never less than
+    /// [`LEAST_WRAP`]: a view dragged nearly shut scrolls sideways rather
+    /// than break every line into rows of a character or two.
+    pub(crate) fn set_wrap(&mut self, width: Option<f32>) {
+        let width = width.map(|w| w.floor().max(LEAST_WRAP));
+        if self.wrap == width {
+            return;
+        }
+        self.wrap = width;
+        self.galleys.iter_mut().for_each(|g| *g = None);
+        self.galley = None;
+        self.max_width = 0.0;
+        self.row_starts = None;
+    }
+
+    /// With wrap, every line laid out and the rows before each counted
+    /// (what a line's place is found from); nothing without it.
+    pub(crate) fn ensure_rows(&mut self, ui: &Ui, text: &str, palette: &Palette) {
+        if self.wrap.is_none() || self.row_starts.is_some() || self.lines.is_empty() {
+            return;
+        }
+        let mut starts = Vec::with_capacity(self.lines.len() + 1);
+        let mut row = 0;
+        for i in 0..self.lines.len() {
+            starts.push(row);
+            row += self.ensure_line(ui, text, i, palette).rows.len().max(1);
+        }
+        starts.push(row);
+        self.row_starts = Some(starts);
+    }
+
+    /// Line `line`'s character `c` (from the line's start) as a cursor in
+    /// its galley, `prefer_next_row` as `cursor` has it (where a row
+    /// breaks, the end of one row and the start of the next are the same
+    /// character).
+    fn local(&self, cursor: egui::text::CCursor) -> (usize, egui::text::CCursor) {
+        let (li, col) = self.line_col(usize::from(cursor.index));
+        (li, egui::text::CCursor { index: col.into(), prefer_next_row: cursor.prefer_next_row })
+    }
+
+    /// The text's cursor at character `local` of line `li`'s galley.
+    fn global(&self, li: usize, local: egui::text::CCursor) -> egui::text::CCursor {
+        let start = self.lines.get(li).map_or(0, |l| l.char_start);
+        egui::text::CCursor {
+            index: (start + usize::from(local.index)).into(),
+            prefer_next_row: local.prefer_next_row,
+        }
+    }
+
+    /// The pieces of rows that the characters `from..to` take, with wrap
+    /// (the selection's, a composition's, an error's): for each, its line,
+    /// its row in the line, its top from the text's top, and its left and
+    /// right. A piece that goes on past an empty line's end is `newline`
+    /// wide (the line end it holds), as the selection shows one.
+    pub(crate) fn row_pieces(
+        &mut self,
+        ui: &Ui,
+        text: &str,
+        palette: &Palette,
+        (from, to): (usize, usize),
+        (first_line, last_line): (usize, usize),
+        newline: f32,
+    ) -> Vec<RowPiece> {
+        let mut out = Vec::new();
+        if from >= to || self.lines.is_empty() {
+            return out;
+        }
+        let ((fl, fc), (tl, tc)) = (self.line_col(from), self.line_col(to));
+        let ppp = ui.ctx().pixels_per_point();
+        for li in fl.max(first_line)..=tl.min(last_line) {
+            let g = self.ensure_line(ui, text, li, palette);
+            let (s, e) = (if li == fl { fc } else { 0 }, if li == tl { tc } else { usize::MAX });
+            let mut a = 0;
+            let rows = g.rows.len();
+            for (k, row) in g.rows.iter().enumerate() {
+                let b = a + usize::from(row.char_count_excluding_newline());
+                let last = k + 1 == rows;
+                // (The characters `a..b`, and on the last row the line end
+                // after them; where a row breaks, the character there
+                // begins the next row.)
+                let holds = if last { b + 1 } else { b };
+                if s < holds && e > a {
+                    let x = |c: usize| row.pos.x + row.x_offset((c - a).into());
+                    let left = x(s.max(a));
+                    let right = if e > b && last { x(b).max(left + newline) } else { x(e.min(b)) };
+                    let top = self.row_y(li, ppp) + row.pos.y;
+                    out.push(RowPiece { line: li, row: k, top, left, right });
+                }
+                a = b;
+            }
+        }
+        out
     }
 
     /// Ensures line metadata (`lines`, `total_chars`, `max_cols`) matches `text`
@@ -204,6 +373,7 @@ impl LaidOut {
         self.max_cols = max_cols;
         self.max_width = max_width;
         self.galley = None;
+        self.row_starts = None;
         self.synced_hash = Some(h);
     }
 
@@ -340,6 +510,7 @@ impl LaidOut {
             self.max_width = self.galleys.iter().flatten().map(|g| g.size().x).fold(0.0, f32::max);
         }
         self.galley = None;
+        self.row_starts = None;
         self.synced_hash = Some(new_hash);
     }
 
@@ -358,7 +529,10 @@ impl LaidOut {
         let mut tokens = Vec::new();
         lex_line(text, line.start, line.end, line.within, &mut tokens);
         let job = line_job(text, line.start, line.end, &tokens, palette);
-        let g = ui.fonts_mut(|f| f.layout_job(job));
+        let mut g = ui.fonts_mut(|f| f.layout_job(job));
+        if let Some(width) = self.wrap.filter(|w| g.size().x > *w) {
+            g = wrapped(ui, text, (line.start, line.end), &tokens, palette, &g, width);
+        }
         self.max_width = self.max_width.max(g.size().x);
         self.galleys[i] = Some(g.clone());
         g
@@ -464,9 +638,46 @@ impl LaidOut {
         }
         let (li, col) = self.line_col(usize::from(c.index));
         let g = self.ensure_line(ui, text, li, palette);
-        let x = g.rows.first().map_or(0.0, |r| r.x_offset(egui::text::CharIndex::from(col)));
         let y = self.row_y(li, ui.ctx().pixels_per_point());
+        if self.wrap.is_some() {
+            // (On its row of the line: where a row breaks, the end of the
+            // one before or the start of the next, as the cursor prefers.)
+            let (_, local) = self.local(c);
+            let at = g.pos_from_cursor(local);
+            let top = y + at.min.y;
+            return egui::Rect::from_min_max(
+                egui::pos2(at.min.x, top),
+                egui::pos2(at.min.x, top + self.row_height()),
+            );
+        }
+        let x = g.rows.first().map_or(0.0, |r| r.x_offset(egui::text::CharIndex::from(col)));
         egui::Rect::from_min_max(egui::pos2(x, y), egui::pos2(x, y + self.row_height()))
+    }
+
+    /// With wrap, the line and its row (from 0) under `local` (from the
+    /// text's top left); without, the line and 0. `None` past the text's
+    /// last row.
+    pub(crate) fn row_at(&self, local_y: f32) -> Option<(usize, usize)> {
+        let row = (local_y / self.row_height()).floor().max(0.0) as usize;
+        if row >= self.total_rows() {
+            return None;
+        }
+        let li = self.line_of_row(row);
+        Some((li, row - self.first_row(li)))
+    }
+
+    /// The cursor at character column `col` of row `k` of line `li`'s
+    /// galley `g`: at a row's end that a wrap ends, on that row, not at the
+    /// next one's start.
+    fn row_cursor(&self, li: usize, g: &Galley, k: usize, col: usize) -> egui::text::CCursor {
+        let before: usize =
+            g.rows[..k].iter().map(|r| usize::from(r.char_count_excluding_newline())).sum();
+        let n = usize::from(g.rows[k].char_count_excluding_newline());
+        let col = col.min(n);
+        self.global(
+            li,
+            egui::text::CCursor { index: (before + col).into(), prefer_next_row: col < n },
+        )
     }
 
     fn ccursor_from_local_pos(
@@ -476,6 +687,17 @@ impl LaidOut {
         palette: &Palette,
         local: egui::Pos2,
     ) -> egui::text::CCursor {
+        if self.wrap.is_some() {
+            let (li, k) = self.row_at(local.y).unwrap_or_else(|| {
+                let li = self.lines.len().saturating_sub(1);
+                (li, self.line_rows(li) - 1)
+            });
+            let g = self.ensure_line(ui, text, li, palette);
+            let k = k.min(g.rows.len().saturating_sub(1));
+            let Some(row) = g.rows.get(k) else { return self.ccursor_at(li, 0) };
+            let col = usize::from(row.char_at(local.x - row.pos.x));
+            return self.row_cursor(li, &g, k, col);
+        }
         let li = ((local.y / self.row_height()).floor().max(0.0) as usize)
             .min(self.lines.len().saturating_sub(1));
         let g = self.ensure_line(ui, text, li, palette);
@@ -497,6 +719,11 @@ impl LaidOut {
             && g.text() == text
         {
             return g.clone();
+        }
+        if self.wrap.is_some() {
+            for i in 0..self.lines.len() {
+                self.ensure_line(ui, text, i, palette);
+            }
         }
         let mut tokens = Vec::new();
         ui.fonts_mut(|f| {
@@ -609,9 +836,18 @@ impl LaidOut {
         let right = left
             + GUTTER_LEFT
             + self.numbers.last().and_then(|o| o.as_ref()).map_or(0.0, |g| g.size().x);
+        // (A number at each line's first row: a wrapped line's other rows
+        // have none.)
+        let firsts = first_rows(galley);
         let first = galley.rows.partition_point(|r| at.y + r.pos.y + r.size.y < clip.top());
+        let first = firsts.partition_point(|f| *f < first);
         let painter = ui.painter();
-        for (i, row) in galley.rows.iter().enumerate().skip(first) {
+        for (i, row) in firsts
+            .iter()
+            .enumerate()
+            .skip(first)
+            .filter_map(|(i, r)| Some((i, galley.rows.get(*r)?)))
+        {
             let top = at.y + row.pos.y;
             if top > clip.bottom() {
                 break;
@@ -632,7 +868,7 @@ impl LaidOut {
             .unwrap_or_else(|| egui::TextStyle::Monospace.resolve(ui.style()));
         let weakest = self.made_with.map_or(current_color, |m| m.weak);
         paint_mark_badges(ui, font, weakest, marks, |line| {
-            let row = galley.rows.get(line)?;
+            let row = galley.rows.get(*firsts.get(line)?)?;
             let top = at.y + row.pos.y;
             if top + row.size.y < clip.top() || top > clip.bottom() {
                 return None;
@@ -643,6 +879,18 @@ impl LaidOut {
             ))
         });
     }
+}
+
+/// The row (from 0) that each line of `galley` begins on: the line's
+/// number, where no line is wrapped.
+pub(crate) fn first_rows(galley: &Galley) -> Vec<usize> {
+    let mut out = vec![0];
+    for (i, row) in galley.rows.iter().enumerate() {
+        if row.ends_with_newline {
+            out.push(i + 1);
+        }
+    }
+    out
 }
 
 fn paint_mark_badges(
@@ -700,6 +948,13 @@ pub(crate) const MARK_GAP: f32 = 2.0;
 
 /// The room after them (`.code .ln`'s `padding-right`).
 pub(crate) const GUTTER_RIGHT: f32 = 10.0;
+
+/// The least width lines are wrapped at (View › Wrap Lines), in points:
+/// about 20 characters of the 13-point text.
+pub(crate) const LEAST_WRAP: f32 = 160.0;
+
+/// The room [`text_frame`] leaves before the text and after it, together.
+pub(crate) const TEXT_MARGINS: f32 = 20.0;
 
 /// The text's frame: the room before the text and after it (`.code .tx`'s
 /// `padding: 0 12px 0 8px`), none above or below (the board's first line
@@ -847,6 +1102,80 @@ fn line_job(
     palette.pitched(job)
 }
 
+/// The characters `from..to` of a line whose tokens are `tokens`, colored
+/// as [`line_job`] colors the whole line, unwrapped.
+fn piece_job(
+    text: &str,
+    (from, to): (usize, usize),
+    tokens: &[Token],
+    palette: &Palette,
+) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    for t in tokens {
+        let (a, b) = (t.span.start.max(from), t.span.end.min(to));
+        if a < b {
+            job.append(&text[a..b], 0.0, palette.format(palette.colors[element(t.kind)]));
+        }
+    }
+    palette.pitched(job)
+}
+
+/// Line `start..end` (its tokens `tokens`, laid out unwrapped `whole`)
+/// wrapped at `width` (View › Wrap Lines, BR98): its first row as egui
+/// breaks it at that width (after a space, or inside a word longer than a
+/// row), and the rest wrapped `indent` narrower and moved in by `indent`,
+/// the room before the line's first character that is not a space or tab
+/// (at most half the width). The rows are put together as one galley of
+/// the line's text, a row each [`Palette::pitch`] high, so that the line
+/// is drawn, and the cursor finds its place in it, as an unwrapped line is.
+fn wrapped(
+    ui: &Ui,
+    text: &str,
+    (start, end): (usize, usize),
+    tokens: &[Token],
+    palette: &Palette,
+    whole: &Arc<Galley>,
+    width: f32,
+) -> Arc<Galley> {
+    let indent = (whole.rows.first())
+        .and_then(|r| r.glyphs.iter().find(|g| !g.chr.is_whitespace()).map(|g| g.pos.x))
+        .unwrap_or(0.0)
+        .min(width / 2.0);
+    let wrap_at = |mut job: LayoutJob, width: f32| {
+        job.wrap.max_width = width;
+        for s in &mut job.sections {
+            s.format.line_height = Some(palette.pitch());
+        }
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    let first = wrap_at(piece_job(text, (start, end), tokens, palette), width);
+    let chars =
+        first.rows.first().map_or(1, |r| usize::from(r.char_count_excluding_newline())).max(1);
+    let line = &text[start..end];
+    let cut = start + line.char_indices().nth(chars).map_or(line.len(), |(b, _)| b);
+    if cut >= end {
+        return whole.clone();
+    }
+    let head = ui.fonts_mut(|f| f.layout_job(piece_job(text, (start, cut), tokens, palette)));
+    let rest = wrap_at(piece_job(text, (cut, end), tokens, palette), width - indent);
+    let ppp = ui.ctx().pixels_per_point();
+    let mut merged = Galley::concat(whole.job.clone(), &[head, rest], ppp);
+    let (mut rect, mut mesh) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+    for (k, row) in merged.rows.iter_mut().enumerate() {
+        // (A row a wrap ends holds no line end: its last character is
+        // followed by the next row's first.)
+        row.ends_with_newline = false;
+        if k > 0 {
+            row.pos.x += indent;
+        }
+        rect |= row.rect();
+        mesh |= row.visuals.mesh_bounds.translate(row.pos.to_vec2());
+    }
+    merged.rect = rect;
+    merged.mesh_bounds = mesh;
+    Arc::new(merged)
+}
+
 /// Replaces the characters `del` of the editor's text with `ins` as a step
 /// of its history (`before` and `after`, the cursor it gives back on Undo
 /// and on Redo), keeping the laid-out lines in step.
@@ -940,6 +1269,53 @@ fn line_end_of(laid: &LaidOut, c: usize) -> usize {
     laid.lines.get(li).map_or(0, |l| l.char_start + l.char_len)
 }
 
+/// Home's and End's place from character `c`: with wrap, the start or the
+/// end of its row (the end of a row a wrap ends stays on that row), else
+/// of its line.
+fn row_edge(
+    ui: &Ui,
+    laid: &mut LaidOut,
+    text: &str,
+    palette: &Palette,
+    c: egui::text::CCursor,
+    start: bool,
+) -> egui::text::CCursor {
+    if laid.wrap.is_none() {
+        let at = usize::from(c.index);
+        return egui::text::CCursor::new(if start {
+            line_start_of(laid, at)
+        } else {
+            line_end_of(laid, at)
+        });
+    }
+    let (li, local) = laid.local(c);
+    let g = laid.ensure_line(ui, text, li, palette);
+    let k = g.layout_from_cursor(local).row;
+    match g.rows.get(k) {
+        Some(row) if !start => {
+            laid.row_cursor(li, &g, k, usize::from(row.char_count_excluding_newline()))
+        }
+        Some(_) => laid.row_cursor(li, &g, k, 0),
+        None => c,
+    }
+}
+
+/// The cursor `delta` rows down (up where negative) from `range`'s, at its
+/// column as the points across go: Page Down and Page Up with wrap.
+pub(crate) fn rows_moved(
+    ui: &Ui,
+    laid: &mut LaidOut,
+    text: &str,
+    palette: &Palette,
+    mut range: egui::text::CCursorRange,
+    delta: isize,
+) -> egui::text::CCursor {
+    for _ in 0..delta.unsigned_abs() {
+        vertical(ui, laid, text, palette, &mut range, delta < 0);
+    }
+    range.primary
+}
+
 /// The cursor a line up (`up`) or down from `range`'s, at its column as the
 /// points across go (kept over short lines, `h_pos`); past the first line
 /// the text's start, past the last its end.
@@ -956,6 +1332,37 @@ fn vertical(
         .h_pos
         .unwrap_or_else(|| laid.cursor_local_rect(ui, text, palette, range.primary).min.x);
     let lines = laid.lines.len();
+    if laid.wrap.is_some() {
+        // (A row up or down, in the line where it has one there, else the
+        // line before's last row or the next line's first.)
+        let (_, local) = laid.local(range.primary);
+        let g = laid.ensure_line(ui, text, li, palette);
+        let (k, rows) = (g.layout_from_cursor(local).row, g.rows.len());
+        let to = match (up, k) {
+            (true, 0) => li.checked_sub(1).map(|l| (l, None)),
+            (true, k) => Some((li, Some(k - 1))),
+            (false, k) if k + 1 < rows => Some((li, Some(k + 1))),
+            (false, _) => Some(li + 1).filter(|l| *l < lines).map(|l| (l, Some(0))),
+        };
+        range.primary = match to {
+            Some((l, k)) => {
+                let g = laid.ensure_line(ui, text, l, palette);
+                let k =
+                    k.unwrap_or(g.rows.len().saturating_sub(1)).min(g.rows.len().saturating_sub(1));
+                match g.rows.get(k) {
+                    Some(row) => {
+                        let col = usize::from(row.char_at(h_pos - row.pos.x));
+                        laid.row_cursor(l, &g, k, col)
+                    }
+                    None => laid.ccursor_at(l, 0),
+                }
+            }
+            None if up => egui::text::CCursor::new(0),
+            None => egui::text::CCursor::new(laid.total_chars),
+        };
+        range.h_pos = Some(h_pos);
+        return;
+    }
     let to = if up { li.checked_sub(1) } else { Some(li + 1).filter(|l| *l < lines) };
     range.primary = match to {
         Some(l) => {
@@ -984,6 +1391,15 @@ impl LaidOut {
         stroke: egui::Stroke,
     ) {
         if from >= to {
+            return;
+        }
+        if self.wrap.is_some() {
+            let lines = (0, self.lines.len());
+            for p in self.row_pieces(ui, text, palette, (from, to), lines, 0.0) {
+                let y = origin.y + p.top + self.row_height();
+                let (a, b) = (origin.x + p.left, origin.x + p.right);
+                painter.line_segment([egui::pos2(a, y), egui::pos2(b, y)], stroke);
+            }
             return;
         }
         let ((fl, fc), (tl, tc)) = (self.line_col(from), self.line_col(to));
@@ -1019,6 +1435,7 @@ pub(crate) fn code_edit(
     palette: &Palette,
     room: f32,
     reveal: bool,
+    wrap: Option<f32>,
 ) -> CodeEditOutput {
     use egui::text::{CCursor, CCursorRange};
     use egui::{Event, Key, Modifiers};
@@ -1027,6 +1444,15 @@ pub(crate) fn code_edit(
     let id = crate::script_view::editor_id(key);
     let h = buf.text_hash();
     laid.sync_full(ui, &buf.text, h, palette);
+    // (View › Wrap Lines: the text wrapped in what `wrap` leaves beside the
+    // line numbers, less the text's frame.)
+    let text_width = |laid: &mut LaidOut, ui: &Ui, total: f32| {
+        let numbers = laid.ensure_gutter_width(ui, laid.line_count(), palette);
+        total - numbers - TEXT_MARGINS
+    };
+    let width = wrap.map(|total| text_width(laid, ui, total));
+    laid.set_wrap(width);
+    laid.ensure_rows(ui, &buf.text, palette);
     let mut state = egui::text_edit::TextEditState::load(&ctx, id).unwrap_or_default();
     let max_char = egui::text::CharIndex::from(laid.total_chars);
     let prev_cursor_range = state.cursor.char_range().map(|mut r| {
@@ -1220,13 +1646,14 @@ pub(crate) fn code_edit(
                             cursor_range.secondary = cursor_range.primary;
                         }
                         Key::A | Key::E | Key::B | Key::F if mac_ctrl => {
-                            let c = match key {
-                                Key::A => line_start_of(laid, cur),
-                                Key::E => line_end_of(laid, cur),
-                                Key::B => cur.saturating_sub(1),
-                                _ => (cur + 1).min(total),
-                            };
-                            cursor_range = CCursorRange::one(CCursor::new(c));
+                            cursor_range = CCursorRange::one(match key {
+                                Key::A | Key::E => {
+                                    let p = cursor_range.primary;
+                                    row_edge(ui, laid, &buf.text, palette, p, *key == Key::A)
+                                }
+                                Key::B => CCursor::new(cur.saturating_sub(1)),
+                                _ => CCursor::new((cur + 1).min(total)),
+                            });
                         }
                         Key::ArrowLeft | Key::ArrowRight
                             if modifiers.is_none() && !cursor_range.is_empty() =>
@@ -1245,7 +1672,11 @@ pub(crate) fn code_edit(
                                     word_right(laid, &buf.text, cur)
                                 }
                             } else if (arrow && modifiers.mac_cmd) || (!arrow && !modifiers.ctrl) {
-                                if left { line_start_of(laid, cur) } else { line_end_of(laid, cur) }
+                                // (With wrap, the row's start or end.)
+                                let p = cursor_range.primary;
+                                let at = row_edge(ui, laid, &buf.text, palette, p, left);
+                                cursor_range.primary = at;
+                                usize::from(at.index)
                             } else if !arrow {
                                 if left { 0 } else { total }
                             } else if left {
@@ -1253,7 +1684,9 @@ pub(crate) fn code_edit(
                             } else {
                                 (cur + 1).min(total)
                             };
-                            cursor_range.primary = CCursor::new(c);
+                            if usize::from(cursor_range.primary.index) != c {
+                                cursor_range.primary = CCursor::new(c);
+                            }
                             cursor_range.h_pos = None;
                             if !modifiers.shift {
                                 cursor_range.secondary = cursor_range.primary;
@@ -1368,16 +1801,28 @@ pub(crate) fn code_edit(
         }
     }
 
-    // The room: what the text needs, after the keys (above).
+    // The room: what the text needs, after the keys (above). (A key that
+    // added a line may have widened the numbers: the text wrapped again in
+    // what is left.)
+    if let Some(total) = wrap {
+        let width = text_width(laid, ui, total);
+        laid.set_wrap(Some(width));
+    }
+    laid.ensure_rows(ui, &buf.text, palette);
     let lines = laid.line_count();
     let gutter_width = laid.ensure_gutter_width(ui, lines, palette);
     let (gutter_rect, numbers) =
         ui.allocate_exact_size(egui::vec2(gutter_width, room), egui::Sense::hover());
     name_gutter(&numbers, lines);
-    let est_w = (laid.max_cols as f32 + 1.0) * laid.char_advance;
-    let content_w = laid.max_width.max(est_w);
-    let field_w = (content_w + 20.0).max(ui.available_width());
-    let field_h = (lines as f32 * laid.row_height()).max(room);
+    let field_w = match wrap {
+        Some(total) => (total - gutter_width).max(LEAST_WRAP + TEXT_MARGINS),
+        None => {
+            let est_w = (laid.max_cols as f32 + 1.0) * laid.char_advance;
+            let content_w = laid.max_width.max(est_w);
+            (content_w + 20.0).max(ui.available_width())
+        }
+    };
+    let field_h = (laid.total_rows() as f32 * laid.row_height()).max(room);
     let (_, field_rect) = ui.allocate_space(egui::vec2(field_w, field_h));
     let mut response = ui.interact(field_rect, id, egui::Sense::click_and_drag());
     // (Space or Enter in the editor are no click, as in egui's TextEdit:
@@ -1492,21 +1937,30 @@ pub(crate) fn code_edit(
     let first_vis = ((clip.top() - text_origin.y) / row_h).floor().max(0.0) as usize;
     let last_vis =
         (((clip.bottom() - text_origin.y) / row_h).ceil().max(0.0) as usize + 1).min(lines);
+    // (With wrap, those are rows: the lines they are of.)
+    let (first_vis, last_vis) = match laid.wraps() {
+        true => {
+            let last_row = ((clip.bottom() - text_origin.y) / row_h).ceil().max(0.0) as usize;
+            (laid.line_of_row(first_vis), (laid.line_of_row(last_row) + 1).min(lines))
+        }
+        false => (first_vis, last_vis),
+    };
     let first_vis = first_vis.min(last_vis);
 
     let code_tokens = match palette.background {
-        Some(g) if crate::script_view::ground_is_dark([g.r(), g.g(), g.b()]) => {
-            mg_uikit::Tokens::DARK
-        }
-        Some(_) => mg_uikit::Tokens::LIGHT,
+        Some(g) => crate::script_view::tokens_for_ground(
+            &ctx,
+            crate::script_view::ground_is_dark([g.r(), g.g(), g.b()]),
+        ),
         None => mg_uikit::tokens(&ctx),
     };
     let (cursor_line, cursor_col) = laid.line_col(usize::from(cursor_range.primary.index));
     let ppp = ctx.pixels_per_point();
     let current = final_cursor_range.filter(|r| r.is_empty()).map(|_| cursor_line);
+    // (A wrapped line's rows all.)
     let current_band = current.map(|li| {
         let y = text_origin.y + laid.row_y(li, ppp);
-        egui::Rangef::new(y, y + row_h)
+        egui::Rangef::new(y, y + row_h * laid.line_rows(li) as f32)
     });
     if let Some(y) = current_band {
         let sight = clip.x_range();
@@ -1528,7 +1982,19 @@ pub(crate) fn code_edit(
     // Visible-only selection rectangles (a composition is underlined
     // instead, as egui shows one: review N5).
     let selected_color = code_tokens.code_select;
-    if let Some(r) = final_cursor_range.filter(|r| !r.is_empty() && preedit.is_none()) {
+    let wrapped_selection = final_cursor_range.filter(|r| laid.wraps() && !r.is_empty());
+    if let Some(r) = wrapped_selection.filter(|_| preedit.is_none()) {
+        let [min, max] = r.sorted_cursors();
+        let chars = (usize::from(min.index), usize::from(max.index));
+        let shown = (first_vis, last_vis.saturating_sub(1));
+        for p in laid.row_pieces(ui, &buf.text, palette, chars, shown, 3.0) {
+            let rect = egui::Rect::from_min_max(
+                text_origin + egui::vec2(p.left, p.top),
+                text_origin + egui::vec2(p.right, p.top + row_h),
+            );
+            under_shapes.push(egui::Shape::rect_filled(rect, 0.0, selected_color));
+        }
+    } else if let Some(r) = final_cursor_range.filter(|r| !r.is_empty() && preedit.is_none()) {
         let [min, max] = r.sorted_cursors();
         let (min_li, min_col) = laid.line_col(usize::from(min.index));
         let (max_li, max_col) = laid.line_col(usize::from(max.index));
@@ -1784,12 +2250,12 @@ mod tests {
     #[test]
     fn the_game_s_scripts_lexed_line_by_line_are_lexed_as_a_whole() {
         let Some(root) = mg_testkit::nwn_root() else { return };
-        let game =
-            mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
-        let names = mg_testkit::sweep(game.resman.list(mg_core::ResType::NSS), 8);
+        let rm =
+            mg_testkit::shared_resman(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+        let names = mg_testkit::sweep(rm.list(mg_core::ResType::NSS), 8);
         let mut lines = 0;
         for name in &names {
-            let data = game.resman.get(&mg_resman::ResKey::new(*name, mg_core::ResType::NSS));
+            let data = rm.get(&mg_resman::ResKey::new(*name, mg_core::ResType::NSS));
             let text = crate::text::to_editor(&String::from_utf8_lossy(&data.unwrap())).0;
             // (Pieces: element and span, empty ones left out.)
             let pieces = |tokens: &[Token], start: usize, end: usize| -> Vec<_> {
@@ -1829,9 +2295,9 @@ mod tests {
     #[test]
     fn nwscript_laid_out_line_by_line_is_laid_out_as_a_whole() {
         let Some(root) = mg_testkit::nwn_root() else { return };
-        let game =
-            mg_rules::GameData::open(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
-        let data = game.resman.get_named("nwscript", mg_core::ResType::NSS).unwrap();
+        let rm =
+            mg_testkit::shared_resman(&mg_resman::GameInstall::new(&root, None, "en")).unwrap();
+        let data = rm.get_named("nwscript", mg_core::ResType::NSS).unwrap();
         let text = crate::text::to_editor(&String::from_utf8_lossy(&data)).0;
         same_as_whole(&egui::Context::default(), &text);
     }
@@ -2306,5 +2772,29 @@ mod tests {
         ctx.all_styles_mut(|s| s.visuals.text_options.max_texture_side /= 2);
         run(&ctx, |_| {});
         assert!(!Arc::ptr_eq(&first, &frame(&ctx)), "laid out again");
+    }
+
+    /// Another context (a test's next harness given the same window) has
+    /// its own font atlas: what was laid out in the first is laid out
+    /// again, where it was drawn from the first atlas's places (garbled).
+    #[test]
+    fn another_context_lays_the_lines_out_again() {
+        let palette = Palette::new(&ScriptStyle::default(), true, Color32::WHITE);
+        let mut laid = LaidOut::default();
+        let mut frame = |ctx: &egui::Context| {
+            let mut out = None;
+            run(ctx, |ui| {
+                watch_fonts(ui.ctx());
+                laid.begin(ui, &palette);
+                out = Some(laid.text(ui, "void main()\n{\n}\n", &palette));
+            });
+            out.unwrap()
+        };
+        let (one, two) = (egui::Context::default(), egui::Context::default());
+        let first = frame(&one);
+        assert!(Arc::ptr_eq(&first, &frame(&one)), "kept");
+        let again = frame(&two);
+        assert_ne!(fonts_made(&one), fonts_made(&two), "each context's atlas its own number");
+        assert!(!Arc::ptr_eq(&first, &again), "laid out again in the other");
     }
 }

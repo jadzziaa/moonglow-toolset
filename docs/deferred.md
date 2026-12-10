@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T14:08:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T04:26:14Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -384,11 +384,35 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   was. Deferred as going beyond what was asked: it is the save's
   general rule for a category that loses its entries, not Delete
   Category's, and changing it changes what every save writes. (S)
-  (RulesOfOverwatch's Delete Category, 2026-12-05)
+  (RulesOfOverwatch's Delete Category, 2026-12-05) New Palette makes
+  the case common: a palette from nothing starts with every blueprint
+  of the type in its one category, and the builder then moves them out
+  into new, empty categories. Once that category was saved full and is
+  emptied, it keeps an empty `LIST`. The owner ruled to keep the
+  save's rule as it is (T5-3 B, 2026-12-07).
+
+- **Which file the DM's Creator reads for the custom palette.** The
+  owner asked whether the game's DM Creator reads `<type>palcus.itp`
+  alone, or the skeleton `<type>pal.itp` too. Only a DM client joined
+  to a server shows the Creator, and the sandboxed client joins only
+  with a CD key (`MG_CLIENT_CDKEY`), which this machine's runs do not
+  have. Waiting on the owner's key: `client_render`'s
+  `joined_dm_creator_reads_the_custom_palette` (ignored; a skeleton and
+  a custom palette that name category 40 differently, and an item
+  category in the custom palette alone) answers it by its pictures.
+  Moonglow keeps both files in step either way. (S) (The owner's T5,
+  2026-12-07)
 
 ## Custom content data (2DAs and talk tables)
 
-Nothing open.
+- **The empty entries of BR95 are not reproduced in the Sky Box list.**
+  With the game's skyboxes.2da, TDoD's (`tdod_top`, padding rows 7 to
+  99), and authored tables with `****`, `""`, short and reserved rows,
+  the list shows no empty row, and leaves out the rows Aurora leaves out.
+  What was fixed are the blank tiles of Select Sky Box (a reserved row;
+  TDoD's skies on a device that holds textures of 8,192 pixels). Waiting
+  on the builder: which window, which haks, which version. (S) (BR95,
+  reported by a builder)
 
 ## Area visibility
 
@@ -403,8 +427,34 @@ Nothing open.
   was asked (the Outliner's Start Location row left it as it was); what
   Aurora does with its start marker hidden is unchecked. Size: S.
   (Interface's review of the Outliner's Start Location row, 2026-12-02.)
+- **Add Light Here over a lake puts the light under the water:** the
+  menu's point is the lake's bed seen through the water, and the light
+  goes 1.5 m above it: on Rural's water tile (bed -3.4, surface -1) at
+  -1.9, 0.9 m under the surface. A light is a placeable, and a
+  placeable placed or pasted there goes on the drawn water. It was so
+  before the context menu rework, which changed the menu's Paste alone
+  to take the water's point. Deferred as going beyond what was asked
+  (what a command does, not its row in the menu). Size: S. (The context
+  menu rework of 2026-12-08.)
 
 ## Rendering: creatures, particles, water and shaders
+
+- **A door's, placeable's or item's turn cut to a tenth, on Windows
+  and macOS** (GitHub issue 65, 2026-12-07). The area view draws the
+  turn as the game's server cuts it
+  ([findings](findings.md#a-doors-placeables-or-items-turn-is-cut-to-a-tenth-of-a-degree)),
+  with the arithmetic measured on Linux, where the server and Moonglow
+  both use glibc's `sinf`, `cosf` and `atan2f`. A server on Windows
+  or macOS uses that system's C library, and Moonglow there uses its
+  own: a turn that lies within a few millionths of a degree of a tenth
+  could be cut otherwise. CI shows the two libraries do differ there:
+  Moonglow's arithmetic gives 37.9° for a Bearing of 38° on Windows
+  (38.0° on Linux) and 6.0° for 6° on macOS (5.9° on Linux), so the
+  unit test holds off-glibc turns to within a tenth. Whether the
+  game's own server there cuts as Moonglow does is unmeasured.
+  `orientation_look` run with that system's
+  client (its built-in server) would settle it. (S) (waits on a Windows
+  machine and a Mac)
 
 - **Texture replacements on meshes with materials, unmeasured
   edges** (GitHub issue 59, 2026-12-03; waiting on a client run, which
@@ -795,6 +845,19 @@ Nothing open.
 
 ## Models and textures
 
+- **The lava's DDS alone, with its rippling TXI, is left out by the
+  client; Moonglow draws it gray.** In `procedure_dds_beside_tga`
+  (`client_render/batch6.rs`) the client draws no card of the game's
+  `tde01_lava01.dds` with its TXI and no TGA, where
+  `batch6_procedure_on_dds` drew the zombie's coals and the floor stones
+  under the same procedure flat gray, as Moonglow draws all three. What
+  tells the two apart (the TXI's `channelscale`, `channeltranslate`,
+  `defaultwidth`, or `alphamean`, or the picture) is not known. No builder
+  content is known to hit it: the game's and the Abyss tileset's lava
+  have a TGA, which both now draw. Deferred because it goes beyond
+  BR87's fix and needs a client reading of its own: cards that change one
+  of those lines at a time. (S, builder report BR87, December 2026)
+
 - **A skin's vertex that no bone weighs, in a face.** Moonglow draws the face
   without the vertex's weight (a custom creature's rule). A card of it was
   drawn in the client on 2026-12-01 and not judged: by calculation its
@@ -837,6 +900,23 @@ Nothing open.
   on a dark card is left to the owner, who ruled on the gallery's rims.
   What else a builder who uses it finds wanting waits on that builder.
   (S) (a senior builder's review, October 2026)
+- **The Menu key and Shift+F10 for every context menu:** the row-copy
+  lists, the inventories, the equipment slots, the text menus, the
+  read-only GFF rows, and the Problems headings open their menu from
+  the keyboard, and the module tree, the palette, the Resources list,
+  the hak editor, the galleries, a table's column heading, Open Script,
+  and a conversation's line do not. One rule for all is
+  a change to each list's focus and keys. (M, beyond what was asked:
+  the context menu rework of 2026-12-08 reworked the menus' rows,
+  [the model](context-menus-proposal.md#7-deferred))
+- **Copy All Names in the menu of a model's textures:** the Appearance
+  panel's texture menu has Copy Name and Copy All Names, and the menu
+  of a model's or a tile's textures has Copy Name alone. (S, beyond
+  what was asked: a new row; the context menu rework of 2026-12-08)
+- **Open in Moonglow Viewer on a placed object's row of the module
+  tree:** the area view's menu of the same object has it, and the
+  tree's row and the Outliner's have not. (S, beyond what was asked: a
+  new row; the context menu rework of 2026-12-08)
 - **An editor in a window of the system's own** (GitHub issue 46, open:
   the script editor on a second monitor, beside the toolset). Any editor
   opens as a movable window with Options › General › Open editors › As
@@ -923,6 +1003,13 @@ Nothing open.
   tree no longer deletes the resource (it is a cut, which the tree does
   not take). (S) (Sacha's report on 2.5.4) (waits on the keys pressed
   in the running program: the owner's on Linux, Sacha's on his system)
+
+- **A default key for View › Wrap Lines:** it has none. Alt+Z (a
+  common one elsewhere) is free in Moonglow and in Aurora, but on macOS
+  Option+Z types a character (Ω) into the script while the text has the
+  keys; a builder can give the command any key in Options › Keyboard.
+  (S) (BR98, a builder's request) (waits on the owner's ruling: no key,
+  Alt+Z everywhere but macOS, or another key)
 
 ## NUI Creator (the review of its pull request, October 2026)
 
@@ -1395,6 +1482,23 @@ File › Project. What is left:
 
 ## Release and packaging
 
+- **Open in Moonglow Viewer from the Toolset's Flatpak** (deferred:
+  real unintended consequences). The Toolset's Flatpak cannot start a
+  program outside its sandbox, and its sandbox does not see the PATH or
+  `~/.local/bin` of the host. Thus Moonglow finds no Viewer there, and
+  the item is not on the menus (an Options path inside the sandbox
+  still works). To start the Viewer from there, Moonglow would run
+  `flatpak-spawn --host`, and the manifest would need
+  `--talk-name=org.freedesktop.Flatpak`, which lets the Toolset run any
+  program on the host: a change of the sandbox for the owner to rule
+  on. Size S. The owner's ruling T6 (Toolset 5.21).
+- **Open in Moonglow Viewer, run only here: Windows and macOS**
+  (waiting on a machine). The search order of each platform is unit
+  tested on Linux (`open_in_viewer.rs`), and the stand-in tests run on
+  Unix. Starting the real Viewer from the installer's folder on Windows
+  and from `Moonglow Viewer.app` on macOS is not checked. Size S. The
+  owner's ruling T6 (Toolset 5.21).
+
 - **Run only here: the macOS app, and an update installed from the app
   on macOS** (GitHub issue 28's install, built 2026-11-02:
   [the design](update-install-proposal.md)):
@@ -1484,13 +1588,17 @@ left, none of it in the code:
 
 ## The project's names for fields (GitHub issue 63)
 
-- **Rows that are not one top-level field have no project name:** the
-  list pages (classes, feats, special abilities, inventory, variables),
-  a creature's Visuals and Scale rows, and the tint colors. Their fields
-  are in lists or nested structs, and `[fields.<type>]` keys a field by
-  its top-level GFF label. A name for them needs a key syntax for a
-  nested label, which the ruling did not give. Deferred as beyond what
-  was asked; waiting on the owner's ruling. Size: M. (Issue 63, part 1.)
+- **What `[fields.<type>]` still cannot name:** the spells of a class
+  (lists inside each `ClassList` entry, `KnownList0` to `9` and
+  `MemorizedList0` to `9`), the Feats page's and the inventory's
+  columns (the Feats page shows one list of names, and the inventory
+  shows slots and item rows, not columns of fields), and the columns of
+  the Visuals page's texture, animation, and shader tables (lists two
+  levels down: `TextureReplace/TextureReplaceLi/...`). Issue 63's nested
+  fields named the lists, columns, struct fields, and rows that the
+  deferred entry listed (the owner's ruling NF-1: A, NF-2: A); these
+  were not among them. Deferred as beyond what was asked; waiting on a
+  builder's ask. Size: S to M. (Issue 63, part 1, nested fields.)
 
 ## Questions asked, unanswered
 
@@ -1503,6 +1611,13 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **A row whose STRING_REF no talk table has is left out, not shown as
+  `BadStrRef(N)`** (the owner's ruling SB-2 A, 2026-12-09): read on the
+  oracle (BR95), Aurora's Sky Box shows such a row (16777216 without a
+  module talk table) as `BadStrRef(16777216)`, even with a `****` label;
+  Moonglow's row lists (`GameData::named_row`, shared by every one) leave
+  it out where its label is `****`, and show the label otherwise.
 
 - **The area view swings no dangly mesh** (the owner's ruling of
   2026-11-29, "no for now"): hair, capes, robes' panels and tails swing
@@ -2762,7 +2877,10 @@ is not taken for a new gap.
   up or down with it, as the server and the client put it
   (`a_tile_s_own_height_stands_where_the_engine_puts_it`,
   `reading_tile_heights`, 2026-10-29). (Settled by the owner,
-  2026-10-29.)
+  2026-10-29.) Flatten Tiles and Shift Height's Keep connections are the
+  exception: what stands on a tile they change moves by the change of the
+  ground under it (ruling OB-1 C, 2026-12-09, [the
+  proposal](tile-heights-proposal.md)); Raise/Lower still moves none.
 - **Escape during a drag** drops it (the drag's other tools, brushes and
   pastes, drop on Escape too). Aurora's ignores it: Escape pressed before
   the button is let go changes nothing, and the object is put down where

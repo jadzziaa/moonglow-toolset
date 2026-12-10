@@ -38,6 +38,8 @@ struct Window {
     app: Moonglow,
     ctx: egui::Context,
     clock: f64,
+    /// The screen narrower by this many points (a window being resized).
+    narrower: f32,
 }
 
 impl Window {
@@ -45,7 +47,10 @@ impl Window {
     fn frame(&mut self, events: Vec<Event>) -> Duration {
         self.clock += 1.0 / 144.0;
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                SCREEN - egui::vec2(self.narrower, 0.0),
+            )),
             time: Some(self.clock),
             predicted_dt: 1.0 / 144.0,
             events,
@@ -186,7 +191,7 @@ fn editing_a_huge_script() {
     // As the desktop app runs: held to the budget.
     let mut app = h.into_state();
     app.actions.push(mg_ui::Action::OpenTab(Tab::Script(script)));
-    let mut w = Window { app, ctx: egui::Context::default(), clock: 0.0 };
+    let mut w = Window { app, ctx: egui::Context::default(), clock: 0.0, narrower: 0.0 };
     let id = egui::Id::unique(("script", script));
     let at = |w: &mut Window, from: usize, to: usize| {
         let mut state = egui::text_edit::TextEditState::load(&w.ctx, id).unwrap_or_default();
@@ -342,6 +347,42 @@ fn editing_a_huge_script() {
     std::thread::sleep(Duration::from_millis(600));
     let t = w.frame(Vec::new());
     println!("the frame the check as you type compiles in: {:.2} ms", ms(t));
+    // View › Wrap Lines (BR98): the frame that switches it on lays every
+    // line out again at the editor's width, as one that narrows it does;
+    // then typing and the cursor's keys are held to the budget as before.
+    // (The whole script again, the cursor halfway down.)
+    w.app.scripts_mut_for_test(script, &String::from_utf8_lossy(&text));
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    at(&mut w, middle, middle);
+    w.frame(Vec::new());
+    w.app.settings.wrap_script_lines = true;
+    let t = w.frame(Vec::new());
+    println!("Wrap Lines switched on (every line wrapped): {:.2} ms", ms(t));
+    held(
+        "typing, wrapped",
+        w.frames("typing a character, wrapped", count, |_| vec![Event::Text("x".into())]),
+    );
+    held(
+        "cursor, wrapped",
+        w.frames("the cursor down a row, wrapped", count, |_| {
+            vec![key(Key::ArrowDown, Modifiers::NONE)]
+        }),
+    );
+    let mut resized = Vec::new();
+    for n in 1..=10 {
+        w.narrower = 4.0 * n as f32;
+        resized.push(w.frame(Vec::new()));
+    }
+    w.narrower = 0.0;
+    resized.sort();
+    println!(
+        "the window 4 points narrower a frame, wrapped: median {:.2} ms, worst {:.2} ms",
+        ms(resized[resized.len() / 2]),
+        ms(*resized.last().unwrap())
+    );
+    w.app.settings.wrap_script_lines = false;
 
     let over: Vec<String> = medians
         .iter()
@@ -475,7 +516,7 @@ fn the_creature_wizard_at_each_step() {
     app.open_module(&path);
     let count: usize =
         std::env::var("EDITOR_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(200);
-    let mut w = Window { app, ctx: egui::Context::default(), clock: 0.0 };
+    let mut w = Window { app, ctx: egui::Context::default(), clock: 0.0, narrower: 0.0 };
     w.frame(Vec::new());
     let mut medians = Vec::new();
     for page in 0..9 {
@@ -536,7 +577,7 @@ fn a_wide_creature_every_page_drawn() {
     app.actions.push(mg_ui::Action::OpenTab(Tab::Blueprint(key)));
     let count: usize =
         std::env::var("EDITOR_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(200);
-    let mut w = Window { app, ctx: egui::Context::default(), clock: 0.0 };
+    let mut w = Window { app, ctx: egui::Context::default(), clock: 0.0, narrower: 0.0 };
     // (Its pictures read and its pages measured: a few seconds' frames.)
     let t = Instant::now();
     w.frame(Vec::new());

@@ -161,9 +161,16 @@ fn placeable_editor_fills_its_inventory() {
     // ask).
     assert_eq!(
         menu_items(&h, "Properties"),
-        ["Cut", "Copy", "Paste", "Remove", "Find in Palette", "Properties"]
+        [
+            "Find in Palette",
+            "Cut Ctrl+X",
+            "Copy Ctrl+C",
+            "Paste Ctrl+V",
+            "Remove Delete",
+            "Properties"
+        ]
     );
-    h.get_by_label("Copy").click();
+    h.get_by_label("Copy Ctrl+C").click();
     h.run();
     assert_eq!(h.state().item_clip.len(), 1);
     h.get_by_label("Paste (1)").click();
@@ -465,7 +472,7 @@ fn find_in_palette_chooses_an_item_s_blueprint() {
     open_menu(&mut h, at);
     assert_eq!(
         menu_items(&h, "Properties"),
-        ["To Backpack", "Cut", "Copy", "Remove", "Find in Palette", "Properties"]
+        ["Find in Palette", "To Backpack", "Cut", "Copy", "Remove Delete", "Properties"]
     );
     h.get_by_label("Find in Palette").click();
     settle(&mut h);
@@ -752,7 +759,7 @@ fn a_held_item_s_properties_open_from_the_inventory() {
         assert!(started.elapsed() < SETTLE_TIME, "the page's parts");
         settle(&mut h);
     }
-    assert!(h.query_by_label("Scale: One More").is_none(), "no Scale for one held");
+    assert!(h.query_by_label("ScaleX: One More").is_none(), "no Scale for one held");
     // Changed there, it is changed in the chest.
     let set = Edit::SetField {
         key: git,
@@ -1709,7 +1716,7 @@ fn a_placed_object_s_item_is_pasted_as_it_is() {
         });
     }
     h.run_steps(3);
-    h.get_by_label("Copy").click();
+    h.get_by_label("Copy Ctrl+C").click();
     h.run_steps(2);
     // Pasted into the bandit's backpack (its window at the left).
     let paste = h
@@ -2126,9 +2133,9 @@ fn several_items_copied_cut_and_pasted() {
         });
     }
     settle(&mut s.h);
-    let menu: Vec<_> = s.h.query_all_by_label("Cut").map(|n| n.rect()).collect();
+    let menu: Vec<_> = s.h.query_all_by_label("Cut Ctrl+X").map(|n| n.rect()).collect();
     assert!(!menu.is_empty(), "Cut in the row's menu");
-    s.h.get_by_label("Copy").click();
+    s.h.get_by_label("Copy Ctrl+C").click();
     settle(&mut s.h);
     let clip: Vec<_> = s.h.state().item_clip.iter().map(tag).collect();
     assert_eq!(clip, ["ITEM_A", "ITEM_C"], "both, in their order");
@@ -2149,12 +2156,12 @@ fn several_items_copied_cut_and_pasted() {
     assert_eq!(s.all(), before, "one step");
     // Copy on the second, not selected: that one alone.
     let row = s.chest_row(1);
-    menu_of_at(&mut s.h, row, "Copy");
+    menu_of_at(&mut s.h, row, "Copy Ctrl+C");
     let clip: Vec<_> = s.h.state().item_clip.iter().map(tag).collect();
     assert_eq!(clip, ["ITEM_B"]);
     // Cut, from the first's menu: both selected, taken in one step.
     let row = s.chest_row(0);
-    menu_of_at(&mut s.h, row, "Cut");
+    menu_of_at(&mut s.h, row, "Cut Ctrl+X");
     assert_eq!(s.tags_in_chest(), ["ITEM_B"], "{:?}", s.h.state().log.entries);
     let clip: Vec<_> = s.h.state().item_clip.iter().map(tag).collect();
     assert_eq!(clip, ["ITEM_A", "ITEM_C"]);
@@ -2171,7 +2178,7 @@ fn several_items_copied_cut_and_pasted() {
     settle(&mut s.h);
     assert_eq!(s.tags_in_chest(), ["ITEM_B", "ITEM_A", "ITEM_C"]);
     let row = s.chest_row(0);
-    menu_of_at(&mut s.h, row, "Copy");
+    menu_of_at(&mut s.h, row, "Copy Ctrl+C");
     let clip: Vec<_> = s.h.state().item_clip.iter().map(tag).collect();
     assert_eq!(clip, ["ITEM_B"], "no selection left from before");
     s.undo();

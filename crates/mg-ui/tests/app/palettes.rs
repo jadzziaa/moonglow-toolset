@@ -1450,7 +1450,7 @@ fn add_to_palette_create_waypoint_and_set() {
 #[test]
 fn update_instances_remakes_placed_sounds() {
     use mg_edit::{Command, Edit, GffPath};
-    let Some((mut h, area)) = area_harness("update-instances") else { return };
+    let Some((mut h, area)) = area_ui_harness("update-instances") else { return };
     // A custom sound blueprint (a copy of hawkcry) placed twice, then its
     // volume changed.
     let game = h.state().game.as_deref().unwrap();
@@ -3196,18 +3196,19 @@ fn the_palette_s_blueprint_menu_groups_its_commands_in_submenus() {
     h.get_by_label("Gate A").click_secondary();
     h.run_steps(3);
     let top = menu_items(&h, "Delete");
-    assert!(top[0].starts_with("New "), "the type's wizard first: {top:?}");
+    // (The type's wizard in the New group, after the row's own commands.)
+    assert!(top[6].starts_with("New "), "the type's wizard: {top:?}");
     assert_eq!(
-        top[1..],
+        [&top[..6], &top[7..]].concat(),
         [
             "Edit",
-            "Export…",
-            "Edit Copy…",
-            "Replace Selected",
-            "Add to Favorites",
             "Find References",
-            "Copy",
+            "Replace Selected",
             "Update Instances",
+            "Copy",
+            "Edit Copy…",
+            "Add to Favorites",
+            "Export…",
             "Delete"
         ],
         "{top:?}"
@@ -3263,7 +3264,7 @@ fn palette_labels(
 /// Gallery's pictures made plain). One opened before it stays open.
 #[test]
 fn a_search_cleared_leaves_the_categories_as_they_were() {
-    let Some((mut h, _area)) = area_harness("palette-search-folds") else { return };
+    let Some((mut h, _area)) = area_ui_harness("palette-search-folds") else { return };
     {
         let p = &mut h.state_mut().palette;
         p.kind = mg_module::palette::BlueprintKind::Placeable;
@@ -3394,7 +3395,7 @@ fn a_search_s_categories_out_of_sight_keep_their_room() {
 /// was before the search.
 #[test]
 fn the_tiles_palette_s_search_cleared_leaves_its_headings_as_they_were() {
-    let Some((mut h, _area)) = area_harness("tiles-search-folds") else { return };
+    let Some((mut h, _area)) = area_ui_harness("tiles-search-folds") else { return };
     h.state_mut().palette.tiles = true;
     h.state_mut().palette.filter.clear();
     h.state_mut().settings.palette_gallery = true;
@@ -3556,20 +3557,14 @@ fn the_palette_groups_blueprints_by_the_project_s_groupings() {
     assert!(open(&h).iter().any(|k| k == "utp/standard/@kind/Treasure"), "{:?}", open(&h));
     assert!(!open(&h).iter().any(|k| k.starts_with("utp/standard/0")), "no category's");
 
-    // Each palette type its own: the doors have no grouping (no Group
-    // by; in the narrow dock, Narrow's row with Category alone, grayed);
+    // Each palette type its own: the doors have none of the project's
+    // groupings (Group by offers Category and the built-in Source alone);
     // the waypoints are by Category until asked.
     h.state_mut().palette.kind = BlueprintKind::Door;
     settle(&mut h);
-    // (Narrow, the row is there, its one choice grayed; wide, no row.)
     let rows: Vec<bool> =
         h.query_all_by_value("Category").map(|n| n.accesskit_node().is_disabled()).collect();
-    match palette_types(&h)
-        .is_some_and(|n| n.accesskit_node().role() == egui::accesskit::Role::ComboBox)
-    {
-        true => assert_eq!(rows, [true], "no grouping among the doors: Category alone, grayed"),
-        false => assert!(rows.is_empty(), "no grouping among the doors: no Group by"),
-    }
+    assert_eq!(rows, [false], "among the doors, Group by has Source to offer");
     h.state_mut().palette.kind = BlueprintKind::Waypoint;
     h.state_mut().palette.custom = true;
     settle(&mut h);
@@ -4570,4 +4565,83 @@ fn delete_category_takes_the_builder_s_own() {
     let found = written();
     assert_eq!(in_category(&found, shrines), both);
     assert_eq!(in_category(&found, ruins), Some(Vec::new()));
+}
+
+/// With a tile chosen in the tiles palette (its Gallery's picture or its
+/// list's row clicked), W, A, S, and D still move the area's camera: the
+/// picture grid's focus keeps the arrows, not the letters (br88).
+#[test]
+fn wasd_moves_the_camera_with_a_tile_chosen_in_the_tiles_palette() {
+    use egui::accesskit::Role;
+    let Some((mut h, area)) = area_harness("tiles-gallery-wasd") else { return };
+    h.set_size(egui::vec2(1600.0, 1400.0));
+    h.state_mut().palette.tiles = true;
+    h.state_mut().settings.palette_gallery = true;
+    show_palette(h.state_mut());
+    settle(&mut h);
+    h.state_mut().palette.filter = "wall".into();
+    settle(&mut h);
+    let target = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].orbit.unwrap().target;
+    let hold = |h: &mut Harness<'_, Moonglow>, key: egui::Key| {
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.event(event(true));
+        h.run_steps(4);
+        h.event(event(false));
+        h.run_steps(1);
+    };
+    // The pointer in the area's view: its camera takes the keys.
+    let centre = screen(&h, area, glam::Vec3::new(20.0, 20.0, 0.0));
+    h.hover_at(centre);
+    h.run_steps(2);
+    // A picture of the Gallery clicked: the tile chosen, its grid focused.
+    let count = h
+        .query_all_by(|n| n.role() == Role::List && n.label().as_deref() == Some("Tiles"))
+        .next()
+        .and_then(|g| g.accesskit_node().data().size_of_set())
+        .expect("a grid of tiles");
+    h.get_by(|n| {
+        n.role() != Role::List
+            && n.data().size_of_set() == Some(count)
+            && n.data().position_in_set() == Some(1)
+    })
+    .click();
+    settle(&mut h);
+    assert!(h.state().palette.tile_brush.is_some(), "a tile chosen");
+    let palette_at = h.ctx.pointer_hover_pos().unwrap();
+    for at in [palette_at, centre] {
+        h.hover_at(at);
+        h.run_steps(2);
+        for key in [egui::Key::W, egui::Key::A, egui::Key::S, egui::Key::D] {
+            let start = target(&h);
+            hold(&mut h, key);
+            let moved = target(&h) - start;
+            assert!(moved.length() > 0.1, "{key:?} moves the camera (pointer at {at:?})");
+        }
+    }
+    assert!(h.state().palette.tile_brush.is_some(), "the tile still chosen");
+    // The arrows stay the grid's while it has the focus.
+    let start = target(&h);
+    hold(&mut h, egui::Key::ArrowUp);
+    assert_eq!(target(&h), start, "the arrows are the grid's");
+    // The list: a tile's row clicked, the same.
+    h.state_mut().settings.palette_gallery = false;
+    settle(&mut h);
+    h.query_all_by(|n| {
+        n.role() != Role::List && n.label().is_some_and(|l| l.to_lowercase().contains("wall"))
+    })
+    .find(|n| n.rect().left() > centre.x)
+    .expect("a row of the list")
+    .click();
+    settle(&mut h);
+    h.hover_at(centre);
+    h.run_steps(2);
+    let start = target(&h);
+    hold(&mut h, egui::Key::W);
+    assert!((target(&h) - start).length() > 0.1, "W moves the camera after the list's click");
 }

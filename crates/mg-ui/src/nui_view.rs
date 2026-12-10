@@ -56,9 +56,10 @@ pub(crate) const SOURCE_SHARE: f32 = 640.0 / 1018.0;
 pub(crate) const SOURCE_WIDTH: f32 = 420.0;
 
 /// The source group's text laid out: what it was laid out for (its draft's
-/// count of changes, egui's fonts made, the points per pixel), its colors, and
-/// the galley.
-type SourceGalley = ((u64, u64, f32), crate::script_view::Palette, std::sync::Arc<egui::Galley>);
+/// count of changes, egui's fonts made, the points per pixel, the width its
+/// lines are wrapped at), its colors, and the galley.
+type SourceGalley =
+    ((u64, u64, f32, Option<f32>), crate::script_view::Palette, std::sync::Arc<egui::Galley>);
 
 /// What a NUI Creator tab keeps between frames.
 #[derive(Default)]

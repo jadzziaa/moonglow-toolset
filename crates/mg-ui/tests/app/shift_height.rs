@@ -106,10 +106,7 @@ fn shift_height_from_the_edit_menu_all_tiles_and_refused() {
     let step = step(&h);
     let before = (heights(&mut h, area), waypoint_z(&mut h, area));
     let open = |h: &mut Harness<'_, Moonglow>| {
-        h.get_by_label("Edit").click();
-        h.run_steps(2);
-        h.get_by_label("Shift Height…").click();
-        settle(h);
+        menu_sub_command(h, "Edit", "Tile Heights", "Shift Height…");
     };
     open(&mut h);
     {
@@ -215,4 +212,102 @@ fn look_shift_height_border() {
             settle(&mut h);
         }
     }
+}
+
+/// Keep connections (builder request BR94; the owner's rulings KC-1 A to
+/// KC-3 A and OB-1 C): off by default, a check box under Tiles that only
+/// Selected takes; checked, it is kept in the settings (and into the next
+/// run). OK on one tile raised a step raises it and the eight tiles
+/// around become slopes up to it, as the window says before OK and the
+/// log after, one step of Undo; the waypoint on the tile goes a step up,
+/// the one on a slope around ends on the new ground under it (its
+/// tile's lowest corner stays at 0, but the ground there rose), and the one
+/// farther away stays. A shift below height 0 is refused in the window,
+/// OK can't be pressed and nothing is written.
+#[test]
+fn keep_connections_raises_the_tiles_around() {
+    let prepare = hills(&[], &[[25.0, 25.0], [18.0, 18.0], [5.0, 5.0]]);
+    let Some((mut h, area)) =
+        area_ui_harness_with("shift-height-keep", "ttr01", None, 6, None, &prepare)
+    else {
+        return;
+    };
+    let step = step(&h);
+    assert!(!h.state().settings.keep_connections, "off at first");
+    area_click(&mut h, "Select Tiles");
+    settle(&mut h);
+    h.state_mut().area_views.get_mut(&area).unwrap().tile_selection = vec![(2, 2)];
+    h.run_steps(2);
+    let open = |h: &mut Harness<'_, Moonglow>| {
+        menu_sub_command(h, "Edit", "Tile Heights", "Shift Height…");
+    };
+    open(&mut h);
+    assert!(!draft(&mut h).keep);
+    h.get_by_label("Keep connections").click();
+    settle(&mut h);
+    assert!(draft(&mut h).keep && h.state().settings.keep_connections, "kept in the settings");
+    assert!(h.query_by_label("8 tiles around change").is_some(), "{:?}", draft(&mut h).preview);
+    let before = (tile_heights(&mut h, area), waypoints(&mut h, area));
+    let tile = |h: &mut Harness<'_, Moonglow>| {
+        let ws = h.state_mut().ws.as_mut().unwrap();
+        let are = ws.doc(&ResKey::new(area, ResType::ARE)).unwrap();
+        are.root.list("Tile_List").unwrap()[2 * 6 + 2].clone()
+    };
+    let was = tile(&mut h);
+    let depth = h.state().ws.as_ref().unwrap().undo_depth();
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    assert!(h.state().shift_height.is_none(), "closed");
+    // The tile raised keeps its own tile, turn, lights and look.
+    let mut want = was.clone();
+    let up = was.integer("Tile_Height").unwrap() + 1;
+    want.set("Tile_Height", mg_gff::Value::Int(up as i32));
+    assert_eq!(tile(&mut h), want);
+    assert_eq!(h.state().ws.as_ref().unwrap().undo_depth(), depth + 1, "one step");
+    let notice = h.state().log.entries.last().map(|e| e.1.clone()).unwrap_or_default();
+    assert!(
+        notice.contains(
+            "Shift Height: 1 selected tile raised 1 step, with what stands on them; 8 tiles \
+             around changed to keep the ground joined."
+        ),
+        "{notice}"
+    );
+    let now = waypoints(&mut h, area);
+    assert!((now[0].z - (before.1[0].z + step)).abs() < 1e-3, "a step up: {:?}", now[0]);
+    let slope = ground_at(&h, area, now[1]);
+    assert!((now[1].z - slope).abs() < 1e-3, "on the slope: {} against {slope}", now[1].z);
+    // (Its tile's lowest corner stayed at 0: it moved with the ground, as
+    // ttr01's bank there rose, not with the tile's own height.)
+    assert!(now[1].z > before.1[1].z + 0.1, "{:?} from {:?}", now[1], before.1[1]);
+    assert_eq!(now[2], before.1[2], "a tile that did not change");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    settle(&mut h);
+    assert_eq!((tile_heights(&mut h, area), waypoints(&mut h, area)), before, "one Undo");
+    // Open again: still checked. Below 0: refused before OK.
+    open(&mut h);
+    assert!(draft(&mut h).keep, "remembered");
+    draft(&mut h).by = -1;
+    settle(&mut h);
+    assert!(
+        h.query_by_label_contains("Refused: a corner would go below height 0").is_some(),
+        "{:?}",
+        draft(&mut h).preview
+    );
+    assert!(h.get_by_label("OK").accesskit_node().is_disabled());
+    // All: the box can't be checked.
+    h.get_by_label("All").click();
+    settle(&mut h);
+    assert!(h.get_by_label("Keep connections").accesskit_node().is_disabled());
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+    assert_eq!(tile_heights(&mut h, area), before.0, "nothing written");
+    // Saved and read again as the desktop app does.
+    let saved = h.state().settings.saved_text();
+    assert!(saved.contains("keep_connections:true"), "{saved}");
+    let file = mg_testkit::scratch_dir("ui-keep-connections").join("app.ron");
+    let map: std::collections::HashMap<String, String> =
+        [("moonglow-settings".to_string(), saved)].into_iter().collect();
+    std::fs::write(&file, ron::to_string(&map).unwrap()).unwrap();
+    let read = mg_ui::Settings::read_eframe(&file, "moonglow-settings");
+    assert!(read.settings.keep_connections && read.unread.is_empty());
 }

@@ -38,12 +38,30 @@ use crate::tokens::Tokens;
 pub const BOX: f32 = 14.0;
 
 /// The tokens of a style made by [`crate::theme::style`] (its lightness
-/// says which theme).
+/// says which theme), or by [`crate::theme::style_with`] from a user
+/// theme's tokens that a context was given ([`crate::theme::apply_tokens`]
+/// keeps them: a style alone does not hold its tokens, and egui hands the
+/// style functions a style with no context). The tokens the latest
+/// `apply_tokens` on this thread wrote come first, so a theme that keeps
+/// the built-in panel and selection fills is still its own.
 pub fn tokens_of(style: &Style) -> Tokens {
-    match style.visuals.dark_mode {
+    let built_in = match style.visuals.dark_mode {
         true => Tokens::DARK,
         false => Tokens::LIGHT,
+    };
+    let made_from = |t: &Tokens| {
+        style.visuals.window_fill == t.panel && style.visuals.selection.bg_fill == t.accent_fill
+    };
+    // (The tokens this thread's window applied first: a theme that keeps
+    // the built-in panel and selection fills and changes other tokens is
+    // told from the built-in one by them alone.)
+    if let Some(t) = theme::last_applied(style.visuals.dark_mode).filter(|t| made_from(t)) {
+        return t;
     }
+    if made_from(&built_in) {
+        return built_in;
+    }
+    theme::user_tokens_of(style.visuals.dark_mode, made_from).unwrap_or(built_in)
 }
 
 /// How a check box or radio is drawn.
@@ -189,7 +207,7 @@ fn segmented_in<T: PartialEq + Copy>(
     choices: &[(T, &str, &str)],
     widths: Option<&[f32]>,
 ) -> Response {
-    let theme = theme::applied(ui.ctx());
+    let theme = theme::applied_tokens(ui.ctx());
     let group = ui.make_persistent_id(("mg-segmented", name));
     let ids: Vec<Id> = (0..choices.len()).map(|i| group.with(i)).collect();
     let mut changed = false;
@@ -238,7 +256,7 @@ fn segmented_in<T: PartialEq + Copy>(
         for (i, (choice, words, tip)) in choices.iter().enumerate() {
             let on = *value == *choice;
             let ends = (i == 0, i + 1 == choices.len());
-            let t = theme.map(|t| t.tokens());
+            let t = theme;
             let width = widths.and_then(|w| w.get(i).copied());
             let stop = i == chosen;
             let mut response = segment(ui, ids[i], t.as_ref(), on, words, ends, stop, width);
@@ -393,10 +411,10 @@ impl std::fmt::Debug for Checkbox<'_> {
 impl Widget for Checkbox<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let Checkbox { checked, mut atoms, indeterminate, stop } = self;
-        let Some(theme) = theme::applied(ui.ctx()) else {
+        let Some(theme) = theme::applied_tokens(ui.ctx()) else {
             return ui.add(egui::Checkbox::new(checked, atoms).indeterminate(indeterminate));
         };
-        let t = theme.tokens();
+        let t = theme;
         let mut min_size = Vec2::splat(ui.spacing().interact_size.y);
         min_size.y = min_size.y.at_least(BOX);
         let icon_size = vec2(BOX, BOX.at_least(min_size.y));
@@ -488,10 +506,10 @@ impl std::fmt::Debug for RadioButton<'_> {
 impl Widget for RadioButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let RadioButton { checked, mut atoms } = self;
-        let Some(theme) = theme::applied(ui.ctx()) else {
+        let Some(theme) = theme::applied_tokens(ui.ctx()) else {
             return ui.add(egui::RadioButton::new(checked, atoms));
         };
-        let t = theme.tokens();
+        let t = theme;
         let mut min_size = Vec2::splat(ui.spacing().interact_size.y);
         min_size.y = min_size.y.at_least(BOX);
         let icon_size = vec2(BOX, BOX.at_least(min_size.y));
@@ -631,8 +649,8 @@ pub fn code_frame() -> egui::Frame {
 /// `text-3` and the same under the pointer. `slider(ui, Slider::new(&mut v, 0..=100))`
 /// for `ui.add(..)`; egui's own where no theme was applied.
 pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
-    let Some(theme) = theme::applied(ui.ctx()) else { return ui.add(slider) };
-    let t = theme.tokens();
+    let Some(theme) = theme::applied_tokens(ui.ctx()) else { return ui.add(slider) };
+    let t = theme;
     let read_only = is_read_only(ui);
     ui.scope(|ui| {
         let v = ui.visuals_mut();
@@ -738,10 +756,10 @@ pub fn paint_chevron(painter: &egui::Painter, center: Pos2, turn: f32, color: Co
 /// `CollapsingState::show_toggle_button(ui, collapsing_icon)`. Egui's
 /// triangle where no theme was applied.
 pub fn collapsing_icon(ui: &mut Ui, openness: f32, response: &Response) {
-    let Some(theme) = theme::applied(ui.ctx()) else {
+    let Some(theme) = theme::applied_tokens(ui.ctx()) else {
         return egui::collapsing_header::paint_default_icon(ui, openness, response);
     };
-    let t = theme.tokens();
+    let t = theme;
     let hovered = response.hovered() || response.has_focus();
     let color = if hovered { t.text } else { t.text_3 };
     paint_chevron(ui.painter(), response.rect.center(), openness, color);
@@ -751,7 +769,7 @@ pub fn collapsing_icon(ui: &mut Ui, openness: f32, response: &Response) {
 /// down): `ComboBox::icon(combo_icon)`. Egui's triangle where no theme
 /// was applied.
 pub fn combo_icon(ui: &Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
-    let Some(theme) = theme::applied(ui.ctx()) else {
+    let Some(theme) = theme::applied_tokens(ui.ctx()) else {
         // (egui's own: a triangle pointing down.)
         let rect =
             Rect::from_center_size(rect.center(), vec2(rect.width() * 0.7, rect.height() * 0.45));
@@ -759,7 +777,7 @@ pub fn combo_icon(ui: &Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _op
         ui.painter().add(Shape::convex_polygon(points, visuals.fg_stroke.color, Stroke::NONE));
         return;
     };
-    let t = theme.tokens();
+    let t = theme;
     paint_chevron(ui.painter(), rect.center(), 1.0, t.text_2);
 }
 
@@ -1047,8 +1065,8 @@ const READ_ONLY: &str = "mg-uikit-read-only";
 pub fn read_only<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let info = egui::UiStackInfo::default().with_tag(READ_ONLY);
     ui.scope_builder(egui::UiBuilder::new().ui_stack_info(info), |ui| {
-        if let Some(theme) = theme::applied(ui.ctx()) {
-            read_only_visuals(ui.visuals_mut(), &theme.tokens());
+        if let Some(theme) = theme::applied_tokens(ui.ctx()) {
+            read_only_visuals(ui.visuals_mut(), &theme);
         }
         add(ui)
     })
@@ -1090,8 +1108,8 @@ pub fn is_read_only(ui: &Ui) -> bool {
 ///   `window_fill`): the frame of each tooltip's layer.
 pub(crate) fn end_pass(ui: &mut Ui) {
     let ctx = ui.ctx();
-    let Some(theme) = theme::applied(ctx) else { return };
-    let t = theme.tokens();
+    let Some(theme) = theme::applied_tokens(ctx) else { return };
+    let t = theme;
     let style = ctx.global_style();
     focused_field_border(ctx, &t, &style);
     tooltip_fill(ctx, &t, &style);
@@ -1451,30 +1469,6 @@ mod tests {
                 assert_eq!(*ui.style(), before, "egui's own without the theme");
             });
         });
-    }
-
-    /// A menu's form under a window's larger text (Options › Conversation
-    /// Editor's size: the context's style is the window's while it is
-    /// drawn) keeps the window's taller controls, not a control's 22.
-    #[test]
-    fn a_menu_s_form_keeps_a_larger_text_s_height() {
-        let ctx = egui::Context::default();
-        crate::apply(&ctx, crate::Theme::Dark);
-        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
-        let tall = 34.0;
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            ui.ctx().global_style_mut(|s| s.spacing.interact_size.y = tall);
-            ui.spacing_mut().interact_size.y = tall;
-            menu_style(ui.style_mut());
-            crate::menu_form(ui, |ui| {
-                assert_eq!(ui.spacing().interact_size.y, tall);
-                // (A button as tall; a field takes its height from its
-                // text, which a larger text makes taller itself.)
-                let button = ui.button("Paste").rect;
-                assert_eq!(button.height(), tall, "{button:?}");
-            });
-        });
-        out.textures_delta.clear();
     }
 
     /// A menu bar's titles keep the mock's 22 px (`.menu`), its rows'

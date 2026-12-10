@@ -6,6 +6,8 @@
 
 #[path = "../area_common/mod.rs"]
 mod area_common;
+#[path = "../shared_game/mod.rs"]
+mod shared_game;
 
 #[path = "../area_values.rs"]
 mod area_values;

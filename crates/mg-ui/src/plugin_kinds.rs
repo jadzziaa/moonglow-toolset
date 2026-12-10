@@ -168,6 +168,75 @@ impl PanelState {
     }
 }
 
+/// A panel shown as a page of Properties (API 0.15): its plugin, its
+/// panel, and what the page shows (the object or blueprint, then those
+/// edited together with it).
+pub type PageKey = (String, String, Vec<Selected>);
+
+/// A page of Properties as the window has it: its panel's state, as a
+/// pane's, and the pass and the time it was last drawn in.
+#[derive(Debug)]
+pub struct PageState {
+    pub panel: PanelState,
+    pub(crate) drawn_in: u64,
+    pub(crate) drawn_at: Instant,
+}
+
+impl Default for PageState {
+    fn default() -> PageState {
+        PageState { panel: PanelState::default(), drawn_in: 0, drawn_at: Instant::now() }
+    }
+}
+
+impl PageState {
+    /// Whether it was drawn in the pass before `pass` (or in it): in
+    /// sight, to be kept up to date.
+    pub(crate) fn shown(&self, pass: u64) -> bool {
+        self.drawn_in + 1 >= pass
+    }
+}
+
+/// How long a page out of sight (scrolled away on one scroll, its window
+/// behind another tab) keeps what it showed: shown again within it, it
+/// draws that at once, and again only if the module changed.
+pub const PAGE_KEPT: Duration = Duration::from_secs(30);
+
+/// Whose state a panel's is: a pane's (by plugin and panel id), or a
+/// page's of Properties.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PanelOf {
+    Pane((String, String)),
+    Page(PageKey),
+}
+
+impl PanelOf {
+    pub(crate) fn plugin(&self) -> &str {
+        match self {
+            PanelOf::Pane((p, _)) | PanelOf::Page((p, _, _)) => p,
+        }
+    }
+
+    pub(crate) fn panel(&self) -> &str {
+        match self {
+            PanelOf::Pane((_, p)) | PanelOf::Page((_, p, _)) => p,
+        }
+    }
+}
+
+/// What a page's render runs on: `ctx.selection` what its Properties
+/// show, `ctx.open` the first, with `together` where they are several.
+pub(crate) fn page_selection(on: &[Selected]) -> mg_plugin::Selection {
+    let (open, together) = page_open(on).map_or((None, Vec::new()), |(o, t)| (Some(o), t));
+    mg_plugin::Selection { selected: on.to_vec(), open, together }
+}
+
+/// A page's `ctx.open`: the first of what it shows, and each of them
+/// where they are several (else none).
+pub(crate) fn page_open(on: &[Selected]) -> Option<(Selected, Vec<Selected>)> {
+    let together = if on.len() > 1 { on.to_vec() } else { Vec::new() };
+    Some((on.first()?.clone(), together))
+}
+
 /// How long the module has to stay as it is before a panel that follows
 /// its edits is drawn again: a drag's steps, typing, edit after edit, draw
 /// it once, after them.
@@ -195,7 +264,8 @@ impl crate::plugins::Plugins {
     /// Stops the panels' renders under way (the game's data is to change:
     /// they hold it), each to be drawn again after.
     pub(crate) fn stop_panels(&mut self) {
-        for state in self.panels.values_mut() {
+        let pages = self.pages.values_mut().map(|p| &mut p.panel);
+        for state in self.panels.values_mut().chain(pages) {
             if let Some((_, stop)) = &state.running {
                 stop.store(true, Ordering::Relaxed);
                 state.stale = true;
@@ -210,7 +280,29 @@ impl crate::plugins::Plugins {
                 state.stale = true;
             }
         }
+        for ((p, _, _), page) in self.pages.iter_mut() {
+            if p == plugin {
+                page.panel.stale = true;
+            }
+        }
         self.layers.stale(plugin);
+    }
+
+    /// The state of a pane's panel, or of a page's.
+    pub(crate) fn panel_state(&mut self, of: &PanelOf) -> Option<&mut PanelState> {
+        match of {
+            PanelOf::Pane(key) => self.panels.get_mut(key),
+            PanelOf::Page(key) => self.pages.get_mut(key).map(|p| &mut p.panel),
+        }
+    }
+
+    /// Whether a panel's render is under way or waits for edits to stop,
+    /// or a page shown waits for its first.
+    pub(crate) fn panels_under_way(&self) -> bool {
+        let busy = |p: &PanelState| p.drawing() || p.waiting();
+        let pass = self.pages_pass;
+        self.panels.values().any(busy)
+            || (self.pages.values()).any(|p| p.shown(pass) && (busy(&p.panel) || p.panel.stale))
     }
 }
 
@@ -240,9 +332,12 @@ impl Moonglow {
                 Added::Wizard => {
                     out.extend(m.wizards.iter().map(|e| entry(&e.id, &e.title, &e.hint, &[])))
                 }
-                Added::Panel => {
-                    out.extend(m.panels.iter().map(|e| entry(&e.id, &e.title, &e.hint, &[])))
-                }
+                // (A page of Properties is not a pane: Properties shows it.)
+                Added::Panel => out.extend(
+                    (m.panels.iter())
+                        .filter(|e| e.place == mg_plugin::PanelPlace::Dock)
+                        .map(|e| entry(&e.id, &e.title, &e.hint, &[])),
+                ),
             }
         }
         out
@@ -398,11 +493,12 @@ impl Moonglow {
         self.run_plugin(name, decl.title, false, None, Some(keeper), run);
     }
 
-    /// Draws the open panels again where they are stale: by their
-    /// Refresh, a job of their plugin's, or (as their manifest says) the
-    /// module changed or what is selected. Their renders' results are
-    /// taken in. Called once a frame; runs no plugin code in it, unless
-    /// jobs run to their end at once (tests).
+    /// Draws the open panels, and the pages of Properties drawn in the
+    /// pass before, again where they are stale: by their Refresh, a job of
+    /// their plugin's, or (as their manifest says; a page always after
+    /// edits) the module changed or what is selected. Their renders'
+    /// results are taken in. Called once a frame; runs no plugin code in
+    /// it, unless jobs run to their end at once (tests).
     pub(crate) fn panels_frame(&mut self, ctx: &egui::Context) {
         let open: Vec<(String, String)> = (self.dock.iter_all_tabs())
             .filter_map(|(_, t)| match t {
@@ -418,107 +514,149 @@ impl Moonglow {
             }
             keep
         });
+        // (So are the pages not drawn for a while: their Properties closed,
+        // or showing other objects. One out of sight for a moment keeps
+        // what it showed, its render under way stopped.)
+        let pass = ctx.cumulative_pass_nr();
+        self.plugins.pages_pass = pass;
+        self.plugins.pages.retain(|_, page| {
+            let shown = page.shown(pass);
+            if !shown && let Some((_, stop)) = &page.panel.running {
+                stop.store(true, Ordering::Relaxed);
+                page.panel.running = None;
+                page.panel.stale = true;
+            }
+            shown || page.drawn_at.elapsed() < PAGE_KEPT
+        });
         if self.ws.is_none() {
             return;
         }
         let revision = self.ws.as_ref().map(mg_edit::Workspace::revision);
+        let mut due = Vec::new();
         for key in open {
-            let (on_edits, on_selection) = match self
-                .enabled_plugins()
-                .into_iter()
-                .find(|p| p.manifest.id == key.0)
-                .and_then(|p| p.manifest.panels.iter().find(|d| d.id == key.1))
-            {
-                Some(decl) => (decl.on_edits, decl.on_selection),
-                None => continue,
-            };
-            let selection = on_selection.then(|| self.plugin_selection());
-            let should_start = {
-                let state = self.plugins.panels.entry(key.clone()).or_default();
-                // Its render's result, when it has come.
-                if let Some((rx, _)) = &state.running {
-                    match rx.try_recv() {
-                        Ok(result) => {
-                            state.running = None;
-                            state.took = state.began.map(|b| b.elapsed());
-                            match result {
-                                // (Stopped for the game's data: drawn again.)
-                                Err(PluginError::Canceled(_)) => state.stale = true,
-                                r => state.took(r.map_err(|e| e.to_string())),
-                            }
-                        }
-                        Err(TryRecvError::Empty) => {}
-                        Err(TryRecvError::Disconnected) => {
-                            state.running = None;
-                            state.shown = Some(Err("its render stopped".into()));
-                        }
-                    }
-                }
-                if on_edits && state.revision.is_some() && state.revision != revision {
-                    // (Edits that come one after another, a drag's, draw it
-                    // once, when they stop; with jobs run to their end at
-                    // once, at once.)
-                    let now = Instant::now();
-                    if state.seen != revision {
-                        state.seen = revision;
-                        state.quiet_at = Some(now + PANEL_QUIET);
-                    }
-                    match state.quiet_at {
-                        _ if !self.background_jobs => state.stale = true,
-                        Some(t) if now >= t => state.stale = true,
-                        Some(t) => ctx.request_repaint_after(t - now),
-                        None => state.stale = true,
-                    }
-                }
-                if let Some(s) = &selection
-                    && *s != state.selection
-                {
-                    state.stale = true;
-                }
-                if !state.stale || state.running.is_some() || self.job.is_some() {
-                    false
-                } else {
-                    state.stale = false;
-                    state.drawn += 1;
-                    state.quiet_at = None;
-                    state.revision = revision;
-                    state.seen = revision;
-                    state.selection = selection.unwrap_or_default();
-                    state.began = Some(Instant::now());
-                    true
-                }
-            };
-            if should_start {
-                let Some(plugin) =
-                    self.enabled_plugins().into_iter().find(|p| p.manifest.id == key.0).cloned()
-                else {
-                    continue;
-                };
-                self.start_panel(plugin, &key.1.clone(), key, ctx);
+            let Some(decl) = self.panel_decl(&key.0, &key.1) else { continue };
+            let selection = decl.on_selection.then(|| self.plugin_selection());
+            self.plugins.panels.entry(key.clone()).or_default();
+            let of = PanelOf::Pane(key);
+            if self.panel_due(&of, decl.on_edits, selection, revision, ctx) {
+                due.push(of);
             }
+        }
+        // (Those in sight.)
+        let pages: Vec<PageKey> = (self.plugins.pages.iter())
+            .filter(|(_, p)| p.shown(pass))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in pages {
+            if self.panel_decl(&key.0, &key.1).is_none() {
+                continue;
+            }
+            let of = PanelOf::Page(key);
+            if self.panel_due(&of, true, None, revision, ctx) {
+                due.push(of);
+            }
+        }
+        for of in due {
+            let Some(plugin) =
+                self.enabled_plugins().into_iter().find(|p| p.manifest.id == of.plugin()).cloned()
+            else {
+                continue;
+            };
+            self.start_panel(plugin, of, ctx);
         }
     }
 
-    /// A panel's render begun: on a thread of its own, or (jobs run to
-    /// their end at once) here.
-    fn start_panel(
+    /// The panel `panel` of the enabled plugin `plugin`, as its manifest
+    /// declares it.
+    fn panel_decl(&self, plugin: &str, panel: &str) -> Option<mg_plugin::PanelDecl> {
+        (self.enabled_plugins().into_iter())
+            .find(|p| p.manifest.id == plugin)
+            .and_then(|p| p.manifest.panels.iter().find(|d| d.id == panel).cloned())
+    }
+
+    /// A panel's (or a page's) render taken in, where it has come; and
+    /// whether it is to be drawn again now (`on_edits`: after the module
+    /// changed; `selection`: what is selected now, where it follows it).
+    fn panel_due(
         &mut self,
-        plugin: Plugin,
-        panel: &str,
-        key: (String, String),
+        of: &PanelOf,
+        on_edits: bool,
+        selection: Option<Vec<Selected>>,
+        revision: Option<u64>,
         ctx: &egui::Context,
-    ) {
+    ) -> bool {
+        let (background, busy) = (self.background_jobs, self.job.is_some());
+        let Some(state) = self.plugins.panel_state(of) else { return false };
+        // Its render's result, when it has come.
+        if let Some((rx, _)) = &state.running {
+            match rx.try_recv() {
+                Ok(result) => {
+                    state.running = None;
+                    state.took = state.began.map(|b| b.elapsed());
+                    match result {
+                        // (Stopped for the game's data: drawn again.)
+                        Err(PluginError::Canceled(_)) => state.stale = true,
+                        r => state.took(r.map_err(|e| e.to_string())),
+                    }
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    state.running = None;
+                    state.shown = Some(Err("its render stopped".into()));
+                }
+            }
+        }
+        if on_edits && state.revision.is_some() && state.revision != revision {
+            // (Edits that come one after another, a drag's, draw it once,
+            // when they stop; with jobs run to their end at once, at once.)
+            let now = Instant::now();
+            if state.seen != revision {
+                state.seen = revision;
+                state.quiet_at = Some(now + PANEL_QUIET);
+            }
+            match state.quiet_at {
+                _ if !background => state.stale = true,
+                Some(t) if now >= t => state.stale = true,
+                Some(t) => ctx.request_repaint_after(t - now),
+                None => state.stale = true,
+            }
+        }
+        if let Some(s) = &selection
+            && *s != state.selection
+        {
+            state.stale = true;
+        }
+        if !state.stale || state.running.is_some() || busy {
+            return false;
+        }
+        state.stale = false;
+        state.drawn += 1;
+        state.quiet_at = None;
+        state.revision = revision;
+        state.seen = revision;
+        state.selection = selection.unwrap_or_default();
+        state.began = Some(Instant::now());
+        true
+    }
+
+    /// A panel's render begun: on a thread of its own, or (jobs run to
+    /// their end at once) here. A pane's runs on what is selected and in
+    /// front; a page's on what its Properties show.
+    fn start_panel(&mut self, plugin: Plugin, of: PanelOf, ctx: &egui::Context) {
         let module = match self.ws.as_mut().map(|ws| ws.snapshot()) {
             Some(Ok(m)) => m,
             Some(Err(e)) => {
-                if let Some(state) = self.plugins.panels.get_mut(&key) {
+                if let Some(state) = self.plugins.panel_state(&of) {
                     state.shown = Some(Err(e.to_string()));
                 }
                 return;
             }
             None => return,
         };
-        let selection = self.plugin_job_selection(self.plugin_selection());
+        let selection = match &of {
+            PanelOf::Pane(_) => self.plugin_job_selection(self.plugin_selection()),
+            PanelOf::Page((_, _, on)) => page_selection(on),
+        };
         let input = Input {
             selection,
             settings: Some(self.plugin_settings(&plugin)),
@@ -528,10 +666,10 @@ impl Moonglow {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let host = PanelHost { stop: stop.clone() };
-        let panel = panel.to_string();
+        let panel = of.panel().to_string();
         if !self.background_jobs {
             let shown = mg_plugin::run_panel(&plugin, &panel, input, Rc::new(host));
-            if let Some(state) = self.plugins.panels.get_mut(&key) {
+            if let Some(state) = self.plugins.panel_state(&of) {
                 state.took = state.began.map(|b| b.elapsed());
                 state.took(shown.map_err(|e| e.to_string()));
             }
@@ -544,7 +682,7 @@ impl Moonglow {
             let _ = tx.send(shown);
             repaint.request_repaint();
         });
-        if let Some(state) = self.plugins.panels.get_mut(&key) {
+        if let Some(state) = self.plugins.panel_state(&of) {
             match started {
                 Ok(_) => state.running = Some((rx, stop)),
                 Err(e) => state.shown = Some(Err(format!("could not start: {e}"))),
@@ -552,13 +690,17 @@ impl Moonglow {
         }
     }
 
-    /// Takes the panels of plugins no longer enabled out of the window.
+    /// Takes the panels of plugins no longer enabled out of the window, and
+    /// those that are pages of Properties now (a layout kept from before).
     pub(crate) fn close_stray_panels(&mut self) {
         let enabled: Vec<(String, Vec<String>)> = (self.enabled_plugins().into_iter())
             .map(|p| {
                 (
                     p.manifest.id.clone(),
-                    p.manifest.ids("panel").iter().map(|s| s.to_string()).collect(),
+                    (p.manifest.panels.iter())
+                        .filter(|d| d.place == mg_plugin::PanelPlace::Dock)
+                        .map(|d| d.id.clone())
+                        .collect(),
                 )
             })
             .collect();
@@ -627,9 +769,25 @@ pub(crate) fn panel_ui(app: &mut Moonglow, ui: &mut egui::Ui, plugin: &str, pane
         ui.weak(format!("{name}{took}")).on_hover_text(&decl.hint);
     });
     ui.separator();
+    shown_ui(app, ui, &PanelOf::Pane(key), &name, None);
+}
+
+/// What a panel's (or a page's) code returned, drawn, and what the user
+/// did with it: a field set or a button or an item clicked runs its
+/// command, an item's place opened. A page's (`on_page`, what its
+/// Properties show) runs its commands on those, with them as `ctx.open`,
+/// and is drawn in the page's own scroll; a pane's runs them on what is
+/// selected, in a scroll of its own.
+pub(crate) fn shown_ui(
+    app: &mut Moonglow,
+    ui: &mut egui::Ui,
+    of: &PanelOf,
+    name: &str,
+    on_page: Option<&[Selected]>,
+) {
     // (What it shows, taken out for the frame and put back after it, not
     // copied: up to `MAX_ELEMENTS` elements and their texts, every frame.)
-    let shown = app.plugins.panels.get_mut(&key).and_then(|s| s.shown.take());
+    let shown = app.plugins.panel_state(of).and_then(|s| s.shown.take());
     let mut chosen: Option<(String, Vec<Selected>)> = None;
     let mut open: Option<Selected> = None;
     // Whether what was clicked names places of the module (a button's or
@@ -639,12 +797,17 @@ pub(crate) fn panel_ui(app: &mut Moonglow, ui: &mut egui::Ui, plugin: &str, pane
     // selected now, which a field the user begins at keeps; a color being
     // picked, and what on.
     let mut fields =
-        app.plugins.panels.get_mut(&key).map(|s| std::mem::take(&mut s.fields)).unwrap_or_default();
+        app.plugins.panel_state(of).map(|s| std::mem::take(&mut s.fields)).unwrap_or_default();
+    // (What a page's commands run on: what its Properties show.)
+    let selection = |app: &Moonglow| match on_page {
+        Some(on) => on.to_vec(),
+        None => app.plugin_selection(),
+    };
     let has_fields = (shown.as_ref().and_then(|s| s.as_ref().ok()))
         .is_some_and(|s| s.elements.iter().any(|e| matches!(e, Element::Field { .. })));
-    let now = if has_fields { app.plugin_selection() } else { Vec::new() };
+    let now = if has_fields { selection(app) } else { Vec::new() };
     let mut picked: Option<(Picking, Vec<Selected>)> = None;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match &shown {
+    let mut body = |ui: &mut egui::Ui| match &shown {
         None => {
             ui.weak("Drawing…");
         }
@@ -757,10 +920,16 @@ pub(crate) fn panel_ui(app: &mut Moonglow, ui: &mut egui::Ui, plugin: &str, pane
                 ui.weak(format!("Texts of over {} characters are cut short.", mg_plugin::MAX_TEXT));
             }
         }
-    });
+    };
+    match on_page {
+        Some(_) => body(ui),
+        None => {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, body);
+        }
+    }
     let revision = app.ws.as_ref().map(mg_edit::Workspace::revision);
     let mut outdated = false;
-    if let Some(state) = app.plugins.panels.get_mut(&key) {
+    if let Some(state) = app.plugins.panel_state(of) {
         state.fields = fields;
         // (Nothing takes a render in while the panel is drawn.)
         if state.shown.is_none() {
@@ -786,15 +955,12 @@ pub(crate) fn panel_ui(app: &mut Moonglow, ui: &mut egui::Ui, plugin: &str, pane
     // A button's command (or an item's, or a field's), on what it names,
     // else on what is selected, with the fields' values.
     if let Some((command, on)) = chosen {
-        let values: BTreeMap<String, serde_json::Value> = app
-            .plugins
-            .panels
-            .get(&key)
-            .map(|s| s.fields.iter().map(|(id, v)| (id.clone(), v.value.clone())).collect())
-            .unwrap_or_default();
-        let selected = if on.is_empty() { app.plugin_selection() } else { on };
-        let (plugin, command) = (plugin.to_string(), command);
-        app.actions.push(Action::RunPluginCommand { plugin, command, selected, values });
+        let values: BTreeMap<String, serde_json::Value> =
+            app.plugins.panel_state(of).map(|s| s.values()).unwrap_or_default();
+        let selected = if on.is_empty() { selection(app) } else { on };
+        let (plugin, command) = (of.plugin().to_string(), command);
+        let open = on_page.and_then(page_open);
+        app.actions.push(Action::RunPluginCommand { plugin, command, selected, values, open });
     }
     if let Some(s) = open {
         app.open_selected(&s);

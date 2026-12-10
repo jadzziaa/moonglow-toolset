@@ -135,7 +135,7 @@ static FRAMEBUFFER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUs
 
 /// The game alone: no user directory (its `override` would win).
 fn game(root: &Path) -> ResMan {
-    ResMan::for_game(&GameInstall::new(root, None, "en")).unwrap()
+    mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap()
 }
 
 /// The stock programs: those of the game's keys.

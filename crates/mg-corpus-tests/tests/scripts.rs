@@ -205,7 +205,7 @@ fn an_external_compiler_compiles_a_module_s_scripts() {
     let root = corpus!();
     let tool = oracle_tool!("nwn_script_comp");
     let install = GameInstall::new(&root, None, "en");
-    let rm = ResMan::for_game(&install).unwrap();
+    let rm = mg_testkit::shared_resman(&install).unwrap();
     let key = |name: &str, t| ResKey::parse(name, t).unwrap();
     let module = || {
         let mut m = Module::new();

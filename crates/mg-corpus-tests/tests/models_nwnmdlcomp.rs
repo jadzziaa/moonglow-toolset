@@ -11,7 +11,7 @@ use std::process::Command;
 
 use mg_core::ResType;
 use mg_mdl::{Controller, MeshExtra, Model, NodeKind, Quat, Vec3};
-use mg_resman::{GameInstall, ResMan};
+use mg_resman::GameInstall;
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 use rayon::prelude::*;
 
@@ -307,7 +307,7 @@ fn decompile(
 fn models_match_nwnmdlcomp() {
     let root = corpus!();
     let tool = oracle_tool!("nwnmdlcomp");
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     let dir = scratch_dir("models_nwnmdlcomp");
     let mut keys: Vec<_> =
         rm.entries().into_iter().map(|(k, _)| k).filter(|k| k.restype == ResType::MDL).collect();

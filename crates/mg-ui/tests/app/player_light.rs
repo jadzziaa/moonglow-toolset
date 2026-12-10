@@ -288,14 +288,14 @@ fn the_light_goes_with_the_marker_while_it_is_dragged() {
 #[test]
 fn the_switch_is_in_the_lighting_popover_and_kept() {
     let Some((mut h, area)) = lit_harness("player-light-switch", DARK, DARK) else { return };
-    area_click(&mut h, "Player's light");
+    area_click(&mut h, "Player's Light");
     settle(&mut h);
     assert!(h.state().settings.player_light, "checked, on");
     assert!(h.state().area_views[&area].player_drawn().is_some(), "and drawn");
     let saved = h.state().settings.saved_text();
     let (read, _) = mg_ui::Settings::read_fields(&saved).expect("it reads");
     assert!(read.player_light, "kept in the saved settings");
-    area_click(&mut h, "Player's light");
+    area_click(&mut h, "Player's Light");
     settle(&mut h);
     assert!(!h.state().settings.player_light, "unchecked, off");
     assert_eq!(h.state().area_views[&area].player_drawn(), None);

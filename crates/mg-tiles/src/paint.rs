@@ -32,6 +32,9 @@ use mg_set::Tileset;
 
 use crate::{Cell, Corner, Crosser, Lattice, Placement, Terrain, TileIndex};
 
+mod fill;
+pub use fill::{Filled, Seam};
+
 /// A tileset's primary rules, by the terrains and relative heights they
 /// apply to.
 #[derive(Debug, Clone, Default)]
@@ -78,6 +81,8 @@ pub struct Grid {
     pub tiles: Vec<Placement>,
     /// The cells that refused the stroke asked for last ([`Grid::blocked`]).
     blocked: std::cell::RefCell<Vec<(u32, u32)>>,
+    /// Why the last [`Grid::set_heights`] was refused ([`Grid::refusal`]).
+    refusal: std::cell::RefCell<Option<Refusal>>,
     /// Whether a group's tiles may be edited one by one: a stroke that
     /// changes one chooses a terrain tile there, a group placed over part
     /// of another takes that one away whole, and Delete takes a group's
@@ -113,13 +118,52 @@ pub struct Stroke {
     pub fixed: Vec<((u32, u32), Placement)>,
 }
 
+/// Which corners [`Grid::set_heights`] holds where they are, besides
+/// its targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// None: the corners around follow the targets, as Raise/Lower's.
+    None,
+    /// Every corner outside the targets (Flatten Tiles).
+    Outside,
+}
+
+/// Why [`Grid::set_heights`] refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// A target was below height 0.
+    BelowZero,
+    /// A corner around stayed `steps` from its neighbor (below 0: lower),
+    /// more than a step: the most of them.
+    Gap { steps: i32 },
+    /// A rule of the tileset would rewrite a corner held.
+    Rule,
+    /// A cell has no tile that fits.
+    NoTile,
+    /// A group's tile would change.
+    Group,
+}
+
+/// What [`Grid::flatten`] makes of a selection: the stroke (`None` when
+/// no cell could be flattened), the cells flattened and kept, the cells
+/// that were in the way, and why the first was refused.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Flattened {
+    pub stroke: Option<Stroke>,
+    pub flattened: Vec<(u32, u32)>,
+    pub kept: Vec<(u32, u32)>,
+    pub blockers: Vec<(u32, u32)>,
+    pub why: Option<Refusal>,
+}
+
 impl Grid {
     /// The grid of a `width` × `height` area's tiles; `None` when a tile is
     /// not in the tileset or the list is short.
     pub fn new(index: &TileIndex, width: u32, height: u32, tiles: Vec<Placement>) -> Option<Grid> {
         let (lattice, _) = Lattice::from_tiles(index, width, height, &tiles)?;
         let blocked = Default::default();
-        Some(Grid { lattice, tiles, blocked, free_groups: false, replace_groups: false })
+        let refusal = Default::default();
+        Some(Grid { lattice, tiles, blocked, refusal, free_groups: false, replace_groups: false })
     }
 
     /// The tile in cell (x, y), which must be the grid's: [`Grid::get_tile`]
@@ -208,17 +252,224 @@ impl Grid {
         y: u32,
         up: bool,
     ) -> Option<Stroke> {
-        let mut lattice = self.lattice.clone();
-        let mut c = lattice.get_corner(x, y)?;
-        c.height += if up { 1 } else { -1 };
-        if c.height < 0 {
+        let height = self.lattice.get_corner(x, y)?.height + if up { 1 } else { -1 };
+        if height < 0 {
             return self.repick(index, &around(&self.lattice, x, y));
         }
-        lattice.set_corner(x, y, c);
-        let mut changed = BTreeSet::from([(x, y)]);
-        settle(&mut lattice, vec![(x, y)], &mut changed);
-        apply_rules(rules, &mut lattice, x, y, &mut changed);
-        self.stroke(index, lattice, changed, around(&self.lattice, x, y))
+        self.set_heights(index, rules, &[((x, y), height)], Hold::None, false)
+    }
+
+    /// Setting corners to heights at once (`targets`: corner and height),
+    /// as Raise/Lower moves one ([`Grid::raise`] is the one-corner case):
+    /// the targets are set, the corners around follow them to within a
+    /// step (none outside them with [`Hold::Outside`]), the tileset's
+    /// rules apply for each target in row order from the south-west, and
+    /// the cells touching a changed corner get tiles that fit. Refused
+    /// (`None`, the cells in the way [`Grid::blocked`] and why
+    /// [`Grid::refusal`]) where a target is below 0, two neighboring
+    /// corners stay more than a step apart, a rule would rewrite a held
+    /// corner (or change a target's height), or a cell has no fitting
+    /// tile or holds a group's tile the change would not keep. `None`
+    /// too for a target outside the lattice.
+    ///
+    /// With `keep_tiles`, a cell whose own tile fits what the change makes
+    /// of it, at its new height, keeps that tile (in [`Stroke::fixed`]),
+    /// a group's whole tiles too, so a group moved whole by the change
+    /// stays; without it, as the brushes, the cells are chosen again.
+    pub fn set_heights(
+        &self,
+        index: &TileIndex,
+        rules: &Rules,
+        targets: &[((u32, u32), i32)],
+        hold: Hold,
+        keep_tiles: bool,
+    ) -> Option<Stroke> {
+        self.blocked.borrow_mut().clear();
+        *self.refusal.borrow_mut() = None;
+        let mut lattice = self.lattice.clone();
+        let mut changed = BTreeSet::new();
+        let mut also: Vec<(u32, u32)> = Vec::new();
+        let mut below: Vec<(u32, u32)> = Vec::new();
+        let mut set: BTreeSet<(u32, u32)> = BTreeSet::new();
+        let mut moved = Vec::new();
+        for &((x, y), h) in targets {
+            let mut c = lattice.get_corner(x, y)?;
+            set.insert((x, y));
+            for cell in around(&self.lattice, x, y) {
+                let list = if h < 0 { &mut below } else { &mut also };
+                if !list.contains(&cell) {
+                    list.push(cell);
+                }
+            }
+            if h >= 0 && c.height != h {
+                c.height = h;
+                lattice.set_corner(x, y, c);
+                changed.insert((x, y));
+                moved.push((x, y));
+            }
+        }
+        if !below.is_empty() {
+            return self.refuse(below, Refusal::BelowZero);
+        }
+        let held = |c: (u32, u32)| set.contains(&c) || hold == Hold::Outside;
+        settle_around(&mut lattice, moved, &mut changed, &held);
+        // Two neighbors still more than a step apart: the cells between.
+        let mut gap: Option<i32> = None;
+        let mut blocked = Vec::new();
+        for &(x, y) in set.iter().chain(changed.iter()) {
+            let h = lattice.corner(x, y).height;
+            for (u, v) in neighbours(&lattice, x, y) {
+                let d = lattice.corner(u, v).height - h;
+                if d.abs() <= 1 {
+                    continue;
+                }
+                if gap.is_none_or(|g| d.abs() > g.abs()) {
+                    gap = Some(d);
+                }
+                let theirs = around(&lattice, u, v);
+                for c in around(&lattice, x, y).into_iter().filter(|c| theirs.contains(c)) {
+                    if !blocked.contains(&c) {
+                        blocked.push(c);
+                    }
+                }
+            }
+        }
+        if let Some(steps) = gap {
+            return self.refuse(blocked, Refusal::Gap { steps });
+        }
+        let mut order: Vec<(u32, u32)> = set.iter().copied().collect();
+        order.sort_by_key(|&(x, y)| (y, x));
+        for (x, y) in order {
+            let lock = Lock { targets: &set, outside: hold == Hold::Outside };
+            apply_rules_held(rules, &mut lattice, x, y, &mut changed, &lock, &mut blocked);
+        }
+        if !blocked.is_empty() {
+            return self.refuse(blocked, Refusal::Rule);
+        }
+        let stroke = if keep_tiles {
+            self.stroke_keeping(index, lattice, changed, also)
+        } else {
+            self.stroke(index, lattice, changed, also)
+        };
+        if stroke.is_none() {
+            let group = self.blocked().iter().any(|&(x, y)| self.locked(index, x, y));
+            *self.refusal.borrow_mut() = Some(if group { Refusal::Group } else { Refusal::NoTile });
+        }
+        stroke
+    }
+
+    /// Why the last [`Grid::set_heights`] (and the commands made of it) was
+    /// refused; `None` when it was not, or another brush was asked last.
+    pub fn refusal(&self) -> Option<Refusal> {
+        *self.refusal.borrow()
+    }
+
+    /// A refusal: `cells` blocked, for `why`.
+    fn refuse(&self, cells: Vec<(u32, u32)>, why: Refusal) -> Option<Stroke> {
+        *self.blocked.borrow_mut() = cells;
+        *self.refusal.borrow_mut() = Some(why);
+        None
+    }
+
+    /// The base height of cell (x, y): its lowest corner, as `Tile_Height`
+    /// stores it. `None` outside the grid.
+    pub fn base_height(&self, x: u32, y: u32) -> Option<i32> {
+        let cell = self.lattice.get_cell(x, y)?;
+        cell.corners.iter().map(|c| c.height).min()
+    }
+
+    /// Flatten Tiles' height for `cells`: the median of their base heights;
+    /// of two middle heights, the one that changes fewer of their corners,
+    /// then the lower one (the owner's ruling FL-1 B). `None` for no cell
+    /// inside the grid.
+    pub fn flatten_height(&self, cells: &[(u32, u32)]) -> Option<i32> {
+        let mut bases: Vec<i32> =
+            cells.iter().filter_map(|&(x, y)| self.base_height(x, y)).collect();
+        bases.sort_unstable();
+        let n = bases.len();
+        if n == 0 {
+            return None;
+        }
+        if n % 2 == 1 {
+            return Some(bases[n / 2]);
+        }
+        let (low, high) = (bases[n / 2 - 1], bases[n / 2]);
+        let corners = cell_corners(&self.lattice, cells);
+        let moves = |h: i32| {
+            corners.iter().filter(|&&(x, y)| self.lattice.corner(x, y).height != h).count()
+        };
+        Some(if moves(high) < moves(low) { high } else { low })
+    }
+
+    /// Flatten Tiles: every corner of `cells` at `height`, no corner
+    /// outside them moved ([`Hold::Outside`]), each tile that fits kept.
+    /// Where that is refused, the cells in the way leave the selection
+    /// (those blocked among it, and those sharing a corner with a cell
+    /// blocked outside it) and it is tried again, until it is taken or no
+    /// cell is left (the owner's ruling FL-2 B).
+    pub fn flatten(
+        &self,
+        index: &TileIndex,
+        rules: &Rules,
+        cells: &[(u32, u32)],
+        height: i32,
+    ) -> Flattened {
+        let mut left: Vec<(u32, u32)> =
+            cells.iter().copied().filter(|&(x, y)| self.lattice.has_cell(x, y)).collect();
+        left.sort_unstable_by_key(|&(x, y)| (y, x));
+        left.dedup();
+        let mut out = Flattened::default();
+        while !left.is_empty() {
+            let targets: Vec<((u32, u32), i32)> =
+                cell_corners(&self.lattice, &left).into_iter().map(|c| (c, height)).collect();
+            if let Some(s) = self.set_heights(index, rules, &targets, Hold::Outside, true) {
+                out.stroke = Some(s);
+                break;
+            }
+            let blocked = self.blocked();
+            out.why = merge_why(out.why, self.refusal());
+            let (before, now) = (left.len(), left.clone());
+            left.retain(|&cell| {
+                let shares = |b: &(u32, u32)| {
+                    b.0.abs_diff(cell.0) <= 1 && b.1.abs_diff(cell.1) <= 1 && !now.contains(b)
+                };
+                !blocked.contains(&cell) && !blocked.iter().any(shares)
+            });
+            for b in blocked {
+                if !out.blockers.contains(&b) {
+                    out.blockers.push(b);
+                }
+            }
+            if left.len() == before {
+                left.clear();
+            }
+        }
+        out.flattened = left;
+        out.kept = cells.iter().copied().filter(|c| !out.flattened.contains(c)).collect();
+        self.blocked.borrow_mut().clone_from(&out.blockers);
+        out
+    }
+
+    /// Shift Height with Keep connections: every corner of `cells` `by`
+    /// steps from its own height, the corners around following to within
+    /// a step as far as they must ([`Hold::None`], no limit: the owner's
+    /// ruling KC-1 A), each tile that fits kept. Refused whole, as
+    /// [`Grid::set_heights`] is (KC-2 A).
+    pub fn shift_heights(
+        &self,
+        index: &TileIndex,
+        rules: &Rules,
+        cells: &[(u32, u32)],
+        by: i32,
+    ) -> Option<Stroke> {
+        let targets: Vec<((u32, u32), i32)> = cell_corners(&self.lattice, cells)
+            .into_iter()
+            .map(|(x, y)| ((x, y), self.lattice.corner(x, y).height.saturating_add(by)))
+            .collect();
+        if targets.is_empty() {
+            return None;
+        }
+        self.set_heights(index, rules, &targets, Hold::None, true)
     }
 
     /// Dragging `crosser` over `edges` (cell and edge, from [`SOUTH`]
@@ -759,6 +1010,47 @@ impl Grid {
         self.stroke_unlocking(index, lattice, changed, also, &[])
     }
 
+    /// [`Grid::stroke`], each cell whose own tile fits what the change
+    /// makes of it (moved up or down with it) keeping that tile, in
+    /// [`Stroke::fixed`]; the rest chosen again, refused as there.
+    fn stroke_keeping(
+        &self,
+        index: &TileIndex,
+        lattice: Lattice,
+        changed: BTreeSet<(u32, u32)>,
+        also: Vec<(u32, u32)>,
+    ) -> Option<Stroke> {
+        let mut cells: Vec<(u32, u32)> = also;
+        for &(x, y) in &changed {
+            if self.lattice.corner(x, y) == lattice.corner(x, y) {
+                continue;
+            }
+            for c in around(&lattice, x, y) {
+                if !cells.contains(&c) {
+                    cells.push(c);
+                }
+            }
+        }
+        let (mut fixed, mut chosen, mut blocked) = (Vec::new(), Vec::new(), Vec::new());
+        for &(x, y) in &cells {
+            let (cell, tile) = (lattice.cell(x, y), self.tile(x, y));
+            if let Some(p) = moved_tile(index, tile, &self.lattice.cell(x, y), &cell) {
+                if p != tile {
+                    fixed.push(((x, y), p));
+                }
+            } else if (index.is_grouped(tile.tile) && !self.free_groups)
+                || index.fits(&cell).is_empty()
+            {
+                blocked.push((x, y));
+            } else {
+                chosen.push((x, y));
+            }
+        }
+        let refused = !blocked.is_empty();
+        *self.blocked.borrow_mut() = blocked;
+        (!refused).then_some(Stroke { lattice, cells: chosen, fixed })
+    }
+
     /// [`Grid::stroke`], choosing again the group tiles of `unlocked` too
     /// (and with [`Grid::free_groups`] on, those the change doesn't keep).
     fn stroke_unlocking(
@@ -928,6 +1220,85 @@ fn apply_rules(
         }
     }
     settle(lattice, moved, changed);
+}
+
+/// The corners held while a [`Grid::set_heights`]'s rules apply: its
+/// targets (whose terrain a rule may still change, not their height),
+/// and with `outside`, every other corner.
+struct Lock<'a> {
+    targets: &'a BTreeSet<(u32, u32)>,
+    outside: bool,
+}
+
+/// [`apply_rules`] with corners held by `lock`: a rule that would rewrite
+/// one (or change a target's height) puts the cells between the two
+/// corners in `blocked` instead, and the heights settle around the rest.
+fn apply_rules_held(
+    rules: &Rules,
+    lattice: &mut Lattice,
+    x: u32,
+    y: u32,
+    changed: &mut BTreeSet<(u32, u32)>,
+    lock: &Lock<'_>,
+    blocked: &mut Vec<(u32, u32)>,
+) {
+    let placed = lattice.corner(x, y);
+    let mut moved = Vec::new();
+    for (u, v) in neighbours(lattice, x, y) {
+        let adjacent = lattice.corner(u, v);
+        let Some(c) = rules.apply(placed, adjacent).filter(|c| *c != adjacent) else { continue };
+        let target = lock.targets.contains(&(u, v));
+        if (lock.outside && !target) || (target && c.height != adjacent.height) {
+            let theirs = around(lattice, u, v);
+            for cell in around(lattice, x, y).into_iter().filter(|c| theirs.contains(c)) {
+                if !blocked.contains(&cell) {
+                    blocked.push(cell);
+                }
+            }
+            continue;
+        }
+        lattice.set_corner(u, v, c);
+        changed.insert((u, v));
+        if c.height != adjacent.height {
+            moved.push((u, v));
+        }
+    }
+    let held = |c: (u32, u32)| lock.outside || lock.targets.contains(&c);
+    settle_around(lattice, moved, changed, &held);
+}
+
+/// The corners of `cells` (those inside the lattice), each once, in row
+/// order from the south-west.
+fn cell_corners(l: &Lattice, cells: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut out = BTreeSet::new();
+    for &(x, y) in cells.iter().filter(|&&(x, y)| l.has_cell(x, y)) {
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            out.insert((y + dy, x + dx));
+        }
+    }
+    out.into_iter().map(|(y, x)| (x, y)).collect()
+}
+
+/// Of two refusals, the one to report: a gap before the others, the
+/// larger gap before the smaller, else the first.
+fn merge_why(was: Option<Refusal>, new: Option<Refusal>) -> Option<Refusal> {
+    match (was, new) {
+        (Some(Refusal::Gap { steps: a }), Some(Refusal::Gap { steps: b })) if b.abs() > a.abs() => {
+            new
+        }
+        (Some(Refusal::Gap { .. }), _) => was,
+        (_, Some(Refusal::Gap { .. })) | (None, _) => new,
+        _ => was,
+    }
+}
+
+/// Tile `tile`, standing where the lattice had `old`, moved by as much as
+/// the cell's lowest corner moved to make `new`; `Some` when it fits
+/// `new` so.
+fn moved_tile(index: &TileIndex, tile: Placement, old: &Cell, new: &Cell) -> Option<Placement> {
+    let low = |c: &Cell| c.corners.iter().map(|c| c.height).min().unwrap_or(0);
+    let p = Placement { height: tile.height + low(new) - low(old), ..tile };
+    (index.cell(p).as_ref() == Some(new)).then_some(p)
 }
 
 /// Moves corners until no two neighbours are more than a height step apart,
@@ -1709,5 +2080,266 @@ Top={}\nRight={}\nBottom={}\nLeft={}\n",
             g.delete(&index, &[(2, 2)]).expect("delete clears group with internal crosser");
         assert!(via_delete.cells.contains(&(1, 2)) && via_delete.cells.contains(&(2, 2)));
         assert_eq!(via_delete.lattice, via_erase.lattice);
+    }
+
+    /// The pond of `groups_are_one_thing_unless_freed`: a group of two
+    /// flat tiles of open ground's terrain; the set and the group.
+    fn with_pond() -> (Tileset, mg_set::Group) {
+        let mut set = set();
+        let n = set.tiles.len() as u32;
+        let mut pond = set.tiles[0].clone();
+        pond.model = "pond".into();
+        set.tiles.extend([pond.clone(), pond]);
+        let group = mg_set::Group {
+            name: "Pond".into(),
+            strref: Default::default(),
+            rows: 1,
+            columns: 2,
+            tiles: vec![Some(n), Some(n + 1)],
+        };
+        set.groups.push(group.clone());
+        (set, group)
+    }
+
+    /// The grid of `n` × `n` tiles whose corners have the heights
+    /// `height` gives (all of terrain A), its tiles filled to fit.
+    fn grid_of(index: &TileIndex, n: u32, height: impl Fn(u32, u32) -> i32) -> Grid {
+        let a = Corner { terrain: index.terrain("A").unwrap(), height: 0 };
+        let mut lattice = Lattice::new(n, n, a);
+        for y in 0..=n {
+            for x in 0..=n {
+                lattice.set_corner(x, y, Corner { height: height(x, y), ..a });
+            }
+        }
+        let tiles = crate::fill(index, &lattice, &mut fastrand::Rng::with_seed(1)).unwrap();
+        Grid::new(index, n, n, tiles).unwrap()
+    }
+
+    /// Raise/Lower is `set_heights`' one-corner case: the same stroke for
+    /// every corner, up and down, on open ground and beside rules' terrain;
+    /// below 0, `set_heights` refuses where Raise/Lower chooses the tiles
+    /// around again.
+    #[test]
+    fn one_corner_set_heights_is_raise() {
+        let set = set();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = grid(&index, 5);
+        let b = index.terrain("B").unwrap();
+        apply(&mut g, &index, |g| g.paint(&index, &rules, 1, 1, b));
+        apply(&mut g, &index, |g| g.raise(&index, &rules, 3, 3, true));
+        let mut tried = 0;
+        for y in 0..=5 {
+            for x in 0..=5 {
+                for up in [true, false] {
+                    let h = g.lattice.corner(x, y).height + if up { 1 } else { -1 };
+                    if h < 0 {
+                        continue;
+                    }
+                    let one = g.set_heights(&index, &rules, &[((x, y), h)], Hold::None, false);
+                    assert_eq!(one, g.raise(&index, &rules, x, y, up), "({x}, {y}) {up}");
+                    tried += 1;
+                }
+            }
+        }
+        assert!(tried >= 36);
+        assert!(g.set_heights(&index, &rules, &[((0, 0), -1)], Hold::None, false).is_none());
+        assert_eq!((g.refusal(), g.blocked()), (Some(Refusal::BelowZero), vec![(0, 0)]));
+        assert!(g.raise(&index, &rules, 0, 0, false).is_some(), "Raise/Lower: chosen again");
+    }
+
+    /// Flatten Tiles' height (FL-1 B): the median of the cells' lowest
+    /// corners; of two middle heights, the one that moves fewer corners,
+    /// then the lower one.
+    #[test]
+    fn flatten_height_is_the_median_and_ties_move_fewer_corners() {
+        let set = set();
+        let index = TileIndex::new(&set);
+        // Corners x 0 and 1 at 0, 2 to 4 at 1: cells of column 0 at 0
+        // (flat), 1 at 0 (a slope), 2 and 3 at 1 (flat).
+        let g = grid_of(&index, 4, |x, _| i32::from(x >= 2));
+        assert_eq!(g.flatten_height(&[(0, 0), (2, 0), (3, 0)]), Some(1), "odd: the middle");
+        // 0 and 1: to 0 moves 4 corners, to 1 two.
+        assert_eq!(g.flatten_height(&[(1, 0), (2, 0)]), Some(1));
+        // 0 and 1: four corners either way, the lower.
+        assert_eq!(g.flatten_height(&[(0, 0), (2, 0)]), Some(0));
+        assert_eq!(g.flatten_height(&[(0, 0), (0, 1)]), Some(0), "the same height");
+        assert_eq!(g.flatten_height(&[(9, 9)]), None);
+    }
+
+    /// Flatten Tiles makes the cells one flat block and moves no corner
+    /// outside them; the tiles around take slopes where they must.
+    #[test]
+    fn flatten_makes_a_flat_block_and_holds_what_is_around() {
+        let set = set();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = grid(&index, 6);
+        apply(&mut g, &index, |g| g.raise(&index, &rules, 2, 2, true));
+        apply(&mut g, &index, |g| g.raise(&index, &rules, 2, 2, true));
+        let before = g.lattice.clone();
+        let cells = [(1, 1), (2, 1), (1, 2), (2, 2)];
+        let height = g.flatten_height(&cells).unwrap();
+        assert_eq!(height, 1);
+        let f = g.flatten(&index, &rules, &cells, height);
+        assert_eq!((f.flattened.len(), f.kept.len(), f.why), (4, 0, None));
+        apply(&mut g, &index, |_| f.stroke);
+        for y in 0..=6 {
+            for x in 0..=6 {
+                let inside = (1..=3).contains(&x) && (1..=3).contains(&y);
+                let want = if inside { 1 } else { before.corner(x, y).height };
+                assert_eq!(g.lattice.corner(x, y).height, want, "({x}, {y})");
+            }
+        }
+    }
+
+    /// A corner around two steps from the height blocks its cells (FL-2 B):
+    /// the cells beside it are kept and the rest flattened, the same way
+    /// every time; a cell already at the height is left as it is.
+    #[test]
+    fn flatten_keeps_what_a_corner_two_steps_away_blocks() {
+        let set = set();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = grid(&index, 7);
+        for _ in 0..3 {
+            apply(&mut g, &index, |g| g.raise(&index, &rules, 5, 5, true));
+        }
+        // (3, 3) to 1: its corner (4, 4), at 2, goes to 1 beside (5, 5), at 3.
+        let cells = [(0, 0), (3, 3)];
+        let f = g.flatten(&index, &rules, &cells, 1);
+        assert_eq!((f.flattened.as_slice(), f.kept.as_slice()), (&[(0, 0)][..], &[(3, 3)][..]));
+        assert_eq!(f.why, Some(Refusal::Gap { steps: 2 }));
+        assert_eq!(f.blockers, [(4, 4)]);
+        assert_eq!(g.blocked(), [(4, 4)]);
+        assert_eq!(g.flatten(&index, &rules, &cells, 1), f, "the same every time");
+        apply(&mut g, &index, |_| f.stroke);
+        assert_eq!(g.base_height(0, 0), Some(1));
+        // Nothing can be flattened: no stroke, all kept.
+        let f = g.flatten(&index, &rules, &[(4, 4)], 0);
+        assert_eq!((f.stroke, f.flattened.len(), f.kept.len()), (None, 0, 1));
+        // A cell at the height already: a stroke that changes nothing.
+        let f = g.flatten(&index, &rules, &[(0, 0)], 1);
+        let s = f.stroke.unwrap();
+        assert!(s.cells.is_empty() && s.fixed.is_empty());
+    }
+
+    /// Flatten at the area's edge: its outer corners are corners like the
+    /// others. A group in the way blocks; one inside the cells whole keeps
+    /// its tiles.
+    #[test]
+    fn flatten_at_the_edge_and_by_groups() {
+        let (set, pond) = with_pond();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = grid(&index, 6);
+        apply(&mut g, &index, |g| g.place_group(&index, &pond, 1, 1, 0));
+        let ponds = (g.tile(1, 1), g.tile(2, 1));
+        // The edge: cell (0, 5) at 1, its outer corners too.
+        let f = g.flatten(&index, &rules, &[(0, 5)], 1);
+        let mut edge = g.clone();
+        apply(&mut edge, &index, |_| f.stroke);
+        assert_eq!(edge.lattice.corner(0, 6).height, 1);
+        // Half the pond: its other tile would change, a group's: kept.
+        let f = g.flatten(&index, &rules, &[(1, 1)], 1);
+        assert_eq!((f.flattened.len(), f.why), (0, Some(Refusal::Group)));
+        assert!(f.blockers.contains(&(2, 1)), "{:?}", f.blockers);
+        // All of it: its tiles stay, a step up.
+        let f = g.flatten(&index, &rules, &[(1, 1), (2, 1)], 1);
+        apply(&mut g, &index, |_| f.stroke);
+        let up = |p: Placement| Placement { height: 1, ..p };
+        assert_eq!((g.tile(1, 1), g.tile(2, 1)), (up(ponds.0), up(ponds.1)));
+    }
+
+    /// Keep connections (Shift Height): a cell raised 3 steps moves 2 rings
+    /// of corners around it and gives 3 rings of tiles new tiles; the
+    /// slopes inside the cells stay; below 0 and a group in part are
+    /// refused whole, showing what is in the way.
+    #[test]
+    fn keep_connections_spreads_in_rings_and_refuses_whole() {
+        let (set, pond) = with_pond();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = grid(&index, 9);
+        let s = g.shift_heights(&index, &rules, &[(4, 4)], 3).unwrap();
+        let mut moved = 0;
+        let off = |v: u32| if v < 4 { 4 - v } else { v.saturating_sub(5) };
+        for y in 0..=9u32 {
+            for x in 0..=9u32 {
+                let ring = off(x).max(off(y));
+                let want = 3i32.saturating_sub(ring as i32).max(0);
+                assert_eq!(s.lattice.corner(x, y).height, want, "({x}, {y})");
+                moved += usize::from(want > 0 && ring > 0);
+            }
+        }
+        assert_eq!(moved, 6 * 6 - 2 * 2, "2 rings of corners");
+        let retiled: BTreeSet<(u32, u32)> =
+            s.cells.iter().copied().chain(s.fixed.iter().map(|f| f.0)).collect();
+        assert_eq!(retiled.len(), 7 * 7, "the cell and 3 rings of tiles");
+        // The raised cell keeps its own tile (a flat one, 3 steps up).
+        assert_eq!(s.fixed, [((4, 4), Placement { height: 3, ..g.tile(4, 4) })]);
+        apply(&mut g, &index, |_| Some(s));
+        // A slope inside the cells stays a slope, a step up.
+        let slope = (g.tile(3, 3), g.lattice.cell(3, 3));
+        let s = g.shift_heights(&index, &rules, &[(3, 3), (4, 4), (3, 4), (4, 3)], 1).unwrap();
+        let raised: Vec<i32> = slope.1.corners.iter().map(|c| c.height + 1).collect();
+        let now: Vec<i32> = s.lattice.cell(3, 3).corners.iter().map(|c| c.height).collect();
+        assert_eq!(now, raised);
+        assert!(s.fixed.contains(&((3, 3), Placement { height: slope.0.height + 1, ..slope.0 })));
+        // Below 0: refused, the cells there shown.
+        assert!(g.shift_heights(&index, &rules, &[(0, 0)], -1).is_none());
+        assert_eq!(g.refusal(), Some(Refusal::BelowZero));
+        assert!(g.blocked().contains(&(0, 0)));
+        // At the area's edge: the spread stops there.
+        let s = g.shift_heights(&index, &rules, &[(0, 8)], 2).unwrap();
+        assert_eq!((s.lattice.corner(0, 9).height, s.lattice.corner(0, 7).height), (2, 1));
+        // A group in part: refused whole (KC-2 A), the group shown.
+        let mut p = grid(&index, 6);
+        apply(&mut p, &index, |g| g.place_group(&index, &pond, 1, 1, 0));
+        assert!(p.shift_heights(&index, &rules, &[(3, 3)], 2).is_none());
+        assert_eq!(p.refusal(), Some(Refusal::Group));
+        assert!(p.blocked().contains(&(2, 1)), "{:?}", p.blocked());
+        // The pond whole: it moves as it is, a step up.
+        let s = p.shift_heights(&index, &rules, &[(1, 1), (2, 1)], 1).unwrap();
+        let up = |c: (u32, u32)| ((c), Placement { height: 1, ..p.tile(c.0, c.1) });
+        assert!(s.fixed.contains(&up((1, 1))) && s.fixed.contains(&up((2, 1))));
+    }
+
+    /// A rule of the tileset that would rewrite a corner Flatten holds
+    /// blocks: B raised beside A makes the A corner rise (rule 1), which
+    /// Flatten may not, and Keep connections may.
+    #[test]
+    fn a_rule_on_a_held_corner_blocks_flatten() {
+        let set = set();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = grid(&index, 5);
+        let b = index.terrain("B").unwrap();
+        apply(&mut g, &index, |g| g.paint(&index, &rules, 2, 2, b));
+        let f = g.flatten(&index, &rules, &[(2, 2)], 1);
+        assert_eq!((f.stroke.is_none(), f.why), (true, Some(Refusal::Rule)));
+        let s = g.set_heights(&index, &rules, &[((2, 2), 1)], Hold::None, false);
+        assert_eq!(s, g.raise(&index, &rules, 2, 2, true));
+    }
+
+    /// A cell left out of the selection can block the next (FL-2 B): each
+    /// pass leaves out the cells beside what is in the way, the ones left
+    /// out before among it, until what is left is taken.
+    #[test]
+    fn flatten_follows_the_cells_left_out() {
+        let set = set();
+        let index = TileIndex::new(&set);
+        let rules = Rules::new(&index, &set);
+        let mut g = grid(&index, 7);
+        for _ in 0..3 {
+            apply(&mut g, &index, |g| g.raise(&index, &rules, 3, 3, true));
+        }
+        // To 0: (1, 1) goes beside the peak's ring at 2, then (0, 0), whose
+        // corner (1, 1) at 1 goes to 0 beside (2, 2) at 2; (6, 6) is taken.
+        let cells = [(0, 0), (1, 1), (6, 6)];
+        let f = g.flatten(&index, &rules, &cells, 0);
+        assert_eq!(f.flattened, [(6, 6)]);
+        assert_eq!(f.kept, [(0, 0), (1, 1)]);
+        assert!(f.stroke.is_some());
     }
 }

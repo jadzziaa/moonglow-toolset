@@ -326,19 +326,34 @@ pub fn scale_of(s: &Struct) -> f32 {
     crate::VisualTransform::read(s).map_or(1.0, |v| v.scale.x)
 }
 
+/// `ScaleX`, `ScaleY`, and `ScaleZ` as the object `s` has them, each 1
+/// without a visual transform.
+pub fn scale_axes_of(s: &Struct) -> Vec3 {
+    crate::VisualTransform::read(s).map_or(Vec3::ONE, |v| v.scale)
+}
+
 /// What gives the object `s` the scale `x`, as Adjust Location writes it
 /// (`ScaleX`, `ScaleY` and `ScaleZ` alike, the rest of its transform and
-/// its other scopes as they are). At 1 its entry for the whole object
-/// goes, where it then says nothing, and the list with its last entry.
-/// Nothing where it has that scale.
+/// its other scopes as they are): [`scale_axes_fields`]. Nothing where it is
+/// drawn at that scale (its `ScaleX`), whatever its other two say.
 pub fn scale_fields(s: &Struct, x: f32) -> Vec<FieldSet> {
     if scale_of(s) == x {
         return Vec::new();
     }
-    let v = crate::VisualTransform {
-        scale: Vec3::splat(x),
-        ..crate::VisualTransform::read(s).unwrap_or_default()
-    };
+    scale_axes_fields(s, Vec3::splat(x))
+}
+
+/// What gives the object `s` the three scales `to`: only the axes that
+/// change are written, the rest of its transform and its other scopes as
+/// they are. At 1, 1, 1 its entry for the whole object goes, where it then
+/// says nothing, and the list with its last entry. Nothing where it has
+/// those scales.
+pub fn scale_axes_fields(s: &Struct, to: Vec3) -> Vec<FieldSet> {
+    if scale_axes_of(s) == to {
+        return Vec::new();
+    }
+    let v =
+        crate::VisualTransform { scale: to, ..crate::VisualTransform::read(s).unwrap_or_default() };
     let mut fields = visual_transform_fields(s, v, None).unwrap_or_default();
     if let Some((_, Some(Value::List(list)))) = fields.first_mut()
         && list.first().is_some_and(says_nothing)
@@ -352,25 +367,33 @@ pub fn scale_fields(s: &Struct, x: f32) -> Vec<FieldSet> {
 }
 
 /// [`scale_fields`] of a placed object whose blueprint is `blueprint`
-/// (`None` where it can't be found). Where the blueprint has a visual
-/// transform, 1 leaves an entry at rest, which the game reads as 1: without
-/// one, Update Instances would give the object its blueprint's back.
+/// (`None` where it can't be found): [`scale_axes_fields_over`].
 pub fn scale_fields_over(s: &Struct, x: f32, blueprint: Option<&Struct>) -> Vec<FieldSet> {
+    if scale_of(s) == x && crate::VisualTransform::read(s).is_some() {
+        return Vec::new();
+    }
+    scale_axes_fields_over(s, Vec3::splat(x), blueprint)
+}
+
+/// [`scale_axes_fields`] of a placed object whose blueprint is `blueprint`.
+/// Where the blueprint has a visual transform, 1, 1, 1 leaves an entry at
+/// rest, which the game reads as 1: without one, Update Instances would
+/// give the object its blueprint's back.
+pub fn scale_axes_fields_over(s: &Struct, to: Vec3, blueprint: Option<&Struct>) -> Vec<FieldSet> {
     let transformed =
         blueprint.and_then(crate::VisualTransform::read).is_some_and(|v| !v.is_identity());
-    if x != 1.0 || !transformed {
-        return scale_fields(s, x);
+    if to != Vec3::ONE || !transformed {
+        return scale_axes_fields(s, to);
     }
-    let was = crate::VisualTransform::read(s);
-    if was.is_none() {
+    let Some(was) = crate::VisualTransform::read(s) else {
         let mut list = s.list("VisTransformList").unwrap_or(&[]).to_vec();
         list.insert(0, visual_transform_entry(crate::VisualTransform::default()));
         return vec![("VisTransformList", Some(Value::List(list)))];
-    }
-    if scale_of(s) == x {
+    };
+    if was.scale == to {
         return Vec::new();
     }
-    let v = crate::VisualTransform { scale: Vec3::ONE, ..was.unwrap_or_default() };
+    let v = crate::VisualTransform { scale: to, ..was };
     visual_transform_fields(s, v, None).unwrap_or_default()
 }
 
@@ -432,21 +455,38 @@ pub fn tile_height_edits(files: &AreaFiles, step: f32, heights: &[(usize, i32)])
     }
     // (How far a point rises, metres: by the tile under it, or the edge
     // tile nearest it.)
-    let up = |x: f32, y: f32| -> f32 {
-        nearest_tile(width, list.len(), x, y).map_or(0.0, |i| rise[i] as f32 * step)
+    let up = |p: Vec3| -> f32 {
+        nearest_tile(width, list.len(), p.x, p.y).map_or(0.0, |i| rise[i] as f32 * step)
     };
+    edits.extend(rise_edits(files.git, files.git_root, &up));
+    edits
+}
+
+/// The edits that raise what stands in an area (its GIT `git_root`) by
+/// `up` at each point (metres, below 0 down; given the point, its height
+/// as it stands): each object at its position; a trigger's or an
+/// encounter's outline points each by `up` under them (kept relative to
+/// its `ZPosition`), and an encounter's spawn points by theirs, so an
+/// outline across ground that rose and ground that stayed keeps to it.
+/// Shift Height's `up` is a tile's own rise ([`tile_height_edits`]);
+/// Flatten Tiles' and Keep connections' is the change of the ground under
+/// each point.
+pub fn rise_edits(git: ResKey, git_root: &Struct, up: &dyn Fn(Vec3) -> f32) -> Vec<Edit> {
+    let mut edits = Vec::new();
     for kind in ObjectKind::ALL {
-        for (index, s) in files.git_root.list(kind.list()).unwrap_or(&[]).iter().enumerate() {
+        for (index, s) in git_root.list(kind.list()).unwrap_or(&[]).iter().enumerate() {
             let o = AreaObject::placed(kind, index, s);
-            let by = up(o.position.x, o.position.y);
+            let by = up(o.position);
             if !kind.has_outline() {
                 if by != 0.0 {
                     let to = o.position + Vec3::Z * by;
-                    edits.extend(move_edits(files.git, &o, s, to, o.rotation));
+                    edits.extend(move_edits(git, &o, s, to, o.rotation));
                 }
                 continue;
             }
-            edits.extend(outline_rise_edits(files.git, &o, s, by, &up));
+            let z = o.position.z;
+            let at = |x: f32, y: f32| up(Vec3::new(x, y, z));
+            edits.extend(outline_rise_edits(git, &o, s, by, &at));
         }
     }
     edits
@@ -597,6 +637,7 @@ mod tests {
             index: 2,
             position,
             rotation,
+            facing: None,
             tag: String::new(),
             template: None,
             preview: None,
@@ -723,9 +764,10 @@ mod tests {
             rotate: Vec3::new(30.0, 20.0, 45.0),
             ..Default::default()
         });
-        assert_ne!(o.model_transform(), o.transform());
+        let upright = AreaObject { rotation: o.client_rotation(), ..o.clone() }.transform();
+        assert_ne!(o.model_transform(), upright);
         o.is_static = true;
-        assert_eq!(o.model_transform(), o.transform());
+        assert_eq!(o.model_transform(), upright);
     }
 
     /// Each turn as the game client draws it (`visual_transforms_look`):

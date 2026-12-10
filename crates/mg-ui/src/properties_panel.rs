@@ -205,7 +205,19 @@ pub(crate) fn pop_out(app: &mut Moonglow, tab: Tab) {
 /// Description; the others' by the same set).
 pub(crate) fn page_icon(page: &str) -> mg_uikit::Icon {
     use mg_uikit::Icon;
-    match page {
+    match builtin_icon(page) {
+        Some(icon) => icon,
+        // (A plugin's page carries the plugin mark.)
+        None if crate::plugin_pages::is_plugin_page(page) => Icon::Plugin,
+        None => Icon::Properties,
+    }
+}
+
+/// The icon of a page of Moonglow's own forms, by its name; `None` for
+/// another name.
+pub(crate) fn builtin_icon(page: &str) -> Option<mg_uikit::Icon> {
+    use mg_uikit::Icon;
+    Some(match page {
         "Basic" | "General" => Icon::Info,
         "Statistics" => Icon::Statistics,
         "Appearance" => Icon::Appearance,
@@ -218,6 +230,7 @@ pub(crate) fn page_icon(page: &str) -> mg_uikit::Icon {
         "Scripts" => Icon::Script,
         "Advanced" => Icon::Advanced,
         "Variables" => Icon::Variables,
+        crate::blueprint::project_vars::PAGE => Icon::ProjectVariables,
         "Visuals" => Icon::Visuals,
         "Description" => Icon::Description,
         "Comments" => Icon::Comment,
@@ -236,8 +249,8 @@ pub(crate) fn page_icon(page: &str) -> mg_uikit::Icon {
         "Audio" => Icon::Sound,
         // (Edit Areas Together's own, M4's U29.)
         "Areas" => Icon::Area,
-        _ => Icon::Properties,
-    }
+        _ => return None,
+    })
 }
 
 /// The panel's body (module comment), drawn for `editor` (the active
@@ -319,13 +332,18 @@ pub(crate) fn panel(
     }
     let restype = kind.restype();
     let pages = crate::blueprint::instance_pages(restype);
+    let owner = crate::blueprint::project_vars::owner_of(restype);
+    let pages = crate::blueprint::project_vars::with_page(app, pages, owner);
+    let (pages, titles, hidden_pages) = crate::blueprint::project_pages(app, restype, &pages);
+    let (pages, titles) =
+        crate::plugin_pages::with_titled_pages(app, pages, titles, restype, &paths[0]);
     let mut page = app.panel_pages.get(&restype).copied().filter(|p| pages.contains(p));
     let mut at = page.and_then(|p| pages.iter().position(|q| *q == p)).unwrap_or(0);
     let whole = ui.available_rect_before_wrap();
     // The rail at the left, the whole height.
     let mut rail = mg_uikit::pages::PageRail::new(("properties-pages", area));
-    for p in &pages {
-        rail = rail.page(page_icon(p), *p);
+    for (p, title) in pages.iter().zip(&titles) {
+        rail = rail.page(page_icon(p), title.as_str());
     }
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(whole));
     let was = at;
@@ -375,6 +393,7 @@ pub(crate) fn panel(
     let all = one_scroll.then(|| crate::blueprint::AllPages {
         id: egui::Id::unique(("properties-scroll", restype)),
         pages: &pages,
+        titles: &titles,
         top: &mut top,
         bring,
         panel: true,
@@ -388,7 +407,8 @@ pub(crate) fn panel(
         page,
         held,
         is_viewed,
-        heading: Some((page, readout)),
+        heading: Some((&titles[at], readout)),
+        hidden_pages,
         all,
     };
     // (Its fields' ids follow their objects as a window's do, should an
@@ -518,6 +538,10 @@ mod tests {
         forms.push(("Module".into(), crate::module_props::PAGES.iter().map(|p| p.1).collect()));
         forms.push(("Area".into(), crate::area_props::PAGES.to_vec()));
         forms.push(("Areas together".into(), crate::area_props::TOGETHER_PAGES.to_vec()));
+        // (Each with the project's page, where one of its variables goes.)
+        for (_, pages) in &mut forms {
+            pages.push(crate::blueprint::project_vars::PAGE);
+        }
         forms
     }
 

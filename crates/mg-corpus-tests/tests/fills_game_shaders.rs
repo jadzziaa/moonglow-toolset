@@ -38,7 +38,6 @@ use mg_image::Rgba;
 use mg_module::Module;
 use mg_render::{Camera, Fill, Gpu, Renderer, Scene, Targets};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::corpus;
 
 /// Retail's transition floor: about (4, 7, 230) at 0.28.
@@ -112,7 +111,7 @@ fn load(gpu: &Gpu, root: &std::path::Path, case: &'static Case) -> Option<Loaded
     }
     let install = GameInstall::new(root, None, "en");
     let m = Module::open(&path).unwrap();
-    let mut game = GameData::open(&install).unwrap();
+    let mut game = crate::shared_game::open_install(&install);
     let (missing, wrong) = m.stack_onto(&mut game.resman, &install);
     assert!(missing.is_empty() && wrong.is_none(), "{missing:?} {wrong:?}");
     let area = ResRef::from_str(case.area).unwrap();
@@ -253,7 +252,7 @@ fn png(img: &Rgba, path: &std::path::Path) {
 #[test]
 fn a_fill_over_the_stock_areas_is_the_blend_with_the_game_shaders_on_and_off() {
     let root = corpus!();
-    let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+    let Some(gpu) = crate::area_common::gpu() else { return };
     let adapter = mg_render::headless_adapter().expect("the device's adapter");
     let info = gpu.device.adapter_info();
     eprintln!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);

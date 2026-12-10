@@ -92,7 +92,7 @@ fn feats(c: &Struct) -> Vec<i64> {
 #[test]
 fn a_creature_s_properties_ok_sorts_its_feats_as_aurora_s() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let (before, after, palette) = (
         Module::open(&aurora_capture!("levelup/featsort-before.mod")).unwrap(),
         Module::open(&aurora_capture!("levelup/featsort-after.mod")).unwrap(),
@@ -120,7 +120,7 @@ fn a_creature_s_properties_ok_sorts_its_feats_as_aurora_s() {
 #[test]
 fn levelling_up_matches_aurora() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     // (capture before, after, each creature's class levels).
     type Case<'a> = (&'a str, &'a str, Vec<Vec<(u32, u32)>>);
     let cases: [Case; 3] = [

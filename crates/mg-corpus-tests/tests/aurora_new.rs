@@ -10,7 +10,6 @@ use mg_gff::{Gff, Struct, Value};
 use mg_module::Module;
 use mg_module::new::{AreaSpec, add_area, new_module, tilesets};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, are};
 use mg_set::Tileset;
 use mg_testkit::{aurora_capture, corpus};
@@ -40,7 +39,7 @@ fn without(s: &Struct, labels: &[&str]) -> Struct {
 fn new_modules_and_areas_match_aurora() {
     let root = corpus!();
     let capture = Module::open(&aurora_capture!("new-module-and-areas.mod")).unwrap();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::with_seed(1);
     let aurora_info = capture.info().unwrap();
     let name = aurora_info

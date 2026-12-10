@@ -31,6 +31,37 @@ pub(crate) fn model(app: &Moonglow, row: usize, column: &str) -> Option<ResKey> 
     ResKey::parse(&name.to_ascii_lowercase(), ResType::MDL)
 }
 
+/// The Sky Box's rows by name, as Aurora sorts them, whatever the list's
+/// length (the owner's ruling SB-1 A): case and accents aside, a hyphen
+/// or an apostrophe passed over as Windows' word sort passes them (Aurora
+/// put a `-` row before "(None)", which sorts with the rest), rows of one
+/// name in the table's order. Made once for a list, not every frame.
+pub(crate) fn sorted(
+    ctx: &egui::Context,
+    list: &std::sync::Arc<Vec<Choice>>,
+) -> std::sync::Arc<Vec<Choice>> {
+    type Kept = (std::sync::Arc<Vec<Choice>>, std::sync::Arc<Vec<Choice>>);
+    let id = egui::Id::unique("sky-box-sorted");
+    if let Some((from, made)) = ctx.data(|d| d.get_temp::<Kept>(id))
+        && std::sync::Arc::ptr_eq(&from, list)
+    {
+        return made;
+    }
+    let made = std::sync::Arc::new(by_aurora(list));
+    ctx.data_mut(|d| d.insert_temp::<Kept>(id, (list.clone(), made.clone())));
+    made
+}
+
+/// [`sorted`]'s order.
+fn by_aurora(list: &[Choice]) -> Vec<Choice> {
+    let mut rows = list.to_vec();
+    rows.sort_by_cached_key(|c| {
+        let words: String = c.text.chars().filter(|ch| !matches!(ch, '-' | '\'')).collect();
+        (mg_core::text::fold(&words), c.text.clone(), c.row)
+    });
+    rows
+}
+
 /// How large a picture beside the list's row is, points.
 const BESIDE: f32 = 180.0;
 
@@ -137,10 +168,14 @@ fn window(
             let shown = crate::widgets::picture_well(ui, grid_id.with("well"), size, pad, |ui| {
                 let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
                     let c = &choices[i];
-                    // (None: an empty tile, no icon, no "No picture".)
+                    // ((None), row 0: an empty tile, no icon, no "No
+                    // picture". A named row with no sky, a hak's reserved
+                    // one: "No picture", not a tile as empty as (None)'s,
+                    // BR95.)
                     let (picture, icon) = match pictured(c.row) {
                         Some(k) => (crate::widgets::cell_picture(ready.made(k)), true),
-                        None => (mg_uikit::gallery::Picture::Making, false),
+                        None if c.row == 0 => (mg_uikit::gallery::Picture::Making, false),
+                        None => (mg_uikit::gallery::Picture::Missing, true),
                     };
                     let mut cell_ui = mg_uikit::gallery::GalleryCell::new(&c.text, picture)
                         .selected(state.chosen == Some(c.row));
@@ -184,8 +219,9 @@ fn window(
             ui.vertical(|ui| {
                 ui.set_width(preview);
                 let Some(row) = state.chosen else { return };
-                let name = choices.iter().find(|c| c.row == row).map_or("", |c| c.text.as_str());
-                ui.strong(name);
+                // (A row the list leaves out, an area's all the same: its
+                // number, `(7)`, as the list's box shows it.)
+                ui.strong(mg_rules::choice_text(choices, row as i64));
                 if model(app, row, "DAY").is_none() && model(app, row, "NIGHT").is_none() {
                     ui.weak("No sky box");
                     return;
@@ -230,4 +266,43 @@ fn window(
         state.open = false;
     }
     if ok { state.chosen } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The order Aurora 8193.37 showed an authored skyboxes.2da's rows in
+    /// (BR95, on the oracle), from the table's order.
+    #[test]
+    fn sky_boxes_sort_as_aurora_sorts_them() {
+        let table = [
+            "(None)",
+            "Grass_Clear",
+            "Reserved",
+            "Bad Strref",
+            "BadStrRef(16777216)",
+            "Short",
+            "Barbarians",
+            "-",
+            "Zeta_Sky",
+            "Alpha_Sky",
+        ];
+        let list: Vec<Choice> =
+            table.iter().enumerate().map(|(row, t)| Choice { row, text: (*t).into() }).collect();
+        let got: Vec<String> = by_aurora(&list).into_iter().map(|c| c.text).collect();
+        let aurora = [
+            "-",
+            "(None)",
+            "Alpha_Sky",
+            "Bad Strref",
+            "BadStrRef(16777216)",
+            "Barbarians",
+            "Grass_Clear",
+            "Reserved",
+            "Short",
+            "Zeta_Sky",
+        ];
+        assert_eq!(got, aurora);
+    }
 }

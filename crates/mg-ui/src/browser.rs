@@ -14,6 +14,7 @@ use mg_edit::{Command, Edit};
 use mg_gff::{Gff, Value};
 use mg_resman::ResKey;
 
+use crate::menu::{self, MenuGroup};
 use crate::text::decode;
 use crate::{Action, FileKind, Moonglow, Tab};
 
@@ -590,7 +591,8 @@ fn list_row(ui: &mut Ui, row: &Row, marked: bool, fonts: &RowFonts) -> egui::Res
 /// with it: Find's keys there go to the Name.
 pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
     use crate::palette_view::{Keys, give_keys, keys_are};
-    let Moonglow { browser, game, ws, actions, resources_here, .. } = app;
+    let Moonglow { browser, game, ws, actions, resources_here, viewer, .. } = app;
+    let viewer_found = viewer.found.is_some();
     browser.refresh(game.as_deref());
     let t = mg_uikit::tokens(ui.ctx());
     if game.is_none() {
@@ -764,35 +766,72 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
                 if r.double_clicked() || (entered && cursor == Some(at)) {
                     actions.push(open());
                 }
+                // (Edit where the row opens the module's own resource in
+                // an editor, as `tab_of` decides; View where it only shows.)
+                let editable = !game_talk
+                    && copy_arc.is_none()
+                    && in_module(k)
+                    && matches!(Tab::for_resource(*k), Some(t) if !matches!(t, Tab::Model(_)));
                 mg_uikit::context_menu(&r, |ui| {
-                    if ui.button("Open").clicked() {
-                        actions.push(open());
-                    }
-                    // (A copy's as its layer has it: a model, a blueprint.)
-                    let previewable = crate::model_view::previewable(k.restype)
-                        && (copy_arc.is_some() || k.restype != ResType::MDL);
-                    if previewable
-                        && ui.button("Preview").on_hover_text("See it in the 3D viewer").clicked()
-                    {
-                        let tab = match copy_arc {
-                            Some(layer) => Tab::ModelCopy { key: *k, layer: layer.to_string() },
-                            None => Tab::Model(*k),
-                        };
-                        actions.push(Action::OpenTab(tab));
-                    }
-                    if !game_talk
-                        && ui.button("Save As…").on_hover_text("As a file, as it is").clicked()
-                    {
-                        actions.push(Action::SaveResource(*k, copy_arc.map(|l| l.to_string())));
-                    }
-                    if k.restype == ResType::MDL
-                        && ui
-                            .button("Save As Text…")
-                            .on_hover_text("A compiled model as the text it compiles from")
-                            .clicked()
-                    {
-                        actions.push(Action::SaveModelText(*k, copy_arc.map(|l| l.to_string())));
-                    }
+                    menu::menu_groups(ui, |ui, group| match group {
+                        MenuGroup::Open => {
+                            if ui.button(menu::open_label(editable)).clicked() {
+                                actions.push(open());
+                            }
+                            // (A copy's as its layer has it: a model, a blueprint.)
+                            let previewable = crate::model_view::previewable(k.restype)
+                                && (copy_arc.is_some() || k.restype != ResType::MDL);
+                            if previewable && menu::preview(ui).clicked() {
+                                let tab = match copy_arc {
+                                    Some(layer) => {
+                                        Tab::ModelCopy { key: *k, layer: layer.to_string() }
+                                    }
+                                    None => Tab::Model(*k),
+                                };
+                                actions.push(Action::OpenTab(tab));
+                            }
+                            // (A copy's as its layer has it.)
+                            if crate::open_in_viewer::menu_row(
+                                ui,
+                                viewer_found,
+                                crate::open_in_viewer::reads(k.restype),
+                            ) {
+                                let source = match copy_arc {
+                                    Some(layer) => crate::model_view::Source::Copy {
+                                        key: *k,
+                                        layer: layer.to_string(),
+                                    },
+                                    None => crate::model_view::Source::Resource(*k),
+                                };
+                                actions.push(Action::OpenInViewer(source));
+                            }
+                        }
+                        MenuGroup::Export => {
+                            if !game_talk
+                                && ui
+                                    .button("Save As…")
+                                    .on_hover_text("As a file, as it is")
+                                    .clicked()
+                            {
+                                actions.push(Action::SaveResource(
+                                    *k,
+                                    copy_arc.map(|l| l.to_string()),
+                                ));
+                            }
+                            if k.restype == ResType::MDL
+                                && ui
+                                    .button("Save as Text…")
+                                    .on_hover_text("A compiled model as the text it compiles from")
+                                    .clicked()
+                            {
+                                actions.push(Action::SaveModelText(
+                                    *k,
+                                    copy_arc.map(|l| l.to_string()),
+                                ));
+                            }
+                        }
+                        _ => {}
+                    });
                 });
             }
         }
@@ -1395,10 +1434,10 @@ impl LongText {
         // (The marked line's band as the script editor draws its cursor's:
         // in the colors of the ground's lightness.)
         let tokens = match palette.and_then(|p| p.background) {
-            Some(g) if u32::from(g.r()) + u32::from(g.g()) + u32::from(g.b()) < 384 => {
-                mg_uikit::Tokens::DARK
-            }
-            Some(_) => mg_uikit::Tokens::LIGHT,
+            Some(g) => crate::script_view::tokens_for_ground(
+                &ctx,
+                u32::from(g.r()) + u32::from(g.g()) + u32::from(g.b()) < 384,
+            ),
             None => mg_uikit::tokens(&ctx),
         };
         let selection = ui.visuals().selection;

@@ -8,6 +8,7 @@
 //! listed once per change of a fold ([`Tree::changes`]), never per frame,
 //! and each row's meaning is found the first time it shows and kept.
 
+use mg_uikit::PopupMenu as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -388,15 +389,12 @@ pub(crate) fn ui(
                         };
                         let folds = matches!(f.value, Value::Struct(_) | Value::List(_));
                         let label = f.label.to_string_lossy();
-                        // (A blueprint's own fields, or a placed object's.)
-                        let named = match labels.as_slice() {
-                            [] => crate::project_fields::struct_type(&file_type, None),
-                            [list] => crate::project_fields::struct_type(&file_type, Some(list)),
-                            _ => None,
-                        };
-                        project = names
-                            .fields
-                            .and_then(|p| crate::project_fields::beside_label(p, named, &label));
+                        // (A blueprint's own fields, or a placed object's:
+                        // at the top, in a struct, or a list's column.)
+                        let inside: Vec<&str> = labels.iter().map(String::as_str).collect();
+                        project = names.fields.and_then(|p| {
+                            crate::project_fields::gff_beside(p, &file_type, &inside, &label)
+                        });
                         (label, kind, value_words(&f.value), folds)
                     }
                     Node::Item { index, item, .. } => {
@@ -538,7 +536,7 @@ pub(crate) fn ui(
                 let was_open = menu.is_open();
                 let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
                 let menu = menu.at_position(at.unwrap_or(r.rect.left_bottom()));
-                menu.show(|ui| {
+                menu.style(mg_uikit::menu_style).show_menu(|ui| {
                     mg_uikit::menu_rows(ui);
                     let mut first = keyed;
                     let mut copy = |ui: &mut Ui, words: &str, text: &dyn Fn() -> String| {

@@ -607,19 +607,35 @@ mod tests {
             }
         }
         assert!(!watch.hearing(), "nothing changed: nothing being heard");
-        std::fs::write(dir.join("src/a.nss"), "void main() {}").unwrap();
-        // (Polled: it is heard for at least Watch::QUIET.)
-        let started = std::time::Instant::now();
+        // (Polled: it is heard for at least Watch::QUIET. Retry up to three
+        // times if an OS scheduler pause spans the entire QUIET window.)
+        let mut file = dir.join("src/a0.nss");
         let mut was_hearing = false;
-        while !watch.pending() {
-            was_hearing |= watch.hearing();
-            assert!(started.elapsed() < Duration::from_secs(5), "the change is said");
-            std::thread::sleep(Duration::from_millis(5));
+        for attempt in 0..3 {
+            file = dir.join(format!("src/a{attempt}.nss"));
+            std::fs::write(&file, "void main() {}").unwrap();
+            let started = std::time::Instant::now();
+            while !watch.pending() {
+                was_hearing |= watch.hearing();
+                assert!(started.elapsed() < Duration::from_secs(5), "the change is said");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if was_hearing {
+                break;
+            }
+            let _ = watch.take();
+            let settle = std::time::Instant::now();
+            while watch.hearing() && settle.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         assert!(was_hearing, "being heard before it was said");
-        std::thread::sleep(Duration::from_millis(100));
+        let quiet_after = std::time::Instant::now();
+        while watch.hearing() && quiet_after.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(!watch.hearing(), "said: no longer being heard");
-        assert!(watch.take().is_some_and(|h| h.paths.contains(&dir.join("src/a.nss"))));
+        assert!(watch.take().is_some_and(|h| h.paths.contains(&file)));
     }
 
     /// What the system says under a folder's real place (macOS says

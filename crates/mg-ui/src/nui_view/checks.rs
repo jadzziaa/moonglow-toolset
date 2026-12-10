@@ -172,7 +172,7 @@ fn rows(ui: &mut Ui, checked: &Checked, state: &mut State, focus: bool) {
             if ctrl_c {
                 *copy = Some((crate::row_copy::Asked::Row, words()));
             }
-            if let Some(asked) = crate::row_copy::row_menu(ui, &row, keyed, |_| false) {
+            if let Some(asked) = crate::row_copy::row_menu(ui, &row, keyed, |_, _| {}) {
                 *copy = Some((asked, words()));
             }
         };

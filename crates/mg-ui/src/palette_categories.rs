@@ -395,12 +395,20 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         .default_width(420.0)
         .resizable(false)
         .collapsible(false);
+    let mut new_palette = false;
     let footed = window.show_foot(ctx, |ui| {
         ui.label(if w.own {
             "This module's own categories, kept in the module."
         } else {
             "The game's categories. A change gives the module categories of its own."
         });
+        if ui
+            .button("New Palette…")
+            .on_hover_text("Start the categories again: from nothing, the game's, or a file")
+            .clicked()
+        {
+            new_palette = true;
+        }
         ui.weak("Drag a row to move it: before or after another, or into a group.");
         egui::ScrollArea::vertical().max_height(420.0).auto_shrink([false, true]).show(ui, |ui| {
             mg_uikit::list_rows(ui);
@@ -626,6 +634,18 @@ pub(crate) fn window(app: &mut Moonglow, ctx: &egui::Context) {
         Some(f) if f.pressed.cancelled() => Some(Done::Cancel),
         _ => None,
     };
+    // New Palette…: not over changes this window would lose (its OK would
+    // overwrite the new list, as for Delete Category).
+    if new_palette {
+        if w.changed {
+            w.error = Some("This window has changes: OK or Cancel them first".into());
+            let label = w.kind.label();
+            app.log.warn(format!("Palette Categories has changes to {label}: OK or Cancel it"));
+        } else {
+            open_new(app, w.kind);
+            return;
+        }
+    }
     let key = w.kind.skeleton_key();
     // The names moved to the talk table that nodes still name are added
     // now, each node named by the line it took. (Not added: the window
@@ -843,6 +863,307 @@ pub(crate) fn delete_window(app: &mut Moonglow, ctx: &egui::Context) {
         Some(f) if f.pressed.main() => delete(app, q.kind, q.id, q.to),
         Some(f) if f.pressed.cancelled() => {}
         _ => app.palette_category_delete = Some(q),
+    }
+}
+
+/// Where New Palette starts, as the window offers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    Nothing,
+    Game,
+    File,
+}
+
+/// The New Palette window (Palette Categories' New Palette…): a type's
+/// skeleton made anew, from nothing, from the game's categories, or from a
+/// skeleton file, and the module's blueprints whose category it lacks
+/// moved into its first category, as one step to undo.
+#[derive(Debug, Clone)]
+pub struct NewPaletteWindow {
+    pub kind: BlueprintKind,
+    pub start: Start,
+    /// The first category's name, from nothing.
+    pub name: String,
+    /// The skeleton file chosen, and its bytes (or why it cannot be used).
+    pub file: Option<(std::path::PathBuf, Result<Vec<u8>, String>)>,
+    /// The module has a skeleton of its own for the type, which this
+    /// replaces.
+    pub own: bool,
+    /// Make was clicked over the module's own: asked whether to replace
+    /// it.
+    pub asking: bool,
+    /// What Make would do, made again as what it is made from changes.
+    plan: Option<(PlanKey, Result<palette::NewPalette, String>)>,
+    /// Why Make did not make it (the window stays, saying so).
+    error: Option<String>,
+}
+
+/// What a plan is made from.
+type PlanKey = (Start, String, Option<std::path::PathBuf>);
+
+/// Opens New Palette for `kind` (closing Palette Categories, which has no
+/// changes).
+pub(crate) fn open_new(app: &mut Moonglow, kind: BlueprintKind) {
+    let Some(ws) = app.ws.as_mut() else { return };
+    if let Err(e) = ws.flush() {
+        app.log.error(e.to_string());
+        return;
+    }
+    let own = ws.module.contains(&kind.skeleton_key());
+    app.palette_categories = None;
+    app.palette_new = Some(NewPaletteWindow {
+        kind,
+        start: Start::Nothing,
+        name: "Unsorted".into(),
+        file: None,
+        own,
+        asking: false,
+        plan: None,
+        error: None,
+    });
+}
+
+impl NewPaletteWindow {
+    fn plan_key(&self) -> PlanKey {
+        let file = self.file.as_ref().map(|(p, _)| p.clone());
+        (self.start, self.name.clone(), file)
+    }
+
+    /// Where it starts from, as `palette::new_palette` takes it.
+    fn new_start(&self) -> Result<palette::NewStart, String> {
+        Ok(match self.start {
+            Start::Nothing => palette::NewStart::Nothing(self.name.clone()),
+            Start::Game => palette::NewStart::Game,
+            Start::File => match &self.file {
+                Some((_, Ok(bytes))) => palette::NewStart::File(bytes.clone()),
+                Some((_, Err(e))) => return Err(e.clone()),
+                None => return Err("choose a skeleton file".into()),
+            },
+        })
+    }
+}
+
+/// What New Palette makes for `w`, against the module as it is now.
+fn plan(app: &Moonglow, w: &NewPaletteWindow) -> Result<palette::NewPalette, String> {
+    let (Some(ws), Some(game)) = (app.ws.as_ref(), app.game.as_deref()) else {
+        return Err("no module is open".into());
+    };
+    palette::new_palette(&ws.module, game, w.kind, &w.new_start()?)
+}
+
+/// The command that makes it: the skeleton and the blueprints moved, one
+/// step.
+fn new_palette_command(kind: BlueprintKind, made: &palette::NewPalette) -> mg_edit::Command {
+    let key = kind.skeleton_key();
+    let mut edits = vec![mg_edit::Edit::SetResource { key, data: Some(made.skeleton.clone()) }];
+    if let Some((to, _)) = &made.first {
+        edits.extend(made.moves.iter().map(|blueprint| mg_edit::Edit::SetField {
+            key: *blueprint,
+            path: mg_edit::GffPath::root(),
+            label: kind.palette_field().to_string(),
+            value: Some(mg_gff::Value::Byte(*to)),
+        }));
+    }
+    mg_edit::Command::new(format!("New palette of {}", kind.label().to_lowercase()), edits)
+}
+
+pub(crate) fn new_window(app: &mut Moonglow, ctx: &egui::Context) {
+    use mg_uikit::Controls as _;
+    let Some(mut w) = app.palette_new.take() else { return };
+    // (Made again only when what it is made from changed: it reads every
+    // blueprint of the type.)
+    let key = w.plan_key();
+    if w.plan.as_ref().is_none_or(|(k, _)| *k != key) {
+        w.plan = Some((key, plan(app, &w)));
+    }
+    let label = w.kind.label();
+    let (lower, one) = (label.to_lowercase(), w.kind.name());
+    let mut choose_file = false;
+    let mut choose_folder = false;
+    let title = format!("New Palette: {label}");
+    let footed = crate::widgets::modal(ctx, &title).show_foot(ctx, |ui| {
+        ui.set_max_width(480.0);
+        ui.label("Start from:");
+        ui.radio_choice(&mut w.start, Start::Nothing, "Nothing: one category to begin with");
+        if w.start == Start::Nothing {
+            ui.indent("new-palette-name", |ui| {
+                ui.horizontal(|ui| {
+                    crate::widgets::field_label(ui, "First category");
+                    ui.add(mg_uikit::text_field(&mut w.name).desired_width(200.0));
+                });
+            });
+        }
+        ui.radio_choice(&mut w.start, Start::Game, "The game's categories");
+        ui.radio_choice(&mut w.start, Start::File, "A skeleton file");
+        if w.start == Start::File {
+            ui.indent("new-palette-file", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    choose_file = ui
+                        .button("Choose File…")
+                        .on_hover_text("A skeleton (.itp), or a module or hak that has one")
+                        .clicked();
+                    choose_folder = ui
+                        .button("Choose Module Folder…")
+                        .on_hover_text("A module kept as a folder of files")
+                        .clicked();
+                });
+                match &w.file {
+                    Some((path, Ok(_))) => {
+                        ui.weak(path.display().to_string());
+                    }
+                    Some((path, Err(_))) => {
+                        ui.weak(path.display().to_string());
+                    }
+                    None => {
+                        ui.weak(format!(
+                            "The {} of a file, a module, or a hak",
+                            w.kind.skeleton_key()
+                        ));
+                    }
+                }
+            });
+        }
+        ui.separator();
+        let names = |name: &palette::PaletteName| match (name, app.game.as_deref()) {
+            (palette::PaletteName::StrRef(r), Some(game)) => {
+                game.string(StrRef(*r)).unwrap_or_else(|| format!("(StrRef {r})"))
+            }
+            (palette::PaletteName::StrRef(r), None) => format!("(StrRef {r})"),
+            (palette::PaletteName::Text(t), _) => {
+                let codepage = app.game.as_deref().map_or_else(Default::default, |g| g.codepage());
+                palette::text_of(t, codepage)
+            }
+        };
+        let made = w.plan.as_ref().map(|(_, p)| p);
+        match made {
+            Some(Ok(made)) => {
+                let n = made.moves.len();
+                let first = made.first.as_ref().map(|(_, name)| names(name)).unwrap_or_default();
+                ui.label(match n {
+                    0 => "No blueprint of the module moves.".to_string(),
+                    1 => format!("1 {one} blueprint of the module moves to {first}."),
+                    n => format!("{n} {one} blueprints of the module move to {first}."),
+                });
+                let left = made.leaving.len();
+                match left {
+                    0 => {}
+                    1 => {
+                        ui.label(
+                            "1 blueprint of the module is in a category the game lacks. It \
+                             leaves the custom palette.",
+                        );
+                    }
+                    n => {
+                        ui.label(format!(
+                            "{n} blueprints of the module are in categories the game lacks. \
+                             They leave the custom palette."
+                        ));
+                    }
+                }
+            }
+            Some(Err(e)) => {
+                ui.colored_label(ui.visuals().error_fg_color, e);
+            }
+            None => {}
+        }
+        if w.own {
+            ui.label(format!(
+                "The module has its own categories for {lower}. New Palette replaces them."
+            ));
+        }
+        ui.weak("Edit › Undo takes it back, with the blueprints moved.");
+        if let Some(e) = &w.error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+        let ready = matches!(made, Some(Ok(_)));
+        let foot = if w.asking {
+            ui.label("Replace the module's own categories?");
+            crate::widgets::Foot::new().main("Replace", ready).cancel()
+        } else {
+            crate::widgets::Foot::new().main("Make", ready).cancel()
+        };
+        ((), foot)
+    });
+    if choose_file
+        && let Some(path) = app.dialogs.open_file(crate::dialogs::FileKind::PaletteSkeleton, None)
+    {
+        let read = palette::skeleton_file(&path, w.kind);
+        w.file = Some((path, read));
+        w.plan = None;
+    }
+    if choose_folder && let Some(path) = app.dialogs.pick_folder("Choose a Module Folder", None) {
+        let read = palette::skeleton_file(&path, w.kind);
+        w.file = Some((path, read));
+        w.plan = None;
+    }
+    match footed {
+        Some(f) if f.pressed.main() && w.own && !w.asking => {
+            w.asking = true;
+            app.palette_new = Some(w);
+        }
+        Some(f) if f.pressed.main() => {
+            if let Some(w) = make(app, w) {
+                app.palette_new = Some(w);
+            }
+        }
+        Some(f) if f.pressed.cancelled() => {}
+        _ => app.palette_new = Some(w),
+    }
+}
+
+/// Make: the plan made again against the module as it is now, applied as
+/// one step; Palette Categories then shows the new list.
+/// What changed while the window was open (a Palette Categories window
+/// with changes, a skeleton of the module's, other blueprints) stops it:
+/// the window stays, showing why or what Make would do now (`Some`).
+fn make(app: &mut Moonglow, mut w: NewPaletteWindow) -> Option<NewPaletteWindow> {
+    // (Palette Categories on this kind with changes: its OK would put back
+    // its list. Another kind's stays as it is.)
+    let up = app.palette_categories.as_ref().filter(|c| c.kind == w.kind).map(|c| c.changed);
+    if up == Some(true) {
+        w.error = Some("Palette Categories has changes: OK or Cancel them first".into());
+        return Some(w);
+    }
+    let ws = app.ws.as_mut()?;
+    if let Err(e) = ws.flush() {
+        w.error = Some(e.to_string());
+        return Some(w);
+    }
+    let own = ws.module.contains(&w.kind.skeleton_key());
+    if own && !w.asking {
+        (w.own, w.asking) = (true, true);
+        return Some(w);
+    }
+    let made = match plan(app, &w) {
+        Ok(made) => made,
+        Err(e) => {
+            w.error = Some(e);
+            return Some(w);
+        }
+    };
+    // (Not what the window said: it shows what Make does now, for another
+    // click.)
+    if w.plan.as_ref().is_some_and(|(_, shown)| shown.as_ref() != Ok(&made)) {
+        let key = w.plan_key();
+        w.plan = Some((key, Ok(made)));
+        w.error = Some("The module changed: this is what Make does now".into());
+        return Some(w);
+    }
+    match app.apply(new_palette_command(w.kind, &made)) {
+        Ok(()) => {
+            if up.is_some() {
+                app.palette_categories = None;
+            }
+            // (Another kind's window stays, with its changes.)
+            if app.palette_categories.is_none() {
+                open(app, w.kind);
+            }
+            None
+        }
+        Err(e) => {
+            w.error = Some(format!("New Palette: {e}"));
+            Some(w)
+        }
     }
 }
 

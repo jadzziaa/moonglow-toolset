@@ -3,7 +3,7 @@ type: Finding
 title: Findings
 description: What Moonglow's authors learned about NWN:EE that is undocumented or documented wrongly - item costs, creatures, areas and tiles, talk tables and 2DAs, haks, GFF fields, what Aurora writes - each saying how it was checked, where Moonglow implements it and what nwn.wiki says.
 tags: [findings, engine, aurora, gff, 2da, nwn-wiki]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-05T07:25:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T08:19:36Z }
 sources:
   - id: engine
     resource: The game itself (NWN:EE 89.8193.37) - a private nwserver, and the game client read back by screenshot; tests engine_* and client_* in crates/mg-corpus-tests/tests
@@ -2128,6 +2128,53 @@ Bearing 89.63 with X Rotation -50.8 stands upright, turned on its stand.
 - **Wiki:** missing; the Lexicon's constant table says only "X-axis
   Rotation".
 
+### A door's, placeable's or item's turn is cut to a tenth of a degree
+
+The game client draws a door, a placeable or an item turned to a tenth
+of a degree, and the server's float arithmetic often puts the turn just
+under the tenth it was given, so the client draws it a tenth short: a
+Bearing of 90° (0x3fc90fdb) is drawn at 89.9°, 2° at 1.9°, 179° at
+178.9°, while 15°, 30°, 45°, 91°, 180° and 270° are drawn as they are
+(about three in five whole degrees lose a tenth). Two 5 m panels placed
+end to end at Bearing 90° are each turned 0.1° about their middles, so
+their ends miss each other by 8.7 mm: a step, and a crack where the
+area behind shows (issue 65). The server keeps the turn whole
+(`GetFacing` reads 180.000000000 for that Bearing; the walkmesh lies at
+it). A visual transform's rotations are not cut: Bearing 0 with X
+Rotation 90 is drawn at 90°, and Y and Z Rotation stand panels up
+flush.
+
+The arithmetic, reproduced bit for bit for 118 Bearings (the angle
+functions are the C library's `sinf`, `cosf` and `atan2f`, and every
+step is a 32-bit float): the server holds a door's or placeable's turn
+as the quaternion of `s, c = sinf, cosf(Bearing · 0.5)`; the turn it
+sends is `atan2f(2c·s, 1 − 2s²)`, made degrees by `· (180 / π)`,
+plus 360 when under 0, and cut (`trunc`) at `· 10`. An item's comes
+from its `XOrientation` and `YOrientation` (x, y) as `atan2f(−x, y)`,
+the same way after. The client takes that number of tenths (it makes
+the angle's vector without a library call, and its quaternion from
+`atan2f` of it). A creature's turn reaches the client whole.
+
+- **Checked:** `orientation_look` in client_render.rs: a cube per
+  case, drawn by the client with `inc_standard.shd` patched to paint
+  each cube with the entries of its own world matrix
+  (`m_view_inv * m_mv`), read back from the picture to 0.00002°
+  (Bearings 0 to 99 whole, tenths about 90°, 181 to 270, the issue's
+  cases); a preload shim logging the client's own `sinf`, `cosf`,
+  `sincosf` and `atan2f` calls showed the quaternion, the vector and
+  the cut vector the client gets, for placeables, doors, items and
+  creatures. `panels_look`: the issue's two panels, a crack at the seam
+  in the client and in the area view (none before the fix), none for
+  its second case.
+- **Moonglow:** `crates/mg-rules/src/placement.rs` (`client_turn`,
+  its tests hold the 118 readings), `crates/mg-area/src/lib.rs`
+  (`AreaObject::client_rotation`; `model_transform` draws with it,
+  `transform` keeps the file's turn for the walkmesh). Up to 5.20.0
+  the area view drew the file's turn, flush.
+- **Wiki:** missing. Measured with the Linux client and its built-in
+  server; a server on another system's C library could cut a few turns
+  otherwise.
+
 ### A TGA's origin bits are ignored
 
 The game takes a TGA's rows and columns as stored: neither the top-left
@@ -2583,8 +2630,31 @@ Dread's burning zombie's pallor: its glow `dd_ce3_txhotcoal` is an
 additive DDS with the ripple, drawn as a gray wash over the body when
 the hak's TGA of it isn't there.
 
+Where the texture has a TGA as well, the client reads the TGA for it,
+wherever the TGA is in the load order: beside the DDS in the same layer
+and under a DDS of a higher one. That is the reverse of the order for
+other textures, where a DDS anywhere in a class of layers wins over a
+TGA. The game's `tde01_lava01` (the lava of tde01 and of the Abyss
+tileset, a DXT1 DDS and a TGA both in the game's key, TXI `proceduretype
+arturo` with `distort 1`) is drawn with its TGA's picture (one still
+was taken: its moving was not compared); so is the same
+pair in `override/`, and the key's TGA under the floor's DDS put in
+`override/` as `tde01_lava01.dds`. The game ships four more such pairs:
+`c_air_skin`, `c_water_skin`, `tic01_water01`, and `tin01_water02`.
+The lava's DDS alone with its TXI is not drawn at all in this reading
+(the floor shows through the card), where the zombie's coals and the
+floor stones above were drawn gray.
+
 - **Checked:** game client, `batch6.rs`'s `batch6_bioware_dxt1` and
-  `batch6_procedure_on_dds` (2026-11-01).
+  `batch6_procedure_on_dds` (2026-11-01); the TGA beside or under the
+  DDS, `batch6.rs`'s `procedure_dds_beside_tga` (2026-12-07, builder
+  report BR87).
+- **Moonglow, the TGA:** reads a rippling texture (not shiny water) from its TGA
+  wherever it is since 2026-12-07 (mg-resman `texture_tga_first`, which
+  the renderer and Tile Properties' texture list use), so the Abyss
+  tileset's lava and tde01's are drawn with their picture. The lava's
+  DDS alone is still drawn gray, not left out
+  ([deferred](deferred.md#models-and-textures)).
 - **Moonglow:** as the client since 2026-11-02: a texture with the
   procedure whose picture is a DDS (compressed) is drawn flat gray
   (`renderer.rs`'s `procedure_picture`, its gray fitted so that the
@@ -5063,6 +5133,22 @@ go, so that none leaves the palette.
 - **Checked:** the Aurora form inventory
   (`docs/parity/aurora-ui-inventory.md`, decoded from Aurora's forms).
 - **Moonglow:** `crates/mg-ui/src/palette_categories.rs` (`delete`).
+
+A module skeleton made anew (Moonglow's New Palette: one category from
+nothing, `NAME` and `ID` 0, `RESTYPE` and `NEXT_USEABLE_ID` at the
+root, no "assign to new category" node; or a skeleton file kept as it
+is) reads in Aurora as any skeleton of the module's: the Custom tab
+shows the custom palette's categories by name with their entries, a
+save writes the skeleton back byte for byte and keeps every entry, and
+Refresh Palette makes the same entries (a hak's blueprint in a category
+the skeleton lacks left out, a hidden one too). Aurora writes a
+category's `NAME` before its `ID`.
+
+- **Checked:** Aurora, `aurora_new_palette.rs` (the captures
+  `newpal/`, made by `examples/new_palette_probe_module.rs`).
+- **Moonglow:** `crates/mg-module/src/palette.rs` (`new_palette`,
+  `empty_skeleton`, `skeleton_file`), `palette_categories.rs`
+  (`new_window`).
 
 ### Build › Compile › Encounters
 

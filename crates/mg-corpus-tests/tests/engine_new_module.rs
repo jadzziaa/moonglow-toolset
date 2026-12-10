@@ -9,7 +9,6 @@ use mg_core::{Gender, Language, ResRef, ResType};
 use mg_module::ModuleLocation;
 use mg_module::new::{AREA_SIZES, AreaSpec, add_area, new_module, tilesets};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, are, git, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
@@ -105,7 +104,7 @@ fn new_module_runs_in_the_engine() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_new_module");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::new();
     let mut m = new_module(&game, "Moonglow New Module", &mut rng).unwrap();
 

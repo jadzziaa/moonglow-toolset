@@ -13,9 +13,9 @@ use mg_core::text::Needle;
 use mg_edit::{Command, Edit};
 use mg_gff::{Gff, Value};
 use mg_module::palette::{
-    BlueprintKind, Palette, PaletteBlueprint, PaletteNode, update_custom_palette,
+    BlueprintKind, Palette, PaletteBlueprint, PaletteNode, Source, update_custom_palette,
 };
-use mg_module::palette_groups::{Chosen, Filtered, Grouped, Grouping, Sorted};
+use mg_module::palette_groups::{Chosen, Filtered, Grouped, Grouping, Sorted, Stock};
 use mg_resman::ResKey;
 
 use crate::palette_categories::Place;
@@ -178,6 +178,18 @@ pub struct PaletteView {
     standard: HashMap<BlueprintKind, Arc<Palette>>,
     /// Custom palettes, each built for a workspace revision.
     custom_cache: HashMap<BlueprintKind, (u64, Arc<Palette>)>,
+    /// Each palette without the game's blueprints (`[palette] stock =
+    /// "hide"`), and the palette it was made from.
+    #[allow(clippy::type_complexity)]
+    without_game: HashMap<(BlueprintKind, bool), (Arc<Palette>, Arc<Palette>)>,
+    /// Each standard palette with the module's own copies of its
+    /// blueprints given the Module source, for a workspace revision, and
+    /// the palette it was made from.
+    #[allow(clippy::type_complexity)]
+    standard_sourced: HashMap<BlueprintKind, (u64, Arc<Palette>, Arc<Palette>)>,
+    /// The palette's menu's Show the Game's Blueprints: the game's
+    /// blueprints shown for the session where the project hides them.
+    pub show_stock: bool,
     /// For a module that has no custom palette of a type: the one made
     /// for it, and the module it was made from with it in
     /// ([`custom_palette_now`]).
@@ -268,6 +280,9 @@ pub struct PaletteView {
     pub placing_appearance: Option<crate::appearance_gallery::DraggedAppearance>,
     /// The tileset brush chosen.
     pub tile_brush: Option<crate::terrain_mode::TileBrush>,
+    /// The terrain, tile or group brush chosen last, kept after it is put
+    /// down: what Fill Selected Tiles fills with (`tile_fill`).
+    pub fill_brush: Option<crate::terrain_mode::TileBrush>,
     /// The tile chosen last among a terrain's or crosser's pictures (the
     /// tiles palette's Gallery), of the tileset shown: Refine Tile, chosen
     /// after it, makes tiles that one.
@@ -1197,6 +1212,8 @@ impl PaletteView {
     pub(crate) fn forget_game_data(&mut self) {
         self.standard.clear();
         self.custom_cache.clear();
+        self.without_game.clear();
+        self.standard_sourced.clear();
         self.own = None;
         self.grouped.clear();
         self.kept = Default::default();
@@ -1230,6 +1247,9 @@ impl Default for PaletteView {
             filter: String::new(),
             standard: HashMap::new(),
             custom_cache: HashMap::new(),
+            without_game: HashMap::new(),
+            standard_sourced: HashMap::new(),
+            show_stock: false,
             made: HashMap::new(),
             own: None,
             grouped: HashMap::new(),
@@ -1256,6 +1276,7 @@ impl Default for PaletteView {
             placing_light: None,
             placing_appearance: None,
             tile_brush: None,
+            fill_brush: None,
             tile_choice: None,
             area: None,
             tile_palettes: HashMap::new(),
@@ -1336,7 +1357,8 @@ pub fn copy_resref_named(
 /// blueprint is then in hand, as a click on its row puts it. Where no
 /// palette has it (or the object names none), the log says so and the
 /// palette is left as it was.
-pub(crate) fn find_in_palette(app: &mut Moonglow, kind: BlueprintKind, template: Option<ResRef>) {
+#[doc(hidden)]
+pub fn find_in_palette(app: &mut Moonglow, kind: BlueprintKind, template: Option<ResRef>) {
     let Some(resref) = template else {
         let field = kind.resref_field();
         app.log
@@ -1352,6 +1374,15 @@ pub(crate) fn find_in_palette(app: &mut Moonglow, kind: BlueprintKind, template:
         app.log.warn(format!("Find in Palette: no blueprint named {resref} in the palettes"));
         return;
     };
+    // (One of the game's, where the project hides them: shown for the
+    // session, as Show the Game's Blueprints shows them.)
+    if hiding_stock(app) && !has(shown_palette(app, kind, custom)) {
+        app.palette.show_stock = true;
+        app.log.info(format!(
+            "Find in Palette: {resref} is one of the game's blueprints, which the project hides: \
+             they are shown until Moonglow closes (the palette's More menu)"
+        ));
+    }
     // (Before the palettes are first drawn: the search they bring back
     // from the settings, which the rest of what they bring back is set
     // over below.)
@@ -1462,11 +1493,39 @@ pub(crate) fn palette(
                     .get_named(&format!("{}palstd", kind.name()), mg_core::ResType::ITP)
                     .ok()
                     .and_then(|d| Gff::read(&d).ok())
-                    .map(|g| Palette::read(&g))
+                    .map(|g| {
+                        // (Each blueprint's source by the load order.)
+                        let mut p = Palette::read(&g);
+                        p.find_sources(kind, None, &game.resman);
+                        p
+                    })
                     .unwrap_or_default(),
             )
         });
-        return Some(p.clone());
+        let base = p.clone();
+        // The module's own copy of one of them (a game's ResRef) is the
+        // module's: looked at again where the module's blueprints of the
+        // kind change, the same palette kept where no source does.
+        let Some(ws) = app.ws.as_mut() else { return Some(base) };
+        let rev = ws.revision();
+        if let Some((r, _, _)) = view.standard_sourced.get_mut(&kind)
+            && *r != rev
+            && untouched(ws, *r, kind)
+        {
+            *r = rev;
+        }
+        if let Some((r, from, made)) = view.standard_sourced.get(&kind)
+            && *r == rev
+            && Arc::ptr_eq(from, &base)
+        {
+            return Some(made.clone());
+        }
+        let _ = ws.flush();
+        let mut p = (*base).clone();
+        p.find_sources(kind, Some(&ws.module), &game.resman);
+        let made = if p == *base { base.clone() } else { Arc::new(p) };
+        view.standard_sourced.insert(kind, (rev, base, made.clone()));
+        return Some(made);
     }
     let ws = app.ws.as_mut()?;
     let rev = ws.revision();
@@ -1483,11 +1542,52 @@ pub(crate) fn palette(
             .flush()
             .ok()
             .and_then(|()| custom_palette_now(&ws.module, ws.saved(), game, kind, &mut view.made))
-            .map(|g| Palette::read(&g))
+            .map(|g| {
+                let mut p = Palette::read(&g);
+                p.find_sources(kind, Some(&ws.module), &game.resman);
+                p
+            })
             .unwrap_or_default();
         view.custom_cache.insert(kind, (rev, Arc::new(built)));
     }
     view.custom_cache.get(&kind).map(|(_, p)| p.clone())
+}
+
+/// What the project file says of the game's blueprints (`[palette]
+/// stock`); shown where no module is open.
+pub(crate) fn stock(app: &Moonglow) -> Stock {
+    app.ws.as_ref().map_or(Stock::Show, |ws| ws.module.project_file.palette.stock)
+}
+
+/// Whether the palette leaves the game's blueprints out now: the project
+/// hides them, and Show the Game's Blueprints is off.
+pub(crate) fn hiding_stock(app: &Moonglow) -> bool {
+    stock(app) == Stock::Hide && !app.palette.show_stock
+}
+
+/// The palette as the pane shows it ([`palette`]): without the game's
+/// blueprints where the project hides them ([`hiding_stock`]), so its
+/// search, Filter, Group by and Gallery leave them out too. The pickers
+/// outside the pane (an encounter's creatures, a store's items) take
+/// [`palette`] whole.
+pub(crate) fn shown_palette(
+    app: &mut Moonglow,
+    kind: BlueprintKind,
+    custom: bool,
+) -> Option<Arc<Palette>> {
+    let whole = palette(app, kind, custom)?;
+    if !hiding_stock(app) {
+        return Some(whole);
+    }
+    let kept = &mut app.palette.without_game;
+    match kept.get(&(kind, custom)) {
+        Some((from, made)) if Arc::ptr_eq(from, &whole) => Some(made.clone()),
+        _ => {
+            let made = Arc::new(whole.without_game());
+            kept.insert((kind, custom), (whole, made.clone()));
+            Some(made)
+        }
+    }
 }
 
 /// The custom palette of `kind` as the next save writes it: `module`'s,
@@ -1840,6 +1940,8 @@ enum Pick {
     /// out of the palette ([`remove_entry`]).
     RemoveEntry(ResKey),
     Preview(ResKey),
+    /// Open in Moonglow Viewer.
+    InViewer(ResKey),
     /// The objects selected in the area become ones of this blueprint
     /// (keeping their own tags, names, scripts and variables).
     Replace(ResKey, bool),
@@ -2297,10 +2399,10 @@ fn filtered_for(
         let started = std::time::Instant::now();
         let all = mg_module::palette_groups::entries(palette);
         let names: Vec<String> = all.iter().map(|(_, b)| b.name.text(game)).collect();
-        let keyed: Vec<(ResRef, &str)> =
-            all.iter().zip(&names).map(|((_, b), n)| (b.resref, n.as_str())).collect();
+        let keyed: Vec<mg_module::palette_groups::Keyed> =
+            all.iter().zip(&names).map(|((_, b), n)| (b.resref, n.as_str(), b.source)).collect();
         c.sorts = offered.iter().map(|g| (g.id.clone(), Arc::new(g.sort(kind, &keyed)))).collect();
-        c.resrefs = keyed.iter().map(|(r, _)| *r).collect();
+        c.resrefs = keyed.iter().map(|(r, _, _)| *r).collect();
         c.palette = Some(palette.clone());
         c.fingerprint = fingerprint;
         c.result = None;
@@ -2677,7 +2779,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     // The palette to show.
     let kind = view.kind;
     app.palette = view;
-    let shown = palette(app, kind, app.palette.custom);
+    let shown = shown_palette(app, kind, app.palette.custom);
     let view = std::mem::take(&mut app.palette);
     let Some(palette) = shown else {
         ui.label("No module open.");
@@ -2738,9 +2840,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         (None, f) => f,
     };
     // (In the narrow dock Expand All and Collapse All end the Group by
-    // row, which is drawn there whether the project offers groupings or
-    // not, as Narrow draws it: Category alone, grayed, where it offers
-    // none.)
+    // row, as Narrow draws it.)
     let fold_by_group = narrow_row;
     // The list's toolbar, right over the list: every category opened or
     // closed, how many blueprints the list has (of the search, if any),
@@ -2750,6 +2850,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     // row of its own under them where less than [`SLIDER_LEAST`] is left).
     let mut categories = None;
     let gallery_on = app.settings.palette_gallery && pictured(kind);
+    // (`[palette] stock = "hide"`: More offers the game's blueprints for
+    // the session.)
+    let hides = stock(app) == Stock::Hide;
     ui.horizontal_wrapped(|ui| {
         if !fold_by_group {
             view.fold = fold_icons(ui, "category", &app.keymap);
@@ -2844,6 +2947,16 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                 app.actions.push(Action::RefreshPalette(view.kind));
                 ui.close();
             }
+            if hides {
+                let mut on = view.show_stock;
+                if mg_uikit::menu_check(ui, &mut on, "Show the Game's Blueprints")
+                    .on_hover_text("Shows the blueprints the project hides, until Moonglow closes")
+                    .changed()
+                {
+                    view.show_stock = on;
+                    ui.close();
+                }
+            }
             // Every appearance there is, not only the blueprints'.
             if view.kind == BlueprintKind::Placeable
                 && ui
@@ -2889,21 +3002,20 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         crate::palette_categories::open(app, kind);
         view = std::mem::take(&mut app.palette);
     }
-    // Group by: the palette's categories, or one of the project's
-    // groupings offered in it (`[palette.*]` in moonglow.toml), each group
-    // with the categories in it (Then by Category) or its blueprints in a
-    // list. Not shown where the project offers none.
+    // Group by: the palette's categories, one of the project's groupings
+    // offered in it (`[palette.*]` in moonglow.toml), or the built-in
+    // Source, each group with the categories in it (Then by Category) or
+    // its blueprints in a list.
     let mut by = (app.settings.palette_group_by.get(ext))
         .and_then(|id| offered.iter().position(|g| g.id == *id));
     let mut nested = !app.settings.palette_flat.iter().any(|e| e == ext);
-    // (And with the Gallery on, as the GalleryPalette and GalleryWide
-    // boards draw it: Category alone, grayed, where the project offers no
-    // grouping.)
+    // (Every blueprint palette offers Source, so the row is always
+    // drawn; Category alone, grayed, only where nothing is offered.)
     if !offered.is_empty() || fold_by_group || gallery_on {
         ui.horizontal_wrapped(|ui| {
             ui.label("Group by").on_hover_text(
-                "The palette's categories, or a grouping from the project's moonglow.toml \
-                 ([palette.*])",
+                "The palette's categories, where each blueprint comes from (Source), or a \
+                 grouping from the project's moonglow.toml ([palette.*])",
             );
             let options: Vec<Option<usize>> =
                 std::iter::once(None).chain((0..offered.len()).map(Some)).collect();
@@ -2922,9 +3034,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                     .show(ui, &mut pick, &options, |o| text(o).to_string());
             })
             .response
-            .on_disabled_hover_text(
-                "The project offers no other grouping (moonglow.toml's [palette.*])",
-            );
+            .on_disabled_hover_text("No other grouping is offered here");
             if pick != by {
                 match pick {
                     Some(i) => {
@@ -2960,6 +3070,12 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                 });
             }
         });
+    }
+    // (`[palette] stock = "hide"`: said where it leaves the game's
+    // blueprints out, with where they are shown again.)
+    if hides && !view.show_stock {
+        ui.weak("The game's blueprints are hidden")
+            .on_hover_text("The project file hides them, More shows them again");
     }
     if !offered.is_empty() {
         let asked = filter_row(app, ui, ext, &offered, filter.as_deref(), &chosen);
@@ -3026,6 +3142,8 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     let brush_id = egui::Id::unique("palette-brush-height");
     let brush_room = brush.then(|| ui.data(|d| d.get_temp::<f32>(brush_id)).unwrap_or(120.0));
     let (resrefs, cr) = (app.settings.name_resrefs, !app.settings.palette_no_cr);
+    // (`[palette] stock = "mark"`: the game's blueprints marked.)
+    let mark_stock = stock(app) == Stock::Mark;
     let ext = kind.restype().extension().unwrap_or_default();
     // An arrow key pressed while the keys are the palette's, the pointer
     // is over it (not over a list elsewhere that has keys of its own) and
@@ -3158,6 +3276,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         hovered: None,
         enlarged: None,
         resrefs,
+        mark_stock,
         cr,
         hide_empty: app.settings.palette_hides_empty,
         cursor: (view.cursor.take()).filter(|c| {
@@ -3171,12 +3290,14 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         clicked: false,
         range: None,
         commands: &menu_commands,
+        viewer_found: app.viewer.found.is_some(),
         plugin_kind,
         has_plugin_menu,
         meta,
         found_at: picks,
         finding: finding.as_ref().map(|(_, path)| path.as_slice()),
         found_shown: false,
+        left: 0.0,
     };
     if find.is_in_order() {
         ui.weak("No exact matches: close ones");
@@ -3190,6 +3311,7 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     }
     let mut clear_filter = false;
     let mut list = scroll.show(ui, |ui| {
+        tree.left = ui.max_rect().left();
         // A row is one line: a name too long for the pane is cut short
         // (the pointer over it shows it whole, and its ResRef, tag and
         // challenge rating), as in the module tree. A wider pane shows
@@ -3221,14 +3343,20 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         let rest = egui::vec2(ui.available_width(), below);
         let (_, below) = ui.allocate_exact_size(rest, egui::Sense::click());
         if let Some(label) = tree.new {
+            use crate::menu::{self, rulings};
             mg_uikit::context_menu(&below, |ui| {
-                if ui.button(label).clicked() {
-                    tree.picks.push(Pick::New);
-                    ui.close();
-                }
-                if tree.add && add_category(ui) {
-                    tree.picks.push(Pick::AddCategory(Place::Top));
-                }
+                menu::menu_groups(ui, |ui, group| {
+                    if group != rulings::NEW_IN_A_CONTAINER {
+                        return;
+                    }
+                    if ui.button(label).clicked() {
+                        tree.picks.push(Pick::New);
+                        ui.close();
+                    }
+                    if tree.add && add_category(ui) {
+                        tree.picks.push(Pick::AddCategory(Place::Top));
+                    }
+                });
             });
         }
     });
@@ -3438,6 +3566,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut egui::Ui) {
             Pick::AddCategory(at) => crate::palette_categories::add_at(app, kind, &at),
             Pick::DeleteCategory(id) => crate::palette_categories::delete(app, kind, id, None),
             Pick::Preview(key) => app.actions.push(Action::OpenTab(Tab::Model(key))),
+            Pick::InViewer(key) => {
+                app.actions.push(Action::OpenInViewer(crate::model_view::Source::Resource(key)));
+            }
             Pick::Replace(key, own) => match app.palette.area {
                 Some(area) => {
                     let n = crate::area_view::replace_selected(app, area, key, own);
@@ -3558,6 +3689,10 @@ fn new_label(kind: BlueprintKind) -> String {
 
 /// What the palette tree is drawn with.
 struct Tree<'a> {
+    /// The left edge of the list's rows: a grid of pictures indented under
+    /// its category keeps as much room on its right
+    /// (`mg_uikit::gallery::centered_room`).
+    left: f32,
     game: &'a mg_rules::GameData,
     kind: BlueprintKind,
     custom: bool,
@@ -3627,6 +3762,9 @@ struct Tree<'a> {
     /// ratings.
     resrefs: bool,
     cr: bool,
+    /// moonglow.toml's `[palette] stock = "mark"`: the game's blueprints
+    /// marked "game".
+    mark_stock: bool,
     /// Options › General: categories with no blueprint in them (or under
     /// them) left out.
     hide_empty: bool,
@@ -3645,6 +3783,8 @@ struct Tree<'a> {
     range: Option<(ResKey, bool)>,
     /// The plugins' commands for right-click menus.
     commands: &'a [crate::plugins::PluginCommand],
+    /// Whether Moonglow Viewer was found (Open in Moonglow Viewer).
+    viewer_found: bool,
     plugin_kind: Option<mg_plugin::Target>,
     has_plugin_menu: bool,
     meta: Arc<[NodeMeta]>,
@@ -3664,6 +3804,15 @@ type Within<'a> = (&'a Branch, Option<usize>, Option<ResKey>);
 
 /// A blueprint's row: its name, its ResRef in parentheses and a creature's
 /// challenge rating, where each is asked for.
+/// The mark beside each of the game's blueprints where the project file
+/// asks for it (`[palette] stock = "mark"`): a small tag reading "game".
+fn stock_mark() -> mg_uikit::marks::Badge {
+    mg_uikit::marks::Badge::new("game").tag()
+}
+
+/// What the mark says on hover.
+const STOCK_MARK_TIP: &str = "One of the game's own blueprints";
+
 fn blueprint_label(name: &str, resref: Option<ResRef>, cr: Option<f32>) -> String {
     let mut label = name.to_string();
     if let Some(r) = resref {
@@ -3958,14 +4107,19 @@ impl Tree<'_> {
         // the category (and those under it).
         let plugins = self.has_plugin_menu;
         let kinds = self.plugin_kind.as_slice();
+        use crate::menu::{self, MenuGroup, rulings};
         if !custom {
             if plugins {
                 mg_uikit::context_menu(&shown.header_response, |ui| {
-                    if let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds) {
-                        let mut keys = Vec::new();
-                        all_under(node, kind, &mut keys);
-                        self.picks.push(Pick::Plugin(i, keys));
-                    }
+                    menu::menu_groups(ui, |ui, group| {
+                        if group == MenuGroup::Plugins
+                            && let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds)
+                        {
+                            let mut keys = Vec::new();
+                            all_under(node, kind, &mut keys);
+                            self.picks.push(Pick::Plugin(i, keys));
+                        }
+                    });
                 });
             }
             return;
@@ -3982,44 +4136,56 @@ impl Tree<'_> {
         // (Not a project's grouping, which is no group of the palette.)
         let add = self.add && (node.id.is_some() || self.grouping.is_none());
         let (mut made, mut added) = (false, false);
+        // (Only a category the builder made can be deleted, as Edit and
+        // Delete are only for the module's blueprints.)
+        let theirs = |m| crate::palette_categories::builders(m, self.game, kind);
+        let deletable =
+            add && node.id.is_some_and(|id| self.module.is_some_and(|m| theirs(m).contains(&id)));
+        let mut keys = Vec::new();
+        all_under(node, kind, &mut keys);
         mg_uikit::context_menu(&shown.header_response, |ui| {
-            if let Some(label) = new {
-                if ui.button(label).clicked() {
-                    made = true;
-                    ui.close();
+            menu::menu_groups(ui, |ui, group| {
+                if group == rulings::NEW_IN_A_CONTAINER {
+                    if let Some(label) = new
+                        && ui.button(label).clicked()
+                    {
+                        made = true;
+                        ui.close();
+                    }
+                    if add {
+                        added |= add_category(ui);
+                    }
                 }
-                mg_uikit::menu_separator(ui);
-            }
-            if add {
-                added = add_category(ui);
-            }
-            // (Only a category the builder made, as Edit and Delete are
-            // only for the module's blueprints.)
-            let theirs = |m| crate::palette_categories::builders(m, self.game, kind);
-            if add
-                && let Some(id) = node.id
-                && self.module.is_some_and(|m| theirs(m).contains(&id))
-                && ui
-                    .button("Delete Category")
-                    .on_hover_text("Delete this category of the module's")
-                    .clicked()
-            {
-                self.picks.push(Pick::DeleteCategory(id));
-                ui.close();
-            }
-            let mut keys = Vec::new();
-            all_under(node, kind, &mut keys);
-            if ui
-                .add_enabled(!keys.is_empty(), egui::Button::new("Update Instances"))
-                .on_hover_text("Every blueprint in this category")
-                .clicked()
-            {
-                self.picks.push(Pick::UpdateInstances(keys.clone()));
-                ui.close();
-            }
-            if plugins && let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds) {
-                self.picks.push(Pick::Plugin(i, keys));
-            }
+                match group {
+                    MenuGroup::Kind => {
+                        if ui
+                            .add_enabled(!keys.is_empty(), egui::Button::new("Update Instances"))
+                            .on_hover_text("Every blueprint in this category")
+                            .clicked()
+                        {
+                            self.picks.push(Pick::UpdateInstances(keys.clone()));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::Plugins if plugins => {
+                        if let Some(i) = crate::plugins::menu_commands(ui, self.commands, kinds) {
+                            self.picks.push(Pick::Plugin(i, keys.clone()));
+                        }
+                    }
+                    MenuGroup::Delete if deletable => {
+                        if let Some(id) = node.id
+                            && ui
+                                .button("Delete Category")
+                                .on_hover_text("Delete this category of the module's")
+                                .clicked()
+                        {
+                            self.picks.push(Pick::DeleteCategory(id));
+                            ui.close();
+                        }
+                    }
+                    _ => {}
+                }
+            });
         });
         if made {
             self.picks.push(Pick::New);
@@ -4107,15 +4273,28 @@ impl Tree<'_> {
         } else {
             let on = self.sel.has(key);
             let sense = egui::Sense::click_and_drag();
-            match favorite {
+            let add = |ui: &mut egui::Ui| match favorite {
                 true => {
                     // (Its own sense, a click and a drag, as the other rows'.)
-                    let row = mg_uikit::IconButton::new(crate::icons::FAVORITE, label)
+                    let row = mg_uikit::IconButton::new(crate::icons::FAVORITE, label.clone())
                         .selectable(on)
                         .sense(sense);
                     ui.add(row)
                 }
-                false => ui.add(egui::Button::selectable(on, label).sense(sense)),
+                false => ui.add(egui::Button::selectable(on, label.clone()).sense(sense)),
+            };
+            // (One of the game's, with `[palette] stock = "mark"`: its mark
+            // after the name.)
+            match self.mark_stock && b.source == Some(Source::Game) {
+                true => {
+                    ui.horizontal(|ui| {
+                        let r = add(ui);
+                        ui.add(stock_mark()).on_hover_text(STOCK_MARK_TIP);
+                        r
+                    })
+                    .inner
+                }
+                false => add(ui),
             }
         };
         if r.hovered() {
@@ -4184,174 +4363,197 @@ impl Tree<'_> {
             self.picks.push(if mine { Pick::Edit(key) } else { Pick::View(key) });
         }
         let (sel, picks, new) = (&self.sel, &mut self.picks, self.new);
-        let commands = self.commands;
+        let (commands, viewer_found) = (self.commands, self.viewer_found);
         mg_uikit::context_menu(&r, |ui| {
-            if let Some(label) = new {
-                if ui.button(label).on_hover_text("A new blueprint (the type's wizard)").clicked() {
+            use crate::menu::{self, MenuGroup, labels, rulings};
+            // Those chosen with it (it alone, where it is not among them).
+            let keys = sel.bulk(key);
+            let n = keys.len();
+            menu::menu_groups(ui, |ui, group| {
+                if group == rulings::NEW_ON_A_ROW
+                    && let Some(label) = new
+                    && ui
+                        .button(label)
+                        .on_hover_text("A new blueprint (the type's wizard)")
+                        .clicked()
+                {
                     picks.push(Pick::New);
                     ui.close();
                 }
-                mg_uikit::menu_separator(ui);
-            }
-            if mine && ui.button("Edit").clicked() {
-                picks.push(Pick::Edit(key));
-                ui.close();
-            }
-            if !mine
-                && ui
-                    .button("View")
-                    .on_hover_text("Its properties, to look at: the game's blueprint isn't changed")
-                    .clicked()
-            {
-                picks.push(Pick::View(key));
-                ui.close();
-            }
-            let keys = sel.bulk(key);
-            if mine
-                && keys.len() > 1
-                && ui
-                    .button(format!("Edit {} Together", keys.len()))
-                    .on_hover_text("One editor: what you change is set on each")
-                    .clicked()
-            {
-                picks.push(Pick::EditTogether(keys.clone()));
-                ui.close();
-            }
-            if mine {
-                let label = if keys.len() > 1 {
-                    format!("Export {}…", keys.len())
-                } else {
-                    "Export…".into()
-                };
-                if ui
-                    .button(label)
-                    .on_hover_text("Write it out as a file or an ERF, as in Aurora (File › Export)")
-                    .clicked()
-                {
-                    let all = if keys.len() > 1 { keys } else { vec![key] };
-                    picks.push(Pick::Export(all));
-                    ui.close();
-                }
-            }
-            if ui
-                .button("Edit Copy…")
-                .on_hover_text(
-                    "Copy into the module's custom palette, under a ResRef and Tag you give",
-                )
-                .clicked()
-            {
-                picks.push(Pick::EditCopy(key));
-                ui.close();
-            }
-            if crate::model_view::previewable(key.restype) && ui.button("Preview").clicked() {
-                picks.push(Pick::Preview(key));
-                ui.close();
-            }
-            // The two ways of replacing the area's selection, together.
-            mg_uikit::menu_button(ui, "Replace Selected", |ui| {
-                if ui
-                    .button("Replace Selected with This")
-                    .on_hover_text(
-                        "Make the selected objects of this type ones of this blueprint, where they \
-                         stand",
-                    )
-                    .clicked()
-                {
-                    picks.push(Pick::Replace(key, false));
-                    ui.close();
-                }
-                if ui
-                    .button("Replace Selected, Keeping Tags and Scripts")
-                    .on_hover_text(
-                        "As Replace Selected with This, keeping each one's tag, name, scripts and \
-                         variables",
-                    )
-                    .clicked()
-                {
-                    picks.push(Pick::Replace(key, true));
-                    ui.close();
+                match group {
+                    MenuGroup::Open => {
+                        if mine && ui.button(labels::EDIT).clicked() {
+                            picks.push(Pick::Edit(key));
+                            ui.close();
+                        }
+                        let tip = "Its properties, to look at: the game's blueprint isn't changed";
+                        if !mine && ui.button(labels::VIEW).on_hover_text(tip).clicked() {
+                            picks.push(Pick::View(key));
+                            ui.close();
+                        }
+                        let together =
+                            menu::row_if(ui, mine && n > 1, &format!("Edit {n} Together"));
+                        if together.is_some_and(|r| {
+                            r.on_hover_text("One editor: what you change is set on each").clicked()
+                        }) {
+                            picks.push(Pick::EditTogether(keys.clone()));
+                            ui.close();
+                        }
+                        let previewable = crate::model_view::previewable(key.restype);
+                        let preview = menu::row_if(ui, previewable, labels::PREVIEW);
+                        let tip = menu::PREVIEW_TIP;
+                        if preview.is_some_and(|r| r.on_hover_text(tip).clicked()) {
+                            picks.push(Pick::Preview(key));
+                            ui.close();
+                        }
+                        let readable = crate::open_in_viewer::reads(key.restype);
+                        if crate::open_in_viewer::menu_row(ui, viewer_found, readable) {
+                            picks.push(Pick::InViewer(key));
+                        }
+                        if menu::find_references(ui).clicked() {
+                            picks.push(Pick::References(key));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::Kind => {
+                        // The two ways of replacing the area's selection,
+                        // together.
+                        mg_uikit::menu_button(ui, "Replace Selected", |ui| {
+                            if ui
+                                .button("Replace Selected with This")
+                                .on_hover_text(
+                                    "Make the selected objects of this type ones of this \
+                                     blueprint, where they stand",
+                                )
+                                .clicked()
+                            {
+                                picks.push(Pick::Replace(key, false));
+                                ui.close();
+                            }
+                            if ui
+                                .button("Replace Selected, Keeping Tags and Scripts")
+                                .on_hover_text(
+                                    "As Replace Selected with This, keeping each one's tag, \
+                                     name, scripts and variables",
+                                )
+                                .clicked()
+                            {
+                                picks.push(Pick::Replace(key, true));
+                                ui.close();
+                            }
+                        });
+                        if mine {
+                            let (text, tip) = match n {
+                                1 => (
+                                    "Update Instances".to_string(),
+                                    "Remake the objects placed from it. Ctrl+click chooses \
+                                     several blueprints.",
+                                ),
+                                n => (
+                                    format!("Update Instances of {n}"),
+                                    "Remake the objects placed from them",
+                                ),
+                            };
+                            if ui.button(text).on_hover_text(tip).clicked() {
+                                picks.push(Pick::UpdateInstances(keys.clone()));
+                                ui.close();
+                            }
+                        }
+                    }
+                    MenuGroup::Clipboard => {
+                        // (For a script, without opening the blueprint:
+                        // Troubletcat's ask after 3.1.0, the game's
+                        // blueprints' fields copied from View.) Its names
+                        // to paste, together.
+                        mg_uikit::menu_button(ui, labels::COPY, |ui| {
+                            if ui
+                                .button("Copy ResRef")
+                                .on_hover_text("Its ResRef, to paste")
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(key.resref.to_string());
+                                ui.close();
+                            }
+                            if ui.button("Copy Tag").on_hover_text("Its Tag, to paste").clicked() {
+                                picks.push(Pick::CopyTag(key));
+                                ui.close();
+                            }
+                        });
+                        if ui
+                            .button(labels::EDIT_COPY)
+                            .on_hover_text(
+                                "Copy into the module's custom palette, under a ResRef and Tag \
+                                 you give",
+                            )
+                            .clicked()
+                        {
+                            picks.push(Pick::EditCopy(key));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::View => {
+                        let text =
+                            if favorite { "Remove from Favorites" } else { "Add to Favorites" };
+                        if ui.button(text).clicked() {
+                            picks.push(Pick::Favorite(key, !favorite));
+                            ui.close();
+                        }
+                    }
+                    MenuGroup::Export if mine => {
+                        let label = match n {
+                            1 => "Export…".to_string(),
+                            n => format!("Export {n}…"),
+                        };
+                        if ui
+                            .button(label)
+                            .on_hover_text(
+                                "Write it out as a file or an ERF, as in Aurora (File › Export)",
+                            )
+                            .clicked()
+                        {
+                            picks.push(Pick::Export(keys.clone()));
+                            ui.close();
+                        }
+                    }
+                    // The plugins' commands for the kind, run on the
+                    // blueprints chosen.
+                    MenuGroup::Plugins => {
+                        if let Some(object) = mg_area::ObjectKind::from_restype(key.restype)
+                            && let Some(i) = crate::plugins::menu_commands(
+                                ui,
+                                commands,
+                                &[mg_plugin::Target::Blueprint(object)],
+                            )
+                        {
+                            picks.push(Pick::Plugin(i, keys.clone()));
+                        }
+                    }
+                    MenuGroup::Delete => {
+                        if mine && ui.button(menu::delete_label(n, false)).clicked() {
+                            picks.push(Pick::Delete(keys.clone()));
+                            ui.close();
+                        }
+                        // An entry of the custom palette whose blueprint
+                        // isn't the module's (a hak's, the override
+                        // folder's, one there is no more): its entry alone
+                        // taken out, the blueprint left.
+                        if custom
+                            && !mine
+                            && ui
+                                .button("Remove from Palette")
+                                .on_hover_text(
+                                    "Take its entry out of the module's palette. The blueprint \
+                                     stays where it is.",
+                                )
+                                .clicked()
+                        {
+                            picks.push(Pick::RemoveEntry(key));
+                            ui.close();
+                        }
+                    }
+                    _ => {}
                 }
             });
-            let text = if favorite { "Remove from Favorites" } else { "Add to Favorites" };
-            if ui.button(text).clicked() {
-                picks.push(Pick::Favorite(key, !favorite));
-                ui.close();
-            }
-            if ui
-                .button("Find References")
-                .on_hover_text("Where the module places or names this blueprint")
-                .clicked()
-            {
-                picks.push(Pick::References(key));
-                ui.close();
-            }
-            // (For a script, without opening the blueprint: Troubletcat's
-            // ask after 3.1.0, the game's blueprints' fields copied from
-            // View.) Its names to paste, together.
-            mg_uikit::menu_button(ui, "Copy", |ui| {
-                if ui.button("Copy ResRef").on_hover_text("Its ResRef, to paste").clicked() {
-                    ui.ctx().copy_text(key.resref.to_string());
-                    ui.close();
-                }
-                if ui.button("Copy Tag").on_hover_text("Its Tag, to paste").clicked() {
-                    picks.push(Pick::CopyTag(key));
-                    ui.close();
-                }
-            });
-            if mine {
-                let keys = sel.bulk(key);
-                let text = match keys.len() {
-                    1 => "Update Instances".to_string(),
-                    n => format!("Update Instances of {n}"),
-                };
-                let tip = if keys.len() == 1 {
-                    "Remake the objects placed from it. Ctrl+click chooses several blueprints."
-                } else {
-                    "Remake the objects placed from them"
-                };
-                if ui.button(text).on_hover_text(tip).clicked() {
-                    picks.push(Pick::UpdateInstances(keys));
-                    ui.close();
-                }
-            }
-            if mine {
-                let keys = sel.bulk(key);
-                let text = match keys.len() {
-                    1 => "Delete".to_string(),
-                    n => format!("Delete {n}"),
-                };
-                if ui.button(text).clicked() {
-                    picks.push(Pick::Delete(keys));
-                    ui.close();
-                }
-            }
-            // An entry of the custom palette whose blueprint isn't the
-            // module's (a hak's, the override folder's, one there is no
-            // more): its entry alone taken out, the blueprint left.
-            if custom
-                && !mine
-                && ui
-                    .button("Remove from Palette")
-                    .on_hover_text(
-                        "Take its entry out of the module's palette. The blueprint stays where it \
-                         is.",
-                    )
-                    .clicked()
-            {
-                picks.push(Pick::RemoveEntry(key));
-                ui.close();
-            }
-            // The plugins' commands for the kind, run on the blueprints
-            // chosen (a menu with no Properties to end it: last).
-            if let Some(object) = mg_area::ObjectKind::from_restype(key.restype)
-                && let Some(i) = crate::plugins::menu_commands(
-                    ui,
-                    commands,
-                    &[mg_plugin::Target::Blueprint(object)],
-                )
-            {
-                picks.push(Pick::Plugin(i, sel.bulk(key)));
-            }
         });
     }
 
@@ -4478,8 +4680,8 @@ impl Tree<'_> {
     /// sight, a Shift+click's range).
     fn grid(&mut self, ui: &mut egui::Ui, rows: NodeRows<'_>, within: Within<'_>) {
         use mg_uikit::gallery::{GridLayout, label_height};
-        let seen = ui.clip_rect().right() - ui.cursor().left();
-        let room = ui.available_width().min(seen).max(1.0);
+        // (As much room on its right as its indent on its left, br88.)
+        let room = mg_uikit::gallery::centered_room(ui, self.left);
         let layout = GridLayout::grow(room, self.side, label_height(false, 2, self.detail()));
         let size = egui::vec2(room, layout.height(rows.len()));
         let (rect, grid) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -4564,6 +4766,18 @@ impl Tree<'_> {
             cell_ = cell_.kind(icon);
         }
         cell_.paint(ui, cell.at, cell.tile, state, &r);
+        // (One of the game's, with `[palette] stock = "mark"`: its mark at
+        // the picture's top left, the favorite's bookmark being at its
+        // top right.)
+        if self.mark_stock && b.source == Some(Source::Game) {
+            let mark = stock_mark();
+            let at = cell.at.min + egui::vec2(4.0, 4.0);
+            let rect = egui::Rect::from_min_size(
+                at,
+                egui::vec2(mark.width(ui), mg_uikit::marks::MARK_HEIGHT),
+            );
+            mark.paint(ui.painter(), &mg_uikit::tokens(ui.ctx()), rect);
+        }
         mg_uikit::gallery::said_in_list(ui.ctx(), r.id, cell.index, cell.of);
         r
     }
@@ -4843,28 +5057,37 @@ fn prefabs_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                     app.actions.push(Action::PlacePrefab(name.clone()));
                 }
                 mg_uikit::context_menu(&r, |ui| {
-                    if ui.button("Place").clicked() {
-                        app.actions.push(Action::PlacePrefab(name.clone()));
-                        ui.close();
-                    }
-                    if ui.button("Rename…").clicked() {
-                        renamed = Some((name.clone(), name.clone()));
-                        ui.close();
-                    }
-                    if ui
-                        .button("Delete")
-                        .on_hover_text("Undo Delete, above the list, puts it back")
-                        .clicked()
-                    {
-                        match crate::prefabs::delete(dir.as_deref(), &name) {
-                            Ok(text) => {
-                                app.log.info(format!("Prefab '{name}' deleted"));
-                                app.prefab_deleted = Some((name.clone(), text));
+                    use crate::menu::{self, MenuGroup, labels};
+                    menu::menu_groups(ui, |ui, group| match group {
+                        MenuGroup::Open => {
+                            if ui.button("Place").clicked() {
+                                app.actions.push(Action::PlacePrefab(name.clone()));
+                                ui.close();
                             }
-                            Err(e) => app.log.error(format!("Delete prefab: {e}")),
                         }
-                        ui.close();
-                    }
+                        MenuGroup::Edit => {
+                            if ui.button(labels::RENAME).clicked() {
+                                renamed = Some((name.clone(), name.clone()));
+                                ui.close();
+                            }
+                        }
+                        MenuGroup::Delete
+                            if ui
+                                .button(labels::DELETE)
+                                .on_hover_text("Undo Delete, above the list, puts it back")
+                                .clicked() =>
+                        {
+                            match crate::prefabs::delete(dir.as_deref(), &name) {
+                                Ok(text) => {
+                                    app.log.info(format!("Prefab '{name}' deleted"));
+                                    app.prefab_deleted = Some((name.clone(), text));
+                                }
+                                Err(e) => app.log.error(format!("Delete prefab: {e}")),
+                            }
+                            ui.close();
+                        }
+                        _ => {}
+                    });
                 });
             }
         });
@@ -4988,6 +5211,7 @@ mod tests {
             name: mg_module::palette::PaletteName::StrRef(0),
             cr: None,
             faction: None,
+            source: None,
         };
         let node = |blueprints: Vec<PaletteBlueprint>, children: Vec<PaletteNode>| PaletteNode {
             name: mg_module::palette::PaletteName::StrRef(0),
@@ -5065,6 +5289,7 @@ mod tests {
             name: mg_module::palette::PaletteName::StrRef(n),
             cr: None,
             faction: None,
+            source: None,
         };
         let node = |children, blueprints| PaletteNode {
             name: mg_module::palette::PaletteName::StrRef(0),
@@ -5291,6 +5516,7 @@ mod tests {
             name: mg_module::palette::PaletteName::StrRef(0x0100_0000),
             cr: None,
             faction: None,
+            source: None,
         };
         let palette = Arc::new(Palette {
             nodes: vec![PaletteNode {

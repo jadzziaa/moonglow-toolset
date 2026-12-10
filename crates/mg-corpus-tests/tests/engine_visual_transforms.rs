@@ -250,7 +250,7 @@ fn the_engine_reads_visual_transforms_as_adjust_location_writes_them() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_visual_transforms");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let user = module(&game, &dir);
     let _ = oracle_tool!("nwn_gff");
     through_nasher(&dir, &user);
@@ -436,7 +436,7 @@ fn the_engine_keeps_part_scopes_animation_speed_and_lerps() {
     }
     let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("engine_visual_scopes");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let user = scopes_module(&game, &dir, None);
     let run = run_server(&root, &user, "mg_scopes", "MG_DONE", Duration::from_secs(120)).unwrap();
     assert!(run.finished, "the server did not finish:\n{}", run.log);
@@ -600,7 +600,7 @@ fn the_engine_and_a_blueprint_s_visual_transform() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let scaled = |by: f32| {
         let v = VisualTransform { scale: Vec3::splat(by), ..Default::default() };
         ("VisTransformList", mg_area::edit::visual_transform_list(v))
@@ -890,7 +890,7 @@ fn the_engine_s_own_visual_transform_and_what_carries_it() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let base = |name: &str, t: ResType| -> Struct {
         let mut s = Gff::read(&game.resman.get(&ResKey::new(r(name), t)).unwrap()).unwrap().root;
         if t == ResType::UTP {
@@ -1065,7 +1065,7 @@ fn the_engine_reads_an_entry_at_rest_as_1() {
         return;
     }
     let _ = oracle_tool!("nwn_script_comp");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let items = |_: ResRef| -> Option<Struct> { None };
     let placing = Placing { game: &game, item: &items };
     let at = Placement { position: [0.0; 3], rotation: 0.0 };

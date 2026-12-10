@@ -8,7 +8,7 @@ use std::time::Duration;
 use mg_2da::TwoDa;
 use mg_core::{Codepage, ResRef, ResType};
 use mg_module::Module;
-use mg_resman::{ErfContainer, GameInstall, LayerClass, ResKey, ResMan, priority};
+use mg_resman::{ErfContainer, GameInstall, LayerClass, ResKey, priority};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, oracle_tool, scratch_dir};
 
@@ -44,7 +44,7 @@ fn shadowed_rows_are_empty_in_the_engine() {
         let m = Module::open(&path).unwrap();
         let haks = m.haks().unwrap();
         // What the doctor reads: the game with the haks over it.
-        let mut rm = ResMan::for_game(&gi).unwrap();
+        let mut rm = mg_testkit::shared_resman(&gi).unwrap();
         for hak in &haks {
             let c = ErfContainer::open(&root.join("data/hk").join(format!("{hak}.hak"))).unwrap();
             rm.add(priority::HAK, format!("hak:{hak}"), LayerClass::Erf, c);

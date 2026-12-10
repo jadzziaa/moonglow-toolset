@@ -29,43 +29,26 @@ fn minimap_exported_and_object_walkmeshes_shown() {
     let area = ResRef::from_str("chess").unwrap();
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Area(area)));
     h.run();
-    // (The two in the header's Overlays popover.)
-    area_click(&mut h, "Object walkmeshes");
+    // (The two in the header's Walkmesh popover.)
+    area_click(&mut h, "Object Walkmeshes");
     assert!(h.state().area_views[&area].object_walkmesh);
     assert!(!h.state().area_views[&area].walkmesh);
-    // The wide row's one Walkmesh toggle (Overlays unfolded into the
-    // row, WideArea): a right click, or holding it, opens the two to
-    // choose from; a click hides what is shown.
+    // The wide row's Walkmesh split button (BR91): its arrow hangs the two
+    // to choose from; a click on its switch hides what is shown.
     h.set_size(egui::vec2(3000.0, 800.0));
     h.run_steps(4);
-    area_tool(&mut h, "Walkmesh").click_secondary();
+    h.get_by_label("Area header").get_by_label("Walkmesh").click();
     h.run_steps(3);
-    h.get_by_label("Ground walkmesh");
+    h.get_by_label("Ground Walkmesh");
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    area_click(&mut h, "Walkmesh");
+    area_click(&mut h, "Show Walkmesh");
     h.run_steps(2);
     assert!(!h.state().area_views[&area].object_walkmesh);
-    // Held down a moment: the two open, and stay open when it is let go
-    // (the release no click); one chosen there.
-    let at = area_tool(&mut h, "Walkmesh").rect().center();
-    h.hover_at(at);
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    h.event(button(true));
-    h.run_steps(30);
-    h.get_by_label("Ground walkmesh");
-    h.event(button(false));
-    h.run_steps(2);
-    let view = &h.state().area_views[&area];
-    assert!(!view.walkmesh && !view.object_walkmesh, "the release is no click");
-    h.get_by_label("Ground walkmesh").click();
+    // Chosen under its arrow.
+    area_click(&mut h, "Ground Walkmesh");
     h.run_steps(3);
-    assert!(h.state().area_views[&area].walkmesh, "chosen in what the hold opened");
+    assert!(h.state().area_views[&area].walkmesh, "chosen under its arrow");
 }
 
 /// El Grillo's asks: several areas' minimaps exported at once (each
@@ -395,7 +378,7 @@ fn an_area_s_lighting_is_copied_and_kept_for_another() {
 /// `area_view` and the header tests.)
 #[test]
 fn the_area_header_s_toggles_toggle() {
-    let Some((mut h, area)) = area_harness("area-icons-only") else { return };
+    let Some((mut h, area)) = area_ui_harness("area-icons-only") else { return };
     let shown = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].grid;
     let before = shown(&h);
     area_click(&mut h, "Grid");
@@ -987,7 +970,7 @@ fn the_area_wizard_walks_its_three_pages() {
 
 #[test]
 fn an_area_is_renamed_from_its_tab() {
-    let Some((mut h, area)) = area_harness("rename-tab") else { return };
+    let Some((mut h, area)) = area_ui_harness("rename-tab") else { return };
     h.run_steps(3);
     // Right click on the area's tab: Rename….
     doc_tab(&h, &area.to_string()).click_secondary();
@@ -1143,6 +1126,8 @@ fn several_areas_are_edited_together() {
     }
     m.save().unwrap();
     let mut app = app_with(Vec::new());
+    // (The Right Dock's section: BR89 B opens it in a tab at first.)
+    app.settings.areas_together_in_dock = true;
     app.open_module(&path);
     let mut h = window_harness(app);
     h.run();

@@ -11,18 +11,10 @@ use mg_area::values::{Area, Look, Object};
 use mg_area::{AreaModel, AreaScene, Live, ObjectKey, ObjectKind, Sight, View};
 use mg_core::ResType;
 use mg_gff::Gff;
-use mg_render::{Camera, Gpu, Renderer};
+use mg_render::{Camera, Renderer};
 use mg_resman::GameInstall;
-use mg_rules::GameData;
 
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    let g = Gpu::headless();
-    if g.is_none() {
-        eprintln!("skipped: no GPU adapter");
-    }
-    g
-}
+use crate::area_common::gpu;
 
 /// 50, 150 and 300 of the game's creature blueprints (spread evenly over
 /// every one) and of its bodies of parts, keyed and added to a `Live`,
@@ -48,7 +40,7 @@ fn live_creatures_cost_a_frame() {
         return;
     };
     let Some(gpu) = gpu() else { return };
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let rm = &game.resman;
     let counts: Vec<usize> = std::env::var("LIVE_COUNTS")
         .unwrap_or_else(|_| "50,150,300".into())

@@ -3,7 +3,7 @@ type: Proposal
 title: 'One look and one shell for the suite: the UI redesign'
 description: The approved redesign of Moonglow Toolset and Moonglow Viewer - the seven rules, every color token in dark and light, type and metrics, the shell and how it yields at small widths, the components, the icons, what the redesign does to each editor, the area view's handles (Fine Lines), the owner's rulings, the features it adds, what is decided but not drawn, the probable bugs found in today's app, and the milestones to build it (M1 the shared crate mg-uikit to M6 the viewer).
 tags: [proposal, ui, redesign, theme, tokens, shell, icons, gizmos, galleries, light-theme, viewer, mg-uikit]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-02T20:51:59Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
 status: stable
 stale_after: 2027-03-01T00:00:00Z
 sources:
@@ -271,7 +271,7 @@ W is the window width, E the editor width. Measured on the board "Area Editor at
 
 ### 5.3 Wide screens
 
-At 3440 by 1440 the docks stand two columns wide (the Right Dock: Palette and Properties; the viewer: Inspector and Log in column 1, Lighting and Effects in column 2), the Left Dock is 320 wide with taller lists, the editor area splits into groups (a script in a second group; the viewer's 3D View, Texture and ASCII in three), the Bottom Dock can be open, and the header's popovers unfold into the row: in the area editor Day, Night, Lighting, Shadows, Fog, Grid, Minimap, Walkmesh and Sound Ranges carry their words, Fade Geometry is a combo, and Animations, Grass, Tile Border, Shaders and the three Audio switches are icon toggles. A creature blueprint shows all 14 pages at once in five columns (Basic, Statistics, Appearance, Classes and Skills head the columns, the other pages stack under them; the page list keeps the real order and marks the pages in view).
+At 3440 by 1440 the docks stand two columns wide (the Right Dock: Palette and Properties; the viewer: Inspector and Log in column 1, Lighting and Effects in column 2), the Left Dock is 320 wide with taller lists, the editor area splits into groups (a script in a second group; the viewer's 3D View, Texture and ASCII in three), the Bottom Dock can be open, and the header's popovers unfold into the row: in the area editor Day, Night, Lighting, Shadows and Fog carry their words; an arrow joined to the Lighting switch hangs what the row does not show (the kinds of shadows and their quality, Player's light and Fade Geometry); Animations, Grass, Tile Border, Sky, Shaders and the three Audio switches are icon toggles; and the Overlays are the master switch with an arrow joined to it (Subdivide and the two walkmeshes), then Grid, Minimap, Alignment Guides, Traps, Walkmesh and Sound Ranges as one joined group of icons, Grid and Walkmesh keeping their held menus. That row is whole in a window 2560 wide, with an object selected too (the owner's ruling on [the area toolbar](area-toolbar-proposal.md), 2026-12-06; until then the overlays and Player's light carried their words and Fade Geometry was a combo on the row). A creature blueprint shows all 14 pages at once in five columns (Basic, Statistics, Appearance, Classes and Skills head the columns, the other pages stack under them; the page list keeps the real order and marks the pages in view).
 
 ## 6. Components
 

@@ -414,6 +414,19 @@ pub(crate) fn tool_keys(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView) 
     else {
         return;
     };
+    take_tool(app, view, tileset, brush, shift);
+}
+
+/// The tile tool `brush` as its key takes it: on the tiles selected in
+/// Select Tiles, else chosen as a brush, or put down if it is the one in
+/// hand (the header's Eraser with Terrain in hand too).
+pub(crate) fn take_tool(
+    app: &mut Moonglow,
+    view: &mut AreaView,
+    tileset: ResRef,
+    brush: Brush,
+    shift: bool,
+) {
     let target = if brush == Brush::Refine { app.palette.tile_choice } else { None };
     if view.tile_mode && !view.tile_selection.is_empty() {
         if let Some(what) = on_selection(brush, target, shift) {
@@ -1936,6 +1949,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         shown: Vec::new(),
         open: None,
         list: &mut list,
+        left: 0.0,
     };
     // (A scroll place of its own: not the blueprint palettes' list's.)
     let filter_cache = tools.palette_cache.borrow();
@@ -1943,6 +1957,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
         .id_salt("palette-tiles-list")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            at.left = ui.max_rect().left();
             // (Rows 22 apart; a gallery's pictures keep their gaps.)
             if at.gallery.is_none() {
                 mg_uikit::list_rows(ui);
@@ -1975,6 +1990,7 @@ pub(crate) fn palette_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
     if chosen != app.palette.tile_brush {
         taken = chosen.is_some();
         app.palette.tile_brush = chosen;
+        crate::tile_fill::remember(app);
         if taken {
             app.palette.selected = None;
             // (A brush chosen: the tool in hand is Terrain, out of Paint
@@ -2186,6 +2202,17 @@ struct Place<'a> {
     open: Option<u32>,
     /// The rows drawn, and the arrow keys' cursor in them.
     list: &'a mut crate::palette_view::FlatList<TileRow>,
+    /// The left edge of the list's rows: a picture grid indented under its
+    /// heading keeps as much room on its right ([`centered`]).
+    left: f32,
+}
+
+/// `add` (a picture grid) in `ui` as wide as leaves the same margin on
+/// its right as its indent from the list's `left` edge: the grid in the
+/// middle of the list, not flush with its right edge (br88).
+fn centered<R>(ui: &mut egui::Ui, left: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let width = mg_uikit::gallery::centered_room(ui, left);
+    ui.allocate_ui(egui::vec2(width, ui.available_height()), add).inner
 }
 
 /// A row of the tiles palette, for the arrow keys' cursor to be at: Select
@@ -2554,38 +2581,41 @@ fn group_pictures(ui: &mut egui::Ui, groups: &[(&str, usize)], at: &mut Place) {
     .cursor(current)
     .keys_allowed(keys)
     .name("Groups");
-    let out = grid.show(ui, |ui, i, rect, tile, r, cell| {
-        let (label, g) = groups[i];
-        let brush = Brush::Group(g);
-        let made = ready.made(pictured(g));
-        let on = at.chosen.as_ref().is_some_and(|b| b.label == label && b.brush == brush);
-        mg_uikit::gallery::GalleryCell::new(label, crate::widgets::cell_picture(made))
-            .kind(mg_uikit::Icon::Tile)
-            .selected(on)
-            .paint(ui, rect, tile, cell, r);
-        if r.drag_started() {
-            choose(at, label, g);
-            let label = label.to_string();
-            r.dnd_set_drag_payload(DraggedTile { tileset: at.tileset, brush, label });
-        }
-        if r.clicked() {
-            if on {
-                *at.chosen = None;
-            } else {
+    let left = at.left;
+    let out = centered(ui, left, |ui| {
+        grid.show(ui, |ui, i, rect, tile, r, cell| {
+            let (label, g) = groups[i];
+            let brush = Brush::Group(g);
+            let made = ready.made(pictured(g));
+            let on = at.chosen.as_ref().is_some_and(|b| b.label == label && b.brush == brush);
+            mg_uikit::gallery::GalleryCell::new(label, crate::widgets::cell_picture(made))
+                .kind(mg_uikit::Icon::Tile)
+                .selected(on)
+                .paint(ui, rect, tile, cell, r);
+            if r.drag_started() {
                 choose(at, label, g);
+                let label = label.to_string();
+                r.dnd_set_drag_payload(DraggedTile { tileset: at.tileset, brush, label });
             }
-        }
-        let size = at.tools.set.groups.get(g).map(|g| (g.columns, g.rows));
-        r.clone().on_hover_ui(|ui| {
-            ui.strong(label);
-            if let Some((columns, rows)) = size {
-                ui.label(format!("A group of {columns} by {rows} tiles"));
+            if r.clicked() {
+                if on {
+                    *at.chosen = None;
+                } else {
+                    choose(at, label, g);
+                }
             }
-            if let Some(Some(id)) = made {
-                ui.image(egui::load::SizedTexture::new(id, egui::vec2(180.0, 180.0)));
-            }
-            ui.weak("Click to place it, or drag it into the area. Right-click turns it.");
-        });
+            let size = at.tools.set.groups.get(g).map(|g| (g.columns, g.rows));
+            r.clone().on_hover_ui(|ui| {
+                ui.strong(label);
+                if let Some((columns, rows)) = size {
+                    ui.label(format!("A group of {columns} by {rows} tiles"));
+                }
+                if let Some(Some(id)) = made {
+                    ui.image(egui::load::SizedTexture::new(id, egui::vec2(180.0, 180.0)));
+                }
+                ui.weak("Click to place it, or drag it into the area. Right-click turns it.");
+            });
+        })
     });
     if let Some(i) = out.moved.or(out.activated) {
         let (label, g) = groups[i];
@@ -2632,45 +2662,48 @@ fn tile_pictures(ui: &mut egui::Ui, tiles: &[u32], at: &mut Place) {
             .cursor(current)
             .keys_allowed(keys)
             .name("Tiles");
-    let out = grid.show(ui, |ui, i, rect, size, r, cell| {
-        let t = tiles[i];
-        let Some(tile) = at.tools.set.tiles.get(t as usize) else { return };
-        let made = pictured(t).and_then(|p| ready.made(p));
-        let current = *at.choice == Some(t);
-        mg_uikit::gallery::GalleryCell::new(&tile.model, crate::widgets::cell_picture(made))
-            .kind(mg_uikit::Icon::Tile)
-            .model(true)
-            .selected(current)
-            .paint(ui, rect, size, cell, r);
-        if r.drag_started() {
-            // (Chosen too: the area shows where it would go.)
-            choose(at, t);
-            let (brush, label) = (Brush::Tile(t), tile.model.clone());
-            r.dnd_set_drag_payload(DraggedTile { tileset: at.tileset, brush, label });
-        }
-        if r.double_clicked() {
-            at.open = Some(t);
-        } else if r.clicked() {
-            if current {
-                *at.choice = None;
-                *at.chosen = None;
-            } else {
+    let left = at.left;
+    let out = centered(ui, left, |ui| {
+        grid.show(ui, |ui, i, rect, size, r, cell| {
+            let t = tiles[i];
+            let Some(tile) = at.tools.set.tiles.get(t as usize) else { return };
+            let made = pictured(t).and_then(|p| ready.made(p));
+            let current = *at.choice == Some(t);
+            mg_uikit::gallery::GalleryCell::new(&tile.model, crate::widgets::cell_picture(made))
+                .kind(mg_uikit::Icon::Tile)
+                .model(true)
+                .selected(current)
+                .paint(ui, rect, size, cell, r);
+            if r.drag_started() {
+                // (Chosen too: the area shows where it would go.)
                 choose(at, t);
+                let (brush, label) = (Brush::Tile(t), tile.model.clone());
+                r.dnd_set_drag_payload(DraggedTile { tileset: at.tileset, brush, label });
             }
-        }
-        r.clone().on_hover_ui(|ui| {
-            ui.strong(&tile.model);
-            ui.label(format!("Tile {t} of the tileset"));
-            if let Some(Some(id)) = made {
-                let size = 180.0;
-                ui.image(egui::load::SizedTexture::new(id, egui::vec2(size, size)));
+            if r.double_clicked() {
+                at.open = Some(t);
+            } else if r.clicked() {
+                if current {
+                    *at.choice = None;
+                    *at.chosen = None;
+                } else {
+                    choose(at, t);
+                }
             }
-            ui.weak(if at.exact {
-                "Click to place it alone, double-click for its view, or drag it into the area"
-            } else {
-                "Click to paint with it, double-click for its view, or drag it into the area"
+            r.clone().on_hover_ui(|ui| {
+                ui.strong(&tile.model);
+                ui.label(format!("Tile {t} of the tileset"));
+                if let Some(Some(id)) = made {
+                    let size = 180.0;
+                    ui.image(egui::load::SizedTexture::new(id, egui::vec2(size, size)));
+                }
+                ui.weak(if at.exact {
+                    "Click to place it alone, double-click for its view, or drag it into the area"
+                } else {
+                    "Click to paint with it, double-click for its view, or drag it into the area"
+                });
             });
-        });
+        })
     });
     if let Some(i) = out.moved.or(out.activated) {
         choose(at, tiles[i]);

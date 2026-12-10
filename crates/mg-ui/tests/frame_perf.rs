@@ -4946,6 +4946,8 @@ fn edit_areas_together_3000() {
     let mut app =
         Moonglow::new(Some(GameInstall::new(&root, None, "en")), Box::new(NoDialogs::default()));
     app.set_render_state(rs.clone());
+    // (The Right Dock's section, as timed before BR89 B opened it in a tab.)
+    app.settings.areas_together_in_dock = true;
     app.open_module(&path);
     let mut h = harness(app, rs);
     h.run_steps(3);

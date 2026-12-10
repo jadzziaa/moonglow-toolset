@@ -5,13 +5,13 @@ use glam::{Mat4, Vec3};
 use mg_core::ResType;
 use mg_mdl::{Model, NodeKind};
 use mg_render::particles::Particles;
-use mg_resman::{GameInstall, ResMan};
+use mg_resman::GameInstall;
 use mg_testkit::corpus;
 
 #[test]
 fn a_waterfall_s_water_falls() {
     let root = corpus!();
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     for name in ["ttr01_g07_01", "ttr01_g09_01", "ttr01_g13_01"] {
         let mut model = Model::read(&rm.get_named(name, ResType::MDL).unwrap()).unwrap();
         let pose = mg_render::rest_pose(&model);

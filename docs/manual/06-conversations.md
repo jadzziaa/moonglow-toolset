@@ -3,7 +3,7 @@ type: Manual Page
 title: Conversations
 description: Conversations - the editor's header and tree, a line's Data and the Search in the Right Dock's Node section, the Conversation panel, the bookmarks in the Outliner, the Status Bar's hints, the Conversation Test, writing conversations elsewhere, the Script Wizard and backups.
 tags: [manual, conversations]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T08:22:55Z }
+generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
 ---
 
 # Conversations
@@ -174,11 +174,12 @@ in addition to its text: `if c_has_key` (its Text Appears When…),
 A frame, or a line above, shows which of the two it will be. Ctrl + drag
 (Cmd on macOS) links the line instead. Lines move only where they fit: an
 NPC line goes under a player line or under Root, and a player line goes
-under an NPC line. **Right-click** a line for Add, Copy, Cut, Paste, Paste
-As Link, and Delete on that line, and for Bookmark, with its key beside
-it. Options › Conversation Editor sets which way Paste As Link and Ctrl +
-drag link. It also sets whether a new line first asks for its text in a
-popup.
+under an NPC line. **Right-click** a line for Cut, Copy, Paste, Paste As
+Link, Add, Bookmark, and Delete on that line. A link also has Go to
+Linked, which is first. The keys of Cut, Copy, Paste, Add, Bookmark, and
+Delete are at the right of their rows. Options › Conversation Editor sets
+which way Paste As Link and Ctrl + drag link. It also sets whether a new
+line first asks for its text in a popup.
 
 **The Right Dock.** When a conversation is in front, the Right Dock beside
 it holds the conversation's **Node** section. The Node section has the

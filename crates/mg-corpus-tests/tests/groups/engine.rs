@@ -6,6 +6,8 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../shared_game/mod.rs"]
+mod shared_game;
 
 #[path = "../engine_2da.rs"]
 mod engine_2da;
@@ -73,6 +75,8 @@ mod engine_nwnx;
 mod engine_nwsync_haks;
 #[path = "../engine_object_by_tag.rs"]
 mod engine_object_by_tag;
+#[path = "../engine_off_walkable.rs"]
+mod engine_off_walkable;
 #[path = "../engine_palette_rows.rs"]
 mod engine_palette_rows;
 #[path = "../engine_placeable_walkmesh.rs"]

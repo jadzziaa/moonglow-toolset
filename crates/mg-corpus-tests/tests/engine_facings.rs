@@ -11,7 +11,6 @@ use mg_module::ModuleLocation;
 use mg_module::instances::{Placement, Placing, git_list, instance};
 use mg_module::new::{AreaSpec, add_area, new_module};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_schema::{StructExt, ifo};
 use mg_testkit::engine::{run_server, server_binary};
 use mg_testkit::{corpus, scratch_dir};
@@ -27,7 +26,7 @@ fn bearings_and_orientations_face_as_the_engine_reports() {
         return;
     }
     let dir = scratch_dir("engine_facing_probe");
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut rng = fastrand::Rng::new();
     let mut m = new_module(&game, "F", &mut rng).unwrap();
     let spec = AreaSpec {

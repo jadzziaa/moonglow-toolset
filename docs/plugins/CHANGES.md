@@ -3,7 +3,7 @@ type: Changelog
 title: Plugin API changes
 description: What changed in each version of the plugin API, and what a plugin written for the version before has to change.
 tags: [plugins, api, changelog]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:10:41Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T21:33:48Z }
 ---
 
 # Plugin API changes
@@ -13,6 +13,39 @@ Moonglow runs a plugin only if it has that API; while the API is at 0.x,
 each version may change what the one before had. This file lists each
 version's changes and what a plugin written for the version before has
 to change.
+
+## 0.15
+
+Only an addition: a plugin written for 0.14 or before runs as it is,
+and has nothing to change. A plugin that uses it says `api = "0.15"`.
+
+- **`mg.vars.describe` and `mg.vars.described`** give the new keys of
+  `variables.toml`: `form` (true where the variable has a field on
+  the Project Variables page of Properties), `tag` (the kind of object
+  whose tag the variable is), `resref` (the resource type that it
+  names), and `label` (the name of its field). `type` can be
+  `"bool"`, an Int of 0 or 1.
+
+  ```lua
+  local d = mg.vars.describe("return_point")
+  if d and d.tag == "waypoint" then ... end
+  ```
+
+- **A panel can be a page of Properties**: `place = "properties"` and
+  `for = "door, placeable"` (the kinds of object, as a command's `for`
+  names them) on its `[panel]`. The handler gets what the Properties
+  show as `ctx.selection` and `ctx.open` (with `together`), runs
+  again after each edit, and its fields' and buttons' commands run on
+  what the page shows. The page is not in Plugins › Panels. The example
+  `lock-notes` is one.
+
+  ```ini
+  [panel]
+  id = "lock"
+  title = "Lock Notes"
+  place = "properties"
+  for = "door, placeable"
+  ```
 
 ## 0.14
 

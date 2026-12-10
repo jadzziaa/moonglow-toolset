@@ -699,6 +699,32 @@ pub struct GridOutput {
     pub keys: bool,
 }
 
+/// The width for a grid at `ui`'s cursor in a list whose rows start at
+/// `left`: the row's visible width less the grid's indent from `left`
+/// again, so a grid indented under its heading keeps the same margin on
+/// its right and stands in the middle of the list.
+pub fn centered_room(ui: &Ui, left: f32) -> f32 {
+    let from = ui.cursor().left();
+    let seen = ui.clip_rect().right() - from;
+    let indent = (from - left).max(0.0);
+    (ui.available_width().min(seen) - indent).max(1.0)
+}
+
+/// Where the grid with the keyboard focus is kept, with the pass it was
+/// shown in ([`grid_has_focus`]).
+const FOCUSED_GRID: &str = "mg-uikit-focused-grid";
+
+/// Whether the keyboard focus is a grid's, shown this pass or the last.
+/// A grid takes the arrows, Page Up, Page Down, Home, End, Enter, and
+/// Space, not the letters: a view under it still takes those (W, A, S,
+/// and D move an area's camera with a tile's picture chosen).
+pub fn grid_has_focus(ctx: &egui::Context) -> bool {
+    let Some(focused) = ctx.memory(|m| m.focused()) else { return false };
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<(Id, u64)>(Id::unique(FOCUSED_GRID)))
+        .is_some_and(|(id, shown)| id == focused && shown + 1 >= pass)
+}
+
 /// A grid's keys' cursor kept from frame to frame, with what it was kept
 /// for: the one chosen the grid was given, its count, the pass.
 #[derive(Clone, Copy)]
@@ -859,6 +885,8 @@ impl GalleryGrid {
         said_as_list(ui.ctx(), id, self.count);
         let keys = grid.has_focus() && self.keys_allowed;
         if grid.has_focus() {
+            let pass = ui.ctx().cumulative_pass_nr();
+            ui.data_mut(|d| d.insert_temp(Id::unique(FOCUSED_GRID), (id, pass)));
             let filter = egui::EventFilter {
                 horizontal_arrows: true,
                 vertical_arrows: true,

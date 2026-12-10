@@ -16,7 +16,6 @@ use mg_gff::{Gff, Struct};
 use mg_module::Module;
 use mg_module::instances::{Placement, Placing, git_list, instance};
 use mg_resman::{GameInstall, ResKey};
-use mg_rules::GameData;
 use mg_testkit::{aurora_capture, corpus};
 
 use crate::aurora_common::{PLAIN, Shown, diff_lines, lines};
@@ -48,7 +47,7 @@ fn placement(t: ResType, s: &Struct) -> (Placement, Vec<[f32; 3]>) {
 #[test]
 fn placed_objects_match_aurora() {
     let root = corpus!();
-    let game = GameData::open(&GameInstall::new(&root, None, "en")).unwrap();
+    let game = crate::shared_game::open_install(&GameInstall::new(&root, None, "en"));
     let mut failures = Vec::new();
     let mut compared = 0;
     for capture in ["placement-probe.mod", "placement-defaults.mod", "placement-doors.mod"] {

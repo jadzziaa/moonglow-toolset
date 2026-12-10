@@ -675,7 +675,7 @@ fn area_viewer_paints_terrain() {
     assert!(!refused.0.is_empty());
 
     // The Eraser on the road's middle tile takes the road away.
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(2);
     click(&mut h, Vec3::new(15.0, 5.0, 0.0));
     let l = lattice(&mut h);
@@ -1763,7 +1763,7 @@ fn cursors_that_only_choose_tiles_again_are_blue() {
     assert_eq!(colors(&h), [CYCLE]);
     // The Eraser erases, and with Shift steps the tile through those that
     // fit: blue then.
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(2);
     h.hover_at(at);
     h.run_steps(3);
@@ -1963,7 +1963,7 @@ fn the_eraser_erases_every_tile_it_is_dragged_across() {
     assert!(road(&roads, 0) && road(&roads, 2), "two roads drawn");
 
     // One Eraser drag down across both: each is erased.
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(2);
     let path: Vec<Vec3> =
         [5.0, 10.0, 15.0, 20.0, 25.0].iter().map(|&y| Vec3::new(15.0, y, 0.0)).collect();
@@ -2149,14 +2149,21 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
     if let Some(dir) = shot_dir("ui-tile-menu-ground") {
         h.render().unwrap().save(dir.join("ground.png")).unwrap();
     }
+    // (Its steps in the menu's Kind group, Show Another Tile… in View,
+    // Tile Properties last: the area's rows between them.)
     assert_eq!(
-        items[..6],
+        items,
         [
-            "Show Another Tile…",
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",
             "Shift Height…",
+            "Flatten Tiles…",
+            "Paste Ctrl+V",
+            "Add Light Here",
+            "Set Start Location Here",
+            "Test",
+            "Show Another Tile…",
             "Tile Properties"
         ],
         "{items:?}"
@@ -2190,11 +2197,12 @@ fn a_right_click_on_a_tile_opens_its_menu_without_select_tiles() {
         items,
         [
             "Put Down Grass",
-            "Show Another Tile…",
             "Next Tile Appearance",
             "Previous Tile Appearance",
             "Rotate Tile",
             "Shift Height…",
+            "Flatten Tiles…",
+            "Show Another Tile…",
             "Tile Properties"
         ]
     );
@@ -2331,7 +2339,8 @@ fn tile_tools_change_a_tile_s_appearance_and_turn_it() {
         });
     }
     h.run_steps(3);
-    popup_item(&h, "Rotate Tile").click();
+    // (In tile mode its keys at the right, which step the tiles selected.)
+    popup_item(&h, "Rotate Tile R").click();
     h.run_steps(3);
     assert_eq!(grid(&mut h).tile(1, 1), turned);
     assert_eq!(undo_label(&h).as_deref(), Some("Rotate tile"));
@@ -2344,7 +2353,7 @@ fn tile_tools_change_a_tile_s_appearance_and_turn_it() {
         });
     }
     h.run_steps(3);
-    popup_item(&h, "Next Tile Appearance").click();
+    popup_item(&h, "Next Tile Appearance N").click();
     h.run_steps(3);
     let other = step_appearance(&index, &cell, turned, false).unwrap();
     assert_eq!(grid(&mut h).tile(1, 1), other);
@@ -2685,7 +2694,7 @@ fn refine_eraser_and_the_tile_tools_keys_act_on_the_selected_tiles() {
         let g = grid(h);
         [(1, 1), (2, 1), (1, 2), (2, 2)].iter().all(|&(x, y)| !index.is_grouped(g.tile(x, y).tile))
     };
-    h.get_by_label("Eraser").click();
+    beside_header(&h, "Eraser").click();
     h.run_steps(3);
     assert!(erased(&mut h), "the barn gone whole");
     assert_eq!(undo_label(&h).as_deref(), Some("Delete tiles"));
@@ -2741,7 +2750,7 @@ fn the_eraser_s_key_chooses_the_palette_s_eraser() {
     palette_type(&mut h, "Tiles");
     h.run_steps(2);
     let name = brush.label.to_string();
-    let row = h.get_by_label(&name);
+    let row = beside_header(&h, &name);
     let chosen = Some(egui::accesskit::Toggled::True);
     assert_eq!(row.accesskit_node().toggled(), chosen, "its row shows it chosen");
 }
@@ -4879,6 +4888,14 @@ fn a_tile_s_textures_show_where_the_tile_is_looked_at() {
     h.run_steps(3);
     assert!(h.query_all_by_label(&first).next().is_some(), "{first} shown");
     assert!(h.query_all_by_label_contains("diffuse of ").next().is_some(), "its uses");
+    // A texture's menu: what it opens (its materials, its TXI, the Viewer),
+    // then Copy Name.
+    h.query_all_by_label(&first).last().unwrap().click_secondary();
+    h.run_steps(3);
+    let items = menu_items(&h, "Copy Name");
+    assert_eq!(items, [format!("View {}.txi", first), "Copy Name".to_string()]);
+    h.key_press(egui::Key::Escape);
+    h.run();
     // A variant put in: the textures its model draws.
     let props = h.state().tile_props.clone().unwrap();
     let (_, variants) = props.variants.clone().expect("one tile: its variants");

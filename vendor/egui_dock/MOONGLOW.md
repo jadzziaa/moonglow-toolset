@@ -1,6 +1,6 @@
 # egui_dock, patched for Moonglow
 
-egui_dock 0.22.0 as published on crates.io, with eight additions, in
+egui_dock 0.22.0 as published on crates.io, with nine additions, in
 `src/widgets/dock_area/mod.rs`, `src/widgets/dock_area/show/leaf.rs`,
 `src/widgets/dock_area/show/window_surface.rs`, `src/widgets/dock_area/show/mod.rs`,
 `src/widgets/dock_area/show/separator.rs`,
@@ -120,6 +120,24 @@ floating window's tab bar and the tabs behind in `title-bar`, a step
 above the body, and the docked groups' bars in `bar`, which is hardly
 one. egui_dock has one style for every surface of a `DockArea`, and the
 editor area's groups and its floating windows are one `DockArea`.
+
+The ninth is `TabViewer::context_menu_detaching(ui, tab, path, detachable)`,
+called for a tab's context menu in place of `TabViewer::context_menu`
+(`show/leaf.rs`): `detachable` is egui_dock's own condition for its
+Eject row (the tab is in the main surface or not its window's lone tab,
+and `allowed_in_windows`). Where it answers `Some(clicked)`, egui_dock
+draws no Eject row of its own and moves the tab to a window where
+`clicked` is true (and `detachable`), closing the menu, as its own row
+does; where it answers `None` (the default, which calls `context_menu`),
+egui_dock adds its Eject row after the menu as before. Without an
+implementation nothing changes.
+
+Why: Moonglow's context menus have their rows in one order of groups
+(`docs/style-guide.md`, Context Menus), the tab's too: the row that
+moves a tab to a window of its own, Moonglow's Move to New Window
+(the owner's ruling CM-8), belongs with the window's Minimize and
+Maximize, above the tab's plugins' commands and its Close rows, where
+egui_dock's Eject came after all of them, with no separator.
 
 The first six were ported from 0.21.1 to 0.22.0 (egui 0.37) as they were. Two things
 moved with egui_dock's own changes: a window is made with the frame's

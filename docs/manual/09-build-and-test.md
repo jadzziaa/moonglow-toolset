@@ -3,7 +3,7 @@ type: Manual Page
 title: Build, verify and test
 description: Build Module, publishing to NWSync and uploading it to the web server, a module's haks read from its NWSync server instead of hak files, long work, Verify Module and the fixes beside its findings, the Round-Trip Check, Test Module, reloading haks and 2DAs, and Area Statistics.
 tags: [manual, build, verify, test, nwsync]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T04:38:32Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T05:35:04Z }
 ---
 
 # Build, verify and test
@@ -43,8 +43,20 @@ box of its own:
   [What counts as used](#what-counts-as-used).
 
 By default, Compile and Missing Resources are on, and Unused is off.
-Every kind under the tasks is on by default. The window's foot has these
-buttons:
+Every kind under the tasks is on by default, and Advanced Controls is
+closed.
+
+The window remembers its check boxes and Advanced Controls, as Aurora
+does. Moonglow keeps each change when you make it. Thus the change is
+kept when you press Build, when you press Done, and when you close the
+window in a different way. When you open the window again, it shows the
+same check boxes and Advanced Controls. It also shows them after you
+close Moonglow and start it again. One set of choices is for all
+modules: a change that you make in one module shows in the next module
+that you open. Aurora keeps these choices in the `[Build Module]`
+section of its `nwtoolset.ini`. Moonglow keeps them in its own settings.
+
+The window's foot has these buttons:
 
 - **Build**: the main button. Enter presses it.
 - **Mark as Used**: this button acts on the Unused result that is
@@ -74,6 +86,7 @@ End move the choice. Enter or a double-click goes to the resource. A
 right-click on a row chooses the row and opens a menu. Shift+F10 opens
 the same menu for the chosen row. The menu has these commands:
 
+- **Mark as Used**: only on an Unused result.
 - **Copy**: copies the finding as one line, with its whole message.
 - **Copy All**: copies every finding, listed under every heading.
 
@@ -725,12 +738,13 @@ button is beside the finding. Problems comes to the front when Verify
 found anything. You can leave some of the check out (for example, a
 hak's tileset errors that you are not going to fix). To do this, uncheck
 its group, or one of its checks, in **Options › Verify**. Or name the
-hak, the tileset, or a glob of resources there. The project file's
+hak, the tileset, a glob of haks, or a glob of resources there. The project file's
 `[verify] skip` leaves things out for the whole team, together with
 your Options. The summary line says what was left out, not checked. It
 gives each thing with the count of resources that it left out and where
 it was given (`ashto_*.mdl (36 resources, from the project and
-Options)`). If a thing leaves nothing out, the log gives a warning. Verify writes no file of its own. If it found anything, its
+Options)`). If a thing leaves nothing out, or if Verify cannot read a word of the
+project file, the log gives a warning. Verify writes no file of its own. If it found anything, its
 summary line says that the findings are in Problems. There, a
 right-click copies or saves them (the heading's **Save These Findings
 As…**). To see only some findings, use the filter at the top of
@@ -839,6 +853,7 @@ problems crash Aurora with an access violation that names nothing:
 | An area that the project's [claims table](03-modules.md#protected-areas) says is merged, but that the module no longer has (`claims-merged`). An area whose Tag is not the one that the table records (`claims-tag`). These are errors. | The game keeps players' first visits by an area's ResRef, and their positions by its Tag. Players who were there lose them. |
 | The project's [lines for typed text](03-modules.md#text-typed-into-the-talk-table) (`[talk]`) with a tenth or less left (a warning; with none left, an error). Lines of `mg tlk-alloc`'s map inside them. Two builders' parts that share lines. You without a part, where other builders have one (`talk-range`). | Once the lines are used, typed text stays in the file. A key and a typed text, or two builders' texts, are given one line. |
 | The project's [palette groupings](03-modules.md#palette-groupings) (`[palette.*]`). A key, a `from` file, or an entry that Verify does not understand (`palette-rules`). A group that no blueprint falls in, of the standard or custom palettes where the group is offered (`palette-group-empty`). Blueprints that a `from` file lists, but that are nowhere (`palette-list-missing`). These are warnings. | The grouping works without what is not understood. An empty group is not shown in the palette. A blueprint listed under another ResRef is not in its group. |
+| Where the project hides the game's blueprints (`[palette] stock = "hide"`, [The game's own blueprints](05-blueprints.md#the-games-own-blueprints-stock)): each object of an area that is placed from one of the game's blueprints, with its area and its place there (`stock-blueprint`). The blueprint is the game's when the game's own files give it, and not the module, a hak, or the override. These are warnings. | The palette does not offer that blueprint, but the object stays as it is. Make a blueprint of the module or a hak in its place, and update the object from it. |
 | The project's [walkmesh bake](03-modules.md#baked-walkmeshes) (`[bake]`). Its rules or rows file is not right, or the game's table already holds rows of its range (`bake-rules`). A row of the rows file that the module's haks' `placeables.2da` lacks, or has with another model (`bake-row-pending`). A row or a baked model that no placeable of the module uses any longer (`bake-unused`). These are warnings. A rows file that cannot be read is an error. | Until the project's build adds a row, the game has no such row, and it draws nothing for a placeable of it. Moonglow draws it as the build will. When you save, Moonglow offers to tidy rows that no one uses. |
 | A tile model with over 10,000 faces | It can crash Aurora when Aurora paints it. |
 | A hak over 2 GiB with files that start past that mark | The game cannot read those files, and does not look for them in lower haks: a 2DA reads as empty, and a script does not run. Aurora and nwsync cannot read them either. |
@@ -883,7 +898,10 @@ commas. WHAT can be one of these:
   (`references:override`, `references:userpatch`, `references:workshop`,
   or all three as `references:local`): your override folder,
   userpatch.ini's haks, and Workshop items;
-- a hak (`tdod_tiles01.hak` or `hak:tdod_tiles01`);
+- a hak (`tdod_tiles01.hak` or `hak:tdod_tiles01`), or the haks that a
+  glob matches (`hak:cep2*`, `hak:cep2_{core,tex}`, `cep2*.hak`). A glob
+  matches the whole name of a hak, without `.hak`. It takes the same
+  signs as a glob of resources (below), and case is not important;
 - the `override` or `development` folder;
 - one resource: a tileset (`ttr01.set`, with its tiles' models), a 2DA,
   or a model;
@@ -895,8 +913,8 @@ commas. WHAT can be one of these:
   matches one letter in the range, and `[!abc]` matches one letter that
   is not in the brackets. `{a,b}` matches one of the alternatives
   (`{helm,ashto}_*.mdl`). This is the same rule as the project file's
-  `[used]`. Only a resource takes a glob. A group, a check, a category
-  of references, and a hak are named in full. The command refuses a glob
+  `[used]`. Only a resource and a hak take a glob. A group, a check, and
+  a category of references are named in full. The command refuses a glob
   in such a word, and a glob that it cannot read (`[tz.set`, where the
   `]` is missing).
 
@@ -914,12 +932,18 @@ The JSON's `skipped` has an entry for each thing left out. The entry's
 Verify finds them among the resources of the module and its custom
 content (haks, override, development). The text output has a line for
 each thing left out, with the count of resources and where it was given
-(`left out\tashto_*.mdl (2 resources, from --skip): not checked`). If a
+(`left out\tashto_*.mdl (2 resources, from --skip): not checked`). A glob
+of haks has the haks that it left out in `matched`, as `hak:NAME`
+(`"hak:cep2*": {"from": ["project"], "matched": ["hak:cep2_core",
+"hak:cep2_tex"]}`), and the count of haks in its line. If a
 resource, a glob, or a hak leaves nothing out, the command gives a
 warning (`nothing_*.mdl (from --skip) leaves nothing out: no resource of
 the module or its custom content matches it`). This is on stderr, or in
 the JSON's `notes`. It is a warning, not an error, because a team's list
-can name content that one module does not have. `mg verify --timings`
+can name content that one module does not have. A word of the project
+file that Verify cannot read also gives a warning each time that Verify
+runs, with its line, and says that Verify does not leave it out. `mg
+verify --timings`
 says how long each part of the check took.
 
 A finding's `fix` in the JSON is the fix that the finding offers, as an

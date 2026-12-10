@@ -5,7 +5,7 @@
 //! the same instances, no model read again, the tiles not built again.
 //!
 //! Its cost on a large area is timed by hand:
-//! `cargo test --release -p mg-area --test scene_updates -- --ignored --nocapture`.
+//! `cargo test --release -p mg-area --test area scene_updates:: -- --ignored --nocapture`.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -19,21 +19,10 @@ use mg_area::{AreaModel, AreaObject, AreaScene, ObjectKind, View};
 use mg_core::ResType;
 use mg_preview::Preview;
 use mg_render::{Gpu, Scene};
-
-fn gpu() -> Option<Gpu> {
-    mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| {
-        let g = Gpu::headless();
-        if g.is_none() {
-            eprintln!("skipped: no GPU");
-        }
-        g
-    });
-    base.as_ref().map(|g| Gpu::new(g.device.clone(), g.queue.clone()))
-}
 use mg_resman::{Container, MemContainer, ResError, ResKey};
 use mg_rules::GameData;
+
+use crate::gpu;
 
 /// A container that counts the resources read from it.
 #[derive(Debug)]

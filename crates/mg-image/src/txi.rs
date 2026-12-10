@@ -123,6 +123,14 @@ impl Txi {
         self.value("proceduretype").is_some_and(|v| v.eq_ignore_ascii_case("arturo"))
     }
 
+    /// Whether the game reads the texture from its TGA wherever that is
+    /// in the load order, over any DDS of it (mg-resman's
+    /// `texture_tga_first`): one with the rippling procedure that is not
+    /// shiny water. Seen in the client: `procedure_dds_beside_tga`.
+    pub fn reads_tga_first(&self) -> bool {
+        self.arturo() && !self.water()
+    }
+
     /// The game's rippling of a texture as the client draws it
     /// ([`Txi::arturo`] with `distort` not 0): how far its picture is
     /// pushed about, `distortionamplitude` in texels of the texture itself

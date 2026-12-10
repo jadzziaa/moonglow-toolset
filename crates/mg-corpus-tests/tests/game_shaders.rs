@@ -30,7 +30,7 @@ fn tdod_haks() -> Option<PathBuf> {
 
 /// The game with The Domains of Dread's shader and placeable haks over it.
 fn tdod(root: &std::path::Path, dir: &std::path::Path) -> ResMan {
-    let mut rm = ResMan::for_game(&GameInstall::new(root, None, "en")).unwrap();
+    let mut rm = mg_testkit::shared_resman(&GameInstall::new(root, None, "en")).unwrap();
     for name in ["tdod_t_tap", "tdod_p_tap", "tdod_shaders"] {
         let path = dir.join(format!("{name}.hak"));
         if let Ok(c) = ErfContainer::open(&path) {
@@ -50,7 +50,7 @@ fn gpu() -> Option<Gpu> {
         }
         g
     });
-    base.as_ref().map(|g| Gpu::new(g.device.clone(), g.queue.clone()))
+    base.as_ref().map(Gpu::fresh)
 }
 
 fn model(gpu: &Gpu, rm: &ResMan, name: &str) -> Arc<GpuModel> {
@@ -352,7 +352,7 @@ impl Assets for WithCutOuts<'_> {
 fn a_backlit_cut_out_s_edge_is_lit_through_by_the_game_s_programs() {
     let root = corpus!();
     let Some(gpu) = gpu() else { return };
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     // A gray card, opaque, and the same at half its alpha (kept: the game
     // cuts at 0.2).
     let mut textures = HashMap::new();
@@ -461,7 +461,7 @@ fn tdod_fountain_ghost_draws_its_basin_as_placed() {
 fn a_shrine_s_ghost_draws_its_pool_as_placed() {
     let root = corpus!();
     let Some(gpu) = gpu() else { return };
-    let rm = ResMan::for_game(&GameInstall::new(&root, None, "en")).unwrap();
+    let rm = mg_testkit::shared_resman(&GameInstall::new(&root, None, "en")).unwrap();
     ghost_draws_its_water_as_placed(&gpu, &rm, "plc_shrine", 1, 500);
 }
 
