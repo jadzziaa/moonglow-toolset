@@ -45,6 +45,15 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.23.0" date="2026-12-10">
+      <description>
+        <p>The area view gets Fill Tiles, Select All Tiles, and Flatten Tiles,
+        and Shift Height can keep tile connections. Walkmesh has its own
+        button again, and Shadows has a menu as Lighting has. The script
+        editor and the NUI source can wrap lines. A 2DA from a hak shows the
+        hak on its tab, and long menus scroll.</p>
+      </description>
+    </release>
     <release version="5.22.0" date="2026-12-09">
       <description>
         <p>The context menus have one order and the same names everywhere.
