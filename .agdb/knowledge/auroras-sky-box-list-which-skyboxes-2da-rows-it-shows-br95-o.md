@@ -24,7 +24,7 @@ Read 2026-12-09 on the oracle (Aurora 8193.37), an authored skyboxes.2da in the 
 - Sorted by name: '(None)' is first only by the sort; a '-' label came before it.
 
 ## Moonglow
-- GameData::named_row already leaves out the same rows: BR95's 'empty entries' were not reproduced in the list (game table, TDoD's tdod_top table, authored edge tables, a 90-row table). Divergences left (deferred.md): table order for <= 12 rows (ORDERED_CHOICES), and an unknown custom StrRef with a **** label is dropped, not 'BadStrRef(N)'.
+- GameData::named_row already leaves out the same rows: BR95's 'empty entries' were not reproduced in the list (game table, TDoD's tdod_top table, authored edge tables, a 90-row table). The owner's rulings (2026-12-09): SB-1 A, the Sky Box list and Select Sky Box sorted as Aurora sorts (sky_picker::sorted: folded, '-' and apostrophes passed over, whatever the length; other lists keep ORDERED_CHOICES); SB-2 A, an unknown custom StrRef with a **** label stays dropped, not 'BadStrRef(N)'.
 - Select Sky Box: a named row with no model was an empty tile like (None)'s; now Picture::Missing ('No picture'). Row 0 stays empty.
 - TDoD's skies (tdod_sky.hak, _b textures 16384x2048 DDS) were white tiles: test devices have max_texture_dimension_2d 8192 (the app's window asks for the adapter's, 16384 on radv), and try_upload refused anything over the device max before upload's own texture-limit step-down. Now the device max joins the limit: the first stored level within it, else halved.
 

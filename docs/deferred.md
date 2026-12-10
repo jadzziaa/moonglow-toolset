@@ -405,16 +405,6 @@ galleries' pictures made for 2 ms a frame and kept while in sight.
   TDoD's skies on a device that holds textures of 8,192 pixels). Waiting
   on the builder: which window, which haks, which version. (S) (BR95,
   reported by a builder)
-- **A row list's order and an unknown StrRef are not Aurora's.** Read on
-  the oracle with an authored skyboxes.2da (BR95): Aurora's Sky Box list
-  is sorted by name, "(None)" too (a `-` label comes before it), where
-  Moonglow keeps a list of 12 rows or fewer in the table's order
-  (`mg_rules::ORDERED_CHOICES`); and a STRING_REF that no talk table has
-  (16777216 without a module talk table) is shown as
-  `BadStrRef(16777216)`, where Moonglow leaves the row out if its label is
-  `****`. Both are in the code every row list shares
-  (`GameData::named_row`, `RowChoice`); deferred as beyond the report.
-  (S) (BR95)
 
 ## Area visibility
 
@@ -1606,6 +1596,13 @@ own entry ("The graphics backend").
 
 Nothing is left to do on these; they are kept so that a report of one
 is not taken for a new gap.
+
+- **A row whose STRING_REF no talk table has is left out, not shown as
+  `BadStrRef(N)`** (the owner's ruling SB-2 A, 2026-12-09): read on the
+  oracle (BR95), Aurora's Sky Box shows such a row (16777216 without a
+  module talk table) as `BadStrRef(16777216)`, even with a `****` label;
+  Moonglow's row lists (`GameData::named_row`, shared by every one) leave
+  it out where its label is `****`, and show the label otherwise.
 
 - **The area view swings no dangly mesh** (the owner's ruling of
   2026-11-29, "no for now"): hair, capes, robes' panels and tails swing

@@ -2468,7 +2468,7 @@ impl Form<'_> {
         default: FieldType,
     ) {
         self.mark_mixed(ui, label);
-        self.choice_shown(ui, what, label, choices, default, None);
+        self.choice_shown(ui, what, label, choices, (default, false), None);
     }
 
     /// A creature's or a placeable's appearance: [`choice`](Self::choice),
@@ -2492,25 +2492,27 @@ impl Form<'_> {
                 app.thumbnails.keep_creature(dressed, &fields);
                 creature_picture(app, ui, dressed, row);
             };
-            self.choice_shown(ui, "Appearance", label, choices, default, Some(&mut show));
+            self.choice_shown(ui, "Appearance", label, choices, (default, false), Some(&mut show));
         } else {
             let mut show = placeable_picture;
-            self.choice_shown(ui, "Appearance", label, choices, default, Some(&mut show));
+            self.choice_shown(ui, "Appearance", label, choices, (default, false), Some(&mut show));
         }
     }
 
     /// [`choice`](Self::choice), with what `about` shows of a row (its
-    /// picture) beside the row the pointer rests on.
+    /// picture) beside the row the pointer rests on; `ordered`: in the
+    /// order given, however long (the Sky Box's, sorted as Aurora sorts
+    /// it: [`crate::sky_picker::sorted`]).
     pub(crate) fn pictured_choice<'c>(
         &mut self,
         ui: &mut Ui,
         (what, label): (&str, &str),
         choices: impl Into<crate::widgets::ChoiceRows<'c>>,
-        default: FieldType,
+        (default, ordered): (FieldType, bool),
         about: Shown<'_>,
     ) {
         self.mark_mixed(ui, label);
-        self.choice_shown(ui, what, label, choices, default, Some(about));
+        self.choice_shown(ui, what, label, choices, (default, ordered), Some(about));
     }
 
     /// The loading screen (a loadscreens.2da row): its picture shows under
@@ -2527,7 +2529,7 @@ impl Form<'_> {
                 "Loading screen",
                 "LoadScreenID",
                 choices,
-                FieldType::Word,
+                (FieldType::Word, false),
                 Some(&mut load_screen_picture),
             );
             let row = self.int("LoadScreenID");
@@ -2545,7 +2547,7 @@ impl Form<'_> {
         what: &str,
         label: &str,
         choices: impl Into<crate::widgets::ChoiceRows<'c>>,
-        default: FieldType,
+        (default, ordered): (FieldType, bool),
         about: Option<Shown<'_>>,
     ) {
         let choices: crate::widgets::ChoiceRows<'c> = choices.into();
@@ -2554,6 +2556,9 @@ impl Form<'_> {
         let app = &mut *self.app;
         let mut shown = about.map(|about| move |ui: &mut Ui, row| about(app, ui, row));
         let mut list = crate::widgets::row_choice(id, choices, current).width(fit(ui, 220.0));
+        if ordered {
+            list = list.ordered();
+        }
         if let Some(shown) = shown.as_mut() {
             list = list.about(shown);
         }

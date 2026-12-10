@@ -606,6 +606,9 @@ fn visual(f: &mut Form<'_>, ui: &mut Ui) {
         Some("STRING_REF"),
         Some("LABEL"),
     );
+    // (By name, whatever its length, as Aurora sorts it: the owner's
+    // ruling SB-1 A.)
+    let skyboxes = crate::sky_picker::sorted(ui.ctx(), &skyboxes);
     egui::Grid::new(("are-env", f.key)).num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
         crate::widgets::field_label(ui, "");
         ui.strong("Sun");
@@ -673,7 +676,7 @@ fn visual(f: &mut Form<'_>, ui: &mut Ui) {
         // every one as a picture: RulesOfOverwatch's ask.)
         ui.horizontal_wrapped(|ui| {
             let about = &mut crate::sky_picker::beside_row;
-            f.pictured_choice(ui, ("Sky box", "SkyBox"), &skyboxes, FieldType::Byte, about);
+            f.pictured_choice(ui, ("Sky box", "SkyBox"), &skyboxes, (FieldType::Byte, true), about);
             crate::sky_picker::gallery(f, ui, &skyboxes);
         });
         end_row(ui, grid);

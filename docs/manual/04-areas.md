@@ -3569,8 +3569,9 @@ its header. The header shows the name and ResRef of the area.
     or Escape leaves the sky as it was. The Sky Box of Aurora is a plain
     list.
 
-    The list and the window show the rows that Aurora lists: each row
-    with a name or a label, with a sky or not. They do not show a row
+    The list and the window show the rows that Aurora lists, sorted by
+    name as Aurora sorts them ((None) among them): each row with a name
+    or a label, with a sky or not. They do not show a row
     whose label is `****` or empty and that has no name, as the padding
     rows of a hak's `skyboxes.2da`. If the sky box of the area is such a
     row, the list shows its number, for example **(7)**, and the area

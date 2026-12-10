@@ -31,6 +31,37 @@ pub(crate) fn model(app: &Moonglow, row: usize, column: &str) -> Option<ResKey> 
     ResKey::parse(&name.to_ascii_lowercase(), ResType::MDL)
 }
 
+/// The Sky Box's rows by name, as Aurora sorts them, whatever the list's
+/// length (the owner's ruling SB-1 A): case and accents aside, a hyphen
+/// or an apostrophe passed over as Windows' word sort passes them (Aurora
+/// put a `-` row before "(None)", which sorts with the rest), rows of one
+/// name in the table's order. Made once for a list, not every frame.
+pub(crate) fn sorted(
+    ctx: &egui::Context,
+    list: &std::sync::Arc<Vec<Choice>>,
+) -> std::sync::Arc<Vec<Choice>> {
+    type Kept = (std::sync::Arc<Vec<Choice>>, std::sync::Arc<Vec<Choice>>);
+    let id = egui::Id::unique("sky-box-sorted");
+    if let Some((from, made)) = ctx.data(|d| d.get_temp::<Kept>(id))
+        && std::sync::Arc::ptr_eq(&from, list)
+    {
+        return made;
+    }
+    let made = std::sync::Arc::new(by_aurora(list));
+    ctx.data_mut(|d| d.insert_temp::<Kept>(id, (list.clone(), made.clone())));
+    made
+}
+
+/// [`sorted`]'s order.
+fn by_aurora(list: &[Choice]) -> Vec<Choice> {
+    let mut rows = list.to_vec();
+    rows.sort_by_cached_key(|c| {
+        let words: String = c.text.chars().filter(|ch| !matches!(ch, '-' | '\'')).collect();
+        (mg_core::text::fold(&words), c.text.clone(), c.row)
+    });
+    rows
+}
+
 /// How large a picture beside the list's row is, points.
 const BESIDE: f32 = 180.0;
 
@@ -235,4 +266,43 @@ fn window(
         state.open = false;
     }
     if ok { state.chosen } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The order Aurora 8193.37 showed an authored skyboxes.2da's rows in
+    /// (BR95, on the oracle), from the table's order.
+    #[test]
+    fn sky_boxes_sort_as_aurora_sorts_them() {
+        let table = [
+            "(None)",
+            "Grass_Clear",
+            "Reserved",
+            "Bad Strref",
+            "BadStrRef(16777216)",
+            "Short",
+            "Barbarians",
+            "-",
+            "Zeta_Sky",
+            "Alpha_Sky",
+        ];
+        let list: Vec<Choice> =
+            table.iter().enumerate().map(|(row, t)| Choice { row, text: (*t).into() }).collect();
+        let got: Vec<String> = by_aurora(&list).into_iter().map(|c| c.text).collect();
+        let aurora = [
+            "-",
+            "(None)",
+            "Alpha_Sky",
+            "Bad Strref",
+            "BadStrRef(16777216)",
+            "Barbarians",
+            "Grass_Clear",
+            "Reserved",
+            "Short",
+            "Zeta_Sky",
+        ];
+        assert_eq!(got, aurora);
+    }
 }

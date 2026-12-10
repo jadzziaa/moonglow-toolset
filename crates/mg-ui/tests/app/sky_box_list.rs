@@ -1,12 +1,14 @@
 //! Area Properties' Sky Box list and Select Sky Box under a hak's
 //! skyboxes.2da with blank, reserved and padding rows (BR95): the rows
-//! Aurora lists, and an area's sky box on a row left out kept.
+//! Aurora lists, in Aurora's order (by name), and an area's sky box on a
+//! row left out kept.
 
 use crate::common::*;
 
 /// A skyboxes.2da as a builder's hak may have it: padding rows (2, 5),
 /// a row with a sky and an empty label (3), a reserved row with a label
-/// and no sky (4). Aurora lists (None), Grass_Clear and Reserved.
+/// and no sky (4), a sky last in the table and first by name (6). Aurora
+/// lists (None), Alpha_Sky, Grass_Clear and Reserved, in that order.
 const TABLE: &str = "2DA V2.0
 
     LABEL           STRING_REF  CYCLICAL    DAWN        DAY         DUSK        NIGHT
@@ -16,6 +18,7 @@ const TABLE: &str = "2DA V2.0
 3   \"\"              ****        1           Sky_001     Sky_001     Sky_001     Sky_001
 4   Reserved        ****        ****        ****        ****        ****        ****
 5   ****            ****        ****        ****        ****        ****        ****
+6   Alpha_Sky       ****        1           WSkyda_001  WSky_001    WSkyd_001   WSkyn_001
 ";
 
 /// The area's `SkyBox`.
@@ -33,8 +36,10 @@ fn sky_list<'a>(h: &'a Harness<'_, Moonglow>) -> egui_kittest::Node<'a> {
 }
 
 /// An area whose sky box is row 2, a padding row the list leaves out,
-/// under [`TABLE`]: the list shows the rows Aurora lists, the box the
-/// area's row by its number, `(2)`; Select Sky Box the same rows, the
+/// under [`TABLE`]: the list shows the rows Aurora lists, by name (the
+/// owner's ruling SB-1 A), the box the
+/// area's row by its number, `(2)`; Select Sky Box the same rows in the
+/// same order, the
 /// area's named so beside them; Cancel and OK leave it as it was. Writes
 /// `sky-box-list.png` and `sky-box-list-gallery.png` to
 /// `target/test-output/screens/`.
@@ -73,7 +78,7 @@ fn the_sky_box_list_shows_the_rows_aurora_lists_and_keeps_one_left_out() {
         })
         .map(|n| n.accesskit_node().label().unwrap_or_default())
         .collect();
-    assert_eq!(rows, ["(None)", "Grass_Clear", "Reserved"], "Aurora's rows");
+    assert_eq!(rows, ["(None)", "Alpha_Sky", "Grass_Clear", "Reserved"], "Aurora's rows, by name");
     let out = mg_testkit::test_output().join("screens");
     std::fs::create_dir_all(&out).unwrap();
     h.render().expect("render").save(out.join("sky-box-list.png")).unwrap();
@@ -84,7 +89,14 @@ fn the_sky_box_list_shows_the_rows_aurora_lists_and_keeps_one_left_out() {
     // number beside them.
     click_in_sight(&mut h, "Gallery…");
     settle(&mut h);
-    h.get_by_label("3 sky boxes");
+    h.get_by_label("4 sky boxes");
+    let place = |h: &Harness<'_, Moonglow>, name: &str| {
+        let cell = h
+            .get_by(|n| n.label().as_deref() == Some(name) && n.data().position_in_set().is_some());
+        cell.accesskit_node().data().position_in_set().unwrap()
+    };
+    let places = ["(None)", "Alpha_Sky", "Grass_Clear", "Reserved"].map(|n| place(&h, n));
+    assert!(places.is_sorted(), "the window in the list's order: {places:?}");
     h.get_by_label("(2)");
     h.render().expect("render").save(out.join("sky-box-list-gallery.png")).unwrap();
     h.get_all_by_label("Cancel").last().unwrap().click();
