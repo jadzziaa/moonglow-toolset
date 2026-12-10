@@ -852,11 +852,10 @@ fn a_model_put_down_by_a_layer_is_drawn_as_a_placed_one() {
     let at = Mat4::from_translation(Vec3::new(12.0, 5.0, 0.0))
         * Mat4::from_rotation_z(0.6)
         * Mat4::from_scale(Vec3::splat(2.0));
-    let draw = |scene: &Scene| {
-        let mut r = mg_render::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, 4);
-        let camera = mg_area::overview(&without);
-        r.render_image(&gpu, &game.resman, scene, &camera, 256, 192).data
-    };
+    let mut r = mg_render::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, 4);
+    let camera = mg_area::overview(&without);
+    let mut draw =
+        |scene: &Scene| r.render_image(&gpu, &game.resman, scene, &camera, 256, 192).data;
     let mut added = scene.scene(&without, &v);
     added.instances.extend(mg_area::placed_models(&v, &[(c.clone(), at)]));
     assert!(draw(&added) == draw(&placed), "as a placed one");
