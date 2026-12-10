@@ -125,3 +125,58 @@ fn a_table_of_the_module_keeps_its_plain_name() {
     settle(&mut h);
     assert_eq!(name_of(&h, &Tab::Table(id)), "mytable.2da");
 }
+
+/// Two haks of one file name from two folders: the titles are as they were
+/// and the tips differ, each naming its hak's folder. A hak of that name
+/// alone has no folder in its tip.
+#[test]
+fn two_haks_of_one_file_name_are_told_apart_by_their_folders() {
+    let dir = mg_testkit::scratch_dir("ui-br97-folders");
+    let (one, two) = (dir.join("first"), dir.join("second"));
+    std::fs::create_dir_all(&one).unwrap();
+    std::fs::create_dir_all(&two).unwrap();
+    let a = hak_with_table(&one, "x.hak", "from_first");
+    let b = hak_with_table(&two, "x.hak", "from_second");
+    let mut app = app_with(Vec::new());
+    app.settings = Mode::Tabs.settings();
+    let mut h = harness(app, 1800.0, 900.0);
+    settle(&mut h);
+    let first = edit_table_of(&mut h, &a);
+    tab_tip(&mut h, &first, "appearance.2da in the hak x.hak");
+    let second = edit_table_of(&mut h, &b);
+    assert_eq!(name_of(&h, &first), "appearance.2da from hak:x");
+    assert_eq!(name_of(&h, &second), "appearance.2da from hak:x");
+    let tip = |folder: &std::path::Path| {
+        format!("appearance.2da in the hak x.hak, in the folder {}", folder.display())
+    };
+    tab_tip(&mut h, &first, &tip(&one));
+    tab_tip(&mut h, &second, &tip(&two));
+}
+
+/// Two new haks, not saved yet, are both "New hak": the tips say so.
+#[test]
+fn two_new_haks_say_they_are_not_saved_yet() {
+    let dir = mg_testkit::scratch_dir("ui-br97-new");
+    let source = hak_with_table(&dir, "src.hak", "from_new");
+    let mut app = app_with(Vec::new());
+    app.settings = Mode::Tabs.settings();
+    let mut h = harness(app, 1800.0, 900.0);
+    settle(&mut h);
+    let key = ResKey::parse("appearance", ResType::TWODA).unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        hv::new_hak(h.state_mut());
+        let id = h.state().haks.last().unwrap().id;
+        let data = Hak::open(&source).unwrap().data(key).unwrap();
+        let add = vec![(key, Source::Bytes(data.into()))];
+        h.state_mut().haks.iter_mut().find(|d| d.id == id).unwrap().hak.add_sources(add).unwrap();
+        settle(&mut h);
+        let table = mg_ui::table_view::open_in_hak(h.state_mut(), id, key).unwrap();
+        settle(&mut h);
+        ids.push(Tab::Table(table));
+    }
+    for tab in &ids {
+        assert_eq!(name_of(&h, tab), "appearance.2da from New hak");
+        tab_tip(&mut h, tab, "appearance.2da in the hak New hak, not saved yet");
+    }
+}

@@ -3314,8 +3314,11 @@ a read-only copy names its layer: `appearance.2da from hak:myhak`. For a
 hak that you did not save yet, the tab says `from New hak`. The tooltip
 of the tab says the hak's file: `appearance.2da in the hak myhak.hak`.
 Thus you can tell apart two tables of one name that you edit in two
-haks. The tab of a table of the module, or of a file, shows the name of
-the table alone.
+haks. If two haks that you edit tables in have one file name (for
+example, `x.hak` in two folders), the tooltip also says the folder of
+the hak. For a hak that you did not save yet, it says `not saved yet`.
+The tab of a table of the module, or of a file, shows the name of the
+table alone.
 
 The table is a grid. As it scrolls, the column names stay at the top,
 and the rows' numbers stay at the left. Over the grid is the editor's
