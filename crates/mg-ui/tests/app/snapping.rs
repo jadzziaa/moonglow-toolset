@@ -82,7 +82,7 @@ fn drag_with_v(
 /// list leaves the button as it was.
 #[test]
 fn snap_and_turn_are_on_and_off_buttons() {
-    let Some((mut h, _area)) = area_harness("snap-toggles") else { return };
+    let Some((mut h, _area)) = area_ui_harness("snap-toggles") else { return };
     settle(&mut h);
     let s = h.state().settings.snapping;
     assert_eq!((s.grid, s.grid_on, s.angle, s.angle_on), (100, false, 15, false), "the defaults");

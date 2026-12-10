@@ -1450,7 +1450,7 @@ fn add_to_palette_create_waypoint_and_set() {
 #[test]
 fn update_instances_remakes_placed_sounds() {
     use mg_edit::{Command, Edit, GffPath};
-    let Some((mut h, area)) = area_harness("update-instances") else { return };
+    let Some((mut h, area)) = area_ui_harness("update-instances") else { return };
     // A custom sound blueprint (a copy of hawkcry) placed twice, then its
     // volume changed.
     let game = h.state().game.as_deref().unwrap();
@@ -3264,7 +3264,7 @@ fn palette_labels(
 /// Gallery's pictures made plain). One opened before it stays open.
 #[test]
 fn a_search_cleared_leaves_the_categories_as_they_were() {
-    let Some((mut h, _area)) = area_harness("palette-search-folds") else { return };
+    let Some((mut h, _area)) = area_ui_harness("palette-search-folds") else { return };
     {
         let p = &mut h.state_mut().palette;
         p.kind = mg_module::palette::BlueprintKind::Placeable;
@@ -3395,7 +3395,7 @@ fn a_search_s_categories_out_of_sight_keep_their_room() {
 /// was before the search.
 #[test]
 fn the_tiles_palette_s_search_cleared_leaves_its_headings_as_they_were() {
-    let Some((mut h, _area)) = area_harness("tiles-search-folds") else { return };
+    let Some((mut h, _area)) = area_ui_harness("tiles-search-folds") else { return };
     h.state_mut().palette.tiles = true;
     h.state_mut().palette.filter.clear();
     h.state_mut().settings.palette_gallery = true;

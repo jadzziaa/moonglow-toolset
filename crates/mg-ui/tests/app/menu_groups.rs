@@ -172,7 +172,7 @@ fn the_module_tree_s_menus_are_in_the_groups_order() {
 /// Variables… and Properties last.
 #[test]
 fn a_placed_object_s_row_has_its_menu_in_the_groups_order() {
-    let Some((mut h, _area)) = area_harness("menu-groups-placed") else { return };
+    let Some((mut h, _area)) = area_ui_harness("menu-groups-placed") else { return };
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     tall_tree(&mut h);

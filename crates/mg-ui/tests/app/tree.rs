@@ -1478,7 +1478,7 @@ fn the_tree_mark_goes_with_the_tab_closed() {
 #[test]
 fn a_tree_object_s_menu_opens_its_variables_listed_by_name() {
     use mg_gff::{Struct, Value};
-    let Some((mut h, area)) = area_harness("tree-variables") else { return };
+    let Some((mut h, area)) = area_ui_harness("tree-variables") else { return };
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     let git = ResKey::new(area, ResType::GIT);
@@ -1517,7 +1517,7 @@ fn a_tree_object_s_menu_opens_its_variables_listed_by_name() {
 #[test]
 fn the_module_tree_shows_the_object_selected_in_the_area() {
     use mg_area::ObjectKind;
-    let Some((mut h, area)) = area_harness("tree-shows-selected") else { return };
+    let Some((mut h, area)) = area_ui_harness("tree-shows-selected") else { return };
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     tall_tree(&mut h);
@@ -2090,7 +2090,7 @@ fn placed_objects_are_chosen_together_and_found_in_areas_not_opened_out() {
 /// for it), as one copied with the view open is.
 #[test]
 fn a_placed_object_copied_with_its_area_closed_keeps_its_height() {
-    let Some((mut h, area)) = area_harness("tree-copy-closed") else { return };
+    let Some((mut h, area)) = area_ui_harness("tree-copy-closed") else { return };
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     let git = ResKey::new(area, ResType::GIT);
@@ -3263,7 +3263,7 @@ fn a_read_only_area_s_object_is_not_deleted_from_the_tree() {
 #[test]
 fn an_object_of_a_hidden_kind_gone_to_from_the_tree_shows_its_kind() {
     use mg_area::ObjectKind;
-    let Some((mut h, area)) = area_harness("tree-hidden-kind") else { return };
+    let Some((mut h, area)) = area_ui_harness("tree-hidden-kind") else { return };
     // (The builder unfolds the Left Dock, folded at this width: M3 T14.)
     unfold_left_dock(&mut h);
     // (The tree its old height: the area's kinds and rows in the well's sight.)

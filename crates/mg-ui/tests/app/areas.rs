@@ -378,7 +378,7 @@ fn an_area_s_lighting_is_copied_and_kept_for_another() {
 /// `area_view` and the header tests.)
 #[test]
 fn the_area_header_s_toggles_toggle() {
-    let Some((mut h, area)) = area_harness("area-icons-only") else { return };
+    let Some((mut h, area)) = area_ui_harness("area-icons-only") else { return };
     let shown = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].grid;
     let before = shown(&h);
     area_click(&mut h, "Grid");
@@ -970,7 +970,7 @@ fn the_area_wizard_walks_its_three_pages() {
 
 #[test]
 fn an_area_is_renamed_from_its_tab() {
-    let Some((mut h, area)) = area_harness("rename-tab") else { return };
+    let Some((mut h, area)) = area_ui_harness("rename-tab") else { return };
     h.run_steps(3);
     // Right click on the area's tab: Rename….
     doc_tab(&h, &area.to_string()).click_secondary();

@@ -402,7 +402,7 @@ fn split_editor_makes_a_second_group_from_the_front_tab() {
 /// group, `line-soft` in the other.
 #[test]
 fn the_docks_follow_the_focused_editor_group() {
-    let Some((mut h, area)) = area_harness("doc-tab-groups") else { return };
+    let Some((mut h, area)) = area_ui_harness("doc-tab-groups") else { return };
     let script = hello();
     h.state_mut().settings.window_places = vec![("script".into(), "middle".into())];
     h.state_mut().actions.push(mg_ui::Action::OpenTab(script.clone()));

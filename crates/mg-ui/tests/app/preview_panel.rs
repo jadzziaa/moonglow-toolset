@@ -148,7 +148,8 @@ fn the_preview_panel_shows_a_store_s_stock() {
         utm.root.set("StoreList", mg_gff::Value::List((0..5).map(page).collect()));
         m.set(ResKey::parse("my_store", ResType::UTM).unwrap(), utm.to_bytes().unwrap());
     };
-    let Some((mut h, _area)) = area_harness_with("preview-store", "ttr01", None, 4, None, &store)
+    let Some((mut h, _area)) =
+        area_ui_harness_with("preview-store", "ttr01", None, 4, None, &store)
     else {
         return;
     };

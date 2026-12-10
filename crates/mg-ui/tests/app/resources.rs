@@ -2187,7 +2187,7 @@ fn compiled_models_are_saved_as_text() {
 /// choose another by name.
 #[test]
 fn raw_fields_name_their_2da_rows() {
-    let Some((mut h, area)) = area_harness("gff-rows") else { return };
+    let Some((mut h, area)) = area_ui_harness("gff-rows") else { return };
     let git = ResKey::new(area, ResType::GIT);
     h.state_mut().actions.push(mg_ui::Action::OpenTab(Tab::Gff(git)));
     h.run_steps(3);
@@ -2354,7 +2354,7 @@ fn raw_fields_warn_of_the_pc_faction() {
 /// as one step to undo; one whose supermodel is nowhere stays as text.
 #[test]
 fn the_module_s_text_models_are_compiled() {
-    let Some((mut h, _)) = area_harness("module-models") else { return };
+    let Some((mut h, _)) = area_ui_harness("module-models") else { return };
     let base = "newmodel mg_base\nsetsupermodel mg_base NULL\nclassification character\n\
 setanimationscale 1\nbeginmodelgeom mg_base\nnode dummy mg_base\n  parent NULL\nendnode\n\
 node dummy arm\n  parent mg_base\nendnode\nendmodelgeom mg_base\ndonemodel mg_base\n";

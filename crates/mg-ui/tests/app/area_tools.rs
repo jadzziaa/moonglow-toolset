@@ -178,7 +178,7 @@ fn float_area(h: &mut Harness<'_, Moonglow>, area: ResRef) {
 /// on, the brush is put down.
 #[test]
 fn terrain_is_on_with_a_tile_brush_in_hand() {
-    let Some((mut h, area)) = area_harness("tools-terrain") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-terrain") else { return };
     {
         let app = h.state_mut();
         app.palette.tiles = false;
@@ -324,7 +324,7 @@ fn the_compass_s_buttons_run_their_commands() {
 /// Quick Open finds it.
 #[test]
 fn reorient_by_its_key_and_quick_open() {
-    let Some((mut h, area)) = area_harness("tools-reorient-key") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-reorient-key") else { return };
     settle(&mut h);
     h.state_mut().area_views.get_mut(&area).unwrap().orbit.as_mut().unwrap().yaw = 1.1;
     h.run_steps(2);
@@ -436,7 +436,7 @@ fn hidden_names_leave_the_shelf_and_the_compass() {
 /// stay closed).
 #[test]
 fn f10_takes_select_tiles_over_the_whole_editor() {
-    let Some((mut h, area)) = area_harness("tools-f10-editor") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-f10-editor") else { return };
     settle(&mut h);
     let shelf =
         h.get_by_label(AREA_TOOLS).get_by_label("Terrain").rect().center() + egui::vec2(0.0, 80.0);
@@ -493,7 +493,7 @@ fn a_read_only_area_takes_no_tool_but_select() {
 /// and Select Tiles put down, the tile in hand, Terrain lit.
 #[test]
 fn paint_with_it_takes_terrain() {
-    let Some((mut h, area)) = area_harness("tools-paint-with-it") else { return };
+    let Some((mut h, area)) = area_ui_harness("tools-paint-with-it") else { return };
     settle(&mut h);
     shelf_click(&mut h, "Paint");
     let tileset = ResRef::from_str("ttr01").unwrap();

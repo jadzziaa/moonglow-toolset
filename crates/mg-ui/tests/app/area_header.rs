@@ -527,7 +527,7 @@ fn the_wide_row_unfolds_the_popovers_and_joins_the_overlays() {
 /// alone (the owner's ruling on the area toolbar, 2026-12-06).
 #[test]
 fn the_overlays_rows_have_no_icons_and_their_toggles_are_icons() {
-    let Some((mut h, area)) = area_harness("header-overlays-icons") else { return };
+    let Some((mut h, area)) = area_ui_harness("header-overlays-icons") else { return };
     // (Each unticked, so that each row's box paints alike.)
     {
         let v = h.state_mut().area_views.get_mut(&area).unwrap();
@@ -643,7 +643,7 @@ fn an_escape_that_closes_a_header_popover_closes_nothing_else() {
 /// More where the row is too narrow; none while all was read.
 #[test]
 fn the_warning_says_what_could_not_be_read() {
-    let Some((mut h, area)) = area_harness("header-warning") else { return };
+    let Some((mut h, area)) = area_ui_harness("header-warning") else { return };
     settle(&mut h);
     assert_eq!(place(&h, "Warnings"), None, "none while all was read");
     {
@@ -726,7 +726,7 @@ fn header_open(h: &Harness<'_, Moonglow>) -> Option<String> {
 /// all six of its rows hidden, the one way to turn it on again.
 #[test]
 fn the_overlays_switch_is_kept_and_stays_reachable() {
-    let Some((mut h, area)) = area_harness("header-overlays-kept") else { return };
+    let Some((mut h, area)) = area_ui_harness("header-overlays-kept") else { return };
     settle(&mut h);
     area_click(&mut h, "Show Overlays");
     assert!(h.state().settings.hide_overlays, "kept in the settings");
@@ -1012,7 +1012,7 @@ fn the_shadows_toggle_s_memory_is_kept() {
 /// again, on in both.
 #[test]
 fn the_alignment_guides_check_is_kept() {
-    let Some((mut h, area)) = area_harness("header-guides-kept") else { return };
+    let Some((mut h, area)) = area_ui_harness("header-guides-kept") else { return };
     settle(&mut h);
     assert!(h.state().area_views[&area].align_guides, "on at first");
     area_click(&mut h, "Alignment Guides");
