@@ -125,12 +125,14 @@ jobs:
         # ALSA for sound playback (rodio).
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Build the tests
-        # Corpus, differential and engine tests skip without a game install.
-        # Not the examples (developer tools; a plain `cargo test` links all
-        # 22 of them; the Lint job's clippy checks them).
+        # Exclude mg-corpus-tests: its tests require a local game install or
+        # oracle tools and skip on CI runners (the Lint job still checks them
+        # with clippy, and mg-testkit enforces their group membership).
+        # Also skip the examples (developer tools; a plain `cargo test` links
+        # all 22 of them; the Lint job's clippy checks them).
         # --timings: when each crate and test binary was built, how long it
         # took and what waited on it (the build is most of the job).
-        run: cargo test --workspace --lib --bins --tests --no-run --timings
+        run: cargo test --workspace --exclude mg-corpus-tests --lib --bins --tests --no-run --timings
       - name: DXC beside the test binaries
         # The pinned dxcompiler.dll the Windows packages ship, beside every
         # test binary: Direct3D 12 compiles shaders with it there as beside
@@ -142,7 +144,7 @@ jobs:
         # check in mg-render's render tests unless Direct3D 12 took it.
         if: runner.os == 'Windows'
         run: |
-          $dirs = cargo test --workspace --lib --bins --tests --no-run --message-format=json |
+          $dirs = cargo test --workspace --exclude mg-corpus-tests --lib --bins --tests --no-run --message-format=json |
             ForEach-Object { ConvertFrom-Json -InputObject $_ } |
             Where-Object { $_.executable } |
             ForEach-Object { Split-Path -Parent $_.executable } |
@@ -153,9 +155,9 @@ jobs:
       - name: Test
         env:
           MOONGLOW_REQUIRE_DXC: ${{ runner.os == 'Windows' && '1' || '' }}
-        run: cargo test --workspace --lib --bins --tests
+        run: cargo test --workspace --exclude mg-corpus-tests --lib --bins --tests
       - name: Documentation tests
-        run: cargo test --workspace --doc
+        run: cargo test --workspace --exclude mg-corpus-tests --doc
       - name: Build timings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
