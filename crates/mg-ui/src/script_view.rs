@@ -481,6 +481,9 @@ fn paint_error_underline(
     (from, to): (usize, usize),
     palette: &Palette,
 ) -> egui::Rect {
+    if laid.wraps() {
+        return paint_wrapped_error(ui, laid, text, at, (from, to), palette);
+    }
     let (li, _) = laid.line_col(from);
     let ppp = ui.ctx().pixels_per_point();
     let row_y = at.y + laid.row_y(li, ppp);
@@ -508,6 +511,56 @@ fn paint_error_underline(
         mg_uikit::paint_wavy_line(ui.painter(), shown, y, egui::Stroke::new(WAVE_STROKE, t.error));
     }
     egui::Rect::from_x_y_ranges(shown, start.top()..=start.bottom())
+}
+
+/// [`paint_error_underline`] where the lines are wrapped: the wave under
+/// each piece of a row that the span takes, the rectangle all of them.
+fn paint_wrapped_error(
+    ui: &Ui,
+    laid: &mut crate::script_layout::LaidOut,
+    text: &str,
+    at: egui::Pos2,
+    (from, to): (usize, usize),
+    palette: &Palette,
+) -> egui::Rect {
+    let row_h = laid.row_height();
+    let mut pieces = laid.row_pieces(ui, text, palette, (from, to), (0, usize::MAX), 0.0);
+    if pieces.is_empty() {
+        // (No characters: a wave 2 points long at the place.)
+        let c = laid.cursor_local_rect(ui, text, palette, egui::text::CCursor::new(from));
+        let (line, _) = laid.line_col(from);
+        let row = laid.row_at(c.center().y).map_or(0, |(_, k)| k);
+        let piece = crate::script_layout::RowPiece {
+            line,
+            row,
+            top: c.top(),
+            left: c.left(),
+            right: c.left() + 2.0,
+        };
+        pieces.push(piece);
+    }
+    let t = mg_uikit::tokens(ui.ctx());
+    let sight = ui.clip_rect();
+    let mut drawn = egui::Rect::NOTHING;
+    for p in pieces {
+        let top = at.y + p.top;
+        if !sight.y_range().intersects(egui::Rangef::new(top, top + row_h)) {
+            continue;
+        }
+        let g = laid.ensure_line(ui, text, p.line, palette);
+        let baseline =
+            (g.rows.get(p.row)).and_then(|r| r.glyphs.first().map(|gl| at.y + p.top + gl.pos.y));
+        let bottom = top + row_h;
+        let y = baseline.map_or(bottom - 0.5, |b| wave_y(b, bottom, palette.size));
+        let x = egui::Rangef::new(at.x + p.left, (at.x + p.right).max(at.x + p.left + 2.0));
+        let shown = egui::Rangef::new(x.min.max(sight.left()), x.max.min(sight.right()));
+        if shown.min < shown.max {
+            let stroke = egui::Stroke::new(WAVE_STROKE, t.error);
+            mg_uikit::paint_wavy_line(ui.painter(), shown, y, stroke);
+            drawn |= egui::Rect::from_x_y_ranges(shown, top..=bottom);
+        }
+    }
+    drawn
 }
 
 /// Where the live error's wave runs (its middle) under a line whose
@@ -1684,6 +1737,7 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     let style_indent = tools::Indent::of(&app.settings.script_style);
     // (Options › Script Editor › Show declarations in tips, 5.2.0.)
     let symbol_tips = !app.settings.no_symbol_tips;
+    let wraps = app.settings.wrap_script_lines;
     // (The live error: its line (none: in an include, `live_include` saying
     // which and where), and what it says for the underline's tip.)
     let live_error = app.live_error(key).cloned();
@@ -1839,6 +1893,7 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
         // the selection.
         let row = palette.row_height(ui.ctx().pixels_per_point());
         let page = ((ui.available_height() / row).floor() as isize - 1).max(1);
+        let text = buf.text.clone();
         for (k, lines) in [(Key::PageDown, page), (Key::PageUp, -page)] {
             let select = ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, k));
             if !select && !ui.input_mut(|i| i.consume_key(Modifiers::NONE, k)) {
@@ -1847,10 +1902,16 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
             let id = editor_id(key);
             let mut state = egui::text_edit::TextEditState::load(&ctx, id).unwrap_or_default();
             let Some(r) = state.cursor.char_range() else { continue };
-            let to = cached.line_moved_char(usize::from(r.primary.index), lines);
-            let anchor = if select { r.secondary } else { egui::text::CCursor::new(to) };
+            // (With wrap, by the rows in sight, not lines.)
+            let to = match cached.wraps() {
+                true => crate::script_layout::rows_moved(ui, cached, &text, &palette, r, lines),
+                false => egui::text::CCursor::new(
+                    cached.line_moved_char(usize::from(r.primary.index), lines),
+                ),
+            };
+            let anchor = if select { r.secondary } else { to };
             state.cursor.set_char_range(Some(egui::text::CCursorRange {
-                primary: egui::text::CCursor::new(to),
+                primary: to,
                 secondary: anchor,
                 h_pos: None,
             }));
@@ -1870,7 +1931,9 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     // (The keys `set_cursor` left for this editor while it was not drawn,
     // its cursor brought into sight with them.)
     let left_focus = take_focus_left(&ctx, key);
-    let reveal = reveal || left_focus;
+    // (Wrap Lines switched: the cursor brought into sight where the lines
+    // now put it.)
+    let reveal = reveal || left_focus || cached.wraps() != wraps;
     if left_focus {
         ctx.memory_mut(|m| m.request_focus(editor_id(key)));
     }
@@ -1881,13 +1944,21 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
     // that asks for it, not as an animation done the frame after: review
     // K's N6.)
     let smooth = mg_uikit::scrolling::is_smooth(ui.ctx());
-    let mut area = egui::ScrollArea::both().id_salt(("script-scroll", key)).animated(smooth);
+    // (Wrapped, the text scrolls only down, in the width the scroll area
+    // has with its bar, which then cannot change the wrap as it comes and
+    // goes.)
+    let wrap = wraps.then(|| ui.available_width() - ui.spacing().scroll.allocated_width());
+    let area = match wraps {
+        true => egui::ScrollArea::vertical(),
+        false => egui::ScrollArea::both(),
+    };
+    let mut area = area.id_salt(("script-scroll", key)).animated(smooth);
     if let Some(at) = kept_scroll {
         area = area.scroll_offset(at);
     }
     let mut cursor_now = None;
     // (The cursor's line and column, each from 1, as the text laid out has
-    // them: a row a line, the text not wrapped.)
+    // them: the text's own lines, wrapped or not.)
     let mut place_now = None;
     // (The editor's context menu's Convert Indentation, done next frame.)
     let mut convert = None;
@@ -1906,7 +1977,8 @@ fn editor(app: &mut Moonglow, ui: &mut Ui, key: ResKey) {
             // (The editor draws the selection itself, to each line's last
             // character, under its text and the line numbers, with the
             // ground and the current line's band: `script_layout::code_edit`.)
-            let out = crate::script_layout::code_edit(ui, key, buf, cached, &palette, room, reveal);
+            let out =
+                crate::script_layout::code_edit(ui, key, buf, cached, &palette, room, reveal, wrap);
             // (A right click in the selection keeps it, for the menu's Cut,
             // Copy and Convert Indentation of its lines; outside it, the
             // caret goes where it was pressed: `code_edit`.)
@@ -2448,41 +2520,42 @@ fn name_at<'a>(
     if at.y < 0.0 || at.x < 0.0 {
         return None;
     }
-    let line = (at.y / row_h).floor() as usize;
+    // (The line, and with wrap its row, under `at`.)
+    let (line, k) = laid.row_at(at.y)?;
     if line >= laid.line_count() || laid.total_chars() == 0 {
         return None;
     }
     let galley = laid.ensure_line(ui, text, line, palette);
-    let column = usize::from(galley.rows.first()?.char_at(at.x));
+    let row = galley.rows.get(k)?;
+    let column = usize::from(row.char_at(at.x - row.pos.x));
     // (Kept with the set it was found in, held: review D3's.)
-    let asked = (h, line, column);
+    let asked = (h, line, k, column);
     // (The symbol's name, and where its glyphs are across its line.)
     type Found = Option<(String, egui::Rangef)>;
-    type Kept = ((u64, usize, usize), crate::script_tools::SymbolSet, Found);
+    type Kept = ((u64, usize, usize, usize), crate::script_tools::SymbolSet, Found);
     let ctx = ui.ctx();
     let kept = ctx.data(|d| d.get_temp::<Kept>(slot));
     let found = match kept {
         Some((was, set, found)) if was == asked && set.same(symbols) => found,
         _ => {
-            let found = find_name(symbols, &galley, column);
+            let found = find_name(symbols, row, column);
             ctx.data_mut(|d| d.insert_temp::<Kept>(slot, (asked, symbols.clone(), found.clone())));
             found
         }
     };
     let (name, across) = found?;
-    let top = laid.row_y(line, ctx.pixels_per_point());
+    let top = laid.row_y(line, ctx.pixels_per_point()) + row.pos.y;
     let down = egui::Rangef::new(top, top + row_h);
     (across.contains(at.x) && down.contains(at.y)).then(|| symbols.find_by_name(&name)).flatten()
 }
 
-/// [`name_at`]'s search: the identifier at `column` of a line's galley
-/// (one row), from its glyphs.
+/// [`name_at`]'s search: the identifier at `column` of a row of a line's
+/// galley (its only row, unwrapped), from its glyphs.
 fn find_name(
     symbols: &crate::script_tools::SymbolSet,
-    galley: &egui::Galley,
+    row: &egui::epaint::text::PlacedRow,
     column: usize,
 ) -> Option<(String, egui::Rangef)> {
-    let row = galley.rows.first()?;
     let glyphs = &row.row.glyphs;
     let column = column.min(glyphs.len());
     let ident = |g: &egui::epaint::text::Glyph| g.chr.is_ascii_alphanumeric() || g.chr == '_';

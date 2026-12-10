@@ -160,6 +160,10 @@ pub enum Id {
     /// View › Reference Pane: a script's Reference and Help shown or
     /// hidden, for every script (a builder's request on 5.5.0).
     ViewReference,
+    /// View › Wrap Lines: the long lines of the editor in front (a script,
+    /// a NUI window's source) wrapped at its right edge, for each kind of
+    /// editor (a builder's request, BR98).
+    WrapLines,
     ViewLog,
     /// View › Copy Log and Save Log…: the whole log, each line with its
     /// time, to the clipboard or into a text file (Jasperre's report).
@@ -273,6 +277,7 @@ pub const MENUS: [(&str, &[Item]); 8] = [
             Do(Id::ViewPalettes),
             Do(Id::ViewProperties),
             Do(Id::ViewReference),
+            Do(Id::WrapLines),
             Do(Id::ViewLog),
             Do(Id::CopyLog),
             Do(Id::SaveLog),
@@ -758,6 +763,9 @@ impl Id {
             Id::ViewReference => {
                 ("view-reference", "Reference Pane", "Show or hide a script's Reference")
             }
+            Id::WrapLines => {
+                ("wrap-lines", "Wrap Lines", "Wrap long lines at the editor's right edge")
+            }
             Id::ViewLog => ("view-log", "Log", "Show the log, or fold it away"),
             Id::CopyLog => {
                 ("copy-log", "Copy Log", "The whole log to the clipboard, each line with its time")
@@ -842,6 +850,7 @@ impl Id {
                 Some(app.panel_shown(self) && crate::shell::right_shown(app).is_some())
             }
             Id::ViewReference => Some(!app.settings.hide_script_reference),
+            Id::WrapLines => Some(wrap_of(app).is_some_and(|w| *w)),
             Id::ViewProperties => Some(
                 !app.settings.hide_properties
                     && matches!(
@@ -920,6 +929,7 @@ impl Id {
             Id::ViewPalettes => crate::shell::right_shown(app).is_some(),
             Id::ViewProperties => open && matches!(app.active_editor(), Some(Tab::Area(_))),
             Id::ViewReference => app.dock.iter_all_tabs().any(|(_, t)| matches!(t, Tab::Script(_))),
+            Id::WrapLines => wrap_of(app).is_some(),
             Id::CloseTab => app.front_tab().is_some(),
             Id::MaximizeWindow => app.front_window_tab().is_some(),
             Id::SplitEditor => app.can_split(),
@@ -1066,6 +1076,7 @@ impl Id {
             Id::ViewTree | Id::ViewPalettes => "The dock holds no panel now",
             Id::ViewProperties if open => "Switch to an area first",
             Id::ViewReference => "No script is open",
+            Id::WrapLines => "Switch to a script or a NUI window's source first",
             Id::NextPane | Id::PreviousPane => "No pane is open",
             Id::ZoomIn if ui_scale(app) >= app.largest_ui_scale => {
                 "The screen has no room for a larger size"
@@ -1324,6 +1335,12 @@ impl Id {
                 app.settings.hide_script_reference = !app.settings.hide_script_reference;
                 return;
             }
+            Id::WrapLines => {
+                if let Some(wrap) = wrap_of_mut(app) {
+                    *wrap = !*wrap;
+                }
+                return;
+            }
             Id::HidePanels => {
                 let show = app.panels_hidden();
                 // (A Right Dock not drawn keeps its fold for the next area.)
@@ -1440,6 +1457,36 @@ fn flatten_on(app: &Moonglow) -> Option<(mg_core::ResRef, Vec<(u32, u32)>)> {
     let a = shown_area(app)?;
     let v = app.area_views.get(&a).filter(|v| v.tile_mode && !v.tile_selection.is_empty())?;
     crate::tile_heights::offered(v).then(|| (a, v.tile_selection.clone()))
+}
+
+/// The Wrap Lines setting of the kind of editor in front (the tab in front
+/// of the pane with the focus): a script's, or a NUI window's source's.
+/// With neither there, the script Edit's Convert Indentation would take
+/// ([`script_in_front`]: the one last typed in, or the only one open), or
+/// the source group where one is open and no script is.
+fn wrap_of(app: &Moonglow) -> Option<&bool> {
+    match wrap_kind(app)? {
+        true => Some(&app.settings.wrap_script_lines),
+        false => Some(&app.settings.wrap_nui_source_lines),
+    }
+}
+
+/// [`wrap_of`], to change.
+fn wrap_of_mut(app: &mut Moonglow) -> Option<&mut bool> {
+    match wrap_kind(app)? {
+        true => Some(&mut app.settings.wrap_script_lines),
+        false => Some(&mut app.settings.wrap_nui_source_lines),
+    }
+}
+
+/// [`wrap_of`]'s kind of editor: a script's (`true`), a NUI source's.
+fn wrap_kind(app: &Moonglow) -> Option<bool> {
+    match app.front_tab() {
+        Some(Tab::Script(_)) => Some(true),
+        Some(Tab::NuiSource(_)) => Some(false),
+        _ if script_in_front(app).is_some() => Some(true),
+        _ => app.dock.iter_all_tabs().any(|(_, t)| matches!(t, Tab::NuiSource(_))).then_some(false),
+    }
 }
 
 /// The script the script commands mean: the one whose editor is the tab

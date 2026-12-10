@@ -954,6 +954,16 @@ pub struct Settings {
     /// panels. Written only when true.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hide_script_reference: bool,
+    /// View › Wrap Lines in the script editor: a line wider than the
+    /// editor goes on in rows under it, not past its right edge (BR98).
+    /// Written only when true; older settings files load with it off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wrap_script_lines: bool,
+    /// View › Wrap Lines in a NUI window's source (JUI Source, Binding
+    /// JSON), apart from the script editor's (BR98). Written only when
+    /// true.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wrap_nui_source_lines: bool,
     /// The area view's Animations switch is off: creatures and other
     /// placed objects hold still.
     pub still_objects: bool,

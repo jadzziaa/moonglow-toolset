@@ -362,9 +362,18 @@ fn body(app: &mut Moonglow, ui: &mut Ui, key: ResKey, state: &mut State) {
     laid.begin(ui, &palette);
     laid.numbers(ui, draft.lines, &palette);
     let gutter_width = laid.gutter_width();
+    // View › Wrap Lines (BR98): the lines wrapped in what the scroll area,
+    // its bar's room taken whether it is shown or not, leaves beside the
+    // numbers and the text's frame; the text then scrolls only down.
+    let wraps = app.settings.wrap_nui_source_lines;
+    let scroll_bar = ui.spacing().scroll.allocated_width();
+    let total = ui.available_width() - scroll_bar;
+    let wrap = wraps.then_some(total - gutter_width - crate::script_layout::TEXT_MARGINS);
+    laid.set_wrap(wrap);
     // (Not typed in, the galley laid out for this text: the text is not
     // compared again. Typed in, `LaidOut` finds what changed.)
-    let made_with = (draft.made, crate::script_layout::fonts_made(&ctx), ctx.pixels_per_point());
+    let made_with =
+        (draft.made, crate::script_layout::fonts_made(&ctx), ctx.pixels_per_point(), wrap);
     let kept = (state.source_galley.clone())
         .filter(|(with, look, _)| !focused && *with == made_with && *look == palette)
         .map(|(_, _, galley)| galley);
@@ -383,95 +392,91 @@ fn body(app: &mut Moonglow, ui: &mut Ui, key: ResKey, state: &mut State) {
     let mut cursor = None;
     let mut changed = false;
     let mut clicked = false;
-    egui::ScrollArea::both().id_salt(("nui-source-scroll", key)).auto_shrink([false, false]).show(
-        ui,
-        |ui| {
-            let room = ui.available_height();
-            ui.horizontal_top(|ui| {
-                // (The script editor's gutter and text, side by side:
-                // `script_layout`'s.)
-                ui.spacing_mut().item_spacing.x = 0.0;
-                // (The cursor's line marked, under the text: the board's.)
-                let under = ui.painter().add(egui::Shape::Noop);
-                let (gutter, numbers) =
-                    ui.allocate_exact_size(egui::vec2(gutter_width, room), egui::Sense::hover());
-                crate::script_layout::name_gutter(&numbers, draft.lines);
-                let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, _wrap: f32| match &kept {
-                    Some(galley) => galley.clone(),
-                    None => {
-                        let galley = laid.text(ui, text.as_str(), &palette);
-                        laid_out = Some(galley.clone());
-                        galley
-                    }
-                };
-                let out = egui::TextEdit::multiline(&mut draft.text)
-                    .code_editor()
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(1)
-                    .min_size(egui::vec2(0.0, room))
-                    .id(id)
-                    .frame(crate::script_layout::text_frame())
-                    .layouter(&mut layouter)
-                    .show(ui);
-                let none = Default::default();
-                let marks = crate::script_layout::Marks { bookmarks: &none, numbered: &[None; 10] };
-                let color = palette.colors[0];
-                laid.paint_gutter(
-                    ui,
-                    gutter.left(),
-                    &out.galley,
-                    out.galley_pos,
-                    None,
-                    color,
-                    marks,
-                );
-                // (A line's place: its row's, as the text is laid out.)
-                let rows = |line: usize| {
-                    let r = out.galley.rows.get(line).or(out.galley.rows.last())?;
-                    let top = out.galley_pos.y + r.pos.y;
-                    Some(egui::Rangef::new(top, top + r.size.y))
-                };
-                // (Named for a screen reader by what it shows.)
-                let said = match of {
-                    SourceOf::Window => SOURCE_TEXT,
-                    SourceOf::Settings => SETTINGS_TEXT,
-                };
-                ui.ctx().accesskit_node_builder(id, |node| node.set_label(said));
-                crate::widgets::page_keys(ui, &out);
-                crate::widgets::leaves_at_a_press(&ctx, &out.response.response);
-                changed = out.response.response.changed();
-                clicked = out.response.response.clicked()
-                    || ui.input(|i| i.pointer.any_pressed())
-                        && out.response.response.contains_pointer();
-                cursor = out.cursor_range.map(|r| usize::from(r.primary.index));
-                // (The field's cursor, kept while it has no keyboard too:
-                // the design's choice puts it on its control's line.)
-                let kept = egui::text_edit::TextEditState::load(&ctx, id);
-                let at = (out.cursor_range.map(|r| r.primary))
-                    .or_else(|| kept.and_then(|s| s.cursor.char_range()).map(|r| r.primary))
-                    .unwrap_or_default();
-                let line = out.galley.layout_from_cursor(at).row + 1;
-                crate::script_layout::describe_line(&out.response.response, line, draft.lines);
-                let drawn = state.source_lines.and_then(|(a, _)| rows(a));
-                if let Some(y) = drawn {
-                    let field = out.response.response.rect;
-                    let band = egui::Rect::from_x_y_ranges(field.x_range(), y);
-                    let fill = mg_uikit::tokens(&ctx).accent.gamma_multiply(0.14);
-                    ui.painter().set(under, egui::Shape::rect_filled(band, 0.0, fill));
+    let area = if wraps { egui::ScrollArea::vertical() } else { egui::ScrollArea::both() };
+    area.id_salt(("nui-source-scroll", key)).auto_shrink([false, false]).show(ui, |ui| {
+        let room = ui.available_height();
+        ui.horizontal_top(|ui| {
+            // (The script editor's gutter and text, side by side:
+            // `script_layout`'s.)
+            ui.spacing_mut().item_spacing.x = 0.0;
+            // (The cursor's line marked, under the text: the board's.)
+            let under = ui.painter().add(egui::Shape::Noop);
+            let (gutter, numbers) =
+                ui.allocate_exact_size(egui::vec2(gutter_width, room), egui::Sense::hover());
+            crate::script_layout::name_gutter(&numbers, draft.lines);
+            let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, _wrap: f32| match &kept {
+                Some(galley) => galley.clone(),
+                None => {
+                    let galley = laid.text(ui, text.as_str(), &palette);
+                    laid_out = Some(galley.clone());
+                    galley
                 }
-                // (What was drawn this frame, none included: never a band
-                // an earlier frame drew.)
-                ctx.data_mut(|d| d.insert_temp(band_id(), drawn));
-                if let Some(y) =
-                    state.source_lines.filter(|_| select.is_some()).and_then(|(l, _)| rows(l))
-                {
-                    let left = out.response.response.rect.left();
-                    let at = egui::Rect::from_x_y_ranges(left..=left + 1.0, y);
-                    ui.scroll_to_rect(at, Some(egui::Align::Center));
-                }
-            });
-        },
-    );
+            };
+            let out = egui::TextEdit::multiline(&mut draft.text)
+                .code_editor()
+                .desired_width(f32::INFINITY)
+                .desired_rows(1)
+                .min_size(egui::vec2(0.0, room))
+                .id(id)
+                .frame(crate::script_layout::text_frame())
+                .layouter(&mut layouter)
+                .show(ui);
+            let none = Default::default();
+            let marks = crate::script_layout::Marks { bookmarks: &none, numbered: &[None; 10] };
+            let color = palette.colors[0];
+            laid.paint_gutter(ui, gutter.left(), &out.galley, out.galley_pos, None, color, marks);
+            // (A line's place: its rows', as the text is laid out; a
+            // wrapped line's all.)
+            let firsts = crate::script_layout::first_rows(&out.galley);
+            let rows = |line: usize| {
+                let line = line.min(firsts.len().checked_sub(1)?);
+                let a = out.galley.rows.get(firsts[line])?;
+                let last = firsts.get(line + 1).map_or(out.galley.rows.len(), |f| *f) - 1;
+                let b = out.galley.rows.get(last).unwrap_or(a);
+                let top = out.galley_pos.y + a.pos.y;
+                Some(egui::Rangef::new(top, out.galley_pos.y + b.pos.y + b.size.y))
+            };
+            // (Named for a screen reader by what it shows.)
+            let said = match of {
+                SourceOf::Window => SOURCE_TEXT,
+                SourceOf::Settings => SETTINGS_TEXT,
+            };
+            ui.ctx().accesskit_node_builder(id, |node| node.set_label(said));
+            crate::widgets::page_keys(ui, &out);
+            crate::widgets::leaves_at_a_press(&ctx, &out.response.response);
+            changed = out.response.response.changed();
+            clicked = out.response.response.clicked()
+                || ui.input(|i| i.pointer.any_pressed())
+                    && out.response.response.contains_pointer();
+            cursor = out.cursor_range.map(|r| usize::from(r.primary.index));
+            // (The field's cursor, kept while it has no keyboard too:
+            // the design's choice puts it on its control's line.)
+            let kept = egui::text_edit::TextEditState::load(&ctx, id);
+            let at = (out.cursor_range.map(|r| r.primary))
+                .or_else(|| kept.and_then(|s| s.cursor.char_range()).map(|r| r.primary))
+                .unwrap_or_default();
+            let row = out.galley.layout_from_cursor(at).row;
+            let line = firsts.partition_point(|f| *f <= row).max(1);
+            crate::script_layout::describe_line(&out.response.response, line, draft.lines);
+            let drawn = state.source_lines.and_then(|(a, _)| rows(a));
+            if let Some(y) = drawn {
+                let field = out.response.response.rect;
+                let band = egui::Rect::from_x_y_ranges(field.x_range(), y);
+                let fill = mg_uikit::tokens(&ctx).accent.gamma_multiply(0.14);
+                ui.painter().set(under, egui::Shape::rect_filled(band, 0.0, fill));
+            }
+            // (What was drawn this frame, none included: never a band
+            // an earlier frame drew.)
+            ctx.data_mut(|d| d.insert_temp(band_id(), drawn));
+            if let Some(y) =
+                state.source_lines.filter(|_| select.is_some()).and_then(|(l, _)| rows(l))
+            {
+                let left = out.response.response.rect.left();
+                let at = egui::Rect::from_x_y_ranges(left..=left + 1.0, y);
+                ui.scroll_to_rect(at, Some(egui::Align::Center));
+            }
+        });
+    });
     if let Some(galley) = laid_out {
         state.source_galley = Some((made_with, palette, galley));
     }

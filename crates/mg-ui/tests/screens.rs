@@ -23720,4 +23720,82 @@ fn br97_tabs_of_two_haks() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     shot(&mut h, "tab-tip");
+
+/// BR98: a script and a NUI window's source (JUI Source), each with a
+/// line far wider than the editor, as the editors show them with View ›
+/// Wrap Lines off and on. Writes `target/br98/` (`MG_BR98_DIR` names
+/// another folder) as well as the screens' folder.
+#[test]
+#[ignore]
+fn wrap_lines() {
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("screens-wrap");
+    let long = (1..=40).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ");
+    let script = format!(
+        "void main()\n{{\n    // {long}\n    SendMessageToPC(GetFirstPC(), \"{long}\");\n    \
+         int nShort = 1;\n}}\n"
+    );
+    let mut m = mg_module::Module::new();
+    let mut info = mg_gff::Gff::new(*b"IFO ");
+    info.root.set("Mod_Name", mg_gff::Value::String(b"x".to_vec()));
+    m.set_info(&info).unwrap();
+    let key = ResKey::parse("hello", ResType::NSS).unwrap();
+    m.set(key, script.into_bytes());
+    let path = dir.join("s.mod");
+    m.save_as(&mg_module::ModuleLocation::Archive(path.clone())).unwrap();
+    let out = std::env::var_os("MG_BR98_DIR").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/br98"),
+        std::path::PathBuf::from,
+    );
+    std::fs::create_dir_all(&out).unwrap();
+    let copy = |name: &str| {
+        let from = picture_dir(&dir).join(format!("{name}.png"));
+        std::fs::copy(from, out.join(format!("{name}.png"))).unwrap();
+    };
+    for wrap in [false, true] {
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        app.open_module(&path);
+        set_wrap(&mut app, wrap);
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1280.0, 700.0))
+            .wgpu()
+            .build_ui_state(|ui, app: &mut Moonglow| app.ui(ui), app);
+        h.run();
+        h.state_mut().actions.push(mg_ui::Action::OpenTab(mg_ui::Tab::Script(key)));
+        settle(&mut h);
+        let name = format!("script-wrap-{}", if wrap { "on" } else { "off" });
+        shoot(&mut h, &dir, &name);
+        copy(&name);
+    }
+    let nui = ResKey::parse("nui_test", ResType::JUI).unwrap();
+    for wrap in [false, true] {
+        let mut app = Moonglow::new(
+            Some(GameInstall::new(&root, None, "en")),
+            Box::new(NoDialogs::default()),
+        );
+        app.ws = Some(mg_edit::Workspace::new(mg_module::Module::new()));
+        app.run(mg_ui::Action::NewNui("nui_test".into()));
+        let mut window = mg_nui::window();
+        window["title"] = long.clone().into();
+        window["root"]["children"][0]["value"] = long.clone().into();
+        app.ws.as_mut().unwrap().module.set(nui, serde_json::to_vec_pretty(&window).unwrap());
+        set_wrap(&mut app, wrap);
+        let mut h = nui_harness(app, nui, (1200.0, 560.0));
+        h.state_mut().actions.push(mg_ui::Action::NuiSource(nui, true));
+        settle(&mut h);
+        h.run_steps(5);
+        let name = format!("json-wrap-{}", if wrap { "on" } else { "off" });
+        shoot(&mut h, &dir, &name);
+        copy(&name);
+    }
+}
+
+/// View › Wrap Lines for both editors, as the settings keep it.
+fn set_wrap(app: &mut Moonglow, wrap: bool) {
+    app.settings.wrap_script_lines = wrap;
+    app.settings.wrap_nui_source_lines = wrap;
 }

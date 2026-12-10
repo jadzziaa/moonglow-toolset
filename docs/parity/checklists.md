@@ -3,7 +3,7 @@ type: Checklist
 title: Parity checklists
 description: Aurora's dialogs against Moonglow, control by control - done and tested, partly, not yet, or deliberately different with the reason - naming the test that covers each.
 tags: [aurora, parity, checklist, ui]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T05:15:24Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T02:56:45Z }
 sources:
   - id: inventory
     resource: aurora-ui-inventory.md
@@ -141,7 +141,7 @@ unless their file (under `crates/`) follows the name.
 
 | Aurora | Moonglow | |
 |---|---|---|
-| Syntax highlighting, line numbers | lexer highlighting (EE literals), line numbers, bookmarks marked, the cursor's line marked; no wrapping; lines 18 points apart at the 13-point text and the gutter as the Script board draws them (M5 W3) | ✅ [the_script_editor_has_the_board_s_line_pitch_and_gutter], [a_read_only_script_s_lines_are_the_editor_s_pitch_apart] |
+| Syntax highlighting, line numbers | lexer highlighting (EE literals), line numbers, bookmarks marked, the cursor's line marked; no wrapping, as Aurora (which has no wrap option, its long lines scroll sideways), unless View › Wrap Lines is on (BR98: wrapped at the editor's edge, the rows after the first as far in as the line's text, a number a line; [a_long_line_wraps_and_the_numbers_count_lines] [the_cursor_moves_by_rows] [find_and_a_jump_land_on_their_rows]); lines 18 points apart at the 13-point text and the gutter as the Script board draws them (M5 W3) | ✅ [the_script_editor_has_the_board_s_line_pitch_and_gutter], [a_read_only_script_s_lines_are_the_editor_s_pitch_apart] |
 | Compile (F7: save and compile) | Compile button saves and compiles this script; F7 compiles all | ✅ / — (F7 keeps compiling all) |
 | Compiler pane, double-click jumps to the line | Compiler panel (the Bottom Dock's, or a floating script's window's bottom pane); clicking a message goes to its line, in an include too (opened, or read-only for game scripts) | ✅ [compile_errors_go_to_their_line] |
 | Functions / Variables / Constants lists with Filter; custom ones bold; hover shows the prototype; double-click inserts | same, from `nwscript.nss` and the script with its includes, in the Reference panel (the Right Dock, or the floating script window's right pane; M4's U12): a segmented control over the filter; custom ones in the theme's text, the game's quieter | ✅ [reference_on_the_right_and_help_under_the_text_in_either_host] |

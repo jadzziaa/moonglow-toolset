@@ -1245,6 +1245,7 @@ pub(crate) fn runs_from_field(id: Id) -> bool {
         | Id::ViewPalettes
         | Id::ViewProperties
         | Id::ViewReference
+        | Id::WrapLines
         | Id::ViewLog
         | Id::CopyLog
         | Id::CloseReport

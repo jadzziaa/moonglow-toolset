@@ -3,7 +3,7 @@ type: Manual Page
 title: Scripts
 description: Scripts - the script editor, finding your way in code, the compiler, and script fields (the drop list, Select Resource, Edit on an empty field or on a game script).
 tags: [manual, scripts, nwscript]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T13:49:23Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T02:56:24Z }
 ---
 
 # Scripts
@@ -22,6 +22,23 @@ left, and the numbers are right-aligned. A bookmark's mark, or a numbered
 bookmark's digit, is before the number. The editor marks the cursor's
 line across its whole width, and the line's number is brighter. It does
 not mark the line while text is selected.
+
+**View › Wrap Lines** wraps the lines that are wider than the editor.
+The rest of such a line continues on the rows under it, at the editor's
+right edge. A line wraps after a space. A word that is wider than a row
+wraps where the row ends. The rows after the first row start as far in as
+the text of the line, so the indentation of the code stays clear. Only
+the first row of a line has a number. Thus the numbers stay the numbers
+of the lines, as the compiler, Go to Line, and the Status Bar count
+them. A wrapped line does not scroll sideways. The editor marks all of
+the rows of the cursor's line. Home and End go to the start and the end
+of the row that the cursor is on. Up and Down, Page Up and Page Down go
+by rows. Wrap Lines is off at first, and Aurora has no such command: its
+long lines scroll sideways. Moonglow keeps the setting after a restart,
+for the script editor and the source of a NUI window, each separately
+([NUI Creator](18-nui-creator.md)). The command has no key at first. You
+can give it a key in Options › Keyboard, or choose it in Quick Open
+(Ctrl+P).
 
 Over the text is the script's **header**, in one row. The header has
 these commands, in this order:
