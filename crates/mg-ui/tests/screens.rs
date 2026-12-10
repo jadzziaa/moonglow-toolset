@@ -23720,6 +23720,7 @@ fn br97_tabs_of_two_haks() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     shot(&mut h, "tab-tip");
+}
 
 /// BR98: a script and a NUI window's source (JUI Source), each with a
 /// line far wider than the editor, as the editors show them with View ›
