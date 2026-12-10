@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(stored_level(&face, 2), None, "past what it stores");
         let short = Texture { mips: vec![face.mips[0].clone(), vec![0; 3]], ..face.clone() };
         assert_eq!(stored_level(&short, 1), None, "cut short");
-        let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let cube = GpuTexture::upload_cube(&gpu, "cube", &std::array::from_fn(|_| face.clone()));
         assert_eq!(cube.texture.mip_level_count(), 3);
     }
@@ -522,7 +522,7 @@ mod tests {
         assert!(!one_bit_texels(&Texture { has_alpha: true, ..cut.clone() }));
         let level = stored_level(&cut, 0).unwrap();
         assert_eq!(&level[..8], [0, 0, 0, 255, 0, 0, 0, 255], "index 3 opaque black");
-        let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let up = GpuTexture::upload(&gpu, "dxt1", &cut, true);
         assert_eq!(up.texture.format(), wgpu::TextureFormat::Rgba8Unorm);
         assert_eq!(up.texture.mip_level_count(), 4, "the stored levels");
@@ -542,7 +542,7 @@ mod tests {
     /// their size).
     #[test]
     fn a_cube_is_uploaded_within_the_limit_and_as_stored() {
-        let Some(gpu) = mg_testkit::gpu::open(Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let plain = Texture {
             width: 16,
             height: 16,

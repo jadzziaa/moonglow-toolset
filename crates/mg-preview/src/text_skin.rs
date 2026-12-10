@@ -152,12 +152,7 @@ mod tests {
     }
 
     fn gpu() -> Option<Gpu> {
-        mg_testkit::gpu::hold();
-        let gpu = Gpu::headless();
-        if gpu.is_none() {
-            eprintln!("skipped: no GPU");
-        }
-        gpu
+        crate::test_gpu()
     }
 
     fn near(got: Option<(Vec3, Vec3)>, min: [f32; 3], max: [f32; 3]) {

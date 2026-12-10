@@ -112,7 +112,18 @@ impl std::fmt::Debug for Viewport3d {
 
 impl Viewport3d {
     pub fn new(render_state: egui_wgpu::RenderState) -> Viewport3d {
-        let gpu = Gpu::new(render_state.device.clone(), render_state.queue.clone());
+        let builtins = render_state
+            .renderer
+            .read()
+            .callback_resources
+            .get::<Arc<mg_render::BuiltinCache>>()
+            .cloned();
+        let gpu = match builtins {
+            Some(cache) => {
+                Gpu::with_builtins(render_state.device.clone(), render_state.queue.clone(), cache)
+            }
+            None => Gpu::new(render_state.device.clone(), render_state.queue.clone()),
+        };
         let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, SAMPLES);
         // (An integrated GPU's memory is the system's, and little of it:
         // less is kept of the textures not drawn lately.)
@@ -3714,6 +3725,50 @@ mod tests {
         assert_ne!(dressed, bare);
     }
 
+    fn test_app_with_gpu(root: &std::path::Path) -> Option<Moonglow> {
+        mg_testkit::gpu::hold();
+        static STATE: std::sync::OnceLock<
+            Option<(egui_wgpu::RenderState, Arc<mg_render::BuiltinCache>)>,
+        > = std::sync::OnceLock::new();
+        let (base, builtins) = STATE
+            .get_or_init(|| {
+                if mg_render::Gpu::headless().is_none() {
+                    eprintln!("skipped: no GPU adapter");
+                    return None;
+                }
+                let rs = egui_kittest::wgpu::create_render_state(
+                    crate::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
+                    egui_wgpu::RendererOptions::PREDICTABLE,
+                );
+                Some((rs, Arc::new(mg_render::BuiltinCache::default())))
+            })
+            .as_ref()?;
+        let mut rs = base.clone();
+        let mut renderer = egui_wgpu::Renderer::new(
+            &rs.device,
+            rs.target_format,
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        renderer.callback_resources.insert(builtins.clone());
+        rs.renderer = Arc::new(egui::epaint::mutex::RwLock::new(renderer));
+
+        static TLK: mg_testkit::Shared<(std::path::PathBuf, String), Option<Arc<mg_tlk::Tlk>>> =
+            mg_testkit::Shared::new();
+        let install = mg_resman::GameInstall::new(root, None, "en");
+        let rm = mg_testkit::shared_resman(&install).ok()?;
+        let tlk = TLK.get(&(install.root.clone(), install.language.clone()), || {
+            mg_rules::GameData::open_tlk(&install).ok().map(Arc::new)
+        })?;
+        let game = mg_rules::GameData::with_shared_tlk(rm, tlk);
+        let mut app = Moonglow::new_with_game(
+            Some(install),
+            Some(game),
+            Box::new(crate::NoDialogs::default()),
+        );
+        app.set_render_state(rs);
+        Some(app)
+    }
+
     /// With the Shaders switch on, a gallery's picture draws shiny water
     /// as the area view does, by the game's `fswater` through the
     /// pictures' framebuffer copies (a builder's report on 3.1.4: the
@@ -3726,18 +3781,7 @@ mod tests {
             eprintln!("skipped: no game install");
             return;
         };
-        mg_testkit::gpu::hold();
-        if mg_render::Gpu::headless().is_none() {
-            eprintln!("skipped: no GPU adapter");
-            return;
-        }
-        let rs = egui_kittest::wgpu::create_render_state(
-            crate::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-            egui_wgpu::RendererOptions::PREDICTABLE,
-        );
-        let install = mg_resman::GameInstall::new(&root, None, "en");
-        let mut app = Moonglow::new(Some(install), Box::new(crate::NoDialogs::default()));
-        app.set_render_state(rs);
+        let Some(mut app) = test_app_with_gpu(&root) else { return };
         app.set_game_shaders(true);
         // A rural and a city water tile.
         for model in ["ttr01_b20_01", "tcn01_b02_01"] {
@@ -3765,18 +3809,7 @@ mod tests {
             eprintln!("skipped: no game install");
             return;
         };
-        mg_testkit::gpu::hold();
-        if mg_render::Gpu::headless().is_none() {
-            eprintln!("skipped: no GPU adapter");
-            return;
-        }
-        let rs = egui_kittest::wgpu::create_render_state(
-            crate::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-            egui_wgpu::RendererOptions::PREDICTABLE,
-        );
-        let install = mg_resman::GameInstall::new(&root, None, "en");
-        let mut app = Moonglow::new(Some(install), Box::new(crate::NoDialogs::default()));
-        app.set_render_state(rs);
+        let Some(mut app) = test_app_with_gpu(&root) else { return };
         app.set_game_shaders(false);
         let pictures = [
             (ResKey::parse("nw_bandit001", ResType::UTC).unwrap(), false),
@@ -3814,18 +3847,7 @@ mod tests {
             eprintln!("skipped: no game install");
             return;
         };
-        mg_testkit::gpu::hold();
-        if mg_render::Gpu::headless().is_none() {
-            eprintln!("skipped: no GPU adapter");
-            return;
-        }
-        let rs = egui_kittest::wgpu::create_render_state(
-            crate::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-            egui_wgpu::RendererOptions::PREDICTABLE,
-        );
-        let install = mg_resman::GameInstall::new(&root, None, "en");
-        let mut app = Moonglow::new(Some(install), Box::new(crate::NoDialogs::default()));
-        app.set_render_state(rs);
+        let Some(mut app) = test_app_with_gpu(&root) else { return };
         let ctx = egui::Context::default();
         let dir = mg_testkit::scratch_dir("sky-pictures");
         let models =
@@ -3890,18 +3912,7 @@ mod tests {
             eprintln!("skipped: no game install");
             return;
         };
-        mg_testkit::gpu::hold();
-        if mg_render::Gpu::headless().is_none() {
-            eprintln!("skipped: no GPU adapter");
-            return;
-        }
-        let rs = egui_kittest::wgpu::create_render_state(
-            crate::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
-            egui_wgpu::RendererOptions::PREDICTABLE,
-        );
-        let install = mg_resman::GameInstall::new(&root, None, "en");
-        let mut app = Moonglow::new(Some(install), Box::new(crate::NoDialogs::default()));
-        app.set_render_state(rs);
+        let Some(app) = test_app_with_gpu(&root) else { return };
         // (Where the camera is, seen from the model: +1 on its +Y side.)
         let side = |yaw: f32| yaw.sin();
         let utp = |r: &str| ResKey::parse(r, ResType::UTP).unwrap();

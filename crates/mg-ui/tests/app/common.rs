@@ -455,19 +455,25 @@ pub(crate) fn gpu() -> Option<egui_wgpu::RenderState> {
         eprintln!("skipped: no GPU adapter");
         return None;
     }
-    static BASE: std::sync::OnceLock<egui_wgpu::RenderState> = std::sync::OnceLock::new();
-    let base = BASE.get_or_init(|| {
-        egui_kittest::wgpu::create_render_state(
+    static BASE: std::sync::OnceLock<(
+        egui_wgpu::RenderState,
+        std::sync::Arc<mg_render::BuiltinCache>,
+    )> = std::sync::OnceLock::new();
+    let (base, builtins) = BASE.get_or_init(|| {
+        let rs = egui_kittest::wgpu::create_render_state(
             mg_ui::graphics_setup(egui_kittest::wgpu::default_wgpu_setup()),
             egui_wgpu::RendererOptions::PREDICTABLE,
-        )
+        );
+        (rs, std::sync::Arc::new(mg_render::BuiltinCache::default()))
     });
     let mut rs = base.clone();
-    rs.renderer = std::sync::Arc::new(egui::epaint::mutex::RwLock::new(egui_wgpu::Renderer::new(
+    let mut renderer = egui_wgpu::Renderer::new(
         &rs.device,
         rs.target_format,
         egui_wgpu::RendererOptions::PREDICTABLE,
-    )));
+    );
+    renderer.callback_resources.insert(builtins.clone());
+    rs.renderer = std::sync::Arc::new(egui::epaint::mutex::RwLock::new(renderer));
     Some(rs)
 }
 

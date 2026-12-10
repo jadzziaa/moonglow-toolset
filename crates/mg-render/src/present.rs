@@ -627,7 +627,7 @@ mod tests {
     use crate::{AreaLight, Camera, Gpu, GpuModel, Instance, NoAssets, Renderer, Scene, Targets};
 
     fn gpu() -> Option<Gpu> {
-        mg_testkit::gpu::open(Gpu::headless)
+        crate::test_gpu()
     }
 
     /// A lit square turned against the camera (edges across pixels, where

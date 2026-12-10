@@ -711,6 +711,20 @@ fn bitmaps(m: &Model) -> Vec<String> {
     out
 }
 
+#[cfg(all(test, feature = "render"))]
+pub(crate) fn test_gpu() -> Option<mg_render::Gpu> {
+    mg_testkit::gpu::hold();
+    static BASE: std::sync::OnceLock<Option<mg_render::Gpu>> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let g = mg_render::Gpu::headless();
+        if g.is_none() {
+            eprintln!("skipped: no GPU adapter");
+        }
+        g
+    });
+    base.as_ref().map(mg_render::Gpu::fresh)
+}
+
 #[cfg(test)]
 mod tests {
     use mg_gff::Value;

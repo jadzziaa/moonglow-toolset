@@ -2480,7 +2480,7 @@ mod tests {
     /// any where skins cast nothing (the stencil volumes).
     #[test]
     fn the_plans_carry_the_bones_of_what_is_drawn_alone() {
-        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let model = |m| std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(m)));
         let cast = |m: mg_mdl::Model| {
             let mut m = m;
@@ -2566,7 +2566,7 @@ mod tests {
     /// every creature still casts, and at Fast every placeable too.
     #[test]
     fn at_high_the_placeables_nearest_each_light_cast_alone() {
-        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let mut quad = crate::probe::quad("rigid", 0.5, 1.0, [1.0; 3], false);
         for n in &mut quad.nodes {
             if let mg_mdl::NodeKind::Mesh(mesh) = &mut n.kind {
@@ -2648,7 +2648,7 @@ mod tests {
     /// every creature casts. At Fast every one casts either way.
     #[test]
     fn creatures_capped_at_high_alone_where_asked() {
-        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let model = |skinned: bool| {
             let mut m = crate::probe::quad("caster", 0.5, 1.0, [1.0; 3], skinned);
             for n in &mut m.nodes {
@@ -2755,7 +2755,7 @@ mod tests {
     /// shadows at all).
     #[test]
     fn an_instance_that_is_nowhere_changes_no_shadow() {
-        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let model = |m| std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(m)));
         let mut caster = crate::probe::quad("rigid", 1.0, 1.0, [1.0; 3], false);
         for n in &mut caster.nodes {
@@ -2816,7 +2816,7 @@ mod tests {
     /// after the shadows are laid and so darkened by none, lowers neither.
     #[test]
     fn the_sun_and_the_lights_take_one_floor() {
-        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let model = |m| std::sync::Arc::new(crate::GpuModel::new(&gpu, std::sync::Arc::new(m)));
         let mut caster = crate::probe::quad("rigid", 1.0, 1.0, [1.0; 3], false);
         for n in &mut caster.nodes {
@@ -2881,7 +2881,7 @@ mod tests {
     /// one left out (Fade Geometry's) does not.
     #[test]
     fn a_receiver_s_mesh_receives_as_it_is_drawn() {
-        let Some(gpu) = mg_testkit::gpu::open(crate::Gpu::headless) else { return };
+        let Some(gpu) = crate::test_gpu() else { return };
         let mut two = crate::probe::quad("two", 1.0, 0.0, [1.0; 3], false);
         let mesh_node = two.nodes.iter().position(|n| matches!(n.kind, mg_mdl::NodeKind::Mesh(_)));
         let mesh_node = mesh_node.expect("a mesh");

@@ -34,7 +34,9 @@ pub use game::ShaderStats;
 pub use game::part as uniform_part;
 #[doc(hidden)]
 pub use game::{Captured, CapturedPipeline};
-pub use gpu::{Gpu, OPTIONAL_FEATURES, SAMPLE_COUNTS, headless_adapter, headless_adapter_on};
+pub use gpu::{
+    BuiltinCache, Gpu, OPTIONAL_FEATURES, SAMPLE_COUNTS, headless_adapter, headless_adapter_on,
+};
 pub use model::{GpuModel, rest_pose, rigid_extent};
 pub use pool::{MeshMemory, MeshesTogether};
 pub use reach::{BOX_EDGES, Frustum, box_corners, box_of};
@@ -76,6 +78,22 @@ pub fn wgsl_sources() -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// Shared headless GPU device for `mg-render` unit tests, returning a fresh
+/// [`Gpu`] handle whose immutable built-in pipelines are cached across tests.
+#[cfg(test)]
+pub(crate) fn test_gpu() -> Option<Gpu> {
+    mg_testkit::gpu::hold();
+    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        let g = Gpu::headless();
+        if g.is_none() {
+            eprintln!("skipped: no GPU adapter");
+        }
+        g
+    });
+    base.as_ref().map(Gpu::fresh)
 }
 
 /// What an object sets on its materials ([`Instance::material_values`]).

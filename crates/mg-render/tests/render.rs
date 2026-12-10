@@ -13,16 +13,15 @@ use mg_render::{
 
 fn gpu() -> Option<Gpu> {
     mg_testkit::gpu::hold();
-    static BASE: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> =
-        std::sync::OnceLock::new();
+    static BASE: std::sync::OnceLock<Option<Gpu>> = std::sync::OnceLock::new();
     let base = BASE.get_or_init(|| {
         let g = Gpu::headless();
         if g.is_none() {
             eprintln!("skipped: no GPU adapter");
         }
-        g.map(|g| (g.device, g.queue))
+        g
     });
-    base.as_ref().map(|(d, q)| Gpu::new(d.clone(), q.clone()))
+    base.as_ref().map(Gpu::fresh)
 }
 
 /// A device on the adapter asked for by name: the default choice is
