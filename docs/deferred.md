@@ -93,6 +93,14 @@ Size: S (an hour or two), M (a day or so), L (several days).
 
 ## nasher projects
 
+- **nasher 1.2.2's `-0.0`** (2026-12-06). Moonglow writes a float that
+  rounds to zero from below as `0.0`, as nasher does with
+  squattingmonk/nasher#134; nasher 1.2.2 writes `-0.0`, and the corpus
+  tests read it as `0.0` (`without_negative_zero` in
+  `tests/nasher.rs`). Once a nasher release has #134, the normalization
+  is dropped; if #134 is refused, Moonglow writes `-0.0` again. (S)
+  (waits on nasher's release)
+
 - **`mg merge-gff`: a conversation's lines deleted, moved or renumbered
   on one side** (the [manual](manual/03-modules.md#merging-in-git) has
   the rules). Lines both sides added are both kept, theirs numbered after

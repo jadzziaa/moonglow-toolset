@@ -66,6 +66,27 @@ fn nasher_unpack(nasher: &Path, module: &Path, dir: &Path, nwnt: bool) {
     assert!(out.status.success(), "nasher unpack {}: {}", module.display(), {
         String::from_utf8_lossy(&out.stdout)
     });
+    if !nwnt {
+        without_negative_zero(&dir.join("src"));
+    }
+}
+
+/// nasher 1.2.2 writes a float that rounds to zero from below as `-0.0`;
+/// Moonglow writes `0.0`, as nasher does with squattingmonk/nasher#134. The
+/// divergence is skipped here: each `"value": -0.0` of nasher's JSON is
+/// read as `0.0`. (NWNT is `nwn_nwnt`'s, which #134 leaves as it was.)
+fn without_negative_zero(dir: &Path) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            without_negative_zero(&p);
+        } else if p.extension().is_some_and(|x| x == "json") {
+            let text = std::fs::read_to_string(&p).unwrap();
+            if text.contains("\"value\": -0.0\n") {
+                std::fs::write(&p, text.replace("\"value\": -0.0\n", "\"value\": 0.0\n")).unwrap();
+            }
+        }
+    }
 }
 
 /// nasher's unpack of a shipped module, made once for the tests here (they

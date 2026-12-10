@@ -789,7 +789,12 @@ nasher rounds the module's numbers to 4 decimal places (its
 ten-thousandth of a meter from where they were in a `.mod`. In the game,
 that can show as a turn of up to one degree. Moonglow uses the project's
 own settings (`.nasher/user.cfg`): the number of places, the codepage,
-and whether the area list is kept up to date.
+and whether the area list is kept up to date. Moonglow writes each number
+as nasher's releases write it: `95.9779`, not `95.97790000000001`. A
+number that rounds to zero is `0.0`, also when it was a little below
+zero. nasher 1.2.2 writes that number as `-0.0`, and a nasher that you
+built with Nim 2.0 writes the long digits. Thus with those, a file that
+both programs write can change at each save.
 
 **NWNT projects.** A project's settings can say `gffFormat = "nwnt"`
 (nasher with WilliamDraco's `nwn_nwnt` as its `gffUtil`). Such a project

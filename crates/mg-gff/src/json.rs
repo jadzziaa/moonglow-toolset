@@ -330,20 +330,14 @@ pub struct TextStyle {
     /// field order).
     pub sort_keys: bool,
     /// Rounds floats to this many decimal places, as nasher's
-    /// `truncateFloats` does (default 4); under a `Bearing` or `Orientation`
-    /// key, -π rounded becomes +π.
+    /// `truncateFloats` does (default 4). Under a `Bearing` or `Orientation`
+    /// key, -π rounded becomes +π. Any float rounded to zero is 0.0, not -0.0.
     pub float_places: Option<u8>,
-    /// Prints floats with 16 significant digits (C's `%.16g`, then `.0` if
-    /// nothing marks the number as a float), as nasher's build of Nim does,
-    /// rather than with the shortest digits that read back exactly, as
-    /// `nwn_gff` does.
-    pub g16_floats: bool,
 }
 
 impl TextStyle {
-    /// nasher's default: sorted keys, floats to 4 places, printed `%.16g`.
-    pub const NASHER: TextStyle =
-        TextStyle { sort_keys: true, float_places: Some(4), g16_floats: true };
+    /// nasher's default: sorted keys, floats to 4 places.
+    pub const NASHER: TextStyle = TextStyle { sort_keys: true, float_places: Some(4) };
 }
 
 /// JSON as text, laid out as neverwinter.nim (Nim's `pretty`) writes it: two
@@ -410,7 +404,7 @@ fn write_pretty(out: &mut String, v: &Json, style: TextStyle, indent: usize, bea
                     Some(places) => truncate_float(f, places, bearing),
                     None => f,
                 };
-                out.push_str(&if style.g16_floats { g16_float(f) } else { mg_core::nim::float(f) });
+                out.push_str(&mg_core::nim::float(f));
             }
         },
         Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -419,7 +413,9 @@ fn write_pretty(out: &mut String, v: &Json, style: TextStyle, indent: usize, bea
 }
 
 /// nasher's `truncateFloats`: the float printed with `places` decimals,
-/// trailing zeros trimmed, read back; -π becomes π under a bearing.
+/// trailing zeros trimmed, read back; -π becomes π under a bearing, and -0.0
+/// becomes 0.0 (a small negative float rounds to -0.0: a coordinate near zero
+/// would be written -0.0 or 0.0 as it moved).
 fn truncate_float(f: f64, places: u8, bearing: bool) -> f64 {
     let places = usize::from(places);
     let s = format!("{f:.places$}");
@@ -428,59 +424,12 @@ fn truncate_float(f: f64, places: u8, bearing: bool) -> f64 {
         trimmed = trimmed.trim_end_matches('0');
     }
     let v: f64 = trimmed.trim_end_matches('.').parse().unwrap_or(f);
-    if bearing && trimmed == format!("{:.places$}", -std::f64::consts::PI) { v.abs() } else { v }
-}
-
-/// A float as Nim 1 wrote it: C's `%.16g` (16 significant digits, trailing
-/// zeros dropped, scientific below 1e-4 and from 1e16, with a two-digit
-/// exponent at least), then `.0` if that left neither a point nor an
-/// exponent.
-fn g16_float(f: f64) -> String {
-    if !f.is_finite() {
-        return if f.is_nan() {
-            "nan".into()
-        } else if f > 0.0 {
-            "inf".into()
-        } else {
-            "-inf".into()
-        };
-    }
-    let mut out = String::new();
-    if f.is_sign_negative() {
-        out.push('-');
-    }
-    if f == 0.0 {
-        out.push_str("0.0");
-        return out;
-    }
-    let sci = format!("{:.15e}", f.abs()); // "d.ddddddddddddddde-X", correctly rounded
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let exp: i32 = exp.parse().unwrap_or(0);
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let trim = |s: &str| -> String {
-        if s.contains('.') {
-            s.trim_end_matches('0').trim_end_matches('.').to_string()
-        } else {
-            s.into()
-        }
-    };
-    if !(-4..16).contains(&exp) {
-        out.push_str(&trim(&format!("{}.{}", &digits[..1], &digits[1..])));
-        out.push_str(&format!("e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs()));
-        return out;
-    }
-    let fixed = if exp < 0 {
-        format!("0.{}{}", "0".repeat((-exp - 1) as usize), digits)
+    let v = if bearing && trimmed == format!("{:.places$}", -std::f64::consts::PI) {
+        v.abs()
     } else {
-        let point = (exp + 1) as usize;
-        format!("{}.{}", &digits[..point], &digits[point..])
+        v
     };
-    let fixed = trim(&fixed);
-    out.push_str(&fixed);
-    if !fixed.contains('.') {
-        out.push_str(".0");
-    }
-    out
+    if v == 0.0 { 0.0 } else { v }
 }
 
 fn as_int(v: &Json, path: &str) -> Result<i128, JsonError> {
@@ -579,32 +528,58 @@ mod tests {
         assert!(from_json(&bad, Codepage::default()).is_err());
     }
 
-    /// Measured from nasher (`unpack --truncateFloats:32`, which leaves
-    /// these values as they are).
+    /// Measured from nasher 1.2.2 (its release, built with Nim 2.4.0): a
+    /// GFF float rounded to 4 places is written as rounded, not with 16
+    /// significant digits (`95.97790000000001`, as nasher built with Nim
+    /// 2.0 writes it).
     #[test]
-    fn floats_print_as_nasher_prints_them() {
+    fn nasher_writes_a_float_as_rounded() {
         for (v, text) in [
-            (1.5707942247390747, "1.570794224739075"),
-            (95.9779, "95.97790000000001"),
-            (0.1, "0.1"),
-            (1e20, "1e+20"),
-            (1e-5, "1e-05"),
-            (1e16, "1e+16"),
-            (1e17, "1e+17"),
+            (95.9779_f32, "95.9779"),
+            (94.74, "94.74"),
+            (-0.9239, "-0.9239"),
+            (8.998, "8.998"),
+            (-8.45, "-8.45"),
+            (0.0079, "0.0079"),
+            (0.07, "0.07"),
+            (1.570_794_2, "1.5708"),
             (3.0, "3.0"),
-            (0.07, "0.07000000000000001"),
-            (123456789012345678.0, "1.234567890123457e+17"),
-            (1e-8, "1e-08"),
-            (2.5e-7, "2.5e-07"),
-            (0.0001, "0.0001"),
-            (-0.0, "-0.0"),
-            (12345678.0, "12345678.0"),
-            (1e15, "1000000000000000.0"),
-            (9.999999999999998e16, "9.999999999999998e+16"),
-            (100.0, "100.0"),
-            (0.3, "0.3"),
         ] {
-            assert_eq!(g16_float(v), text, "{v:e}");
+            let text = format!("{text}\n");
+            assert_eq!(to_json_text(&json!(f64::from(v)), TextStyle::NASHER), text, "{v:e}");
+        }
+    }
+
+    /// A float rounded to zero is 0.0 from either side, under a bearing
+    /// too, as nasher writes it with squattingmonk/nasher#134 (nasher 1.2.2
+    /// writes -0.0 for one from below). Not rounded (`nwn_gff`'s notation),
+    /// -0.0 stays as it is.
+    #[test]
+    fn a_float_rounded_to_zero_is_0_0() {
+        for v in [-0.00001_f32, -0.0, 0.00001, 0.0] {
+            let j = json!({"X": f64::from(v), "Bearing": f64::from(v)});
+            let text = to_json_text(&j, TextStyle::NASHER);
+            assert_eq!(text, "{\n  \"Bearing\": 0.0,\n  \"X\": 0.0\n}\n", "{v:e}");
+        }
+        assert_eq!(to_json_text(&json!(-0.0), TextStyle::default()), "-0.0\n");
+    }
+
+    /// Every float of four places or fewer from -200 to 200, as a GFF holds
+    /// it (32 bits), is written as its four places: none with the digits of
+    /// its 64-bit value past them.
+    #[test]
+    fn every_four_place_float_is_written_as_rounded() {
+        for n in (-2_000_000_i32..=2_000_000).step_by(7) {
+            let (whole, part) = (n.unsigned_abs() / 10_000, n.unsigned_abs() % 10_000);
+            let part = format!("{part:04}");
+            let part = match part.trim_end_matches('0') {
+                "" => "0",
+                p => p,
+            };
+            let sign = if n < 0 { "-" } else { "" };
+            let want = format!("{sign}{whole}.{part}\n");
+            let v = f64::from((f64::from(n) / 10_000.0) as f32);
+            assert_eq!(to_json_text(&json!(v), TextStyle::NASHER), want, "{n}");
         }
     }
 
