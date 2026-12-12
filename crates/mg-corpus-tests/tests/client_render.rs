@@ -96,6 +96,8 @@ mod heed;
 mod held_items;
 #[path = "client_render/icons.rs"]
 mod icons;
+#[path = "client_render/item6.rs"]
+mod item6;
 #[path = "client_render/joined.rs"]
 mod joined;
 #[path = "client_render/local_z.rs"]

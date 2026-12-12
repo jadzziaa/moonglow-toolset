@@ -243,14 +243,18 @@ fn quad(node: &str, parent: &str, at: [f32; 3], (w, h): (f32, f32), bitmap: &str
     )
 }
 
-fn dummy(node: &str, parent: &str, at: [f32; 3]) -> String {
+pub(super) fn dummy(node: &str, parent: &str, at: [f32; 3]) -> String {
     let [x, y, z] = at;
     format!("node dummy {node}\n  parent {parent}\n  position {x} {y} {z}\nendnode\n")
 }
 
 /// An animation holding its nodes still: each (type, name, parent, the
 /// place it is keyed at both ends).
-fn held(anim: &str, root: &str, nodes: &[(&str, &str, &str, Option<[f32; 3]>)]) -> String {
+pub(super) fn held(
+    anim: &str,
+    root: &str,
+    nodes: &[(&str, &str, &str, Option<[f32; 3]>)],
+) -> String {
     let mut s = format!(
         "newanim {anim} {root}\n  length 1\n  transtime 0\n  animroot {root}\n\
          node dummy {root}\n  parent NULL\nendnode\n"
@@ -266,14 +270,20 @@ fn held(anim: &str, root: &str, nodes: &[(&str, &str, &str, Option<[f32; 3]>)]) 
 }
 
 /// A model on `sup` (`NULL`: none).
-fn model(name: &str, sup: &str, scale: f32, nodes: &[String], anims: &[String]) -> String {
+pub(super) fn model(
+    name: &str,
+    sup: &str,
+    scale: f32,
+    nodes: &[String],
+    anims: &[String],
+) -> String {
     super::part_emitters::model_with(name, nodes, anims)
         .replace(&format!("setsupermodel {name} NULL"), &format!("setsupermodel {name} {sup}"))
         .replace("setanimationscale 1", &format!("setanimationscale {scale}"))
 }
 
 /// The idles: what a creature of one model and one of parts stand in.
-const IDLES: [&str; 2] = ["cpause1", "pause1"];
+pub(super) const IDLES: [&str; 2] = ["cpause1", "pause1"];
 
 /// The blue card beside a chain's `mover`: its west foot and its height
 /// (the placeables' where batch 6's stood, which is out of A1's search box).
@@ -572,7 +582,7 @@ fn placeable(game: &GameData, row: u32) -> Gff {
 
 /// A creature's blueprint: the commoner's without scripts, items or parts
 /// but those `worn` (the pelvis, the chest and the head, each number 231).
-fn creature(game: &GameData, row: u32, worn: [bool; 3]) -> Gff {
+pub(super) fn creature(game: &GameData, row: u32, worn: [bool; 3]) -> Gff {
     let mut bp = Gff::read(&game.resman.get_named("nw_commale", ResType::UTC).unwrap()).unwrap();
     let look =
         mg_preview::CreatureLook { head: 0, body: 0, ..mg_preview::CreatureLook::new(row as u16) };
