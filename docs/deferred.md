@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T04:26:14Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:09:08Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -912,18 +912,9 @@ Nothing open.
 
 - **The forms' Interface nits left after 5.13.0** (Interface's review of
   the forms work, 2026-12-02; deferred for time: the owner's release that
-  night, by the orchestrator's word):
-  - `mg_uikit::scrolling::keep_wheel` ignores a disabled `Ui` and a
-    scroll area whose `scroll_source` leaves the mouse wheel off. Latent:
-    no such list today.
-  - A store's and a placeable's Inventory side by side have no inner
-    scroll of the column itself: in a view about 330 tall or less, the
-    wrapped tabs, the header and the list's 120 floor exceed the column's
-    200 floor, and the list's foot is cut. Not seen at 1000×600.
-  - The nested-scroll sweep (`form_pages.rs`,
-    `every_scroll_inside_a_form_s_pages_keeps_the_wheel`) pairs a
-    `ScrollArea::` with the next show call by text, and leaves out the
-    wizards, `tile_select.rs` and `script_wizard.rs`.
+  night, by the orchestrator's word; `keep_wheel` and a disabled or
+  wheel-off scroll, the store's column cut in a short view, and the
+  nested-scroll sweep's reach were done 2026-12-12, see the log):
   - Before the forms work: the creature's equipment label "Selected
     Item: none (click an item; Ctrl+click…)" (`creature_lists.rs`) has a
     semicolon and a title-case "Item" in a label, against the style

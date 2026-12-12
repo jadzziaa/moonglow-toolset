@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-sonnet-5-5, at: 2026-12-08T21:29:38Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:08:53Z }
 ---
 
 # Blueprints
@@ -2365,7 +2365,9 @@ A store's editor has these pages:
 The Inventory has the item palette beside it, as a creature's does
 (see "The editors"). It stands in the store's pages: Armor, Weapons,
 Potions & Scrolls, Rings & Amulets, and Miscellaneous. If the column is
-too narrow for one row of their tabs, the tabs go onto a second row.
+too narrow for one row of their tabs, the tabs go onto more rows. In a
+short window, where the tabs and the list are taller than the column,
+the column scrolls, and the list keeps all of its height.
 
 - Each item can be infinite.
 - Each item is listed with what the store sells it for and buys it for.

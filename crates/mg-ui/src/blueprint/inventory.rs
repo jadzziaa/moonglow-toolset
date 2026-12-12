@@ -805,9 +805,22 @@ pub(crate) fn palette_columns(
             .auto_shrink([false, false])
             .show_nested_both(&mut contents, |ui| add(ui, 1));
     } else {
-        contents.data_mut(|d| d.insert_temp(column_foot_id(), rect.bottom()));
-        add(&mut contents, 1);
-        contents.data_mut(|d| d.remove::<f32>(column_foot_id()));
+        // (The lists reach down to the column's foot, measured from the top
+        // of the scroll's contents, not of its view: where what is over
+        // them and their least height are taller than the column, as a
+        // store's page buttons wrapped to three rows, the column scrolls
+        // rather than cutting their foot.)
+        egui::ScrollArea::vertical()
+            .id_salt(id.with("contents-column"))
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, false])
+            .show_nested(&mut contents, |ui| {
+                let foot = ui.max_rect().top() + height;
+                ui.data_mut(|d| d.insert_temp(column_foot_id(), foot));
+                add(ui, 1);
+                ui.data_mut(|d| d.remove::<f32>(column_foot_id()));
+            });
     }
     true
 }
@@ -1657,5 +1670,67 @@ mod tests {
         assert_eq!(place(&taken, 1, 2), (0, 2));
         // Wide items go to the next row that fits them.
         assert_eq!(place(&[(0, 0, 9, 1)], 2, 1), (0, 1));
+    }
+
+    /// Side by side in a short view, contents whose rows over their list
+    /// (a store's page buttons wrapped to three rows, its header) and the
+    /// list's least height are taller than the column: the column scrolls,
+    /// and scrolled to its end the list's foot is inside it, not cut.
+    #[test]
+    fn a_short_column_scrolls_to_its_list_s_foot() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        let seen = Rc::new(Cell::new((egui::Rect::NOTHING, egui::Rect::NOTHING)));
+        let kept = seen.clone();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(800.0, 300.0)).build_ui(
+            move |ui| {
+                let top = ui.cursor().top();
+                palette_columns(
+                    ui,
+                    egui::Id::unique("short"),
+                    (PALETTE_COLUMN, 320.0),
+                    false,
+                    |ui, col| {
+                        if col == 0 {
+                            return;
+                        }
+                        ui.label("over the list");
+                        ui.add_space(150.0);
+                        let foot = column_foot(ui).expect("the column's foot");
+                        let height = (foot - ui.cursor().top()).max(120.0);
+                        let (list, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), height),
+                            egui::Sense::hover(),
+                        );
+                        let column = egui::Rect::from_min_max(
+                            egui::pos2(list.left(), top),
+                            egui::pos2(list.right(), ui.clip_rect().bottom()),
+                        );
+                        kept.set((list, column));
+                    },
+                );
+            },
+        );
+        h.run();
+        // (Over the rows above the list, inside the column's view.)
+        let (_, column) = seen.get();
+        h.hover_at(column.left_top() + egui::vec2(20.0, 60.0));
+        for _ in 0..20 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -40.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(2);
+        }
+        h.run_steps(10);
+        let (list, column) = seen.get();
+        assert!(list.height() >= 120.0, "the list keeps its least height: {list:?}");
+        assert!(
+            list.bottom() <= column.bottom() + 0.5,
+            "scrolled to its end, the list's foot {list:?} is in the column {column:?}"
+        );
     }
 }

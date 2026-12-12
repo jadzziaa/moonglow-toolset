@@ -23816,3 +23816,86 @@ fn set_wrap(app: &mut Moonglow, wrap: bool) {
     app.settings.wrap_script_lines = wrap;
     app.settings.wrap_nui_source_lines = wrap;
 }
+
+/// A store's and a placeable's Inventory side by side in short windows
+/// (675 wide, the narrowest that keeps them side by side; 420, 330 and 280
+/// tall), the store's pages given tens of items so that its page buttons
+/// wrap to three rows, the form scrolled to the foot of the Inventory's
+/// columns: the contents' column scrolls where its page buttons, header
+/// and the list's least height are taller than the column, and the list's
+/// foot is not cut (the forms nits after 5.13.0).
+#[test]
+#[ignore]
+fn short_inventory_columns() {
+    use egui_kittest::kittest::Queryable as _;
+    mg_testkit::gpu::hold();
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::output_dir("screens");
+    let screen = egui::vec2(1200.0, 700.0);
+    for (name, t) in [("nw_storebar01", ResType::UTM), ("plc_chest1", ResType::UTP)] {
+        for tall in [420.0, 330.0, 280.0] {
+            let mut h = pictured_blueprint(&root, &dir, (name, t), "Inventory", screen);
+            h.run_steps(4);
+            let key = ResKey::parse(name, t).unwrap();
+            if t == ResType::UTM {
+                let data = h.state().game.as_deref().unwrap().resman.get(&key).unwrap();
+                let store = mg_gff::Gff::read(&data).unwrap();
+                let pages = store.root.list("StoreList").unwrap();
+                let item = pages
+                    .iter()
+                    .find_map(|p| p.list("ItemList").and_then(|l| l.first()))
+                    .unwrap()
+                    .clone();
+                let mut edits = Vec::new();
+                for (i, count) in
+                    [112, 125, 112, 140, 118].into_iter().enumerate().take(pages.len())
+                {
+                    for _ in 0..count {
+                        edits.push(mg_edit::Edit::InsertItem {
+                            key,
+                            path: GffPath::root().item("StoreList", i),
+                            list: "ItemList".into(),
+                            index: 0,
+                            item: item.clone(),
+                        });
+                    }
+                }
+                h.state_mut()
+                    .actions
+                    .push(mg_ui::Action::Apply(mg_edit::Command::new("items", edits)));
+                h.run_steps(3);
+            }
+            let tab = mg_ui::Tab::Blueprint(key);
+            place(&mut h, &tab, (20.0, 40.0), (675.0, tall));
+            h.run_steps(30);
+            // The wheel over the page's heading, right of its name, scrolls
+            // the form until the strip under the columns comes into view.
+            let wheel = |h: &mut Harness<'_, Moonglow>, by: f32| {
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -by),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                h.run_steps(2);
+            };
+            h.hover_at(egui::pos2(400.0, 116.0));
+            wheel(&mut h, 90.0);
+            h.hover_at(egui::pos2(1100.0, 650.0));
+            h.run_steps(30);
+            shoot(&mut h, &dir, &format!("short-inventory-{name}-{tall}"));
+            // The wheel over the contents' header (Item), which scrolls
+            // their column to its end: the list's foot shows.
+            if let Some(header) = h.query_by_label("Item") {
+                h.hover_at(header.rect().center());
+                for _ in 0..6 {
+                    wheel(&mut h, 60.0);
+                }
+                h.hover_at(egui::pos2(1100.0, 650.0));
+                h.run_steps(30);
+                shoot(&mut h, &dir, &format!("short-inventory-{name}-{tall}-end"));
+            }
+        }
+    }
+}

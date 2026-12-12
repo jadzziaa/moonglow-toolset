@@ -1024,8 +1024,9 @@ pub fn show_rows_nested<R>(
     total: usize,
     add: impl FnOnce(&mut Ui, std::ops::Range<usize>) -> R,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let kept = area.clone();
     let out = show_rows(area, ui, total, add);
-    crate::scrolling::keep_wheel(ui, &out, egui::Vec2b::new(false, true));
+    crate::scrolling::keep_wheel_of(&kept, ui, &out, egui::Vec2b::new(false, true));
     out
 }
 
