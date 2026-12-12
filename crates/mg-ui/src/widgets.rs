@@ -9432,9 +9432,12 @@ mod tab_round_tests {
                 escape_on(ctx, shown.response.layer_id);
             }
             if after {
-                egui::Area::new(egui::Id::new("after")).fixed_pos([20.0, 300.0]).show(ctx, |ui| {
-                    let _ = ui.button("After");
-                });
+                egui::Area::new(egui::Id::unique("after")).fixed_pos([20.0, 300.0]).show(
+                    ctx,
+                    |ui| {
+                        let _ = ui.button("After");
+                    },
+                );
             }
             dialogs_end(ctx);
         })
