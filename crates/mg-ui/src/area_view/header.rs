@@ -7,8 +7,8 @@
 //! The left group is the tool in hand's (TB-2): its icon and name, a
 //! quiet label that gives way first where the row is short, then only
 //! what that tool reads. Select Objects: Snap to Grid and Snap to Angle
-//! (their value text gone under 550), Together and Onto Objects (into
-//! More under 490). Paint: its options (`paint_mode::header_items`: the
+//! (their value text gone under 550), Together, Onto Objects and Stick
+//! to Ground (into More under 490). Paint: its options (`paint_mode::header_items`: the
 //! mode, Radius, Density, the Brush popover with the two snaps). Select
 //! Tiles: the tile commands. The Ruler: Copy Measure and Clear. Terrain:
 //! the brush in hand and the Eraser.
@@ -71,7 +71,7 @@ pub(crate) const SHOW_SHADOWS: &str = "Show Shadows";
 pub(crate) const SHOW_WALKMESH: &str = "Show Walkmesh";
 /// The warning of what could not be read.
 pub(crate) const WARNINGS: &str = "Warnings";
-/// Together and Onto Objects, one joined group.
+/// Together, Onto Objects and Stick to Ground, one joined group.
 pub(crate) const PLACING: &str = "Placing";
 /// The combo boxes of Snap to Grid and Snap to Angle.
 pub(crate) const SNAP_GRID: &str = "Snap Grid";
@@ -404,6 +404,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     let turn = Cell::new((snapping.angle, snapping.angle_on));
     let mut together = app.settings.turn_together;
     let mut onto = app.settings.place_onto_objects;
+    let mut stick = app.settings.stick_to_ground;
     // (Paint's options take the left group while it is the tool in hand:
     // the AreaPaint board.)
     let painting = tool == AreaTool::Paint;
@@ -462,6 +463,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
             T::SnapToAngle => turn.set((turn.get().0, !turn.get().1)),
             T::Together => together = !together,
             T::OntoObjects => onto = !onto,
+            T::StickToGround => stick = !stick,
             // (The command sets it itself: `commands::Id::Header`.)
             T::TileProperties => {}
         }
@@ -617,9 +619,20 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
     if shown(names::ONTO_OBJECTS) {
         let tip = keyed(
             Toggle::OntoObjects,
-            "Onto Objects: place onto the placeable or door under the pointer, not the ground",
+            "Onto Objects: put what is placed, or dragged with Stick to Ground, on the placeable \
+             or door under it",
         );
         let part = Joined::toggle(crate::icons::ONTO_OBJECTS, names::ONTO_OBJECTS, &mut onto);
+        placing.push(part.tip(tip));
+    }
+    if shown(names::STICK_TO_GROUND) {
+        let tip = keyed(
+            Toggle::StickToGround,
+            "Stick to Ground: a drag sets placeables, doors, items and stores on the floor under \
+             them, and Space held during a drag flips it",
+        );
+        let icon = crate::icons::STICK_TO_GROUND;
+        let part = Joined::toggle(icon, names::STICK_TO_GROUND, &mut stick);
         placing.push(part.tip(tip));
     }
     if !placing.is_empty() && tool == AreaTool::Select {
@@ -1120,6 +1133,7 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         (snap.get(), turn.get());
     s.turn_together = together;
     s.place_onto_objects = onto;
+    s.stick_to_ground = stick;
     if painting {
         app.settings.paint = paint.get();
     }

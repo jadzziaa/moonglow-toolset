@@ -41,3 +41,7 @@ Added for the owner's request of 5 December 2026 (the area view's Sky):
 Added for the Project Variables page of Properties (issue 63, part 3):
 `project-variables` (Moonglow's own: the `variables` braces with two
 lines of fields between them).
+
+Added for a builder's request of 12 December 2026 (the area view's Stick
+to Ground, a drag that keeps what it moves on the floor):
+`stick-to-ground`, Lucide's `arrow-down-to-line` shape.

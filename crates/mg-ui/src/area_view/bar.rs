@@ -343,6 +343,15 @@ fn hints(
             Some(false) => out.push(Hint::new("Hold to keep it off door hooks").key(k.alt())),
             None => {}
         }
+        // (A move of something Stick to Ground sets on the floor: whether
+        // it does, so it is plain why a raised one came down, and what
+        // Space held does.)
+        let model = view.model.as_ref();
+        let sticks = matches!(drag, Drag::Move { .. })
+            && model.is_some_and(|m| view.chosen(m).any(|o| super::sticks(o.kind)));
+        if sticks {
+            out.extend(stick_hints(view));
+        }
         let (grid, angle) = view.snap;
         // (Each drag that snaps says how: the turns and the tilt by the
         // Turn snap's angle, the start location's turn too; a scale in
@@ -477,6 +486,23 @@ fn corner_hints(view: &AreaView, ctx: &egui::Context) -> Option<Vec<Hint>> {
     }
     view.edge_at(pos)?;
     Some(vec![Hint::keys(["Double Click"], "Add corner"), Hint::keys(["Drag"], "Move")])
+}
+
+/// Stick to Ground's hints during a move: "Stick to Ground" while it sets
+/// what moves on the floor, and what Space ([`super::STICK_FLIP`]) held
+/// does, or does while it is held.
+fn stick_hints(view: &AreaView) -> Vec<Hint> {
+    let space = super::STICK_FLIP.name();
+    let icon = || HintPart::Icon(crate::icons::STICK_TO_GROUND);
+    match (view.stick_flipped, view.stick_to_ground) {
+        (true, true) => vec![Hint::new("Stick to Ground").part(icon()).held(space)],
+        (true, false) => vec![Hint::new("Heights kept").held(space)],
+        (false, true) => vec![
+            Hint::new("Stick to Ground").part(icon()),
+            Hint::new("Hold to keep heights").key(space),
+        ],
+        (false, false) => vec![Hint::new("Hold to stick to the ground").key(space)],
+    }
 }
 
 /// What V does during a drag that snaps (`now`: it snaps as it is,

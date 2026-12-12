@@ -75,6 +75,7 @@ pub(crate) const SNAP_TO_GRID: &str = "Snap to Grid";
 pub(crate) const SNAP_TO_ANGLE: &str = "Snap to Angle";
 pub(crate) const TOGETHER: &str = "Together";
 pub(crate) const ONTO_OBJECTS: &str = "Onto Objects";
+pub(crate) const STICK_TO_GROUND: &str = "Stick to Ground";
 pub(crate) const SHOW_START: &str = "Show Start Location";
 pub(crate) const SHOW_ALL: &str = "Show All";
 pub(crate) const SHOW_NONE: &str = "Show None";
@@ -115,6 +116,7 @@ pub(crate) const CONTROLS: &[Control] = &[
     c(SNAP_TO_ANGLE, &["Turn"], Heading::Placing),
     c(TOGETHER, &[], Heading::Placing),
     c(ONTO_OBJECTS, &[], Heading::Placing),
+    c(STICK_TO_GROUND, &[], Heading::Placing),
     c("Show Creatures", &[], Heading::Show),
     c("Show Doors", &[], Heading::Show),
     c("Show Encounters", &[], Heading::Show),
@@ -224,6 +226,7 @@ pub enum Toggle {
     SnapToAngle,
     Together,
     OntoObjects,
+    StickToGround,
     TileProperties,
 }
 
@@ -232,7 +235,8 @@ impl Toggle {
     #[doc(hidden)]
     pub fn all() -> Vec<Toggle> {
         use Toggle::*;
-        let mut all = vec![SnapToGrid, SnapToAngle, Together, OntoObjects, TileProperties];
+        let mut all =
+            vec![SnapToGrid, SnapToAngle, Together, OntoObjects, StickToGround, TileProperties];
         all.extend(ObjectKind::ALL.map(Show));
         all.extend([
             ShowStart,
@@ -297,6 +301,7 @@ impl Toggle {
             SnapToAngle => SNAP_TO_ANGLE.into(),
             Together => TOGETHER.into(),
             OntoObjects => ONTO_OBJECTS.into(),
+            StickToGround => STICK_TO_GROUND.into(),
             TileProperties => "Tile Properties".into(),
         }
     }

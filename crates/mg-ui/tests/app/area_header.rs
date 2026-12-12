@@ -69,9 +69,12 @@ fn held_names(h: &Harness<'_, Moonglow>) -> Vec<String> {
         .chain(["Show Start Location".to_string(), "Show All or None".to_string()])
         .collect();
     let show = if full { kinds } else { vec!["Show".to_string()] };
-    let rest = ["Snap to Grid", "Snap to Angle", "Together", "Onto Objects"];
+    let rest = ["Snap to Grid", "Snap to Angle", "Together", "Onto Objects", "Stick to Ground"];
     show.into_iter().chain(rest.iter().map(|n| n.to_string())).chain(right).collect()
 }
+
+/// The Placing group's three toggles.
+const PLACING_THREE: [&str; 3] = ["Together", "Onto Objects", "Stick to Ground"];
 
 /// The controls inside the popovers, menus and held menus: each found by
 /// [`area_tool`] (which opens what holds it) at the widths it is tried at.
@@ -333,8 +336,8 @@ fn the_header_holds_its_controls_in_a_floating_area() {
 /// The yields of section 5.2 at the editor widths that change them: the
 /// header compact under 990 (the Show popover with its count, the moon,
 /// the popovers and Area Properties as icons), the two snaps without
-/// their value text under 550, Together and Onto Objects in More under
-/// 490, each whatever room the row has (the others hidden for the last
+/// their value text under 550, Together, Onto Objects and Stick to
+/// Ground in More under 490, each whatever room the row has (the others hidden for the last
 /// two, so that the row has room for them).
 #[test]
 fn the_area_header_yields_at_990_550_and_490() {
@@ -394,16 +397,16 @@ fn the_area_header_yields_at_990_550_and_490() {
         assert!(w <= 36.5, "549: {list} without its value: {w}");
         h.get_by_label(AREA_HEADER).get_by_label(toggle);
     }
-    h.state_mut().settings.hidden_area_tools = but(&["Together", "Onto Objects"]);
+    h.state_mut().settings.hidden_area_tools = but(&PLACING_THREE);
     row_at(&mut h, 490.0);
-    for name in ["Together", "Onto Objects"] {
+    for name in PLACING_THREE {
         assert_eq!(place(&h, name), Some(Place::Row), "490: {name} on the row (the joined group)");
     }
     row_at(&mut h, 489.0);
-    for name in ["Together", "Onto Objects"] {
+    for name in PLACING_THREE {
         assert_eq!(place(&h, name), Some(Place::More), "489: {name} in More");
     }
-    header_holds(&mut h, AREA_HEADER, &["Together", "Onto Objects"]);
+    header_holds(&mut h, AREA_HEADER, &PLACING_THREE);
 }
 
 /// The Overlays switch off hides its five overlays from the view, each

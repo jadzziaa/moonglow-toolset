@@ -561,6 +561,12 @@ pub struct AreaView {
     /// the object it was for (not a map: a drag of 5,000 hashed each one
     /// each frame).
     lifts: std::cell::RefCell<Vec<Option<Lift>>>,
+    /// The placeables and doors that what a drag moves with Stick to
+    /// Ground and Onto Objects on may stand on (not the selection), each
+    /// with its box's extent seen from above: found once for the drag, as
+    /// the lifts are (with 5,000 selected and as many not, a ray at each
+    /// box for each was 0.6 s a frame).
+    drag_surfaces: std::cell::RefCell<Option<Vec<(usize, [f32; 4])>>>,
     /// The outlines of tile-sized squares laid along the ground
     /// ([`AreaView::tile_outline`]), by the square's place: asked of the
     /// walkmesh once for the ground as it is, not every frame (every tile
@@ -880,8 +886,16 @@ pub struct AreaView {
     /// (Options: the header's Together).
     turn_together: bool,
     /// What is placed goes onto the placeable or door under the pointer
-    /// (the settings', copied each frame: the header's Onto Objects).
+    /// (the settings', copied each frame: the header's Onto Objects); with
+    /// Stick to Ground, what is dragged too.
     onto_objects: bool,
+    /// A drag sets placeables, doors, items and stores on the floor under
+    /// them (the settings', the header's Stick to Ground, flipped while
+    /// Space is held during the drag: set each frame).
+    pub(crate) stick_to_ground: bool,
+    /// Space, held during a drag that moves the selection, flips Stick to
+    /// Ground for the drag ([`STICK_FLIP`]).
+    stick_flipped: bool,
     /// The ground point under the pointer, shown in the corner.
     pub pointer: Option<Vec3>,
     /// The tileset brush's cursor as the last frame drew it: its shapes'
@@ -1543,6 +1557,7 @@ impl AreaView {
             scene: None,
             places: Default::default(),
             lifts: Default::default(),
+            drag_surfaces: Default::default(),
             outlines: Default::default(),
             outlines_laid: Default::default(),
             tile_lines_kept: Default::default(),
@@ -1658,6 +1673,8 @@ impl AreaView {
             snap_dragging: false,
             turn_together: false,
             onto_objects: false,
+            stick_to_ground: false,
+            stick_flipped: false,
             pointer: None,
             brush_cursor: std::sync::Arc::from([]),
             terrain_drag: None,
@@ -2228,9 +2245,22 @@ impl AreaView {
     /// Outlines keep their height.
     /// (`i`: its place in the model's objects.)
     fn moved(&self, i: usize, o: &mg_area::AreaObject, offset: Vec2) -> Vec3 {
+        self.moved_by(i, o, offset, false).0
+    }
+
+    /// [`AreaView::moved`], with Stick to Ground's rule when `stick`
+    /// ([`drag_lift`]): and the height of the floor it stands over, where
+    /// there is one.
+    fn moved_by(
+        &self,
+        i: usize,
+        o: &mg_area::AreaObject,
+        offset: Vec2,
+        stick: bool,
+    ) -> (Vec3, Option<f32>) {
         let to = o.position.truncate() + offset;
         let ground = self.ground.as_ref().filter(|_| !o.kind.has_outline());
-        let Some(g) = ground else { return to.extend(o.position.z) };
+        let Some(g) = ground else { return (to.extend(o.position.z), None) };
         let lift = {
             let mut lifts = self.lifts.borrow_mut();
             if lifts.len() <= i {
@@ -2251,11 +2281,69 @@ impl AreaView {
                 true => g.floor_under_afloat(to, o.position.z, SUNK),
                 false => g.floor_under(to, o.position.z, SUNK),
             };
-            return to.extend(floor.unwrap_or(o.position.z));
+            return (to.extend(floor.unwrap_or(o.position.z)), floor);
         };
+        // (The floor is found by the height it stood at: its own lift.)
         let near = o.position.z - lift;
         let ground = g.height(to, near).map(|z| if afloat { g.afloat(to, z) } else { z });
-        ground.map_or(to.extend(o.position.z), |z| to.extend(z + lift))
+        let lift = drag_lift(o.kind, lift, stick);
+        (ground.map_or(to.extend(o.position.z), |z| to.extend(z + lift)), ground)
+    }
+
+    /// Where a placeable, door, item or store dragged by `offset` with
+    /// Stick to Ground on stands ([`drag_lift`]): on the floor under it,
+    /// or as deep in it as it was sunk. With Onto Objects on too, on the
+    /// top of the placeable or door under its center up to [`ONTO_REACH`]
+    /// above that floor (their models; not the selection's), as Drop onto
+    /// Object sets it.
+    fn stuck(&self, i: usize, o: &mg_area::AreaObject, offset: Vec2) -> Vec3 {
+        let (at, floor) = self.moved_by(i, o, offset, true);
+        let (Some(floor), true, Some(model), Some(scene)) =
+            (floor, self.onto_objects, self.model.as_ref(), self.scene.as_ref())
+        else {
+            return at;
+        };
+        // (Only an object's top: from above the floor, down to it.)
+        let ray = Ray { origin: at.truncate().extend(floor + ONTO_REACH), dir: Vec3::NEG_Z };
+        let mut surfaces = self.drag_surfaces.borrow_mut();
+        let surfaces = surfaces.get_or_insert_with(|| self.surfaces_from_above(model, scene));
+        let xy = at.truncate();
+        let over = |b: &[f32; 4]| xy.x >= b[0] && xy.y >= b[1] && xy.x <= b[2] && xy.y <= b[3];
+        let hit = (surfaces.iter().filter(|(_, b)| over(b)))
+            .filter_map(|&(j, _)| scene.ray_hit(model, j, &ray).flatten())
+            .filter(|t| *t >= 0.0 && *t < ONTO_REACH)
+            .min_by(f32::total_cmp);
+        hit.map_or(at, |t| ray.origin - Vec3::Z * t)
+    }
+
+    /// The placeables and doors shown that are not selected, each with
+    /// its model's box's extent seen from above, a hair wider (min x, min
+    /// y, max x, max y; everywhere for one without a box): what
+    /// [`AreaView::stuck`] may set an object on.
+    fn surfaces_from_above(&self, model: &AreaModel, scene: &AreaScene) -> Vec<(usize, [f32; 4])> {
+        const PAD: f32 = 1e-3;
+        let mut chosen = vec![false; model.objects.len()];
+        self.selected_indices().for_each(|i| chosen[i] = true);
+        (0..model.objects.len())
+            .filter(|&j| !chosen[j] && self.surface_kind(model, j))
+            .map(|j| {
+                let Some((min, max)) = scene.model_bounds(model, j) else {
+                    return (j, [f32::MIN, f32::MIN, f32::MAX, f32::MAX]);
+                };
+                let to = model.objects[j].model_transform();
+                let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                for k in 0..8 {
+                    let corner = Vec3::new(
+                        if k & 1 == 0 { min.x } else { max.x },
+                        if k & 2 == 0 { min.y } else { max.y },
+                        if k & 4 == 0 { min.z } else { max.z },
+                    );
+                    let p = to.transform_point3(corner);
+                    b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+                }
+                (j, [b[0] - PAD, b[1] - PAD, b[2] + PAD, b[3] + PAD])
+            })
+            .collect()
     }
 
     /// Where an object put down with the pointer at `pos` stands (before
@@ -3249,6 +3337,9 @@ impl AreaView {
             if !self.lifts.borrow().is_empty() {
                 self.lifts.borrow_mut().clear();
             }
+            if self.drag_surfaces.borrow().is_some() {
+                self.drag_surfaces.borrow_mut().take();
+            }
             return self.key_turned();
         };
         if let Drag::Spin { angle, .. } = drag {
@@ -3322,6 +3413,9 @@ impl AreaView {
                     Drag::Move { offset, .. } if locked.is_some() => {
                         (i, (o.position.truncate() + offset).extend(o.position.z), o.rotation)
                     }
+                    Drag::Move { offset, .. } if self.stick_to_ground && sticks(o.kind) => {
+                        (i, self.stuck(i, o, offset), o.rotation)
+                    }
                     Drag::Move { offset, .. } => (i, self.moved(i, o, offset), o.rotation),
                     Drag::Turn { angle } | Drag::Spin { angle, .. } => (
                         i,
@@ -3391,6 +3485,24 @@ fn spawn_arrow_tip(point: Vec3, facing: f32) -> Vec3 {
 /// stand on the ground, nor outlines.
 fn lifts(kind: ObjectKind) -> bool {
     kind != ObjectKind::Creature && !kind.has_outline()
+}
+
+/// Whether Stick to Ground sets objects of `kind` on the floor in a drag:
+/// placeables, doors, items and stores. Not waypoints and sounds, which
+/// keep their height (a sound's is its own), nor creatures (on the floor
+/// already) and outlines.
+fn sticks(kind: ObjectKind) -> bool {
+    use ObjectKind as K;
+    matches!(kind, K::Placeable | K::Door | K::Item | K::Store)
+}
+
+/// The height above the floor under it that an object of `kind`, `lift`
+/// above it ([`lift_over`]), is moved at by a drag: its own, or with
+/// Stick to Ground on (`stick`, a builder's request of 12 December
+/// 2026), for a kind it [`sticks`], none: on the floor. One sunk into it
+/// stays as deep (the owner's ruling).
+fn drag_lift(kind: ObjectKind, lift: f32, stick: bool) -> f32 {
+    if stick && sticks(kind) { lift.min(0.0) } else { lift }
 }
 
 /// How far `pos` is from the piece from `a` to `b`.
@@ -3776,6 +3888,7 @@ fn show(
     view.drawn = None;
     view.places = model.objects.iter().enumerate().map(|(at, o)| ((o.kind, o.index), at)).collect();
     view.lifts.borrow_mut().clear();
+    view.drag_surfaces.borrow_mut().take();
     view.outlines.borrow_mut().clear();
     view.posed = None;
     view.model_gen += 1;
@@ -7601,6 +7714,13 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
                 }
                 match label {
                     "Raise" => commit_hand_moves(app, view, &moved, label),
+                    // (Stick to Ground's: those set on the floor are put
+                    // there as Drop to Ground puts them, the rest moved.)
+                    "Move" if view.stick_to_ground && matches!(drag, Drag::Move { .. }) => {
+                        if let Some(command) = moves_command(app, view, &moved, label, &sticks) {
+                            app.actions.push(Action::Apply(command));
+                        }
+                    }
                     _ => commit_moves(app, view, &moved, label),
                 }
             }
@@ -8111,7 +8231,20 @@ fn snapping(app: &Moonglow, ctx: &egui::Context, view: &mut AreaView) {
         (s.angle_on != flip).then(|| f32::from(s.angle)),
     );
     view.turn_step = f32::from(s.angle);
+    // (And Stick to Ground, flipped while Space is held during a move.)
+    view.stick_flipped = matches!(view.drag, Some(Drag::Move { .. }))
+        && !typing
+        && ctx.input(|i| i.key_down(STICK_FLIP) && !i.modifiers.command);
+    view.stick_to_ground = app.settings.stick_to_ground != view.stick_flipped;
 }
+
+/// The key that flips Stick to Ground while it is held during a drag
+/// that moves the selection (not along an arrow), as V flips the
+/// snapping: the owner's ruling of 12 December 2026, "E key: Space"
+/// (free in every tool of the area view, under the thumb of a hand on W,
+/// A, S and D, and Space on every keyboard layout). As V's, refused
+/// while a widget has the keyboard (Space would press it too).
+pub(crate) const STICK_FLIP: egui::Key = egui::Key::Space;
 
 /// The key that flips the snapping while it is held during a drag, Shift
 /// held or not: the owner's choice for 5.15.2 (5.15.0 had Ctrl, which
@@ -8352,7 +8485,7 @@ fn raise(o: &mut Orbit, by: f32) {
 /// One command that puts each object (by its position in the model) where
 /// the drag left it.
 fn commit_moves(app: &mut Moonglow, view: &AreaView, moved: &[(usize, Vec3, f32)], label: &str) {
-    if let Some(command) = moves_command(app, view, moved, label, false) {
+    if let Some(command) = moves_command(app, view, moved, label, &|_| false) {
         app.actions.push(Action::Apply(command));
     }
 }
@@ -8366,7 +8499,7 @@ fn commit_hand_moves(
     moved: &[(usize, Vec3, f32)],
     label: &str,
 ) {
-    if let Some(command) = moves_command(app, view, moved, label, true) {
+    if let Some(command) = moves_command(app, view, moved, label, &|_| true) {
         app.actions.push(Action::Apply(command));
     }
 }
@@ -8400,13 +8533,15 @@ fn hand_lifted(ground: Option<&Ground>, kind: ObjectKind, to: Vec3) -> bool {
 }
 
 /// The command that stands each object (by its place in the model) where
-/// `moved` says, turned as it says; none where nothing changes.
+/// `moved` says, turned as it says; none where nothing changes. Those of
+/// a kind `hand` names have their height set by hand
+/// ([`commit_hand_moves`]).
 fn moves_command(
     app: &mut Moonglow,
     view: &AreaView,
     moved: &[(usize, Vec3, f32)],
     label: &str,
-    hand: bool,
+    hand: &dyn Fn(ObjectKind) -> bool,
 ) -> Option<Command> {
     let (Some(model), Some(ws)) = (&view.model, app.ws.as_mut()) else { return None };
     let git = view.git();
@@ -8418,7 +8553,7 @@ fn moves_command(
         let o = &model.objects[i];
         let Some(s) = doc.root.list(o.kind.list()).and_then(|l| l.get(o.index)) else { continue };
         edits.extend(mg_area::edit::move_edits_on(git, o, s, position, rotation, Some(&on)));
-        if hand {
+        if hand(o.kind) {
             edits.extend(hand_lift_edit(view.ground.as_ref(), git, o, position));
         }
     }
@@ -9096,7 +9231,7 @@ fn commit_key_turn(app: &mut Moonglow, view: &mut AreaView, now: bool) {
     let selected = std::mem::replace(&mut view.selection, k.selection);
     let moved = view.turned(k.by);
     view.selection = selected;
-    if let Some(command) = moves_command(app, view, &moved, "Rotate", false) {
+    if let Some(command) = moves_command(app, view, &moved, "Rotate", &|_| false) {
         if !now {
             app.actions.push(Action::Apply(command));
         } else if let Err(e) = app.apply(command) {
@@ -9114,6 +9249,7 @@ fn commit_key_turn(app: &mut Moonglow, view: &mut AreaView, now: bool) {
     }
     view.posed = None;
     view.lifts.borrow_mut().clear();
+    view.drag_surfaces.borrow_mut().take();
 }
 
 /// Q and E's turning, each frame: made a command when the keys rest, the
@@ -11244,6 +11380,23 @@ mod tests {
         assert!(readout_afloat(None, None, true), "Paint");
         assert!(!readout_afloat(Some(K::Creature), None, false), "a creature: the walkmesh");
         assert!(!readout_afloat(None, Some(K::Waypoint), false), "a waypoint first");
+    }
+
+    /// Stick to Ground's rule: a placeable, door, item or store raised
+    /// above the floor is dragged on it, one sunk into it as deep; a
+    /// waypoint and a sound keep their height; off, every one keeps it.
+    #[test]
+    fn stick_to_ground_sets_on_the_floor_what_it_sticks() {
+        use super::{ObjectKind as K, drag_lift};
+        for kind in [K::Placeable, K::Door, K::Item, K::Store] {
+            assert_eq!(drag_lift(kind, 1.5, true), 0.0, "{kind:?} raised: on the floor");
+            assert_eq!(drag_lift(kind, 0.1, true), 0.0, "{kind:?} lifted by hand: on it");
+            assert_eq!(drag_lift(kind, -0.4, true), -0.4, "{kind:?} sunk: as deep");
+            assert_eq!(drag_lift(kind, 1.5, false), 1.5, "{kind:?} off: kept");
+        }
+        for kind in [K::Waypoint, K::Sound, K::Creature, K::Trigger, K::Encounter] {
+            assert_eq!(drag_lift(kind, 1.5, true), 1.5, "{kind:?}: kept");
+        }
     }
 
     use super::*;

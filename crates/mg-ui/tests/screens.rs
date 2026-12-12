@@ -6643,8 +6643,8 @@ fn area_grid() {
 /// The area's header (M4's U3) at the widths of its forms, Main.png's,
 /// Narrow.png's and WideArea.png's, each popover open (Lighting,
 /// Overlays, Audio, More; the compact header's Show), and narrower still:
-/// Snap and Turn without their values under an editor 550 wide, Together
-/// and Onto Objects in More under 490.
+/// Snap and Turn without their values under an editor 550 wide, Together,
+/// Onto Objects and Stick to Ground in More under 490; Stick to Ground on.
 #[test]
 #[ignore]
 fn area_header_narrow() {
@@ -6699,6 +6699,13 @@ fn area_header_narrow() {
         h.get_by_label("Area header").get_by_label(name).click();
         h.run_steps(2);
     }
+    // Stick to Ground on: its button lit (a builder's request of 12
+    // December 2026).
+    h.get_by_label("Area header").get_by_label("Stick to Ground").click();
+    h.run_steps(4);
+    shoot(&mut h, &dir, "area-header-stick-on");
+    h.get_by_label("Area header").get_by_label("Stick to Ground").click();
+    h.run_steps(2);
     popover(&mut h, "Lighting", "area-header-lighting");
     popover(&mut h, "Overlays", "area-header-overlays");
     popover(&mut h, "Audio", "area-header-audio");

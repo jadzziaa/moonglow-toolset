@@ -129,6 +129,7 @@ mod snapping;
 mod sounds;
 mod status_bar;
 mod status_hints;
+mod stick_to_ground;
 mod table_panels;
 mod tables;
 mod talk_panels;

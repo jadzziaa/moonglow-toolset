@@ -66,12 +66,14 @@ icons! {
     SHOW_ALL = Eye;
     SHOW_NONE = EyeOff;
     /// Together (turning several as one), To Scratch, Onto Objects (what is
-    /// placed goes onto the placeable or door under the pointer), and the
+    /// placed goes onto the placeable or door under the pointer), Stick to
+    /// Ground (what is dragged is set on the floor under it), and the
     /// dropdowns' icons where the header shows them alone (Fade Geometry,
     /// Snap, Turn).
     TOGETHER = Together;
     TO_SCRATCH = ToScratch;
     ONTO_OBJECTS = OntoObjects;
+    STICK_TO_GROUND = StickToGround;
     FADE = Fade;
     SNAP = Magnet;
     TURN = Rotate;
@@ -323,6 +325,7 @@ mod tests {
             SHOW_NONE,
             TOGETHER,
             ONTO_OBJECTS,
+            STICK_TO_GROUND,
             TO_SCRATCH,
             PREFABS,
             LIGHTS,
