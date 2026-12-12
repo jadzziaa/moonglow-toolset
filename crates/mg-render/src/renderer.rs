@@ -3635,6 +3635,22 @@ impl Renderer {
         self.reader.as_ref().map_or(0, |r| r.asked.len())
     }
 
+    /// Takes the game's pipelines made apart since the last frame now, not
+    /// at the next frame drawn, and says how many asked for are still being
+    /// made: a view whose picture waits for them draws it again at once
+    /// when none is, as for the textures ([`Renderer::textures_still_read`]).
+    pub fn programs_still_made(&mut self) -> usize {
+        self.game.poll();
+        self.game.busy()
+    }
+
+    /// How many of the game's pipelines have been made (or found that they
+    /// can't be) so far: a view whose picture was drawn without some draws
+    /// it again as this grows.
+    pub fn programs_made(&self) -> u64 {
+        (self.game.stats.pipelines + self.game.stats.failed) as u64
+    }
+
     /// Takes what was read and made apart since the last frame (the
     /// textures, the game's pipelines) now, not at the next frame drawn:
     /// [`Renderer::progress`] then counts it, for a picture that waits for

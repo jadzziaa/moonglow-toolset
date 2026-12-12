@@ -24,6 +24,7 @@ mod appearance_tab;
 mod area_header;
 mod area_input_fixes;
 mod area_menus;
+mod area_reread;
 mod area_toolbar;
 mod area_tools;
 mod area_view;

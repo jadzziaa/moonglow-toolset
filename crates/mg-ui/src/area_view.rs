@@ -958,6 +958,10 @@ pub struct AreaView {
     /// How many textures read apart the picture was drawn with
     /// ([`mg_render::Renderer::textures_read`]).
     textures_drawn: u64,
+    /// Whether the picture was drawn while some of the game's programs it
+    /// draws with were being made (Moonglow's own shader drawing those
+    /// meshes meanwhile): drawn again as soon as they are made.
+    programs_waited: bool,
     /// Seconds since it opened, as its animations count them: kept to the
     /// microsecond for days, and given to the scene within the hour
     /// ([`AreaView::clock`]).
@@ -1546,6 +1550,7 @@ impl AreaView {
             posed: None,
             reading: None,
             textures_drawn: 0,
+            programs_waited: false,
             revision: None,
             cycled_from: None,
             read_from: None,
@@ -4871,12 +4876,18 @@ fn viewport(
     let read_all = vp.renderer.drawn.textures_pending > 0
         && vp.renderer.textures_still_read() == 0
         && vp.renderer.textures_read() != view.textures_drawn;
+    // (Likewise every program of the game's it waited for made: kept to
+    // the next step, the picture drawn with Moonglow's own shader in their
+    // place was the one shown, and looked at, once nothing was under way:
+    // an area read again, its programs made anew, was drawn brighter.)
+    let made_all = view.programs_waited && vp.renderer.programs_still_made() == 0;
     // (While a command holds the haks closed, the picture drawn with them,
     // at the size it has: `Moonglow::areas_held`.)
     let held = app.areas_held && view.targets.is_some() && view.drawn.is_some();
     let kept = held
         || !follows
             && !read_all
+            && !made_all
             && view.targets.as_ref().is_some_and(|(t, _)| t.size == (w, h))
             && view.drawn.as_ref().is_some_and(|(was, _)| *was == from)
             && since.is_some_and(|s| (0.0..view.animation_step()).contains(&s));
@@ -4995,6 +5006,7 @@ fn viewport(
         vp.renderer.textures_apart = false;
         vp.renderer.volumes_apart = false;
         view.textures_drawn = vp.renderer.textures_read();
+        view.programs_waited = vp.renderer.drawn.game_pending > 0;
         view.drawn = Some((from, view.time));
         view.pictures += 1;
     }

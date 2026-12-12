@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T08:59:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T09:03:37Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -790,16 +790,6 @@ Nothing open.
   the limits with the limiter at 60 would be needed, and none has been
   run. (S, waits on a client run) (from
   [the dangly rule](animated-objects-proposal.md#moonglows-rule-mg_renderdangly))
-- **With the game's shaders, an area read again is drawn brighter than
-  when it was first opened:** a 4 by 4 area on a hak's cobbled tileset
-  measured a mean of (64, 59, 59) as first drawn and (83, 76, 73) after
-  the haks were closed and opened again (Moonglow's own shaders: the
-  same both times), with or without the views held while a command runs
-  (`view_picture.rs`' `a_command_s_closed_haks_leave_the_view_as_it_was`,
-  which allows for it). Which of the two the client matches is not
-  known. Found while testing the area-view picture; outside that
-  request, so deferred as beyond what was asked. (M, needs a client
-  comparison)
 
 ## Models and textures
 

@@ -420,6 +420,9 @@ struct ModelDrawn {
     shadows: bool,
     shaders: bool,
     textures_read: u64,
+    /// The game's pipelines made ([`mg_render::Renderer::programs_made`]):
+    /// a picture drawn while some were being made is drawn again with them.
+    programs_made: u64,
     paused_anim_time: Option<u32>,
 }
 
@@ -1898,6 +1901,7 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         shadows: app.settings.model_shadows(),
         shaders,
         textures_read: vp.renderer.textures_read(),
+        programs_made: vp.renderer.programs_made(),
         paused_anim_time: (has_anim && !view.playing).then_some(view.time.to_bits()),
     };
     let focused = crate::area_view::animates_now(ui, app.settings.animate_unfocused, true, false);
@@ -2105,7 +2109,11 @@ fn show(app: &mut Moonglow, ui: &mut egui::Ui, source: Source, shown: Shown) -> 
         view.last_textures_pending = vp.renderer.drawn.textures_pending;
         view.last_sim_time = Some(view.time);
         view.drawn = Some((
-            ModelDrawn { textures_read: vp.renderer.textures_read(), ..from },
+            ModelDrawn {
+                textures_read: vp.renderer.textures_read(),
+                programs_made: vp.renderer.programs_made(),
+                ..from
+            },
             view.time,
             now,
         ));
