@@ -947,7 +947,7 @@ pub(super) fn item_list(
     // (A row found by letters typed is chosen alone: Shift is held for a
     // capital, and no range is meant.)
     let plain = keyed.is_some() && keys.typed();
-    let menu_keyed = owns && crate::row_copy::menu_key(ui);
+    let menu_keyed = owns && keys.menu();
     let mut removed = Vec::new();
     if owns
         && ui.input_mut(|i| {

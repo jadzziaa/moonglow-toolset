@@ -164,6 +164,9 @@ pub(crate) struct ListKeys {
     /// Letters are being typed (within the type-ahead's pause, this
     /// frame's included): a space is the name's, not Space's action.
     typing: bool,
+    /// The context menu's key was pressed with the list's keyboard: the
+    /// chosen row's menu opens ([`ListKeys::menu`]).
+    menu: bool,
 }
 
 impl ListKeys {
@@ -190,6 +193,7 @@ impl ListKeys {
             count: names.len(),
             typed: false,
             typing: false,
+            menu: false,
         };
         let handed = from.is_some_and(|f| f.has_focus())
             && ui.input(|i| KEYS[..FROM_FIELD].iter().any(|(k, _)| i.key_pressed(*k)));
@@ -200,6 +204,7 @@ impl ListKeys {
         if !own || ui.ctx().dragged_id().is_some() {
             return keys;
         }
+        keys.menu = !handed && ui.input_mut(mg_uikit::take_menu_key);
         let page = kept_page(ui.ctx(), id, 8);
         let allowed = if handed { FROM_FIELD } else { KEYS.len() };
         let mut cursor = at;
@@ -225,6 +230,13 @@ impl ListKeys {
         }
         keys.typing = crate::tree::typing_ahead(ui, id.with("typed"));
         keys
+    }
+
+    /// Whether the context menu's key was pressed for the list this
+    /// frame: the chosen row (the cursor's) opens its menu
+    /// (`mg_uikit::context_menu_keyed`).
+    pub(crate) fn menu(&self) -> bool {
+        self.menu
     }
 
     /// Whether this frame's row was found by the letters typed

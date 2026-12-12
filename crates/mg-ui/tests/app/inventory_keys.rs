@@ -506,3 +506,35 @@ fn the_haks_in_use_take_the_keys_as_one_stop() {
     h.run();
     assert_ne!(focused(&h).0, "Haks in use", "Tab leaves the list");
 }
+
+/// The palette beside the contents with the keyboard: the context menu's
+/// key opens the chosen blueprint's menu, the rows a right click on it
+/// gives, its first row with the keyboard; Escape gives the keyboard back
+/// to the palette.
+#[test]
+fn the_palette_s_chosen_row_opens_its_menu_by_the_keys() {
+    use crate::menu_groups::{focused_label, press_menu_key, right_click_at};
+    let Some((mut h, area)) = area_ui_harness("c-inventory-palette-menu") else { return };
+    chest_open(&mut h, area);
+    type_into_hint(&mut h, "Find", "nw_wswss001");
+    settle(&mut h);
+    let at = h.get_by_label("Short Sword").rect().center();
+    right_click_at(&mut h, at);
+    let clicked = menu_items(&h, "Properties");
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    for menu in [false, true] {
+        // (Apart from the click before: no double click, which adds it.)
+        h.run_steps(60);
+        click(&mut h, at);
+        settle(&mut h);
+        assert_eq!(focused(&h).0, "Palette", "the palette's keyboard");
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, "Properties"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label("Properties").all(|n| !in_menu(&n)), "closed");
+        assert_eq!(focused(&h).0, "Palette", "the keyboard back");
+    }
+}

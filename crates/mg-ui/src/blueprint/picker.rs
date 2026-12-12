@@ -538,7 +538,10 @@ impl Tree<'_> {
         let height = ui.spacing().interact_size.y;
         let room = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(1.0, height));
         let keyed = self.keyed && self.cursor.is_none() && *self.chosen == Some(b.resref);
-        if !reveal && !keyed && !ui.is_rect_visible(room) {
+        // (The chosen row's menu asked for by the context menu's key: drawn
+        // and brought into sight.)
+        let menu = self.keys.menu() && *self.chosen == Some(b.resref);
+        if !reveal && !keyed && !menu && !ui.is_rect_visible(room) {
             ui.allocate_space(egui::vec2(1.0, height));
             return;
         }
@@ -550,6 +553,9 @@ impl Tree<'_> {
         let on = *self.chosen == Some(b.resref) && !(self.owns && self.cursor.is_some());
         let r = mg_uikit::list_row_drag(ui, on, label).on_hover_text(b.resref.to_string());
         self.keys.row(ui, &r, on);
+        if menu {
+            r.scroll_to_me(None);
+        }
         if reveal {
             if ui.clip_rect().contains_rect(r.rect) {
                 *self.shown = true;
@@ -569,7 +575,7 @@ impl Tree<'_> {
         if kind == BlueprintKind::Item && r.drag_started() {
             r.dnd_set_drag_payload(super::inventory::Dragged::Palette(b.resref));
         }
-        mg_uikit::context_menu(&r, |ui| {
+        mg_uikit::context_menu_keyed(&r, menu, |ui| {
             menu::menu_groups(ui, |ui, group| {
                 match group {
                 MenuGroup::Open => {

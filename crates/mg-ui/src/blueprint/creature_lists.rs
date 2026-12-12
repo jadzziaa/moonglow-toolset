@@ -2365,7 +2365,7 @@ pub(super) fn inventory(f: &mut Form<'_>, ui: &mut Ui) {
                 if keyed.is_some() {
                     cursor = keyed;
                 }
-                let menu_keyed = owns && crate::row_copy::menu_key(ui);
+                let menu_keyed = owns && keys.menu();
                 let deleted = owns
                     && ui.input_mut(|i| {
                         i.modifiers.is_none()
