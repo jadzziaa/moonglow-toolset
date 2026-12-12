@@ -21,8 +21,9 @@
 //!
 //! - `item6d_self_test`, `item6d_register`: no client, no GPU.
 //! - `item6d_module`: builds the module and checks it, no client.
-//! - `item6d_moonglow`: Moonglow's pictures (a GPU), checked: every test
-//!   pair differs, and every pair given equal MTRs is the same:
+//! - `item6d_moonglow`: Moonglow's pictures (a GPU), checked: each pair
+//!   reads as the client's start did ([`AS_CLIENT`]), and every pair given
+//!   equal MTRs is the same:
 //!   `target/test-output/client_reading_item6d_moonglow/`.
 //! - `item6d_batch` (ignored): the client's start, only with
 //!   `MG_ITEM6D_GO` ([`GO`]) and `MOONGLOW_TEST_OUTPUT`.
@@ -60,6 +61,17 @@ const PAIRS: [(&str, &str); 6] =
 const LEVELS: u8 = 12;
 const DIFFERS: usize = 400;
 const SAME: usize = 40;
+
+/// What Moonglow's side was to read before the start, as registered: every
+/// test pair differing. Since the start's findings (Moonglow drops the
+/// stock programs' Specularity and Roughness) it reads [`AS_CLIENT`], so a
+/// second start would need a paper of its own.
+const AS_REGISTERED: [PRead; 6] =
+    [PRead::Same, PRead::Differs, PRead::Differs, PRead::Differs, PRead::Differs, PRead::Differs];
+/// What the client read at the start (12 December 2026), which Moonglow
+/// now matches: N1 to N3 the same as their baselines, S1 and U1 differing.
+const AS_CLIENT: [PRead; 6] =
+    [PRead::Same, PRead::Same, PRead::Same, PRead::Same, PRead::Differs, PRead::Differs];
 
 /// The cards' placeable's model, a white specular map, the custom pair's
 /// names.
@@ -394,9 +406,9 @@ fn moonglow(l: &Layout, built: &Built, tag: &str, to: &Path) -> Option<Moonglow>
 }
 
 /// Moonglow's pictures checked: the markers, nothing drawn off the cards,
-/// every test pair differing and the control the same as built, every
-/// pair the same with equal MTRs. The lines of what was found.
-fn check_moonglow(l: &Layout, m: &Moonglow) -> (bool, Vec<String>) {
+/// each pair as built read as `want` says, every pair the same with equal
+/// MTRs. The lines of what was found.
+fn check_moonglow(l: &Layout, m: &Moonglow, want: &[PRead; 6]) -> (bool, Vec<String>) {
     let vl = &l.views[0];
     let mut ok = true;
     let mut lines = Vec::new();
@@ -434,14 +446,13 @@ fn check_moonglow(l: &Layout, m: &Moonglow) -> (bool, Vec<String>) {
     for (k, (west, east)) in PAIRS.iter().enumerate() {
         let pixels = compared(l, k);
         let (built, equal) = (pair_count(&m.whole, &pixels), pair_count(&m.equal, &pixels));
-        let want = if k == 0 { PRead::Same } else { PRead::Differs };
         lines.push(format!(
             "{west}/{east} ({} px compared): as built {built} differing ({}), equal {equal} ({})",
             pixels.len(),
             PRead::of(built).word(),
             PRead::of(equal).word()
         ));
-        ok &= PRead::of(built) == want && PRead::of(equal) == PRead::Same;
+        ok &= PRead::of(built) == want[k] && PRead::of(equal) == PRead::Same;
     }
     (ok, lines)
 }
@@ -833,7 +844,7 @@ fn item6d_moonglow() {
         eprintln!("skipped: no GPU");
         return;
     };
-    let (ok, lines) = check_moonglow(&l, &m);
+    let (ok, lines) = check_moonglow(&l, &m, &AS_CLIENT);
     let text = lines.join("\n");
     std::fs::write(to.join("moonglow.txt"), &text).unwrap();
     eprintln!("{text}\n{}", to.display());
@@ -864,7 +875,7 @@ fn item6d_batch() {
         GameData::open(&GameInstall::new(mg_testkit::nwn_root().unwrap(), None, "en")).unwrap();
     std::fs::write(dir.join("register.txt"), register(&l, Some(&game))).unwrap();
     let m = moonglow(&l, &built, "start", &dir).expect("a GPU");
-    let (ok, lines) = check_moonglow(&l, &m);
+    let (ok, lines) = check_moonglow(&l, &m, &AS_REGISTERED);
     std::fs::write(dir.join("moonglow.txt"), lines.join("\n")).unwrap();
     assert!(ok, "Moonglow's side fails: no start\n{}", lines.join("\n"));
     let mut sums = String::new();

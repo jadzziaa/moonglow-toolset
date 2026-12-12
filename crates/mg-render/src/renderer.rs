@@ -2310,6 +2310,10 @@ fn ripple_of(texture: &mg_image::Texture, txi: &mg_image::txi::Txi) -> Option<(f
     Some((push, 0.18 * speed.max(0.0).powf(0.83)))
 }
 
+/// An MTR's parameters the game's stock programs leave unread, which only a
+/// custom pair is given ([`Renderer::slots`]).
+const STOCK_IGNORED: [&str; 2] = ["Specularity", "Roughness"];
+
 /// A texture uploaded; or, where the GPU refused it, `None`, said.
 fn refused(name: &str, uploaded: Result<GpuTexture, String>) -> Option<GpuTexture> {
     uploaded.map_err(|e| crate::guard::note_gpu_error(&format!("the texture {name}"), &e)).ok()
@@ -3101,6 +3105,19 @@ impl Renderer {
             if mapper {
                 // Its lightmap is where the other pair has its flow map.
                 out.names[6] = out.names[7].take();
+            }
+            if out.custom.is_none() {
+                // The stock programs take neither: the client draws a card
+                // of `Specularity` and `Roughness` (written `1` or `1.0`),
+                // or `Roughness` alone, as one without, where a custom
+                // pair's own parameter is read (`client_render`'s
+                // `item6d`, 2026-12-12: 0 px apart, cards with no render
+                // hint; the owner's ruling extends it to every stock
+                // program).
+                out.specularity = 0.0;
+                out.roughness = 0.0;
+                out.params
+                    .retain(|(n, _)| !STOCK_IGNORED.iter().any(|i| n.eq_ignore_ascii_case(i)));
             }
         }
         out.normal_variant = mat.normal_mapped

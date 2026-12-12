@@ -808,14 +808,15 @@ Nothing open.
 
 ## Models and textures
 
-- **A material's parameters without a render hint:** Moonglow keeps an
-  MTR's parameters (Specularity, Roughness, Metallicness and the rest)
-  when it clears the maps of a mesh with no render hint: `Renderer::slots`
-  in `mg-render`'s `renderer.rs` reads them at lines 2621 to 2627 at this
-  tip and clears the map names after, about lines 2676 to 2682. Whether
-  the client's `fslit` takes them is not compared. Waiting on a client
-  run: cards of ours with a material of parameters alone and no hint,
-  beside Moonglow's, need the game client. (S)
+- **A custom shader's uniform no MTR sets keeps its GLSL initializer
+  in Moonglow:** the client reads it 0 (a white-declared tint drew
+  black: [findings](findings.md#a-materials-specularity-and-roughness-on-the-games-programs)),
+  and Moonglow draws with the initializer (`mg_shader::uniform_defaults`,
+  which the game's `fsfb*` post-process programs rely on). Deferred for
+  its consequences: it would change every program that declares an
+  initializer its materials don't set. Waiting on the owner's ruling
+  after a count of those programs in the game's files and a builder's
+  haks. (S) (December 2026)
 
 - **An image several MTRs name as their `texture0` is read and uploaded
   once for each MTR:** `Renderer`'s texture cache (`Cache::textures`,
