@@ -189,11 +189,21 @@ fn resize(app: &mut Moonglow, d: &ResizeDraft) {
             ),
         }
     }
-    app.actions.push(Action::Apply(Command::new("Resize Area", r.edits)));
+    // (One held for an answer says so in its window.)
+    if let Err(e) = app.apply(Command::new("Resize Area", r.edits)) {
+        if !std::mem::take(&mut app.claims.held) {
+            app.log.error(e.to_string());
+        }
+        return;
+    }
     // The camera stays over the same tiles: rows and columns that come at
-    // the south and west move them north and east in the area.
-    if let Some(o) = app.area_views.get_mut(&d.area).and_then(|v| v.orbit.as_mut()) {
-        o.target += glam::Vec3::new(r.moved[0], r.moved[1], 0.0);
+    // the south and west move them north and east in the area. Undo and
+    // Redo move it back and again (`follow`).
+    if r.moved != [0.0; 2] {
+        move_camera(app, d.area, r.moved, 1.0);
+        if let Some(step) = app.ws.as_ref().and_then(|w| w.last_step()) {
+            app.resize_steps.push((step, d.area, r.moved));
+        }
     }
     if r.deleted > 0 {
         app.log.warn(format!(
@@ -202,6 +212,27 @@ fn resize(app: &mut Moonglow, d: &ResizeDraft) {
             r.deleted
         ));
     }
+}
+
+/// Area `area`'s camera moved `by` east and north, `sign` times.
+fn move_camera(app: &mut Moonglow, area: ResRef, by: [f32; 2], sign: f32) {
+    if let Some(o) = app.area_views.get_mut(&area).and_then(|v| v.orbit.as_mut()) {
+        o.target += glam::Vec3::new(by[0], by[1], 0.0) * sign;
+    }
+}
+
+/// After Undo (`redo`: Redo) of step `step`: where it was a Resize Area
+/// that moved the area's tiles, the camera goes back (or again) with them.
+pub(crate) fn follow(app: &mut Moonglow, step: Option<u64>, redo: bool) {
+    match &app.ws {
+        Some(ws) => app.resize_steps.retain(|(s, ..)| ws.has_step(*s)),
+        None => app.resize_steps.clear(),
+    }
+    let Some(step) = step else { return };
+    let Some(&(_, area, by)) = app.resize_steps.iter().find(|(s, ..)| *s == step) else {
+        return;
+    };
+    move_camera(app, area, by, if redo { 1.0 } else { -1.0 });
 }
 
 fn rotate(app: &mut Moonglow, d: &RotateDraft) {

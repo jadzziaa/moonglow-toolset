@@ -3433,7 +3433,7 @@ objects stay on the tiles they stood on, those on the area's edges too
 south-west corner, so rows that come at the south move everything
 north in them, 10 m a row, and columns at the west move it east. The
 view moves with them, so the tiles you were looking at stay where they
-were on the screen. When the area shrinks, the objects on the tiles
+were on the screen, on **Undo** and **Redo** too. When the area shrinks, the objects on the tiles
 that go are deleted with them, as in Aurora, doors on their door hooks
 too. An object on the line between two tiles counts as on the tile
 north or east of it. So an object on a new north or east edge is

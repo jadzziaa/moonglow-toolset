@@ -436,13 +436,6 @@ Nothing open.
   as going beyond what was asked (the builder's report was of Resize
   Area); what Aurora's Rotate Area does with it is uncaptured. Size: S.
   (Resize Area at the south, 2026-12-12.)
-- **Undo of Resize Area at the south or west leaves the camera where it
-  went:** Resize Area moves the view's camera with the tiles, so what
-  was on the screen stays there; Undo and Redo move the tiles back but
-  not the camera, so they seem to jump by the rows and columns that
-  came. Deferred as going beyond what was asked: the view would need to
-  learn which steps of the history move the area. Size: S. (Resize Area
-  at the south, 2026-12-12.)
 
 ## Rendering: creatures, particles, water and shaders
 

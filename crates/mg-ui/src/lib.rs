@@ -1393,6 +1393,10 @@ pub struct Moonglow {
     pub area_stats: Option<mg_core::ResRef>,
     /// The Resize Area window, while it is open.
     pub resize_area: Option<area_reshape::ResizeDraft>,
+    /// The steps of Resize Area that moved an area's tiles (rows and
+    /// columns at the south or west): step, area and how far, which the
+    /// view's camera follows on Undo and Redo.
+    pub(crate) resize_steps: Vec<(u64, mg_core::ResRef, [f32; 2])>,
     /// The Rotate Area window, while it is open.
     pub rotate_area: Option<area_reshape::RotateDraft>,
     /// The Shift Height window, while it is open.
@@ -2260,6 +2264,7 @@ impl Moonglow {
             levelup: None,
             creature_wizard: None,
             resize_area: None,
+            resize_steps: Vec::new(),
             rotate_area: None,
             shift_height: None,
             flatten: None,
@@ -6608,6 +6613,7 @@ impl Moonglow {
                         // made as it.)
                         self.plugin_haks_follow(step, redo);
                         bake_view::follow(self, step, redo);
+                        area_reshape::follow(self, step, redo);
                         self.fixes_follow(step, redo);
                         self.sync_haks();
                         self.follow_module_sets();

@@ -93,7 +93,7 @@ fn shot(h: &mut Harness<'_, Moonglow>, name: &str) {
 /// every other object and the module's start location, each two tiles
 /// further north against the area's south-west corner, as its tiles are;
 /// nothing is deleted, and the log says nothing of it. The camera moves
-/// with the tiles.
+/// with the tiles, back on Undo and again on Redo.
 #[test]
 fn growing_at_the_south_keeps_the_west_wall_s_door() {
     let Some((mut h, area)) = area_harness_with("resize-south", "tic01", None, 4, None, &west_door)
@@ -143,7 +143,20 @@ fn growing_at_the_south_keeps_the_west_wall_s_door() {
         let model = h.state().area_views[&area].model.as_ref().unwrap();
         let hook = model.hook_near(WEST_HOOK + Vec3::new(0.0, 20.0, 0.0), 0.1);
         assert!(hook.is_some(), "{name}: the room's west hook under the door");
-        h.state_mut().ws.as_mut().unwrap().undo().unwrap();
+        // Undo takes the tiles back south and the camera with them, Redo
+        // brings both again: what is on the screen stays there.
+        let target = |h: &Harness<'_, Moonglow>| h.state().area_views[&area].orbit.unwrap().target;
+        let seen = target(&h);
+        let north = Vec3::new(0.0, 20.0, 0.0);
+        for (action, by) in [(mg_ui::Action::Undo, -north), (mg_ui::Action::Redo, Vec3::ZERO)] {
+            h.state_mut().actions.push(action.clone());
+            settle(&mut h);
+            assert_eq!(target(&h), seen + by, "{name}: the view after {action:?}");
+        }
+        assert_eq!(start(&mut h), (25.0, 25.0), "{name}: redone");
+        h.state_mut().actions.push(mg_ui::Action::Undo);
         settle(&mut h);
+        assert_eq!(placed(&mut h, area, "Door List"), doors, "{name}: undone");
+        assert_eq!(target(&h), seen - north, "{name}: the view undone");
     }
 }
