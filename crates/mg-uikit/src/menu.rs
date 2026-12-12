@@ -873,7 +873,7 @@ mod keyed_tests {
                     let _ = ui.button("Here");
                 });
                 let other = ui.button("Other");
-                super::context_menu_id(&other, egui::Id::new("own"), |ui| {
+                super::context_menu_id(&other, egui::Id::unique("own"), |ui| {
                     let _ = ui.button("Its own");
                 });
             },

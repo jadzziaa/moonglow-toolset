@@ -1139,8 +1139,8 @@ mod tests {
         use egui_kittest::kittest::{NodeT as _, Queryable as _};
         let mut h = egui_kittest::Harness::builder().with_size(vec2(300.0, 200.0)).build_ui(|ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                let grid = GalleryGrid::new(Id::new("grid"), 60, 64.0).cursor(Some(50));
-                grid.name("Pictures").show(ui, |ui, i, _, _, r, state| {
+                let grid = GalleryGrid::new(Id::unique("grid"), 60, 64.0).cursor(Some(50));
+                grid.name("Pictures").show(ui, |_, i, _, _, r, state| {
                     crate::context_menu_keyed(r, state.menu, |ui| {
                         let _ = ui.button(format!("Menu of {i}"));
                     });
