@@ -745,8 +745,20 @@ impl<R> HeaderOutput<R> {
     /// key ([`crate::is_menu_key`]) is pressed: its name and where its
     /// menu goes, under it (the press used up).
     pub fn menu_key_item(&self, ctx: &egui::Context) -> Option<(String, egui::Pos2)> {
+        // (Only where the key is pressed, and the rect read alone:
+        // `Context::read_response` gives up the widget's focus at a press
+        // of the pointer elsewhere, and once taken every frame the arrows'
+        // lists over the area view lost their keys.)
+        if !ctx.input(crate::menu_key_pressed) {
+            return None;
+        }
         let focused = ctx.memory(|m| m.focused())?;
-        let rect = ctx.read_response(focused)?.rect;
+        let rect = ctx.viewport(|v| {
+            (v.this_pass.widgets.get(focused))
+                .filter(|w| w.rect.is_positive())
+                .or_else(|| v.prev_pass.widgets.get(focused))
+                .map(|w| w.rect)
+        })?;
         let name = self.item_at(rect.center())?.to_string();
         ctx.input_mut(crate::take_menu_key).then(|| (name, rect.left_bottom()))
     }
