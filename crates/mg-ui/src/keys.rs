@@ -1182,6 +1182,21 @@ mod tests {
         assert!(!map.chosen().contains_key("build-module"));
     }
 
+    /// Script Editor's Ctrl+Alt+S gives way to New Script…, which had it
+    /// before, where the user chose it for that.
+    #[test]
+    fn script_editor_gives_ctrl_alt_s_to_a_command_given_it() {
+        let ctrl_alt_s = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::ALT, Key::S);
+        assert_eq!(Keymap::default().keys(Cmd::ScriptEditor), [ctrl_alt_s]);
+        assert!(Keymap::default().keys(Cmd::NewScript).is_empty());
+        let mut chosen = BTreeMap::new();
+        chosen.insert("new-script".to_string(), vec!["Ctrl+Alt+S".to_string()]);
+        let map = Keymap::new(&chosen);
+        assert_eq!(map.keys(Cmd::NewScript), [ctrl_alt_s]);
+        assert!(map.keys(Cmd::ScriptEditor).is_empty(), "the user's key wins");
+        assert!(map.conflicts().is_empty(), "{:?}", map.conflicts());
+    }
+
     /// Quick Open's Ctrl+P gives way to a command the user, a plugin or a
     /// project gave it: Quick Open is then without a key, and the settings
     /// don't keep that (it has Ctrl+P back once the other lets it go).

@@ -3,8 +3,8 @@
 ## 2026-12-12
 
 * **New**: **Tools › Script Editor** (Ctrl+Alt+S), requested by a builder: the script editor on a new untitled script, with no name asked and no script opened from the module tree (mg-ui).
-  * **Before**: only Tools › New Script… (which asks a name and makes the script) and opening a script from the tree. Edit on an empty script field already opened an untitled script, and Quick Open (Ctrl+P) opens a script by name; neither is a way to the editor alone.
-  * **Aurora** (on the oracle): Tools › Script Editor, Ctrl+Alt+S, opens the editor on `untitled000` (`void main()`) with no prompt. Its Save opens Save Resource for the name. Closing it asks "Save changes to untitled000?" once typed in, and nothing when untouched. Choosing the command again leaves one untitled script.
+  * **Before**: only Tools › New Script… (which asks a name and makes the script) and opening a script from the tree. Edit on an empty script field already opened an untitled script, and Quick Open (Ctrl+P) opens a script by name; neither is a way to the editor alone. Find In Files and Reference are only in the script editor (Find and Replace Text and Advanced Search do not search script source).
+  * **Aurora** (on the oracle): Tools › Script Editor, Ctrl+Alt+S, opens the editor on `untitled000` (`void main()`) with no prompt. Its Save opens Save Resource for the name. Closing it asks "Save changes to untitled000?" once typed in, and nothing when untouched. With the editor open, choosing the command again showed one untitled script.
   * **Now**: the same. The command reuses the untitled script of the script fields (`Moonglow::open_script_editor`), and the keyboard goes to the line inside `main`. **Ctrl+Alt+S** moved from New Script… (which has no key now) to it; a key a builder gave to another command stays that command's.
   * Tests: mg-ui `--test app tools_script_editor_opens_on_an_untitled_script`.
 

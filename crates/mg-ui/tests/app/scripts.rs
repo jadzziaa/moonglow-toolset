@@ -3617,15 +3617,16 @@ fn tools_script_editor_opens_on_an_untitled_script() {
     let untitled = ResKey::parse("untitled000", ResType::NSS).unwrap();
     let tab = Tab::Script(untitled);
 
-    menu_command(&mut h, "Tools", "Script Editor");
+    // Ctrl+Alt+S, Aurora's key for it, with no script open.
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::ALT, egui::Key::S);
     settle(&mut h);
-    assert!(h.state().script_picker.is_none() && h.query_by_label("Name").is_none(), "no name");
+    assert!(h.state().script_picker.is_none() && h.state().new_script.is_none(), "no name asked");
     assert_eq!(h.state().untitled_scripts(), [untitled]);
     assert!(h.state().dock.find_tab(&tab).is_some(), "in the editor");
     assert!(h.query_by_label("Functions").is_some(), "Reference beside it");
     assert!(h.query_by_label("Constants").is_some());
-    // Chosen again with nothing typed: the same one, not a second.
-    h.key_press_modifiers(egui::Modifiers::CTRL | egui::Modifiers::ALT, egui::Key::S);
+    // Chosen again (from the menu) with nothing typed: the same, not a second.
+    menu_command(&mut h, "Tools", "Script Editor");
     settle(&mut h);
     assert_eq!(h.state().untitled_scripts(), [untitled]);
 
