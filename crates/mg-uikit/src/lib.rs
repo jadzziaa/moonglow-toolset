@@ -89,10 +89,10 @@ pub use marks::{
     Badge, BadgeKind, KeyCap, WAVE_HEIGHT, modified_dot, paint_modified_dot, paint_wavy_line,
 };
 pub use menu::{
-    MENU_GROUPS, MenuGroup, MenuKeys, PopupMenu, context_menu, context_menu_keyed, is_menu_key,
-    menu_check, menu_form, menu_groups, menu_heading, menu_key_pressed, menu_note, menu_radio,
-    menu_radio_choice, menu_row_lit, menu_row_with_keys, menu_scroll, menu_separator,
-    take_menu_key,
+    MENU_GROUPS, MenuGroup, MenuKeys, PopupMenu, context_menu, context_menu_keyed,
+    context_menu_keyed_at, is_menu_key, menu_check, menu_form, menu_groups, menu_heading,
+    menu_key_pressed, menu_note, menu_radio, menu_radio_choice, menu_row_lit, menu_row_with_keys,
+    menu_scroll, menu_separator, take_menu_key,
 };
 pub use theme::{
     Theme, TokensExt, applied, applied_tokens, apply, apply_tokens, apply_user, editor_colors,

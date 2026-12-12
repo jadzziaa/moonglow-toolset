@@ -3921,6 +3921,32 @@ fn focus_selection(app: &mut Moonglow, view: &mut AreaView) -> bool {
     true
 }
 
+/// Whether the context menu's key was pressed for `view`: its tab the
+/// active editor, the keys the area's (no list's), nothing typed in and
+/// nothing over it.
+fn menu_key(app: &Moonglow, ui: &egui::Ui, view: &AreaView) -> bool {
+    let ctx = ui.ctx();
+    crate::table_view::active_tab(app) == Some(crate::Tab::Area(view.area))
+        && !crate::palette_view::has_arrows(ctx)
+        && !ctx.egui_wants_keyboard_input()
+        && !crate::shell::keys_blocked(ctx)
+        && !mg_uikit::popover::Popover::any_open(ctx)
+        && ui.input_mut(mg_uikit::take_menu_key)
+}
+
+/// Where the selection shows on screen: the middle of its first object
+/// (or the start location `start`, selected).
+fn selection_on_screen(view: &AreaView, start: Option<Vec3>) -> Option<Pos2> {
+    if view.start_is_selected() {
+        return view.screen_pos(start?);
+    }
+    let model = view.model.as_ref()?;
+    let &(kind, index) = view.selection.first()?;
+    let i = model.objects.iter().position(|o| o.kind == kind && o.index == index)?;
+    let (min, max) = object_bounds_for_focus(view.scene.as_ref(), model, i);
+    view.screen_pos((min + max) / 2.0)
+}
+
 /// Opens the area the module starts in, its view at the start location
 /// (Aurora's Go to Start Location).
 pub(crate) fn go_to_start(app: &mut Moonglow) {
@@ -7225,7 +7251,18 @@ fn input(app: &mut Moonglow, ui: &egui::Ui, view: &mut AreaView, response: &egui
             .and_then(|p| crate::tile_select::tile_at(view, p))
             .filter(|_| view.terrain.is_some());
     }
-    mg_uikit::context_menu(response, |ui| context_menu(app, view, ui));
+    // The context menu's key, the view with the keys: the menu of what
+    // is selected, at it (Paste there too), or at the view's middle.
+    let keyed = menu_key(app, ui, view).then(|| {
+        let start = start_on_ground(app, view).map(|(p, _)| p);
+        let at = selection_on_screen(view, start).filter(|p| response.rect.contains(*p));
+        let at = at.unwrap_or(response.rect.center());
+        view.menu_pos = Some(at);
+        view.menu_at = view.area_point(at);
+        view.menu_tile = None;
+        at
+    });
+    mg_uikit::context_menu_keyed_at(response, keyed, |ui| context_menu(app, view, ui));
 
     // Moving, turning, raising; selecting by a box. A drag starts once the
     // pointer has moved: pick where it was pressed. It goes on until its

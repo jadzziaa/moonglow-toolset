@@ -129,6 +129,17 @@ pub fn context_menu_keyed<R>(
     keyed: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
+    context_menu_keyed_at(response, keyed.then(|| response.rect.left_bottom()), add)
+}
+
+/// [`context_menu_keyed`] put at `keyed` where the context menu's key
+/// opens it: a view's menu at what is selected in it, not under its
+/// whole rectangle.
+pub fn context_menu_keyed_at<R>(
+    response: &Response,
+    keyed: Option<egui::Pos2>,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<InnerResponse<R>> {
     let ctx = response.ctx.clone();
     let state_id = response.id.with("mg-uikit-menu-keyed");
     let mut state = ctx.data(|d| d.get_temp::<Keyed>(state_id));
@@ -141,16 +152,15 @@ pub fn context_menu_keyed<R>(
         state = None;
     }
     let mut popup = egui::Popup::context_menu(response);
-    if keyed {
+    if let Some(at) = keyed {
         let back = ctx.memory(|m| m.focused());
-        let at = response.rect.left_bottom();
         state = Some(Keyed { at, back, first: true, layer: None, give_back: false });
         popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
     } else if response.secondary_clicked() {
         state = None;
     }
     let was_open = popup.is_open();
-    if !was_open && !keyed {
+    if !was_open && keyed.is_none() {
         // (Closed by a row chosen, the frame before: the keyboard back
         // where it was, unless the row gave it to something else.)
         if let Some(s) = state.filter(|s| s.layer.is_some()) {
