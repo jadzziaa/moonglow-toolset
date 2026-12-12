@@ -195,25 +195,39 @@ fn is_vec4(program: &str) -> bool {
     program.ends_with('v')
 }
 
+/// A program's uniform: a name of its role's own (`L` lone, `S` shared,
+/// `R` reference), so no card's MTR sets a name another role's program
+/// declares, and a value kept by name could leak only from a sibling's
+/// MTR onto the shared cards.
 fn uniform(program: &str) -> &'static str {
-    if is_vec4(program) { "MgTint" } else { "MgGain" }
+    match program {
+        "mgq_lf" => "MgGainL",
+        "mgq_lv" => "MgTintL",
+        "mgq_sf" => "MgGainS",
+        "mgq_sv" => "MgTintS",
+        "mgq_rf" => "MgGainR",
+        "mgq_rv" => "MgTintR",
+        _ => unreachable!("{program}"),
+    }
 }
 
 /// A program's declaration of its uniform, with the initializer.
 fn declaration(program: &str) -> String {
+    let u = uniform(program);
     if is_vec4(program) {
-        format!("uniform vec4 MgTint = vec4({INIT:?}, {INIT:?}, {INIT:?}, 1.0);")
+        format!("uniform vec4 {u} = vec4({INIT:?}, {INIT:?}, {INIT:?}, 1.0);")
     } else {
-        format!("uniform float MgGain = {INIT:?};")
+        format!("uniform float {u} = {INIT:?};")
     }
 }
 
 /// A program's output line, in place of [`OUT`].
-fn factor(program: &str) -> &'static str {
+fn factor(program: &str) -> String {
+    let u = uniform(program);
     if is_vec4(program) {
-        "gl_FragColor = FragmentColor * MgTint;"
+        format!("gl_FragColor = FragmentColor * {u};")
     } else {
-        "gl_FragColor = FragmentColor * vec4(vec3(MgGain), 1.0);"
+        format!("gl_FragColor = FragmentColor * vec4(vec3({u}), 1.0);")
     }
 }
 
@@ -559,7 +573,7 @@ fn shaders(game: &GameData) -> Option<Vec<(String, Vec<u8>)>> {
     let mut out = vec![(format!("{VS}.shd"), vs.into_bytes())];
     for p in PROGRAMS {
         let text =
-            fs.replace(OUT, factor(p)).replace(main, &format!("{}\n\n{main}", declaration(p)));
+            fs.replace(OUT, &factor(p)).replace(main, &format!("{}\n\n{main}", declaration(p)));
         out.push((format!("{p}.shd"), text.into_bytes()));
     }
     Some(out)
@@ -1125,6 +1139,10 @@ fn register(l: &Layout, game: Option<&GameData>, zeroed: Option<&[ZeroedMtr]>) -
     );
     let _ = writeln!(
         s,
+        "uniform names by role, so a value kept by name can't pass between roles: the lone programs declare          MgGainL / MgTintL, which no card's MTR sets; the shared ones MgGainS / MgTintS, which only SF1 and SV1          set ({SIBLING}); the reference ones MgGainR / MgTintR, set to {INIT}. The only value that could leak by          name is the siblings' {SIBLING} onto SF0 and SV0, which reads sibling's value, never initializer"
+    );
+    let _ = writeln!(
+        s,
         "Moonglow's side, registered: as built {:?}; zeroed (each unset card's MTR spelling out 0, an override \
          of its own) {:?}; the controls' west pixels at most {HEADROOM} at {WHITE_LEVEL} or more; no start \
          where it fails",
@@ -1559,6 +1577,21 @@ fn item6q_self_test() {
     if !lines.iter().any(|l| l == "Q: not read (its camera)") {
         failures.push(format!("view Q from D's camera: {lines:#?}"));
     }
+    // Each role's own uniform name: an MTR (as built or zeroed) names only
+    // its program's, and the lone ones are set by no card as built.
+    for (west, east) in PAIRS {
+        for c in [west, east] {
+            let (p, _) = card(c);
+            for zeroed in [false, true] {
+                let m = mg_image::mtr::Mtr::parse(mtr(c, zeroed).as_bytes());
+                assert!(m.params.iter().all(|(n, _)| n == uniform(p)), "{c}");
+                if p.starts_with("mgq_l") && !zeroed {
+                    assert!(m.params.is_empty(), "{c}");
+                }
+            }
+        }
+        assert!(declaration(card(west).0).contains(uniform(card(west).0)));
+    }
     // The zero lines' text.
     let t = zeroed_text(b"a\r\nb\r\n", &["parameter int x 0".into()]);
     assert_eq!(t, b"a\r\nb\r\nparameter int x 0\r\n");
@@ -1576,7 +1609,12 @@ fn item6q_register() {
     std::fs::create_dir_all(mg_testkit::test_output()).unwrap();
     let to = mg_testkit::test_output().join("item6q_register.txt");
     std::fs::write(&to, &text).unwrap();
-    assert!(text.contains(GO) && text.contains("SF1/RFA") && text.contains("MgTint"));
+    assert!(
+        text.contains(GO)
+            && text.contains("SF1/RFA")
+            && text.contains("MgTintS")
+            && text.contains("MgGainL")
+    );
 }
 
 /// The builder's files' hashes (their MTRs, programs and appearance.2da).
@@ -1639,6 +1677,24 @@ fn item6q_module() {
         };
         assert_eq!(z.float(uniform(p)).map(<[f32]>::to_vec), Some(want), "{} zeroed", c.name);
     }
+    // The names by role: the lone ones set by no card, the shared ones by
+    // SF1 and SV1 alone, the reference ones by the reference cards alone.
+    let mut names: Vec<&str> = PROGRAMS.iter().map(|p| uniform(p)).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), PROGRAMS.len());
+    for c in l.cards.iter().filter(|c| c.paper == 'D') {
+        let m = mg_image::mtr::Mtr::parse(&file(&format!("{}.mtr", bitmap(&c.name))));
+        let set: Vec<&str> = m.params.iter().map(|(n, _)| n.as_str()).collect();
+        let want: Vec<&str> = match c.name.as_str() {
+            "SF1" => vec!["MgGainS"],
+            "SV1" => vec!["MgTintS"],
+            "RFA" | "RFB" | "RFC" => vec!["MgGainR"],
+            "RVA" | "RVB" | "RVC" => vec!["MgTintR"],
+            _ => vec![],
+        };
+        assert_eq!(set, want, "{}", c.name);
+    }
     // The programs: the game's, but for the declaration and the output.
     let stock = |n: &str| {
         String::from_utf8_lossy(&base.resman.get_named(n, ResType::SHD).unwrap())
@@ -1647,8 +1703,8 @@ fn item6q_module() {
     assert_eq!(String::from_utf8(file(&format!("{VS}.shd"))).unwrap(), stock("vslit_sm"));
     for p in PROGRAMS {
         let fs = String::from_utf8(file(&format!("{p}.shd"))).unwrap();
-        assert!(fs.contains(&declaration(p)) && fs.contains(factor(p)), "{p}");
-        let back = fs.replace(&format!("{}\n\n", declaration(p)), "").replace(factor(p), OUT);
+        assert!(fs.contains(&declaration(p)) && fs.contains(&factor(p)), "{p}");
+        let back = fs.replace(&format!("{}\n\n", declaration(p)), "").replace(&factor(p), OUT);
         assert_eq!(back, stock("fslit_sm"), "{p}");
         let defaults = mg_shader::uniform_defaults(&fs);
         let want = if is_vec4(p) { vec![INIT, INIT, INIT, 1.0] } else { vec![INIT] };
