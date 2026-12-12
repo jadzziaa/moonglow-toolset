@@ -36,26 +36,26 @@ use std::time::Instant;
 /// The word that allows the client's batch.
 const GO: &str = "item-5-camera-batch";
 /// The pictures' size.
-const SIZE: (u32, u32) = (1024, 768);
+pub(super) const SIZE: (u32, u32) = (1024, 768);
 /// Where the player stands.
 const PLAYER: Vec3 = Vec3::new(20.0, 20.0, 0.0);
 /// A candidate passes where every judged marker is this near (px).
-const LIMIT: f32 = 2.0;
+pub(super) const LIMIT: f32 = 2.0;
 /// A marker is judged where the card's candidates put it this far apart (px).
 const SEPARATION: f32 = 4.0;
 /// The least pixels of a marker's color that make it found.
-const ENOUGH: usize = 40;
+pub(super) const ENOUGH: usize = 40;
 /// The least pixels a marker must have under every candidate to be laid out.
-const LAID: usize = 80;
+pub(super) const LAID: usize = 80;
 /// The least markers found for a card to be judged.
 const JUDGED_LEAST: usize = 8;
 /// Two tries in a row agree within this (px): the picture is taken.
-const STEADY: f32 = 0.5;
+pub(super) const STEADY: f32 = 0.5;
 /// A try every so often after `MG_READY`, for at most so long.
-const TRY_EVERY: Duration = Duration::from_millis(500);
+pub(super) const TRY_EVERY: Duration = Duration::from_millis(500);
 const TRY_FOR: Duration = Duration::from_secs(60);
 /// A search box's margin around where the candidates put a marker (px).
-const MARGIN: i32 = 6;
+pub(super) const MARGIN: i32 = 6;
 /// The squares' heights: on the ground (above the tiles) and up.
 const GROUND_Z: f32 = 0.05;
 const HEAD_Z: f32 = 2.0;
@@ -80,7 +80,7 @@ const WHOLE: f32 = 0.9;
 /// The client's interface over the picture (read in the first C0 start,
 /// with some margin): the portrait and its buttons, the chat panel, the
 /// compass and the quickbar. No marker's box may touch them.
-const GUI: [Rect; 4] =
+pub(super) const GUI: [Rect; 4] =
     [[935, 0, 1024, 200], [0, 625, 730, 768], [0, 720, 1024, 768], [930, 625, 1024, 768]];
 /// The colors of the card's markers; rulers are red and blue, the entry
 /// view's markers magenta.
@@ -260,23 +260,23 @@ fn focus_steps(step: f32) -> impl Iterator<Item = f32> {
 
 /// A horizontal square of one color, double-sided.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Marker {
-    at: Vec3,
-    side: f32,
-    color: char,
+pub(super) struct Marker {
+    pub(super) at: Vec3,
+    pub(super) side: f32,
+    pub(super) color: char,
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Tri {
-    v: [Vec3; 3],
+pub(super) struct Tri {
+    pub(super) v: [Vec3; 3],
     /// The marker's index, or [`NOT_A_MARKER`].
-    id: u16,
-    color: char,
+    pub(super) id: u16,
+    pub(super) color: char,
 }
 
-const NOT_A_MARKER: u16 = u16::MAX;
+pub(super) const NOT_A_MARKER: u16 = u16::MAX;
 
-fn square_tris(m: &Marker, id: u16) -> [Tri; 2] {
+pub(super) fn square_tris(m: &Marker, id: u16) -> [Tri; 2] {
     let h = m.side / 2.0;
     let c = |dx: f32, dy: f32| m.at + Vec3::new(dx, dy, 0.0);
     let [a, b, d, e] = [c(-h, -h), c(h, -h), c(h, h), c(-h, h)];
@@ -314,7 +314,7 @@ struct Frame {
 
 /// A triangle on the screen: its corners (px) and depths, or `None` where a
 /// corner is behind the eye.
-fn on_screen(vp: &Mat4, t: &Tri) -> Option<[[f32; 3]; 3]> {
+pub(super) fn on_screen(vp: &Mat4, t: &Tri) -> Option<[[f32; 3]; 3]> {
     let mut out = [[0.0; 3]; 3];
     for (o, v) in out.iter_mut().zip(t.v) {
         let c = *vp * v.extend(1.0);
@@ -328,7 +328,7 @@ fn on_screen(vp: &Mat4, t: &Tri) -> Option<[[f32; 3]; 3]> {
 }
 
 /// Each pixel (by its center) a triangle covers, with its depth.
-fn cover(s: [[f32; 3]; 3], mut each: impl FnMut(usize, f32)) {
+pub(super) fn cover(s: [[f32; 3]; 3], mut each: impl FnMut(usize, f32)) {
     let edge = |a: [f32; 3], b: [f32; 3], x: f32, y: f32| {
         (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
     };
@@ -430,7 +430,7 @@ fn paint(f: &Frame) -> Rgba {
     img
 }
 
-fn rgb_of(c: char) -> Option<[u8; 3]> {
+pub(super) fn rgb_of(c: char) -> Option<[u8; 3]> {
     Some(match c {
         'R' => [255, 0, 0],
         'G' => [0, 255, 0],
@@ -444,7 +444,7 @@ fn rgb_of(c: char) -> Option<[u8; 3]> {
 
 /// Whether a pixel is of a color: its high channels 150 or more, its low
 /// ones 90 or less.
-fn is(p: [u8; 4], color: char) -> bool {
+pub(super) fn is(p: [u8; 4], color: char) -> bool {
     let Some(want) = rgb_of(color) else { return false };
     (0..3).all(|i| if want[i] == 255 { p[i] >= 150 } else { p[i] <= 90 })
 }
@@ -453,9 +453,9 @@ fn is(p: [u8; 4], color: char) -> bool {
 // The layout.
 
 /// Pixels, left and top inclusive, right and bottom not.
-type Rect = [i32; 4];
+pub(super) type Rect = [i32; 4];
 
-fn overlap(a: Rect, b: Rect) -> bool {
+pub(super) fn overlap(a: Rect, b: Rect) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
@@ -463,7 +463,7 @@ fn union(a: Rect, b: Rect) -> Rect {
     [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
-fn inside(r: Rect, by: i32) -> bool {
+pub(super) fn inside(r: Rect, by: i32) -> bool {
     r[0] >= by && r[1] >= by && r[2] <= SIZE.0 as i32 - by && r[3] <= SIZE.1 as i32 - by
 }
 
@@ -477,7 +477,7 @@ fn unproject(c: &Cam, sx: f32, sy: f32, z: f32) -> Option<Vec3> {
     (t > 0.0 && t.is_finite()).then(|| a + (b - a) * t)
 }
 
-fn round_to(v: f32, step: f32) -> f32 {
+pub(super) fn round_to(v: f32, step: f32) -> f32 {
     (v / step).round() * step
 }
 
@@ -722,13 +722,13 @@ fn layout(card: &Card) -> Layout {
 // ---------------------------------------------------------------------------
 // The judge.
 
-fn far(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(super) fn far(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// The largest patch (8-connected) of a color in a box: how many pixels and
 /// their middle.
-fn patch(img: &Rgba, b: Rect, color: char) -> (usize, [f32; 2]) {
+pub(super) fn patch(img: &Rgba, b: Rect, color: char) -> (usize, [f32; 2]) {
     let [l, t, r, bt] =
         [b[0].max(0), b[1].max(0), b[2].min(SIZE.0 as i32), b[3].min(SIZE.1 as i32)];
     if l >= r || t >= bt {
@@ -1144,7 +1144,7 @@ fn free_fit(found: &Found, l: &Layout, from: &Cam) -> String {
 // The module.
 
 /// A marker's model name: kind, color and side in cm.
-fn model_name(m: &Marker) -> String {
+pub(super) fn model_name(m: &Marker) -> String {
     let kind = if m.at.z > 1.0 { 'h' } else { 'g' };
     format!("mgcr_{kind}{}{:03}", m.color.to_ascii_lowercase(), (m.side * 100.0).round() as u32)
 }
@@ -1172,7 +1172,7 @@ fn mesh(name: &str, node: &str, bitmap: &str, quads: &[[[f32; 3]; 4]]) -> String
     )
 }
 
-fn square_model(m: &Marker) -> String {
+pub(super) fn square_model(m: &Marker) -> String {
     let name = model_name(m);
     let (h, z) = (m.side / 2.0, m.at.z);
     let q = [[-h, -h, z], [h, -h, z], [h, h, z], [-h, h, z]];
@@ -1273,7 +1273,7 @@ fn expected_look(card: &Card, tall: Option<u32>) -> String {
 
 /// The `[camera]` part of the settings as run 1's client left it (as
 /// `custom_creature.rs` checks it).
-const CAMERA_SETTINGS: [&str; 11] = [
+pub(super) const CAMERA_SETTINGS: [&str; 11] = [
     "[camera]",
     "\tdialog-zoom = true",
     "\tedge-turning = true",
@@ -1287,7 +1287,7 @@ const CAMERA_SETTINGS: [&str; 11] = [
     "\t\tmin-pitch = 1.0000000000000000",
 ];
 
-fn settings_alike(dir: &Path) -> bool {
+pub(super) fn settings_alike(dir: &Path) -> bool {
     let text = std::fs::read_to_string(dir.join("user/settings.tml")).unwrap_or_default();
     let lines: Vec<&str> = text.split_terminator('\n').collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i] == "[camera]").collect();
@@ -1300,7 +1300,7 @@ fn settings_alike(dir: &Path) -> bool {
 // The client's start.
 
 /// The game clients running: (PID, arguments).
-fn clients() -> Vec<(u32, String)> {
+pub(super) fn clients() -> Vec<(u32, String)> {
     let out = Command::new("ps").args(["-o", "pid=,args=", "-C", "nwmain-linux"]).output();
     let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     text.lines()
@@ -1312,7 +1312,7 @@ fn clients() -> Vec<(u32, String)> {
         .collect()
 }
 
-fn alive(pid: u32) -> bool {
+pub(super) fn alive(pid: u32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
@@ -1590,7 +1590,7 @@ fn register() -> String {
 // The tests.
 
 /// The picture shifted by whole pixels (the rest gray).
-fn shifted(img: &Rgba, [dx, dy]: [i32; 2]) -> Rgba {
+pub(super) fn shifted(img: &Rgba, [dx, dy]: [i32; 2]) -> Rgba {
     let mut out = Rgba::new(SIZE.0, SIZE.1);
     for y in 0..SIZE.1 as i32 {
         for x in 0..SIZE.0 as i32 {
@@ -1607,7 +1607,7 @@ fn shifted(img: &Rgba, [dx, dy]: [i32; 2]) -> Rgba {
     out
 }
 
-const SHIFTS: [[i32; 2]; 12] = [
+pub(super) const SHIFTS: [[i32; 2]; 12] = [
     [3, 0],
     [-3, 0],
     [0, 3],
