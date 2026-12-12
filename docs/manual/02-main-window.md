@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-10T02:56:45Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T10:04:53Z }
 ---
 
 # The main window
@@ -237,7 +237,11 @@ On macOS, Cmd takes the place of Ctrl. The keys below are the default
 keys. Where Aurora has the command, they are Aurora's keys. **Tools ›
 Options › Keyboard** changes them. It does not change Ctrl and a digit,
 and it does not change the copy, cut, and paste keys below. The menus
-show the current keys.
+show the current keys. A key that you give a command runs only the
+command, also where it would type a character, as Alt and a character
+does: the script editor and the source of a NUI window do not type it.
+A key that no command has types as before, so AltGr and a character
+still type on German and French keyboards.
 
 | Keys | Command |
 | --- | --- |

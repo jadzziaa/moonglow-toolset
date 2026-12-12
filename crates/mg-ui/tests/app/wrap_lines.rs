@@ -509,7 +509,73 @@ fn a_key_given_wrap_lines_works_in_both_editors() {
     settle(&mut h);
     press_it(&mut h);
     assert!(h.state().settings.wrap_nui_source_lines, "on");
+    assert!(h.ctx.memory(|m| m.focused()).is_some(), "the source keeps the keys");
     assert!(!h.state().settings.wrap_script_lines, "the source's alone");
     press_it(&mut h);
     assert!(!h.state().settings.wrap_nui_source_lines, "off again");
+}
+
+/// A key press as the window's system gives it, in one frame: the key,
+/// then the text it typed (Alt and a character bring theirs on Linux and
+/// Windows).
+fn press_typing(
+    h: &mut Harness<'_, Moonglow>,
+    modifiers: egui::Modifiers,
+    key: egui::Key,
+    text: &str,
+) {
+    let key_event = |pressed| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let input = h.input_mut();
+    input.events.push(egui::Event::ModifiersChanged(modifiers));
+    input.events.push(key_event(true));
+    input.events.push(egui::Event::Text(text.into()));
+    h.step();
+    let input = h.input_mut();
+    input.events.push(key_event(false));
+    input.events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    settle(h);
+}
+
+/// A key given a command in Options › Keyboard that also types (Alt+`,
+/// which was weighed for Wrap Lines) runs the command and types nothing,
+/// in the script editor and a NUI window's source; a character that no
+/// command's key types (AltGr's @ on a German keyboard, Ctrl+Alt+Q as
+/// Windows gives it) is typed as before.
+#[test]
+fn a_command_s_key_types_nothing_into_the_editors() {
+    let (mut h, key) = editor("wrap-lines-key-text", &script(), false);
+    let alt = egui::Modifiers::ALT;
+    let alt_gr = egui::Modifiers::CTRL | egui::Modifiers::ALT;
+    let backtick = egui::KeyboardShortcut::new(alt, egui::Key::Backtick);
+    h.state_mut().keymap.set_of("wrap-lines", vec![backtick]);
+    put(&mut h, key, 0);
+    press_typing(&mut h, alt, egui::Key::Backtick, "`");
+    assert!(h.state().settings.wrap_script_lines, "on");
+    assert_eq!(h.state().script_text(key).unwrap(), script(), "no ` typed");
+    press_typing(&mut h, alt_gr, egui::Key::Q, "@");
+    assert_eq!(h.state().script_text(key).unwrap(), format!("@{}", script()), "AltGr's @");
+
+    let nui = ResKey::parse("nui_test", ResType::JUI).unwrap();
+    h.state_mut().run(mg_ui::Action::NewNui("nui_test".into()));
+    h.state_mut().actions.push(mg_ui::Action::NuiSource(nui, true));
+    settle(&mut h);
+    let source = |h: &Harness<'_, Moonglow>| {
+        let node = h.get_by_label(mg_ui::nui_names::SOURCE_TEXT);
+        node.accesskit_node().value().expect("the source's text").to_string()
+    };
+    h.get_by_label(mg_ui::nui_names::SOURCE_TEXT).click();
+    settle(&mut h);
+    let was = source(&h);
+    assert!(was.contains("\"version\""), "{was}");
+    press_typing(&mut h, alt, egui::Key::Backtick, "`");
+    assert!(h.state().settings.wrap_nui_source_lines, "on");
+    assert_eq!(source(&h), was, "no ` typed");
+    press_typing(&mut h, alt_gr, egui::Key::Q, "@");
+    assert_eq!(source(&h).matches('@').count(), was.matches('@').count() + 1, "AltGr's @");
 }

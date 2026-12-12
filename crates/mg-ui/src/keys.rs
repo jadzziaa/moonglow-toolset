@@ -672,6 +672,30 @@ fn is(e: &Event, s: &KeyboardShortcut) -> bool {
         if *key == s.logical_key && modifiers.matches_exact(s.modifiers))
 }
 
+/// Takes the first key press `key_of` gives a shortcut for out of the
+/// frame's events, and the text that press typed with it where the
+/// shortcut has a modifier: Alt and a character bring their text after
+/// the key on Linux and Windows, which a text field would type. (A key
+/// that no command takes, AltGr's on German or French keyboards among
+/// them, keeps its text.)
+fn take_press<'a>(
+    i: &mut InputState,
+    key_of: impl Fn(&Event) -> Option<&'a KeyboardShortcut>,
+) -> bool {
+    let mut hit = false;
+    let mut text_after = false;
+    i.events.retain(|e| {
+        if std::mem::take(&mut text_after) && matches!(e, Event::Text(_)) {
+            return false;
+        }
+        let Some(s) = (!hit).then(|| key_of(e)).flatten() else { return true };
+        hit = true;
+        text_after = true && !s.modifiers.is_none();
+        false
+    });
+    hit
+}
+
 /// Where Find's keys are kept, for the search fields of the panes and the
 /// windows ([`find_pressed`]).
 fn find_keys_id() -> egui::Id {
@@ -967,13 +991,7 @@ impl Keymap {
     /// is used up, so nothing else takes it.
     pub fn consume_of(&self, i: &mut InputState, id: &str) -> bool {
         let Some(keys) = self.keys.get(id) else { return false };
-        let mut hit = false;
-        i.events.retain(|e| {
-            let this = !hit && keys.iter().any(|s| is(e, s));
-            hit |= this;
-            !this
-        });
-        hit
+        take_press(i, |e| keys.iter().find(|s| is(e, s)))
     }
 
     pub fn consume(&self, i: &mut InputState, cmd: Cmd) -> bool {
@@ -993,13 +1011,7 @@ impl Keymap {
     pub fn consume_outside_text(&self, i: &mut InputState, id: &str, typing: bool) -> bool {
         let Some(keys) = self.keys.get(id) else { return false };
         let types = |s: &KeyboardShortcut| field_s_key(s, cfg!(target_os = "macos"));
-        let mut hit = false;
-        i.events.retain(|e| {
-            let this = !hit && keys.iter().any(|s| is(e, s) && !(typing && types(s)));
-            hit |= this;
-            !this
-        });
-        hit
+        take_press(i, |e| keys.iter().find(|s| is(e, s) && !(typing && types(s))))
     }
 
     /// Whether `e` presses a key some command was given (a plugin's or a
@@ -1254,6 +1266,43 @@ mod tests {
             assert_eq!(map.consume_outside_text(&mut typing, id, true), when_typing, "{id}");
             assert_eq!(typing.events.is_empty(), when_typing, "{id}: the field keeps its key");
         }
+    }
+
+    /// A command's key takes the text it typed with it where it has a
+    /// modifier (Alt and a character, on Linux and Windows); a key no
+    /// command has keeps its text, and a plain key's text is the field's.
+    #[test]
+    fn a_command_s_key_takes_the_text_it_typed() {
+        let typed = |key: Key, modifiers: Modifiers, text: &str| {
+            let mut i = InputState::default();
+            let event = |pressed| Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            };
+            i.events = vec![event(true), Event::Text(text.into()), event(false)];
+            i
+        };
+        let texts =
+            |i: &InputState| i.events.iter().filter(|e| matches!(e, Event::Text(_))).count();
+        let mut map = Keymap::default();
+        map.set_of("wrap", vec![KeyboardShortcut::new(Modifiers::ALT, Key::Backtick)]);
+        map.set_of("plain", vec![KeyboardShortcut::new(NONE, Key::Period)]);
+        let mut i = typed(Key::Backtick, Modifiers::ALT, "`");
+        assert!(map.consume_outside_text(&mut i, "wrap", true));
+        assert_eq!((texts(&i), i.events.len()), (0, 1), "the key and its text taken");
+        let mut i = typed(Key::Backtick, Modifiers::ALT, "`");
+        assert!(map.consume_of(&mut i, "wrap"));
+        assert_eq!(texts(&i), 0, "the editors' own keys too");
+        // (AltGr's @ on a German keyboard, as Windows gives it: no command's.)
+        let mut i = typed(Key::Q, CTRL | Modifiers::ALT, "@");
+        assert!(!map.consume_outside_text(&mut i, "wrap", true));
+        assert_eq!(texts(&i), 1, "AltGr's text kept");
+        let mut i = typed(Key::Period, NONE, ".");
+        assert!(map.consume_of(&mut i, "plain"));
+        assert_eq!(texts(&i), 1, "a plain key's text is the field's");
     }
 
     /// A conversation command's keys, as the conversation tree asks before

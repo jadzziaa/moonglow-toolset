@@ -1673,8 +1673,13 @@ pub(crate) fn keys_pressed(app: &mut Moonglow, ui: &Ui) {
             // keyboard leaves it, the keyboard leaves it first and the
             // command is run a frame on: one that closes the field's tab,
             // goes to another or saves would else be done without what
-            // was typed.
-            run_after_text(app, ui, AfterText::Command(id));
+            // was typed. (Wrap Lines only lays the text out again, the
+            // field's own included: it keeps the keyboard there.)
+            if id == Id::WrapLines {
+                run_after(app, ui, AfterText::Command(id));
+            } else {
+                run_after_text(app, ui, AfterText::Command(id));
+            }
         }
     }
     // The plugins' commands, after the window's own: a key both have is
