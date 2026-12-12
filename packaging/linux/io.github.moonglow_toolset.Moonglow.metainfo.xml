@@ -45,6 +45,16 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="5.24.0" date="2026-12-12">
+      <description>
+        <p>Every context menu opens from the keyboard with Shift+F10 or the
+        Menu key. The conversation editor can save a conversation under a new
+        name. Resize Area keeps objects on the south and west edges of the
+        area, and the camera follows the tiles on Undo and Redo. Moonglow
+        starts OpenGL only where nothing else draws, which fixes a crash at
+        startup on some laptops. See the release notes for behavior changes.</p>
+      </description>
+    </release>
     <release version="5.23.0" date="2026-12-10">
       <description>
         <p>The area view gets Fill Tiles, Select All Tiles, and Flatten Tiles,
