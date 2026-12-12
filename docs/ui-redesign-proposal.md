@@ -266,7 +266,7 @@ W is the window width, E the editor width. Measured on the board "Area Editor at
 |---|---|
 | W 1300 | The build actions (Compile, Verify, Test Module) lose their words; Quick Open is capped at 300 px (an icon button when it would fall under 240). |
 | W 1500 | The Left Dock folds to a 24 px strip of its panels' icons (the user can unfold it; the chevron replaces the 16 px pane edge). |
-| W 1400 | The Right Dock goes from 320 to 280 px and its panels become tabs of one panel (the palette's type strip becomes a combo under 300 px of panel width). The Status Bar's switches become icons, then the game folder drops, then hints drop whole from the end (at 1280 all six hints still fit). |
+| W 1400 | The Right Dock goes from 320 to 280 px and its panels become tabs of one panel (the palette's type strip becomes a combo under 300 px of panel width). The Status Bar's switches become icons, then the game folder drops, then hints drop whole from the end (at 1280 all six hints still fit). (Note: the Right Dock can be dragged wider under 1400, up to two fifths of the window, a width chosen kept (owner's ruling 12 Dec 2026, reverses part of M3 task 14).) |
 | E 990 | The area header goes compact: the ten kind toggles become a Show popover with a count ("5 of 10"), Day and Night one moon toggle, and Lighting, Overlays, Audio and Area Properties icon buttons. At 1280 the editor is 974 wide. |
 | E 550 | Snap and Turn lose their value text. |
 | E 490 | Together and Onto Objects move into More. |
@@ -1236,7 +1236,7 @@ Three merge points cut M3 into coherent, taggable states. Every task ends with:
 - **Goal.** Apply `Yields` (section 5.2):
   - below W 1300: Compile, Verify and Test Module lose their words (built by T2), ~~Quick Open is capped at 300 px and becomes an icon under 240~~ (built by T8, with the order it yields in against the build and quick actions);
   - below 1500: the Left Dock folds to its strip automatically, without writing `hide_tree`, and the user can unfold it;
-  - below 1400: the Right Dock goes to 280 px with its panels as tabs, and the Status Bar switches become icons, then the game folder drops, then hints drop.
+  - below 1400: the Right Dock goes to 280 px with its panels as tabs, and the Status Bar switches become icons, then the game folder drops, then hints drop. (Note: the Right Dock can be dragged wider under 1400, up to two fifths of the window, a width chosen kept (owner's ruling 12 Dec 2026, reverses part of M3 task 14).)
 
   Section 5.3 at W ≥ 2560 (U1): Left Dock 320 by default; the Right Dock stands two columns (Palette | Preview) when wider than 2 × 280.
 - **Inherits** (left for T14 by T5 and its review, the owner's word of 2026-11-12):
