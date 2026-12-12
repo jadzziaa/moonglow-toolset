@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T20:01:54Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T21:48:18Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -137,6 +137,29 @@ Size: S (an hour or two), M (a day or so), L (several days).
 
 ## Test loop
 
+- **Ask the Engine (a creature's numbers from the game itself):** a
+  button by the Statistics page's Combat section that runs the module
+  in the headless server, makes the creature there, and shows the
+  numbers the engine has, the spawn script's effects included. Waits
+  on the owner's later word (BR101's ruling: the calculated section
+  now, this later). What building the section's differential
+  (`engine_combat.rs`) learned: stock NWScript reads the armor class,
+  base attack bonus, saves, spell resistance and hit points
+  (`GetAC`, `GetBaseAttackBonus`, `Get*SavingThrow`,
+  `GetSpellResistance`, `GetMaxHitPoints`) but no attack bonus or
+  damage; NWNX's Creature plugin reads the attack bonus and the
+  attacks in a round (`NWNX_Creature_GetAttackBonus`,
+  `GetAttacksPerRound`, `GetArmorClassVersus`), but crashed the server
+  when every hand was asked of every creature; asked only of the hand
+  there is (melee or ranged by the weapon, the off hand only with a
+  weapon in it) it does not; `GetAC` leaves out the size and the Dodge feat;
+  NWNX's attack bonus reads a creature with creature weapons as
+  unarmed, its attacks in a round leave out Haste's, and
+  `GetArmorClassVersus` on a creature just made is the flat-footed
+  armor class; a run takes about 20 seconds for the server to start and a
+  few seconds a creature; the numbers are those after the creature's
+  spawn script, unless its scripts are taken out, as the test does.
+  (M) (requested by a builder: BR101)
 - **`mg serve` on Windows:** not tried there: the server's console on
   pipes, the links for haks, and Ctrl+C (the server in a console
   process group of its own, `CREATE_NEW_PROCESS_GROUP`, told to `exit`

@@ -3,7 +3,7 @@ type: Manual Page
 title: Blueprints
 description: Blueprints - the palettes in the Right Dock (types, Standard and Custom, search, List and Gallery, Group by, categories, the right-click menu), the Appearance Gallery, the blueprint editors (header with OK and Cancel, the page rail and pages on one scroll, sections in columns, each kind's pages including a creature's Sound set and Faction on Basic, the project's names, tooltips, and hidden fields, the project's variables as fields on the Project Variables page, pages that plugins add), the wizards, Update Instances, and instances in the Properties panel.
 tags: [manual, blueprints, palettes]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T19:13:24Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T21:48:18Z }
 ---
 
 # Blueprints
@@ -1099,7 +1099,8 @@ creature's Basic page has these sections: Identity (its names and tag),
 Race and Appearance (race, appearance, phenotype, gender, and sound
 set), Palette (its challenge rating, category, and faction), Portrait,
 and Conversation. Its Description is across the page under them. Its
-Statistics page has Ability Scores, Armor Class, Hit Points, and Saves.
+Statistics page has Ability Scores, Armor Class, Hit Points, Saves, and
+Combat.
 
 If the page is wide enough, its sections flow into columns. Each column
 is at least 440 points wide. The sections go down the first column and
@@ -1739,7 +1740,56 @@ A creature's editor has these pages:
 - **Statistics**: abilities, saves, armor class, hit points, and speed.
   Each number has Aurora's arrows. The saves are the game's, also past
   level 20 with several classes, where Aurora's are not. The abilities
-  count the epic Great feats.
+  count the epic Great feats. The Armor Class section is Aurora's: the
+  base, Dexterity, size, and natural armor, without the creature's gear.
+
+  The **Combat** section at the end of the page shows the numbers that
+  the game calculates from the creature and the items that it wears:
+
+  - **Armor class**, with its armor, shield, and items. The armor limits
+    Dexterity, the items' bonuses of one kind do not add up (dodge
+    bonuses do, with Tumble and Haste), and a monk out of armor and
+    without a shield adds Wisdom and its levels' bonus. The size counts,
+    as it does against an attack. A script's `GetAC` leaves the size out,
+    and the Dodge feat too, which counts against one opponent only.
+  - **Base attack bonus**, also past level 20.
+  - For each hand (main hand, off hand, ranged weapon, unarmed, or each
+    creature weapon): the attack bonus of each attack in a round, for
+    example `+15/+10` (Haste adds one), and the **Damage**: the dice,
+    the bonus, and the average of a hit, for example `1d8+4 (avg 8.5)`, then the critical
+    range and multiplier (`19-20/×2`). A creature with creature weapons
+    shows each weapon's attack bonus, and **Attacks in a round**: each
+    attack is made with one of its creature weapons.
+  - **Saves**, **Spell resistance**, and **Hit points**, with the items'
+    bonuses.
+
+  Put the pointer on a number or its label to see the terms that it
+  adds up. If the creature wears an item that it may not wear, the
+  section names the item under its numbers. The game takes that item
+  off, so the numbers leave it out.
+
+  The numbers follow the game, which was measured, also where it is not
+  what the rules text says:
+
+  - An item's saving throw bonus over +12 counts nothing. Two items'
+    bonuses add up, to +20. The tooltip names an item whose bonus does
+    not count.
+  - A creature with **Plot** set takes no decrease from its items:
+    their lower armor class, abilities, saves, and attack penalties do
+    not count.
+  - An immobile creature (movement rate Immobile) that wears any item
+    has a Dexterity of 3.
+  - An ability is not lower than 3, also after the race's adjustment.
+  - Epic levels add to the base attack bonus but not to the attacks in a
+    round. Deathless Vigor gives a Pale Master more hit points after its
+    tenth level.
+
+  The numbers come from the creature, its items, and the module's own
+  tables (ruleset.2da, baseitems.2da, the classes' tables). Thus a
+  module's changed rules in its tables count. A server's scripts, hooks,
+  and NWNX can change the numbers in the game: spells, effects that a
+  spawn script gives, and a server's own combat rules are not in the
+  file.
 - **Appearance**: body parts, colors, wings, and tail.
 - **Classes**: classes and levels, a cleric's domains and a wizard's
   school, the familiar, and the animal companion. **Levelup Wizard…**
