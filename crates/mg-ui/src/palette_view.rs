@@ -611,6 +611,8 @@ pub(crate) struct FlatList<K> {
     fold: Option<(K, bool)>,
     /// A row Enter acts on this frame.
     enter: Option<K>,
+    /// A row whose context menu the menu's key opens this frame.
+    menu: Option<K>,
     /// The cursor's row is to be brought into view: the keys moved it.
     reveal: bool,
     /// The list's height in sight, for Page Up and Page Down.
@@ -632,6 +634,7 @@ impl<K> Default for FlatList<K> {
             next: Vec::new(),
             fold: None,
             enter: None,
+            menu: None,
             reveal: false,
             page: 0.0,
             first: None,
@@ -648,6 +651,7 @@ impl<K: Clone + PartialEq> FlatList<K> {
     pub(crate) fn keys(&mut self, ui: &egui::Ui) {
         self.fold = None;
         self.enter = None;
+        self.menu = None;
         let ctx = ui.ctx();
         // (Not behind a dialog, a menu or a popover.)
         let free = !crate::shell::keys_blocked(ctx)
@@ -659,6 +663,11 @@ impl<K: Clone + PartialEq> FlatList<K> {
             && !self.rows.is_empty();
         let live =
             free && keys_are(ctx, Keys::Palette) && !ctx.egui_wants_keyboard_input() && !self.busy;
+        // (The context menu's key: the cursor's row's menu, in sight.)
+        if live && self.cursor.is_some() && ui.input_mut(mg_uikit::take_menu_key) {
+            (self.menu, self.reveal) = (self.cursor.clone(), true);
+            return;
+        }
         let key = match first {
             true => Some(egui::Key::Home),
             false => live.then(|| list_key(ui)).flatten(),
@@ -760,6 +769,11 @@ impl<K: Clone + PartialEq> FlatList<K> {
         let enter = self.enter.as_ref() == Some(key);
         let fold = self.fold.as_ref().filter(|(k, _)| k == key).map(|(_, open)| *open);
         (enter, fold)
+    }
+
+    /// Whether the menu's key asked for slot `slot`'s context menu.
+    pub(crate) fn menu_asked(&self, slot: usize) -> bool {
+        self.menu.as_ref() == Some(&self.next[slot].0)
     }
 
     /// Slot `slot` clicked: the cursor goes there and the palette has the
@@ -5097,7 +5111,7 @@ fn prefabs_ui(app: &mut Moonglow, ui: &mut egui::Ui) {
                 if r.clicked() || list.asked(slot).0 {
                     app.actions.push(Action::PlacePrefab(name.clone()));
                 }
-                mg_uikit::context_menu(&r, |ui| {
+                mg_uikit::context_menu_keyed(&r, list.menu_asked(slot), |ui| {
                     use crate::menu::{self, MenuGroup, labels};
                     menu::menu_groups(ui, |ui, group| match group {
                         MenuGroup::Open => {
