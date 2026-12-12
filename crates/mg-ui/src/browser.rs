@@ -706,7 +706,12 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
     // The keys in the list, from a click on a row or Down from the
     // Filter: a row at a time, a page, the ends; Enter opens.
     let mut entered = false;
-    if keys_are(ui.ctx(), Keys::Browser) && !ui.ctx().egui_wants_keyboard_input() && count > 0 {
+    if crate::palette_view::ask_menu(ui.ctx(), Keys::Browser) {
+        browser.reveal = browser.cursor.is_some();
+    }
+    // (Not while a menu is open: its Escape and arrows are its own.)
+    let free = !ui.ctx().egui_wants_keyboard_input() && !egui::Popup::is_any_open(ui.ctx());
+    if keys_are(ui.ctx(), Keys::Browser) && free && count > 0 {
         use egui::Key;
         // (A page: the rows in sight below the bar.)
         let page = crate::list_keys::page_rows(ui.available_height(), mg_uikit::row_metrics(ui).1);
@@ -772,7 +777,9 @@ pub(crate) fn ui(app: &mut Moonglow, ui: &mut Ui, pane: egui::Rect) {
                     && copy_arc.is_none()
                     && in_module(k)
                     && matches!(Tab::for_resource(*k), Some(t) if !matches!(t, Tab::Model(_)));
-                mg_uikit::context_menu(&r, |ui| {
+                let keyed = cursor == Some(at)
+                    && crate::palette_view::menu_asked(ui.ctx(), Keys::Browser);
+                mg_uikit::context_menu_keyed(&r, keyed, |ui| {
                     menu::menu_groups(ui, |ui, group| match group {
                         MenuGroup::Open => {
                             if ui.button(menu::open_label(editable)).clicked() {

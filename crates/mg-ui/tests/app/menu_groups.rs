@@ -428,3 +428,48 @@ fn the_palette_s_menus_open_by_the_keys() {
         close_menu(&mut h);
     }
 }
+
+/// The Resources list with the keys: the context menu's key opens the
+/// cursor's row's menu, the rows a right click gives; Escape closes it
+/// and the keys stay the list's (Down moves its cursor, the dock's
+/// Escape not taken by the menu's).
+#[test]
+fn the_resources_list_s_menus_open_by_the_keys() {
+    let root = mg_testkit::corpus!();
+    let dir = mg_testkit::scratch_dir("ui-menu-groups-resources-keys");
+    let path = sample_module(&dir);
+    let mut app = game_app(&root, None);
+    app.settings.no_last_area = true;
+    app.open_module(&path);
+    show_resources(&mut app);
+    app.browser.filter = "nw_it_t".into();
+    let mut h = harness(app, 1280.0, 800.0);
+    settle(&mut h);
+    // (The list's first row: the cursor's after Down from the Filter.)
+    let torches = h.query_all_by(|n| n.label().is_some_and(|l| l.starts_with("nw_it_t")));
+    let first = torches.map(|n| n.rect()).min_by(|a, b| a.top().total_cmp(&b.top()));
+    let at = first.expect("torches").center();
+    right_click_at(&mut h, at);
+    let clicked = rows(&h, "Save As…");
+    close_menu(&mut h);
+    for menu in [false, true] {
+        // Down from the Filter: the list has the keys, its first row.
+        h.get_by_label("Filter Resources").click();
+        settle(&mut h);
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert_eq!(h.state().browser.cursor, Some(0));
+        press_menu_key(&mut h, menu);
+        assert_eq!(rows(&h, "Save As…"), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert_eq!(h.state().browser.cursor, Some(0), "Down in the menu is the menu's");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label("Save As…").next().is_none(), "closed");
+        h.key_press(egui::Key::ArrowDown);
+        settle(&mut h);
+        assert_eq!(h.state().browser.cursor, Some(1), "the list's keys again");
+    }
+}
