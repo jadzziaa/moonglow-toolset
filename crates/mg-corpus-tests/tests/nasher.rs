@@ -293,6 +293,7 @@ fn a_talk_table_kept_as_nasher_keeps_it() {
     let nasher = oracle_tool!("nasher");
     let tool = |n: &str| nwn_tool(n).unwrap().display().to_string();
     let _ = oracle_tool!("nwn_tlk");
+    let _ = oracle_tool!("nwn_script_comp");
     let dir = scratch_dir("nasher-tlk");
     let project = dir.join("project");
     std::fs::create_dir_all(&project).unwrap();
@@ -316,6 +317,8 @@ fn a_talk_table_kept_as_nasher_keeps_it() {
             .args([
                 format!("--gffUtil:{}", tool("nwn_gff")),
                 format!("--erfUtil:{}", tool("nwn_erf")),
+                // Its pack looks for the compiler even with no script to build.
+                format!("--nssCompiler:{}", tool("nwn_script_comp")),
             ])
             .output()
             .unwrap();
