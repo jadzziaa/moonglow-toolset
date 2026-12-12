@@ -1139,7 +1139,10 @@ fn register(l: &Layout, game: Option<&GameData>, zeroed: Option<&[ZeroedMtr]>) -
     );
     let _ = writeln!(
         s,
-        "uniform names by role, so a value kept by name can't pass between roles: the lone programs declare          MgGainL / MgTintL, which no card's MTR sets; the shared ones MgGainS / MgTintS, which only SF1 and SV1          set ({SIBLING}); the reference ones MgGainR / MgTintR, set to {INIT}. The only value that could leak by          name is the siblings' {SIBLING} onto SF0 and SV0, which reads sibling's value, never initializer"
+        "uniform names by role, so a value kept by name can't pass between roles: the lone programs declare \
+         MgGainL / MgTintL, which no card's MTR sets; the shared ones MgGainS / MgTintS, which only SF1 and SV1 \
+         set ({SIBLING}); the reference ones MgGainR / MgTintR, set to {INIT}. The only value that could leak by \
+         name is the siblings' {SIBLING} onto SF0 and SV0, which reads sibling's value, never initializer"
     );
     let _ = writeln!(
         s,
