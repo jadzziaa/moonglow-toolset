@@ -1037,7 +1037,7 @@ fn a_job_of_unknown_progress_has_a_moving_mark() {
         })
         .collect();
     assert!(words.iter().any(|w| w.starts_with("Co") && w.ends_with('…')), "{words:?}");
-    let bar = rects(&h).into_iter().find(|r| r.fill == t.inset).expect("the bar");
+    let bar = rects(&h).into_iter().find(|r| r.fill == t.track).expect("the bar");
     assert_eq!(bar.rect.width(), status::JOB_BAR.x);
 }
 

@@ -6,7 +6,7 @@
 //! name = "Moonlit"
 //! base = "dark"          # the theme it changes: "dark" or "light"
 //!
-//! [colors]               # any of the 89 tokens, by the stylesheet's name
+//! [colors]               # any of the 90 tokens, by the stylesheet's name
 //! panel = "#1b1f2a"
 //! accent-fill = "#2b4f8c"
 //!
@@ -280,7 +280,7 @@ impl UserTheme {
         Ok(Parsed { theme, warnings })
     }
 
-    /// The theme as a file: its name and base, every token (all 89, in the
+    /// The theme as a file: its name and base, every token (all 90, in the
     /// order of the stylesheet), and the editors' colors it sets (those it
     /// does not set are written as comments, to start from). What
     /// [`UserTheme::parse`] reads back equal.
@@ -542,9 +542,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_89_tokens_and_each_is_set_and_read_by_name() {
-        assert_eq!(Tokens::NAMES.len(), 89);
-        assert_eq!(Tokens::DARK.all().len(), 89);
+    fn there_are_90_tokens_and_each_is_set_and_read_by_name() {
+        assert_eq!(Tokens::NAMES.len(), 90);
+        assert_eq!(Tokens::DARK.all().len(), 90);
         let mut t = Tokens::DARK;
         for name in Tokens::NAMES {
             assert_eq!(t.get(name), Tokens::DARK.all().iter().find(|a| a.0 == *name).map(|a| a.1));
@@ -686,7 +686,7 @@ mod tests {
     }
 
     #[test]
-    fn save_theme_as_writes_all_89_tokens_and_reads_back_equal() {
+    fn save_theme_as_writes_all_90_tokens_and_reads_back_equal() {
         for base in Theme::ALL {
             let mut theme = UserTheme::built_in(base);
             theme.name = "Mine \"quoted\" \\ é".into();
@@ -697,7 +697,7 @@ mod tests {
             let text = theme.to_toml();
             let colors = text.split("[colors]").nth(1).unwrap().split("\n[").next().unwrap();
             let set = colors.lines().filter(|l| l.contains(" = \"#")).count();
-            assert_eq!(set, 89, "{text}");
+            assert_eq!(set, 90, "{text}");
             let back = UserTheme::parse(&text).unwrap();
             assert_eq!(back.warnings, vec![]);
             assert_eq!(back.theme, theme, "{text}");

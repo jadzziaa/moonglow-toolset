@@ -3,7 +3,7 @@ type: Manual Page
 title: Options
 description: The Options tab page by page (folders and the NWSync upload command, area, general with Open editors (as tabs or as floating windows), the theme, the graphics backend, script editor with its tips over names, conversation editor, sounds, verify, language, keyboard, updates with installing them automatically and pre-releases), theme files, and where the settings are kept.
 tags: [manual, options]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T07:57:37Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T15:31:11Z }
 ---
 
 # Options
@@ -545,8 +545,8 @@ window:
   size that Ctrl with + and - made before 5.2, without this setting,
   becomes its nearest size here the first time 5.2 starts.
 - **Theme**: the colors of the interface. The list shows **Dark** (the
-  default), **Light** (light gray panels and bars, dark text, the same
-  blue for what is chosen), and then each theme file in the themes
+  default), **Light** (white panels and fields on a light gray
+  ground, dark text, the same blue for what is chosen), and then each theme file in the themes
   folder, by its name (see [Theme Files](#theme-files)). The theme
   changes when OK closes Options, in every window, as Interface size
   does. Cancel leaves it as it was. What a 3D view, a model preview, or a
@@ -564,7 +564,7 @@ window:
     not checked, because it must be faint. If the file does not read,
     Options tells you why, with the line.
   - **Save Theme As…** writes the theme in use (Dark, Light, or a theme
-    file) to a new file, with all 89 colors. The file has the name that
+    file) to a new file, with all 90 colors. The file has the name that
     you give it. Use it as a start for a theme of your own.
   - **Open Themes Folder** opens the themes folder in your file manager.
     Moonglow makes the folder if it is not there.
@@ -1114,11 +1114,11 @@ pc = "#7fc8ff"
 ```
 
 - **`base`** is necessary. A theme file changes only one theme.
-- **`[colors]`** sets any of the 89 colors of the interface, by the
+- **`[colors]`** sets any of the 90 colors of the interface, by the
   name of each. Write each color as `"#rrggbb"`, or as `"#rrggbbaa"`
   with an opacity. A color that the file does not set keeps the color
   of the base theme. To see all the names, choose a theme and click
-  **Save Theme As…**. The file that it writes has all 89 names. Some names:
+  **Save Theme As…**. The file that it writes has all 90 names. Some names:
   `base` (behind the docks), `panel` (the panels and windows), `bar`
   (the bars and tab bars), `raised` (buttons), `inset` (text fields),
   `text`, `text-2`, `text-3` (strong to weak text), `accent` (lines

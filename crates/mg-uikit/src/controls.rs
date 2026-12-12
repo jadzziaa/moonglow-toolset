@@ -642,7 +642,7 @@ pub fn code_frame() -> egui::Frame {
 
 /// A slider in the theme (the mock's `.slider`): egui's [`egui::Slider`]
 /// (its drag, keys, value field and accessible value are egui's), drawn in
-/// a scope where its rail is an `inset` well, the part up to its thumb
+/// a scope where its rail is filled `track` (an `inset` well in dark), the part up to its thumb
 /// `accent-fill`, and its thumb ringed in `slider-thumb-ring` (none in dark) and filled
 /// `slider-thumb`, at rest, under the pointer or held (M4's U25: at rest it
 /// had been the rail's color, egui filling both alike); [read only](read_only), quiet in
@@ -672,7 +672,7 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
         // in `slider-thumb-ring` (none in dark) once painted; the text
         // stroke is the value's text, `text`. egui fills the
         // rail with the resting state's fill as well: the rail, the first
-        // shape the slider paints, is filled again as the `inset` well
+        // shape the slider paints, is filled again `track`
         // once painted. M4's U25 settled the thumb at rest, which had
         // been the rail's color.)
         w.inactive.bg_fill = t.slider_thumb;
@@ -686,7 +686,7 @@ pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> Response {
         let first = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx());
         let r = ui.add(slider);
         let end = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx());
-        rail_as_well(ui.ctx(), layer, first, end, t.slider_thumb, t.inset, t.slider_thumb_ring);
+        rail_as_well(ui.ctx(), layer, first, end, t.slider_thumb, t.track, t.slider_thumb_ring);
         r
     })
     .inner
@@ -1294,7 +1294,7 @@ mod tests {
 
     /// The slider's thumb at rest is `slider-thumb` (the mock's `text-2`;
     /// white in light), not the rail's color, and the rail stays the
-    /// `inset` well, in both themes (M4's U25 settled it).
+    /// `track`, in both themes (M4's U25 settled it).
     #[test]
     fn a_slider_s_thumb_at_rest_is_not_the_rail_s_color() {
         for theme in crate::Theme::ALL {
@@ -1311,7 +1311,7 @@ mod tests {
                 .collect();
             let rail = rects.iter().max_by(|a, b| a.rect.width().total_cmp(&b.rect.width()));
             let rail = rail.expect("the rail");
-            assert_eq!(rail.fill, t.inset, "{theme:?}: the rail");
+            assert_eq!(rail.fill, t.track, "{theme:?}: the rail");
             // (The thumb: the shortest across, standing taller than the
             // rail.)
             let thumb = (rects.iter().filter(|r| r.rect.height() > rail.rect.height()))

@@ -1517,7 +1517,7 @@ pub(crate) fn reactions_panel(app: &mut Moonglow, ui: &mut Ui, editor: Option<&T
                         egui::pos2(bar_left, cy - 3.0),
                         egui::pos2(bar_right, cy + 3.0),
                     );
-                    ui.painter().rect_filled(bar, 2.0, t.inset);
+                    ui.painter().rect_filled(bar, 2.0, t.track);
                     let edge = if selected { t.on_fill.gamma_multiply(0.3) } else { t.line_soft };
                     ui.painter().rect_stroke(
                         bar,

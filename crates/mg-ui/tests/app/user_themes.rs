@@ -306,7 +306,7 @@ fn the_old_light_theme_setting_reads_as_the_light_theme() {
 }
 
 /// Save Theme As writes the theme in use (a file's, or the built-in one)
-/// with all 89 tokens, named after its file, in the themes folder; the
+/// with all 90 tokens, named after its file, in the themes folder; the
 /// list shows it at once. Open Themes Folder opens the folder.
 #[test]
 fn save_theme_as_writes_the_theme_in_use_and_open_themes_folder_shows_it() {

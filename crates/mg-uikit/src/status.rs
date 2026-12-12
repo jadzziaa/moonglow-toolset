@@ -934,7 +934,7 @@ pub const JOB_MARK_PERIOD: f64 = 1.6;
 pub const JOB_MARK_FRAME: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// A running job in the Status Bar (`.sb-job`): its words in `text-2`, a
-/// 60 by 4 bar in an `inset` well with the part done in `accent` (none
+/// 60 by 4 bar on a `track` with the part done in `accent` (none
 /// done where it is not given: the bar empty, still); made with
 /// [`StatusJob::unknown`], where how far it is is not known, a
 /// [`JOB_MARK`] wide `accent` mark going to and fro along the bar (a
@@ -1049,7 +1049,7 @@ impl egui::Widget for StatusJob {
                 pos2(rect.left() + words + JOB_GAP, rect.center().y - JOB_BAR.y / 2.0),
                 JOB_BAR,
             );
-            p.rect_filled(bar, 2, t.inset);
+            p.rect_filled(bar, 2, t.track);
             match self.done {
                 Some(done) => {
                     let part =

@@ -25,7 +25,7 @@ const fn rgba(r: u8, g: u8, b: u8, alpha: f32) -> Color32 {
 }
 
 /// `raised`'s two values (dark, light), which [`Tokens::title_bar`] shares.
-const RAISED: (Color32, Color32) = (hex(0x30353c), hex(0xc9ced5));
+const RAISED: (Color32, Color32) = (hex(0x30353c), hex(0xe5e8ec));
 
 macro_rules! tokens {
     ($( $(#[doc = $doc:literal])* $name:ident: $css:literal = $dark:expr, $light:expr; )*) => {
@@ -79,11 +79,11 @@ macro_rules! tokens {
 tokens! {
     // --- surfaces
     /// Behind the docks; the 3D view's surround.
-    base: "base" = hex(0x15171a), hex(0xc4c9d0);
+    base: "base" = hex(0x15171a), hex(0xdfe3e8);
     /// Dock and editor bodies; windows and popovers.
-    panel: "panel" = hex(0x1e2125), hex(0xe4e7eb);
+    panel: "panel" = hex(0x1e2125), hex(0xffffff);
     /// The top bar, tab bars, editor headers, the status bar; table headers.
-    bar: "bar" = hex(0x262a2f), hex(0xd8dce1);
+    bar: "bar" = hex(0x262a2f), hex(0xf3f5f7);
     /// A window's title bar: dialogs' title rows, floating windows' tab
     /// bars and their tabs behind (`raised`'s values, a step above the
     /// body where `bar` is hardly one).
@@ -91,19 +91,19 @@ tokens! {
     /// Buttons, combo boxes, toggles that are off.
     raised: "raised" = RAISED.0, RAISED.1;
     /// The same, hovered.
-    raised_hover: "raised-hover" = hex(0x3b414a), hex(0xbcc2ca);
+    raised_hover: "raised-hover" = hex(0x3b414a), hex(0xd8dce1);
     /// Text fields, list wells, the code editor.
-    inset: "inset" = hex(0x131518), hex(0xf4f5f7);
+    inset: "inset" = hex(0x131518), hex(0xffffff);
     /// The 1 px separators between regions.
-    line: "line" = hex(0x0c0d0f), hex(0xadb3bb);
+    line: "line" = hex(0x0c0d0f), hex(0xcdd3da);
     /// Control borders, rules inside a panel.
-    line_soft: "line-soft" = hex(0x383d45), hex(0xb9bfc7);
+    line_soft: "line-soft" = hex(0x383d45), hex(0xdce1e6);
     /// A hovered tree, list or popover row.
-    hover_row: "hover-row" = hex(0x2a2e34), hex(0xd5d9df);
+    hover_row: "hover-row" = hex(0x2a2e34), hex(0xeef2f6);
     /// The code editor's current line.
-    current_line: "current-line" = hex(0x1b1e22), hex(0xe9edf3);
+    current_line: "current-line" = hex(0x1b1e22), hex(0xf4f8fd);
     /// Under a 3D view's overlays (buttons, labels, the compass ring).
-    overlay: "overlay" = rgba(21, 23, 26, 0.86), rgba(232, 235, 239, 0.90);
+    overlay: "overlay" = rgba(21, 23, 26, 0.86), rgba(255, 255, 255, 0.90);
 
     // --- text
     /// Primary text, field labels.
@@ -160,9 +160,9 @@ tokens! {
     /// Its mark or text (dark: [`Tokens::text_off`]).
     on_fill_off: "on-fill-off" = hex(0x5f6672), hex(0x7189a3);
     /// A hovered document or dock tab (`#2b2f35`).
-    tab_hover: "tab-hover" = hex(0x2b2f35), hex(0xdee1e6);
+    tab_hover: "tab-hover" = hex(0x2b2f35), hex(0xeef1f4);
     /// The lines between a table's cells (`#25292e`).
-    cell_line: "cell-line" = hex(0x25292e), hex(0xd3d7dc);
+    cell_line: "cell-line" = hex(0x25292e), hex(0xe5e9ee);
     /// A table's selected cell, under an accent outline (`#1a2a3a`).
     cell_select: "cell-select" = hex(0x1a2a3a), hex(0xd3e2f2);
     /// A table's cells chosen together (the Table board's `.c.rng`,
@@ -174,23 +174,23 @@ tokens! {
     /// Text on [`Tokens::select`]: the 3D view's name tag.
     on_select: "on-select" = hex(0x15171a), hex(0x15171a);
     /// A scroll bar's thumb (dark: [`Tokens::raised_hover`]).
-    scroll_thumb: "scroll-thumb" = hex(0x3b414a), hex(0xb3b9c2);
+    scroll_thumb: "scroll-thumb" = hex(0x3b414a), hex(0xcdd3da);
     /// The same, hovered or dragged (`#555c67`).
-    scroll_thumb_hover: "scroll-thumb-hover" = hex(0x555c67), hex(0x8d949e);
+    scroll_thumb_hover: "scroll-thumb-hover" = hex(0x555c67), hex(0xa3abb5);
     /// The hairlines above and below the code editor's current line
     /// (`#262a30`).
-    current_line_edge: "current-line-edge" = hex(0x262a30), hex(0xdce1e8);
+    current_line_edge: "current-line-edge" = hex(0x262a30), hex(0xe3e9f1);
     /// Selected text in the code editor (`#264f78`).
     code_select: "code-select" = hex(0x264f78), hex(0xadd6ff);
     /// The line inside a color swatch, around its color.
     swatch_line: "swatch-line" = rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.25);
     /// A key cap's fill (dark: [`Tokens::raised`], light:
     /// [`Tokens::inset`]); its border is [`Tokens::line_soft`].
-    key_bg: "key-bg" = hex(0x30353c), hex(0xf4f5f7);
+    key_bg: "key-bg" = hex(0x30353c), hex(0xffffff);
     /// A key cap's text (dark: [`Tokens::text`], light: [`Tokens::text_2`]).
     key_text: "key-text" = hex(0xe6e8ec), hex(0x363c44);
     /// A tooltip's fill (dark: [`Tokens::base`], light: [`Tokens::inset`]).
-    tooltip_bg: "tooltip-bg" = hex(0x15171a), hex(0xf4f5f7);
+    tooltip_bg: "tooltip-bg" = hex(0x15171a), hex(0xffffff);
     /// A switch's track when off (dark: [`Tokens::raised_hover`]); on, it
     /// is [`Tokens::accent_fill`].
     switch_off: "switch-off" = hex(0x3b414a), hex(0xa9b0b9);
@@ -199,14 +199,18 @@ tokens! {
     switch_knob: "switch-knob" = hex(0xaab0ba), hex(0xffffff);
     /// A slider's thumb (dark: [`Tokens::text_2`]).
     slider_thumb: "slider-thumb" = hex(0xaab0ba), hex(0xffffff);
+    /// A track: a slider's rail past its thumb, a progress bar's and a
+    /// meter's ground (dark: [`Tokens::inset`]; light: [`Tokens::line`],
+    /// since the light theme's wells are its white panel).
+    track: "track" = hex(0x131518), hex(0xcdd3da);
     /// A tree's indent guides: the 1 px lines down the column of each
     /// level's arrow (the Conversation board's `--guide`, `#2c3036`; the
     /// light theme's not on a board, made as far from its panel).
-    guide: "guide" = hex(0x2c3036), hex(0xcdd2d8);
+    guide: "guide" = hex(0x2c3036), hex(0xe4e8ed);
     /// The same on a hovered row, over [`Tokens::hover_row`] (on no board:
     /// made as far from it as `guide` is from the panel, so a guide stays
     /// in sight under the pointer).
-    guide_hover: "guide-hover" = hex(0x3a3f47), hex(0xbcc2ca);
+    guide_hover: "guide-hover" = hex(0x3a3f47), hex(0xccd3db);
     /// The same on the selected row, over [`Tokens::accent_fill`] (the
     /// Conversation board's `rgba(255, 255, 255, 0.18)`).
     guide_on_fill: "guide-on-fill" = rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.18);
@@ -258,7 +262,7 @@ tokens! {
     /// The same, lit.
     handle_start_arrow_lit: "handle-start-arrow-lit" = hex(0xff8f8f), hex(0xff8f8f);
     /// Under a handle's readout or name chip (section 11.5).
-    chip: "chip" = rgba(12, 13, 15, 0.86), rgba(232, 235, 239, 0.92);
+    chip: "chip" = rgba(12, 13, 15, 0.86), rgba(255, 255, 255, 0.92);
     /// The chip's 1 px rim (none in the dark theme).
     chip_rim: "chip-rim" = Color32::TRANSPARENT, rgba(20, 23, 27, 0.18);
 
@@ -468,8 +472,8 @@ mod tests {
     fn contrast_is_wcag_s() {
         assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
         assert!((contrast(Color32::WHITE, Color32::WHITE) - 1.0).abs() < 0.001);
-        // The light theme's text on panel, as the mockups' ratios give it.
-        assert!((contrast(Tokens::LIGHT.text, Tokens::LIGHT.panel) - 14.49).abs() < 0.02);
+        // The light theme's text on its white panel (Crisp, 2026-12-12).
+        assert!((contrast(Tokens::LIGHT.text, Tokens::LIGHT.panel) - 17.98).abs() < 0.02);
         assert!((contrast(Tokens::DARK.text_3, Tokens::DARK.bar) - 4.55).abs() < 0.02);
     }
 }

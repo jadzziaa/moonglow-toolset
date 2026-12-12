@@ -3,7 +3,7 @@ type: Proposal
 title: 'One look and one shell for the suite: the UI redesign'
 description: The approved redesign of Moonglow Toolset and Moonglow Viewer - the seven rules, every color token in dark and light, type and metrics, the shell and how it yields at small widths, the components, the icons, what the redesign does to each editor, the area view's handles (Fine Lines), the owner's rulings, the features it adds, what is decided but not drawn, the probable bugs found in today's app, and the milestones to build it (M1 the shared crate mg-uikit to M6 the viewer).
 tags: [proposal, ui, redesign, theme, tokens, shell, icons, gizmos, galleries, light-theme, viewer, mg-uikit]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-06T16:22:36Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T15:31:11Z }
 status: stable
 stale_after: 2027-03-01T00:00:00Z
 sources:
@@ -90,6 +90,8 @@ A panel's switch in the Status Bar shows or hides that panel wherever it is dock
 ## 4. Tokens, type and metrics
 
 All colors are named tokens on one root; the theme is the set of values. Dark is the default theme; the light theme is the second set, ruled in on 2026-11-10 (its values come from the Light Theme page's tokens board and are checked against the ratios in section 4.4). The names below are the stylesheet's; the Rust names are for M1 to choose, one-to-one.
+
+**The owner's ruling, 2026-12-12 ("light theme: replace"):** the light theme's surfaces, lines and their kin are **Crisp**, chosen from three directions: `--panel`, `--inset`, `--key-bg` and `--tooltip-bg` `#ffffff`, `--base` `#dfe3e8`, `--bar` `#f3f5f7`, `--raised` and `--title-bar` `#e5e8ec`, `--raised-hover` `#d8dce1`, `--line` `#cdd3da`, `--line-soft` `#dce1e6`, `--hover-row` `#eef2f6`, `--current-line` `#f4f8fd`, `--current-line-edge` `#e3e9f1`, `--tab-hover` `#eef1f4`, `--cell-line` `#e5e9ee`, `--scroll-thumb` `#cdd3da` (`#a3abb5` under the pointer), `--guide` `#e4e8ed` (`#ccd3db`), `--overlay` and `--chip` white at 0.90 and 0.92. The light values of those tokens in the tables below are the mockups' grays they replace; text, accent, status and syntax colors are unchanged, and so are the switch's track off and the slider thumb's ring (the ruling of 2026-11-25). A new token, `--track` (dark `--inset`, light `--line`), is the ground of a slider's rail and of the Status Bar's and the Faction Editor's bars, which an `--inset` well no longer shows on a white panel. Text on panel is 17.98:1 in light now (14.49 below).
 
 ### 4.1 Colors
 

@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T14:30:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T15:31:11Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -826,7 +826,13 @@ Nothing open.
 
 ## The main window and its panes
 
-- **The light theme's own colors:** it is the redesign's Light theme
+- **The light theme's own colors:** the owner chose Crisp (white panels
+  and fields on a light gray ground) from three directions and ruled
+  that it replace the Light theme's grays (12 December 2026); its
+  surfaces, lines and their kin are `mg-uikit`'s light tokens now, and a
+  new `track` token keeps a slider's rail and the bars of the Status Bar
+  and the Faction Editor visible on the white panel. It is the
+  redesign's Light theme otherwise
   (`mg-uikit`'s tokens, since its M2; this entry said egui's); the script
   editor's syntax colors and the conversation editor's line colors
   follow it, the Faction Editor's sliders keep Aurora's red and blue
