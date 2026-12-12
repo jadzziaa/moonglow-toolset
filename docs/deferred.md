@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T11:12:19Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T13:24:19Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -806,10 +806,14 @@ Nothing open.
   run: cards of ours with a material of parameters alone and no hint,
   beside Moonglow's, need the game client. (S)
 
-- **The own image of a texture whose MTR names another image is decoded
-  beside it** (`own_image_mean` in `mg-render`'s `renderer.rs`, for the
-  mean a static mesh goes by; READ, not measured): load, not frame;
-  measured when something says it costs. (S, December 2026)
+- **An image several MTRs name as their `texture0` is read and uploaded
+  once for each MTR:** `Renderer`'s texture cache keys an entry by the
+  name a mesh asks for, the MTR's, so the ten `*_pel` MTRs of a
+  builder's hak that all name one `texture0` read and upload that image
+  ten times. Deferred as beyond the ask (item 8 was `own_image_mean`'s
+  decode) and because sharing one GPU texture between names changes how
+  `kept.rs` counts texture memory and evicts. Found while measuring item 8,
+  not measured itself. (December 2026)
 
 ## The main window and its panes
 
@@ -1520,6 +1524,21 @@ is not taken for a new gap.
   are laid: it is taken at the first late or additive draw, and no such draw
   receives shadows, so `lay_shadows!` runs on it first. (Filed 2026-12-01
   as "The scene is resolved twice".)
+
+- **The own image of a texture whose MTR names another image is
+  decoded beside it, as it is** (the orchestrator's ruling, 2026-12-12,
+  "item 8: close as measured"): `own_image_mean` in `mg-render`'s
+  `renderer.rs` decodes that image whole for one mean. Measured on this
+  machine under the quiet lock, seven runs each: a scene's cold texture
+  load took median 73.8 ms before and 75.5 ms after a header-only reading
+  (4 models), 144.6 and 149.6 ms (33 models, 6 haks), 170.8 and 168.8 ms
+  (33 models, 216 haks), the spread of each set 4 to 16 ms; the function
+  alone went from 0.4 to 2.6 ms to 0.03 to 0.9 ms a scene. No MTR of the
+  base game takes the path; a builder's 216 haks have 54. The header
+  readers it took (about 1,000 lines beside `mg-image`'s) also gave a
+  file truncated past its header the header's mean where the decode
+  failed and gave 1. Not taken; the patch is kept out of the repository.
+  (Filed December 2026.)
 
 - **A row whose STRING_REF no talk table has is left out, not shown as
   `BadStrRef(N)`** (the owner's ruling SB-2 A, 2026-12-09): read on the
