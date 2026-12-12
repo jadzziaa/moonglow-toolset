@@ -860,6 +860,43 @@ mod keyed_tests {
         }
     }
 
+    /// At a point given, the menu opens there (an area's selection), and
+    /// with an id of its own (two menus on one response) the same rule.
+    #[test]
+    fn the_menu_key_opens_at_a_point_and_under_an_id_of_its_own() {
+        let at = egui::pos2(220.0, 150.0);
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(400.0, 300.0)).build_ui(
+            move |ui| {
+                let row = ui.button("Row");
+                let keyed = row.has_focus() && ui.input_mut(super::take_menu_key);
+                super::context_menu_keyed_at(&row, keyed.then_some(at), |ui| {
+                    let _ = ui.button("Here");
+                });
+                let other = ui.button("Other");
+                super::context_menu_id(&other, egui::Id::new("own"), |ui| {
+                    let _ = ui.button("Its own");
+                });
+            },
+        );
+        h.run();
+        h.get_by_label("Row").focus();
+        h.run();
+        press(&mut h, egui::Key::F10, egui::Modifiers::SHIFT);
+        let here = h.get_by_label("Here").rect();
+        assert!((here.left() - at.x).abs() < 20.0 && (here.top() - at.y).abs() < 20.0, "{here:?}");
+        assert_eq!(focused_label(&h).as_deref(), Some("Here"));
+        press(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(h.query_by_label("Here").is_none());
+        assert_eq!(focused_label(&h).as_deref(), Some("Row"));
+        h.get_by_label("Other").focus();
+        h.run();
+        press(&mut h, egui::Key::Menu, egui::Modifiers::NONE);
+        assert_eq!(focused_label(&h).as_deref(), Some("Its own"));
+        assert!(h.query_by_label("Here").is_none());
+        press(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(focused_label(&h).as_deref(), Some("Other"));
+    }
+
     /// The key with nothing focused, or another widget focused, opens no
     /// menu.
     #[test]

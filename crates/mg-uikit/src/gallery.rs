@@ -1132,6 +1132,34 @@ mod tests {
         7.0 * s.chars().count() as f32
     }
 
+    /// The context menu's key on a grid whose cursor's cell is out of
+    /// sight brings the cell into sight and opens its menu there.
+    #[test]
+    fn the_menu_key_opens_the_cursor_s_cell_s_menu_out_of_sight() {
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        let mut h = egui_kittest::Harness::builder().with_size(vec2(300.0, 200.0)).build_ui(|ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let grid = GalleryGrid::new(Id::new("grid"), 60, 64.0).cursor(Some(50));
+                grid.name("Pictures").show(ui, |ui, i, _, _, r, state| {
+                    crate::context_menu_keyed(r, state.menu, |ui| {
+                        let _ = ui.button(format!("Menu of {i}"));
+                    });
+                });
+            });
+        });
+        h.run();
+        h.get_by_label("Pictures").focus();
+        h.run();
+        h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
+        for _ in 0..6 {
+            h.run();
+        }
+        let row = h.get_by_label("Menu of 50");
+        assert!(row.accesskit_node().is_focused(), "its first row has the keys");
+        assert!(h.query_by_label_contains("Menu of 4").is_none(), "only the cursor's");
+        assert!(h.query_by_label("Menu of 0").is_none());
+    }
+
     #[test]
     fn a_name_of_one_word_is_one_line_cut_with_an_ellipsis() {
         let lines = name_lines("Bookshelf", 1000.0, 2, &mut fixed);
