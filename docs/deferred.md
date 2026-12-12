@@ -3,7 +3,7 @@ type: Backlog
 title: 'Deferred: what was left out, for a decision later'
 description: What finished work left undone or unchecked, filed by area of the program (an entry's last words say which report, issue or review it came from), each awaiting a verdict - fix, add or drop; what is settled by decision or design is gathered at the end.
 tags: [backlog, deferred, after-parity]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T13:24:19Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T14:30:00Z }
 ---
 
 # Deferred: what was left out, for a decision later
@@ -844,15 +844,14 @@ Nothing open.
   on a dark card is left to the owner, who ruled on the gallery's rims.
   What else a builder who uses it finds wanting waits on that builder.
   (S) (a senior builder's review, October 2026)
-- **The Menu key and Shift+F10 for every context menu:** the row-copy
-  lists, the inventories, the equipment slots, the text menus, the
-  read-only GFF rows, and the Problems headings open their menu from
-  the keyboard, and the module tree, the palette, the Resources list,
-  the hak editor, the galleries, a table's column heading, Open Script,
-  and a conversation's line do not. One rule for all is
-  a change to each list's focus and keys. (M, beyond what was asked:
-  the context menu rework of 2026-12-08 reworked the menus' rows,
-  [the model](context-menus-proposal.md#7-deferred))
+- **The document tabs' menu by the keyboard:** Shift+F10 and the Menu
+  key open every other context menu with a Tab stop, but a document
+  tab is no Tab stop: egui_dock draws the tabs and their menu
+  (`TabViewer::context_menu`), and only a right click opens it. Most
+  of its rows have keys (Ctrl+W, Ctrl+Shift+M, Ctrl+\\) or are on the
+  file's row of the module tree (Rename).
+  (S, beyond what was asked: a change to the vendored egui_dock's tab
+  bar, its focus and keys; the menus by the keyboard of 2026-12-12)
 - **Open in Moonglow Viewer on a placed object's row of the module
   tree:** the area view's menu of the same object has it, and the
   tree's row and the Outliner's have not. (S, beyond what was asked: a

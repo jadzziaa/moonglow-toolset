@@ -3,7 +3,7 @@ type: Manual Page
 title: The main window
 description: The main window - the Top Bar, the menus, Quick Open (go to a resource or a command by its name; the Command Palette is Quick Open among the commands), keyboard shortcuts, the three docks (what they hold, folding, the Right Dock's sections, the Properties panel and its states, tool sections) and how they yield in narrow and wide windows, the module tree (names, ResRefs, tags and file extensions), the Outliner (an area's start location and placed objects by kind, with the show or hide eyes; folding it to its header), tabs, editor groups, floating windows, dialogs, Escape, undo and redo, the palette and the galleries, the resource browser, the model viewer, Open in Moonglow Viewer (the right-click item, the scratch folder, and where the Viewer is found), the Bottom Dock (Problems and its filter, Search Results, the report tabs, the log), the Status Bar (switches, hints, counts and the running job), updates (the check and installing an update from the app), and screen readers and desktop agents.
 tags: [manual, window, shortcuts]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T10:04:53Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T13:15:00Z }
 ---
 
 # The main window
@@ -122,6 +122,40 @@ right-click menus, and their submenus. Turn the mouse wheel over the
 menu, or drag its scroll bar, to show more rows. When the keys mark a
 row that is out of view, the menu scrolls to show that row. Each time
 a menu opens, it shows its first rows.
+
+**Right-click menus by the keyboard.** Shift+F10, or the Menu key of
+the keyboard, opens the right-click menu of what has the keyboard. The
+menu opens under the row, not at the pointer, and its first row is
+marked. Choose a row as in the menus of the Top Bar. Escape closes the
+menu, and the keyboard goes back to what had it. The menu is the one
+that a right click on the same thing gives:
+
+- In a list that takes the arrow keys (the module tree, the Outliner, a
+  palette, the Resources list, the Prefabs list, a hak, Open Script,
+  the blueprint list of an inventory, the contents and the equipment of
+  an inventory), the menu of the row at the cursor. On the heading of a
+  group or a category, the menu of that heading.
+- In a gallery, the menu of the picture at the cursor. If the picture is
+  out of view, the gallery scrolls to it first.
+- In a table, the menu of the column heading of the cell that is
+  selected. In a conversation, the menu of the line that is selected.
+- In an area view, the menu of the selection, at the first object
+  selected. With nothing selected, the menu of the ground at the middle
+  of the view. In Select Tiles and with a tile brush, the menu of the
+  first tile selected.
+- On a control of the area's header (Fog, Paint, Grid, and the others),
+  the menu of that control.
+- In a text field, Cut, Copy, Paste, and Select All.
+
+The places that have no Tab stop have their menu only by a right click.
+Their rows are also elsewhere: the grip under the Areas group (also in
+the menu of the Areas heading), the title bar of a floating window (also
+on its buttons), the empty room under a palette and the empty part of
+the Right Dock's bar (also in the menus of the headings and of the
+tabs), and the tabs of the documents (most of their rows have keys, and the
+file's row of the module tree has Rename).
+While you type a name in Open Script, Shift+F10 opens the menu of the
+field.
 
 ## Quick Open
 
@@ -280,7 +314,7 @@ still type on German and French keyboards.
 | Ctrl+Shift+P | Command Palette (Quick Open among the commands). |
 | Delete | If you reached the contents of an inventory by Tab or by a click, Delete removes the items that are selected, in one step. On the equipment of a creature, it unequips the slot at the cursor ([Blueprints](05-blueprints.md#creatures)). |
 | Space | If you reached the page of items of a store by Tab or by a click, Space turns the Infinite of the selected items on or off. In a list of check boxes (feats, spells), Space ticks the row at the cursor of the list. |
-| Shift+F10 | Open the right-click menu of the row or field that has the keyboard. For a row of an inventory, the menu opens under the row. |
+| Shift+F10, the Menu key | Open the right-click menu of what has the keyboard: the row at the cursor of a list, the module tree, a palette or a gallery, the selection of an area view, or a field ([Menus](#menus)). |
 | Tab, Shift+Tab | Go to the next or the previous control. A list is one stop, and you reach its rows with the arrows. In a dialog or a wizard on top (also a tool window), Tab goes round: after the last control it goes to the first, and Shift+Tab goes the other way. If nothing is chosen, Tab goes to the first control of the dialog. |
 
 **Copy, cut, and paste** have two keys each. One is the usual key. The

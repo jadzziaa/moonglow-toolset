@@ -4,7 +4,7 @@ title: 'Context menus: one model'
 description: The right-click menus of Moonglow Toolset inventoried (about 48, in the area view, the module tree, the tabs, the palette, and the editors' lists), what differed among them, and the one model they are rebuilt to on the branch ui-context-menus - eleven groups in a fixed order drawn by the kit (mg_uikit::menu_groups), one label for one command, keys at a row's right, rows that cannot apply left out, Properties last - with the renames, what is kept on purpose, what is deferred, and nine rulings for the owner (CM-1 to CM-9), each built as its recommendation behind a switch.
 tags: [proposal, ui, menus, context-menu, kit, style]
 status: draft
-generated: { by: claude-code/claude-fable-5-2, at: 2026-12-08T23:17:16Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T13:15:00Z }
 stale_after: 2027-03-01T00:00:00Z
 sources:
   - id: request
@@ -232,6 +232,10 @@ Five things came up that are beyond the request. They are in
 - **The Menu key and Shift+F10 for every context menu.** Some lists
   open their menu from the keyboard and some do not. One rule for all
   is a change to each list's focus and keys.
+  Done on 2026-12-12: every context menu with a Tab stop opens by the
+  keys, at the cursor's row or the selection, through one rule of the
+  kit (`mg_uikit::keyed_menu`). The document tabs' menu waits in
+  [deferred](deferred.md).
 - **Copy All Names in the menu of a model's textures.** The Appearance
   panel's texture menu has it and the model's has not. It is a new row.
 - **Open in Moonglow Viewer on a placed object's row of the module
