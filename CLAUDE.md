@@ -50,8 +50,11 @@ model compiler (`NWN_MDL_SPEC`, default `~/.local/share/moonglow-oracle/nwn-mdl-
 and Pillow (`python3`) for textures.
 `MOONGLOW_REQUIRE_CORPUS=1` turns skips into failures. `MOONGLOW_HAKS`
 (folders, separated as `PATH` is) adds a builder's haks to those the
-tests take as installed: the shader test's baseline is 102 of 102 with
-`~/Projects/tdod-module/build/hak`. `MG_TDOD` names that project for the
+tests take as installed: the shader test's baseline is 108 of 108 with
+`~/Projects/tdod-module/build/hak` (65 stock programs, again over TDoD's
+`inc_lighting`, and 43 of its own; tdod-module 83dd5396, 12 December
+2026), counted with `MOONGLOW_FULL_CORPUS=1`: an everyday run compiles
+one program in three. `MG_TDOD` names that project for the
 tests of it (`mg_testkit::builder_project`, the one way to its folder): no default, skipped unset.
 `MOONGLOW_USER_HAKS=1` has the shader test read the runner's own `hak/` too, which it leaves alone otherwise.
 

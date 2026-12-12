@@ -2,6 +2,10 @@
 
 ## 2026-12-12
 
+* **Update**: **The scene is resolved once in a frame that copies the framebuffer** (read; [deferred](deferred.md): the entry "The scene is resolved twice" moved to the settled ones). The first resolve has been cut while copying since bd7e538f9 (27 October 2026); the entry, written on 1 December, missed it. No code changed.
+
+* **Update**: **The shader test's baseline with TDoD's haks is 108 of 108** (`CLAUDE.md`): 65 stock programs, compiled again over TDoD's `inc_lighting`, and 43 of its own, at tdod-module 83dd5396, with `MOONGLOW_FULL_CORPUS=1`. The 102 of 21 October counted the same thing (the test has swept one program in three on an everyday run since it was written, so an everyday run here counts 36).
+
 * **Fix**: **Light shadows after an area of more than 64 lights' maps are drawn as finely as in a fresh window** (mg-render; closes the entry of [deferred](deferred.md), "The lights' shadow maps stay small after an area of many").
   * **Before**: the lights' shadow atlas (`LightMaps::hold`, shadow.rs) grew where a frame needed more maps and was never made smaller. After an area of more than 64 maps (the Prelude's `m0q1b` casts 106 by night) its tiles were 256 texels, not 512, and stayed so for every area drawn after by that renderer: the app keeps one renderer for all its area views, so until Moonglow was started again. Chapter 1's `prisonmainfloor` and `prisonsecondflr`, by night after the Prelude, differed from a fresh renderer's pictures by 24 and 17 pixels at 512 by 384 (Moonglow's own shaders; on 2026-11-30, with the game's, 39 pictures of the prison floors by 4 to 79 pixels).
   * **Now**: in a frame where none of the atlas's tiles is kept (another area's maps, or day's after night's), every tile is drawn anew anyway, and the atlas is laid out as a fresh renderer's is for the maps asked, smaller too. Otherwise it only grows, as before.
