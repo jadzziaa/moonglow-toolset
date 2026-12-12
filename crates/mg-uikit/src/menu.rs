@@ -140,7 +140,8 @@ pub fn context_menu_keyed_at<R>(
     keyed: Option<egui::Pos2>,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
-    keyed_menu(response, None, keyed, add)
+    let popup = egui::Popup::context_menu(response);
+    keyed_menu(popup, response, response.secondary_clicked(), keyed, add)
 }
 
 /// [`context_menu`] under a popup id of its own, `id`: where egui's for
@@ -152,12 +153,21 @@ pub fn context_menu_id<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
     let keyed = response.has_focus() && response.ctx.input_mut(take_menu_key);
-    keyed_menu(response, Some(id), keyed.then(|| response.rect.left_bottom()), add)
+    let popup = egui::Popup::context_menu(response).id(id);
+    let at = keyed.then(|| response.rect.left_bottom());
+    keyed_menu(popup, response, response.secondary_clicked(), at, add)
 }
 
-fn keyed_menu<R>(
+/// `popup`, a context menu of `response`'s (opened by a right click,
+/// `secondary`), opened also at `keyed` by the context menu's key, its
+/// first row given the keyboard and the keyboard given back as it
+/// closes ([`context_menu_keyed`]); in the menu's style, through
+/// [`menu_scroll`]. For a menu egui's `Popup` makes otherwise (one a
+/// press held opens too).
+pub fn keyed_menu<R>(
+    mut popup: egui::Popup<'_>,
     response: &Response,
-    id: Option<egui::Id>,
+    secondary: bool,
     keyed: Option<egui::Pos2>,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
@@ -172,15 +182,11 @@ fn keyed_menu<R>(
         }
         state = None;
     }
-    let mut popup = egui::Popup::context_menu(response);
-    if let Some(id) = id {
-        popup = popup.id(id);
-    }
     if let Some(at) = keyed {
         let back = ctx.memory(|m| m.focused());
         state = Some(Keyed { at, back, first: true, layer: None, give_back: false });
         popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
-    } else if response.secondary_clicked() {
+    } else if secondary {
         state = None;
     }
     let was_open = popup.is_open();

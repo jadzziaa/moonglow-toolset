@@ -16,10 +16,7 @@ const OPENERS: &[&str] = &[
 ];
 
 /// Openers that need no scroll of their own, with why.
-const EXEMPT: &[(&str, &str)] = &[
-    // The kit's header menu, which shows its rows through `menu_scroll`.
-    ("mg-ui/src/area_view/header.rs", "out.context_menu(|"),
-];
+const EXEMPT: &[(&str, &str)] = &[];
 
 /// The lines around an opener its menu's rows are shown in: from two
 /// lines above it to 40 below.
@@ -27,8 +24,8 @@ const ABOVE: usize = 2;
 const BELOW: usize = 40;
 
 /// Each opener of a menu in the source of `mg-ui` and `mg-uikit` has the
-/// kit's scroll (`show_menu` or `menu_scroll`) within the lines that show
-/// its rows.
+/// kit's scroll (`show_menu`, `menu_scroll` or `keyed_menu`) within the
+/// lines that show its rows.
 #[test]
 fn every_menu_goes_through_the_kit_s_scroll() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -58,7 +55,9 @@ fn every_menu_goes_through_the_kit_s_scroll() {
                 continue;
             }
             let around = &lines[i.saturating_sub(ABOVE)..(i + BELOW).min(lines.len())];
-            if !around.iter().any(|l| l.contains("show_menu") || l.contains("menu_scroll")) {
+            let kit =
+                |l: &&str| ["show_menu", "menu_scroll", "keyed_menu"].iter().any(|k| l.contains(k));
+            if !around.iter().any(kit) {
                 missing.push(format!("{name}:{}: {opener}", i + 1));
             }
         }

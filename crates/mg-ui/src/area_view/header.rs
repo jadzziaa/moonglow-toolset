@@ -976,13 +976,19 @@ pub(super) fn header(app: &mut Moonglow, ui: &mut Ui, view: &mut AreaView) {
         let name: Option<String> = at.and_then(|p| out.item_at(p)).map(str::to_string);
         ui.data_mut(|d| d.insert_temp(latched, name));
     }
+    // (By the context menu's key, the menu of the control with the
+    // keyboard, under it.)
+    let keyed = out.menu_key_item(ui.ctx()).map(|(name, at)| {
+        ui.data_mut(|d| d.insert_temp(latched, Some(name)));
+        at
+    });
     let mut asked = held_asked.get();
     if !own_menu.get() {
         let name: Option<String> = ui.data(|d| d.get_temp(latched)).flatten();
         let control = name.as_deref().and_then(header_menu::control_of);
         let any_hidden = !app.settings.hidden_area_tools.is_empty();
         let (snap, turn) = (&snap, &turn);
-        let chosen = out.context_menu(|ui| {
+        let chosen = out.context_menu_keyed(keyed, |ui| {
             header_menu::control_menu(ui, control, any_hidden, |ui| {
                 // (The settings of the snaps: on or off, and the step.)
                 match control.map(|c| c.name) {
@@ -1652,14 +1658,17 @@ fn grid_toggle(
     let button =
         KitButton::new(Some(crate::icons::GRID), names::GRID).toggle(on).icon_only(true).tip(tip);
     let r = ui.add(at.on(button));
-    own_menu.set(own_menu.get() || r.secondary_clicked());
+    // (Its menu by the context menu's key too, with the keyboard on it.)
+    let keyed = r.has_focus() && ui.input_mut(mg_uikit::take_menu_key);
+    own_menu.set(own_menu.get() || r.secondary_clicked() || keyed);
     let (clicked, menu) = held_menu(ui, &r);
     if clicked {
         on = !on;
     }
     let mut v = squares.get();
     let width = r.rect.width();
-    menu.style(mg_uikit::menu_style).show_menu(|ui| {
+    let at = keyed.then(|| r.rect.left_bottom());
+    mg_uikit::keyed_menu(menu, &r, r.secondary_clicked(), at, |ui| {
         ui.set_min_width(width);
         let chosen = header_menu::control_menu(ui, names::find(names::GRID), false, |ui| {
             mg_uikit::menu_check(ui, &mut on, names::GRID).on_hover_text("Show the tile grid");

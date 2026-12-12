@@ -97,6 +97,52 @@ fn a_right_click_on_the_header_gives_the_control_s_menu() {
     h.get_by_label("Show Every Control");
 }
 
+/// The context menu's key on a header control with the keyboard gives its
+/// menu, the rows a right click on it gives, under it, its first row with
+/// the keyboard; Escape gives the keyboard back to the control. A tool on
+/// the shelf the same, and Grid its own menu.
+#[test]
+fn the_context_menu_s_key_on_a_header_control_gives_its_menu() {
+    use crate::menu_groups::{focused_label, press_menu_key};
+    let Some((mut h, _)) = area_ui_harness("toolbar-menu-key") else { return };
+    h.set_size(egui::vec2(3000.0, 800.0));
+    settle(&mut h);
+    let rows = |h: &Harness<'_, Moonglow>, last: &str| menu_items(h, last);
+    for (group, name) in [(AREA_HEADER, "Fog"), ("Area tools", "Paint")] {
+        h.get_by_label(group).get_by_label(name).click_secondary();
+        h.run_steps(3);
+        let hide = format!("Hide {name}");
+        let clicked = rows(&h, &hide);
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        for menu in [false, true] {
+            h.get_by_label(group).get_by_label(name).focus();
+            h.run_steps(2);
+            press_menu_key(&mut h, menu);
+            assert_eq!(rows(&h, &hide), clicked, "{name}, menu key {menu}");
+            assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+            let first = h.query_all_by_label(&clicked[0]).find(in_menu).unwrap().rect();
+            let control = h.get_by_label(group).get_by_label(name).rect();
+            assert!((first.top() - control.bottom()).abs() < 12.0, "{first:?} {control:?}");
+            h.key_press(egui::Key::Escape);
+            settle(&mut h);
+            assert!(!menu_has(&h, &hide), "closed");
+            assert_eq!(focused_label(&h).as_deref(), Some(name), "the keyboard back");
+        }
+    }
+    // Grid's own menu (its squares; a press held opens it too).
+    for menu in [false, true] {
+        h.get_by_label(AREA_HEADER).get_by_label("Grid").focus();
+        h.run_steps(2);
+        press_menu_key(&mut h, menu);
+        assert!(menu_has(&h, "Hide Grid") && menu_has(&h, "1 m"), "Grid's menu, menu key {menu}");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(!menu_has(&h, "1 m"), "closed");
+        assert_eq!(focused_label(&h).as_deref(), Some("Grid"), "the keyboard back");
+    }
+}
+
 /// Every header toggle is found in Quick Open's commands by its name, and
 /// by Aurora's where Aurora had one; Select Tiles and Terrain by Aurora's
 /// Select Terrain and Paint Terrain too.

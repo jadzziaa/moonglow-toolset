@@ -5874,7 +5874,7 @@ pub(crate) fn held_menu<'r>(ui: &egui::Ui, r: &'r egui::Response) -> (bool, egui
     };
     // (Laid out as `Popup::menu` lays out a menu, its rows justified: each
     // as wide as the menu, their fills from edge to edge.)
-    // (Its caller shows it with `show_menu`, so that it scrolls where it
+    // (Its caller shows it with `show_menu` or `keyed_menu`, so that it scrolls where it
     // is taller than the window.)
     let menu = egui::Popup::from_response(r)
         .layout(egui::Layout::top_down_justified(egui::Align::Min))

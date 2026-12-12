@@ -738,13 +738,33 @@ impl<R> HeaderOutput<R> {
     /// opened by a right click anywhere on the row and laid out by `add`
     /// in the kit's menu style.
     pub fn context_menu<T>(&self, add: impl FnOnce(&mut Ui) -> T) -> Option<T> {
+        self.context_menu_keyed(None, add)
+    }
+
+    /// The control of the row with the keyboard, when the context menu's
+    /// key ([`crate::is_menu_key`]) is pressed: its name and where its
+    /// menu goes, under it (the press used up).
+    pub fn menu_key_item(&self, ctx: &egui::Context) -> Option<(String, egui::Pos2)> {
+        let focused = ctx.memory(|m| m.focused())?;
+        let rect = ctx.read_response(focused)?.rect;
+        let name = self.item_at(rect.center())?.to_string();
+        ctx.input_mut(crate::take_menu_key).then(|| (name, rect.left_bottom()))
+    }
+
+    /// [`HeaderOutput::context_menu`], opened also at `keyed` by the
+    /// context menu's key ([`HeaderOutput::menu_key_item`]), its first row
+    /// with the keyboard.
+    pub fn context_menu_keyed<T>(
+        &self,
+        keyed: Option<egui::Pos2>,
+        add: impl FnOnce(&mut Ui) -> T,
+    ) -> Option<T> {
         let open = self.secondary_clicked.then_some(egui::SetOpenCommand::Bool(true));
-        egui::Popup::menu(&self.response)
+        let popup = egui::Popup::menu(&self.response)
             .id(self.response.id.with("mg-uikit-header-menu"))
             .open_memory(open)
-            .at_pointer_fixed()
-            .style(crate::menu_style)
-            .show(|ui| crate::menu_scroll(ui, add))
+            .at_pointer_fixed();
+        crate::menu::keyed_menu(popup, &self.response, self.secondary_clicked, keyed, add)
             .map(|r| r.inner)
     }
 }
