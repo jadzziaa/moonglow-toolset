@@ -116,6 +116,9 @@ pub struct CellState {
     pub cursor: bool,
     /// The grid has the keys.
     pub keys: bool,
+    /// The context menu's key was pressed with the grid's keys and this
+    /// is the cursor's cell: its menu opens ([`crate::context_menu_keyed`]).
+    pub menu: bool,
 }
 
 /// A name's lines by the name rule (the owner's of 2026-11-10): a name
@@ -939,7 +942,23 @@ impl GalleryGrid {
             if act {
                 out.activated = cursor;
             }
+            // The context menu's key: the cursor's cell's menu, the cell
+            // brought into sight (and its menu opened as it is drawn,
+            // in a pass or two).
+            if let Some(at) = cursor
+                && ui.input_mut(crate::take_menu_key)
+            {
+                let pass = ui.ctx().cumulative_pass_nr();
+                ui.data_mut(|d| d.insert_temp(id.with("menu"), (at, pass)));
+                let at = layout.rect(rect.min, at).expand2(vec2(0.0, RING_ROOM));
+                ui.scroll_to_rect(at, None);
+            }
         }
+        // (The menu asked for: its cell's while it is the cursor's, until
+        // drawn; let go after a few passes, never opened out of the blue.)
+        let pass = ui.ctx().cumulative_pass_nr();
+        let asked: Option<(usize, u64)> = ui.data(|d| d.get_temp(id.with("menu")));
+        let menu_at = asked.filter(|(at, p)| cursor == Some(*at) && p + 3 >= pass).map(|a| a.0);
         // The rows in sight, and those ahead.
         let clip = ui.clip_rect();
         let rows = layout.rows_in(rect.top(), clip.y_range(), self.count);
@@ -953,9 +972,13 @@ impl GalleryGrid {
             if r.clicked() || r.drag_started() {
                 clicked = Some(index);
             }
-            let state = CellState { hovered: r.hovered(), cursor: cursor == Some(index), keys };
+            let menu = menu_at == Some(index);
+            let state = CellState { hovered: r.hovered(), cursor: cursor == Some(index), keys, menu };
             cell(ui, index, at, layout.tile, &r, state);
             said_in_list(ui.ctx(), r.id, index, self.count);
+        }
+        if asked.is_some() && menu_at.is_none_or(|at| out.drawn.contains(&at)) {
+            ui.data_mut(|d| d.remove::<(usize, u64)>(id.with("menu")));
         }
         // A cell clicked takes the keys' cursor, and the grid the keys.
         if let Some(i) = clicked {

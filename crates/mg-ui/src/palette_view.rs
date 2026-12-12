@@ -4786,6 +4786,8 @@ impl Tree<'_> {
             hovered: r.hovered(),
             cursor: self.cursor.as_ref().is_some_and(|c| c.blueprint == Some(key)),
             keys: keys_are(ui.ctx(), Keys::Palette),
+            // (Its menu by the key the row's: `menu_asked`.)
+            menu: false,
         };
         let cr = b.cr.filter(|_| self.cr).map(|cr| format!("CR {cr}"));
         let detail = match (self.resrefs, cr) {

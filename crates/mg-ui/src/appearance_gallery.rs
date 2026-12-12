@@ -534,7 +534,7 @@ fn grid(
                         pick.click = Some(c.row as i64);
                     }
                     if give || viewer_found {
-                        mg_uikit::context_menu(&r, |ui| {
+                        mg_uikit::context_menu_keyed(&r, cell.menu, |ui| {
                             menu::menu_groups(ui, |ui, group| {
                                 if group != MenuGroup::Open {
                                     return;

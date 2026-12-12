@@ -1652,3 +1652,46 @@ fn the_appearance_panel_lists_the_row_s_textures() {
         "a part's PLT: {values:?}"
     );
 }
+
+/// The gallery's grid with the keys: the context menu's key opens the
+/// menu of the cursor's picture, the rows a right click on it gives, its
+/// first row with the keyboard; Escape closes it and the grid has the
+/// keys again (the arrows move its cursor).
+#[test]
+fn the_context_menu_s_key_opens_the_cursor_s_picture_s_menu() {
+    use crate::menu_groups::{focused_label, press_menu_key};
+    use mg_area::ObjectKind;
+    use mg_ui::appearance_gallery::Kind;
+    let Some((mut h, area)) =
+        area_harness_with("gallery-menu-key", "ttr01", None, 4, None, &chest_and_bandit)
+    else {
+        return;
+    };
+    h.set_size(egui::vec2(1600.0, 900.0));
+    open_gallery(&mut h);
+    kind(&mut h, Kind::Placeable);
+    h.state_mut().area_views.get_mut(&area).unwrap().selection =
+        vec![(ObjectKind::Placeable, 0)];
+    settle(&mut h);
+    click_nth(&mut h, "Placeables", 2, true);
+    let last = "Give to the Selection";
+    let clicked = menu_items(&h, last);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    for menu in [false, true] {
+        // (A click on the picture before, then Right to it: no double
+        // click with the one before, which would open the wizard.)
+        h.run_steps(60);
+        click_nth(&mut h, "Placeables", 1, false);
+        h.state_mut().palette.placing_appearance = None;
+        h.key_press(egui::Key::ArrowRight);
+        settle(&mut h);
+        press_menu_key(&mut h, menu);
+        assert_eq!(menu_items(&h, last), clicked, "menu key {menu}");
+        assert_eq!(focused_label(&h).as_deref(), Some(clicked[0].as_str()), "its first row");
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(h.query_all_by_label(last).next().is_none(), "closed");
+        assert!(mg_uikit::gallery::grid_has_focus(&h.ctx), "the grid's keys again");
+    }
+}
