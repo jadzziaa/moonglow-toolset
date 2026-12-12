@@ -330,12 +330,7 @@ fn closed_haks_leave_the_view(on: bool) {
     assert!(was > 40, "the area in the first picture: {was}");
     // (Given the grid alone, it was black there.)
     assert!(now * 2 > was, "{was} then {now}");
-    assert!(
-        on || mean(&first).abs_diff(mean(&second)) <= 4,
-        "{} then {}",
-        mean(&first),
-        mean(&second)
-    );
+    assert!(mean(&first).abs_diff(mean(&second)) <= 4, "{} then {}", mean(&first), mean(&second));
     let seen = std::fs::read(dir.join("seen.png")).expect("the command was given a picture");
     std::fs::write(out.join("haks-seen.png"), seen).unwrap();
 }
